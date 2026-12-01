@@ -103,7 +103,7 @@ const customFields=['risk-coordinate','risk-target-kind','risk-from','risk-to','
 function setupText(setup:RunSetup|undefined):string{
   if(!setup)return 'A retained run: its report and sizes are not recorded with it, and each shock states its size.';
   if(setup.report==='custom'||setup.report==='scenarios'||setup.report==='derivatives')return setup.label;
-  const text=presetText[setup.report],sizes=[...setup.defaulted?[`${plural(setup.defaulted,text.noun)} by its curves' default shock`]:[],
+  const text=presetText[setup.report],sizes=[...setup.defaulted?[`${plural(setup.defaulted,text.noun)} by ${setup.defaulted===1?'its curve\'s default shock':'their curves\' default shocks'}`]:[],
     ...Object.entries(setup.sizes).map(([unit,size])=>`±${size} ${unit}`)].join(', ');
   const left=setup.withoutTarget;
   return `${setup.label} · ${sizes} · ${left.length?`${text.left} ${left.length===1?'it':'them'}: ${left.join('; ')}`:text.complete}`;
