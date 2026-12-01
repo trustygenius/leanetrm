@@ -9763,7 +9763,11 @@ trading tick, so its default is an absolute amount.
 A futures or forward curve-definition version, and a custom-curve version, is
 published with its default (`shockDefault` on the publish command); publishing
 without one is refused with `curve_shock_default_required`, and a deferred
-constraint on the version tables refuses a publication that records none. An
+constraint on the version tables refuses a publication that records none.
+Publishing a version again with the default it was published with returns the
+existing outcome; a version published earlier with another default, or before
+this decision, is refused with `curve_shock_default_publication` and takes a
+revision instead. An
 interest-rate curve takes none; rate shocks are not part of this decision. The
 editors pre-fill a new version from the default in force for the version it
 follows, for the person to review, and fill in nothing when there is none.
@@ -9774,9 +9778,10 @@ Later changes are revisions (`market_data.curve_shock_defaults`), recorded on
 the certified trading publication chain with publishing authority
 (`SealMarketDefinitions`), a reason and an effective instant. A first revision,
 or one following revisions that all do, may apply from the owner's start
-instead. A revision cannot take effect before the revision it follows. The same
-default at the same instant is the existing revision (D238); a retried command
-returns its first outcome. A read selects, at its business instant and knowledge
+instead. A revision cannot take effect before the revision it follows. The
+existing fact at an instant is its latest revision there: stating that default
+again returns it (D238), while restating a default it superseded records a new
+revision. A retried command returns its first outcome. A read selects, at its business instant and knowledge
 cutoff, the latest known revision whose instant has arrived.
 
 The portfolio risk catalog states each target's `shockDefault`: the curves that

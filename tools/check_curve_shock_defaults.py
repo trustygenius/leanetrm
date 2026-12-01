@@ -76,11 +76,17 @@ def run_checks(Client, check, query):
     again = record(approver, {**second, 'requestId': str(uuid4())})
     check('the same default at the same date is the existing revision, not a second one',
           dated['revision'] == 2 and dated['changed'] and again['revision'] == 2 and not again['changed'] and again['id'] == dated['id'])
+    # The fact at an instant is its latest revision there: restating a superseded default there is a new revision, not a no-op.
+    restated = record(approver, {**second, 'requestId': str(uuid4()), 'expectedRevision': 2,
+                                 'default': {'basis': 'trading_ticks', 'amount': None, 'ticks': 2}})
+    reverted = record(approver, {**second, 'requestId': str(uuid4()), 'expectedRevision': 3})
+    check('restating a superseded default at the same instant records it again',
+          (restated['revision'], restated['changed'], reverted['revision'], reverted['changed']) == (3, True, 4, True))
     earlier = (at - timedelta(days=1)).isoformat().replace('+00:00', 'Z')
-    backdated = record(approver, {**second, 'requestId': str(uuid4()), 'expectedRevision': 2, 'effectiveAt': earlier}, expected=422)
-    undated = record(approver, {**second, 'requestId': str(uuid4()), 'expectedRevision': 2, 'effectiveAt': None}, expected=422)
+    backdated = record(approver, {**second, 'requestId': str(uuid4()), 'expectedRevision': 4, 'effectiveAt': earlier}, expected=422)
+    undated = record(approver, {**second, 'requestId': str(uuid4()), 'expectedRevision': 4, 'effectiveAt': None}, expected=422)
     check('a revision cannot take effect before the revision it follows', backdated['code'] == undated['code'] == 'curve_shock_default_time')
-    tick_custom = record(approver, {**first, 'requestId': str(uuid4()), 'expectedRevision': 2, 'effectiveAt': later,
+    tick_custom = record(approver, {**first, 'requestId': str(uuid4()), 'expectedRevision': 4, 'effectiveAt': later,
                                     'default': {'basis': 'absolute', 'amount': '0.000000000000000001', 'ticks': None}}, expected=422)
     check('an amount without an exact half step is refused', tick_custom['code'] in ('curve_shock_default', 'curve_shock_default_input'))
 
@@ -92,6 +98,6 @@ def run_checks(Client, check, query):
     history = viewer.call('curve-shock-defaults/history', {'context': opened['context'], 'asOf': opened['asOf'], 'owner': owner, 'offset': 0, 'limit': 1})
     rest = viewer.call('curve-shock-defaults/history', {'context': opened['context'], 'asOf': opened['asOf'], 'owner': owner, 'offset': 1, 'limit': 5})
     check('a reader pages the curve history newest first with each reason and knowledge time',
-          [r['revision'] for r in history['revisions']] == [2] and history['hasMore']
-          and [r['revision'] for r in rest['revisions']] == [1] and not rest['hasMore']
+          [r['revision'] for r in history['revisions']] == [4] and history['hasMore']
+          and [r['revision'] for r in rest['revisions']] == [3, 2, 1] and not rest['hasMore']
           and history['revisions'][0]['reason'] == 'Wider from tomorrow' and rest['revisions'][0]['knownAt'])

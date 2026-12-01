@@ -9,6 +9,12 @@ SET LOCAL lock_timeout='5s';
 SELECT 1 FROM security.epoch WHERE id FOR UPDATE;
 SELECT pg_advisory_xact_lock(730849102);
 
+-- One owner's identity as text, for an index over each owner's revisions.
+CREATE FUNCTION market_data.curve_shock_key(kind text,revision uuid,code text,definition uuid,definition_version integer,curve uuid,curve_version integer)
+RETURNS text LANGUAGE sql IMMUTABLE SET search_path=pg_catalog AS $$
+ SELECT kind||'|'||coalesce(revision::text,'')||'|'||coalesce(code,'')||'|'||coalesce(definition::text,'')||'|'||coalesce(definition_version::text,'')
+  ||'|'||coalesce(curve::text,'')||'|'||coalesce(curve_version::text,'')
+$$;
 CREATE TABLE market_data.curve_shock_defaults(
  catalog_id uuid NOT NULL REFERENCES market_data.catalogs(id),id uuid NOT NULL,
  owner_kind text NOT NULL CHECK(owner_kind IN('native_curve','defined_curve','custom_curve')),
@@ -20,7 +26,8 @@ CREATE TABLE market_data.curve_shock_defaults(
  publication_order integer NOT NULL,
  actor_id uuid NOT NULL REFERENCES security.principals(id),request_id uuid NOT NULL,
  reason text NOT NULL CHECK(length(btrim(reason)) BETWEEN 1 AND 500),
- PRIMARY KEY(catalog_id,id),
+ owner_key text NOT NULL GENERATED ALWAYS AS(market_data.curve_shock_key(owner_kind,revision_id,curve_code,definition_id,definition_version,custom_curve_id,custom_curve_version)) STORED,
+ PRIMARY KEY(catalog_id,id),UNIQUE(catalog_id,owner_key,revision),
  FOREIGN KEY(catalog_id,revision_id,curve_code) REFERENCES market_data.curves(catalog_id,revision_id,code),
  FOREIGN KEY(catalog_id,definition_id,definition_version) REFERENCES market_data.curve_definition_versions(catalog_id,definition_id,version),
  FOREIGN KEY(catalog_id,custom_curve_id,custom_curve_version) REFERENCES market_data.custom_curve_versions(catalog_id,curve_id,version),
@@ -34,10 +41,9 @@ CREATE TABLE market_data.curve_shock_defaults(
  ) IS TRUE),
  -- Risk evaluates half, nominal and double steps exactly. A computed custom output has no trading tick.
  CHECK((
-  basis='absolute' AND amount>0 AND scale(amount)<=17 AND amount*2<1e24 AND ticks IS NULL
+  basis='absolute' AND amount>0 AND mod(amount*1000000000000000000,2)=0 AND amount*2<1e24 AND ticks IS NULL
   OR basis='trading_ticks' AND amount IS NULL AND ticks BETWEEN 1 AND 1000 AND owner_kind<>'custom_curve'
- ) IS TRUE),
- UNIQUE NULLS NOT DISTINCT(catalog_id,owner_kind,revision_id,curve_code,definition_id,definition_version,custom_curve_id,custom_curve_version,revision)
+ ) IS TRUE)
 );
 CREATE TABLE market_data.curve_shock_default_commands(
  catalog_id uuid NOT NULL REFERENCES market_data.catalogs(id),actor_id uuid NOT NULL REFERENCES security.principals(id),
@@ -68,8 +74,13 @@ CREATE FUNCTION market_data.curve_shock_policy(d market_data.curve_shock_default
 LANGUAGE sql IMMUTABLE SET search_path=pg_catalog AS $$
  SELECT jsonb_build_object('basis',d.basis,'amount',trim_scale(d.amount)::text,'ticks',d.ticks)
 $$;
-CREATE FUNCTION market_data.curve_shock_document(d market_data.curve_shock_defaults,known_at timestamptz) RETURNS jsonb
+CREATE FUNCTION market_data.curve_shock_owner_key(d market_data.curve_shock_defaults) RETURNS text
 LANGUAGE sql IMMUTABLE SET search_path=pg_catalog AS $$
+ SELECT market_data.curve_shock_key(d.owner_kind,d.revision_id,d.curve_code,d.definition_id,d.definition_version,d.custom_curve_id,d.custom_curve_version)
+$$;
+-- Instants are stated in UTC whatever the session's time zone.
+CREATE FUNCTION market_data.curve_shock_document(d market_data.curve_shock_defaults,known_at timestamptz) RETURNS jsonb
+LANGUAGE sql STABLE SET search_path=pg_catalog SET TimeZone='UTC' AS $$
  SELECT jsonb_build_object('id',d.id,'owner',market_data.curve_shock_owner(d),'revision',d.revision,'previousId',d.previous_id,
   'default',market_data.curve_shock_policy(d),'effectiveAt',d.effective_at,'knownAt',known_at,'reason',d.reason)
 $$;
@@ -175,24 +186,25 @@ LANGUAGE sql STABLE SET search_path=pg_catalog AS $$
  SELECT v,k.known_from FROM market_data.curve_shock_defaults v
  JOIN trading.knowledge_receipts k ON(k.catalog_id,k.publication_order)=(v.catalog_id,v.publication_order)
  JOIN security.operation_read_inputs i ON(i.catalog_id,i.id)=(catalog,context)
- WHERE v.catalog_id=catalog AND market_data.curve_shock_owner(v)=market_data.curve_shock_owner(target)
+ WHERE v.catalog_id=catalog AND v.owner_key=market_data.curve_shock_owner_key(target)
   AND v.publication_order<=i.trading_prefix AND k.known_from<=i.known_at
 $$;
 
 -- Each owner's default in force at `as_of`, as known at the context: the latest known revision whose date has arrived.
 CREATE FUNCTION security.read_curve_shock_defaults(catalog uuid,context uuid,as_of timestamptz,owners jsonb) RETURNS jsonb
-LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog SET TimeZone='UTC' AS $$
 DECLARE deadline timestamptz=security.curve_shock_default_authority(catalog,false);owner jsonb;target market_data.curve_shock_defaults;
- result jsonb='[]';selected jsonb;head integer;
+ result jsonb='[]';selected jsonb;head integer;known_at timestamptz;
 BEGIN
  IF jsonb_typeof(owners) IS DISTINCT FROM 'array' OR jsonb_array_length(owners) NOT BETWEEN 1 AND 4096
  THEN RAISE EXCEPTION 'curve_shock_default_input';END IF;
+ SELECT i.known_at INTO known_at FROM security.operation_read_inputs i WHERE(i.catalog_id,i.id)=(catalog,context);
+ IF known_at IS NULL OR as_of IS NULL OR NOT isfinite(as_of) OR as_of>known_at THEN RAISE EXCEPTION 'curve_shock_default_context';END IF;
  FOR owner IN SELECT value FROM jsonb_array_elements(owners) LOOP
-  PERFORM security.require_curve_shock_default_commit(catalog,context,as_of,owner,false,deadline);
   target=market_data.curve_shock_target(catalog,owner,context,false);
-  SELECT market_data.curve_shock_document(k.d,k.known_from) INTO selected FROM market_data.known_curve_shock_defaults(catalog,context,target) k
-   WHERE (k.d).effective_at IS NULL OR (k.d).effective_at<=as_of ORDER BY (k.d).revision DESC LIMIT 1;
-  SELECT coalesce(max((k.d).revision),0) INTO head FROM market_data.known_curve_shock_defaults(catalog,context,target) k;
+  SELECT (array_agg(market_data.curve_shock_document(k.d,k.known_from) ORDER BY (k.d).revision DESC)
+    FILTER(WHERE (k.d).effective_at IS NULL OR (k.d).effective_at<=as_of))[1],coalesce(max((k.d).revision),0)
+   INTO selected,head FROM market_data.known_curve_shock_defaults(catalog,context,target) k;
   result=result||jsonb_build_array(jsonb_build_object('stated',owner,'owner',market_data.curve_shock_owner(target),
    'status',CASE WHEN selected IS NULL THEN 'missing' ELSE 'configured' END,'selected',selected,'headRevision',head));
  END LOOP;
@@ -202,7 +214,7 @@ END$$;
 
 -- One owner's known revisions, newest first, a page at a time.
 CREATE FUNCTION security.curve_shock_default_history(catalog uuid,context uuid,as_of timestamptz,owner jsonb,page_offset integer,page_limit integer) RETURNS jsonb
-LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog SET TimeZone='UTC' AS $$
 DECLARE deadline timestamptz=security.curve_shock_default_authority(catalog,false);target market_data.curve_shock_defaults;result jsonb;
 BEGIN
  IF page_offset IS NULL OR page_offset<0 OR page_limit IS NULL OR page_limit NOT BETWEEN 1 AND 100 THEN RAISE EXCEPTION 'curve_shock_default_input';END IF;
@@ -224,28 +236,29 @@ LANGUAGE plpgsql IMMUTABLE SET search_path=pg_catalog AS $$
 BEGIN
  IF trading.rec_keys(policy,ARRAY['basis','amount','ticks']) IS NOT TRUE OR jsonb_typeof(policy->'basis') IS DISTINCT FROM 'string'
   OR jsonb_typeof(policy->'amount') NOT IN('string','null') OR jsonb_typeof(policy->'ticks') NOT IN('number','null')
-  OR policy->>'amount' IS NOT NULL AND policy->>'amount' !~ '^(0|[1-9][0-9]{0,23})(\.[0-9]{1,17})?$'
+  OR policy->>'amount' IS NOT NULL AND policy->>'amount' !~ '^(0|[1-9][0-9]{0,23})(\.[0-9]{1,18})?$'
   OR policy->>'ticks' IS NOT NULL AND policy->>'ticks' !~ '^[1-9][0-9]{0,3}$'
  THEN RAISE EXCEPTION 'curve_shock_default_input';END IF;
  d.basis=policy->>'basis';d.amount=(policy->>'amount')::numeric;d.ticks=(policy->>'ticks')::integer;
- IF (d.basis='absolute' AND d.amount>0 AND d.amount*2<1e24 AND d.ticks IS NULL
+ IF (d.basis='absolute' AND d.amount>0 AND mod(d.amount*1000000000000000000,2)=0 AND d.amount*2<1e24 AND d.ticks IS NULL
    OR d.basis='trading_ticks' AND d.amount IS NULL AND d.ticks BETWEEN 1 AND 1000 AND d.owner_kind<>'custom_curve') IS NOT TRUE
  THEN RAISE EXCEPTION 'curve_shock_default_input';END IF;
  RETURN d;
 EXCEPTION WHEN invalid_text_representation OR numeric_value_out_of_range THEN RAISE EXCEPTION 'curve_shock_default_input';
 END$$;
 
--- Appends the next revision of an owner's default. The same default at the same date is the existing fact (D238).
+-- Appends the next revision of an owner's default. The default in force from the same instant, its latest revision there,
+-- being the same is the existing fact (D238); an earlier, superseded revision at that instant is not.
 CREATE FUNCTION market_data.append_curve_shock_default(d market_data.curve_shock_defaults,expected integer,actor uuid,request uuid,reason text)
-RETURNS jsonb LANGUAGE plpgsql VOLATILE SET search_path=pg_catalog AS $$
+RETURNS jsonb LANGUAGE plpgsql VOLATILE SET search_path=pg_catalog SET TimeZone='UTC' AS $$
 DECLARE head market_data.curve_shock_defaults;matching market_data.curve_shock_defaults;
 BEGIN
  SELECT * INTO head FROM market_data.curve_shock_defaults v WHERE v.catalog_id=d.catalog_id
-  AND market_data.curve_shock_owner(v)=market_data.curve_shock_owner(d) ORDER BY v.revision DESC LIMIT 1;
+  AND v.owner_key=market_data.curve_shock_owner_key(d) ORDER BY v.revision DESC LIMIT 1;
  SELECT * INTO matching FROM market_data.curve_shock_defaults v WHERE v.catalog_id=d.catalog_id
-  AND market_data.curve_shock_owner(v)=market_data.curve_shock_owner(d)
-  AND v.effective_at IS NOT DISTINCT FROM d.effective_at AND market_data.curve_shock_policy(v)=market_data.curve_shock_policy(d);
- IF matching.id IS NOT NULL THEN
+  AND v.owner_key=market_data.curve_shock_owner_key(d) AND v.effective_at IS NOT DISTINCT FROM d.effective_at
+  ORDER BY v.revision DESC LIMIT 1;
+ IF matching.id IS NOT NULL AND market_data.curve_shock_policy(matching)=market_data.curve_shock_policy(d) THEN
   RETURN jsonb_build_object('id',matching.id,'owner',market_data.curve_shock_owner(matching),'revision',matching.revision,
    'effectiveAt',matching.effective_at,'default',market_data.curve_shock_policy(matching),'changed',false);
  END IF;
@@ -255,14 +268,17 @@ BEGIN
  d.id=gen_random_uuid();d.revision=coalesce(head.revision,0)+1;d.previous_id=head.id;d.actor_id=actor;d.request_id=request;d.reason=btrim(reason);
  SELECT coalesce(max(publication_order),0)+1 INTO d.publication_order FROM trading.publications WHERE catalog_id=d.catalog_id;
  INSERT INTO trading.publications VALUES(d.catalog_id,d.publication_order,pg_current_xact_id());
- INSERT INTO market_data.curve_shock_defaults SELECT d.*;
+ INSERT INTO market_data.curve_shock_defaults(catalog_id,id,owner_kind,revision_id,curve_code,definition_id,definition_version,custom_curve_id,
+  custom_curve_version,revision,previous_id,basis,amount,ticks,effective_at,publication_order,actor_id,request_id,reason)
+ VALUES(d.catalog_id,d.id,d.owner_kind,d.revision_id,d.curve_code,d.definition_id,d.definition_version,d.custom_curve_id,
+  d.custom_curve_version,d.revision,d.previous_id,d.basis,d.amount,d.ticks,d.effective_at,d.publication_order,d.actor_id,d.request_id,d.reason);
  RETURN jsonb_build_object('id',d.id,'owner',market_data.curve_shock_owner(d),'revision',d.revision,
   'effectiveAt',d.effective_at,'default',market_data.curve_shock_policy(d),'changed',true);
 END$$;
 
 -- A revision recorded by a person or the assistant, idempotent by request identity.
 CREATE FUNCTION security.record_curve_shock_default(catalog uuid,context uuid,as_of timestamptz,body jsonb) RETURNS jsonb
-LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog SET TimeZone='UTC' AS $$
 DECLARE deadline timestamptz=security.curve_shock_default_authority(catalog,true);actor uuid=security.custom_curve_actor(catalog,'SealMarketDefinitions');
  d market_data.curve_shock_defaults;prior market_data.curve_shock_default_commands;cut security.operation_read_coordinates;
  operation uuid;outcome jsonb;
@@ -298,7 +314,7 @@ END$$;
 
 -- A command's first outcome and certified inputs, so a retry after the page's read expired re-resolves them.
 CREATE FUNCTION security.curve_shock_default_status(catalog uuid,operation uuid) RETURNS jsonb
-LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog SET TimeZone='UTC' AS $$
 DECLARE deadline timestamptz=security.curve_shock_default_authority(catalog,true);actor uuid=security.custom_curve_actor(catalog,'SealMarketDefinitions');
  command market_data.curve_shock_default_commands;
 BEGIN
@@ -308,21 +324,32 @@ BEGIN
  RETURN jsonb_build_object('state','recorded','outcome',command.outcome,'command',command.command,'sourceInputs',command.source_inputs,'asOf',command.source_as_of);
 END$$;
 
--- The first default of a version this transaction publishes, from the version's start. Publishing a version again with
--- the default it was published with is the existing fact; any other default for a published version is a revision.
+-- The first default of a version this transaction publishes, from the version's start. Publishing a visible version again
+-- with the default it was published with is the existing fact. A version published by an earlier transaction, without a
+-- default or with another one, takes a revision instead.
 CREATE FUNCTION security.publish_curve_shock_default(catalog uuid,owner jsonb,policy jsonb,request uuid) RETURNS jsonb
-LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog SET TimeZone='UTC' AS $$
 DECLARE actor uuid=security.custom_curve_actor(catalog,'SealMarketDefinitions');d market_data.curve_shock_defaults;
- first market_data.curve_shock_defaults;
+ first market_data.curve_shock_defaults;published xid8;visible boolean;
 BEGIN
  PERFORM security.curve_shock_default_authority(catalog,true);
  IF actor IS NULL OR request IS NULL OR owner->>'kind' NOT IN('defined_curve','custom_curve') THEN RAISE EXCEPTION 'curve_shock_default_input';END IF;
  PERFORM pg_advisory_xact_lock(730849102);
  d=market_data.curve_shock_stated(market_data.curve_shock_identity(catalog,owner),policy);
- SELECT * INTO first FROM market_data.curve_shock_defaults v WHERE v.catalog_id=catalog AND v.revision=1
-  AND market_data.curve_shock_owner(v)=market_data.curve_shock_owner(d);
- IF first.id IS NOT NULL THEN
-  IF first.effective_at IS NOT NULL OR market_data.curve_shock_policy(first)<>market_data.curve_shock_policy(d)
+ IF d.owner_kind='defined_curve' THEN
+  SELECT v.publication_xid INTO published FROM market_data.curve_definition_versions v
+   WHERE(v.catalog_id,v.definition_id,v.version)=(catalog,d.definition_id,d.definition_version) AND v.state='published';
+  visible=security.curve_definition_visible(catalog,d.definition_id,d.definition_version);
+ ELSE
+  SELECT v.publication_xid INTO published FROM market_data.custom_curve_versions v
+   WHERE(v.catalog_id,v.curve_id,v.version)=(catalog,d.custom_curve_id,d.custom_curve_version) AND v.state='published';
+  visible=security.custom_curve_visible(catalog,d.custom_curve_id,d.custom_curve_version);
+ END IF;
+ IF published IS DISTINCT FROM pg_current_xact_id() THEN
+  IF published IS NULL OR visible IS NOT TRUE THEN RAISE EXCEPTION 'curve_shock_default_source' USING ERRCODE='42501';END IF;
+  SELECT * INTO first FROM market_data.curve_shock_defaults v
+   WHERE v.catalog_id=catalog AND v.owner_key=market_data.curve_shock_owner_key(d) AND v.revision=1;
+  IF first.id IS NULL OR first.effective_at IS NOT NULL OR market_data.curve_shock_policy(first)<>market_data.curve_shock_policy(d)
   THEN RAISE EXCEPTION 'curve_shock_default_publication';END IF;
   RETURN jsonb_build_object('id',first.id,'owner',market_data.curve_shock_owner(first),'revision',1,
    'effectiveAt',NULL,'default',market_data.curve_shock_policy(first),'changed',false);
@@ -363,7 +390,7 @@ BEGIN
  IF clock_timestamp()>=NEW.authority_until THEN RAISE EXCEPTION 'curve_shock_default_denied' USING ERRCODE='42501';END IF;
  SELECT * INTO STRICT d FROM market_data.curve_shock_defaults v WHERE(v.catalog_id,v.id)=(NEW.catalog_id,NEW.default_id);
  IF d.previous_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM market_data.curve_shock_defaults p
-  WHERE(p.catalog_id,p.id)=(d.catalog_id,d.previous_id) AND p.revision=d.revision-1 AND market_data.curve_shock_owner(p)=market_data.curve_shock_owner(d))
+  WHERE(p.catalog_id,p.id)=(d.catalog_id,d.previous_id) AND p.revision=d.revision-1 AND p.owner_key=d.owner_key)
  THEN RAISE EXCEPTION 'curve_shock_default_stale';END IF;
  RETURN NULL;
 END$$;
@@ -372,6 +399,8 @@ CREATE CONSTRAINT TRIGGER curve_shock_default_commit AFTER INSERT ON market_data
 
 DO $$DECLARE f regprocedure;BEGIN
  FOREACH f IN ARRAY ARRAY[
+  'market_data.curve_shock_key(text,uuid,text,uuid,integer,uuid,integer)'::regprocedure,
+  'market_data.curve_shock_owner_key(market_data.curve_shock_defaults)'::regprocedure,
   'market_data.curve_shock_owner(market_data.curve_shock_defaults)'::regprocedure,
   'market_data.curve_shock_policy(market_data.curve_shock_defaults)'::regprocedure,
   'market_data.curve_shock_document(market_data.curve_shock_defaults,timestamp with time zone)'::regprocedure,

@@ -180,7 +180,7 @@ internal sealed class CurveShockDefaultStore(PreviewDatabase database)
         "curve_shock_default_request_conflict"=>"This request identity already recorded another command.",
         "curve_shock_default_time"=>"A revision cannot take effect before the revision it follows.",
         "curve_shock_default_required"=>"Publish a futures or forward curve definition, or a custom curve, with its default price shock.",
-        "curve_shock_default_publication"=>"This version was published with another default; record a revision instead.",
+        "curve_shock_default_publication"=>"This version was already published with another default, or before defaults existed; record a revision instead.",
         _=>"State an absolute amount above zero with an exact half step, or 1 to 1000 trading ticks, an effective instant and a reason."
     };
 }

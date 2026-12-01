@@ -176,8 +176,9 @@ quote. Publishing one without it is refused with `curve_shock_default_required`,
 and a deferred database constraint refuses any publication that records none.
 An interest-rate version takes none (`curve_definition`). The default is the
 version's first revision, from the version's start; publishing the version again
-with the same default returns the existing outcome, and another default is
-refused with `curve_shock_default_publication`.
+with the same default returns the existing outcome. Another default, or any
+default for a version published before D501, is refused with
+`curve_shock_default_publication`: record a revision instead.
 
 The editor shows **Default price shock** on a draft. A draft that follows a
 published version is pre-filled with that version's default in force at the

@@ -43,6 +43,10 @@ internal static class CurveShockDefaultChecks
         // Risk evaluates half, nominal and double steps exactly, so a size whose half is not exact is refused.
         Refused(()=>new CurveShockDefault(CurveShockDefault.Absolute,"0.000000000000000001",null).Normalize());
         Refused(()=>new CurveShockDefault(CurveShockDefault.TradingTicks,null,1).Size(N("0.000000000000000001")));
+        // The database stores the same range: eighteen places with an exact half, and twice the size below 10^24.
+        Equal("0.000000000000000002",new CurveShockDefault(CurveShockDefault.Absolute,"0.000000000000000002",null).Size(null));
+        Equal("499999999999999999999999",new CurveShockDefault(CurveShockDefault.Absolute,"499999999999999999999999",null).Size(null));
+        Refused(()=>new CurveShockDefault(CurveShockDefault.Absolute,"500000000000000000000000",null).Normalize());
         // Normalization states the amount canonically, so equal facts compare equal.
         if(new CurveShockDefault(CurveShockDefault.Absolute,"0.0100",null).Normalize()!=cent)
             throw new Exception("An absolute amount must normalize to its canonical decimal text.");

@@ -21,7 +21,7 @@ public sealed record CurveShockDefault(string Basis,string? Amount,int? Ticks)
 {
     public const string Absolute="absolute",TradingTicks="trading_ticks";
     public const int MaximumTicks=1000;
-    private static readonly ExactDecimal Two=ExactDecimal.Parse("2"),Bound=ExactDecimal.Parse("100000000000000000000000");
+    private static readonly ExactDecimal Two=ExactDecimal.Parse("2"),Bound=ExactDecimal.Parse("500000000000000000000000");
 
     /// <summary>The validated default, with its amount in canonical decimal text.</summary>
     public CurveShockDefault Normalize()
@@ -62,7 +62,8 @@ public sealed record CurveShockDefault(string Basis,string? Amount,int? Ticks)
     private static void RequireSize(ExactDecimal size)
     {
         if(size.CompareTo(default)<=0)throw Invalid("A default shock must be positive.");
-        if((size+size).CompareTo(Bound)>=0)throw Invalid("A default shock must be below 50,000,000,000,000,000,000,000.");
+        // Twice the size stays within the stored exact-number range, as the database checks.
+        if(size.CompareTo(Bound)>=0)throw Invalid("A default shock must be below 500,000,000,000,000,000,000,000.");
         try{_=size.DivideExact(Two);}
         catch(MarketDataException error){throw new MarketDataException("curve_shock_default","A default shock must have an exact half step.",error);}
     }

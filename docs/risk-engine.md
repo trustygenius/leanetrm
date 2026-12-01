@@ -236,8 +236,9 @@ receives one by revision. Interest-rate curves take none.
 Revisions are dated facts on the certified trading publication chain, recorded
 with `SealMarketDefinitions`, a reason and an effective instant, or from the
 owner's start for a first revision and those that follow only such revisions. A
-revision cannot take effect before the one it follows, and the same default at
-the same instant is the existing revision. A read at a business instant and
+revision cannot take effect before the one it follows. Stating the default of the
+latest revision at an instant again returns that revision; restating a default it
+superseded records a new one. A read at a business instant and
 knowledge cutoff selects the latest known revision whose instant has arrived.
 
 | Operation | Purpose |
