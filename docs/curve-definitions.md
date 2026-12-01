@@ -225,7 +225,7 @@ describes revisions, reads and the risk catalog's use of defaults.
   `0217_admitted_contract_curves.sql` pins a curve's definition version, adds the
   request ledger, checks context-relative date lists and checks admitted terms at sealing.
 - D501: `shockDefault` on publish for futures and forward versions; migration
-  `0448_curve_shock_defaults.sql` adds default revisions, their commands and the
+  `0451_curve_shock_defaults.sql` adds default revisions, their commands and the
   publication constraint.
 
 ## Remaining work
