@@ -1,5 +1,31 @@
 # Local verification and continuous integration
 
+## Curve shock defaults (D501, local)
+
+Verified on 1 December 2026 on the PR branch (base `f9ccdc32`) in a Linux x86-64
+container with .NET SDK 10.0.402, Node 22.23.5, stock PostgreSQL 19.0 and
+Chromium 1243 (headless, run without its sandbox because the container runs as
+root). Database scenarios use isolated disposable resources and synthetic data.
+
+| Check | Result |
+| --- | --- |
+| `dotnet run --project tests/OpenEtrm.MarketData.Checks -- --curve-shock-defaults` | Passed: absolute and tick sizes, bounds shared with the database, exact half steps, agreement by size, missing/conflict/invalid reporting |
+| Repository unit checks (`python3 -m unittest discover -s tests`) | 233 passed |
+| Frontend build and checks (`npm test --prefix web`) | 2,656 passed, 10 failed. The 10 are the deal-ticket day-quantity browser checks; they fail the same way on unmodified master in this container and are unrelated to D501 |
+| Stock database schema (`tools/check_reference_schema.py --market --security`) | 173 passed, migration 0448 applied |
+| Contract price terms (`tools/check_contract_price_terms.py`) | Passed, with the raw-SQL publication recording its first default |
+| Shared contract-date library (`--contract-dates-check --browser-check`) | Passed, 165 printed checks and 63 browser checks; includes publication with and without a default, retries, re-publication and rate curves taking none |
+| Custom curve graphs and editor (`--custom-curves-check --browser-check`) | Passed, 334 printed checks and 238 browser checks; includes the required absolute default, its refusal in ticks, the UI refusing to publish without one and the retried request keeping it |
+| Isolated nested risk and durable workers (`--risk-jobs-check --browser-check`) | Passed, 444 printed checks and 344 browser checks; the D501 checks record a seeded curve's default by revision and read it back through the risk catalog at earlier and later knowledge cutoffs |
+
+Independent adversarial review covered authorization, temporal, idempotency and
+numerical behavior. Fixed findings: an older superseded revision was treated as
+the existing fact; two raw-SQL fixtures committed a publication without its
+default; re-publishing a pre-D501 version returned a misleading authority
+refusal; the publish path returned a first default without checking visibility;
+the C# and SQL amount ranges differed; and owner lookups scanned the table. JSON
+instants are now rendered in UTC. The full CI groups were not run locally.
+
 ## Futures entry, bounded Blotter pricing and PPA responses (D495)
 
 On 30 November 2026, the synthetic mixed-product benchmark compared master
