@@ -60,7 +60,7 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
   // Shock every held contract: one size for each price unit the held contracts are quoted in, none of them built in.
   await choose('held');
   const heldTargets=`${catalog}.scenarioTargets.filter(t=>${catalog}.heldContractTargets.includes(t.id))`;
-  // D504: the curves the chosen targets are priced from that state no default shock. Running risk does not grant recording them.
+  // D506: the curves the chosen targets are priced from that state no default shock. Running risk does not grant recording them.
   const unsized=`[...new Set(${heldTargets}.flatMap(t=>t.shockDefault.sources).filter(s=>s.default===null&&s.owner.kind!=='custom_curve').map(s=>JSON.stringify(s.owner)))]`;
   const missingNote="document.querySelector('#risk-defaults-missing').textContent";
   await check('the setup names how many curves its targets are priced from state no default shock, and that a market-data approver records them',
@@ -566,7 +566,7 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
     `${noRun}&&(${notice}).includes(${JSON.stringify(cleared)})&&${typedDate}==='2099-01-03'&&${knowledgeRead('2099-01-03')}`,
     `[${notice},${typedDate},${noRun},document.querySelector('#error').hidden?'(hidden)':document.querySelector('#error').textContent]`);
   await click('#current-view-context');await wait(idle);
-  // D504: an account that both runs risk and publishes market definitions reviews a first default for each of those curves; the review
+  // D506: an account that both runs risk and publishes market definitions reviews a first default for each of those curves; the review
   // records nothing. Recording sends the reviewed request identity, whose outcome the API checks cover; here its reply is the review's.
   await persona('admin');
   await evaluate(`(async()=>{const b=await(await window.workspaceFetch('/api/bootstrap')).json();const r=await window.workspaceFetch('/api/admin/create',{method:'POST',headers:{'Content-Type':'application/json','X-Preview-CSRF':b.csrfToken},body:JSON.stringify({operationId:crypto.randomUUID(),login:'shock_default_risk_browser',name:'Synthetic risk and market-data approver account',kind:'human',roles:['risk_analyst','market_data_approver']})});if(!r.ok)throw Error(await r.text());})()`);

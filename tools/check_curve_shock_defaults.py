@@ -102,7 +102,7 @@ def run_checks(Client, check, query):
           and [r['revision'] for r in rest['revisions']] == [3, 2, 1] and not rest['hasMore']
           and history['revisions'][0]['reason'] == 'Wider from tomorrow' and rest['revisions'][0]['knownAt'])
 
-    # D504: one operation records a first default, in trading ticks from each curve's start, for every stated curve that has none,
+    # D506: one operation records a first default, in trading ticks from each curve's start, for every stated curve that has none,
     # all or none, and states exactly which curves it records, keeps and leaves to an amount.
     missing = []
     for target in catalog()['scenarioTargets']:

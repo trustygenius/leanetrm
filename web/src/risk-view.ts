@@ -116,7 +116,7 @@ function setupText(setup:RunSetup|undefined):string{
  * shows change, however it changed: an action, a part that finished on the report's own timer, or a reset.
  */
 export function setupRisk(options:{api:Api;act:(work:()=>Promise<void>)=>Promise<void>;busy:()=>boolean;zone:()=>string;canRun:()=>boolean;
-  /** Whether this session may record curve default shocks; the server decides each request (D504). */canRecordShockDefaults:()=>boolean;profile:()=>string;
+  /** Whether this session may record curve default shocks; the server decides each request (D506). */canRecordShockDefaults:()=>boolean;profile:()=>string;
   scope:()=>Scope;/** What the scope asked for covers when it is narrower than the books on screen, said in place of the report's own line. */scopeNote?:()=>string|null;onDenied:()=>void;onChange:()=>void;failed?:(error:unknown)=>void;failureCleared?:()=>void;ranNow?:()=>void;edited?:()=>void;prefix?:string}){
   const prefix=options.prefix??'';
   const get=<T extends HTMLElement=HTMLElement>(id:string)=>document.getElementById(prefix+id) as T;

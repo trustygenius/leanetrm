@@ -1,4 +1,4 @@
-"""D504: record a first default price shock, in trading ticks, for each curve that the selected books' risk targets are priced
+"""D506: record a first default price shock, in trading ticks, for each curve that the selected books' risk targets are priced
 from and that has never stated one. It calls the same operation as the Risk view's Record these defaults action: the risk catalog
 names the curves, and curve-shock-defaults/record-first records each from the curve's start with the stated reason, all or none.
 Custom curves need an absolute amount and are only listed. Without --record it lists what it would record and changes nothing."""
@@ -27,7 +27,7 @@ def backfill(url, snapshot_id, ticks, reason, record, books=(), reader='risk', w
     owners = missing_owners(catalog)
     if not owners:
         return {'recorded' if record else 'wouldRecord': [], 'keptWithRevisions': [], 'customNeedingAmount': []}
-    # One operation decides, records all or none and returns the exact curves (D504); the same request identity replays it.
+    # One operation decides, records all or none and returns the exact curves (D506); the same request identity replays it.
     result = client(writer).call('curve-shock-defaults/record-first', {'requestId': str(uuid4()), 'snapshotId': snapshot_id, 'owners': owners,
                                                                     'ticks': ticks, 'reason': reason, 'record': record})
     return {key: result[key] for key in ('recorded' if record else 'wouldRecord', 'keptWithRevisions', 'customNeedingAmount')}

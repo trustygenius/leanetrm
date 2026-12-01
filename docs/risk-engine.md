@@ -217,7 +217,7 @@ request named.
 The close valuation policy's `bumpBasis` and `bumpTicks` select the generated-close
 and existing-close operations' automatically constructed bumps: a number of each
 quote's trading ticks, or, for existing-close risk only, `curve_default` with a
-null tick count for each curve's default shock (D504, below). Interactive requests supply each
+null tick count for each curve's default shock (D506, below). Interactive requests supply each
 coordinate bump size and `absolute_curve_coordinate_symmetric_v1` convention
 explicitly; these govern their up/down evaluations and are not rescaled by
 `bumpTicks`.
@@ -250,7 +250,7 @@ knowledge cutoff selects the latest known revision whose instant has arrived.
 | `POST /api/curve-shock-defaults/history` | Page one owner's known revisions, newest first |
 | `POST /api/curve-shock-defaults/record` | Record the next revision, idempotent by request identity |
 | `POST /api/curve-shock-defaults/status` | Recover a recorded command's first outcome and certified inputs |
-| `POST /api/curve-shock-defaults/record-first` | Review or record first defaults in trading ticks for curves with none, all or none (D504) |
+| `POST /api/curve-shock-defaults/record-first` | Review or record first defaults in trading ticks for curves with none, all or none (D506) |
 
 Each `scenarioTargets` entry of the portfolio catalog states `shockDefault`:
 `status`, `size`, `reason` and `sources`, each source being a curve with the
@@ -267,7 +267,7 @@ for the price units of the other targets. A request still states every size, so
 a retained run carries what it ran with.
 
 An existing-close valuation policy with `bumpBasis: curve_default` and
-`bumpTicks: null` (D504) sizes each factor by the same resolution at the close's
+`bumpTicks: null` (D506) sizes each factor by the same resolution at the close's
 context. A factor without a single default refuses the job with
 `close_risk_shock_defaults`, naming every such factor; nothing is sized by ticks
 instead. The job pins each resolved size when it is created, and its worker
@@ -275,7 +275,7 @@ resolves them again at the same retained context and refuses sizes that differ.
 Generated pilot closes, interactive risk and risk jobs refuse the basis: a pilot
 close pins no sizes between its preflight and its report.
 
-`POST /api/curve-shock-defaults/record-first` (D504, `SealMarketDefinitions`)
+`POST /api/curve-shock-defaults/record-first` (D506, `SealMarketDefinitions`)
 records in one transaction a first default of the stated trading ticks, from
 each curve's start and with the stated reason, for every stated curve with no
 revision; a curve with revisions keeps them and a custom curve is only named.

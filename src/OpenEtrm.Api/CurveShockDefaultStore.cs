@@ -22,7 +22,7 @@ public sealed record CurveShockDefaultCommand(Guid RequestId,CurveShockOwner Own
 public sealed record CurveShockDefaultRecordRequest(ScheduleContext Context,DateTimeOffset AsOf,CurveShockDefaultCommand Command);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record CurveShockDefaultStatusRequest(Guid RequestId);
-/// <summary>D504: a first default, in trading ticks from each curve's start, for each stated curve that has never stated one.
+/// <summary>D506: a first default, in trading ticks from each curve's start, for each stated curve that has never stated one.
 /// Without <see cref="Record"/> it only says which curves it would record; with it, it records them all or none.</summary>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record CurveShockFirstDefaultsRequest(Guid RequestId,Guid SnapshotId,ImmutableArray<CurveShockOwner> Owners,int Ticks,string Reason,bool Record);
@@ -176,7 +176,7 @@ internal sealed class CurveShockDefaultStore(PreviewDatabase database)
     }
 
     /// <summary>
-    /// D504: records, in one transaction, a first default of <c>Ticks</c> trading ticks from each curve's start for every stated curve
+    /// D506: records, in one transaction, a first default of <c>Ticks</c> trading ticks from each curve's start for every stated curve
     /// with no revision. A curve with revisions keeps its history; a custom curve needs an amount and is only named. The request's
     /// command and outcome are stored: a retry or review under its identity returns that outcome, and any other command is refused.
     /// </summary>

@@ -1,4 +1,4 @@
--- D504: an existing-close risk job sizes each factor's symmetric bump by a number of trading ticks, or by the default shock its
+-- D506: an existing-close risk job sizes each factor's symmetric bump by a number of trading ticks, or by the default shock its
 -- curves give it at the close (D502), stated with no tick count. The managed operation resolves and pins each factor's size; a
 -- factor without one refuses the job before anything is stored. Existing profiles keep their tick policies, and generated pilot
 -- closes, which pin no sizes across their phases, keep trading ticks. A request that records first defaults for the curves a
@@ -92,7 +92,7 @@ BEGIN
 END;$function$
 ;
 
--- A first-defaults request (D504): the actor's command, with its curves as a set, and the outcome it returned. The curves'
+-- A first-defaults request (D506): the actor's command, with its curves as a set, and the outcome it returned. The curves'
 -- defaults are their own revisions, recorded by their own commands in the same transaction.
 CREATE TABLE market_data.curve_shock_first_default_requests(
  catalog_id uuid NOT NULL REFERENCES market_data.catalogs(id),actor_id uuid NOT NULL REFERENCES security.principals(id),

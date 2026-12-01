@@ -326,7 +326,7 @@ Decided by the owner:
   a later read of the books offers. **Review these defaults** asks the server
   which curves the targets are priced from have never stated a default, and
   **Record** then records a first default for each, in the trading ticks and with
-  the reason entered, from each curve's start, all or none (D504); a curve with
+  the reason entered, from each curve's start, all or none (D506); a curve with
   revisions keeps them, and custom curves need an amount and are only named.
   The review shows the ticks each curve would record; changing the ticks or
   reason withdraws it. Running risk does not grant publishing authority: the

@@ -198,7 +198,7 @@ def run_checks(url,query,manifest,dotnet,owned_root,app_environment,psql,environ
     assert held['ppaActualPins'] and held['ppaQuantityPins']
     viewer.call('jobs/pilot-close/results?runId='+held['runId'],expected=403)
     print('PASS close risk: held certificates retain mark sensitivity; known and estimated overdue balances remain separate',flush=True)
-    # D504: a close can size each factor by its curves' default shock instead of trading ticks. Until every held factor's curves
+    # D506: a close can size each factor by its curves' default shock instead of trading ticks. Until every held factor's curves
     # state one, the job is refused before anything is stored; once they do, the job pins and runs with those sizes.
     by_default=deepcopy(held_request);by_default['schedule'].update(requestId=str(uuid4()),name='Synthetic curve-default risk')
     by_default['definition']['valuationPolicy']={**policy,'bumpBasis':'curve_default','bumpTicks':None}
@@ -226,7 +226,7 @@ def run_checks(url,query,manifest,dotnet,owned_root,app_environment,psql,environ
     due(sized);defaulted=work(sized)
     assert len(defaulted['risk'])==1 and Fraction(defaulted['risk'][0]['factor']['bumpSize'])==Fraction('0.02')
     assert fraction(defaulted['risk'][0]['upPnl'])==40*Fraction('0.02') and fraction(defaulted['risk'][0]['delta']['value'])==40
-    print('PASS D504 close risk sized by curve defaults: refused while a factor has none, then pinned and run with each curve default',flush=True)
+    print('PASS D506 close risk sized by curve defaults: refused while a factor has none, then pinned and run with each curve default',flush=True)
 
     from check_close_risk_discount import run_checks as check_discounts
     check_discounts(owner,fixture,query,manifest,body,due,work)

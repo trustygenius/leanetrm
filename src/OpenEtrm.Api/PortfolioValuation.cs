@@ -135,7 +135,7 @@ public sealed class PortfolioValuation(PreviewDatabase database)
         foreach(var (input,step) in declared)if(!steps.TryGetValue(input,out var largest)||largest.CompareTo(step)<0)steps[input]=step;
         return steps;
     }
-    // D504: a factor's symmetric bump is a number of its quote's trading ticks, or, for existing-close risk only, the default
+    // D506: a factor's symmetric bump is a number of its quote's trading ticks, or, for existing-close risk only, the default
     // shock its curves give it at the close (D502), which states no tick count. A consumer whose bumps a request states, or a
     // generated pilot close, which has no pinned sizes across its phases, admits trading ticks only.
     public const string TradingTickBasis="trading_tick",CurveDefaultBasis="curve_default";
@@ -284,7 +284,7 @@ public sealed class PortfolioValuation(PreviewDatabase database)
         ImmutableArray<(PreviewData Data,InputFrame Frame)> supplemental,ImmutableArray<ExcludedPosition> excluded,CancellationToken ct,
         ImmutableArray<ConnectedMarketEvidence>? retainedGraphs=null,CloseBookRiskDefinition? closePolicy=null,PreparationScope? operation=null,RiskTradeSelection? selection=null)
     {
-        // Only an existing-close operation sizes its bumps by curve defaults (D504).
+        // Only an existing-close operation sizes its bumps by curve defaults (D506).
         ValidatePolicy(policy,curveDefaults:closePolicy is not null);ct.ThrowIfCancellationRequested();
         if(policy.FuturesOptions?.Physical is not null)await FuturesOptionPhysicalPermissionAdmission.Capture(connection,database,ct);
         operation?.Require(data,frame,snapshot,context,bookIds,selection);

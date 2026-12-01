@@ -1269,7 +1269,7 @@ def main():
                 watch_scheduler(scheduler_processes[-1],scheduler_log,example,schedulers_stopping)
                 print(f'Started the {example} lifecycle scheduler with demo policies: '+', '.join(f'{a} {m}' for a,m in DEMO_POLICIES[example])+'.',flush=True)
         if args.example=='standard' and not args.check and not args.regional_seed_startup_check:
-            # D504: an explicit synthetic demo policy, as the scheduler's are: each held seeded curve gets a one-tick default from its start.
+            # D506: an explicit synthetic demo policy, as the scheduler's are: each held seeded curve gets a one-tick default from its start.
             from curve_shock_backfill import backfill
             from preview_client import PreviewClient
             reader=PreviewClient(url);reader.bootstrap();reader.call('profile',{'profile':'risk'})

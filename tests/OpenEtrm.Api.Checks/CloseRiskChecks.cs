@@ -16,7 +16,7 @@ internal static class CloseRiskChecks
         if(ppa.GetProperty("ppaPendingActuals").GetString()!="estimate_until_actual_v1")
             throw new Exception("A selected portfolio PPA policy must remain explicit in retained JSON.");
         Console.WriteLine("PASS existing-close policy wire compatibility and explicit portfolio PPA policy retention");
-        // D504: a close sizes each factor by trading ticks or by its curves' default shock, stated with no tick count.
+        // D506: a close sizes each factor by trading ticks or by its curves' default shock, stated with no tick count.
         var byDefault=PilotCloseJobs.QualifiedPolicy with{BumpBasis=PortfolioValuation.CurveDefaultBasis,BumpTicks=null};
         PortfolioValuation.ValidatePolicy(byDefault,curveDefaults:true);
         // Only existing-close risk sizes by curve defaults: a consumer whose bumps a request states, or a generated pilot close, refuses it.
@@ -33,7 +33,7 @@ internal static class CloseRiskChecks
             try{PortfolioValuation.ValidatePolicy(refused,curveDefaults:true);throw new Exception("A bump basis must state exactly its own terms.");}
             catch(MarketDataException error)when(error.Code=="portfolio_policy"){}
         }
-        Console.WriteLine("PASS D504 existing-close policies size bumps by trading ticks or by curve defaults, each stating only its own terms; other consumers state ticks");
+        Console.WriteLine("PASS D506 existing-close policies size bumps by trading ticks or by curve defaults, each stating only its own terms; other consumers state ticks");
         CloseRiskPreflightChecks.Run();
         var fixture=new PpaAcceptanceFixture();var agreement=fixture.Physical(volume:true);
         var market=fixture.Market(fixture.From.AddDays(-1));var inputs=fixture.Prepare(market,[agreement]);

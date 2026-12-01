@@ -1,9 +1,9 @@
 # Local verification and continuous integration
 
-## Close risk sized by curve defaults (D504, local)
+## Close risk sized by curve defaults (D506, local)
 
 Verified on 1 December 2026 on the PR branch after merging master (`1e1546ce`),
-with this change as migration 0455, in a Linux x86-64 container limited to four
+with this change as migration 0455 (now 0457), in a Linux x86-64 container limited to four
 processors, with .NET SDK 10.0.402, Node 22.23.5, stock PostgreSQL 19.0 and
 headless Chrome for Testing 158 (run without its sandbox because the container
 runs as root). Database scenarios use isolated disposable resources and
@@ -11,13 +11,20 @@ synthetic data.
 
 | Check | Result |
 | --- | --- |
-| Stock database schema (`tools/check_reference_schema.py --market --security`) | 173 passed, migrations through 0455 applied |
-| Close risk (`--close-risk-check`) | 119 passed; the D504 check refuses a curve-default job while a factor has no default, then pins each curve's 0.02 default and runs it with that bump |
-| Isolated nested risk and durable workers (`--risk-jobs-check --browser-check`) | 454 printed checks and 177 browser checks passed. The D504 checks preview and record first defaults, return the stored outcome to a retry in any curve order or as a review, refuse other ticks, reasons or curve sets under a used identity, and leave each curve one revision; the browser checks cover the Risk Analyst's note, a review by an account holding both roles, a review withdrawn by an edit, and the reviewed identity that Record sends |
-| `dotnet run --project tests/OpenEtrm.Api.Checks -- --close-risk` | Passed, including the D504 policy wire contract: each basis states only its own terms, and only existing-close jobs admit `curve_default` |
+| Stock database schema (`tools/check_reference_schema.py --market --security`) | 173 passed, migrations through 0455 (now 0457) applied |
+| Close risk (`--close-risk-check`) | 119 passed; the D506 check refuses a curve-default job while a factor has no default, then pins each curve's 0.02 default and runs it with that bump |
+| Isolated nested risk and durable workers (`--risk-jobs-check --browser-check`) | 454 printed checks and 177 browser checks passed. The D506 checks preview and record first defaults, return the stored outcome to a retry in any curve order or as a review, refuse other ticks, reasons or curve sets under a used identity, and leave each curve one revision; the browser checks cover the Risk Analyst's note, a review by an account holding both roles, a review withdrawn by an edit, and the reviewed identity that Record sends |
+| `dotnet run --project tests/OpenEtrm.Api.Checks -- --close-risk` | Passed, including the D506 policy wire contract: each basis states only its own terms, and only existing-close jobs admit `curve_default` |
 | `dotnet run --project tests/OpenEtrm.MarketData.Checks -- --curve-shock-defaults` | Passed |
-| Repository unit checks (`python3 -m unittest discover -s tests`) | 236 passed, including migration identity with 0455 |
-| Frontend build and checks (`npm test --prefix web`) | 2,696 passed, 10 failed. The 10 are the deal-ticket day-quantity browser checks; they fail identically on unmodified master `1e1546ce` in this container and are unrelated to D504 |
+| Repository unit checks (`python3 -m unittest discover -s tests`) | 236 passed, including migration identity with 0455 (now 0457) |
+| Frontend build and checks (`npm test --prefix web`) | 2,696 passed, 10 failed. The 10 are the deal-ticket day-quantity browser checks; they fail identically on unmodified master `1e1546ce` in this container and are unrelated to D506 |
+
+After merging master `d09a7bbd`, which took migrations 0455 and 0456 and
+decisions D504 and D505, this change became migration 0457 and decision D506. On
+that tree the builds, 236 repository unit checks (including migration identity),
+173 stock schema checks with migrations through 0457, the managed `--close-risk`
+checks and 42 risk and access frontend checks were rerun and pass; the preview
+suites above were not rerun locally.
 
 Independent adversarial review covered authorization, temporal, idempotency and
 numerical behavior in two rounds, and a third round reviewed the retry fixes.
@@ -207,6 +214,34 @@ monthly successor whose swing source starts on the 1st of a month inside a
 term in question; the ticket's split section for a chain amendment in the
 browser; and the booking work of a stated first period near its numerical
 limits.
+## Access reviews (D505, local)
+
+Verified on 1 December 2026 in the same container as the access log below, on
+master `1e1546c` with the access log as migration 0455 and access reviews as 0456,
+with synthetic accounts only. The hosted run includes the access log's checks.
+
+| Check | Result |
+| --- | --- |
+| `tools/run_preview.py --hosted-check` | Passed, 138 printed checks with migration 0456, including a review recording exactly the confirmed accounts, access and roles once per request identity, a conflicting reuse of the identity, listing and reading reviews, refusals of a stale or altered member list, a renamed account, malformed notes and requests (control characters, over 500 characters, NUL, a lone surrogate, an out-of-range number, extra or missing fields) and 403 for a member without access administration |
+| Frontend checks (`web/tests/access-review.test.mjs`, `web/tests/admin-view-browser.test.mjs`, `web/tests/access-log.test.mjs`) | 16 passed, including the browser check that a confirmation sends exactly the members read |
+| Repository unit checks (`python3 -m unittest discover -s tests`) | Passed on the rebased branch |
+
+Not run here: the full frontend suite after the final change, the hosted browser
+suite and the full CI groups.
+
+## Access log (D504, local)
+
+Verified on 1 December 2026 in a Linux x86-64 container with .NET SDK 10.0.115
+(the container's available SDK; the repository pins 10.0.402), Node 22 and stock
+PostgreSQL 19.0, with synthetic accounts only.
+
+| Check | Result |
+| --- | --- |
+| `tools/run_preview.py --hosted-check` | Passed, 136 printed checks, run on the earlier master `9c56549` where this migration was numbered 0454, including the access log's refused and accepted password sign-ins and sign-outs in order, 403 for a member without access administration, paging 620 added entries whole across 500-entry pages, recorded period reads, refusals of unknown, POSIX and NUL zones, reversed, overlong and malformed ranges and partial or malformed cursors, a repeated local midnight (America/Havana, 1 November 2026) starting the day at its first occurrence, and a principal's sign-ins kept to its hosted account's workspace |
+| Repository unit checks (`python3 -m unittest discover -s tests`) | 236 passed |
+| Frontend build and checks (`npm test --prefix web`) | 2,693 passed, 11 failed. Ten are the deal-ticket day-quantity browser checks that fail the same way on unmodified master in this container; one could not overwrite a screenshot an earlier run left in `/tmp` under another account |
+
+Not run here: the hosted browser suite and the full CI groups.
 
 ## Curve shock defaults (D502, local)
 

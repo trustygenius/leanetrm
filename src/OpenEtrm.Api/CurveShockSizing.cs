@@ -10,7 +10,7 @@ namespace OpenEtrm.Api;
 
 // D502: the size the curves that publish a shocked coordinate give it by default at a context, or why they give none. The
 // risk catalog offers these sizes to a person, who still states every size a request runs with (D502); a close policy that
-// selects curve defaults sizes its factors by them and refuses when any factor has none (D504).
+// selects curve defaults sizes its factors by them and refuses when any factor has none (D506).
 internal static class CurveShockSizing
 {
     internal sealed record ShockDefaultSource(CurveShockOwner Owner,int? Revision,CurveShockDefault? Default,DateTimeOffset? EffectiveAt,DateTimeOffset? KnownAt);

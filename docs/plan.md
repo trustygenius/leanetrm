@@ -3140,7 +3140,7 @@ Merged (D502): a curve owns the default size of its price shock
 ([risk engine](risk-engine.md#curve-shock-defaults-d502)). Futures and forward curve
 definitions and custom curves are published with one, seeded curves receive one by
 dated revision, the risk catalog states each target's default, and the Risk view's
-presets can run with them. Implemented on the PR branch, not merged (D504):
+presets can run with them. Implemented on the PR branch, not merged (D506):
 existing-close risk jobs can size each factor by its curves' default, refusing a
 job that has a factor without one, and one operation, used by the Risk view and
 `tools/curve_shock_backfill.py`, records first defaults in trading ticks for held
