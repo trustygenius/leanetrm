@@ -12,7 +12,7 @@ public sealed record CurveNodePosition(decimal X,decimal Y);
 public sealed record CustomCurveSaveRequest(Guid RequestId,RecipeDefinition Definition,
     ImmutableDictionary<string,CurveNodePosition> Layout,Guid SnapshotId,Guid? Id=null,int? Version=null,int? Generation=null,string? ExpectedState=null);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-// A custom curve is published with its default price shock (D501), an absolute amount: its computed output has no trading tick.
+// A custom curve is published with its default price shock (D502), an absolute amount: its computed output has no trading tick.
 public sealed record CustomCurvePublishRequest(Guid RequestId,Guid Id,int Version,int Generation,[property:JsonRequired]Guid SnapshotId,
     [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] OpenEtrm.MarketData.Risk.CurveShockDefault? ShockDefault=null);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]

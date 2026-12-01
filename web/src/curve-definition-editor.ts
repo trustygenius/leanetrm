@@ -94,7 +94,7 @@ export function setupCurveDefinitionEditor(api:Api,run:(work:()=>Promise<void>)=
   actions.className='schedule-actions';preview.type='submit';save.type='button';save.id='curve-definition-save';save.className='secondary';
   publish.type='button';publish.id='curve-definition-publish';publish.hidden=true;
   actions.append(preview,save,publish);
-  // D501: a futures or forward version is published with its default price shock; the history of a published one is shown below the form.
+  // D502: a futures or forward version is published with its default price shock; the history of a published one is shown below the form.
   const shock=shockDefaultFields('curve-definition-shock',false),shockNote=el('p'),shockHistory=el('div');
   shockNote.className='field-help';shockNote.id='curve-definition-shock-note';shock.element.append(shockNote);shock.element.hidden=true;shockHistory.id='curve-definition-shock-history';
   form.append(shock.element,actions,status);

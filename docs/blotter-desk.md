@@ -317,7 +317,7 @@ Decided by the owner:
 - **Shock every held contract** selects the catalog's `contract` scenario
   targets for held contracts. With **Shock each target by its curve's default
   shock** selected, a target whose curves state a default at the read's close
-  is shocked by that size (D501). Sizes are entered per price unit (for example
+  is shocked by that size (D502). Sizes are entered per price unit (for example
   USD/MMBtu, USD/MWh) only for the units of the other targets, or for every
   unit when that choice is cleared; there are no built-in sizes. The last sizes
   used are prefilled visibly. **Curve default shocks at this close** lists each

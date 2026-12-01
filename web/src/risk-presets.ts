@@ -50,7 +50,7 @@ export function splitBumps<T>(bumps:T[],limit:number):T[][]{
   return parts;
 }
 
-// D501: the default shock the catalog states for a target from the curves that publish it. Only a configured one has a size.
+// D502: the default shock the catalog states for a target from the curves that publish it. Only a configured one has a size.
 const shockStatuses=new Set(['configured','missing','conflict','invalid']);
 function curveDefault(target:ScenarioTarget):string|null{
   const offered=target.shockDefault;

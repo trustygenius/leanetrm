@@ -1,4 +1,4 @@
--- D501: a curve owns the default size of the price shock risk applies to it. A curve-definition (future or forward) or
+-- D502: a curve owns the default size of the price shock risk applies to it. A curve-definition (future or forward) or
 -- custom-curve version is published with its first default, from the version's start; later revisions are dated facts on
 -- the certified trading publication chain, so a run reads the default known at its cutoff. A seeded curve has no
 -- definition to publish and receives its first default by revision. Nothing is backfilled: an earlier version or seeded

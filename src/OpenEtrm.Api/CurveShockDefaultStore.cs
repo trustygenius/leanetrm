@@ -43,7 +43,7 @@ internal sealed record CurveShockDefaultAdmission(Guid Catalog,Guid Context,Date
     }
 }
 
-/// <summary>D501: reads and records curve-owned default price shocks at an explicit business instant and knowledge cutoff.</summary>
+/// <summary>D502: reads and records curve-owned default price shocks at an explicit business instant and knowledge cutoff.</summary>
 internal sealed class CurveShockDefaultStore(PreviewDatabase database)
 {
     internal static readonly JsonSerializerOptions Json=CurveMarkEditorEndpoints.Json;

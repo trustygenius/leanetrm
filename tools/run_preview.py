@@ -1727,7 +1727,7 @@ def main():
                     # cross-close results. Keep their individual action deadlines;
                     # the combined workload has a fifteen-minute watchdog.
                     if browser_process.wait(timeout=900):raise RuntimeError('Owned risk browser checks failed')
-                # D501: recorded last, so the suites above see the seeded books without curve defaults.
+                # D502: recorded last, so the suites above see the seeded books without curve defaults.
                 from check_curve_shock_defaults import run_checks as check_curve_shock_defaults
                 check_curve_shock_defaults(Client,check,query)
             elif args.interval_series_benchmark:

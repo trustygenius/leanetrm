@@ -3,7 +3,7 @@ using System.Text.Json.Serialization;
 
 namespace OpenEtrm.MarketData.Risk;
 
-// D501: the curve whose coordinate a price shock moves owns that shock's default size. These identities are the
+// D502: the curve whose coordinate a price shock moves owns that shock's default size. These identities are the
 // persisted owners: a seeded curve in its market revision, an exact curve-definition version or an exact custom-curve version.
 [JsonPolymorphic(TypeDiscriminatorPropertyName="kind")]
 [JsonDerivedType(typeof(NativeCurveShockOwner),"native_curve")]

@@ -102,7 +102,7 @@ test('a run stops before its next part once it is no longer the run on screen, o
  assert.deepEqual(started,[],'a run already left starts nothing');
 });
 
-// D501: the catalog states each target's default shock from its curves; a preset uses the configured ones only when asked to.
+// D502: the catalog states each target's default shock from its curves; a preset uses the configured ones only when asked to.
 const offered=(t,status,size=null)=>({...t,shockDefault:{status,size,reason:status==='configured'?null:'Synthetic reason',sources:[]}});
 test('with curve defaults, each target with a configured default is shocked by it and only the other targets\' units ask for a size',()=>{
  const targets=[offered(contracts[0],'configured','0.02'),offered(contracts[1],'missing'),offered(contracts[8],'conflict'),offered(contracts[9],'configured','0.5')];

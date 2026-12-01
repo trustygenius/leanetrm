@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {shockDefaultText,shockDefaultValue} from '../dist/shock-defaults.js';
 
-// D501: the fields state a default by its basis and that basis's own field; the backend checks its range.
+// D502: the fields state a default by its basis and that basis's own field; the backend checks its range.
 test('a default is stated by its basis and only that basis\'s field',()=>{
  assert.deepEqual(shockDefaultValue('absolute',' 0.05 ','7',false),{basis:'absolute',amount:'0.05',ticks:null});
  assert.deepEqual(shockDefaultValue('trading_ticks','0.05',' 3 ',false),{basis:'trading_ticks',amount:null,ticks:3});

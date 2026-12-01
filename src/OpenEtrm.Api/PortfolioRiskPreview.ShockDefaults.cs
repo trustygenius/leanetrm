@@ -7,7 +7,7 @@ using OpenEtrm.MarketData.Risk;
 
 namespace OpenEtrm.Api;
 
-// D501: each catalog target states the default size its curves give it at the catalog's close, or why it has none. A
+// D502: each catalog target states the default size its curves give it at the catalog's close, or why it has none. A
 // request still carries every size explicitly; the catalog only offers what the person may run with.
 public sealed partial class PortfolioRiskPreview
 {

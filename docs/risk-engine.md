@@ -220,7 +220,7 @@ coordinate bump size and `absolute_curve_coordinate_symmetric_v1` convention
 explicitly; these govern their up/down evaluations and are not rescaled by
 `bumpTicks`.
 
-### Curve shock defaults (D501)
+### Curve shock defaults (D502)
 
 A curve owns the default size of the price shock applied to it: an exact
 positive amount in its price unit, or 1 to 1000 trading ticks of the shocked
@@ -229,8 +229,8 @@ version, or a seeded curve in its market revision; a seeded curve materialized
 from a definition is owned by that definition version. A custom curve's output
 has no trading tick, so its default is an absolute amount. Futures and forward
 curve definitions and custom curves are published with their first default
-([curve definitions](curve-definitions.md#default-price-shock-d501),
-[custom curves](custom-curves.md#default-price-shock-d501)); a seeded curve
+([curve definitions](curve-definitions.md#default-price-shock-d502),
+[custom curves](custom-curves.md#default-price-shock-d502)); a seeded curve
 receives one by revision. Interest-rate curves take none.
 
 Revisions are dated facts on the certified trading publication chain, recorded

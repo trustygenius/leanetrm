@@ -1,4 +1,4 @@
-"""D501 curve-owned default price shocks: recorded revisions and the risk catalog's offered sizes, in an owned synthetic preview."""
+"""D502 curve-owned default price shocks: recorded revisions and the risk catalog's offered sizes, in an owned synthetic preview."""
 from datetime import datetime, timedelta
 from decimal import Decimal
 from uuid import uuid4

@@ -1,7 +1,7 @@
 import {cloneRead} from './read-references.js';
 /** Presentation transport only. Targets, units and containment policies are
  * offered by the backend; membership resolution and shock arithmetic stay there. */
-// D501: the default shock a target's curves give it, as the catalog states it; only a configured one carries a size.
+// D502: the default shock a target's curves give it, as the catalog states it; only a configured one carries a size.
 export type ShockDefaultOffer={status:'configured'|'missing'|'conflict'|'invalid';size:string|null;reason:string|null;sources:unknown[]};
 export type ScenarioTarget={id:string;label:string;coordinate:string;kind:string;unit:string;priceUnit:unknown;factor:{coordinate:string;target:Record<string,unknown>};
   shockDefault?:ShockDefaultOffer};

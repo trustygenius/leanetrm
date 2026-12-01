@@ -187,7 +187,7 @@ and curve-version foreign keys and require current read access to both.
 Historical views cannot author or publish, and current authority is rechecked
 for source definitions and schedule/calendar references.
 
-## Default price shock (D501)
+## Default price shock (D502)
 
 A custom curve version is published with its default price shock:
 `shockDefault` on `POST /api/custom-curves/publish`, an exact positive absolute
@@ -199,7 +199,7 @@ command and states the default too. **Details** shows the field on a draft,
 pre-filled from the previous published version's default in force at the selected
 close for the person to review, or empty; a published version shows its revisions
 and records the next one with publishing authority. The
-[risk engine](risk-engine.md#curve-shock-defaults-d501) describes revisions and
+[risk engine](risk-engine.md#curve-shock-defaults-d502) describes revisions and
 the risk catalog's use of defaults.
 
 The As of control is a market-close calendar. Available days are qualified by the

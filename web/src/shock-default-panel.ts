@@ -1,4 +1,4 @@
-// D501: a curve's default price shock, as the curve editors and the risk report show and change it. The backend validates,
+// D502: a curve's default price shock, as the curve editors and the risk report show and change it. The backend validates,
 // resolves the default in force at a close and its knowledge cutoff, and records revisions; this module only collects and shows.
 import {emptyGridLayout,renderDataGrid} from './data-grid.js';
 import {displayInstant,publicText} from './market-view.js';

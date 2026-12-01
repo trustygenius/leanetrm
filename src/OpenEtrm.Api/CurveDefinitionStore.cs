@@ -16,7 +16,7 @@ public sealed record CurveMappingEdit(Guid Id,int Version,int Generation,string 
 public sealed record CurveDefinitionSaveRequest(Guid RequestId,CurveDefinitionDraft Definition,Guid? SnapshotId,CurveMappingEdit? Mapping=null,
     Guid? Id=null,int? Version=null,int? Generation=null,string? ExpectedState=null);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-// A futures or forward curve is published with its default price shock (D501); an interest-rate curve states none.
+// A futures or forward curve is published with its default price shock (D502); an interest-rate curve states none.
 public sealed record CurveDefinitionPublishRequest(Guid RequestId,Guid Id,int Version,int Generation,
     [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] OpenEtrm.MarketData.Risk.CurveShockDefault? ShockDefault=null);
 public sealed record CurveDefinitionCommandReceipt(Guid RequestId,Guid Id,int Version,int Generation,string State);
@@ -151,7 +151,7 @@ SELECT v.definition_id,v.version,v.generation,v.state,d.code,v.name,v.kind,v.map
         await Record(connection,body.RequestId,"publish",payload,receipt,"SealMarketDefinitions",ct);return receipt;
     }
 
-    // D501: the default a contract curve is published with, stated explicitly; an interest-rate curve has no price shock.
+    // D502: the default a contract curve is published with, stated explicitly; an interest-rate curve has no price shock.
     static OpenEtrm.MarketData.Risk.CurveShockDefault? ShockDefault(string? kind,OpenEtrm.MarketData.Risk.CurveShockDefault? stated)=>kind switch
     {
         "interest_rate"=>stated is null?null:throw Invalid("An interest-rate curve takes no default price shock."),

@@ -208,7 +208,7 @@ def run_checks(url, query=None, manifest=None, pg_log=None, *, check_budget=Fals
              'shockDefault':{'basis':'absolute','amount':'0.01','ticks':None}}
     client.call('custom-curves/publish',publish,expected=403)
     client.call('profile',{'profile':'approver'})
-    # D501: a custom curve is published with its default price shock, an absolute amount: its output has no trading tick.
+    # D502: a custom curve is published with its default price shock, an absolute amount: its output has no trading tick.
     unstated={k:v for k,v in publish.items() if k!='shockDefault'}
     assert client.call('custom-curves/publish',{**unstated,'requestId':str(uuid4())},expected=422)['code']=='curve_shock_default_required'
     assert client.call('custom-curves/publish',{**publish,'requestId':str(uuid4()),'shockDefault':{'basis':'trading_ticks','amount':None,'ticks':2}},

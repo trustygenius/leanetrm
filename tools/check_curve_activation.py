@@ -92,7 +92,7 @@ def run_checks(url, manifest, query):
     client.call('profile', {'profile': 'approver'})
     publisher = query(f"SET SESSION AUTHORIZATION preview_authenticator;SELECT security.issue_context('https://preview.invalid','approver','human_interactive','{manifest['tenantId']}','{manifest['workspaceId']}',NULL,'preview_runtime',120);")
     query(f"SET SESSION AUTHORIZATION preview_runtime;BEGIN;SELECT security.use_context('{publisher}');SELECT security.publish_custom_curve('{catalog}','{other_curve}',1,1);"
-          # D501: a version is published with its first default in the same transaction, as the publish operation records it.
+          # D502: a version is published with its first default in the same transaction, as the publish operation records it.
           f"SELECT security.publish_curve_shock_default('{catalog}',jsonb_build_object('kind','custom_curve','catalogId','{catalog}','curveId','{other_curve}','version',1),"
           "'{\"basis\":\"absolute\",\"amount\":\"0.01\",\"ticks\":null}'::jsonb,gen_random_uuid());COMMIT;")
     client.call('custom-curves/activation', {**request, 'requestId': str(uuid4()), 'curveId': other_curve})

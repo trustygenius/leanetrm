@@ -2,7 +2,7 @@ using System.Collections.Immutable;
 using OpenEtrm.MarketData;
 using OpenEtrm.MarketData.Risk;
 
-// D501: a curve's default price shock is an exact amount in its price unit or whole trading ticks. The sources of one
+// D502: a curve's default price shock is an exact amount in its price unit or whole trading ticks. The sources of one
 // shocked coordinate must agree on the size; a missing, conflicting or unresolvable default is reported, never replaced.
 internal static class CurveShockDefaultChecks
 {

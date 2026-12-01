@@ -167,7 +167,7 @@ mapping draft changed in Settings after the curve was saved makes the curve's
 pinned generation stale. A newer published mapping version is offered, never
 adopted silently. Rendered curves offer no way to change a definition.
 
-## Default price shock (D501)
+## Default price shock (D502)
 
 A futures or forward version is published with its default price shock:
 `shockDefault` on `POST /api/curve-definitions/publish`, an exact positive
@@ -177,7 +177,7 @@ and a deferred database constraint refuses any publication that records none.
 An interest-rate version takes none (`curve_definition`). The default is the
 version's first revision, from the version's start; publishing the version again
 with the same default returns the existing outcome. Another default, or any
-default for a version published before D501, is refused with
+default for a version published before D502, is refused with
 `curve_shock_default_publication`: record a revision instead.
 
 The editor shows **Default price shock** on a draft. A draft that follows a
@@ -185,8 +185,8 @@ published version is pre-filled with that version's default in force at the
 selected close, with a note to review it; a new curve, or one whose previous
 version has none, starts empty. A published version shows its default's
 revisions and, with `SealMarketDefinitions` in a working view, records the next
-one with an effective instant and a reason. Versions published before D501 have
-no default until one is recorded. The [risk engine](risk-engine.md#curve-shock-defaults-d501)
+one with an effective instant and a reason. Versions published before D502 have
+no default until one is recorded. The [risk engine](risk-engine.md#curve-shock-defaults-d502)
 describes revisions, reads and the risk catalog's use of defaults.
 
 ## Implemented increment
@@ -224,8 +224,8 @@ describes revisions, reads and the risk catalog's use of defaults.
 - D362: `POST /api/curve-definitions/admit-contracts`; migration
   `0217_admitted_contract_curves.sql` pins a curve's definition version, adds the
   request ledger, checks context-relative date lists and checks admitted terms at sealing.
-- D501: `shockDefault` on publish for futures and forward versions; migration
-  `0451_curve_shock_defaults.sql` adds default revisions, their commands and the
+- D502: `shockDefault` on publish for futures and forward versions; migration
+  `0453_curve_shock_defaults.sql` adds default revisions, their commands and the
   publication constraint.
 
 ## Remaining work

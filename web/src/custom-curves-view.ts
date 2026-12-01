@@ -141,7 +141,7 @@ export function setupCustomCurves(host:HTMLElement,o:Options){
   if(!current(started))return;
   openDefinition(prepared.definition,{},selected,'graph');dirty=true;blend.clean();templateHelp.textContent=compositionDescription(prepared);renderStatus();combine.open=false;built=true;
  }).then(()=>{if(built){built=false;document.getElementById('custom-curves-dock-graph')?.focus({preventScroll:true});}}),()=>{generation++;templateHelp.textContent='';markPreviewOutOfDate();renderStatus();});
- // D501: a draft states the default price shock it is published with, an absolute amount: its output has no trading tick. A published
+ // D502: a draft states the default price shock it is published with, an absolute amount: its output has no trading tick. A published
  // version shows its default's revisions.
  const shock=shockDefaultFields('custom-curves-shock',true),shockNote=el('p'),shockHistory=el('div');
  shockNote.className='field-help';shockNote.id='custom-curves-shock-note';shock.element.append(shockNote);shock.element.hidden=true;shockHistory.id='custom-curves-shock-history';

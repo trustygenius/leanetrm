@@ -172,13 +172,13 @@ def run_checks(url, query, manifest):
     assert save(stale_inline, expected=409)['code'] == 'contract_date_conflict'
     current = save(edit(widened, 'draft', definition={**rates, 'contracts': {**rates['contracts'], 'count': 3}},
                         mapping={**mapping_edit, 'version': 2, 'generation': settings['generation'], 'expectedState': 'draft'}))
-    # D501: an interest-rate curve takes no price shock default.
+    # D502: an interest-rate curve takes no price shock default.
     assert publish(current, shock={'basis': 'absolute', 'amount': '0.01', 'ticks': None}, expected=422)['code'] == 'curve_definition'
     final = publish(current)
     assert final['state'] == 'published' and mapping_state(2) == 'published', 'Publishing the curve must publish its mapping draft first'
     assert [m['label'] for m in preview({**rates, 'contracts': {**rates['contracts'], 'mappingVersion': 2, 'count': 3}})['maturities']] == ['1D', '3M', '6M']
 
-    # D501: a contract curve is published only with its default price shock.
+    # D502: a contract curve is published only with its default price shock.
     # A contract curve round-trips too; another curve pinned to an earlier mapping version is unchanged.
     gas = save({'requestId': str(uuid4()), 'definition': future})
     assert publish(gas, expected=422)['code'] == 'curve_shock_default_required'
@@ -192,7 +192,7 @@ def run_checks(url, query, manifest):
     assert query(f"""SELECT json_build_array(revision,basis,ticks,effective_at IS NULL,reason)::text FROM market_data.curve_shock_defaults
         WHERE(catalog_id,owner_kind,definition_id,definition_version)=('{cat}','defined_curve','{gas['id']}',1);""") == \
         '[1, "trading_ticks", 2, true, "Published with the curve version."]', 'A contract curve version must be published with its first default'
-    print('PASS D501 contract curves are published with their default price shock from the version start; rate curves take none')
+    print('PASS D502 contract curves are published with their default price shock from the version start; rate curves take none')
     assert next(d for d in listed() if d['id'] == saved['id'] and d['version'] == 1)['definition']['contracts']['mappingVersion'] == 1
     # A knowledge view captured before these publications cannot see them.
     assert not any(d['id'] in (saved['id'], gas['id']) for d in historical.call('curve-definitions')['definitions'])

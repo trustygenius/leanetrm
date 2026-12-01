@@ -54,7 +54,7 @@ type Part={request?:Request;report?:RiskReport;job?:Job;failure?:string;recovery
 type Choice=Preset|'custom'|'scenarios'|'derivatives';
 /**
  * What a run was set up as: its report, its shock size for each price unit entered, how many targets its curves' default shocks sized
- * (D501), and the held prices or curves the preset did not shock, as no whole target covers them. A custom scenario's sizes are its factors' own.
+ * (D502), and the held prices or curves the preset did not shock, as no whole target covers them. A custom scenario's sizes are its factors' own.
  */
 type RunSetup={report:Choice;label:string;sizes:Record<string,string>;defaulted:number;withoutTarget:string[]};
 /**
@@ -237,7 +237,7 @@ export function setupRisk(options:{api:Api;act:(work:()=>Promise<void>)=>Promise
     if(presetShown)drawPreset(choice);else get('risk-sizes').replaceChildren();
   }
   const useDefaults=()=>get<HTMLInputElement>('risk-use-defaults').checked;
-  // D501: which of a preset's targets their curves' default shocks size, and which take the size entered for their price unit.
+  // D502: which of a preset's targets their curves' default shocks size, and which take the size entered for their price unit.
   function sizing(targets:ScenarioTarget[]):ReturnType<typeof presetSizing>|{error:string}{
     try{return presetSizing(targets,useDefaults());}catch(error){return {error:failure(error,'The risk catalog is inconsistent. Reload it.')};}
   }
@@ -262,7 +262,7 @@ export function setupRisk(options:{api:Api;act:(work:()=>Promise<void>)=>Promise
       field.append(label,input,note);return field;
     }));
   }
-  /** Each target of the preset and the default shock its curves give it at this close, or why it has none (D501). */
+  /** Each target of the preset and the default shock its curves give it at this close, or why it has none (D502). */
   function drawDefaults(targets:ScenarioTarget[]){
     const host=get('risk-defaults');host.hidden=!targets.length;
     const rows=targets.map(target=>{

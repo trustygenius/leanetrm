@@ -15,7 +15,7 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
   // A person's own typing, which the setup holds as an edit, unlike a value a script sets.
   const typeInto=async(selector,text)=>{await evaluate(`(()=>{const n=document.querySelector(${JSON.stringify(selector)});n.focus();n.select();})()`);await command('Input.insertText',{text});};
   const catalog="window.__riskReads.findLast(r=>r.path==='/api/portfolio/risk/catalog').data";
-  // D501: a preset shocks a target by its curves' configured default, and any other by the size entered for its unit.
+  // D502: a preset shocks a target by its curves' configured default, and any other by the size entered for its unit.
   const sizeOf="t=>t.shockDefault.status==='configured'?t.shockDefault.size:'0.05'";
   const panelRisk="(()=>{const panel=document.querySelector('#position-details');return !panel.hidden&&panel.dataset.mode==='risk'&&document.querySelector('#position-details-view').contains(document.querySelector('#risk-report'))&&!document.querySelector('#risk-report').hidden;})()";
   // The risk status the summary strip states (blotter-workbench.md, Layout): its first item's value.

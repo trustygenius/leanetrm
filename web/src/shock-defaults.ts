@@ -1,4 +1,4 @@
-// D501: a curve's default price shock as the browser states and reads it. Ranges and resolution are the backend's.
+// D502: a curve's default price shock as the browser states and reads it. Ranges and resolution are the backend's.
 export type ShockDefault={basis:'absolute'|'trading_ticks';amount:string|null;ticks:number|null};
 export type ShockOwner={kind:'native_curve'|'defined_curve'|'custom_curve'}&Record<string,unknown>;
 const plural=(count:number,word:string)=>`${count} ${word}${count===1?'':'s'}`;
