@@ -1,39 +1,62 @@
 # Local verification and continuous integration
 
-## Malformed swing source days on a running amendment (D503 fix, local)
+## Malformed swing source days on a running amendment (D503 and D508 fix, local)
 
-Run on 2 December 2026 on the PR branch, based on master `90ba1f78`, with this
-change as migration 0459. The environment was a Linux x86-64 container limited
-to four processors, with .NET SDK 10.0.402, stock PostgreSQL 19.0, Node 22.23.5
-and headless Chrome for Testing 158. All data is synthetic. These are local
-results, not production activation.
+Run on 2 December 2026 in a Linux x86-64 container limited to four processors,
+with .NET SDK 10.0.402, stock PostgreSQL 19.0, Node 22.23.5 and headless Chrome
+for Testing 158. All data is synthetic. These are local results, not
+production activation.
 
-Before 0459, the split of a cut swing period cast the swing source's days to
-dates before the composition validated them. A native preview of an amendment
-from 16 January of a coupled January got a 500, with or without stated shares,
-when the source's `deliveryTo` was `2021-02-31` or `soon` or its `deliveryFrom`
-was `2021-01-xx`. A `deliveryTo` of `infinity` was refused as
+Before this fix, the split of a cut swing period cast the swing source's days
+to dates before the composition validated them. A native preview of an
+amendment from 16 January of a coupled January got a 500, with or without
+stated shares, when the source's `deliveryTo` was `2021-02-31` or `soon` or its
+`deliveryFrom` was `2021-01-xx`. A `deliveryTo` of `infinity` was refused as
 `gas_amendment_swing_split` on `keptSwingPeriod`. A new trade with the same
-terms is refused with `calendar_definition`. The new check in
-`tools/check_gas_rights_amendment.py` failed against master with the 500. With
-0459, all four days refuse with the new trade's code and field, with and
-without stated shares. The ticket routes (`tickets/amend-split`,
-`tickets/amend-preview`, `tickets/amend`) already refused these days with
-`calendar_definition` before the split, and native booking does not amend.
-Neither is changed. Shared budgets (D507) are not on master and were not
-exercised.
+terms is refused with `calendar_definition`. The ticket routes
+(`tickets/amend-split`, `tickets/amend-preview`, `tickets/amend`) already
+refused these days with `calendar_definition` before the split, and native
+booking does not amend. Neither is changed.
+
+First round, on master `90ba1f78` with this change as migration 0459, before
+the shared swing budget merged:
 
 | Check | Result |
 | --- | --- |
-| `tools/run_preview.py --check --gas-swing-check --browser-check` | Passed, 215 printed checks and 31 browser checks; without 0459 the new check failed with a 500 |
+| `tools/run_preview.py --check --gas-swing-check --browser-check` | Passed, 215 printed checks and 31 browser checks; without the migration the new check failed with a 500 |
 | `tools/run_preview.py --check --gas-amendments-check --browser-check` | Passed, 126 printed checks, 5 gas amendment and 20 physical gas browser checks |
 | Repository unit checks (`python3 -m unittest discover -s tests`) | 236 passed |
 
-An independent adversarial review found no remaining path that raises on a
-malformed day and no change for well-formed days. It noted that a direct SQL
-call to the writer still casts the days itself, which the API cannot reach.
-Its wording note on the gas contract was applied. The full `check_all.py` gas
-group, the frontend and the managed groups were not run.
+The shared swing budget (D508) then merged as 0459, and this change became
+0460. On that tree, with the first round's migration renumbered, an amendment
+that cut the coupled January and chose no budget was refused as
+`gas_amendment_swing_budget` on `swingBudget` for each malformed day. With a
+shared budget, a `deliveryFrom` of `today` was refused as
+`gas_amendment_swing_shared` on `physicalSides`, because the restatement check
+admitted any day `pg_input_is_valid` reads. 0460 now leaves such days to the
+composition in the budget and restatement checks too. The check covers five
+days (`2021-02-31`, `soon` and `infinity` as `deliveryTo`; `2021-01-xx` and
+`today` as `deliveryFrom`), each with no budget, stated shares and a shared
+budget. Every case is refused as the new trade is.
+
+| Check | Result |
+| --- | --- |
+| `tools/run_preview.py --check --gas-swing-check --browser-check` | 186 printed API checks passed, including the malformed-day and D508 checks. The browser run timed out after 30 s on its first persona switch, before reaching any swing screen |
+| Repository unit checks | 236 passed |
+
+Two independent adversarial reviews, one per round, found no remaining path
+that raises on a malformed day and no change for well-formed days. Not
+changed here, and left as follow-up:
+
+- With a shared budget, the restatement check's refusals for a non-object term
+  or an exercise right still come before its malformed-input guard.
+- Its quantity guard admits `NaN` and `Infinity`, which the composition
+  refuses with `numeric_format`.
+- A direct SQL call to the writer still casts the days itself, which the API
+  cannot reach.
+
+The full `check_all.py` gas group, the frontend and the managed groups were not
+run locally.
 
 ## Shared swing budgets across a running amendment (D508)
 
