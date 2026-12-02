@@ -2,6 +2,7 @@
 // shock what the books hold is the backend's to say, in the catalog's held targets; the browser takes those targets by their id,
 // never matching curves or contracts itself, and pairs each with the size the person entered for its price unit.
 import {scenarioShift,type ScenarioShift,type ScenarioTarget} from './risk-scenarios.js';
+import type {ShockOwner} from './shock-defaults.js';
 
 export type Preset='held'|'parallel';
 export type PresetCatalog={scenarioTargets:ScenarioTarget[];heldContractTargets:string[];heldCurveTargets:string[]};
@@ -50,14 +51,50 @@ export function splitBumps<T>(bumps:T[],limit:number):T[][]{
   return parts;
 }
 
-/** The bumps of a preset: each target shocked by the size entered for its price unit, which every unit needs. */
-export function presetRequest(targets:ScenarioTarget[],sizes:Record<string,string>,convention:string):ScenarioShift[]{
-  const entered=new Map(sizesByUnit(targets).map(unit=>{
+// D502: the default shock the catalog states for a target from the curves that publish it. Only a configured one has a size.
+const shockStatuses=new Set(['configured','missing','conflict','invalid']);
+function curveDefault(target:ScenarioTarget):string|null{
+  const offered=target.shockDefault;
+  if(!offered||!shockStatuses.has(offered.status)||(offered.status==='configured')!==(typeof offered.size==='string'&&offered.size!==''))throw Error(inconsistent);
+  return offered.status==='configured'?offered.size:null;
+}
+
+/**
+ * Which of a preset's targets are shocked by their curves' default sizes, when the person runs with them, and which take the size
+ * entered for their price unit: a target whose curves have no default, or defaults that do not agree, always takes an entered size.
+ */
+export function presetSizing(targets:ScenarioTarget[],useDefaults:boolean):{defaulted:ScenarioTarget[];entered:ScenarioTarget[]}{
+  if(!useDefaults)return {defaulted:[],entered:targets};
+  const defaulted=targets.filter(target=>curveDefault(target)!==null);
+  return {defaulted,entered:targets.filter(target=>!defaulted.includes(target))};
+}
+
+/**
+ * The curves the catalog states with no default among the targets' sources, each once in the order first named: those a number of
+ * trading ticks can size, and custom curves, whose computed output has no tick and needs an amount stated for it (D502).
+ */
+export function ownersWithoutDefault(targets:ScenarioTarget[]):{ticked:ShockOwner[];custom:ShockOwner[]}{
+  const seen=new Set<string>(),ticked:ShockOwner[]=[],custom:ShockOwner[]=[];
+  for(const target of targets){
+    curveDefault(target);
+    for(const source of target.shockDefault!.sources as {owner:ShockOwner;default:unknown}[]){
+      const key=JSON.stringify(source.owner);
+      if(source.default!==null||seen.has(key))continue;
+      seen.add(key);(source.owner.kind==='custom_curve'?custom:ticked).push(source.owner);
+    }
+  }
+  return {ticked,custom};
+}
+
+/** The bumps of a preset: each target shocked by its curves' default or by the size entered for its price unit, which those units need. */
+export function presetRequest(targets:ScenarioTarget[],sizes:Record<string,string>,convention:string,useDefaults:boolean):ScenarioShift[]{
+  const sizing=presetSizing(targets,useDefaults);
+  const entered=new Map(sizesByUnit(sizing.entered).map(unit=>{
     const size=Object.hasOwn(sizes,unit)?sizes[unit].trim():'';
     if(!size)throw Error(`Enter a shock size for ${unit}.`);
     return [unit,size] as const;
   }));
-  return targets.map(target=>scenarioShift(target,entered.get(target.unit)!,convention));
+  return targets.map(target=>scenarioShift(target,sizing.defaulted.includes(target)?curveDefault(target)!:entered.get(target.unit)!,convention));
 }
 
 /**

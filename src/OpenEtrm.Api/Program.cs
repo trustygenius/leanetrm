@@ -88,6 +88,9 @@ const string malformed="The request is incomplete or malformed.";
 (int Status,string Code,string Message) Failure(Exception e,PathString apiPath,HttpContext context)=>e switch
 {
     MarketDataException m when m.Code=="desk_profile_changed"=>(409,m.Code,m.Message),
+    PostgresException p when p.MessageText.StartsWith("netting_",StringComparison.Ordinal) =>
+        (p.SqlState=="42501"?403:p.MessageText.Contains("conflict",StringComparison.Ordinal)||p.MessageText=="netting_stale_preview"?409:422,p.MessageText,
+        p.MessageText switch { "netting_allocation"=>"Allocations must match eligible gross balances and the exact observed net amount.", "netting_backdated_unsupported"=>"Choose an effective time no earlier than the latest affected settlement activity.", "netting_group_reversal_required"=>"Reverse this payment from Cross-trade netting so all applications remain consistent.", _=>"Refresh the agreement and trade balances, then review the explicit settlement terms again." }),
     PostgresException p when p.SqlState=="42501" && p.MessageText.StartsWith("commission_",StringComparison.Ordinal)=>(403,p.MessageText,"Your current authority does not allow this commission operation."),
     PostgresException p when p.SqlState=="P0001" && p.MessageText.StartsWith("commission_",StringComparison.Ordinal)
         =>(p.MessageText is "commission_stale" or "commission_request_conflict"?409:422,p.MessageText,CommissionSchedule.Error(p.MessageText)),
@@ -114,7 +117,10 @@ const string malformed="The request is incomplete or malformed.";
     PostgresException p when p.MessageText=="exercise_election_conflict" => (409,p.MessageText,"Reload the trade and its current election revisions."),
     PostgresException p when p.MessageText=="exercise_election_denied" => (403,"access_denied","This account cannot access the selected trade and exercise facts."),
     PostgresException p when p.MessageText=="exercise_election" => (422,p.MessageText,"Select a retained physical group, its outcome or withdrawal, evidence and an effective UTC instant by exercise."),
-    MarketDataException m when m.Code=="curve_mark_request_conflict" => (409,m.Code,m.Message),
+    PostgresException p when p.MessageText.StartsWith("curve_shock_default",StringComparison.Ordinal)||p.MessageText=="curve_shock_owner"
+        =>(p.SqlState=="42501"?403:p.MessageText is "curve_shock_default_stale" or "curve_shock_default_request_conflict" or "curve_shock_default_publication"?409:422,
+            p.MessageText,CurveShockDefaultStore.Refusal(p.MessageText)),
+    MarketDataException m when m.Code is "curve_mark_request_conflict" or "curve_shock_default_request_conflict" => (409,m.Code,m.Message),
     MarketDataException m when m.Code=="curve_mark_receipt" => (503,m.Code,m.Message),
     PostgresException p when p.MessageText.StartsWith("curve_mark_",StringComparison.Ordinal)
         =>(p.SqlState=="42501"?403:p.MessageText is "curve_mark_stale" or "curve_mark_request_conflict"?409:422,
@@ -224,6 +230,8 @@ const string malformed="The request is incomplete or malformed.";
     PostgresException p when p.MessageText.StartsWith("delivery_workbench_",StringComparison.Ordinal)||p.MessageText.StartsWith("delivery_nomination_batch_",StringComparison.Ordinal)
         =>(p.SqlState=="42501"?403:p.MessageText.Contains("conflict",StringComparison.Ordinal)||p.MessageText.Contains("stale",StringComparison.Ordinal)?409:422,
             p.MessageText,"Review the exact delivery sources, allocation plan, native targets and current authority before recording the operation."),
+    // JSON the API reads but jsonb cannot hold, such as a lone surrogate escape or an out-of-range number (D505).
+    PostgresException p when apiPath.StartsWithSegments("/api/admin/reviews/record")&&p.SqlState is "22P02" or "22003" or "22P05" => (422,"access_review_input",AccessLog.Refusal("access_review_input")),
     PostgresException p when apiPath.StartsWithSegments("/api/delivery/workbench")&&p.SqlState is "23503" or "23514" or "22P02" or "22003" or "22001" or "22008"
         =>(422,"delivery_workbench_input","Supply compatible exact delivery sources, target occurrences, quantities and evidence."),
     PostgresException p when apiPath.StartsWithSegments("/api/delivery/workbench")&&p.SqlState=="23505"
@@ -396,6 +404,10 @@ const string malformed="The request is incomplete or malformed.";
         => (422,p.MessageText,ModelCatalog.Refusal(p.MessageText)),
     PostgresException p when p.SqlState=="P0001" && p.MessageText=="agent_runtime_unavailable" => (503,p.MessageText,ModelCatalog.Refusal(p.MessageText)),
     PostgresException p when p.SqlState=="P0001" && p.MessageText is "report_zone_invalid" or "report_range_invalid" => (422,p.MessageText,UsageReports.Refusal(p.MessageText)),
+    PostgresException p when p.SqlState=="P0001" && p.MessageText is "access_log_zone" or "access_log_range" or "access_log_cursor" => (422,p.MessageText,AccessLog.Refusal(p.MessageText)),
+    PostgresException p when p.SqlState=="P0001" && p.MessageText is "access_review_input" => (422,p.MessageText,AccessLog.Refusal(p.MessageText)),
+    PostgresException p when p.SqlState=="P0001" && p.MessageText is "access_review_stale" or "access_review_conflict" => (409,p.MessageText,AccessLog.Refusal(p.MessageText)),
+    PostgresException p when p.SqlState=="P0001" && p.MessageText is "access_review_not_found" => (404,p.MessageText,AccessLog.Refusal(p.MessageText)),
     PostgresException p when p.SqlState=="P0001" && p.MessageText=="amount_format_conflict" => (409,"amount_format_conflict","This deal display changed. Reload its precision controls before saving."),
     PostgresException p when p.SqlState=="P0001" && p.MessageText is "amount_format" or "futures_lot" => (422,p.MessageText,"Supply exact supported contract lot terms or deal display precision."),
     PostgresException p when p.SqlState=="P0001" && p.MessageText is "interval_series_conflict" or "interval_series_revision_conflict" => (409,p.MessageText,IntervalSeriesStore.Refusal(p.MessageText)),
@@ -725,6 +737,7 @@ InputFrame Frame(PreviewSession session,Guid id)
 LifecycleEndpoints.Map(api,database,Locked,Profile,Frame);
 PointTraderMarkEndpoints.Map(api,database,Locked,Profile);
 CurveMarkEditorEndpoints.Map(api,database,Locked,Profile);
+CurveShockDefaultStore.Map(api,database,Locked,Profile,Frame);
 async Task<SessionFramePlan> DiscoverFrames(NpgsqlConnection connection,PreviewSession session,CancellationToken ct,bool reuseRecordedInputs=false)
 {
     if(session.Live is not null)return new([],session.FrameCatalog);
@@ -1465,7 +1478,8 @@ api.MapPost("/curve-definitions/preview",(HttpContext c,CurveDefinitionPreviewRe
 api.MapGet("/curve-definitions",(Func<HttpContext,Task<IResult>>)(c=>Locked(c,session=>database.WithIdentity(Profile(session),"ReadMarketData",async(connection,ct)=>
 {
     if(session.MarketContext is {} selected)await MarketContextStore.Bind(connection,database.Manifest.CatalogId,selected,ct);
-    return Results.Ok(new{definitions=await curveDefinitionStore.Read(connection,ct),canEdit=await PreviewDatabase.HasPermission(connection,"WriteMarketDefinitions",ct),
+    // The catalog names a version's exact owner of its default price shock (D502).
+    return Results.Ok(new{catalogId=database.Manifest.CatalogId,definitions=await curveDefinitionStore.Read(connection,ct),canEdit=await PreviewDatabase.HasPermission(connection,"WriteMarketDefinitions",ct),
         canPublish=await PreviewDatabase.HasPermission(connection,"SealMarketDefinitions",ct)});
 },c.RequestAborted))));
 api.MapPost("/curve-definitions/save",(HttpContext c,CurveDefinitionSaveRequest body)=>Locked(c,session=>database.WithIdentity(Profile(session),"WriteMarketDefinitions",async(connection,ct)=>
@@ -2443,6 +2457,17 @@ api.MapPost("/gas/billing/determine",(HttpContext c,GasBillingDetermineRequest b
  if(!TradingReadSelection.IsWorking(session,GasCashBillingStore.RequirePreview(body).Context))throw new MarketDataException("historical_read_only","Return to working data before determining billing.");
  return Results.Ok(await gasBilling.Determine(connection,Frame(session,body.Preview.Context.SnapshotId),body,ct));
 },c.RequestAborted)));
+var crossNetting = new CrossTradeNettingStore(database);
+api.MapPost("/swaps/netting/read", (HttpContext c, CrossNetReadRequest body) => TradingRead(c, body.Context ?? throw new MarketDataException("netting_context","Select an explicit swap context."),
+ (connection, view, ct) => tradeReads.ReadBound(connection, view, () => crossNetting.Read(connection, view.CalculationFrame, body, ct), ct), expectedConvention: SwapStore.Convention));
+api.MapPost("/swaps/netting/preview", (HttpContext c, CrossNetPreviewRequest body) => TradingRead(c, body.Context ?? throw new MarketDataException("netting_context","Select an explicit swap context."),
+ (connection, view, ct) => tradeReads.ReadBound(connection, view, () => crossNetting.Preview(connection, view.CalculationFrame, body, ct), ct), expectedConvention: SwapStore.Convention));
+api.MapPost("/swaps/netting/record", (HttpContext c, CrossNetCommand body) => Locked(c, session => database.WithIdentity(Profile(session), "AmendTrade", async (connection, ct) => {
+ if (body.Preview?.Context is not {} selected || !TradingReadSelection.IsWorking(session, selected)) throw new MarketDataException("historical_read_only", "Return to working data before recording netting.");
+ return Results.Ok(await crossNetting.Record(connection, Frame(session, selected.SnapshotId), body, ct));
+}, c.RequestAborted)));
+api.MapPost("/swaps/netting/status", (HttpContext c, FuturesStatusRequest body) => Locked(c, session => database.WithIdentity(Profile(session), "ReadTrades",
+ async (connection, ct) => Results.Ok(await crossNetting.Status(connection, body.OperationId, ct)), c.RequestAborted)));
 var gasBills=new GasBillStore(database);
 api.MapPost("/gas/bills/read",(HttpContext c,GasBillReadRequest body)=>TradingRead(c,body.Context??throw new MarketDataException("gas_bill_context","Supply the selected bill context."),
  (connection,view,ct)=>tradeReads.ReadBound(connection,view,()=>gasBills.Read(connection,view.CalculationFrame,body,ct),ct),expectedConvention:PhysicalGasStore.Convention));
@@ -2780,6 +2805,10 @@ api.MapPost("/tickets/status",(HttpContext c,TicketStatusRequest body)=>Locked(c
 },c.RequestAborted)));
 api.MapPost("/tickets/amend-preview",(HttpContext c,TicketAmendRequest body)=>FuturesRead(c,TicketContext(body.Context),
  (connection,data,frame,ct)=>gasComposition.TicketPreview(connection,data,frame,GasAmendments.Terms(body,Guid.Empty),ct),
+ expectedConvention:PhysicalGasStore.Convention,gasTrade:body.TradeId,amendmentPreview:true));
+// The swing period a running amendment's effective day cuts, and a pro rata suggestion of each binding's share (D503).
+api.MapPost("/tickets/amend-split",(HttpContext c,TicketAmendRequest body)=>FuturesRead(c,TicketContext(body.Context),
+ (connection,data,frame,ct)=>GasAmendments.Split(connection,database.Manifest.CatalogId,body,frame.At,ct),
  expectedConvention:PhysicalGasStore.Convention,gasTrade:body.TradeId,amendmentPreview:true));
 api.MapPost("/tickets/amend",(HttpContext c,TicketAmendRequest body)=>Locked(c,async session=>{
  var context=TicketContext(body.Context);RequireGasBooking(session,context.KnowledgeMode,context.ContextId);RequireConvention(context,PhysicalGasStore.Convention);
@@ -3282,6 +3311,47 @@ api.MapGet("/admin",(Func<HttpContext,Task<IResult>>)(c=>Locked(c,session=>
         directory["canCreate"]=JsonSerializer.SerializeToElement(hosted is null);
         return Results.Ok(directory);
     },c.RequestAborted))));
+// The workspace's access log for an explicit period, a page at a time after the last entry read (D504). Values the
+// database cannot carry, such as NUL or a malformed day or instant, are refused here with the database's own codes.
+const int AccessAuditPage=500;
+api.MapGet("/admin/audit",(HttpContext c,string? zone,string? from,string? to,string? afterAt,string? afterSource,string? afterEntry)=>
+{
+    static bool Day(string? text,out DateOnly day)=>DateOnly.TryParseExact(text,"yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture,System.Globalization.DateTimeStyles.None,out day);
+    static IResult Refused(string code)=>Results.Json(new{code,message=AccessLog.Refusal(code)},statusCode:422);
+    if(zone is null||zone.Contains('\0'))return Task.FromResult(Refused("access_log_zone"));
+    if(!Day(from,out var first)||!Day(to,out var until))return Task.FromResult(Refused("access_log_range"));
+    DateTimeOffset after=default;
+    if(afterAt is not null&&!DateTimeOffset.TryParse(afterAt,System.Globalization.CultureInfo.InvariantCulture,System.Globalization.DateTimeStyles.None,out after)
+        ||afterSource?.Contains('\0')==true||afterEntry?.Contains('\0')==true)return Task.FromResult(Refused("access_log_cursor"));
+    return Locked(c,session=>database.WithIdentity(Profile(session),"ManageAccess",async(connection,ct)=>
+    {
+        await using var command=new NpgsqlCommand("SELECT security.access_audit($1,$2,$3,$4,$5,$6,$7)::text",connection);
+        command.Parameters.Add(new NpgsqlParameter<string>{TypedValue=zone});
+        command.Parameters.Add(new NpgsqlParameter<DateOnly>{TypedValue=first});
+        command.Parameters.Add(new NpgsqlParameter<DateOnly>{TypedValue=until});
+        command.Parameters.Add(new NpgsqlParameter{Value=afterAt is null?DBNull.Value:after.ToUniversalTime(),NpgsqlDbType=NpgsqlTypes.NpgsqlDbType.TimestampTz});
+        command.Parameters.Add(new NpgsqlParameter{Value=(object?)afterSource??DBNull.Value,NpgsqlDbType=NpgsqlTypes.NpgsqlDbType.Text});
+        command.Parameters.Add(new NpgsqlParameter{Value=(object?)afterEntry??DBNull.Value,NpgsqlDbType=NpgsqlTypes.NpgsqlDbType.Text});
+        command.Parameters.Add(new NpgsqlParameter<int>{TypedValue=AccessAuditPage});
+        return Results.Ok(JsonSerializer.Deserialize<JsonElement>((string)(await command.ExecuteScalarAsync(ct))!));
+    },c.RequestAborted));
+});
+// Access reviews (D505): an administrator confirms the members, access and roles they read, a request identity at a time.
+api.MapGet("/admin/reviews",(HttpContext c,Guid? id)=>Locked(c,session=>database.WithIdentity(Profile(session),"ManageAccess",async(connection,ct)=>
+{
+    await using var command=new NpgsqlCommand("SELECT security.access_reviews($1)::text",connection);
+    command.Parameters.Add(new NpgsqlParameter{Value=id is {} review?review:DBNull.Value,NpgsqlDbType=NpgsqlTypes.NpgsqlDbType.Uuid});
+    return Results.Ok(JsonSerializer.Deserialize<JsonElement>((string)(await command.ExecuteScalarAsync(ct))!));
+},c.RequestAborted)));
+// PostgreSQL's jsonb cannot carry NUL, so a body with one is refused here as malformed.
+api.MapPost("/admin/reviews/record",(HttpContext c,JsonElement body)=>body.GetRawText().Contains("\\u0000",StringComparison.OrdinalIgnoreCase)
+    ?Task.FromResult<IResult>(Results.Json(new{code="access_review_input",message=AccessLog.Refusal("access_review_input")},statusCode:422))
+    :Locked(c,session=>database.WithIdentity(Profile(session),"ManageAccess",async(connection,ct)=>
+{
+    c.Items["administration_attempted"]=true;
+    await using var command=ScheduleStore.Command(connection,"SELECT security.record_access_review($1::jsonb)::text",body.GetRawText());
+    return Results.Ok(JsonSerializer.Deserialize<JsonElement>((string)(await command.ExecuteScalarAsync(ct))!));
+},c.RequestAborted,admission:Admission.Administration)));
 async Task<IResult> AdminMutation(HttpContext c,object body,string action)=>await Locked(c,async session=>
 {
     c.Items["administration_attempted"]=true;

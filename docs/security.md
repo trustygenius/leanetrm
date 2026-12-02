@@ -38,6 +38,26 @@ test identities and is loopback-only; see the
 External authentication integrations, broader credential lifecycle and production
 qualification remain work.
 
+## Access reviews (D505)
+
+Holders of `ManageIdentities` and `ManageAccess` confirm the workspace's current
+access through `security.record_access_review`, under the exclusive
+administration admission. The request must carry the current members exactly as
+the directory lists them, so a confirmation never covers access the reviewer did
+not read. Reviews are immutable, idempotent on their request identity and
+readable only by access administrators.
+
+## Access log (D504)
+
+Holders of `ManageIdentities` and `ManageAccess` read the workspace's access log
+for explicit days in a named zone through `security.access_audit`: sign-in
+events of the workspace's members, administrative account changes and the log's
+own reads (each period read from its start is recorded with its reader), in one
+keyset order, 500 entries a page, for at most 366 days. A sign-in belongs to the
+workspace of its hosted account, whatever other memberships its principal holds. Users & access shows it and exports the whole
+period as CSV with exact UTC instants. Attempts that name no member, such as an
+unknown login, are in no workspace's log.
+
 ## Principals and login kinds
 
 Humans, services and agents have separate stable principal IDs. Identity bindings
@@ -103,6 +123,13 @@ setup hold `RecordGasOwnedHoldings`, and Gas service setup holds
 role. Migration 0414 adds the two [issue report](issue-reports.md) capabilities (D467):
 the six human role templates of migration 0003 hold `SubmitIssueReports`, Access
 administrator holds `ManageIssueReporting`, and no agent role holds either.
+Migration 0451 adds the opt-in Netting agreement setup and Net settlement
+operations roles (D501). Each has market/trade reads and `AmendTrade`, plus its
+separate netting capability. D444/D460's human trade-reader prerequisites also
+supply `ReadPhysical`, `ReadRecInventory` and `ReadGasOwnedHoldings`; these roles
+receive no physical, REC or owned-gas write/setup capability and no automatic
+principal assignment. See the [netting contract](cross-trade-swap-netting.md).
+
 Users & access serves role names/permissions from the stored catalog. The native
 directory returns a null permission aggregate for a role with no permission rows.
 Accounts displays that role with no granted permissions, just as it does an empty

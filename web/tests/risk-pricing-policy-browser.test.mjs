@@ -10,7 +10,8 @@ const setup=`(async()=>{
  const context={contextId:'synthetic-context',knownAt:'2026-01-01T00:00:00Z',knownThrough:1,effectiveOn:'2026-01-01'};
  window.basePolicy={implementation:'synthetic-base',gasOwned:null};
  window.nativePolicy={implementation:'synthetic-base',gasOwned:{implementation:'synthetic-native',source:'exact-owned-mark'}};
- const target={id:'synthetic-target',label:'Synthetic contract',coordinate:'market_quote',kind:'contract',unit:'USD',priceUnit:{},factor:{coordinate:'market_quote',target:{}}};
+ const target={id:'synthetic-target',label:'Synthetic contract',coordinate:'market_quote',kind:'contract',unit:'USD',priceUnit:{},factor:{coordinate:'market_quote',target:{}},
+  shockDefault:{status:'missing',size:null,reason:'Synthetic curve without a default shock.',sources:[]}};
  window.api=async(path,body)=>{
   calls.push({path,body});
   if(path==='portfolio/risk/setup')return{selectedPricingPolicyId:'base',pricingPolicies:[{id:'base',label:'Contractual positions',pricingPolicy:basePolicy,wholeBooksOnly:false},...(body.tradeIds===null&&nativeOffered?[{id:'native-gas-v1',label:'Contractual positions and native gas ownership',pricingPolicy:nativePolicy,wholeBooksOnly:true}]:[])]};
@@ -30,7 +31,7 @@ const setup=`(async()=>{
  window.until=async test=>{for(let i=0;i<300&&!test();i++)await new Promise(resolve=>setTimeout(resolve,10));if(!test())throw Error('Risk choice did not settle');};
  document.querySelector('#risk-page').hidden=false;
  window.risk=(await import('/risk-workspace.js')).setupRiskWorkspace({api,
-  act:async work=>{try{await work();}catch(error){failures.push(error.message);}},busy:()=>false,zone:()=> 'UTC',identity:()=> 'synthetic-reader',canRun:()=>true,
+  act:async work=>{try{await work();}catch(error){failures.push(error.message);}},busy:()=>false,zone:()=> 'UTC',identity:()=> 'synthetic-reader',canRun:()=>true,canRecordShockDefaults:()=>false,
   instant:value=>value,source:()=>({snapshotId:'synthetic-snapshot'}),convention:()=>null,frames:()=>[],changed(){},view(){}});
  await risk.load();risk.showView('risk-scenarios');await until(()=>catalogs.length===1);risk.sync();
 })()`;
