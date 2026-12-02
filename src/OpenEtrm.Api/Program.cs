@@ -3062,18 +3062,18 @@ api.MapPost("/portfolio/pnl/run",(HttpContext c,TradingPnlRequest body)=>Locked(
         var owner=await PnlReportArtifacts.Owner(connection,ct);
         var opening=Frame(session,body.Opening.SnapshotId);var closing=Frame(session,body.Closing.SnapshotId);
         TradingPnlReport.Admit(body,opening,closing);
-        async Task<TradingView> PnlView(InputFrame frame,DateTimeOffset cutoff)
-        {
-            var context=(await knowledgeStore.Capture(connection,new(frame.BusinessDate.ToString("yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture),
+        async Task<ScheduleContext> Capture(InputFrame frame,DateTimeOffset cutoff)=>
+            (await knowledgeStore.Capture(connection,new(frame.BusinessDate.ToString("yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture),
                 cutoff.ToString("O",System.Globalization.CultureInfo.InvariantCulture),"at"),ct)).Context;
-            return await PnlEndpointSelection.Resolve(connection,database,frame,context,ct);
-        }
-        return (Owner:owner,Opening:await PnlView(opening,cutoffs.Opening),Closing:await PnlView(closing,cutoffs.Closing));
+        return (Owner:owner,Opening:opening,OpeningContext:await Capture(opening,cutoffs.Opening),
+            Closing:closing,ClosingContext:await Capture(closing,cutoffs.Closing));
     },c.RequestAborted);
     return await database.WithIdentity(profile,"RunScenario",async(connection,ct)=>
     {
         if(await PnlReportArtifacts.Owner(connection,ct)!=dated.Owner)throw new PreviewDeniedException();
-        var calculation=(PnlCalculated)await pnlReports.Run(connection,dated.Opening,dated.Closing,body,ct);
+        var opening=await PnlEndpointSelection.Resolve(connection,database,dated.Opening,dated.OpeningContext,ct);
+        var closing=await PnlEndpointSelection.Resolve(connection,database,dated.Closing,dated.ClosingContext,ct);
+        var calculation=(PnlCalculated)await pnlReports.Run(connection,opening,closing,body,ct);
         if(await PnlReportArtifacts.Owner(connection,ct)!=dated.Owner)throw new PreviewDeniedException();
         var capture=pnlArtifacts.Seal(dated.Owner,calculation,DateTimeOffset.UtcNow);
         return Results.Ok(new{report=calculation.Report,artifact=capture.Artifact,saveRefusal=capture.Refusal});

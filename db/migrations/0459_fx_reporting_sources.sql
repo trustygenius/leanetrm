@@ -97,8 +97,10 @@ CREATE TABLE market_data.fx_fixing_releases(
 );
 ALTER TABLE market_data.fx_fixing_releases ENABLE ROW LEVEL SECURITY;
 ALTER TABLE market_data.fx_fixing_releases FORCE ROW LEVEL SECURITY;
-CREATE POLICY scoped_read ON market_data.fx_fixing_releases FOR SELECT TO openetrm_runtime USING(security.market_fact_visible(catalog_id,definition_revision_id,observation_id));
-CREATE POLICY scoped_insert ON market_data.fx_fixing_releases FOR INSERT TO openetrm_runtime WITH CHECK(security.current_write_context() AND security.market_access(catalog_id,'ImportObservations'));
+CREATE POLICY scoped_read ON market_data.fx_fixing_releases FOR SELECT TO openetrm_runtime USING(security.market_access(catalog_id,'ReadMarketData'));
+CREATE POLICY temporal_read ON market_data.fx_fixing_releases AS RESTRICTIVE FOR SELECT TO openetrm_runtime USING(security.market_fact_visible(catalog_id,definition_revision_id,observation_id));
+CREATE POLICY scoped_insert ON market_data.fx_fixing_releases FOR INSERT TO openetrm_runtime WITH CHECK(security.market_access(catalog_id,'ImportObservations'));
+CREATE POLICY current_insert ON market_data.fx_fixing_releases AS RESTRICTIVE FOR INSERT TO openetrm_runtime WITH CHECK(security.current_write_context());
 GRANT SELECT,INSERT ON market_data.fx_fixing_releases TO openetrm_runtime;
 GRANT SELECT ON market_data.fx_fixing_releases TO openetrm_security_owner;
 REVOKE ALL ON market_data.fx_fixing_releases FROM PUBLIC;
