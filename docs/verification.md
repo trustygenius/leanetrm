@@ -41,7 +41,8 @@ budget. Every case is refused as the new trade is.
 
 | Check | Result |
 | --- | --- |
-| `tools/run_preview.py --check --gas-swing-check --browser-check` | 186 printed API checks passed, including the malformed-day and D508 checks. The browser run timed out after 30 s on its first persona switch, before reaching any swing screen |
+| `tools/run_preview.py --check --gas-swing-check --browser-check` | Passed on the tree merged with master `b5d8a4b9`, 186 API checks (including the malformed-day and D508 checks) and 34 browser checks. Two earlier runs in this container passed every API check but failed early in the browser: once timing out after 30 s on the first persona switch, once opening the cut January before its budget choice rendered. Neither reached the amended terms, and neither recurred |
+| `tools/run_preview.py --check --gas-amendments-check --browser-check` | Passed on the same tree, 126 printed checks, 5 gas amendment and 20 physical gas browser checks |
 | Repository unit checks | 236 passed |
 
 Two independent adversarial reviews, one per round, found no remaining path
