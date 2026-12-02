@@ -15,6 +15,8 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
   // A person's own typing, which the setup holds as an edit, unlike a value a script sets.
   const typeInto=async(selector,text)=>{await evaluate(`(()=>{const n=document.querySelector(${JSON.stringify(selector)});n.focus();n.select();})()`);await command('Input.insertText',{text});};
   const catalog="window.__riskReads.findLast(r=>r.path==='/api/portfolio/risk/catalog').data";
+  // D502: a preset shocks a target by its curves' configured default, and any other by the size entered for its unit.
+  const sizeOf="t=>t.shockDefault.status==='configured'?t.shockDefault.size:'0.05'";
   const panelRisk="(()=>{const panel=document.querySelector('#position-details');return !panel.hidden&&panel.dataset.mode==='risk'&&document.querySelector('#position-details-view').contains(document.querySelector('#risk-report'))&&!document.querySelector('#risk-report').hidden;})()";
   // The risk status the summary strip states (blotter-workbench.md, Layout): its first item's value.
   const tileSays=state=>`[...document.querySelectorAll('#blotter-strip .strip-item')].filter(i=>i.querySelector('.strip-label').textContent.startsWith('Risk'))[0].querySelector('.strip-value').textContent===${JSON.stringify(state)}`;
@@ -58,6 +60,11 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
   // Shock every held contract: one size for each price unit the held contracts are quoted in, none of them built in.
   await choose('held');
   const heldTargets=`${catalog}.scenarioTargets.filter(t=>${catalog}.heldContractTargets.includes(t.id))`;
+  // D506: the curves the chosen targets are priced from that state no default shock. Running risk does not grant recording them.
+  const unsized=`[...new Set(${heldTargets}.flatMap(t=>t.shockDefault.sources).filter(s=>s.default===null&&s.owner.kind!=='custom_curve').map(s=>JSON.stringify(s.owner)))]`;
+  const missingNote="document.querySelector('#risk-defaults-missing').textContent";
+  await check('the setup names how many curves its targets are priced from state no default shock, and that a market-data approver records them',
+    `(()=>{const n=${unsized}.length;return n>0&&!document.querySelector('#risk-defaults-backfill').hidden&&${missingNote}.startsWith(n+' curve')&&${missingNote}.includes('A market-data approver records their first defaults.')&&document.querySelector('#risk-defaults-entry').hidden;})()`,missingNote);
   await check('Shock every held contract asks for a size for each price unit of the held contract targets, with none built in',
     `(()=>{const units=[...new Set(${heldTargets}.map(t=>t.unit))],inputs=[...document.querySelectorAll('#risk-sizes input')];return !document.querySelector('#risk-preset').hidden&&document.querySelector('#risk-custom').hidden&&units.length>0&&inputs.map(i=>i.dataset.unit).join('|')===units.join('|')&&inputs.every(i=>i.value===''&&i.required)&&[...document.querySelectorAll('.risk-prefilled')].every(n=>n.hidden)&&!document.querySelector('#risk-form').checkValidity();})()`);
   const sizeCount=await evaluate("document.querySelectorAll('#risk-sizes input').length");
@@ -65,8 +72,8 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
   await shot('risk-held-desktop');
   const requestsBefore=await evaluate('window.__riskRequests.length');
   await submit('#risk-form',60000);await wait(inline+'&&'+idle,60000);
-  await check('the run shocks every held contract target once by its size, in parts of at most sixteen made one after another, all at the catalog\'s one retained context',
-    `(()=>{const c=${catalog},targets=${heldTargets},parts=window.__riskRequests.slice(${requestsBefore});return parts.length===Math.ceil(targets.length/16)&&parts.every(r=>r.bumps.length>=1&&r.bumps.length<=16&&r.stress.length===0&&r.context.knowledgeMode==='retained'&&r.context.contextId===c.context.contextId&&r.convention===c.convention&&JSON.stringify(r.pricingPolicy)===JSON.stringify(c.pricingPolicy))&&JSON.stringify(parts.flatMap(r=>r.bumps.map(b=>b.factor)))===JSON.stringify(targets.map(t=>t.factor))&&parts.every(r=>r.bumps.every(b=>b.size==='0.05'&&b.convention===c.bumpConvention));})()`);
+  await check('the run shocks every held contract target once, by its curve\'s default shock where it has one and otherwise its unit\'s size, in parts of at most sixteen made one after another, all at the catalog\'s one retained context',
+    `(()=>{const c=${catalog},targets=${heldTargets},parts=window.__riskRequests.slice(${requestsBefore});return parts.length===Math.ceil(targets.length/16)&&parts.every(r=>r.bumps.length>=1&&r.bumps.length<=16&&r.stress.length===0&&r.context.knowledgeMode==='retained'&&r.context.contextId===c.context.contextId&&r.convention===c.convention&&JSON.stringify(r.pricingPolicy)===JSON.stringify(c.pricingPolicy))&&JSON.stringify(parts.flatMap(r=>r.bumps.map(b=>b.factor)))===JSON.stringify(targets.map(t=>t.factor))&&parts.every(r=>r.bumps.every(b=>b.convention===c.bumpConvention))&&JSON.stringify(parts.flatMap(r=>r.bumps.map(b=>b.size)))===JSON.stringify(targets.map(${sizeOf}));})()`);
   await check('the run comes back inline: the run bar says what ran, at which close and knowledge, and the panel keeps the setup and shows no results',
     `${panelRisk}&&!document.querySelector('#risk-results')&&document.querySelector('#desk-run-title').textContent.startsWith('Risk report · Shock every held contract · ')&&document.querySelector('#desk-run-detail').textContent.startsWith(${heldTargets}.length+' held contracts · Dec 18, 2020')&&document.querySelector('#desk-run-detail').textContent.includes(' close · current knowledge · ran ')&&document.querySelector('#error').hidden&&!document.querySelector('#risk-export').disabled`,
     "[document.querySelector('#desk-run-title').textContent,document.querySelector('#desk-run-detail').textContent]");
@@ -154,8 +161,8 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
     `(()=>{const units=[...new Set(${curveTargets}.map(t=>t.unit))],inputs=[...document.querySelectorAll('#risk-sizes input')];return inputs.map(i=>i.dataset.unit).join('|')===units.join('|')&&inputs.every(i=>i.value==='0.05');})()`);
   await shot('risk-parallel-desktop');
   await submit('#risk-form',60000);await wait(inline+'&&'+idle,60000);
-  await check('it shifts each held curve as a whole, by its unit\'s size, in one part',
-    `(()=>{const r=window.__riskRequests.at(-1);return JSON.stringify(r.bumps.map(b=>b.factor))===JSON.stringify(${curveTargets}.map(t=>t.factor))&&r.bumps.every(b=>b.size==='0.05')&&document.querySelector('#desk-run-detail').textContent.startsWith(${curveTargets}.length+' held curve')&&${shocksShown}===${curveTargets}.length;})()`,
+  await check('it shifts each held curve as a whole, by its curve\'s default shock where it has one and otherwise its unit\'s size, in one part',
+    `(()=>{const r=window.__riskRequests.at(-1);return JSON.stringify(r.bumps.map(b=>b.factor))===JSON.stringify(${curveTargets}.map(t=>t.factor))&&JSON.stringify(r.bumps.map(b=>b.size))===JSON.stringify(${curveTargets}.map(${sizeOf}))&&document.querySelector('#desk-run-detail').textContent.startsWith(${curveTargets}.length+' held curve')&&${shocksShown}===${curveTargets}.length;})()`,
     "document.querySelector('#desk-run-detail').textContent");
   // Values shows the positions' values again, and the chart their long and short sizes; Risk shows the run.
   await click('#desk-lens [data-lens=values]');await wait(idle);
@@ -477,7 +484,7 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
     // bundled application; initialize it from the actual authorized directory.
     (await import('/market-view.js')).setCurveNames(await(await window.workspaceFetch('/api/curve-names')).json());
     const refused=error=>{if(window.__riskScopeChanged){window.__riskScopeRefused=error.message;return;}throw error;};
-    window.__riskHarness=(await import('/risk-view.js')).setupRisk({api,act:work=>work().catch(refused),failed:refused,busy:()=>false,zone:()=> 'America/Chicago',canRun:()=>true,profile:()=> 'synthetic-risk-races',scope:()=>{if(window.__riskScopeChanged)throw Error('Synthetic selected financial context changed.');return window.__riskJobs.at(-1).request;},onDenied:()=>{},onChange:()=>{}});
+    window.__riskHarness=(await import('/risk-view.js')).setupRisk({api,act:work=>work().catch(refused),failed:refused,busy:()=>false,zone:()=> 'America/Chicago',canRun:()=>true,canRecordShockDefaults:()=>false,profile:()=> 'synthetic-risk-races',scope:()=>{if(window.__riskScopeChanged)throw Error('Synthetic selected financial context changed.');return window.__riskJobs.at(-1).request;},onDenied:()=>{},onChange:()=>{}});
     await window.__riskHarness.open();
   })()`);
   await choose('custom');await set('#risk-factor',factor);await set('#risk-bump','0.1');await click('#risk-queue',60000);await wait('window.__riskRaceResponses.length===1');
@@ -559,6 +566,43 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
     `${noRun}&&(${notice}).includes(${JSON.stringify(cleared)})&&${typedDate}==='2099-01-03'&&${knowledgeRead('2099-01-03')}`,
     `[${notice},${typedDate},${noRun},document.querySelector('#error').hidden?'(hidden)':document.querySelector('#error').textContent]`);
   await click('#current-view-context');await wait(idle);
+  // D506: an account that both runs risk and publishes market definitions reviews a first default for each of those curves; the review
+  // records nothing. Recording sends the reviewed request identity, whose outcome the API checks cover; here its reply is the review's.
+  await persona('admin');
+  await evaluate(`(async()=>{const b=await(await window.workspaceFetch('/api/bootstrap')).json();const r=await window.workspaceFetch('/api/admin/create',{method:'POST',headers:{'Content-Type':'application/json','X-Preview-CSRF':b.csrfToken},body:JSON.stringify({operationId:crypto.randomUUID(),login:'shock_default_risk_browser',name:'Synthetic risk and market-data approver account',kind:'human',roles:['risk_analyst','market_data_approver']})});if(!r.ok)throw Error(await r.text());})()`);
+  await persona('shock_default_risk_browser');
+  await set('#close-session','demo_close_1600');await wait(idle);
+  await set('#snapshot',frame);await wait(idle);await click('#nav-futures');await wait("document.querySelector('#desk-positions .tabulator-row:not(.tabulator-group)')&&!document.querySelector('#blotter-risk').disabled");
+  await openReport();await choose('held');
+  await check('with publishing authority the report offers a first default for each of those curves, in trading ticks and with a reason',
+    `!document.querySelector('#risk-defaults-entry').hidden&&${missingNote}.startsWith(${unsized}.length+' curve')&&${missingNote}.includes('Review a first default for each')`,missingNote);
+  await evaluate(`(()=>{const send=window.fetch;window.__beforeFirstDefaults=send;window.__firstDefaults=[];window.fetch=async(input,init)=>{if(String(input)!=='/api/curve-shock-defaults/record-first')return send(input,init);
+    const body=JSON.parse(init.body);window.__firstDefaults.push(body);if(!body.record)return send(input,init);
+    const review=window.__firstDefaults.find(b=>!b.record).reply;return new Response(JSON.stringify({...review,recorded:review.wouldRecord,wouldRecord:[]}),{status:200,headers:{'Content-Type':'application/json'}});};
+    const read=window.fetch;window.fetch=async(input,init)=>{const r=await read(input,init);if(String(input)==='/api/curve-shock-defaults/record-first'&&!JSON.parse(init.body).record)window.__firstDefaults.at(-1).reply=await r.clone().json();return r;};})()`);
+  await click('#risk-defaults > summary');await set('#risk-defaults-ticks','1');await set('#risk-defaults-reason','Synthetic first defaults');
+  await click('#risk-defaults-review');await wait("!document.querySelector('#risk-defaults-preview').hidden&&"+idle);
+  const previewRows="[...document.querySelectorAll('#risk-defaults-preview-table .tabulator-row')].map(r=>r.textContent)";
+  await check('the review lists each curve it would record and records nothing, offering to record exactly those',
+    `(async()=>{const [review]=window.__firstDefaults,n=${unsized}.length,rows=${previewRows},boot=await(await window.workspaceFetch('/api/bootstrap')).json(),after=await(await window.workspaceFetch('/api/portfolio/risk/catalog',{method:'POST',headers:{'Content-Type':'application/json','X-Preview-CSRF':boot.csrfToken},body:JSON.stringify({context:{snapshotId:${JSON.stringify(frame)},convention:'trading_workspace_v1',knowledgeMode:'current'},bookIds:[],portfolioIds:[]})})).json();
+      return review.record===false&&review.ticks===1&&review.owners.length===n&&review.reply.wouldRecord.length===n&&rows.length===Math.min(n,25)&&rows.every(r=>r.includes('Records 1 trading tick from its start'))
+        &&document.querySelector('#risk-defaults-record').textContent===\`Record \${n} default\${n===1?'':'s'}\`&&!document.querySelector('#risk-defaults-record').disabled
+        &&after.scenarioTargets.flatMap(t=>t.shockDefault.sources).every(s=>s.owner.kind==='custom_curve'||s.default===null);})()`,
+    `[window.__firstDefaults.map(b=>[b.record,b.ticks,b.owners.length,b.reply?.wouldRecord?.length]),${previewRows}.length,document.querySelector('#risk-defaults-record').textContent]`);
+  await set('#risk-defaults-ticks','2');
+  await check('changing the ticks after a review withdraws it, so nothing is recorded with values the review did not show',
+    "document.querySelector('#risk-defaults-preview').hidden");
+  await set('#risk-defaults-ticks','1');await evaluate('window.__firstDefaults.length=0');
+  await click('#risk-defaults-review');await wait("!document.querySelector('#risk-defaults-preview').hidden&&"+idle);
+  await click('#risk-defaults-record');await wait("document.querySelector('#risk-defaults-backfill-status').textContent!==''&&"+idle);
+  await check('Record sends the reviewed request with its own identity, then says the setup was read before the defaults',
+    `(()=>{const [review,recorded]=window.__firstDefaults;const {record:_r,reply:_p,...a}=review,{record:_s,...b}=recorded;return window.__firstDefaults.length===2&&recorded.record===true&&JSON.stringify(a)===JSON.stringify(b)
+      &&document.querySelector('#risk-defaults-preview').hidden&&document.querySelector('#risk-defaults-backfill-status').textContent.startsWith(\`Recorded \${review.reply.wouldRecord.length} first default\`);})()`,
+    "document.querySelector('#risk-defaults-backfill-status').textContent");
+  await evaluate("window.fetch=window.__beforeFirstDefaults;delete window.__beforeFirstDefaults;delete window.__firstDefaults");
+  // The chosen preset is given up, so that the next account's reads ask nothing.
+  await click('#nav-market');if(await evaluate("!document.querySelector('#position-details-prompt').hidden"))await click('#position-details-prompt button:not(.secondary)');await wait(idle);
+
   // An account that may amend trades and run risk, so that the change waits for the amendment its panel holds.
   await persona('admin');
   await evaluate(`(async()=>{const b=await(await window.workspaceFetch('/api/bootstrap')).json();const r=await window.workspaceFetch('/api/admin/create',{method:'POST',headers:{'Content-Type':'application/json','X-Preview-CSRF':b.csrfToken},body:JSON.stringify({operationId:crypto.randomUUID(),login:'context_risk_browser',name:'Synthetic context and risk account',kind:'human',roles:['trader','risk_analyst']})});if(!r.ok)throw Error(await r.text());})()`);

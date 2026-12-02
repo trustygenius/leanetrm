@@ -197,7 +197,8 @@ A holdings-detail request takes at most sixteen bumps. The Blotter's risk report
 larger preset run in parts of at most sixteen, each its own request, or its own queued job,
 at the catalog's one retained context. Each factor's results are independent, so nothing
 combines the parts, and a part that fails is reported as failed. The results and the download state
-the preset, its size for each price unit and the held prices or curves it does not shock.
+the preset, how many targets their curves' default shocks sized, its size for each price unit
+entered and the held prices or curves it does not shock.
 
 Each queued part of a run made in parts states its run (D222): `POST /api/portfolio/risk/jobs` takes
 `{requestId, request, run:{id, part, parts}}`, and the job's retained frame keeps the run's identity, the
@@ -213,11 +214,83 @@ shows a run's parts as one run after a reload too, and how many shocks it ran. T
 market context, close and books they were run at; a report's `snapshotId` is the frame of the close its
 request named.
 
-The shared pricing policy's `bumpBasis` and `bumpTicks` select the generated-close
-operation's automatically constructed bumps. Interactive requests supply each
+The close valuation policy's `bumpBasis` and `bumpTicks` select the generated-close
+and existing-close operations' automatically constructed bumps: a number of each
+quote's trading ticks, or, for existing-close risk only, `curve_default` with a
+null tick count for each curve's default shock (D506, below). Interactive requests supply each
 coordinate bump size and `absolute_curve_coordinate_symmetric_v1` convention
 explicitly; these govern their up/down evaluations and are not rescaled by
 `bumpTicks`.
+
+### Curve shock defaults (D502)
+
+A curve owns the default size of the price shock applied to it: an exact
+positive amount in its price unit, or 1 to 1000 trading ticks of the shocked
+quote. The owner is an exact curve-definition version, an exact custom-curve
+version, or a seeded curve in its market revision; a seeded curve materialized
+from a definition is owned by that definition version. A custom curve's output
+has no trading tick, so its default is an absolute amount. Futures and forward
+curve definitions and custom curves are published with their first default
+([curve definitions](curve-definitions.md#default-price-shock-d502),
+[custom curves](custom-curves.md#default-price-shock-d502)); a seeded curve
+receives one by revision. Interest-rate curves take none.
+
+Revisions are dated facts on the certified trading publication chain, recorded
+with `SealMarketDefinitions`, a reason and an effective instant, or from the
+owner's start for a first revision and those that follow only such revisions. A
+revision cannot take effect before the one it follows. Stating the default of the
+latest revision at an instant again returns that revision; restating a default it
+superseded records a new one. A read at a business instant and
+knowledge cutoff selects the latest known revision whose instant has arrived.
+
+| Operation | Purpose |
+| --- | --- |
+| `POST /api/curve-shock-defaults/setup` | Read owners' defaults at a selected close, with whether this session may record |
+| `POST /api/curve-shock-defaults/read` | Read owners' defaults at an explicit context and instant |
+| `POST /api/curve-shock-defaults/history` | Page one owner's known revisions, newest first |
+| `POST /api/curve-shock-defaults/record` | Record the next revision, idempotent by request identity |
+| `POST /api/curve-shock-defaults/status` | Recover a recorded command's first outcome and certified inputs |
+| `POST /api/curve-shock-defaults/record-first` | Review or record first defaults in trading ticks for curves with none, all or none (D506) |
+
+Each `scenarioTargets` entry of the portfolio catalog states `shockDefault`:
+`status`, `size`, `reason` and `sources`, each source being a curve with the
+revision it reads (`revision`, `default`, `effectiveAt`, `knownAt`), read at the
+catalog's context and close. Every curve in the books' markets that reads a
+shocked market quote is a source; a computed output's source is the custom curve
+or built curve that computes it. Only `configured` carries a size: the sources
+must all state a default and give one size for the target's trading tick, however
+each states it. `missing` (a source has none), `conflict` (sizes differ) and
+`invalid` (ticks for a computed output, or for a target whose contracts have
+different ticks) carry a reason and no size. The Risk view's presets use
+`configured` sizes only when the person keeps that choice, and ask for a size
+for the price units of the other targets. A request still states every size, so
+a retained run carries what it ran with.
+
+An existing-close valuation policy with `bumpBasis: curve_default` and
+`bumpTicks: null` (D506) sizes each factor by the same resolution at the close's
+context. A factor without a single default refuses the job with
+`close_risk_shock_defaults`, naming every such factor; nothing is sized by ticks
+instead. The job pins each resolved size when it is created, and its worker
+resolves them again at the same retained context and refuses sizes that differ.
+Generated pilot closes, interactive risk and risk jobs refuse the basis: a pilot
+close pins no sizes between its preflight and its report.
+
+`POST /api/curve-shock-defaults/record-first` (D506, `SealMarketDefinitions`)
+records in one transaction a first default of the stated trading ticks, from
+each curve's start and with the stated reason, for every stated curve with no
+revision; a curve with revisions keeps them and a custom curve is only named.
+Without `record` it returns the exact curves it would record. A recorded
+request stores its command (the close, the curves as a set, the ticks and the
+reason) with its outcome, and each curve's default takes a command identity
+derived from the request's. A retry or review under that identity returns the
+stored outcome without reopening the close; any other command under it is
+refused with `409`. It needs a working view. The Risk view's
+curve-default table reviews and records the curves its targets are priced from
+that state none, and `tools/curve_shock_backfill.py` calls it against a preview.
+
+Saved run definitions keep their saved sizes, and the trading P&L report and option
+sensitivities keep their request-level bumps; moving those consumers is later work
+([plan](plan.md)).
 
 Both holding detail and book summaries retain rational base/up/down values,
 shock P&L, delta and gamma. Exact wire values use decimal strings when

@@ -1,5 +1,13 @@
 # Architecture and domain contracts
 
+D501 implements [cross-trade swap payment netting](cross-trade-swap-netting.md)
+under explicit versioned eligibility and signed gross allocations. A single
+observed cash header is attributed to existing trade ledgers; allocation repairs
+have zero external cash change and reversal restores the current applications.
+The Lifecycle workspace uses shared filterable tables with row details for
+agreements, obligations, settlements and their allocation history. Bilateral
+and cleared cross-margining remain separate proposed phases.
+
 ## Front-to-back product scope and proposed extensions
 
 The product requirement spans power, gas, crude, LNG and NGLs, multiple currencies,
@@ -52,6 +60,17 @@ See [gas cash-out continuity](physical-gas-side.md).
 D498 states a delivery account's balance as unassessed when its known, effective
 schedule delivers nothing on the selected day. Other missing sources and every
 operation on that undelivered day still refuse; the read does not invent a zero.
+
+D502 lets a curve own the default size of its price shock: futures and forward
+curve definitions and custom curves are published with one, and seeded curves
+receive one by dated revision. The risk catalog states each target's default or
+why it has none, and the Risk view's presets can use them; requests still carry
+every size. See [curve shock defaults](risk-engine.md#curve-shock-defaults-d502).
+
+D506 lets existing-close risk size each factor by its curves' default shock
+instead of a number of trading ticks. A job with a factor that has no single
+default is refused, naming each such factor; nothing falls back to ticks.
+Generated pilot closes keep ticks until they pin sizes across their phases. See [close sizing](risk-engine.md#curve-shock-defaults-d502).
 
 D496 selects what a [commission line](execution-commissions.md#cash-value-and-pl)
 states: per currency, unpaid and paid commission beside gross execution P&L or
@@ -2932,7 +2951,8 @@ default administrator passwords or production authentication fallbacks. Identity
 federation/MFA and credential recovery require a separately tested integration.
 
 Audit access is itself authorized. Protect audit integrity from ordinary users;
-record exports and administrative changes. Retain public action explanations and
+record exports and administrative changes (the access log records each period
+read, D504). Retain public action explanations and
 tool evidence as appropriate, not secrets or private model reasoning. Define
 retention and redaction policies for prompts, tool payloads and provider logs.
 
