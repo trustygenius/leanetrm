@@ -67,6 +67,7 @@ internal static class RiskReportEncodingChecks
         Require(doc.RootElement.GetProperty("payments").GetArrayLength()==20,"Every payment discount entry must be preserved");
         var firstInput=doc.RootElement.GetProperty("payments")[0].GetProperty("input");
         Require(firstInput.GetProperty("snapshotId").GetGuid()==snapshot.Id,"Payment discount must reference snapshotId");
+        Require(firstInput.GetProperty("definitions").GetProperty("revisionId").GetGuid()==defRev.RevisionId,"Payment discount must retain definitions identity");
         Require(!firstInput.TryGetProperty("snapshot",out _),"Payment discount must not embed full MarketSnapshot");
 
         var instant=payments.Select(p=>new PortfolioInstantDiscountEvidence(instrument,
@@ -78,11 +79,48 @@ internal static class RiskReportEncodingChecks
         using var instantDoc=JsonDocument.Parse(compactInstantJson);
         Require(instantDoc.RootElement.GetProperty("snapshots").GetArrayLength()==1,"Instant discount snapshot must be emitted once");
         Require(instantDoc.RootElement.GetProperty("payments")[0].GetProperty("input").GetProperty("snapshotId").GetGuid()==snapshot.Id,"Instant payment must reference snapshotId");
+        Require(instantDoc.RootElement.GetProperty("payments")[0].GetProperty("input").GetProperty("definitions").GetProperty("revisionId").GetGuid()==defRev.RevisionId,"Instant payment must retain definitions identity");
         Require(!instantDoc.RootElement.GetProperty("payments")[0].GetProperty("input").TryGetProperty("snapshot",out _),"Instant payment must not embed full MarketSnapshot");
 
+        // Multi-definition frames share one snapshotId across distinct definition revisions.
+        var secondDefRev=new DefinitionRevision(catalog,Guid.NewGuid());
+        var secondSeries=new SeriesKey(secondDefRev,Guid.NewGuid());
+        var secondSnapshot=new MarketSnapshot(snapshot.Id,secondDefRev,at,at,InputSelectionPolicy.ExactPinnedFinalObservationsNoAgeFiltering,
+            [new SelectedObservation(new(secondSeries,InputUse.Variable),
+                new(new(catalog,Guid.NewGuid()),secondSeries,source,ObservationRole.TraderMark,PublicationState.Final,at,ExactDecimal.Parse("55.5")))]);
+        var secondPayDate=new DateOnly(2026,7,1);
+        var secondPayment=new PortfolioDiscountEvidence(Guid.NewGuid(),
+            new SidePaymentKey(Guid.NewGuid(),0,new DateTimeOffset(secondPayDate.ToDateTime(TimeOnly.MinValue),TimeSpan.Zero),currency),
+            PaymentDiscount.Resolve(false,currency,secondPayDate,secondSnapshot,null));
+        using var multiDoc=JsonDocument.Parse(JsonSerializer.SerializeToUtf8Bytes(
+            DiscountEvidenceProjection.Create([payments[0],secondPayment],"risk_discount_evidence"),RiskJobs.Json));
+        Require(multiDoc.RootElement.GetProperty("snapshots").GetArrayLength()==2,"Distinct definition revisions sharing one snapshotId must each be emitted once");
+        Require(multiDoc.RootElement.GetProperty("payments")[0].GetProperty("input").GetProperty("definitions").GetProperty("revisionId").GetGuid()==defRev.RevisionId,"First payment must keep its definition revision");
+        Require(multiDoc.RootElement.GetProperty("payments")[1].GetProperty("input").GetProperty("definitions").GetProperty("revisionId").GetGuid()==secondDefRev.RevisionId,"Second payment must keep its definition revision");
+        var secondInstant=new PortfolioInstantDiscountEvidence(secondPayment.InstrumentId,
+            new SidePaymentFactor(secondPayment.Payment,ExactDecimal.Parse("1"),secondSnapshot,DiscountFactorSource.Undiscounted));
+        using var multiInstantDoc=JsonDocument.Parse(JsonSerializer.SerializeToUtf8Bytes(
+            DiscountEvidenceProjection.CreateInstant([instant[0],secondInstant],"risk_discount_evidence"),RiskJobs.Json));
+        Require(multiInstantDoc.RootElement.GetProperty("snapshots").GetArrayLength()==2,"Distinct definition revisions sharing one snapshotId must each be emitted once for instant discounts");
+
         var conflicting=snapshot with{Selections=selections.Take(1).ToImmutableArray()};
+        var conflictingPayment=new PortfolioDiscountEvidence(instrument,payments[1].Payment,PaymentDiscount.Resolve(false,currency,new DateOnly(2026,6,11),conflicting,null));
+        try{DiscountEvidenceProjection.Create([payments[0],conflictingPayment],"risk_discount_evidence");
+            throw new Exception("Conflicting snapshot inputs were accepted by Create");}
+        catch(MarketDataException e)when(e.Code=="risk_discount_evidence"){}
         try{DiscountEvidenceProjection.CreateInstant([instant[0],new(instrument,new SidePaymentFactor(payments[1].Payment,ExactDecimal.Parse("1"),conflicting,DiscountFactorSource.Undiscounted))],"risk_discount_evidence");
             throw new Exception("Conflicting snapshot identity was accepted");}
+        catch(MarketDataException e)when(e.Code=="risk_discount_evidence"){}
+
+        var conflictingKnowledge=secondSnapshot.WithKnowledge(Guid.NewGuid(),at);
+        var conflictingKnowledgePayment=new PortfolioDiscountEvidence(secondPayment.InstrumentId,secondPayment.Payment,
+            PaymentDiscount.Resolve(false,currency,secondPayDate,conflictingKnowledge,null));
+        try{DiscountEvidenceProjection.Create([payments[0],conflictingKnowledgePayment],"risk_discount_evidence");
+            throw new Exception("Conflicting knowledge across definitions of one snapshotId was accepted");}
+        catch(MarketDataException e)when(e.Code=="risk_discount_evidence"){}
+        var conflictingTime=secondSnapshot with{ValuationAt=at.AddHours(1),MarketCutoff=at.AddHours(1)};
+        try{DiscountEvidenceProjection.CreateInstant([instant[0],new(secondPayment.InstrumentId,new SidePaymentFactor(secondPayment.Payment,ExactDecimal.Parse("1"),conflictingTime,DiscountFactorSource.Undiscounted))],"risk_discount_evidence");
+            throw new Exception("Conflicting valuation time across definitions of one snapshotId was accepted");}
         catch(MarketDataException e)when(e.Code=="risk_discount_evidence"){}
     }
     static void Require(bool ok,string message){if(!ok)throw new Exception(message);}
