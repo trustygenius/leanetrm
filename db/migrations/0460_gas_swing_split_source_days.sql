@@ -1,8 +1,10 @@
--- D503: the split of a cut swing period read the swing source's first and last days with a bare date cast before the
--- composition validated them. A running amendment whose source day was not a date, such as "2021-02-31" or "soon", failed
--- with a server error, and one PostgreSQL reads but the composition does not, such as "infinity", was refused as a split.
--- The split now reads a source day only as the composition does, an exact year-month-day date; any other day is left to
--- the composition's own refusal, so the amendment is refused as a new trade with the same terms is.
+-- D503 and D508: the split of a cut swing period, and the budget choice that comes with it, read the swing source's first
+-- and last days before the composition validated them. The split cast them to dates, so a running amendment whose source
+-- day was not a date, such as "2021-02-31" or "soon", failed with a server error; the budget choice refused a malformed day
+-- as a missing choice; and the split and the restatement of a shared budget read a day PostgreSQL reads but the
+-- composition does not, such as "infinity" or "today", as a term. They now read a source day only as the composition
+-- does, an exact year-month-day date, and leave any other day to the composition's own refusal, so the amendment is
+-- refused as a new trade with the same terms is.
 BEGIN;
 SET LOCAL search_path=pg_catalog;
 SET LOCAL lock_timeout='5s';
@@ -15,8 +17,15 @@ CREATE FUNCTION trading.gas_source_day(day text) RETURNS date
 LANGUAGE sql IMMUTABLE SET search_path=pg_catalog AS $$
  SELECT CASE WHEN day ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' AND pg_input_is_valid(day,'date') THEN day::date END
 $$;
+-- Whether a gas side names a first or last day the composition does not read, which is the composition's to refuse.
+CREATE FUNCTION trading.gas_source_days_unread(side jsonb) RETURNS boolean
+LANGUAGE sql IMMUTABLE SET search_path=pg_catalog AS $$
+ SELECT side->>'deliveryFrom' IS NOT NULL AND trading.gas_source_day(side->>'deliveryFrom') IS NULL
+  OR side->>'deliveryTo' IS NOT NULL AND trading.gas_source_day(side->>'deliveryTo') IS NULL
+$$;
 ALTER FUNCTION trading.gas_source_day(text) OWNER TO openetrm_security_owner;
-REVOKE ALL ON FUNCTION trading.gas_source_day(text) FROM PUBLIC;
+ALTER FUNCTION trading.gas_source_days_unread(jsonb) OWNER TO openetrm_security_owner;
+REVOKE ALL ON FUNCTION trading.gas_source_day(text),trading.gas_source_days_unread(jsonb) FROM PUBLIC;
 
 DO $patch$DECLARE target record;change record;definition text;BEGIN
  FOR target IN SELECT * FROM(VALUES
@@ -31,9 +40,21 @@ DO $patch$DECLARE target record;change record;definition text;BEGIN
  IF jsonb_typeof(successor)='object' AND (source->>'deliveryTo')::date>(cut->>'termThrough')::date+1$b$,
      $a$BEGIN
  -- A swing source's day that the composition does not read is the composition's own refusal, as for a new trade.
- IF source->>'deliveryFrom' IS NOT NULL AND trading.gas_source_day(source->>'deliveryFrom') IS NULL
-  OR source->>'deliveryTo' IS NOT NULL AND trading.gas_source_day(source->>'deliveryTo') IS NULL THEN RETURN NULL;END IF;
- IF jsonb_typeof(successor)='object' AND trading.gas_source_day(source->>'deliveryTo')>(cut->>'termThrough')::date+1$a$)))
+ IF trading.gas_source_days_unread(source) THEN RETURN NULL;END IF;
+ IF jsonb_typeof(successor)='object' AND trading.gas_source_day(source->>'deliveryTo')>(cut->>'termThrough')::date+1$a$))),
+  -- Nor is it a missing or misstated budget choice.
+  ('trading.gas_swing_budget_refusal(jsonb,jsonb,jsonb,jsonb,jsonb)','aa0fd0c38f4abd3eb525ef67443061a9023a9e475c84ff1d6abb8ddbe6ad6b48',jsonb_build_array(
+    jsonb_build_array($b$BEGIN
+ IF split->>'code'='gas_amendment_swing_extension' THEN RETURN split;END IF;$b$,
+     $a$BEGIN
+ -- A swing source's day that the composition does not read is the composition's own refusal, as for a new trade.
+ IF trading.gas_source_days_unread(source) THEN RETURN NULL;END IF;
+ IF split->>'code'='gas_amendment_swing_extension' THEN RETURN split;END IF;$a$))),
+  -- The restatement check leaves to the composition exactly the days it does not read, "infinity" among them.
+  ('trading.gas_swing_restatement_refusal(uuid,uuid,date,jsonb,jsonb)','f84b22ac7639d4fdc079a88c793b9a978415b26a6385e24a4fd383a33ade95e0',jsonb_build_array(
+    jsonb_build_array($b$   WHERE pg_input_is_valid(x->>'quantity','numeric') IS FALSE OR pg_input_is_valid(x->>'deliveryFrom','date') IS FALSE
+    OR pg_input_is_valid(x->>'deliveryTo','date') IS FALSE)$b$,
+     $a$   WHERE pg_input_is_valid(x->>'quantity','numeric') IS FALSE OR trading.gas_source_days_unread(x))$a$)))
  )v(signature,hash,changes) LOOP
   definition=pg_get_functiondef(to_regprocedure(target.signature));
   IF definition IS NULL OR encode(sha256(convert_to(definition,'UTF8')),'hex')<>target.hash
