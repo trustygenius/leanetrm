@@ -280,7 +280,8 @@ if(args is ["--model-providers"]){await ModelProviderChecks.Run();return;}
 if(args is ["--turn-streams"]){await TurnStreamChecks.Run();return;}
 if(args is ["--blotter-pricing"]){await BlotterPricingChecks.Run();return;}
 if(args is ["--gas-blotter-context"]){GasBlotterContextChecks.Run();return;}
-if(args is ["--blotter-stream"]){GasBlotterContextChecks.Run();await BlotterPricingChecks.Run();await BlotterStreamChecks.Run();return;}
+if(args is ["--gas-storage-draft"]){GasStorageDraftChecks.Run();return;}
+if(args is ["--blotter-stream"]){await SwapReadInputChecks.Run();await GasCompositionReadChecks.Run();GasBlotterContextChecks.Run();await BlotterPricingChecks.Run();await BlotterStreamChecks.Run();return;}
 
 if (args is ["--schedules"])
 {
@@ -305,6 +306,7 @@ if (args is ["--schedules"])
     GasTransportCapacityPresentationChecks.Run();
     StorageFacilityMetadataChecks.Run();
     StructuredPowerChecks.Run();
+    GasStorageDraftChecks.Run();
     FuturesMarginSourceChecks.Run();
     CashInstrumentChecks.Run();
     CurveDisplayChecks.Run();
@@ -339,7 +341,7 @@ if (args is ["--schedules"])
     AssistantWalkthroughChecks.Run();
     TradingBlotterChecks.Run();
     await TurnStreamChecks.Run();
-    await BlotterPricingChecks.Run();
+    await SwapReadInputChecks.Run();await GasCompositionReadChecks.Run();await BlotterPricingChecks.Run();
     GasBlotterContextChecks.Run();
     await BlotterStreamChecks.Run();
     PowerImportChecks.Run();
