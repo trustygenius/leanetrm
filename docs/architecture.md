@@ -46,6 +46,22 @@ owned booked schedules and the existing accounting-policy boundary remain in for
 
 ## Decision and contract record
 
+D514 adds the [settlement margin lab](exchange-integrations.md#import-and-compare-in-local-preview)
+to the local Exchange example. It uses append-only settlement and margin
+receipts scoped to the isolated preview's exchange catalog, with current market
+authority and separate fixture knowledge and import times.
+
+D513 adds an [offline synthetic exchange flow](exchange-integrations.md#run-the-synthetic-cme-and-ice-flow).
+The selected daily settlement feeds a fictional futures account and a two-scenario
+maximum-loss estimate through native futures PV. The runner writes no market or
+clearing facts and applies one isolated synthetic account per venue.
+
+D512 adds managed [exchange settlement and clearing margin interfaces](exchange-integrations.md)
+for installation-owned adapters. The settlement boundary uses exact listed
+mappings and an explicit business day and knowledge cutoff. The what-if margin
+boundary pins the method, account, position mapping, manifest, currency and dated
+engine inputs. Native publication and clearing operations require separate admission.
+
 D499 adds [bounded retained risk reports](risk-engine.md#large-retained-reports-d499).
 Queued calculations publish immutable, owner-authorized chunks under the same
 attempt and lease, with exact hashes and atomic completion. Clients reconstruct

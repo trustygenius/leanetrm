@@ -3480,3 +3480,42 @@ header>div:first-child{flex:1 1 160px}
 .netting-table-scroll{max-width:100%;overflow-x:auto}.netting-review{min-width:0;box-sizing:border-box}
 
 .netting-table-section{min-width:0}.netting-table-section h4{margin:0 0 14px}.netting-content .netting-table-section{margin-top:28px}.netting-table-section .table-search{min-width:0}.netting-detail{margin-top:24px;padding:22px;border:1px solid var(--net-line);border-radius:9px;overflow-wrap:anywhere}.netting-detail>h4{margin:0 0 20px}.netting-facts{display:grid;grid-template-columns:minmax(130px,1fr) minmax(0,3fr);gap:12px 20px;font-size:12px;margin:22px 0}.netting-facts dt{color:var(--text-3)}.netting-facts dd{margin:0;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}@media(max-width:600px){.netting-facts{grid-template-columns:minmax(0,1fr);gap:6px}.netting-facts dd{margin-bottom:10px}.netting-detail{padding:16px}.netting-table-section .table-filters{flex-wrap:wrap}.netting-table-section .table-search{flex:1 1 150px}.netting-table-section .table-row-count{margin-left:0}}
+
+/* Offline exchange settlement and scenario receipts. */
+#exchange-margin-page { max-width: 80rem; margin-inline: auto; }
+.exchange-margin-intro { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:.6rem 1.5rem; margin-bottom:1.15rem; }
+.exchange-margin-intro p { margin:0; color:var(--text-2); }
+.exchange-margin-intro span,.exchange-margin-state { border:1px solid var(--accent-border); border-radius:100px; background:var(--accent-soft); color:var(--accent-text); padding:.3rem .65rem; white-space:nowrap; font-size:.78rem; font-weight:600; }
+.exchange-margin-permission,.exchange-margin-muted,.exchange-margin-status { color:var(--text-3); }
+.exchange-margin-permission { margin:0 0 1rem; }
+.exchange-margin-cards { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:1rem; }
+.exchange-margin-venue { display:flex; flex-direction:column; align-items:flex-start; gap:.75rem; min-width:0; padding:clamp(1rem,2.6vw,1.8rem); border:1px solid var(--border-strong); border-radius:1rem; background:radial-gradient(ellipse at 100% 0%,var(--accent-soft),transparent 58%),var(--surface); }
+.exchange-margin-venue[data-venue="ice"] { background:radial-gradient(ellipse at 100% 0%,var(--warn-soft),transparent 58%),var(--surface); }
+.exchange-margin-venue-head { display:flex; flex-wrap:wrap; justify-content:space-between; gap:.5rem; align-items:center; width:100%; margin-bottom:.45rem; }
+.exchange-margin-venue h2,.exchange-margin-venue p { margin:0; }
+.exchange-margin-venue h2 { font-size:1.1rem; letter-spacing:.09em; }
+.exchange-margin-metric { display:flex; align-items:baseline; gap:.55rem; font:650 clamp(2.2rem,5vw,4rem)/1 var(--font-display); font-variant-numeric:tabular-nums; letter-spacing:-.055em; }
+.exchange-margin-metric span { color:var(--text-3); font:600 .82rem var(--mono); letter-spacing:.05em; }
+.exchange-margin-change { color:var(--warn); font:600 .85rem var(--mono); }
+.exchange-margin-bars { display:grid; gap:.55rem; width:100%; padding:.85rem 0 .35rem; }
+.exchange-margin-bar { display:grid; grid-template-columns:5.25rem minmax(1rem,1fr) minmax(3.2rem,auto); gap:.65rem; align-items:center; color:var(--text-2); font-size:.82rem; }
+.exchange-margin-bar strong { text-align:right; font:600 .82rem var(--mono); }
+.exchange-margin-bar meter { display:block; width:100%; height:.65rem; }
+.exchange-margin-bar meter::-webkit-meter-bar { background:var(--surface-3); border:0; }
+.exchange-margin-bar meter::-webkit-meter-optimum-value { background:var(--text-3); }
+.exchange-margin-bar[data-revision="corrected"] meter::-webkit-meter-optimum-value { background:var(--brand-cool); }
+.exchange-margin-venue[data-venue="ice"] .exchange-margin-bar[data-revision="corrected"] meter::-webkit-meter-optimum-value { background:var(--brand-warm); }
+.exchange-margin-venue button { margin-top:auto; min-height:2.5rem; }
+.exchange-margin-status { margin:.85rem 0; min-height:1.25rem; }
+.exchange-margin-history { background:var(--surface); padding:clamp(1rem,2.5vw,1.5rem); border:1px solid var(--border); border-radius:1rem; min-width:0; }
+.exchange-margin-history h2,.exchange-margin-details h3 { margin:0 0 .85rem; }
+.exchange-margin-details { border-top:1px solid var(--border); margin-top:1rem; padding-top:1.15rem; }
+.exchange-margin-scenarios { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:.5rem; }
+.exchange-margin-scenarios div { padding:.7rem; min-width:0; border:1px solid var(--border); border-radius:.55rem; background:var(--surface-2); }
+.exchange-margin-scenarios dt,.exchange-margin-evidence dt { color:var(--text-3); }
+.exchange-margin-scenarios dd,.exchange-margin-evidence dd { margin:0; font:600 .8rem/1.5 var(--mono); overflow-wrap:anywhere; }
+.exchange-margin-evidence { display:grid; grid-template-columns:max-content minmax(0,1fr); gap:.35rem .75rem; }
+@media(max-width:700px){
+  .exchange-margin-cards { grid-template-columns:minmax(0,1fr); }
+  .exchange-margin-scenarios { grid-template-columns:minmax(0,1fr); }
+}

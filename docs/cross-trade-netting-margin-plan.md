@@ -18,6 +18,11 @@ publication or production deployment.
 
 The intended front-to-back scope includes recognized margin methodologies through
 [qualified adapters](cross-trade-netting-margin-design.md#margin-methodology-adapters).
+D512 supplies the [managed clearing margin interface](exchange-integrations.md#cleared-portfolio-margin-calculations)
+for installation-owned adapters. D513 exercises it with a standalone
+[synthetic CME and ICE flow](exchange-integrations.md#run-the-synthetic-cme-and-ice-flow)
+and a two-scenario futures margin estimate. D514 adds retained fixture imports
+and comparisons in the [local Exchange preview](exchange-integrations.md#import-and-compare-in-local-preview).
 Native futures VM exists; SPAN, SPAN 2 (SPAN2), ICE IRM methods, SIMM, operational
 IM/collateral and broker/clearing statement reconciliation remain unimplemented.
 They are planned scope, not supplied by the synthetic scenario assessment.

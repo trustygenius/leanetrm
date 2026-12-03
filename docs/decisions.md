@@ -1,5 +1,42 @@
 # Decisions and unresolved choices
 
+## D514 — Settlement margin lab in the local Exchange preview
+
+Use the existing local Exchange example and its own market catalog for the
+[settlement margin lab](exchange-integrations.md#import-and-compare-in-local-preview).
+Append a fixture settlement and its D513 proxy receipt atomically in a
+preview-only table. A correction references the original, and repeated imports
+return the first committed receipt. Compare the two retained results using the
+stored exact amounts and keep source knowledge time separate from import time.
+Apply the existing market-data read and import permissions. This local workflow
+has its own fictional holdings and has no business-market or hosted entry point.
+
+## D513 — Offline synthetic settlement and margin flow
+
+Provide independently authored CME and ICE fixture connectors through D512 and
+an explicit `synthetic-two-scenario-loss-v1` proxy. Use the settled price of each
+fictional future as the account's PV basis. Reprice the two signed positions
+with native futures PV at the base and shared ±10% quote scenarios. The estimate
+is the maximum of zero and the two exact scenario losses. Keep each synthetic
+venue in its own account and report each result with the fixture revision,
+cutoff, engine and parameter identity, and test currency. The standalone runner
+uses no external service or persistent market or clearing state. See the
+[offline flow and expected results](exchange-integrations.md#run-the-synthetic-cme-and-ice-flow).
+
+## D512 — Managed exchange settlement and clearing margin interfaces
+
+Use [two managed interfaces](exchange-integrations.md) for installation-owned
+adapters. Settlement requests name the exact source, listed settlement mappings,
+business day and resolved knowledge view. Clearing margin calculation requests
+name the exact account, position mapping, method, complete position manifest,
+engine and parameters, market cut, requirement type and currency. Both boundaries
+validate returned evidence and surface failure without substitutions. The margin
+receipt represents a what-if calculation. Separate native operations own market
+publication, statements, margin calls and collateral.
+
+The implementation includes synthetic contract checks. Venue-specific transports,
+official calculations and market data rights are installation qualification work.
+
 ## Front-to-back scope and proposed module boundaries — 2026-11-30
 
 The product scope includes power, gas, crude, LNG and NGLs, multi-currency

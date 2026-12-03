@@ -633,6 +633,19 @@ async Task<string[]> CurrentPermissions(NpgsqlConnection connection,Cancellation
     return (string[])(await command.ExecuteScalarAsync(ct))!;
 }
 api.MapGet("/health",()=>new {mode=database.Manifest.Mode,runId});
+if (hosted is null && turnScope == "exchange")
+{
+    api.MapGet("/synthetic-exchange-margin", (Func<HttpContext, Task<IResult>>)(c => Locked(c, session =>
+        database.WithIdentity(Profile(session), "ReadMarketData", async (connection, ct) =>
+            Results.Ok(await SyntheticExchangeMargin.Read(connection, database.Manifest.CatalogId, ct)), c.RequestAborted))));
+    api.MapPost("/synthetic-exchange-margin/import", (HttpContext c, SyntheticSettlementImport body) => Locked(c, session =>
+        database.WithIdentity(Profile(session), "ImportObservations", async (connection, ct) =>
+        {
+            if (!await PreviewDatabase.HasPermission(connection, "ReadMarketData", ct)) throw new PreviewDeniedException();
+            return Results.Ok(await SyntheticExchangeMargin.Import(connection, database.Manifest.CatalogId, body, ct));
+        }, c.RequestAborted)));
+}
+
 api.MapGet("/bootstrap",async (HttpContext context,IAntiforgery antiforgery,bool includeFrames=true,bool includeAccess=false)=>
 {
     // Capacity admission is atomic across concurrent page opens.

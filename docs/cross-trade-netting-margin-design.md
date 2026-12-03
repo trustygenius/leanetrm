@@ -351,16 +351,18 @@ profiles with their own eligibility and reconciliation gates.
 
 ## Margin methodology adapters
 
-Status as of 2026-11-30: native futures variation margin is implemented.
-Portfolio IM, SPAN, SPAN 2, ICE IRM methods, SIMM, operational margin calls and
-collateral management are not. The synthetic scenario scan above is a proposed
-internal assessment, not any of these methodologies.
+Native futures variation margin is implemented. D512 implements the managed
+[clearing margin calculation interface](exchange-integrations.md#cleared-portfolio-margin-calculations).
+D513 uses it for a runnable [offline synthetic margin estimate](exchange-integrations.md#run-the-synthetic-cme-and-ice-flow)
+on fictional futures accounts. The operational assessment above, qualified
+portfolio IM, official SPAN, SPAN 2, ICE IRM methods, SIMM, margin calls and
+collateral management remain open.
 
 Recognized methods belong in the intended front-to-back scope through separately
 qualified adapters. The application should own account/agreement admission,
 complete position manifests, calls, disputes, collateral and reconciliation;
-an authorized external engine may supply the methodology calculation. This is
-a proposed boundary, not an installed plugin runtime or new generic framework.
+an authorized external engine may supply the methodology calculation through the
+managed interface. The application operations and adapter qualification are still proposed.
 
 | Method family | Contract and qualification required |
 | --- | --- |

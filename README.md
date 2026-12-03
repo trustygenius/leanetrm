@@ -97,6 +97,11 @@ are included in the implemented inventory.
 - **Futures margin:** the explicitly selected native-margin profile retains
   determinations, corrections, variation-margin cash, partial payments and remaining
   value; see [the bounded lifecycle](docs/lifecycle-delivery.md)
+- **Exchange integrations (D512–D514, local):** managed settlement and clearing
+  margin interfaces, an offline CME and ICE runner, and a preview workbench
+  that imports invented settlements and compares retained futures margin
+  estimates after corrections. Licensed live adapters and official model
+  qualification remain open. See the [settlement margin lab](docs/exchange-integrations.md#import-and-compare-in-local-preview).
 - **Lifecycle scheduling:** source-derived tasks run supported futures margin,
   listed-option expiry, swap determinations and supported fixed-price gas billing under explicit manual,
   review or automatic policies. Option exercise/assignment retains its generated
@@ -608,12 +613,11 @@ account/program eligibility, internal assessments and external requirement
 reconciliation. See the [design](docs/cross-trade-netting-margin-design.md) and
 [phased plan](docs/cross-trade-netting-margin-plan.md). Later methods, permitted
 cross-account offsets and collateral extensions have separate qualification gates.
-SPAN, **SPAN 2 (SPAN2)**, ICE IRM methods, bilateral SIMM/standardized schedules,
-broker add-ons, operational margin calls and collateral reconciliation are not
-implemented. Proposed [methodology adapters](docs/cross-trade-netting-margin-design.md#margin-methodology-adapters)
-connect qualified calculations to native margin operations. Internal stress
-estimates, external calculations, clearing statements and customer calls retain
-separate identities; an IM result is not proof of collateral movement.
+The [managed clearing margin interface](docs/exchange-integrations.md#cleared-portfolio-margin-calculations)
+supports adapter development for SPAN, SPAN 2 and ICE IRM methods. Live adapters,
+official calculations, bilateral SIMM/standardized schedules, broker add-ons,
+margin calls and collateral reconciliation remain open. Clearing statements and
+customer calls require their own retained records and reconciliation.
 
 **Inventory costing and financial accounting:** WACOG means **weighted
 average cost of gas**. Owned-gas quantity lots exist, but WACOG cost pools,
@@ -684,6 +688,10 @@ under **Profile → Preview access**; **New trade** opens the product booking wo
 The preview builds the app, creates its own throwaway PostgreSQL cluster seeded with
 synthetic data, and deletes it when you stop it with Ctrl+C. It never connects to an
 existing database.
+
+Add `--with-exchange` to open the Exchange example and its **Settlement margin
+lab**. The [lab guide](docs/exchange-integrations.md#import-and-compare-in-local-preview)
+shows how to import original and corrected synthetic CME and ICE settlements.
 
 Add `--with-regional-seed` for [regional currency examples](docs/regional-seed.md):
 NYC and UK closes plus working GBP, EUR and CAD swaps with independent discount

@@ -7,6 +7,7 @@ if(args is ["--ordered-calculation"]){OrderedCalculationChecks.Run();return;}
 if(args is ["--curve-shock-defaults"]){CurveShockDefaultChecks.Run();return;}
 if(args is ["--interval-parallel"]){IntervalParallelChecks.Run();return;}
 
+if(args is ["--exchange-integrations"]){await ExchangeIntegrationChecks.Run();return;}
 if(args is ["--crude-indexed-cash"]){CrudeIndexedCashChecks.Run();return;}
 if(args is ["--crude-assessment-side"]){CrudeAssessmentSideChecks.Run();return;}
 if(args is ["--instrument-schedule"]){InstrumentScheduleChecks.Run();return;}
@@ -233,6 +234,7 @@ CrudeReceiptCashChecks.Run();
 ExecutionCommissionChecks.Run();
 CommissionPnlChecks.Run();
 SwapPnlChecks.Run();
+await ExchangeIntegrationChecks.Run();
 CrudeIndexedCashChecks.Run();
 CrudeAssessmentSideChecks.Run();
 DeliveryBehaviorChecks.Run();

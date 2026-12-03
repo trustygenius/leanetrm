@@ -1,5 +1,12 @@
 # Delivery plan and acceptance criteria
 
+D512 exposes [managed exchange settlement and clearing margin interfaces](exchange-integrations.md).
+D513 adds the offline synthetic CME and ICE adapters and exact futures PV-based
+estimate. D514 connects them to the local preview with append-only fixture
+imports and side-by-side margin comparisons. Live adapters require an entitled
+settlement product, a dated account and product margin policy, native publication
+admission and qualification against independent provider results.
+
 D508, pending merge, lets a running amendment keep a cut swing period as one
 budget of the right's own limits shared by the bindings, chosen explicitly
 instead of statements. Elections on any binding draw on it,

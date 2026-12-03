@@ -208,6 +208,7 @@ def main():
     parser.add_argument('--desk-fields-check',action='store_true',help='Qualify the commodity, swap direction and mark minus price of Blotter rows, commodity pivots, and the desk\'s summary groupings and curve shapes, in the seeded standard example')
     parser.add_argument('--with-custom-curves',action='store_true',help='Load synthetic monthly and daily NG panels for the custom curve editor')
     parser.add_argument('--exchange-check',action='store_true',help='Qualify the independent exchange futures dataset')
+    parser.add_argument('--exchange-margin-check',action='store_true',help='Qualify the offline synthetic margin workbench in an owned preview')
     parser.add_argument('--cash-pnl-check',action='store_true',help='Qualify currency cash and two-close P&L in an owned exchange fixture')
     parser.add_argument('--with-exchange',action='store_true',help='Publish the independent exchange futures dataset in this newly owned database')
     parser.add_argument('--party-check', action='store_true', help='Run party-editor integration checks in an owned fixture')
@@ -332,6 +333,7 @@ def main():
     if args.power_flat_check:
         args.check=True
     if args.cash_pnl_check:args.with_exchange=True
+    if args.exchange_margin_check:args.check=args.with_exchange=True
     if args.context_read_check:
         args.check=True
         if args.example!='standard':parser.error('--context-read-check requires the standard fixture')
@@ -979,6 +981,7 @@ def main():
             query(et)
             query(f"SELECT security.initialize_operating_policies('{exchange_manifest['tenantId']}','{exchange_manifest['workspaceId']}');")
             query(catalogue_fixture(exchange_manifest,exchange_manifest['identityIssuer']))
+            query((ROOT/'db/preview/exchange_margin.sql').read_text())
             (temporary/'exchange-manifest.json').write_text(json.dumps(exchange_manifest))
             (temporary/'exchange-manifest.json').chmod(0o600)
             if args.exchange_check:
@@ -1304,6 +1307,19 @@ def main():
                 from check_preview_scheduler import run_checks as check_scheduler
                 manifests={'baseline':manifest,'exchange':exchange_manifest}
                 check_scheduler(url,query,manifests,lambda example:seed_policies(url,example,manifests[example]['catalogId']))
+            elif args.exchange_margin_check:
+                if args.browser_check:
+                    target=temporary/'browser-target.json'
+                    target.write_text(json.dumps({'suite':'business_browser_v1','url':url,'runId':run_id}))
+                    browser_process=subprocess.Popen(['node',str(ROOT/'tests/browser/exchange-margin.mjs'),str(target),str(args.browser.resolve())],
+                                                     cwd=ROOT,env=env,start_new_session=True)
+                    if browser_process.wait(timeout=180):raise RuntimeError('Owned synthetic exchange margin browser checks failed.')
+                    if evidence:=os.environ.get('OPENETRM_EXCHANGE_MARGIN_BROWSER_EVIDENCE'):
+                        destination=Path(evidence).resolve();destination.mkdir(parents=True,exist_ok=True)
+                        shutil.copy2(temporary/'exchange-margin-lab.png',destination/'exchange-margin-lab.png')
+                else:
+                    from check_exchange_margin_preview import run_checks as check_exchange_margin
+                    check_exchange_margin(url,query,exchange_manifest)
             elif args.structured_power_check:
                 from check_structured_power import run_checks as check_structured_power
                 structured=check_structured_power(url,query,manifest,operating_predecessors=operating_predecessors)

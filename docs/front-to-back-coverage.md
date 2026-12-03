@@ -76,9 +76,10 @@ determinants, formulas, versions and source rights differ by market and method.
   reconciliation. Imported amounts and independently calculated amounts retain
   different coverage labels.
 - [Margin methodology adapters](cross-trade-netting-margin-design.md#margin-methodology-adapters):
-  legacy SPAN, SPAN 2, ICE methods, bilateral methods and intermediary requirements
-  need separate qualified adapters. Native calls, collateral and reconciliation
-  remain ETRM responsibilities even when an external engine supplies IM.
+  the [managed calculation interface](exchange-integrations.md#cleared-portfolio-margin-calculations)
+  is available for clearing adapter development. SPAN, SPAN 2, ICE methods,
+  bilateral methods and intermediary requirements need separate qualification.
+  Native calls, collateral and reconciliation remain ETRM responsibilities.
 - [Parcel and cost consumers](parcel-cargo-accounting.md): reuse ownership,
   quantities and documented cash where their contracts fit, then qualify the
   selected movement, costing and accounting policies independently.
