@@ -1,5 +1,22 @@
 # Decisions and unresolved choices
 
+## Python package scope and proposed boundaries — 2026-12-04
+
+Develop the Python package in this repository with its own distribution lifecycle.
+Its intended scope includes authorized service access, local instrument
+construction and offline portfolio replay. The
+[discussion design](python-package-design.md) and
+[implementation plan](python-package-plan.md) describe a shared managed financial
+engine and explicit portable inputs for both local workflows.
+
+The child-process bridge, initial gas-swap consumer, authentication mechanism,
+export-origin verification, compatibility window and supported platform matrix
+are proposals for review, not adopted implementation choices. Existing
+Instrument/Side, exact numerical, historical-context and current-authority
+contracts remain in force. Offline analysis supplies no service write authority.
+No Python package, general export format or hosted capability is implemented or
+qualified by this scope record.
+
 ## Front-to-back scope and proposed module boundaries — 2026-11-30
 
 The product scope includes power, gas, crude, LNG and NGLs, multi-currency

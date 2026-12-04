@@ -153,6 +153,24 @@ These are requirements and proposed delivery boundaries, not implemented modules
 or committed completion dates. First contracts, markets, methods and accounting
 policies must be selected with independent synthetic acceptance cases.
 
+## Proposed Python package workstream
+
+The [design](python-package-design.md) and
+[implementation plan](python-package-plan.md) propose an independently released
+package developed in this repository. Its initial vertical slice covers all
+three workflows: authorized service access, local instrument construction and
+offline portfolio replay using the same managed financial engine. The proposed
+first consumer is a bounded monthly financial gas-swap portfolio; product choice,
+runtime bridge, programmatic authentication, export provenance and supported
+platforms remain review decisions.
+
+Delivery gates cover explicit contracts and independent numerical fixtures,
+standalone managed execution, a typed service client, complete authorized exports,
+offline parity and package qualification. Broader products and service writes
+follow separate acceptance gates. No phase is implemented or qualified by this
+roadmap entry, and no release date is committed. This developer package is separate
+from the assistant/agent Python-terminal workstream below.
+
 ## Active modeling and compute workstreams
 
 As of 2026-11-30, storage extrinsic and heat-rate/toll extrinsic modeling,

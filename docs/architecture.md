@@ -73,6 +73,18 @@ consumers. These proposals select no plugin framework, table catalog, live
 financial policy or external deployment. Instrument/Side pricing, independently
 owned booked schedules and the existing accounting-policy boundary remain in force.
 
+## Proposed Python package
+
+The [Python package design](python-package-design.md) and
+[implementation plan](python-package-plan.md) cover service access, local
+instrument construction and offline portfolio replay. The package is to live in
+this repository with its own distribution lifecycle. The proposed local boundary
+reuses the managed Instrument/Side engine over explicit portable inputs; Python
+does not acquire separate pricing, schedule or settlement rules. Authentication,
+export provenance, runtime delivery and the first qualified product remain review
+decisions. This is a discussion proposal, not an implemented SDK or replay format.
+It is separate from assistant Python-tool execution.
+
 ## Decision and contract record
 
 D527 (**implemented on branch `exchange-intake-workspace`**,

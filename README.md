@@ -683,6 +683,14 @@ implemented inventory above and do not establish deployed capabilities.
 
 ## What's not built yet
 
+**Python package:** the [discussion design](docs/python-package-design.md) and
+[implementation plan](docs/python-package-plan.md) cover authorized service
+access, local instrument construction and offline portfolio replay. The package
+will be developed in this repository with its own releases and reuse the managed
+financial engine. Runtime, authentication, export and initial product choices
+remain proposed; no installable package or general replay format is available.
+This is separate from assistant Python-terminal tools.
+
 **ISO power products:** FTR trading is not implemented as a complete product.
 Current LMP components, market calendars and power curves do not establish FTR
 booking, valuation, risk or settlement support. INC/DEC bids, ISO virtual
@@ -863,6 +871,8 @@ automatically enrolled or ready to net.
 - [Architecture and domain contracts](docs/architecture.md)
 - [Delivery plan and acceptance criteria](docs/plan.md)
 - [Decisions, proposals and unresolved choices](docs/decisions.md)
+- [Python package discussion design](docs/python-package-design.md)
+- [Python package implementation plan and acceptance examples](docs/python-package-plan.md)
 - [Historical context and temporal data](docs/context.md)
 - [Connected curve calculation, booked projections and scenarios](docs/connected-calculation.md)
 - [Valuation context and scenario layers](docs/valuation-context-layers.md)
