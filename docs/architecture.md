@@ -54,6 +54,15 @@ persistence and public reporting integration remain open. FX hedges, basis calib
 commodity settlement are later consumers. Existing currency contracts remain
 unchanged until implementation and independent qualification.
 
+## Proposed Excel add-in
+
+The [Excel add-in design](excel-addin-design.md) proposes Windows, Mac and web
+clients over the existing authorized business operations, including new prices,
+corrections, curves, portfolio PV and risk. The [implementation plan](excel-addin-plan.md)
+separates host authentication, explicit live financial selection, operation-owned
+inputs and bounded risk scheduling. This is discussion scope; existing
+corrections-only live behavior and Instrument/Side valuation contracts are unchanged.
+
 ## Front-to-back product scope and proposed extensions
 
 The product requirement spans power, gas, crude, LNG and NGLs, multiple currencies,

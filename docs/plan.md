@@ -93,6 +93,16 @@ elections, and is valued over them. An exercise group that the effective day
 would cut still refuses, as does an election that has not been withdrawn from
 the days the new terms take over.
 
+## Proposed Excel add-in
+
+The [design](excel-addin-design.md) and [implementation plan](excel-addin-plan.md)
+cover Excel on Windows, Mac and the web, with new observations and corrections
+feeding prices, curves, portfolio PV and risk. The proposed sequence is host/auth
+qualification, explicit live selection and calculation ownership, market functions,
+portfolio/live risk, then retained work and release qualification. Financial
+clock/holdings/freshness policies and coauthoring remain discussion decisions;
+no add-in or automatic live risk capability is claimed as implemented.
+
 ## Front-to-back coverage work
 
 The intended product is an open source, multi-currency ETRM across power, gas,

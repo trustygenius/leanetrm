@@ -860,6 +860,10 @@ automatically enrolled or ready to net.
 
 **Design**
 
+- [Excel add-in design](docs/excel-addin-design.md) and [implementation plan](docs/excel-addin-plan.md)
+  (proposed): Windows, Mac and web, with live new prices and corrections,
+  curves, portfolio PV and risk.
+
 - [Architecture and domain contracts](docs/architecture.md)
 - [Delivery plan and acceptance criteria](docs/plan.md)
 - [Decisions, proposals and unresolved choices](docs/decisions.md)

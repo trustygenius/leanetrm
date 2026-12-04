@@ -5,6 +5,12 @@ calculation path (D188). The browser subscribes to context changes and calls the
 same authorized backend operations used for ordinary pricing, custom previews,
 instruments, side schedules and the Blotter. There is no browser pricing engine.
 
+The proposed [Excel add-in](excel-addin-design.md) requires new observations
+as well as corrections. Its [implementation plan](excel-addin-plan.md) adds a
+separate explicit clock/source/holdings policy and operation-owned inputs for
+continuous PV/risk. Those extensions are not implemented by the existing
+corrections-only contract below.
+
 ## Selection contract
 
 | Selection | Knowledge and inputs |
