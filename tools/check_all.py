@@ -57,9 +57,10 @@ GROUPS = ('workspace', 'reference', 'standard', 'exchange', 'assistant', 'risk',
           'portfolio', 'settlement', 'ppa', 'recovery')
 SHARED_GROUPS = ('repository', 'frontend', 'managed', 'database')
 ALL_GROUPS = (*SHARED_GROUPS, *GROUPS)
+GROUP_SHARDS = {'lifecycle': ('1', '2', '3'), 'exchange': ('core', 'surfaces')}
 
 
-def run_checks(pg_bin, dotnet, browser, *, group='all', run=subprocess.run):
+def run_checks(pg_bin, dotnet, browser, *, group='all', shard=None, run=subprocess.run):
     if group not in ('all', *ALL_GROUPS):
         raise ValueError(f'Unknown verification group: {group}')
     if not __debug__ or os.environ.get('PYTHONOPTIMIZE') not in (None, '', '0'):
@@ -67,9 +68,20 @@ def run_checks(pg_bin, dotnet, browser, *, group='all', run=subprocess.run):
     environment = {**os.environ, 'DOTNET_CLI_TELEMETRY_OPTOUT': '1', 'DOTNET_NOLOGO': '1',
                    'CHROME_BIN': str(browser), 'OPENETRM_CHECK_BROWSER': str(browser), 'DOTNET': str(dotnet)}
 
-    def check(label, command, *, suite='repository'):
+    shards = GROUP_SHARDS.get(group, ())
+    if shard and shard not in shards:
+        raise ValueError(f'Unknown verification shard for {group}: {shard}')
+    lifecycle_index = 0
+
+    def check(label, command, *, suite='repository', preparation=False):
+        nonlocal lifecycle_index
         if group != 'all' and suite != group:
             return
+        if shard and suite == 'lifecycle' and not preparation:
+            selected = shards[lifecycle_index % len(shards)] == shard
+            lifecycle_index += 1
+            if not selected:
+                return
         print(f'CHECK {label}', flush=True)
         run(command, cwd=ROOT, env=environment, check=True)
 
@@ -89,15 +101,15 @@ def run_checks(pg_bin, dotnet, browser, *, group='all', run=subprocess.run):
     # Each integration checkout builds its own assets; shared behavior checks
     # execute only in their named groups.
     if group in ('database', *GROUPS):
-        check('locked frontend install', ['npm', 'ci', '--prefix', 'web', '--ignore-scripts'], suite=group)
-        check('frontend build', ['npm', 'run', 'build', '--prefix', 'web'], suite=group)
+        check('locked frontend install', ['npm', 'ci', '--prefix', 'web', '--ignore-scripts'], suite=group, preparation=True)
+        check('frontend build', ['npm', 'run', 'build', '--prefix', 'web'], suite=group, preparation=True)
         for project in ('tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj',
                         'src/OpenEtrm.Worker/OpenEtrm.Worker.csproj',
                         'tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj'):
             check(f'locked integration restore: {Path(project).stem}',
-                  [str(dotnet), 'restore', project, '--locked-mode'], suite=group)
+                  [str(dotnet), 'restore', project, '--locked-mode'], suite=group, preparation=True)
             check(f'integration build: {Path(project).stem}',
-                  [str(dotnet), 'build', project, '--no-restore'], suite=group)
+                  [str(dotnet), 'build', project, '--no-restore'], suite=group, preparation=True)
     check('locked frontend install', ['npm', 'ci', '--prefix', 'web', '--ignore-scripts'], suite='frontend')
     check('frontend build and checks', ['npm', 'test', '--prefix', 'web'], suite='frontend')
     for project in dict.fromkeys(project for project, _ in CHECK_PROJECTS):
@@ -371,7 +383,10 @@ def run_checks(pg_bin, dotnet, browser, *, group='all', run=subprocess.run):
           [sys.executable, 'tools/check_execution_commission_regressions.py', '--pg-bin', str(pg_bin)], suite='trading')
     preview_check('brokered futures execution, commission schedules and native/managed determination',
                   [*preview, '--execution-commissions-check'], suite='trading')
-    preview_check('isolated exchange futures, option reference storage, option booking and browser', [*preview, '--exchange-check', '--browser-check', '--browser', str(browser)], suite='exchange')
+    exchange_phase = ['--exchange-phase', shard] if group == 'exchange' and shard else []
+    preview_check('isolated exchange futures, option reference storage, option booking and browser',
+                  [*preview, '--exchange-check', '--browser-check', '--browser', str(browser), *exchange_phase],
+                  suite='exchange')
     preview_check('isolated hosted authentication and browser', [*preview, '--hosted-check', '--browser-check', '--browser', str(browser)])
     preview_check('isolated jobs and infrastructure browser', [*preview, '--jobs-check', '--historical-pool-check', '--browser-check', '--browser', str(browser)])
     preview_check('running lifecycle schedulers and explicit demo policies', [*preview, '--scheduler-check'], suite='lifecycle')
@@ -400,6 +415,7 @@ def main():
     parser.add_argument('--browser', type=Path, required=True, help='Installed Chromium-compatible executable')
     parser.add_argument('--group', choices=('all', *ALL_GROUPS), default='all',
                         help='CI partition; integration groups build assets without repeating shared checks')
+    parser.add_argument('--shard', help='Run one CI shard of the selected verification group')
     args = parser.parse_args()
     pg_bin, dotnet, browser = (p.resolve() for p in (args.pg_bin, args.dotnet, args.browser))
     binaries = [dotnet, browser]
@@ -413,7 +429,7 @@ def main():
     if actual_node != expected_node:
         parser.error(f'Use Node {expected_node} from .node-version; found {actual_node}')
     try:
-        run_checks(pg_bin, dotnet, browser, group=args.group)
+        run_checks(pg_bin, dotnet, browser, group=args.group, shard=args.shard)
     except ValueError as error:
         parser.error(str(error))
     except subprocess.CalledProcessError as error:

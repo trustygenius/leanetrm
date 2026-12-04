@@ -96,3 +96,18 @@ and shipping. Bring a synthetic example and scope one workflow at a time.
 
 Maintainers can follow the [DCO and agreement setup instructions](docs/contributing-setup.md)
 to configure signing checks and retain core agreement records.
+
+## CI verification shards
+
+Impact selection selects whole verification groups. CI runs lifecycle in three
+shards and exchange in two phases. Each job builds its own assets and uses an
+isolated PostgreSQL instance for its checks. The required Stock database and
+browser checks job waits for every selected shard.
+
+Lifecycle assigns checks to shards 1, 2 and 3 in rotation. Exchange core includes
+futures, option lifecycle, portfolio, recorded cash and commission checks. The
+surfaces phase repeats the option and portfolio setup in its database before
+running the surface fit and option-browser checks. Reproduce one shard locally
+by adding `--shard 1` to `tools/check_all.py --group lifecycle`, or adding
+`--shard core` or `--shard surfaces` to `tools/check_all.py --group exchange`.
+Omit `--shard` to run the complete group in its original order.

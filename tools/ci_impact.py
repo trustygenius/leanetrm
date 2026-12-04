@@ -8,7 +8,7 @@ import subprocess
 import urllib.parse
 import urllib.request
 
-from check_all import ALL_GROUPS, GROUPS
+from check_all import ALL_GROUPS, GROUPS, GROUP_SHARDS
 
 # Only independently invoked browser scenarios are narrowed. Shared helpers and
 # new scenarios deliberately take the full gate until their consumers are known.
@@ -242,6 +242,9 @@ def main():
     if output := os.environ.get('GITHUB_OUTPUT'):
         with Path(output).open('a') as stream:
             stream.write('groups=' + json.dumps(result['groups'], separators=(',', ':')) + '\n')
+            matrix = [{'group': group, 'shard': shard}
+                      for group in result['groups'] for shard in GROUP_SHARDS.get(group, ('',))]
+            stream.write('matrix=' + json.dumps(matrix, separators=(',', ':')) + '\n')
             stream.write('full=' + str(result['full']).lower() + '\n')
             stream.write('publish=' + str(result['publish']).lower() + '\n')
 

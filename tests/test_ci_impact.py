@@ -455,6 +455,14 @@ class GitChangesTests(DisposableRepository):
                                              'GITHUB_EVENT_PATH': str(event_file), 'GITHUB_OUTPUT': str(output)})
                 self.assertEqual(json.loads(result.stdout)['groups'], groups)
                 self.assertIn('groups=' + json.dumps(groups, separators=(',', ':')) + '\n', output.read_text())
+                matrix_line = next(line for line in output.read_text().splitlines()
+                                   if line.startswith('matrix='))
+                matrix = json.loads(matrix_line.removeprefix('matrix='))
+                expected_shards = {'lifecycle': ['1', '2', '3'], 'exchange': ['core', 'surfaces']}
+                self.assertEqual(matrix, [
+                    {'group': group, 'shard': shard}
+                    for group in groups for shard in expected_shards.get(group, [''])
+                ])
                 self.assertIn('full=' + full + '\n', output.read_text())
                 # Without a token no verified push is known, so a push is never narrowed.
                 self.assertIn('publish=' + full + '\n', output.read_text())

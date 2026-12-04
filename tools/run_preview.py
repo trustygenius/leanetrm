@@ -209,6 +209,8 @@ def main():
     parser.add_argument('--desk-fields-check',action='store_true',help='Qualify the commodity, swap direction and mark minus price of Blotter rows, commodity pivots, and the desk\'s summary groupings and curve shapes, in the seeded standard example')
     parser.add_argument('--with-custom-curves',action='store_true',help='Load synthetic monthly and daily NG panels for the custom curve editor')
     parser.add_argument('--exchange-check',action='store_true',help='Qualify the independent exchange futures dataset')
+    parser.add_argument('--exchange-phase', choices=('all', 'core', 'surfaces'), default='all',
+                        help='Run one phase of the full exchange qualification')
     parser.add_argument('--cash-pnl-check',action='store_true',help='Qualify currency cash and two-close P&L in an owned exchange fixture')
     parser.add_argument('--vol-surface-valuation-check',action='store_true',help='Qualify D512 Increment 2 product bindings, vol_surface_bound_v1 parity and worker pinning over HTTP')
     parser.add_argument('--with-exchange',action='store_true',help='Publish the independent exchange futures dataset in this newly owned database')
@@ -333,6 +335,8 @@ def main():
     if args.power_booked_roll_check:args.power_flat_check=True
     if args.power_flat_check:
         args.check=True
+    if args.exchange_phase != 'all' and not args.exchange_check:
+        parser.error('--exchange-phase requires --exchange-check')
     if args.cash_pnl_check or args.vol_surface_valuation_check:args.with_exchange=True
     if args.context_read_check:
         args.check=True
@@ -2090,8 +2094,9 @@ def main():
                 check_vol_surface_valuation_api(url,query,exchange_manifest,run_worker=risk_worker_runner(exchange_manifest,'exchange_val_worker',timeout=300))
             elif args.exchange_check or args.cash_pnl_check:
                 if args.exchange_check:
-                    from check_exchange_preview import run_checks as check_exchange
-                    check_exchange(url,query,exchange_manifest)
+                    if args.exchange_phase != 'surfaces':
+                        from check_exchange_preview import run_checks as check_exchange
+                        check_exchange(url,query,exchange_manifest)
                     from seed_exchange_positions import seed_positions as seed_exchange
                     seeded=seed_exchange(url,run_id,temporary)
                     assert len(seeded)==13 and seeded==seed_exchange(url,run_id,temporary)
@@ -2099,8 +2104,9 @@ def main():
                     if args.browser_check:
                         target=temporary/'browser-target.json'
                         target.write_text(json.dumps({'suite':'business_browser_v1','url':url,'runId':run_id}))
-                        browser_process=subprocess.Popen(['node',str(ROOT/'tests/browser/run.mjs'),str(target),str(args.browser.resolve()),'--exchange'],cwd=ROOT,env=env,start_new_session=True)
-                        if browser_process.wait(timeout=120):raise RuntimeError('Owned exchange browser checks failed')
+                        if args.exchange_phase != 'surfaces':
+                            browser_process=subprocess.Popen(['node',str(ROOT/'tests/browser/run.mjs'),str(target),str(args.browser.resolve()),'--exchange'],cwd=ROOT,env=env,start_new_session=True)
+                            if browser_process.wait(timeout=120):raise RuntimeError('Owned exchange browser checks failed')
                     # Option bookings, lifecycle and portfolio risk, after the Blotter reads above that count the seeded futures.
                     from check_futures_option_lifecycle import run_checks as check_option_booking,run_lifecycle_checks as check_option_lifecycle,check_agent_catalog
                     check_option_booking(url,query,exchange_manifest)
@@ -2108,33 +2114,35 @@ def main():
                     check_agent_catalog(url,query,exchange_manifest,fake_provider)
                     from check_futures_option_portfolio import run_checks as check_option_portfolio
                     check_option_portfolio(url,query,exchange_manifest,run_worker=risk_worker_runner(exchange_manifest,'exchange_risk_worker'))
-                    # The volatility surface fit of each option product, in the managed calculation against the example's settlements.
-                    from check_vol_surface_fit import run_checks as check_vol_surface_fit
-                    check_vol_surface_fit(url,query,exchange_manifest,dotnet,temporary,app_env)
-                    # Surfaces fitted as jobs on the risk queue, recorded and read back over HTTP.
-                    from check_vol_surface_api import run_checks as check_vol_surface_api
-                    check_vol_surface_api(url,query,exchange_manifest,run_worker=risk_worker_runner(exchange_manifest,'exchange_fit_worker',timeout=300),worker_login='exchange_fit_worker')
-                    if args.browser_check:
-                        # The option ticket and position window, beside the options the checks above booked; then Vol surfaces, whose fits
-                        # the trader submits and a served risk worker runs.
-                        from check_vol_surface_api import grant_browser_fitter
-                        grant_browser_fitter(query,exchange_manifest)
-                        risk_worker_process=subprocess.Popen([str(dotnet),str(frozen_dll),'--risk-worker','serve'],cwd=ROOT,env=prepare_risk_worker(exchange_manifest,'exchange_browser_worker',timeout=300),start_new_session=True)
-                        browser_process=subprocess.Popen(['node',str(ROOT/'tests/browser/run.mjs'),str(target),str(args.browser.resolve()),'--futures-options'],cwd=ROOT,env={**env,'OPENETRM_BROWSER_ACTION_WAIT_MS':'30000'},start_new_session=True)
-                        if browser_process.wait(timeout=720):raise RuntimeError('Owned futures option browser checks failed')
-                        # The browser deliberately leaves a refit running. Release its worker's authority lock before the
-                        # unrelated cash/P&L checks revoke reference access; those checks require no background worker.
-                        stop_owned_group(risk_worker_process)
-                        risk_worker_process=None
-                from check_recorded_cash import run_checks as check_recorded_cash
-                def verify_pnl_persistence(fixture):
-                    path=temporary/'pnl-persistence.json'
-                    path.write_text(json.dumps(fixture));path.chmod(0o600)
-                    subprocess.run([str(dotnet),'run','--project','tests/OpenEtrm.Api.Checks','--','--pnl-persistence',str(path)],cwd=ROOT,env=app_env,check=True,timeout=120)
-                check_recorded_cash(url,query,exchange_manifest,verify_persistence=verify_pnl_persistence)
-                # Option fee reconciliation runs with both the focused P&L and full exchange checks.
-                from check_execution_commission_value import run_option_checks as check_option_commission_value
-                check_option_commission_value(url,query,exchange_manifest)
+                    if args.exchange_phase != 'core':
+                        # The volatility surface fit of each option product, in the managed calculation against the example's settlements.
+                        from check_vol_surface_fit import run_checks as check_vol_surface_fit
+                        check_vol_surface_fit(url,query,exchange_manifest,dotnet,temporary,app_env)
+                        # Surfaces fitted as jobs on the risk queue, recorded and read back over HTTP.
+                        from check_vol_surface_api import run_checks as check_vol_surface_api
+                        check_vol_surface_api(url,query,exchange_manifest,run_worker=risk_worker_runner(exchange_manifest,'exchange_fit_worker',timeout=300),worker_login='exchange_fit_worker')
+                        if args.browser_check:
+                            # The option ticket and position window, beside the options the checks above booked; then Vol surfaces, whose fits
+                            # the trader submits and a served risk worker runs.
+                            from check_vol_surface_api import grant_browser_fitter
+                            grant_browser_fitter(query,exchange_manifest)
+                            risk_worker_process=subprocess.Popen([str(dotnet),str(frozen_dll),'--risk-worker','serve'],cwd=ROOT,env=prepare_risk_worker(exchange_manifest,'exchange_browser_worker',timeout=300),start_new_session=True)
+                            browser_process=subprocess.Popen(['node',str(ROOT/'tests/browser/run.mjs'),str(target),str(args.browser.resolve()),'--futures-options'],cwd=ROOT,env={**env,'OPENETRM_BROWSER_ACTION_WAIT_MS':'30000'},start_new_session=True)
+                            if browser_process.wait(timeout=720):raise RuntimeError('Owned futures option browser checks failed')
+                            # The browser deliberately leaves a refit running. Release its worker's authority lock before the
+                            # unrelated cash/P&L checks revoke reference access; those checks require no background worker.
+                            stop_owned_group(risk_worker_process)
+                            risk_worker_process=None
+                if args.exchange_phase != 'surfaces':
+                    from check_recorded_cash import run_checks as check_recorded_cash
+                    def verify_pnl_persistence(fixture):
+                        path=temporary/'pnl-persistence.json'
+                        path.write_text(json.dumps(fixture));path.chmod(0o600)
+                        subprocess.run([str(dotnet),'run','--project','tests/OpenEtrm.Api.Checks','--','--pnl-persistence',str(path)],cwd=ROOT,env=app_env,check=True,timeout=120)
+                    check_recorded_cash(url,query,exchange_manifest,verify_persistence=verify_pnl_persistence)
+                    # Option fee reconciliation runs with both the focused P&L and full exchange checks.
+                    from check_execution_commission_value import run_option_checks as check_option_commission_value
+                    check_option_commission_value(url,query,exchange_manifest)
             elif args.execution_commissions_check:
                 from check_execution_brokers import run_checks as check_execution_brokers
                 check_execution_brokers(url,query,manifest)

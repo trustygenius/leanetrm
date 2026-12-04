@@ -25,7 +25,7 @@ jobs:
       contents: read
       actions: read
     outputs:
-      groups: ${{ steps.plan.outputs.groups }}
+      matrix: ${{ steps.plan.outputs.matrix }}
       full: ${{ steps.plan.outputs.full }}
       publish: ${{ steps.plan.outputs.publish }}
     steps:
@@ -44,12 +44,12 @@ jobs:
         run: python3 tools/ci_impact.py
 
   verification:
-    name: Synthetic verification (${{ matrix.group }})
+    name: Synthetic verification (${{ matrix.group }}${{ matrix.shard && format(' / {0}', matrix.shard) || '' }})
     needs: impact
     strategy:
       fail-fast: false
       matrix:
-        group: ${{ fromJSON(needs.impact.outputs.groups) }}
+        include: ${{ fromJSON(needs.impact.outputs.matrix) }}
     runs-on: ubuntu-24.04
     # Include preparation and numerical/browser workload variation on shared runners.
     timeout-minutes: 90
@@ -111,8 +111,11 @@ jobs:
         run: python3 tools/check_deployment.py
       - name: Run synthetic verification
         shell: bash
+        env:
+          CHECK_GROUP: ${{ matrix.group }}
+          CHECK_SHARD: ${{ matrix.shard }}
         run: |
-          python3 tools/check_all.py --group "${{ matrix.group }}" \
+          python3 tools/check_all.py --group "$CHECK_GROUP" --shard "$CHECK_SHARD" \
             --pg-bin /usr/lib/postgresql/19/bin \
             --dotnet "$(command -v dotnet)" \
             --browser "$(command -v google-chrome)"

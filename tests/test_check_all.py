@@ -55,6 +55,35 @@ def gas_helpers(group, helpers):
 
 
 class CheckAllTests(unittest.TestCase):
+    def test_lifecycle_shards_run_every_check_once_with_their_own_build(self):
+        def commands(shard=None):
+            observed = []
+            with redirect_stdout(io.StringIO()):
+                run_checks(Path('/pg'), Path('/sdk'), Path('/browser'), group='lifecycle',
+                           shard=shard, run=lambda command, **options: observed.append(command))
+            return observed
+
+        full = commands()
+        preparation = full[:8]
+        scheduled = []
+        for shard in ('1', '2', '3'):
+            partition = commands(shard)
+            self.assertEqual(partition[:8], preparation)
+            self.assertGreater(len(partition), len(preparation))
+            scheduled.extend(partition[8:])
+        self.assertCountEqual(scheduled, full[8:])
+
+    def test_exchange_shards_dispatch_separate_preview_phases(self):
+        for shard in ('core', 'surfaces'):
+            commands = []
+            with redirect_stdout(io.StringIO()):
+                run_checks(Path('/pg'), Path('/sdk'), Path('/browser'), group='exchange',
+                           shard=shard, run=lambda command, **options: commands.append(command))
+            previews = [command for command in commands if 'tools/run_preview.py' in command]
+            self.assertEqual(len(previews), 1)
+            self.assertIn('--exchange-check', previews[0])
+            self.assertEqual(previews[0][previews[0].index('--exchange-phase') + 1], shard)
+
     def test_retained_risk_artifacts_and_workload_authority_are_required_in_ci(self):
         for group in ('all','managed','risk','database'):
             commands=[]
