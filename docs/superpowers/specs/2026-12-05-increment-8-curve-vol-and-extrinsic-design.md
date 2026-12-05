@@ -30,7 +30,7 @@ To keep each delivery reviewable and verifiable, Increment 8 is staged into thre
   - Unbound curves read direct `trading.volatility_marks` (`direct_curve_marks_v1`); no listed-option surface is ever inferred from a curve code or commodity name.
   - A curve with an active certified `listed_surface_atm_v1` binding resolves monthly ATM ($k = 0$) volatility exclusively from its bound listed-option product's certified `vol_surface_bindings` and fresh fitted `trading.vol_surface_revisions`. Missing product binding (`vol_surface_binding_missing`), missing/stale fitted surface (`vol_surface_missing` / `vol_surface_stale`), missing or ambiguous delivery-month expiry slice (`vol_surface_slice_missing` / `vol_surface_slice_ambiguous`), unfitted gap slice (`vol_surface_atm_unfitted`), or non-positive ATM volatility (`vol_surface_atm_nonpositive`) refuse explicitly—never falling back to `trading.volatility_marks` or a neighboring expiry.
   - Curves without a recorded dated `curve_vol_shock_defaults` revision have no active shock default; Risk requires an explicit shock basis and size.
-- **Scenario identity and pre-0488 continuity:** All new optional fields (`BucketMonth`, `SourceKind`, `Kind`, `Curve`, `VolatilityBump`, `SurfaceVolatility`) serialize with `WhenWritingNull` / `WhenWritingDefault` and are omitted from `ConnectedScenario.Id` digests when absent, preserving byte-identical hashes and payloads for all pre-0488 scenarios and risk jobs.
+- **Scenario identity and pre-0489 continuity:** All new optional fields (`BucketMonth`, `SourceKind`, `Kind`, `Curve`, `VolatilityBump`, `SurfaceVolatility`) serialize with `WhenWritingNull` / `WhenWritingDefault` and are omitted from `ConnectedScenario.Id` digests when absent, preserving byte-identical hashes and payloads for all pre-0489 scenarios and risk jobs.
 - **D238 & D375 governance:** Every new write path (`curve_vol_shock_defaults`, `curve_vol_surface_bindings`) enforces D238 request-id replay, same-fact idempotency, conflict `409`, immutable tables with `FORCE ROW LEVEL SECURITY` and `guard_knowledge_receipt()`, D375 commit-certified visibility via `trading.publications` / `trading.knowledge_receipts` (zero new `xid8` columns), and `ReadMarketData` / `SealMarketDefinitions` authority without requiring `ReadTrades`.
 
 ### 2.2 Domain Layer (`OpenEtrm.MarketData`)
@@ -67,9 +67,9 @@ To keep each delivery reviewable and verifiable, Increment 8 is staged into thre
    - `HeatRateCallMarks.CurveMarksLogReturn = ExerciseMarks.HeldLogReturn` (`"curve_marks_log_return_held_v1"`).
    - `HeatRateCallMarks.Require` accepts both `HeldLogReturn` (legacy domain tests) and `CurveMarksLogReturn` (unified curve marks).
 
-### 2.3 Database Migration (`db/migrations/0488_curve_volatility_term_structures.sql`)
+### 2.3 Database Migration (`db/migrations/0489_curve_volatility_term_structures.sql`)
 
-Guards exact pre-0488 `pg_get_functiondef` SHA-256 digests, owners, attributes, ACLs, and `proconfig` for every replaced function (`risk.axis_commands_pre_economic_lifecycle(jsonb)`, `risk.retain_vol_surfaces()`, `risk.read_job_vol_surfaces(uuid,uuid)`). Adds zero `xid8` columns and fabricates zero defaults or bindings.
+Guards exact pre-0489 `pg_get_functiondef` SHA-256 digests, owners, attributes, ACLs, and `proconfig` for every replaced function (`risk.axis_commands_pre_economic_lifecycle(jsonb)`, `risk.retain_vol_surfaces()`, `risk.read_job_vol_surfaces(uuid,uuid)`). Adds zero `xid8` columns and fabricates zero defaults or bindings.
 
 1. **`market_data.curve_vol_shock_defaults` & `market_data.curve_vol_shock_default_commands`:**
    - Keyed by `(catalog_id, definition_revision_id, curve_code)` FK `market_data.curves(catalog_id, revision_id, code)`.

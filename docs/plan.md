@@ -3509,7 +3509,7 @@ curves that have none. Remaining, each its own increment with its own checks:
    - **Increment 8, Slice 8A (implemented on local PR branch
      `vol-surface-curve-vol-term-structures`,
      [D536](decisions.md#d536--curve-volatility-term-structures-opt-in-atm-surface-bindings-hrco-unified-curve-marks-and-joint-volatility-risk-increment-8-slice-8a),
-     migration `0488_curve_volatility_term_structures.sql`; pending review,
+     migration `0489_curve_volatility_term_structures.sql`; pending review,
      merge and deployment):** first-class curve volatility term structures with
      dated shock defaults (`market_data.curve_vol_shock_defaults`),
      whole-curve and exact `YYYY-MM` monthly-bucket vegas and stresses, explicit

@@ -52,7 +52,7 @@ worker-fenced SQL replay parity, and Workbench slice/parameter controls plus
 term-structure vega ladder grouping.
 On local PR branch `vol-surface-curve-vol-term-structures`
 ([D536](decisions.md#d536--curve-volatility-term-structures-opt-in-atm-surface-bindings-hrco-unified-curve-marks-and-joint-volatility-risk-increment-8-slice-8a),
-Increment 8 Slice 8A, migration `0488_curve_volatility_term_structures.sql`;
+Increment 8 Slice 8A, migration `0489_curve_volatility_term_structures.sql`;
 pending review, merge and deployment), monthly curve volatility marks become
 first-class curve volatility term-structure objects with dated shock defaults,
 outright curves gain explicit opt-in ATM (`k = 0`) bindings to certified listed
@@ -82,7 +82,7 @@ is merged on `master` (PR #461, D518); Phase B scheduled close-triggered fitting
 PR #466; not yet deployed); Increment 5 model-parameter and per-slice vegas (D528,
 migration `0479_vol_surface_slice_and_model_shocks.sql`) is merged on `master`
 (not yet deployed); Increment 8 Slice 8A (D536, migration
-`0488_curve_volatility_term_structures.sql`) is implemented on local branch
+`0489_curve_volatility_term_structures.sql`) is implemented on local branch
 `vol-surface-curve-vol-term-structures` (pending review and merge; not yet
 deployed), verified as recorded in
 [D536 verification](verification.md#curve-volatility-term-structures-opt-in-atm-surface-bindings-and-joint-volatility-risk-d536),
@@ -894,7 +894,7 @@ Remaining explicit increments (with zero silent inference from listed chains):
    coordinates rather than only listed anchor series or exact-month ATM `k = 0`.
 3. **Increment 8 Slice 8A (implemented on local branch `vol-surface-curve-vol-term-structures`,
    [D536](decisions.md#d536--curve-volatility-term-structures-opt-in-atm-surface-bindings-hrco-unified-curve-marks-and-joint-volatility-risk-increment-8-slice-8a),
-   migration `0488_curve_volatility_term_structures.sql`; pending review and
+   migration `0489_curve_volatility_term_structures.sql`; pending review and
    merge):**
    - Promotes `trading.volatility_marks` into first-class curve volatility
      term-structure market objects (`CurveVolatilityTermStructures.TargetId`)
@@ -955,7 +955,7 @@ and the [Increment 8A plan](superpowers/plans/2026-12-05-increment-8a-curve-vol-
 structures, opt-in ATM `k = 0` surface bindings, HRCO unified curve marks,
 lifted portfolio-wide pinning, and Joint Risk volatility axes & `surfaceVolatility`
 scenarios, [D536](decisions.md#d536--curve-volatility-term-structures-opt-in-atm-surface-bindings-hrco-unified-curve-marks-and-joint-volatility-risk-increment-8-slice-8a),
-migration `0488_curve_volatility_term_structures.sql`) is **implemented on local
+migration `0489_curve_volatility_term_structures.sql`) is **implemented on local
 PR branch `vol-surface-curve-vol-term-structures`** (pending review, merge, and
 deployment). Default Risk, close automation and lifecycle projections continue
 to use `option_implied_volatility_held_v1`; Increments 6–7 and Increment 8

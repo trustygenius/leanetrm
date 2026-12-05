@@ -2,7 +2,7 @@
 
 **Branch:** `vol-surface-curve-vol-term-structures`
 **Decision:** D536
-**Migration:** `db/migrations/0488_curve_volatility_term_structures.sql`
+**Migration:** `db/migrations/0489_curve_volatility_term_structures.sql`
 **Spec:** `docs/superpowers/specs/2026-12-05-increment-8-curve-vol-and-extrinsic-design.md`
 **Stop Gate:** Complete and verify Slice 8A in full, then stop for review before starting 8B (extrinsic gas storage) or 8C (extrinsic thermal tolling).
 
@@ -15,7 +15,7 @@
    - Shared-scenario exact net portfolio vega combining a listed futures option and an ATM ($k = 0$) surface-bound HRCO / Gas Exercise / Gas Swing under whole-surface, per-slice, relative, and quadratic model-parameter `a` shocks—plus exact zero sensitivity of ATM-bound structured trades to `b` and `c`.
    - Mixed book under `sticky_moneyness_model_v1`: surface-bound listed option + direct curve-vol HRCO/Gas Swing + ATM surface-bound HRCO evaluates cleanly without `vol_dynamics_policy`, while an unbound `option_implied_volatility_held_v1` listed option (`SourceKind == null`, `Transport == null`) still refuses with `vol_dynamics_policy`.
    - Strict refusals: unheld `(SurfaceId, BucketMonth)` -> `risk_dependency`, unfitted ATM slice -> `vol_surface_atm_unfitted`, missing ATM slice -> `vol_surface_slice_missing`, non-positive ATM vol -> `vol_surface_atm_nonpositive`, `BucketMonth` combined with `Slice` or `ModelParameter` -> `scenario_volatility` / `risk_bump`.
-   - `ConnectedScenario.Id` continuity: existing pre-0488 listed-option scenarios and direct volatility-input scenarios keep byte-identical hashes.
+   - `ConnectedScenario.Id` continuity: existing pre-0489 listed-option scenarios and direct volatility-input scenarios keep byte-identical hashes.
    - Joint finite-difference **Vanna** (price × vol mixed derivative) and **Volga** (vol diagonal second derivative) with half/nominal/double convergence on both listed surfaces and curve-vol term structures.
 2. **Implement smallest clean domain changes:**
    - `src/OpenEtrm.MarketData/Trading/VolatilityInput.cs` (`BucketMonth`, `SourceKind` constants + validation).
@@ -30,13 +30,13 @@
 
 ---
 
-## Task 2 — Database Migration (`0488_curve_volatility_term_structures.sql`) + PG19 SQL Checks
+## Task 2 — Database Migration (`0489_curve_volatility_term_structures.sql`) + PG19 SQL Checks
 
-1. **Extract exact pre-0488 function hashes/attributes/ACLs/proconfig** on PostgreSQL 19 for:
+1. **Extract exact pre-0489 function hashes/attributes/ACLs/proconfig** on PostgreSQL 19 for:
    - `risk.axis_commands_pre_economic_lifecycle(jsonb)`
    - `risk.retain_vol_surfaces()`
    - `risk.read_job_vol_surfaces(uuid,uuid)`
-2. **Write `db/migrations/0488_curve_volatility_term_structures.sql`:**
+2. **Write `db/migrations/0489_curve_volatility_term_structures.sql`:**
    - Exact upgrade guard block verifying all 3 replaced functions.
    - `market_data.curve_vol_shock_defaults` + `market_data.curve_vol_shock_default_commands` + RLS + immutability triggers + `security.*` RPCs (`ReadMarketData` / `SealMarketDefinitions`, zero `ReadTrades`, D238 replay/idempotency/conflict, D375 commit-certified visibility).
    - `market_data.curve_vol_surface_bindings` + `market_data.curve_vol_surface_binding_commands` + RLS + immutability triggers + `security.*` RPCs (`direct_curve_marks_v1` vs `listed_surface_atm_v1`, outright unit-multiplier curve & currency parity checks).

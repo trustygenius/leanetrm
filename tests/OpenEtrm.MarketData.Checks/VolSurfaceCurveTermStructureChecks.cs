@@ -35,7 +35,7 @@ internal static class VolSurfaceCurveTermStructureChecks
         Check("mixed book under sticky_moneyness_model_v1 scopes smile transport per volatility source while still refusing unbound listed options", MixedBookStickyMoneynessScoping);
         Check("gas exercise rights consume curve-vol term structures and ATM surface bindings through PricingInputs.Volatility", GasExerciseCurveVolAndAtmBinding);
         Check("joint finite differences compute convergent Vanna and Volga on both curve-vol buckets and listed surfaces", JointFiniteDifferenceVannaAndVolga);
-        Check("Scenario.Id preserves pre-0488 hashes when BucketMonth is null and validation refuses invalid combinations", ScenarioIdContinuityAndRefusals);
+        Check("Scenario.Id preserves pre-0489 hashes when BucketMonth is null and validation refuses invalid combinations", ScenarioIdContinuityAndRefusals);
         Console.WriteLine("Curve volatility term structure checks passed.");
     }
 
@@ -307,7 +307,7 @@ internal static class VolSurfaceCurveTermStructureChecks
         var powerSurface = CurveVolatilityTermStructures.TargetId(env.PowerCurve);
         var baseScenario = env.Prepared.Scenario;
 
-        // BucketMonth == null must serialize identically to pre-0488 ParallelSurface shifts (and produce distinct ID from BucketMonth != null).
+        // BucketMonth == null must serialize identically to pre-0489 ParallelSurface shifts (and produce distinct ID from BucketMonth != null).
         var whole = baseScenario.WithLayer([], null, [new VolatilityShift(powerSurface, D("0.01"), VolatilityShift.ParentAdditive) { ParallelSurface = true }]);
         var jan = baseScenario.WithLayer([], null, [new VolatilityShift(powerSurface, D("0.01"), VolatilityShift.ParentAdditive) { ParallelSurface = true, BucketMonth = JanMonth }]);
         if (whole.Id == jan.Id)

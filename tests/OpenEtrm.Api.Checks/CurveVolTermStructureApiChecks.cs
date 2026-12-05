@@ -13,7 +13,7 @@ using OpenEtrm.Shared.Numerics;
 
 // Increment 8A (D512 / D536) API-layer contract checks without a database:
 // - CurveVolShockDefaultStore & CurveVolSurfaceBindingStore refusal code mappings,
-// - Wire byte-identity for pre-0488 payloads + curve_vol / bucketMonth / SurfaceVolatility / VolatilityBump round-trip,
+// - Wire byte-identity for pre-0489 payloads + curve_vol / bucketMonth / SurfaceVolatility / VolatilityBump round-trip,
 // - PortfolioValuation.Calculate monthly bucket vega additivity + relative vega on curve_vol term structures,
 // - VolatilityShockResolver refusals (curve_vol_surface_bound_target, model_parameter on curve_vol, unheld bucket,
 //   mixed held-IV listed-option product conflict),
@@ -93,7 +93,7 @@ internal static class CurveVolTermStructureApiChecks
         foreach (var forbidden in new[] { "kind", "curve", "bucketMonth", "slice" })
         {
             if (plainTargetJson.Contains($"\"{forbidden}\"", StringComparison.Ordinal))
-                throw new Exception($"Pre-0488 VolSurfaceShockTargetRequest must omit null '{forbidden}': {plainTargetJson}");
+                throw new Exception($"Pre-0489 VolSurfaceShockTargetRequest must omit null '{forbidden}': {plainTargetJson}");
         }
 
         var pin = new RetainedVolSurfaceBinding(defRev, product, Guid.NewGuid(), 1, Guid.NewGuid(), 1, Guid.NewGuid(),
@@ -103,7 +103,7 @@ internal static class CurveVolTermStructureApiChecks
         foreach (var forbidden in new[] { "kind", "curve", "bucketMonth", "slice", "parameter" })
         {
             if (plainShiftJson.Contains($"\"{forbidden}\"", StringComparison.Ordinal))
-                throw new Exception($"Pre-0488 PortfolioVolSurfaceShift must omit null '{forbidden}': {plainShiftJson}");
+                throw new Exception($"Pre-0489 PortfolioVolSurfaceShift must omit null '{forbidden}': {plainShiftJson}");
         }
 
         var curveWhole = PortfolioVolSurfaceTarget.FromCurve(catalog, defRev, "nymex_ng");
@@ -120,7 +120,7 @@ internal static class CurveVolTermStructureApiChecks
         var plainScenario = new PortfolioScenarioRequest("s1", "Base shift", []);
         var plainScenarioJson = JsonSerializer.Serialize(plainScenario, RiskJobs.Json);
         if (plainScenarioJson.Contains("surfaceVolatility", StringComparison.Ordinal))
-            throw new Exception($"Pre-0488 PortfolioScenarioRequest must omit default surfaceVolatility: {plainScenarioJson}");
+            throw new Exception($"Pre-0489 PortfolioScenarioRequest must omit default surfaceVolatility: {plainScenarioJson}");
 
         var tol = new RiskToleranceRequest("0.01", "0.01");
         var volAxis = new PortfolioSensitivityAxisRequest("v_ng", null, tol, tol,
@@ -129,7 +129,7 @@ internal static class CurveVolTermStructureApiChecks
         if (volAxisJson.Contains("\"bump\"", StringComparison.Ordinal) || !volAxisJson.Contains("\"volatilityBump\"", StringComparison.Ordinal))
             throw new Exception($"Volatility PortfolioSensitivityAxisRequest JSON shape mismatch: {volAxisJson}");
 
-        Console.WriteLine("PASS Increment 8A wire payloads preserve pre-0488 byte identity and round-trip curve_vol/joint contracts");
+        Console.WriteLine("PASS Increment 8A wire payloads preserve pre-0489 byte identity and round-trip curve_vol/joint contracts");
     }
 
     private static (PreviewManifest Manifest, PreviewData Data, InputFrame Frame, MarketSnapshot Snap, CurveRequest Req, CurvePointKey Pt, ConnectedCurvePlan Plan, Guid CatalogId, Guid BookId) BuildBaseFixture()

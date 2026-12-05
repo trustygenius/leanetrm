@@ -132,7 +132,7 @@ fitted-slice requirements (`vol_model_param_unfitted`) at both admission and
 worker replay while isolating unit repricing per slice. On local branch
 `vol-surface-curve-vol-term-structures`
 ([D536](decisions.md#d536--curve-volatility-term-structures-opt-in-atm-surface-bindings-hrco-unified-curve-marks-and-joint-volatility-risk-increment-8-slice-8a),
-Increment 8 Slice 8A, migration `0488_curve_volatility_term_structures.sql`;
+Increment 8 Slice 8A, migration `0489_curve_volatility_term_structures.sql`;
 pending review, merge and deployment), portfolio Risk additionally exposes
 first-class `curveVolTargets` (whole-curve parallel and `YYYY-MM` monthly-bucket
 vegas and stresses with dated shock defaults), opt-in ATM (`k = 0`) listed-surface

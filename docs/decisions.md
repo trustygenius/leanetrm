@@ -12435,7 +12435,7 @@ tolling, deferred).
 Decision (Slice 8A):
 
 - **First-class curve volatility term structures and dated shock defaults.**
-  Migration `0488_curve_volatility_term_structures.sql` adds
+  Migration `0489_curve_volatility_term_structures.sql` adds
   `market_data.curve_vol_shock_defaults` under `openetrm_security_owner`
   with `FORCE ROW LEVEL SECURITY` (`internal_content` only), `guard_knowledge_receipt()`
   immutability, and deferred commit validation (`guard_curve_vol_shock_default_commit()`).
@@ -12449,7 +12449,7 @@ Decision (Slice 8A):
   shocks (`absolute` / `relative`), exact `YYYY-MM` monthly-bucket shocks
   (`BucketMonth`), and parent-additive / parent-multiplicative stress layers.
 - **Explicit opt-in curve-to-surface ATM (`k = 0`) bindings.**
-  Migration `0488` adds `market_data.curve_vol_surface_bindings` under
+  Migration `0489` adds `market_data.curve_vol_surface_bindings` under
   the same RLS, authority, D238, and D375 contract. Every outright curve defaults
   to `direct_curve_marks_v1`; switching to `listed_surface_atm_v1` explicitly
   pins one exact option product reference in the same quote currency with

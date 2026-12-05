@@ -395,7 +395,7 @@ with PR #448 integrated; not yet deployed):
   bindings, HRCO unified curve marks and joint volatility risk
   (**implemented on local PR branch `vol-surface-curve-vol-term-structures`**,
   [D536](decisions.md#d536--curve-volatility-term-structures-opt-in-atm-surface-bindings-hrco-unified-curve-marks-and-joint-volatility-risk-increment-8-slice-8a),
-  migration `0488_curve_volatility_term_structures.sql`; pending review, merge
+  migration `0489_curve_volatility_term_structures.sql`; pending review, merge
   and deployment): promotes `trading.volatility_marks` into first-class curve
   volatility term-structure objects with dated default shocks
   (`market_data.curve_vol_shock_defaults`), whole-curve and `YYYY-MM`

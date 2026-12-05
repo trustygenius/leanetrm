@@ -25,7 +25,7 @@ from uuid import uuid4
 SOURCE = Path(__file__).resolve().parents[1]
 MODEL = "smile_quadratic_log_moneyness_v1"
 CRR = "american_futures_option_crr_v1"
-MIGRATION = "0488_curve_volatility_term_structures.sql"
+MIGRATION = "0489_curve_volatility_term_structures.sql"
 
 
 def literal(value: object) -> str:
@@ -57,9 +57,9 @@ def rejection(body: str, code: str | None = None, state: str = "P0001") -> str:
 
 
 def main() -> None:
-    """Run all native PostgreSQL 19 qualification checks for migration 0488."""
+    """Run all native PostgreSQL 19 qualification checks for migration 0489."""
     parser = argparse.ArgumentParser(
-        description="Qualify 0488 curve volatility term structures migration."
+        description="Qualify 0489 curve volatility term structures migration."
     )
     parser.add_argument("--pg-bin", type=Path, required=True)
     pg_bin = parser.parse_args().pg_bin.resolve()
@@ -169,12 +169,12 @@ def main() -> None:
         )
         assert Path(query_text("SHOW data_directory;")).resolve() == data
 
-        # Apply pre-0488 migrations first, then 0488+ to verify the exact pre-0488 SHA-256 upgrade guard.
+        # Apply pre-0489 migrations first, then 0489+ to verify the exact pre-0489 SHA-256 upgrade guard.
         all_migrations = sorted(
             (SOURCE / "db/migrations").glob("[0-9][0-9][0-9][0-9]_*.sql")
         )
-        mig_0488 = next((p for p in all_migrations if p.name == MIGRATION), None)
-        assert mig_0488 is not None, f"Missing migration {MIGRATION}"
+        mig_0489 = next((p for p in all_migrations if p.name == MIGRATION), None)
+        assert mig_0489 is not None, f"Missing migration {MIGRATION}"
         pre_migs = [p for p in all_migrations if p.name < MIGRATION]
         post_migs = [p for p in all_migrations if p.name >= MIGRATION]
         query(
@@ -183,7 +183,7 @@ def main() -> None:
             + "\n".join(p.read_text() for p in pre_migs)
         )
         query("\n".join(p.read_text() for p in post_migs))
-        check("0488 upgrade guard passes cleanly against pre-0488 schema", True)
+        check("0489 upgrade guard passes cleanly against pre-0489 schema", True)
 
         # Verify preserved function ownership, SECURITY DEFINER, ACL, and config on all replaced & new functions.
         meta = query_text(
@@ -201,7 +201,7 @@ def main() -> None:
             "risk.retain_vol_surfaces()|openetrm_security_owner|true|{openetrm_security_owner=X/openetrm_security_owner}|search_path=pg_catalog,TimeZone=UTC"
         )
         check(
-            "function ownership, SECURITY DEFINER, ACL, and config preserved after 0488",
+            "function ownership, SECURITY DEFINER, ACL, and config preserved after 0489",
             meta == expected_meta,
             meta,
         )
@@ -271,22 +271,22 @@ def main() -> None:
         provision_worker(query, manifest, worker_login)
         fitter_role, fitter_grant = str(uuid4()), str(uuid4())
         query(
-            f"INSERT INTO security.roles VALUES('{fitter_role}','synthetic_cv_fitter_0488','Synthetic fitter');"
+            f"INSERT INTO security.roles VALUES('{fitter_role}','synthetic_cv_fitter_0489','Synthetic fitter');"
             f"INSERT INTO security.role_permissions VALUES('{fitter_role}','PublishMarketData');"
             f"INSERT INTO security.role_grants VALUES('{fitter_grant}','{trader_id}','{fitter_role}','{tenant}','{workspace}',clock_timestamp(),'9999-12-31',false);"
         )
         market_only_id, agent_id = str(uuid4()), str(uuid4())
         read_role_id = str(uuid4())
         query(
-            f"INSERT INTO security.roles VALUES('{read_role_id}','market_read_only_0488','Market Read Only 0488');"
+            f"INSERT INTO security.roles VALUES('{read_role_id}','market_read_only_0489','Market Read Only 0489');"
             f"INSERT INTO security.role_permissions VALUES('{read_role_id}','ReadMarketData');"
             f"INSERT INTO security.principals(id,kind,enabled) VALUES('{market_only_id}','human',true),('{agent_id}','agent',true);"
             f"INSERT INTO security.identity_bindings(issuer,subject,principal_id,login_kind) VALUES"
-            f"('{issuer}','market_only_0488','{market_only_id}','human_interactive'),"
-            f"('{issuer}','agent_0488','{agent_id}','agent_credential');"
+            f"('{issuer}','market_only_0489','{market_only_id}','human_interactive'),"
+            f"('{issuer}','agent_0489','{agent_id}','agent_credential');"
             f"INSERT INTO security.workspace_memberships(tenant_id,workspace_id,principal_id,login_handle,display_name,enabled,version) VALUES"
-            f"('{tenant}','{workspace}','{market_only_id}','market_only_0488','Market Read Only 0488',true,1),"
-            f"('{tenant}','{workspace}','{agent_id}','agent_0488','Autonomous Agent 0488',true,1);"
+            f"('{tenant}','{workspace}','{market_only_id}','market_only_0489','Market Read Only 0489',true,1),"
+            f"('{tenant}','{workspace}','{agent_id}','agent_0489','Autonomous Agent 0489',true,1);"
             f"INSERT INTO security.role_grants VALUES"
             f"('{uuid4()}','{market_only_id}','{read_role_id}','{tenant}','{workspace}',clock_timestamp(),'9999-12-31',false),"
             f"('{uuid4()}','{agent_id}','a0000000-0000-0000-0000-000000000007','{tenant}','{workspace}',clock_timestamp(),'9999-12-31',false);"
@@ -330,10 +330,10 @@ def main() -> None:
         # =====================================================================
         # PART 1: Curve volatility shock defaults governance, D238 & D375
         # =====================================================================
-        ctx0 = capture("market_only_0488")
+        ctx0 = capture("market_only_0489")
         initial_reads = json.loads(
             as_user(
-                "market_only_0488",
+                "market_only_0489",
                 f"SELECT security.read_curve_vol_shock_defaults('{catalog}','{ctx0}','{frame_at}'::timestamptz,{jlit([gas_owner])})::text;",
             )
         )
@@ -360,7 +360,7 @@ def main() -> None:
                     isinstance(res, subprocess.CompletedProcess) and res.returncode != 0
                 ), (role_name, tbl)
         check(
-            "RLS & REVOKE block direct reads of all new 0488 tables for runtime and risk worker",
+            "RLS & REVOKE block direct reads of all new 0489 tables for runtime and risk worker",
             True,
         )
 
@@ -374,7 +374,7 @@ def main() -> None:
             "reason": "Unauthorized attempt",
         }
         as_user(
-            "market_only_0488",
+            "market_only_0489",
             rejection(
                 f"PERFORM security.record_curve_vol_shock_default('{catalog}','{ctx0}','{frame_at}'::timestamptz,{jlit(bad_req_body)})",
                 "curve_vol_shock_default_denied",
@@ -384,7 +384,7 @@ def main() -> None:
         )
         ctx_agent = str(uuid4())
         as_user(
-            "agent_0488",
+            "agent_0489",
             rejection(
                 f"PERFORM security.record_curve_vol_shock_default('{catalog}','{ctx_agent}','{frame_at}'::timestamptz,{jlit(bad_req_body)})",
                 "curve_vol_shock_default_denied",
@@ -516,7 +516,7 @@ def main() -> None:
         )
 
         # Dated rev 2 (relative 0.05 effective at frame_at + 1h) + D375 knowledge cutoff & effective_at time travel.
-        ctx_before_rev2 = capture("market_only_0488")
+        ctx_before_rev2 = capture("market_only_0489")
         t_rev2 = (at_dt + timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
         t_before = (at_dt + timedelta(minutes=30)).strftime("%Y-%m-%dT%H:%M:%SZ")
         ctx_a2 = capture("approver")
@@ -545,28 +545,28 @@ def main() -> None:
         )
 
         # D375 knowledge cutoff isolation + effective_at selection + history pagination.
-        ctx_after_rev2 = capture("market_only_0488")
+        ctx_after_rev2 = capture("market_only_0489")
         at_old_cut = json.loads(
             as_user(
-                "market_only_0488",
+                "market_only_0489",
                 f"SELECT security.read_curve_vol_shock_defaults('{catalog}','{ctx_before_rev2}','{t_rev2}'::timestamptz,{jlit([gas_owner])})::text;",
             )
         )[0]
         at_new_cut_before_eff = json.loads(
             as_user(
-                "market_only_0488",
+                "market_only_0489",
                 f"SELECT security.read_curve_vol_shock_defaults('{catalog}','{ctx_after_rev2}','{t_before}'::timestamptz,{jlit([gas_owner])})::text;",
             )
         )[0]
         at_new_cut_after_eff = json.loads(
             as_user(
-                "market_only_0488",
+                "market_only_0489",
                 f"SELECT security.read_curve_vol_shock_defaults('{catalog}','{ctx_after_rev2}','{t_rev2}'::timestamptz,{jlit([gas_owner])})::text;",
             )
         )[0]
         hist = json.loads(
             as_user(
-                "market_only_0488",
+                "market_only_0489",
                 f"SELECT security.curve_vol_shock_default_history('{catalog}','{ctx_after_rev2}','{t_rev2}'::timestamptz,{jlit(gas_owner)},0,1)::text;",
             )
         )
@@ -597,7 +597,7 @@ def main() -> None:
         # =====================================================================
         bind_read0 = json.loads(
             as_user(
-                "market_only_0488",
+                "market_only_0489",
                 f"SELECT security.read_curve_vol_surface_bindings('{catalog}','{ctx_after_rev2}','{frame_at}'::timestamptz,{jlit([gas_owner])})::text;",
             )
         )[0]
@@ -622,7 +622,7 @@ def main() -> None:
             "reason": "Bind gas curve ATM to NYMEX ON",
         }
         as_user(
-            "agent_0488",
+            "agent_0489",
             rejection(
                 f"PERFORM security.record_curve_vol_surface_binding('{catalog}','{ctx_agent}','{frame_at}'::timestamptz,{jlit(cb1_body)})",
                 "curve_vol_surface_binding_denied",
@@ -808,7 +808,7 @@ def main() -> None:
         ctx_t = capture("trader")
         fit_frame = {
             "id": str(uuid4()),
-            "name": "Synthetic 0488 fit frame",
+            "name": "Synthetic 0489 fit frame",
             "contextId": ctx_t,
             "at": frame_at,
             "businessDate": day,
@@ -887,7 +887,7 @@ def main() -> None:
             as_user(
                 "approver",
                 f"SELECT security.record_vol_surface_binding('{catalog}','{ctx_b}','{frame_at}'::timestamptz,"
-                f"{jlit({'requestId': str(uuid4()), 'product': product_on, 'expectedRevision': 0, 'definition': {'id': def_id, 'version': def_ver}, 'effectiveAt': None, 'reason': 'Bind ON for 0488'})})::text;",
+                f"{jlit({'requestId': str(uuid4()), 'product': product_on, 'expectedRevision': 0, 'definition': {'id': def_id, 'version': def_ver}, 'effectiveAt': None, 'reason': 'Bind ON for 0489'})})::text;",
             )
         )
         ctx_r = capture("risk")
@@ -1010,7 +1010,7 @@ def main() -> None:
                 req["volatilityDynamics"] = vol_dynamics
             frame: dict[str, object] = {
                 "id": frame_id,
-                "name": "Synthetic 0488 job frame",
+                "name": "Synthetic 0489 job frame",
                 "contextId": ctx_r,
                 "at": frame_at,
                 "businessDate": day,

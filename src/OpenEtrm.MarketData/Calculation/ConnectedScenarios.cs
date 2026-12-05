@@ -233,7 +233,7 @@ public sealed class ConnectedScenario
         }
         // A price graph is one projection of this ancestry. Clock and volatility
         // edits share it unchanged; pricers consume all edits from this one child.
-        // Emit parallelSurface/slice/bucketMonth/modelParameter only when present so pre-0470, pre-0479 and pre-0488 scenario hashes stay byte-identical.
+        // Emit parallelSurface/slice/bucketMonth/modelParameter only when present so pre-0470, pre-0479 and pre-0489 scenario hashes stay byte-identical.
         static object DigestVol(VolatilityShift v)
         {
             if(v.BucketMonth is {} bm)

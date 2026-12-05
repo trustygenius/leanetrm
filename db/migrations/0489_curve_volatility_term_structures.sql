@@ -932,7 +932,7 @@ EXCEPTION WHEN invalid_text_representation OR numeric_value_out_of_range OR date
 END$$;
 
 -- 8. Updated risk.axis_commands_pre_economic_lifecycle: admits curve_vol targets, joint derivative volatilityBump axes,
---    and joint named scenario surfaceVolatility shifts while preserving pre-0488 behavior verbatim.
+--    and joint named scenario surfaceVolatility shifts while preserving pre-0489 behavior verbatim.
 CREATE OR REPLACE FUNCTION risk.axis_commands_pre_economic_lifecycle(request jsonb)
 RETURNS jsonb LANGUAGE plpgsql SET search_path=pg_catalog AS $function$
 DECLARE joint jsonb=NULLIF(request->'joint','null'::jsonb);named jsonb;derivatives jsonb;sample jsonb;axis jsonb;pair jsonb;tolerance jsonb;field text;amount numeric;bumps jsonb;shifts jsonb;

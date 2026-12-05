@@ -581,7 +581,7 @@ statement reconciliation and financial-accounting work for each.
   progressive-disclosure Workbench controls. On local PR branch
   `vol-surface-curve-vol-term-structures`
   ([D536](docs/decisions.md#d536--curve-volatility-term-structures-opt-in-atm-surface-bindings-hrco-unified-curve-marks-and-joint-volatility-risk-increment-8-slice-8a),
-  Increment 8 Slice 8A, migration `0488_curve_volatility_term_structures.sql`;
+  Increment 8 Slice 8A, migration `0489_curve_volatility_term_structures.sql`;
   pending review, merge and deployment), monthly curve volatility marks become
   first-class curve volatility term structures with dated shock defaults and
   whole-curve/monthly-bucket vegas, outright curves gain explicit opt-in ATM
