@@ -11787,3 +11787,10 @@ imports changed, and it was not compared against master. Under parallel load
 the gas park custody browser check failed once and passed when rerun alone and
 in the final run. Index-only scan behavior through the views and lock duration
 of a populated upgrade were not measured. Full Linux CI remains a merge gate.
+
+After merging master (which published D536, D537 and migrations 0488 and
+0489 first), this work was renumbered D538 and migration 0490. On the merged
+tree the database (41 steps, including the curve volatility upgrade check
+through 0490 and the trade ledger check), trading (22) and risk (15) groups
+passed, as did 310 Python unit tests. The other groups were not rerun after
+the merge.
