@@ -40,6 +40,109 @@ public abstract class PreparedValuationEnvironment
                 throw new MarketDataException("risk_dependency","The volatility surface is outside the declared valuation closure.");
         foreach(var input in declared.Values)_=Volatility(input);
     }
+    // Pre-validated volatility closure built once on a parent market so child
+    // curve/vol bumps validate only newly shifted or sticky-transported inputs.
+    internal sealed class ValidatedInputClosure
+    {
+        internal object ParentMarketIdentity { get; }
+        internal bool HasVolatility { get; }
+        internal Dictionary<Guid,VolatilityInput> VolatilitiesById { get; }
+        internal Dictionary<Guid,ImmutableArray<VolatilityInput>> VolatilitiesBySurface { get; }
+        internal Dictionary<int,ImmutableArray<VolatilityInput>> StickyVolatilitiesByNode { get; }
+        internal ImmutableArray<VolatilityInput> UnboundStickyVolatilities { get; }
+        internal ValidatedInputClosure(PreparedValuationEnvironment parent,IEnumerable<UnitPricingContract> declarations)
+        {
+            ParentMarketIdentity=parent.Identity;
+            var byId=new Dictionary<Guid,VolatilityInput>();
+            foreach(var contract in declarations)
+                foreach(var vol in contract.Volatility)
+                    byId.TryAdd(vol.Id,vol);
+            VolatilitiesById=byId;
+            HasVolatility=byId.Count>0;
+            if(!HasVolatility)
+            {
+                VolatilitiesBySurface=[];
+                StickyVolatilitiesByNode=[];
+                UnboundStickyVolatilities=[];
+                return;
+            }
+            var bySurface=new Dictionary<Guid,List<VolatilityInput>>();
+            var byNode=new Dictionary<int,List<VolatilityInput>>();
+            var unbound=ImmutableArray.CreateBuilder<VolatilityInput>();
+            foreach(var vol in byId.Values)
+            {
+                if(vol.SurfaceId is {} sid)
+                {
+                    if(!bySurface.TryGetValue(sid,out var list))bySurface.Add(sid,list=[]);
+                    list.Add(vol);
+                }
+                if(vol.Transport is {} transport&&parent.TryGetDependencyNode(transport.Underlying,out var node))
+                {
+                    if(!byNode.TryGetValue(node,out var list))byNode.Add(node,list=[]);
+                    list.Add(vol);
+                }
+                else if(parent.HasStickyMoneynessVolatility)
+                {
+                    unbound.Add(vol);
+                }
+            }
+            VolatilitiesBySurface=bySurface.ToDictionary(p=>p.Key,p=>p.Value.ToImmutableArray());
+            StickyVolatilitiesByNode=byNode.ToDictionary(p=>p.Key,p=>p.Value.ToImmutableArray());
+            UnboundStickyVolatilities=unbound.ToImmutable();
+        }
+        private ValidatedInputClosure(object parentMarketIdentity,ValidatedInputClosure source)
+        {
+            ParentMarketIdentity=parentMarketIdentity;HasVolatility=source.HasVolatility;
+            VolatilitiesById=source.VolatilitiesById;VolatilitiesBySurface=source.VolatilitiesBySurface;
+            StickyVolatilitiesByNode=source.StickyVolatilitiesByNode;UnboundStickyVolatilities=source.UnboundStickyVolatilities;
+        }
+        internal ValidatedInputClosure WithParent(PreparedValuationEnvironment parent)=>new(parent.Identity,this);
+    }
+    internal void RequireChildInputs(PreparedValuationEnvironment parent,ImmutableArray<ImmutableArray<UnitPricingContract>> contracts,ValidatedInputClosure? validated)
+    {
+        if(validated is null||!ReferenceEquals(validated.ParentMarketIdentity,parent.Identity)||!Compatible(parent)||
+            CalculationAt!=parent.CalculationAt||LifecycleAt!=parent.LifecycleAt||ClockPolicy!=parent.ClockPolicy)
+        {RequireInputs(contracts.SelectMany(g=>g));return;}
+        HashSet<Guid>? newVolInputs=null;
+        HashSet<Guid>? newVolSurfaces=null;
+        if(!TryGetChangedVolatilitySince(parent,ref newVolInputs,ref newVolSurfaces))
+        {RequireInputs(contracts.SelectMany(g=>g));return;}
+        if(newVolInputs is not null)
+            foreach(var id in newVolInputs)
+                if(!validated.VolatilitiesById.ContainsKey(id))
+                    throw new MarketDataException("risk_dependency","The volatility input is outside the declared valuation closure.");
+        if(newVolSurfaces is not null)
+            foreach(var surfaceId in newVolSurfaces)
+                if(!validated.VolatilitiesBySurface.ContainsKey(surfaceId))
+                    throw new MarketDataException("risk_dependency","The volatility surface is outside the declared valuation closure.");
+        if(!validated.HasVolatility)return;
+        HashSet<Guid>? checkedVols=null;
+        void CheckVol(VolatilityInput input)
+        {
+            checkedVols??=[];
+            if(checkedVols.Add(input.Id))_=Volatility(input);
+        }
+        if(newVolInputs is not null)
+            foreach(var id in newVolInputs)CheckVol(validated.VolatilitiesById[id]);
+        if(newVolSurfaces is not null)
+            foreach(var surfaceId in newVolSurfaces)
+                foreach(var input in validated.VolatilitiesBySurface[surfaceId])CheckVol(input);
+        if(HasStickyMoneynessVolatility)
+        {
+            var affectedNodes=new List<int>();
+            if(!TryGetAffectedGraphNodes(parent,affectedNodes))
+            {
+                foreach(var input in validated.VolatilitiesById.Values)CheckVol(input);
+            }
+            else
+            {
+                foreach(var node in affectedNodes)
+                    if(validated.StickyVolatilitiesByNode.TryGetValue(node,out var list))
+                        foreach(var input in list)CheckVol(input);
+                foreach(var input in validated.UnboundStickyVolatilities)CheckVol(input);
+            }
+        }
+    }
     internal SidePaymentFactor Discount(DiscountInput input)
     {
         var selected=input.Source??Snapshot;
@@ -71,6 +174,11 @@ public abstract class PreparedValuationEnvironment
     internal abstract CurveBuild? Authority{get;}
     internal virtual CurveBuild? NativeIntervalScenario=>null;
     internal virtual CurveBuild? NativeProgramBasis=>null;
+    internal virtual int GraphNodeCount=>0;
+    internal virtual bool HasStickyMoneynessVolatility=>false;
+    internal virtual bool TryGetDependencyNode(CurveRequest request,out int node){node=-1;return false;}
+    internal virtual bool TryGetAffectedGraphNodes(PreparedValuationEnvironment prior,List<int> nodes)=>false;
+    internal virtual bool TryGetChangedVolatilitySince(PreparedValuationEnvironment prior,ref HashSet<Guid>? inputs,ref HashSet<Guid>? surfaces)=>false;
     internal abstract ExactUnitPrice Price(CurveRequest request,CancellationToken cancellation);
     internal abstract void RequirePriceSource(Calculation.CapturedPriceSource source,CancellationToken cancellation);
     internal virtual UnitPrice WorkingPrice(CurveRequest request,CancellationToken cancellation)=>Price(request,cancellation).ToUnitPriceExact();

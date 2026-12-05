@@ -88,7 +88,9 @@ public sealed partial record FixedSide : Side
     internal static DateTimeOffset PaymentBoundary(PaymentRule? rule,DateOnly from,DateOnly to)=>
         PaymentBoundary((rule??throw new MarketDataException("payment_rule","An explicit payment rule is required.")).Generate(from,to).Date);
     internal static DateTimeOffset PaymentBoundary(DateOnly date)=>new(date.ToDateTime(TimeOnly.MinValue,DateTimeKind.Utc));
-    public override SideSchedule GenerateSchedule()=>OperatingDefinition is not null?OperatingSchedules.Schedule(this):IntervalDefinition is null?GenerateDatedSchedule():new IntervalSideSchedule(this);
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<FixedSide, SideSchedule> ScheduleCache = new();
+    public override SideSchedule GenerateSchedule()=>ScheduleCache.GetValue(this, static side => side.BuildSchedule());
+    private SideSchedule BuildSchedule()=>OperatingDefinition is not null?OperatingSchedules.Schedule(this):IntervalDefinition is null?GenerateDatedSchedule():new IntervalSideSchedule(this);
     public SidePaymentSchedule GenerateDatedSchedule()
     {
         if(OperatingDefinition is not null)throw OperatingSchedules.Invalid("side_schedule_terms","Use this side's operating quantity schedule.");
@@ -265,7 +267,9 @@ public sealed partial record FloatingSide : Side
         foreach(var period in Periods)ValidateCustom(period,binding);
         return new(Id,Settlement,Quote,UnitQuantity,[..Periods.Select(p=>p with{CustomProjection=binding})],CalendarPolicy,PowerQuantity,GasDeliveryClock);
     }
-    public override SideSchedule GenerateSchedule()=>OperatingDefinition is not null?OperatingSchedules.Schedule(this):IntervalDefinition is null?GenerateDatedSchedule():new IntervalSideSchedule(this);
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<FloatingSide, SideSchedule> ScheduleCache = new();
+    public override SideSchedule GenerateSchedule()=>ScheduleCache.GetValue(this, static side => side.BuildSchedule());
+    private SideSchedule BuildSchedule()=>OperatingDefinition is not null?OperatingSchedules.Schedule(this):IntervalDefinition is null?GenerateDatedSchedule():new IntervalSideSchedule(this);
     public SidePaymentSchedule GenerateDatedSchedule()
     {
         if(OperatingDefinition is not null)throw OperatingSchedules.Invalid("side_schedule_terms","Use this side's operating quantity schedule.");

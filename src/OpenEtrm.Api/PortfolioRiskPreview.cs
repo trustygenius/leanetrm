@@ -395,19 +395,35 @@ public sealed partial class PortfolioRiskPreview(PreviewDatabase database)
         var dynamics=EffectiveVolatilityDynamics(prepared);
         var markets=prepared.Portfolio.Markets.Select(m=>m.Data).ToImmutableArray();
         var positions=run.Positions.ToDictionary(p=>(p.Owner,p.BindingId));
-        string Book(Guid id)=>prepared.Books.Single(b=>b.Id("id")==id).Text("name");
+        var bookNames=prepared.Books.ToDictionary(b=>b.Id("id"),b=>b.Text("name"));
+        var axesById=run.Factors.ToDictionary(f=>f.Axis.Id,f=>f.Axis);
+        var totalsByKey=run.Totals.ToDictionary(t=>(t.Measure,t.BookId,t.Value.Currency));
+        var riskByFactor=run.Risk.ToLookup(r=>r.Factor);
+        var holdingRiskByFactor=run.HoldingRisk.ToLookup(r=>r.Factor);
+        var volRiskByFactor=run.VolatilityRisk.ToLookup(r=>r.Factor);
+        var volHoldingRiskByFactor=run.VolatilityHoldingRisk.ToLookup(r=>r.Factor);
+        var contractsByKey=prepared.Bumps.IsEmpty?new Dictionary<ContractKey,MarketContract>():markets.SelectMany(m=>m.Contracts).ToDictionary(c=>c.Key);
+        var currencyCache=new Dictionary<ReferenceKey,string>();
+        var unitCache=new Dictionary<PriceUnit,string>();
+        string Book(Guid id)=>bookNames[id];
+        string CachedCurrency(ReferenceKey key)=>currencyCache.TryGetValue(key,out var code)?code:currencyCache[key]=Currency(markets,key);
+        string CachedUnit(PriceUnit unit)=>unitCache.TryGetValue(unit,out var label)?label:unitCache[unit]=Unit(markets,unit);
         object Amounts(ExactDealRiskValues value,Func<ExactMoney,string> format)=>new{
             @base=format(value.Base),up=format(value.Up),down=format(value.Down),upPnl=format(value.UpPnl),downPnl=format(value.DownPnl),
             delta=format(value.Delta.Value),gamma=format(value.Gamma.Value)};
-        object Values(ExactDealRiskValues v)=>new{
-            @base=v.Base.ToExactString(),up=v.Up.ToExactString(),down=v.Down.ToExactString(),upPnl=v.UpPnl.ToExactString(),downPnl=v.DownPnl.ToExactString(),
-            delta=v.Delta.Value.ToExactString(),gamma=v.Gamma.Value.ToExactString(),display=Amounts(v,Displayed),
-            currency=Currency(markets,v.Base.Currency),currencyReference=v.Base.Currency,
-            deltaUnit=$"{Currency(markets,v.Base.Currency)} / ({Unit(markets,v.Delta.Unit.Factor)})",
-            gammaUnit=$"{Currency(markets,v.Base.Currency)} / ({Unit(markets,v.Gamma.Unit.Factor)})²"};
+        object Values(ExactDealRiskValues v)
+        {
+            var ccy=CachedCurrency(v.Base.Currency);
+            return new{
+                @base=v.Base.ToExactString(),up=v.Up.ToExactString(),down=v.Down.ToExactString(),upPnl=v.UpPnl.ToExactString(),downPnl=v.DownPnl.ToExactString(),
+                delta=v.Delta.Value.ToExactString(),gamma=v.Gamma.Value.ToExactString(),display=Amounts(v,Displayed),
+                currency=ccy,currencyReference=v.Base.Currency,
+                deltaUnit=$"{ccy} / ({CachedUnit(v.Delta.Unit.Factor)})",
+                gammaUnit=$"{ccy} / ({CachedUnit(v.Gamma.Unit.Factor)})²"};
+        }
         object VolValues(ExactVolatilityRiskValues v,string basis)
         {
-            var ccy=Currency(markets,v.Base.Currency);
+            var ccy=CachedCurrency(v.Base.Currency);
             return basis==VolSurfaceShockDefault.Relative
                 ?new{
                     @base=v.Base.ToExactString(),up=v.Up.ToExactString(),down=v.Down.ToExactString(),upPnl=v.UpPnl.ToExactString(),downPnl=v.DownPnl.ToExactString(),
@@ -439,12 +455,15 @@ public sealed partial class PortfolioRiskPreview(PreviewDatabase database)
                     s.Observation.ObservedAt,value=s.Observation.Value.ToString()})}),positions=run.Positions,discountInputs=DiscountEvidenceProjection.Create(run.DiscountInputs,"risk_discount_evidence"),instantDiscountInputs=DiscountEvidenceProjection.CreateInstant(run.InstantDiscountInputs,"risk_discount_evidence"),connectedMarkets=prepared.Portfolio.ConnectedMarkets},
             modelContracts=run.ModelContracts.Select(c=>new{c.Id,c.ModelVersion,c.Dependencies,c.Quantity,c.Currency,c.ScheduleIdentity,c.SettlementProjections}),
             factors=prepared.Bumps.Select(b=>new{
-                factor=Factor(markets,run.Factors.Single(f=>f.Axis.Id==b.Axis.Id).Axis),
+                factor=Factor(axesById[b.Axis.Id],contractsByKey,CachedUnit),
                 bump=b.Size.ToString(),bumpConvention=ConnectedRiskBump.Convention,
-                totals=run.Risk.Where(r=>r.Factor==b.Axis.Id).Select(r=>new{unassessedDays=run.Totals.Single(t=>t.Measure==r.Measure&&t.BookId==r.BookId&&t.Value.Currency==r.Currency).UnassessedDays,incomplete=run.Totals.Single(t=>t.Measure==r.Measure&&t.BookId==r.BookId&&t.Value.Currency==r.Currency).Incomplete,r.Measure,measureLabel=MeasureLabel(r.Measure),r.BookId,book=Book(r.BookId),
-                    values=Values(new(run.Totals.Single(t=>t.Measure==r.Measure&&t.BookId==r.BookId&&t.Value.Currency==r.Currency).Value,
-                        r.Up,r.Down,r.UpPnl,r.DownPnl,r.Delta,r.Gamma))}),
-                positions=run.HoldingRisk.Where(r=>r.Factor==b.Axis.Id).Select(r=>
+                totals=riskByFactor[b.Axis.Id].Select(r=>
+                {
+                    var total=totalsByKey[(r.Measure,r.BookId,r.Currency)];
+                    return new{unassessedDays=total.UnassessedDays,incomplete=total.Incomplete,r.Measure,measureLabel=MeasureLabel(r.Measure),r.BookId,book=Book(r.BookId),
+                        values=Values(new(total.Value,r.Up,r.Down,r.UpPnl,r.DownPnl,r.Delta,r.Gamma))};
+                }),
+                positions=holdingRiskByFactor[b.Axis.Id].Select(r=>
                 {
                     var p=r.Position;var evidence=positions[(p.Owner,p.BindingId)];
                     var position=JsonSerializer.SerializeToNode(new{p.UnassessedDays,p.Incomplete,p.Owner,p.TradeId,p.BindingId,p.BookId,book=Book(p.BookId),p.ValuationId,evidence.TradeReference,
@@ -481,13 +500,13 @@ public sealed partial class PortfolioRiskPreview(PreviewDatabase database)
                     measure=b.Measure,
                     bump=b.Size.ToString(),
                     bumpConvention=b.Convention,
-                    totals=run.VolatilityRisk.Where(r=>r.Factor==b.Id).Select(r=>
+                    totals=volRiskByFactor[b.Id].Select(r=>
                     {
-                        var total=run.Totals.Single(t=>t.Measure==r.Measure&&t.BookId==r.BookId&&t.Value.Currency==r.Currency);
+                        var total=totalsByKey[(r.Measure,r.BookId,r.Currency)];
                         return new{unassessedDays=total.UnassessedDays,incomplete=total.Incomplete,r.Measure,measureLabel=MeasureLabel(r.Measure),r.BookId,book=Book(r.BookId),
                             values=VolValues(new(total.Value,r.Up,r.Down,r.UpPnl,r.DownPnl,r.Sensitivity),b.Basis)};
                     }),
-                    positions=run.VolatilityHoldingRisk.Where(r=>r.Factor==b.Id).Select(r=>
+                    positions=volHoldingRiskByFactor[b.Id].Select(r=>
                     {
                         var p=r.Position;var evidence=positions[(p.Owner,p.BindingId)];
                         var position=JsonSerializer.SerializeToNode(new{p.UnassessedDays,p.Incomplete,p.Owner,p.TradeId,p.BindingId,p.BookId,book=Book(p.BookId),p.ValuationId,evidence.TradeReference,
@@ -508,7 +527,7 @@ public sealed partial class PortfolioRiskPreview(PreviewDatabase database)
         return product.Code;
     }
 
-    private static string Displayed(ExactMoney value)=>Display.FormatFraction(BigInteger.Parse(value.Numerator,CultureInfo.InvariantCulture),BigInteger.Parse(value.Denominator,CultureInfo.InvariantCulture));
+    private static string Displayed(ExactMoney value)=>value.Format(Display);
     private static string MeasureLabel(string measure)=>measure switch{
         PortfolioValuation.FuturesMeasure=>"Futures execution P&L",PortfolioValuation.SwapMeasure=>"Present value",PortfolioValuation.PpaMeasure=>"Value excluding overdue cash",
         FuturesMarginPortfolio.Measure=>"Futures remaining value",
@@ -539,8 +558,19 @@ public sealed partial class PortfolioRiskPreview(PreviewDatabase database)
     {
         var quote=axis.Quote;
         var contract=quote is null?null:markets.SelectMany(m=>m.Contracts).Single(c=>c.Key==quote.Contract);
+        return Factor(axis,contract,Unit(markets,axis.Unit));
+    }
+    private static object Factor(PortfolioRiskAxis axis,Dictionary<ContractKey,MarketContract> contractsByKey,Func<PriceUnit,string> unitFormat)
+    {
+        var quote=axis.Quote;
+        var contract=quote is null?null:contractsByKey[quote.Contract];
+        return Factor(axis,contract,unitFormat(axis.Unit));
+    }
+    private static object Factor(PortfolioRiskAxis axis,MarketContract? contract,string unit)
+    {
+        var quote=axis.Quote;
         return new{axis.Id,axis.Label,coordinate=CurveRiskAxes.Coordinate(axis.Coordinate),kind=axis.Request.Target.Kind,
-            factor=axis.Request,seriesId=quote?.Input.Series.Id,quote=quote?.Quote.Code,unit=Unit(markets,axis.Unit),
+            factor=axis.Request,seriesId=quote?.Input.Series.Id,quote=quote?.Quote.Code,unit,
             priceUnit=PriceUnitReference(axis.Unit),curves=new[]{axis.Target.Curve.Code},
             contractId=contract?.Key.Id,deliveryFrom=contract?.DeliveryFrom.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture),deliveryTo=contract?.DeliveryTo.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture),
             value=quote?.BaseValue.ToString(),observation=quote?.Observation,source=quote?.Source,role=quote?.Role.ToString()};

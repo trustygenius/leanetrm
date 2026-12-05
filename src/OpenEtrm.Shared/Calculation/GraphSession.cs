@@ -28,6 +28,7 @@ public readonly record struct GraphWork(long EvaluatedNodes,long ReusedReads,int
 public sealed class GraphSession<T> where T:notnull
 {
     public const int MaximumDepth=64;
+    private const int SparseAffectedLimit=64;
     private readonly GraphEvaluator<T> evaluator;
     private readonly Func<T,T,T> add;
     private readonly Action<int,T>? validate;
@@ -35,6 +36,7 @@ public sealed class GraphSession<T> where T:notnull
     private readonly GraphSession<T>[] layers;
     private readonly Dictionary<int,T> offsets;
     private readonly int affectedCount;
+    private readonly int[]? sparseAffected;
     private readonly long traversedEdges;
     private readonly MemoPage?[]?[] pages;
     private readonly object gate=new();
@@ -133,10 +135,10 @@ public sealed class GraphSession<T> where T:notnull
         finally{Monitor.Exit(gate);}
         return result;
     }
-    private GraphSession(GraphSession<T> parent,Dictionary<int,T> offsets,MemoPage?[]?[] pages,int affectedCount,long traversedEdges)
+    private GraphSession(GraphSession<T> parent,Dictionary<int,T> offsets,MemoPage?[]?[] pages,int affectedCount,int[]? sparseAffected,long traversedEdges)
     {
         this.parent=parent;Plan=parent.Plan;evaluator=parent.evaluator;add=parent.add;validate=parent.validate;
-        this.offsets=offsets;this.pages=pages;this.affectedCount=affectedCount;this.traversedEdges=traversedEdges;
+        this.offsets=offsets;this.pages=pages;this.affectedCount=affectedCount;this.sparseAffected=sparseAffected;this.traversedEdges=traversedEdges;
         workWeights=parent.workWeights;
         layers=new GraphSession<T>[parent.Depth+1];parent.layers.CopyTo(layers,0);layers[^1]=this;
         // Only a recomputed node that some layer shifts needs the layer walk.
@@ -159,14 +161,75 @@ public sealed class GraphSession<T> where T:notnull
                 throw new CalculationException("graph_offset","Each node requires one non-null typed offset.");
         }
         // Affected marks and changed values share lazily allocated pages, so a
-        // scenario's storage follows the 256-node blocks it touches.
+        // scenario's storage follows the 256-node blocks it touches. Small
+        // sparse overlays retain their exact node IDs without adding per-node
+        // storage to broad scenarios.
         var marks=NewTable(Plan);var pending=new Queue<int>();var affected=0;long edges=0;
+        Span<int> sparseBuf=stackalloc int[SparseAffectedLimit];
         foreach(var node in captured.Keys)
-        {cancellation.ThrowIfCancellationRequested();if(Mark(marks,node)){affected++;pending.Enqueue(node);}}
+        {
+            cancellation.ThrowIfCancellationRequested();
+            if(Mark(marks,node))
+            {
+                if(affected<SparseAffectedLimit)sparseBuf[affected]=node;
+                affected++;pending.Enqueue(node);
+            }
+        }
         while(pending.TryDequeue(out var node))
             foreach(var dependent in Plan.Dependents(node))
-            {cancellation.ThrowIfCancellationRequested();edges++;if(Mark(marks,dependent)){affected++;pending.Enqueue(dependent);}}
-        return new(this,captured,marks,affected,edges);
+            {
+                cancellation.ThrowIfCancellationRequested();edges++;
+                if(Mark(marks,dependent))
+                {
+                    if(affected<SparseAffectedLimit)sparseBuf[affected]=dependent;
+                    affected++;pending.Enqueue(dependent);
+                }
+            }
+        var sparse=affected<=SparseAffectedLimit?sparseBuf[..affected].ToArray():null;
+        return new(this,captured,marks,affected,sparse,edges);
+    }
+    // Appends every distinct node marked affected on any overlay layer between
+    // ancestor (exclusive) and this session (inclusive) into destination (without
+    // deduplicating against items already present in destination). Returns false
+    // when ancestor is not on this session's parent chain.
+    public bool TryCollectAffectedNodesSince(GraphSession<T> ancestor,List<int> destination)
+    {
+        ArgumentNullException.ThrowIfNull(destination);
+        if(ReferenceEquals(this,ancestor))return true;
+        if(parent is null||ancestor is null)return false;
+        if(ReferenceEquals(parent,ancestor))
+        {
+            AppendLayerAffected(destination);
+            return true;
+        }
+        var current=this;
+        while(current is not null&&!ReferenceEquals(current,ancestor))current=current.parent;
+        if(!ReferenceEquals(current,ancestor))return false;
+        var seen=new HashSet<int>();
+        var scratch=new List<int>();
+        for(current=this;current is not null&&!ReferenceEquals(current,ancestor);current=current.parent)
+        {
+            scratch.Clear();
+            current.AppendLayerAffected(scratch);
+            foreach(var node in scratch)if(seen.Add(node))destination.Add(node);
+        }
+        return true;
+    }
+    private void AppendLayerAffected(List<int> destination)
+    {
+        if(sparseAffected is not null)
+        {
+            destination.AddRange(sparseAffected);
+            return;
+        }
+        for(var chunkIndex=0;chunkIndex<pages.Length;chunkIndex++)
+        {
+            if(pages[chunkIndex] is not {} chunk)continue;
+            var chunkBase=chunkIndex<<16;
+            for(var pageIndex=0;pageIndex<chunk.Length;pageIndex++)
+                if(chunk[pageIndex] is {} page)
+                    page.AppendAffected(chunkBase|(pageIndex<<8),destination);
+        }
     }
     public T Get(int node,CancellationToken cancellation=default)
     {
@@ -267,6 +330,20 @@ public sealed class GraphSession<T> where T:notnull
             affected[index>>6]|=bit;return true;
         }
         public bool Affected(int index)=>affected is not null&&(affected[index>>6]&(1UL<<(index&63)))!=0;
+        public void AppendAffected(int pageBase,List<int> destination)
+        {
+            if(affected is null)return;
+            for(var word=0;word<4;word++)
+            {
+                var bits=affected[word];
+                var wordBase=pageBase|(word<<6);
+                while(bits!=0)
+                {
+                    destination.Add(wordBase|System.Numerics.BitOperations.TrailingZeroCount(bits));
+                    bits&=bits-1;
+                }
+            }
+        }
         public void Shift(int index)=>(shifted??=new ulong[4])[index>>6]|=1UL<<(index&63);
         public bool Shifted(int index)=>shifted is not null&&(shifted[index>>6]&(1UL<<(index&63)))!=0;
     }

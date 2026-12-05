@@ -21,7 +21,20 @@ public sealed record ConnectedBuiltCurve(CurveRule Rule,CurvePointReference Base
     NumericValue? Multiplier,ConnectedNumericInput? MultiplierInput,QuoteSpecification Quote,
     ConnectedSourceSample Sample,string NumericalPolicy):ConnectedCurveExpression;
 public sealed record ConnectedCurveExport(ImmutableArray<ConnectedCurveDefinition> Definitions,
-    ImmutableDictionary<(CurveRequest Request,InputUse Use),CurvePointKey> Points);
+    ImmutableDictionary<(CurveRequest Request,InputUse Use),CurvePointKey> Points)
+{
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ConnectedCurveExport, System.Collections.Frozen.FrozenDictionary<InputKey, ConnectedCurvePoint>> VariableSourceCache = new();
+    internal System.Collections.Frozen.FrozenDictionary<InputKey, ConnectedCurvePoint> VariableSources() =>
+        VariableSourceCache.GetValue(this, static export =>
+        {
+            var map = new Dictionary<InputKey, ConnectedCurvePoint>();
+            foreach (var def in export.Definitions)
+                foreach (var point in def.Points)
+                    if (point.Expression is ConnectedSource { Input.Use: InputUse.Variable } src)
+                        map.TryAdd(src.Input, point);
+            return System.Collections.Frozen.FrozenDictionary.ToFrozenDictionary(map);
+        });
+}
 
 internal static class ConnectedIdentity
 {

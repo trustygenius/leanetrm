@@ -1,5 +1,72 @@
 # Local verification and continuous integration
 
+## Phase 0 managed hot-path optimizations and P48C Slice 1A inverted CSR risk dispatch (`perf/phase0-quick-wins`, PR branch)
+
+Verified on 5 December 2026 on PR branch `perf/phase0-quick-wins` (pending
+review and merge; not deployed; architecture
+proposal [P48](decisions.md#proposed-architecture-p-records) /
+[ftr-scale-architecture-design.md](ftr-scale-architecture-design.md)), in a
+Linux x86-64 virtual machine with 2 vCPUs and .NET 10.0.15 (host SDK `10.0.115`
+used via an external scratch `global.json`; repository `global.json` remains
+untouched at `10.0.402`). All checks below ran after resolving every finding from
+both independent adversarial code reviews (Phase 0 and P48C Slice 1A).
+
+| Check | Result |
+| --- | --- |
+| Release builds (`OpenEtrm.Shared.Checks`, `OpenEtrm.MarketData.Checks`, `OpenEtrm.Rates.Checks`, `OpenEtrm.Api`, `OpenEtrm.Api.Checks`) | Passed, 0 warnings, 0 errors |
+| `OpenEtrm.Shared.Checks` (including expanded `SignedRatioChecks` and `DependencyPlanChecks`: `GraphSession.TryCollectAffectedNodesSince` sparse `<= 64` / `65` boundary, multi-page `>= 65,536` `chunkIndex == 1` bitmask scan, multi-layer mixed broad/sparse closures, null guards and broad-scenario memory invariant) | 61/61 passed |
+| `OpenEtrm.MarketData.Checks` default suite + `--p48c-csr-dispatch` + `--phase0-performance` + `--unit-reuse` + `--vol-surface-shocks` + `--vol-surface-sticky-moneyness` | Full managed core suite passed (**838** checks including 6/6 `Phase0PerformanceChecks` and 6/6 `InvertedCsrRiskDispatchChecks`: sparse FTR spread ladder `ReusedReads` + closed-form oracle parity, nested `WithShifts`/`WithLayer` + `PVSparseBooks` vs `Holdings` parity, joint scenarios / `ClockChange` (`TimeUse.Pinned` refusal + valid `TimeUse.Interval`/`Independent` parity) / `Unchanged` parity, sparse `CurveModel.Materialize` lineage + multi-curve shared-node aliasing, multi-currency non-zero `UnassessedDays` delta accounting, and adversarial hardening regressions for `H1`, `M1`, `ExecutionPnl` + `ComputedOutput`, undeclared vol/surface shifts via `RequireChildInputs` and `ScopeFilterScratch.NextEpoch()` wrap-around); 7/7 `--unit-reuse`, 8/8 `--vol-surface-shocks`, and 8/8 `--vol-surface-sticky-moneyness` (including `Books` sticky-moneyness curve + parallel-vol parity and `vol_dynamics_wing_refused` / `vol_dynamics_nonpositive` via `RequireChildInputs`) passed |
+| `OpenEtrm.Rates.Checks` | 94/94 passed |
+| `OpenEtrm.Api.Checks` (`--economic-risk-contract`, `--option-sensitivity-request`, `--currency-contracts`, `--instrument-side-presentation`, `--vol-surface-shocks`, `--vol-surface-sticky-moneyness`, `--option-position-analytics`) | All 7 suites passed |
+| `OpenEtrm.MarketData.Checks --risk-benchmark` (clean uncontended Release, 5 samples after warm-up, post-hardening binaries) | Passed all 8 workloads with 100% identical `optimizedWork` counters and oracle validations: 24-month basis `284.17 ms` (`84.38 MiB`, 38.09× faster / 71.85× less allocation vs `2026-12-02` ref; 3.69× faster / 6.19× less allocation vs Phase 0), 1-month basis `20.20 ms` (`3.49 MiB`, 23.31× faster / 65.01× less allocation), multi-strike shared swaps `61.71 ms` (`22.45 MiB`, 23.33× faster / 37.84× less allocation), shared fan-out `1,993.10 ms` (`556.22 MiB`, 2.24× faster), repeated `1,099.13 ms` (`318.05 MiB`, 2.04× faster), distinct `2,561.05 ms` (`683.03 MiB`, 1.60× faster), heat-rate call strips `174.73 ms` (`62.23 MiB`, 1.65× faster), futures `573.05 ms` (`198.89 MiB`, 1.31× faster); local synthetic FTR scaling harness (50/100/250 nodes × 12m, 475/968/2,000 real bumps) measured flat `0.96 ms/bump` (`0.31 MiB/bump`) at 250 nodes / 2,497 unique spreads; see [risk-benchmark.md](risk-benchmark.md) |
+| Standalone boundary & Python unit suites (`tools/check_standalone.py`, 9 relevant unit test modules covering risk oracles, close risk work, portfolio risk comparison, risk pool spec, migrations, routes, site, CI impact and `check_all`) | Passed (`check_standalone.py` exit 0; 136/136 unit tests passed) |
+
+Two independent adversarial code reviews inspected all modified and new files:
+
+- **Phase 0 review:** Zero blocking defects; resolved every non-blocking finding
+  (removed non-dependency vendor reference and refined trigger/caching wording
+  in `docs/ftr-scale-architecture-design.md`, guarded `contractsByKey`
+  allocation in `PortfolioRiskPreview.PresentSensitivity` on `!prepared.Bumps.IsEmpty`,
+  and added regression tests for non-positive `ExactRepricing.Measure` sizes,
+  `MarketSnapshot` empty/null/shared-observation edge cases, schedule cache
+  invalidation, `CalendarDaysPrevious` multi-application reset aggregation, and
+  multi-currency non-zero `UnassessedDays` shared-scope parity).
+- **P48C Slice 1A review (`H1`, `M1`–`M3`, `L1`–`L5`):** Surfaced 1 High, 3 Medium
+  and 5 Low findings, all resolved and regression-tested above:
+  - `H1` (`ConnectedScenarios.cs`): enforced `ConnectedScenario.IsDescendantOrSelf`
+    in `TryCollectAffectedNodesSince` so clock-only / vol-only sibling or
+    reversed-ancestry layers return `false` instead of mistaking a shared
+    `GraphSession` for an ancestor.
+  - `M1` (`ConnectedValuation.cs`): added `ContractObservations` and
+    `SourceSnapshots` reference/value equality checks to `ConnectedMarket.Compatible`.
+  - `M2` (`docs/ftr-scale-architecture-design.md`, `docs/plan.md`,
+    `docs/risk-benchmark.md`, `docs/verification.md`): distinguished implemented
+    Slice 1A (2-level CSR `curveNode -> scopes -> bookHoldings`) from remaining
+    proposed P48 items and published full-context benchmark tables.
+  - `M3` (`DependencyPlanChecks.cs`, `VolSurfaceStickyMoneynessChecks.cs`,
+    `InvertedCsrRiskDispatchChecks.cs`): expanded coverage to the 64/65
+    `SparseAffectedLimit` boundary, `>= 65,536` (`chunkIndex == 1`) bitmasks,
+    sticky-moneyness `Books` parity + `RequireChildInputs` wing/non-positive
+    refusals, `ExecutionPnl` + `ComputedOutput` shocks, undeclared vol/surface
+    refusals on vol-free portfolios, valid `ClockChange` mixed-dependency
+    parity, and multi-curve shared-node sparse `Materialize` aliasing.
+  - `L1`–`L5` (`BookValuation.cs`, `Model.cs`, `CurveModel.cs`,
+    `PreparedValuationEnvironment.cs`, `ConnectedPortfolioRisk.cs`,
+    `GraphSession.cs`): guarded `PV` empty-candidates early return on `detail`
+    parity, removed redundant `SlotNodes` and hoisted `graph.Price(node)`
+    outside the alias loop in `CurveModel.Materialize`, deduplicated vol/surface
+    CSR scope lists, made `ScopeFilterScratch.NextEpoch()` overflow-safe at
+    `int.MaxValue`, pinned `ParentMarketIdentity` on `ValidatedInputClosure`
+    with O(1) `WithParent`, and documented append semantics on
+    `TryCollectAffectedNodesSince`.
+
+Remaining limits noted explicitly: database, live HTTP API, worker, browser and
+pinned SDK `10.0.402` CI checks were not run for this pure managed/docs branch;
+P48A (`Int128` / `deterministic_binary64_v1`), P48B (`curve_grid_slabs` /
+partitioned BRIN storage), remaining P48C extensions (Side-level CSR, FTR sides,
+qualified accelerators, low-rank MC) and P48D SoA kernel extraction remain
+proposed and are not yet implemented or qualified.
+
 ## Sticky-moneyness volatility dynamics and P&L option volatility attribution (D522, local)
 
 Verified on 3 December 2026 on local branch `vol-surface-sticky-moneyness`

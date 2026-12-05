@@ -248,6 +248,79 @@ internal static class DependencyPlanChecks
             Equal(child.Get(2),307L);Equal(child.Work.EvaluatedNodes,2L);
             Equal(child.Get(0),5L);Equal(root.Get(2),300L);Equal(root.Get(0),0L);
         });
+        Check("TryCollectAffectedNodesSince enumerates sparse, multi-page and multi-layer closures exactly",()=>
+        {
+            // Broad fanout (>64 and crossing 256-node page boundary) plus sparse side branch
+            var edges=new List<DependencyEdge>();
+            for(var i=1;i<=300;i++)edges.Add(new(i,0));
+            edges.Add(new(302,301));edges.Add(new(303,302));edges.Add(new(304,301));edges.Add(new(304,303));
+            var plan=DependencyPlan.Compile(305,edges);
+            var root=new GraphSession<long>(plan,(node,_,_)=>node,checkedAdd);
+            var sparse=root.WithOffsets(new Dictionary<int,long>{{301,1}});
+            var nested=sparse.WithOffsets(new Dictionary<int,long>{{302,2}});
+            var broad=root.WithOffsets(new Dictionary<int,long>{{0,1}});
+            var nodes=new List<int>();
+            // Same session => true, empty
+            if(!root.TryCollectAffectedNodesSince(root,nodes)||nodes.Count!=0)throw new Exception("Same session should report 0 affected nodes.");
+            // Sparse direct child (<=64): {301, 302, 303, 304}
+            if(!sparse.TryCollectAffectedNodesSince(root,nodes)||!nodes.Order().SequenceEqual([301,302,303,304]))
+                throw new Exception("Sparse direct child affected nodes mismatch.");
+            // Multi-layer descendant (deduplicated): {301, 302, 303, 304}
+            nodes.Clear();
+            if(!nested.TryCollectAffectedNodesSince(root,nodes)||!nodes.Order().SequenceEqual([301,302,303,304]))
+                throw new Exception("Multi-layer descendant affected nodes mismatch.");
+            // Broad direct child (>64, crosses 256-node page boundary): {0..300}
+            nodes.Clear();
+            if(!broad.TryCollectAffectedNodesSince(root,nodes)||nodes.Count!=301||!nodes.Order().SequenceEqual(Enumerable.Range(0,301)))
+                throw new Exception("Broad multi-page affected nodes mismatch.");
+            // Unrelated sibling & reversed ancestry => false
+            nodes.Clear();
+            if(sparse.TryCollectAffectedNodesSince(broad,nodes)||root.TryCollectAffectedNodesSince(sparse,nodes))
+                throw new Exception("Non-ancestor session must return false.");
+            // Null ancestor => false; null destination => ArgumentNullException
+            if(sparse.TryCollectAffectedNodesSince(null!,nodes))throw new Exception("Null ancestor must return false.");
+            var threwNull=false;
+            try{_ = sparse.TryCollectAffectedNodesSince(root,null!);}catch(ArgumentNullException){threwNull=true;}
+            if(!threwNull)throw new Exception("Null destination must throw ArgumentNullException.");
+
+            // Exact SparseAffectedLimit transition: 64 (sparse int[]) vs 65 (MemoPage bitmask) + mixed broad->sparse layers
+            var e64=Enumerable.Range(1,63).Select(i=>new DependencyEdge(i,0)).ToList(); // 64 affected total
+            var p64=DependencyPlan.Compile(66,e64);
+            var r64=new GraphSession<long>(p64,(n,_,_)=>n,checkedAdd);
+            var c64=r64.WithOffsets(new Dictionary<int,long>{{0,1}});
+            nodes.Clear();
+            if(!c64.TryCollectAffectedNodesSince(r64,nodes)||nodes.Count!=64||!nodes.Order().SequenceEqual(Enumerable.Range(0,64)))
+                throw new Exception("Exact SparseAffectedLimit=64 affected closure mismatch.");
+
+            var e65=Enumerable.Range(1,64).Select(i=>new DependencyEdge(i,0)).ToList(); // 65 affected total (> SparseAffectedLimit)
+            var p65=DependencyPlan.Compile(70,e65);
+            var r65=new GraphSession<long>(p65,(n,_,_)=>n,checkedAdd);
+            var broad65=r65.WithOffsets(new Dictionary<int,long>{{0,1}});
+            var mixedChild=broad65.WithOffsets(new Dictionary<int,long>{{66,1}});
+            nodes.Clear();
+            if(!broad65.TryCollectAffectedNodesSince(r65,nodes)||nodes.Count!=65||!nodes.Order().SequenceEqual(Enumerable.Range(0,65)))
+                throw new Exception("SparseAffectedLimit+1=65 bitmask closure mismatch.");
+            nodes.Clear();
+            if(!mixedChild.TryCollectAffectedNodesSince(r65,nodes)||nodes.Count!=66||!nodes.Order().SequenceEqual(Enumerable.Range(0,65).Append(66)))
+                throw new Exception("Mixed broad+sparse multi-layer closure mismatch.");
+
+            // Chunk boundary (>= 65,536 -> chunkIndex == 1) exercising (chunkIndex << 16) in MemoPage.AppendAffected
+            const int chunkNodes=66_000;
+            var chunkEdges=new List<DependencyEdge>(70);
+            for(var i=1;i<=63;i++)chunkEdges.Add(new(i,0));
+            chunkEdges.Add(new(65_535,0));
+            chunkEdges.Add(new(65_536,0));
+            chunkEdges.Add(new(65_791,0));
+            chunkEdges.Add(new(65_792,0));
+            chunkEdges.Add(new(65_999,0));
+            var chunkPlan=DependencyPlan.Compile(chunkNodes,chunkEdges);
+            var chunkRoot=new GraphSession<long>(chunkPlan,(n,_,_)=>n,checkedAdd);
+            var chunkChild=chunkRoot.WithOffsets(new Dictionary<int,long>{{0,1}}); // 69 affected (>64), spanning chunk 0 and chunk 1
+            nodes.Clear();
+            var expectedChunk=Enumerable.Range(0,64).Concat([65_535,65_536,65_791,65_792,65_999]).ToArray();
+            if(!chunkChild.TryCollectAffectedNodesSince(chunkRoot,nodes)||!nodes.Order().SequenceEqual(expectedChunk))
+                throw new Exception("Multi-chunk (>=65536) MemoPage.AppendAffected bitmask enumeration mismatch.");
+        });
         return count;
     }
     private static long checkedAdd(long left,long right)=>checked(left+right);

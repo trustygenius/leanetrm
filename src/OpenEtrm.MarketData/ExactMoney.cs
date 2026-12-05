@@ -24,20 +24,30 @@ public sealed record ExactMoney
     private ExactMoney(SignedRatio value, ReferenceKey currency)
     { this.value = value; Currency = currency; }
 
-    public string ToString(AmountFormat format, AmountLabel currency) => format.FormatFraction(numerator, denominator) + " " + currency.Require(Currency);
+    public string Format(AmountFormat format) => format.FormatFraction(numerator, denominator);
+    public string ToString(AmountFormat format, AmountLabel currency) => Format(format) + " " + currency.Require(Currency);
     public static ExactMoney Parse(string value,ReferenceKey currency)
     {var(n,d)=ExactNumberText.Parse(value);return new(n,d,currency);}
     public string ToExactString()=>ExactNumberText.Format(value);
     internal SignedRatio Ratio=>value;
     public static ExactMoney FromMoney(Money money) => new(money.Amount.ScaledValue, ExactDecimal.WorkingScale, money.Currency);
     internal static ExactMoney FromFraction(BigInteger numerator,BigInteger denominator,ReferenceKey currency)=>new(numerator,denominator,currency);
+    internal static ExactMoney Zero(ReferenceKey currency){Money.RequireKey(currency);return new(SignedRatio.Zero,currency);}
     public ExactMoney Add(ExactMoney other)
     {
         if (other is null || Currency != other.Currency)
             throw new MarketDataException("currency_mismatch", "Exact cash aggregation requires the same currency reference.");
+        if (other.value.Numerator.IsZero) return this;
+        if (value.Numerator.IsZero) return other;
         return new(value + other.value, Currency);
     }
-    public ExactMoney Scale(ExactDecimal factor) => new(value * new SignedRatio(factor.ScaledValue, ExactDecimal.WorkingScale), Currency);
+    public ExactMoney Scale(ExactDecimal factor)
+    {
+        var scaled = factor.ScaledValue;
+        if (scaled.IsZero || value.Numerator.IsZero) return new(SignedRatio.Zero, Currency);
+        if (scaled == ExactDecimal.WorkingScale) return this;
+        return new(value * new SignedRatio(scaled, ExactDecimal.WorkingScale), Currency);
+    }
     public ExactMoney Scale(OpenEtrm.Shared.Numerics.ExactRatio ratio)=>new(value * new SignedRatio(ratio.Numerator, ratio.Denominator), Currency);
     internal ExactMoney Scale(SignedRatio factor)=>new(value * factor, Currency);
     // The exact quotient of two amounts in one currency, such as a factor implied by one evaluation.
@@ -64,7 +74,14 @@ public sealed record ExactMoney
         if(divisor.Numerator.Sign<=0)throw new MarketDataException("numeric_division","An exact positive divisor is required.");
         return new(value * new SignedRatio(divisor.Denominator, divisor.Numerator), Currency);
     }
-    public ExactMoney Subtract(ExactMoney other)=>Add(other.Scale(ExactDecimal.Parse("-1")));
+    public ExactMoney Subtract(ExactMoney other)
+    {
+        if (other is null || Currency != other.Currency)
+            throw new MarketDataException("currency_mismatch", "Exact cash aggregation requires the same currency reference.");
+        if (other.value.Numerator.IsZero) return this;
+        if (ReferenceEquals(this, other)) return new(SignedRatio.Zero, Currency);
+        return new(value - other.value, Currency);
+    }
     public int CompareTo(ExactMoney other)
     {
         if(other is null||Currency!=other.Currency)

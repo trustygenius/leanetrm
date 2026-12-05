@@ -110,26 +110,42 @@ public static partial class RiskEngine
             var valuation=prepared.Valuation.WithScenario(scenario);
             var market=ConnectedValuation.WithScenario(prepared.Market,valuation,
                 prepared.IntervalBasis?.BindConnected(valuation,prepared.Bindings,cancellation));
-            market.RequireInputs(prepared.Contracts.SelectMany(g=>g));
-            var values=calculation.Evaluate(market,cancellation);
-            var groups = prepared.Portfolios.Select((portfolio, n) =>
+            market.RequireChildInputs(prepared.Market,prepared.Contracts,prepared.ValidatedInputs);
+            ImmutableArray<ConnectedScenarioGroupValue> groups;
+            if(detail==RiskDetail.Books)
             {
-                var basis = calculation.Bases[n];
-                var shocked = values[n];
-                var books = basis.Totals.Select((book, i) =>
-                    new ScenarioBookValue(book.BookId, ScenarioValues(book.Value, shocked.Totals[i].Value))
-                        { BaseUnassessedDays = book.UnassessedDays, UnassessedDays = shocked.Totals[i].UnassessedDays });
-                ImmutableArray<ScenarioPositionValue> positions = detail == RiskDetail.Books ? [] :
-                    [..portfolio.Positions.Select((p, i) => new ScenarioPositionValue(p.TradeId, p.BindingId, p.BookId, p.ValuationId,
-                        ScenarioValues(basis.Positions[i], shocked.Positions[i]))
+                var bookValues=calculation.EvaluateBooks(market,cancellation);
+                groups=prepared.Portfolios.Select((portfolio,n)=>
+                {
+                    var basis=calculation.Bases[n];
+                    var shocked=bookValues[n];
+                    var books=basis.Totals.Select((book,i)=>
+                        new ScenarioBookValue(book.BookId,ScenarioValues(book.Value,shocked.Totals[i].Value))
+                            {BaseUnassessedDays=book.UnassessedDays,UnassessedDays=shocked.Totals[i].UnassessedDays});
+                    return new ConnectedScenarioGroupValue(n,[..books],[],shocked.UnitValuations,prepared.Contracts[n].Length-shocked.UnitValuations);
+                }).ToImmutableArray();
+            }
+            else
+            {
+                var values=calculation.Evaluate(market,cancellation);
+                groups=prepared.Portfolios.Select((portfolio,n)=>
+                {
+                    var basis=calculation.Bases[n];
+                    var shocked=values[n];
+                    var books=basis.Totals.Select((book,i)=>
+                        new ScenarioBookValue(book.BookId,ScenarioValues(book.Value,shocked.Totals[i].Value))
+                            {BaseUnassessedDays=book.UnassessedDays,UnassessedDays=shocked.Totals[i].UnassessedDays});
+                    ImmutableArray<ScenarioPositionValue> positions=[..portfolio.Positions.Select((p,i)=>new ScenarioPositionValue(p.TradeId,p.BindingId,p.BookId,p.ValuationId,
+                        ScenarioValues(basis.Positions[i],shocked.Positions[i]))
                     {
-                        Owner = p.Owner, BaseUnassessedDays = basis.PositionUnassessedDays[i], UnassessedDays = shocked.PositionUnassessedDays[i],
-                        BaseMissingAssessments = basis.MissingAssessments(i), MissingAssessments = shocked.MissingAssessments(i),
-                        BaseQuantitySwing = basis.PositionQuantitySwings[i], QuantitySwing = shocked.PositionQuantitySwings[i],
-                        BaseGroups = basis.PositionGroupValues[i], Groups = shocked.PositionGroupValues[i]
+                        Owner=p.Owner,BaseUnassessedDays=basis.PositionUnassessedDays[i],UnassessedDays=shocked.PositionUnassessedDays[i],
+                        BaseMissingAssessments=basis.MissingAssessments(i),MissingAssessments=shocked.MissingAssessments(i),
+                        BaseQuantitySwing=basis.PositionQuantitySwings[i],QuantitySwing=shocked.PositionQuantitySwings[i],
+                        BaseGroups=basis.PositionGroupValues[i],Groups=shocked.PositionGroupValues[i]
                     })];
-                return new ConnectedScenarioGroupValue(n, [..books], positions, shocked.UnitValuations, prepared.Contracts[n].Length - shocked.UnitValuations);
-            }).ToImmutableArray();
+                    return new ConnectedScenarioGroupValue(n,[..books],positions,shocked.UnitValuations,prepared.Contracts[n].Length-shocked.UnitValuations);
+                }).ToImmutableArray();
+            }
             var work=sample.Unchanged?default:scenario.Work;graph=AddGraphWork(graph,work);
             results.Add(new(sample.Id,Receipt(scenario),groups,work));
         }

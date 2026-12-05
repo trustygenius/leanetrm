@@ -127,6 +127,19 @@ explicit. Planned delivery areas include:
 - [Financial accounting](accounting-policy-boundary.md) and
   [currency workflows](currency-and-price-units.md#front-to-back-currency-workflows):
   selected recognition/cost policies, journals, periods, FX, AP/AR and GL reconciliation.
+- [FTR-scale calculation and storage architecture](ftr-scale-architecture-design.md)
+  (P48, proposed): explicit `deterministic_binary64_v1` risk/option mode alongside
+  an `Int128` exact fast path (P48A), partitioned/BRIN `curve_grid_slabs` and
+  time-series interval tables with statement-level triggers and typed binary reads
+  (P48B), inverted CSR risk dispatch with qualified FTR obligation/option
+  accelerators and low-rank factor Monte Carlo (P48C), and a runtime-agnostic SoA
+  compute-kernel ABI (P48D) using optimized `.NET 10` first (keeping a lean Rust
+  kernel as a Phase 2 option). On PR branch `perf/phase0-quick-wins` (pending
+  review and merge; not deployed or qualified), Phase 0 hot-path fixes and Slice 1A of
+  P48C (2-level inverted CSR `curveNode -> scopes -> bookHoldings` dispatch,
+  sparse `CurveModel.Materialize` and incremental child `RequireInputs`) are
+  implemented; P48A, P48B, remaining P48C items (Side-level CSR, FTR sides,
+  accelerators, low-rank MC) and P48D kernel extraction remain proposed.
 
 These are requirements and proposed delivery boundaries, not implemented modules
 or committed completion dates. First contracts, markets, methods and accounting

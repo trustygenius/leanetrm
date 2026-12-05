@@ -16,8 +16,27 @@ public readonly partial record struct SignedRatio : IComparable<SignedRatio>
     public SignedRatio(BigInteger numerator, BigInteger denominator)
     {
         RequireDenominator(denominator);
+        if (numerator.IsZero)
+        {
+            this.numerator = BigInteger.Zero;
+            this.denominator = BigInteger.One;
+            return;
+        }
+        if (denominator.IsOne)
+        {
+            this.numerator = numerator;
+            this.denominator = BigInteger.One;
+            return;
+        }
         var gcd = BigInteger.GreatestCommonDivisor(numerator, denominator);
-        (this.numerator, this.denominator) = (numerator / gcd, denominator / gcd);
+        (this.numerator, this.denominator) = gcd.IsOne ? (numerator, denominator) : (numerator / gcd, denominator / gcd);
+    }
+
+    private SignedRatio(BigInteger numerator, BigInteger denominator, bool reduced)
+    {
+        _ = reduced;
+        this.numerator = numerator;
+        this.denominator = denominator;
     }
 
     private static void RequireDenominator(BigInteger denominator)
@@ -25,7 +44,7 @@ public readonly partial record struct SignedRatio : IComparable<SignedRatio>
         if (denominator.Sign <= 0) throw new ArgumentOutOfRangeException(nameof(denominator), "The denominator must be positive.");
     }
 
-    public static SignedRatio Zero { get; } = new(0, 1);
+    public static SignedRatio Zero { get; } = new(BigInteger.Zero, BigInteger.One, true);
 
     public static bool TryParse(string text, out SignedRatio value)
     {
@@ -37,22 +56,56 @@ public readonly partial record struct SignedRatio : IComparable<SignedRatio>
     }
 
     public static SignedRatio Sum(IEnumerable<SignedRatio> terms) => terms.Aggregate(Zero, (sum, term) => sum + term);
+    public static SignedRatio operator -(SignedRatio a)
+    {
+        RequireDenominator(a.denominator);
+        return a.numerator.IsZero ? Zero : new(-a.numerator, a.denominator, true);
+    }
     public static SignedRatio operator +(SignedRatio a, SignedRatio b)
     {
         RequireDenominator(a.denominator); RequireDenominator(b.denominator);
+        if (a.numerator.IsZero) return b;
+        if (b.numerator.IsZero) return a;
+        if (a.denominator == b.denominator)
+        {
+            var sum = a.numerator + b.numerator;
+            if (sum.IsZero) return Zero;
+            return a.denominator.IsOne ? new(sum, BigInteger.One, true) : new(sum, a.denominator);
+        }
         var shared = BigInteger.GreatestCommonDivisor(a.denominator, b.denominator);
-        return new(a.numerator * (b.denominator / shared) + b.numerator * (a.denominator / shared),
-            a.denominator * (b.denominator / shared));
+        var bDen = shared.IsOne ? b.denominator : b.denominator / shared;
+        var aDen = shared.IsOne ? a.denominator : a.denominator / shared;
+        return new(a.numerator * bDen + b.numerator * aDen, a.denominator * bDen);
     }
-    public static SignedRatio operator -(SignedRatio a, SignedRatio b) => a + new SignedRatio(-b.numerator, b.denominator);
+    public static SignedRatio operator -(SignedRatio a, SignedRatio b)
+    {
+        RequireDenominator(a.denominator); RequireDenominator(b.denominator);
+        if (b.numerator.IsZero) return a;
+        if (a.numerator.IsZero) return new(-b.numerator, b.denominator, true);
+        if (a.denominator == b.denominator)
+        {
+            var diff = a.numerator - b.numerator;
+            if (diff.IsZero) return Zero;
+            return a.denominator.IsOne ? new(diff, BigInteger.One, true) : new(diff, a.denominator);
+        }
+        var shared = BigInteger.GreatestCommonDivisor(a.denominator, b.denominator);
+        var bDen = shared.IsOne ? b.denominator : b.denominator / shared;
+        var aDen = shared.IsOne ? a.denominator : a.denominator / shared;
+        return new(a.numerator * bDen - b.numerator * aDen, a.denominator * bDen);
+    }
     public static SignedRatio operator *(SignedRatio a, SignedRatio b)
     {
         RequireDenominator(a.denominator); RequireDenominator(b.denominator);
+        if (a.numerator.IsZero || b.numerator.IsZero) return Zero;
         // Cancel before multiplying: large reciprocal factors need not create large intermediates.
+        // Since gcd(a.num, a.den) = 1 and gcd(b.num, b.den) = 1, cross-cancellation leaves a coprime pair.
         var left = BigInteger.GreatestCommonDivisor(a.numerator, b.denominator);
         var right = BigInteger.GreatestCommonDivisor(b.numerator, a.denominator);
-        return new((a.numerator / left) * (b.numerator / right),
-            (a.denominator / right) * (b.denominator / left));
+        var an = left.IsOne ? a.numerator : a.numerator / left;
+        var bd = left.IsOne ? b.denominator : b.denominator / left;
+        var bn = right.IsOne ? b.numerator : b.numerator / right;
+        var ad = right.IsOne ? a.denominator : a.denominator / right;
+        return new(an * bn, ad * bd, true);
     }
     public bool TryScaleToInteger(BigInteger scale, out BigInteger value)
     {

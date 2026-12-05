@@ -138,6 +138,60 @@ All workloads hold **50,000 bindings** across 4 books.
   (`1,048.25 MiB`), 1-month basis `470.81 ms` (`226.99 MiB`), 24-month basis
   `10,824.64 ms` (`6,062.57 MiB`), futures `747.91 ms` (`239.33 MiB`).
 
+## Phase 0 and P48C Slice 1A managed optimizations (`perf/phase0-quick-wins`, PR branch)
+
+Observation on 2026-12-05 on PR branch `perf/phase0-quick-wins` (pending review
+and merge; not deployed): .NET 10.0.15 (host SDK `10.0.115` vs. pinned `10.0.402`),
+Ubuntu 24.04.5 LTS, X64, 2 logical processors, Release, sequential single-threaded
+uncontended runs. Protocol, workload counts, `optimizedWork` counters and
+independent oracle validations are identical to the `2026-12-02` reference above.
+P48C Slice 1A adds sparse affected-node capture in `GraphSession`, 2-level
+inverted CSR `curveNode -> scopes -> bookHoldings` dispatch (`PortfolioRiskIndex`,
+`PVSparseBooks`, sparse-indexed `Holdings` `PV`), incremental `RequireChildInputs`
+and sparse `CurveModel.Materialize`, preserving 100% generic black-box repricing
+and exact rational outputs.
+
+| Workload | Baseline (`2026-12-02` ref) | After Phase 0 | After P48C Slice 1A | Speedup vs. ref | Allocations (Ref -> P48C) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Repeated, holding detail (1 / 3) | 2,241.85 ms | 1,252.71 ms | 1,099.13 ms | 2.04× | 609.31 -> 318.05 MiB (1.92×) |
+| Shared fan-out, holding detail (3 / 7) | 4,468.55 ms | 2,015.76 ms | 1,993.10 ms | 2.24× | 1,191.06 -> 556.22 MiB (2.14×) |
+| Distinct, holding detail (1 / 3) | 4,091.45 ms | 2,852.39 ms | 2,561.05 ms | 1.60× | 1,048.25 -> 683.03 MiB (1.53×) |
+| 1-month basis, book totals (9 / 19) | 470.81 ms | 20.80 ms | 20.20 ms | 23.31× | 226.99 -> 3.49 MiB (65.01×) |
+| 24-month basis, book totals (216 / 433) | 10,824.64 ms | 1,049.73 ms | 284.17 ms | 38.09× | 6,062.57 -> 84.38 MiB (71.85×) |
+| Futures, book totals (1 / 3) | 747.91 ms | 636.81 ms | 573.05 ms | 1.31× | 239.33 -> 198.89 MiB (1.20×) |
+| Multi-strike shared-floating swaps (24 / 49) | 1,439.58 ms | 98.95 ms | 61.71 ms | 23.33× | 849.60 -> 22.45 MiB (37.84×) |
+| Repeated heat-rate call strips (2 / 5) | 288.76 ms | 199.92 ms | 174.73 ms | 1.65× | 122.45 -> 62.23 MiB (1.97×) |
+
+All eight workloads report identical `optimizedWork` counters (unit valuations,
+reused values, unique Side calls, curve evaluations and quantity applications)
+and pass their independent oracle validations. Plan preparation medians on the
+same host after P48C Slice 1A: 1-month basis `158.8 ms` (`59.7 MiB`), 24-month
+basis `160.6 ms` (`59.8 MiB`), multi-strike shared swaps `195.3 ms` (`60.9 MiB`),
+heat-rate call strips `156.7 ms` (`59.4 MiB`).
+
+### Local synthetic nodal FTR spread scaling measurement (external harness)
+
+On the same 2-processor X64 Linux host (.NET 10.0.15, Release, sequential
+single-threaded uncontended), an external local scratch harness exercises
+`RiskEngine.CalculateExact` (`RiskDetail.Books`, exact rational policy) over
+synthetic Hub + Nodal Basis → LMP DAGs with monthly Sink − Source
+`FinancialSwapInstrument` FTR spreads held across 4 books (each bump runs an
+explicit symmetric up/down pair = 2 scenarios plus 1 base scenario):
+
+| Nodal grid & portfolio | Graph nodes / edges | Unique spreads / holdings | Real nodal bumps (scenarios) | Total risk run (incl. base) | Incremental per bump | Evaluated work (`unitCalls` / `sideCalls`) | Compile + Prepare (`ConnectedCurves` + `Prepare`) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 50 nodes × 12m (600 LMP pts) | 962 / 950 | 492 / 500 | 475 (951) | 1,192.1 ms | 1.88 ms / 0.31 MiB | 2,416 / 3,343 | 116.2 ms + 95.4 ms |
+| 100 nodes × 12m (1,200 LMP pts) | 1,948 / 1,936 | 997 / 1,000 | 968 (1,937) | 1,251.2 ms | 1.06 ms / 0.31 MiB | 4,933 / 6,838 | 191.9 ms + 166.9 ms |
+| 250 nodes × 12m (3,000 LMP pts) | 4,848 / 4,836 | 2,497 / 2,500 | 2,000 (4,001) | 2,433.4 ms | 0.96 ms / 0.31 MiB | 10,779 / 14,707 | 521.3 ms + 388.2 ms |
+
+Incremental cost per nodal bump remains flat (~`0.96 ms` and `0.31 MiB` per
+up/down bump pair, ~`4.1` unit valuations per bump pair on average) as unique
+spread contracts scale 5× from 492 to 2,497, because P48C Slice 1A dispatches
+only affected scopes rather than scanning the portfolio. Base PV (`301.1 ms` /
+`223.5 ms` / `505.1 ms`), graph compilation and exact-rational arithmetic
+dominate the remaining time; this local harness is not a checked-in CI benchmark
+or a 20,000-curve production qualification.
+
 These managed benchmarks do not measure database throughput, authorization,
 retained-context resolution, serialization, rate/volatility shock grids,
 futures variation margin, settlement PV or production capacity.

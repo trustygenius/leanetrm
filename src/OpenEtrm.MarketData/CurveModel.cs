@@ -22,6 +22,7 @@ public sealed partial class CurveModel
     private readonly ImmutableDictionary<CurveKey, Curve> curves;
     private readonly FrozenDictionary<CurveKey, FrozenSet<ContractKey>> curveMembers;
     private readonly FrozenDictionary<(CurveKey, InputSlot, ContractKey), ContractKey> mappingSources;
+    private readonly FrozenDictionary<(ReferenceKey Quote, ContractKey Contract, ReferenceKey Source, ObservationRole Role), ImmutableArray<CurveKey>> directCurvesByInput;
     private readonly ImmutableDictionary<ReferenceKey, FuturesSeriesSpecification> futures;
 
     private readonly ImmutableDictionary<ReferenceKey, ValueSpecification> valueSpecs;
@@ -56,6 +57,28 @@ public sealed partial class CurveModel
         mappingSources = this.curves.Values.SelectMany(curve => curve.Inputs.SelectMany(input =>
             input.Mappings.Select(map => (Key: (curve.Key, input.Slot, map.Target), map.Source))))
             .ToFrozenDictionary(map => map.Key, map => map.Source);
+        var directBuckets = new Dictionary<(ReferenceKey, ContractKey, ReferenceKey, ObservationRole), List<CurveKey>>();
+        foreach (var curve in this.curves.Values)
+        {
+            if (curve.Rule != CurveRule.Direct || curve.DirectSource is not {} src || curve.DirectRole is not {} role) continue;
+            foreach (var contract in curve.Constituents)
+            {
+                var key = (curve.Quote, contract, src, role);
+                if (!directBuckets.TryGetValue(key, out var list))
+                {
+                    list = [];
+                    directBuckets.Add(key, list);
+                }
+                list.Add(curve.Key);
+            }
+        }
+        directCurvesByInput = directBuckets.ToFrozenDictionary(
+            pair => pair.Key,
+            pair =>
+            {
+                if (pair.Value.Count > 1) pair.Value.Sort(static (a, b) => StringComparer.Ordinal.Compare(a.Code, b.Code));
+                return pair.Value.ToImmutableArray();
+            });
     }
 
     private readonly System.Collections.Concurrent.ConcurrentDictionary<ReferenceKey,FuturesContract> contractInstruments = new();
@@ -484,21 +507,79 @@ public sealed partial class CurveModel
     private CurveBuild Materialize(MarketSnapshot snapshot,ImmutableArray<CurveRequest> requests,Calculation.ConnectedCurveExport compiled,
         Calculation.ConnectedScenario graph,Risk.QuoteScenario receipt,CurveBuild? parent,Risk.QuoteShock? shock,CancellationToken cancellation)
     {
+        if(parent is not null&&parent.Materialization is {} mat&&
+            ReferenceEquals(compiled,parent.Compiled)&&ReferenceEquals(graph.Plan,parent.Graph.Plan)&&requests.Equals(parent.Requests))
+        {
+            if(ReferenceEquals(graph,parent.Graph))
+                return new(this,snapshot,NumericalPolicy,parent.Values,parent.SelectedInputs,0,parent.Evaluations,
+                    graph,compiled,requests,parent,parent.Evaluations.Length,shock,receipt,materialization:mat);
+            var affectedNodes=new List<int>();
+            if(graph.TryCollectAffectedNodesSince(parent.Graph,affectedNodes))
+            {
+                if(affectedNodes.Count==0)
+                    return new(this,snapshot,NumericalPolicy,parent.Values,parent.SelectedInputs,0,parent.Evaluations,
+                        graph,compiled,requests,parent,parent.Evaluations.Length,shock,receipt,materialization:mat);
+                if(affectedNodes.Count>1)
+                    affectedNodes.Sort((a,b)=>mat.TopoRankByNode[a].CompareTo(mat.TopoRankByNode[b]));
+                var evals=new CurveEvaluation[parent.Evaluations.Length];
+                parent.Evaluations.CopyTo(evals);
+                var rebuilt=0;
+                foreach(var node in affectedNodes)
+                {
+                    cancellation.ThrowIfCancellationRequested();
+                    var start=mat.NodeSlotOffsets[node];
+                    var end=mat.NodeSlotOffsets[node+1];
+                    if(start==end)continue;
+                    var price=graph.Price(node,cancellation);
+                    if(ReferenceEquals(price,parent.Graph.Price(node,cancellation)))continue;
+                    var unitPrice=price.ToUnitPriceExact();
+                    for(var idx=start;idx<end;idx++)
+                    {
+                        var slotIdx=mat.NodeSlots[idx];
+                        var prior=evals[slotIdx];
+                        var builtValue=new BuiltValue(prior.Result.Request,Quote(curves[prior.Result.Request.Curve]),unitPrice,prior.Result.Lineage);
+                        evals[slotIdx]=prior with{Result=builtValue};
+                        rebuilt++;
+                    }
+                }
+                var evalCount=checked((int)graph.Work.EvaluatedNodes);
+                var reusedCount=parent.Evaluations.Length-rebuilt;
+                if(rebuilt==0)
+                    return new(this,snapshot,NumericalPolicy,parent.Values,parent.SelectedInputs,evalCount,parent.Evaluations,
+                        graph,compiled,requests,parent,reusedCount,shock,receipt,materialization:mat);
+                var reqVals=new BuiltValue[requests.Length];
+                for(var i=0;i<reqVals.Length;i++)reqVals[i]=evals[mat.RequestToSlot[i]].Result;
+                return new(this,snapshot,NumericalPolicy,
+                    System.Runtime.InteropServices.ImmutableCollectionsMarshal.AsImmutableArray(reqVals),
+                    parent.SelectedInputs,evalCount,
+                    System.Runtime.InteropServices.ImmutableCollectionsMarshal.AsImmutableArray(evals),
+                    graph,compiled,requests,parent,reusedCount,shock,receipt,materialization:mat);
+            }
+        }
         var previous=parent?.Evaluations.ToDictionary(e=>(e.Result.Request,e.Use));
         var values=new Dictionary<(CurveRequest,InputUse),BuiltValue>();
         var evaluations=ImmutableArray.CreateBuilder<CurveEvaluation>();
         var aliases=compiled.Points.GroupBy(p=>graph.Plan.IndexOf(p.Value)).ToDictionary(g=>g.Key,g=>g.GroupBy(p=>p.Key.Request).Select(r=>r.OrderByDescending(p=>p.Key.Use).First()).ToArray());
         var reverse=compiled.Points.GroupBy(p=>p.Value).ToDictionary(g=>g.Key,g=>g.OrderByDescending(p=>p.Key.Use).First().Key);
+        var nodeCount=graph.Plan.DependencyPlan.NodeCount;
+        var topoRank=new int[nodeCount];
+        var nodeSlotCounts=new int[nodeCount];
+        var slotNodes=new List<int>();
+        var slotByKey=new Dictionary<(CurveRequest,InputUse),int>();
         var reused=0;
+        var rank=0;
         foreach(var node in graph.Plan.DependencyPlan.TopologicalOrder)
         {
             cancellation.ThrowIfCancellationRequested();
-            foreach(var item in aliases[node])
+            topoRank[node]=rank++;
+            var items=aliases[node];
+            nodeSlotCounts[node]=items.Length;
+            foreach(var item in items)
             {
                 var (request,use)=item.Key;var point=graph.Plan.GetPoint(item.Value);
-                var price=graph.Price(item.Value,cancellation);
+                var price=graph.Price(node,cancellation);
                 CurveEvaluation evaluation;
-                if(previous is not null&&previous.TryGetValue(item.Key,out var old)&&ReferenceEquals(price,parent!.Graph.Price(item.Value,cancellation)))
+                if(previous is not null&&previous.TryGetValue(item.Key,out var old)&&ReferenceEquals(price,parent!.Graph.Price(node,cancellation)))
                 {evaluation=old;reused++;}
                 else
                 {
@@ -517,14 +598,29 @@ public sealed partial class CurveModel
                     var value=new BuiltValue(request,Quote(curves[request.Curve]),price.ToUnitPriceExact(),lineage);
                     evaluation=new(value,use,dependencies,multiplier,multiplierObservation);
                 }
+                var slotIdx=evaluations.Count;
+                slotNodes.Add(node);
+                slotByKey.Add(item.Key,slotIdx);
                 values.Add(item.Key,evaluation.Result);
-                if(use==InputUse.FrozenFact && compiled.Points.TryGetValue((request,InputUse.Variable),out var alias) && alias==item.Value)values.Add((request,InputUse.Variable),evaluation.Result);
+                if(use==InputUse.FrozenFact && compiled.Points.TryGetValue((request,InputUse.Variable),out var alias) && alias==item.Value)
+                {values.Add((request,InputUse.Variable),evaluation.Result);slotByKey[(request,InputUse.Variable)]=slotIdx;}
                 evaluations.Add(evaluation);
             }
         }
+        var nodeSlotOffsets=new int[nodeCount+1];
+        for(var n=0;n<nodeCount;n++)nodeSlotOffsets[n+1]=nodeSlotOffsets[n]+nodeSlotCounts[n];
+        var nodeSlots=new int[slotNodes.Count];
+        var cursor=new int[nodeCount];
+        Array.Copy(nodeSlotOffsets,cursor,nodeCount);
+        for(var slotIdx=0;slotIdx<slotNodes.Count;slotIdx++)
+            nodeSlots[cursor[slotNodes[slotIdx]]++]=slotIdx;
+        var reqToSlot=new int[requests.Length];
+        for(var i=0;i<requests.Length;i++)reqToSlot[i]=slotByKey[(requests[i],InputUse.Variable)];
+        var plan=new CurveMaterializationPlan(topoRank,nodeSlotOffsets,nodeSlots,reqToSlot);
         return new(this,snapshot,NumericalPolicy,requests.Select(r=>values[(r,InputUse.Variable)]).ToImmutableArray(),
-            snapshot.Selections.ToImmutableDictionary(s=>s.Input),checked((int)(parent is not null&&ReferenceEquals(graph,parent.Graph)?0:graph.Work.EvaluatedNodes)),evaluations.ToImmutable(),
-            graph,compiled,requests,parent,reused,shock,receipt);
+            parent?.SelectedInputs??snapshot.Selections.ToImmutableDictionary(s=>s.Input),
+            checked((int)(parent is not null&&ReferenceEquals(graph,parent.Graph)?0:graph.Work.EvaluatedNodes)),
+            evaluations.ToImmutable(),graph,compiled,requests,parent,reused,shock,receipt,materialization:plan);
     }
 
     private sealed class DefinitionBindings(CurveModel model):Calculation.ICurveBindingResolver

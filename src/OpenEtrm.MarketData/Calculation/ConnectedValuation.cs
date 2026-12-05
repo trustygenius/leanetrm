@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.Collections.Concurrent;
+using System.Collections.Frozen;
 using OpenEtrm.MarketData.CustomCurves;
 using OpenEtrm.MarketData.Risk;
 using OpenEtrm.MarketData.Trading;
@@ -116,6 +117,7 @@ public sealed class ConnectedValuation
     {
         private readonly ConnectedValuation valuation;
         private readonly ImmutableDictionary<CurveRequest,CurvePointKey> bindings;
+        private readonly FrozenDictionary<CurveRequest,int> requestNodes;
         private readonly CurveBuild? authority;
         private readonly CurveBuild? nativeScenario;
         private readonly CurveBuild? nativeProgramBasis;
@@ -136,10 +138,17 @@ public sealed class ConnectedValuation
             var primitives=valuation.Scenario.Plan.Primitives.Select(p=>p.Node).ToHashSet();
             primitivePoints=valuation.Scenario.Plan.Points.Keys.Select(point=>(Node:valuation.Scenario.Plan.IndexOf(point),Point:point))
                 .Where(p=>primitives.Contains(p.Node)).DistinctBy(p=>p.Node).ToImmutableDictionary(p=>p.Node,p=>p.Point);
-            foreach(var point in bindings.Values){cancellation.ThrowIfCancellationRequested();valuation.Scenario.Plan.GetPoint(point);}
+            var nodes=new Dictionary<CurveRequest,int>(bindings.Count);
+            foreach(var (req,point) in bindings)
+            {
+                cancellation.ThrowIfCancellationRequested();
+                valuation.Scenario.Plan.GetPoint(point);
+                nodes.Add(req,valuation.Scenario.Plan.IndexOf(point));
+            }
+            requestNodes=nodes.ToFrozenDictionary();
         }
         private ConnectedMarket(ConnectedMarket parent,ConnectedValuation valuation,CurveBuild? nativeScenario)
-        {this.nativeScenario=nativeScenario;nativeProgramBasis=parent.nativeProgramBasis;this.valuation=valuation;bindings=parent.bindings;authority=parent.authority;primitivePoints=parent.primitivePoints;evidence=parent.evidence;}
+        {this.nativeScenario=nativeScenario;nativeProgramBasis=parent.nativeProgramBasis;this.valuation=valuation;bindings=parent.bindings;requestNodes=parent.requestNodes;authority=parent.authority;primitivePoints=parent.primitivePoints;evidence=parent.evidence;}
         internal ConnectedMarket WithScenario(ConnectedValuation child,CurveBuild? nativeScenario)
         {
             if(!ReferenceEquals(child.Scenario.Plan,valuation.Scenario.Plan)||!child.Snapshot.HasSameInputs(Snapshot))
@@ -165,8 +174,9 @@ public sealed class ConnectedValuation
         {
             get
             {
+                if(!valuation.Scenario.HasVolatilityShifts)return ImmutableHashSet<Guid>.Empty;
                 var inputs=ImmutableHashSet.CreateBuilder<Guid>();
-                for(var current=valuation.Scenario;current is not null;current=current.Parent)
+                for(var current=valuation.Scenario;current is not null&&current.HasVolatilityShifts;current=current.Parent)
                     foreach(var shift in current.VolatilityShifts)if(!shift.ParallelSurface)inputs.Add(shift.InputId);
                 return inputs.ToImmutable();
             }
@@ -175,8 +185,9 @@ public sealed class ConnectedValuation
         {
             get
             {
+                if(!valuation.Scenario.HasVolatilityShifts)return ImmutableHashSet<Guid>.Empty;
                 var surfaces=ImmutableHashSet.CreateBuilder<Guid>();
-                for(var current=valuation.Scenario;current is not null;current=current.Parent)
+                for(var current=valuation.Scenario;current is not null&&current.HasVolatilityShifts;current=current.Parent)
                     foreach(var shift in current.VolatilityShifts)if(shift.ParallelSurface)surfaces.Add(shift.InputId);
                 return surfaces.ToImmutable();
             }
@@ -186,9 +197,18 @@ public sealed class ConnectedValuation
         internal override CurveBuild? Authority=>authority;
         internal override CurveBuild? NativeIntervalScenario=>nativeScenario;
         internal override CurveBuild? NativeProgramBasis=>nativeProgramBasis;
+        internal override int GraphNodeCount=>valuation.Scenario.Plan.DependencyPlan.NodeCount;
+        internal override bool HasStickyMoneynessVolatility=>valuation.Scenario.VolatilityDynamics==Options.VolSurfaceDynamics.StickyMoneynessModel;
+        internal override bool TryGetDependencyNode(CurveRequest request,out int node)=>requestNodes.TryGetValue(request,out node);
+        internal override bool TryGetAffectedGraphNodes(PreparedValuationEnvironment prior,List<int> nodes)
+            =>prior is ConnectedMarket connected&&valuation.Scenario.TryCollectAffectedNodesSince(connected.valuation.Scenario,nodes);
+        internal override bool TryGetChangedVolatilitySince(PreparedValuationEnvironment prior,ref HashSet<Guid>? inputs,ref HashSet<Guid>? surfaces)
+            =>prior is ConnectedMarket connected&&valuation.Scenario.TryCollectVolatilityShiftsSince(connected.valuation.Scenario,ref inputs,ref surfaces);
         private CurvePointKey Point(CurveRequest request)=>bindings.TryGetValue(request,out var point)?point:
             throw new MarketDataException("risk_dependency","The exact connected pricing binding is unavailable.");
-        internal override ExactUnitPrice Price(CurveRequest request,CancellationToken cancellation)=>valuation.Scenario.Price(Point(request),cancellation);
+        internal override ExactUnitPrice Price(CurveRequest request,CancellationToken cancellation)=>requestNodes.TryGetValue(request,out var node)
+            ?valuation.Scenario.Price(node,cancellation)
+            :throw new MarketDataException("risk_dependency","The exact connected pricing binding is unavailable.");
         internal override void RequirePriceSource(CapturedPriceSource source,CancellationToken cancellation)
         {
             RequireDiscountSource(source.Snapshot);
@@ -210,7 +230,11 @@ public sealed class ConnectedValuation
         internal override bool Compatible(PreparedValuationEnvironment prior)=>prior is ConnectedMarket connected&&
             ReferenceEquals(bindings,connected.bindings)&&ReferenceEquals(valuation.Scenario.Plan,connected.valuation.Scenario.Plan)&&
             ReferenceEquals(authority,connected.authority)&&Snapshot.HasSameInputs(connected.Snapshot)&&
-            valuation.Scenario.VolatilityDynamics==connected.valuation.Scenario.VolatilityDynamics;
+            valuation.Scenario.VolatilityDynamics==connected.valuation.Scenario.VolatilityDynamics&&
+            ReferenceEquals(valuation.ContractObservations,connected.valuation.ContractObservations)&&
+            (valuation.SourceSnapshots.Equals(connected.valuation.SourceSnapshots)||
+                valuation.SourceSnapshots.Length==connected.valuation.SourceSnapshots.Length&&
+                valuation.SourceSnapshots.Zip(connected.valuation.SourceSnapshots).All(pair=>pair.First.HasSameInputs(pair.Second)));
         internal override bool Unchanged(PreparedValuationEnvironment prior,ImmutableArray<CurveRequest> requests,CancellationToken cancellation)
         {
             if(prior is not ConnectedMarket connected)return false;

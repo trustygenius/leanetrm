@@ -305,9 +305,19 @@ public sealed class PortfolioValue
     internal ImmutableArray<ImmutableArray<ExerciseGroupContribution>> PositionExerciseGroups { get; init; } = [];
     internal ImmutableArray<int> UnitUnassessedDays {get;init;}=[];
     internal ImmutableArray<int> PositionUnassessedDays {get;init;}=[];
-    public ImmutableArray<MissingDayAssessment> MissingAssessments(int position) => PositionUnassessedDays[position] == 0 ? [] :
-        [..PositionEntries[position].SelectMany(entry => entry.MissingAssessments).Distinct()];
-    public int UnassessedDays => PositionUnassessedDays.Sum();
+    internal int? TotalUnassessedDays {get;init;}
+    public ImmutableArray<MissingDayAssessment> MissingAssessments(int position)
+    {
+        if (PositionUnassessedDays.IsEmpty)
+        {
+            var scope = Owner.PositionScopeIndex(position);
+            return UnitUnassessedDays.IsEmpty || UnitUnassessedDays[scope] == 0 ? [] :
+                [..UnitEntries[scope].SelectMany(entry => entry.MissingAssessments).Distinct()];
+        }
+        return PositionUnassessedDays[position] == 0 ? [] :
+            [..PositionEntries[position].SelectMany(entry => entry.MissingAssessments).Distinct()];
+    }
+    public int UnassessedDays => TotalUnassessedDays ?? PositionUnassessedDays.Sum();
     public bool Incomplete => UnassessedDays != 0;
     public int UnitValuations{get;}
     public int QuantityApplications{get;}
@@ -327,7 +337,7 @@ public sealed class Book
 {
     public Guid Id{get;}
     private readonly ImmutableArray<(int Position,int Unit)> bindings;
-    private sealed record NetHolding(int Unit,ExactQuantity Quantity,ExactMoney Basis);
+    private sealed record NetHolding(int Unit,ExactQuantity Quantity,ExactMoney Basis,int PositionCount,ReferenceKey Currency);
     private readonly ImmutableArray<NetHolding> net;
     internal Book(Guid id,ImmutableArray<(int Position,int Unit)> bindings,ImmutableArray<RiskPosition> positions)
     {
@@ -342,8 +352,23 @@ public sealed class Book
                 if(p.UnitBasis.Money.Numerator!="0")basis=basis.Add(p.UnitBasis.Money.Scale(p.Quantity.Amount));
                 if(p.FixedBasis.Amount!=default)basis=basis.Add(ExactMoney.FromMoney(p.FixedBasis));
             }
-            return new NetHolding(group.Key,quantity,basis);
+            return new NetHolding(group.Key,quantity,basis,rows.Length,rows[0].FixedBasis.Currency);
         }).ToImmutableArray();
+    }
+    internal readonly record struct BookHoldingTarget(int TotalIndex,ExactQuantity Quantity,int PositionCount);
+    internal void PopulateScopeHoldings(Dictionary<(Guid,ReferenceKey),int> totalIndexes,List<BookHoldingTarget>[] perScope)
+    {
+        foreach(var holding in net)
+            perScope[holding.Unit].Add(new(totalIndexes[(Id,holding.Currency)],holding.Quantity,holding.PositionCount));
+    }
+    internal void AccumulateUnassessedDays(int[] unknown,Dictionary<(Guid,ReferenceKey),int> totals)
+    {
+        foreach(var holding in net)
+        {
+            var key=(Id,holding.Currency);
+            var add=unknown[holding.Unit]*holding.PositionCount;
+            totals[key]=totals.TryGetValue(key,out var prior)?prior+add:add;
+        }
     }
     internal int PV(ImmutableArray<RiskPosition> positions,ImmutableArray<ExactMoney> units,
         PortfolioValue? prior,ExactMoney[] results,Dictionary<(Guid,ReferenceKey),ExactMoney> totals,CancellationToken ct)
@@ -426,6 +451,7 @@ public sealed class ValuationPortfolio
     public ValuationSetup Setup{get;}
     private readonly Dictionary<Guid,int> indexes;
     private readonly Dictionary<(Guid,DeliveryCoverage?,MeasureBinding?,MeasureBinding?),int> scopeIndexes;
+    private readonly int[] positionScopeIndexes;
     private readonly Dictionary<MeasureBinding,MeasureBinding> sharedCashBindings;
     public ValuationPortfolio(ImmutableArray<Instrument> instruments,ImmutableArray<RiskPosition> positions,ValuationSetup setup)
     {
@@ -533,8 +559,10 @@ public sealed class ValuationPortfolio
             .ThenBy(s=>s.PricingBinding?.Owner.Kind).ThenBy(s=>s.PricingBinding?.Owner.Id).ThenBy(s=>s.PricingBinding?.BindingId)
             .Select(s=>new UnitValuationScope(Instruments[indexes[s.ValuationId]],s.Coverage,s.BindingState,s.PricingBinding)).ToImmutableArray();
         scopeIndexes=Scopes.Select((s,n)=>(s,n)).ToDictionary(x=>(x.s.Instrument.Id,x.s.Coverage,x.s.BindingState,x.s.PricingBinding),x=>x.n);
+        positionScopeIndexes=new int[Positions.Length];
+        for(var n=0;n<Positions.Length;n++)positionScopeIndexes[n]=scopeIndexes[ScopeKey(Positions[n])];
         Books=Positions.Select((p,n)=>(p,n)).GroupBy(x=>x.p.BookId).OrderBy(g=>g.Key)
-            .Select(g=>new Book(g.Key,g.Select(x=>(x.n,scopeIndexes[ScopeKey(x.p)])).ToImmutableArray(),Positions)).ToImmutableArray();
+            .Select(g=>new Book(g.Key,g.Select(x=>(x.n,positionScopeIndexes[x.n])).ToImmutableArray(),Positions)).ToImmutableArray();
     }
     private (Guid ValuationId,DeliveryCoverage? Coverage,MeasureBinding? BindingState,MeasureBinding? PricingBinding) ScopeKey(RiskPosition p)
     {
@@ -545,6 +573,7 @@ public sealed class ValuationPortfolio
     }
     // The index of a holding's unit valuation in Scopes and in this portfolio's declarations.
     internal int ScopeIndex(RiskPosition position)=>scopeIndexes[ScopeKey(position)];
+    internal int PositionScopeIndex(int position)=>positionScopeIndexes[position];
     public ImmutableArray<BookRiskFactors> RiskFactors(CurveModel model,MarketSnapshot snapshot,CancellationToken cancellation=default)
     {
         cancellation.ThrowIfCancellationRequested();
@@ -609,109 +638,467 @@ public sealed class ValuationPortfolio
             resolved.RequireInputs();return resolved;
         })];
     }
+    internal readonly record struct SparseBookValuation(ImmutableArray<BookCurrencyValue> Totals,int UnitValuations,int QuantityApplications,
+        int SideCalculations,IntervalValuationSession? IntervalSession);
+
+    // Strictly owned by one sequential PortfolioRiskCalculation; never shared across threads or runs.
+    internal sealed class ScopeFilterScratch(int scopeCount)
+    {
+        internal List<int> AffectedNodes { get; } = [];
+        internal List<int> CandidateScopes { get; } = [];
+        internal int[] ScopeEpoch { get; } = new int[scopeCount];
+        internal int Epoch;
+        internal int NextEpoch()
+        {
+            if(Epoch==int.MaxValue){Array.Clear(ScopeEpoch);Epoch=1;}
+            else Epoch++;
+            return Epoch;
+        }
+    }
+
+    // Immutable inverted CSR index compiled once per (portfolio, declarations, baseMarket, baseValue):
+    //   curveNode -> affected unit scopes -> affected book-currency net holdings.
+    internal sealed class PortfolioRiskIndex
+    {
+        private readonly int[] nodeScopeOffsets;
+        private readonly int[] nodeScopes;
+        private readonly int[] scopeHoldingOffsets;
+        private readonly Book.BookHoldingTarget[] scopeHoldings;
+        private readonly Dictionary<Guid,int[]>? volInputToScopes;
+        private readonly Dictionary<Guid,int[]>? volSurfaceToScopes;
+        private readonly int[] timeDependentScopes;
+        internal ValuationPortfolio Portfolio { get; }
+        internal object BaseMarketIdentity { get; }
+        internal PortfolioValue BaseValue { get; }
+        private PortfolioRiskIndex(ValuationPortfolio portfolio,object baseMarketIdentity,PortfolioValue baseValue,
+            int[] nodeScopeOffsets,int[] nodeScopes,int[] scopeHoldingOffsets,Book.BookHoldingTarget[] scopeHoldings,
+            Dictionary<Guid,int[]>? volInputToScopes,Dictionary<Guid,int[]>? volSurfaceToScopes,int[] timeDependentScopes)
+        {
+            Portfolio=portfolio;BaseMarketIdentity=baseMarketIdentity;BaseValue=baseValue;
+            this.nodeScopeOffsets=nodeScopeOffsets;this.nodeScopes=nodeScopes;
+            this.scopeHoldingOffsets=scopeHoldingOffsets;this.scopeHoldings=scopeHoldings;
+            this.volInputToScopes=volInputToScopes;this.volSurfaceToScopes=volSurfaceToScopes;
+            this.timeDependentScopes=timeDependentScopes;
+        }
+        internal ReadOnlySpan<Book.BookHoldingTarget> HoldingsForScope(int scope)
+            =>scopeHoldings.AsSpan(scopeHoldingOffsets[scope],scopeHoldingOffsets[scope+1]-scopeHoldingOffsets[scope]);
+
+        internal static PortfolioRiskIndex? TryBuild(ValuationPortfolio portfolio,ImmutableArray<UnitPricingContract> declarations,
+            PreparedValuationEnvironment baseMarket,PortfolioValue baseValue)
+        {
+            var nodeCount=baseMarket.GraphNodeCount;
+            var scopeCount=portfolio.Scopes.Length;
+            if(nodeCount<=0||declarations.Length!=scopeCount)return null;
+            var nodeDegrees=new int[nodeCount];
+            var scopeNodes=new int[scopeCount][];
+            Dictionary<Guid,List<int>>? volInputs=null;
+            Dictionary<Guid,List<int>>? volSurfaces=null;
+            var timeScopes=new List<int>();
+            var uniqueNodes=new HashSet<int>();
+            for(var s=0;s<scopeCount;s++)
+            {
+                var contract=declarations[s];
+                uniqueNodes.Clear();
+                foreach(var dep in contract.Dependencies)
+                {
+                    if(!baseMarket.TryGetDependencyNode(dep,out var node)||(uint)node>=(uint)nodeCount)return null;
+                    uniqueNodes.Add(node);
+                }
+                if(!contract.Volatility.IsEmpty)
+                {
+                    volInputs??=[];
+                    foreach(var vol in contract.Volatility)
+                    {
+                        if(!volInputs.TryGetValue(vol.Id,out var list))volInputs.Add(vol.Id,list=[]);
+                        if(list.Count==0||list[^1]!=s)list.Add(s);
+                        if(vol.SurfaceId is {} sid)
+                        {
+                            volSurfaces??=[];
+                            if(!volSurfaces.TryGetValue(sid,out var sList))volSurfaces.Add(sid,sList=[]);
+                            if(sList.Count==0||sList[^1]!=s)sList.Add(s);
+                        }
+                        if(vol.Transport is {} transport)
+                        {
+                            if(!baseMarket.TryGetDependencyNode(transport.Underlying,out var uNode)||(uint)uNode>=(uint)nodeCount)return null;
+                            uniqueNodes.Add(uNode);
+                        }
+                        else if(baseMarket.HasStickyMoneynessVolatility)return null;
+                    }
+                }
+                if(contract.Time.Use!=ValuationTimeDependency.TimeUse.Independent)timeScopes.Add(s);
+                if(uniqueNodes.Count==0){scopeNodes[s]=[];continue;}
+                var arr=new int[uniqueNodes.Count];
+                var k=0;
+                foreach(var node in uniqueNodes){arr[k++]=node;nodeDegrees[node]++;}
+                scopeNodes[s]=arr;
+            }
+            var offsets=new int[nodeCount+1];
+            for(var n=0;n<nodeCount;n++)offsets[n+1]=offsets[n]+nodeDegrees[n];
+            var csrScopes=new int[offsets[nodeCount]];
+            var cursor=new int[nodeCount];
+            Array.Copy(offsets,cursor,nodeCount);
+            for(var s=0;s<scopeCount;s++)
+                foreach(var node in scopeNodes[s])
+                    csrScopes[cursor[node]++]=s;
+
+            var totalIndexes=new Dictionary<(Guid,ReferenceKey),int>(baseValue.Totals.Length);
+            for(var i=0;i<baseValue.Totals.Length;i++)
+                totalIndexes[(baseValue.Totals[i].BookId,baseValue.Totals[i].Currency)]=i;
+            var perScope=new List<Book.BookHoldingTarget>[scopeCount];
+            for(var s=0;s<scopeCount;s++)perScope[s]=[];
+            foreach(var book in portfolio.Books)book.PopulateScopeHoldings(totalIndexes,perScope);
+            var holdingOffsets=new int[scopeCount+1];
+            for(var s=0;s<scopeCount;s++)holdingOffsets[s+1]=holdingOffsets[s]+perScope[s].Count;
+            var holdings=new Book.BookHoldingTarget[holdingOffsets[scopeCount]];
+            for(var s=0;s<scopeCount;s++)
+                perScope[s].CopyTo(holdings,holdingOffsets[s]);
+
+            return new(portfolio,baseMarket.Identity,baseValue,offsets,csrScopes,holdingOffsets,holdings,
+                volInputs?.ToDictionary(p=>p.Key,p=>p.Value.ToArray()),
+                volSurfaces?.ToDictionary(p=>p.Key,p=>p.Value.ToArray()),
+                timeScopes.ToArray());
+        }
+
+        internal bool TryCollectCandidateScopes(PreparedValuationEnvironment market,PreparedValuationEnvironment baseMarket,ScopeFilterScratch scratch)
+        {
+            scratch.AffectedNodes.Clear();
+            scratch.CandidateScopes.Clear();
+            if(market.LifecycleAt!=baseMarket.LifecycleAt)return false;
+            if(!market.TryGetAffectedGraphNodes(baseMarket,scratch.AffectedNodes))return false;
+            HashSet<Guid>? changedVolInputs=null;
+            HashSet<Guid>? changedVolSurfaces=null;
+            if(!market.TryGetChangedVolatilitySince(baseMarket,ref changedVolInputs,ref changedVolSurfaces))return false;
+            var epoch=scratch.NextEpoch();
+            var scopeEpoch=scratch.ScopeEpoch;
+            var candidates=scratch.CandidateScopes;
+            foreach(var node in scratch.AffectedNodes)
+            {
+                var start=nodeScopeOffsets[node];
+                var end=nodeScopeOffsets[node+1];
+                for(var i=start;i<end;i++)
+                {
+                    var s=nodeScopes[i];
+                    if(scopeEpoch[s]!=epoch){scopeEpoch[s]=epoch;candidates.Add(s);}
+                }
+            }
+            if(changedVolInputs is not null&&volInputToScopes is not null)
+                foreach(var id in changedVolInputs)
+                    if(volInputToScopes.TryGetValue(id,out var list))
+                        foreach(var s in list)
+                            if(scopeEpoch[s]!=epoch){scopeEpoch[s]=epoch;candidates.Add(s);}
+            if(changedVolSurfaces is not null&&volSurfaceToScopes is not null)
+                foreach(var sid in changedVolSurfaces)
+                    if(volSurfaceToScopes.TryGetValue(sid,out var list))
+                        foreach(var s in list)
+                            if(scopeEpoch[s]!=epoch){scopeEpoch[s]=epoch;candidates.Add(s);}
+            if(market.CalculationAt!=baseMarket.CalculationAt)
+                foreach(var s in timeDependentScopes)
+                    if(scopeEpoch[s]!=epoch){scopeEpoch[s]=epoch;candidates.Add(s);}
+            if(candidates.Count>1)candidates.Sort();
+            return true;
+        }
+    }
+
+    private ExactMoney EvaluateUnitScope(int n,UnitPricingContract contract,UnitValuationContext context,bool collectMeasures,
+        Dictionary<(Guid,DeliveryCoverage?),ValueMeasureSet>? measures,out ImmutableArray<ValueComponent> parts,
+        out ImmutableArray<InstrumentEntryValue> entries,out ImmutableArray<ExerciseGroupContribution> groups,
+        out SwingQuantityRightValue? quantitySwing,out ImmutableArray<ExerciseGroupValue> reports,out int unknown)
+    {
+        var scope=Scopes[n];
+        var unitContext=context.For(contract,scope.Coverage,scope.BindingState is {} binding?Setup.BindingStates[binding]:null,scope.PricingBinding);
+        var result=scope.Instrument.PV(unitContext);
+        if(result is null||!ReferenceEquals(result.Context,unitContext))
+            throw Error("instrument_context","A unit PV must belong to this exact instrument/scenario valuation context.");
+        if(result.Money is null||result.Quantity!=contract.Quantity)
+            throw Error("risk_quantity","A unit PV must retain its declared quantity denominator.");
+        var value=result.Money;parts=unitContext.Components;entries=unitContext.Entries;groups=unitContext.ExerciseGroups;
+        quantitySwing=unitContext.HeldQuantitySwing;reports=unitContext.HeldGroupValues;unknown=unitContext.UnassessedDays;
+        if(!parts.IsEmpty&&parts.Aggregate(ExactMoney.Zero(value.Currency),(sum,c)=>sum.Add(c.Value))!=value)
+            throw Error("valuation_components","Value components must sum exactly to their unit value.");
+        if(!entries.IsEmpty||!groups.IsEmpty)
+        {
+            var entryValue=entries.Aggregate(ExactMoney.Zero(value.Currency),(sum,e)=>sum.Add(e.Value));
+            var partition=groups.Aggregate(entryValue,(sum,g)=>sum.Add(g.Value));
+            var expected=value;
+            if(quantitySwing is not null)
+            {
+                var size=Setup.BindingStates[scope.BindingState!].Quantity.Amount;
+                partition=partition.Scale(size);
+                if(quantitySwing.Counted is {} counted)partition=partition.Add(counted);
+                expected=value.Scale(size);
+            }
+            if(partition!=expected)
+                throw Error("valuation_entries","Signed membership and right contributions must sum exactly to their binding value.");
+        }
+        if(collectMeasures&&unitContext.Measures is {} companion)
+            measures!.Add((contract.Id,scope.Coverage),companion);
+        if(value.Currency!=contract.Currency)throw Error("risk_currency","An instrument must retain its declared output currency.");
+        return value;
+    }
+
+    internal SparseBookValuation PVSparseBooks(PreparedValuationEnvironment market,ImmutableArray<UnitPricingContract> declarations,
+        PreparedValuationEnvironment baseMarket,PortfolioValue baseValue,PortfolioRiskIndex index,ScopeFilterScratch scratch,CancellationToken ct=default)
+    {
+        ct.ThrowIfCancellationRequested();
+        if(declarations.Length!=Scopes.Length||!market.Compatible(baseMarket)||
+            !ReferenceEquals(baseValue.Owner,this)||!ReferenceEquals(baseValue.Market.Identity,baseMarket.Identity)||
+            !(baseValue.Declarations.Equals(declarations)||baseValue.Declarations.SequenceEqual(declarations)))
+            throw Error("instrument_context","Unit reuse requires complete declarations and the same pinned base inputs.");
+        if(!ReferenceEquals(index.Portfolio,this)||!ReferenceEquals(index.BaseMarketIdentity,baseMarket.Identity)||
+            !ReferenceEquals(index.BaseValue,baseValue)||!index.TryCollectCandidateScopes(market,baseMarket,scratch))
+        {
+            var full=PV(market,declarations,baseMarket,baseValue,ct,RiskDetail.Books);
+            return new(full.Totals,full.UnitValuations,full.QuantityApplications,full.SideCalculations,full.IntervalSession);
+        }
+        if(Setup.Interval is not null&&market.NativeIntervalScenario is null)
+            throw Error("ppa_context","This interval consumer requires its exact native quote scenario; connected output overlays are unsupported.");
+        var session=Setup.Interval?.Session(market.NativeIntervalScenario??throw Error("ppa_context","Interval valuation requires an exact native market scenario."),baseValue.IntervalSession);
+        var candidates=scratch.CandidateScopes;
+        if(candidates.Count==0)return new(baseValue.Totals,0,0,0,session);
+        var context=new UnitValuationContext(market.Snapshot,Setup,market,cancellation:ct,intervalSession:session);
+        ExactMoney[]? nextTotals=null;
+        int[]? nextUnknown=null;
+        var calls=0;
+        var applications=0;
+        foreach(var s in candidates)
+        {
+            ct.ThrowIfCancellationRequested();
+            var contract=declarations[s];
+            if(contract.Id!=Scopes[s].Instrument.Id)throw Error("risk_contract","Declaration ordering must match exact instrument identities.");
+            contract.Time.Require(market.LifecycleAt,market.CalculationAt);
+            var affected=contract.Time.Use!=ValuationTimeDependency.TimeUse.Independent&&market.CalculationAt!=baseMarket.CalculationAt||
+                contract.Volatility.Any(v=>market.Volatility(v)!=baseMarket.Volatility(v))||
+                !market.Unchanged(baseMarket,contract.Dependencies,ct);
+            if(!affected)continue;
+            var value=EvaluateUnitScope(s,contract,context,false,null,out _,out _,out _,out _,out _,out var unknown);
+            calls++;
+            var oldUnit=baseValue.UnitValues[s];
+            var holdings=index.HoldingsForScope(s);
+            if(!ReferenceEquals(value,oldUnit))
+            {
+                if(nextTotals is null)
+                {
+                    nextTotals=new ExactMoney[baseValue.Totals.Length];
+                    for(var i=0;i<nextTotals.Length;i++)nextTotals[i]=baseValue.Totals[i].Value;
+                }
+                var cash=value.Subtract(oldUnit);
+                for(var i=0;i<holdings.Length;i++)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    var h=holdings[i];
+                    nextTotals[h.TotalIndex]=nextTotals[h.TotalIndex].Add(cash.Scale(h.Quantity,h.Quantity.Specification));
+                    applications++;
+                }
+            }
+            var oldUnknown=baseValue.UnitUnassessedDays[s];
+            if(unknown!=oldUnknown)
+            {
+                if(nextUnknown is null)
+                {
+                    nextUnknown=new int[baseValue.Totals.Length];
+                    for(var i=0;i<nextUnknown.Length;i++)nextUnknown[i]=baseValue.Totals[i].UnassessedDays;
+                }
+                var deltaUnknown=unknown-oldUnknown;
+                for(var i=0;i<holdings.Length;i++)
+                    nextUnknown[holdings[i].TotalIndex]+=deltaUnknown*holdings[i].PositionCount;
+            }
+        }
+        if(nextTotals is null&&nextUnknown is null)
+            return new(baseValue.Totals,calls,applications,context.SideCalculations,session);
+        var updated=new BookCurrencyValue[baseValue.Totals.Length];
+        for(var i=0;i<updated.Length;i++)
+        {
+            var prior=baseValue.Totals[i];
+            var val=nextTotals is null?prior.Value:nextTotals[i];
+            var unk=nextUnknown is null?prior.UnassessedDays:nextUnknown[i];
+            updated[i]=ReferenceEquals(val,prior.Value)&&unk==prior.UnassessedDays?prior:new BookCurrencyValue(prior.BookId,prior.Currency,val){UnassessedDays=unk};
+        }
+        return new(System.Runtime.InteropServices.ImmutableCollectionsMarshal.AsImmutableArray(updated),calls,applications,context.SideCalculations,session);
+    }
+
     internal PortfolioValue PV(CurveBuild market,ImmutableArray<UnitPricingContract> declarations,CurveBuild? baseMarket=null,
         PortfolioValue? baseValue=null,CancellationToken ct=default,RiskDetail detail=RiskDetail.Holdings)
         =>PV(market.Pricing,declarations,baseMarket is null?null:baseMarket.Pricing,baseValue,ct,detail);
     internal PortfolioValue PV(PreparedValuationEnvironment market,ImmutableArray<UnitPricingContract> declarations,PreparedValuationEnvironment? baseMarket=null,
-        PortfolioValue? baseValue=null,CancellationToken ct=default,RiskDetail detail=RiskDetail.Holdings)
+        PortfolioValue? baseValue=null,CancellationToken ct=default,RiskDetail detail=RiskDetail.Holdings,
+        PortfolioRiskIndex? index=null,ScopeFilterScratch? scratch=null)
     {
         if(declarations.Length!=Scopes.Length||(baseMarket is null)!=(baseValue is null)||
             baseMarket is not null&&(!market.Compatible(baseMarket)||
                 !ReferenceEquals(baseValue!.Owner,this)||!ReferenceEquals(baseValue.Market.Identity,baseMarket.Identity)||
-                !baseValue.Declarations.SequenceEqual(declarations)))
+                !(baseValue.Declarations.Equals(declarations)||baseValue.Declarations.SequenceEqual(declarations))))
             throw Error("instrument_context","Unit reuse requires complete declarations and the same pinned base inputs.");
         if(Setup.Interval is not null && market.NativeIntervalScenario is null)
             throw Error("ppa_context","This interval consumer requires its exact native quote scenario; connected output overlays are unsupported.");
         var session=Setup.Interval?.Session(market.NativeIntervalScenario??throw Error("ppa_context","Interval valuation requires an exact native market scenario."),baseValue?.IntervalSession);
         var context=new UnitValuationContext(market.Snapshot,Setup,market,cancellation:ct,intervalSession:session);
-        var unit=ImmutableArray.CreateBuilder<ExactMoney>(Scopes.Length);var calls=0;var parts=new ImmutableArray<ValueComponent>[Scopes.Length];var entries=new ImmutableArray<InstrumentEntryValue>[Scopes.Length];
-        var unknown = new int[Scopes.Length];
-        var groups = new ImmutableArray<ExerciseGroupContribution>[Scopes.Length];
-        var quantitySwings = new SwingQuantityRightValue?[Scopes.Length];
-        var reports = new ImmutableArray<ExerciseGroupValue>[Scopes.Length];
-        var measures=new Dictionary<(Guid,DeliveryCoverage?),ValueMeasureSet>();
-        for(var n=0;n<Scopes.Length;n++)
+        ImmutableArray<ExactMoney> units;
+        var calls=0;
+        var parts=new ImmutableArray<ValueComponent>[Scopes.Length];
+        var entries=new ImmutableArray<InstrumentEntryValue>[Scopes.Length];
+        var unknown=new int[Scopes.Length];
+        var groups=new ImmutableArray<ExerciseGroupContribution>[Scopes.Length];
+        var quantitySwings=new SwingQuantityRightValue?[Scopes.Length];
+        var reports=new ImmutableArray<ExerciseGroupValue>[Scopes.Length];
+        var measures=baseValue is null?new Dictionary<(Guid,DeliveryCoverage?),ValueMeasureSet>():null;
+        var sparseActive=baseMarket is not null&&baseValue is not null&&index is not null&&scratch is not null&&
+            ReferenceEquals(index.Portfolio,this)&&ReferenceEquals(index.BaseMarketIdentity,baseMarket.Identity)&&
+            ReferenceEquals(index.BaseValue,baseValue)&&index.TryCollectCandidateScopes(market,baseMarket,scratch);
+        int evaluatedEpoch=0;
+        if(sparseActive)
         {
-            ct.ThrowIfCancellationRequested();var contract=declarations[n];
-            if(contract.Id!=Scopes[n].Instrument.Id)throw Error("risk_contract","Declaration ordering must match exact instrument identities.");
-            contract.Time.Require(market.LifecycleAt,market.CalculationAt);
-            var affected=baseMarket is null||
-                contract.Time.Use!=ValuationTimeDependency.TimeUse.Independent&&market.CalculationAt!=baseMarket.CalculationAt||
-                contract.Volatility.Any(v=>market.Volatility(v)!=baseMarket!.Volatility(v))||
-                !market.Unchanged(baseMarket,contract.Dependencies,ct);
-            var scope=Scopes[n];
-            var unitContext=context.For(contract,scope.Coverage,scope.BindingState is {} binding?Setup.BindingStates[binding]:null,scope.PricingBinding);
-            ExactMoney value;
-            if(affected)
+            evaluatedEpoch=scratch!.Epoch;
+            var candidates=scratch.CandidateScopes;
+            if(candidates.Count==0&&(detail==RiskDetail.Books||!baseValue!.Positions.IsEmpty))
             {
-                var result=scope.Instrument.PV(unitContext);
-                if(result is null||!ReferenceEquals(result.Context,unitContext))
-                    throw Error("instrument_context","A unit PV must belong to this exact instrument/scenario valuation context.");
-                if(result.Money is null||result.Quantity!=contract.Quantity)
-                    throw Error("risk_quantity","A unit PV must retain its declared quantity denominator.");
-                value=result.Money;parts[n]=unitContext.Components;entries[n]=unitContext.Entries;groups[n]=unitContext.ExerciseGroups;
-                quantitySwings[n] = unitContext.HeldQuantitySwing;
-                reports[n]=unitContext.HeldGroupValues;unknown[n]=unitContext.UnassessedDays;
-                if(!parts[n].IsEmpty&&parts[n].Aggregate(ExactMoney.FromMoney(new(default,value.Currency)),(sum,c)=>sum.Add(c.Value))!=value)
-                    throw Error("valuation_components","Value components must sum exactly to their unit value.");
-            }
-            else{value=baseValue!.UnitValues[n];parts[n]=baseValue.UnitComponents[n];entries[n]=baseValue.UnitEntries[n];groups[n]=baseValue.UnitExerciseGroups[n];
-                quantitySwings[n] = baseValue.ScopeQuantitySwings[n];
-                reports[n]=baseValue.ScopeGroupValues[n];unknown[n]=baseValue.UnitUnassessedDays[n];}
-            if (!entries[n].IsEmpty || !groups[n].IsEmpty)
-            {
-                var entryValue = entries[n].Aggregate(ExactMoney.Parse("0", value.Currency), (sum, e) => sum.Add(e.Value));
-                var partition = groups[n].Aggregate(entryValue, (sum, g) => sum.Add(g.Value));
-                var expected = value;
-                if (quantitySwings[n] is not null)
+                var emptyPositions=detail==RiskDetail.Books;
+                return new(this,market,declarations,emptyPositions?[]:baseValue!.Positions,baseValue!.Totals,baseValue.UnitValues,0,0,session,baseValue.BaseMeasures,0)
                 {
-                    var size = Setup.BindingStates[scope.BindingState!].Quantity.Amount;
-                    partition = partition.Scale(size);
-                    if (quantitySwings[n]?.Counted is {} counted) partition = partition.Add(counted);
-                    expected = value.Scale(size);
-                }
-                if (partition != expected)
-                    throw Error("valuation_entries", "Signed membership and right contributions must sum exactly to their binding value.");
+                    UnitUnassessedDays=baseValue.UnitUnassessedDays,PositionUnassessedDays=emptyPositions?[]:baseValue.PositionUnassessedDays,
+                    TotalUnassessedDays=baseValue.UnassessedDays,UnitComponents=baseValue.UnitComponents,PositionComponents=emptyPositions?[]:baseValue.PositionComponents,
+                    UnitEntries=baseValue.UnitEntries,PositionEntries=emptyPositions?[]:baseValue.PositionEntries,
+                    ScopeQuantitySwings=baseValue.ScopeQuantitySwings,PositionQuantitySwings=emptyPositions?[]:baseValue.PositionQuantitySwings,
+                    ScopeGroupValues=baseValue.ScopeGroupValues,PositionGroupValues=emptyPositions?[]:baseValue.PositionGroupValues,
+                    UnitExerciseGroups=baseValue.UnitExerciseGroups,PositionExerciseGroups=emptyPositions?[]:baseValue.PositionExerciseGroups
+                };
             }
-            if(baseValue is null && unitContext.Measures is {} companion)
-                measures.Add((contract.Id,Scopes[n].Coverage),companion);
-            if(value.Currency!=contract.Currency)throw Error("risk_currency","An instrument must retain its declared output currency.");
-            unit.Add(value);if(affected)calls++;
+            var unitArr=new ExactMoney[Scopes.Length];
+            baseValue!.UnitValues.CopyTo(unitArr);
+            baseValue.UnitComponents.CopyTo(parts);
+            baseValue.UnitEntries.CopyTo(entries);
+            baseValue.UnitUnassessedDays.CopyTo(unknown);
+            baseValue.UnitExerciseGroups.CopyTo(groups);
+            baseValue.ScopeQuantitySwings.CopyTo(quantitySwings);
+            baseValue.ScopeGroupValues.CopyTo(reports);
+            foreach(var n in candidates)
+            {
+                ct.ThrowIfCancellationRequested();var contract=declarations[n];
+                if(contract.Id!=Scopes[n].Instrument.Id)throw Error("risk_contract","Declaration ordering must match exact instrument identities.");
+                contract.Time.Require(market.LifecycleAt,market.CalculationAt);
+                var affected=contract.Time.Use!=ValuationTimeDependency.TimeUse.Independent&&market.CalculationAt!=baseMarket!.CalculationAt||
+                    contract.Volatility.Any(v=>market.Volatility(v)!=baseMarket!.Volatility(v))||
+                    !market.Unchanged(baseMarket!,contract.Dependencies,ct);
+                if(!affected)continue;
+                unitArr[n]=EvaluateUnitScope(n,contract,context,false,null,out parts[n],out entries[n],out groups[n],out quantitySwings[n],out reports[n],out unknown[n]);
+                calls++;
+            }
+            units=System.Runtime.InteropServices.ImmutableCollectionsMarshal.AsImmutableArray(unitArr);
         }
-        var units=unit.MoveToImmutable();var results=detail==RiskDetail.Holdings?new ExactMoney[Positions.Length]:[];
+        else
+        {
+            var unit=ImmutableArray.CreateBuilder<ExactMoney>(Scopes.Length);
+            for(var n=0;n<Scopes.Length;n++)
+            {
+                ct.ThrowIfCancellationRequested();var contract=declarations[n];
+                if(contract.Id!=Scopes[n].Instrument.Id)throw Error("risk_contract","Declaration ordering must match exact instrument identities.");
+                contract.Time.Require(market.LifecycleAt,market.CalculationAt);
+                var affected=baseMarket is null||
+                    contract.Time.Use!=ValuationTimeDependency.TimeUse.Independent&&market.CalculationAt!=baseMarket.CalculationAt||
+                    contract.Volatility.Any(v=>market.Volatility(v)!=baseMarket!.Volatility(v))||
+                    !market.Unchanged(baseMarket,contract.Dependencies,ct);
+                ExactMoney value;
+                if(affected)
+                {
+                    value=EvaluateUnitScope(n,contract,context,baseValue is null,measures,out parts[n],out entries[n],out groups[n],out quantitySwings[n],out reports[n],out unknown[n]);
+                    calls++;
+                }
+                else
+                {
+                    value=baseValue!.UnitValues[n];parts[n]=baseValue.UnitComponents[n];entries[n]=baseValue.UnitEntries[n];groups[n]=baseValue.UnitExerciseGroups[n];
+                    quantitySwings[n]=baseValue.ScopeQuantitySwings[n];
+                    reports[n]=baseValue.ScopeGroupValues[n];unknown[n]=baseValue.UnitUnassessedDays[n];
+                    if(value.Currency!=contract.Currency)throw Error("risk_currency","An instrument must retain its declared output currency.");
+                }
+                unit.Add(value);
+            }
+            units=unit.MoveToImmutable();
+        }
+        var results=detail==RiskDetail.Holdings?new ExactMoney[Positions.Length]:[];
         var totals=baseValue?.Totals.ToDictionary(t=>(t.BookId,t.Currency),t=>t.Value)??new();
         var applications=0;
         foreach(var book in Books)applications+=book.PV(Positions,units,baseValue,results,totals,ct);
-        var baseMeasures=baseValue?.BaseMeasures??AggregateMeasures(measures);
-        // A position's components scale its unit's by the held quantity; present-value positions carry no basis, so they still sum to it.
-        var positionParts=parts.All(p=>p.IsEmpty)?[..results.Select(_=>ImmutableArray<ValueComponent>.Empty)]:results.Select((value,index)=>
+        var baseMeasures=baseValue?.BaseMeasures??AggregateMeasures(measures!);
+        var bookUnknown=new Dictionary<(Guid,ReferenceKey),int>(totals.Count);
+        foreach(var book in Books)book.AccumulateUnassessedDays(unknown,bookUnknown);
+        var totalUnassessed=0;
+        foreach(var count in bookUnknown.Values)totalUnassessed+=count;
+        ImmutableArray<ImmutableArray<ValueComponent>> positionParts;
+        ImmutableArray<ImmutableArray<InstrumentEntryValue>> positionEntries;
+        ImmutableArray<ImmutableArray<ExerciseGroupContribution>> positionGroups;
+        ImmutableArray<int> positionUnknown;
+        ImmutableArray<SwingQuantityRightValue?> positionQuantitySwings;
+        ImmutableArray<ImmutableArray<ExerciseGroupValue>> positionGroupValues;
+        if(results.Length==0)
         {
-            var p=Positions[index];var own=parts[scopeIndexes[ScopeKey(p)]];
-            if(own.IsEmpty)return ImmutableArray<ValueComponent>.Empty;
-            var scaled=own.Select(c=>new ValueComponent(c.Name,c.Value.Scale(p.Quantity.Amount))).ToImmutableArray();
-            if(scaled.Aggregate(ExactMoney.FromMoney(new(default,value.Currency)),(sum,c)=>sum.Add(c.Value))!=value)
-                throw Error("valuation_components","Position components must sum exactly to the position value.");
-            return scaled;
-        }).ToImmutableArray();
-        var positionEntries=results.Select((value,index)=>
+            positionParts=[];positionEntries=[];positionGroups=[];positionUnknown=[];positionQuantitySwings=[];positionGroupValues=[];
+        }
+        else
         {
-            var position=Positions[index];
-            return entries[scopeIndexes[ScopeKey(position)]].Select(e=>e with{Value=e.Value.Scale(position.Quantity.Amount)}).ToImmutableArray();
-        }).ToImmutableArray();
-        var positionGroups = results.Select((_, index) =>
-        {
-            var position = Positions[index];
-            return groups[scopeIndexes[ScopeKey(position)]].Select(g => g with { Value = g.Value.Scale(position.Quantity.Amount) }).ToImmutableArray();
-        }).ToImmutableArray();
-        var positionUnknown=Positions.Select(position=>unknown[scopeIndexes[ScopeKey(position)]]).ToImmutableArray();
-        var bookUnknown=Positions.Select((position,n)=>(position.BookId,position.FixedBasis.Currency,Count:positionUnknown[n]))
-            .GroupBy(p=>(p.BookId,p.Currency)).ToDictionary(g=>g.Key,g=>g.Sum(p=>p.Count));
-        return new(this,market,declarations,results.ToImmutableArray(),totals.OrderBy(p=>p.Key.Item1).ThenBy(p=>p.Key.Item2.Code,StringComparer.Ordinal)
+            var hasParts=false;
+            for(var i=0;i<parts.Length;i++)if(!parts[i].IsEmpty){hasParts=true;break;}
+            var partsArr=new ImmutableArray<ValueComponent>[results.Length];
+            var entriesArr=new ImmutableArray<InstrumentEntryValue>[results.Length];
+            var groupsArr=new ImmutableArray<ExerciseGroupContribution>[results.Length];
+            var unknownArr=new int[results.Length];
+            var swingsArr=new SwingQuantityRightValue?[results.Length];
+            var groupValsArr=new ImmutableArray<ExerciseGroupValue>[results.Length];
+            var scopeEpochs=sparseActive&&!baseValue!.PositionUnassessedDays.IsEmpty?scratch!.ScopeEpoch:null;
+            for(var indexPos=0;indexPos<results.Length;indexPos++)
+            {
+                var p=Positions[indexPos];var scopeIdx=positionScopeIndexes[indexPos];
+                if(scopeEpochs is not null&&scopeEpochs[scopeIdx]!=evaluatedEpoch)
+                {
+                    partsArr[indexPos]=baseValue!.PositionComponents[indexPos];
+                    entriesArr[indexPos]=baseValue.PositionEntries[indexPos];
+                    groupsArr[indexPos]=baseValue.PositionExerciseGroups[indexPos];
+                    unknownArr[indexPos]=baseValue.PositionUnassessedDays[indexPos];
+                    swingsArr[indexPos]=baseValue.PositionQuantitySwings[indexPos];
+                    groupValsArr[indexPos]=baseValue.PositionGroupValues[indexPos];
+                    continue;
+                }
+                if(!hasParts)partsArr[indexPos]=[];
+                else
+                {
+                    var own=parts[scopeIdx];
+                    if(own.IsEmpty)partsArr[indexPos]=[];
+                    else
+                    {
+                        var scaled=own.Select(c=>new ValueComponent(c.Name,c.Value.Scale(p.Quantity.Amount))).ToImmutableArray();
+                        if(scaled.Aggregate(ExactMoney.Zero(results[indexPos].Currency),(sum,c)=>sum.Add(c.Value))!=results[indexPos])
+                            throw Error("valuation_components","Position components must sum exactly to the position value.");
+                        partsArr[indexPos]=scaled;
+                    }
+                }
+                var se=entries[scopeIdx];
+                entriesArr[indexPos]=se.IsEmpty?[]:[..se.Select(e=>e with{Value=e.Value.Scale(p.Quantity.Amount)})];
+                var sg=groups[scopeIdx];
+                groupsArr[indexPos]=sg.IsEmpty?[]:[..sg.Select(g=>g with{Value=g.Value.Scale(p.Quantity.Amount)})];
+                unknownArr[indexPos]=unknown[scopeIdx];
+                swingsArr[indexPos]=quantitySwings[scopeIdx];
+                groupValsArr[indexPos]=reports[scopeIdx];
+            }
+            positionParts=System.Runtime.InteropServices.ImmutableCollectionsMarshal.AsImmutableArray(partsArr);
+            positionEntries=System.Runtime.InteropServices.ImmutableCollectionsMarshal.AsImmutableArray(entriesArr);
+            positionGroups=System.Runtime.InteropServices.ImmutableCollectionsMarshal.AsImmutableArray(groupsArr);
+            positionUnknown=System.Runtime.InteropServices.ImmutableCollectionsMarshal.AsImmutableArray(unknownArr);
+            positionQuantitySwings=System.Runtime.InteropServices.ImmutableCollectionsMarshal.AsImmutableArray(swingsArr);
+            positionGroupValues=System.Runtime.InteropServices.ImmutableCollectionsMarshal.AsImmutableArray(groupValsArr);
+        }
+        return new(this,market,declarations,System.Runtime.InteropServices.ImmutableCollectionsMarshal.AsImmutableArray(results),
+            totals.OrderBy(p=>p.Key.Item1).ThenBy(p=>p.Key.Item2.Code,StringComparer.Ordinal)
             .Select(p=>new BookCurrencyValue(p.Key.Item1,p.Key.Item2,p.Value){UnassessedDays=bookUnknown[p.Key]}).ToImmutableArray(),units,calls,applications,session,baseMeasures,context.SideCalculations)
-            {UnitUnassessedDays=[..unknown],PositionUnassessedDays=positionUnknown,UnitComponents=[..parts],PositionComponents=positionParts,UnitEntries=[..entries],PositionEntries=positionEntries,
-                ScopeQuantitySwings=[..quantitySwings], PositionQuantitySwings=[..results.Select((_,n)=>quantitySwings[scopeIndexes[ScopeKey(Positions[n])]])],
-                ScopeGroupValues=[..reports],PositionGroupValues=[..results.Select((_,n)=>reports[scopeIndexes[ScopeKey(Positions[n])]])],
-                UnitExerciseGroups=[..groups], PositionExerciseGroups=positionGroups};
+            {UnitUnassessedDays=System.Runtime.InteropServices.ImmutableCollectionsMarshal.AsImmutableArray(unknown),
+                PositionUnassessedDays=positionUnknown,TotalUnassessedDays=totalUnassessed,
+                UnitComponents=System.Runtime.InteropServices.ImmutableCollectionsMarshal.AsImmutableArray(parts),
+                PositionComponents=positionParts,
+                UnitEntries=System.Runtime.InteropServices.ImmutableCollectionsMarshal.AsImmutableArray(entries),
+                PositionEntries=positionEntries,
+                ScopeQuantitySwings=System.Runtime.InteropServices.ImmutableCollectionsMarshal.AsImmutableArray(quantitySwings),
+                PositionQuantitySwings=positionQuantitySwings,
+                ScopeGroupValues=System.Runtime.InteropServices.ImmutableCollectionsMarshal.AsImmutableArray(reports),
+                PositionGroupValues=positionGroupValues,
+                UnitExerciseGroups=System.Runtime.InteropServices.ImmutableCollectionsMarshal.AsImmutableArray(groups),
+                PositionExerciseGroups=positionGroups};
     }
     private ImmutableArray<BookValueMeasures> AggregateMeasures(Dictionary<(Guid,DeliveryCoverage?),ValueMeasureSet> units)
     {

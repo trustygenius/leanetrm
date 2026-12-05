@@ -130,9 +130,35 @@ public sealed class ConnectedScenario
     }
 
     public ExactUnitPrice Price(CurvePointKey point,CancellationToken cancellation=default)
+        =>Price(Plan.IndexOf(point),cancellation);
+
+    internal ExactUnitPrice Price(int node,CancellationToken cancellation=default)
     {
-        try{return session.Get(Plan.IndexOf(point),cancellation);}
+        try{return session.Get(node,cancellation);}
         catch(CalculationException error){throw new MarketDataException(error.Code,error.Message);}
+    }
+
+    private bool IsDescendantOrSelf(ConnectedScenario ancestor)
+    {
+        if(ReferenceEquals(this,ancestor)||ReferenceEquals(Parent,ancestor))return true;
+        for(var current=Parent;current is not null;current=current.Parent)
+            if(ReferenceEquals(current,ancestor))return true;
+        return false;
+    }
+
+    internal bool TryCollectAffectedNodesSince(ConnectedScenario ancestor,List<int> destination)
+        =>ancestor is not null&&ReferenceEquals(Plan,ancestor.Plan)&&IsDescendantOrSelf(ancestor)&&
+            session.TryCollectAffectedNodesSince(ancestor.session,destination);
+
+    internal bool TryCollectVolatilityShiftsSince(ConnectedScenario ancestor,ref HashSet<Guid>? inputs,ref HashSet<Guid>? surfaces)
+    {
+        if(ancestor is null||!ReferenceEquals(Plan,ancestor.Plan)||!IsDescendantOrSelf(ancestor))return false;
+        if(ReferenceEquals(this,ancestor)||!hasVolatilityShifts)return true;
+        for(var current=this;current is not null&&!ReferenceEquals(current,ancestor);current=current.Parent)
+            foreach(var shift in current.VolatilityShifts)
+                if(shift.ParallelSurface)(surfaces??=[]).Add(shift.InputId);
+                else (inputs??=[]).Add(shift.InputId);
+        return true;
     }
 
     public ImmutableArray<ConnectedCurvePoint> ResolveTarget(CurveShockCoordinate coordinate,CurveShockTarget target,CancellationToken cancellation=default)

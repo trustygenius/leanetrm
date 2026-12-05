@@ -258,18 +258,27 @@ internal static class VolSurfaceStickyMoneynessChecks
         Refused("vol_dynamics_wing_refused", () => RiskEngine.WithShifts(prepRefuse,
             [new CurveShift(CurveShockCoordinate.MarketQuote, futureTarget, PriceUnit, D("0.05"), CurveShift.ParentAdditive)]));
 
-        // Symmetric bump around outermost strike also refuses because up leg leaves [k_min, k_max].
+        // Symmetric bump around outermost strike also refuses because up leg leaves [k_min, k_max] (both Holdings and Books via RequireChildInputs).
         Refused("vol_dynamics_wing_refused", () => RiskEngine.CalculateExact(prepRefuse, [refuseLowestOnly.FuturesBump(D("0.05"))],
             RiskEngine.ExactNumericalPolicy, CancellationToken.None, RiskDetail.Holdings));
+        Refused("vol_dynamics_wing_refused", () => RiskEngine.CalculateExact(prepRefuse, [refuseLowestOnly.FuturesBump(D("0.05"))],
+            RiskEngine.ExactNumericalPolicy, CancellationToken.None, RiskDetail.Books));
 
         // Under model_continuation_v1:
-        //   - Same upward move beyond k_min succeeds smoothly when continuation stays positive.
+        //   - Same upward move beyond k_min succeeds smoothly when continuation stays positive; Books matches Holdings bit-for-bit
+        //     including parallel surface vol bumps and nested WithLayer vol + curve bump.
         var contLowestOnly = SyntheticChain.Create(FuturesOptionTerms.European, Black76, VolTransportWingRules.ModelContinuation, heldIndices: [0]);
         var prepCont = contLowestOnly.Prepare(VolSurfaceDynamics.StickyMoneynessModel);
         var contUp = RiskEngine.WithShifts(prepCont, [new CurveShift(CurveShockCoordinate.MarketQuote, futureTarget, PriceUnit, D("0.05"), CurveShift.ParentAdditive)]);
-        _ = RiskEngine.CalculateExact(contUp, [], RiskEngine.ExactNumericalPolicy, CancellationToken.None, RiskDetail.Holdings);
+        var contVolBump = new ConnectedVolatilityBump(contLowestOnly.Surface.Source.SurfaceRevisionId, VolSurfaceShockDefault.Relative, D("0.05"), ConnectedVolatilityBump.RelativeConvention);
+        var contBooks = RiskEngine.CalculateExact(contUp, [contLowestOnly.FuturesBump(D("0.05"))], [contVolBump], RiskEngine.ExactNumericalPolicy, CancellationToken.None, RiskDetail.Books);
+        var contHoldings = RiskEngine.CalculateExact(contUp, [contLowestOnly.FuturesBump(D("0.05"))], [contVolBump], RiskEngine.ExactNumericalPolicy, CancellationToken.None, RiskDetail.Holdings);
+        if (!contBooks.Groups[0].BaseValues.SequenceEqual(contHoldings.Groups[0].BaseValues) ||
+            !contBooks.Groups[0].Factors[0].Totals.SequenceEqual(contHoldings.Groups[0].Factors[0].Totals) ||
+            !contBooks.Groups[0].VolatilityFactors[0].Totals.SequenceEqual(contHoldings.Groups[0].VolatilityFactors[0].Totals))
+            throw new Exception("Sticky-moneyness Books vs Holdings parity mismatch under curve and parallel-vol bumps.");
 
-        //   - Large move on a concave smile (c < 0) where sigma_hat(k') <= 0 refuses vol_dynamics_nonpositive!
+        //   - Large move on a concave smile (c < 0) where sigma_hat(k') <= 0 refuses vol_dynamics_nonpositive (via WithShifts AND CalculateScenarios/RequireChildInputs)!
         var concave = SyntheticChain.Create(FuturesOptionTerms.European, Black76, VolTransportWingRules.ModelContinuation,
             smileA: "0.40", smileB: "0", smileC: "-2.0", heldIndices: [0]);
         var concaveParams = concave.Surface.Result.Expiries.Single().Parameters!;
@@ -277,8 +286,11 @@ internal static class VolSurfaceStickyMoneynessChecks
             throw new Exception($"Expected concave fitted smile (C < 0), got C = {concaveParams.C}.");
         var prepConcave = concave.Prepare(VolSurfaceDynamics.StickyMoneynessModel);
         // Move futures up so k' = ln(2.50 / 12.00) ≈ -1.568 -> a + b*k' + c*k'^2 < 0 -> vol_dynamics_nonpositive!
-        Refused("vol_dynamics_nonpositive", () => RiskEngine.WithShifts(prepConcave,
-            [new CurveShift(CurveShockCoordinate.MarketQuote, futureTarget, PriceUnit, D("8.8"), CurveShift.ParentAdditive)]));
+        var concaveShift = new CurveShift(CurveShockCoordinate.MarketQuote, futureTarget, PriceUnit, D("8.8"), CurveShift.ParentAdditive);
+        Refused("vol_dynamics_nonpositive", () => RiskEngine.WithShifts(prepConcave, [concaveShift]));
+        Refused("vol_dynamics_nonpositive", () => RiskEngine.CalculateScenarios(prepConcave,
+            new ConnectedRiskScenarioSet("concave_nonpos", "v1", ConnectedRiskScenarioSet.Independent, [new("big_up", "Big Up", [concaveShift])]),
+            RiskEngine.ExactNumericalPolicy, CancellationToken.None, RiskDetail.Books));
     }
 
     private static void GapExpiryAndMissingWingRuleRefusals()

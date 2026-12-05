@@ -126,6 +126,8 @@ public sealed class PreparedConnectedPortfolioRisk
     public ImmutableArray<ConnectedHoldingIdentity> Holdings=>[..Portfolios.SelectMany((p,n)=>p.Positions.Select(v=>
         new ConnectedHoldingIdentity(n,v.TradeId,v.BindingId,v.BookId,v.ValuationId,v.FixedBasis.Currency){Owner=v.Owner}))];
     public ImmutableArray<UnitPricingContract> UnitContracts=>[..Contracts.SelectMany(group=>group)];
+    private readonly Lazy<PreparedValuationEnvironment.ValidatedInputClosure> validatedInputs;
+    internal PreparedValuationEnvironment.ValidatedInputClosure ValidatedInputs=>validatedInputs.Value;
     internal PreparedValuationEnvironment Market{get;}
     internal CurveBuild? IntervalBasis{get;}
     internal ImmutableArray<ValuationPortfolio> Portfolios{get;}
@@ -143,6 +145,8 @@ public sealed class PreparedConnectedPortfolioRisk
         declaredPriceInputs=parent?.declaredPriceInputs??new(ResolveDeclaredPriceInputs);
         declaredVolatilityInputs=parent?.declaredVolatilityInputs??new(ResolveDeclaredVolatilityInputs);
         declaredPriceSteps=parent is null||!contracts.Equals(parent.Contracts)?new(ResolveDeclaredPriceSteps):parent.declaredPriceSteps;
+        validatedInputs=parent is not null&&contracts.Equals(parent.Contracts)&&market.HasStickyMoneynessVolatility==parent.Market.HasStickyMoneynessVolatility
+            ?new(()=>parent.validatedInputs.Value.WithParent(market)):new(()=>new(market,contracts.SelectMany(g=>g)));
     }
     private ImmutableDictionary<InputKey,ExactDecimal> ResolveDeclaredPriceSteps()
     {
@@ -289,8 +293,8 @@ public static partial class RiskEngine
             var downScenario=prepared.Scenario.WithShifts([shift with{Size=default(ExactDecimal)-bump.Size}],cancellation);
             var upMarket=ConnectedValuation.WithScenario(prepared.Market,prepared.Valuation.WithScenario(upScenario),prepared.IntervalBasis?.BindConnected(prepared.Valuation.WithScenario(upScenario),prepared.Bindings,cancellation));
             var downMarket=ConnectedValuation.WithScenario(prepared.Market,prepared.Valuation.WithScenario(downScenario),prepared.IntervalBasis?.BindConnected(prepared.Valuation.WithScenario(downScenario),prepared.Bindings,cancellation));
-            upMarket.RequireInputs(prepared.UnitContracts);
-            downMarket.RequireInputs(prepared.UnitContracts);
+            upMarket.RequireChildInputs(prepared.Market,prepared.Contracts,prepared.ValidatedInputs);
+            downMarket.RequireChildInputs(prepared.Market,prepared.Contracts,prepared.ValidatedInputs);
             var measurements=calculation.Measure(upMarket,downMarket,bump.Size,bump.Unit,cancellation);
             var upGraph=upScenario.Work;var downGraph=downScenario.Work;
             graph=AddGraphWork(graph,AddGraphWork(upGraph,downGraph));
@@ -314,8 +318,8 @@ public static partial class RiskEngine
             var downValuation=prepared.Valuation.WithScenario(downScenario);
             var upMarket=ConnectedValuation.WithScenario(prepared.Market,upValuation,prepared.IntervalBasis?.BindConnected(upValuation,prepared.Bindings,cancellation));
             var downMarket=ConnectedValuation.WithScenario(prepared.Market,downValuation,prepared.IntervalBasis?.BindConnected(downValuation,prepared.Bindings,cancellation));
-            upMarket.RequireInputs(prepared.UnitContracts);
-            downMarket.RequireInputs(prepared.UnitContracts);
+            upMarket.RequireChildInputs(prepared.Market,prepared.Contracts,prepared.ValidatedInputs);
+            downMarket.RequireChildInputs(prepared.Market,prepared.Contracts,prepared.ValidatedInputs);
             var measurements=calculation.MeasureVolatility(upMarket,downMarket,bump,cancellation);
             var upGraph=upScenario.Work;var downGraph=downScenario.Work;
             graph=AddGraphWork(graph,AddGraphWork(upGraph,downGraph));

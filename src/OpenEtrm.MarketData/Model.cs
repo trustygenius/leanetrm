@@ -148,18 +148,39 @@ public sealed record MarketSnapshot(
     DateTimeOffset MarketCutoff, InputSelectionPolicy SelectionPolicy,
     ImmutableArray<SelectedObservation> Selections)
 {
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<SelectedObservation[], object> CoherenceCache = new();
+    private static readonly object CoherentBox = true, IncoherentBox = false;
     [System.Text.Json.Serialization.JsonInclude]
     public MarketKnowledge? Knowledge { get; private init; }
     public MarketSnapshot WithKnowledge(Guid contextId,DateTimeOffset knownAt)=>this with{Knowledge=new(contextId,knownAt)};
-    public bool HasCoherentSelections() => !Selections.IsDefault &&
-        Selections.All(s => s is not null && s.Observation is not null) &&
-        Selections.Select(s => s.Input).Distinct().Count() == Selections.Length &&
-        Selections.GroupBy(s => s.Observation.Key).All(g => g.Select(s => s.Observation).Distinct().Count() == 1);
+    public bool HasCoherentSelections()
+    {
+        var items = System.Runtime.InteropServices.ImmutableCollectionsMarshal.AsArray(Selections);
+        if (items is null) return false;
+        return ReferenceEquals(CoherenceCache.GetValue(items, static array => ComputeCoherent(array) ? CoherentBox : IncoherentBox), CoherentBox);
+    }
+    private static bool ComputeCoherent(SelectedObservation[] items)
+    {
+        var inputs = new HashSet<InputKey>(items.Length);
+        var byKey = new Dictionary<ObservationKey, MarketObservation>(items.Length);
+        foreach (var s in items)
+        {
+            if (s is null || s.Observation is null) return false;
+            if (!inputs.Add(s.Input)) return false;
+            if (byKey.TryGetValue(s.Observation.Key, out var existing))
+            {
+                if (!existing.Equals(s.Observation)) return false;
+            }
+            else byKey.Add(s.Observation.Key, s.Observation);
+        }
+        return true;
+    }
 
     public bool HasSameInputs(MarketSnapshot? other) => other is not null &&
         Id == other.Id && Definitions == other.Definitions && ValuationAt == other.ValuationAt && MarketCutoff == other.MarketCutoff &&
         SelectionPolicy == other.SelectionPolicy && Knowledge==other.Knowledge && !Selections.IsDefault && !other.Selections.IsDefault &&
-        Selections.Length == other.Selections.Length && (ReferenceEquals(this, other) || Selections.ToHashSet().SetEquals(other.Selections));
+        Selections.Length == other.Selections.Length &&
+        (ReferenceEquals(this, other) || Selections.Equals(other.Selections) || Selections.ToHashSet().SetEquals(other.Selections));
 }
 
 public readonly record struct CurveRequest(CurveKey Curve, ContractKey Contract);
@@ -195,6 +216,8 @@ public sealed record CurveBuild
     public Calculation.ConnectedScenario Graph { get; }
     internal Calculation.ConnectedCurveExport Compiled { get; }
     internal ImmutableArray<CurveRequest> Requests { get; }
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<CurveBuild,CurveMaterializationPlan> MaterializationPlans=new();
+    internal CurveMaterializationPlan? Materialization=>MaterializationPlans.TryGetValue(this,out var plan)?plan:null;
     private readonly Lazy<Calculation.ConnectedValuation> valuation;
     private readonly Lazy<ImmutableDictionary<CurveRequest,Calculation.CurvePointKey>> pricingBindings;
     private readonly Lazy<Trading.PreparedValuationEnvironment> pricing;
@@ -226,15 +249,25 @@ public sealed record CurveBuild
         ImmutableDictionary<InputKey, SelectedObservation> selectedInputs,int evaluatedConstituents,ImmutableArray<CurveEvaluation> evaluations,
         Calculation.ConnectedScenario graph,Calculation.ConnectedCurveExport compiled,ImmutableArray<CurveRequest> requests,CurveBuild? parent,
         int reusedConstituents=0,Risk.QuoteShock? shock=null,
-        Risk.QuoteScenario? scenario=null,Calculation.ConnectedValuation? connected=null,ImmutableDictionary<CurveRequest,Calculation.CurvePointKey>? connectedBindings=null)
+        Risk.QuoteScenario? scenario=null,Calculation.ConnectedValuation? connected=null,ImmutableDictionary<CurveRequest,Calculation.CurvePointKey>? connectedBindings=null,
+        CurveMaterializationPlan? materialization=null)
     {
         Model=model; Snapshot=snapshot; NumericalPolicy=numericalPolicy; Values=values; SelectedInputs=selectedInputs;
         EvaluatedConstituents=evaluatedConstituents; Evaluations=evaluations;
         ReusedConstituents=reusedConstituents; Shock=shock; Scenario=scenario??Risk.QuoteScenario.Base(snapshot);
         Graph=graph;Compiled=compiled;Requests=requests;
+        if(materialization is not null)MaterializationPlans.Add(this,materialization);
         valuation=new(()=>connected??(parent is null?Calculation.ConnectedValuation.Prepare(Graph,Snapshot):parent.valuation.Value.WithScenario(Graph)));
         pricingBindings=new(()=>parent?.PricingBindings??connectedBindings??requests.ToImmutableDictionary(r=>r,r=>compiled.Points[(r,InputUse.Variable)]));
         pricing=new(()=>parent is null?valuation.Value.Market(PricingBindings,this,default,this):
             Calculation.ConnectedValuation.WithScenario(parent.Pricing,valuation.Value,this));
     }
+}
+
+internal sealed class CurveMaterializationPlan(int[] topoRankByNode,int[] nodeSlotOffsets,int[] nodeSlots,int[] requestToSlot)
+{
+    internal int[] TopoRankByNode { get; } = topoRankByNode;
+    internal int[] NodeSlotOffsets { get; } = nodeSlotOffsets;
+    internal int[] NodeSlots { get; } = nodeSlots;
+    internal int[] RequestToSlot { get; } = requestToSlot;
 }
