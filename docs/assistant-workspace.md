@@ -198,7 +198,7 @@ before metadata work and between operations; the configured read bound is unchan
 | Reference/parties/schedules | Authorized catalogs, editors, conversion, date resolution, preview, save and publication |
 | Trading | Catalogs, positions, draft pricing/risk, booking, amendments and swap settlement reads; swap determinations, cash and net settlement are [Lifecycle actions](swap-settlement.md#recording-through-lifecycle-actions) |
 | Physical setup/operations | Gas/crude setup catalogs, validation and reviewed publication; facility quantities and explicit allocations; gas daily quantities, manual service/scheduling operations and daily cash determinations |
-| Risk | Interactive calculations, bounded statistical VaR setup, parametric and historical summaries and historical scenario drill-down, retained job directory/reports, submission and cancellation; the saved P&L report directory and one saved report's bounded summary (D536) |
+| Risk | Interactive calculations, bounded statistical VaR setup, parametric and historical summaries and historical scenario drill-down, retained job directory/reports, submission and cancellation; the saved P&L report directory and a saved report (D536) |
 | Interval/delivery data | Source/series catalogs, selected windows, corrections and supported curve/quantity previews |
 | Jobs/infrastructure | Existing directory, job creation/update/control and typed node operations |
 | Administration/AI | Account, provider/model/agent configuration, usage and page guidance |
@@ -266,7 +266,7 @@ native pages retain those operations.
 
 The turn's retained operating policy supplies complete-result row/byte bounds
 (the carried-forward baseline is 500 records/64 KiB), alongside existing
-turn/token/read limits. Oversized results refuse instead of becoming partial successful reports.
+turn/token/read limits. Oversized results refuse instead of becoming partial successful reports, except that `read_page_operation` answers one by its outline and reads it in named parts (D536).
 The Risk page's full VaR catalog, history and reports exceed that bound, so the
 assistant uses `portfolio/risk/statistical/setup`, `portfolio/risk/parametric/summary`,
 `portfolio/risk/historical/summary` and `portfolio/risk/historical/sample` (D306):
@@ -276,13 +276,17 @@ tail scenarios and one scenario's factor moves and holding losses. They grow
 with the scope: at the baseline result bounds, roughly 150 trades in a measure, a 95% tail of 2,048 samples
 over three measures, or about 150 holdings in one scenario exceed the bound and
 refuse as usual after the calculation.
-A saved P&L report is read the same way (D536). `portfolio/pnl/saved` lists the
-asking person's saved reports and `portfolio/pnl/saved/{id}/summary` projects
-one: both dates with their knowledge cutoffs, scope, each currency's reconciled
-values and bridge, the time effect, and the largest positions, price factor
-effects and volatility factor effects by exact size (ten of each, fewer in a
-report of more than three currencies), with the counts of each. The assistant
-does not run a P&L comparison and does not read the full saved report.
+A read may also be taken in parts (D536). A `read_page_operation` whose result
+exceeds the turn's limits returns no data and an `outline`: member names,
+kinds, list counts and sizes, with no value of the result. The request may then
+name one `part` in its `inputJson`, `{"path":[...],"offset":n,"limit":n}`: a
+member by path, or a window of a list's rows, returned exactly as the operation
+produced it. The limits are the turn's admitted tool result rows and bytes; the
+full response is held up to the largest result a person's own read may return.
+Nothing is sorted, selected on meaning or summarized. On P&L explain the
+assistant reads the saved report directory (`portfolio/pnl/saved`) and one
+saved report (`portfolio/pnl/saved/{id}`) this way; it does not run a P&L
+comparison.
 Large retained reports, missing frames/sources and unsupported financial contracts
 remain explicit refusals. Credential replacement stays in the human-only form;
 keys never enter the assistant catalog. Technical audit/context/usage records

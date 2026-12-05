@@ -656,8 +656,9 @@ statement reconciliation and financial-accounting work for each.
   search of your own chat history for an individual question. Walkthroughs use
   supported native controls and stop at unsaved edits. They can fill an unsaved
   futures, swap or futures option ticket from terms you state (option tickets:
-  D535); booking stays with you. On P&L explain they can list your saved
-  reports and read one by a bounded summary (D536, pending merge). See
+  D535); booking stays with you. A read too large for one result is
+  answered by its outline and read in parts, as a saved P&L report is on P&L
+  explain (D536, pending merge). See
   [workspace operations](docs/assistant-workspace.md) and
   [walkthrough limits](docs/assistant-walkthroughs.md)
 - **Agent curve drafts:** authorized agents can read curve ingredients, prepare a

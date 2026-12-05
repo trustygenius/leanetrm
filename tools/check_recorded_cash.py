@@ -285,25 +285,12 @@ def run_checks(url,query,manifest,verify_persistence=None):
     assert c.call('portfolio/pnl/save',save)==saved
     no_op=c.call('portfolio/pnl/save',{**save,'requestId':str(uuid4())});assert no_op==saved
     restored=c.call('portfolio/pnl/saved/'+report['id']);assert restored['report']==report and restored['resultHash']==saved['resultHash']
-    # The bounded summary states the saved report's own reconciliation and its largest positions, exact and with their display.
-    summary=c.call('portfolio/pnl/saved/'+report['id']+'/summary')
-    assert summary['id']==report['id'] and summary['name']=='Close reconciliation' and summary['positions']==len(report['positions']),summary
-    assert summary['opening']['at']==report['opening']['at'] and summary['closing']['knownAt']==report['closing']['context']['knownAt'],summary
-    for shown,stated in zip(summary['totals'],report['totals'],strict=True):
-        assert shown['currency']==stated['currency']['code'] and [s['label'] for s in shown['bridge']]==[s['label'] for s in stated['bridge']],shown
-        for field,money in shown['values'].items():
-            if isinstance(money,dict):assert money['value']==stated['values'][field]['amount'] and money['display'] and money['currency']==shown['currency'],(field,money)
-        assert 0<len(shown['largestPositions'])<=10 and shown['positions']>=len(shown['largestPositions']),shown
-        references={p['tradeReference'] for p in report['positions']}
-        assert all(p['tradeReference'] in references for p in shown['largestPositions']),shown
-    assert len(json.dumps(summary))<65536
-    c.call('portfolio/pnl/saved/'+str(uuid4())+'/summary',expected=403)
     # The saved list describes each report: when it was saved, the closes it compares and its scope.
     listed=c.call('portfolio/pnl/saved');entry,=[r for r in listed['reports'] if r['id']==report['id']]
     assert not listed['more'] and entry['name']=='Close reconciliation' and entry['savedAt'] and entry['openingAt']==earlier['at'] and entry['closingAt']==frame['at'],entry
     assert entry['books']==[catalog['books'][0]['name']] and entry['tradeSelection']=='Selected trades',entry
     c.call('portfolio/pnl/save',{**save,'requestId':str(uuid4()),'artifact':run['artifact'][:-8]+'AAAAAAAA'},expected=422)
-    c.call('profile',{'profile':'trader'});c.call('portfolio/pnl/saved/'+report['id'],expected=403);c.call('portfolio/pnl/saved/'+report['id']+'/summary',expected=403);c.call('profile',{'profile':'risk'})
+    c.call('profile',{'profile':'trader'});c.call('portfolio/pnl/saved/'+report['id'],expected=403);c.call('profile',{'profile':'risk'})
     if verify_persistence:verify_persistence(dict(id=report['id'],report=report,command=save))
     print('PASS full P&L: new/paid in-term trade, signed cash, exact displayed save/read, command replay, same-fact no-op, tamper and foreign-owner refusal.',flush=True)
 

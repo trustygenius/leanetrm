@@ -12340,75 +12340,80 @@ against a model provider's adherence. Book, legal entity, counterparty, brokers
 and memo are not fillable. The pop-out Blotter window does not host the option
 ticket and so takes no option fill.
 
-## D536 — Assistant reads a saved P&L report by a bounded summary
+## D536 — Assistant reads a large result in parts, by an outline
 
 Date: 2026-12-05. Status: implemented on branch `claude/peaceful-keller-9wnid5`;
 not merged or deployed.
 
-Context. P&L explain is a Risk view the assistant is asked from but could not
-read: no `portfolio/pnl/*` request was in its operation catalog. A person who
-asked why a book's P&L changed got no answer from the report in front of them.
-
-Two ways to give the assistant a read were considered.
-- **Run the comparison for the assistant.** Rejected for this slice. A run names
-  two dates, each a frame with its own knowledge cutoff, and captures a
-  knowledge context for each before valuing. An assistant turn pins exactly one
-  frame and one retained context, and every pinned read is checked against that
-  pin (`operation_context_mismatch` otherwise). Admitting a run would change the
-  turn's temporal contract and add a capture, a write, to a read.
-- **Read the report the person saved.** Chosen. A saved report is a sealed
-  result that carries both of its own contexts, as a retained Risk report does.
-  Page operations already run under the asking person's profile, so the person's
-  own saved report is theirs to read; no ownership rule changes.
+Context. A page operation's result that exceeded the turn's tool result limits
+was refused whole (`result_too_large`), so the assistant read nothing of it.
+The remedy so far was a purpose-built summary per report: D306 added four for
+statistical VaR, and a fifth was drafted for saved P&L reports. Each fixed in
+code which rows and fields a model sees, how many, and in what order. The owner
+directed that the repository fix none of that: a role and a list of permitted
+operations should be all an assistant needs, with shaping left to the model and
+to the installation's own prompts and limits.
 
 Decision.
-- **Two current-only Risk-page reads** under `RunScenario`, `ReadTrades` and
-  `ReadMarketData`, the permissions the saved-report requests already require:
-  `portfolio.pnl.saved_v1` (the existing directory) and
-  `portfolio.pnl.saved.id.summary_v1` (new, `GET
-  portfolio/pnl/saved/{id}/summary`).
-- **The summary is a projection, not a calculation.** It runs the saved
-  report's ordinary read, with its ownership, integrity and reauthorization
-  checks, then states: id, name and saved time; scope; each date's instant,
-  knowledge cutoff and recorded close; time mode and status; and per currency
-  the reconciled values, the bridge, Greek coverage, and the largest positions,
-  price factor effects and volatility factor effects by exact size, with the
-  count of each. Ten of each are shown for up to three currencies and fewer as
-  currencies multiply (`largestShown`). A factor is sized by the sum of the
-  sizes of its Greeks, so opposite effects do not cancel. The time effect per
-  currency is stated; commission ledger rows are counted, not projected.
-  Amounts are `{value, display, currency}`: the report's exact text and the
-  default money display (D114), which can differ from a person's own precision
-  on the page. An amount the report states as none is null, with its
-  unavailable estimates counted. Ties keep the report's order.
-- **An earlier report format is refused** (`pnl_saved_version`), as the page
-  refuses to show it.
-- **The full saved report, a run and a save stay outside the catalog.** The
-  full report exceeds a tool result (D306's reasoning); a run and a save are the
-  person's.
-- **P&L explain reports the saved report it shows.** The Risk page report's
-  selection may name `portfolio.pnl.saved.id.summary_v1` with the report's id in
-  the `pnl_explain` view, as Reports names a retained report (D392). A result
-  that is not saved names nothing: the assistant reads what is kept.
+- **`read_page_operation` may name one part of its result.** Its `inputJson`
+  takes an optional `part` beside `body` and `parameters`:
+  `{"path":[member or index, ...],"offset":n,"limit":n}`. The path walks object
+  members by name and list rows by index; an empty path is the whole result.
+  `offset` and `limit` window a list's rows and are refused on anything else.
+  The part is returned exactly as the operation produced it, with
+  `part: {path, offset, rows, count}` beside it. Nothing is sorted, filtered on
+  meaning, renamed or summarized.
+- **A result or part over the turn's limits is answered by its outline.**
+  `data` is null and `outline` states, for an object, its members; for a list,
+  its count and the shape its rows share (kinds, members, longest nested list);
+  and the UTF-8 size of each object and list. An outline holds no value of the
+  result. An outline that itself exceeds the limits is `result_too_large`.
+- **No new limit and no content rule.** What fits is decided by the turn's
+  admitted `toolResultRows` and `toolResultBytes`, which the workspace sets in
+  its assistant operating policy. The full response is held up to the largest
+  result a person's own asynchronous read may return
+  (`AsyncReadChannel.MaximumResultBytes`), so the assistant can be given no
+  result a person could not. There is no row count, field list or ordering in
+  code.
+- **One result per turn is kept.** The last result that did not fit is held in
+  memory until its turn ends, keyed by the exact operation and request, with the
+  access it recorded. Parts of the same request are cut from it; a different
+  request replaces it. Every read still passes the turn's session, permission,
+  context and pin checks before the kept result is used.
+- **Only `read_page_operation` takes a part.** A proposal, a page report's
+  selected read and the reads `read_workspace_page` makes take none and keep
+  their whole-or-refused behaviour.
+- **The saved P&L report is read by the page's own request.** The Risk page
+  gains two current-only reads under `RunScenario`, `ReadTrades` and
+  `ReadMarketData`: `portfolio.pnl.saved_v1` (the directory) and
+  `portfolio.pnl.saved.id_v1` (one report, as the page reads it). P&L explain
+  reports the saved report it shows, as Reports names a retained report (D392);
+  an unsaved result names nothing. A run and a save stay outside the catalog: a
+  run names two dates and captures a knowledge context for each, which a turn's
+  single pin does not admit.
 
 Consequences and limits.
-- The person runs and saves; the assistant explains. Its amounts are the saved
-  result's own, not a second run's; it does not see the commission ledger's
-  rows or positions outside the largest.
-- Exact amounts are never shortened, so a report with very long ratio amounts,
-  or the directory of a person with many multi-book reports, can still exceed
-  the result bound and refuse as usual.
+- Any permitted read is now usable whatever its size, up to the person's own
+  ceiling. Adding a page's read to the assistant is its line in the operation
+  catalog.
+- The model makes more requests: an outline, then parts. Which parts it reads,
+  and how well it answers from them, depend on the model and the
+  installation's prompts.
+- The four VaR summaries (D306) remain. They can be retired once the general
+  read is proven on those reports.
+- No sorting or column selection yet: a model that wants the largest rows of an
+  unsorted list reads the list in windows.
+- The kept result is process memory: one result per running turn, each up to
+  the person's read ceiling.
+- A part is cut after the operation's own authorization; within one turn a kept
+  result is not reauthorized by the operation again.
+- The reads of a saved P&L report are current-only: asked from a historical
+  header view they refuse with `historical_read_only`. The result's `cutoff` is
+  the turn's; the report's own dates are in its data.
 - A saved report on screen that no longer reauthorizes makes the page read
-  refuse, as a retained Risk report does. P&L explain with no saved report
-  shown reports the view only; the assistant asks for the directory itself.
-- The reads are current-only: asked from a historical header view they refuse
-  with `historical_read_only`, as retained Risk reports do. The result's `cutoff`
-  is the turn's; the report's own dates are inside the summary.
-- A report with more positions or factors in a currency than are shown is
-  summarized, not listed.
-- No walkthrough step points at parts of the P&L report: the view exposes no
-  walkthrough targets yet.
-- No migration: the operation catalog and the page report selection are code.
-  The runtime set is not changed.
+  refuse, as a retained Risk report does.
+- The tool's JSON schema is unchanged (`inputJson` was already text), no
+  migration is needed and the runtime set is not changed. Reviewers should
+  confirm that reading is acceptable for a change in what `inputJson` accepts.
 - Verified with the scripted model and the preview's own requests, not against
   a model provider.

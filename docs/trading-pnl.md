@@ -334,8 +334,9 @@ residual.
 ## Run and save
 
 The page assistant reads saved reports only (D536): the saved-report directory
-and a bounded summary of one report, under the asking person's ownership. It
-neither runs a comparison nor reads an unsaved result. See
+and one saved report by the page's own request, in parts where it exceeds a
+tool result, under the asking person's ownership. It neither runs a comparison
+nor reads an unsaved result. See
 [workspace operations](assistant-workspace.md).
 
 The page has Run. After the result is presented it offers Save report. Save

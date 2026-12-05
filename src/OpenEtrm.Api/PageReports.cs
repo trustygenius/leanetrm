@@ -200,7 +200,7 @@ static class PageReports
         if(!input.Has("operation")){input.Exactly("view");return;}
         input.Exactly("view","operation","inputJson");
         // Reports names the retained report open there; P&L explain the saved report it shows. No other view names a read.
-        var named=view switch{"reports"=>"portfolio.risk.jobs.id_v1","pnl_explain"=>"portfolio.pnl.saved.id.summary_v1",_=>throw ToolInput.Invalid()};
+        var named=view switch{"reports"=>"portfolio.risk.jobs.id_v1","pnl_explain"=>"portfolio.pnl.saved.id_v1",_=>throw ToolInput.Invalid()};
         if(SelectedRead("risk_jobs",selection) is not {Input:{} read} selected||selected.Operation!=named)throw ToolInput.Invalid();
         var request=new ToolInput(read);request.Exactly("body","parameters");request.Null("body");
         var parameters=request.Members("parameters");parameters.Exactly("id");_=parameters.Id("id");

@@ -354,7 +354,7 @@ test('Risk reports the view it shows, the retained report open in Reports (D392)
     assert.equal(seen.page,`Risk · ${name}`);assert.equal(seen.supported,true);assert.equal(seen.askable,true);
     assert.deepEqual(pageReport({page:'risk',view,assistant:job}).selection,view==='risk'||view==='risk-pnl'?{view:shown,...job}:{view:shown});
   }
-  const saved={operation:'portfolio.pnl.saved.id.summary_v1',inputJson:JSON.stringify({body:null,parameters:{id:trade}})};
+  const saved={operation:'portfolio.pnl.saved.id_v1',inputJson:JSON.stringify({body:null,parameters:{id:trade}})};
   assert.match(lookingAt(pageReport({page:'risk',view:'risk-pnl',assistant:saved}),working,names).shows,/^The saved P&L report open here · /);
   assert.match(lookingAt(pageReport({page:'risk',view:'risk',assistant:job}),working,names).shows,/^The retained report open here · /);
   assert.throws(()=>lookingAt({page:'risk_jobs',selection:{}},working,names),/inconsistent/);

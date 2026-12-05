@@ -62,7 +62,7 @@ public sealed partial class AgentTools
             {
                 // Keep the actual operation permissions in the source set before execution, including a refusal.
                 access=[..access.Concat(AssistantWorkspace.Access(AssistantOperations.RequireRead(arguments.Operation!))).Distinct()];
-                var read=await workspace.Read(turn,arguments.Operation!,arguments.Input!.Value,ct);value=read.Value;
+                var read=await workspace.Read(turn,arguments.Operation!,arguments.Input!.Value,ct,parts:true);value=read.Value;
                 access=[..access.Concat(read.Access).Distinct()];
             }
             else
@@ -153,6 +153,6 @@ public sealed partial class AgentTools
         var content=Bounded(value,CountRows(value),limits)??throw new ToolRefusal("result_too_large");
         return(content,issued);
     }
-    static int CountRows(JsonNode? node)=>node switch
+    internal static int CountRows(JsonNode? node)=>node switch
     {JsonArray array=>(array.Any(n=>n is JsonObject)?array.Count:0)+array.Sum(CountRows),JsonObject obj=>obj.Sum(p=>CountRows(p.Value)),_=>0};
 }

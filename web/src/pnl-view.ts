@@ -290,5 +290,5 @@ export function setupPnlView(host:HTMLElement,o:Options){
   unconfirmed:()=>!!pending.command,
   // The saved report this view shows, as the read the assistant may make of it. A result that is not saved names none:
   // the assistant reads what is kept, never a result only this page holds.
-  assistant:()=>current&&owner===o.identity()&&current.name!==undefined?{operation:'portfolio.pnl.saved.id.summary_v1',inputJson:JSON.stringify({body:null,parameters:{id:current.report.id}})}:undefined};
+  assistant:()=>current&&owner===o.identity()&&current.name!==undefined?{operation:'portfolio.pnl.saved.id_v1',inputJson:JSON.stringify({body:null,parameters:{id:current.report.id}})}:undefined};
 }
