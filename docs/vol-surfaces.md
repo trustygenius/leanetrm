@@ -40,16 +40,27 @@ relative volatility shifts) in exact `SignedRatio` while keeping
 `FuturesOptionInstrument` surface-unaware, reporting dynamics-named Delta, Gamma
 and Cross-gamma, and offering opt-in fixed-strike versus fixed-moneyness option
 volatility P&L attribution (`opening_central_greeks_with_volatility_v1`).
-On PR branch `vol-surface-model-slice-vegas`
-([D528](decisions.md#d528--model-parameter-and-per-slice-volatility-surface-vegas),
-Increment 5, migration `0479_vol_surface_slice_and_model_shocks.sql`; pending
-review and merge; not yet deployed), opt-in `vol_surface_bound_v1` portfolio Risk
-adds optional per-expiry-slice targeting (`target.slice`) for parallel shocks and
+Under
+[D528](decisions.md#d528--model-parameter-and-per-slice-volatility-surface-vegas)
+(merged on `master`, Increment 5, migration `0479_vol_surface_slice_and_model_shocks.sql`;
+not yet deployed), opt-in `vol_surface_bound_v1` portfolio Risk adds optional
+per-expiry-slice targeting (`target.slice`) for parallel shocks and
 model-declared smile-parameter vegas and stress layers (`a` level, `b` slope/skew,
 `c` curvature) with exact residual-preserving transport, collinearity refusal
 (`vol_surface_shock_collinear`), gap-expiry refusal (`vol_model_param_unfitted`),
 worker-fenced SQL replay parity, and Workbench slice/parameter controls plus
 term-structure vega ladder grouping.
+On local PR branch `vol-surface-curve-vol-term-structures`
+([D536](decisions.md#d536--curve-volatility-term-structures-opt-in-atm-surface-bindings-hrco-unified-curve-marks-and-joint-volatility-risk-increment-8-slice-8a),
+Increment 8 Slice 8A, migration `0488_curve_volatility_term_structures.sql`;
+pending review, merge and deployment), monthly curve volatility marks become
+first-class curve volatility term-structure objects with dated shock defaults,
+outright curves gain explicit opt-in ATM (`k = 0`) bindings to certified listed
+option surfaces (`listed_surface_atm_v1`), heat-rate call options migrate off
+`trading.spread_marks` onto unified curve marks, `PortfolioVolatilityMarket`
+lifts surface/curve-vol pinning portfolio-wide across worker replay, and Joint
+Risk admits volatility derivative axes (Vega, Volga, Vanna, Cross-volga) and
+named `surfaceVolatility` scenarios.
 
 A price shock under `option_implied_volatility_held_v1` or `vol_surface_bound_v1`
 with `sticky_strike_v1` keeps the anchor volatility. Under
@@ -60,8 +71,8 @@ along the slice's fitted smile while refusing gap expiries
 wing breaches (`vol_dynamics_wing_refused`) and non-positive continuation
 (`vol_dynamics_nonpositive`). An explicit Options strategy volatility shift is a
 different operation. SVI/arbitrage checks (Increment 6), OTC time/strike
-interpolation (Increment 7) and curve-vol / structured-extrinsic surface bindings
-(Increment 8) remain open. See
+interpolation (Increment 7), and extrinsic gas-storage (Slice 8B) and thermal
+tolling (Slice 8C) pricers remain planned work. See
 [scenario policy](futures-options.md) and
 [P&L explain](trading-pnl.md#current-explain-and-volatility-policy).
 
@@ -69,9 +80,12 @@ Status: Increments 1 and 2 are merged on `master` (not yet deployed); Increment 
 is merged on `master` (PR #461, D518); Phase B scheduled close-triggered fitting
 (D521) and Increment 3 sticky moneyness (D522) are merged on `master` (PR #462 /
 PR #466; not yet deployed); Increment 5 model-parameter and per-slice vegas (D528,
-migration `0479_vol_surface_slice_and_model_shocks.sql`) is implemented on branch
-`vol-surface-model-slice-vegas` (pending review and merge; not yet deployed),
-verified as recorded in
+migration `0479_vol_surface_slice_and_model_shocks.sql`) is merged on `master`
+(not yet deployed); Increment 8 Slice 8A (D536, migration
+`0488_curve_volatility_term_structures.sql`) is implemented on local branch
+`vol-surface-curve-vol-term-structures` (pending review and merge; not yet
+deployed), verified as recorded in
+[D536 verification](verification.md#curve-volatility-term-structures-opt-in-atm-surface-bindings-and-joint-volatility-risk-d536),
 [D528 verification](verification.md#model-parameter-and-per-slice-volatility-surface-vegas-d528),
 [D522 verification](verification.md#sticky-moneyness-volatility-dynamics-and-pl-option-volatility-attribution-d522-local),
 [D521 verification](verification.md#scheduled-close-triggered-volatility-surface-sweeps-d521-local),
@@ -103,9 +117,13 @@ scheduled close-triggered fitting sweeps (`vol_surface_close_sweep_v1`);
 `transport_wing_rule`, smooth-model `sticky_moneyness_model_v1` dynamics,
 dynamics-named Greeks and opt-in option volatility P&L attribution;
 [D528](decisions.md#d528--model-parameter-and-per-slice-volatility-surface-vegas)
-(implemented on PR branch `vol-surface-model-slice-vegas`, Increment 5 of D512)
-adds per-slice parallel shocks and model-parameter (`a`, `b`, `c`) vegas and
-stress layers.
+(merged on `master`, Increment 5 of D512) adds per-slice parallel shocks and
+model-parameter (`a`, `b`, `c`) vegas and stress layers;
+[D536](decisions.md#d536--curve-volatility-term-structures-opt-in-atm-surface-bindings-hrco-unified-curve-marks-and-joint-volatility-risk-increment-8-slice-8a)
+(implemented on local branch `vol-surface-curve-vol-term-structures`, Increment 8
+Slice 8A of D512) adds curve volatility term structures, opt-in ATM (`k = 0`)
+curve-to-surface bindings, HRCO unified curve marks, lifted portfolio-wide
+surface pinning, and Joint Risk volatility axes & `surfaceVolatility` scenarios.
 
 A volatility surface shows, for one listed futures option product at one close, the
 implied volatility of every series, a fitted smile per expiry, and how far
@@ -843,67 +861,79 @@ reads scenario-resolved volatilities through `PricingInputs.Volatility(Guid)`.
 
 | Product | Current valuation mode | Volatility source today | Surface / curve-vol wiring status |
 | --- | --- | --- | --- |
-| **Listed futures options** (`FuturesOptionInstrument`) | Extrinsic American CRR / European Black-76 | `option_implied_volatility_held_v1` (default) or opt-in `vol_surface_bound_v1` | Wired end-to-end: certified bindings, parallel/per-slice/model-parameter vegas, sticky moneyness, P&L vol attribution (D513–D528) |
-| **Heat-rate call options** (D431, `HeatRateCallSchedule` / `KirkSpreadCall`) | Extrinsic daily European spark-spread calls | Isolated `trading.spread_marks` (`SurfaceId = null`, static correlation, undiscounted) | Reads `PricingInputs.Volatility`; not yet bound to surfaces or unified curve-vol objects |
-| **Gas exercise & swing rights** (D448 / D457, `HolderChoice` / `gas_swing_one_factor_lognormal_v1`) | Extrinsic Black-76/Kirk & 1-factor trinomial lattice (zero mean reversion) | Monthly `trading.volatility_marks` (`CurveMarkStore`, `SurfaceId = null`) | Reads `PricingInputs.Volatility`; not yet bound to surfaces or curve-vol term-structure objects |
-| **Commercial gas storage** (D432 / D433, `GasStorageInstrument`) | Supplied plan / deterministic intrinsic lattice search (`gas_storage_inventory_lattice_search_v1`) | None (`Volatility = []`) | Extrinsic stochastic storage pricer in progress (see [gas storage](gas-storage-contract.md#extrinsic-modeling-in-progress)) |
-| **Power tolling & batteries** (D412 / D417, `ThermalToll`, `BatteryOperatingPlans`) | Supplied plan (`SidedInstrument` with shared operating plan) | None (`Volatility = []`) | Extrinsic stochastic toll/battery dispatch pricer planned (see [structured power](structured-power-products.md)) |
+| **Listed futures options** (`FuturesOptionInstrument`) | Extrinsic American CRR / European Black-76 | `option_implied_volatility_held_v1` (default) or opt-in `vol_surface_bound_v1` | Wired end-to-end: certified bindings, parallel/per-slice/model-parameter vegas, sticky moneyness, P&L vol attribution, Joint Vanna/Volga (D513–D536) |
+| **Heat-rate call options** (D431, `HeatRateCallSchedule` / `KirkSpreadCall`) | Extrinsic daily European spark-spread calls | Unified monthly `trading.volatility_marks` + `trading.correlation_marks` (or opt-in `listed_surface_atm_v1` ATM `k = 0`) | Wired end-to-end on branch (D536): curve-vol whole-curve & monthly-bucket vegas, opt-in ATM surface binding, Joint Vanna/Volga/Cross-volga |
+| **Gas exercise & swing rights** (D448 / D457, `HolderChoice` / `gas_swing_one_factor_lognormal_v1`) | Extrinsic Black-76/Kirk & 1-factor trinomial lattice (zero mean reversion) | Monthly `trading.volatility_marks` (`CurveMarkStore`, or opt-in `listed_surface_atm_v1` ATM `k = 0`) | Wired end-to-end on branch (D536): curve-vol whole-curve & monthly-bucket vegas, opt-in ATM surface binding, Joint Vanna/Volga |
+| **Commercial gas storage** (D432 / D433, `GasStorageInstrument`) | Supplied plan / deterministic intrinsic lattice search (`gas_storage_inventory_lattice_search_v1`) | None (`Volatility = []`) | Planned Slice 8B (3 explicit models: `gas_storage_1f_trinomial_dp_v1`, `gas_storage_2f_lsmc_v1`, `gas_storage_rolling_intrinsic_cso_v1`) |
+| **Power tolling & batteries** (D412 / D417, `ThermalToll`, `BatteryOperatingPlans`) | Supplied plan (`SidedInstrument` with shared operating plan) | None (`Volatility = []`) | Planned Slice 8C (3 explicit models: `thermal_toll_2f_lattice_dp_v1`, `thermal_toll_2f_lsmc_v1`, `thermal_toll_1f_spark_lattice_dp_v1`) |
 
 ### How volatility surfaces and curve volatility models become available to power tolling and gas storage
 
-Because Increment 5 keeps `SurfaceSliceKey`, `IVolModel`, `VolatilityShift` and
-`ConnectedScenario` instrument-agnostic, any future extrinsic `Side` (such as an
-extrinsic thermal-toll dispatch Side or stochastic gas-storage Side) whose
-`VolatilityInput` binds to a surface revision and slice coordinate automatically
-reprices alongside listed-option hedges inside one shared `ConnectedScenario`—producing
-exact net portfolio parallel, per-slice (seasonal/term-structure) and
-smile-parameter vegas without any commodity-specific risk engine branch.
+Because Increment 5 (D528) and Increment 8 Slice 8A (D536) keep
+`SurfaceSliceKey`, `CurveVolatilityTermStructures`, `IVolModel`,
+`VolatilityShift` and `ConnectedScenario` instrument-agnostic, any structured
+extrinsic `Side` (HRCO, gas rights/swing today; planned extrinsic thermal-toll
+or stochastic gas-storage `Side`s in Slices 8B/8C) whose `VolatilityInput` binds
+to either a curve volatility term structure or an ATM-bound listed option
+surface automatically reprices alongside listed-option hedges inside one shared
+`ConnectedScenario`—producing exact net portfolio parallel, monthly-bucket,
+per-slice, smile-parameter, and Joint Vanna/Volga/Cross-volga sensitivities
+without any commodity-specific risk engine branch.
 
-Capturing extrinsic value for **power tolling** and **gas storage** requires
-completing the remaining explicit increments (with zero silent inference from
-listed chains):
+Remaining explicit increments (with zero silent inference from listed chains):
 
 1. **Increment 6 — SVI and arbitrage checks (`report` vs `refuse`).** Before
    pricing any off-anchor or OTC strike from a smooth model, surface definitions
    require explicit arbitrage enforcement (discrete call convexity across listed
    strikes, continuous density `g(k) ≥ 0` for SVI, and same-underlying calendar
    monotonicity without falsely checking seasonal delivery-month transitions).
-2. **Increment 7 — Off-anchor / OTC coordinates.** Adds explicit ATM (`k = 0`)
-   coordinates, strike interpolation (`none`, `total_variance_linear_v1` or `C²`
-   residual spline) and same-underlying time interpolation so structured
-   payoffs referencing unlisted strikes or intermediate dates resolve exact
-   surface coordinates rather than only listed anchor series.
-3. **Increment 8 — Curve volatility term structures and shared portfolio surface
-   binding layer:**
-   - Promote `trading.volatility_marks` into first-class curve volatility
-     term-structure market objects with their own dated default shocks (and
-     unify `trading.spread_marks`), so monthly curve vols for hubs without
-     listed option chains participate in portfolio vega ladders and stresses.
-   - Lift `VolSurfaceBindings` resolution in `PortfolioValuation` out of
-     `FuturesOptionMarkets` into a shared portfolio volatility market layer so
-     books holding structured extrinsic trades (with zero listed options) still
-     resolve certified surface bindings and pin them in `risk.job_vol_surfaces`.
-   - Add explicit versioned structured-to-surface bindings (exact definition
-     version, coordinate rule such as ATM `k = 0` or explicit strike, and
-     explicit delivery-month-to-slice mapping) so a toll or storage contract
-     never guesses a listed chain silently.
-   - Scope `volatilityDynamics` per volatility source in `ConnectedScenario.ApplyVolatility`
-     so a mixed book combining sticky-moneyness listed options and direct curve-vol
-     structured contracts evaluates cleanly without `vol_dynamics_policy` conflict.
-   - Keep **cross-commodity correlation** (`ρ_power,fuel` for power tolling and
-     HRCOs), **inter-month forward-curve correlation** (`ρ_t1,t2` for gas
-     storage calendar spreads) and **intertemporal dynamics** (spot-vs-prompt
-     mean reversion `α`, Samuelson maturity decay) as separate explicit typed
-     inputs—never inferred from single-expiry option smiles.
-   - Expose volatility axes in `PortfolioJointRisk` for vanna/volga cross-Greeks.
-4. **Extrinsic Storage and Tolling `Side` pricers.** Implement stochastic
-   extrinsic `Side` models within the existing `SidedInstrument` / D417
-   composition boundary (preserving non-double-counting of power, fuel and fee
-   Sides in [structured power §3](structured-power-products.md#3-contract-facility-and-operation)
+2. **Increment 7 — Off-anchor / OTC coordinates.** Adds explicit off-anchor
+   strike interpolation (`none`, `total_variance_linear_v1` or `C²` residual
+   spline) and same-underlying time interpolation so structured payoffs
+   referencing unlisted strikes or intermediate dates resolve exact surface
+   coordinates rather than only listed anchor series or exact-month ATM `k = 0`.
+3. **Increment 8 Slice 8A (implemented on local branch `vol-surface-curve-vol-term-structures`,
+   [D536](decisions.md#d536--curve-volatility-term-structures-opt-in-atm-surface-bindings-hrco-unified-curve-marks-and-joint-volatility-risk-increment-8-slice-8a),
+   migration `0488_curve_volatility_term_structures.sql`; pending review and
+   merge):**
+   - Promotes `trading.volatility_marks` into first-class curve volatility
+     term-structure market objects (`CurveVolatilityTermStructures.TargetId`)
+     with dated default shocks (`market_data.curve_vol_shock_defaults`),
+     whole-curve and `YYYY-MM` monthly-bucket vegas and stresses, and migrates
+     HRCOs off `trading.spread_marks` onto unified curve marks (retiring
+     `/spread-marks/record` and `/spread-marks/read` HTTP routes).
+   - Lifts bound-surface and curve-vol binding resolution into
+     `PortfolioVolatilityMarket` so books without listed options resolve
+     certified ATM (`k = 0`) surface bindings and pin them atomically in
+     `risk.job_vol_surfaces` and `risk.job_curve_vol_bindings` for worker
+     replay.
+   - Adds explicit opt-in curve-to-surface ATM (`k = 0`) bindings
+     (`market_data.curve_vol_surface_bindings`, `direct_curve_marks_v1`
+     versus `listed_surface_atm_v1` with `atm_forward_k0_v1` and
+     `exact_delivery_month_v1`), single-owner shock routing
+     (`curve_vol_surface_bound_target`), and `SurfaceCoordinateKind.AtmForward`
+     (`SmileSlide == 0` under `sticky_moneyness_model_v1`; `transport_wing_rule`
+     applies under `sticky_moneyness_model_v1`, while base valuation and
+     `sticky_strike_v1` evaluate the fitted slice model at `k = 0`).
+   - Exposes volatility derivative axes (`Vega`, `Relative vega`, `Volga`,
+     `Vanna`, `Cross-volga`) and named `surfaceVolatility` scenarios in
+     `PortfolioJointRisk` and the Workbench UI.
+   - Keeps **cross-commodity correlation** (`ρ_power,fuel`), **inter-month
+     forward-curve correlation** (`ρ_t1,t2`), and **intertemporal dynamics**
+     (mean reversion `α`, Samuelson decay) as separate explicit typed inputs—never
+     inferred from single-expiry option smiles.
+4. **Increment 8 Slices 8B & 8C — Extrinsic Storage and Tolling `Side` pricers
+   (planned, deferred until Slice 8A review).** Implement stochastic extrinsic
+   `Side` models within the existing `SidedInstrument` / D417 composition
+   boundary (preserving non-double-counting of power, fuel and fee Sides in
+   [structured power §3](structured-power-products.md#3-contract-facility-and-operation)
    and commercial ratchet/fuel rules in [gas storage](gas-storage-contract.md)),
    consuming `PricingInputs.Volatility` alongside explicit correlation and
-   mean-reversion inputs and declaring `DeclaredPriceSteps` where lattice
-   discretization introduces piece corners.
+   mean-reversion inputs:
+   - **Slice 8B (Gas Storage):** `gas_storage_1f_trinomial_dp_v1`,
+     `gas_storage_2f_lsmc_v1`, and `gas_storage_rolling_intrinsic_cso_v1`.
+   - **Slice 8C (Thermal Tolling):** `thermal_toll_2f_lattice_dp_v1`,
+     `thermal_toll_2f_lsmc_v1`, and `thermal_toll_1f_spark_lattice_dp_v1`.
 
 ## Remaining work
 
@@ -914,40 +944,26 @@ the [Increment 1 plan](superpowers/plans/2026-12-01-vol-surface-definitions.md),
 the [Increment 2 plan](superpowers/plans/2026-12-02-vol-surface-valuation.md),
 the [Increment 4 plan](superpowers/plans/2026-12-03-vol-surface-shocks.md),
 the [Phase B close-sweep plan](superpowers/plans/2026-12-03-vol-surface-close-sweep.md),
-the [Increment 3 sticky-moneyness plan](superpowers/plans/2026-12-03-vol-surface-sticky-moneyness.md)
-and the [Increment 5 model/slice vega plan](superpowers/plans/2026-12-04-vol-surface-model-slice-vegas.md).
-**Increment 1** (governed surface definitions, dated default shocks and D408
-default consumption,
-[D513](decisions.md#d513--volatility-surface-definitions-and-dated-absolute-default-shocks))
-and **Increment 2** (certified per-product surface bindings, opt-in
-`vol_surface_bound_v1` valuation with exact `option_implied_volatility_held_v1`
-parity, solver-policy parity, staleness refusal and pinned worker replay,
-[D514](decisions.md#d514--certified-per-product-volatility-surface-bindings-and-opt-in-surface-backed-option-valuation))
-are **merged on `master`** (PR #441 with PR #448 integrated; not yet deployed).
-**Increment 4** (parallel `absolute`/`relative` portfolio surface shocks,
-`vega` and `relativeVega` reporting, sequential additive/multiplicative
-volatility stress layers, `relative` `(0, 0.5)` default shocks, D408 dual
-`vega`/`relativeVega` analytics without doubling tree solves, and
-volatility-layered `PriceSteps` refresh) is **merged on `master`** (PR #461) under
-[D518](decisions.md#d518--parallel-volatility-surface-shocks-relative-defaults-dual-vega-analytics-and-volatility-layered-price-steps)
-(not yet deployed). **Phase B scheduled close-triggered fitting**
-([D521](decisions.md#d521--scheduled-close-triggered-volatility-surface-fitting-sweeps))
-and **Increment 3** (nullable `transport_wing_rule`, smooth-model
-`sticky_moneyness_model_v1` dynamics, dynamics-named Greeks and opt-in
-fixed-strike versus fixed-moneyness option volatility P&L attribution,
-[D522](decisions.md#d522--sticky-moneyness-volatility-dynamics-transport-wing-rules-dynamics-named-greeks-and-pl-option-volatility-attribution))
-are **merged on `master`** (PR #462 / PR #466; not yet deployed). **Increment 5**
-(per-slice parallel shocks and model-parameter `a`/`b`/`c` vegas and stress
-layers, [D528](decisions.md#d528--model-parameter-and-per-slice-volatility-surface-vegas),
-migration `0479_vol_surface_slice_and_model_shocks.sql`) is **implemented on PR
-branch `vol-surface-model-slice-vegas`** (pending review and merge; not yet
-deployed). Default Risk, close automation and lifecycle projections continue to
-use `option_implied_volatility_held_v1`; Increments 6–8 remain planned work:
+the [Increment 3 sticky-moneyness plan](superpowers/plans/2026-12-03-vol-surface-sticky-moneyness.md),
+the [Increment 5 model/slice vega plan](superpowers/plans/2026-12-04-vol-surface-model-slice-vegas.md),
+the [Increment 8 design](superpowers/specs/2026-12-05-increment-8-curve-vol-and-extrinsic-design.md),
+and the [Increment 8A plan](superpowers/plans/2026-12-05-increment-8a-curve-vol-term-structures.md).
+**Increment 1** (D513), **Increment 2** (D514), **Increment 4** (D518),
+**Phase B close sweeps** (D521), **Increment 3 sticky moneyness** (D522), and
+**Increment 5 model-parameter and per-slice vegas** (D528) are **merged on
+`master`** (not yet deployed). **Increment 8 Slice 8A** (curve volatility term
+structures, opt-in ATM `k = 0` surface bindings, HRCO unified curve marks,
+lifted portfolio-wide pinning, and Joint Risk volatility axes & `surfaceVolatility`
+scenarios, [D536](decisions.md#d536--curve-volatility-term-structures-opt-in-atm-surface-bindings-hrco-unified-curve-marks-and-joint-volatility-risk-increment-8-slice-8a),
+migration `0488_curve_volatility_term_structures.sql`) is **implemented on local
+PR branch `vol-surface-curve-vol-term-structures`** (pending review, merge, and
+deployment). Default Risk, close automation and lifecycle projections continue
+to use `option_implied_volatility_held_v1`; Increments 6–7 and Increment 8
+Slices 8B–8C remain planned work:
 
 - **Broader volatility risk and P&L attribution (remaining).** Volatility-history
-  VaR, higher-order vomma / skew-slope P&L attribution, volatility axes in HTTP
-  joint derivatives (`PortfolioJointRisk`) and closed-option closing volatility
-  capture remain open.
+  VaR, correlation shocks, higher-order vomma / skew-slope P&L attribution, and
+  closed-option closing volatility capture remain open.
 - **Default adoption of surface-backed valuation (planned, after D521 installation qualification
   and hosted scheduler provisioning).** Switching books and close reports from
   `option_implied_volatility_held_v1` to `vol_surface_bound_v1` by default

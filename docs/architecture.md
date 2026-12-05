@@ -310,23 +310,40 @@ with PR #448 integrated; not yet deployed):
   (`opening_central_greeks_with_volatility_v1`) with saved-report bound-surface
   reauthorization.
 - Increment 5 — model-parameter and per-slice volatility surface vegas
-  (**implemented on PR branch `vol-surface-model-slice-vegas`**,
+  (**merged on `master`**,
   [D528](decisions.md#d528--model-parameter-and-per-slice-volatility-surface-vegas),
-  migration `0479_vol_surface_slice_and_model_shocks.sql`; pending review and
-  merge; not yet deployed): UTC-canonicalized `SurfaceSliceKey` (`target.slice`)
-  per-slice parallel shocks with slice-isolated unit repricing and exact
-  additivity, `IVolModel.Parameters`-declared smile-parameter shocks and stress
-  layers (`a` level `vegaLevel`, `b` slope/skew `vegaSlope`, `c` curvature
-  `vegaCurvature`) with residual-preserving `Δσ̂(k_eval)` transport telescoping
-  under `sticky_moneyness_model_v1`, `ParentAdditive` `runningParams.A`
-  tracking, model-parameter `DeclaredPriceSteps` refresh, model-aware
-  collinearity (`vol_surface_shock_collinear`) and gap-expiry
-  (`vol_model_param_unfitted`) enforcement across domain, API, SQL admission,
-  worker replay and Workbench UI (keeping `FuturesOptionInstrument`
-  surface-unaware and keeping domain contracts instrument-agnostic for
-  Increment 8 structured extrinsic consumers).
+  migration `0479_vol_surface_slice_and_model_shocks.sql`; not yet deployed):
+  UTC-canonicalized `SurfaceSliceKey` (`target.slice`) per-slice parallel shocks
+  with slice-isolated unit repricing and exact additivity, `IVolModel.Parameters`-declared
+  smile-parameter shocks and stress layers (`a` level `vegaLevel`, `b` slope/skew
+  `vegaSlope`, `c` curvature `vegaCurvature`) with residual-preserving
+  `Δσ̂(k_eval)` transport telescoping under `sticky_moneyness_model_v1`,
+  `ParentAdditive` `runningParams.A` tracking, model-parameter
+  `DeclaredPriceSteps` refresh, model-aware collinearity
+  (`vol_surface_shock_collinear`) and gap-expiry (`vol_model_param_unfitted`)
+  enforcement across domain, API, SQL admission, worker replay and Workbench UI.
+- Increment 8, Slice 8A — curve volatility term structures, opt-in ATM surface
+  bindings, HRCO unified curve marks and joint volatility risk
+  (**implemented on local PR branch `vol-surface-curve-vol-term-structures`**,
+  [D536](decisions.md#d536--curve-volatility-term-structures-opt-in-atm-surface-bindings-hrco-unified-curve-marks-and-joint-volatility-risk-increment-8-slice-8a),
+  migration `0488_curve_volatility_term_structures.sql`; pending review, merge
+  and deployment): promotes `trading.volatility_marks` into first-class curve
+  volatility term-structure objects with dated default shocks
+  (`market_data.curve_vol_shock_defaults`), whole-curve and `YYYY-MM`
+  monthly-bucket vegas and stresses, and explicit opt-in ATM (`k = 0`) bindings
+  to certified listed option surfaces (`market_data.curve_vol_surface_bindings`,
+  `listed_surface_atm_v1` with `SurfaceCoordinateKind.AtmForward`, single-owner
+  `curve_vol_surface_bound_target` enforcement, and zero silent fallback);
+  migrates HRCO (`HeatRateCallPortfolio`) off `trading.spread_marks` onto
+  unified curve marks while retiring `/spread-marks/*` HTTP routes; lifts
+  surface and curve-vol binding resolution and worker replay pinning
+  (`risk.job_curve_vol_bindings` / `risk.job_vol_surfaces`) into
+  `PortfolioVolatilityMarket`; and exposes Joint Risk volatility derivative
+  axes (`Vega`, `Volga`, `Vanna`, `Cross-volga`) and named `surfaceVolatility`
+  scenarios alongside presentation-only Workbench controls.
 Default booked-option valuation remains `option_implied_volatility_held_v1`;
-Increments 6–8 remain planned work. See
+Increments 6–7 and Increment 8 Slices 8B (extrinsic commercial gas storage) and
+8C (extrinsic thermal power tolling) remain planned work. See
 [D512](decisions.md#d512--volatility-surfaces-as-priced-market-objects),
 [volatility surfaces](vol-surfaces.md) and
 [automation](automation.md#close-triggered-volatility-surface-sweeps-d521).

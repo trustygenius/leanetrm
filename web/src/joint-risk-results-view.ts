@@ -1,14 +1,32 @@
 import {node,table,swingRiskSamples,type Cells} from './risk-report-elements.js';
 import {renderChart} from './chart-view.js';
-import {jointCharts,jointLabelsFor,type JointReport,type JointMetric,type JointDerivative} from './joint-risk.js';
+import {jointAxisLabel,jointCharts,jointMetricLabels,type JointReport,type JointMetric,type JointDerivative,type JointSurfaceVolatilityShift} from './joint-risk.js';
+import {publicText} from './market-view.js';
 
 export type JointViewState={metric:JointMetric;kind:'bar'|'heatmap';selected?:string;group?:string;bookPage:number};
 export const newJointView=():JointViewState=>({metric:'loss',kind:'bar',bookPage:0});
 const amount=(exact:string,display:string)=>{const value=node('span',display);value.dataset.exact=exact;if(exact!==display){const receipt=node('small','Exact: '+exact);receipt.className='risk-exact-value';value.append(receipt);}return value;};
 const formulas={delta:'central_first_difference_v1',gamma:'central_diagonal_second_difference_v1',mixedGamma:'central_mixed_second_difference_v1'};
+const MODEL_PARAM_FALLBACK:Record<string,string>={a:'Level (a)',b:'Skew (b)',c:'Curvature (c)'};
+function surfaceVolRow(shift:JointSurfaceVolatilityShift):[string,string,string,string]{
+ const t=shift.target;
+ const fallbackTarget=t.kind==='curve_vol'
+  ?(t.bucketMonth?`${t.curve} · ${t.bucketMonth}`:t.curve)
+  :(t.slice?`${t.product.code} · ${t.slice.underlyingCode}`:t.product.code);
+ const targetLabel=publicText(shift.label??fallbackTarget);
+ const scopeLabel=publicText(shift.scopeLabel??(t.kind==='curve_vol'
+  ?(t.bucketMonth?'Curve volatility bucket':'Curve volatility term structure')
+  :(t.slice?'Volatility surface slice':'Volatility surface')));
+ const unitLabel=publicText(shift.unitLabel??(shift.modelParameterLabel
+  ??(shift.parameter?(MODEL_PARAM_FALLBACK[shift.parameter]??'Model parameter')
+  :shift.convention.includes('relative')
+   ?'Relative volatility'
+   :'Annualized volatility')));
+ return [targetLabel,scopeLabel,shift.size,unitLabel];
+}
 export function renderJointResults(host:HTMLElement,joint:JointReport,state:JointViewState,redraw:()=>void,plots:HTMLElement[],volatilityDynamics?:string|null){
  const scenarios=joint.kind==='scenarios';
- const labels=jointLabelsFor(volatilityDynamics);
+ const labels=jointMetricLabels(joint,volatilityDynamics);
  const metrics:JointMetric[]=scenarios?['loss','pnl']:['delta','gamma','mixedGamma'];
  if(!metrics.includes(state.metric))state.metric=metrics[0];
  const controls=node('div');controls.className='risk-result-controls';
@@ -32,19 +50,23 @@ export function renderJointResults(host:HTMLElement,joint:JointReport,state:Join
   const selected=joint.samples.find(s=>s.id===state.selected)??joint.samples[0];state.selected=selected?.id;
   if(selected){
    const volatility=selected.volatility??[];
+   const surfaceVolatility=selected.surfaceVolatility??[];
+   const hasVol=volatility.length>0||surfaceVolatility.length>0;
    const shifts=[...selected.shifts.map(s=>[s.factor.label,s.factor.coordinate==='market_quote'?'Shared market factor':'Computed output',s.size,s.factor.unit]),
-    ...volatility.map(s=>[s.inputId,'Declared volatility input',s.size,'Annualized volatility'])];
-   detail.append(node('h3',selected.label),table(['Target','Coordinate','Signed shift',volatility.length?'Native unit':'Native price unit'],shifts));
+    ...volatility.map(s=>[s.inputId,'Declared volatility input',s.size,'Annualized volatility']),
+    ...surfaceVolatility.map(surfaceVolRow)];
+   detail.append(node('h3',selected.label),table(['Target','Coordinate','Signed shift',hasVol?'Native unit':'Native price unit'],shifts));
    const positions=node('details');positions.append(node('summary',`Trades and instruments · ${selected.positions.length}`),table(['Trade','Instrument','Book','Measure','Base','Stressed value','P&L','Loss','Currency'],selected.positions.map(p=>[p.tradeReference,p.instrumentReference,p.book,p.measureLabel,amount(p.values.base,p.values.display.base),amount(p.values.value,p.values.display.value),amount(p.values.pnl,p.values.display.pnl),amount(p.values.loss,p.values.display.loss),p.values.currency])));detail.append(positions);
    const swing=swingRiskSamples(selected.positions,[['base','Base'],['value',selected.label]]);
    if(swing)detail.append(swing);}
  }else{
   const derivatives=joint.derivatives.filter(d=>d.formula===formulas[state.metric as keyof typeof formulas]);
-  const label=(d:JointDerivative)=>d.axes.map(id=>joint.axes.find(a=>a.id===id)?.factor.label??id).join(' × ');
-  const rows=derivatives.flatMap(d=>d.totals.map(t=>[choose(d.formula+'/'+d.id,label(d)),t.book,t.measureLabel,amount(t.values.half,t.values.display.half),amount(t.values.nominal,t.values.display.nominal),amount(t.values.double,t.values.display.double),t.values.stable?'Agrees':'Does not agree',t.values.unit,`${t.values.tolerance.absolute} absolute + ${t.values.tolerance.relative} relative`] satisfies Cells));
-  host.append(table(['Axis / selected pair','Book','Measure','Half step','Nominal step','Double step','Step agreement','Native sensitivity unit','Selected tolerance'],rows));
+  const label=(d:JointDerivative)=>d.axes.map(id=>jointAxisLabel(joint.axes.find(a=>a.id===id),id)).join(' × ');
+  const greek=(d:JointDerivative)=>d.measureLabel??labels[state.metric];
+  const rows=derivatives.flatMap(d=>d.totals.map(t=>[choose(d.formula+'/'+d.id,label(d)),greek(d),t.book,t.measureLabel,amount(t.values.half,t.values.display.half),amount(t.values.nominal,t.values.display.nominal),amount(t.values.double,t.values.display.double),t.values.stable?'Agrees':'Does not agree',t.values.unit,`${t.values.tolerance.absolute} absolute + ${t.values.tolerance.relative} relative`] satisfies Cells));
+  host.append(table(['Axis / selected pair','Sensitivity','Book','Measure','Half step','Nominal step','Double step','Step agreement','Native sensitivity unit','Selected tolerance'],rows));
   const selected=derivatives.find(d=>d.formula+'/'+d.id===state.selected)??derivatives[0];state.selected=selected?selected.formula+'/'+selected.id:undefined;
-  if(selected){detail.append(node('h3',label(selected)));
+  if(selected){detail.append(node('h3',`${label(selected)} · ${greek(selected)}`));
    const positions=node('details');positions.append(node('summary',`Trades and instruments · ${selected.positions.length}`),table(['Trade','Instrument','Book','Measure','Half step','Nominal step','Double step','Step agreement','Native unit'],selected.positions.map(p=>[p.tradeReference,p.instrumentReference,p.book,p.measureLabel,amount(p.values.half,p.values.display.half),amount(p.values.nominal,p.values.display.nominal),amount(p.values.double,p.values.display.double),p.values.stable?'Agrees':'Does not agree',p.values.unit])));detail.append(positions);}
  }
  if((scenarios?joint.samples[0]?.positions.length:joint.derivatives[0]?.positions.length)===0)detail.append(node('p','This report retains book totals only. Position detail was not requested.'));

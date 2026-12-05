@@ -3432,13 +3432,13 @@ curves that have none. Remaining, each its own increment with its own checks:
      (`opening_central_greeks_with_volatility_v1`) with saved-report
      bound-surface reauthorization, and Workbench controls on Surface
      definitions, Risk and Trading P&L.
-   - **Increment 5 (implemented on PR branch `vol-surface-model-slice-vegas`,
+   - **Increment 5 (merged on `master`,
      [D528](decisions.md#d528--model-parameter-and-per-slice-volatility-surface-vegas),
-     migration `0479_vol_surface_slice_and_model_shocks.sql`; not yet merged or
-     deployed):** explicit per-slice (`SurfaceSliceKey`) parallel absolute and
-     relative volatility shocks (`vega` / `relativeVega`) and model-declared
-     parameter shocks (`a`, `b`, `c` on `smile_quadratic_log_moneyness_v1`,
-     emitting `vegaLevel` / `vegaSlope` / `vegaCurvature` with distinct
+     migration `0479_vol_surface_slice_and_model_shocks.sql`; not yet deployed):**
+     explicit per-slice (`SurfaceSliceKey`) parallel absolute and relative
+     volatility shocks (`vega` / `relativeVega`) and model-declared parameter
+     shocks (`a`, `b`, `c` on `smile_quadratic_log_moneyness_v1`, emitting
+     `vegaLevel` / `vegaSlope` / `vegaCurvature` with distinct
      `ScenarioFactorUnit` dimensions) across `ConnectedScenario`, interactive
      and queued `POST /api/portfolio/risk*`, `PortfolioJointRisk` parent
      stresses, worker replay (`risk.retain_vol_surfaces` /
@@ -3447,15 +3447,34 @@ curves that have none. Remaining, each its own increment with its own checks:
      same-scope `absolute` vs level-parameter collinearity refusal
      (`vol_surface_shock_collinear`), and `FuturesOptionInstrument` remaining
      surface-unaware.
-   - **Increments 6–8 (planned):** SVI with discrete and continuous butterfly
-     checks and same-underlying calendar checks (Increment 6); over-the-counter
-     coordinates with ATM (`k = 0`) and same-underlying time interpolation
-     (Increment 7); and first-class curve volatility term structures plus
-     explicit structured-transaction extrinsic bindings (gas exercise/swing,
-     heat-rate calls, power tolling and gas storage extrinsic `Side` pricers
-     with separate explicit correlation and mean-reversion/Samuelson inputs)
-     sharing `PricingInputs.Volatility` so structured extrinsic positions and
-     listed-option hedges reprice together under one surface shock (Increment 8).
+   - **Increment 8, Slice 8A (implemented on local PR branch
+     `vol-surface-curve-vol-term-structures`,
+     [D536](decisions.md#d536--curve-volatility-term-structures-opt-in-atm-surface-bindings-hrco-unified-curve-marks-and-joint-volatility-risk-increment-8-slice-8a),
+     migration `0488_curve_volatility_term_structures.sql`; pending review,
+     merge and deployment):** first-class curve volatility term structures with
+     dated shock defaults (`market_data.curve_vol_shock_defaults`),
+     whole-curve and exact `YYYY-MM` monthly-bucket vegas and stresses, explicit
+     opt-in curve-to-surface ATM (`k = 0`) bindings
+     (`market_data.curve_vol_surface_bindings`, `listed_surface_atm_v1`),
+     immediate HRCO migration off `trading.spread_marks` onto unified curve
+     marks with `/spread-marks/*` HTTP routes retired, lifted portfolio-wide
+     surface & curve-vol binding pinning (`PortfolioVolatilityMarket`,
+     `risk.job_curve_vol_bindings`, `risk.read_job_curve_vol_bindings`), Joint
+     Risk volatility derivative axes (`Vega`, `Volga`, `Vanna`, `Cross-volga`)
+     and named `surfaceVolatility` scenarios, and presentation-only Workbench UI.
+   - **Increments 6–7 & Increment 8 Slices 8B–8C (planned):**
+     - **Increment 6:** SVI with discrete and continuous butterfly checks and
+       same-underlying calendar checks.
+     - **Increment 7:** over-the-counter off-anchor strike interpolation and
+       same-underlying time interpolation.
+     - **Increment 8, Slice 8B — Extrinsic commercial gas storage (deferred
+       until Slice 8A review):** three explicit versioned stochastic models
+       selectable with zero silent default: `gas_storage_1f_trinomial_dp_v1`,
+       `gas_storage_2f_lsmc_v1`, and `gas_storage_rolling_intrinsic_cso_v1`.
+     - **Increment 8, Slice 8C — Extrinsic thermal power tolling (deferred
+       until Slice 8A review):** three explicit versioned stochastic models
+       selectable with zero silent default: `thermal_toll_2f_lattice_dp_v1`,
+       `thermal_toll_2f_lsmc_v1`, and `thermal_toll_1f_spark_lattice_dp_v1`.
    Parallel rate risk remains a separate increment.
 3. **Other consumers.** Saved risk run definitions, the trading P&L report's
    opening Greeks and the joint-risk editor's derivative axes keep request-level

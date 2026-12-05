@@ -7,7 +7,8 @@ import {carryReadReferences,readReferences} from './read-references.js';
 import {checkPasteDraft,setupMarkPaste} from './curve-mark-paste.js';
 import {correlationScale} from './curve-mark-charts.js';
 import {setupMarkGrid} from './curve-mark-grid.js';
-import {markDetail,setupMarkInspector} from './curve-mark-inspector.js';
+import {curveVolMetaKey,markDetail,setupMarkInspector,type CurveVolMeta} from './curve-mark-inspector.js';
+import {volShockDefaultText,type CurveVolShockDefaultState,type CurveVolSurfaceBindingState} from './vol-surface-definitions-model.js';
 import {
  addressId,currentMarkFence,isUtcInstant,keyId,keyLabel,markFence,markPath,markPolicy,requireCapture,requireHistory,requireReceipt,requireReview,
  requireSetup,requireStatus,requireValidation,restoreMarkCommand,sameInstant,sourceId,
@@ -17,11 +18,12 @@ import {
 
 export type MarkClock={
  stamp:string; unavailable:boolean; frame?:FrameSummary;
- retained?:{contextId?:string;effectiveOn:string;knownAt?:string};
+ retained?:{contextId?:string;effectiveOn:string;knownAt?:string;knownThrough?:number|null};
 };
 type Options={
  api:<T>(path:string,body:unknown)=>Promise<T>;actor:()=>string;clock:()=>MarkClock;active:()=>boolean;busy:()=>boolean;
  zone:()=>string;permission:(name:string)=>boolean;sources:()=>{source:CatalogueSource;label:string}[];changed:()=>void;
+ catalogId?:()=>string|null|undefined;
 };
 const transports=new Map<string,ReturnType<typeof actorTransport<RequestCommand>>>();
 function transport(actor:string){
@@ -139,9 +141,10 @@ export function setupCurveMarks(root:HTMLElement,o:Options){
  const draftEdits=new Map<string,{key:CellKey;value:string}>();
  const chosen=new Map<string,MarkChoice>();
  const seenChoices=new Map<string,MarkChoice>();
+ const curveVolMeta=new Map<string,CurveVolMeta>();
  const pending=new PendingCommand(writeRefused);
  let actor='',appStamp='',generation=0,draftVersion=0,historySequence=0,sendSequence=0,validationSequence=0;
- let source:CatalogueSource|undefined,context:MarkContext|undefined,setup:Setup|undefined,catalogue:Setup|undefined;
+ let source:CatalogueSource|undefined,context:MarkContext|undefined,scheduleContext:unknown,setup:Setup|undefined,catalogue:Setup|undefined;
  let setupDraft:Draft|null=null;
  let sourceOptions=new Map<string,{source:CatalogueSource;label:string}>();
  let kind:MarkKind='volatility',selection:LayoutCell|undefined,mode:MarkView['mode']='grid',frameHint:FrameSummary|undefined;
@@ -188,7 +191,7 @@ export function setupCurveMarks(root:HTMLElement,o:Options){
   if(open){
    const close=el('inspector').querySelector<HTMLButtonElement>('.mark-drawer-close')!;
    if(close.getClientRects().length)close.focus({preventScroll:true});
-   inspector.update(selection,setup?{...setup,curves:[...seenChoices.values()]}:undefined,edits(),!!selection&&mayEdit(selection));
+   inspector.update(selection,setup?{...setup,curves:[...seenChoices.values()]}:undefined,edits(),!!selection&&mayEdit(selection),curveVolMeta);
   }
  }
  function closeDrawer(){
@@ -215,7 +218,7 @@ export function setupCurveMarks(root:HTMLElement,o:Options){
   generation++;sendSequence++;reading=sending=false;
   grid.cancel();draftEdits.clear();draftVersion++;validating=reviewing=false;reviewed=undefined;reasonField.value='';
   if(reviewDialog.open)reviewDialog.close();if(guard.open)guard.close('keep');clearReview();
-  source=undefined;context=undefined;installSetup();catalogue=undefined;selection=undefined;chosen.clear();seenChoices.clear();
+  source=undefined;context=undefined;scheduleContext=undefined;installSetup();catalogue=undefined;selection=undefined;chosen.clear();seenChoices.clear();curveVolMeta.clear();
   mode='grid';query='';offset=0;searchField.value='';fromField.value='';toField.value='';historyOffset=0;frameHint=undefined;
   sourceField.value='';dateField.value='';effectiveTime.clear();
   el<HTMLDetailsElement>('clock-panel').open=true;el<HTMLDetailsElement>('selector').open=true;
@@ -364,15 +367,46 @@ export function setupCurveMarks(root:HTMLElement,o:Options){
     view.kind==='volatility'?'0.50 = 50% annualized · Enter or double-click to edit':'Enter or double-click to edit';
   }
   drawMetrics();grid.draw(displaySetup,edits(),pendingCells(),preserve);
-  inspector.update(selection,displaySetup,edits(),!!selection&&mayEdit(selection));
+  inspector.update(selection,displaySetup,edits(),!!selection&&mayEdit(selection),curveVolMeta);
  }
  function selectCell(cell:LayoutCell){
   if(!cell.key)return;
   const before=selection?.key;
   if(selection&&addressId(selection.address)===addressId(cell.address))return;
   selection=cell;drawControls();
-  inspector.update(cell,setup?{...setup,curves:[...seenChoices.values()]}:undefined,edits(),mayEdit(cell));
+  inspector.update(cell,setup?{...setup,curves:[...seenChoices.values()]}:undefined,edits(),mayEdit(cell),curveVolMeta);
   if(!before||keyId(before)!==keyId(cell.key))void history(0);
+ }
+ async function refreshCurveVolMeta(at:ReturnType<typeof fence>,readScheduleContext:unknown,readSource:CatalogueSource,asOf:string,curves:string[]){
+  curveVolMeta.clear();
+  const catalogId=o.catalogId?.();
+  if(!catalogId||!readScheduleContext||!curves.length||kind!=='volatility')return;
+  const owners=curves.map(curveCode=>({catalogId,definitionRevisionId:readSource.definitionRevisionId,curveCode}));
+  try{
+   const [bindings,defaults]=await Promise.all([
+    o.api<CurveVolSurfaceBindingState[]>('curve-vol-surface-bindings/read',{context:readScheduleContext,asOf,owners}),
+    o.api<CurveVolShockDefaultState[]>('curve-vol-shock-defaults/read',{context:readScheduleContext,asOf,owners}),
+   ]);
+   if(!current(at))return;
+   const defByKey=new Map<string,string>();
+   for(const s of defaults??[]){
+    const ow=s.owner??s.stated;
+    if(ow&&s.selected)defByKey.set(curveVolMetaKey(ow.definitionRevisionId,ow.curveCode),volShockDefaultText(s.selected.default));
+   }
+   for(const s of bindings??[]){
+    const ow=s.owner??s.stated;
+    if(!ow)continue;
+    const key=curveVolMetaKey(ow.definitionRevisionId,ow.curveCode);
+    curveVolMeta.set(key,{
+     sourceMode:s.sourceMode,
+     productName:s.selected?.productName??null,
+     productCode:s.selected?.product?.code??null,
+     defaultShock:defByKey.get(key)??null,
+    });
+   }
+  }catch{
+   // Governance summary is advisory in the mark editor; unavailable endpoints never block mark reads or edits.
+  }
  }
  async function history(from:number){
   const key=selection?.key,view=setup?.view;if(!key||!view||!context||!source)return;
@@ -392,10 +426,10 @@ export function setupCurveMarks(root:HTMLElement,o:Options){
   const retained=o.clock().retained;
   if(retained){
    if(retained.effectiveOn!==businessDate||!retained.contextId||!isUtcInstant(retained.knownAt))throw Error('Select an exact historical business date and knowledge cutoff in the app.');
-   return {context:carryReadReferences({contextId:retained.contextId,asOf,businessDate,snapshotId},retained),knownAt:retained.knownAt};
+   return {context:carryReadReferences({contextId:retained.contextId,asOf,businessDate,snapshotId},retained),knownAt:retained.knownAt,scheduleContext:retained};
   }
   const value=requireCapture(await o.api('date-schedules/context',{effectiveOn:businessDate,mode:'current'}),businessDate);
-  return {context:carryReadReferences({contextId:value.contextId,asOf,businessDate,snapshotId},value),knownAt:value.knownAt};
+  return {context:carryReadReferences({contextId:value.contextId,asOf,businessDate,snapshotId},value),knownAt:value.knownAt,scheduleContext:value};
  }
  async function getSetup(args:MarkScope,view:MarkView|null,search:string,start:number,mode:typeof modeOfRead){
   const request={...args,view,search,offset:start,limit:pageSize};
@@ -415,14 +449,14 @@ export function setupCurveMarks(root:HTMLElement,o:Options){
   let requestFence=at;
   reading=true;drawControls();
   try{
-   const {context:next,knownAt}=await capture(businessDate,asOf,snapshotId);
+   const {context:next,knownAt,scheduleContext:nextScheduleContext}=await capture(businessDate,asOf,snapshotId);
    if(!current(at))return;
    const value=await getSetup({context:next,source:option.source},null,'',0,newMode);
    if(!current(at))return;
    if(!sameInstant(value.context.knownAt,knownAt))throw Error('The source read did not match the captured knowledge cutoff.');
-   generation++;source=option.source;context=next;modeOfRead=newMode;
+   generation++;source=option.source;context=next;scheduleContext=nextScheduleContext;modeOfRead=newMode;
    requestFence=fence();
-   installSetup();selection=undefined;chosen.clear();seenChoices.clear();mode='grid';query='';offset=0;
+   installSetup();selection=undefined;chosen.clear();seenChoices.clear();curveVolMeta.clear();mode='grid';query='';offset=0;
    receipt=undefined;drawReceipt();
    searchField.value='';fromField.value='';toField.value='';setDrawer(false);
    applyCatalogue(value);drawDesk(false);
@@ -451,7 +485,10 @@ export function setupCurveMarks(root:HTMLElement,o:Options){
    const value=await getSetup(scope(),view,query,offset,modeOfRead);
    if(!current(at))return;
    if(value.ownerId!==catalogue.ownerId||!sameInstant(value.context.knownAt,catalogue.context.knownAt))throw Error('The view context changed. Read the exact source again.');
-   generation++;requestFence=fence();installSetup(value);selection=undefined;setDrawer(false);drawDesk(false);
+   generation++;requestFence=fence();installSetup(value);selection=undefined;setDrawer(false);
+   await refreshCurveVolMeta(requestFence,scheduleContext,source,context.asOf,view.curves);
+   if(!current(requestFence))return;
+   drawDesk(false);
    el<HTMLDetailsElement>('selector').open=false;message('');
   }catch(error){if(current(at))message(problem(error));}
   finally{if(current(requestFence)){reading=false;drawDesk();drawControls();}}

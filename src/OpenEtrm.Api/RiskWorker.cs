@@ -313,19 +313,24 @@ public static class RiskWorker
             var sources=markets.Select(m=>m.Data).Append(data).ToDictionary(m=>m.DefinitionRevision.RevisionId);
             historical=[..values.GroupBy(r=>r.Id("definition_revision_id")).SelectMany(g=>PortfolioRiskPreview.ReadHistoryEvidence(sources[g.Key],[..g],ct))];
         }
+        var curveVolBindingsNode=job["frame"]!["curveVolSurfaceBindings"];
+        var workerCurveVolBindings=await CurveVolSurfaceBindingStore.ReadWorkerBindings(connection,id,lease,curveVolBindingsNode,ct);
+        var hasAtmCurveBindings=workerCurveVolBindings.Values.Any(b=>b.SourceMode==OpenEtrm.MarketData.Options.CurveVolatilityTermStructures.ListedSurfaceAtmMode);
         var surfaceBound=request.PricingPolicy.FuturesOptions?.ScenarioPolicy==OpenEtrm.MarketData.Trading.FuturesOptionPricing.SurfaceBoundScenarioPolicy;
+        var allowSurfacePins=surfaceBound||hasAtmCurveBindings;
         ImmutableDictionary<(Guid DefinitionRevisionId,VolSurfaceProductRef Product),WorkerBoundVolSurface>? workerVolSurfaces=null;
-        if(surfaceBound)
+        if(allowSurfacePins)
             workerVolSurfaces=await VolSurfaceBindingStore.ReadWorkerSurfaces(connection,id,lease,job["frame"]!["volSurfaceBindings"],ct);
         var prepared=await new PortfolioRiskPreview(database).Prepare(connection,data,frame,request,ct,markets.ToImmutable(),
-            new(connected,excluded,workerVolSurfaces),historyPlan,historical,retainedReport:true);
+            new(connected,excluded,workerVolSurfaces,workerCurveVolBindings),historyPlan,historical,retainedReport:true);
         RiskJobs.RequireEconomicFrame(job["frame"]!["economicLifecycle"],prepared.Economic);
         var axes=job["frame"]!["scenarioAxes"]?.Deserialize<ImmutableArray<RetainedRiskAxis>>(RiskJobs.Json)
             ??throw new MarketDataException("risk_graph_manifest","The retained job must include its exact resolved scenario coordinates.");
         if(JsonSerializer.Serialize(axes,RiskJobs.Json)!=JsonSerializer.Serialize(CurveRiskAxes.Retained(prepared),RiskJobs.Json))
             throw new MarketDataException("risk_graph_manifest","The requested scenario coordinates differ from their admitted graph targets.");
         RiskJobs.RequireOptionCalibrations(job["frame"]!["optionCalibrations"],prepared.Portfolio.OptionCalibrations);
-        RiskJobs.RequireVolSurfaceBindings(surfaceBound,job["frame"]!["volSurfaceBindings"],prepared.Portfolio.VolSurfaceBindings);
+        RiskJobs.RequireVolSurfaceBindings(allowSurfacePins,job["frame"]!["volSurfaceBindings"],prepared.Portfolio.VolSurfaceBindings);
+        RiskJobs.RequireCurveVolSurfaceBindings(curveVolBindingsNode,prepared.Portfolio.CurveVolSurfaceBindings);
         if(requiresHistory)
         {
             await using var authority=ScheduleStore.Command(connection,"SELECT risk.check_history($1,$2)",id,lease);

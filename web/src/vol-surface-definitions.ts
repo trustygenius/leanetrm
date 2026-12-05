@@ -4,6 +4,13 @@ import {emptyGridLayout,renderDataGrid} from './data-grid.js';
 import {displayInstant,distinctChoices,friendly,publicText,referenceName} from './market-view.js';
 import {zonedField} from './user-time.js';
 import {
+ type CurveVolCurveMeta,
+ type CurveVolOwner,
+ type CurveVolShockDefaultRevision,
+ type CurveVolShockDefaultState,
+ type CurveVolSourceMode,
+ type CurveVolSurfaceBindingRevision,
+ type CurveVolSurfaceBindingState,
  type VolSurfaceBindingRevision,
  type VolSurfaceBindingState,
  type VolSurfaceDefinitionSelection,
@@ -14,6 +21,10 @@ import {
  type VolSurfaceShockDefaultState,
  type VolSurfaceShockOwner,
  type VolTransportWingRule,
+ curveVolOwnerKey,
+ curveVolShockDefaultRows,
+ curveVolSourceModeLabel,
+ curveVolSurfaceBindingRows,
  parseSurfaceDefinitionValue,
  solverPolicyLabel,
  surfaceDefinitionKey,
@@ -26,8 +37,16 @@ import {
  volSurfaceDefinitionRows,
  volSurfaceProductKey,
 } from './vol-surface-definitions-model.js';
+import {setupCurveVolGovernance} from './curve-vol-governance.js';
 
 export {
+ type CurveVolCurveMeta,
+ type CurveVolOwner,
+ type CurveVolShockDefaultRevision,
+ type CurveVolShockDefaultState,
+ type CurveVolSourceMode,
+ type CurveVolSurfaceBindingRevision,
+ type CurveVolSurfaceBindingState,
  type VolSurfaceBindingRevision,
  type VolSurfaceBindingState,
  type VolSurfaceDefinitionSelection,
@@ -38,6 +57,10 @@ export {
  type VolSurfaceShockDefaultState,
  type VolSurfaceShockOwner,
  type VolTransportWingRule,
+ curveVolOwnerKey,
+ curveVolShockDefaultRows,
+ curveVolSourceModeLabel,
+ curveVolSurfaceBindingRows,
  parseSurfaceDefinitionValue,
  solverPolicyLabel,
  surfaceDefinitionKey,
@@ -242,8 +265,9 @@ export function setupVolSurfaceDefinitionEditor(o:{
  bindingFromStart.onchange=()=>{bindingEffectiveRow.hidden=bindingFromStart.checked;};
  bindingDetail.append(bindingTitle,bindingStatus,bindingHistoryHost,bindingMore,bindingForm);
  bindingsSection.append(bindingsHeading,bindingsIntro,bindingsListHost,bindingsEmpty,bindingsTruncated,bindingDetail);
+ const curveVolGovernance=setupCurveVolGovernance(o);
 
- element.append(heading,intro,toolbar,listHost,emptyNote,detail,bindingsSection);
+ element.append(heading,intro,toolbar,listHost,emptyNote,detail,bindingsSection,curveVolGovernance.element);
 
  let library:LibraryResponse={catalogId:'',definitions:[],canEdit:false,canPublish:false};
  let products:ProductRow[]=[];
@@ -751,6 +775,8 @@ export function setupVolSurfaceDefinitionEditor(o:{
     if(seq!==loadSeq)return;
    }else{++bindingSeq;openedBindingProduct=undefined;openedBindingHistory=undefined;bindingDetail.hidden=true;}
   }else{++bindingSeq;openedBindingProduct=undefined;openedBindingHistory=undefined;bindingDetail.hidden=true;}
+  await curveVolGovernance.load(nextLibrary.catalogId);
+  if(seq!==loadSeq)return;
   sync();
  }
 
@@ -785,6 +811,7 @@ export function setupVolSurfaceDefinitionEditor(o:{
   bindingEffective.disabled=busy;
   bindingReason.disabled=busy;
   bindingRecordBtn.disabled=busy;
+  curveVolGovernance.sync();
  }
 
  function renderDetailControls(editable:boolean,codeLocked:boolean,productLocked:boolean){
@@ -803,6 +830,7 @@ export function setupVolSurfaceDefinitionEditor(o:{
   if(openedBindingProduct&&openedBindingHistory){
    renderBindingHistory(openedBindingProduct,openedBindingHistory);
   }
+  curveVolGovernance.refresh();
  }
 
  function reset(){
@@ -817,8 +845,9 @@ export function setupVolSurfaceDefinitionEditor(o:{
   shockBasis.value='';shockAmount.value='';syncShockBasisCopy('',shockAmount,shockHelp,'Explicit shock: ');
   bindingEffective.value='';bindingReason.value='';bindingFromStart.checked=false;bindingEffectiveRow.hidden=false;bindingForm.hidden=true;
   listHost.replaceChildren();detail.hidden=true;emptyNote.hidden=true;
-  bindingsListHost.replaceChildren();bindingDetail.hidden=true;bindingsEmpty.hidden=true;bindingsTruncated.hidden=true;clearMessages();
+  bindingsListHost.replaceChildren();bindingDetail.hidden=true;bindingsEmpty.hidden=true;bindingsTruncated.hidden=true;
+  curveVolGovernance.reset();clearMessages();
  }
 
- return {element,load,reset,sync,refresh,read:()=>loaded,contextChanged:()=>{++loadSeq;loaded=false;pendingSave=undefined;pendingPublish=undefined;pendingShock=undefined;pendingBinding=undefined;}};
+ return {element,load,reset,sync,refresh,read:()=>loaded,contextChanged:()=>{++loadSeq;loaded=false;pendingSave=undefined;pendingPublish=undefined;pendingShock=undefined;pendingBinding=undefined;curveVolGovernance.contextChanged();}};
 }

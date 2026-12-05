@@ -1,5 +1,95 @@
 # Local verification and continuous integration
 
+## Curve volatility term structures, opt-in ATM surface bindings and joint volatility risk (D536)
+
+Verified on 5 December 2026 on PR branch `vol-surface-curve-vol-term-structures`
+(originally verified over `928a899` as `0486` / `D534`, then rebased cleanly onto
+`master` `4314b4b` and renumbered to migration
+`0488_curve_volatility_term_structures.sql` and decision
+[D536](decisions.md#d536--curve-volatility-term-structures-opt-in-atm-surface-bindings-hrco-unified-curve-marks-and-joint-volatility-risk-increment-8-slice-8a),
+with PG19 `0488` SQL checks, Release C# builds & `--curve-vol-term-structures`
+checks, web build & targeted unit tests, `test_migration_identity.py`
+(`0001..0488`), `test_check_all.py`, `check_standalone.py`, and `ruff`/`ty`
+re-verified after rebase; pending review, merge and deployment), in a Linux
+x86-64 virtual machine with 2 vCPUs, .NET SDK `10.0.402`, Node.js `22`, Python
+`3.12`, stock PostgreSQL `19.0`, and headless Google Chrome
+(`/usr/bin/google-chrome`). All database, API, worker, and browser checks ran
+against isolated disposable PostgreSQL clusters and synthetic fixtures after all
+adversarial-review fixes were applied.
+
+| Check | Result |
+| --- | --- |
+| Debug & Release builds (`dotnet build --no-restore` Debug and `-c Release` for `src/OpenEtrm.Api`, `src/OpenEtrm.Worker`, `tools/OpenEtrm.Seed`, `tests/OpenEtrm.MarketData.Checks`, `tests/OpenEtrm.Api.Checks`) | Passed, 0 warnings, 0 errors |
+| Release managed market-data checks (`OpenEtrm.MarketData.Checks -c Release --curve-vol-term-structures`, `--vol-surface-model-slice-vegas`, `--vol-surface-sticky-moneyness`, `--vol-surface-shocks`, `--vol-surface-valuation`, `--vol-surface-definitions`, `--gas-composition-pricing`, `--gas-charges`) | **All 8 suites passed (exit 0)**: `6/6` curve-vol term structure suites (monthly-bucket isolation, exact bucket-to-whole vega sum & Kirk oracle parity, ATM `k = 0` listed-surface net portfolio vega & zero `b`/`c` sensitivity, mixed-book `sticky_moneyness_model_v1` scoping & unbound listed-option refusal, gas exercise rights consuming curve-vol and ATM bindings through `PricingInputs.Volatility`, joint finite-difference Vanna/Volga convergence on curve-vol buckets & listed surfaces, `Scenario.Id` continuity, and `ModelParameterVolatilitySensitivityInput` double-step bound checks); plus all 7 regression suites (`8/8` model-slice vegas, `8/8` sticky-moneyness, `8/8` shocks, `7/7` valuation, definitions, gas composition & gas charges) |
+| Release managed API checks (`OpenEtrm.Api.Checks -c Release --curve-vol-term-structures`, `--vol-surface-model-slice-vegas`, `--vol-surface-sticky-moneyness`, `--vol-surface-shocks`, `--vol-surface-bindings`, `--vol-surface-definitions`) | **All 6 suites passed (exit 0)**: `5/5` curve-vol API suites (error mappings, pre-0488 wire byte identity & round-trip, `curve_vol` bucket-to-whole vega equality & `VolatilityShockResolver` refusals including `curve_vol_surface_bound_target` and mixed held-IV `vol_surface_shock_policy`, Joint Vanna/Volga/Cross-volga & `surfaceVolatility` scenarios with disjointness & positivity guards, `RiskJobs.RequireCurveVolSurfaceBindings` / `RequireVolSurfaceBindings` replay pinning, and required governance `Context` deserialization guards); plus all 5 vol-surface regression suites |
+| Native PostgreSQL 19 migration & SQL suite (`python3 tools/check_curve_vol_term_structures.py --pg-bin /usr/lib/postgresql/19/bin`) | **33/33 passed (exit 0)**: clean apply over `0001..0487` with exact SHA-256/owner/ACL/config upgrade guards on `risk.axis_commands_pre_economic_lifecycle(jsonb)`, `risk.retain_vol_surfaces()` and `risk.read_job_vol_surfaces(uuid, uuid)`; RLS/REVOKE isolation and `ReadMarketData`/`SealMarketDefinitions` authority without `ReadTrades` (non-sealer, agent & worker denied); D238 replay/conflict/status and D375 cutoff/effective-time/pagination for `curve_vol_shock_defaults` and `curve_vol_surface_bindings`; head-only idempotency refusing backdated/stale superseded revisions (`*_time` / `*_stale`); immutability against `UPDATE`/`DELETE`; direct `curve_vol` whole-curve & monthly-bucket admission and refusals; ATM-bound curve pinning in `risk.job_curve_vol_bindings` + `risk.job_vol_surfaces` with zero held listed options; `curve_vol_surface_bound_target` enforcement even when `curveVolSurfaceBindings` is omitted; case-insensitive UUID duplicate listed-surface shock refusal; mixed held-IV `vol_surface_shock_policy` guard; Joint Vanna/Volga & `surfaceVolatility` admission; post-submit unbinding worker-replay immutability & lease fencing |
+| Native PostgreSQL 19 SQL regressions (`check_vol_surface_model_slice_vegas.py`, `check_vol_surface_bindings.py`, `check_curve_marks.py`, `check_heat_rate_call_storage.py`, `check_reference_schema.py --market --security` on PG19) | **All 5 suites passed (exit 0)**, including **173/173** combined-schema checks |
+| Live HTTP + risk-worker structured power & HRCO suite (`python3 tools/run_preview.py --pg-bin /usr/lib/postgresql/19/bin --dotnet "$HOME/.dotnet/dotnet" --no-build --structured-power-check`) | **Passed (exit 0)**: full `0001..0488` migration & upgrade-guard matrix, unified HRCO curve marks (`volatility-marks/record`, `correlation-marks/record`, `curve-marks/read`), retired `/spread-marks/record` & `/spread-marks/read` (`400 request_token` POST / `404` GET), HRCO `curveVolTargets`, monthly-bucket vega equality, HRCO Joint Vanna, **queued unbound direct-mark HRCO async risk worker replay matching interactive results bit-for-bit**, cross-book unit reuse, REC, gas storage, and physical directory checks; disposable database removed |
+| Live Release HTTP + Release `--risk-worker once` Slice 8A suite (unmodified `tools/check_curve_vol_term_structures_api.py` over disposable PG19 `0001..0488` + synthetic `exchange` fixture using Release `OpenEtrm.Api.dll` and Release `--risk-worker once`) | **Passed (exit 0)**: single Release `vol_surface_fit_v1` of `nymex_on_default` v1; all 11/11 checks of `check_curve_vol_term_structures_api.py` covering `/api/curve-vol-shock-defaults/*` and `/api/curve-vol-surface-bindings/*` (`ReadMarketData` without `ReadTrades`, `SealMarketDefinitions` 403/200, D238 replay/409/status/history, human `productName` on `/setup` & `/read`, explicit unbinding back to `direct_curve_marks_v1`), Risk catalog `volatilityBumpConventions` / `volatilityStressConventions`, interactive Joint Vanna/Volga/Vega (`CalibrationTreePrices == 0`), interactive Joint Named Scenarios with `surfaceVolatility` (echoed wire fields + human `label`/`scopeLabel`/`unitLabel`), and queued Release worker Joint Vanna/Volga replay matching interactive results bit-for-bit; disposable database removed |
+| Frontend build, full Node unit tests & headless Google Chrome browser checks (`npm --prefix web run build`, `CHROME_BIN=/usr/bin/google-chrome node --test web/tests/risk-results-view-browser.test.mjs web/tests/vol-surface-definitions.test.mjs web/tests/curve-mark-workspace-browser.test.mjs`, `npm --prefix web test`) | Build passed (0 errors); **29/29** real headless Chrome browser tests passed (0 failed, 0 skipped); **1,916/1,916** full Node unit tests passed (0 failed) |
+| Python lint, type check, migration identity, gate wiring & standalone boundary (`uv run --locked ruff check`, `ruff format --check`, `ty check --output-format concise` on new/changed Python files; `python3 -m unittest tests/test_migration_identity.py tests/test_check_all.py`; `python3 tools/check_standalone.py`) | **0 ruff / 0 ty diagnostics** across `tools/check_curve_vol_term_structures.py`, `tools/check_curve_vol_term_structures_api.py`, and all modified lines in `tools/check_heat_rate_call_http.py`, `tools/check_structured_power.py`, `tools/check_vol_surface_valuation_api.py`, `tools/check_all.py`, `tools/run_preview.py`, and `tests/test_check_all.py`; **69/69** migration-identity (`0001..0488`) and gate-wiring tests passed; standalone boundary passed (13 managed projects, zero new dependencies) |
+
+An independent adversarial review inspected `0488_curve_volatility_term_structures.sql`,
+C# domain/API/worker code, Python checks, and TypeScript UI code, identifying
+15 findings (1 Critical, 3 High, 6 Medium, 5 Low). Every finding was resolved
+and regression-tested above:
+
+- **Worker replay unbound direct-mark & economic forwarding (Critical #1):**
+  Changed `RiskWorker.cs` to call `CurveVolSurfaceBindingStore.ReadWorkerBindings`
+  unconditionally so unbound HRCO / Gas Exercise / Gas Swing queued jobs never
+  fall back to `openetrm_runtime`-only `security.read_curve_vol_surface_bindings`
+  (`42501`), forwarded worker volatility pins through `PortfolioRiskPreview.Economic.cs`
+  with nullable opening `RetainedRun.Graphs`, and added live queued worker
+  replay regression coverage for unbound HRCO books in
+  `tools/check_heat_rate_call_http.py`.
+- **SQL idempotency, omitted-binding guard & UUID dedup (High #2–#3, Medium #8):**
+  Restricted same-fact no-op checks in `market_data.append_curve_vol_shock_default`
+  and `security.record_curve_vol_surface_binding` strictly to the `head` revision
+  (matching `0466`); extended `risk.retain_vol_surfaces()` and
+  `risk.read_job_vol_surfaces()` to check active catalog ATM bindings even when
+  `frame.curveVolSurfaceBindings` omits a curve; and restored case-insensitive
+  `::uuid` casting on listed-surface product UUIDs in duplicate-shock checks.
+- **API & domain hardening (High #4, Medium #5–#7, Low #12–#15):**
+  Fixed the expected absolute bump convention assertion in
+  `tools/check_curve_vol_term_structures_api.py`; removed the American
+  `NumericalPolicy` fallback for European ATM-bound products in
+  `PortfolioVolatilityMarket` and forwarded `optionPolicy` in
+  `PortfolioValuation.Unvalued`; filtered held-option surface targets out of
+  `VolSurfaceTargets` under `option_implied_volatility_held_v1` using a shared
+  `HeldOptionProducts` helper; forwarded `ShiftedVolatilityBuckets` in
+  `PreparedLifecycleProjection.ProjectionMarket` and made both slice and bucket
+  shift sets `abstract` on `PreparedValuationEnvironment`; tightened
+  `ModelParameterVolatilitySensitivityInput.Valid` to `2 * Size < MaxBumpSize`;
+  added `[JsonRequired]` and explicit null guards on governance `Context` DTOs;
+  removed retired `HeatRateCallStore.RecordMarks` / `ReadMarks` dead methods;
+  and documented ATM `k = 0` wing-rule scoping explicitly.
+- **Presentation & browser fixes (Medium #9–#10, Low #11):**
+  Updated the Curve Marks workspace (`curve-mark-view.ts` /
+  `curve-mark-inspector.ts`) to query `/read` with the opened view's exact
+  captured `ScheduleContext`, `asOf`, and `source.definitionRevisionId`, keyed
+  by `(definitionRevisionId, curveCode)` with backend-enriched human
+  `productName`; emitted human `label`/`scopeLabel`/`unitLabel` fields on
+  `JointSampleReport.SurfaceVolatility` and rendered them via `publicText(...)`;
+  polished `curve-vol-governance.ts` form clearing (`zonedField.clear()`), human
+  curve names, and rule labels; and guarded optional `j.axes` in
+  `jointMetricLabels`.
+
+Remaining limits noted explicitly:
+- Live HTTP + worker verification of `tools/check_curve_vol_term_structures_api.py`
+  ran against Release `OpenEtrm.Api.dll` and Release `--risk-worker once` with
+  a single `nymex_on_default` v1 fit because full 131-series American CRR
+  `vol_surface_fit_v1` in Debug mode exceeds `run_preview.py`'s 300 s timeout
+  on this 2-vCPU VM (same environment limit noted under D528).
+- Full `python3 -m unittest discover -s tests -p 'test_*.py'` (299/299) passed
+  before the final adversarial polish edits; `test_migration_identity.py` and
+  `test_check_all.py` (69/69) plus `check_standalone.py` were re-verified after
+  the final edits.
+- Default booked-option valuation remains `option_implied_volatility_held_v1`,
+  and outright curves default explicitly to `direct_curve_marks_v1`. Increments
+  6–7 (SVI/arbitrage checks and OTC strike/time interpolation) and Increment 8
+  Slices 8B (extrinsic commercial gas storage) and 8C (extrinsic thermal power
+  tolling) remain planned work.
+
 ## Persisted trade-capture STP intake, external account mappings and reviewed atomic native futures booking (D529, local)
 
 Verified on 4 December 2026 on branch `exchange-stp-intake` (originally

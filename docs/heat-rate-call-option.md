@@ -128,8 +128,16 @@ selected knowledge context, to the runtime and the read-only risk worker.
 | `POST /heat-rate-calls/book` | `BookTrade` | Resolves the clock, hours block, calendars, payment rule and both curves under the selected working snapshot, expands the exercises and calls the native booking. A replayed command returns its first outcome. |
 | `POST /heat-rate-calls/status` | `ReadTrades` | The outcome of a booking command. |
 | `POST /heat-rate-calls/get` | `ReadTrades` | One booked option as the blotter lists it, with its exercises; valued, or with the reason it is not. |
-| `POST /spread-marks/record` | `ImportObservations` | Records marks effective at the selected working snapshot's instant. |
-| `POST /spread-marks/read` | `ReadTrades` | The marks in force under the selected trading context. An account that may record marks but not read trades cannot read them back; see Remaining work. |
+| `POST /volatility-marks/record` | `ImportObservations` | Records unified monthly volatility marks (`trading.volatility_marks`) effective at the selected working snapshot's instant for both physical gas and heat-rate-call conventions (D536). |
+| `POST /correlation-marks/record` | `ImportObservations` | Records unified monthly cross-commodity correlation marks (`trading.correlation_marks`) effective at the selected working snapshot's instant for both physical gas and heat-rate-call conventions (D536). |
+| `POST /curve-marks/read` | `ReadMarketData` / `ReadTrades` | Reads unified monthly volatility and correlation marks in force under the selected context (also authored via **Markets → Volatility & correlation**). |
+
+> **Retired HTTP routes (D536, branch `vol-surface-curve-vol-term-structures`):**
+> `POST /spread-marks/record` and `POST /spread-marks/read` are no longer mapped.
+> Historical PostgreSQL storage (`trading.spread_marks`, migration
+> `0368_spread_option_marks.sql`) remains immutable and untouched; active HRCO
+> valuation and risk read unified `trading.volatility_marks` (or an opted-in
+> certified listed option surface at ATM `k = 0`) and `trading.correlation_marks`.
 
 Booking and marking refuse a historical view. A booked option is an ordinary
 position: it is in position facts, the single-position read, the risk trade
@@ -138,10 +146,11 @@ directory, portfolio valuation and the blotter, under instrument type
 deduplicates loaded strips by `instrument_id`, validates them with
 `InstrumentIdentityMap.Retain`, and evaluates each shared unit strip once per
 affected scenario across trades and books in both portfolio risk and the blotter.
-On the blotter, a strip without marks for every delivery month, or
-with an elapsed exercise day or a forward at or below zero, is isolated and listed
-with that reason and no value without withholding other strips. A
-portfolio valuation or risk run that includes such an option refuses instead.
+On the blotter, a strip without marks for every delivery month, with an
+unavailable opt-in ATM surface binding/slice, or with an elapsed exercise day or
+a forward at or below zero, is isolated and listed with that reason and no value
+without withholding other strips. A portfolio valuation or risk run that includes
+such an option refuses instead.
 
 ### Entry ticket
 
@@ -173,29 +182,27 @@ correlation, under `spread_marks_log_return_held_v1`. They are a pricing binding
 they change `PricingBindingIdentity` and never the economic identity. A strip
 without marks is unpriced; a missing, extra or duplicated bucket refuses. No
 volatility or correlation is inferred from a price history, a listed option
-surface or another product.
+surface or another product without an explicit binding.
 
-Migration `0368_spread_option_marks.sql` stores the marks as market data shared
-by every option on a curve pair: `trading.spread_marks` holds one revision chain
-per market definition, long curve, short curve and delivery month.
-`security.record_spread_marks` requires the observation-import authority that
-trader price marks use, the selected convention, two outright curves of
-different commodities in one currency, a volatility from 0 to 10 and a
-correlation from -1 to 1. A new value requires the expected head revision and
-an effective instant at or after the head's. From migration 0372, submitting
-the same values at the same effective instant under a new request returns the
-original mark revision, even after a correction.
-Each month in the request follows this rule independently. A retried request
-returns its first outcome. `security.read_spread_marks` returns, for the months
-asked, the latest revision known and effective under the selected knowledge
-context, and omits a month that has none. Valuation reads them this way; both
-volatility inputs take their identity from the stored mark revision, so every
-option on the pair and month shares them.
+Under [D536](decisions.md#d536--curve-volatility-term-structures-opt-in-atm-surface-bindings-hrco-unified-curve-marks-and-joint-volatility-risk-increment-8-slice-8a)
+(branch `vol-surface-curve-vol-term-structures`), `HeatRateCallPortfolio`
+resolves monthly power and fuel volatilities through the shared
+`PortfolioVolatilityMarket` layer: each curve reads unified
+`trading.volatility_marks` (`CurveMarkStore`, `direct_curve_marks_v1`) by default
+or an explicitly bound certified listed option surface at ATM forward (`k = 0`,
+`listed_surface_atm_v1`) when opted in under
+`market_data.curve_vol_surface_bindings`, and reads cross-commodity
+correlation from unified `trading.correlation_marks`. Historical migration
+`0368_spread_option_marks.sql` (`trading.spread_marks`) remains immutable in
+storage, while its former HTTP routes `/spread-marks/record` and
+`/spread-marks/read` are retired.
 
-The two volatilities are declared as ordinary `VolatilityInput`s, so existing
-volatility shifts and sensitivity axes reach them by input identity. Correlation
-is read from the binding and is held through every scenario. There is no
-correlation shock.
+The two volatilities are declared as ordinary `VolatilityInput`s tagged with
+their `CurveVolatilityTermStructures.TargetId` (or bound listed surface revision)
+and exact `YYYY-MM` `BucketMonth`, so whole-curve, monthly-bucket, listed-surface
+(when ATM-bound), and Joint Risk Vanna/Volga/Cross-volga shocks reach them
+through the shared scenario layer. Correlation is read from the binding and is
+held through every scenario. There is no correlation shock.
 
 ## Valuation
 

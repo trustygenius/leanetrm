@@ -235,3 +235,34 @@ test('per-slice parallel vegas form a term-structure vega ladder while model-par
  assert.deepEqual(paged.volatilityCharts[0].spec.series[0].points.map(p=>p.x),['vol:on:s2:abs']);
  assert.deepEqual(paged.volatilityCharts[1].spec.series[0].points.map(p=>p.x),['vol:on:param:b']);
 });
+
+test('curve volatility whole-curve and monthly-bucket vegas render readable labels and valuationReason maps all ATM surface unavailability codes',async()=>{
+ const {volFactorScopeLabel}=await import('../dist/risk-report.js');
+ const {valuationReason}=await import('../dist/valuation-status.js');
+ const vegaVal=(v)=>({base:'500',up:'512',down:'488',upPnl:'12',downPnl:'-12',vega:v,display:{base:'500',up:'512',down:'488',upPnl:'12',downPnl:'-12',vega:v},currency:'USD',currencyReference:{revision:'r1',code:'usd'},vegaUnit:'USD / vol pt'});
+ const mkCurve=(id,bucketMonth,bucketLabel,v)=>({
+  id,kind:'curve_vol',label:'Local Power (local_power) — curve volatility',
+  target:{definitionRevisionId:'d1',kind:'curve_vol',curve:'local_power',...(bucketMonth?{bucketMonth}:{})},
+  surfaceRevisionId:'cv1',curveCode:'local_power',curveName:'Local Power',
+  bucketMonth:bucketMonth??null,bucketLabel:bucketLabel??null,
+  basis:'absolute',measure:'vega',measureLabel:'Vega',bump:'0.01',bumpConvention:'vol_surface_parallel_absolute_v1',
+  totals:[{bookId:'A',book:'Power book',measure:'pv',measureLabel:'Present value',values:vegaVal(v)}],positions:[],
+ });
+ const whole=mkCurve('cv:pwr:all',null,null,'25');
+ const feb=mkCurve('cv:pwr:2026-02','2026-02','Feb 2026','15');
+ const mar=mkCurve('cv:pwr:2026-03','2026-03','Mar 2026','10');
+ assert.equal(volFactorScopeLabel(whole),'Whole curve');
+ assert.equal(volFactorScopeLabel(feb),'Feb 2026');
+ const presented=reportPresentation(run([report([],{volatilityFactors:[whole,feb,mar]})]),'delta');
+ assert.equal(presented.volatilityCharts.length,1);
+ assert.deepEqual(presented.volatilityCharts[0].spec.series[0].points.map(p=>p.label),[
+  'Local Power (local_power) — curve volatility · ±0.01 (±1.00 vol pts)',
+  'Feb 2026 · Local Power · ±0.01 (±1.00 vol pts)',
+  'Mar 2026 · Local Power · ±0.01 (±1.00 vol pts)',
+ ]);
+ for(const reason of ['vol_surface_binding_missing','vol_surface_missing','vol_surface_slice_missing','vol_surface_slice_ambiguous','vol_surface_atm_unfitted','vol_surface_atm_nonpositive','vol_surface_stale']){
+  const text=valuationReason(reason,'heat_rate_call');
+  assert.ok(text.length>10&&!text.includes('_'),`plain human text for ${reason}: ${text}`);
+  assert.ok(valuationReason(reason,'physical_gas').length>10);
+ }
+});

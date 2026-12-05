@@ -6,9 +6,14 @@ This editor publishes explicit monthly volatility and correlation inputs; it doe
 not estimate them from history or fit a pricing covariance model. Separate
 implemented consumers provide [listed-option smile fits](vol-surfaces.md),
 [historical sample covariance/correlation](parametric-risk.md) and
-[PCA diagnostics](pca-hybrid-risk.md). Heat-rate-call spread marks have their own
-contract. Those capabilities must not be presented as automatic calibration or
-positive-semidefinite repair of this editor's marks.
+[PCA diagnostics](pca-hybrid-risk.md). Under
+[D536](decisions.md#d536--curve-volatility-term-structures-opt-in-atm-surface-bindings-hrco-unified-curve-marks-and-joint-volatility-risk-increment-8-slice-8a)
+(branch `vol-surface-curve-vol-term-structures`), both physical gas rights/swing
+and [heat-rate call options](heat-rate-call-option.md) consume these unified
+monthly curve marks (unless an outright curve explicitly opts into an ATM
+`k = 0` listed option surface binding under **Reference Data → Curves → Surface
+definitions**). Those capabilities must not be presented as automatic
+calibration or positive-semidefinite repair of this editor's marks.
 
 **Markets → Volatility & correlation** reads and publishes monthly market marks under
 `curve_marks_log_return_held_v1`. Choose the exact definition and reference
@@ -34,7 +39,9 @@ pair of distinct curves under one exact source and a common quote currency.
 
 The upper triangle holds editable marks and the lower triangle mirrors them.
 The diagonal says **Same curve; no mark**. The inspector shows the selected
-curve or pair, its term structure and its revision history. On narrow screens
+curve or pair, its active volatility source (`Direct curve marks` or opt-in
+`Listed option surface (ATM forward)`), its active default volatility shock, its
+term structure and its revision history. On narrow screens
 the inspector opens as a drawer and the grid scrolls within the page. Published
 term lines are solid. Validated draft lines are dashed. Missing months remain
 gaps. The correlation heatmap uses a fixed −1 to +1 scale. Tooltips preserve

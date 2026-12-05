@@ -120,19 +120,26 @@ joint derivatives admit explicit `volatilityDynamics` (`sticky_strike_v1` or
 `sticky_moneyness_model_v1`), emitting dynamics-named `deltaMeasure`,
 `gammaMeasure` and `mixedGammaMeasure` (`sticky_strike_mixed_gamma` versus
 `sticky_moneyness_mixed_gamma`) whenever options are valued under
-`vol_surface_bound_v1`. On PR branch `vol-surface-model-slice-vegas`
-([D528](decisions.md#d528--model-parameter-and-per-slice-volatility-surface-vegas),
-Increment 5; not yet deployed), parent `volatilityStress` layers on joint runs
-also admit optional per-slice targets (`target.slice`) and model-parameter
-shifts (`model_parameter_volatility_parent_additive_v1`). See
-[volatility scope](vol-surfaces.md).
+`vol_surface_bound_v1`. Under
+[D528](decisions.md#d528--model-parameter-and-per-slice-volatility-surface-vegas)
+(merged on `master`), joint parent `volatilityStress` layers also admit per-slice
+parallel and model-parameter (`a`, `b`, `c`) shifts. Under
+[D536](decisions.md#d536--curve-volatility-term-structures-opt-in-atm-surface-bindings-hrco-unified-curve-marks-and-joint-volatility-risk-increment-8-slice-8a)
+(local branch `vol-surface-curve-vol-term-structures`), joint named scenarios
+additionally accept structured `surfaceVolatility` shifts (`VolSurfaceShift`
+over bound listed surfaces, expiry slices, model parameters, whole curve
+volatility term structures, or `YYYY-MM` monthly buckets), and joint
+derivatives accept `volatilityBump` axes alongside or instead of price `bump`
+axes—producing exact central half/nominal/double `Vega` / `Relative vega` /
+model-parameter vegas, `Volga` / `Relative volga`, `Vanna` (Price × Volatility),
+and `Cross-volga` (Volatility × Volatility) with native sensitivity units and
+full worker replay parity (including pure-volatility runs with zero curve bumps).
+See [volatility scope](vol-surfaces.md).
 
-The HTTP joint-derivative contract remains price-axis-only (parallel, per-slice
-and model-parameter portfolio vegas run through `volatilityBumps` on ordinary
-sensitivity requests under D518 and D528). Derivative requests supply selected
-positive bump axes,
-explicit delta/gamma tolerances and selected mixed pairs with their tolerances.
-No default magnitudes, pairs, tolerances or probability model are introduced.
+Derivative requests supply selected positive price (`bump`) and/or volatility
+(`volatilityBump`) axes, explicit first-order/second-order tolerances and
+selected mixed pairs with their tolerances. No default magnitudes, pairs,
+tolerances or probability model are introduced.
 
 The HTTP bounds are 32 named scenarios, 16 combined price/volatility shifts per
 scenario, 16 selected axes

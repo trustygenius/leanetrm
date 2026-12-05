@@ -1,4 +1,5 @@
 """Heat-rate call option over HTTP: managed booking, shared spread marks and the valued position."""
+from collections.abc import Callable
 from copy import deepcopy
 import json
 from uuid import uuid4
@@ -7,7 +8,7 @@ from preview_client import initial_frame
 from preview_fixture import trade_booking
 
 
-def run_checks(client, query, manifest):
+def run_checks(client, query, manifest, *, run_worker: Callable[[], object] | None = None):
     client.call('market/current', {})
     client.call('profile', {'profile': 'trader'})
     frame = initial_frame(client.call('workspace'), '2020-12-15')['id']
@@ -74,30 +75,109 @@ def run_checks(client, query, manifest):
     assert position['presentValue'] is None and position['unavailableReason'] == 'heat_rate_call_marks', position
     print('PASS heat-rate call HTTP: the managed schedule books once, replays its outcome and lists an unmarked option as unpriced', flush=True)
 
-    mark = lambda expected, power, fuel, rho: dict(month='2021-02', expectedRevision=expected, longVolatility=power, shortVolatility=fuel, correlation=rho)
-    marks = dict(context=context, operationId=str(uuid4()), definitionRevisionId=manifest['revisionId'], longCurve='local_power', shortCurve='local_gas',
-        reason='Synthetic desk marks', marks=[mark(0, '0.6', '0.45', '0.8')])
-    client.call('spread-marks/record', marks, expected=403, timeout=60)
-    client.call('profile', {'profile': 'editor'})
-    invalid = deepcopy(marks); invalid['marks'][0]['correlation'] = '1.5'
-    client.call('spread-marks/record', invalid, expected=422, timeout=60)
-    recorded = client.call('spread-marks/record', marks, timeout=60)
-    assert [(m['month'], m['revision'], m['changed']) for m in recorded['marks']] == [('2021-02', 1, True)], recorded
-    assert client.call('spread-marks/record', marks, timeout=60) == recorded
-    stale = dict(marks, operationId=str(uuid4()), marks=[mark(0, '0.9', '0.45', '0.8')])
-    client.call('spread-marks/record', stale, expected=409, timeout=60)
-    client.call('profile', {'profile': 'trader'})
-    read = client.call('spread-marks/read', dict(context=context, definitionRevisionId=manifest['revisionId'], longCurve='local_power',
-        shortCurve='local_gas', months=['2021-02', '2021-03']), timeout=60)['marks']
-    assert [(m['month'], int(m['revision']), m['longVolatility'], m['shortVolatility'], m['correlation']) for m in read] == [('2021-02', 1, '0.6', '0.45', '0.8')], read
-    valued = client.call('heat-rate-calls/get', selected, timeout=60)['position']
-    assert valued['unavailableReason'] is None and Fraction(valued['presentValue']) > 0, valued
-    client.call('profile', {'profile': 'editor'})
-    raised = dict(marks, operationId=str(uuid4()), marks=[mark(1, '0.9', '0.45', '0.8')])
-    assert client.call('spread-marks/record', raised, timeout=60)['marks'][0]['revision'] == 2
-    repeated_mark = dict(marks, operationId=str(uuid4()), marks=[mark(2, '0.6', '0.45', '0.8')])
-    receipt = client.call('spread-marks/record', repeated_mark, timeout=60)
-    assert receipt['marks'] == [{**recorded['marks'][0], 'changed': False}], receipt
+    # Retired /spread-marks/* endpoints are no longer mapped (HRCO now reads unified curve marks, D534).
+    # The session token accepted by mapped API endpoints is scoped to matched endpoints, so POST returns
+    # 400 request_token and GET returns 404.
+    for retired in ("spread-marks/record", "spread-marks/read"):
+        assert (
+            client.call(retired, {"context": context}, expected=400, timeout=60)["code"]
+            == "request_token"
+        )
+        client.call(retired, expected=404, timeout=60)
+
+    def vol_mark(curve: str, expected: int, vol: str) -> dict[str, object]:
+        return {
+            "context": context,
+            "operationId": str(uuid4()),
+            "definitionRevisionId": manifest["revisionId"],
+            "curve": curve,
+            "reason": "Synthetic desk vol marks",
+            "marks": [
+                {"month": "2021-02", "expectedRevision": expected, "volatility": vol}
+            ],
+        }
+
+    def corr_mark(expected: int, rho: str) -> dict[str, object]:
+        return {
+            "context": context,
+            "operationId": str(uuid4()),
+            "definitionRevisionId": manifest["revisionId"],
+            "firstCurve": "local_power",
+            "secondCurve": "local_gas",
+            "reason": "Synthetic desk correlation marks",
+            "marks": [
+                {"month": "2021-02", "expectedRevision": expected, "correlation": rho}
+            ],
+        }
+
+    power_vol = vol_mark("local_power", 0, "0.6")
+    fuel_vol = vol_mark("local_gas", 0, "0.45")
+    pair_corr = corr_mark(0, "0.8")
+    client.call("volatility-marks/record", power_vol, expected=403, timeout=60)
+    client.call("correlation-marks/record", pair_corr, expected=403, timeout=60)
+    client.call("profile", {"profile": "editor"})
+    invalid_corr = corr_mark(0, "1.5")
+    client.call("correlation-marks/record", invalid_corr, expected=422, timeout=60)
+    recorded_power = client.call("volatility-marks/record", power_vol, timeout=60)
+    assert [
+        (m["month"], m["revision"], m["changed"]) for m in recorded_power["marks"]
+    ] == [("2021-02", 1, True)], recorded_power
+    assert (
+        client.call("volatility-marks/record", power_vol, timeout=60) == recorded_power
+    )
+    stale_power = {
+        **power_vol,
+        "operationId": str(uuid4()),
+        "marks": [{"month": "2021-02", "expectedRevision": 0, "volatility": "0.9"}],
+    }
+    client.call("volatility-marks/record", stale_power, expected=409, timeout=60)
+    recorded_fuel = client.call("volatility-marks/record", fuel_vol, timeout=60)
+    assert [
+        (m["month"], m["revision"], m["changed"]) for m in recorded_fuel["marks"]
+    ] == [("2021-02", 1, True)], recorded_fuel
+    recorded_corr = client.call("correlation-marks/record", pair_corr, timeout=60)
+    assert [
+        (m["month"], m["revision"], m["changed"]) for m in recorded_corr["marks"]
+    ] == [("2021-02", 1, True)], recorded_corr
+    client.call("profile", {"profile": "trader"})
+    read = client.call(
+        "curve-marks/read",
+        {
+            "context": context,
+            "definitionRevisionId": manifest["revisionId"],
+            "curves": ["local_power", "local_gas"],
+            "months": ["2021-02", "2021-03"],
+        },
+        timeout=60,
+    )
+    vol_by_curve = {
+        (m["curve"], m["month"]): (int(m["revision"]), m["volatility"])
+        for m in read["volatilities"]
+    }
+    assert vol_by_curve == {
+        ("local_power", "2021-02"): (1, "0.6"),
+        ("local_gas", "2021-02"): (1, "0.45"),
+    }, read
+    assert [
+        (m["month"], int(m["revision"]), m["correlation"]) for m in read["correlations"]
+    ] == [("2021-02", 1, "0.8")], read
+    valued = client.call("heat-rate-calls/get", selected, timeout=60)["position"]
+    assert valued["unavailableReason"] is None and Fraction(valued["presentValue"]) > 0, (
+        valued
+    )
+    client.call("profile", {"profile": "editor"})
+    raised_power = vol_mark("local_power", 1, "0.9")
+    assert (
+        client.call("volatility-marks/record", raised_power, timeout=60)["marks"][0][
+            "revision"
+        ]
+        == 2
+    )
+    repeated_power = vol_mark("local_power", 2, "0.6")
+    receipt = client.call("volatility-marks/record", repeated_power, timeout=60)
+    assert receipt["marks"] == [{**recorded_power["marks"][0], "changed": False}], (
+        receipt
+    )
     client.call('profile', {'profile': 'trader'})
     revalued = client.call('heat-rate-calls/get', selected, timeout=60)['position']
     assert Fraction(revalued['presentValue']) > Fraction(valued['presentValue']), (valued['presentValue'], revalued['presentValue'])
@@ -131,6 +211,10 @@ def run_checks(client, query, manifest):
         tradeIds=[saved['tradeId'], written['tradeId'], cross_book['tradeId']])
     risk_catalog = client.call('portfolio/risk/catalog', risk_scope, timeout=60)
     assert len(risk_catalog['factors']) >= 1, risk_catalog
+    cv_targets = {t["curveCode"]: t for t in risk_catalog.get("curveVolTargets", [])}
+    assert {"local_power", "local_gas"} <= set(cv_targets.keys()), risk_catalog.get(
+        "curveVolTargets"
+    )
     risk_request = dict(**risk_scope, detail='holdings', convention=risk_catalog['convention'],
         numericalPolicy=risk_catalog['numericalPolicy'], pricingPolicy=risk_catalog['pricingPolicy'], stress=[],
         bumps=[dict(factor=risk_catalog['factors'][0]['factor'], size='0.1', convention=risk_catalog['bumpConvention'])])
@@ -141,6 +225,142 @@ def run_checks(client, query, manifest):
     totals_by_book = {t['bookId']: t['values'] for t in report['factors'][0]['totals']}
     assert Fraction(totals_by_book[command['bookId']]['base']) == 0 and Fraction(totals_by_book[command['bookId']]['delta']) == 0, totals_by_book
     assert Fraction(totals_by_book[book_b]['base']) * 2 == Fraction(revalued['presentValue']), (totals_by_book[book_b], revalued['presentValue'])
+    vol_request = {
+        **risk_request,
+        "bumps": [],
+        "volatilityBumps": [
+            {
+                "target": cv_targets["local_power"]["target"],
+                "basis": "absolute",
+                "size": "0.01",
+                "convention": risk_catalog["volatilityBumpConventions"]["absolute"],
+            },
+            {
+                "target": cv_targets["local_power"]["buckets"][0]["target"],
+                "basis": "absolute",
+                "size": "0.01",
+                "convention": risk_catalog["volatilityBumpConventions"]["absolute"],
+            },
+            {
+                "target": cv_targets["local_gas"]["target"],
+                "basis": "absolute",
+                "size": "0.01",
+                "convention": risk_catalog["volatilityBumpConventions"]["absolute"],
+            },
+        ],
+    }
+    vol_report = client.call("portfolio/risk", vol_request, timeout=60)
+    power_whole_vf = next(
+        vf
+        for vf in vol_report["volatilityFactors"]
+        if vf["curveCode"] == "local_power" and vf.get("bucketMonth") is None
+    )
+    power_feb_vf = next(
+        vf
+        for vf in vol_report["volatilityFactors"]
+        if vf["curveCode"] == "local_power" and vf.get("bucketMonth") == "2021-02"
+    )
+    gas_whole_vf = next(
+        vf
+        for vf in vol_report["volatilityFactors"]
+        if vf["curveCode"] == "local_gas" and vf.get("bucketMonth") is None
+    )
+    power_vega_b = Fraction(
+        next(
+            t["values"]["vega"]
+            for t in power_whole_vf["totals"]
+            if t["bookId"] == book_b
+        )
+    )
+    power_feb_vega_b = Fraction(
+        next(
+            t["values"]["vega"] for t in power_feb_vf["totals"] if t["bookId"] == book_b
+        )
+    )
+    fuel_vega_b = Fraction(
+        next(
+            t["values"]["vega"] for t in gas_whole_vf["totals"] if t["bookId"] == book_b
+        )
+    )
+    assert power_vega_b > 0 and power_vega_b == power_feb_vega_b and fuel_vega_b != 0, (
+        power_vega_b,
+        power_feb_vega_b,
+        fuel_vega_b,
+    )
+    joint_caps = risk_catalog["joint"]
+    tol = {"absolute": "100", "relative": "0.5"}
+    hrc_vanna = client.call(
+        "portfolio/risk",
+        {
+            **risk_request,
+            "bumps": [],
+            "joint": {
+                "convention": joint_caps["convention"],
+                "scenarios": None,
+                "derivatives": {
+                    "convention": joint_caps["derivativeConvention"],
+                    "axes": [
+                        {
+                            "id": "px",
+                            "bump": {
+                                "factor": risk_catalog["factors"][0]["factor"],
+                                "size": "0.5",
+                                "convention": joint_caps["bumpConvention"],
+                            },
+                            "deltaTolerance": tol,
+                            "gammaTolerance": tol,
+                        },
+                        {
+                            "id": "pwr_vol",
+                            "volatilityBump": {
+                                "target": cv_targets["local_power"]["target"],
+                                "basis": "absolute",
+                                "size": "0.01",
+                                "convention": joint_caps["volatilityBumpConventions"][
+                                    "absolute"
+                                ],
+                            },
+                            "deltaTolerance": tol,
+                            "gammaTolerance": tol,
+                        },
+                    ],
+                    "mixed": [
+                        {
+                            "id": "hrc_vanna",
+                            "firstAxis": "px",
+                            "secondAxis": "pwr_vol",
+                            "tolerance": tol,
+                        }
+                    ],
+                },
+            },
+        },
+        timeout=60,
+    )
+    hrc_vanna_d = next(
+        d for d in hrc_vanna["joint"]["derivatives"] if d["id"] == "hrc_vanna"
+    )
+    assert (
+        hrc_vanna_d["measure"] == "vanna" and hrc_vanna_d["measureLabel"] == "Vanna"
+    ), hrc_vanna_d
+    if run_worker is not None:
+        queued_vol = client.call(
+            "portfolio/risk/jobs",
+            {"requestId": str(uuid4()), "request": vol_request},
+            timeout=60,
+        )
+        run_worker()
+        replayed_vol = client.call(
+            f"portfolio/risk/jobs/{queued_vol['id']}", timeout=60
+        )
+        assert (
+            replayed_vol["state"] == "completed"
+            and replayed_vol["result"]["volatilityFactors"]
+            == vol_report["volatilityFactors"]
+        ), (replayed_vol.get("state"), replayed_vol.get("error"))
     client.call('profile', {'profile': 'trader'})
-    print('PASS heat-rate call HTTP: marks need marking authority, a marked option is valued, a higher power volatility is worth more, a written option mirrors it, and repeated strips across books share one unit valuation in risk', flush=True)
+    print(
+        "PASS heat-rate call HTTP: unified curve marks need marking authority, retired spread-marks are unmapped, a marked option is valued, curve-vol bucket vegas, worker replay & Joint Vanna compute cleanly, and repeated strips across books share one unit valuation in risk",
+        flush=True,
+    )
     return dict(bought=saved['tradeId'], written=written['tradeId'], crossBook=cross_book['tradeId'])

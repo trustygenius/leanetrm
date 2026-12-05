@@ -59,13 +59,14 @@ public sealed record SpreadCallMark(Guid Bucket, VolatilityInput PowerVolatility
 public sealed record HeatRateCallMarks(ImmutableArray<SpreadCallMark> Buckets, [property: IdentityField] string Convention)
 {
     public const string HeldLogReturn = "spread_marks_log_return_held_v1";
+    public const string CurveMarksLogReturn = ExerciseMarks.HeldLogReturn;
     [IdentityField] public ImmutableArray<string> Canonical => [..Buckets.Select(b =>
         $"{b.Bucket:D}|{b.PowerVolatility.Id:D}|{b.PowerVolatility.Value}|{b.FuelVolatility.Id:D}|{b.FuelVolatility.Value}|{b.Correlation}")];
 
     internal ImmutableDictionary<Guid, SpreadCallMark> Require(HeatRateCallTerms terms)
     {
         var used = terms.Exercises.Select(e => e.MarkBucket).ToHashSet();
-        if (Convention != HeldLogReturn || Buckets.IsDefaultOrEmpty ||
+        if (Convention is not (HeldLogReturn or CurveMarksLogReturn) || Buckets.IsDefaultOrEmpty ||
             Buckets.Any(b => b is null || b.PowerVolatility is null || b.FuelVolatility is null || !Valid(b.Correlation)) ||
             !Buckets.Select(b => b.Bucket).ToHashSet().SetEquals(used) || Buckets.Length != used.Count ||
             Buckets.SelectMany(b => new[] { b.PowerVolatility.Id, b.FuelVolatility.Id }).Distinct().Count() != 2 * Buckets.Length)

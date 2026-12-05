@@ -38,16 +38,6 @@ public sealed record HeatRateCallReceipt(Guid OperationId,Guid TradeId,int Revis
 public sealed record HeatRateCallPreparedExercise(string DeliveryDay,string ExerciseAt,string PaymentAt,string EnergyPerUnit,Guid PowerContractId,Guid FuelContractId);
 public sealed record HeatRateCallPrepared(Guid InstrumentId,ImmutableArray<HeatRateCallPreparedExercise> Exercises);
 
-[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed record SpreadMarkInput([property:JsonRequired]string Month,[property:JsonRequired]int ExpectedRevision,[property:JsonRequired]string LongVolatility,
-    [property:JsonRequired]string ShortVolatility,[property:JsonRequired]string Correlation);
-[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed record SpreadMarksRecordRequest([property:JsonRequired]FuturesReadRequest Context,[property:JsonRequired]Guid OperationId,[property:JsonRequired]Guid DefinitionRevisionId,
-    [property:JsonRequired]string LongCurve,[property:JsonRequired]string ShortCurve,[property:JsonRequired]string Reason,[property:JsonRequired]ImmutableArray<SpreadMarkInput> Marks);
-[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed record SpreadMarksReadRequest([property:JsonRequired]FuturesReadRequest Context,[property:JsonRequired]Guid DefinitionRevisionId,
-    [property:JsonRequired]string LongCurve,[property:JsonRequired]string ShortCurve,[property:JsonRequired]ImmutableArray<string> Months);
-
 // Booking resolves the ticket's reference terms once, expands the dated exercises with the managed schedule and
 // hands both to the native operation, which owns admission, idempotency and retention.
 public sealed class HeatRateCallStore(PreviewDatabase database,TouProductStore products)
@@ -175,19 +165,5 @@ public sealed class HeatRateCallStore(PreviewDatabase database,TouProductStore p
         var run=new HeatRateCallBlotter.OptionRun(c,database,frame,positions);
         await foreach(var unit in run.Units(ct))return new{position=unit[0],exercises=positions[0].Exercises};
         throw new MarketDataException("heat_rate_call_unavailable","The option is not available under the selected context.");
-    }
-    public async Task<JsonElement> RecordMarks(NpgsqlConnection c,InputFrame frame,SpreadMarksRecordRequest request,CancellationToken ct)
-    {
-        Context(request.Context);
-        var command=JsonSerializer.Serialize(new{request.OperationId,convention=HeatRateCallMarks.HeldLogReturn,request.DefinitionRevisionId,request.LongCurve,request.ShortCurve,request.Reason,request.Marks},Json);
-        await using var query=ScheduleStore.Command(c,"SELECT security.record_spread_marks($1,$2::jsonb,$3)::text",Catalog,command,frame.At);
-        return JsonSerializer.Deserialize<JsonElement>((string)(await query.ExecuteScalarAsync(ct))!);
-    }
-    public async Task<object> ReadMarks(NpgsqlConnection c,SpreadMarksReadRequest request,CancellationToken ct)
-    {
-        var months=request.Months.Select(m=>DateOnly.TryParseExact(m+"-01","yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out var month)?month:
-            throw new MarketDataException("spread_mark_input","Supply delivery months as yyyy-MM.")).ToArray();
-        return new{marks=await PreviewDatabase.Rows(c,"SELECT value::text FROM jsonb_array_elements(security.read_spread_marks($1,$2,$3,$4,$5::date[]))",
-            [Catalog,request.DefinitionRevisionId,request.LongCurve,request.ShortCurve,months],ct)};
     }
 }

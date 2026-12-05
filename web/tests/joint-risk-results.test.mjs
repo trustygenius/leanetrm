@@ -42,3 +42,62 @@ test('joint reports refuse incomplete or duplicate retained partition sample rec
  assert.throws(()=>reportPresentation(run(duplicate),'delta'),/coverage|scenario/i);
  const old=report({factors:[]});assert.throws(()=>reportPresentation(run(old),'delta'),/coverage|scenario/i);
 });
+
+test('joint derivatives with price and volatility axes chart Delta, Vega, Volga, Vanna and Cross-volga without price factor assumptions',async()=>{
+ const {jointAxisLabel,jointMetricLabels,jointCharts}=await import('../dist/joint-risk.js');
+ const r=report();
+ r.joint.kind='derivatives';
+ r.joint.request.scenarios=null;
+ r.joint.request.derivatives={
+  convention:'exact_central_half_nominal_double_v1',
+  axes:[
+   {id:'px',bump:{factor:{coordinate:'market_quote',target:{}},size:'0.1',convention:'c'},deltaTolerance:{absolute:'0',relative:'0'},gammaTolerance:{absolute:'0',relative:'0'}},
+   {id:'v1',volatilityBump:{target:{definitionRevisionId:'d1',kind:'curve_vol',curve:'local_power',bucketMonth:'2026-02'},basis:'absolute',size:'0.01',convention:'vol_surface_parallel_absolute_v1'},deltaTolerance:{absolute:'0',relative:'0'},gammaTolerance:{absolute:'0',relative:'0'}},
+   {id:'v2',volatilityBump:{target:{definitionRevisionId:'d1',kind:'curve_vol',curve:'local_gas',bucketMonth:'2026-02'},basis:'absolute',size:'0.01',convention:'vol_surface_parallel_absolute_v1'},deltaTolerance:{absolute:'0',relative:'0'},gammaTolerance:{absolute:'0',relative:'0'}},
+  ],
+  mixed:[
+   {id:'vanna',firstAxis:'px',secondAxis:'v1',tolerance:{absolute:'0',relative:'0'}},
+   {id:'xvolga',firstAxis:'v1',secondAxis:'v2',tolerance:{absolute:'0',relative:'0'}},
+  ],
+ };
+ r.joint.samples=[];
+ r.joint.axes=[
+  {id:'px',kind:'price',factor:{label:'Local Power Feb 2026',unit:'USD/MWh'},bump:'0.1'},
+  {id:'v1',kind:'volatility',volatilityFactor:{id:'cv:pwr:2026-02',kind:'curve_vol',label:'Local Power (local_power) — Feb 2026',basis:'absolute',bumpConvention:'vol_surface_parallel_absolute_v1'},bump:'0.01'},
+  {id:'v2',kind:'volatility',volatilityFactor:{id:'cv:gas:2026-02',kind:'curve_vol',label:'Local Gas (local_gas) — Feb 2026',basis:'absolute',bumpConvention:'vol_surface_parallel_absolute_v1'},bump:'0.01'},
+ ];
+ r.joint.partitions=[{definitions:{revisionId:'m1'},applicableAxes:['px','v1','v2'],work:{scenarioCount:2},samples:[{id:'stencil/0',unchanged:false,scenario:{id:'child/0'}}]}];
+ const est=(val,unit)=>({half:val,nominal:val,double:val,stable:true,currency:'USD',currencyReference,unit,tolerance:{absolute:'0',relative:'0'},display:{half:val,nominal:val,double:val}});
+ r.joint.derivatives=[
+  {id:'px',formula:'central_first_difference_v1',measure:'delta',measureLabel:'Delta',axes:['px'],factorUnits:[{unit:'USD/MWh'}],totals:[{...identity,values:est('10','USD / (USD/MWh)')}],positions:[{...identity,values:est('10','USD / (USD/MWh)')}]},
+  {id:'px',formula:'central_diagonal_second_difference_v1',measure:'gamma',measureLabel:'Gamma',axes:['px'],factorUnits:[{unit:'USD/MWh'}],totals:[{...identity,values:est('2','USD / ((USD/MWh) × (USD/MWh))')}],positions:[{...identity,values:est('2','USD / ((USD/MWh) × (USD/MWh))')}]},
+  {id:'v1',formula:'central_first_difference_v1',measure:'vega',measureLabel:'Vega',axes:['v1'],factorUnits:[{unit:'annualized vol',dimension:'annualized_decimal_volatility'}],totals:[{...identity,values:est('400','USD / (annualized vol)')}],positions:[{...identity,values:est('400','USD / (annualized vol)')}]},
+  {id:'v1',formula:'central_diagonal_second_difference_v1',measure:'volga',measureLabel:'Volga',axes:['v1'],factorUnits:[{unit:'annualized vol',dimension:'annualized_decimal_volatility'}],totals:[{...identity,values:est('50','USD / ((annualized vol) × (annualized vol))')}],positions:[{...identity,values:est('50','USD / ((annualized vol) × (annualized vol))')}]},
+  {id:'v2',formula:'central_first_difference_v1',measure:'vega',measureLabel:'Vega',axes:['v2'],factorUnits:[{unit:'annualized vol',dimension:'annualized_decimal_volatility'}],totals:[{...identity,values:est('-150','USD / (annualized vol)')}],positions:[{...identity,values:est('-150','USD / (annualized vol)')}]},
+  {id:'v2',formula:'central_diagonal_second_difference_v1',measure:'volga',measureLabel:'Volga',axes:['v2'],factorUnits:[{unit:'annualized vol',dimension:'annualized_decimal_volatility'}],totals:[{...identity,values:est('20','USD / ((annualized vol) × (annualized vol))')}],positions:[{...identity,values:est('20','USD / ((annualized vol) × (annualized vol))')}]},
+  {id:'vanna',formula:'central_mixed_second_difference_v1',measure:'vanna',measureLabel:'Vanna',axes:['px','v1'],factorUnits:[{unit:'USD/MWh'},{unit:'annualized vol',dimension:'annualized_decimal_volatility'}],totals:[{...identity,values:est('12.5','USD / ((USD/MWh) × (annualized vol))')}],positions:[{...identity,values:est('12.5','USD / ((USD/MWh) × (annualized vol))')}]},
+  {id:'xvolga',formula:'central_mixed_second_difference_v1',measure:'cross_volga',measureLabel:'Cross-volga',axes:['v1','v2'],factorUnits:[{unit:'annualized vol',dimension:'annualized_decimal_volatility'},{unit:'annualized vol',dimension:'annualized_decimal_volatility'}],totals:[{...identity,values:est('-8','USD / ((annualized vol) × (annualized vol))')}],positions:[{...identity,values:est('-8','USD / ((annualized vol) × (annualized vol))')}]},
+ ];
+ const p=reportPresentation(run(r),'delta');
+ assert.equal(jointAxisLabel(p.joint.axes[1],'fallback'),'Local Power (local_power) — Feb 2026');
+ const labels=jointMetricLabels(p.joint);
+ assert.equal(labels.delta,'First-order (Delta & Vega)');
+ assert.equal(labels.gamma,'Second-order (Gamma & Volga)');
+ assert.equal(labels.mixedGamma,'Cross-sensitivities');
+ const mixed=jointCharts(p.joint,'mixedGamma');
+ assert.equal(mixed.length,2,'Vanna and Cross-volga keep separate native sensitivity units');
+ assert.equal(mixed[0].spec.series[0].points[0].label,'Local Power Feb 2026 × Local Power (local_power) — Feb 2026');
+ assert.equal(mixed[1].spec.series[0].points[1].label,'Local Power (local_power) — Feb 2026 × Local Gas (local_gas) — Feb 2026');
+});
+
+test('joint named scenarios accept surfaceVolatility shifts alongside curve shifts',()=>{
+ const r=report();
+ const sv=[{target:{definitionRevisionId:'d1',kind:'curve_vol',curve:'local_power',bucketMonth:'2026-02'},size:'0.05',convention:'absolute_annualized_volatility_parent_additive_v1',label:'Local Power (local_power) — Feb 2026',scopeLabel:'Curve volatility bucket',unitLabel:'Annualized volatility'}];
+ r.joint.request.scenarios.scenarios[0].surfaceVolatility=sv;
+ r.joint.samples[0].surfaceVolatility=sv;
+ const p=reportPresentation(run(r),'loss');
+ assert.equal(p.state,'complete');
+ assert.deepEqual(p.joint.samples[0].surfaceVolatility,sv);
+ assert.equal(p.joint.samples[0].surfaceVolatility[0].label,'Local Power (local_power) — Feb 2026');
+ assert.equal(p.joint.samples[0].surfaceVolatility[0].unitLabel,'Annualized volatility');
+});

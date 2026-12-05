@@ -367,7 +367,7 @@ test('Risk offers progressive-disclosure expiry slices and model parameters, blo
   assert.equal(out.sent.volatilityBumps[1].basis,'model_parameter');
   assert.equal(out.sent.volatilityBumps[1].parameter,'b');
   assert.equal(out.sent.volatilityBumps[1].target.slice,undefined);
-  assert.deepEqual(out.headers,['Surface','Scope','Shock kind','Shock','Book','Measure','Value','Unit']);
+  assert.deepEqual(out.headers,['Surface / Curve','Scope','Shock kind','Shock','Book','Measure','Value','Unit']);
   assert.match(out.bodyText,/ng_z26 · 2026-11-24/);
   assert.match(out.bodyText,/Slope \(b\)/);
   assert.equal(out.unitSelectOptions.length,2,'vega and slope vega keep separate native-unit chart panels');

@@ -12340,3 +12340,131 @@ were verified against a scripted model, not
 against a model provider's adherence. Book, legal entity, counterparty, brokers
 and memo are not fillable. The pop-out Blotter window does not host the option
 ticket and so takes no option fill.
+
+## D536 — Curve volatility term structures, opt-in ATM surface bindings, HRCO unified curve marks and joint volatility risk (Increment 8, Slice 8A)
+
+Status: implemented on local PR branch `vol-surface-curve-vol-term-structures`
+(pending owner review, merge, and deployment; Slice 8A of
+[D512](decisions.md#d512--volatility-surfaces-as-priced-market-objects)
+Increment 8). Increment 5 (`D528`) is merged on `master` (not yet deployed).
+
+Context. Promoting monthly curve volatility marks into first-class risk-engine
+market objects—and allowing structured energy books to opt into certified listed
+option surfaces at ATM forward (`k = 0`)—is a prerequisite for valuing and
+hedging structured extrinsic books (heat-rate calls, gas rights/swing, and
+planned extrinsic gas storage and thermal tolling) alongside listed options in
+one shared scenario graph. To keep delivery reviewable and verifiable, Increment
+8 is staged into three slices: Slice 8A (curve volatility term structures and
+the shared volatility risk layer, delivered here), Slice 8B (extrinsic
+commercial gas storage, deferred), and Slice 8C (extrinsic thermal power
+tolling, deferred).
+
+Decision (Slice 8A):
+
+- **First-class curve volatility term structures and dated shock defaults.**
+  Migration `0488_curve_volatility_term_structures.sql` adds
+  `market_data.curve_vol_shock_defaults` under `openetrm_security_owner`
+  with `FORCE ROW LEVEL SECURITY` (`internal_content` only), `guard_knowledge_receipt()`
+  immutability, and deferred commit validation (`guard_curve_vol_shock_default_commit()`).
+  Reads require `ReadMarketData` (without `ReadTrades`); writes require
+  `SealMarketDefinitions` (agents and workers denied), enforcing outright
+  unit-multiplier curves, positive bounded `absolute` `(0, 1)` or `relative`
+  `(0, 0.5)` half-step-exact shocks, D238 idempotent replay/conflict (`409`),
+  D375 commit-certified effective-time visibility, and zero `xid8` columns.
+  `CurveVolatilityTermStructures.TargetId(catalogId, defRevId, curveCode)`
+  identifies each curve's volatility term structure across whole-curve parallel
+  shocks (`absolute` / `relative`), exact `YYYY-MM` monthly-bucket shocks
+  (`BucketMonth`), and parent-additive / parent-multiplicative stress layers.
+- **Explicit opt-in curve-to-surface ATM (`k = 0`) bindings.**
+  Migration `0488` adds `market_data.curve_vol_surface_bindings` under
+  the same RLS, authority, D238, and D375 contract. Every outright curve defaults
+  to `direct_curve_marks_v1`; switching to `listed_surface_atm_v1` explicitly
+  pins one exact option product reference in the same quote currency with
+  `atm_forward_k0_v1` coordinate resolution and `exact_delivery_month_v1` slice
+  matching (explicitly reversible back to `direct_curve_marks_v1`). Missing
+  bindings, unfitted slices, missing or ambiguous delivery-month slices,
+  non-positive ATM evaluations, or stale surfaces fail closed
+  (`vol_surface_binding_missing`, `vol_surface_missing`,
+  `vol_surface_slice_missing`, `vol_surface_slice_ambiguous`,
+  `vol_surface_atm_unfitted`, `vol_surface_atm_nonpositive`, `vol_surface_stale`)
+  with zero silent fallback to direct marks. An ATM-bound curve's volatility is
+  owned by its bound listed surface: direct `curve_vol` shocks on an ATM-bound
+  curve refuse with `curve_vol_surface_bound_target`, while shocks on the bound
+  listed surface (whole-surface, per-slice, or model-parameter `a`/`b`/`c`)
+  simultaneously reprice listed options and ATM-bound structured instruments
+  inside one `ConnectedScenario`. `SurfaceCoordinateKind.AtmForward` evaluates at
+  exact `k = 0` (`SmileSlide == 0` under `sticky_moneyness_model_v1`, enforcing
+  `transport_wing_rule = refuse` if `0 ∉ [k_min, k_max]`; base valuation and
+  `sticky_strike_v1` evaluate the fitted slice model at `k = 0`), preserving D512
+  Principle 1 (`Instrument` and `Side` read only `PricingInputs.Volatility`).
+- **Immediate HRCO migration off `trading.spread_marks` onto unified curve marks.**
+  `HeatRateCallPortfolio` resolves power and fuel volatilities from unified
+  `trading.volatility_marks` (or an opted-in ATM listed surface through
+  `PortfolioVolatilityMarket`) and cross-commodity correlation from
+  `trading.correlation_marks`. `POST /api/volatility-marks/record`,
+  `POST /api/correlation-marks/record`, and `POST /api/curve-marks/read` admit
+  both `PhysicalGasStore.Convention` and `HeatRateCallStore.Convention`.
+  HTTP routes `/spread-marks/record` and `/spread-marks/read` are retired;
+  migration `0368`'s immutable PostgreSQL tables, functions, and storage checks
+  remain intact.
+- **Lifted portfolio-wide volatility market and worker replay fencing.**
+  `PortfolioVolatilityMarket` lifts bound listed-surface and curve-vol binding
+  resolution out of `FuturesOptionMarkets` so portfolios without listed options
+  still resolve certified ATM surface bindings and retain them atomically in
+  `risk.job_vol_surfaces` and `risk.job_curve_vol_bindings` via
+  `risk.retain_vol_surfaces()`. Workers read retained bindings exclusively
+  through `SECURITY DEFINER` RPCs `risk.read_job_curve_vol_bindings` and
+  `risk.read_job_vol_surfaces` (`openetrm_risk_worker`), isolating replay from
+  post-submission unbinding, rebinding, or surface refits.
+- **Joint Risk volatility axes and named `surfaceVolatility` scenarios.**
+  `PortfolioJointRisk` and `PortfolioJointCalculation` accept explicit
+  `volatilityBump` derivative axes (listed surface, expiry slice, model
+  parameter, whole curve volatility, or monthly curve-vol bucket) with disjoint
+  coordinate and collinearity enforcement, computing exact central
+  half/nominal/double finite differences with native units: `Vega` /
+  `Relative vega` / model-parameter vegas, `Volga` / `Relative volga`,
+  `Vanna` (Price × Volatility), and `Cross-volga` (Volatility × Volatility).
+  Named joint scenarios accept `surfaceVolatility` shifts alongside or instead of
+  curve shifts (including pure-volatility runs with zero curve bumps).
+- **Presentation-only Workbench UI.**
+  **Reference Data → Curves → Surface definitions** adds shared filterable grids,
+  revision histories, `<details>` audit disclosures, and `zonedField` dated
+  record forms for Curve volatility shock defaults and Curve-to-surface ATM
+  bindings; **Markets → Volatility & correlation** Cell Inspector surfaces each
+  curve's active volatility source and default volatility shock; **Risk** offers
+  whole-curve and monthly-bucket curve-vol shocks, volatility child stresses, and
+  Joint Risk Vanna/Volga/Cross-volga and `surfaceVolatility` scenarios with plain
+  human domain labels and zero client business math.
+
+Deferred roadmap (Slices 8B & 8C — recorded for planning only; not implemented
+on this branch):
+
+- **Slice 8B — Extrinsic Commercial Gas Storage (`GasStorageInstrument`):**
+  three explicit versioned stochastic models selectable per contract/valuation
+  policy with zero silent default:
+  1. `gas_storage_1f_trinomial_dp_v1` (one-factor mean-reverting trinomial
+     lattice DP over inventory and spot with commercial ratchets/fuel),
+  2. `gas_storage_2f_lsmc_v1` (two-factor short/long-term least-squares Monte
+     Carlo with explicit seed, paths, regression basis, and mean-reversion /
+     correlation inputs),
+  3. `gas_storage_rolling_intrinsic_cso_v1` (rolling intrinsic plus calendar
+     spread option overlay over explicit monthly curve volatilities and
+     inter-month correlation).
+- **Slice 8C — Extrinsic Thermal Power Tolling (`ThermalToll`):**
+  three explicit versioned stochastic models selectable per contract/valuation
+  policy with zero silent default:
+  1. `thermal_toll_2f_lattice_dp_v1` (two-factor power/fuel lattice DP with
+     plant thermal states, ramp/min-up/min-down/start-cost constraints, and
+     explicit power/fuel volatilities and cross-commodity correlation),
+  2. `thermal_toll_2f_lsmc_v1` (two-factor least-squares Monte Carlo for
+     multi-state thermal dispatch with explicit seed, paths, and basis),
+  3. `thermal_toll_1f_spark_lattice_dp_v1` (one-factor spark-spread lattice DP
+     with explicit operational constraints).
+
+Rejected. Silently falling back from `listed_surface_atm_v1` to
+`direct_curve_marks_v1` when a surface or expiry slice is missing, unfitted, or
+ambiguous; allowing simultaneous `curve_vol` and listed-surface shocks on the
+same ATM-bound curve; inferring listed option chains from curve codes or
+correlation from single-expiry smiles; leaving HRCO isolated on
+`trading.spread_marks`; or bundling Slices 8B/8C into Slice 8A without separate
+review and numerical qualification.

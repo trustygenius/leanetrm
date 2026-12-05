@@ -57,9 +57,12 @@ public sealed partial class PortfolioRiskPreview
             }
             if(!volStress.IsDefaultOrEmpty)
             {
-                var declared=connected.UnitContracts.SelectMany(c=>c.Volatility).Where(v=>v.SurfaceId is not null).Select(v=>v.SurfaceId!.Value).ToHashSet();
+                var declaredVols=connected.UnitContracts.SelectMany(c=>c.Volatility).Where(v=>v.SurfaceId is not null).ToArray();
+                var declared=declaredVols.Select(v=>v.SurfaceId!.Value).ToHashSet();
+                var declaredBuckets=declaredVols.Where(v=>v.BucketMonth is not null).Select(v=>(v.SurfaceId!.Value,v.BucketMonth!.Value)).ToHashSet();
                 foreach(var shift in volStress)
-                    if(shift.Target.DefinitionRevisionId==market.Snapshot.Definitions.RevisionId&&declared.Contains(shift.Target.SurfaceRevisionId))
+                    if(shift.Target.DefinitionRevisionId==market.Snapshot.Definitions.RevisionId&&
+                        (shift.Target.BucketMonth is {} bm?declaredBuckets.Contains((shift.Target.SurfaceRevisionId,bm)):declared.Contains(shift.Target.SurfaceRevisionId)))
                         connected=RiskEngine.WithLayer(connected,[],null,[shift.ToShift()],ct);
             }
             return connected.DeclaredPriceSteps;
@@ -100,9 +103,12 @@ public sealed partial class PortfolioRiskPreview
                         connected=RiskEngine.WithShifts(connected,[new(axis.Coordinate,axis.Target,axis.Unit,shift.Size,CurveShift.ParentAdditive)],ct);
             if(!volStress.IsDefaultOrEmpty)
             {
-                var declared=connected.UnitContracts.SelectMany(c=>c.Volatility).Where(v=>v.SurfaceId is not null).Select(v=>v.SurfaceId!.Value).ToHashSet();
+                var declaredVols=connected.UnitContracts.SelectMany(c=>c.Volatility).Where(v=>v.SurfaceId is not null).ToArray();
+                var declared=declaredVols.Select(v=>v.SurfaceId!.Value).ToHashSet();
+                var declaredBuckets=declaredVols.Where(v=>v.BucketMonth is not null).Select(v=>(v.SurfaceId!.Value,v.BucketMonth!.Value)).ToHashSet();
                 foreach(var shift in volStress)
-                    if(shift.Target.DefinitionRevisionId==market.Snapshot.Definitions.RevisionId&&declared.Contains(shift.Target.SurfaceRevisionId))
+                    if(shift.Target.DefinitionRevisionId==market.Snapshot.Definitions.RevisionId&&
+                        (shift.Target.BucketMonth is {} bm?declaredBuckets.Contains((shift.Target.SurfaceRevisionId,bm)):declared.Contains(shift.Target.SurfaceRevisionId)))
                         connected=RiskEngine.WithLayer(connected,[],null,[shift.ToShift()],ct);
             }
         }

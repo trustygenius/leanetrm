@@ -123,7 +123,7 @@ export function reportPresentation(run:RunView,metric:RiskMetric,window?:{offset
    const titlePrefix=activeVolMetric==='sensitivity'?volFactorMeasureLabel(f):metricLabels[activeVolMetric];
    const kindTitle=f.basis==='model_parameter'
     ?`${f.modelParameterLabel??`Parameter ${f.modelParameter}`} shocks`
-    :f.basis==='relative'?'Relative surface shocks':'Absolute surface shocks';
+    :f.basis==='relative'?'Relative volatility shocks':'Absolute volatility shocks';
    const key=canonical([total.measure,v.currencyReference,unit,f.basis,f.measure,f.modelParameter??null]);
    const group=volGroups.get(key)??{unit,measure:total.measureLabel,basis:f.basis,volMeasure:f.measure,modelParameter:f.modelParameter??null,titlePrefix,kindTitle,books:new Map()};volGroups.set(key,group);
    if(seen.has(key+'\0'+total.bookId))throw Error('A volatility factor states the same book total twice. Its results cannot be displayed.');
@@ -133,9 +133,9 @@ export function reportPresentation(run:RunView,metric:RiskMetric,window?:{offset
   }
  }
  const volatilityCharts=[...volGroups].map(([key,g])=>({key,spec:{title:`${g.titlePrefix} · ${g.measure} · ${g.kindTitle}`,
-  subtitle:'Each row is an independent volatility surface shock. Unlike volatility units and parameters remain in separate panels.',axis:'category',categoryTitle:'Volatility surface shock',unit:g.unit,kind:'bar',
+  subtitle:'Each row is an independent volatility shock. Unlike volatility units and parameters remain in separate panels.',axis:'category',categoryTitle:'Volatility shock',unit:g.unit,kind:'bar',
   series:[...g.books].map(([id,b])=>({id,name:b.name,points:drawnVol.filter(f=>f.basis===g.basis&&f.measure===g.volMeasure&&(f.modelParameter??null)===g.modelParameter&&[...g.books.values()].some(book=>book.values.has(f.id))).map(f=>({
-   x:f.id,label:f.slice?`${volFactorScopeLabel(f)} · ${f.productCode} · ${volFactorShockText(f)}`:`${f.label} · ${volFactorShockText(f)}`,y:b.values.get(f.id)?.exact??null,text:b.values.get(f.id)?.text,
+   x:f.id,label:f.slice?`${volFactorScopeLabel(f)} · ${f.productCode??''} · ${volFactorShockText(f)}`:f.kind==='curve_vol'&&f.bucketMonth?`${volFactorScopeLabel(f)} · ${f.curveName??f.curveCode??f.label} · ${volFactorShockText(f)}`:`${f.label} · ${volFactorShockText(f)}`,y:b.values.get(f.id)?.exact??null,text:b.values.get(f.id)?.text,
   }))}))} satisfies ChartSpec}));
  return {state:gaps.length||excluded.length||unassessedDays>0||!run.scope?'incomplete':'complete',unassessedDays,excluded,gaps,volatilityDynamics,factors,charts,volatilityFactors,volatilityCharts};
 }

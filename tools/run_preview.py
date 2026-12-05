@@ -1346,7 +1346,7 @@ def main():
                 check_scheduler(url,query,manifests,lambda example:seed_eod(url,run_id,temporary,query,manifests[example],example))
             elif args.structured_power_check:
                 from check_structured_power import run_checks as check_structured_power
-                structured=check_structured_power(url,query,manifest,operating_predecessors=operating_predecessors)
+                structured=check_structured_power(url,query,manifest,operating_predecessors=operating_predecessors,run_worker=risk_worker_runner(manifest,'structured_power_worker',timeout=120))
                 if args.browser_check:
                     target=temporary/'browser-target.json'
                     target.write_text(json.dumps({'suite':'business_browser_v1','url':url,'runId':run_id,
