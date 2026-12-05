@@ -8,15 +8,24 @@ namespace OpenEtrm.Api;
 
 // A saved trading P&L report, projected for one bounded read. The report itself can exceed a tool result, so this states
 // what it reconciles and the largest of what it attributes, and counts what it leaves out. Nothing is priced or recomputed:
-// every amount is the saved report's own exact text, with the display the Risk page gives money (D114).
+// every amount is the saved report's own exact text, with the default money display (D114), which a person's own precision
+// on the page may differ from.
 internal static partial class PnlReportSummary
 {
     internal const int Largest=10;
+    internal const string Version="trading_pnl_report_v2";
+    // What a position states of itself; a total states all it reconciles.
+    static readonly string[] Held=["economicPnl","valueMovement","cash","explained","residual"];
     static readonly string[] Reconciled=["openingValue","closingValue","valueMovement","cash","priorCash","transfers","economicPnl","commissions","explained","residual"];
 
     internal static JsonObject Project(PnlReportArtifacts.Saved saved)
     {
-        var report=saved.Report;var scope=report.GetProperty("scope");
+        var report=saved.Report;
+        // An earlier format is one the page does not show either; it is refused, not guessed at.
+        if(Text(report,"version")!=Version)throw new OpenEtrm.MarketData.MarketDataException("pnl_saved_version","This report was saved in an earlier format and cannot be summarized.");
+        var scope=report.GetProperty("scope");var time=report.GetProperty("time");var totals=report.GetProperty("totals").EnumerateArray().ToImmutableArray();
+        // Fewer rows of each kind as currencies multiply, so a report in several currencies still fits one read.
+        var largest=Math.Clamp(3*Largest/Math.Max(1,totals.Length),1,Largest);
         var factors=Labels(report,"factors");var volatilities=Labels(report,"volatilityFactors");
         var positions=report.GetProperty("positions").EnumerateArray().ToImmutableArray();
         return new()
@@ -25,9 +34,12 @@ internal static partial class PnlReportSummary
             ["scope"]=new JsonObject{["books"]=new JsonArray([..scope.GetProperty("books").EnumerateArray().Select(b=>(JsonNode?)Text(b,"name"))]),["tradeSelection"]=Text(scope,"tradeSelection")},
             ["opening"]=Endpoint(report.GetProperty("opening")),["closing"]=Endpoint(report.GetProperty("closing")),
             ["volatilityDynamics"]=Text(report,"volatilityDynamics"),
-            ["time"]=new JsonObject{["mode"]=Text(report.GetProperty("time"),"mode"),["status"]=Text(report.GetProperty("time"),"status")},
-            ["positions"]=positions.Length,
-            ["totals"]=new JsonArray([..report.GetProperty("totals").EnumerateArray().Select(total=>(JsonNode?)Total(total,factors,volatilities,positions))])
+            ["time"]=new JsonObject{["mode"]=Text(time,"mode"),["status"]=Text(time,"status"),
+                ["totals"]=time.TryGetProperty("totals",out var effects)&&effects.ValueKind==JsonValueKind.Array?new JsonArray([..effects.EnumerateArray().Select(t=>(JsonNode?)Money(t,"value"))]):null},
+            // The fee ledger's rows are counted, not projected: unpaid and paid commissions are read on the page.
+            ["commissionRows"]=report.TryGetProperty("commissions",out var fees)&&fees.ValueKind==JsonValueKind.Object&&fees.TryGetProperty("rows",out var feeRows)&&feeRows.ValueKind==JsonValueKind.Array?feeRows.GetArrayLength():0,
+            ["positions"]=positions.Length,["largestShown"]=largest,
+            ["totals"]=new JsonArray([..totals.Select(total=>(JsonNode?)Total(total,factors,volatilities,positions,largest))])
         };
     }
 
@@ -38,7 +50,7 @@ internal static partial class PnlReportSummary
             ?new JsonObject{["session"]=Text(close,"session"),["name"]=Text(close,"name"),["businessDate"]=Text(close,"businessDate")}:null
     };
 
-    static JsonObject Total(JsonElement total,Dictionary<string,string?> factors,Dictionary<string,string?> volatilities,ImmutableArray<JsonElement> positions)
+    static JsonObject Total(JsonElement total,Dictionary<string,string?> factors,Dictionary<string,string?> volatilities,ImmutableArray<JsonElement> positions,int largest)
     {
         var currency=Text(total.GetProperty("currency"),"code");var values=total.GetProperty("values");
         var held=positions.Where(p=>Text(p.GetProperty("values").GetProperty("economicPnl").GetProperty("currency"),"code")==currency).ToImmutableArray();
@@ -46,33 +58,34 @@ internal static partial class PnlReportSummary
         var volatility=Effects(total,"volatilityFactorEffects",volatilities,"vega");
         return new()
         {
-            ["currency"]=currency,["currencyLabel"]=Text(total,"currencyLabel"),["values"]=Values(values),["greekCoverage"]=Text(total,"greekCoverage"),
+            ["currency"]=currency,["currencyLabel"]=Text(total,"currencyLabel"),["values"]=Values(values,Reconciled),["greekCoverage"]=Text(total,"greekCoverage"),
             ["bridge"]=new JsonArray([..total.GetProperty("bridge").EnumerateArray().Select(step=>(JsonNode?)new JsonObject
                 {["label"]=Text(step,"label"),["kind"]=Text(step,"kind"),["amount"]=Money(step,"amount"),["unavailableEstimates"]=Count(step,"unavailableEstimates")})]),
-            ["priceFactors"]=price.Count,["largestPriceFactorEffects"]=Top(price),
-            ["volatilityFactors"]=volatility.Count,["largestVolatilityFactorEffects"]=Top(volatility),
+            ["priceFactors"]=price.Count,["largestPriceFactorEffects"]=Top(price,largest),
+            ["volatilityFactors"]=volatility.Count,["largestVolatilityFactorEffects"]=Top(volatility,largest),
             ["positions"]=held.Length,
             ["largestPositions"]=Top([..held.Select(p=>
             {
                 var own=p.GetProperty("values");
                 return (Size(own,"economicPnl"),new JsonObject{["tradeReference"]=Text(p,"tradeReference"),["instrumentReference"]=Text(p,"instrumentReference"),
-                    ["state"]=Text(p,"state"),["values"]=Values(own)});
-            })])
+                    ["state"]=Text(p,"state"),["values"]=Values(own,Held)});
+            })],largest)
         };
     }
 
-    // What a total or a position reconciles: each stated amount, and what kept it from being complete.
-    static JsonObject Values(JsonElement values)
+    // What a total or a position reconciles: each amount the report has, null where it states none, and what kept it from being complete.
+    static JsonObject Values(JsonElement values,string[] fields)
     {
         var shown=new JsonObject();
-        foreach(var field in Reconciled)if(values.TryGetProperty(field,out _))shown[field]=Money(values,field);
+        foreach(var field in fields)if(values.TryGetProperty(field,out _))shown[field]=Money(values,field);
         shown["unavailableEstimates"]=Count(values,"unavailableEstimates");
         foreach(var field in new[]{"incomplete","openingUnassessedDays","closingUnassessedDays"})
             if(values.TryGetProperty(field,out var stated))shown[field]=JsonNode.Parse(stated.GetRawText());
         return shown;
     }
 
-    // Each factor's Greek effects, sized by the sum of the available ones, under the label the report gives its axis.
+    // Each factor's Greek effects, sized by the sum of the sizes of the available ones, so opposite effects do not cancel, under
+    // the label the report gives its axis.
     static List<(BigRational Size,JsonObject Row)> Effects(JsonElement total,string member,Dictionary<string,string?> labels,params string[] greeks)
     {
         var rows=new List<(BigRational,JsonObject)>();
@@ -84,16 +97,16 @@ internal static partial class PnlReportSummary
             {
                 var part=effect.GetProperty(greek);
                 row[greek]=new JsonObject{["amount"]=Money(part,"amount"),["unavailableEstimates"]=Count(part,"unavailableEstimates")};
-                size+=Signed(part,"amount");
+                size+=Size(part,"amount");
             }
-            rows.Add((size.Abs(),row));
+            rows.Add((size,row));
         }
         return rows;
     }
 
     // The largest rows by size, in the report's order where sizes tie.
-    static JsonArray Top(List<(BigRational Size,JsonObject Row)> rows)=>
-        new([..rows.Select((r,i)=>(r.Size,r.Row,i)).OrderByDescending(r=>r.Size).ThenBy(r=>r.i).Take(Largest).Select(r=>(JsonNode?)r.Row)]);
+    static JsonArray Top(List<(BigRational Size,JsonObject Row)> rows,int largest)=>
+        new([..rows.Select((r,i)=>(r.Size,r.Row,i)).OrderByDescending(r=>r.Size).ThenBy(r=>r.i).Take(largest).Select(r=>(JsonNode?)r.Row)]);
 
     static Dictionary<string,string?> Labels(JsonElement report,string member)
     {

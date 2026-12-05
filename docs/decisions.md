@@ -12371,12 +12371,18 @@ Decision.
   report's ordinary read, with its ownership, integrity and reauthorization
   checks, then states: id, name and saved time; scope; each date's instant,
   knowledge cutoff and recorded close; time mode and status; and per currency
-  the reconciled values, the bridge, Greek coverage, and the ten largest
-  positions, price factor effects and volatility factor effects by exact size,
-  with the count of each. Amounts are `{value, display, currency}`: the report's
-  exact text and the default money display (D114). An amount the report does not
-  state stays absent, with its unavailable estimates counted. Ties keep the
-  report's order.
+  the reconciled values, the bridge, Greek coverage, and the largest positions,
+  price factor effects and volatility factor effects by exact size, with the
+  count of each. Ten of each are shown for up to three currencies and fewer as
+  currencies multiply (`largestShown`). A factor is sized by the sum of the
+  sizes of its Greeks, so opposite effects do not cancel. The time effect per
+  currency is stated; commission ledger rows are counted, not projected.
+  Amounts are `{value, display, currency}`: the report's exact text and the
+  default money display (D114), which can differ from a person's own precision
+  on the page. An amount the report states as none is null, with its
+  unavailable estimates counted. Ties keep the report's order.
+- **An earlier report format is refused** (`pnl_saved_version`), as the page
+  refuses to show it.
 - **The full saved report, a run and a save stay outside the catalog.** The
   full report exceeds a tool result (D306's reasoning); a run and a save are the
   person's.
@@ -12386,13 +12392,20 @@ Decision.
   that is not saved names nothing: the assistant reads what is kept.
 
 Consequences and limits.
-- The person runs and saves; the assistant explains. The answer matches the
-  screen because it is the same saved result, not a second run.
+- The person runs and saves; the assistant explains. Its amounts are the saved
+  result's own, not a second run's; it does not see the commission ledger's
+  rows or positions outside the largest.
+- Exact amounts are never shortened, so a report with very long ratio amounts,
+  or the directory of a person with many multi-book reports, can still exceed
+  the result bound and refuse as usual.
+- A saved report on screen that no longer reauthorizes makes the page read
+  refuse, as a retained Risk report does. P&L explain with no saved report
+  shown reports the view only; the assistant asks for the directory itself.
 - The reads are current-only: asked from a historical header view they refuse
   with `historical_read_only`, as retained Risk reports do. The result's `cutoff`
   is the turn's; the report's own dates are inside the summary.
-- A report with more than ten positions or factors in a currency is summarized,
-  not listed. The assistant cannot name a position outside the largest ten.
+- A report with more positions or factors in a currency than are shown is
+  summarized, not listed.
 - No walkthrough step points at parts of the P&L report: the view exposes no
   walkthrough targets yet.
 - No migration: the operation catalog and the page report selection are code.

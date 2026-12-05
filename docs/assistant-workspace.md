@@ -279,8 +279,9 @@ refuse as usual after the calculation.
 A saved P&L report is read the same way (D536). `portfolio/pnl/saved` lists the
 asking person's saved reports and `portfolio/pnl/saved/{id}/summary` projects
 one: both dates with their knowledge cutoffs, scope, each currency's reconciled
-values and bridge, and the ten largest positions, price factor effects and
-volatility factor effects by exact size, with the counts of each. The assistant
+values and bridge, the time effect, and the largest positions, price factor
+effects and volatility factor effects by exact size (ten of each, fewer in a
+report of more than three currencies), with the counts of each. The assistant
 does not run a P&L comparison and does not read the full saved report.
 Large retained reports, missing frames/sources and unsupported financial contracts
 remain explicit refusals. Credential replacement stays in the human-only form;
