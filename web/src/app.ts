@@ -232,7 +232,7 @@ function syncControls(){
   for(const id of ['source-contract','pricing-contract'])select(id).disabled=busy||showAllContracts||!result?.points.length;
   for(const id of ['source-all','pricing-all'])$<HTMLButtonElement>(id).disabled=busy||!result||!result.points.length||(result.points.length<2&&!showAllContracts);
   $('reference-previous').toggleAttribute('disabled',busy||!referencePage||referencePage.offset===0);$('reference-next').toggleAttribute('disabled',busy||!canAdvanceReference());
-  recInventory.sync();settlementStatements.sync();settlementDocuments.sync();exchangeIntake.sync();marginWorkbench.sync();structuredPower.sync();deliverySetup.sync();referenceConsole.sync();riskViewsNav.sync();lifecycle.sync();physicalOperations.sync();pointTraderMark.sync();curveMarks.sync();curveWorkspace.sync();facilities.sync();facilityViewsNav.sync();syncFacilitiesTitle();desks.sync();syncScheduling();futures.sync();futures.follow();accessPolicy.sync();assistantPolicy.sync();issueReportPolicy.sync();issueReports.sync();riskJobs.sync();parties.sync();agentGrants.sync();jobs.sync();endOfDay.sync();dashboard.sync();aiSettings.sync();referenceEditor.sync();dateEditor.sync();priceSetup.sync();volSurfaceDefinitions.sync();deliveryPrices.sync();intervalSeries.sync();intervalCurves.sync();ppa.sync();gas.sync();crude.sync();gasSetup.sync();crudeSetup.sync();marketCalendar.sync();renderCloseBadge();if(initialWorkspaceReady)customCurves.sync();assistant.sync();contractPanel.sync(busy);contractPanel.place();customCurves.place();refreshContextPanels();document.body.setAttribute('aria-busy',String(busy||!!curveRead||!!pageRead?.pending));markWorkspaceReady();
+  recInventory.sync();settlementStatements.sync();settlementDocuments.sync();exchangeIntake.sync();marginWorkbench.sync();structuredPower.sync();deliverySetup.sync();referenceConsole.sync();riskViewsNav.sync();lifecycle.sync();physicalOperations.sync();pointTraderMark.sync();curveMarks.sync();curveWorkspace.sync();facilities.sync();facilityViewsNav.sync();syncFacilitiesTitle();desks.sync();syncScheduling();futures.sync();futures.follow();administration.sync();accessPolicy.sync();assistantPolicy.sync();issueReportPolicy.sync();issueReports.sync();riskJobs.sync();parties.sync();agentGrants.sync();jobs.sync();endOfDay.sync();dashboard.sync();aiSettings.sync();referenceEditor.sync();dateEditor.sync();priceSetup.sync();volSurfaceDefinitions.sync();deliveryPrices.sync();intervalSeries.sync();intervalCurves.sync();ppa.sync();gas.sync();crude.sync();gasSetup.sync();crudeSetup.sync();marketCalendar.sync();renderCloseBadge();if(initialWorkspaceReady)customCurves.sync();assistant.sync();contractPanel.sync(busy);contractPanel.place();customCurves.place();refreshContextPanels();document.body.setAttribute('aria-busy',String(busy||!!curveRead||!!pageRead?.pending));markWorkspaceReady();
 
 }
 function renderWorkspaceMode(){
@@ -447,6 +447,7 @@ async function setPage(next:string){
   if(page==='options'&&next!=='options')optionChains.leave();
   if(page==='exchange-intake'&&next!=='exchange-intake')exchangeIntake.leave();
   if(page==='margin'&&next!=='margin')marginWorkbench.leave();
+  if(page==='admin'&&next!=='admin')administration.leave();
   // Only the reference page has an address; another page leaves none behind.
   if(next!=='reference'&&location.hash.startsWith('#reference'))window.history.replaceState(window.history.state,'',location.pathname+location.search);
   if(next!=='risk'&&location.hash.startsWith('#risk'))window.history.replaceState(window.history.state,'',location.pathname+location.search);
@@ -1631,8 +1632,10 @@ const optionContext=()=>{
  const view=historicalContext();return {snapshotId:frame().id,convention:optionConvention,...(view?{...retainedKnowledge(view)!}:{knowledgeMode:'current' as const})};};
 const frameHere=()=>{const f=frame() as Frame&{close?:FrameClose|null};return {closeId:f.close?f.originCloseId??null:null,at:f.at,close:f.close?{session:f.close.session,businessDate:f.close.businessDate}:null};};
 const volSurfaces=setupVolSurfaces({api,zone:()=>prefs.timeZone,historical:()=>contextDirty||!!historicalContext(),context:optionContext,
+ identity:()=>administrationScope+':'+exampleId+':'+currentProfile,
  chain:(product,expiryAt,series,definition)=>void openOptionChain(product,expiryAt,series,definition),
  openDefinitions:()=>void navigate('vol-surface-definitions')(),
+ openJobs:()=>void act(()=>showPage('jobs')),
  // The page opens another close only as the header does: an offered one is chosen there, so every page reads it.
  // A frame's id is session-scoped, so a stored surface is found by its close, or for a working snapshot by its instant.
  frames:{here:frameHere,
@@ -1701,13 +1704,18 @@ const settlementStatements=setupSettlementStatements($('settlement-statements-pa
 function settlementStatementContext(){if(contextDirty)throw Error('Apply the changed header context before reading settlements.');const retained=historicalContext();return {snapshotId:frame().id,convention:'trading_workspace_v1',knowledgeMode:retained?'retained':'current',...(retained?retainedKnowledge(retained):{})};}
 const settlementDocuments=setupSettlementDocuments($('settlement-documents-page'),{api,busy:()=>busy,context:()=>settlementStatementContext()});
 const exchangeIntake=setupExchangeIntake($('exchange-intake-page'),{api,zone:()=>prefs.timeZone,busy:()=>busy,
- snapshotId:()=>{if(contextDirty)throw Error('Apply the changed header context before reading exchange intake.');return select('snapshot').value;}});
+ snapshotId:()=>{if(contextDirty)throw Error('Apply the changed header context before reading exchange intake.');return select('snapshot').value;},
+ openInMargin:statement=>{
+  if(contextDirty){notice('Apply the changed header context before opening Risk → Margin.');return;}
+  void leaving(async()=>{await setPage('margin');await marginWorkbench.loadWithStatement(statement);},'page');
+ }});
 const marginWorkbench=setupMarginWorkbench($('margin-page'),{api,zone:()=>prefs.timeZone,busy:()=>busy,
  context:()=>{
   if(contextDirty)throw Error('Apply the changed header context before reading margin analytics.');
   const retained=historicalContext();
   return {snapshotId:frame().id,convention:directory().futuresConvention,knowledgeMode:retained?'retained':'current',...(retained?retainedKnowledge(retained):{})};
- }});
+ },
+ openExchangeIntake:()=>void leaving(async()=>{if(contextDirty)await applyContext();await setPage('exchange-intake');await exchangeIntake.load();},contextDirty?'discards':'page')});
 const recPrompt=document.createElement('div');recPrompt.className='side-panel-prompt';recPrompt.hidden=true;$('rec-inventory-page').prepend(recPrompt);
 const structuredPower=setupStructuredPower($('physical-power-page'),{api,act,facilityActivity,zone:()=>prefs.timeZone,busy:()=>busy,source:()=>{if(contextDirty)throw Error('Apply the changed market context first.');return {snapshotId:frame().id,contextKey:JSON.stringify([frame().id,historicalContext()])};},identity:()=>administrationScope+':'+exampleId+':'+currentProfile,trading:{available:()=>can('ReadTrades'),canHedge:()=>can('RunScenario'),openTrade:async(tradeId,revision)=>{if(busy||!await mayLeave('page'))return;await act(async()=>{await setPage('futures');await futures.load();await futures.openTrade(tradeId,'operating_right',revision);});}}});
 const physicalPrompt=document.createElement('div');physicalPrompt.id='physical-power-page-prompt';physicalPrompt.className='side-panel-prompt';physicalPrompt.hidden=true;$('physical-power-page').prepend(physicalPrompt);

@@ -153,6 +153,13 @@ Key contracts enforced by D532:
   ladders and per-contract standalone IM, and Tabulator grids
   (`renderDataGrid`) present contract attribution, component breakdown and
   excluded/unvalued positions with clean `leave()` / `reset()` disposal.
+  Implemented in this revision, clearing statements
+  inspected in **Markets → Exchange intake** can be opened directly in
+  **Risk → Margin** (`Open in Risk → Margin`), and **Risk → Margin** can load
+  staged statements on demand (`Compare with clearing statement`) to chart and
+  tabulate exact clearing-house stated requirements side by side against
+  calculated `InternalEstimate` components with explicit provenance separation
+  and zero client-side arithmetic, plus a `Return to Exchange intake` link.
 
 ## Remaining work (not implemented by D519 / D527 / D532)
 

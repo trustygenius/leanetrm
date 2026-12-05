@@ -1,6 +1,6 @@
 # Delivery plan and acceptance criteria
 
-D534 merged the supported workspace booking ceiling of 100,000 trades and the futures Blotter pivot bound of 100,000 position rows. This branch adds a validation-only audit of the published migration result; performance above 256 trades or positions remains unqualified.
+D534 merged the supported workspace booking ceiling of 100,000 trades and the futures Blotter pivot bound of 100,000 position rows. PR #492 merged a validation-only audit of the published migration result; performance above 256 trades or positions remains unqualified.
 
 
 PRs #482–#484 merged via PR #484 at `ad8feb33`, with migrations 0481–0483
@@ -11,6 +11,12 @@ incomplete daily VM coverage, temporal mapping retargeting, authenticated crude
 calculation admission and its exact transient transaction classification in
 major-version upgrade preparation. Its CI passed; production deployment remains
 a separate evidence gate.
+
+This branch adds the `Users & access` Programmatic API token and OpenAPI 3.1
+console, the crude parcels visual custody desk, the Vol surfaces fit-coverage and
+on-demand close-sweep inspector, linked Exchange intake and `Risk → Margin`
+clearing comparison, and practitioner UI copy rules. CI, merge and production
+deployment have separate evidence gates.
 Native settlement-day VM reconstruction remains open.
 
 The signed preview integration selects its explicit source frame or chosen-session
@@ -21,9 +27,11 @@ D531 merged in PR #484 (deployment qualification is separate):
 admin-issued scoped bearer tokens for `human` and `service`
 principals (`0483_programmatic_api_tokens.sql`), cookie-isolated `/api/v1/*`
 stateless read/risk endpoints and machine-readable OpenAPI 3.1.0 schema
-([programmatic API](programmatic-api.md)). Remaining: dedicated `Users & access`
-token UI, `security.access_audit` export union, external OIDC/OAuth workload
-federation, and any future explicitly scoped programmatic write endpoints.
+([programmatic API](programmatic-api.md)). Dedicated `Users & access` token
+management and OpenAPI 3.1 contract browsing (`web/src/api-tokens-view.ts`,
+`GET /api/admin/tokens/schema`) are implemented in this revision. Remaining: `security.access_audit` export
+union, external OIDC/OAuth workload federation, and any future explicitly
+scoped programmatic write endpoints.
 
 D533 corrections developed in PR #485 and merged through PR #490 add exact
 native receipt/reservation fulfillment,

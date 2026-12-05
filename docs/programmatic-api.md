@@ -62,6 +62,7 @@ Shrinking a principal's role grants narrows active tokens immediately. Revoking 
 | Method & Path | Required permissions | Purpose |
 | --- | --- | --- |
 | `GET /api/admin/tokens` | `ManageIdentities`, `ManageAccess` | List up to 512 latest workspace tokens (metadata/prefix only, never secrets), allowed scopes, max lifetime (366 days) and the latest 100 audit entries. |
+| `GET /api/admin/tokens/schema` | `ManageIdentities`, `ManageAccess` | Return the live OpenAPI 3.1.0 contract document (`ProgrammaticSchema.Build()`, identical to `GET /api/v1/schema`) for browser-session inspection inside **Administration → Users & access** without requiring an active bearer token. |
 | `POST /api/admin/tokens` | `ManageIdentities`, `ManageAccess` | Issue a scoped token (`operationId`, `principalId`, plain-text `name` without control chars, `scopes`, explicit UTC `expiresAt` within 366 days). D238 idempotent: exact replay returns `{ token: null, replayed: true, record }`; changed payload with same `operationId` returns `409 api_token_conflict`. |
 | `POST /api/admin/tokens/{id}/revoke` | `ManageIdentities`, `ManageAccess` | Revoke a token immediately (`operationId`, plain-text `reason` without control chars). D238 idempotent (`409 api_token_conflict` on changed payload; `404 api_token_not_found` if absent). |
 
@@ -123,7 +124,7 @@ The live, machine-readable OpenAPI 3.1.0 contract (including `x-required-permiss
 ## 7. Non-goals and remaining limitations
 
 - **Read and risk scope only in v1:** Trade booking, trade amendments, market/reference authoring, fact imports and administration mutations are deliberately excluded from `/api/v1/*`.
-- **Admin UI:** Token management is currently exposed via `/api/admin/tokens*`; a dedicated `Users & access` UI panel for creating and revoking tokens remains planned work.
+- **Admin UI (implemented in this revision):** **Administration → Users & access** (`web/src/api-tokens-view.ts`, wired into `web/src/admin-view.ts`) provides token issuance for enabled `human` and `service` accounts with explicit scope checkboxes, DST-safe `zonedInput` expiry, D238 retry/discard, one-time secret reveal before refreshing the directory (retained if that refresh fails, wiped on dismiss, leave, denial, clear or reset), filterable token and audit grids with collapsed audit details, inline revocation, and an on-demand OpenAPI 3.1 contract explorer backed by `GET /api/admin/tokens/schema` (generating `$OPENETRM_TOKEN` curl templates without embedding issued secrets).
 - **Audit consolidation:** `security.api_token_audit` is exposed through `GET /api/admin/tokens` and is not yet unioned into the `security.access_audit` CSV export (D504).
 - **External IdP / workload federation:** OIDC/OAuth client-credentials exchange, mTLS client certificates, per-token IP allowlists and automated token rotation remain future work.
-- **Scope:** `/api/v1/*` is mounted on the primary baseline/hosted workspace (`/api`), not on the `/examples/exchange/api` demonstration prefix.
+- **Scope:** `/api/v1/*` and `/api/admin/tokens*` are mounted on the primary baseline/hosted workspace (`/api`), not on the `/examples/exchange/api` demonstration prefix (where the admin token card hides cleanly on `404`).

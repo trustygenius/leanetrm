@@ -2,11 +2,28 @@ import {renderDataGrid,emptyGridLayout,type GridHandle,type GridLayout} from './
 import {renderChart,clearChart} from './chart-view.js';
 import {userTime} from './user-time-display.js';
 import {
- auditDetails,marginComponentLabel,marginExclusionReasonLabel,
- marginMethodFamilyLabel,marginResultKindLabel
+ auditDetails,clearingMethodLabel,marginComponentLabel,marginExclusionReasonLabel,
+ marginMethodFamilyLabel,marginResultKindLabel,provenanceLabel
 } from './display-labels.js';
 
 type Api=<T>(path:string,body?:unknown)=>Promise<T>;
+
+export type MarginClearingRequirement={
+ component:string;
+ currencyCode:string;
+ amount:string;
+ methodCode?:string;
+ programCode?:string|null;
+};
+export type MarginClearingComparisonStatement={
+ id:string;
+ statementId?:string;
+ clearingHouseCode:string;
+ accountCode:string;
+ businessDate:string;
+ provenanceKind:string;
+ requirements:MarginClearingRequirement[];
+};
 
 export type MarginReadContext={
  snapshotId:string;
@@ -55,7 +72,7 @@ export type MarginEvaluateResponse={
 };
 
 type MethodologyId='NativeScenarioScan'|'LocalSpanRiskArray'|'BcbsIoscoSchedule';
-type TableName='contracts'|'components'|'excluded';
+type TableName='contracts'|'components'|'excluded'|'clearing-compare';
 
 const node=<K extends keyof HTMLElementTagNameMap>(tag:K,text?:string,css?:string)=>{
  const n=document.createElement(tag);
@@ -92,12 +109,16 @@ export function setupMarginWorkbench(root:HTMLElement,o:{
  context:()=>MarginReadContext;
  zone:()=>string;
  busy:()=>boolean;
+ openExchangeIntake?:(statementId?:string)=>void;
 }){
  let epoch=0,actionToken=0,working=false;
  let catalog:MarginCatalogResponse|undefined;
  let evaluation:MarginEvaluateResponse|undefined;
  let selectedCurrency:string|undefined;
  let selectedContractKey:string|undefined;
+ let clearingStatements:MarginClearingComparisonStatement[]=[];
+ let comparisonStatement:MarginClearingComparisonStatement|undefined;
+ let clearingStatus='';
 
  let scopeValue='all';
  let methodology:MethodologyId='NativeScenarioScan';
@@ -133,6 +154,8 @@ export function setupMarginWorkbench(root:HTMLElement,o:{
  const groupLabel=(code:string|null)=>!code||code.toUpperCase()==='PORTFOLIO'?'Portfolio':code;
  const contractLabel=(c:MarginContractAttribution)=>`${c.exchangeCode} ${c.productCode} · ${c.maturityPeriod} (${c.futuresSeriesCode})`;
 
+ const sameCurrency=(a:string|null|undefined,b:string|null|undefined)=>!!a&&!!b&&a.trim().toUpperCase()===b.trim().toUpperCase();
+
  function clearTable(name:TableName){
   const grid=tables.get(name);if(!grid)return;
   if(grid.ready())layouts.set(name,grid.layout());
@@ -149,7 +172,8 @@ export function setupMarginWorkbench(root:HTMLElement,o:{
   const section=node('section',undefined,'exchange-intake-table');
   const host=node('div');host.dataset.marginTable=name;host.setAttribute('aria-label',title);
   section.append(node('h4',title),host);parent.append(section);
-  tables.set(name,renderDataGrid(host,'margin-workbench-'+name,JSON.stringify([name,evaluation?.methodology,selectedCurrency,evaluation?.valuationAtUtc]),headers,rows,numeric,isDisabled,{
+  const scope=JSON.stringify([name,evaluation?.methodology,selectedCurrency,evaluation?.valuationAtUtc,name==='clearing-compare'?(comparisonStatement?.id??''):'']);
+  tables.set(name,renderDataGrid(host,'margin-workbench-'+name,scope,headers,rows,numeric,isDisabled,{
    keys,rowKeys,searchText:(displayRows??rows).map(r=>r.join(' ')),pageSize:rows.length>25?25:undefined,rowHeight:41,
    layout:layouts.get(name)??emptyGridLayout(),onLayout:next=>layouts.set(name,next),stretch:true,
    ...displayRows?{displayRows}:{},
@@ -285,7 +309,40 @@ export function setupMarginWorkbench(root:HTMLElement,o:{
   const actions=node('div',undefined,'margin-config-actions');
   const runBtn=node('button','Run margin assessment');runBtn.type='submit';runBtn.dataset.margin='evaluate-submit';runBtn.disabled=isDisabled();
   actions.append(runBtn);
+  const loadClearingBtn=node('button','Compare with clearing statement','secondary');
+  loadClearingBtn.type='button';loadClearingBtn.dataset.margin='load-clearing';loadClearingBtn.disabled=isDisabled();
+  loadClearingBtn.onclick=()=>{if(!isDisabled())void loadClearingStatements();};
+  actions.append(loadClearingBtn);
+  if(o.openExchangeIntake){
+   const backBtn=node('button','Return to Exchange intake','secondary');
+   backBtn.type='button';backBtn.dataset.margin='return-exchange';backBtn.disabled=isDisabled();
+   backBtn.onclick=()=>{if(!isDisabled())o.openExchangeIntake!(comparisonStatement?.id);};
+   actions.append(backBtn);
+  }
   form.append(actions);
+
+  if(clearingStatements.length||comparisonStatement||clearingStatus){
+   const compareBar=node('div',undefined,'margin-clearing-bar');
+   const allStatements=comparisonStatement&&!clearingStatements.some(s=>s.id===comparisonStatement!.id)
+    ?[comparisonStatement,...clearingStatements]:clearingStatements;
+   if(allStatements.length){
+    const selLabel=node('label','Clearing statement for side-by-side comparison');
+    const sel=node('select');sel.dataset.margin='clearing-select';sel.disabled=isDisabled();
+    sel.append(new Option('None (calculated margin only)',''));
+    for(const st of allStatements){
+     sel.append(new Option(`${st.clearingHouseCode} · ${st.accountCode} · ${st.businessDate} (${provenanceLabel(st.provenanceKind)})`,st.id));
+    }
+    sel.value=comparisonStatement?.id??'';
+    sel.onchange=()=>{
+     comparisonStatement=allStatements.find(s=>s.id===sel.value);
+     if(evaluation)renderResults();
+    };
+    selLabel.append(sel);
+    compareBar.append(selLabel);
+   }
+   if(clearingStatus)compareBar.append(node('p',clearingStatus,'field-help'));
+   form.append(compareBar);
+  }
 
   form.onsubmit=event=>{
    event.preventDefault();if(isDisabled())return;
@@ -295,6 +352,36 @@ export function setupMarginWorkbench(root:HTMLElement,o:{
   };
 
   configCard.append(form);
+ }
+
+ async function loadClearingStatements(){
+  const token=++actionToken,ticket=++epoch;working=true;sync();
+  clearingStatus='Loading staged clearing statements…';
+  try{
+   const ctx=o.context();
+   const path=ctx.snapshotId?`exchange-intake?snapshotId=${encodeURIComponent(ctx.snapshotId)}`:'exchange-intake';
+   const ws=await o.api<{clearingStatements?:MarginClearingComparisonStatement[]}>(path);
+   if(ticket!==epoch)return;
+   clearingStatements=ws?.clearingStatements??[];
+   if(!clearingStatements.length){
+    clearingStatus='No clearing statements are staged in this context.';
+   }else{
+    if(!comparisonStatement)comparisonStatement=clearingStatements[0];
+    clearingStatus=`${clearingStatements.length} staged clearing ${clearingStatements.length===1?'statement':'statements'} available for comparison.`;
+   }
+   renderConfigCard();
+   if(evaluation)renderResults();
+  }catch(error){
+   if(ticket===epoch){
+    const code=(error as {code?:string}).code;
+    clearingStatus=code==='access_denied'
+     ?'Reading staged clearing statements requires Exchange intake read permission.'
+     :(error instanceof Error?error.message:String(error));
+    renderConfigCard();
+   }
+  }finally{
+   if(token===actionToken){working=false;sync();}
+  }
  }
 
  function buildEvaluatePayload():Record<string,unknown>|string{
@@ -344,7 +431,8 @@ export function setupMarginWorkbench(root:HTMLElement,o:{
    const res=await o.api<MarginEvaluateResponse>('margin/evaluate',payload);
    if(ticket!==epoch)return;
    evaluation=res;
-   selectedCurrency=res.currencySummaries[0]?.currencyCode;
+   const matchedCcy=res.currencySummaries.find(s=>sameCurrency(s.currencyCode,selectedCurrency)||sameCurrency(s.currencyDisplayCode,selectedCurrency));
+   selectedCurrency=matchedCcy?.currencyCode??res.currencySummaries[0]?.currencyCode;
    selectedContractKey=undefined;
    renderResults();
    const ccyNote=res.currencySummaries.length
@@ -404,6 +492,8 @@ export function setupMarginWorkbench(root:HTMLElement,o:{
   addKpi('Worst-Case Scenario',scenarioLabels[summary.worstScenario]??summary.worstScenario,`Execution P&L: ${summary.totalExecutionPnl} ${ccy}`,'worst-scenario');
   addKpi('Coverage',`${summary.tradePositionCount} valued / ${evaluation.excludedPositions.length} excluded`,evaluation.excludedPositions.length?'Inspect excluded positions below':'All visible futures positions covered','coverage',evaluation.excludedPositions.length?'warn':undefined);
   resultsHost.append(kpiGrid);
+
+  if(comparisonStatement)renderClearingComparison(resultsHost,comparisonStatement,summary,ccyComponents,evaluation);
 
   if(ccyContracts.length){
    const chartGrid=node('div',undefined,'margin-chart-grid');chartGrid.dataset.margin='charts';
@@ -563,33 +653,125 @@ export function setupMarginWorkbench(root:HTMLElement,o:{
    excluded.map(e=>[e.bookName,e.exchangeCode,e.productCode,e.futuresSeriesCode,e.curveCode,e.signedLots,marginExclusionReasonLabel(e.reason),e.tradeReference??'—']));
  }
 
- async function loadCatalog(){
+ async function loadCatalog():Promise<boolean>{
   const token=++actionToken,ticket=++epoch;working=true;sync();
   try{
    const ctx=o.context();
    if(!ctx.snapshotId){
     catalog=undefined;evaluation=undefined;clearAllCharts();clearAllTables();
     renderProvenance();renderConfigCard();resultsHost.replaceChildren();
-    statusLine.textContent='Select an active market close to open margin analytics.';return;
+    statusLine.textContent='Select an active market close to open margin analytics.';return false;
    }
    statusLine.textContent='Loading futures books and margin catalog…';
    const data=await o.api<MarginCatalogResponse>('margin/catalog',{context:ctx});
-   if(ticket!==epoch)return;
+   if(ticket!==epoch)return false;
    catalog=data;
    evaluation=undefined;
    renderProvenance();
    renderConfigCard();
    clearAllCharts();clearAllTables();resultsHost.replaceChildren();
    statusLine.textContent=`Ready · ${data.valuedFuturesPositions} valued native futures position(s) across ${data.books.length} book(s). Review explicit parameters and click "Run margin assessment".`;
+   return true;
   }catch(error){
    if(ticket===epoch){
     catalog=undefined;evaluation=undefined;clearAllCharts();clearAllTables();
     renderProvenance();renderConfigCard();resultsHost.replaceChildren();
     statusLine.textContent=error instanceof Error?error.message:String(error);
    }
+   return false;
   }finally{
    if(token===actionToken){working=false;sync();}
   }
+ }
+
+ function renderClearingComparison(
+  host:HTMLElement,
+  statement:MarginClearingComparisonStatement,
+  summary:MarginCurrencySummary,
+  ccyComponents:MarginComponentLine[],
+  evalRes:MarginEvaluateResponse
+ ){
+  const section=node('section',undefined,'card margin-clearing-compare');
+  section.dataset.margin='clearing-compare';
+  const head=node('div',undefined,'card-heading');
+  const titleWrap=node('div');
+  titleWrap.append(
+   node('h3',`Clearing statement vs. calculated margin · ${statement.clearingHouseCode} · ${statement.accountCode}`),
+   node('p',`Business date ${statement.businessDate} · Stated source: ${provenanceLabel(statement.provenanceKind)} (Clearing-house stated requirement) · Calculated source: ${methodName(evalRes.methodology)} (${marginResultKindLabel(evalRes.resultKind)}). Stated and calculated figures are shown side by side without synthetic blending.`,'field-help')
+  );
+  head.append(titleWrap);
+  section.append(head);
+
+  const statedForCcy=statement.requirements.filter(r=>sameCurrency(r.currencyCode,summary.currencyDisplayCode)||sameCurrency(r.currencyCode,summary.currencyCode));
+  if(!statedForCcy.length){
+   const available=[...new Set(statement.requirements.map(r=>r.currencyCode))];
+   section.append(node('p',`This clearing statement has no stated margin lines in ${summary.currencyDisplayCode}${available.length?` (available in ${available.join(', ')})`:''}.`,'field-help'));
+   host.append(section);
+   return;
+  }
+
+  const calcByComponent=new Map<string,string>();
+  calcByComponent.set('InitialMargin',summary.portfolioInitialMargin);
+  if(summary.maintenanceMargin!==null)calcByComponent.set('MaintenanceMargin',summary.maintenanceMargin);
+  let hasGroupedComponents=false;
+  for(const c of ccyComponents){
+   const isPortfolio=!c.groupCode||c.groupCode.toUpperCase()==='PORTFOLIO';
+   if(!isPortfolio){hasGroupedComponents=true;continue;}
+   if(!calcByComponent.has(c.component))calcByComponent.set(c.component,c.amount);
+  }
+
+  const statedByComponent=new Map<string,MarginClearingRequirement>();
+  for(const r of statedForCcy){
+   if(!statedByComponent.has(r.component))statedByComponent.set(r.component,r);
+  }
+
+  const componentKeys=[...new Set([...statedByComponent.keys(),...calcByComponent.keys()])];
+  const chartHost=node('div',undefined,'margin-chart-card');
+  chartHost.dataset.margin='clearing-compare-chart';
+  section.append(chartHost);
+  chartHosts.add(chartHost);
+  renderChart(chartHost,{
+   title:`Stated vs. Calculated Margin (${summary.currencyDisplayCode})`,
+   subtitle:`${statement.clearingHouseCode} · ${statement.accountCode} · ${statement.businessDate}`,
+   axis:'category',categoryTitle:'Margin component',unit:summary.currencyDisplayCode,kind:'bar',
+   series:[
+    {name:'Clearing-house stated requirement',points:componentKeys.map(k=>({x:marginComponentLabel(k),y:statedByComponent.get(k)?.amount??null}))},
+    {name:methodName(evalRes.methodology),points:componentKeys.map(k=>({x:marginComponentLabel(k),y:calcByComponent.get(k)??null}))},
+   ],
+  });
+
+  drawTable('clearing-compare',section,`Component comparison (${summary.currencyDisplayCode})`,
+   ['Component','Stated (clearing statement)','Calculated','Stated method','Provenance'],
+   ['component','stated','calculated','method','provenance'],
+   componentKeys.map(k=>{
+    const st=statedByComponent.get(k);
+    const calc=calcByComponent.get(k);
+    return [
+     marginComponentLabel(k),
+     rawNum(st?.amount),
+     rawNum(calc),
+     st?.methodCode?clearingMethodLabel(st.methodCode):'—',
+     st?'Clearing-house stated requirement':'Calculated only',
+    ];
+   }),
+   componentKeys,[1,2],undefined,
+   componentKeys.map(k=>{
+    const st=statedByComponent.get(k);
+    const calc=calcByComponent.get(k);
+    return [
+     marginComponentLabel(k),
+     st?`${st.amount} ${summary.currencyDisplayCode}`:'—',
+     calc?`${calc} ${summary.currencyDisplayCode}`:'—',
+     st?.methodCode?clearingMethodLabel(st.methodCode):'—',
+     st?'Clearing-house stated requirement':'Calculated only',
+    ];
+   })
+  );
+  if(hasGroupedComponents){
+   section.append(node('p','Per-commodity component charges are listed individually in the Component breakdown table below rather than summed into portfolio-level rows.','field-help'));
+  }
+
+  host.append(section);
  }
 
  function refresh(){
@@ -599,7 +781,7 @@ export function setupMarginWorkbench(root:HTMLElement,o:{
  }
 
  function leave(){
-  clearAllCharts();clearAllTables();
+  epoch++;clearAllCharts();clearAllTables();
  }
 
  function sync(){
@@ -612,12 +794,25 @@ export function setupMarginWorkbench(root:HTMLElement,o:{
  function reset(){
   epoch++;actionToken++;working=false;
   catalog=undefined;evaluation=undefined;selectedCurrency=undefined;selectedContractKey=undefined;
+  clearingStatements=[];comparisonStatement=undefined;clearingStatus='';
   scopeValue='all';methodology='NativeScenarioScan';grossPositionMargined=false;
   shockFraction='0.10';maintenanceRatio='';priceScanFraction='0.10';intraCommoditySpreadRate='0';
   extremeMoveMultiplier='3.0';extremeMoveCoverFraction='0.35';initialToMaintenanceRatio='1.10';
   direction='Posted';commodityAddOnRate='0.15';netToGrossRatio='0.60';
   clearAllCharts();clearAllTables();layouts.clear();
   provenance.replaceChildren();configCard.replaceChildren();resultsHost.replaceChildren();statusLine.textContent='';
+ }
+
+ async function loadWithStatement(statement:MarginClearingComparisonStatement){
+  if(!clearingStatements.some(s=>s.id===statement.id))clearingStatements=[statement,...clearingStatements];
+  comparisonStatement=statement;
+  clearingStatus=`Comparing against ${statement.clearingHouseCode} · ${statement.accountCode} (${statement.businessDate}).`;
+  const preferredCcy=statement.requirements[0]?.currencyCode;
+  if(preferredCcy)selectedCurrency=preferredCcy;
+  const loaded=await loadCatalog();
+  if(!loaded||comparisonStatement?.id!==statement.id)return;
+  const payload=buildEvaluatePayload();
+  if(typeof payload!=='string')await runEvaluate(payload);
  }
 
  renderProvenance();
@@ -627,6 +822,7 @@ export function setupMarginWorkbench(root:HTMLElement,o:{
   leave,
   refresh,
   async load(){await loadCatalog();},
+  loadWithStatement,
   sync
  };
 }

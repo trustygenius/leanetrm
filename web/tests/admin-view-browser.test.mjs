@@ -29,6 +29,7 @@ async function setup(evaluate,reply=directory){
    if(path==='admin/reviews')return {reviews:window.reviews??[]};
    if(path==='admin/reviews/record')return window.recorded={id:body.operationId,at:'2026-01-03T12:00:00Z',reviewer:'Synthetic administrator',reviewerLogin:'synthetic_admin',
     note:body.note,accounts:body.members.length,members:body.members};
+   if(path==='admin/tokens')return {allowedScopes:['ReadMarketData','ReadTrades','RunScenario'],maxLifetimeDays:366,tokens:[],audit:[]};
    throw Error('Unexpected synthetic API request.');
   },()=>false,()=>'UTC',()=>'synthetic-administrator',async()=>{});
   await view.load();
@@ -41,8 +42,8 @@ async function matrix(evaluate){
 async function assertCleared(evaluate){
  assert.deepEqual(await evaluate(`({formHidden:document.querySelector('#admin-form').hidden,newHidden:document.querySelector('#admin-new').hidden,
   details:['admin-members','admin-audit','admin-roles','admin-role-permissions','admin-grants','admin-grant-history'].map(id=>document.getElementById(id).textContent),
-  grantsHidden:['admin-grants-card','admin-grant-history-card'].map(id=>document.getElementById(id).hidden)})`),
- {formHidden:true,newHidden:true,details:['','','','','',''],grantsHidden:[true,true]});
+  grantsHidden:['admin-grants-card','admin-grant-history-card','admin-tokens-card'].map(id=>document.getElementById(id).hidden)})`),
+ {formHidden:true,newHidden:true,details:['','','','','',''],grantsHidden:[true,true,true]});
 }
 
 test('Accounts renders native empty role permissions without inventing grants or changing account roles',options,()=>withBrowserPage(page,async evaluate=>{
@@ -83,8 +84,8 @@ test('Accounts rejects missing or malformed permission lists and clears previous
  }
 }));
 
-test('Accounts removes empty-role details when either directory, workspace-grant or review access is denied',options,()=>withBrowserPage(page,async evaluate=>{
- for(const path of ['admin','assistant/grants/workspace','admin/reviews']){
+test('Accounts removes empty-role details when either directory, workspace-grant, review or token access is denied',options,()=>withBrowserPage(page,async evaluate=>{
+ for(const path of ['admin','assistant/grants/workspace','admin/reviews','admin/tokens']){
   await setup(evaluate);
   await evaluate(`deniedPath=${JSON.stringify(path)}`);
   assert.equal(await evaluate("view.load().then(()=>null,error=>error.code)"),'access_denied');
