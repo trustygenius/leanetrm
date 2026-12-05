@@ -2,6 +2,7 @@ import {cloneRead} from './read-references.js';
 import {mountOperationFields,type OperationField} from './operation-fields.js';
 import {PendingCommand,actorTransport,restoreTradeRequest,type RequestCommand} from './pending-command.js';
 import {zonedInput,sameUtcInstant} from './user-time.js';
+import {userZone} from './user-time-display.js';
 import {displayExactInstant,displayInstant} from './market-view.js';
 import {renderOperationInspection,type OperationInspection} from './operation-inspection.js';
 import {mountOperationDirectory,type DirectoryEntry,type FacilitySummary} from './operation-directory.js';
@@ -98,8 +99,8 @@ export function setupDescribedOperations(root:HTMLElement,o:DescribedOperationsO
   sync();
  }
  function mount(f:Form){
-  clearEditor();definition=f;form.hidden=false;form.append(node('h3',f.label));const fields=node('fieldset'),label=node('label','Record effective at · '+o.zone()),time=node('input');time.name='operationEffectiveAt';time.type='datetime-local';time.step='1';time.required=true;label.append(time);fields.append(label);form.append(fields);
-  effective=zonedInput(time,o.zone,o.api);const host=node('div');host.className='schedule-fields';fields.append(host);editor=mountOperationFields(host,f.fields,{api:o.api,act:o.act,zone:o.zone,current:()=>!!definition&&working(),changed:invalidate});
+  clearEditor();definition=f;form.hidden=false;form.append(node('h3',f.label));const fields=node('fieldset'),label=node('label','Record effective at · '),time=node('input');time.name='operationEffectiveAt';time.type='datetime-local';time.step='1';time.required=true;label.append(userZone(o.zone()),time);fields.append(label);form.append(fields);
+  effective=zonedInput(time,o.zone,o.api,{allowNow:true});const host=node('div');host.className='schedule-fields';fields.append(host);editor=mountOperationFields(host,f.fields,{api:o.api,act:o.act,zone:o.zone,current:()=>!!definition&&working(),changed:invalidate});
   const preview=node('button','Review operation');preview.type='submit';preview.setAttribute('data-'+p.data,'preview');fields.append(preview);dirty=false;sync();
  }
  async function load(id=selected,query=sourceSearch){

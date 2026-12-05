@@ -1,6 +1,7 @@
 import {renderRegularTable} from './regular-table.js';
 import {displayInstant} from './market-view.js';
 import {zonedInput} from './user-time.js';
+import {userZone} from './user-time-display.js';
 type Api=<T>(path:string,body?:unknown)=>Promise<T>;
 type Clock={catalogId:string;revisionId:string;code:string};
 type Entity={id:string;code:string;name:string;revision:number};
@@ -21,13 +22,14 @@ function card<D extends {working:boolean;canEdit:boolean}>(o:Options,id:string,i
  summarize:(host:HTMLElement,d:D)=>void,fields:(add:<T extends HTMLElement>(label:string,field:T,name:string)=>T,d:D)=>()=>Promise<unknown>,saved:(result:Record<string,unknown>)=>string){
  const root=document.getElementById(id)!,summary=element('div'),editor=element('div'),message=element('p');
  message.setAttribute('role','status');message.dataset.setup=`${id}-message`;root.append(element('p',intro),summary,editor,message);
- let generation=0,dirty=false,retained:{key:string;operationId:string}|undefined;
- const reset=()=>{generation++;dirty=false;retained=undefined;summary.replaceChildren();editor.replaceChildren();message.textContent='';};
+ let generation=0,dirty=false,retained:{key:string;operationId:string}|undefined,loaded:D|undefined,summaryHost:HTMLElement|undefined;
+ const reset=()=>{generation++;dirty=false;retained=undefined;loaded=undefined;summaryHost=undefined;summary.replaceChildren();editor.replaceChildren();message.textContent='';};
+ function refresh(){if(loaded&&summaryHost){summaryHost.replaceChildren();summarize(summaryHost,loaded);}}
  async function load(){
   const request=++generation,snapshotId=o.source();
   const d=await o.api<D>(read,{snapshotId});if(request!==generation||o.source()!==snapshotId)return;
-  dirty=false;summary.replaceChildren();editor.replaceChildren();
-  const host=element('div');summary.append(host);summarize(host,d);
+  loaded=d;dirty=false;summary.replaceChildren();editor.replaceChildren();
+  summaryHost=element('div');summary.append(summaryHost);summarize(summaryHost,d);
   if(!d.working||!d.canEdit)return;
   const open=element('button',action);open.type='button';open.className='secondary';open.dataset.setup=`${id}-new`;summary.append(open);
   open.onclick=()=>{
@@ -46,7 +48,7 @@ function card<D extends {working:boolean;canEdit:boolean}>(o:Options,id:string,i
    });};
   };
  }
- return {load,reset,edited:()=>dirty};
+ return {load,reset,refresh,edited:()=>dirty};
 }
 
 // Every choice starts empty: saving states it, and nothing is chosen for the person.
@@ -57,6 +59,7 @@ function input(type:string,required=true){const i=element('input');i.type=type;i
 
 /** Counterparty document series and billing details (D523): what numbers and addresses a counterparty document. */
 export function setupDocumentSetup(o:Options){
+ let effectiveControl:ReturnType<typeof zonedInput>|undefined;
  const series=card<SeriesDirectory>(o,'document-series','Each series numbers one legal entity’s counterparty documents without gaps and dates them on one published clock. A series never changes; a new format is a new series.',
   'desk/document-series/read','desk/document-series','Create series',
   (host,d)=>renderRegularTable(host,'document-series',o.source(),['Code','Legal entity','First number','Clock'],d.series.map(x=>[
@@ -75,12 +78,13 @@ export function setupDocumentSetup(o:Options){
   'desk/billing-details/read','desk/billing-details','Record billing details',
   (host,d)=>{
    const name=(x:Details)=>d.parties.find(p=>p.kind===x.partyKind&&p.id===x.partyId)?.name??x.partyId;
-   renderRegularTable(host,'billing-details',o.source(),['Party','Kind','Revision',`Effective · ${o.zone()}`,'Address','Country','Contact','Tax registration'],d.details.map(x=>[
+   renderRegularTable(host,'billing-details',JSON.stringify([o.source(),o.zone()]),['Party','Kind','Revision',`Effective · ${o.zone()}`,'Address','Country','Contact','Tax registration'],d.details.map(x=>[
     name(x),kinds[x.partyKind]??x.partyKind,String(x.revision),displayInstant(x.effectiveAt,o.zone()),x.addressLines.join(', '),x.countryCode,x.invoiceContact,x.taxRegistration??'']),[2],o.busy);
   },
   (add,d)=>{
    const party=add('Party',choose(d.parties,p=>JSON.stringify([p.kind,p.id]),p=>`${kinds[p.kind]??p.kind} · ${p.name}`,'Choose a party'),'party');
-   const effectiveInput=add(`Effective from · ${o.zone()}`,input('datetime-local'),'effective'),effective=zonedInput(effectiveInput,o.zone,o.api);
+   const effectiveInput=add('Effective from · ',input('datetime-local'),'effective');effectiveInput.step='1';effectiveInput.before(userZone(o.zone()));
+   const effective=zonedInput(effectiveInput,o.zone,o.api,{allowNow:true});effectiveControl=effective;
    const address=add('Address · one line each, up to six',element('textarea'),'address');address.required=true;
    const country=add('Country code',input('text'),'country');country.pattern='[A-Z]{2}';
    const contact=add('Invoice contact',input('text'),'contact');contact.maxLength=200;
@@ -94,7 +98,8 @@ export function setupDocumentSetup(o:Options){
   },result=>`Saved billing details revision ${result.revision}.`);
  return {
   async load(){await Promise.all([series.load(),details.load()]);},
-  reset(){series.reset();details.reset();},
+  reset(){effectiveControl=undefined;series.reset();details.reset();},
+  refresh(){effectiveControl?.refresh();details.refresh();},
   edited:()=>series.edited()||details.edited()
  };
 }

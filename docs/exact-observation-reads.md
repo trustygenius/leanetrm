@@ -87,3 +87,63 @@ database clock with that original deadline; an expired payload is refused before
 it can be yielded. A pre-existing later-starting grant can authorize a fresh
 batch, but cannot extend this one. This does not claim that nested volatile
 functions share one latest-close snapshot.
+
+## Scoped observation-window reads (D530)
+
+Migration `0481_observation_window_reads.sql` adds
+`security.read_observation_windows(catalog uuid, definition_revision uuid, windows jsonb, explicit_pins uuid[])`
+and `PreviewDatabase.ReadObservationWindows` for callers that need observations
+within bounded `(series_id, source_code, role, observed_from, observed_to)`
+windows plus optional explicit pins (futures margin sources, custom-curve window
+reads, contract observation samples and calendar window checks). Previously,
+those callers queried `market_data.observations` directly and invoked
+`security.visible_observations()`, enumerating the catalog's entire visible
+observation history.
+
+The function validates all inputs strictly (rejecting NULLs, malformed JSONB
+keys/types, non-1D arrays, NULL pins, unordered/non-finite timestamps and more
+than 16,384 windows with `22023`), merges overlapping or touching intervals per
+`(series_id, source_code, role)`, finds candidate observation IDs via
+parameterized `LATERAL` lookups on `market_data.observations_history`, and
+authorizes and returns the resulting rows solely through
+`security.read_observation_pins`. No second visibility policy is introduced.
+The wrapper captures an initial `security.authority_until('ReadMarketData')`
+deadline before reading and re-verifies `clock_timestamp() < until_at` and
+`security.read_observation_pins` before returning, preventing a prepublished
+later-starting grant from extending an in-flight read.
+
+## Bounded close visibility and header-only discovery (D530)
+
+Migration `0482_bounded_close_visibility.sql` addresses historical close
+discovery and batch visibility scaling on multi-month catalogs:
+
+- Adds four covering indexes (`market_close_pins_visibility`,
+  `observations_visibility`, `knowledge_events_visibility` and
+  `market_knowledge_receipts_visibility`).
+- Decomposes the historical pin predicates in `security.market_close_visible`
+  and deduplicates `(observation_id, definition_revision_id)` pairs in
+  owner-only `security.market_close_batch_visible` strictly over the requested
+  closes so unrelated catalog `knowledge_events` and `observations` are never
+  scanned.
+- Captures the initial `until_at` deadline in `security.read_market_close_parts`,
+  calls `market_close_batch_visible` before reading payload rows, and runs
+  owner-only `security.market_close_batch_authority` after payload assembly
+  rather than repeating the full pin scan twice.
+- Adds `security.read_market_close_headers(catalog, expected_context, max_count)`
+  (guarded by `has_table_privilege`, owner-only `exact_market_closes_policy()`,
+  and exact `pg_get_functiondef` SHA-256 scalar pinning) so navigation,
+  summary catalog and context-switch endpoints discover close headers without
+  materializing pin matrices. `security.close_session_is_listed` is evaluated
+  only on sessions with at least one proven-visible candidate close, and hidden
+  top candidates, unlisted sessions or scalar drift fall back to exact
+  short-circuiting scalar RLS.
+- In `OpenEtrm.Api`, summary discovery (`GET /workspace/navigation`,
+  `GET /workspace/catalog?frameDetail=summary`, `POST /market/context`,
+  `POST /market/current`, `POST /profile`) constructs header-only `InputFrame`s
+  marked `RequiresPartsHydration = true` while preserving identical historical
+  session alias IDs. Any consumer that requires pins or source matrices hydrates
+  the single selected close on demand (and `PreviewData.Snapshot`,
+  `InputFrame.SelectRevision`, `InputFrame.SelectSwapMarketRevision` and
+  `MarketInputSelection.RootSource` fail closed on unhydrated frames). Full
+  `/workspace`, `/workspace/catalog` and calendar reads continue to materialize
+  close parts as before.

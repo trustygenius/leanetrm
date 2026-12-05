@@ -119,7 +119,7 @@ browser('a chosen series can be booked or opened on its surface, and a product w
  fitted=false;await options.refresh();await tick();
  const panel={state:state(),shown:!$('#options-missing').hidden&&/No calibrated analytics at this close/.test($('#options-missing').textContent),chain:!!$('#options-listed-chain')&&!$('.options-chain-view').hidden};
  $('#options-calibrate').click();
- return {readout:/Put 3.25/.test(readout)&&/Delta-0.477/.test(readout)&&/Relative vega0.000737334560594089/.test(readout),selected,booked,opened,panel};
+ return {readout:/Put 3.25/.test(readout)&&/Delta-0.477/.test(readout)&&/Relative vega0\.000737335(?!\d)/.test(readout),selected,booked,opened,panel};
 `,{readout:true,selected:7,booked:[['p325','definition-a']],opened:[['synthetic_on','definition-a','p325'],['synthetic_on','definition-a',null]],panel:{state:'notFitted',shown:true,chain:true}});
 
 browser('positions list the rows, subtotals and totals the backend states with their units, and a product with no surface links to its own definition',`

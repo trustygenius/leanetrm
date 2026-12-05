@@ -1,5 +1,6 @@
 import {cloneRead} from './read-references.js';
 import {zonedInput} from './user-time.js';
+import {userZone} from './user-time-display.js';
 import type {LifecycleDiscovery,LifecycleOffer} from './lifecycle-model.js';
 type Api=<T>(path:string,body?:unknown)=>Promise<T>;
 const element=<K extends keyof HTMLElementTagNameMap>(tag:K,text?:string)=>{const node=document.createElement(tag);if(text!==undefined)node.textContent=text;return node;};
@@ -16,7 +17,7 @@ export function mountLifecycleSchedule(root:HTMLElement,data:LifecycleDiscovery,
  function field(label:string,input:HTMLInputElement|HTMLSelectElement){const wrapper=element('label',label);wrapper.append(input);fields.append(wrapper);return input;}
  function input(label:string,type='text'){const control=element('input');control.type=type;control.required=true;field(label,control);return control;}
  function choices(label:string,values:{value:string;label:string}[]){const control=element('select');control.required=true;control.append(new Option('Choose…',''),...values.map(v=>new Option(v.label,v.value)));field(label,control);return control;}
- function time(label:string){const control=input(label,'datetime-local');control.step='1';const value=zonedInput(control,o.zone,o.api);times.push(value);control.parentElement!.append(element('small',o.zone()));return value;}
+ function time(label:string){const control=input(label,'datetime-local');control.step='1';const value=zonedInput(control,o.zone,o.api,{allowNow:true});times.push(value);control.parentElement!.append(userZone(o.zone()));return value;}
  const name=input('Task name');name.maxLength=settings.maximumNameLength;
  const policy=choices('Action policy',data.policies.filter(p=>p.action===offer.action&&(!offer.policyId||p.id===offer.policyId&&p.revision===offer.policyRevision)).map(p=>({value:JSON.stringify([p.id,p.revision]),label:`${p.mode[0].toUpperCase()+p.mode.slice(1)} · revision ${p.revision}`})));
  const mode=element('p');mode.className='field-help';form.append(mode);

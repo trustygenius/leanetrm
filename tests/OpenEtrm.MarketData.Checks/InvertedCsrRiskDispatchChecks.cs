@@ -627,8 +627,15 @@ internal static class InvertedCsrRiskDispatchChecks
             "ExecutionPnl + ComputedOutput bump Books vs Holdings mismatch.");
         Require(execBooks.Work.UnitPricerCalls == 4, $"Expected 2 base + 2 affected derived-curve calls under ComputedOutput bump, got {execBooks.Work.UnitPricerCalls}.");
 
-        // Undeclared direct vol shift & undeclared parallel surface shift must still refuse with risk_dependency on vol-free portfolio
-        foreach (var badVol in new[] { volShift, volShift with { ParallelSurface = true } })
+        // Undeclared direct, parallel-surface, slice & bucket-month vol shifts must all refuse with risk_dependency on vol-free portfolio
+        var badVols = new[]
+        {
+            volShift,
+            volShift with { ParallelSurface = true },
+            volShift with { ParallelSurface = true, Slice = new OpenEtrm.MarketData.Options.SurfaceSliceKey(f.Snapshot.ValuationAt.AddDays(30), "SYN_F26") },
+            volShift with { ParallelSurface = true, BucketMonth = new DateOnly(2041, 1, 1) }
+        };
+        foreach (var badVol in badVols)
         {
             var threw = false;
             try
@@ -639,7 +646,7 @@ internal static class InvertedCsrRiskDispatchChecks
                     RiskEngine.ExactNumericalPolicy, detail: RiskDetail.Books);
             }
             catch (MarketDataException ex) when (ex.Code == "risk_dependency") { threw = true; }
-            Require(threw, $"RequireChildInputs must reject undeclared volatility shift (ParallelSurface={badVol.ParallelSurface}) on vol-free portfolio.");
+            Require(threw, $"RequireChildInputs must reject undeclared volatility shift (ParallelSurface={badVol.ParallelSurface}, Slice={badVol.Slice}, BucketMonth={badVol.BucketMonth}) on vol-free portfolio.");
         }
 
         // Valid ClockChange on mixed TimeUse.Interval + TimeUse.Independent portfolio in PVSparseBooks vs Holdings

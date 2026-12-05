@@ -11,7 +11,7 @@ test('gas scope requires explicit source choices and a fresh preview before sche
  assert.match(await evaluate("field('policy').options[2].textContent"),/second-policy.*Dec 1, 2026, 12:00 AM UTC/);
  await evaluate(`for(const key of ['policy','final','profile','rounding','discovery','knowledge','scheduled'])field(key).selectedIndex=1;field('books').options[0].selected=true;for(const [key,value]of Object.entries({from:'2021-01-01',to:'2021-01-03',name:'Synthetic reviewed scope',expires:'2026-11-25T16:00:00',delay:'0','page-size':'2',dispatch:'1',timeout:'30',attempts:'2'}))field(key).value=value;field('preview').click();waiting`);
  assert.equal(await evaluate("field('once').disabled"),false);
- assert.match(await evaluate("document.querySelector('#host').textContent"),/review required/);
+ assert.match(await evaluate("document.querySelector('#host').textContent"),/Review Required/);
  await evaluate("field('once').click();waiting");
  const sent=await evaluate('sent');assert.equal(sent.length,1);assert.equal(sent[0].path,'gas/billing/enroll');assert.equal(sent[0].body.source.mode,'review');assert.equal(sent[0].body.source.policyRevision,2);assert.equal(sent[0].body.source.readinessDelaySeconds,0);assert.equal(sent[0].body.schedule.intervalSeconds,null);assert.deepEqual(sent[0].body.source.bookIds,['book']);
  await evaluate("field('preview').click();waiting");

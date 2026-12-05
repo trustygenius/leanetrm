@@ -80,5 +80,5 @@ export function setupAccessReview(run:(work:()=>Promise<void>)=>Promise<void>,ap
   get('admin-review-retry').onclick=()=>{if(!busy())void run(send);};
   get('admin-review-discard').onclick=()=>{if(busy())return;pending.clear();store();render();};
   get('admin-review-export').onclick=()=>{if(!busy()&&shown)downloadCsv(`leanetrm-access-review-${shown.at.slice(0,10)}.csv`,reviewCsv(shown));};
-  return {load,clear(){reviews=undefined;shown=undefined;render();},reset(){pending.clear();reviews=undefined;shown=undefined;render();},unconfirmed:()=>!!pending.command};
+  return {load,refresh:render,clear(){reviews=undefined;shown=undefined;render();},reset(){pending.clear();reviews=undefined;shown=undefined;render();},unconfirmed:()=>!!pending.command};
 }

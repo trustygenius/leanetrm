@@ -5,7 +5,7 @@ import {positionTable,type OptionPositionsRead} from './options-positions.js';
 import {analysisLines,analysisRequest,choiceProblem,legFigures,offeredChoice,sensitivityTiles,strategyChart,strategyReason,templateLegs,
  type Side,type StrategyAnalysis,type StrategyChoice,type StrategyLeg,type StrategySetup} from './options-strategy.js';
 import {clearStrategyChart,renderStrategyChart} from './options-strategy-chart.js';
-import {decimalText,hereHeading,volModel,type FuturesReadRequest,type SurfaceExpiry,type SurfaceSeries,type VolSurfaceFrames,type VolSurfaceResult} from './vol-surface-view.js';
+import {decimalText,hereHeading,readoutFigure,volModel,type FuturesReadRequest,type SurfaceExpiry,type SurfaceSeries,type VolSurfaceFrames,type VolSurfaceResult} from './vol-surface-view.js';
 
 // Options (Trading): the option chain of a product's expiry at the selected close, from the product's stored volatility
 // surface, the booked option positions with those series' figures scaled to the lots held, and a strategy of legs on one
@@ -163,9 +163,10 @@ export function setupOptions(o:{api:Api;context:()=>FuturesReadRequest;zone:()=>
   }
   const analytics=series.analytics,list=el('dl');
   const row=(term:string,value:string)=>list.append(el('dt',undefined,term),el('dd',undefined,value));
-  const stated=(measure:{value:string|null;missing:string|null}|undefined)=>measure?.value??(`— ${measureReason(measure?.missing??series.series.outcome)}`);
+  // The backend states each sensitivity as exact decimal text of many digits; the readout shows six significant figures of it.
+  const stated=(measure:{value:string|null;missing:string|null}|undefined)=>measure?.value!=null?readoutFigure(measure.value):`— ${measureReason(measure?.missing??series.series.outcome)}`;
   row('Series',optionSeriesLabel(series.series));row('Settlement',series.series.settlement===null?'—':trimmed(series.series.settlement));
-  row('Value',analytics?trimmed(analytics.value):`— ${measureReason(series.series.outcome)}`);
+  row('Value',analytics?readoutFigure(analytics.value):`— ${measureReason(series.series.outcome)}`);
   row('Delta',stated(analytics?.delta));row('Gamma',stated(analytics?.gamma));row('Vega',stated(analytics?.vega));
   if(analytics?.relativeVega)row('Relative vega',stated(analytics.relativeVega));
   row('Theta',stated(analytics?.theta));

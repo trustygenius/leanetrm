@@ -378,11 +378,48 @@ attempt using a separately installed, digest-pinned GitHub CLI. Source head is
 checked again immediately before promotion. The installed operator and Compose
 are never replaced by a downloaded release.
 
-The release envelope permits at most 512 regular files, including its manifest,
-image, Compose file, license and migration inventory. An installed release reader
-older than this limit refuses a release above 256 regular files until the matching
-reader is installed in the operator window. Byte, path, type and hash checks apply
-independently; the inventory limit does not authorize schema changes.
+The release envelope permits at most 8,192 regular files (D538): its manifest,
+image, Compose file, bootstrap SQL and license, and up to 8,187 migrations. The
+expanded release is at most 2 GiB in all, each member counted with 512 bytes of
+header. The image has no smaller bound of its own; every other member, the
+manifest included, is at most 1 MiB. Byte, path, type and hash checks apply
+independently; the inventory bound does not authorize schema changes.
+
+An installed release reader keeps the bound it was installed with, because a
+release never replaces the installed updater. A reader from a commit before D538
+refuses a release above 512 regular files, and one from before that bound
+(2026-11-13) already refuses every current release. The release that carries
+migration `0508` holds at least 513 files and is the first that a 512-file
+reader refuses. A refusal ends the poll with `DEPLOYMENT_FAILED ReleaseError`,
+the same line as a baseline or schema mismatch, and later polls print
+`DEPLOYMENT_QUARANTINED`. The reader is the cause when the check below prints
+`512` and the head holds 508 or more migrations.
+
+Install the D538 reader by hand on each installation before the poll that is to
+deploy a head with migration `0508` or later, at the end of the operator window
+that brings its baseline there. Installing it sooner is harmless. A running
+timer does not bring that moment forward: a head whose migrations differ from
+the baseline is quarantined under either reader. If that poll runs with a
+512-file reader, the head is quarantined after the schema upgrade, and the
+earlier image keeps serving on the upgraded schema until a newer head with the
+same migrations is published.
+
+Stop `openetrm-deployment.timer` and check that no poll is running, as in step 1
+of [Hosted capacity](#hosted-capacity-d458). Copy `tools/release_bundle.py` from
+a `master` commit that contains D538 over
+`/opt/openetrm/operations/release_bundle.py`, keeping its owner and mode. Leave
+`deploy_release.py` as installed: D538 does not change it, and every deployer
+since 2026-10-18 uses the reader the same way. Against the 512-file reader the
+installed file changes only in `MAXIMUM_FILES` and its comment, so it admits
+every release that reader admits. Run this check as a user who can read the
+directory. It must print `8192`. `512`, `256` or an `AttributeError` means an
+earlier reader is still installed:
+
+```sh
+python3 -B -c 'import sys; sys.path.insert(0, sys.argv[1]); import release_bundle; print(release_bundle.MAXIMUM_FILES)' /opt/openetrm/operations
+```
+
+Start the timer again only if it was running before you stopped it.
 
 The current deployment contract permits application-image updates only. Exact
 migration inventory, actual database schema fingerprint, database identity, host
@@ -394,8 +431,10 @@ The schema fingerprint is the SHA-256 of the schema inside the database's
 `pg_dump --schema-only` output: everything after the header and before the
 closing `\unrestrict` line. The opening banner, the random `\restrict` key and
 the two header lines that name the server and `pg_dump` versions are left out
-(D463). A dump in any other form is refused. A `schemaSha256` recorded by an
-earlier `deploy_release.py` matches nothing under this one. With the timer
+(D463). A dump in any other form is refused. The updater also refuses a dump
+above 32 MiB and quarantines the head it tries; the dump is about 10.5 MiB at
+488 migrations (D538). A `schemaSha256` recorded by an earlier
+`deploy_release.py` matches nothing under this one. With the timer
 stopped, record it again when installing this deployer. `DATABASE_CONTAINER` is
 the value in `/etc/openetrm/compose.env`, and the last argument is the
 directory that holds the deployer, which the invoking user must be able to

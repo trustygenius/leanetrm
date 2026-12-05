@@ -186,10 +186,9 @@ through `PricingInputs.Volatility`. Under
 (merged on `master`, PR #461), `vol_surface_bound_v1` also admits parallel
 `absolute` (`vega`) and `relative` (`relativeVega`) volatility surface shocks
 and additive/multiplicative volatility stress layers (refused under
-`option_implied_volatility_held_v1` with `vol_surface_shock_policy`). On the
-local branch `vol-surface-sticky-moneyness`
+`option_implied_volatility_held_v1` with `vol_surface_shock_policy`). On `master` (PR #466)
 ([D522](decisions.md#d522--sticky-moneyness-volatility-dynamics-transport-wing-rules-dynamics-named-greeks-and-pl-option-volatility-attribution),
-not yet merged or deployed), `vol_surface_bound_v1` additionally admits an
+not yet deployed), `vol_surface_bound_v1` additionally admits an
 explicit `volatilityDynamics` choice (`sticky_strike_v1` or
 `sticky_moneyness_model_v1`). Under `sticky_moneyness_model_v1`,
 `ConnectedScenario` transports each solved anchor volatility along the bound
@@ -202,6 +201,16 @@ enforcing the definition's explicit `transport_wing_rule`
 wing breaches (`vol_dynamics_wing_refused`) and non-positive continuation
 (`vol_dynamics_nonpositive`); `FuturesOptionInstrument` remains unaware of smile
 transport and continues to price solely from `PricingInputs.Volatility`. Under
+[D528](decisions.md#d528--model-parameter-and-per-slice-volatility-surface-vegas)
+(merged on `master`, Increment 5, migration `0479_vol_surface_slice_and_model_shocks.sql`;
+not yet deployed), `vol_surface_bound_v1` also admits
+per-expiry-slice parallel shocks (`target.slice`) and model-declared
+smile-parameter bumps and stress layers (`a` level, `b` slope/skew, `c`
+curvature) evaluated via `Δσ̂(k_eval)` in exact `SignedRatio` while refusing
+collinear parallel-absolute + level `a` on the same scope
+(`vol_surface_shock_collinear`), unknown parameters (`vol_model_param`) and
+unfitted expiries (`vol_model_param_unfitted`); `FuturesOptionInstrument`
+remains unchanged and surface-unaware. Under
 all policies the option's declared pricing dependency is its underlying only. Its
 settlement curve is a calibration input read from the base market, not a risk
 factor, so no scenario shocks it; this is intentional. A new settlement revision
@@ -216,10 +225,11 @@ price times exp(2 · volatility · √(years ÷ steps)) − 1, which is 63 to 16
 ticks for the example's at-the-money calls. A solved option declares its tree's
 step on its underlying futures dependency, at its base futures price and active
 scenario volatility (under D518 merged on `master`, applying volatility stress
-layers refreshes `DeclaredPriceSteps`, and under D522 locally on
-`vol-surface-sticky-moneyness`, curve stress layers under
-`sticky_moneyness_model_v1` also re-resolve `DeclaredPriceSteps` at the
-transported volatility before downstream two-step bump validation).
+layers refreshes `DeclaredPriceSteps`, under D522 merged on `master`, curve
+stress layers under `sticky_moneyness_model_v1` also re-resolve
+`DeclaredPriceSteps` at the transported volatility, and under D528 merged on
+`master`, per-slice and model-parameter volatility stress
+layers refresh `DeclaredPriceSteps` before downstream two-step bump validation).
 An option valued at intrinsic has no lattice and declares none. A
 second difference of the value is meaningful only across whole steps. The
 [trading P&L bump](trading-pnl.md#price-bump) is sized from the step, and the
@@ -496,9 +506,14 @@ See [the lifecycle contract](exchange-futures.md#option-lifecycle) for the full 
   book options or record lifecycle events: booking facts need a human booker.
   Migration `0166_futures_options.sql` adds the tool only when the agent tool list
   is exactly the expected one, and fails if any agent tool or the agent reader role
-  holds BookTrade or AmendTrade. The option entry page (`blotter_new_option`) is a
-  page the assistant does not read: it can be asked from there and its page
-  guidance is configurable, but the workspace operations do not cover it.
+  holds BookTrade or AmendTrade. Since D535 (merged through PR #491) the option entry page
+  (`blotter_new_option`) is a page the assistant reads: its one workspace
+  operation is the listed-series catalog, a walkthrough can open the page, and
+  it can fill the unsaved ticket's series, side, lots, premium, premium payment
+  date and premium style from terms the question states
+  ([option ticket assistance](assistant-walkthroughs.md#option-ticket-assistance-d535)).
+  The book, parties and brokers are the person's to choose, and so is Book
+  option: no option booking is discoverable or proposable.
 
 ## Strategies
 
@@ -578,19 +593,35 @@ The sensitivities are the option model's own; Risk reports keep theirs.
   single-axis dual `vega` and `relativeVega` analytics, parallel portfolio
   surface shocks (`vega` and `relativeVega`), additive/multiplicative volatility
   stress layers and volatility-layered `PriceSteps` refresh are implemented.
-  Scheduled close-triggered fitting (Phase B) is implemented locally on branch
-  `vol-surface-close-sweep`
-  ([D521](decisions.md#d521--scheduled-close-triggered-volatility-surface-fitting-sweeps),
-  not yet merged or deployed). Sticky-moneyness dynamics,
-  model-parameter vegas and interpolated values for unsettled series remain
-  planned increments in
+  Scheduled close-triggered fitting (Phase B,
+  [D521](decisions.md#d521--scheduled-close-triggered-volatility-surface-fitting-sweeps))
+  and sticky-moneyness volatility dynamics plus opt-in option volatility P&L
+  attribution (Increment 3,
+  [D522](decisions.md#d522--sticky-moneyness-volatility-dynamics-transport-wing-rules-dynamics-named-greeks-and-pl-option-volatility-attribution))
+  are merged on `master` (PR #462 / PR #466; not yet deployed). Per-slice
+  parallel shocks and model-parameter (`a`, `b`, `c`) vegas and stress layers
+  (Increment 5,
+  [D528](decisions.md#d528--model-parameter-and-per-slice-volatility-surface-vegas))
+  are merged on `master` (not yet deployed). Curve volatility term structures,
+  opt-in ATM (`k = 0`) curve-to-surface bindings, HRCO unified curve marks,
+  lifted portfolio-wide pinning, and Joint Risk volatility axes /
+  `surfaceVolatility` scenarios (Increment 8 Slice 8A,
+  [D537](decisions.md#d537--curve-volatility-term-structures-opt-in-atm-surface-bindings-hrco-unified-curve-marks-and-joint-volatility-risk-increment-8-slice-8a))
+  are implemented on the local integration under review
+  (pending review and merge; not yet deployed). SVI/arbitrage checks
+  (Increment 6), interpolated values for unsettled/OTC series (Increment 7), and
+  extrinsic gas storage / thermal tolling `Side` pricers (Increment 8 Slices
+  8B–8C) remain planned increments in
   [D512](decisions.md#d512--volatility-surfaces-as-priced-market-objects)
   ([design](superpowers/specs/2026-12-01-vol-surface-market-objects-design.md)).
   Strategies on one expiry and their
   payoff are analysed and drawn (D409); strategies across expiries, futures
   legs, saved strategies and booking a strategy in one action remain. The shared valuation layer
   supports held calibrated-series IV, opt-in bound surface anchor IV (D514),
-  parallel additive/multiplicative surface shocks (D518, merged on `master`) and
+  parallel additive/multiplicative surface shocks (D518, merged on `master`),
+  smooth-model sticky-moneyness transport (D522, merged on `master`), per-slice
+  and model-parameter shifts (D528, merged on `master`), curve-vol monthly
+  buckets and ATM (`k = 0`) coordinates (D537, on local branch), and
   weighted-node shocks with explicit annualized-volatility units. See
   [valuation layers](valuation-context-layers.md).
 - **Tick-sized risk bumps.** Parametric VaR and the PCA hybrid bump futures by

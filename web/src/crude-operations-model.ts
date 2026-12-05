@@ -52,3 +52,7 @@ export function crudeRecordCorrection(base:Base,kind:'payment'|'invoice',policy:
  if(!target||(kind==='payment'?target.canReverse:target.canVoid)!==true)throw Error('Choose a record eligible for correction.');
  return{...base,reversalPolicy:policy,...(kind==='payment'?{paymentId:target.id}:{invoiceId:target.id})};
 }
+
+export function withParcelAllocations<T extends Record<string,unknown>>(command:T,links:{planId:string;ordinal:number}[]):T&{parcelAllocations?:{planId:string;ordinal:number}[]}{
+ return links.length?{...command,parcelAllocations:links}:command;
+}

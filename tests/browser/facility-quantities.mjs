@@ -33,7 +33,7 @@ export async function run(actions){
  await evaluate('window.confirm=()=>true');await click('#facility-refresh');
  await set('#facility-effective','2021-01-15T17:00');await set('#facility-plan-evidence','Synthetic browser allocation check');await click('#facility-preview');
  await check('allocation validation and operating assessment come from the backend',
-  "document.querySelector('#facility-preview-result').textContent.includes('Allocated 95 · unallocated 5')&&document.querySelector('#facility-preview-result').textContent.includes('breached')");
+  "document.querySelector('#facility-preview-result').textContent.includes('Allocated 95 · unallocated 5')&&document.querySelector('#facility-preview-result').textContent.includes('Breached')");
  await evaluate("document.querySelector('#facility-source-evidence').focus()");await command('Input.insertText',{text:'Synthetic trusted edit'});
  await check('trusted facility edits register the browser unload guard',"!window.dispatchEvent(new Event('beforeunload',{cancelable:true}))");
  await set('#facility-source-quantity','94');await set('#facility-source-evidence','Synthetic browser correction');await submit('#facility-source-form');

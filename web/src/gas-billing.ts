@@ -27,17 +27,18 @@ export function setupGasBilling(host:HTMLElement,o:{api:Api;context:()=>Record<s
  <fieldset class="billing-evidence"><legend>Evidence &amp; correction</legend><div class="schedule-fields">
  <label class="billing-evidence-source">Review evidence<input data-billing="evidence" maxlength="500" required><small>The statement or review supporting this determination.</small></label>
  <label>Correction reason<select data-billing="reason"></select><small>Required for corrections. This does not select accounting treatment.</small></label>
- <label>Correction due time<input data-billing="due" type="datetime-local" step="1"><small data-billing="zone"></small></label></div></fieldset>
+ <label>Correction due time · <span data-user-time-zone></span><input data-billing="due" type="datetime-local" step="1"><small data-billing="zone"></small></label></div></fieldset>
  <div class="operations-form-actions"><button data-billing="preview">Review billing</button><p>Review the result before recording it.</p></div></form>
  <p data-billing="message" role="status"></p><pre class="operation-review" data-billing="review" hidden></pre><button type="button" data-billing="confirm" hidden>Accept reviewed determination</button>
  <section class="operations-activity"><header><h3>Cash history</h3><p>Original determinations and subsequent corrections.</p></header><div data-billing="history"></div></section>`;
  host.append(root);
  const get=<T extends HTMLElement>(name:string)=>root.querySelector<T>(`[data-billing="${name}"]`)!;
+ for(const z of root.querySelectorAll<HTMLElement>('[data-user-time-zone]'))z.textContent=o.zone();
  const form=root.querySelector('form')!,message=get('message'),confirm=get<HTMLButtonElement>('confirm');
  const owner=o.actor(),workflow=o.workflow;
  let view:View|undefined,reviewed:Record<string,unknown>|undefined,busy=false,generation=0,disposed=false;
  const edits=trackEdits(form,[tableFilterControls],()=>workflow?.changed());
- const due=get<HTMLInputElement>('due'),time=zonedInput(due,o.zone,o.api);
+ const due=get<HTMLInputElement>('due'),time=zonedInput(due,o.zone,o.api,{allowNow:true});
  function writable(){return !disposed&&o.actor()===owner&&!!view?.canWrite&&!o.readOnly&&!!workflow&&!workflow.pending();}
  function sync(){
   const blocked=busy||workflow?.busy()===true;
@@ -66,9 +67,9 @@ export function setupGasBilling(host:HTMLElement,o:{api:Api;context:()=>Record<s
    options('policy',data.quantityPolicies.map(p=>[p,p==='final_allocated_billing_v1'?'Manual final allocation':'Accepted facility allocation']),get<HTMLSelectElement>('policy').value);
    claimChanged();
    options('rounding',[[data.roundingPolicy,'Currency minor units · ties to even']],get<HTMLSelectElement>('rounding').value);
-   options('reason',data.correctionReasons.map(r=>[r,r.replaceAll('_',' ')]),get<HTMLSelectElement>('reason').value);
+   options('reason',data.correctionReasons.map(r=>[r,friendly(r)]),get<HTMLSelectElement>('reason').value);
    get('zone').textContent='Display timezone: '+o.zone()+'. Corrections require an explicit due time.';
-   renderRegularTable(get('history'),'gas-billing:'+o.tradeId,o.tradeId,['Day','Cash component','Revision','Restated total','New contribution','Currency','Due','Cause','Evidence'],data.determinations.map(d=>[d.day,friendly(data.claims.find(c=>c.cashSlot===d.cash_slot&&c.day===d.day)?.code??String(d.cash_slot)),String(d.ordinal),d.rounded_total,d.contribution,d.currency_code,d.ordinal===1?displayPaymentDate(d.due_at):displayInstant(d.due_at,o.zone()),d.reason??'Original',d.evidence]),[2,3,4],()=>busy);
+   renderRegularTable(get('history'),'gas-billing:'+o.tradeId,o.tradeId,['Day','Cash component','Revision','Restated total','New contribution','Currency','Due','Cause','Evidence'],data.determinations.map(d=>[d.day,friendly(data.claims.find(c=>c.cashSlot===d.cash_slot&&c.day===d.day)?.code??String(d.cash_slot)),String(d.ordinal),d.rounded_total,d.contribution,d.currency_code,d.ordinal===1?displayPaymentDate(d.due_at):displayInstant(d.due_at,o.zone()),d.reason?friendly(d.reason):'Original',d.evidence]),[2,3,4],()=>busy);
    if(!workflow?.pending())message.textContent=data.canWrite&&!o.readOnly?'Select and preview one completed delivery claim.':'Billing history is read only in this context.';
   }catch(error){if(!disposed)message.textContent=String(error);}
   finally{busy=false;if(!disposed)sync();}

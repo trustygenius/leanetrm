@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {crudeOperationBase,crudeReceipt,crudeDispatch,crudeInvoice,crudePayment} from '../dist/crude-operations-model.js';
+import {withParcelAllocations,crudeOperationBase,crudeReceipt,crudeDispatch,crudeInvoice,crudePayment} from '../dist/crude-operations-model.js';
 const fields={profile:'physical_crude_receipt_cash_v1',businessKey:'receipt-1',effectiveAt:'2030-01-04T12:00:00.123456Z',evidence:'Custody certificate 1'};
 const base=()=>crudeOperationBase({snapshotId:'snapshot',knowledgeMode:'current'},{tradeId:'trade',revision:1,version:3},fields);
 test('receipt keeps exact certified quantity and explicit title and disposition without deriving a sale',()=>{
@@ -61,4 +61,15 @@ test('operation choices expose only the implemented workflow for the explicitly 
  assert.deepEqual(crudeOperationKinds('physical_crude_sale_cash_v1').map(([kind])=>kind),['invoice','payment','payment_reverse','invoice_void']);
  assert.ok(crudeOperationKinds('physical_crude_receipt_cash_v1').some(([kind])=>kind==='allocation'));
  assert.throws(()=>crudeOperationKinds('unknown'),/profile/i);
+});
+
+test('parcel fulfillment preserves the native receipt and only sends explicitly selected plan lines',()=>{
+ const receipt=crudeReceipt(base(),{quantity:'10000',titleTransferred:true,disposition:'owned_inventory'});
+ assert.deepEqual(withParcelAllocations(receipt,[]),receipt);
+ const links=[{planId:'synthetic-plan',ordinal:3}];
+ const linked=withParcelAllocations(receipt,links);
+ assert.deepEqual(linked.parcelAllocations,links);
+ assert.equal(linked.quantity,'10000');assert.equal(linked.titleTransferred,true);
+ assert.equal(linked.operationId,receipt.operationId);
+ assert.ok(!('parcelAllocations' in receipt));
 });

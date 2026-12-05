@@ -8,7 +8,10 @@ import re
 import tarfile
 
 MAXIMUM_BYTES = 2 * 1024 ** 3
-MAXIMUM_FILES = 512
+# An installed reader keeps its bounds until an operator replaces it by hand
+# (docs/hosted-pilot.md), so the file bound leaves room for years of migrations
+# instead of following the present inventory.
+MAXIMUM_FILES = 8192
 ENTRYPOINT = ['dotnet', '/opt/openetrm/api/OpenEtrm.Api.dll', '--hosted-pilot']
 FILE_NAME = re.compile(r'(?:release\.json|compose\.yaml|bootstrap\.sql|LICENSE|image\.tar|migrations/[0-9]{4}_[a-z0-9_]+\.sql)\Z')
 SHA256 = re.compile(r'[a-f0-9]{64}\Z')

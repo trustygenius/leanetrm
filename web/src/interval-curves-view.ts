@@ -57,6 +57,7 @@ export function setupIntervalCurves(o:{api:Api;act:(work:()=>Promise<void>)=>Pro
  const get=<T extends HTMLElement=HTMLElement>(id:string)=>document.getElementById(id) as T;
  const field=(id:string)=>get<HTMLInputElement>(id),choice=(id:string)=>get<HTMLSelectElement>(id);
  const from=zonedInput(field('interval-curves-from'),o.zone,o.api),to=zonedInput(field('interval-curves-to'),o.zone,o.api),known=zonedInput(field('interval-curves-known'),o.zone,o.api);
+ const knowledge=choice('interval-curves-knowledge'),knownField=get('interval-curves-known-field'),knownInput=field('interval-curves-known');
  const widget=mountIntervalDataWidget({table:get('interval-curves-values'),chart:get('interval-curves-chart'),key:'interval-curves-values',busy:o.busy});
  let catalog:Catalog|undefined,shown:{values:IntervalValues;scope:string;title:string;unit:string}|undefined,generation=0;
  const chosen=()=>catalog?.curves.find(c=>c.code===choice('interval-curves-select').value);
@@ -93,8 +94,9 @@ export function setupIntervalCurves(o:{api:Api;act:(work:()=>Promise<void>)=>Pro
  async function read(){
   const selected=curve();if(!selected)throw Error('Choose a curve.');
   const owner=catalog,started=generation,resolve=resolving(),aggregate=choice('interval-curves-aggregate').value;
+  const knownAt=needsKnownAt()?(knowledge.value==='historical'?await known.instant():catalog!.knownAt):null;
   const request={snapshotId:o.frame(),curve:selected.code,from:await from.instant(),to:await to.instant(),
-   knownAt:needsKnownAt()?await known.instant():null,resolve,aggregate:resolve&&aggregate?aggregate:null};
+   knownAt,resolve,aggregate:resolve&&aggregate?aggregate:null};
   const values=await o.api<IntervalValues>('interval-curves/values',request),unit=await o.unit(selected.quote);
   if(owner!==catalog||started!==generation)return;
   if(values?.curve!==selected.code||!Array.isArray(values.points))throw Error('The curve values are missing or inconsistent. Show them again.');
@@ -102,18 +104,24 @@ export function setupIntervalCurves(o:{api:Api;act:(work:()=>Promise<void>)=>Pro
   render();
  }
  function sync(){
-  const busy=o.busy(),c=curve();
+  const busy=o.busy(),c=curve(),needs=needsKnownAt(),historical=needs&&knowledge.value==='historical';
   choice('interval-curves-select').disabled=busy||!catalog;
   get<HTMLFieldSetElement>('interval-curves-window').disabled=busy||!c;
   field('interval-curves-resolve').disabled=!c?.resolvable;
   choice('interval-curves-aggregate').disabled=!resolving();
-  field('interval-curves-known').disabled=!needsKnownAt();
-  if(needsKnownAt())field('interval-curves-known').dataset.contextCoordinate='Knowledge cutoff';else delete field('interval-curves-known').dataset.contextCoordinate;
+  knowledge.disabled=!needs;
+  knownField.hidden=!historical;
+  knownInput.disabled=!historical;
+  knownInput.required=historical;
+  if(historical){delete knowledge.dataset.contextCoordinate;knownInput.dataset.contextCoordinate='Knowledge cutoff';}
+  else if(needs){knowledge.dataset.contextCoordinate='Knowledge';delete knownInput.dataset.contextCoordinate;}
+  else{delete knowledge.dataset.contextCoordinate;delete knownInput.dataset.contextCoordinate;}
  }
  function unload(){generation++;catalog=undefined;clearResults();choice('interval-curves-select').replaceChildren();describe();sync();}
 
  choice('interval-curves-select').onchange=()=>{field('interval-curves-resolve').checked=false;choice('interval-curves-aggregate').value='';clearResults();describe();sync();};
  field('interval-curves-resolve').onchange=()=>{if(!resolving())choice('interval-curves-aggregate').value='';sync();};
+ knowledge.onchange=()=>{sync();};
  for(const event of ['input','change'])get('interval-curves-form').addEventListener(event,()=>{generation++;clearResults();});
  get<HTMLFormElement>('interval-curves-form').onsubmit=event=>{event.preventDefault();if(o.busy())return;void o.act(async()=>{clearResults();await read();});};
 
@@ -129,9 +137,9 @@ export function setupIntervalCurves(o:{api:Api;act:(work:()=>Promise<void>)=>Pro
    const control=choice('interval-curves-select');
    control.replaceChildren(new Option(next.curves.length?'Choose a curve…':'No interval curves in this market',''),...next.curves.map(c=>new Option(available(c)?`${displayName(c.name)} · ${friendly(c.kind)}`:`${friendly(c.code)} · unavailable`,c.code)));
    control.value=next.curves.some(c=>c.code===selected)?selected!:'';
-   known.set(next.knownAt);describe();sync();
+   knowledge.value='current';known.set(next.knownAt);describe();sync();
   },
-  reset(){unload();from.clear();to.clear();known.clear();field('interval-curves-resolve').checked=false;choice('interval-curves-aggregate').value='';},
+  reset(){unload();knowledge.value='current';from.clear();to.clear();known.clear();field('interval-curves-resolve').checked=false;choice('interval-curves-aggregate').value='';sync();},
   refresh(){from.refresh();to.refresh();known.refresh();render();},
  };
 }

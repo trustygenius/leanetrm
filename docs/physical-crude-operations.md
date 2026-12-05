@@ -1,5 +1,13 @@
 # Physical crude delivery and cash
 
+D533 adds optional parcel fulfillment to fixed-price receipt
+and inventory-reservation commands. Exact plan-line links preserve the native
+receipt/title/dispatch/invoice flow while counting fulfilled quantities once.
+Whole-event adoption is supported. Linked receipts cannot be corrected, fulfilled
+plans cannot be released, and replacements must retain their fulfilled sources.
+Unlinked native workflows retain their existing rules.
+See [parcel fulfillment](crude-parcels-and-measurement.md#native-receipt-and-sales-fulfillment).
+
 Status: locally implemented with the bounded qualification recorded below.
 Production activation remains a separate release gate.
 
@@ -12,6 +20,15 @@ Monthly assessment purchases use the separate
 retains receipt-specific price determinations, issued documents, payments and
 reviewed credit applications, and supports exact maintained delivery mappings.
 The fixed-price profiles described below retain their original behavior.
+
+The [next parcel cost design](crude-parcel-cost.md) and
+[implementation plan](crude-parcel-plan.md) reuse these native receipts,
+reservations, title dispatches and cash through D533 fulfillment. The accepted
+scope extends acquisition/incurred-freight costs and late adjustments through
+[shared back office and financial close](accounting-close.md). Native quantity,
+commercial cash and accounting recognition remain independently traceable.
+No cost/accounting behavior is implemented by this plan; UI and backend contracts
+must be shared across asset classes, not another crude-specific application.
 
 ## Quantity, inventory cost and P&L boundary
 

@@ -61,7 +61,8 @@ test('shared netting tables filter exact rows and open agreement, obligation and
  await search(evaluate,'obligations','Hedge');
  assert.equal(await evaluate(`document.querySelector('[data-netting-table="obligations"] .table-row-count').textContent`),'1 of 2 rows');
  await openRow(evaluate,'obligations','floating');
- assert.match(await evaluate("document.querySelector('[data-netting-detail=obligation]').textContent"),/TR-000022.*floating.*350/s);
+ assert.match(await evaluate("document.querySelector('[data-netting-detail=obligation]').textContent"),/TR-000022.*350.*Determination IDfloating/s);
+ assert.equal(await evaluate("document.querySelector('[data-netting-detail=obligation] details.audit-details')?.open"),false);
  await search(evaluate,'settlements','receipt 001');await openRow(evaluate,'settlements','payment');
  assert.match(await evaluate("document.querySelector('[data-netting-detail=settlement]').textContent"),/Synthetic receipt 001.*50 USD.*-300.*350/s);
  assert.equal(await evaluate("!!document.querySelector('[data-netting-detail=obligation]')"),false);
@@ -99,7 +100,8 @@ test('large netting tables page rows and retained allocation history opens exact
  await waitFor(evaluate,`!!document.querySelector('[data-netting-table="history"] .table-search')`);
  await search(evaluate,'history','Hedge');
  await openRow(evaluate,'history',JSON.stringify([1,'trade-b','floating']));
- assert.match(await evaluate("document.querySelector('[data-netting-allocation-detail]').textContent"),/Synthetic receipt evidence.*TR-000022.*floating.*350 USD/s);
+ assert.match(await evaluate("document.querySelector('[data-netting-allocation-detail]').textContent"),/Synthetic receipt evidence.*TR-000022.*350 USD.*Determination IDfloating/s);
+ assert.equal(await evaluate("document.querySelector('[data-netting-allocation-detail] details.audit-details')?.open"),false);
 }));
 
 test('netting dates sort chronologically without losing submillisecond precision or row identity',{skip:!browserAvailable,timeout:browserTestTimeout},()=>withBrowserPage('<link rel="stylesheet" href="/vendor/tabulator.css"><main id="host"></main>',async evaluate=>{

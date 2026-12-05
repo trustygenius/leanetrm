@@ -4,7 +4,7 @@ import {facilityViews,facilityViewSections,facilityViewOf,facilityViewNames,faci
 
 test('every Facilities section belongs to exactly one sidebar view',()=>{
  const sections=facilityViews.flatMap(view=>facilityViewSections[view]);
- assert.deepEqual([...sections].sort(),['activity','crude-delivery','definitions','gas-delivery','outlook','quantities','route','trades','transport']);
+ assert.deepEqual([...sections].sort(),['activity','crude-delivery','crude-parcels','definitions','gas-delivery','outlook','quantities','route','trades','transport']);
  assert.equal(new Set(sections).size,sections.length);
  for(const view of facilityViews)for(const section of facilityViewSections[view])assert.equal(facilityViewOf(section),view);
 });
@@ -13,7 +13,7 @@ test('the views and their tabs are named for the work done there',()=>{
   ['facilities-position','Gas day position',['Gas day position']],
   ['facilities-transport','Nominations & transport',['Nominations','Route plans','Capacity']],
   ['facilities','Storage & allocations',['Allocations','Physical activity','Trades and volumes','Definitions']],
-  ['facilities-crude','Receipts & dispatches',['Receipts & dispatches']]]);
+  ['facilities-crude','Receipts & dispatches',['Receipts & dispatches','Parcels & movements']]]);
 });
 test('a view is available when one of its sections is, by the permissions that section needs',()=>{
  const has=held=>(...rights)=>rights.every(right=>held.includes(right)),trades=['ReadMarketData','ReadTrades'];

@@ -18,7 +18,7 @@ export function setupPartyEditors(o:{api:Api;act:(work:()=>Promise<void>)=>Promi
  const desk=setupBilateralDesk(o),terms=setupSettlementTerms(o),documents=setupDocumentSetup(o),commissions=setupBrokerCommissions(o);
  const get=<T extends HTMLElement=HTMLElement>(id:string)=>document.getElementById(id) as T;
  const field=(id:string)=>get<HTMLInputElement|HTMLSelectElement>(id);
- const effective=zonedInput(get<HTMLInputElement>('party-effective'),o.zone,o.api);
+ const effective=zonedInput(get<HTMLInputElement>('party-effective'),o.zone,o.api,{allowNow:true});
  const pending=new PendingCommand(knownPartyRejection),edits=trackEdits(get('party-form'));let directory:Directory|undefined,selected:Party|undefined,generation=0;
  let partyLabels=new Map<string,string>();
  const storageKey=()=>`openetrm.parties.request.${o.profile()}`;
@@ -28,7 +28,7 @@ export function setupPartyEditors(o:{api:Api;act:(work:()=>Promise<void>)=>Promi
   selected=party;edits.clear();field('party-code').value=party?.code??'';field('party-code').disabled=!!party;
   field('party-name').value=party?.name??'';effective.clear();
   get('party-edit-title').textContent=party?`Edit ${partyLabels.get(party.id)??displayName(party.name)} · revision ${party.revision}`:'New party';
-  renderRegularTable(get('party-history'),'party-history',JSON.stringify([o.source(),field('party-kind').value,party?.id]),
+  renderRegularTable(get('party-history'),'party-history',JSON.stringify([o.source(),field('party-kind').value,party?.id,o.zone()]),
    ['Revision','Name',`Effective · ${o.zone()}`,`Known · ${o.zone()}`],
    (party?directory?.versions.filter(p=>p.id===party.id)??[]:[]).map(p=>[String(p.revision),displayName(p.name),displayInstant(p.effectiveAt,o.zone()),p.knownAt?displayInstant(p.knownAt,o.zone()):'']),[0],o.busy);
   sync();
@@ -37,7 +37,7 @@ export function setupPartyEditors(o:{api:Api;act:(work:()=>Promise<void>)=>Promi
   if(!directory)return;
   const latest=[...new Map([...directory.versions].reverse().map(p=>[p.id,p])).values()];
   partyLabels=new Map(distinctChoices(latest.map(p=>({value:p.id,label:displayName(p.name)}))).map(c=>[c.value,c.label]));
-  renderRegularTable(get('party-list'),'party-list',JSON.stringify([o.source(),field('party-kind').value]),
+  renderRegularTable(get('party-list'),'party-list',JSON.stringify([o.source(),field('party-kind').value,o.zone()]),
    ['Name','Revision',`Effective · ${o.zone()}`,''],latest.map(p=>{
     const button=document.createElement('button');button.type='button';button.className='secondary';button.dataset.partyCode=p.code;button.textContent=directory?.canEdit?'Edit / history':'History';button.onclick=()=>{if(!o.busy()&&!pending.command)fill(p);};
     return[partyLabels.get(p.id)!,String(p.revision),displayInstant(p.effectiveAt,o.zone()),button];
@@ -84,5 +84,5 @@ export function setupPartyEditors(o:{api:Api;act:(work:()=>Promise<void>)=>Promi
  return{load,sync,
   // Party edits not yet saved, or a save whose outcome is unconfirmed.
   unsaved:()=>desk.edited()||terms.edited()||documents.edited()||commissions.edited()||!!pending.command||edits.edited()&&!get('party-form').hidden,
-  reset(){desk.reset();terms.reset();documents.reset();commissions.reset();generation++;directory=undefined;selected=undefined;pending.clear();edits.clear();effective.clear();field('party-code').value='';field('party-name').value='';get('party-edit-title').textContent='New party';get('party-list').replaceChildren();get('party-history').replaceChildren();get('party-saved').textContent='';get<HTMLFormElement>('party-form').hidden=true;get('party-pending').hidden=true;},refresh(){effective.refresh();if(directory)render();}};
+  reset(){desk.reset();terms.reset();documents.reset();commissions.reset();generation++;directory=undefined;selected=undefined;pending.clear();edits.clear();effective.clear();field('party-code').value='';field('party-name').value='';get('party-edit-title').textContent='New party';get('party-list').replaceChildren();get('party-history').replaceChildren();get('party-saved').textContent='';get<HTMLFormElement>('party-form').hidden=true;get('party-pending').hidden=true;},refresh(){effective.refresh();documents.refresh();if(directory)render();}};
 }

@@ -8,7 +8,11 @@ namespace OpenEtrm.MarketData.Trading;
 public sealed record VolatilityInput
 {
     public const string Annualized="annualized_decimal_volatility_exact_series_v1";
+    public const string CurveTermStructureSource="curve_term_structure_v1";
+    public const string SurfaceAtmForwardSource="surface_atm_forward_v1";
     private readonly Guid? surfaceId;
+    private readonly DateOnly? bucketMonth;
+    private readonly string? sourceKind;
     public Guid Id{get;}
     public string Value{get;}
     public string Convention{get;}
@@ -20,6 +24,28 @@ public sealed record VolatilityInput
         {
             if(value==Guid.Empty)throw new MarketDataException("volatility_input","A volatility surface identity must be non-empty when stated.");
             surfaceId=value;
+        }
+    }
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    public DateOnly? BucketMonth
+    {
+        get=>bucketMonth;
+        init
+        {
+            if(value is {} month&&(month==default||month.Day!=1||month<new DateOnly(1901,1,1)||month>=new DateOnly(2200,1,1)))
+                throw new MarketDataException("volatility_input","A volatility bucket month must be the first day of a supported calendar month (1901-01 to 2199-12).");
+            bucketMonth=value;
+        }
+    }
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    public string? SourceKind
+    {
+        get=>sourceKind;
+        init
+        {
+            if(value is not null and not CurveTermStructureSource and not SurfaceAtmForwardSource)
+                throw new MarketDataException("volatility_input",$"Unsupported volatility input source kind '{value}'.");
+            sourceKind=value;
         }
     }
     [JsonIgnore]

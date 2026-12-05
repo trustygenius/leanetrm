@@ -7,7 +7,7 @@ export const keylessCategories=['unit_conversions','calendar_days'] as const;
 type Section={readonly value:string;readonly name:string;readonly consumer:string;readonly within?:string};
 export const referenceGroups:readonly {readonly name:string;readonly sections:readonly Section[]}[]=[
   {name:'Curves',sections:[
-    {value:'interest_rate_definitions',name:'Interest rates',consumer:'Reference interest-rate specifications. Rate curves state their own currency, unit and conventions (D359).'}
+    {value:'interest_rate_definitions',name:'Interest rates',consumer:'Reference interest-rate specifications. Rate curves state their own currency, unit and conventions.'}
   ]},
   {name:'Pricing',sections:[
     {value:'sources',name:'Data sources',consumer:'Used to match observation sources and retain product evidence and provenance.'},

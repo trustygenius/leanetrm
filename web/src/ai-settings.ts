@@ -206,7 +206,7 @@ export function setupAiSettings(options:{api:Api;act:(work:()=>Promise<void>)=>P
   const form=(id:string)=>get<HTMLFormElement>(id);
   const choice=(name:string)=>document.querySelector<HTMLInputElement>(`input[name=${name}]:checked`)?.value??'';
   const instant=(at:string)=>displayInstant(at,options.zone());
-  const [priceFrom,priceTo,withdrawFrom,withdrawTo]=['ai-price-from','ai-price-to','ai-withdraw-from','ai-withdraw-to'].map(id=>zonedInput(input(id),options.zone,options.api));
+  const [priceFrom,priceTo,withdrawFrom,withdrawTo]=['ai-price-from','ai-price-to','ai-withdraw-from','ai-withdraw-to'].map(id=>zonedInput(input(id),options.zone,options.api,{allowNow:true}));
   const pending=new PendingCommand(knownAiRejection),providerPending=new PendingCommand(knownAiRejection);
   const testPending=new PendingCommand(knownTestRejection);
   // The key itself is never part of the retained request (§5.2); a retry asks for it again.

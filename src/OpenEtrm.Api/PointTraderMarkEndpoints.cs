@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Routing;
 using OpenEtrm.MarketData;
@@ -7,12 +8,27 @@ namespace OpenEtrm.Api;
 internal static class PointTraderMarkEndpoints
 {
     internal static void Map(RouteGroupBuilder api,PreviewDatabase database,
-        Func<HttpContext,Func<PreviewSession,Task<IResult>>,Task<IResult>> locked,Func<PreviewSession,string> profile)
+        Func<HttpContext,Func<PreviewSession,Task<IResult>>,Task<IResult>> locked,Func<PreviewSession,string> profile,
+        Func<PreviewSession,Guid,CancellationToken,Task<InputFrame>> hydrateFrame)
     {
         var store=new PointTraderMarkStore(database);
+        async Task TryHydrate(PreviewSession session,Guid id,CancellationToken ct)
+        {
+            if(!session.Frames.TryGetValue(id,out var frame)||!frame.RequiresPartsHydration||frame.ContextId!=session.MarketContext?.ContextId)return;
+            try{await hydrateFrame(session,id,ct);}
+            catch(PreviewDeniedException){}
+            catch(MarketDataException){}
+        }
+        async Task OfferHydrated(JsonObject reply,PreviewSession session,CancellationToken ct)
+        {
+            if(reply["found"]?.GetValue<bool>()!=false&&reply["command"]?.Deserialize<PointTraderMarkCommand>(PointTraderMarkCommands.Json)?.OriginalInputs?.SnapshotId is {} originalId)
+                await TryHydrate(session,originalId,ct);
+            PointTraderMarkStore.Offer(reply,session);
+        }
         api.MapPost("/market-values/setup",(HttpContext c,PointTraderMarkSetupRequest request)=>locked(c,async session=>
         {
-            var original=request.Context?.SnapshotId is {} id?session.Frames.GetValueOrDefault(id):null;
+            if(request.Context?.SnapshotId is {} id)await TryHydrate(session,id,c.RequestAborted);
+            var original=request.Context?.SnapshotId is {} selected?session.Frames.GetValueOrDefault(selected):null;
             var result=await database.WithIdentity(profile(session),null,(connection,ct)=>store.Setup(connection,request,original,ct),c.RequestAborted);
             return Results.Ok(result);
         }));
@@ -23,7 +39,7 @@ internal static class PointTraderMarkEndpoints
             var result=await database.WithIdentity(profile(session),null,(connection,ct)=>store.Execute(connection,request,preview,ct),c.RequestAborted);
             // Business publication has committed. Optional view metadata cannot
             // undo that success or install a precommit/previous-context frame.
-            if(!preview)PointTraderMarkStore.Offer(result,session);
+            if(!preview)await OfferHydrated(result,session,c.RequestAborted);
             return Results.Ok(result);
         });
         api.MapPost("/market-values/preview",(HttpContext c,PointTraderMarkWriteRequest request)=>Write(c,request,true));
@@ -31,13 +47,18 @@ internal static class PointTraderMarkEndpoints
         api.MapPost("/market-values/status",(HttpContext c,PointTraderMarkStatusRequest request)=>locked(c,async session=>
         {
             var result=await database.WithIdentity(profile(session),null,(connection,ct)=>store.Status(connection,request,ct),c.RequestAborted);
-            PointTraderMarkStore.Offer(result,session);return Results.Ok(result);
+            await OfferHydrated(result,session,c.RequestAborted);return Results.Ok(result);
         }));
         api.MapPost("/market-values/inputs",(HttpContext c,PointTraderMarkInputsRequest request)=>locked(c,async session=>
         {
             if(session.MarketContext is not null)throw new MarketDataException("point_trader_mark_inputs_unavailable","Return to current working data to use edited market inputs.");
             if(!session.Frames.TryGetValue(request.OriginalSnapshotId,out var original))
                 throw new MarketDataException("point_trader_mark_inputs_unavailable","The original exact input selection is no longer in this session.");
+            if(original.RequiresPartsHydration)
+            {
+                try{original=await hydrateFrame(session,request.OriginalSnapshotId,c.RequestAborted);}
+                catch(PreviewDeniedException){throw new MarketDataException("point_trader_mark_inputs_unavailable","The original exact input selection is no longer accessible.");}
+            }
             var edited=await database.WithIdentity(profile(session),null,(connection,ct)=>store.Inputs(connection,request,original,ct),c.RequestAborted);
             // Only the successful committed read may install the edited frame.
             // An existing identity may never be overwritten with other inputs.

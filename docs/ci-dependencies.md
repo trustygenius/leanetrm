@@ -214,3 +214,21 @@ the checked-in recipe is unchanged, and apt verified repository signatures and
 package hashes as usual. Those are local results. The hosted `Dependency cache
 qualification` workflow has not run for this lock, and its bundles were not
 published.
+
+By 2026-12-04 one of that lock's Ubuntu pins (`libfdisk1` `2.39.3-9ubuntu6.6`)
+had gone, causing cold `Dependency cache qualification` runs to fail with HTTP
+404. The current lock is the producer's unedited output for the same PostgreSQL
+revision (`19.0-2.pgdg24.04+1`), produced that day from the pinned base image.
+It has 56 packages: `libfdisk1` moved from `2.39.3-9ubuntu6.6` to
+`2.39.3-9ubuntu6.7` (bringing the seven sibling `util-linux` packages
+`bsdutils`, `libblkid1`, `libmount1`, `libsmartcols1`, `libuuid1`, `mount` and
+`util-linux` at that revision), and `libssl3t64` and `openssl` moved from
+`3.0.13-0ubuntu3.17` to `3.0.13-0ubuntu3.18`. The other 46 entries, including
+the server, client and `libpq5`, are unchanged. Two independent uncached
+producer runs reproduced the lock, both binary and source bundles, and the
+source-file manifest byte for byte. Cold public acquisition, warm verification
+with downloads prohibited, and offline installation plus isolated database
+startup with `track_commit_timestamp=on` passed in both the pinned Ubuntu 24.04
+base image and a fully upgraded Ubuntu 24.04 container. Those bundles were not
+published; the pull request's `Dependency cache qualification` workflow verifies
+the hosted round-trip.

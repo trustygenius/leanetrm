@@ -290,6 +290,20 @@ COPY --from=old /usr/share/doc/postgresql-client-18 /usr/share/doc/postgresql-cl
         origin = query(f"SELECT origin_xid FROM market_data.knowledge_clocks WHERE catalog_id='{catalog}';")
         committed = query(f"SELECT security.checked_commit_time('{origin}'::xid8);")
         old_system = query('SELECT (pg_control_system()).system_identifier;')
+        # A separately committed issuer proof can outlive its runtime transaction.
+        # Preserve that exact orphan row without inventing a commit time for its
+        # aborted full XID; the live two-connection protocol is checked separately.
+        orphan_target = json.loads(query("BEGIN; SELECT jsonb_build_object('pid',pg_backend_pid(),"
+                                         "'xid',pg_current_xact_id()::text); ROLLBACK;"))
+        orphan_id = str(uuid4())
+        query(f"INSERT INTO security.pending_crude_measurement_attestations(id,backend_pid,transaction_id,proof) "
+              f"VALUES('{orphan_id}',{orphan_target['pid']},'{orphan_target['xid']}',"
+              "sha256('Synthetic abandoned crude measurement proof'::bytea));")
+        orphan_sql = (f"SELECT row_to_json(a) FROM security.pending_crude_measurement_attestations a "
+                      f"WHERE id='{orphan_id}';")
+        orphan_before = query(orphan_sql)
+        check('the abandoned measurement proof references an aborted full transaction',
+              query(f"SELECT pg_xact_status('{orphan_target['xid']}'::xid8);") == 'aborted')
         # This is the first behavior gate: an unmodified schema has no way to
         # preserve its exact commit evidence before the native metadata is lost.
         source_dump = schema_dump()
@@ -301,10 +315,16 @@ COPY --from=old /usr/share/doc/postgresql-client-18 /usr/share/doc/postgresql-cl
         for isolation in ('REPEATABLE READ', 'SERIALIZABLE'):
             rejected(f'BEGIN ISOLATION LEVEL {isolation}; '+prepare, 'postgresql_upgrade_snapshot')
         rejected('BEGIN; CREATE TABLE public.unreviewed(publication_xid xid8); '+prepare, 'postgresql_upgrade_inventory')
+        rejected('BEGIN; ALTER TABLE security.pending_crude_measurement_attestations ADD COLUMN unreviewed_xid xid8; '+prepare,
+                 'postgresql_upgrade_inventory')
+        check('classification of the pending proof transaction does not admit another xid8 column')
         rejected('BEGIN; CREATE UNLOGGED TABLE public.unreviewed(id integer); '+prepare, 'postgresql_upgrade_relation')
         rejected('SET SESSION AUTHORIZATION preview_runtime; '+prepare, 'permission denied')
         check('preparation refuses unreviewed storage, stale snapshots and runtime authority')
         seal = json.loads(query(prepare))
+        check('source sealing preserves the orphan without inventing commit evidence',
+              query(orphan_sql) == orphan_before and
+              query(f"SELECT count(*) FROM security.postgresql_upgrade_times WHERE full_xid='{orphan_target['xid']}';") == '0')
         check('retrying source preparation returns its original receipt', json.loads(query(prepare)) == seal)
         for table in ('source', 'times'):
             rejected(f"DELETE FROM security.postgresql_upgrade_{table};", 'Knowledge receipts are immutable')
@@ -336,6 +356,7 @@ COPY --from=old /usr/share/doc/postgresql-client-18 /usr/share/doc/postgresql-cl
                                              SCHEMA_DUMP.match(target_dump)['schema'].decode().splitlines())
             raise AssertionError('Upgraded schema differs:\n' + '\n'.join(list(difference)[:100]))
         check('the complete schema, owners and ACLs survive unchanged', target_schema == source_schema)
+        check('the native copy upgrade preserves the exact abandoned measurement proof', query(orphan_sql) == orphan_before)
         rejected(f"SELECT security.admit_postgresql_upgrade('{abandoned['id']}','{abandoned['data_digest']}','{target_schema}');", 'postgresql_upgrade_proof')
         rejected(f"SELECT security.admit_postgresql_upgrade('{request_id}','{wrong_digest}','{target_schema}');", 'postgresql_upgrade_proof')
         admit = f"SELECT row_to_json(a) FROM security.admit_postgresql_upgrade('{request_id}','{seal['data_digest']}','{target_schema}') a;"
@@ -357,9 +378,16 @@ COPY --from=old /usr/share/doc/postgresql-client-18 /usr/share/doc/postgresql-cl
         finally:
             query(f"SELECT setval('{sequence}',{sequence_state[0]},{str(sequence_state[1]).lower()});")
         check('missing commit evidence and changed sequence allocators refuse admission')
+        rejected(f"BEGIN; UPDATE security.pending_crude_measurement_attestations "
+                 f"SET proof=sha256('Synthetic changed measurement proof'::bytea) WHERE id='{orphan_id}'; "+admit,
+                 'postgresql_upgrade_proof')
+        check('pending measurement proofs remain covered by the complete row digest')
         # A copied schema with changed business rows must not acquire continuity.
         rejected("BEGIN; INSERT INTO market_data.catalogs VALUES('40000000-0000-0000-0000-000000000099','changed_upgrade'); "+admit, 'postgresql_upgrade_proof')
         admitted = json.loads(query(admit))
+        check('successor admission preserves the orphan without a fabricated commit receipt',
+              query(orphan_sql) == orphan_before and
+              query(f"SELECT count(*) FROM security.postgresql_upgrade_times WHERE full_xid='{orphan_target['xid']}';") == '0')
         check('admission retries return their first durable outcome', json.loads(query(admit)) == admitted)
         check('the upgrade retains the exact engine commit time', query(f"SELECT security.checked_commit_time('{origin}'::xid8);") == committed)
         coordinates = (f"SELECT row_to_json(s) FROM security.coordinates_from_inputs('{catalog}','2021-02-15',"

@@ -1,5 +1,5 @@
 import {renderRegularTable} from './regular-table.js';
-import {displayInstant} from './market-view.js';
+import {displayInstant,friendly} from './market-view.js';
 import {zonedInput} from './user-time.js';
 import {actorTransport,PendingCommand,restoreTradeRequest,type RequestCommand} from './pending-command.js';
 import {trackEdits} from './edit-tracking.js';
@@ -22,7 +22,7 @@ export function setupFacilityQuantities(o:{api:Api;act:(work:()=>Promise<void>)=
  const get=<T extends HTMLElement=HTMLElement>(id:string)=>document.getElementById(id) as T;
  const input=(id:string)=>get<HTMLInputElement>(id),select=(id:string)=>get<HTMLSelectElement>(id);
  const set=(id:string,value:string)=>get(id).textContent=value;
- const effective=zonedInput(input('facility-effective'),o.zone,o.api),edits=trackEdits(get('facility-forms'),['.scope-search','.table-filters','.column-filter-row'],o.changed);
+ const effective=zonedInput(input('facility-effective'),o.zone,o.api,{allowNow:true}),edits=trackEdits(get('facility-forms'),['.scope-search','.table-filters','.column-filter-row'],o.changed);
  const formEdits=new Map(['create','source','limit','plan','adoption'].map(kind=>[kind,trackEdits(get(`facility-${kind}-form`),['.scope-search','.table-filters','.column-filter-row'],o.changed)]));
  function clearEdits(){edits.clear();for(const form of formEdits.values())form.clear();}
  const pending=new PendingCommand(code=>!!code&&(/^(facility_quantity_|temporal_)/.test(code)||['access_denied','historical_read_only','request_format','revision_conflict'].includes(code)));
@@ -194,7 +194,7 @@ export function setupFacilityQuantities(o:{api:Api;act:(work:()=>Promise<void>)=
  get('facility-preview').onclick=()=>void o.act(async()=>{
   if(!view?.facts.source)throw Error('Record a reported quantity first.');const at=fence();
   const result=await o.api<{balance:Balance}>('facilities/quantities/preview',{ownerId:view.ownerId,context:o.context(),ledgerId:view.facts.ledger.id,sourceRevisionId:view.facts.source.id,expectedPreviousId:view.facts.plan?.id??null,allocations:allocations()});
-  if(current(at))set('facility-preview-result',`Allocated ${result.balance.allocated} · unallocated ${result.balance.available} ${view.facts.labels.unit}. Operating assessment: ${result.balance.constraint.replaceAll('_',' ')}.`);
+  if(current(at))set('facility-preview-result',`Allocated ${result.balance.allocated} · unallocated ${result.balance.available} ${view.facts.labels.unit}. Operating assessment: ${friendly(result.balance.constraint)}.`);
  });
  select('facility-targets').addEventListener('change',()=>{edits.mark();formEdits.get('plan')!.mark();renderAllocations();set('facility-preview-result','');o.changed();});
  input('facility-limit-remove').onchange=sync;

@@ -21,9 +21,10 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
   return window.deliveryOriginal(...args);
  };`);
  await click('#nav-market');await click('#nav-delivery');
- await check('delivery browsing opens the catalog\'s opening source and day without manual filters',"window.deliveryReads.length===1&&window.deliveryReads[0].sourceId==='latest'&&window.deliveryReads[0].fromDate==='2026-02-01'&&window.deliveryReads[0].throughDate==='2026-02-01'&&document.querySelectorAll('#delivery-price-results tbody tr').length===1&&document.querySelector('#date-context').hidden&&document.querySelector('#error').hidden");
+ await check('delivery browsing opens the catalog\'s opening source and day without manual filters',"window.deliveryReads.length===1&&window.deliveryReads[0].sourceId==='latest'&&window.deliveryReads[0].fromDate==='2026-02-01'&&window.deliveryReads[0].throughDate==='2026-02-01'&&document.querySelectorAll('#delivery-price-results tbody tr').length===1&&document.querySelector('#delivery-price-cutoff-field').hidden&&document.querySelector('#date-context').hidden&&document.querySelector('#error').hidden");
+ await set('#delivery-price-knowledge','historical');
  await set('#delivery-price-cutoff','2026-10-25T11:00:00');
- await check('editing a delivery cutoff clears old records until applied',"!document.querySelector('#delivery-price-results tbody tr')&&document.querySelector('#delivery-price-known').textContent.includes('Unapplied')&&document.querySelector('#delivery-price-head').hidden&&document.querySelector('#delivery-price-empty-title').textContent==='Show prices to read this range'");
+ await check('editing a delivery cutoff clears old records until applied',"!document.querySelector('#delivery-price-cutoff-field').hidden&&!document.querySelector('#delivery-price-results tbody tr')&&document.querySelector('#delivery-price-known').textContent.includes('Unapplied')&&document.querySelector('#delivery-price-head').hidden&&document.querySelector('#delivery-price-empty-title').textContent==='Show prices to read this range'");
  await submit('#delivery-price-form');
  await check('delivery reads use the edited cutoff, and the range read is the person\'s selection',"window.deliveryReads.at(-1).knownAt.startsWith('2026-10-25T11:00:00')&&document.querySelectorAll('#delivery-price-results tbody tr').length===1&&document.querySelector('#delivery-price-badge').textContent==='Selected range'");
  await shot('delivery-cutoff-desktop');

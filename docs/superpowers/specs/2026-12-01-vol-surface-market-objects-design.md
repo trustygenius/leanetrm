@@ -12,17 +12,19 @@ Increment 4 (parallel `absolute`/`relative` portfolio surface shocks, `relative`
 default shocks, single-axis dual `vega`/`relativeVega` analytics and
 volatility-layered `PriceSteps` refresh) is **merged on `master`** (PR #461) under
 [D518](../../decisions.md#d518--parallel-volatility-surface-shocks-relative-defaults-dual-vega-analytics-and-volatility-layered-price-steps)
-(not yet deployed). Scheduled close-triggered fitting (Phase B) is
-**pending review in PR #462** on branch `vol-surface-close-sweep` under
-[D521](../../decisions.md#d521--scheduled-close-triggered-volatility-surface-fitting-sweeps)
-(not yet merged or deployed). Increment 3 (nullable `transport_wing_rule`,
-smooth-model `sticky_moneyness_model_v1` dynamics, dynamics-named Greeks and
-explicit opt-in fixed-strike versus fixed-moneyness option volatility P&L
-attribution) is **implemented locally on branch `vol-surface-sticky-moneyness`**
-under
-[D522](../../decisions.md#d522--sticky-moneyness-volatility-dynamics-transport-wing-rules-dynamics-named-greeks-and-pl-option-volatility-attribution)
-(not yet merged or deployed). Default shipped valuation
-remains `option_implied_volatility_held_v1`; Increments 5–8
+(not yet deployed). Scheduled close-triggered fitting (Phase B,
+[D521](../../decisions.md#d521--scheduled-close-triggered-volatility-surface-fitting-sweeps))
+and Increment 3 (nullable `transport_wing_rule`, smooth-model
+`sticky_moneyness_model_v1` dynamics, dynamics-named Greeks and explicit opt-in
+fixed-strike versus fixed-moneyness option volatility P&L attribution,
+[D522](../../decisions.md#d522--sticky-moneyness-volatility-dynamics-transport-wing-rules-dynamics-named-greeks-and-pl-option-volatility-attribution))
+are **merged on `master`** (PR #462 / PR #466; not yet deployed). Increment 5
+(per-slice parallel shocks and model-parameter `a`/`b`/`c` vegas and stress
+layers, migration `0479_vol_surface_slice_and_model_shocks.sql`,
+[D528](../../decisions.md#d528--model-parameter-and-per-slice-volatility-surface-vegas))
+is **implemented on PR branch `vol-surface-model-slice-vegas`** (pending review
+and merge; not yet deployed). Default shipped valuation
+remains `option_implied_volatility_held_v1`; Increments 6–8
 remain planned work. See [volatility surfaces](../../vol-surfaces.md) and
 [futures options](../../futures-options.md#valuation).
 
@@ -243,9 +245,9 @@ replay. Defaults are stored as their own revisioned owner family in `market_data
 
 ## Scheduled close-triggered fitting
 
-Implemented locally on branch `vol-surface-close-sweep` under
+Merged on `master` via PR #462 / PR #466 under
 [D521](../../decisions.md#d521--scheduled-close-triggered-volatility-surface-fitting-sweeps)
-(migration `0472_vol_surface_close_sweeps.sql`, not yet merged or deployed):
+(migration `0472_vol_surface_close_sweeps.sql`; not yet deployed):
 
 - Reuses the D493 close-sweep pattern on a dedicated
   `vol_surface_close_sweep_v1` operation: explicit per-session enrollment naming

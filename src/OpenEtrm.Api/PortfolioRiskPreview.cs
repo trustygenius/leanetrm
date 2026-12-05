@@ -16,22 +16,33 @@ using OpenEtrm.Rates;
 namespace OpenEtrm.Api;
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record VolSurfaceSliceRequest(
+    [property:JsonRequired] DateTimeOffset ExpiryAt,
+    [property:JsonRequired] string UnderlyingCode);
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record VolSurfaceShockTargetRequest(
     [property:JsonRequired] Guid DefinitionRevisionId,
-    [property:JsonRequired] VolSurfaceProductRef Product);
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] VolSurfaceProductRef? Product=null,
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] VolSurfaceSliceRequest? Slice=null,
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] string? Kind=null,
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] string? Curve=null,
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] string? BucketMonth=null);
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record VolSurfaceBumpRequest(
     [property:JsonRequired] VolSurfaceShockTargetRequest Target,
     [property:JsonRequired] string Basis,
     [property:JsonRequired] string Size,
-    [property:JsonRequired] string Convention);
+    [property:JsonRequired] string Convention,
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] string? Parameter=null);
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record VolSurfaceShiftRequest(
     [property:JsonRequired] VolSurfaceShockTargetRequest Target,
     [property:JsonRequired] string Size,
-    [property:JsonRequired] string Convention);
+    [property:JsonRequired] string Convention,
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] string? Parameter=null);
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record PortfolioRiskRequest(FuturesReadRequest Context,ImmutableArray<Guid> BookIds,ImmutableArray<Guid> PortfolioIds,
@@ -94,17 +105,22 @@ public sealed partial class PortfolioRiskPreview(PreviewDatabase database)
                 factor=new CurveRiskAxisRequest(CurveRiskAxes.Coordinate(a.Coordinate),new("delivery_bucket",a.Target.Curve,
                     Convention:DeliveryBucketCurveTarget.WholeDelivery)),shockDefault=defaults[a.Id]})).ToArray();
         var volSurfaceTargets=await VolSurfaceTargets(connection,portfolio,markets,frame.At,ct);
-        var volatilityDynamicsChoices=pricing.FuturesOptions?.ScenarioPolicy==FuturesOptionPricing.SurfaceBoundScenarioPolicy&&volSurfaceTargets.Length>0
+        var curveVolTargets=await CurveVolTargets(connection,portfolio,markets,frame.At,ct);
+        var volatilityDynamicsChoices=volSurfaceTargets.Length>0&&
+            (pricing.FuturesOptions?.ScenarioPolicy==FuturesOptionPricing.SurfaceBoundScenarioPolicy||portfolio.Options is null)
             ?new object[]{
                 new{id=VolSurfaceDynamics.StickyStrike,label="Sticky strike (v1)"},
                 new{id=VolSurfaceDynamics.StickyMoneynessModel,label="Sticky moneyness (model v1)"}}
             :Array.Empty<object>();
+        var volBumpConventions=new{absolute=ConnectedVolatilityBump.AbsoluteConvention,relative=ConnectedVolatilityBump.RelativeConvention,modelParameter=ConnectedVolatilityBump.ModelParameterConvention};
+        var volStressConventions=new{absolute=VolatilityShift.ParentAdditive,relative=VolatilityShift.ParentMultiplicative,modelParameter=VolatilityShift.ModelParameterAdditive};
         return new{context=portfolio.Context,snapshotId=frame.Id,factors=portfolio.Factors.Select(f=>Factor(markets,CurveRiskAxes.Quote(portfolio,f,ct))),
             availableFactors=available.Select(f=>Factor(markets,CurveRiskAxes.Quote(portfolio,f,ct))),scenarioTargets=targets,
             volSurfaceTargets,
+            curveVolTargets,
             volatilityDynamicsChoices,
-            volatilityBumpConventions=new{absolute=ConnectedVolatilityBump.AbsoluteConvention,relative=ConnectedVolatilityBump.RelativeConvention},
-            volatilityStressConventions=new{absolute=VolatilityShift.ParentAdditive,relative=VolatilityShift.ParentMultiplicative},
+            volatilityBumpConventions=volBumpConventions,
+            volatilityStressConventions=volStressConventions,
             heldContractTargets=held.Contracts,heldCurveTargets=held.Curves,
             heldContractsWithoutTarget=held.ContractsWithoutTarget,heldCurvesWithoutTarget=held.CurvesWithoutTarget,
             books=portfolio.Positions.GroupBy(p=>p.BookId).Select(g=>new{bookId=g.Key}),excludedPositions=portfolio.Excluded,
@@ -116,10 +132,95 @@ public sealed partial class PortfolioRiskPreview(PreviewDatabase database)
             volatilityInputs=portfolio.Markets.SelectMany(m=>m.Connected.UnitContracts).SelectMany(c=>c.Volatility).Distinct().OrderBy(v=>v.Id),
             joint=new{convention=PortfolioJointRiskRequest.Version1,volatilityShiftConvention=VolatilityShift.ParentAdditive,
                 relativeVolatilityShiftConvention=VolatilityShift.ParentMultiplicative,
+                volatilityBumpConventions=volBumpConventions,
+                volatilityStressConventions=volStressConventions,
                 scenarioConvention=ConnectedRiskScenarioSet.Independent,bumpConvention=ConnectedRiskBump.Convention,shiftConvention=CurveShift.ParentAdditive,
                 derivativeConvention=ConnectedFiniteDifferenceRequest.HalfNominalDouble,maxScenarios=PortfolioJointRisk.MaxScenarios,
                 maxShifts=PortfolioJointRisk.MaxShifts,maxAxes=RiskEngine.MaxSensitivityAxes,maxMixed=RiskEngine.MaxMixedSensitivities,
                 maxResultValues=RiskEngine.MaxJointResultValues,maxOptionTreeNodes=PortfolioJointCalculation.MaximumOptionTreeNodes}};
+    }
+
+    private static string SliceLabel(SurfaceSliceKey slice)=>
+        $"{slice.UnderlyingCode} · {slice.ExpiryAt.ToUniversalTime().ToString("yyyy-MM-dd",CultureInfo.InvariantCulture)}";
+
+    private static string CurveName(ImmutableArray<PreviewData> markets,Guid definitionRevisionId,string curveCode)
+    {
+        var market=markets.FirstOrDefault(m=>m.DefinitionRevision.RevisionId==definitionRevisionId);
+        if(market is not null&&market.Definitions.TryGetValue("curves",out var rows)&&
+            rows.FirstOrDefault(r=>r.Text("code")==curveCode) is {ValueKind:JsonValueKind.Object} found&&
+            found.TryGetProperty("name",out var name)&&name.ValueKind==JsonValueKind.String&&!string.IsNullOrWhiteSpace(name.GetString()))
+            return name.GetString()!;
+        return curveCode;
+    }
+
+    private async Task<object[]> CurveVolTargets(NpgsqlConnection connection,PortfolioValuation.Prepared portfolio,
+        ImmutableArray<PreviewData> markets,DateTimeOffset asOf,CancellationToken ct)
+    {
+        var catalog=database.Manifest.CatalogId;
+        var contextId=portfolio.Context.ContextId!.Value;
+        var activeDirect=portfolio.Markets
+            .SelectMany(m=>m.Connected.UnitContracts.SelectMany(c=>c.Volatility)
+                .Where(v=>v.SourceKind==VolatilityInput.CurveTermStructureSource&&v.SurfaceId is not null)
+                .Select(v=>(DefRev:m.Snapshot.Definitions.RevisionId,SurfaceId:v.SurfaceId!.Value,v.BucketMonth,v.Id)))
+            .ToArray();
+        if(activeDirect.Length==0)return [];
+        var curveByTargetId=new Dictionary<(Guid DefRev,Guid SurfaceId),string>();
+        foreach(var market in markets)
+        {
+            var rev=market.DefinitionRevision.RevisionId;
+            if(!market.Definitions.TryGetValue("curves",out var rows))continue;
+            foreach(var row in rows)
+            {
+                var code=row.Text("code");
+                curveByTargetId[(rev,CurveVolatilityTermStructures.TargetId(catalog,rev,code))]=code;
+            }
+        }
+        var grouped=activeDirect
+            .Where(x=>curveByTargetId.ContainsKey((x.DefRev,x.SurfaceId)))
+            .GroupBy(x=>(x.DefRev,x.SurfaceId,Curve:curveByTargetId[(x.DefRev,x.SurfaceId)]))
+            .OrderBy(g=>g.Key.Curve,StringComparer.Ordinal)
+            .ThenBy(g=>g.Key.DefRev)
+            .ToArray();
+        if(grouped.Length==0)return [];
+        var owners=grouped.Select(g=>new CurveVolShockOwner(catalog,g.Key.DefRev,g.Key.Curve)).Distinct().ToImmutableArray();
+        var defaultStates=await CurveVolShockDefaultStore.ReadActive(connection,catalog,contextId,asOf,owners,ct);
+        var defaultsByOwner=defaultStates.ToDictionary(s=>(s.Owner.DefinitionRevisionId,s.Owner.CurveCode),s=>s.Selected);
+        return [..grouped.Select(g=>
+        {
+            var wholeTarget=PortfolioVolSurfaceTarget.FromCurve(catalog,g.Key.DefRev,g.Key.Curve);
+            var curveName=CurveName(markets,g.Key.DefRev,g.Key.Curve);
+            defaultsByOwner.TryGetValue((g.Key.DefRev,g.Key.Curve),out var activeDefault);
+            var buckets=g.Where(x=>x.BucketMonth is not null)
+                .GroupBy(x=>x.BucketMonth!.Value)
+                .OrderBy(bg=>bg.Key)
+                .Select(bg=>
+                {
+                    var bucketTarget=PortfolioVolSurfaceTarget.FromCurve(catalog,g.Key.DefRev,g.Key.Curve,bg.Key);
+                    var monthText=bg.Key.ToString("yyyy-MM",CultureInfo.InvariantCulture);
+                    return (object)new
+                    {
+                        id=bucketTarget.Id,
+                        month=monthText,
+                        label=bg.Key.ToString("MMM yyyy",CultureInfo.InvariantCulture),
+                        activeInputCount=bg.Select(x=>x.Id).Distinct().Count(),
+                        target=bucketTarget.Request
+                    };
+                }).ToArray();
+            return (object)new
+            {
+                id=wholeTarget.Id,
+                kind=PortfolioVolSurfaceTarget.CurveVolKind,
+                label=curveName==g.Key.Curve?curveName:$"{curveName} ({g.Key.Curve})",
+                definitionRevisionId=g.Key.DefRev,
+                curveCode=g.Key.Curve,
+                curveName,
+                surfaceRevisionId=g.Key.SurfaceId,
+                target=wholeTarget.Request,
+                activeInputCount=g.Select(x=>x.Id).Distinct().Count(),
+                buckets,
+                shockDefault=activeDefault is null?null:new{id=activeDefault.Id,revision=activeDefault.Revision,basis=activeDefault.Default.Basis,amount=activeDefault.Default.Amount}
+            };
+        })];
     }
 
     private async Task<object[]> VolSurfaceTargets(NpgsqlConnection connection,PortfolioValuation.Prepared portfolio,
@@ -137,14 +238,73 @@ public sealed partial class PortfolioRiskPreview(PreviewDatabase database)
             if(item.Text("state")=="published")
                 defsByKey[(item.Id("id"),item.GetProperty("version").GetInt32())]=(item.Text("code"),item.Text("name"),
                     item.TryGetProperty("transportWingRule",out var rule)&&rule.ValueKind==JsonValueKind.String?rule.GetString():null);
-        var activeCounts=portfolio.Markets.SelectMany(m=>m.Connected.UnitContracts).SelectMany(c=>c.Volatility)
-            .Where(v=>v.SurfaceId is not null).GroupBy(v=>v.SurfaceId!.Value).ToDictionary(g=>g.Key,g=>g.Count());
-        return [..portfolio.VolSurfaceBindings.Select(pin=>
+        var allVolInputs=portfolio.Markets.SelectMany(m=>m.Connected.UnitContracts).SelectMany(c=>c.Volatility)
+            .Where(v=>v.SurfaceId is not null).ToArray();
+        var activeCounts=allVolInputs.GroupBy(v=>v.SurfaceId!.Value).ToDictionary(g=>g.Key,g=>g.Count());
+        var activeSlicesBySurface=allVolInputs
+            .Where(v=>v.Transport?.Slice is not null)
+            .GroupBy(v=>v.SurfaceId!.Value)
+            .ToDictionary(g=>g.Key,g=>g
+                .GroupBy(v=>new SurfaceSliceKey(v.Transport!.Slice!.ExpiryAt.ToUniversalTime(),v.Transport!.Slice!.UnderlyingCode))
+                .OrderBy(sg=>sg.Key.ExpiryAt).ThenBy(sg=>sg.Key.UnderlyingCode,StringComparer.Ordinal)
+                .Select(sg=>(Slice:sg.Key,Count:sg.Count(),Status:sg.First().Transport!.ExpiryStatus,Parameters:sg.First().Transport!.Parameters))
+                .ToArray());
+        var boundCurvesByProduct=portfolio.CurveVolSurfaceBindings
+            .Where(cb=>cb.SourceMode==CurveVolatilityTermStructures.ListedSurfaceAtmMode&&cb.Product is not null)
+            .GroupBy(cb=>(cb.DefinitionRevisionId,cb.Product!))
+            .ToDictionary(g=>g.Key,g=>g.OrderBy(x=>x.CurveCode,StringComparer.Ordinal).Select(cb=>(object)new
+            {
+                definitionRevisionId=cb.DefinitionRevisionId,
+                curveCode=cb.CurveCode,
+                curveName=CurveName(markets,cb.DefinitionRevisionId,cb.CurveCode),
+                bindingId=cb.BindingId,
+                bindingRevision=cb.BindingRevision
+            }).ToArray());
+        var surfaceBound=portfolio.Policy.FuturesOptions?.ScenarioPolicy==FuturesOptionPricing.SurfaceBoundScenarioPolicy;
+        var heldOptionProducts=surfaceBound?[]:HeldOptionProducts(portfolio);
+        return [..portfolio.VolSurfaceBindings
+            .Where(pin=>surfaceBound||!heldOptionProducts.Contains(pin.Product))
+            .Select(pin=>
         {
             var target=PortfolioVolSurfaceTarget.FromPin(pin);
             var productName=OptionProductName(markets,pin.Product);
             defsByKey.TryGetValue((pin.DefinitionId,pin.DefinitionVersion),out var def);
             shocksByDef.TryGetValue((pin.DefinitionId,pin.DefinitionVersion),out var active);
+            portfolio.BoundVolSurfaces.TryGetValue(pin.SurfaceRevisionId,out var boundSurface);
+            var sliceRows=activeSlicesBySurface.GetValueOrDefault(pin.SurfaceRevisionId)??[];
+            var slices=sliceRows.Select(row=>
+            {
+                var surfaceExpiry=boundSurface?.Result.Expiries.FirstOrDefault(e=>
+                    e.ExpiryAt.ToUniversalTime()==row.Slice.ExpiryAt&&e.UnderlyingCode==row.Slice.UnderlyingCode);
+                var status=surfaceExpiry?.Status??row.Status;
+                var parameters=surfaceExpiry?.Parameters??row.Parameters;
+                var sliceTarget=target with{Slice=row.Slice};
+                return (object)new
+                {
+                    id=sliceTarget.Id,
+                    expiryAt=row.Slice.ExpiryAt,
+                    underlyingCode=row.Slice.UnderlyingCode,
+                    label=SliceLabel(row.Slice),
+                    status,
+                    fitted=status=="fitted",
+                    activeSeriesCount=row.Count,
+                    parameters=parameters is { } p?new{a=p.A.ToString(),b=p.B.ToString(),c=p.C.ToString()}:null,
+                    target=sliceTarget.Request
+                };
+            }).ToArray();
+            var modelParameters=VolModels.Require(pin.Model).Parameters.Select(p=>(object)new
+            {
+                name=p.Name,
+                label=p.Label,
+                measure=p.Measure,
+                measureLabel=p.MeasureLabel,
+                factorUnit=p.FactorUnit.Dimension,
+                unitLabelSuffix=p.UnitLabelSuffix,
+                perUnit=p.PerUnit.ToString(),
+                maxBumpSize=p.MaxBumpSize.ToString(),
+                collinearWithBasis=p.CollinearWithBasis
+            }).ToArray();
+            var boundCurves=boundCurvesByProduct.GetValueOrDefault((pin.DefinitionRevisionId,pin.Product))??[];
             return (object)new
             {
                 id=target.Id,
@@ -163,6 +323,10 @@ public sealed partial class PortfolioRiskPreview(PreviewDatabase database)
                 model=pin.Model,
                 solverPolicy=pin.SolverPolicy,
                 activeSeriesCount=activeCounts.GetValueOrDefault(pin.SurfaceRevisionId),
+                allActiveSlicesFitted=sliceRows.Length>0?sliceRows.All(r=>r.Status=="fitted"):boundSurface?.Result.Expiries.Any(e=>e.Status=="fitted")==true,
+                boundCurves,
+                slices,
+                modelParameters,
                 shockDefault=active is null?null:new{id=active.Id,revision=active.Revision,basis=active.Default.Basis,amount=active.Default.Amount}
             };
         })];
@@ -184,10 +348,11 @@ public sealed partial class PortfolioRiskPreview(PreviewDatabase database)
         new(context,bookIds,[],[..bumps.Select(b=>new CurveBumpRequest(b.Factor,b.Size.ToString(),ConnectedRiskBump.Convention))],
             Convention,RiskEngine.ExactNumericalPolicy,PricingPolicy,Stress:[]);
 
-    // A queued run retains its connected graphs, the positions its submission left out (D220), and any pinned volatility surfaces,
-    // preparing exactly the positions and revisions its submission admitted.
-    internal readonly record struct RetainedRun(ImmutableArray<ConnectedMarketEvidence> Graphs,ImmutableArray<ExcludedPosition> Excluded,
-        ImmutableDictionary<(Guid DefinitionRevisionId,VolSurfaceProductRef Product),WorkerBoundVolSurface>? WorkerVolSurfaces=null);
+    // A queued run retains its connected graphs, the positions its submission left out (D220), and any pinned volatility surfaces
+    // and curve-to-surface ATM bindings, preparing exactly the positions and revisions its submission admitted.
+    internal readonly record struct RetainedRun(ImmutableArray<ConnectedMarketEvidence>? Graphs,ImmutableArray<ExcludedPosition> Excluded,
+        ImmutableDictionary<(Guid DefinitionRevisionId,VolSurfaceProductRef Product),WorkerBoundVolSurface>? WorkerVolSurfaces=null,
+        ImmutableDictionary<(Guid DefinitionRevisionId,string CurveCode),WorkerCurveVolBinding>? WorkerCurveVolBindings=null);
     private async Task<(PortfolioValuation.Prepared Portfolio,ImmutableArray<Guid> BookIds,ImmutableArray<JsonElement> Books)> PreparePortfolio(
         NpgsqlConnection connection,PreviewData data,InputFrame frame,ImmutableArray<Guid> bookIds,ImmutableArray<Guid> portfolioIds,
         PortfolioValuationPolicy policy,CancellationToken ct,ImmutableArray<(PreviewData Data,InputFrame Frame)> supplemental=default,RetainedRun? retained=null,
@@ -204,15 +369,239 @@ public sealed partial class PortfolioRiskPreview(PreviewDatabase database)
         var trades=await RiskTradeScope.Resolve(connection,database.Manifest.CatalogId,selected,tradeIds,ct);
         var valuation=new PortfolioValuation(database);var snapshot=data.Snapshot(frame);
         var portfolio=retained is {} run?
-            await valuation.Prepare(connection,data,frame,snapshot,context,selected,policy,supplemental,run.Excluded,ct,run.Graphs,selection:trades,workerVolSurfaces:run.WorkerVolSurfaces,volatilityDynamics:volatilityDynamics):
+            await valuation.Prepare(connection,data,frame,snapshot,context,selected,policy,supplemental,run.Excluded,ct,run.Graphs,selection:trades,
+                workerVolSurfaces:run.WorkerVolSurfaces,volatilityDynamics:volatilityDynamics,workerCurveVolBindings:run.WorkerCurveVolBindings):
             await valuation.PrepareValued(connection,data,frame,snapshot,context,selected,policy,supplemental,ct,trades,volatilityDynamics);
         return (portfolio,selected,books);
     }
 
-    internal static string? EffectiveVolatilityDynamics(Prepared prepared)=>
-        prepared.Portfolio.Options is null?null:
-        prepared.Request.VolatilityDynamics??(prepared.Portfolio.Policy.FuturesOptions?.ScenarioPolicy==FuturesOptionPricing.SurfaceBoundScenarioPolicy
-            ?VolSurfaceDynamics.StickyStrike:null);
+    internal static string? EffectiveVolatilityDynamics(Prepared prepared)
+    {
+        if(prepared.Portfolio.Options is null&&prepared.Portfolio.VolSurfaceBindings.IsEmpty)return null;
+        var hasSurfaceSource=prepared.Portfolio.Policy.FuturesOptions?.ScenarioPolicy==FuturesOptionPricing.SurfaceBoundScenarioPolicy
+            ||prepared.Portfolio.CurveVolSurfaceBindings.Any(b=>b.SourceMode==CurveVolatilityTermStructures.ListedSurfaceAtmMode);
+        return prepared.Request.VolatilityDynamics??(hasSurfaceSource?VolSurfaceDynamics.StickyStrike:null);
+    }
+
+    private static HashSet<VolSurfaceProductRef> HeldOptionProducts(PortfolioValuation.Prepared portfolio)
+    {
+        var products=new HashSet<VolSurfaceProductRef>();
+        if(portfolio.OptionCalibrations.IsEmpty)return products;
+        foreach(var cal in portfolio.OptionCalibrations)
+        {
+            var market=portfolio.Markets.FirstOrDefault(m=>m.Data.ReferenceRevision==cal.Series.Revision);
+            if(market?.Data.References.TryGetValue("futures_option_series",out var rows)==true&&
+                rows.FirstOrDefault(r=>r.Text("code")==cal.Series.Code) is {ValueKind:JsonValueKind.Object} seriesRow)
+                products.Add(new VolSurfaceProductRef(cal.Series.Revision.CatalogId,cal.Series.Revision.RevisionId,seriesRow.Text("product_code")));
+        }
+        return products;
+    }
+
+    internal sealed class VolatilityShockResolver
+    {
+        private static readonly ExactDecimal One=ExactDecimal.Parse("1");
+        private static readonly ExactDecimal Two=ExactDecimal.Parse("2");
+        private static readonly ExactDecimal NegOne=ExactDecimal.Parse("-1");
+        private readonly Guid catalogId;
+        private readonly PortfolioValuation.Prepared portfolio;
+        private readonly bool surfaceBound;
+        private readonly Dictionary<(Guid DefinitionRevisionId,VolSurfaceProductRef Product),PortfolioVolSurfaceTarget> boundByKey;
+        private readonly HashSet<(Guid DefinitionRevisionId,string CurveCode)> atmBoundCurves;
+        private readonly HashSet<VolSurfaceProductRef> heldOptionProducts;
+        private readonly Dictionary<Guid,Dictionary<SurfaceSliceKey,bool>> activeSlicesBySurface;
+        private readonly Dictionary<(Guid DefinitionRevisionId,string CurveCode),HashSet<DateOnly>> activeCurveMonths;
+
+        internal VolatilityShockResolver(Guid catalogId,PortfolioValuation.Prepared portfolio)
+        {
+            this.catalogId=catalogId;
+            this.portfolio=portfolio;
+            surfaceBound=portfolio.Policy.FuturesOptions?.ScenarioPolicy==FuturesOptionPricing.SurfaceBoundScenarioPolicy;
+            boundByKey=portfolio.VolSurfaceBindings.ToDictionary(b=>(b.DefinitionRevisionId,b.Product),PortfolioVolSurfaceTarget.FromPin);
+            atmBoundCurves=portfolio.CurveVolSurfaceBindings
+                .Where(b=>b.SourceMode==CurveVolatilityTermStructures.ListedSurfaceAtmMode)
+                .Select(b=>(b.DefinitionRevisionId,b.CurveCode))
+                .ToHashSet();
+            heldOptionProducts=surfaceBound?[]:HeldOptionProducts(portfolio);
+            activeSlicesBySurface=portfolio.Markets.SelectMany(m=>m.Connected.UnitContracts).SelectMany(c=>c.Volatility)
+                .Where(v=>v.SurfaceId is not null&&v.Transport?.Slice is not null)
+                .GroupBy(v=>v.SurfaceId!.Value)
+                .ToDictionary(g=>g.Key,g=>g
+                    .GroupBy(v=>new SurfaceSliceKey(v.Transport!.Slice!.ExpiryAt.ToUniversalTime(),v.Transport!.Slice!.UnderlyingCode))
+                    .ToDictionary(sg=>sg.Key,sg=>sg.All(v=>v.Transport!.ExpiryStatus=="fitted")));
+            var curveByTarget=new Dictionary<(Guid DefRev,Guid SurfaceId),string>();
+            foreach(var market in portfolio.Markets)
+            {
+                var rev=market.Snapshot.Definitions.RevisionId;
+                if(!market.Data.Definitions.TryGetValue("curves",out var curves))continue;
+                foreach(var row in curves)
+                {
+                    var code=row.Text("code");
+                    curveByTarget[(rev,CurveVolatilityTermStructures.TargetId(catalogId,rev,code))]=code;
+                }
+            }
+            activeCurveMonths=new();
+            foreach(var market in portfolio.Markets)
+            {
+                var rev=market.Snapshot.Definitions.RevisionId;
+                foreach(var v in market.Connected.UnitContracts.SelectMany(c=>c.Volatility)
+                    .Where(v=>v.SourceKind==VolatilityInput.CurveTermStructureSource&&v.SurfaceId is not null))
+                {
+                    if(!curveByTarget.TryGetValue((rev,v.SurfaceId!.Value),out var curveCode))continue;
+                    if(!activeCurveMonths.TryGetValue((rev,curveCode),out var months))
+                        activeCurveMonths[(rev,curveCode)]=months=[];
+                    if(v.BucketMonth is {} bm)months.Add(bm);
+                }
+            }
+        }
+
+        internal PortfolioVolSurfaceTarget ResolveTarget(VolSurfaceShockTargetRequest? target,string invalidCode="risk_factor")
+        {
+            if(target is null||target.DefinitionRevisionId==Guid.Empty)
+                throw new MarketDataException(invalidCode,"Select an exact volatility surface or curve volatility target.");
+            if(target.Kind==PortfolioVolSurfaceTarget.CurveVolKind)
+            {
+                if(target.Product is not null||target.Slice is not null||
+                    string.IsNullOrWhiteSpace(target.Curve)||target.Curve.Trim()!=target.Curve||target.Curve.Length>64)
+                    throw new MarketDataException(invalidCode,"Select an exact outright curve code and optional yyyy-MM bucket month for a curve volatility target.");
+                if(atmBoundCurves.Contains((target.DefinitionRevisionId,target.Curve)))
+                    throw new MarketDataException("curve_vol_surface_bound_target",CurveVolSurfaceBindingStore.Refusal("curve_vol_surface_bound_target"));
+                if(!activeCurveMonths.TryGetValue((target.DefinitionRevisionId,target.Curve),out var months))
+                    throw new MarketDataException(invalidCode,"The selected curve volatility target has no active direct curve volatility marks in this portfolio scope.");
+                if(target.BucketMonth is not null)
+                {
+                    if(target.BucketMonth.Length!=7||
+                        !DateOnly.TryParseExact(target.BucketMonth+"-01","yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out var month)||
+                        month<new DateOnly(1901,1,1)||month>=new DateOnly(2200,1,1))
+                        throw new MarketDataException(invalidCode,"Supply monthly curve volatility bucket targets as yyyy-MM.");
+                    if(!months.Contains(month))
+                        throw new MarketDataException(invalidCode,"The selected monthly volatility bucket has no active curve volatility marks in this portfolio scope.");
+                    return PortfolioVolSurfaceTarget.FromCurve(catalogId,target.DefinitionRevisionId,target.Curve,month);
+                }
+                return PortfolioVolSurfaceTarget.FromCurve(catalogId,target.DefinitionRevisionId,target.Curve);
+            }
+            if(target.Kind is not null)
+                throw new MarketDataException(invalidCode,"Select a supported volatility target kind.");
+            if(target.Product is null||target.Curve is not null||target.BucketMonth is not null)
+                throw new MarketDataException(invalidCode,"Select an exact bound volatility surface target.");
+            var product=VolSurfaceBindingStore.NormalizeProduct(target.Product);
+            if(!boundByKey.TryGetValue((target.DefinitionRevisionId,product),out var resolved))
+            {
+                if(!surfaceBound)
+                    throw new MarketDataException("vol_surface_shock_policy",VolSurfaceBindingStore.Refusal("vol_surface_shock_policy"));
+                throw new MarketDataException(invalidCode,"The selected volatility surface target is not a bound volatility surface in this portfolio scope.");
+            }
+            if(!surfaceBound&&heldOptionProducts.Contains(product))
+                throw new MarketDataException("vol_surface_shock_policy",VolSurfaceBindingStore.Refusal("vol_surface_shock_policy"));
+            if(target.Slice is not {} sliceReq)return resolved;
+            if(sliceReq.ExpiryAt==default||string.IsNullOrWhiteSpace(sliceReq.UnderlyingCode)||
+                sliceReq.UnderlyingCode.Trim()!=sliceReq.UnderlyingCode||sliceReq.UnderlyingCode.Length>64)
+                throw new MarketDataException(invalidCode,"Select an exact expiry timestamp and underlying code for a per-slice volatility surface shock.");
+            var sliceKey=new SurfaceSliceKey(sliceReq.ExpiryAt.ToUniversalTime(),sliceReq.UnderlyingCode);
+            if(!activeSlicesBySurface.TryGetValue(resolved.SurfaceRevisionId,out var activeSlices)||!activeSlices.ContainsKey(sliceKey))
+                throw new MarketDataException(invalidCode,"The selected volatility surface expiry slice has no active solved options or ATM-bound curve months in this portfolio scope.");
+            return resolved with{Slice=sliceKey};
+        }
+
+        private void RequireFittedForModelParameter(PortfolioVolSurfaceTarget target)
+        {
+            if(target.Slice is {} slice)
+            {
+                if(!activeSlicesBySurface.TryGetValue(target.SurfaceRevisionId,out var slices)||!slices.TryGetValue(slice,out var fitted)||!fitted)
+                    throw new MarketDataException("vol_model_param_unfitted",VolSurfaceBindingStore.Refusal("vol_model_param_unfitted"));
+                return;
+            }
+            if(activeSlicesBySurface.TryGetValue(target.SurfaceRevisionId,out var allSlices)&&allSlices.Count>0)
+            {
+                if(allSlices.Values.Any(f=>!f))
+                    throw new MarketDataException("vol_model_param_unfitted",VolSurfaceBindingStore.Refusal("vol_model_param_unfitted"));
+                return;
+            }
+            if(!portfolio.BoundVolSurfaces.TryGetValue(target.SurfaceRevisionId,out var bs)||!bs.Result.Expiries.Any(e=>e.Status=="fitted"))
+                throw new MarketDataException("vol_model_param_unfitted",VolSurfaceBindingStore.Refusal("vol_model_param_unfitted"));
+        }
+
+        internal PortfolioVolSurfaceBump ResolveBump(VolSurfaceBumpRequest b,bool requireHalfNominalDouble=false,string invalidCode="risk_bump")
+        {
+            var target=ResolveTarget(b.Target,invalidCode=="risk_bump"?"risk_factor":invalidCode);
+            ExactDecimal size;
+            try{size=ExactDecimal.Parse(b.Size??"");}
+            catch(Exception error)when(error is MarketDataException or FormatException or OverflowException or ArgumentException)
+            {throw new MarketDataException(invalidCode,"Choose a positive volatility bump with a matching symmetric convention.");}
+            if(size.CompareTo(default)<=0)
+                throw new MarketDataException(invalidCode,"Choose a positive volatility bump with a matching symmetric convention.");
+            if(requireHalfNominalDouble)
+            {
+                try{_=size.DivideExact(Two);_=size*Two;}
+                catch(MarketDataException){throw new MarketDataException(invalidCode,"Choose an exact half-nominal-double volatility bump size.");}
+            }
+            if(b.Basis==ConnectedVolatilityBump.ModelParameterBasis)
+            {
+                if(target.IsCurveVol||b.Convention!=ConnectedVolatilityBump.ModelParameterConvention||string.IsNullOrWhiteSpace(b.Parameter))
+                    throw new MarketDataException(invalidCode,"Choose an explicit model parameter and symmetric convention on a bound listed-option surface.");
+                var spec=VolModels.Require(target.Model).RequireParameter(b.Parameter);
+                var boundCheck=requireHalfNominalDouble?size*Two:size;
+                if(boundCheck.CompareTo(spec.MaxBumpSize)>=0)
+                    throw new MarketDataException(invalidCode,$"Choose a model-parameter volatility bump for '{spec.Name}' strictly below {(requireHalfNominalDouble?spec.MaxBumpSize.DivideExact(Two):spec.MaxBumpSize)}.");
+                RequireFittedForModelParameter(target);
+                return new PortfolioVolSurfaceBump(target,b.Basis,size,b.Convention){Parameter=b.Parameter};
+            }
+            var maxBound=requireHalfNominalDouble?size*Two:size;
+            if(b.Parameter is not null||maxBound.CompareTo(One)>=0||
+                !(b.Basis==VolSurfaceShockDefault.Absolute&&b.Convention==ConnectedVolatilityBump.AbsoluteConvention||
+                  b.Basis==VolSurfaceShockDefault.Relative&&b.Convention==ConnectedVolatilityBump.RelativeConvention))
+                throw new MarketDataException(invalidCode,"Choose a positive volatility bump within bounds and a matching absolute or relative symmetric convention.");
+            return new PortfolioVolSurfaceBump(target,b.Basis,size,b.Convention);
+        }
+
+        internal PortfolioVolSurfaceShift ResolveShift(VolSurfaceShiftRequest s,string invalidCode="risk_stress")
+        {
+            var target=ResolveTarget(s.Target,invalidCode=="risk_stress"?"risk_factor":invalidCode);
+            ExactDecimal size;
+            try{size=ExactDecimal.Parse(s.Size??"");}
+            catch(Exception error)when(error is MarketDataException or FormatException or OverflowException or ArgumentException)
+            {throw new MarketDataException(invalidCode,"Choose a nonzero additive, multiplicative (> -1), or model-parameter volatility shift.");}
+            if(size==default)
+                throw new MarketDataException(invalidCode,"Choose a nonzero additive, multiplicative (> -1), or model-parameter volatility shift.");
+            if(s.Convention==VolatilityShift.ModelParameterAdditive)
+            {
+                if(target.IsCurveVol||string.IsNullOrWhiteSpace(s.Parameter))
+                    throw new MarketDataException(invalidCode,"Choose an explicit model parameter on a bound listed-option surface for model-parameter volatility shifts.");
+                _=VolModels.Require(target.Model).RequireParameter(s.Parameter);
+                RequireFittedForModelParameter(target);
+                return new PortfolioVolSurfaceShift(target,size,s.Convention){Parameter=s.Parameter};
+            }
+            if(s.Parameter is not null||!(s.Convention==VolatilityShift.ParentAdditive||s.Convention==VolatilityShift.ParentMultiplicative&&size.CompareTo(NegOne)>0))
+                throw new MarketDataException(invalidCode,"Choose a nonzero additive or multiplicative (> -1) volatility shift.");
+            return new PortfolioVolSurfaceShift(target,size,s.Convention);
+        }
+
+        internal static void RequireNoCollinearity(IEnumerable<PortfolioVolSurfaceBump> bumps)
+        {
+            foreach(var scopeGroup in bumps.Where(b=>!b.Target.IsCurveVol).GroupBy(b=>(b.Target.SurfaceRevisionId,b.Target.Slice)))
+            {
+                if(scopeGroup.Any(b=>b.ParameterSpec?.CollinearWithBasis is {} col&&scopeGroup.Any(x=>x.Basis==col)))
+                    throw new MarketDataException("vol_surface_shock_collinear",VolSurfaceBindingStore.Refusal("vol_surface_shock_collinear"));
+            }
+        }
+
+        internal ImmutableHashSet<Guid> TouchedInputIds(PortfolioVolSurfaceTarget target)
+        {
+            var ids=ImmutableHashSet.CreateBuilder<Guid>();
+            foreach(var market in portfolio.Markets)
+            {
+                if(market.Snapshot.Definitions.RevisionId!=target.DefinitionRevisionId)continue;
+                foreach(var v in market.Connected.UnitContracts.SelectMany(c=>c.Volatility))
+                {
+                    if(v.SurfaceId!=target.SurfaceRevisionId)continue;
+                    if(target.BucketMonth is {} bm&&v.BucketMonth!=bm)continue;
+                    if(target.Slice is {} sl&&(v.Transport?.Slice is not {} vs||
+                        vs.ExpiryAt.ToUniversalTime()!=sl.ExpiryAt.ToUniversalTime()||vs.UnderlyingCode!=sl.UnderlyingCode))continue;
+                    ids.Add(v.Id);
+                }
+            }
+            return ids.ToImmutable();
+        }
+    }
 
     public async Task<object> Calculate(NpgsqlConnection connection,PreviewData data,InputFrame frame,PortfolioRiskRequest body,CancellationToken ct)
         =>Calculate(await Prepare(connection,data,frame,body,ct),ct);
@@ -222,8 +611,7 @@ public sealed partial class PortfolioRiskPreview(PreviewDatabase database)
         RetainedFactorHistory? historyPlan=null,ImmutableArray<RiskHistoryObservation> historyEvidence=default,bool retainedReport=false)
     {
         VolSurfaceDynamics.ValidateOptional(body.VolatilityDynamics);
-        if(body.VolatilityDynamics is not null&&(body.PricingPolicy?.FuturesOptions?.ScenarioPolicy!=FuturesOptionPricing.SurfaceBoundScenarioPolicy||
-            body.Parametric is not null||body.Historical is not null||body.MonteCarlo is not null||body.Economic is not null))
+        if(body.VolatilityDynamics is not null&&(body.Parametric is not null||body.Historical is not null||body.MonteCarlo is not null||body.Economic is not null))
             throw new MarketDataException("vol_dynamics_policy",VolSurfaceBindingStore.Refusal("vol_dynamics_policy"));
         if(body.Economic is {} economic)
             return await PrepareEconomic(connection,data,frame,body,economic,ct,supplemental,retained,historyPlan,historyEvidence);
@@ -243,13 +631,15 @@ public sealed partial class PortfolioRiskPreview(PreviewDatabase database)
             (body.Joint is null?body.Parametric is null&&body.Historical is null&&body.MonteCarlo is null&&totalRawBumps==0||totalRawBumps>maxBumps
                 :!body.Bumps.IsEmpty||!rawVolBumps.IsEmpty)||
             body.Bumps.Any(b=>b is null)||rawVolBumps.Any(b=>b is null))
-            throw new MarketDataException("risk_convention","Select the supported portfolio convention, exact numerical policy and bounded explicit curve-coordinate or volatility-surface bumps.");
+            throw new MarketDataException("risk_convention","Select the supported portfolio convention, exact numerical policy and bounded explicit curve-coordinate or volatility bumps.");
         var rawStressCount=(body.Stress.IsDefault?0:body.Stress.Length)+rawVolStress.Length;
         if(rawStressCount>MaxStress||(!body.Stress.IsDefault&&body.Stress.Any(s=>s is null))||rawVolStress.Any(s=>s is null))
-            throw new MarketDataException("risk_stress","Select at most sixteen explicit parent-relative curve or volatility-surface shifts.");
-        if((!rawVolBumps.IsEmpty||!rawVolStress.IsEmpty)&&body.PricingPolicy?.FuturesOptions?.ScenarioPolicy!=FuturesOptionPricing.SurfaceBoundScenarioPolicy)
-            throw new MarketDataException("vol_surface_shock_policy",VolSurfaceBindingStore.Refusal("vol_surface_shock_policy"));
+            throw new MarketDataException("risk_stress","Select at most sixteen explicit parent-relative curve or volatility shifts.");
         var (portfolio,bookIds,books)=await PreparePortfolio(connection,data,frame,body.BookIds,body.PortfolioIds,body.PricingPolicy!,ct,supplemental,retained,body.TradeIds,body.VolatilityDynamics);
+        var surfaceBound=portfolio.Policy.FuturesOptions?.ScenarioPolicy==FuturesOptionPricing.SurfaceBoundScenarioPolicy;
+        var hasAtmCurveBindings=portfolio.CurveVolSurfaceBindings.Any(b=>b.SourceMode==CurveVolatilityTermStructures.ListedSurfaceAtmMode);
+        if(body.VolatilityDynamics is not null&&!surfaceBound&&(!hasAtmCurveBindings||!portfolio.OptionCalibrations.IsEmpty))
+            throw new MarketDataException("vol_dynamics_policy",VolSurfaceBindingStore.Refusal("vol_dynamics_policy"));
         RequireStaticMethod(body,portfolio.Markets.SelectMany(m=>m.Connected.UnitContracts));
         AlignedFactorHistory? history=null;
         if(body.Parametric is {} parametric)
@@ -296,34 +686,12 @@ public sealed partial class PortfolioRiskPreview(PreviewDatabase database)
                 throw new MarketDataException("risk_stress","Choose the explicit additive convention and a nonzero signed shift.");
             return new PortfolioCurveShift(axis,size);
         }).ToImmutableArray();
-        var boundByKey=portfolio.VolSurfaceBindings.ToDictionary(b=>(b.DefinitionRevisionId,b.Product),PortfolioVolSurfaceTarget.FromPin);
-        PortfolioVolSurfaceTarget ResolveVolTarget(VolSurfaceShockTargetRequest? target)
-        {
-            if(target is null||target.DefinitionRevisionId==Guid.Empty||target.Product is null)
-                throw new MarketDataException("risk_factor","Select an exact bound volatility surface target.");
-            var product=VolSurfaceBindingStore.NormalizeProduct(target.Product);
-            return boundByKey.TryGetValue((target.DefinitionRevisionId,product),out var resolved)?resolved:
-                throw new MarketDataException("risk_factor","The selected volatility surface target is not a bound volatility surface in this portfolio scope.");
-        }
-        var one=ExactDecimal.Parse("1");var negOne=ExactDecimal.Parse("-1");
-        var volBumps=rawVolBumps.Select(b=>
-        {
-            var target=ResolveVolTarget(b.Target);var size=ExactDecimal.Parse(b.Size??"");
-            if(size.CompareTo(default)<=0||size.CompareTo(one)>=0||
-                !(b.Basis==VolSurfaceShockDefault.Absolute&&b.Convention==ConnectedVolatilityBump.AbsoluteConvention||
-                  b.Basis==VolSurfaceShockDefault.Relative&&b.Convention==ConnectedVolatilityBump.RelativeConvention))
-                throw new MarketDataException("risk_bump","Choose a positive volatility bump below 1 with matching absolute or relative symmetric convention.");
-            return new PortfolioVolSurfaceBump(target,b.Basis,size,b.Convention);
-        }).ToImmutableArray();
+        var volResolver=new VolatilityShockResolver(database.Manifest.CatalogId,portfolio);
+        var volBumps=rawVolBumps.Select(b=>volResolver.ResolveBump(b)).ToImmutableArray();
         if(volBumps.Select(b=>b.Id).Distinct(StringComparer.Ordinal).Count()!=volBumps.Length)
-            throw new MarketDataException("risk_bump","Select each bound volatility surface at most once per shock basis.");
-        var volStress=rawVolStress.Select(s=>
-        {
-            var target=ResolveVolTarget(s.Target);var size=ExactDecimal.Parse(s.Size??"");
-            if(size==default||!(s.Convention==VolatilityShift.ParentAdditive||s.Convention==VolatilityShift.ParentMultiplicative&&size.CompareTo(negOne)>0))
-                throw new MarketDataException("risk_stress","Choose a nonzero additive or multiplicative (> -1) volatility surface shift.");
-            return new PortfolioVolSurfaceShift(target,size,s.Convention);
-        }).ToImmutableArray();
+            throw new MarketDataException("risk_bump","Select each volatility target, slice or bucket, shock basis and parameter at most once.");
+        VolatilityShockResolver.RequireNoCollinearity(volBumps);
+        var volStress=rawVolStress.Select(s=>volResolver.ResolveShift(s)).ToImmutableArray();
         // A parametric request sizes its own bumps in trading ticks; the refusal is the bump report's.
         if(body.Parametric is null)
         {
@@ -349,7 +717,7 @@ public sealed partial class PortfolioRiskPreview(PreviewDatabase database)
             generation=MonteCarloRisk.Generate(history!,completeSimulation.Policy,cancellation:ct);
             RiskReportEncoding.RequireSize(new{history,generation},retainedReport?RiskReportEncoding.MaximumBytes:30_000_000,ct);
         }
-        var joint=generation is not null?ResolveMonteCarlo(generation,historicalAxes,ct):body.Historical is not null?ResolveHistorical(portfolio,history!,historicalAxes,ct):body.Joint is null?null:PortfolioJointRisk.Resolve(portfolio,body.Joint,ct,stress,volStress);
+        var joint=generation is not null?ResolveMonteCarlo(generation,historicalAxes,ct):body.Historical is not null?ResolveHistorical(portfolio,history!,historicalAxes,ct):body.Joint is null?null:PortfolioJointRisk.Resolve(portfolio,body.Joint,volResolver,ct,stress,volStress);
         var comparisonBumps=ImmutableArray<PortfolioCurveBump>.Empty;
         if(body.Historical is {} completeHistorical)
         {
@@ -367,8 +735,8 @@ public sealed partial class PortfolioRiskPreview(PreviewDatabase database)
         var canonical=body with{
             Bumps=bumps.Select(b=>new CurveBumpRequest(b.Axis.Request,b.Size.ToString(),ConnectedRiskBump.Convention)).ToImmutableArray(),
             Stress=stress.Select(s=>new CurveShiftRequest(s.Axis.Request,s.Size.ToString(),CurveShift.ParentAdditive)).ToImmutableArray(),
-            VolatilityBumps=volBumps.IsEmpty?null:volBumps.Select(b=>new VolSurfaceBumpRequest(b.Target.Request,b.Basis,b.Size.ToString(),b.Convention)).ToImmutableArray(),
-            VolatilityStress=volStress.IsEmpty?null:volStress.Select(s=>new VolSurfaceShiftRequest(s.Target.Request,s.Size.ToString(),s.Convention)).ToImmutableArray(),
+            VolatilityBumps=volBumps.IsEmpty?null:volBumps.Select(b=>new VolSurfaceBumpRequest(b.Target.Request,b.Basis,b.Size.ToString(),b.Convention,b.Parameter)).ToImmutableArray(),
+            VolatilityStress=volStress.IsEmpty?null:volStress.Select(s=>new VolSurfaceShiftRequest(s.Target.Request,s.Size.ToString(),s.Convention,s.Parameter)).ToImmutableArray(),
             Joint=body.Historical is null&&body.MonteCarlo is null?joint?.Request:null};
         return new(canonical,detail,bookIds,books,portfolio,bumps,stress,
             portfolio.Markets.Select(m=>(m.Data,m.Frame)).Concat(portfolio.OptionSourceMarkets)
@@ -421,10 +789,19 @@ public sealed partial class PortfolioRiskPreview(PreviewDatabase database)
                 deltaUnit=$"{ccy} / ({CachedUnit(v.Delta.Unit.Factor)})",
                 gammaUnit=$"{ccy} / ({CachedUnit(v.Gamma.Unit.Factor)})²"};
         }
-        object VolValues(ExactVolatilityRiskValues v,string basis)
+        object VolValues(ExactVolatilityRiskValues v,PortfolioVolSurfaceBump bump)
         {
             var ccy=CachedCurrency(v.Base.Currency);
-            return basis==VolSurfaceShockDefault.Relative
+            if(bump.Basis==ConnectedVolatilityBump.ModelParameterBasis)
+            {
+                var spec=bump.ParameterSpec!;
+                return new{
+                    @base=v.Base.ToExactString(),up=v.Up.ToExactString(),down=v.Down.ToExactString(),upPnl=v.UpPnl.ToExactString(),downPnl=v.DownPnl.ToExactString(),
+                    sensitivity=v.Sensitivity.Value.ToExactString(),
+                    display=new{@base=Displayed(v.Base),up=Displayed(v.Up),down=Displayed(v.Down),upPnl=Displayed(v.UpPnl),downPnl=Displayed(v.DownPnl),sensitivity=Displayed(v.Sensitivity.Value)},
+                    currency=ccy,currencyReference=v.Base.Currency,sensitivityUnit=$"{ccy} / {spec.UnitLabelSuffix}"};
+            }
+            return bump.Basis==VolSurfaceShockDefault.Relative
                 ?new{
                     @base=v.Base.ToExactString(),up=v.Up.ToExactString(),down=v.Down.ToExactString(),upPnl=v.UpPnl.ToExactString(),downPnl=v.DownPnl.ToExactString(),
                     relativeVega=v.Sensitivity.Value.ToExactString(),
@@ -488,29 +865,46 @@ public sealed partial class PortfolioRiskPreview(PreviewDatabase database)
                 })}),
             volatilityFactors=prepared.VolatilityBumps.Select(b=>
             {
-                var productName=OptionProductName(markets,b.Target.Product);
+                var spec=b.ParameterSpec;
+                var productName=b.Target.IsCurveVol?(string?)null:OptionProductName(markets,b.Target.Product!);
+                var curveName=b.Target.IsCurveVol?CurveName(markets,b.Target.DefinitionRevisionId,b.Target.Curve!):null;
+                var baseLabel=b.Target.IsCurveVol
+                    ?(curveName==b.Target.Curve?curveName!:$"{curveName} ({b.Target.Curve})")
+                    :$"{productName} ({b.Target.Product!.Code})";
+                var label=b.Target.BucketMonth is {} bm
+                    ?$"{baseLabel} — {bm.ToString("MMM yyyy",CultureInfo.InvariantCulture)}"
+                    :baseLabel;
                 return new{
                     id=b.Id,
-                    label=$"{productName} ({b.Target.Product.Code})",
+                    kind=b.Target.IsCurveVol?PortfolioVolSurfaceTarget.CurveVolKind:"listed_surface",
+                    label,
                     target=b.Target.Request,
                     surfaceRevisionId=b.Target.SurfaceRevisionId,
-                    productCode=b.Target.Product.Code,
+                    productCode=b.Target.IsCurveVol?(string?)null:b.Target.Product!.Code,
                     productName,
+                    curveCode=b.Target.Curve,
+                    curveName,
+                    bucketMonth=b.Target.BucketMonth?.ToString("yyyy-MM",CultureInfo.InvariantCulture),
+                    bucketLabel=b.Target.BucketMonth?.ToString("MMM yyyy",CultureInfo.InvariantCulture),
+                    slice=b.Target.Slice is { } sl?new{expiryAt=sl.ExpiryAt.ToUniversalTime(),underlyingCode=sl.UnderlyingCode,label=SliceLabel(sl)}:null,
                     basis=b.Basis,
                     measure=b.Measure,
+                    measureLabel=spec?.MeasureLabel??(b.Basis==VolSurfaceShockDefault.Relative?"Relative vega":"Vega"),
+                    modelParameter=b.Parameter,
+                    modelParameterLabel=spec?.Label,
                     bump=b.Size.ToString(),
                     bumpConvention=b.Convention,
                     totals=volRiskByFactor[b.Id].Select(r=>
                     {
                         var total=totalsByKey[(r.Measure,r.BookId,r.Currency)];
                         return new{unassessedDays=total.UnassessedDays,incomplete=total.Incomplete,r.Measure,measureLabel=MeasureLabel(r.Measure),r.BookId,book=Book(r.BookId),
-                            values=VolValues(new(total.Value,r.Up,r.Down,r.UpPnl,r.DownPnl,r.Sensitivity),b.Basis)};
+                            values=VolValues(new(total.Value,r.Up,r.Down,r.UpPnl,r.DownPnl,r.Sensitivity),b)};
                     }),
                     positions=volHoldingRiskByFactor[b.Id].Select(r=>
                     {
                         var p=r.Position;var evidence=positions[(p.Owner,p.BindingId)];
                         var position=JsonSerializer.SerializeToNode(new{p.UnassessedDays,p.Incomplete,p.Owner,p.TradeId,p.BindingId,p.BookId,book=Book(p.BookId),p.ValuationId,evidence.TradeReference,
-                            evidence.InstrumentReference,evidence.InstrumentType,r.Measure,measureLabel=MeasureLabel(r.Measure),values=VolValues(p.Values,b.Basis)},RiskJobs.Json)!.AsObject();
+                            evidence.InstrumentReference,evidence.InstrumentType,r.Measure,measureLabel=MeasureLabel(r.Measure),values=VolValues(p.Values,b)},RiskJobs.Json)!.AsObject();
                         if(prepared.Portfolio.OptionModes.TryGetValue((p.TradeId,p.BindingId),out var mode))position["calibrationMode"]=mode;
                         return position;
                     })};

@@ -25,7 +25,7 @@ test('monthly bills show each month, what is not covered and the issued document
   return {months:${rows('months')},scope:[...root.querySelector('[data-bills=scope]').options].map(o=>o.value),
    coverage:[...root.querySelectorAll('[data-bills=coverage] tbody tr')].map(tr=>[...tr.cells].map(c=>c.textContent)),documents:root.querySelector('[data-bills=documents]').textContent,text:root.textContent};
  })()`);
- assert.deepEqual(result.months,[['2021-01','Adjustment note ready','','','1'],['2021-02','Incomplete','payment 2021-02-02, fee 2021-02-02','','0'],
+ assert.deepEqual(result.months,[['2021-01','Adjustment note ready','','','1'],['2021-02','Incomplete','Payment 2021-02-02, Fee 2021-02-02','','0'],
   ['2021-03','Unavailable in this view','','a document takes effect after the selected business time','0']]);
  assert.deepEqual(result.scope,['','gas_trade_month_gross_v1']);
  assert.deepEqual(result.coverage.find(row=>row[0]==='Payment'),['Payment','','','Covered','']);
@@ -64,7 +64,7 @@ test('a reviewed adjustment note states both totals and its lines, and issuing s
  })()`);
  assert.deepEqual(result.asked,{context:{snapshotId:'frame'},tradeId:'synthetic',expectedRevision:1,month:'2021-01-01',scopePolicy:'gas_trade_month_gross_v1'});
  assert.deepEqual(result.review,{heading:'Adjustment note for 2021-01 · 1 line',facts:[['Payments we pay','0 usd'],['Payments we receive','-0.2 usd'],['Evidence','Synthetic note review']],
-  lines:[['fee','2021-01-02','-0.2','usd']]});
+  lines:[['Fee','2021-01-02','-0.2','usd']]});
  assert.deepEqual([result.label,result.hidden,result.path,result.commandLabel],['Issue reviewed adjustment note',false,'gas/bills/issue','Gas adjustment note']);
  assert.deepEqual(result.body,{preview:result.asked,previewHash:'reviewed',contentDigest:'digest',expectedPreviousId:'bill',evidence:'Synthetic note review'});
 }));
@@ -83,7 +83,7 @@ test('an incomplete month names its missing payment days and offers nothing to i
   const shown=document.querySelector('.gas-bills');[...shown.querySelectorAll('[data-bills=months] tbody tr')][0].click();await tick();
   return {message,confirmHidden,reviewHidden,readonly:shown.querySelector('[data-bills=month]').value==='',said:shown.querySelector('[data-bills=message]').textContent};
  })()`);
- assert.match(result.message,/2 payment days have no determination: payment 2021-02-02, fee 2021-02-02/);
+ assert.match(result.message,/2 payment days have no determination: Payment 2021-02-02, Fee 2021-02-02/);
  assert.deepEqual([result.confirmHidden,result.reviewHidden,result.readonly],[true,true,true]);assert.match(result.said,/read only/);
 }));
 

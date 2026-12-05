@@ -30,6 +30,62 @@ internal static class ClearingStatementFeedClient
             "connector_authentication", "connector_entitlement", "connector_rate_limit",
             "connector_unavailable", "connector_limit", "connector_proxy_not_permitted", ct);
 
+        var statements = ParseStatements(bytes, sha256, query.MaximumStatements, query);
+
+        var completed = ConnectorValidation.UtcNowMicros();
+        var doc = new ConnectorEvidenceDocument(queryUri.AbsoluteUri, receivedAt, sha256, "application/json",
+            settings.AllowSyntheticLoopback ? "synthetic_loopback_http" : "http_response", bytes.Length);
+        var inputSha = ConnectorValidation.CanonicalJsonSha256(new
+        {
+            query.RequestId, query.ClearingHouseCode, query.ClearingFirmCode, query.AccountCode,
+            businessDate = query.BusinessDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            query.MaximumStatements
+        });
+        var outputSha = ConnectorValidation.CanonicalJsonSha256(statements.Select(s => new { s.StatementId, s.RevisionNumber, s.DocumentSha256 }));
+        var receipt = new ConnectorBatchReceipt(
+            ConnectorBatchReceipt.IntakeSchema, descriptor.ConnectorId, descriptor.ProviderCode,
+            descriptor.ProvenanceKind, query.RequestId, started, completed, inputSha, outputSha, [doc], tradingEnabled: false);
+
+        return new(receipt, statements);
+    }
+
+    public static ClearingStatementBatch ParseRetainedDocument(
+        Guid requestId,
+        string providerCode,
+        string connectorId,
+        string fileName,
+        string rawPayload,
+        int maximumStatements = 50)
+    {
+        if (requestId == Guid.Empty)
+            throw new MarketDataException("exchange_intake_input", "Supply a non-empty requestId.");
+        if (!ConnectorValidation.IsCode(providerCode) || !ConnectorValidation.IsCode(connectorId))
+            throw new MarketDataException("exchange_intake_input", "Supply valid providerCode and connectorId codes.");
+        var started = ConnectorValidation.UtcNowMicros();
+        var (safeFile, sourceUri, bytes, sha256) = ConnectorHttpGuard.ValidateRetainedDocument(fileName, rawPayload);
+        var receivedAt = ConnectorValidation.UtcNowMicros();
+        var statements = ParseStatements(bytes, sha256, maximumStatements, scopeQuery: null);
+        if (statements.IsEmpty)
+            throw new MarketDataException("connector_response", "Clearing statement file must contain at least one statement.");
+        var completed = ConnectorValidation.UtcNowMicros();
+        var doc = new ConnectorEvidenceDocument(sourceUri, receivedAt, sha256, "application/json", "operator_retained_file", bytes.Length);
+        var inputSha = ConnectorValidation.CanonicalJsonSha256(new
+        {
+            requestId, providerCode, connectorId, fileName = safeFile, documentSha256 = sha256, maximumStatements
+        });
+        var outputSha = ConnectorValidation.CanonicalJsonSha256(statements.Select(s => new { s.StatementId, s.RevisionNumber, s.DocumentSha256 }));
+        var receipt = new ConnectorBatchReceipt(
+            ConnectorBatchReceipt.IntakeSchema, connectorId, providerCode,
+            ConnectorProvenanceKind.OperatorRetainedFile, requestId, started, completed, inputSha, outputSha, [doc], tradingEnabled: false);
+        return new(receipt, statements);
+    }
+
+    private static ImmutableArray<ExternalClearingStatement> ParseStatements(
+        byte[] bytes,
+        string sha256,
+        int maximumStatements,
+        ClearingStatementQuery? scopeQuery)
+    {
         using var json = ConnectorHttpGuard.ParseStrictJson(bytes, "connector_response");
         var root = json.RootElement;
         if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("statements", out var arr) || arr.ValueKind != JsonValueKind.Array)
@@ -38,7 +94,7 @@ internal static class ClearingStatementFeedClient
         var statements = ImmutableArray.CreateBuilder<ExternalClearingStatement>();
         foreach (var item in arr.EnumerateArray())
         {
-            if (statements.Count >= query.MaximumStatements)
+            if (statements.Count >= maximumStatements)
                 throw new MarketDataException("connector_limit", "Clearing statement payload exceeded requested statement limit.");
             if (item.ValueKind != JsonValueKind.Object)
                 throw new MarketDataException("connector_response", "Clearing statement item must be a JSON object.");
@@ -49,13 +105,13 @@ internal static class ClearingStatementFeedClient
             var ch = ConnectorHttpGuard.RequiredString(item, "clearingHouseCode", "connector_response");
             var firm = ConnectorHttpGuard.RequiredString(item, "clearingFirmCode", "connector_response");
             var acct = ConnectorHttpGuard.RequiredString(item, "accountCode", "connector_response");
-            if (ch != query.ClearingHouseCode || firm != query.ClearingFirmCode || acct != query.AccountCode)
+            if (scopeQuery is not null && (ch != scopeQuery.ClearingHouseCode || firm != scopeQuery.ClearingFirmCode || acct != scopeQuery.AccountCode))
                 throw new MarketDataException("connector_response", "Clearing statement scope disagrees with requested clearing house, firm or account.");
 
             var acctClass = ParseEnum<ClearingAccountClass>(ConnectorHttpGuard.RequiredString(item, "accountClass", "connector_response"));
             if (!DateOnly.TryParseExact(ConnectorHttpGuard.RequiredString(item, "businessDate", "connector_response"), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var bizDate) ||
-                bizDate != query.BusinessDate)
-                throw new MarketDataException("connector_response", "Clearing statement businessDate disagrees with requested date.");
+                (scopeQuery is not null && bizDate != scopeQuery.BusinessDate))
+                throw new MarketDataException("connector_response", "Clearing statement businessDate is invalid or disagrees with requested date.");
             var asOfUtc = ConnectorValidation.ParseStrictUtc(
                 ConnectorHttpGuard.RequiredString(item, "asOfUtc", "connector_response"), "connector_response");
             var sourceVer = ConnectorHttpGuard.RequiredString(item, "sourceVersion", "connector_response");
@@ -65,6 +121,8 @@ internal static class ClearingStatementFeedClient
                 throw new MarketDataException("connector_response", "Clearing statement requires 'positions' array.");
             foreach (var p in posArr.EnumerateArray())
             {
+                if (positions.Count >= 500)
+                    throw new MarketDataException("connector_limit", "Clearing statement exceeded the 500-position line bound.");
                 if (p.ValueKind != JsonValueKind.Object)
                     throw new MarketDataException("connector_response", "Clearing statement position entry must be a JSON object.");
                 var kind = ParseEnum<ExecutionInstrumentKind>(ConnectorHttpGuard.RequiredString(p, "instrumentKind", "connector_response"));
@@ -88,6 +146,8 @@ internal static class ClearingStatementFeedClient
                 throw new MarketDataException("connector_response", "Clearing statement requires 'requirements' array.");
             foreach (var m in reqArr.EnumerateArray())
             {
+                if (requirements.Count >= 64)
+                    throw new MarketDataException("connector_limit", "Clearing statement exceeded the 64-requirement line bound.");
                 if (m.ValueKind != JsonValueKind.Object)
                     throw new MarketDataException("connector_response", "Clearing statement requirement entry must be a JSON object.");
                 requirements.Add(new(
@@ -101,28 +161,13 @@ internal static class ClearingStatementFeedClient
             statements.Add(new(stmtId, rev, pred, ch, firm, acct, acctClass, bizDate, asOfUtc, sourceVer, sha256,
                 positions.ToImmutable(), requirements.ToImmutable()));
         }
-
-        var completed = ConnectorValidation.UtcNowMicros();
-        var doc = new ConnectorEvidenceDocument(queryUri.AbsoluteUri, receivedAt, sha256, "application/json",
-            settings.AllowSyntheticLoopback ? "synthetic_loopback_http" : "http_response", bytes.Length);
-        var inputSha = ConnectorValidation.CanonicalJsonSha256(new
-        {
-            query.RequestId, query.ClearingHouseCode, query.ClearingFirmCode, query.AccountCode,
-            businessDate = query.BusinessDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
-            query.MaximumStatements
-        });
-        var outputSha = ConnectorValidation.CanonicalJsonSha256(statements.Select(s => new { s.StatementId, s.RevisionNumber, s.DocumentSha256 }));
-        var receipt = new ConnectorBatchReceipt(
-            ConnectorBatchReceipt.IntakeSchema, descriptor.ConnectorId, descriptor.ProviderCode,
-            descriptor.ProvenanceKind, query.RequestId, started, completed, inputSha, outputSha, [doc], tradingEnabled: false);
-
-        return new(receipt, statements.ToImmutable());
+        return statements.ToImmutable();
     }
 
     private static TEnum ParseEnum<TEnum>(string text) where TEnum : struct, Enum =>
-        Enum.TryParse<TEnum>(text, ignoreCase: false, out var parsed) && Enum.IsDefined(parsed)
+        text.Length > 0 && char.IsAsciiLetter(text[0]) && Enum.TryParse<TEnum>(text, ignoreCase: false, out var parsed) && Enum.IsDefined(parsed)
             ? parsed
-            : throw new MarketDataException("connector_response", $"Unsupported value '{text}' for {typeof(TEnum).Name}.");
+            : throw new MarketDataException("connector_response", $"Unsupported value for {typeof(TEnum).Name}.");
 }
 
 public sealed class CmeClearingStatementAdapter : IClearingStatementConnector
@@ -169,36 +214,58 @@ public sealed class IceClearingStatementAdapter : IClearingStatementConnector
 
 public sealed class SyntheticCmeClearingStatementProxyHandler : HttpMessageHandler
 {
+    private readonly int revisionNumber;
+
+    public SyntheticCmeClearingStatementProxyHandler(int revisionNumber = 1)
+    {
+        if (revisionNumber is < 1 or > 2)
+            throw new MarketDataException("connector_configuration", "Synthetic CME clearing statement proxy supports revision 1 or 2.");
+        this.revisionNumber = revisionNumber;
+    }
+
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         if (request.Headers.Authorization is null)
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Unauthorized));
+
+        var q = SyntheticProxyQueryHelper.ParseQuery(request.RequestUri);
+        var bizDate = SyntheticProxyQueryHelper.ResolveDate(q, new DateOnly(2040, 11, 15));
+        if (!SyntheticProxyQueryHelper.TryNextMonth(bizDate, out var next))
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.BadRequest));
+        var dateText = bizDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        var dateCompact = bizDate.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
+        var firm = q.TryGetValue("clearingFirm", out var f) && ConnectorValidation.IsCode(f) ? f : "FCM-01";
+        var acct = q.TryGetValue("account", out var a) && ConnectorValidation.IsCode(a) ? a : "ACCT-01";
+        var front = bizDate;
+        var stmtId = $"CME-STMT-{dateCompact}-01";
+
         var payload = JsonSerializer.Serialize(new
         {
             statements = new[]
             {
                 new
                 {
-                    statementId = "CME-STMT-20401115-01",
-                    revisionNumber = 1,
+                    statementId = stmtId,
+                    revisionNumber,
+                    predecessorStatementId = revisionNumber == 2 ? stmtId : (string?)null,
                     clearingHouseCode = "CME_CLEARING",
-                    clearingFirmCode = "FCM-01",
-                    accountCode = "ACCT-01",
+                    clearingFirmCode = firm,
+                    accountCode = acct,
                     accountClass = "CustomerSegregated",
-                    businessDate = "2040-11-15",
-                    asOfUtc = "2040-11-15T22:00:00Z",
+                    businessDate = dateText,
+                    asOfUtc = $"{dateText}T22:00:00Z",
                     sourceVersion = "cme_clear_synth_1.0",
                     positions = new[]
                     {
-                        new { exchangeCode = "NYMEX", productCode = "SYN_NG", contractCode = "SYN_NG_204011", maturityPeriod = "2040-11", instrumentKind = "Future", longLots = "10", shortLots = "0", settlementPrice = "3.275", currencyCode = "USD", variationMarginAmount = "2500.00" },
-                        new { exchangeCode = "NYMEX", productCode = "SYN_NG", contractCode = "SYN_NG_204012", maturityPeriod = "2040-12", instrumentKind = "Future", longLots = "0", shortLots = "6", settlementPrice = "3.400", currencyCode = "USD", variationMarginAmount = "-900.00" }
+                        new { exchangeCode = "NYMEX", productCode = "SYN_NG", contractCode = $"SYN_NG_{front:yyyyMM}", maturityPeriod = $"{front:yyyy-MM}", instrumentKind = "Future", longLots = "10", shortLots = "0", settlementPrice = revisionNumber == 1 ? "3.275" : "3.295", currencyCode = "USD", variationMarginAmount = revisionNumber == 1 ? "2500.00" : "2700.00" },
+                        new { exchangeCode = "NYMEX", productCode = "SYN_NG", contractCode = $"SYN_NG_{next:yyyyMM}", maturityPeriod = $"{next:yyyy-MM}", instrumentKind = "Future", longLots = "0", shortLots = "6", settlementPrice = revisionNumber == 1 ? "3.400" : "3.420", currencyCode = "USD", variationMarginAmount = revisionNumber == 1 ? "-900.00" : "-1020.00" }
                     },
                     requirements = new[]
                     {
                         new { component = "InitialMargin", currencyCode = "USD", amount = "27071.00", methodCode = "cme_span2_api_v1", programCode = "ENERGY_SPAN2" },
                         new { component = "MaintenanceMargin", currencyCode = "USD", amount = "24610.00", methodCode = "cme_span2_api_v1", programCode = "ENERGY_SPAN2" },
-                        new { component = "VariationMargin", currencyCode = "USD", amount = "1600.00", methodCode = "cme_vm", programCode = "ENERGY_SPAN2" }
+                        new { component = "VariationMargin", currencyCode = "USD", amount = revisionNumber == 1 ? "1600.00" : "1680.00", methodCode = "cme_vm", programCode = "ENERGY_SPAN2" }
                     }
                 }
             }
@@ -211,35 +278,57 @@ public sealed class SyntheticCmeClearingStatementProxyHandler : HttpMessageHandl
 
 public sealed class SyntheticIceClearingStatementProxyHandler : HttpMessageHandler
 {
+    private readonly int revisionNumber;
+
+    public SyntheticIceClearingStatementProxyHandler(int revisionNumber = 1)
+    {
+        if (revisionNumber is < 1 or > 2)
+            throw new MarketDataException("connector_configuration", "Synthetic ICE clearing statement proxy supports revision 1 or 2.");
+        this.revisionNumber = revisionNumber;
+    }
+
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         if (request.Headers.Authorization is null)
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Unauthorized));
+
+        var q = SyntheticProxyQueryHelper.ParseQuery(request.RequestUri);
+        var bizDate = SyntheticProxyQueryHelper.ResolveDate(q, new DateOnly(2040, 11, 15));
+        if (!SyntheticProxyQueryHelper.TryNextMonth(bizDate, out var next))
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.BadRequest));
+        var dateText = bizDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        var dateCompact = bizDate.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
+        var firm = q.TryGetValue("clearingFirm", out var f) && ConnectorValidation.IsCode(f) ? f : "FCM-02";
+        var acct = q.TryGetValue("account", out var a) && ConnectorValidation.IsCode(a) ? a : "ACCT-ICE-01";
+        var front = bizDate;
+        var stmtId = $"ICE-STMT-{dateCompact}-01";
+
         var payload = JsonSerializer.Serialize(new
         {
             statements = new[]
             {
                 new
                 {
-                    statementId = "ICE-STMT-20401115-01",
-                    revisionNumber = 1,
+                    statementId = stmtId,
+                    revisionNumber,
+                    predecessorStatementId = revisionNumber == 2 ? stmtId : (string?)null,
                     clearingHouseCode = "ICE_CLEAR_US",
-                    clearingFirmCode = "FCM-02",
-                    accountCode = "ACCT-ICE-01",
+                    clearingFirmCode = firm,
+                    accountCode = acct,
                     accountClass = "CustomerSegregated",
-                    businessDate = "2040-11-15",
-                    asOfUtc = "2040-11-15T22:00:00Z",
+                    businessDate = dateText,
+                    asOfUtc = $"{dateText}T22:00:00Z",
                     sourceVersion = "ice_clear_synth_1.0",
                     positions = new[]
                     {
-                        new { exchangeCode = "IFED", productCode = "SYN_H", contractCode = "SYN_H_204011", maturityPeriod = "2040-11", instrumentKind = "Future", longLots = "8", shortLots = "0", settlementPrice = "3.185", currencyCode = "USD", variationMarginAmount = "800.00" },
-                        new { exchangeCode = "IFED", productCode = "SYN_H", contractCode = "SYN_H_204012", maturityPeriod = "2040-12", instrumentKind = "Future", longLots = "0", shortLots = "4", settlementPrice = "3.260", currencyCode = "USD", variationMarginAmount = "-300.00" }
+                        new { exchangeCode = "IFED", productCode = "SYN_H", contractCode = $"SYN_H_{front:yyyyMM}", maturityPeriod = $"{front:yyyy-MM}", instrumentKind = "Future", longLots = "8", shortLots = "0", settlementPrice = revisionNumber == 1 ? "3.185" : "3.215", currencyCode = "USD", variationMarginAmount = revisionNumber == 1 ? "800.00" : "920.00" },
+                        new { exchangeCode = "IFED", productCode = "SYN_H", contractCode = $"SYN_H_{next:yyyyMM}", maturityPeriod = $"{next:yyyy-MM}", instrumentKind = "Future", longLots = "0", shortLots = "4", settlementPrice = revisionNumber == 1 ? "3.260" : "3.285", currencyCode = "USD", variationMarginAmount = revisionNumber == 1 ? "-300.00" : "-360.00" }
                     },
                     requirements = new[]
                     {
                         new { component = "InitialMargin", currencyCode = "USD", amount = "14628.00", methodCode = "ice_irm2_api_v1", programCode = "ICE_ENERGY" },
-                        new { component = "VariationMargin", currencyCode = "USD", amount = "500.00", methodCode = "ice_vm", programCode = "ICE_ENERGY" }
+                        new { component = "VariationMargin", currencyCode = "USD", amount = revisionNumber == 1 ? "500.00" : "560.00", methodCode = "ice_vm", programCode = "ICE_ENERGY" }
                     }
                 }
             }

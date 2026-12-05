@@ -2,6 +2,9 @@ import {renderDataGrid,emptyGridLayout,type GridHandle,type GridLayout} from './
 import {actorTransport,PendingCommand,restoreTradeRequest,type RequestCommand} from './pending-command.js';
 import {cloneRead} from './read-references.js';
 import {zonedInput,utcInstantKey} from './user-time.js';
+import {userZone} from './user-time-display.js';
+import {displayExactInstant,displayInstant} from './market-view.js';
+import {auditDetails} from './display-labels.js';
 type Api=<T>(path:string,body?:unknown)=>Promise<T>;
 type Currency={revision:{catalogId:string;revisionId:string};code:string};
 type Agreement={id:string;revision:number;name:string;evidence:string;from_at:string;until_at:string;active:boolean;source_id:string};
@@ -42,7 +45,7 @@ export function mountCrossTradeNetting(root:HTMLElement,o:{api:Api;identity:()=>
  async function run<T>(work:()=>Promise<T>){if(busy||!live())return;busy=true;sync();try{return await work();}catch(error){if(live())message.textContent=error instanceof Error?error.message:String(error);}finally{busy=false;sync();}}
  function invalidate(){dirty=true;epoch++;reviewed=undefined;content.querySelector('[data-netting-review]')?.remove();o.changed();}
  function input(parent:HTMLElement,label:string,value='',type='text'){const wrap=node('label',label),i=node('input');i.type=type;i.value=value;i.required=true;wrap.append(i);parent.append(wrap);return i;}
- function instant(parent:HTMLElement,label:string,value?:string){const i=input(parent,`${label} · ${o.zone()}`,'','datetime-local');i.step='1';const t=zonedInput(i,o.zone,o.api);if(value)t.set(value);times.push(t);return t;}
+ function instant(parent:HTMLElement,label:string,value?:string){const wrap=node('label',`${label} · `),i=node('input');i.type='datetime-local';i.step='1';i.required=true;wrap.append(userZone(o.zone()),i);parent.append(wrap);const t=zonedInput(i,o.zone,o.api,{allowNow:true});if(value)t.set(value);times.push(t);return t;}
  function reset(){epoch++;reviewed=undefined;dirty=false;times.length=0;clearTable('obligations');clearTable('settlements');clearTable('history');content.replaceChildren();message.textContent=o.historical()?'Historical view · retained agreements and settlement history are read only.':'';}
  function label(id:string){const trade=directory.trades.find(t=>t.trade_id===id);return trade?`${trade.reference_number} · ${trade.book_name}`:id;}
  function tableRegion(table:HTMLTableElement,label:string){const region=node('div',undefined,'netting-table-scroll');region.tabIndex=0;region.setAttribute('role','region');region.setAttribute('aria-label',label);region.append(table);return region;}
@@ -54,7 +57,7 @@ export function mountCrossTradeNetting(root:HTMLElement,o:{api:Api;identity:()=>
   const select=(index:number)=>!live()||busy||pending.command?false:choose(index);
   const displayRows=rows.map(row=>row.map((value,column)=>dates.includes(column)?displayTime(value):value));
   const values=rows.map(row=>row.map((value,column)=>dates.includes(column)?utcInstantKey(value):value));
-  const grid=renderDataGrid(host,'netting-'+name,scope,headers,values,numeric,()=>busy||!!pending.command||!live(),{
+  const grid=renderDataGrid(host,'netting-'+name,JSON.stringify([scope,o.zone()]),headers,values,numeric,()=>busy||!!pending.command||!live(),{
    keys,rowKeys,displayRows,searchText:displayRows.map(row=>row.join(' ')),pageSize:rows.length>25?25:undefined,layout:view.layout,initial:view.filters,onLayout:next=>view!.layout=next,stretch:true,onRowOpen:select,onRowSelect:select});
   tables.set(name,{grid,scope});return grid;
  }
@@ -69,31 +72,34 @@ export function mountCrossTradeNetting(root:HTMLElement,o:{api:Api;identity:()=>
  }
  async function load(){const value=await o.api<Directory>('swaps/netting/read',{context:context(),agreementId:null,revision:null});if(!live())return;directory=value;directoryView();if(selected){const a=directory.agreements.find(a=>a.id===selected);if(a){await open(a);return;}state=undefined;selected=undefined;}reset();content.append(node('div','Select an agreement to view obligations, record a settlement, or trace its applications.','netting-empty'));}
  async function open(a:Agreement){const ticket=++epoch;const value=await o.api<State>('swaps/netting/read',{context:context(),agreementId:a.id,revision:a.revision});if(!live()||epoch!==ticket)return false;state=value;selected=a.id;tables.get('agreements')?.grid.selectRow(directory.agreements.findIndex(item=>item.id===a.id));showState();return true;}
- const displayTime=(value:string)=>new Intl.DateTimeFormat(undefined,{dateStyle:'medium',timeStyle:'short',timeZone:o.zone()}).format(new Date(value));
+ const displayTime=(value:string)=>displayInstant(value,o.zone());
  function facts(parent:HTMLElement,values:[string,string][]){const list=node('dl',undefined,'netting-facts');for(const [label,value] of values)list.append(node('dt',label),node('dd',value));parent.append(list);}
  function detail(kind:'obligation'|'settlement',title:string){clearTable('history');content.querySelector('[data-netting-detail]')?.remove();const panel=node('section',undefined,'netting-detail');panel.dataset.nettingDetail=kind;panel.setAttribute('aria-label',title);panel.append(node('h4',title));content.append(panel);return panel;}
  function showObligation(line:State['obligations'][number]){
   tables.get('settlements')?.grid.selectRow(null);tables.get('settlements')?.grid.select(null);
   tables.get('obligations')?.grid.selectRow(state!.obligations.indexOf(line));
   const panel=detail('obligation','Obligation details'),version=state!.versions.find(v=>v.tradeId===line.tradeId);
-  facts(panel,[['Trade',label(line.tradeId)],['Determination',line.determinationId],['Original contribution',`${line.amount} ${line.currency.code.toUpperCase()}`],['Outstanding',`${line.outstanding} ${line.currency.code.toUpperCase()}`],
+  facts(panel,[['Trade',label(line.tradeId)],['Original contribution',`${line.amount} ${line.currency.code.toUpperCase()}`],['Outstanding',`${line.outstanding} ${line.currency.code.toUpperCase()}`],
    ['Due',displayTime(line.dueAt)],['Side',String(line.membershipOrdinal+1)],['Delivery from',line.deliveryFrom],['Delivery to',line.deliveryTo],['Trade revision',version?String(version.revision):'Unavailable'],
-   ['Settlement version',version?String(version.version):'Unavailable'],['Currency catalogue',line.currency.revision.catalogId],['Currency revision',line.currency.revision.revisionId]]);
+   ['Settlement version',version?String(version.version):'Unavailable']]);
+  panel.append(auditDetails('Audit & technical details',[['Determination ID',line.determinationId],['Currency catalogue',line.currency.revision.catalogId],['Currency revision',line.currency.revision.revisionId]]));
   sync();return true;
  }
  function showPayment(p:Payment){
   tables.get('obligations')?.grid.selectRow(null);tables.get('obligations')?.grid.select(null);
   tables.get('settlements')?.grid.selectRow(state!.payments.indexOf(p));
   const a=state!.agreement,last=p.events.at(-1)!,card=detail('settlement','Settlement details'),top=node('div',undefined,'netting-section-heading'),name=node('div');name.append(node('strong',p.reference),node('p',`${last.kind==='reverse'?'Reversed':'Recorded'} · application revision ${last.revision}`));top.append(name,node('strong',`${p.amount} ${p.currency.code.toUpperCase()}`,'netting-money'));card.append(top);
-  facts(card,[['Observed settlement',displayTime(p.observedAt)],['Agreement revision',String(p.agreementRevision)],['Payment ID',p.id],['Currency catalogue',p.currency.revision.catalogId],['Currency revision',p.currency.revision.revisionId]]);
+  facts(card,[['Observed settlement',displayTime(p.observedAt)],['Agreement revision',String(p.agreementRevision)]]);
+  card.append(auditDetails('Audit & technical details',[['Payment ID',p.id],['Currency catalogue',p.currency.revision.catalogId],['Currency revision',p.currency.revision.revisionId]]));
   const history=p.events.flatMap<{event:Payment['events'][number];line?:Line}>(event=>event.allocations.length?event.allocations.map(line=>({event,line})): [{event,line:undefined}]);
   const eventName=(kind:string)=>kind==='amend'?'Allocation repair':kind==='reverse'?'Reversal':'Settlement';
-  drawTable('history',card,'Allocation history',['Revision','Action','Effective time','Trade','Determination','Applied amount','Currency','Evidence'],
-   history.map(({event,line})=>[String(event.revision),eventName(event.kind),event.effectiveAt,line?label(line.tradeId):'',line?.determinationId??'',line?.amount??'',p.currency.code.toUpperCase(),event.evidence]),[0,5],
-   ['revision','action','effective','trade','determination','amount','currency','evidence'],history.map(({event,line})=>JSON.stringify([event.revision,line?.tradeId??null,line?.determinationId??null])),index=>{
+  drawTable('history',card,'Allocation history',['Revision','Action','Effective time','Trade','Applied amount','Currency','Evidence'],
+   history.map(({event,line})=>[String(event.revision),eventName(event.kind),event.effectiveAt,line?label(line.tradeId):'',line?.amount??'',p.currency.code.toUpperCase(),event.evidence]),[0,4],
+   ['revision','action','effective','trade','amount','currency','evidence'],history.map(({event,line})=>JSON.stringify([event.revision,line?.tradeId??null,line?.determinationId??null])),index=>{
     const {event,line}=history[index];card.querySelector('[data-netting-allocation-detail]')?.remove();const exact=node('section');exact.dataset.nettingAllocationDetail='';exact.append(node('h4','Allocation details'));
-    facts(exact,[['Application revision',String(event.revision)],['Action',eventName(event.kind)],['Effective time',event.effectiveAt],['Evidence',event.evidence],
-     ...(line?([['Trade',label(line.tradeId)],['Determination',line.determinationId],['Applied amount',`${line.amount} ${p.currency.code.toUpperCase()}`]] as [string,string][]):[['Applications','No gross applications retained in this event']] as [string,string][])]);
+    facts(exact,[['Application revision',String(event.revision)],['Action',eventName(event.kind)],['Effective time',displayExactInstant(event.effectiveAt,o.zone())],['Evidence',event.evidence],
+     ...(line?([['Trade',label(line.tradeId)],['Applied amount',`${line.amount} ${p.currency.code.toUpperCase()}`]] as [string,string][]):[['Applications','No gross applications retained in this event']] as [string,string][])]);
+    if(line)exact.append(auditDetails('Allocation audit IDs',[['Determination ID',line.determinationId]]));
     card.append(exact);tables.get('history')?.grid.selectRow(index);return true;
    },[2],p.id);
 
@@ -122,7 +128,7 @@ export function mountCrossTradeNetting(root:HTMLElement,o:{api:Api;identity:()=>
   fields.append(node('p',kind==='amend'?'A repair changes applications while preserving the observed cash.':kind==='reverse'?'Reverses every current application and the recorded net cash as a settlement correction.':'Enter signed allocations and the observed net amount. Negative amounts are payments; positive amounts are receipts.','netting-form-note'));
   const amount=input(fields,'Observed net amount',payment?.amount),reference=input(fields,'Source reference',payment?.reference);amount.inputMode='decimal';amount.readOnly=!!payment;reference.readOnly=!!payment;
   const at=instant(fields,kind==='record'?'Observed settlement time':'Correction effective time'),evidence=input(fields,'Settlement evidence');evidence.maxLength=500;reference.maxLength=200;
-  const currencyWrap=node('label','Settlement currency'),currency=node('select');currency.required=true;const currencies=[...new Map(saved.obligations.map(l=>[JSON.stringify(l.currency),l.currency])).entries()];if(payment&&!currencies.some(([k])=>k===JSON.stringify(payment.currency)))currencies.push([JSON.stringify(payment.currency),payment.currency]);currency.append(new Option('Choose currency revision…',''),...currencies.map(([k,c])=>new Option(`${c.code.toUpperCase()} · ${c.revision.revisionId}`,k)));if(payment){currency.value=JSON.stringify(payment.currency);currency.disabled=true;}currencyWrap.append(currency);fields.append(currencyWrap);
+  const currencyWrap=node('label','Settlement currency'),currency=node('select');currency.required=true;const currencies=[...new Map(saved.obligations.map(l=>[JSON.stringify(l.currency),l.currency])).entries()];if(payment&&!currencies.some(([k])=>k===JSON.stringify(payment.currency)))currencies.push([JSON.stringify(payment.currency),payment.currency]);currency.append(new Option('Choose currency…',''),...currencies.map(([k,c])=>new Option(c.code.toUpperCase(),k)));if(payment){currency.value=JSON.stringify(payment.currency);currency.disabled=true;}currencyWrap.append(currency);fields.append(currencyWrap);
   const selections:{l:State['obligations'][number];check:HTMLInputElement;amount:HTMLInputElement}[]=[];
   if(kind!=='reverse'){const lines=node('fieldset',undefined,'netting-members');lines.append(node('legend','Gross obligation allocations'));for(const l of saved.obligations){const row=node('label',undefined,'netting-allocation'),check=node('input'),value=node('input');check.type='checkbox';check.setAttribute('aria-label',`Allocate ${label(l.tradeId)}`);value.inputMode='decimal';value.setAttribute('aria-label',`Allocation for ${label(l.tradeId)}`);value.placeholder='Signed amount';const prior=payment?.events.at(-1)?.allocations.find(x=>x.determinationId===l.determinationId);if(prior){check.checked=true;value.value=prior.amount;}value.required=check.checked;check.onchange=()=>value.required=check.checked;const description=node('span');description.append(node('strong',label(l.tradeId)),node('small',`${l.outstanding} ${l.currency.code.toUpperCase()} outstanding · Side ${l.membershipOrdinal+1} · ${l.deliveryFrom} to ${l.deliveryTo}`));row.append(check,description,value);lines.append(row);selections.push({l,check,amount:value});}fields.append(lines);}
   f.onsubmit=e=>{e.preventDefault();void run(async()=>{const ticket=epoch,allocations=selections.filter(x=>x.check.checked).map(x=>({tradeId:x.l.tradeId,determinationId:x.l.determinationId,amount:x.amount.value}));const owners=new Set([...allocations,...payment?.events.at(-1)?.allocations??[]].map(x=>x.tradeId));const details={agreementId:saved.agreement.id,agreementRevision:saved.agreement.revision,paymentId:payment?.id??null,expectedPaymentRevision:payment?.events.at(-1)?.revision??0,policy,currency:JSON.parse(currency.value),amount:amount.value,effectiveAt:await at.instant(),reference:reference.value,evidence:evidence.value,versions:saved.versions.filter(v=>owners.has(v.tradeId)),allocations};if(!live()||ticket!==epoch)return;await preview(kind,details,permission,ticket);});};sync();
@@ -137,5 +143,5 @@ export function mountCrossTradeNetting(root:HTMLElement,o:{api:Api;identity:()=>
  async function send(command:RequestCommand){const uncertain=pending.sending();retain(command);try{const result=await o.api<Record<string,unknown>>(command.path,{...command.body,operationId:command.operationId});await accepted(command,result);}catch(error){pending.failed((error as {code?:string}).code,uncertain);retain(command);throw error;}}
  retry.onclick=()=>void run(async()=>{if(pending.command)await send(pending.command);});status.onclick=()=>void run(async()=>{if(!pending.command)return;const result=await o.api<Record<string,unknown>>('swaps/netting/status',{operationId:pending.command.operationId});if(!live())return;if(result.found===false){message.textContent='No committed outcome was found. The original request remains available for retry.';return;}await accepted(pending.command,result);});add.onclick=()=>{if(dirty){message.textContent='Finish or cancel the current draft first.';return;}editAgreement();};
  void run(load);
- return{edited:()=>dirty||!!pending.command,refresh:()=>{for(const t of times)t.refresh();sync();},sync,dispose(){disposed=true;epoch++;for(const name of [...tables.keys()])clearTable(name);tableViews.clear();},ready:()=>!busy};
+ return{edited:()=>dirty||!!pending.command,refresh:()=>{for(const t of times)t.refresh();if(directory.agreements.length)directoryView();if(!dirty&&state)showState();sync();},sync,dispose(){disposed=true;epoch++;for(const name of [...tables.keys()])clearTable(name);tableViews.clear();},ready:()=>!busy};
 }

@@ -84,6 +84,12 @@ internal sealed class SwapLifecycleActions(PreviewDatabase database,Func<Guid,In
         JsonElement value;
         try
         {
+            if(view.Frame.RequiresPartsHydration)
+            {
+                await view.Bind(connection,Catalog,ct);
+                var hydrated=await MarketCloses.Hydrate(connection,Catalog,view.CalculationFrame,ct);
+                view=view.WithFrame(hydrated with{ContextId=view.Frame.ContextId});
+            }
             var native=await new TradeReads(database).Read(connection,view,data=>new SwapStore(database).SettlementPreview(connection,data,view.CalculationFrame,selection.Determination!.Preview,ct),ct);
             value=JsonSerializer.SerializeToElement(native,LifecycleNative.Json);
         }
@@ -104,7 +110,9 @@ internal sealed class SwapLifecycleActions(PreviewDatabase database,Func<Guid,In
         var source=await LifecycleNative.Source(connection,database,request.Context,ct);
         await CheckPolicy(connection,request,ct);
         await CheckProfile(connection,request,selection,ct);
-        var store=new SwapStore(database);var frame=frames(selection.SnapshotId);JsonElement result;
+        var store=new SwapStore(database);var frame=frames(selection.SnapshotId);
+        if(frame.RequiresPartsHydration)frame=await MarketCloses.Hydrate(connection,Catalog,frame,ct);
+        JsonElement result;
         if(selection.Determination is {} determination)
         {
             var native=new SwapSettlementDetermineRequest(determination.Preview,request.OperationId,determination.ExpectedVersion,request.PreviewHash,

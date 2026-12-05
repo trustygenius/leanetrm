@@ -1,6 +1,6 @@
 // The Delivery prices desk's models (markets-desk.md, Delivery prices): what its chart and tiles show of a period read and the catalog.
 // Every count, price and instant is the backend's; nothing is computed here, and a missing price stays missing.
-import {publicText} from './market-view.js';
+import {friendly,publicText} from './market-view.js';
 import type {TileSpec} from './tiles.js';
 import type {TimePoint} from './time-chart.js';
 
@@ -43,5 +43,5 @@ export function collectionTile(collection:DeliveryCollection,date:(day:string)=>
   const aside=`${collection.jobs} ${collection.jobs===1?'job':'jobs'} · ${collection.enabledJobs} enabled`,attempt=collection.latestAttempt;
   if(!attempt)return {kind:'collection',label:'Collection',aside,rows:[{figure:'No attempts yet'}],words:true};
   const range=attempt.fromDate===attempt.throughDate?date(attempt.fromDate):`${date(attempt.fromDate)} – ${date(attempt.throughDate)}`;
-  return {kind:'collection',label:'Collection',aside,rows:[{figure:publicText(attempt.state),caption:`newest attempt · ${range}`}],...(attempt.errorCode?{note:publicText(attempt.errorCode)}:{}),words:true};
+  return {kind:'collection',label:'Collection',aside,rows:[{figure:friendly(attempt.state),caption:`newest attempt · ${range}`}],...(attempt.errorCode?{note:friendly(attempt.errorCode)}:{}),words:true};
 }

@@ -15,7 +15,7 @@ import {readParkLoanView} from './park-loan-trade-view.js';
 import {readTransportView} from './transport-trade-view.js';
 import {readHeatRateCallView} from './heat-rate-call-view.js';
 import {readGasStorageView} from './gas-storage-view.js';
-import type {ProductTickets,TicketProduct} from './product-tickets.js';
+import type {ProductTickets,TicketFills,TicketProduct} from './product-tickets.js';
 import {readBookedPpaView,readPpaView} from './ppa-trade-view.js';
 import {openPositionWindow,type PositionWindowSelection} from './position-window-selection.js';
 import {waitWhileHeld} from './held-values.js';
@@ -111,7 +111,7 @@ const rowGroupLabels:Readonly<Record<NonNullable<RowGroup>,string>>={book:'Book'
 const rowGroupLabel=(group:RowGroup)=>group===null?'None':rowGroupLabels[group];
 // The trade fields an export of trade rows states, beside the desk's own: money is in its currency.
 const numericFields=['tradeCount','lots','quantity','executionPrice','mark','executionPnl','fixedPrice','presentValue','revision'];
-export function setupFutures(options:{tickets:ProductTickets;api:Api;stream:(body:BlotterStreamRequest,handlers:BlotterStreamHandlers,signal:AbortSignal)=>Promise<void>;act:(work:()=>Promise<void>)=>Promise<void>;busy:()=>boolean;updatesBlocked:()=>boolean;canRunRisk:()=>boolean;canRecordShockDefaults:()=>boolean;bookingUnavailableReason:()=>string;zone:()=>string;profile:()=>string;onReadContext:(at:string,known:string)=>void;
+export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketFills;api:Api;stream:(body:BlotterStreamRequest,handlers:BlotterStreamHandlers,signal:AbortSignal)=>Promise<void>;act:(work:()=>Promise<void>)=>Promise<void>;busy:()=>boolean;updatesBlocked:()=>boolean;canRunRisk:()=>boolean;canRecordShockDefaults:()=>boolean;bookingUnavailableReason:()=>string;zone:()=>string;profile:()=>string;onReadContext:(at:string,known:string)=>void;
   riskReportUrl?:(id:string)=>string;
   // Opens an option product's volatility surface; null in a window with no Vol surfaces page.
   volSurface:((product:string,definitionRevisionId:string)=>void)|null;
@@ -782,6 +782,13 @@ export function setupFutures(options:{tickets:ProductTickets;api:Api;stream:(bod
   function reconcileProduct(product:TicketProduct){
     if(options.window.kind==='main'&&presentation==='desk')asked(async()=>{await enterEntry();await chooseProduct(product,true,true);});
     else void chooseProduct(product,true);
+  }
+  // The unsaved ticket a walkthrough's fill names by its field's prefix. An option ticket is filled only while it is the new ticket shown.
+  function fills(field:string):TicketFills{
+    if(field.startsWith('swap.'))return swapEditor;
+    if(!field.startsWith('option.'))return booking;
+    if(options.tickets.active()!=='options'||options.tickets.trade()!==undefined)throw Error('The unsaved option ticket is not open.');
+    return options.optionFills;
   }
   // A product's form takes the panel's place, scrolled to so that it has the window's height.
   function showForm(){panel.form(true);panel.reveal();}
@@ -2044,10 +2051,10 @@ export function setupFutures(options:{tickets:ProductTickets;api:Api;stream:(bod
     entryRead:()=>catalog!==undefined,
     /** The values of the read under way, which a read in the background draws after `load` returns: rejects with the read's failure. */
     valued:()=>pricingRead,
-    presentationRevision:()=>booking.presentationRevision()+":"+swapEditor.presentationRevision(),
+    presentationRevision:()=>booking.presentationRevision()+":"+swapEditor.presentationRevision()+":"+options.optionFills.presentationRevision(),
     presentationTarget,
     presentationLocate(step:PresentationStep):HTMLElement|null{
-      if(step.kind==='fill')return step.field.startsWith('swap.')?swapEditor.presentationField(step.field):booking.presentationField(step.field);
+      if(step.kind==='fill')return fills(step.field).presentationField(step.field);
       if(step.kind==='open'&&step.pane==='new_future')return presentation==='entry'?document.getElementById('new-trade-futures'):get('futures-new');
       if(step.kind==='filter')return table?.presentationFilter(step.field)??null;
       if(step.kind==='sort')return table?.presentationColumn(step.column)??null;
@@ -2087,7 +2094,7 @@ export function setupFutures(options:{tickets:ProductTickets;api:Api;stream:(bod
             signal.throwIfAborted();await deskPanel.open(index,'terms',true,signal);signal.throwIfAborted();
           }else await apply({kind:'details',open:true});
         }else throw Error('Review opens through the assistant review adapter.');
-      }else if(step.kind==='fill'){const target=step.field.startsWith('swap.')?swapEditor.presentationFill(step.field,step.value):booking.presentationFill(step.field,step.value);target.scrollIntoView({block:'center',behavior:'instant'});options.reported();return target;}
+      }else if(step.kind==='fill'){const target=fills(step.field).presentationFill(step.field,step.value);target.scrollIntoView({block:'center',behavior:'instant'});options.reported();return target;}
       else if(step.kind!=='scroll_to')throw Error('This is not a supported page presentation step.');
       signal.throwIfAborted();
       if(step.kind==='open'&&step.pane==='new_future')return presentationTarget();
@@ -2128,7 +2135,7 @@ export function setupFutures(options:{tickets:ProductTickets;api:Api;stream:(bod
       if(await chooseProduct('futures',false,true))booking.selectContract(definition,curve,id);
     },
     openProduct:(product:NewProduct)=>chooseProduct(product,false,true),
-    async openEntry(product:'futures'|'swaps'|null,signal?:AbortSignal){
+    async openEntry(product:'futures'|'swaps'|'options'|null,signal?:AbortSignal){
       signal?.throwIfAborted();
       const control=bookingControl();if(!control.enabled)throw Error(control.reason);
       if(editing())throw Error('Finish the unsaved form before opening a ticket.');

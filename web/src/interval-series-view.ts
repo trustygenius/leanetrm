@@ -27,6 +27,7 @@ export function setupIntervalSeries(o:{api:Api;act:(work:()=>Promise<void>)=>Pro
  const get=<T extends HTMLElement=HTMLElement>(id:string)=>document.getElementById(id) as T;
  const field=(id:string)=>get<HTMLInputElement>(id),choice=(id:string)=>get<HTMLSelectElement>(id);
  const from=zonedInput(field('interval-series-from'),o.zone,o.api),to=zonedInput(field('interval-series-to'),o.zone,o.api),known=zonedInput(field('interval-series-known'),o.zone,o.api);
+ const knowledge=choice('interval-series-knowledge'),knownField=get('interval-series-known-field'),knownInput=field('interval-series-known');
  // A definition and a revision each keep their own outstanding request.
  const definition:Holder={path:'interval-series/define',pending:new PendingCommand(definiteRefusal),suffix:'.define',panel:'interval-series-define-pending',retry:'interval-series-define-retry',discard:'interval-series-define-discard',done:defined};
  const revision:Holder={path:'interval-series/revise',pending:new PendingCommand(definiteRefusal),suffix:'',panel:'interval-series-pending',retry:'interval-series-retry',discard:'interval-series-discard',done:revised};
@@ -38,7 +39,17 @@ export function setupIntervalSeries(o:{api:Api;act:(work:()=>Promise<void>)=>Pro
  const requireSeries=()=>{const selected=series();if(!selected)throw Error('Choose a series.');return selected;};
  // The head of the latest read at the catalog's own Known at; an earlier Known at never supplies the expected revision.
  const expectedRevision=(s:Series)=>latest?.seriesId===s.id?latest.head:s.head;
- const windowComplete=()=>!!(field('interval-series-from').value&&field('interval-series-to').value&&field('interval-series-known').value);
+ const historicalKnowledge=()=>knowledge.value==='historical';
+ const activeKnownAt=async()=>historicalKnowledge()?await known.instant():catalog!.knownAt;
+ const windowComplete=()=>!!(field('interval-series-from').value&&field('interval-series-to').value&&(!historicalKnowledge()||knownInput.value));
+ function syncKnowledge(){
+  const historical=historicalKnowledge();
+  knownField.hidden=!historical;
+  knownInput.disabled=!historical;
+  knownInput.required=historical;
+  if(historical){delete knowledge.dataset.contextCoordinate;knownInput.dataset.contextCoordinate='Knowledge cutoff';}
+  else{knowledge.dataset.contextCoordinate='Knowledge';delete knownInput.dataset.contextCoordinate;}
+ }
 
  const storageKey=(h:Holder)=>`openetrm.interval-series.request.${o.identity()}${h.suffix}`;
  function store(h:Holder){try{if(h.pending.command)sessionStorage.setItem(storageKey(h),JSON.stringify(h.pending.command));else sessionStorage.removeItem(storageKey(h));}catch{/* The exact request remains in memory for this visit. */}}
@@ -81,7 +92,7 @@ export function setupIntervalSeries(o:{api:Api;act:(work:()=>Promise<void>)=>Pro
   const started=++generation;
   const next=await o.api<Catalog>('interval-series');
   if(started!==generation)return false;
-  catalog=next;latest=undefined;clearResults();fillCatalog(selectedId);known.set(next.knownAt);sync();
+  catalog=next;latest=undefined;clearResults();fillCatalog(selectedId);knowledge.value='current';known.set(next.knownAt);sync();
   return true;
  }
 
@@ -128,14 +139,14 @@ export function setupIntervalSeries(o:{api:Api;act:(work:()=>Promise<void>)=>Pro
  async function readLatest(){
   clearResults();const selected=series(),owner=catalog,started=generation;
   if(!selected){get('interval-series-values-note').textContent='No records available. No interval series have been defined.';return;}
-  const result=await o.api<{window:{from:string;to:string}|null}>('interval-series/latest',{seriesId:selected.id,knownAt:await known.instant()});
+  const result=await o.api<{window:{from:string;to:string}|null}>('interval-series/latest',{seriesId:selected.id,knownAt:await activeKnownAt()});
   if(owner!==catalog||started!==generation)return;
   if(!result.window){from.clear();to.clear();get('interval-series-values-note').textContent='No records available for this series at the selected knowledge cutoff.';return;}
   from.set(result.window.from);to.set(result.window.to);await read();
  }
  async function read(){
   const selected=requireSeries(),owner=catalog,started=generation;
-  const request={seriesId:selected.id,from:await from.instant(),to:await to.instant(),knownAt:await known.instant()};
+  const request={seriesId:selected.id,from:await from.instant(),to:await to.instant(),knownAt:await activeKnownAt()};
   const reading=await o.api<Reading>('interval-series/values',request);
   if(catalog!==owner||started!==generation)return;
   const log=await o.api<ChangeLog>('interval-series/changes',request);
@@ -197,6 +208,7 @@ export function setupIntervalSeries(o:{api:Api;act:(work:()=>Promise<void>)=>Pro
   get<HTMLFieldSetElement>('interval-series-define-fields').disabled=busy||!catalog?.canDefine||!!definition.pending.command;
   choice('interval-series-specification').disabled=busy||!choice('interval-series-kind').value;
   get<HTMLFieldSetElement>('interval-series-window').disabled=busy||!series();
+  syncKnowledge();
   get<HTMLFieldSetElement>('interval-series-revise-fields').disabled=busy||!catalog?.canRevise||!series()||reviseLost;
   for(const h of holders)get(h.panel).hidden=!loaded||!h.pending.command;
   // An outstanding definition must not hide inside the collapsed form.
@@ -206,6 +218,7 @@ export function setupIntervalSeries(o:{api:Api;act:(work:()=>Promise<void>)=>Pro
 
  choice('interval-series-select').onchange=()=>{generation++;latest=undefined;clearResults();describe();sync();void o.act(readLatest);};
  choice('interval-series-kind').onchange=()=>{specifications();sync();};
+ knowledge.onchange=()=>{syncKnowledge();};
  get('interval-series-refresh').onclick=()=>void o.act(async()=>{if(await fetchCatalog())await readLatest();});
  for(const event of ['input','change'])get('interval-series-form').addEventListener(event,()=>{
   generation++;clearResults();get('interval-series-values-note').textContent='Selection changed · choose Show values.';
@@ -253,6 +266,7 @@ export function setupIntervalSeries(o:{api:Api;act:(work:()=>Promise<void>)=>Pro
   },
   reset(){
    unload();for(const h of holders)h.pending.clear();
+   knowledge.value='current';syncKnowledge();
    from.clear();to.clear();known.clear();
    for(const id of ['interval-series-code','interval-series-name','interval-series-reason','interval-series-csv','interval-series-file','interval-series-change-value'])field(id).value='';
    for(const id of ['interval-series-defined','interval-series-saved'])get(id).textContent='';

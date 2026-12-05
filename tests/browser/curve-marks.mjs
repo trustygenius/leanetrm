@@ -276,7 +276,7 @@ export async function run(actions){
  await click(mark('publish'));await wait("markAttempts.length===1&&!mark('status').disabled");
  await click(mark('status'));await wait("!mark('dismiss').disabled");
  await check('only successful absent status enables dismissal, with replacement publication still blocked',
-  "mark('pending-status').textContent.includes('no committed')&&mark('review').disabled");
+  "mark('pending-status').textContent.includes('No committed original publication was found.')&&mark('review').disabled");
  await click(mark('retry'));await wait("mark('message').textContent.includes('Mark refresh failed')");
  await check('retry sends the original operation, body and certified proof and keeps the receipt when refresh fails',
   "markAttempts.length===2&&markAttempts[0].proof&&JSON.stringify(markAttempts[0])===JSON.stringify(markAttempts[1])&&mark('pending').hidden&&mark('receipt').textContent.includes(JSON.parse(markAttempts[0].body).operationId)&&mark('receipt').textContent.includes('Recorded revision 2')");

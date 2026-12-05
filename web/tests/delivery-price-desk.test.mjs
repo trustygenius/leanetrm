@@ -42,11 +42,11 @@ test('a complete period says nothing is missing, and an empty one states no pric
  assert.equal(empty[0].note,'24 missing at this cutoff');
 });
 
-test('the collection tile states the jobs and the newest attempt\'s outcome as the catalog gives them',()=>{
+test('the collection tile states the jobs and the newest attempt\'s outcome in human-friendly form',()=>{
  const date=d=>`day ${d}`;
  assert.deepEqual(collectionTile({jobs:2,enabledJobs:1,latestAttempt:{state:'failed',finishedAt:'2026-11-03T00:00:00Z',fromDate:'2026-11-01',throughDate:'2026-11-02',errorCode:'provider_unavailable'}},date),
-  {kind:'collection',label:'Collection',aside:'2 jobs · 1 enabled',rows:[{figure:'failed',caption:'newest attempt · day 2026-11-01 – day 2026-11-02'}],note:'provider_unavailable',words:true});
+  {kind:'collection',label:'Collection',aside:'2 jobs · 1 enabled',rows:[{figure:'Failed',caption:'newest attempt · day 2026-11-01 – day 2026-11-02'}],note:'Provider Unavailable',words:true});
  assert.deepEqual(collectionTile({jobs:1,enabledJobs:1,latestAttempt:{state:'succeeded',finishedAt:null,fromDate:'2026-11-02',throughDate:'2026-11-02',errorCode:null}},date),
-  {kind:'collection',label:'Collection',aside:'1 job · 1 enabled',rows:[{figure:'succeeded',caption:'newest attempt · day 2026-11-02'}],words:true});
+  {kind:'collection',label:'Collection',aside:'1 job · 1 enabled',rows:[{figure:'Succeeded',caption:'newest attempt · day 2026-11-02'}],words:true});
  assert.deepEqual(collectionTile({jobs:0,enabledJobs:0,latestAttempt:null},date),{kind:'collection',label:'Collection',aside:'0 jobs · 0 enabled',rows:[{figure:'No attempts yet'}],words:true});
 });

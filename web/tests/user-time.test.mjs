@@ -49,3 +49,32 @@ test('changing a repeated-hour offset after a preview resolves the newly selecte
 test('a nonexistent local time is refused rather than shifted across a DST gap',async()=>{
  const f=setup(async()=>({candidates:[]}));f.input.value='2026-03-08T02:30:00';await assert.rejects(f.control.instant(),/cannot be resolved/);
 });
+test('explicit Use current time button stays empty until clicked, populates the user zone and preserves repeated-hour select adjacency',async()=>{
+ const {attachNowButton}=await import('../dist/user-time.js');
+ const events=[];const nodes=[];
+ const mkEl=(tag)=>({tag,type:'',className:'',textContent:'',value:'',hidden:false,disabled:false,dataset:{},listeners:{},
+  addEventListener(name,fn){this.listeners[name]=fn;},
+  dispatchEvent(ev){events.push(ev.type);this.listeners[ev.type]?.(ev);},
+  setAttribute(){},replaceChildren(){},
+  after(...items){nodes.push(...items);}});
+ const input=mkEl('input');input.step='1';
+ let zone='America/Chicago';
+ const oldDoc=globalThis.document;
+ globalThis.document={createElement:mkEl};
+ try{
+  const control=zonedInput(input,()=>zone,async()=>({candidates:[]}));
+  const btn=attachNowButton(input,control,()=>'2026-07-01T19:15:30Z');
+  assert.equal(input.value,'','must never prefill silently before user clicks');
+  assert.equal(btn.textContent,'Use current time');
+  assert.equal(nodes[0].tag,'select','repeated-hour select stays immediately after input');
+  assert.equal(nodes[1],btn,'Use current time button attaches after repeated-hour select');
+  input.disabled=true;btn.onclick();
+  assert.equal(input.value,'','disabled input ignores Use current time click');
+  input.disabled=false;btn.onclick();
+  assert.equal(input.value,'2026-07-01T14:15:30');
+  assert.equal(await control.instant(),'2026-07-01T19:15:30Z');
+  assert.deepEqual(events,['input','change']);
+  zone='Asia/Tokyo';control.refresh();
+  assert.equal(input.value,'2026-07-02T04:15:30');
+ }finally{globalThis.document=oldDoc;}
+});

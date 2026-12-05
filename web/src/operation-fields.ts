@@ -1,5 +1,6 @@
 import {cloneRead} from './read-references.js';
 import {zonedInput} from './user-time.js';
+import {userZone} from './user-time-display.js';
 
 export type OperationTarget={handler:string;scopeId:string;bindingId:string};
 export type OperationChoice={id:string;label:string;value?:unknown};
@@ -93,10 +94,10 @@ export function mountOperationFields(root:HTMLElement,fields:OperationField[],o:
     };
    }
    const mode=field.nullable?select(box,field.name+'-disposition',[{id:'none',label:'Not applicable'},{id:'value',label:'Supply a value'}]):undefined;
-   const input=node('input');input.name=field.name;input.required=true;input.type=field.kind==='instant'?'datetime-local':field.kind==='integer'?'number':'text';input.autocomplete='off';
-   if(field.kind==='integer')input.step='1';if(field.kind==='instant')input.step='1';box.append(input);
-   const time=field.kind==='instant'?zonedInput(input,o.zone,o.api):undefined;if(time){clocks.push({input,control:time});box.append(node('small',o.zone()));}
-   if(mode){input.hidden=input.disabled=true;mode.onchange=()=>{input.hidden=input.disabled=mode.value!=='value';changed();};}
+   const inputWrap=node('span');const input=node('input');input.name=field.name;input.required=true;input.type=field.kind==='instant'?'datetime-local':field.kind==='integer'?'number':'text';input.autocomplete='off';
+   if(field.kind==='integer')input.step='1';if(field.kind==='instant')input.step='1';inputWrap.append(input);box.append(inputWrap);
+   const time=field.kind==='instant'?zonedInput(input,o.zone,o.api,{allowNow:true}):undefined;if(time){clocks.push({input,control:time});inputWrap.append(userZone(o.zone()));}
+   if(mode){inputWrap.hidden=true;input.hidden=input.disabled=true;mode.onchange=()=>{const show=mode.value==='value';inputWrap.hidden=!show;input.hidden=input.disabled=!show;changed();};}
    return async()=>{
     if(mode&&!mode.value)throw Error('Choose '+field.label+'.');if(mode?.value==='none')return{[field.name]:null};
     const text=input.value;if(!text.trim())throw Error('Enter '+field.label+'.');

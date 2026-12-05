@@ -45,7 +45,7 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
  await show('test_power_hourly_shaped','2031-11-01T00:00','2031-12-01T00:00');
  await check('a shaped curve names its blocks, reads its shape at Known at and offers actual resolution',
   `${text('interval-curves-summary')}==='Shaped Additive from Power Offpeak Monthly (Off · pjm v1) and Power Peak Monthly (Peak · pjm v1) and Power Offpeak Balance (Off · pjm v1) and Power Peak Balance (Peak · pjm v1) · Synthetic Eastern · 60-minute intervals'`+
-  "&&!document.querySelector('#interval-curves-known').disabled&&!document.querySelector('#interval-curves-resolve').disabled",text('interval-curves-summary'));
+  "&&!document.querySelector('#interval-curves-knowledge').disabled&&document.querySelector('#interval-curves-known-field').hidden&&!document.querySelector('#interval-curves-resolve').disabled",text('interval-curves-summary'));
  await check('shaped November shows every hour with its block, shape revision and chart, the fall-back hour twice',
   `(()=>{const rows=${values},starts=rows.map(r=>r[0]);return rows.length===721&&new Set(starts).size===721&&starts.includes('Nov 2, 2031, 1:00 AM GMT-4')&&starts.includes('Nov 2, 2031, 1:00 AM GMT-5')`+
   "&&rows.every(r=>/^-?\\d+\\.\\d{6}$/.test(r[2]))&&rows.some(r=>r[3]==='Power Peak Monthly')&&rows.some(r=>r[4]==='2')&&!!document.querySelector('#interval-curves-chart canvas')&&document.querySelector('#error').hidden;})()",
@@ -62,7 +62,7 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
  await check('a resolved shaped row names its live balance anchor',`${text('interval-curves-lineage')}.includes('Balance block mark')`,text('interval-curves-lineage'));
  await set('#interval-curves-select','test_power_hourly_marked');
  await check('a marked curve with a due rule offers resolution; Known at and Aggregate wait for it',
-  "!document.querySelector('#interval-curves-resolve').disabled&&document.querySelector('#interval-curves-known').disabled&&document.querySelector('#interval-curves-aggregate').disabled&&document.querySelectorAll('#interval-curves-values tbody tr').length===0");
+  "!document.querySelector('#interval-curves-resolve').disabled&&document.querySelector('#interval-curves-knowledge').disabled&&document.querySelector('#interval-curves-known').disabled&&document.querySelector('#interval-curves-aggregate').disabled&&document.querySelectorAll('#interval-curves-values tbody tr').length===0");
  await show('test_power_hourly_marked','2020-12-14T00:00','2020-12-15T00:00');
  await check('a plain read of delivered hours asks to resolve them',
   `${text('error')}==='This window includes intervals delivered by the market date. Choose Resolve to price them from collected actuals.'&&${values}.length===0`,text('error'));

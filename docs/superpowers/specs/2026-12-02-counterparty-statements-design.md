@@ -6,10 +6,20 @@ independent adversarial review. The owner then selected the eight policies under
 Phase A's terms, statement read and screens are implemented and merged under D515
 (PR #455); see [the contract](../../settlement-statements.md). Phase B's first
 slice (series, billing details, issuing and reading documents) is implemented on
-its branch under D523, pending review; see [the documents
+`master` under D523 in PR #463; see [the documents
 contract](../../settlement-documents.md). Everything else here is proposed: names
 in later phases are not APIs, and each phase needs its own checks and review before
 publication.
+
+The [parcel/accounting delivery](../../crude-parcel-plan.md) delivers required
+shared P46 C/P47 adapter/read contracts in F7 and P46 C/D/E open-item, cash and
+received-matching slices in F8, once. Merged 0467/0474 are gas-only under
+`agreement_delivery_month_v1`; crude purchase receipts, sale dispatches and freight
+service-claim lines must retain their own native grain. Shared matching/open-item
+contracts cannot require a gas agreement/month. Freight service vendors use exact
+`trading.counterparties` revisions with explicit owning-entity/claim role and no
+fictitious trading agreement. This extends proposed phases, not the implemented
+gas contract or the separate P47 rollout's completion status.
 
 ## Intent
 
@@ -560,27 +570,29 @@ details do not join it in these phases.
 
 ## Screens
 
-Add a **Settlements** group to the sidebar, between Scheduling and Reference
-Data. Every list uses the shared filterable tables with server paging. Selecting
-a row opens its details. Every total comes from the backend.
+The 2026-12-05 [shared workspace requirement](../../accounting-close.md#consolidated-human-workspace-and-assistant-contracts)
+supersedes proliferation of separate future Accounts, Received and commodity
+back-office screens. Evolve the existing Settlements workspace into consolidated
+task views, preserving current Statements/Documents behavior and commercial
+contracts. Shared paged tables, scope/filter state and one row-detail/review area
+handle statements, documents, open items, matching, cash and accounting actions.
+All totals come from the backend. These are planned presentation changes, not
+claims that the implemented navigation has already changed.
 
-- **Statements.** One row per statement scope, with its state or refusal,
-  receive and pay totals, net when elected, and document numbers. The details
-  show:
-  - lines by trade, direction and due group;
-  - what is missing, unresolved or not covered, with reasons;
-  - the governing terms;
-  - the next document's preview;
-  - the actions the operation catalog offers.
-- **Documents.** Issued documents with number, label, counterparty, agreement,
-  month, due rows and dispatch state. The details show the printable document
-  and its dispatch records.
-- **Accounts** (Phase C). One entity's open items with one counterparty, an
-  aging chart and totals per currency.
-- **Cash** (Phase D) and **Received** (Phase E) follow with their phases.
+Statement details retain lines, due groups, missing coverage, governing terms and
+issue preview. Document details retain printable content and dispatch history.
+Open-item/aging and received matching reuse the same source adapters and document
+identities. Add relevant actions within that context instead of sending operators
+through duplicate record directories. Cash recording extends the same shared Cash
+view used by P47. Book-period close visibly changes scope and admits the full book,
+never just the selected statement or commodity. Physical workspaces embed/link
+the same finance components.
 
-Settlement terms are edited from the agreement in the bilateral desk. Billing
-details are edited from the party record.
+Use accessible, polished, restrained controls and factual copy; no marketing
+language or architecture jargon in operational components. Typed assistant
+operations use identical authorization and review/recovery contracts. Settlement
+terms still belong to the agreement and billing details to the party record;
+this consolidation creates no second master editor or commercial obligation.
 
 ## Worked example
 

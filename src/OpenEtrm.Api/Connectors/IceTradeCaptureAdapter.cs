@@ -52,28 +52,7 @@ public sealed class IceTradeCaptureAdapter : IExchangeTradeCaptureConnector
             "connector_authentication", "connector_entitlement", "connector_rate_limit",
             "connector_unavailable", "connector_limit", "connector_proxy_not_permitted", ct);
 
-        if (bytes.Length == 0)
-            throw ResponseError("ICE FIX response body is empty; truncated payloads cannot be accepted as complete.");
-
-        string text;
-        try { text = new UTF8Encoding(false, true).GetString(bytes); }
-        catch (DecoderFallbackException) { throw ResponseError("FIX stream is not valid UTF-8."); }
-
-        var frames = text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
-        if (frames.Length == 0)
-            throw ResponseError("ICE FIX response contained no valid FIX frames.");
-
-        var executions = ImmutableArray.CreateBuilder<CapturedTradeExecution>();
-        foreach (var rawFrame in frames)
-        {
-            if (executions.Count >= query.MaximumRecords)
-                throw new MarketDataException("connector_limit", "ICE FIX response exceeded requested record bound.");
-            var exec = ParseFix44Frame(rawFrame, sha256);
-            if (exec.ExchangeCode != query.ExchangeCode || exec.AccountCode != query.AccountCode ||
-                exec.ExecutedAtUtc < query.FromUtc || exec.ExecutedAtUtc > query.ThroughUtc)
-                throw ResponseError("ICE FIX execution lies outside the requested exchange, account or UTC window.");
-            executions.Add(exec);
-        }
+        var executions = ParseFixStream(bytes, sha256, query.MaximumRecords, query);
 
         var completed = ConnectorValidation.UtcNowMicros();
         var doc = new ConnectorEvidenceDocument(queryUri.AbsoluteUri, receivedAt, sha256, "text/plain",
@@ -90,7 +69,68 @@ public sealed class IceTradeCaptureAdapter : IExchangeTradeCaptureConnector
             ConnectorBatchReceipt.IntakeSchema, Descriptor.ConnectorId, Descriptor.ProviderCode,
             Descriptor.ProvenanceKind, query.RequestId, started, completed, inputSha, outputSha, [doc], tradingEnabled: false);
 
-        return new(receipt, executions.ToImmutable(), null, complete: true);
+        return new(receipt, executions, null, complete: true);
+    }
+
+    public static TradeCaptureBatch ParseRetainedDocument(
+        Guid requestId,
+        string fileName,
+        string rawPayload,
+        string connectorId = "ice_trade_capture_fix44",
+        int maximumRecords = 500)
+    {
+        if (requestId == Guid.Empty)
+            throw new MarketDataException("exchange_intake_input", "Supply a non-empty requestId.");
+        if (!ConnectorValidation.IsCode(connectorId))
+            throw new MarketDataException("exchange_intake_input", "Supply a valid connectorId code.");
+        var started = ConnectorValidation.UtcNowMicros();
+        var (safeFile, sourceUri, bytes, sha256) = ConnectorHttpGuard.ValidateRetainedDocument(fileName, rawPayload);
+        var receivedAt = ConnectorValidation.UtcNowMicros();
+        var executions = ParseFixStream(bytes, sha256, maximumRecords, scopeQuery: null);
+        _ = TradeCaptureReconciler.Classify(executions, []);
+        var completed = ConnectorValidation.UtcNowMicros();
+        var doc = new ConnectorEvidenceDocument(sourceUri, receivedAt, sha256, "text/plain", "operator_retained_file", bytes.Length);
+        var inputSha = ConnectorValidation.CanonicalJsonSha256(new
+        {
+            requestId, providerCode = "ICE", connectorId, fileName = safeFile, documentSha256 = sha256, maximumRecords
+        });
+        var outputSha = ConnectorValidation.CanonicalJsonSha256(executions.Select(e => e.EconomicPayloadSha256));
+        var receipt = new ConnectorBatchReceipt(
+            ConnectorBatchReceipt.IntakeSchema, connectorId, "ICE",
+            ConnectorProvenanceKind.OperatorRetainedFile, requestId, started, completed, inputSha, outputSha, [doc], tradingEnabled: false);
+        return new(receipt, executions, null, complete: true);
+    }
+
+    private static ImmutableArray<CapturedTradeExecution> ParseFixStream(
+        byte[] bytes,
+        string sha256,
+        int maximumRecords,
+        TradeCaptureQuery? scopeQuery)
+    {
+        if (bytes.Length == 0)
+            throw ResponseError("ICE FIX response body is empty; truncated payloads cannot be accepted as complete.");
+
+        string text;
+        try { text = new UTF8Encoding(false, true).GetString(bytes); }
+        catch (DecoderFallbackException) { throw ResponseError("FIX stream is not valid UTF-8."); }
+
+        var frames = text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
+        if (frames.Length == 0)
+            throw ResponseError("ICE FIX response contained no valid FIX frames.");
+
+        var executions = ImmutableArray.CreateBuilder<CapturedTradeExecution>();
+        foreach (var rawFrame in frames)
+        {
+            if (executions.Count >= maximumRecords)
+                throw new MarketDataException("connector_limit", "ICE FIX response exceeded requested record bound.");
+            var exec = ParseFix44Frame(rawFrame, sha256);
+            if (scopeQuery is not null && (exec.ExchangeCode != scopeQuery.ExchangeCode || exec.AccountCode != scopeQuery.AccountCode ||
+                exec.ExecutedAtUtc < scopeQuery.FromUtc || exec.ExecutedAtUtc > scopeQuery.ThroughUtc))
+                throw ResponseError("ICE FIX execution lies outside the requested exchange, account or UTC window.");
+            executions.Add(exec);
+        }
+
+        return executions.ToImmutable();
     }
 
     private const char Soh = '\u0001';
@@ -274,10 +314,20 @@ public sealed class SyntheticIceTradeCaptureProxyHandler : HttpMessageHandler
         if (request.Headers.Authorization is null)
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Unauthorized));
 
-        var f1 = BuildFix44TradeCaptureFrame("ICE-SYNTH-2001", "TR-2001", "0", "20401115", "20401115-15:05:00.000",
-            "SYN_H", "IFED", "FUT", "204012", null, null, "1", "8", "3.180", "USD", "ACCT-ICE-01", "FCM-02", "O");
-        var f2 = BuildFix44TradeCaptureFrame("ICE-SYNTH-2002", "TR-2002", "0", "20401115", "20401115-15:10:00.000",
-            "SYN_HO", "IFED", "OPT", "204012", "0", "3.00", "2", "4", "0.145", "USD", "ACCT-ICE-01", "FCM-02", "O");
+        var defaultDate = new DateOnly(2040, 11, 15);
+        var q = SyntheticProxyQueryHelper.ParseQuery(request.RequestUri);
+        var tradeDate = SyntheticProxyQueryHelper.ResolveFromDate(q, defaultDate);
+        if (!SyntheticProxyQueryHelper.TryNextMonth(tradeDate, out var maturity))
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.BadRequest));
+
+        var dateCompact = tradeDate.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
+        var mmy = maturity.ToString("yyyyMM", CultureInfo.InvariantCulture);
+        var idPrefix = tradeDate == defaultDate ? "ICE-SYNTH-" : $"ICE-SYNTH-{dateCompact}-";
+
+        var f1 = BuildFix44TradeCaptureFrame($"{idPrefix}2001", "TR-2001", "0", dateCompact, $"{dateCompact}-15:05:00.000",
+            "SYN_H", "IFED", "FUT", mmy, null, null, "1", "8", "3.180", "USD", "ACCT-ICE-01", "FCM-02", "O");
+        var f2 = BuildFix44TradeCaptureFrame($"{idPrefix}2002", "TR-2002", "0", dateCompact, $"{dateCompact}-15:10:00.000",
+            "SYN_HO", "IFED", "OPT", mmy, "0", "3.00", "2", "4", "0.145", "USD", "ACCT-ICE-01", "FCM-02", "O");
 
         var response = new HttpResponseMessage(HttpStatusCode.OK)
         {

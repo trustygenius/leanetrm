@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using System.Net;
 using System.Text;
 using System.Text.Json;
+using OpenEtrm.Api;
 using OpenEtrm.Api.Connectors;
 using OpenEtrm.Api.Margin;
 using OpenEtrm.MarketData;
@@ -22,6 +23,25 @@ static class MarginProxyAdapterChecks
         var effectiveDate = new DateOnly(2040, 11, 15);
         var valuationAt = DateTimeOffset.Parse("2040-11-15T20:00:00Z");
         var knownAt = DateTimeOffset.Parse("2040-11-15T20:05:00Z");
+
+        MarginAnalyticsStore.RequireExactCurrencyReferences([("usd", usd), ("usd", usd), ("eur", eur)]);
+        var successorUsd = new ReferenceKey(new ReferenceRevision(rev.CatalogId, Guid.NewGuid()), "usd");
+        await RefusedAsync(() => {
+            MarginAnalyticsStore.RequireExactCurrencyReferences([("usd", usd), ("usd", successorUsd)]);
+            return Task.CompletedTask;
+        }, "margin_currency_reference");
+        await RefusedAsync(() => {
+            MarginAnalyticsStore.RequireExactCurrencyReferences([("USD", usd), ("USD", new ReferenceKey(rev, "usd_other"))]);
+            return Task.CompletedTask;
+        }, "margin_currency_reference");
+        var accumulator = new MarginAnalyticsStore.CurrencyScanAccumulator("usd", "USD", usd, rounding);
+        accumulator.Add(ExactMoney.Parse("100", usd), ExactMoney.Parse("90", usd), ExactMoney.Parse("110", usd),
+            ExactMoney.Parse("10", usd), ExactMoney.Parse("7", usd), 1, new string('a',64), new string('b',64));
+        var lowMaintenance = accumulator.Build(false, ExactDecimal.Parse("0.8"));
+        var highMaintenance = accumulator.Build(false, ExactDecimal.Parse("0.9"));
+        Equal(lowMaintenance.MaintenanceMargin!, "8"); Equal(highMaintenance.MaintenanceMargin!, "9");
+        Require(lowMaintenance.InputSha256 != highMaintenance.InputSha256 && lowMaintenance.OutputSha256 != highMaintenance.OutputSha256,
+            "A changed maintenance policy changes both the input and output receipts");
 
         await CheckCmeSpan2ProxyAndNonFallback(usd, eur, legalEntity, rounding, eurRounding, effectiveDate, valuationAt, knownAt);
         await CheckIceIrm1AndIrm2Proxies(usd, legalEntity, rounding, effectiveDate, valuationAt, knownAt);

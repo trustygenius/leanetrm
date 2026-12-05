@@ -114,7 +114,17 @@ public sealed class NativeScenarioScanMarginAdapter : IMarginMethodologyAdapter
             "Project-owned native futures PV scenario-scan margin estimator using shared RiskEngine quote shocks.");
     }
 
-    public Task<MarginAssessmentReceipt> CalculateAsync(MarginCalculationRequest request, CancellationToken ct)
+    public sealed record DetailedResult(
+        MarginAssessmentReceipt Receipt,
+        ExactMoney BasePv,
+        ExactMoney DownPv,
+        ExactMoney UpPv,
+        ExactDecimal ShockSize);
+
+    public async Task<MarginAssessmentReceipt> CalculateAsync(MarginCalculationRequest request, CancellationToken ct) =>
+        (await CalculateDetailedAsync(request, ct)).Receipt;
+
+    public Task<DetailedResult> CalculateDetailedAsync(MarginCalculationRequest request, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         if (request is null) throw new MarketDataException("margin_request", "Supply an explicit margin calculation request.");
@@ -250,13 +260,14 @@ public sealed class NativeScenarioScanMarginAdapter : IMarginMethodologyAdapter
         });
 
         var summaryExpl = $"Native futures PV two-scenario scan: base-pv={totalBasePv.ToExactString()}, down-pv={totalDownPv.ToExactString()}, up-pv={totalUpPv.ToExactString()}";
-        return Task.FromResult(new MarginAssessmentReceipt(
+        var receipt = new MarginAssessmentReceipt(
             request.RequestId, Descriptor.AdapterId, MarginMethodFamily.InternalScenarioScan,
             MethodVersion, context.ParameterSetVersion, SoftwareVersion, resultKind, request.Purpose,
             request.Scope, context.EffectiveDate, context.PublicationDate, request.ValuationAtUtc,
             request.KnowledgeCutoffUtc, currency, totalIm, null, null, totalIm, breakdowns.ToImmutable(),
             [new(ClearingMarginComponent.InitialMargin, totalIm, null, summaryExpl)],
-            [.. request.Positions.Select(p => p.PositionId)], inputSha, outputSha, [], isOfficialClearingStatement: false));
+            [.. request.Positions.Select(p => p.PositionId)], inputSha, outputSha, [], isOfficialClearingStatement: false);
+        return Task.FromResult(new DetailedResult(receipt, totalBasePv, totalDownPv, totalUpPv, shockSize));
     }
 
     private (ExactMoney BasePv, ExactMoney DownPv, ExactMoney UpPv, ExactMoney WorstLoss) EvaluatePortfolio(

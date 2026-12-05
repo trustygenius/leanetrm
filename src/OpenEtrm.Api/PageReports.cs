@@ -34,11 +34,11 @@ static class PageReports
         ["jobs"]=new("read_jobs",["jobs.list_v1","jobs.history_v1"],"Jobs"),
         // The inspected PPA is the Blotter's trade view of it; its target opens it in the Blotter.
         ["ppa"]=new("read_trades",["trades.trade_v1","trades.ppa_book_v1"],"PPA bookings",false),
-        ["blotter_risk"]=Workspace("Blotter risk"),["blotter_risk_lens"]=Workspace("Blotter risk lens"),["blotter_new_trade"]=Workspace("New trade"),["blotter_new_future"]=Workspace("New futures trade"),["blotter_new_swap"]=Workspace("New swap"),["blotter_new_ppa"]=Unsupported("New PPA"),["blotter_new_gas"]=Unsupported("New physical gas trade"),["blotter_new_park_loan"]=Unsupported("New Park and Loan agreement"),["blotter_new_crude"]=Unsupported("New physical crude trade"),["blotter_new_lng"]=Unsupported("New physical LNG cargo"),["blotter_new_heat_rate_call"]=Unsupported("New heat-rate call option"),["blotter_new_gas_storage"]=Unsupported("New gas storage contract"),["blotter_new_option"]=Unsupported("New futures option trade"),
+        ["blotter_risk"]=Workspace("Blotter risk"),["blotter_risk_lens"]=Workspace("Blotter risk lens"),["blotter_new_trade"]=Workspace("New trade"),["blotter_new_future"]=Workspace("New futures trade"),["blotter_new_swap"]=Workspace("New swap"),["blotter_new_ppa"]=Unsupported("New PPA"),["blotter_new_gas"]=Unsupported("New physical gas trade"),["blotter_new_park_loan"]=Unsupported("New Park and Loan agreement"),["blotter_new_crude"]=Unsupported("New physical crude trade"),["blotter_new_lng"]=Unsupported("New physical LNG cargo"),["blotter_new_heat_rate_call"]=Unsupported("New heat-rate call option"),["blotter_new_gas_storage"]=Unsupported("New gas storage contract"),["blotter_new_option"]=Workspace("New futures option trade"),
         ["physical_power"]=Unsupported("Operating facilities"),["rec_inventory"]=Unsupported("REC inventory"),["blotter_new_rec"]=Unsupported("New REC forward"),["blotter_operating_right"]=Unsupported("Saved operating right"),["blotter_rec_forward"]=Unsupported("Saved REC forward"),["dashboard"]=Unsupported("Dashboard"),["vol_surfaces"]=Unsupported("Vol surfaces"),["options"]=Unsupported("Options"),
         ["blotter_new_transport"]=Unsupported("New Transport agreement"),
         ["facility_definitions"]=Unsupported("Facility definitions"),["facility_activity"]=Unsupported("Physical facility activity"),["transport_capacity"]=Unsupported("Transport capacity"),["transport_route_plans"]=Unsupported("Transport route plans"),
-        ["delivery_workbench_gas"]=Unsupported("Gas delivery workbench"),["delivery_workbench_crude"]=Unsupported("Crude delivery workbench"),
+        ["delivery_workbench_gas"]=Unsupported("Gas delivery workbench"),["delivery_workbench_crude"]=Unsupported("Crude delivery workbench"),["crude_parcels"]=Unsupported("Crude parcels and movements"),
         ["facility_outlook"]=Unsupported("Gas day position"),["facility_trades"]=Unsupported("Trades and volumes"),["curve_definitions"]=Unsupported("Curve definitions"),["vol_surface_definitions"]=Unsupported("Surface definitions"),
         ["lifecycle"]=Workspace("Lifecycle"),["physical_operations"]=Workspace("Physical operations"),["facility_quantities"]=new("read_workspace_page",["workspace.page_v1"],"Facilities",false),["gas_setup"]=Workspace("Gas delivery setup"),["crude_setup"]=Workspace("Crude delivery setup"),["physical_gas"]=Unsupported("Physical gas bookings"),["physical_crude"]=Unsupported("Physical crude bookings"),["risk_jobs"]=Workspace("Risk"),["delivery_prices"]=Workspace("Delivery prices"),["interval_series"]=Workspace("Interval data"),
         ["interval_curves"]=Workspace("Hourly / sub-hourly curves"),["users_access"]=Workspace("Users & access"),["settings_ai"]=Workspace("AI settings")
@@ -191,14 +191,17 @@ static class PageReports
         ["reports"]="Reports",["pnl_explain"]="P&L explain",["scenarios_greeks"]="Scenarios & Greeks",["var_es"]="VaR / ES",["run_history"]="Run history"
     }.ToImmutableDictionary(StringComparer.Ordinal);
 
-    // Risk's selection: exactly the view it shows and, in Reports only, the retained report open there, read by its id.
+    // Risk's selection: exactly the view it shows and, in Reports, the retained report open there or, in P&L explain, the saved
+    // report shown there, each read by its id.
     static void RiskSelection(JsonElement selection)
     {
         var input=new ToolInput(selection);
         var view=input.Choice("view",[..RiskViews.Keys]);
         if(!input.Has("operation")){input.Exactly("view");return;}
         input.Exactly("view","operation","inputJson");
-        if(view!="reports"||SelectedRead("risk_jobs",selection) is not {Operation:"portfolio.risk.jobs.id_v1",Input:{} read})throw ToolInput.Invalid();
+        // Reports names the retained report open there; P&L explain the saved report it shows. No other view names a read.
+        var named=view switch{"reports"=>"portfolio.risk.jobs.id_v1","pnl_explain"=>"portfolio.pnl.saved.id.summary_v1",_=>throw ToolInput.Invalid()};
+        if(SelectedRead("risk_jobs",selection) is not {Input:{} read} selected||selected.Operation!=named)throw ToolInput.Invalid();
         var request=new ToolInput(read);request.Exactly("body","parameters");request.Null("body");
         var parameters=request.Members("parameters");parameters.Exactly("id");_=parameters.Id("id");
     }

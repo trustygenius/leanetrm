@@ -1,5 +1,6 @@
 import {renderDataGrid,emptyGridLayout,type GridHandle,type GridLayout} from './data-grid.js';
 import {cloneRead} from './read-references.js';
+import {auditDetails} from './display-labels.js';
 import {renderCounterpartyDocument,printCounterpartyDocument,documentLabels,type IssuedDocument} from './counterparty-document.js';
 type Api=<T>(path:string,body?:unknown)=>Promise<T>;
 type Read={month:string;documents:IssuedDocument[];later:string[]};
@@ -38,7 +39,7 @@ export function setupSettlementDocuments(root:HTMLElement,o:{api:Api;context:()=
  function open(index:number){
   const d=read!.documents[index],article=renderCounterpartyDocument(d,d.number),print=node('button','Print');
   print.type='button';print.className='secondary';print.dataset.documents='print';print.onclick=()=>printCounterpartyDocument(article);
-  detail.replaceChildren(print,article,node('p',`Reviewed: ${d.evidence} · content digest ${d.contentDigest}`,'document-evidence'));
+  detail.replaceChildren(print,article,node('p',`Reviewed: ${d.evidence}`,'document-evidence'),auditDetails('Document audit details',[['Content digest (SHA-256)',d.contentDigest]]));
  }
  async function load(){
   if(!month.value){message.textContent='Choose a delivery month.';return;}

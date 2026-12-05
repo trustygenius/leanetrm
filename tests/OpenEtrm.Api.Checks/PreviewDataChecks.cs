@@ -764,6 +764,44 @@ internal static class PreviewDataChecks
             Reject("preview_limit",()=>session.PlanFrames(new([],0,true),null,[]));
             if(session.Frames.Count!=PreviewSession.MaximumFrames)throw new Exception("Capacity failure evicted an explicit input selection.");
         });
+        Check("header-only close frames keep identical session alias IDs, fail closed until hydrated, and cache hydrated parts",()=>
+        {
+            var session=new PreviewSession(fixture.Manifest);
+            var closeId=Guid.NewGuid();
+            var context=new ScheduleContext("2040-01-10",1,"2040-01-10T00:00:00Z",Guid.NewGuid());
+            var closeInfo=new FrameClose("ny_close",1,DateOnly.Parse("2040-01-10",CultureInfo.InvariantCulture),null);
+            var source=CatalogueSource.From(data);
+            var part=new MarketSourceInputs(source,fixture.Frame.ObservationIds,[],fixture.Frame.CurveContracts,["future"]);
+            var headerFrame=new InputFrame(closeId,"Synthetic close",fixture.Frame.At,closeInfo.BusinessDate,[],
+                ImmutableDictionary<string,ImmutableArray<Guid>>.Empty,context.ContextId){OriginCloseId=closeId,Close=closeInfo,RequiresPartsHydration=true};
+            var fullFrame=new InputFrame(closeId,"Synthetic close",fixture.Frame.At,closeInfo.BusinessDate,fixture.Frame.ObservationIds,
+                fixture.Frame.CurveContracts,context.ContextId){OriginCloseId=closeId,Close=closeInfo,Source=source,
+                SourceInputs=ImmutableDictionary<Guid,MarketSourceInputs>.Empty.Add(source.DefinitionRevisionId,part)};
+            var headerPlan=session.PlanFrames(new([headerFrame],session.DurableLimit([]),false),context,[]);
+            var fullPlan=session.PlanFrames(new([fullFrame],session.DurableLimit([]),false),context,[]);
+            if(headerPlan.Frames.Single().Id!=fullPlan.Frames.Single().Id)
+                throw new Exception("A header-only stored close received a different historical session alias ID than its hydrated close.");
+            void FailClosed(string label,Action test)
+            {
+                try{test();}
+                catch(InvalidOperationException){return;}
+                throw new Exception("Expected InvalidOperationException for unhydrated close frame in "+label);
+            }
+            FailClosed("PreviewData.Snapshot",()=>data.Snapshot(headerFrame));
+            FailClosed("InputFrame.SelectRevision",()=>headerFrame.SelectRevision(fixture.Frame.ObservationIds[0],Guid.NewGuid(),"edit"));
+            FailClosed("InputFrame.SelectSwapMarketRevision",()=>headerFrame.SelectSwapMarketRevision(source.DefinitionRevisionId,fixture.Frame.ObservationIds,fixture.Frame.ObservationIds[0],Guid.NewGuid(),"edit"));
+            session.ApplyFrames(headerPlan);
+            session.MarketContext=context;
+            var aliasId=headerPlan.Frames.Single().Id;
+            if(!session.Frames[aliasId].RequiresPartsHydration)throw new Exception("Header-only close unexpectedly cleared RequiresPartsHydration before hydration.");
+            var hydrated=fullFrame with{Id=aliasId,RequiresPartsHydration=false};
+            session.HydrateFrame(fixture.Manifest.CatalogId,hydrated,new(source,fullFrame.SourceInputs!));
+            if(session.Frames[aliasId].RequiresPartsHydration||session.Frames[aliasId].ObservationIds.Length!=fixture.Frame.ObservationIds.Length)
+                throw new Exception("PreviewSession.HydrateFrame did not replace the header-only frame with its hydrated inputs.");
+            if(session.RecordedInputs is null||session.RecordedInputs.Catalog!=fixture.Manifest.CatalogId||
+                session.RecordedInputs.Context!=context.ContextId||!session.RecordedInputs.Parts.ContainsKey(closeId))
+                throw new Exception("PreviewSession.HydrateFrame did not record exact parts under the active context.");
+        });
         Console.WriteLine(count+" preview data checks passed.");
     }
 

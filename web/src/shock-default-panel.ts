@@ -56,7 +56,7 @@ export function shockDefaultPanel(o:{api:Api;zone:()=>string;snapshotId:()=>stri
   reason.type='text';reason.maxLength=500;reason.required=true;reason.placeholder='Why this default';record.type='submit';error.className='field-error';error.hidden=true;
   const startLabel=el('label');startLabel.append(fromStart,' From the curve\'s start');
   const effectiveLabel=el('label','Effective');effectiveLabel.htmlFor=effective.id;const effectiveRow=el('div');effectiveRow.append(effectiveLabel,effective);
-  const instant=zonedField(effective,o.zone,o.api);
+  const instant=zonedField(effective,o.zone,o.api,{allowNow:true});
   const reasonLabel=el('label','Reason');reasonLabel.htmlFor=reason.id;const reasonRow=el('div');reasonRow.append(reasonLabel,reason);
   form.append(fields.element,startLabel,effectiveRow,reasonRow,record,error);form.hidden=true;
   element.append(el('h4',publicText(`Default price shock · ${o.label}`)),status,table,more,form);

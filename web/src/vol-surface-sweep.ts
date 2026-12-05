@@ -1,5 +1,7 @@
 import {displayName,distinctChoices,friendly,referenceName} from './market-view.js';
+import {permissionLabel} from './display-labels.js';
 import {zonedInput} from './user-time.js';
+import {userZone} from './user-time-display.js';
 
 type Api=<T>(path:string,body?:unknown)=>Promise<T>;
 type DefinitionChoice={id:string;version:number;code:string;name:string;product:{code:string;name:string;exerciseStyle:string};model:string;solverPolicy:string};
@@ -69,9 +71,9 @@ export function setupVolSurfaceSweep(host:HTMLElement,o:{
  const deltaTol=field('delta-tolerance','Delta relative tolerance (0 to 1)');
  const gammaTol=field('gamma-tolerance','Gamma relative tolerance (0 to 1)');
  const discovery=choice('discovery','Discovery'),knowledge=choice('knowledge','Knowledge');
- const due=field('due','First poll','datetime-local'),expires=field('expires','Stop polling at','datetime-local');
- due.step=expires.step='1';
- const dueTime=zonedInput(due,o.zone,o.api),expiryTime=zonedInput(expires,o.zone,o.api);
+ const due=field('due','First poll · ','datetime-local'),expires=field('expires','Stop polling at · ','datetime-local');
+ due.step=expires.step='1';due.before(userZone(o.zone()));expires.before(userZone(o.zone()));
+ const dueTime=zonedInput(due,o.zone,o.api,{allowNow:true}),expiryTime=zonedInput(expires,o.zone,o.api,{allowNow:true});
  const interval=field('interval','Poll every (seconds)','number');
  const pageSize=field('page-size','Definitions per page','number');
  const dispatch=field('dispatch','New fit jobs per page','number');
@@ -114,7 +116,7 @@ export function setupVolSurfaceSweep(host:HTMLElement,o:{
   timeout.max=String(value.maximumTimeoutSeconds);attempts.max=String(value.maximumAttempts);
   status.textContent=value.canEnroll
    ?'Choose every selection, surface definition and sensitivity setting explicitly before enrolling.'
-   :'Enrolling a volatility surface close sweep requires a non-agent account with RunJobs, ReadMarketData, ReadTrades and PublishMarketData permissions.';
+   :`Enrolling a volatility surface close sweep requires a non-agent account with ${['RunJobs','ReadMarketData','ReadTrades','PublishMarketData'].map(permissionLabel).join(', ')} permissions.`;
   sync();
  });
 

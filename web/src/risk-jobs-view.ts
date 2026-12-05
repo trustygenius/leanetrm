@@ -1,4 +1,5 @@
 import type {RiskJob} from './risk-view.js';
+import {friendly} from './market-view.js';
 
 type Job=RiskJob;
 /** Current authorized job metadata; results are fetched explicitly from their retained context. */
@@ -43,7 +44,7 @@ export function setupRiskJobs(options:{api:<T>(path:string,body?:unknown,signal?
    const runs=[...new Set(jobs.flatMap(j=>j.run?[j.run.id]:[]))];
    const thead=document.createElement('thead');thead.append(head);table.append(thead);const body=document.createElement('tbody');
    for(const job of jobs){
-    const row=document.createElement('tr');for(const text of [job.run?`Run ${runs.indexOf(job.run.id)+1} · part ${job.run.part} of ${job.run.parts}`:'Single run',job.kind==='economic_lifecycle'?'Event-aware economic VaR / ES':job.kind==='hybrid_monte_carlo'?'Hybrid Monte Carlo VaR / ES'+(job.fallbackApplied?' · full-PV fallback':''):job.kind==='monte_carlo'?'Monte Carlo VaR / ES':job.kind==='historical'?'Historical VaR / ES':job.kind==='parametric'?'Parametric VaR / ES':'Sensitivities',job.state,job.asOf?options.instant(job.asOf):'Not recorded',job.finishedAt?options.instant(job.finishedAt):'—'])row.append(cell('td',text));
+    const row=document.createElement('tr');for(const text of [job.run?`Run ${runs.indexOf(job.run.id)+1} · part ${job.run.part} of ${job.run.parts}`:'Single run',job.kind==='economic_lifecycle'?'Event-aware economic VaR / ES':job.kind==='hybrid_monte_carlo'?'Hybrid Monte Carlo VaR / ES'+(job.fallbackApplied?' · full-PV fallback':''):job.kind==='monte_carlo'?'Monte Carlo VaR / ES':job.kind==='historical'?'Historical VaR / ES':job.kind==='parametric'?'Parametric VaR / ES':'Sensitivities',friendly(job.state),job.asOf?options.instant(job.asOf):'Not recorded',job.finishedAt?options.instant(job.finishedAt):'—'])row.append(cell('td',text));
     const action=cell('td',''),button=cell('button','View details / report') as HTMLButtonElement;button.type='button';button.className='secondary';button.dataset.riskJob=job.id;button.onclick=()=>void options.act(()=>report(job.id));action.append(button);row.append(action);body.append(row);
    }
    table.append(body);const wrap=cell('div','');wrap.className='table-wrap';wrap.append(table);root.append(wrap);await archive(version,controller.signal);

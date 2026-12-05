@@ -4,7 +4,10 @@ import {displayPaymentDate} from './payment-date.js';
 import {renderDataGrid,emptyGridLayout,type GridHandle,type GridLayout} from './data-grid.js';
 import {actorTransport,PendingCommand,type RequestCommand} from './pending-command.js';
 import {askInPanel} from './side-panel.js';
+import {displayInstant} from './market-view.js';
+import {auditDetails} from './display-labels.js';
 import {zonedInput} from './user-time.js';
+import {userZone} from './user-time-display.js';
 import {mountLifecycleSchedule} from './lifecycle-scheduling.js';
 import {mountLifecycleSettings} from './lifecycle-settings.js';
 import {mountGasOwnedAction,mountGasOwnedSettings,gasSetupPath,type GasOwnedSetup,type GasOwnedUiOptions} from './gas-owned-lifecycle.js';
@@ -41,7 +44,7 @@ export function setupLifecycle(root:HTMLElement,o:{api:Api;act:(work:()=>Promise
  let netting:ReturnType<typeof mountCrossTradeNetting>|undefined;
  let productSettings:{edited:()=>boolean;refresh:()=>void}|undefined;
  const busy=()=>o.busy()||reading||saving;
- const instant=(at:string)=>new Intl.DateTimeFormat(undefined,{timeZone:o.zone(),dateStyle:'medium',timeStyle:'short'}).format(new Date(at));
+ const instant=(at:string)=>displayInstant(at,o.zone());
  function transport(){const actor=o.identity();let value=transports.get(actor);if(!value)transports.set(actor,value=actorTransport<RequestCommand>(()=>'lifecycle-request:'+actor,()=>sessionStorage));return value;}
  function restore(){if(identity===o.identity())return;pending.clear();identity=o.identity();layout=emptyGridLayout();filters=undefined;const saved=restoreLifecycleRequest(transport().read());if(saved)pending.command={...saved,uncertain:true};}
  function store(){transport().write(pending.command);o.changed();}
@@ -51,7 +54,7 @@ export function setupLifecycle(root:HTMLElement,o:{api:Api;act:(work:()=>Promise
  function field(label:string,input:HTMLElement,parent:HTMLElement){const wrapper=element('label',label);wrapper.append(input);parent.append(wrapper);return input;}
  function choices(label:string,values:{value:string;label:string}[],parent:HTMLElement,value=''){const input=element('select');input.required=true;input.append(new Option('Choose…',''),...values.map(v=>new Option(v.label,v.value)));input.value=value;field(label,input,parent);return input;}
  function textField(label:string,parent:HTMLElement,value='',type='text'){const input=element('input');input.type=type;input.value=value;field(label,input,parent);return input;}
- function timeField(label:string,parent:HTMLElement){const input=textField(label,parent,'','datetime-local');input.step='1';const control=zonedInput(input,o.zone,o.api);timeControls.push(control);const zone=element('small',o.zone());input.parentElement!.append(zone);return{input,control};}
+ function timeField(label:string,parent:HTMLElement){const input=textField(label,parent,'','datetime-local');input.step='1';const control=zonedInput(input,o.zone,o.api,{allowNow:true});timeControls.push(control);input.parentElement!.append(userZone(o.zone()));return{input,control};}
  function clearPanel(){netting?.dispose();netting=undefined;panel.classList.remove('cross-netting');draftVersion++;panelVersion++;productSettings=undefined;panel.replaceChildren();timeControls=[];reviewed=undefined;edited=false;selected=undefined;o.changed();}
  function sync(){restore();get('pending').hidden=!pending.command;if(pending.command)get('pending-text').textContent=`${pending.command.label??'Lifecycle change'} has an unconfirmed outcome. Retry sends the original request.`;
   get('check-status').hidden=!receiptStatusPath(pending.command);get<HTMLButtonElement>('check-status').disabled=busy()||!pending.command;
@@ -114,7 +117,7 @@ export function setupLifecycle(root:HTMLElement,o:{api:Api;act:(work:()=>Promise
    saving=false;await load(false);
   }catch(error){if(current(epoch,actor)){if(!confirmed){pending.failed((error as {code?:string}).code,wasUncertain);store();if(!pending.command)invalidate();message.textContent=String(error);}else message.textContent='Lifecycle change recorded. Its updated views could not be read. '+String(error);}throw error;}finally{if(o.identity()===actor){saving=false;sync();}}
  }
- async function queue(path:string,body:Record<string,unknown>,label:string){restore();if(pending.command)throw Error('Reconcile the retained lifecycle request first.');pending.command={path,operationId:lifecycleOperationId(path,body)??(()=>{throw Error('Retain the exact request identity.');})(),body:cloneRead(body),label};store();await send(pending.command);}
+ async function queue(path:string,body:Record<string,unknown>,label:string){restore();if(pending.command)throw Error('Reconcile the retained lifecycle request first.');pending.command={path,operationId:lifecycleOperationId(path,body)??(()=>{throw Error('Retain the original request before submitting.');})(),body:cloneRead(body),label};store();await send(pending.command);}
  function showReview(review:Review,request:LifecycleRequest,references:{label:string;value:string;key?:string}[]=[]){panel.querySelector('[data-lifecycle-review]')?.remove();const section=element('section');section.dataset.lifecycleReview='';section.className='lifecycle-review';section.append(element('h3','Review '+(selected?.label??'action')));
   const list=element('dl');list.className='lifecycle-review-facts';
   const add=(label:string,value:unknown)=>{if(value===null||value===undefined||value===''||typeof value==='object')return;list.append(element('dt',label),element('dd',String(value)));};
@@ -152,8 +155,9 @@ export function setupLifecycle(root:HTMLElement,o:{api:Api;act:(work:()=>Promise
    if(typeof calculation.paymentAt==='string')add('Contractual payment date',displayPaymentDate(calculation.paymentAt));
   }
   const net=request.action==='swap.net'?d.settlement as Record<string,unknown>|undefined:undefined;
-  if(net){if(net.existingFact===true)add('Effect','Already recorded · no new cash or allocation');add('Net cash',net.amount);add('Gross paid',net.grossPaid);add('Gross received',net.grossReceived);add('Reverses payment',net.reversesId);}
+  if(net){if(net.existingFact===true)add('Effect','Already recorded · no new cash or allocation');add('Net cash',net.amount);add('Gross paid',net.grossPaid);add('Gross received',net.grossReceived);}
   section.append(list);
+  if(net?.reversesId)section.append(auditDetails('Audit & technical details',[['Reversed payment ID',String(net.reversesId)]]));
   if(request.target.handler==='gas_transport_financial'){
    if(!Array.isArray(d.overviewSections)||!d.overviewSections.length)throw Error('Reread the complete reviewed Transport financial effect.');
    renderPhysicalSections(section,overviewTermSections(d.overviewSections as PhysicalOverviewSection[],o.zone()));
@@ -250,7 +254,7 @@ export function setupLifecycle(root:HTMLElement,o:{api:Api;act:(work:()=>Promise
    netMode.onchange=()=>{body.replaceChildren();netLines.length=0;netAmount=undefined;netReversal=undefined;
     if(netMode!.value==='net'){
      netAmount=textField('Observed signed net cash',body);netAmount.required=true;netAmount.dataset.netAmount='';
-     body.append(element('p','Enter each observed gross allocation. The backend validates eligibility and the net cash total.'));
+     body.append(element('p','Enter each observed gross allocation. Eligibility and the net cash total are verified before recording.'));
      const add=element('button','Add gross allocation');add.type='button';add.dataset.netAdd='';add.onclick=()=>{const row=element('div');row.className='schedule-fields';row.dataset.netLine='';const determination=choices('Contribution',offer.inputChoices?.netDeterminationId??[],row),amount=textField('Observed signed gross allocation',row);amount.required=true;const line={determination,amount};netLines.push(line);const remove=element('button','Remove');remove.type='button';remove.onclick=()=>{netLines.splice(netLines.indexOf(line),1);row.remove();invalidate();};row.append(remove);body.insertBefore(row,add);invalidate();};body.append(add);
     }else if(netMode!.value==='reversal')netReversal=choices('Original net settlement',offer.inputChoices?.reversesId??[],body);
     invalidate();

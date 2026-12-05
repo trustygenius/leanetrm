@@ -1,24 +1,25 @@
-import {displayName,friendly} from './market-view.js';
+import {displayInstant,displayName,friendly} from './market-view.js';
 import {displayPaymentDate} from './payment-date.js';
 import {zonedInput} from './user-time.js';
+import {userZone} from './user-time-display.js';
 import type {LifecycleDiscovery,LifecycleOffer,LifecycleMarginPolicy,LifecycleFutureSetup} from './lifecycle-model.js';
 
 type Api=<T>(path:string,body?:unknown)=>Promise<T>;
 const element=<K extends keyof HTMLElementTagNameMap>(tag:K,text?:string)=>{const node=document.createElement(tag);if(text!==undefined)node.textContent=text;return node;};
 const labels:Record<string,string>={manual:'Manual',review:'Review before recording',automatic:'Automatic',include_opening_instant:'Include settlement at execution time',after_opening_instant:'Start after execution time',to_even:'Nearest increment · ties to even',away_from_zero:'Nearest increment · ties away from zero',payment_total:'Round the held payment total',held_binding_total_v1:'Each held binding total',held_binding_difference_payment_total_v1:'Changes in each held binding’s rounded payment total',nominal_mark_v1:'Nominal marked value',currency_curve_v1:'Discount with the captured currency curve',gas_future_physical_delivery_v1:'Gas delivery with separate ownership and principal cash',delivery_cumulative_principal_total_v1:'Round cumulative delivered consideration',contractual_principal_due_v1:'Keep the contractual principal due time',daily:'Daily settlement',final:'Final settlement',native_execution_inception_v1:'Start from the booked execution',currency_minor_units_to_even_v1:'Currency minor units · ties to even',swap_due_nominal_v1:'Contractual UTC date · nominal when due',swap_completed_period_trading_pnl_v1:'Recognize the completed payment period',swap_explicit_correction_due_v1:'Choose a due time for each correction',explicit_same_due_swap_net_v1:'Explicit gross allocations · one trade, currency and due time'};
-const label=(value:string)=>labels[value]??value.replaceAll('_',' ');
+const label=(value:string)=>labels[value]??friendly(value);
 
 /** Typed settings over native source choices. This component edits selections;
  * the backend validates schedules, units, eligibility and financial conventions. */
 export function mountLifecycleSettings(root:HTMLElement,data:LifecycleDiscovery,o:{api:Api;zone:()=>string;permission:(name:string)=>boolean;act:(work:()=>Promise<void>)=>Promise<void>;queue:(path:string,body:Record<string,unknown>,label:string)=>Promise<void>;current:()=>boolean;confirmDiscard:()=>Promise<boolean>;changed:()=>void},initial?:LifecycleOffer){
  const times:ReturnType<typeof zonedInput>[]=[];let edited=false,version=0;
- const instant=(at:string)=>new Intl.DateTimeFormat(undefined,{timeZone:o.zone(),dateStyle:'medium',timeStyle:'short'}).format(new Date(at));
+ const instant=(at:string)=>displayInstant(at,o.zone());
  function field(name:string,input:HTMLElement,parent:HTMLElement){const wrapper=element('label',name);wrapper.append(input);parent.append(wrapper);return input;}
  function select(name:string,values:{value:string;label:string}[],parent:HTMLElement,value=''){const input=element('select');input.required=true;input.append(new Option('Choose…',''),...values.map(v=>new Option(v.label,v.value)));input.value=value;field(name,input,parent);return input;}
  const policyLabel=(p:LifecycleMarginPolicy)=>`${p.series_code} · ${p.settlement_curve_name} · revision ${p.revision} · ${instant(p.from_at)} to ${instant(p.until_at)}`;
  const native=(name:string,values:string[],parent:HTMLElement,value='')=>select(name,values.map(value=>({value,label:label(value)})),parent,value);
  function input(name:string,parent:HTMLElement,value=''){const control=element('input');control.value=value;control.required=true;field(name,control,parent);return control;}
- function time(name:string,parent:HTMLElement,value?:string){const control=input(name,parent);control.type='datetime-local';control.step='1';const resolved=zonedInput(control,o.zone,o.api);times.push(resolved);if(value)resolved.set(value);control.parentElement!.append(element('small',o.zone()));return resolved;}
+ function time(name:string,parent:HTMLElement,value?:string){const control=input(name,parent);control.type='datetime-local';control.step='1';const resolved=zonedInput(control,o.zone,o.api,{allowNow:true});times.push(resolved);if(value)resolved.set(value);control.parentElement!.append(userZone(o.zone()));return resolved;}
  function save(form:HTMLFormElement,text:string,work:(current:()=>boolean)=>Promise<void>){const button=element('button',text);button.type='submit';button.disabled=!form.dataset.lifecyclePermission||!o.permission(form.dataset.lifecyclePermission);form.inert=button.disabled;form.append(button);form.onsubmit=event=>{event.preventDefault();const revision=version,current=()=>o.current()&&revision===version;void o.act(async()=>{if(current()&&form.dataset.lifecyclePermission&&o.permission(form.dataset.lifecyclePermission))await work(current);});};}
  function form(parent:HTMLElement,permission:string){const result=element('form');result.className='lifecycle-form';result.dataset.lifecyclePermission=permission;parent.append(result);result.addEventListener('input',()=>{version++;edited=true;o.changed();});result.addEventListener('change',()=>{version++;edited=true;o.changed();});return result;}
  function fields(parent:HTMLElement){const result=element('div');result.className='schedule-fields';parent.append(result);return result;}

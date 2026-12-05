@@ -53,6 +53,70 @@ public sealed class BrokerDropCopyTradeCaptureAdapter : IExchangeTradeCaptureCon
             "connector_authentication", "connector_entitlement", "connector_rate_limit",
             "connector_unavailable", "connector_limit", "connector_proxy_not_permitted", ct);
 
+        var (executions, nextCursor, complete) = ParseDropCopyDocument(bytes, sha256, Descriptor.ProviderCode, query.MaximumRecords, query);
+
+        var completed = ConnectorValidation.UtcNowMicros();
+        var doc = new ConnectorEvidenceDocument(queryUri.AbsoluteUri, receivedAt, sha256, "application/json",
+            settings.AllowSyntheticLoopback ? "synthetic_loopback_http" : "http_response", bytes.Length);
+        var inputSha = ConnectorValidation.CanonicalJsonSha256(new
+        {
+            query.RequestId, query.ExchangeCode, query.AccountCode,
+            fromUtc = ConnectorValidation.FormatUtc(query.FromUtc),
+            throughUtc = ConnectorValidation.FormatUtc(query.ThroughUtc),
+            query.Cursor, query.MaximumRecords
+        });
+        var outputSha = ConnectorValidation.CanonicalJsonSha256(executions.Select(e => e.EconomicPayloadSha256));
+        var receipt = new ConnectorBatchReceipt(
+            ConnectorBatchReceipt.IntakeSchema, Descriptor.ConnectorId, Descriptor.ProviderCode,
+            Descriptor.ProvenanceKind, query.RequestId, started, completed, inputSha, outputSha, [doc], tradingEnabled: false);
+
+        return new(receipt, executions, nextCursor, complete);
+    }
+
+    public static TradeCaptureBatch ParseRetainedDocument(
+        Guid requestId,
+        string providerCode,
+        string fileName,
+        string rawPayload,
+        string? connectorId = null,
+        int maximumRecords = 500)
+    {
+        if (requestId == Guid.Empty)
+            throw new MarketDataException("exchange_intake_input", "Supply a non-empty requestId.");
+        if (!ConnectorValidation.IsCode(providerCode))
+            throw new MarketDataException("exchange_intake_input", "Supply a valid broker/FCM providerCode.");
+        var resolvedConnectorId = connectorId ?? $"broker_drop_copy_{providerCode.ToLowerInvariant()}";
+        if (!ConnectorValidation.IsCode(resolvedConnectorId))
+            throw new MarketDataException("exchange_intake_input", "Supply a valid connectorId code.");
+        var started = ConnectorValidation.UtcNowMicros();
+        var (safeFile, sourceUri, bytes, sha256) = ConnectorHttpGuard.ValidateRetainedDocument(fileName, rawPayload);
+        var receivedAt = ConnectorValidation.UtcNowMicros();
+        var (executions, nextCursor, complete) = ParseDropCopyDocument(bytes, sha256, providerCode, maximumRecords, scopeQuery: null);
+        if (!complete || nextCursor is not null)
+            throw new MarketDataException("connector_response", "Retained broker drop-copy file must be complete (complete=true without nextCursor); partial paginated batches are refused.");
+        if (executions.IsEmpty)
+            throw new MarketDataException("connector_response", "Broker drop-copy file must contain at least one execution.");
+        _ = TradeCaptureReconciler.Classify(executions, []);
+        var completed = ConnectorValidation.UtcNowMicros();
+        var doc = new ConnectorEvidenceDocument(sourceUri, receivedAt, sha256, "application/json", "operator_retained_file", bytes.Length);
+        var inputSha = ConnectorValidation.CanonicalJsonSha256(new
+        {
+            requestId, providerCode, connectorId = resolvedConnectorId, fileName = safeFile, documentSha256 = sha256, maximumRecords
+        });
+        var outputSha = ConnectorValidation.CanonicalJsonSha256(executions.Select(e => e.EconomicPayloadSha256));
+        var receipt = new ConnectorBatchReceipt(
+            ConnectorBatchReceipt.IntakeSchema, resolvedConnectorId, providerCode,
+            ConnectorProvenanceKind.OperatorRetainedFile, requestId, started, completed, inputSha, outputSha, [doc], tradingEnabled: false);
+        return new(receipt, executions, nextCursor, complete);
+    }
+
+    private static (ImmutableArray<CapturedTradeExecution> Executions, string? NextCursor, bool Complete) ParseDropCopyDocument(
+        byte[] bytes,
+        string sha256,
+        string providerCode,
+        int maximumRecords,
+        TradeCaptureQuery? scopeQuery)
+    {
         using var json = ConnectorHttpGuard.ParseStrictJson(bytes, "connector_response");
         var root = json.RootElement;
         if (root.ValueKind != JsonValueKind.Object)
@@ -69,7 +133,7 @@ public sealed class BrokerDropCopyTradeCaptureAdapter : IExchangeTradeCaptureCon
         var executions = ImmutableArray.CreateBuilder<CapturedTradeExecution>();
         foreach (var item in arr.EnumerateArray())
         {
-            if (executions.Count >= query.MaximumRecords)
+            if (executions.Count >= maximumRecords)
                 throw new MarketDataException("connector_limit", "Broker drop-copy payload exceeded requested record bound.");
             if (item.ValueKind != JsonValueKind.Object)
                 throw new MarketDataException("connector_response", "Execution entry must be a JSON object.");
@@ -91,7 +155,7 @@ public sealed class BrokerDropCopyTradeCaptureAdapter : IExchangeTradeCaptureCon
                 ? ParseEnum<ExecutionPositionEffect>(ps) : null;
 
             var exec = new CapturedTradeExecution(
-                Descriptor.ProviderCode,
+                providerCode,
                 ConnectorHttpGuard.RequiredString(item, "exchangeCode", "connector_response"),
                 ConnectorHttpGuard.RequiredString(item, "clearingHouseCode", "connector_response"),
                 execId, rev, supersedes, tradeDate, executedAtUtc, kind,
@@ -111,34 +175,19 @@ public sealed class BrokerDropCopyTradeCaptureAdapter : IExchangeTradeCaptureCon
                 ConnectorHttpGuard.OptionalString(item, "executingBrokerCode", "connector_response"),
                 ConnectorHttpGuard.OptionalString(item, "counterpartyCode", "connector_response"),
                 status, sha256);
-            if (exec.ExchangeCode != query.ExchangeCode || exec.AccountCode != query.AccountCode ||
-                exec.ExecutedAtUtc < query.FromUtc || exec.ExecutedAtUtc > query.ThroughUtc)
+            if (scopeQuery is not null && (exec.ExchangeCode != scopeQuery.ExchangeCode || exec.AccountCode != scopeQuery.AccountCode ||
+                exec.ExecutedAtUtc < scopeQuery.FromUtc || exec.ExecutedAtUtc > scopeQuery.ThroughUtc))
                 throw new MarketDataException("connector_response", "Broker drop-copy execution lies outside the requested exchange, account or UTC window.");
             executions.Add(exec);
         }
 
-        var completed = ConnectorValidation.UtcNowMicros();
-        var doc = new ConnectorEvidenceDocument(queryUri.AbsoluteUri, receivedAt, sha256, "application/json",
-            settings.AllowSyntheticLoopback ? "synthetic_loopback_http" : "http_response", bytes.Length);
-        var inputSha = ConnectorValidation.CanonicalJsonSha256(new
-        {
-            query.RequestId, query.ExchangeCode, query.AccountCode,
-            fromUtc = ConnectorValidation.FormatUtc(query.FromUtc),
-            throughUtc = ConnectorValidation.FormatUtc(query.ThroughUtc),
-            query.Cursor, query.MaximumRecords
-        });
-        var outputSha = ConnectorValidation.CanonicalJsonSha256(executions.Select(e => e.EconomicPayloadSha256));
-        var receipt = new ConnectorBatchReceipt(
-            ConnectorBatchReceipt.IntakeSchema, Descriptor.ConnectorId, Descriptor.ProviderCode,
-            Descriptor.ProvenanceKind, query.RequestId, started, completed, inputSha, outputSha, [doc], tradingEnabled: false);
-
-        return new(receipt, executions.ToImmutable(), nextCursor, complete);
+        return (executions.ToImmutable(), nextCursor, complete);
     }
 
     private static TEnum ParseEnum<TEnum>(string text) where TEnum : struct, Enum =>
-        Enum.TryParse<TEnum>(text, ignoreCase: false, out var parsed) && Enum.IsDefined(parsed)
+        text.Length > 0 && char.IsAsciiLetter(text[0]) && Enum.TryParse<TEnum>(text, ignoreCase: false, out var parsed) && Enum.IsDefined(parsed)
             ? parsed
-            : throw new MarketDataException("connector_response", $"Unsupported value '{text}' for {typeof(TEnum).Name}.");
+            : throw new MarketDataException("connector_response", $"Unsupported value for {typeof(TEnum).Name}.");
 }
 
 public sealed class SyntheticBrokerDropCopyProxyHandler : HttpMessageHandler
@@ -149,6 +198,17 @@ public sealed class SyntheticBrokerDropCopyProxyHandler : HttpMessageHandler
         if (request.Headers.Authorization is null)
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Unauthorized));
 
+        var defaultDate = new DateOnly(2040, 11, 15);
+        var q = SyntheticProxyQueryHelper.ParseQuery(request.RequestUri);
+        var tradeDate = SyntheticProxyQueryHelper.ResolveFromDate(q, defaultDate);
+        if (!SyntheticProxyQueryHelper.TryNextMonth(tradeDate, out var maturity))
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.BadRequest));
+
+        var dateIso = tradeDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        var mmy = maturity.ToString("yyyyMM", CultureInfo.InvariantCulture);
+        var matPeriod = maturity.ToString("yyyy-MM", CultureInfo.InvariantCulture);
+        var idPrefix = tradeDate == defaultDate ? "BRK-SYNTH-" : $"BRK-SYNTH-{tradeDate:yyyyMMdd}-";
+
         var payload = JsonSerializer.Serialize(new
         {
             complete = true,
@@ -156,16 +216,16 @@ public sealed class SyntheticBrokerDropCopyProxyHandler : HttpMessageHandler
             {
                 new
                 {
-                    executionId = "BRK-SYNTH-9001",
+                    executionId = $"{idPrefix}9001",
                     revisionNumber = 1,
-                    tradeDate = "2040-11-15",
-                    executedAtUtc = "2040-11-15T16:00:00Z",
+                    tradeDate = dateIso,
+                    executedAtUtc = $"{dateIso}T16:00:00Z",
                     exchangeCode = "SYNTH_EEX",
                     clearingHouseCode = "SYNTH_ECC",
                     instrumentKind = "Future",
                     productCode = "SYN_DE_BASE",
-                    contractCode = "SYN_DE_BASE_204012",
-                    maturityPeriod = "2040-12",
+                    contractCode = $"SYN_DE_BASE_{mmy}",
+                    maturityPeriod = matPeriod,
                     side = "Buy",
                     quantityLots = "2",
                     executionPrice = "74.50",

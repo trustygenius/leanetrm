@@ -4,7 +4,8 @@ import {friendly,displayExactInstant} from './market-view.js';
 // be user-defined symbols or dictionary identities and must remain exact.
 const fields=new Set(`body parameters request status result terms scope context receipt assumptions exclusions
  amount quantity numerator denominator value presentValue effectivePrice price priceUnit unit currency multiplier
- paymentDate paymentAt publishedAt fixingAt expectedReleaseAt valueAt month from to start end coverageFrom coverageTo effectiveAt knownAt knownFrom effectiveOn
+ paymentDate paymentAt publishedAt fixingAt expectedReleaseAt valueAt month from to start end coverageFrom coverageTo effectiveAt knownAt knownFrom knownTo effectiveOn
+ observedAt observedAtUtc asOfUtc valuationAt valuationAtUtc knowledgeCutoffUtc startedAt startedAtUtc completedAt completedAtUtc finishedAt createdAt updatedAt bookedAt settledAt expiresAt paidAt reportedAt respondedAt agreedAt effectiveFrom effectiveTo fromAt untilAt expectedPublicationAt lastTradingAt expiryAt grantedAt revokedAt closedAt cancelledAt queuedAt
  kind state quantityState fixingState economicClass coverage sideRole measure role ordinal coefficient
  source sources sourceId sourceContextId reference references revision revisionId catalogId definitionRevisionId
  referenceCatalogId referenceRevisionId snapshotId tradeId tradeReference bindingId instrumentId instrumentReference
@@ -38,7 +39,12 @@ const classifications:Readonly<Record<string,readonly string[]>>={
 const dictionaries=new Set(['parameters','attributes','variables']);
 // These fields identify instants in retained receipts. Generic range endpoints
 // and payment/value dates require their consuming contract's timing convention.
-const instantFields=new Set('knownAt knownFrom knownTo asOf recordedAt effectiveAt fixingAt publishedAt expectedReleaseAt submittedAt executedAt receivedAt generatedAt rollAt expiry'.split(' '));
+const instantFields=new Set(`knownAt knownFrom knownTo asOf asOfUtc recordedAt effectiveAt fixingAt publishedAt expectedReleaseAt
+ submittedAt executedAt receivedAt generatedAt rollAt expiry observedAt observedAtUtc valuationAt valuationAtUtc knowledgeCutoffUtc
+ startedAt startedAtUtc completedAt completedAtUtc finishedAt createdAt updatedAt bookedAt settledAt expiresAt paidAt
+ reportedAt respondedAt agreedAt effectiveFrom effectiveTo fromAt untilAt coverageFrom coverageTo expectedPublicationAt
+ lastTradingAt expiryAt grantedAt revokedAt closedAt cancelledAt queuedAt
+ effective_at known_at known_from known_to observed_at recorded_at executed_at submitted_at published_at paid_at from_at until_at coverage_from coverage_to`.split(/\s+/));
 
 /** A readable retained receipt follows profile changes without changing its source. */
 export function evidenceView(value:unknown,zone:()=>string){

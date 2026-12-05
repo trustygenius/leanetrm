@@ -5,6 +5,7 @@ using System.Text.Json.Serialization;
 using Npgsql;
 using OpenEtrm.MarketData;
 using OpenEtrm.MarketData.Gas;
+using OpenEtrm.MarketData.Options;
 using OpenEtrm.MarketData.Trading;
 
 namespace OpenEtrm.Api;
@@ -57,40 +58,54 @@ internal sealed class CurveMarkStore(Guid catalog)
         DateOnly.TryParseExact(text+"-01","yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out var date)?date:throw Invalid();
     private static MarketDataException Invalid()=>new("curve_mark_input","Select exact curves and delivery months in yyyy-MM format.");
 
-    // Batch months with the same required curve set. A swing point needs its monthly volatility alone.
-    internal async Task<RetainedGasInstrument> Bind(NpgsqlConnection connection,RetainedGasInstrument instrument,
-        MarketSnapshot snapshot,PhysicalCashState? state,CancellationToken ct)
+    // Batch months with the same required curve set via the shared PortfolioVolatilityMarket (direct marks + certified ATM bindings).
+    internal async Task<(RetainedGasInstrument Instrument, ImmutableArray<RetainedCurveVolSurfaceBinding> CurveVolBindings,
+        ImmutableArray<RetainedVolSurfaceBinding> VolSurfaceBindings, ImmutableDictionary<Guid, BoundVolSurface> BoundVolSurfaces)> BindResolved(
+        NpgsqlConnection connection, PreviewData data, InputFrame frame, DateOnly businessDate, RetainedGasInstrument instrument,
+        MarketSnapshot snapshot, PhysicalCashState? state, FuturesOptionValuationPolicy? optionPolicy,
+        ImmutableDictionary<(Guid DefinitionRevisionId, VolSurfaceProductRef Product), WorkerBoundVolSurface>? workerVolSurfaces,
+        ImmutableDictionary<(Guid DefinitionRevisionId, string CurveCode), WorkerCurveVolBinding>? workerCurveVolBindings,
+        CancellationToken ct)
     {
-        if(instrument.Rights.IsEmpty && !instrument.HasSwing)return instrument;
-        if(state is null)throw new MarketDataException("gas_composition_input","Exercise valuation requires held quantities.");
-        var scope=instrument.RequiredMarkSets(snapshot,state);
-        var volatilities=new HashSet<CurveVolatilityMark>();
-        var correlations=new HashSet<CurveCorrelationMark>();
-        var groups=scope.Select(set=>new {set.Month,set.Curves[0].Revision,Curves=set.Curves.Select(c=>c.Code).ToArray()});
-        foreach(var batch in groups.GroupBy(g=>(g.Revision,Curves:string.Join('/',g.Curves))))
+        if (instrument.Rights.IsEmpty && !instrument.HasSwing)
+            return (instrument, [], [], ImmutableDictionary<Guid, BoundVolSurface>.Empty);
+        if (state is null) throw new MarketDataException("gas_composition_input", "Exercise valuation requires held quantities.");
+        var scope = instrument.RequiredMarkSets(snapshot, state);
+        var requests = ImmutableArray.CreateBuilder<(string Curve, DateOnly Month)>();
+        var needsCorrelation = false;
+        foreach (var set in scope)
         {
-            var revision=batch.Key.Revision;
-            if(revision.CatalogId!=catalog)throw Invalid();
-            foreach(var months in batch.Select(g=>g.Month).Distinct().Chunk(240))
+            if (set.Curves.Length > 1) needsCorrelation = true;
+            foreach (var curve in set.Curves)
             {
-                var curves=batch.First().Curves;
-                var result=await Read(connection,revision.RevisionId,curves,months,ct);
-                var volatilityRows=result.GetProperty("volatilities");
-                var correlationRows=result.GetProperty("correlations");
-                foreach(var row in volatilityRows.EnumerateArray())
-                    volatilities.Add(new(new(revision,row.Text("curve")),Month(row.Text("month")),
-                        new(row.Id("markId"),row.Text("volatility"),VolatilityInput.Annualized)));
-                foreach(var row in correlationRows.EnumerateArray())
-                    correlations.Add(new(new(revision,row.Text("firstCurve")),new(revision,row.Text("secondCurve")),
-                        Month(row.Text("month")),row.Text("correlation"),row.Id("markId")));
+                if (curve.Revision != data.DefinitionRevision) throw Invalid();
+                requests.Add((curve.Code, set.Month));
             }
         }
-        if(volatilities.Count==0&&correlations.Count==0)return instrument;
-        var marks=new ExerciseMarks([..volatilities],[..correlations],ExerciseMarks.HeldLogReturn);
-        if(instrument.QuantityRight is {} swing)
-            return new(instrument.Id,instrument.Members,instrument.Assignments,swing,instrument.SwingPricingBindings.Single(),
-                instrument.PriceLookups,instrument.Rights,marks,instrument.PhysicalSources);
-        return new(instrument.Id,instrument.Members,instrument.Assignments,instrument.PriceLookups,rights:instrument.Rights,
-            marks:marks,physicalSources:instrument.PhysicalSources);
+        var resolved = await PortfolioVolatilityMarket.Resolve(
+            connection, catalog, data, frame, snapshot, businessDate,
+            requests.ToImmutable(), needsCorrelation, optionPolicy,
+            workerVolSurfaces, workerCurveVolBindings, ct);
+        var revision = data.DefinitionRevision;
+        var volatilities = resolved.Volatilities
+            .Select(kv => new CurveVolatilityMark(new(revision, kv.Key.Curve), kv.Key.Month, kv.Value))
+            .ToImmutableArray();
+        var correlations = resolved.Correlations
+            .Select(kv => new CurveCorrelationMark(new(revision, kv.Key.FirstCurve), new(revision, kv.Key.SecondCurve),
+                kv.Key.Month, kv.Value.Correlation, kv.Value.MarkId))
+            .ToImmutableArray();
+        if (volatilities.IsEmpty && correlations.IsEmpty)
+            return (instrument, resolved.CurveVolBindings, resolved.VolSurfaceBindings, resolved.BoundVolSurfaces);
+        var marks = new ExerciseMarks(volatilities, correlations, ExerciseMarks.HeldLogReturn);
+        var bound = instrument.QuantityRight is { } swing
+            ? new RetainedGasInstrument(instrument.Id, instrument.Members, instrument.Assignments, swing,
+                instrument.SwingPricingBindings.Single(), instrument.PriceLookups, instrument.Rights, marks, instrument.PhysicalSources)
+            : new RetainedGasInstrument(instrument.Id, instrument.Members, instrument.Assignments,
+                instrument.PriceLookups, rights: instrument.Rights, marks: marks, physicalSources: instrument.PhysicalSources);
+        return (bound, resolved.CurveVolBindings, resolved.VolSurfaceBindings, resolved.BoundVolSurfaces);
     }
+
+    internal async Task<RetainedGasInstrument> Bind(NpgsqlConnection connection, PreviewData data, InputFrame frame,
+        DateOnly businessDate, RetainedGasInstrument instrument, MarketSnapshot snapshot, PhysicalCashState? state, CancellationToken ct) =>
+        (await BindResolved(connection, data, frame, businessDate, instrument, snapshot, state, null, null, null, ct)).Instrument;
 }

@@ -202,3 +202,67 @@ test('dynamics-named Delta and Gamma labels distinguish sticky moneyness from st
  assert.throws(()=>reportPresentation(run([{...stickyMoneyness,volatilityDynamics:'sticky_delta_v1'}]),'delta'),/Unsupported option volatility dynamics/);
  assert.throws(()=>reportPresentation(run([{...stickyMoneyness,deltaMeasure:'sticky_strike_delta'}]),'delta'),/Greek measures do not match/);
 });
+
+test('per-slice parallel vegas form a term-structure vega ladder while model-parameter b and c stay in separate native-unit panels',()=>{
+ const vegaVal=(v)=>({base:'1000',up:'1050',down:'950',upPnl:'50',downPnl:'-50',vega:v,display:{base:'1000',up:'1050',down:'950',upPnl:'50',downPnl:'-50',vega:v},currency:'USD',currencyReference:{revision:'r1',code:'usd'},vegaUnit:'USD / vol pt'});
+ const paramVal=(s,unit)=>({base:'1000',up:'1020',down:'980',upPnl:'20',downPnl:'-20',sensitivity:s,display:{base:'1000',up:'1020',down:'980',upPnl:'20',downPnl:'-20',sensitivity:s},currency:'USD',currencyReference:{revision:'r1',code:'usd'},sensitivityUnit:unit});
+ const baseTarget={definitionRevisionId:'d1',product:{referenceCatalogId:'c1',referenceRevisionId:'r1',code:'on'}};
+ const mk=(id,extra,values)=>({id,label:'Synthetic Gas Option (on)',target:baseTarget,surfaceRevisionId:'s1',productCode:'on',productName:'Synthetic Gas Option',
+  totals:[{bookId:'A',book:'Options book',measure:'futures_option_pv',measureLabel:'Futures option PV',values}],positions:[],...extra});
+ const s1=mk('vol:on:s1:abs',{basis:'absolute',measure:'vega',measureLabel:'Vega',bump:'0.01',bumpConvention:'absolute_annualized_volatility_symmetric_v1',
+  slice:{expiryAt:'2026-11-24T19:30:00Z',underlyingCode:'ng_z26',label:'ng_z26 · 2026-11-24'}},vegaVal('30'));
+ const s2=mk('vol:on:s2:abs',{basis:'absolute',measure:'vega',measureLabel:'Vega',bump:'0.01',bumpConvention:'absolute_annualized_volatility_symmetric_v1',
+  slice:{expiryAt:'2026-12-24T19:30:00Z',underlyingCode:'ng_f27',label:'ng_f27 · 2026-12-24'}},vegaVal('20'));
+ const slopeB=mk('vol:on:param:b',{basis:'model_parameter',measure:'vegaSlope',measureLabel:'Slope vega (b)',modelParameter:'b',modelParameterLabel:'Slope (b)',
+  bump:'0.05',bumpConvention:'model_parameter_volatility_symmetric_v1',slice:null},paramVal('-12.5','USD / 0.01 slope'));
+ const curvC=mk('vol:on:param:c',{basis:'model_parameter',measure:'vegaCurvature',measureLabel:'Curvature vega (c)',modelParameter:'c',modelParameterLabel:'Curvature (c)',
+  bump:'0.05',bumpConvention:'model_parameter_volatility_symmetric_v1',slice:null},paramVal('4.25','USD / 0.01 curvature'));
+
+ const presented=reportPresentation(run([report([],{volatilityFactors:[s1,s2,slopeB,curvC]})]),'delta');
+ assert.equal(presented.volatilityCharts.length,3,'per-slice parallel vegas share one vega ladder while b and c each keep their own native-unit panel');
+ assert.equal(presented.volatilityCharts[0].spec.unit,'USD / vol pt');
+ assert.deepEqual(presented.volatilityCharts[0].spec.series[0].points.map(p=>p.y),['30','20']);
+ assert.match(presented.volatilityCharts[0].spec.series[0].points[0].label,/ng_z26 · 2026-11-24/);
+ assert.equal(presented.volatilityCharts[1].spec.unit,'USD / 0.01 slope');
+ assert.equal(presented.volatilityCharts[1].spec.series[0].points[0].y,'-12.5');
+ assert.equal(presented.volatilityCharts[2].spec.unit,'USD / 0.01 curvature');
+ assert.equal(presented.volatilityCharts[2].spec.series[0].points[0].y,'4.25');
+
+ // F10a: volWindow slices volatilityCharts to the active page window while retaining all volatilityFactors.
+ const paged=reportPresentation(run([report([],{volatilityFactors:[s1,s2,slopeB,curvC]})]),'delta',undefined,'sensitivity',{offset:1,limit:2});
+ assert.equal(paged.volatilityFactors.length,4);
+ assert.equal(paged.volatilityCharts.length,2,'page window [s2, slopeB] yields two chart panels');
+ assert.deepEqual(paged.volatilityCharts[0].spec.series[0].points.map(p=>p.x),['vol:on:s2:abs']);
+ assert.deepEqual(paged.volatilityCharts[1].spec.series[0].points.map(p=>p.x),['vol:on:param:b']);
+});
+
+test('curve volatility whole-curve and monthly-bucket vegas render readable labels and valuationReason maps all ATM surface unavailability codes',async()=>{
+ const {volFactorScopeLabel}=await import('../dist/risk-report.js');
+ const {valuationReason}=await import('../dist/valuation-status.js');
+ const vegaVal=(v)=>({base:'500',up:'512',down:'488',upPnl:'12',downPnl:'-12',vega:v,display:{base:'500',up:'512',down:'488',upPnl:'12',downPnl:'-12',vega:v},currency:'USD',currencyReference:{revision:'r1',code:'usd'},vegaUnit:'USD / vol pt'});
+ const mkCurve=(id,bucketMonth,bucketLabel,v)=>({
+  id,kind:'curve_vol',label:'Local Power (local_power) — curve volatility',
+  target:{definitionRevisionId:'d1',kind:'curve_vol',curve:'local_power',...(bucketMonth?{bucketMonth}:{})},
+  surfaceRevisionId:'cv1',curveCode:'local_power',curveName:'Local Power',
+  bucketMonth:bucketMonth??null,bucketLabel:bucketLabel??null,
+  basis:'absolute',measure:'vega',measureLabel:'Vega',bump:'0.01',bumpConvention:'vol_surface_parallel_absolute_v1',
+  totals:[{bookId:'A',book:'Power book',measure:'pv',measureLabel:'Present value',values:vegaVal(v)}],positions:[],
+ });
+ const whole=mkCurve('cv:pwr:all',null,null,'25');
+ const feb=mkCurve('cv:pwr:2026-02','2026-02','Feb 2026','15');
+ const mar=mkCurve('cv:pwr:2026-03','2026-03','Mar 2026','10');
+ assert.equal(volFactorScopeLabel(whole),'Whole curve');
+ assert.equal(volFactorScopeLabel(feb),'Feb 2026');
+ const presented=reportPresentation(run([report([],{volatilityFactors:[whole,feb,mar]})]),'delta');
+ assert.equal(presented.volatilityCharts.length,1);
+ assert.deepEqual(presented.volatilityCharts[0].spec.series[0].points.map(p=>p.label),[
+  'Local Power (local_power) — curve volatility · ±0.01 (±1.00 vol pts)',
+  'Feb 2026 · Local Power · ±0.01 (±1.00 vol pts)',
+  'Mar 2026 · Local Power · ±0.01 (±1.00 vol pts)',
+ ]);
+ for(const reason of ['vol_surface_binding_missing','vol_surface_missing','vol_surface_slice_missing','vol_surface_slice_ambiguous','vol_surface_atm_unfitted','vol_surface_atm_nonpositive','vol_surface_stale']){
+  const text=valuationReason(reason,'heat_rate_call');
+  assert.ok(text.length>10&&!text.includes('_'),`plain human text for ${reason}: ${text}`);
+  assert.ok(valuationReason(reason,'physical_gas').length>10);
+ }
+});

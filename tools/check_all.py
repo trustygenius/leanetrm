@@ -20,6 +20,8 @@ CHECK_PROJECTS = (
     ('tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj', ('--vol-surface-valuation',)),
     ('tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj', ('--vol-surface-shocks',)),
     ('tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj', ('--vol-surface-sticky-moneyness',)),
+    ('tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj', ('--vol-surface-model-slice-vegas',)),
+    ('tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj', ('--curve-vol-term-structures',)),
     ('tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj', ('--calendar-policy',)),
     ('tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj', ('--payment-date-policy',)),
     ('tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj', ('--schedule-pivot',)),
@@ -37,6 +39,7 @@ CHECK_PROJECTS = (
     ('tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj', ('--gas-ticket',)),
     ('tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj', ('--gas-payment-split',)),
     ('tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj', ('--crude-indexed-commands',)),
+    ("tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj", ("--crude-parcels",)),
     ('tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj', ('--lng-certified-commands',)),
     ('tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj', ('--curve-mark-editor',)),
     ('tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj', ('--historical-risk',)),
@@ -52,6 +55,9 @@ CHECK_PROJECTS = (
     ('tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj', ('--margin-proxies',)),
     ('tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj', ('--vol-surface-close-sweeps',)),
     ('tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj', ('--vol-surface-sticky-moneyness',)),
+    ('tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj', ('--vol-surface-model-slice-vegas',)),
+    ('tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj', ('--curve-vol-term-structures',)),
+    ('tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj', ('--programmatic-api',)),
 )
 
 
@@ -117,6 +123,8 @@ def run_checks(pg_bin, dotnet, browser, *, group='all', run=subprocess.run):
     worker_project='src/OpenEtrm.Worker/OpenEtrm.Worker.csproj'
     check('locked worker restore',[str(dotnet),'restore',worker_project,'--locked-mode'], suite='managed')
     check('independent worker build',[str(dotnet),'build',worker_project,'--no-restore'], suite='managed')
+    check('running lifecycle schedulers and explicit demo policies',
+          [sys.executable,'tools/run_preview.py','--pg-bin',str(pg_bin),'--dotnet',str(dotnet),'--no-build','--scheduler-check'],suite='lifecycle')
     check('isolated database login boundaries',[sys.executable,'tools/check_database_login_boundaries.py',
           '--pg-bin',str(pg_bin),'--dotnet',str(dotnet),'--no-build'], suite='database')
     check('managed automation contracts',[str(dotnet),'run','--no-restore','--project','tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj','--','--automation'], suite='managed')
@@ -146,6 +154,43 @@ def run_checks(pg_bin, dotnet, browser, *, group='all', run=subprocess.run):
     check('native volatility surface shocks and relative defaults',[sys.executable,'tools/check_vol_surface_shocks.py','--pg-bin',str(pg_bin)], suite='database')
     check('native volatility surface close sweeps',[sys.executable,'tools/check_vol_surface_close_sweeps.py','--pg-bin',str(pg_bin)], suite='database')
     check('native volatility surface sticky moneyness',[sys.executable,'tools/check_vol_surface_sticky_moneyness.py','--pg-bin',str(pg_bin)], suite='database')
+    check('native volatility surface model-parameter and per-slice vegas',[sys.executable,'tools/check_vol_surface_model_slice_vegas.py','--pg-bin',str(pg_bin)], suite='database')
+    check(
+        "native curve volatility term structures and ATM bindings (0486)",
+        [
+            sys.executable,
+            "tools/check_curve_vol_term_structures.py",
+            "--pg-bin",
+            str(pg_bin),
+        ],
+        suite="database",
+    )
+    check('single-pass permission dispatch (0475)',[sys.executable,'tools/check_permission_dispatch.py','--pg-bin',str(pg_bin)], suite='database')
+    check(
+        "scoped observation-window reads (0481)",
+        [
+            sys.executable,
+            "tools/check_observation_window_reads.py",
+            "--pg-bin",
+            str(pg_bin),
+        ],
+        suite="database",
+    )
+    check('bounded close visibility and headers (0482)',[sys.executable,'tools/check_close_visibility_scale.py','--pg-bin',str(pg_bin)], suite='database')
+    check(
+        "programmatic API v1 (0483)",
+        [
+            sys.executable,
+            "tools/check_programmatic_api.py",
+            "--pg-bin",
+            str(pg_bin),
+            "--dotnet",
+            str(dotnet),
+            "--no-build",
+        ],
+        suite="database",
+    )
+    check('workspace trade ceiling upgrade (0486)',[sys.executable,'tools/check_workspace_trade_ceiling.py','--pg-bin',str(pg_bin)], suite='database')
     check('owned reference metadata database',[sys.executable,'tools/check_reference_editing.py','--pg-bin',str(pg_bin)], suite='database')
     check('price index display authorization',[sys.executable,'tools/check_index_display.py','--pg-bin',str(pg_bin)], suite='database')
     check('populated price index display upgrade',[sys.executable,'tools/check_index_display_upgrade.py','--pg-bin',str(pg_bin)], suite='database')
@@ -173,6 +218,8 @@ def run_checks(pg_bin, dotnet, browser, *, group='all', run=subprocess.run):
         ('check_lifecycle_scheduling','lifecycle scheduler source admission and replay'),
         ('check_lifecycle_scheduled_bookings','scheduled native bookings retain exact lifecycle policies'),
         ('check_close_sweeps','close-triggered lifecycle sweeps across closes, replacements, limits and physical delivery'),
+        ('check_lifecycle_dispatch','fair lifecycle polling, expiry and scoped waiting reasons'),
+        ('check_end_of_day','end-of-day calendar, enrollment and authority status'),
         ('check_gas_source_ancestors','applied gas corrections, pending financial writes and captured source ancestry'),
         ('check_gas_physical_known','captured physical gas delivery dependencies'),
         ('check_gas_cashout_projection','cashout profiles, native valuation and retained economic workers'),
@@ -284,6 +331,21 @@ def run_checks(pg_bin, dotnet, browser, *, group='all', run=subprocess.run):
     check('shared gas and crude delivery workbench in the application',
         [sys.executable,'tools/check_delivery_workbench_http.py','--pg-bin',str(pg_bin),'--dotnet',str(dotnet),
          '--browser',str(browser),'--no-build'],suite='physical')
+    check(
+        "physical crude parcels, API MPMS 11.1 measurement and allocations in the application",
+        [
+            sys.executable,
+            "tools/check_crude_parcels.py",
+            "--pg-bin",
+            str(pg_bin),
+            "--dotnet",
+            str(dotnet),
+            "--browser",
+            str(browser),
+            "--no-build",
+        ],
+        suite="physical",
+    )
     for kind in ('physical','cash'):
         check('native '+kind+' option models in the application',[sys.executable,'tools/check_lifecycle_valuation_browser.py',
             '--pg-bin',str(pg_bin),'--dotnet',str(dotnet),'--browser',str(browser),'--kind',kind,'--no-build'],suite='lifecycle')
@@ -366,6 +428,7 @@ def run_checks(pg_bin, dotnet, browser, *, group='all', run=subprocess.run):
     preview_check('custom curve graphs and editor', [*preview, '--custom-curves-check', '--browser-check', '--browser', str(browser)], suite='reference')
     preview_check('contract observation curves', [*preview, '--contract-observation-curve-check', '--browser-check', '--browser', str(browser)], suite='reference')
     preview_check('publication ingestion and contract pricing authoring', [*preview, '--price-authoring-check', '--browser-check', '--browser', str(browser)], suite='reference')
+    preview_check('persisted exchange settlement intake, native observation promotion and clearing reconciliation', [*preview, '--exchange-intake-check', '--browser-check', '--browser', str(browser)], suite='portfolio')
     preview_check('market close calendar', [*preview, '--market-dates-check', '--browser-check', '--browser', str(browser)], suite='reference')
     preview_check('market calendar read scaling and authority', [*preview, '--market-dates-reads-check'], suite='reference')
     preview_check('live outputs and frozen dependencies', [*preview, '--curve-eligibility-check'], suite='reference')
@@ -379,7 +442,6 @@ def run_checks(pg_bin, dotnet, browser, *, group='all', run=subprocess.run):
     preview_check('isolated exchange futures, option reference storage, option booking and browser', [*preview, '--exchange-check', '--browser-check', '--browser', str(browser)], suite='exchange')
     preview_check('isolated hosted authentication and browser', [*preview, '--hosted-check', '--browser-check', '--browser', str(browser)])
     preview_check('isolated jobs and infrastructure browser', [*preview, '--jobs-check', '--historical-pool-check', '--browser-check', '--browser', str(browser)])
-    preview_check('running lifecycle schedulers and explicit demo policies', [*preview, '--scheduler-check'], suite='lifecycle')
     preview_check('additive reference demo and exact-version discounting',[*preview,'--reference-demo-check'], suite='reference')
     preview_check('regional closes and independent currency pricing seed',[*preview,'--regional-seed-check'],suite='reference')
     check('interactive regional and date seed startup',[sys.executable,'tools/run_preview.py','--pg-bin',str(pg_bin),

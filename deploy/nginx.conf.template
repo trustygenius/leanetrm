@@ -111,7 +111,7 @@ server {
         proxy_pass http://$openetrm_backend;
     }
     # Built workspace static assets and pop-out windows (web/build.mjs).
-    location ~ "^/(?:app\.(?:js|css)|curve-mark\.css|blotter\.html|blotter-window\.js|position\.html|position-window\.(?:js|css))\z" {
+    location ~ "^/(?:app\.(?:js|css)|end-of-day\.css|curve-mark\.css|blotter\.html|blotter-window\.js|position\.html|position-window\.(?:js|css))\z" {
         proxy_pass http://$openetrm_backend;
     }
     location ^~ /vendor/ {
@@ -158,6 +158,16 @@ server {
         client_max_body_size ${REVISION_BYTES};
         error_page 413 = @revision_too_large;
         proxy_pass http://$openetrm_backend;
+    }
+    location ~ ^/(?:examples/exchange/)?api/exchange-intake/import/(?:settlements|clearing-statements|executions)$ {
+        client_max_body_size 4m;
+        error_page 413 = @exchange_import_too_large;
+        proxy_pass http://$openetrm_backend;
+    }
+    location @exchange_import_too_large {
+        types { }
+        default_type "application/json; charset=utf-8";
+        return 413 '{"code":"request_too_large","message":"The request body exceeds its 4096 KiB limit."}';
     }
     location @request_too_large {
         types { }

@@ -1,13 +1,16 @@
 import type {Target,TargetContext} from './assistant-events.js';
 import type {PageReport,PageFocus} from './assistant-pages.js';
 
+// The unsaved ticket fields a plan may fill: a futures ticket's, a swap ticket's and a futures option ticket's.
+const fillFields=['ticket.lots','ticket.executionPrice','ticket.memo','swap.quantity','swap.fixedPrice','swap.memo','swap.structure','swap.fixedDirection','swap.priceMode',
+  'option.series','option.side','option.lots','option.premium','option.premiumPaymentDate','option.premiumStyle'] as const;
 export type PresentationStep=
   |{kind:'go';target:Target}|{kind:'say';page:string;text:string}|{kind:'pause';page:string}
   |{kind:'scroll_to';page:string;widget:'page'|'positions'|'details'|'charts'}
   |{kind:'select';page:string;focus:PageFocus}|{kind:'sort';page:string;column:string;direction:'asc'|'desc'}
   |{kind:'filter';page:string;field:string;value:string}
   |{kind:'open';page:string;pane:'details'|'charts'|'new_future'|'review';target:Target|null;proposalStep:number|null}
-  |{kind:'fill';page:string;field:'ticket.lots'|'ticket.executionPrice'|'ticket.memo'|'swap.quantity'|'swap.fixedPrice'|'swap.memo'|'swap.structure'|'swap.fixedDirection'|'swap.priceMode';value:string};
+  |{kind:'fill';page:string;field:typeof fillFields[number];value:string};
 export type Walkthrough={ordinal:number;agentLabel:string;plan:{pageReport:PageReport;context:TargetContext;steps:PresentationStep[]}};
 
 const object=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==='object'&&!Array.isArray(v);
@@ -32,7 +35,7 @@ export function readWalkthrough(value:unknown,readTarget:(v:unknown)=>Target):Wa
       case 'filter':if(!exact(s,['kind','page','field','value'])||!plain(s.field,64)||!plain(s.value))return fail();break;
       case 'open':if(!exact(s,['kind','page','pane','target','proposalStep'])||!['details','charts','new_future','review'].includes(s.pane as string)
         ||!(s.proposalStep===null||Number.isSafeInteger(s.proposalStep)&&(s.proposalStep as number)>0))return fail();if(s.target!==null)readTarget(s.target);break;
-      case 'fill':if(!exact(s,['kind','page','field','value'])||!['ticket.lots','ticket.executionPrice','ticket.memo','swap.quantity','swap.fixedPrice','swap.memo','swap.structure','swap.fixedDirection','swap.priceMode'].includes(s.field as string)||!plain(s.value))return fail();break;
+      case 'fill':if(!exact(s,['kind','page','field','value'])||!(fillFields as readonly string[]).includes(s.field as string)||!plain(s.value))return fail();break;
       default:return fail();
     }
   }

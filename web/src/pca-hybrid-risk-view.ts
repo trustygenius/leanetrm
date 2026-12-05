@@ -5,6 +5,7 @@ import type {MonteCarloView} from './monte-carlo-risk.js';
 import {calibrationMatrix} from './parametric-risk.js';
 import {renderChart} from './chart-view.js';
 import {amountText} from './amount-display.js';
+import {friendly} from './market-view.js';
 
 const shown=(value:string,kind:'money'|'factor'='money')=>{const n=node('span',amountText(value,kind));n.title=value;return n;};
 const same=(a:unknown,b:unknown)=>JSON.stringify(a)===JSON.stringify(b);
@@ -18,7 +19,7 @@ export function renderPcaHybrid(host:HTMLElement,v:MonteCarloView,partition:numb
  if(c)panel.append(node('p',`${a.policy.retainedComponents} curvature direction${a.policy.retainedComponents===1?'':'s'} · retained standardized market-variance share ${amountText(c.retainedVarianceShare,'factor')} · ${c.roundoffNegativeEigenvalues} roundoff-negative eigenvalues. Explained market variance does not establish portfolio risk coverage. All residual shocks remain in full PV and every factor remains in the linear term.`));
  if(!a.available)panel.append(node('p','The shared fitting attempt could not qualify the portfolio. Every valuation uses full PV for this run. '+a.unavailableReasons.map(r=>r.message).join(' ')),
   table(['Instrument / shared valuation','Applied method','Reason'],a.fallbackClassifications.map(c=>[
-   [...new Set(c.exposureIds.map(id=>v.exposures.find(e=>e.id===id)!.instrumentReference))].join(', '),'Full PV',c.reasons.map(x=>x.replaceAll('_',' ')).join('; ')])));
+   [...new Set(c.exposureIds.map(id=>v.exposures.find(e=>e.id===id)!.instrumentReference))].join(', '),'Full PV',c.reasons.map(x=>friendly(x)).join('; ')])));
  const q=a.comparison,p=v.result.partitions[partition],label=v.partitions.find(x=>x.measure===p.measure&&same(x.currencyReference,p.currency));
  if(q&&label){
   const comparison=q.partitions.find(x=>x.measure===p.measure&&same(x.currency,p.currency))!;
@@ -32,7 +33,7 @@ export function renderPcaHybrid(host:HTMLElement,v:MonteCarloView,partition:numb
   const classification=node('details');classification.open=true;classification.append(node('summary','Instrument qualification and fallback'),
    table(['Instrument / shared valuation','Applied method','Reason'],q.classifications.map(c=>[
     [...new Set(c.exposureIds.map(id=>v.exposures.find(e=>e.id===id)!.instrumentReference))].join(', '),
-    c.method==='full_pv'?'Full PV':'PCA delta-gamma',c.reasons.length?c.reasons.map(x=>x.replaceAll('_',' ')).join('; '):'Derivative, all-path loss and standalone VaR / ES checks passed'])),
+    c.method==='full_pv'?'Full PV':'PCA delta-gamma',c.reasons.length?c.reasons.map(x=>friendly(x)).join('; '):'Derivative, all-path loss and standalone VaR / ES checks passed'])),
    node('p','Standalone holding VaR / ES are calculated independently for each native binding; they are not portfolio allocations.'),
    table(['Trade / instrument','Full-PV VaR','Candidate VaR','Full-PV ES','Candidate ES','Currency'],holdingRows.map(e=>[
     holdingLabel(e.exposureId),shown(e.fullValueAtRisk),shown(e.candidateValueAtRisk),shown(e.fullExpectedShortfall),shown(e.candidateExpectedShortfall),label.currency])),

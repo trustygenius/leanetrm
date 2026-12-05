@@ -7,20 +7,22 @@ import {calibrationMatrix} from './parametric-risk.js';
 import {renderChart} from './chart-view.js';
 import {historyGridState,renderHistoryGrid} from './risk-history-grid.js';
 import {amountText} from './amount-display.js';
+import {friendly} from './market-view.js';
+import {auditDetails} from './display-labels.js';
 
 export const newMonteCarloView=()=>({partition:0,sample:0,validationSample:0,book:'',rows:0,columns:0,matrix:'correlation' as 'correlation'|'covariance',history:historyGridState()});
 const money=(value:string)=>{const cell=node('span',amountText(value,'money'));cell.title=value;return cell;};
 const key=(measure:string,currency:unknown)=>JSON.stringify([measure,currency]);
 /** All shocks, loss amounts, tail weights, diagnostics and matrix cells are backend results. */
-export function renderMonteCarlo(host:HTMLElement,v:MonteCarloView,state:ReturnType<typeof newMonteCarloView>,redraw:()=>void,plots:HTMLElement[]){
+export function renderMonteCarlo(host:HTMLElement,v:MonteCarloView,state:ReturnType<typeof newMonteCarloView>,redraw:()=>void,plots:HTMLElement[],zone='UTC'){
  const hybrid=v.request.policy.convention===hybridMode,approximate=hybrid&&v.hybrid?.appliedMethod==='pca_delta_gamma';
  const policy=v.result.policy,c=v.generation.calibration;
  host.append(node('p',`${hybrid?(v.hybrid?.fallbackApplied?'Hybrid Monte Carlo · consented full-PV fallback':'Hybrid Monte Carlo · approximate valuation'):'Full-PV Monte Carlo'} · additive joint Gaussian model · ${policy.confidence} confidence · ${policy.paths} paths · seed ${policy.seed} · ${policy.drift==='zero_drift_v1'?'zero drift':'sample-mean drift'} · one adjacent business-session move.`));
  const assumptions=node('details');assumptions.append(node('summary','Model and frozen inputs'),
   node('p',hybrid?'Joint factor draws use the fitted delta-gamma valuation model. Ordinary PV supplies fitting, the recorded validation sample and any explicitly consented complete fallback. Frozen inputs and native shock conventions remain captured.':'Every joint factor draw reprices the same current portfolio. Valuation time, holdings, fixings, rates and current option calibration are frozen. Gaussian additive changes can produce negative prices; a pricing-domain failure refuses the whole run without clipping or replacing paths.'),
   node('p','Equal-weight sample covariance uses complete aligned changes. Singular covariance is allowed without adding variance. Numerical generation and native quote rounding are approximate; actual submitted shocks are retained. Book and trade allocations use portfolio quantile/tail weights and are not marginal risk or Euler contributions.'));host.append(assumptions);
- host.append(node('p',`${c.samples} calibration changes · ${c.columns.length} factor${c.columns.length===1?'':'s'} · covariance rank ${c.rank}${c.conditioning?' · '+c.conditioning.replaceAll('_',' '):''}.`));
- if(!v.result.available){host.append(node('p','Monte Carlo risk unavailable: '+v.result.unavailableReasons.map(x=>x.replaceAll('_',' ')).join('; ')));grid();return;}
+ host.append(node('p',`${c.samples} calibration changes · ${c.columns.length} factor${c.columns.length===1?'':'s'} · covariance rank ${c.rank}${c.conditioning?' · '+friendly(c.conditioning):''}.`));
+ if(!v.result.available){host.append(node('p','Monte Carlo risk unavailable: '+v.result.unavailableReasons.map(x=>friendly(x)).join('; ')));grid();return;}
  if(state.partition>=v.result.partitions.length)state.partition=0;
  const p=v.result.partitions[state.partition],label=v.partitions.find(x=>key(x.measure,x.currencyReference)===key(p.measure,p.currency))!;
  const controls=node('div');controls.className='risk-result-controls';host.append(controls);
@@ -50,6 +52,6 @@ export function renderMonteCarlo(host:HTMLElement,v:MonteCarloView,state:ReturnT
  const mode=node('select');mode.setAttribute('aria-label','Monte Carlo factor matrix');mode.append(new Option('Correlation','correlation'),new Option('Covariance','covariance'));mode.value=state.matrix;mode.onchange=()=>{state.matrix=mode.value as typeof state.matrix;redraw();};matrix.append(mode);
  for(const [field,title] of [['rows','Matrix rows'],['columns','Matrix columns']] as const){if(c.columns.length<=32)continue;const choose=node('select');choose.setAttribute('aria-label',title);for(let start=0;start<c.columns.length;start+=32)choose.append(new Option(`${start+1}–${Math.min(start+32,c.columns.length)}`,String(start)));choose.value=String(state[field]);choose.onchange=()=>{state[field]=Number(choose.value);redraw();};matrix.append(choose);}
  const plot=node('div');plot.className='chart risk-result-chart';matrix.append(plot);host.append(matrix);plots.push(plot);renderChart(plot,calibrationMatrix(c,v.factors,state.rows,state.columns,state.matrix));grid();
- const receipt=node('details');receipt.append(node('summary','Reproduction receipt'),node('p',`Seed ${policy.seed} · ${policy.randomGenerator} · ${policy.numericalPolicy} · ${policy.shockPolicy} · study ${v.studyId}. Complete shocks, source observations and the recorded valuation / validation results are included in the authorized JSON export.`));host.append(receipt);
- function grid(){renderHistoryGrid(host,v.history,v.factors.map(f=>({id:f.id,label:f.factor.label,unit:f.factor.unit})),state.history,redraw);}
+ const receipt=auditDetails('Reproduction receipt',[['Seed',String(policy.seed)],['Random generator',policy.randomGenerator],['Numerical policy',policy.numericalPolicy],['Shock policy',policy.shockPolicy],['Study ID',v.studyId]]);receipt.append(node('p','Complete shocks, source observations and the recorded valuation / validation results are included in the authorized JSON export.'));host.append(receipt);
+ function grid(){renderHistoryGrid(host,v.history,v.factors.map(f=>({id:f.id,label:f.factor.label,unit:f.factor.unit})),state.history,redraw,zone);}
 }

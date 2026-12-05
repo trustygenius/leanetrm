@@ -47,7 +47,7 @@ export function setupGasBills(host:HTMLElement,o:{api:Api;context:()=>Record<str
  const owner=o.actor(),workflow=o.workflow;
  let view:View|undefined,reviewed:{command:Record<string,unknown>;label:string}|undefined,busy=false,generation=0,disposed=false;
  const edits=trackEdits(form,[tableFilterControls],()=>workflow?.changed());
- const payment=(slot:number,day:string)=>view?.payments.find(p=>p.cashSlot===slot&&(p.coverageFrom===null||day>=p.coverageFrom)&&(p.coverageTo===null||day<p.coverageTo))?.code??String(slot);
+ const payment=(slot:number,day:string)=>{const found=view?.payments.find(p=>p.cashSlot===slot&&(p.coverageFrom===null||day>=p.coverageFrom)&&(p.coverageTo===null||day<p.coverageTo));return found?friendly(found.code):String(slot);};
  const days=(missing:Missing[])=>missing.map(m=>`${payment(m.cashSlot,m.day)} ${m.day}`).join(', ');
  function writable(){return !disposed&&o.actor()===owner&&!!view?.canWrite&&!!workflow&&!workflow.pending();}
  function sync(){

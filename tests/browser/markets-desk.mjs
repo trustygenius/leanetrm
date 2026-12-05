@@ -272,8 +272,8 @@ export async function deliveryDesk({command,evaluate,wait,click,set,submit,check
    `(()=>{const o=${catalog}.opening,read=${period}.body;return o.policy==='newest_available_delivery_day_v1'&&read.sourceId===o.sourceId&&read.fromDate===o.fromDate&&read.throughDate===o.throughDate&&!read.overlays&&document.querySelector('#delivery-price-badge').textContent==='Newest delivery day';})()`);
   await check('the tiles state the period summary and the catalog\'s collection exactly as the backend wrote them',
    `(()=>{const s=${period}.data.summary,c=${catalog}.collection,tiles=${figures};`+
-   "return JSON.stringify(tiles)===JSON.stringify([['Intervals',String(s.intervals)],['Low',s.low.price],['High',s.high.price],['Average',s.average],['Latest knowledge',tiles[4][1]],['Collection',c.latestAttempt.state]])&&"+
-   "s.intervals===s.expectedIntervals&&s.missingIntervals===0&&c.jobs>0&&tiles[4][1].length>0;})()",figures);
+   "return JSON.stringify(tiles)===JSON.stringify([['Intervals',String(s.intervals)],['Low',s.low.price],['High',s.high.price],['Average',s.average],['Latest knowledge',tiles[4][1]],['Collection','Succeeded']])&&"+
+   "s.intervals===s.expectedIntervals&&s.missingIntervals===0&&c.jobs>0&&c.latestAttempt.state==='succeeded'&&tiles[4][1].length>0;})()",figures);
   await check('the low and the high name the interval each starts, as the table labels it',
    `(()=>{const s=${period}.data.summary,rows=${period}.data.rows,cells=[...document.querySelectorAll('#delivery-price-results tbody tr')].map(r=>r.cells[0].textContent),aside=label=>[...document.querySelectorAll('#delivery-price-tiles .desk-tile')].find(t=>t.querySelector('.desk-tile-label').firstChild.textContent===label).querySelector('.desk-tile-label').lastChild.textContent;`+
    "return cells.length===rows.length&&aside('Low')===cells[rows.findIndex(r=>r.start===s.low.start)]&&aside('High')===cells[rows.findIndex(r=>r.start===s.high.start)];})()");

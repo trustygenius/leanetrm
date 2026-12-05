@@ -1,5 +1,6 @@
 import {zonedInput} from './user-time.js';
 import {userTime,userZone} from './user-time-display.js';
+import {friendly} from './market-view.js';
 import {renderRegularTable} from './regular-table.js';
 
 type Api=<T>(path:string,body?:unknown)=>Promise<T>;
@@ -20,7 +21,7 @@ function picker<T>(list:T[],value:(x:T)=>string,label:(x:T)=>string){
  for(const row of list){const option=element('option',label(row));option.value=value(row);select.append(option);}
  return select;
 }
-const labelText=(s:string)=>s.replaceAll('_',' ');
+const labelText=(s:string)=>friendly(s);
 function input(type='text',value=''){const node=element('input');node.type=type;node.value=value;node.required=true;return node;}
 function labelled(label:string,field:HTMLElement){const wrapper=element('label',label);wrapper.append(field);return wrapper;}
 function action(label:string,click:()=>void){const b=element('button',label);b.type='button';b.className='secondary';b.onclick=click;return b;}
@@ -50,15 +51,15 @@ export function setupBilateralDesk(o:Options){
    const link=element('a');link.href=url;link.download=file.filename;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
   }
   table('Legal agreements',['Agreement','Entity / counterparty','Products','Revision','Status','Effective','Expires','Document',''],d.agreements.map(a=>[
-   a.name,entityName(a.legal_entity_id)+' / '+partyName(a.counterparty_id),a.products.map(labelText).join(', '),String(a.revision),a.status,userTime(a.effective_at,o.zone()),a.valid_to??'Open',
+   a.name,entityName(a.legal_entity_id)+' / '+partyName(a.counterparty_id),a.products.map(labelText).join(', '),String(a.revision),friendly(a.status),userTime(a.effective_at,o.zone()),a.valid_to??'Open',
    d.canDownload&&a.filename?action('Download PDF',()=>void o.act(()=>download(a))):a.filename?'Filed':'—',
    d.working&&d.canEdit?action('Revise',()=>form('agreement',a)):'']));
   table('Credit decisions',['Entity','Counterparty','Product','Revision','Status','Effective','Expires','Reason'],d.clearances.map(c=>[
-   entityName(c.legal_entity_id),partyName(c.counterparty_id),labelText(c.product),String(c.revision),c.status,userTime(c.effective_at,o.zone()),c.valid_to??'Open',c.reason??'—']));
+   entityName(c.legal_entity_id),partyName(c.counterparty_id),labelText(c.product),String(c.revision),friendly(c.status),userTime(c.effective_at,o.zone()),c.valid_to??'Open',c.reason??'—']));
   table('Commercial confirmations',['Trade / revision','Commercial terms','Product','Agreement','Status','Confirmation reference','Recorded',''],d.trades.flatMap(t=>
    (t.confirmations.length?t.confirmations:[undefined]).map(c=>[t.trade_id+' / '+t.revision,
    t.carried_from==null?'Set by this revision':'Carried from revision '+t.carried_from,labelText(t.product),d.agreements.find(a=>a.id===t.agreement_id)?.name??'Filed',
-   c?.status??'Awaiting confirmation',c?.reference??'—',c?userTime(c.effective_at,o.zone()):'—',d.working&&d.canConfirm?action('Record',()=>form('confirmation',undefined,t)):''])));
+   c?friendly(c.status):'Awaiting confirmation',c?.reference??'—',c?userTime(c.effective_at,o.zone()):'—',d.working&&d.canConfirm?action('Record',()=>form('confirmation',undefined,t)):''])));
   if(!d.working)return;
   if(d.canEdit)summary.append(action('New agreement',()=>form('agreement')));
   if(d.canCredit)summary.append(action('Record credit decision',()=>form('credit')));
@@ -72,9 +73,9 @@ export function setupBilateralDesk(o:Options){
    const product=picker(d.products,x=>x,labelText);if(kind!=='confirmation')add(kind==='agreement'?'Covered products':'Product',product);
    if(kind==='agreement'){product.multiple=true;if(previous)for(const option of product.options)option.selected=previous.products.includes(option.value);}
    const choices=kind==='agreement'?['draft','executed','terminated']:kind==='credit'?['approved','hold','expired']:['sent','matched','disputed'];
-   const state=add('Status',picker(choices,x=>x,x=>x));if(previous)state.value=previous.status;
+   const state=add('Status',picker(choices,x=>x,friendly));if(previous)state.value=previous.status;
    const date=add('Effective time · ',input('datetime-local'));date.step='1';date.before(userZone(o.zone()));
-   const effectiveTime=zonedInput(date,o.zone,o.api);effectiveTime.set(new Date().toISOString());
+   const effectiveTime=zonedInput(date,o.zone,o.api,{allowNow:true});
    const until=input('date',previous?.valid_to??'');until.required=false;if(kind!=='confirmation')add('Expires on (exclusive)',until);
    const syncExpiry=()=>{const startDay=date.value.slice(0,10);until.min=startDay||'';until.setCustomValidity(kind!=='confirmation'&&startDay&&until.value&&until.value<=startDay?'Expires on must be after Effective time.':'');};
    for(const c of [date,until]){c.addEventListener('input',syncExpiry);c.addEventListener('change',syncExpiry);}
@@ -82,7 +83,7 @@ export function setupBilateralDesk(o:Options){
    const code=input('text',previous?.code),name=input('text',previous?.name),type=input('text',previous?.agreement_type);
    const procedure=picker(['written','oral','signed_contract'],x=>x,labelText),notes=element('textarea'),pdf=input('file');pdf.accept='application/pdf';pdf.required=false;
    if(kind==='agreement'){add('Agreement code',code);code.disabled=!!previous;add('Name',name);add('Agreement type',type);add('Confirmation procedure',procedure);
-    procedure.value=previous?.procedure??'written';add('Special provisions',notes);notes.value=previous?.provisions??'';add('Executed PDF (up to 8 MiB)',pdf);}
+    procedure.value=previous?.procedure??'written';add('Special provisions',notes);notes.value=previous?.provisions??'';add('Executed PDF (up to 8 MB)',pdf);}
    const confirmed=trade&&(trade.carried_from??trade.revision);
    const reference=input();if(kind==='confirmation'){f.prepend(element('p',trade!.trade_id+' / revision '+confirmed));add('Counterparty reference',reference);}
    if(kind!=='agreement'){notes.required=true;add(kind==='credit'?'Decision reason':'Confirmation evidence',notes);}
@@ -93,7 +94,7 @@ export function setupBilateralDesk(o:Options){
     if(kind!=='confirmation')Object.assign(record,{legalEntityId:entities.value,legalEntityRevision:d.entities.find(x=>x.id===entities.value)!.revision,
      counterpartyId:parties.value,counterpartyRevision:d.parties.find(x=>x.id===parties.value)!.revision,validTo:until.value||null});
     if(kind==='agreement'){
-     const file=pdf.files?.[0];if(file&&file.size>8388608)throw Error('Choose a PDF of at most 8 MiB.');
+     const file=pdf.files?.[0];if(file&&file.size>8388608)throw Error('Choose a PDF of at most 8 MB.');
      if(!file&&state.value==='executed')throw Error('Attach the signed PDF for this executed revision.');
      Object.assign(record,{code:code.value,name:name.value,agreementType:type.value,procedure:procedure.value,provisions:notes.value,
       products:Array.from(product.selectedOptions,x=>x.value),filename:file?.name??null,pdf:file?await dataUrl(file):null,

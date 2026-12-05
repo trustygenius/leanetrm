@@ -46,6 +46,46 @@ choices. Update the decision record when a decision changes.
   Selecting a row opens its details, with charts or summary figures where they
   help. Drop-downs choose input values in forms. Totals and summaries come from
   the backend.
+- Render every actual UTC instant in the user's selected display time zone via
+  the shared helpers (`web/src/user-time-display.ts`, `web/src/market-view.ts`,
+  `web/src/evidence-display.ts`) and refresh them live when the profile time
+  zone changes (`refreshUserTimes` and view `.refresh()` hooks). Never display
+  raw ISO `...Z` strings, hardcode `'UTC'` on user-zone timestamps or mislabel
+  a user-zone timestamp as `UTC`. Pure contractual calendar, operating and
+  payment dates (`UtcPaymentDay` / `YYYY-MM-DD`, `web/src/payment-date.ts`)
+  remain date-only without timezone conversion; printed counterparty legal
+  documents and machine CSV interchange keep their explicit documented UTC
+  format.
+- Never force users to type raw UTC ISO-8601 strings in GUI forms. Server-
+  stamped audit and "known when" timestamps (`known_from`, `recorded_at`,
+  `booked_at`) and provider-supplied feed timestamps are read-only in the GUI.
+  Historical replay "Knowledge cutoff" / "As known on" query filters stay behind
+  an explicit "Current knowledge" vs "Historical cutoff" choice on screens that
+  support current working reads. Editable operational and effective instants
+  must use `zonedInput` / `zonedField` (`web/src/user-time.ts`) in the user's
+  selected time zone with a dynamic `<span data-user-time-zone>` label and
+  DST-safe backend resolution (`POST /api/time/inspect`), never silent
+  browser-clock prefills; an explicit "Use current time" button may populate
+  the local clock only when clicked.
+- The GUI is built for humans, not developers or raw wire inspection. Every
+  visible heading, field label, column header, badge, status, reason, dropdown
+  option, tooltip, empty state and error message must use plain domain language
+  — never raw `snake_case` or `PascalCase` wire enums, uncapitalized
+  `.replaceAll('_', ' ')`, raw permission identifiers, internal class/method
+  names, internal decision numbers (`D238`, `D359`), API paths or storage
+  jargon (`MiB`, `Write head`). Use explicit domain label maps and shared
+  helpers (`web/src/display-labels.ts`, `friendly()`, `displayName()`,
+  `referenceName()`, `clockLabel()`, `publicText()`) while retaining exact wire
+  values on option values and API payloads. Show human references (trade
+  reference, contract/series label, book/party name, statement number) in
+  primary columns and headings, and place raw UUIDs, SHA-256 digests and
+  adapter/software versions inside a collapsible "Audit & technical details"
+  disclosure (`<details>`).
+- This is a practitioner's platform (never call it a "system") and its UI
+  components in the public repository must be completely devoid of marketing
+  speak, slogans, promotional taglines, or decorative hero filler. Keep every
+  heading, subtitle, card header, button and status line strictly factual and
+  operational.
 
 - Use TDD for new behavior and bug fixes: write a meaningful failing behavior
   check first, implement the smallest correct change, then refactor with checks
@@ -174,6 +214,40 @@ choices. Update the decision record when a decision changes.
 - Use isolated disposable resources and synthetic data. Do not operate on
   existing applications or production when testing.
 - Run relevant correctness and integration checks before publishing changes.
+- Python adopts the ruff settings in `pyproject.toml` one definition at a time.
+  When you add or change a function, method or class, leave that definition
+  compliant: run `uv run --locked ruff check <file>` and fix the findings
+  reported on its lines, then format it with
+  `uv run --locked ruff format --range <start>-<end> <file>`. A class is in
+  scope when you add it or change its own statements; changing one method puts
+  only that method in scope. Fix module-level findings, such as import order,
+  only for the lines you change. A new file must pass
+  `uv run --locked ruff check` and `uv run --locked ruff format --check` in
+  full. Leave the rest of an existing file as it is, so do not run `--fix` or an
+  unranged `ruff format` on it, unless the task is the cleanup itself. Do not
+  add `# noqa`, use `--unsafe-fixes` or change the configuration to silence a
+  finding without a stated reason.
+- A large existing dispatch or entry function is the exception to the
+  definition scope. `run_checks` in `tools/check_all.py` and `main` in
+  `tools/run_preview.py` change in most feature work, and bringing either into
+  compliance at once rewrites thousands of lines under every open branch. In
+  these, and in any existing function of more than about 100 lines, fix the
+  findings on the lines you add or change and range-format only that block.
+  Bringing the whole function into compliance is a cleanup task of its own.
+- Type checking with ty follows the same scope. Run
+  `uv run --locked ty check --output-format concise <file>` and fix the
+  diagnostics reported on the lines of the definition you added or changed; a
+  new file must pass in full. A changed signature or return type can break
+  callers, so also check the files that use the definition and fix every
+  diagnostic your change introduced there. Leave other existing diagnostics
+  alone unless the task is the cleanup itself. Do not add `# ty: ignore` or
+  `# type: ignore`, widen a type to `Any` or change the configuration to
+  silence a diagnostic without a stated reason.
+- `--locked` runs the ruff and ty versions pinned in `uv.lock` and fails if the
+  lock no longer matches `pyproject.toml`, instead of rewriting it. If `uv` is
+  not installed, or the pinned tools cannot be downloaded, do not substitute
+  another version or skip the step silently: report that the lint and type
+  checks did not run.
 - Obtain independent adversarial review for changes involving authorization,
   temporal behavior, async execution, numerical correctness, scenario reuse or
   release/deployment boundaries. Resolve findings before publication.

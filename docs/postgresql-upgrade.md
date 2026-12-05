@@ -44,6 +44,16 @@ Duplicate evidence must agree. Missing evidence refuses preparation; no caller
 can provide replacement commit times. The inventory rejects unclassified XID
 columns. The full 64-bit transaction identity is retained, including its epoch.
 
+The exact request-context, pending risk-clock proof and pending crude-measurement
+proof transaction bindings are classified as ephemeral. Their XIDs do not claim
+publication commit times; an aborted transaction can leave an orphan issuer
+proof. Migration 0485 pins the prior preparation helper's definition, installation
+owner and owner-only grants before adding the crude proof's exact column.
+This does not exclude its table from the data proof: every retained proof row
+must survive the copy upgrade unchanged. An additional unclassified XID column,
+even on that table, still refuses preparation.
+
+
 Preparation hashes every persistent user table's rows and every sequence's
 `last_value` and `is_called`, with fixed formatting and bytewise ordering.
 It excludes only the three upgrade-proof tables, whose selected commit inventory

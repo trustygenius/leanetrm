@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
@@ -8,14 +9,20 @@ namespace OpenEtrm.Api;
 sealed record WalkthroughArguments(JsonElement Steps):ToolArguments;
 
 // Presentation capabilities, never business commands. Field evidence is deliberately a small
-// literal language: a complete standalone `Set ticket.lots = "2"` line in this ask.
-// Natural-language, negated, duplicated and conflicting assignments require clarification.
+// literal language: a complete standalone `Set ticket.lots = "2"` line in this ask, or for a swap or
+// option ticket one whole sentence listing its terms. Any other wording, and negated, duplicated or
+// conflicting assignments, require clarification.
 internal static partial class WalkthroughPlans
 {
     internal static readonly string[] Columns=["tradeReference","book","portfolio","instrumentType","quantity","executionPrice","mark","presentValue","executionPnl","contractId","currency","unit"];
     internal static readonly string[] FutureFields=["ticket.lots","ticket.executionPrice","ticket.memo"];
     internal static readonly string[] SwapFields=["swap.quantity","swap.fixedPrice","swap.memo","swap.structure","swap.fixedDirection","swap.priceMode"];
-    internal static readonly string[] Fields=[..FutureFields,..SwapFields];
+    // An option ticket's listed series and execution terms. Its dates other than the premium payment date, parties, clearing broker and book stay with the person.
+    internal static readonly string[] OptionFields=["option.series","option.side","option.lots","option.premium","option.premiumPaymentDate","option.premiumStyle"];
+    internal static readonly string[] Fields=[..FutureFields,..SwapFields,..OptionFields];
+    // The unsaved ticket an entry page holds, and the fields that ticket accepts.
+    static string? Ticket(string page)=>page switch{"blotter_new_future"=>"futures","blotter_new_swap"=>"swap","blotter_new_option"=>"option",_=>null};
+    static string[] TicketFields(string ticket)=>ticket switch{"swap"=>SwapFields,"option"=>OptionFields,_=>FutureFields};
     internal static readonly IReadOnlyDictionary<string,string> Narration=new Dictionary<string,string>{
         ["look_here"]="Opening the screen controls.",["selection"]="These are the selected positions.",
         ["sort"]="I am changing the displayed order.",["filter"]="I am filtering the displayed rows.",
@@ -26,23 +33,25 @@ internal static partial class WalkthroughPlans
     static JsonObject FillEvidence=>new()
     {
         ["contract"]="explicit_ticket_terms_v1",
-        ["headings"]=new JsonArray("Fill unsaved futures ticket","Fill unsaved swap ticket"),
+        ["headings"]=new JsonArray("Fill unsaved futures ticket","Fill unsaved swap ticket","Fill unsaved option ticket"),
         ["assignment"]="Set FIELD = \"literal value\"",
         ["values"]=new JsonObject
         {
             ["swap.structure"]=new JsonObject{["fixed for floating"]="financial_fixed_floating",["floating for floating"]="financial_floating_floating"},
             ["swap.fixedDirection"]=new JsonObject{["pay fixed"]="-1",["receive fixed"]="1"},
-            ["swap.priceMode"]=new JsonObject{["agreed"]="agreed"}
+            ["swap.priceMode"]=new JsonObject{["agreed"]="agreed"},
+            ["option.side"]=new JsonObject{["buy"]="buy",["sell"]="sell"},
+            ["option.premiumStyle"]=new JsonObject{["paid up front"]="premium_paid_up_front"}
         }
     };
     internal static string Page(string page)=>page.StartsWith("blotter",StringComparison.Ordinal)?"blotter":page;
     internal static JsonObject Capabilities(string page)=>new(){["steps"]=JsonSerializer.SerializeToNode(new[]{"go","say","pause","scroll_to","open"}.Concat(Page(page)=="blotter"?["select","sort","filter","fill"]:Array.Empty<string>())),
-        ["panes"]=JsonSerializer.SerializeToNode(Page(page)=="blotter"?new[]{"details","charts","new_future","review"}:["review"]),["columns"]=JsonSerializer.SerializeToNode(Page(page)=="blotter"?Columns:[]),["fields"]=JsonSerializer.SerializeToNode(page=="blotter_new_swap"?SwapFields:Page(page)=="blotter"?FutureFields:[]),
+        ["panes"]=JsonSerializer.SerializeToNode(Page(page)=="blotter"?new[]{"details","charts","new_future","review"}:["review"]),["columns"]=JsonSerializer.SerializeToNode(Page(page)=="blotter"?Columns:[]),["fields"]=JsonSerializer.SerializeToNode(Page(page)=="blotter"?TicketFields(Ticket(page)??"futures"):[]),
         ["narration"]=JsonSerializer.SerializeToNode(Narration),["fillEvidence"]=FillEvidence};
     internal static JsonArray Validate(JsonElement steps,JsonElement report,string question,TurnTargets targets,TurnPin pin)
     {
         if(steps.ValueKind!=JsonValueKind.Array||steps.GetArrayLength() is <1 or >12)throw Invalid();
-        var page=report.GetProperty("page").GetString()!;var ticket=page=="blotter_new_future"?"futures":page=="blotter_new_swap"?"swap":null;string? structure=null,priceMode=null;var sameView=true;var result=new JsonArray();
+        var page=report.GetProperty("page").GetString()!;var ticket=Ticket(page);string? structure=null,priceMode=null;var sameView=true;var result=new JsonArray();
         foreach(var step in steps.EnumerateArray())
         {
             var m=new ToolInput(step);var kind=m.Choice("kind","go","select","sort","filter","open","scroll_to","fill","say","pause");
@@ -50,7 +59,7 @@ internal static partial class WalkthroughPlans
             {
                 m.Exactly("kind","target");var target=targets.Find(m.Text("target",2,10))??throw Invalid();
                 if(!targets.Read(target.Page)||!PageReports.Opens(target.Page)||target.Kind is "proposal" or "draft")throw Invalid();
-                sameView&=target.Kind=="page"&&Page(page)==Page(target.Page);page=target.Page;ticket=page=="blotter_new_future"?"futures":page=="blotter_new_swap"?"swap":null;structure=null;priceMode=null;
+                sameView&=target.Kind=="page"&&Page(page)==Page(target.Page);page=target.Page;ticket=Ticket(page);structure=null;priceMode=null;
                 result.Add(new JsonObject{["kind"]=kind,["target"]=NavigationTargets.Json(target,pin)});continue;
             }
             var named=m.Text("page",1,64);
@@ -95,7 +104,7 @@ internal static partial class WalkthroughPlans
                 case "fill":
                     Blotter();m.Exactly("kind","page","field","value");if(ticket is null)throw Invalid();
                     var field=m.Choice("field",[..Fields]);var value=m.Text("value",1,field.EndsWith(".memo",StringComparison.Ordinal)?200:64);
-                    if(!(ticket=="swap"?SwapFields:FutureFields).Contains(field))throw Invalid();
+                    if(!TicketFields(ticket).Contains(field))throw Invalid();
                     ValidValue(field,value);
                     var terms=Terms(question,ticket);
                     if(!terms.TryGetValue(field,out var term)||term!=value)throw Explicit();
@@ -118,13 +127,18 @@ internal static partial class WalkthroughPlans
     {
         var allowed=field switch{
             "swap.structure"=>new[]{"financial_fixed_floating","financial_floating_floating"},
-            "swap.fixedDirection"=>new[]{"-1","1"},"swap.priceMode"=>new[]{"agreed"},_=>null};
-        if(allowed is not null?!allowed.Contains(value):!field.EndsWith(".memo",StringComparison.Ordinal)&&!Decimal().IsMatch(value))throw Invalid();
+            "swap.fixedDirection"=>new[]{"-1","1"},"swap.priceMode"=>new[]{"agreed"},
+            "option.side"=>new[]{"buy","sell"},"option.premiumStyle"=>new[]{"premium_paid_up_front"},_=>null};
+        var valid=allowed is not null?allowed.Contains(value):field switch{
+            "option.series"=>SeriesCode().IsMatch(value),
+            "option.premiumPaymentDate"=>DateOnly.TryParseExact(value,"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out _),
+            _=>field.EndsWith(".memo",StringComparison.Ordinal)||Decimal().IsMatch(value)};
+        if(!valid)throw Invalid();
     }
     static Dictionary<string,string> Terms(string question,string product)
     {
         var terms=new Dictionary<string,string>(StringComparer.Ordinal);
-        var fields=product=="swap"?SwapFields:FutureFields;
+        var fields=TicketFields(product);
         void Add(string field,string value){if(!fields.Contains(field)||!terms.TryAdd(field,value))throw Explicit();ValidValue(field,value);}
         var lines=question.Split('\n').Select(l=>l.TrimEnd('\r')).ToArray();
         if(lines.Length>=2&&lines[0]==$"Fill unsaved {product} ticket")
@@ -137,25 +151,30 @@ internal static partial class WalkthroughPlans
             }
             return terms;
         }
-        const string header="Fill the swap ticket with ";
-        if(product!="swap"||!question.StartsWith(header,StringComparison.OrdinalIgnoreCase))throw Explicit();
+        var header=$"Fill the {product} ticket with ";
+        if(product=="futures"||!question.StartsWith(header,StringComparison.OrdinalIgnoreCase))throw Explicit();
         var body=question[header.Length..];var offset=0;
-        foreach(Match term in NaturalTerm().Matches(body))
+        foreach(Match term in (product=="swap"?NaturalTerm():OptionTerm()).Matches(body))
         {
             if(term.Index!=offset)throw Explicit();offset+=term.Length;
             var name=term.Groups[1].Value.ToLowerInvariant();var raw=term.Groups[2].Value;
-            var value=raw.StartsWith('"')?JsonSerializer.Deserialize<string>(raw)!:raw;
-            var field=name switch{"quantity"=>"swap.quantity","fixed price"=>"swap.fixedPrice","memo"=>"swap.memo","structure"=>"swap.structure","fixed direction"=>"swap.fixedDirection","price mode"=>"swap.priceMode",_=>throw Explicit()};
+            string value;try{value=raw.StartsWith('"')?JsonSerializer.Deserialize<string>(raw)!:raw;}catch(JsonException){throw Explicit();}
+            var field=(product,name) switch{("swap","quantity")=>"swap.quantity",("swap","fixed price")=>"swap.fixedPrice",("swap","memo")=>"swap.memo",("swap","structure")=>"swap.structure",("swap","fixed direction")=>"swap.fixedDirection",("swap","price mode")=>"swap.priceMode",
+                ("option","series")=>"option.series",("option","side")=>"option.side",("option","lots")=>"option.lots",("option","premium")=>"option.premium",("option","premium payment date")=>"option.premiumPaymentDate",("option","premium style")=>"option.premiumStyle",_=>throw Explicit()};
             value=(field,value.ToLowerInvariant()) switch{
                 ("swap.structure","fixed for floating")=>"financial_fixed_floating",("swap.structure","floating for floating")=>"financial_floating_floating",
-                ("swap.fixedDirection","pay fixed")=>"-1",("swap.fixedDirection","receive fixed")=>"1",_=>value};
+                ("swap.fixedDirection","pay fixed")=>"-1",("swap.fixedDirection","receive fixed")=>"1",
+                ("option.side","buy")=>"buy",("option.side","sell")=>"sell",("option.premiumStyle","paid up front")=>"premium_paid_up_front",_=>value};
             Add(field,value);
         }
         if(offset!=body.Length||terms.Count==0)throw Explicit();return terms;
     }
-    [GeneratedRegex("""^Set ((?:ticket|swap)[.][a-zA-Z]+) = ("(?:[^"\\]|\\.)*")$""")]private static partial Regex Assignment();
+    [GeneratedRegex("""^Set ((?:ticket|swap|option)[.][a-zA-Z]+) = ("(?:[^"\\]|\\.)*")$""")]private static partial Regex Assignment();
     [GeneratedRegex("""\G(?:^|, | and )(quantity|fixed price|memo|structure|fixed direction|price mode) ("(?:[^"\\]|\\.)*"|-?[0-9]+(?:\.[0-9]+)?|fixed for floating|floating for floating|pay fixed|receive fixed|agreed)(?=$|, | and )""",RegexOptions.IgnoreCase)]private static partial Regex NaturalTerm();
+    // A listed series is named in quotation marks; a date is written year first.
+    [GeneratedRegex("""\G(?:^|, | and )(series|side|lots|premium payment date|premium style|premium) ("(?:[^"\\]|\\.)*"|[0-9]{4}-[0-9]{2}-[0-9]{2}|-?[0-9]+(?:\.[0-9]+)?|buy|sell|paid up front)(?=$|, | and )""",RegexOptions.IgnoreCase)]private static partial Regex OptionTerm();
     static ToolRefusal Invalid()=>new("walkthrough_plan_invalid");
+    [GeneratedRegex(@"^[A-Za-z0-9](?:[A-Za-z0-9 ._/:+-]{0,62}[A-Za-z0-9])?\z")]private static partial Regex SeriesCode();
     [GeneratedRegex(@"^-?[0-9]+(\.[0-9]+)?\z")]private static partial Regex Decimal();
 }
 

@@ -38,7 +38,7 @@ internal static class PortfolioJointRiskChecks
         Reject(scenario with{Scenarios=set with{Scenarios=[..Enumerable.Range(0,33).Select(i=>sample with{Id=i.ToString()})]}});
         Reject(new(PortfolioJointRiskRequest.Version1,null,derivatives with{Axes=[axis with{DeltaTolerance=new("-1","0")}]}));
         Reject(new(PortfolioJointRiskRequest.Version1,null,derivatives with{Mixed=[new("pair","first","absent",zero)]}));
-        Reject(new(PortfolioJointRiskRequest.Version1,null,derivatives with{Axes=[axis with{Bump=axis.Bump with{Size="0.000000000000000001"}}]}));
+        Reject(new(PortfolioJointRiskRequest.Version1,null,derivatives with{Axes=[axis with{Bump=axis.Bump! with{Size="0.000000000000000001"}}]}));
         Console.WriteLine("PASS portfolio joint contract: explicit named sets or derivatives, bounded shapes, signed shifts and tolerance policies");
         var currency=new ReferenceKey(new ReferenceRevision(revision.CatalogId,revision.RevisionId),"synthetic_usd");
         ExactMoney Amount(string value)=>ExactMoney.FromMoney(new(ExactDecimal.Parse(value),currency));

@@ -19,7 +19,7 @@ export function setupInfrastructure(host:HTMLElement,details:HTMLElement,options
     const title=document.createElement('h4');title.textContent=displayName(node.name);
     const close=document.createElement('button');close.type='button';close.className='secondary';close.textContent='Close node details';close.onclick=()=>{details.replaceChildren();details.hidden=true;};heading.append(title,close);
     const facts=document.createElement('dl');facts.className='infra-facts';
-    for(const [label,value] of [['Role',friendly(node.role)],['Health',node.stale?'Stale observation':friendly(node.state)],['Scheduling',friendly(node.availability)],['CPU capacity',String(node.cpuNano/1e9)+' CPUs'],['Memory capacity',String(node.memoryBytes/1048576)+' MiB'],['Observed',options.instant(node.observedAt)]]){
+    for(const [label,value] of [['Role',friendly(node.role)],['Health',node.stale?'Stale observation':friendly(node.state)],['Scheduling',friendly(node.availability)],['CPU capacity',String(node.cpuNano/1e9)+' CPUs'],['Memory capacity',String(node.memoryBytes/1048576)+' MB'],['Observed',options.instant(node.observedAt)]]){
       const term=document.createElement('dt'),description=document.createElement('dd');term.textContent=label;description.textContent=value;facts.append(term,description);
     }
     const availability=document.createElement('p');availability.className='field-help';
@@ -33,7 +33,7 @@ export function setupInfrastructure(host:HTMLElement,details:HTMLElement,options
   }
   function show(nodes:InfrastructureNode[]){
     details.replaceChildren();details.hidden=true;
-    renderRegularTable(host,'jobs-nodes',options.identity(),['Node','Role','Health','Scheduling','CPUs','Memory (MiB)','Observed','Actions'],nodes.map(node=>{
+    renderRegularTable(host,'jobs-nodes',options.identity(),['Node','Role','Health','Scheduling','CPUs','Memory (MB)','Observed','Actions'],nodes.map(node=>{
       const actions=document.createElement('div');actions.className='infra-actions';
       const view=document.createElement('button');view.type='button';view.className='secondary';view.textContent='View details';view.setAttribute('aria-label','View node details for '+displayName(node.name));view.onclick=()=>{if(!options.busy())inspect(node);};actions.append(view);
       for(const action of node.actions){

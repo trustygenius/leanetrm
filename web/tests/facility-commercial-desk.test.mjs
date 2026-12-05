@@ -74,14 +74,17 @@ test('a revision that carries earlier commercial terms shows their confirmation 
    const carried=[...root.querySelectorAll('tbody tr')].find(row=>row.cells[0].textContent==='swap / 3');
    carried.querySelector('button').click();
    const form=root.querySelector('form'),heading=form.querySelector('p').textContent;
+   const initialTime=form.querySelector('input[type=datetime-local]').value;
+   form.querySelector('[data-user-time-now]').click();
    form.querySelector('input[type=text]').value='CP-8';form.querySelector('textarea').value='Disputed by letter';
    form.requestSubmit();await new Promise(resolve=>setTimeout(resolve,50));
-   return {rows:rows.map(cells=>cells.slice(0,5)),heading,sent};
+   return {rows:rows.map(cells=>cells.slice(0,5)),heading,initialTime,sent};
   })()`);
+  assert.equal(result.initialTime,'');
   assert.deepEqual(result.rows,[
-   ['swap / 4','Set by this revision','financial swap','Filed','Awaiting confirmation'],
-   ['swap / 3','Carried from revision 2','financial swap','Filed','matched'],
-   ['swap / 2','Set by this revision','financial swap','Filed','matched']]);
+   ['swap / 4','Set by this revision','Financial Swap','Filed','Awaiting confirmation'],
+   ['swap / 3','Carried from revision 2','Financial Swap','Filed','Matched'],
+   ['swap / 2','Set by this revision','Financial Swap','Filed','Matched']]);
   assert.equal(result.heading,'swap / revision 2');
   assert.equal(result.sent.length,1);
   assert.deepEqual([result.sent[0].tradeId,result.sent[0].tradeRevision,result.sent[0].expectedRevision],['swap',2,1]);

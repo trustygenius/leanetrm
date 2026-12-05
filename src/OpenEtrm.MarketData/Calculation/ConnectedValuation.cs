@@ -192,6 +192,30 @@ public sealed class ConnectedValuation
                 return surfaces.ToImmutable();
             }
         }
+        internal override ImmutableHashSet<(Guid SurfaceId,Options.SurfaceSliceKey Slice)> ShiftedVolatilitySlices
+        {
+            get
+            {
+                if(!valuation.Scenario.HasVolatilityShifts)return ImmutableHashSet<(Guid,Options.SurfaceSliceKey)>.Empty;
+                var slices=ImmutableHashSet.CreateBuilder<(Guid,Options.SurfaceSliceKey)>();
+                for(var current=valuation.Scenario;current is not null&&current.HasVolatilityShifts;current=current.Parent)
+                    foreach(var shift in current.VolatilityShifts)
+                        if(shift.ParallelSurface&&shift.Slice is {} slice)slices.Add((shift.InputId,slice));
+                return slices.ToImmutable();
+            }
+        }
+        internal override ImmutableHashSet<(Guid SurfaceId,DateOnly BucketMonth)> ShiftedVolatilityBuckets
+        {
+            get
+            {
+                if(!valuation.Scenario.HasVolatilityShifts)return ImmutableHashSet<(Guid,DateOnly)>.Empty;
+                var buckets=ImmutableHashSet.CreateBuilder<(Guid,DateOnly)>();
+                for(var current=valuation.Scenario;current is not null&&current.HasVolatilityShifts;current=current.Parent)
+                    foreach(var shift in current.VolatilityShifts)
+                        if(shift.ParallelSurface&&shift.BucketMonth is {} month)buckets.Add((shift.InputId,month));
+                return buckets.ToImmutable();
+            }
+        }
         public override string NumericalPolicy=>ConnectedCurves.NumericalPolicy;
         internal override object Identity=>this;
         internal override CurveBuild? Authority=>authority;
@@ -202,8 +226,9 @@ public sealed class ConnectedValuation
         internal override bool TryGetDependencyNode(CurveRequest request,out int node)=>requestNodes.TryGetValue(request,out node);
         internal override bool TryGetAffectedGraphNodes(PreparedValuationEnvironment prior,List<int> nodes)
             =>prior is ConnectedMarket connected&&valuation.Scenario.TryCollectAffectedNodesSince(connected.valuation.Scenario,nodes);
-        internal override bool TryGetChangedVolatilitySince(PreparedValuationEnvironment prior,ref HashSet<Guid>? inputs,ref HashSet<Guid>? surfaces)
-            =>prior is ConnectedMarket connected&&valuation.Scenario.TryCollectVolatilityShiftsSince(connected.valuation.Scenario,ref inputs,ref surfaces);
+        internal override bool TryGetChangedVolatilitySince(PreparedValuationEnvironment prior,ref HashSet<Guid>? inputs,ref HashSet<Guid>? surfaces,
+            ref HashSet<(Guid SurfaceId,Options.SurfaceSliceKey Slice)>? slices,ref HashSet<(Guid SurfaceId,DateOnly BucketMonth)>? buckets)
+            =>prior is ConnectedMarket connected&&valuation.Scenario.TryCollectVolatilityShiftsSince(connected.valuation.Scenario,ref inputs,ref surfaces,ref slices,ref buckets);
         private CurvePointKey Point(CurveRequest request)=>bindings.TryGetValue(request,out var point)?point:
             throw new MarketDataException("risk_dependency","The exact connected pricing binding is unavailable.");
         internal override ExactUnitPrice Price(CurveRequest request,CancellationToken cancellation)=>requestNodes.TryGetValue(request,out var node)

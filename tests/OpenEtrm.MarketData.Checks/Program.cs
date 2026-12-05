@@ -11,12 +11,16 @@ if(args is ["--vol-surface-definitions"]){VolSurfaceDefinitionChecks.Run();retur
 if(args is ["--vol-surface-valuation"]){VolSurfaceValuationChecks.Run();return;}
 if(args is ["--vol-surface-shocks"]){VolSurfaceShockChecks.Run();return;}
 if(args is ["--vol-surface-sticky-moneyness"]){VolSurfaceStickyMoneynessChecks.Run();return;}
+if(args is ["--vol-surface-model-slice-vegas"]){VolSurfaceModelSliceChecks.Run();return;}
+if(args is ["--curve-vol-term-structures"]){VolSurfaceCurveTermStructureChecks.Run();return;}
 if(args is ["--interval-parallel"]){IntervalParallelChecks.Run();return;}
 if(args is ["--phase0-performance"]){Phase0PerformanceChecks.Run();return;}
 if(args is ["--p48c-csr-dispatch"]){InvertedCsrRiskDispatchChecks.Run();return;}
 
 if(args is ["--crude-indexed-cash"]){CrudeIndexedCashChecks.Run();return;}
 if(args is ["--crude-assessment-side"]){CrudeAssessmentSideChecks.Run();return;}
+if(args is ["--petroleum-measurement"]){PetroleumMeasurementChecks.Run();return;}
+if(args is ["--crude-parcels"]){CrudeParcelChecks.Run();return;}
 if(args is ["--instrument-schedule"]){InstrumentScheduleChecks.Run();return;}
 if(args is ["--gas-composition-pricing"]){GasCompositionPricingChecks.Run();return;}
 if(args is ["--gas-instrument-schedule"]){GasInstrumentScheduleChecks.Run();return;}
@@ -249,6 +253,8 @@ DeliveryBehaviorChecks.Run();
 FacilityQuantityChecks.Run();
 StorageFacilityChecks.Run();
 CrudeInventorySalesChecks.Run();
+PetroleumMeasurementChecks.Run();
+CrudeParcelChecks.Run();
 PhysicalCrudeSideChecks.Run();
 LngCargoChecks.Run();
 LngCertifiedCashChecks.Run();

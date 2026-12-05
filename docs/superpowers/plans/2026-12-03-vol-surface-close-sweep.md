@@ -27,7 +27,7 @@
 
 **Tech Stack:** Stock PostgreSQL 19 (`db/migrations/0472_vol_surface_close_sweeps.sql`), C# / .NET 10 (`OpenEtrm.Automation`, `OpenEtrm.Api`, `OpenEtrm.Worker`), TypeScript (`web/`), Python verification suites (`tools/`).
 
-**Status:** **Implemented and verified locally on branch `vol-surface-close-sweep`** (not yet merged or deployed). Migration `0472_vol_surface_close_sweeps.sql` and decision `D521`.
+**Status:** **Merged on `master`** (PR #462 / PR #466; not yet deployed). Migration `0472_vol_surface_close_sweeps.sql` and decision `D521`.
 
 **Spec:** [Volatility surfaces as priced market objects](../specs/2026-12-01-vol-surface-market-objects-design.md#scheduled-close-triggered-fitting) (D512)
 

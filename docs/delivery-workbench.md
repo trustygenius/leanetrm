@@ -26,6 +26,14 @@ boundaries. Neither is an inventory balance.
 Constraint residuals retain their declared profile meaning: gas reports signed
 conservation/excess differences, while crude reports contractual quantity remaining.
 
+`CrudeParcelDeliveryBehavior` (`crude_parcel_movement_v1`, D533, implemented
+locally in this revision) calls `CrudeParcelLedger.Assess`
+over independent physical crude and liquids parcels. It keeps lifting windows as
+`DeliveryIntervalGeometry`, load/discharge custody measurement tickets as
+discrete `DeliveryTransferGeometry` events, and `in_tank_gauge` tickets as
+stock measure `in_tank_gauge_total`, with uniform `%` discrepancy constraints
+and exact rational residuals. See [crude parcels and measurement](crude-parcels-and-measurement.md).
+
 The workbench does not change Side economic identity, contractual quantity,
 pricing, contribution ownership or scenario dependencies. Each booked physical
 membership keeps its own delivery occurrences. Independent source evidence is
@@ -35,11 +43,13 @@ retained once and linked to targets through exact relationships.
 
 Facilities exposes Gas delivery workbench and Crude delivery workbench, listed as
 **Scheduling → Gas → Nominations & transport → Nominations** and **Scheduling →
-Crude → Receipts & dispatches** (D461), using the
-shared described-operation shell, operation fields, inspection tables, activity
-timeline, constraint presentation and retained-request recovery. Native adapters
-provide every amount, policy, permitted action and reference choice. The browser
-does not calculate fuel, capacity, allocation totals or cash.
+Crude → Receipts & dispatches** (D461), plus **Scheduling → Crude → Receipts &
+dispatches → Parcels & movements** (`crude-parcels`, D533 on local branch),
+using the shared described-operation shell, operation fields, inspection tables,
+activity timeline, constraint presentation and retained-request recovery. Native
+adapters provide every amount, policy, permitted action and reference choice.
+The browser does not calculate fuel, capacity, VCF/standard volume, allocation
+totals or cash.
 
 Read context is the explicit operating business date and certified knowledge
 cutoff. It is independent of a financial close. Changing account, profile or
@@ -50,12 +60,14 @@ Gas transport reads expose current route assessment and immutable recorded
 evidence. A stale capacity, source or membership is not a fresh successful
 assessment. Crude reads expose their native retained receipts/dispatches and
 reconciliation; their existing qualified lifecycle operations remain their
-authoritative writers.
+authoritative writers. Crude parcel operations write through `/api/crude/parcels/`
+while preserving bidirectional combined trade-capacity conservation with legacy
+`trading.crude_receipts` and `trading.crude_inventory_allocations`.
 
-The page identities `delivery_workbench_gas` and `delivery_workbench_crude` are
-explicitly unsupported assistant financial/source pages. Adding presentation
-does not grant a new assistant tool or permission. Existing native authorized
-business operations remain the shared entry boundary.
+The page identities `delivery_workbench_gas`, `delivery_workbench_crude` and
+`crude_parcels` are explicitly unsupported assistant financial/source pages.
+Adding presentation does not grant a new assistant tool or permission. Existing
+native authorized business operations remain the shared entry boundary.
 
 ## Chosen-route fulfillment links
 

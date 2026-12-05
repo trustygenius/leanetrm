@@ -36,6 +36,7 @@ internal static class VolSurfaceStickyMoneynessApiChecks
         PortfolioRiskWireContract();
         JointCurveOnlyAndMixedPartitionAdmission();
         TradingPnlAdmissionAndReceipts();
+        StickyMoneynessPnlDisplay();
         Console.WriteLine("Vol surface sticky moneyness API checks passed.");
     }
 
@@ -226,6 +227,89 @@ internal static class VolSurfaceStickyMoneynessApiChecks
             throw new Exception("PnlEndpointReceipt VolSurfaceBindings round-trip mismatch.");
 
         Console.WriteLine("PASS TradingPnlReport admission, policies, and bound-surface receipt serialization verified");
+    }
+
+    private static void StickyMoneynessPnlDisplay()
+    {
+        var rev = new ReferenceRevision(RefCatalog, RefRevision);
+        var usd = new ReferenceKey(rev, "usd");
+        var smile = new SmileParameters(LatticeDecimal.Parse("0.55"), LatticeDecimal.Parse("-0.20"), LatticeDecimal.Parse("2.00"));
+        var defRev = new DefinitionRevision(Catalog, Guid.NewGuid());
+        var underlying = new CurveRequest(new(defRev, "nymex_ng"), new ContractKey(defRev, Guid.NewGuid()));
+        var openFutures = LatticeDecimal.Parse("3.25");
+        var closeFutures = LatticeDecimal.Parse("3.28");
+
+        // Five distinct Henry Hub option strikes with 30-fractional-digit anchor volatilities under sticky_moneyness_model_v1:
+        // reproduces both 30-digit VolatilityMovement decimals (opening/closing/smileSlide/effectiveChange) and >256-char
+        // summed ExactMoney rationals from relative-volatility vega attribution (estimate / openVol * deltaSigma).
+        var strikes = new[] { "3.05", "3.15", "3.25", "3.35", "3.45" };
+        var openVols = new[]
+        {
+            "0.563129487123456789012345678901",
+            "0.556718293456789012345678901233",
+            "0.550000123456789012345678901237",
+            "0.544182736451234567890123456789",
+            "0.539847162534567890123456789011",
+        };
+        var closeVols = new[]
+        {
+            "0.571234567890123456789012345679",
+            "0.564912345678901234567890123457",
+            "0.558123456789012345678901234561",
+            "0.552987654321098765432109876543",
+            "0.548765432109876543210987654327",
+        };
+
+        var requests = ImmutableArray.CreateBuilder<DisplayNumberRequest>();
+        var totalVega = ExactMoney.Parse("0", usd);
+        if (!OpenEtrm.Shared.Numerics.SignedRatio.TryParse("12500.125", out var nominalRatio))
+            throw new Exception("Nominal ratio must parse.");
+        for (var i = 0; i < strikes.Length; i++)
+        {
+            var volInput = new VolatilityInput(Guid.NewGuid(), openVols[i], VolatilityInput.Annualized)
+            {
+                SurfaceId = Guid.NewGuid(),
+                Transport = new SurfaceSliceTransport(underlying, openFutures, ExactDecimal.Parse(strikes[i]),
+                    VolModels.QuadraticLogMoneyness, "fitted", smile, LatticeDecimal.Parse("-0.5"), LatticeDecimal.Parse("0.5"),
+                    VolTransportWingRules.ModelContinuation),
+            };
+            var movement = VolSurfaceTransport.VolatilityMovement($"vol_{i}", volInput, LatticeDecimal.Parse(closeVols[i]), closeFutures, VolSurfaceDynamics.StickyMoneynessModel);
+            if (movement.SmileSlide is null || movement.EffectiveChange is null || movement.ClosingVolatility is null)
+                throw new Exception($"Expected complete sticky-moneyness volatility movement for strike {strikes[i]}.");
+            // Confirm realistic 30-digit output from VolSurfaceTransport.
+            if (movement.SmileSlide.Length <= 20 || movement.EffectiveChange.Length <= 20)
+                throw new Exception($"Expected high-precision LatticeDecimal volatility movement strings; got slide='{movement.SmileSlide}', change='{movement.EffectiveChange}'.");
+
+            requests.Add(new(movement.OpeningVolatility, 6, null, true));
+            requests.Add(new(movement.ClosingVolatility, 6, null, true));
+            requests.Add(new(movement.SmileSlide, 6, null, true));
+            requests.Add(new(movement.EffectiveChange, 6, null, true));
+
+            if (!OpenEtrm.Shared.Numerics.SignedRatio.TryParse(volInput.Value, out var openVolRatio) ||
+                !OpenEtrm.Shared.Numerics.SignedRatio.TryParse(movement.EffectiveChange, out var ds))
+                throw new Exception("Volatility values must parse as SignedRatio.");
+            var vegaRatio = nominalRatio * new OpenEtrm.Shared.Numerics.SignedRatio(openVolRatio.Denominator, openVolRatio.Numerator) * ds;
+            var vega = ExactMoney.Parse($"{vegaRatio.Numerator.ToString(CultureInfo.InvariantCulture)}/{vegaRatio.Denominator.ToString(CultureInfo.InvariantCulture)}", usd);
+            requests.Add(new(vega.ToExactString(), 3, null, false));
+            totalVega = totalVega.Add(vega);
+        }
+
+        var totalVegaExact = totalVega.ToExactString();
+        if (totalVegaExact.Length <= 256)
+            throw new Exception($"Expected summed 5-option sticky-moneyness relative vega rational to exceed 256 chars; got {totalVegaExact.Length}.");
+        requests.Add(new(totalVegaExact, 3, null, false));
+
+        var batch = requests.ToImmutable();
+        var rendered = UnitOperations.Display(batch);
+        if (rendered.Length != batch.Length || rendered.Any(s => s.Contains('/')))
+            throw new Exception("UnitOperations.Display must format every sticky-moneyness volatility decimal and exact rational without raw fractions.");
+
+        // Independent check: formatted total vega must equal AmountFormat(3, ToEven, true, false) on totalVega.
+        var expectedTotal = totalVega.ToString(new AmountFormat(3, CashTieRule.ToEven, true, false), new AmountLabel(usd, "USD"));
+        if (rendered[^1] + " USD" != expectedTotal)
+            throw new Exception($"Summed vega display mismatch: expected '{expectedTotal}', got '{rendered[^1]} USD'.");
+
+        Console.WriteLine("PASS UnitOperations.Display formats full sticky-moneyness VolatilityMovement 30-digit decimals and >256-char summed vega rationals");
     }
 
     private static void JointCurveOnlyAndMixedPartitionAdmission()

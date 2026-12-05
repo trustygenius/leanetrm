@@ -210,7 +210,7 @@ test('A checked absence is scoped to the original actor and context generation',
   assert.equal(await evaluate("workspace.pending()"),false);
   await evaluate("window.actor='synthetic-actor';workspace.sync()");
   assert.equal(await evaluate("workspace.pending()&&at('dismiss').disabled"),true);
-  assert.doesNotMatch(await evaluate("at('pending-status').textContent"),/no committed/);
+  assert.doesNotMatch(await evaluate("at('pending-status').textContent"),/no committed/i);
   for(const expected of await evaluate('[original.operationId,original.reason]'))
    assert.ok((await evaluate("at('pending').textContent")).includes(expected),'original publication identifies '+expected);
   assert.equal(await evaluate("at('pending').querySelector('time').dateTime===original.context.asOf"),true);

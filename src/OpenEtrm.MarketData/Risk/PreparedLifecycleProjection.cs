@@ -371,6 +371,8 @@ public sealed class PreparedLifecycleProjection
         internal override OpenEtrm.Shared.Numerics.SignedRatio Volatility(VolatilityInput input)=>source.Volatility(input);
         internal override ImmutableHashSet<Guid> ShiftedVolatilityInputs=>source.ShiftedVolatilityInputs;
         internal override ImmutableHashSet<Guid> ShiftedVolatilitySurfaces=>source.ShiftedVolatilitySurfaces;
+        internal override ImmutableHashSet<(Guid SurfaceId,Options.SurfaceSliceKey Slice)> ShiftedVolatilitySlices=>source.ShiftedVolatilitySlices;
+        internal override ImmutableHashSet<(Guid SurfaceId,DateOnly BucketMonth)> ShiftedVolatilityBuckets=>source.ShiftedVolatilityBuckets;
         internal override ExactUnitPrice Price(CurveRequest request,CancellationToken cancellation)=>source.Price(request,cancellation);
         internal override void RequirePriceSource(CapturedPriceSource selected,CancellationToken cancellation)=>source.RequirePriceSource(selected,cancellation);
         internal override ImmutableHashSet<ObservationKey> Lineage(CurveRequest request,CancellationToken cancellation)=>source.Lineage(request,cancellation);

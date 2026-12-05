@@ -1,11 +1,13 @@
 import type {HistoryManifest,HistoryEvidence} from './factor-history.js';
 import {node} from './risk-report-elements.js';
+import {friendly} from './market-view.js';
+import {userTime} from './user-time-display.js';
 
 export {historyPriceLabels} from './factor-history.js';
 import {historyPriceLabels} from './factor-history.js';
 export const historyGridState=()=>({row:0,column:0,metric:'prices' as 'prices'|'changes'});
 /** A bounded view of backend-selected endpoints; no price selection or financial arithmetic occurs here. */
-export function renderHistoryGrid(host:HTMLElement,manifest:HistoryManifest,factors:{id:string;label:string;unit:string}[],state:ReturnType<typeof historyGridState>,redraw:()=>void){
+export function renderHistoryGrid(host:HTMLElement,manifest:HistoryManifest,factors:{id:string;label:string;unit:string}[],state:ReturnType<typeof historyGridState>,redraw:()=>void,zone='UTC'){
  const endpoints=new Map([...manifest.samples,...manifest.rejected].flatMap(s=>[[s.from.at,s.from],[s.to.at,s.to]] as const));
  const evidence=new Map(manifest.evidence.map(e=>[e.observation.key.id,e]));
  const prices=new Map(manifest.dayPrices?.map(d=>[d.at,d.choices]));
@@ -32,8 +34,8 @@ export function renderHistoryGrid(host:HTMLElement,manifest:HistoryManifest,fact
    const detail=node('details'),summary=node('summary',state.metric==='changes'?sample?.changes[i]??'Unavailable':mark?.value??'Unavailable');
    detail.append(summary);
    const source:HistoryEvidence|undefined=mark?evidence.get((mark.observation as {id:string}).id):undefined;
-   if(mark)detail.append(node('p',(selected?historyPriceLabels[selected]??selected:'Exact captured close')+' · '+(source?.observation.observedAt??row.close)),node('p','Pinned source: '+(source?.observation.source.code??'retained observation')));
-   if(choice)detail.append(node('p','Official close: '+choice.officialCloseStatus.replaceAll('_',' ')),node('p','Available types: '+(choice.availableTypes.map(t=>historyPriceLabels[t]??t).join(', ')||'none')));
+   if(mark){const markLine=node('p');markLine.append((selected?historyPriceLabels[selected]??selected:'Exact captured close')+' · ',userTime(source?.observation.observedAt??row.close,zone));detail.append(markLine,node('p','Pinned source: '+(source?.observation.source.code??'retained observation')));}
+   if(choice)detail.append(node('p','Official close: '+friendly(choice.officialCloseStatus)),node('p','Available types: '+(choice.availableTypes.map(t=>historyPriceLabels[t]??t).join(', ')||'none')));
    if(sample){const from=prices.get(sample.from.at)?.[i]?.selectedType;if(from&&selected&&from!==selected)detail.append(node('p','Price type changes between endpoints: '+(historyPriceLabels[from]??from)+' → '+(historyPriceLabels[selected]??selected)));}
    td.append(detail);tr.append(td);
   }

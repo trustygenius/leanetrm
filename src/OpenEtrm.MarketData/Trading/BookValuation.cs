@@ -717,12 +717,14 @@ public sealed class ValuationPortfolio
                             if(!volSurfaces.TryGetValue(sid,out var sList))volSurfaces.Add(sid,sList=[]);
                             if(sList.Count==0||sList[^1]!=s)sList.Add(s);
                         }
-                        if(vol.Transport is {} transport)
+                        if(vol.Transport is {Underlying: {} underlying})
                         {
-                            if(!baseMarket.TryGetDependencyNode(transport.Underlying,out var uNode)||(uint)uNode>=(uint)nodeCount)return null;
+                            if(!baseMarket.TryGetDependencyNode(underlying,out var uNode)||(uint)uNode>=(uint)nodeCount)return null;
                             uniqueNodes.Add(uNode);
                         }
-                        else if(baseMarket.HasStickyMoneynessVolatility)return null;
+                        else if(baseMarket.HasStickyMoneynessVolatility&&
+                            vol.SourceKind!=VolatilityInput.CurveTermStructureSource&&
+                            vol.Transport?.CoordinateKind!=Options.SurfaceCoordinateKind.AtmForward)return null;
                     }
                 }
                 if(contract.Time.Use!=ValuationTimeDependency.TimeUse.Independent)timeScopes.Add(s);
@@ -767,7 +769,9 @@ public sealed class ValuationPortfolio
             if(!market.TryGetAffectedGraphNodes(baseMarket,scratch.AffectedNodes))return false;
             HashSet<Guid>? changedVolInputs=null;
             HashSet<Guid>? changedVolSurfaces=null;
-            if(!market.TryGetChangedVolatilitySince(baseMarket,ref changedVolInputs,ref changedVolSurfaces))return false;
+            HashSet<(Guid SurfaceId,Options.SurfaceSliceKey Slice)>? changedVolSlices=null;
+            HashSet<(Guid SurfaceId,DateOnly BucketMonth)>? changedVolBuckets=null;
+            if(!market.TryGetChangedVolatilitySince(baseMarket,ref changedVolInputs,ref changedVolSurfaces,ref changedVolSlices,ref changedVolBuckets))return false;
             var epoch=scratch.NextEpoch();
             var scopeEpoch=scratch.ScopeEpoch;
             var candidates=scratch.CandidateScopes;

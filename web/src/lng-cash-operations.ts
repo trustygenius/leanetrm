@@ -15,12 +15,12 @@ export function setupLngCashOperations(o:{api:Api;act:(f:()=>Promise<void>)=>Pro
  root.innerHTML=`<h3 data-title>Certified LNG cargo</h3><form data-read><label>Operating business date<input name="businessDate" type="date" required></label><button type="submit">Read certificates and cash</button></form>
  <p data-message role="status"></p><div data-ledger></div><form data-command hidden><div class="schedule-fields">
  <label>Operation<select name="kind" required></select></label><label>Business reference<input name="businessKey" required maxlength="128"></label>
- <label>Effective time · <span data-zone></span><input name="effectiveAt" type="datetime-local" step="1" required></label><label>Evidence<input name="evidence" required maxlength="500"></label>
+ <label>Effective time · <span data-zone data-user-time-zone></span><input name="effectiveAt" type="datetime-local" step="1" required></label><label>Evidence<input name="evidence" required maxlength="500"></label>
  <label data-for="certificate">Certificate stage<select name="stage"><option value="">Choose…</option><option value="load">Load</option><option value="discharge">Discharge</option></select></label>
  <label data-for="certificate">Preceding certificate<select name="previous"></select></label><label data-for="certificate">Quantity specification / conversion<select name="quantitySpec"></select></label>
  <label data-for="certificate">Certified original quantity<input name="quantity" inputmode="decimal"></label>
  <label data-for="certificate">Quality disposition<select name="quality"><option value="">Choose…</option><option value="conforming">Conforming</option><option value="off_specification">Off specification</option><option value="unassessed">Unassessed</option></select></label>
- <label data-for="certificate">Quality evidence<input name="qualityEvidence" maxlength="4096"></label><label data-for="certificate">Custody completed · <span data-zone></span><input name="completedAt" type="datetime-local" step="1"></label>
+ <label data-for="certificate">Quality evidence<input name="qualityEvidence" maxlength="4096"></label><label data-for="certificate">Custody completed · <span data-zone data-user-time-zone></span><input name="completedAt" type="datetime-local" step="1"></label>
  <label data-for="determination document payment credit_application">Cash component<select name="slot"></select></label><label data-for="determination">Billable certificate<select name="certificate"></select></label>
  <label data-for="determination">Due date<input name="dueAt" type="date"></label><p data-for="determination">Use the booked date for initial cash and enter an explicit date for each correction.</p>
  <label data-for="document">Determinations to issue<select name="determinations" multiple></select></label><label data-for="document">Documents being adjusted<select name="adjusts" multiple></select></label>
@@ -29,7 +29,7 @@ export function setupLngCashOperations(o:{api:Api;act:(f:()=>Promise<void>)=>Pro
  </div><button type="submit">Review operation</button><button type="button" data-record disabled>Record reviewed operation</button></form><dl data-preview></dl>`;
  const get=<T extends HTMLElement>(s:string)=>root.querySelector<T>(s)!;
  const field=(name:string)=>get<HTMLInputElement|HTMLSelectElement>(`[name="${name}"]`);
- const effective=zonedInput(field('effectiveAt') as HTMLInputElement,o.zone,o.api),completed=zonedInput(field('completedAt') as HTMLInputElement,o.zone,o.api),due=paymentDateInput(field('dueAt') as HTMLInputElement);
+ const effective=zonedInput(field('effectiveAt') as HTMLInputElement,o.zone,o.api,{allowNow:true}),completed=zonedInput(field('completedAt') as HTMLInputElement,o.zone,o.api,{allowNow:true}),due=paymentDateInput(field('dueAt') as HTMLInputElement);
  let trade='',mode:'delivery'|'cash'='delivery',generation=0,dirty=false,detail:LngCashRead|undefined,reviewed:Record<string,unknown>|undefined,readScope='',zone=o.zone();
  let disposeSummary=()=>{};
  function clearSummary(){disposeSummary();disposeSummary=()=>{};get('[data-ledger]').replaceChildren();}

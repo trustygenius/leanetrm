@@ -82,25 +82,35 @@ public sealed record InputFrame(Guid Id, string Name, DateTimeOffset At,
     // Set only on frames a certified context resolves under its explicit latest-correction policy (D172).
     [System.Text.Json.Serialization.JsonIgnore]
     public bool ResolvesLatestCorrection{get;init;}
+    // True only for header-only recorded close frames discovered before single-close parts hydration.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool RequiresPartsHydration{get;init;}
     public InputFrame ForMarketSource(ImmutableArray<Guid> pins,ImmutableDictionary<string,ImmutableArray<Guid>> contracts,ImmutableArray<Guid> frozen)
     {
         if(pins.IsDefault||frozen.IsDefault||frozen.Distinct().Count()!=frozen.Length||frozen.Any(id=>!pins.Contains(id)))
             throw new MarketDataException("snapshot_inputs","Each source requires its own explicit frozen observations within its selected pins.");
-        return this with{Name="Selected market inputs",ObservationIds=pins,CurveContracts=contracts,OriginCloseId=null,Close=null,OriginInputId=null,Source=null,FrozenObservationIds=frozen};
+        return this with{Name="Selected market inputs",ObservationIds=pins,CurveContracts=contracts,OriginCloseId=null,Close=null,OriginInputId=null,Source=null,FrozenObservationIds=frozen,RequiresPartsHydration=false};
     }
-    public InputFrame SelectRevision(Guid previous,Guid selected,string name)=>this with
+    public InputFrame SelectRevision(Guid previous,Guid selected,string name)
     {
-        Id=Guid.NewGuid(),Name=name,OriginCloseId=null,Close=null,OriginInputId=null,ObservationIds=ObservationIds.Replace(previous,selected),
-        SourceInputs=SelectSourceRevision(Source?.DefinitionRevisionId,previous,selected),
-        FrozenObservationIds=FrozenObservationIds.IsDefault?default:FrozenObservationIds.Contains(previous)?FrozenObservationIds.Replace(previous,selected):FrozenObservationIds
-    };
-    public InputFrame SelectSwapMarketRevision(Guid market,ImmutableArray<Guid> pins,Guid previous,Guid selected,string name)=>
-        Source?.DefinitionRevisionId==market?SelectRevision(previous,selected,name):this with
+        if(RequiresPartsHydration)throw new InvalidOperationException("A header-only close frame must be hydrated before selecting an observation revision.");
+        return this with
+        {
+            Id=Guid.NewGuid(),Name=name,OriginCloseId=null,Close=null,OriginInputId=null,ObservationIds=ObservationIds.Replace(previous,selected),
+            SourceInputs=SelectSourceRevision(Source?.DefinitionRevisionId,previous,selected),
+            FrozenObservationIds=FrozenObservationIds.IsDefault?default:FrozenObservationIds.Contains(previous)?FrozenObservationIds.Replace(previous,selected):FrozenObservationIds
+        };
+    }
+    public InputFrame SelectSwapMarketRevision(Guid market,ImmutableArray<Guid> pins,Guid previous,Guid selected,string name)
     {
-        Id=Guid.NewGuid(),Name=name,OriginCloseId=null,Close=null,OriginInputId=null,
-        SourceInputs=SelectSourceRevision(market,previous,selected),
-        SwapMarketSelections=(SwapMarketSelections??ImmutableDictionary<Guid,ImmutableArray<Guid>>.Empty).SetItem(market,pins.Replace(previous,selected))
-    };
+        if(RequiresPartsHydration)throw new InvalidOperationException("A header-only close frame must be hydrated before selecting a swap market revision.");
+        return Source?.DefinitionRevisionId==market?SelectRevision(previous,selected,name):this with
+        {
+            Id=Guid.NewGuid(),Name=name,OriginCloseId=null,Close=null,OriginInputId=null,
+            SourceInputs=SelectSourceRevision(market,previous,selected),
+            SwapMarketSelections=(SwapMarketSelections??ImmutableDictionary<Guid,ImmutableArray<Guid>>.Empty).SetItem(market,pins.Replace(previous,selected))
+        };
+    }
     private ImmutableDictionary<Guid,MarketSourceInputs>? SelectSourceRevision(Guid? revision,Guid previous,Guid selected)
     {
         if(SourceInputs is null)return null;
@@ -355,6 +365,83 @@ public sealed partial class PreviewDatabase : IAsyncDisposable
         }
     }
 
+    // Verifies a presented bearer token's SHA-256 digest through the isolated authenticator login.
+    internal async Task<ProgrammaticIdentity?> LookupApiToken(string digest, CancellationToken ct)
+    {
+        if (authenticator is null) throw new InvalidOperationException("This direct reader has no identity-issuing capability.");
+        if (!ProgrammaticAccess.IsHexDigest(digest)) return null;
+        await using var command = authenticator.CreateCommand(
+            "SELECT token_id,principal_id,principal_kind,login_kind,issuer,subject,login,name,tenant_id,workspace_id,token_name,token_prefix,scopes,expires_at FROM security.api_token_info($1,$2,$3,$4)");
+        command.Parameters.AddWithValue(digest);
+        command.Parameters.AddWithValue(Manifest.IdentityIssuer);
+        command.Parameters.AddWithValue(Manifest.TenantId);
+        command.Parameters.AddWithValue(Manifest.WorkspaceId);
+        await using var reader = await command.ExecuteReaderAsync(ct);
+        if (!await reader.ReadAsync(ct)) return null;
+        var issuer = reader.GetString(4);
+        var tenant = reader.GetGuid(8);
+        var workspace = reader.GetGuid(9);
+        if (issuer != Manifest.IdentityIssuer || tenant != Manifest.TenantId || workspace != Manifest.WorkspaceId) return null;
+        return new ProgrammaticIdentity(
+            reader.GetGuid(0),
+            reader.GetGuid(1),
+            reader.GetString(2),
+            reader.GetString(3),
+            issuer,
+            reader.GetString(5),
+            reader.GetString(6),
+            reader.GetString(7),
+            tenant,
+            workspace,
+            reader.GetString(10),
+            reader.GetString(11),
+            [.. reader.GetFieldValue<string[]>(12)],
+            reader.GetFieldValue<DateTimeOffset>(13),
+            digest);
+    }
+
+    // Runs a stateless programmatic API operation in one READ COMMITTED transaction bound to an
+    // API-token request context, checking token liveness and every required permission before and after.
+    public Task<T> WithApiToken<T>(string tokenDigest, string? permission, Func<NpgsqlConnection, CancellationToken, Task<T>> operation,
+        CancellationToken ct, int leaseSeconds = 60) =>
+        WithApiToken(tokenDigest, permission is null ? ImmutableArray<string>.Empty : [permission], operation, ct, leaseSeconds);
+
+    public async Task<T> WithApiToken<T>(string tokenDigest, ImmutableArray<string> permissions, Func<NpgsqlConnection, CancellationToken, Task<T>> operation,
+        CancellationToken ct, int leaseSeconds = 60)
+    {
+        if (authenticator is null) throw new InvalidOperationException("This direct reader has no identity-issuing capability.");
+        if (!ProgrammaticAccess.IsHexDigest(tokenDigest))
+            throw new ApiTokenUnauthorizedException("api_token_invalid", ProgrammaticAccess.Refusal("api_token_invalid"));
+        await using var issue = authenticator.CreateCommand("SELECT security.issue_api_token_context($1,$2,$3,$4,$5::name,$6)");
+        issue.Parameters.AddWithValue(tokenDigest);
+        issue.Parameters.AddWithValue(Manifest.IdentityIssuer);
+        issue.Parameters.AddWithValue(Manifest.TenantId);
+        issue.Parameters.AddWithValue(Manifest.WorkspaceId);
+        issue.Parameters.AddWithValue(runtimeLogin);
+        issue.Parameters.AddWithValue(leaseSeconds);
+        Guid token;
+        try { token = (Guid)(await issue.ExecuteScalarAsync(ct) ?? throw new ApiTokenUnauthorizedException("api_token_invalid", ProgrammaticAccess.Refusal("api_token_invalid"))); }
+        catch (PostgresException e) when (e.SqlState == "42501") { throw new ApiTokenUnauthorizedException("api_token_invalid", ProgrammaticAccess.Refusal("api_token_invalid")); }
+        return await Bound(runtime, token, false, null, "SELECT security.use_context($1)", async (connection, innerCt) =>
+        {
+            await RequireApiToken(connection, innerCt);
+            if (!permissions.IsDefaultOrEmpty)
+                foreach (var permission in permissions) await Hold(connection, permission, innerCt);
+            var result = await operation(connection, innerCt);
+            await RequireApiToken(connection, innerCt);
+            if (!permissions.IsDefaultOrEmpty)
+                foreach (var permission in permissions) await Hold(connection, permission, innerCt);
+            return result;
+        }, ct);
+    }
+
+    private static async Task RequireApiToken(NpgsqlConnection connection, CancellationToken ct)
+    {
+        await using var check = new NpgsqlCommand("SELECT security.require_api_token()", connection);
+        try { await check.ExecuteNonQueryAsync(ct); }
+        catch (PostgresException e) when (e.SqlState == "42501") { throw new ApiTokenUnauthorizedException("api_token_invalid", ProgrammaticAccess.Refusal("api_token_invalid")); }
+    }
+
     // A hosted request's bound context is still held by its verified sign-in session, which may have ended or been revoked
     // since the bind without touching the epoch row (docs/ai-assistant.md §11). A local preview has no sign-in session.
     public Task RequireSignedIn(NpgsqlConnection connection,CancellationToken ct)=>hostedSession is null?Task.CompletedTask:SignedIn(connection,ct);
@@ -401,6 +488,19 @@ public sealed partial class PreviewDatabase : IAsyncDisposable
         var attestation=(Guid)(await attest.ExecuteScalarAsync(ct)??throw new PreviewDeniedException());
         await using var command=ScheduleStore.Command(runtime,"SELECT risk.capture_workspace_clock($1,$2,$3::jsonb,$4::jsonb,$5)",[..inputs,attestation]);
         return(Guid)(await command.ExecuteScalarAsync(ct)??throw new PreviewDeniedException());
+    }
+
+    internal async Task<Guid> AttestCrudeMeasurement(NpgsqlConnection runtime, Guid catalog, Guid context,
+        Guid operation, string body, string computed, DateTimeOffset effectiveAt, CancellationToken ct)
+    {
+        if (authenticator is null) throw new InvalidOperationException("This reader cannot attest a managed measurement.");
+        await using var xid = ScheduleStore.Command(runtime, "SELECT pg_current_xact_id()::text");
+        var transaction = (string)(await xid.ExecuteScalarAsync(ct))!;
+        await using var issuer = await authenticator.OpenConnectionAsync(ct);
+        await using var command = ScheduleStore.Command(issuer,
+            "SELECT security.attest_crude_parcel_measurement($1,$2::text::xid8,$3,$4,$5,$6::jsonb,$7::jsonb,$8)",
+            runtime.ProcessID, transaction, catalog, context, operation, body, computed, effectiveAt);
+        return (Guid)(await command.ExecuteScalarAsync(ct) ?? throw new PreviewDeniedException());
     }
 
     public async Task<PreviewData> Read(NpgsqlConnection connection, CancellationToken ct,Guid? selectedRevision=null,PreviewData? sharedReferences=null,ImmutableArray<Guid>? observationIds=null,
@@ -1170,6 +1270,7 @@ public sealed class PreviewData
         row.Text("publication_state") switch{"final"=>PublicationState.Final,"preliminary"=>PublicationState.Preliminary,_=>throw Unsupported()},row.Instant("observed_at"),row.Number("value"));
     public MarketSnapshot Snapshot(InputFrame frame)
     {
+        if(frame.RequiresPartsHydration)throw new InvalidOperationException("A header-only close frame must be hydrated before building a market snapshot.");
         if(frame.ObservationIds.Distinct().Count()!=frame.ObservationIds.Length)
             throw new MarketDataException("snapshot_inputs","A frame must name each native observation once; mixed uses of the same observation require a distinct explicit input contract.");
         var selections=frame.ObservationIds.Select(id=>

@@ -1,23 +1,23 @@
-// Facilities is one page of nine sections. The sidebar lists it as four views, each holding the sections of one kind of work, in the
+// Facilities is one page of ten sections. The sidebar lists it as four views, each holding the sections of one kind of work, in the
 // order their tabs show. A view keeps the page's permissions: its sidebar rule in navigation-groups.ts copies its sections' gates.
-export type FacilitySection='trades'|'outlook'|'quantities'|'definitions'|'activity'|'transport'|'route'|'gas-delivery'|'crude-delivery';
+export type FacilitySection='trades'|'outlook'|'quantities'|'definitions'|'activity'|'transport'|'route'|'gas-delivery'|'crude-delivery'|'crude-parcels';
 export const facilityViews=['facilities-position','facilities-transport','facilities','facilities-crude'] as const;
 export type FacilityView=typeof facilityViews[number];
 export const facilityViewSections:Record<FacilityView,readonly FacilitySection[]>={
  'facilities-position':['outlook'],
  'facilities-transport':['gas-delivery','route','transport'],
  facilities:['quantities','activity','trades','definitions'],
- 'facilities-crude':['crude-delivery']};
+ 'facilities-crude':['crude-delivery','crude-parcels']};
 export const facilityViewNames:Record<FacilityView,string>={'facilities-position':'Gas day position','facilities-transport':'Nominations & transport',facilities:'Storage & allocations','facilities-crude':'Receipts & dispatches'};
 export const facilitySectionNames:Record<FacilitySection,string>={outlook:'Gas day position','gas-delivery':'Nominations',route:'Route plans',transport:'Capacity',
- quantities:'Allocations',activity:'Physical activity',trades:'Trades and volumes',definitions:'Definitions','crude-delivery':'Receipts & dispatches'};
+ quantities:'Allocations',activity:'Physical activity',trades:'Trades and volumes',definitions:'Definitions','crude-delivery':'Receipts & dispatches','crude-parcels':'Parcels & movements'};
 export const facilityViewOf=(section:FacilitySection):FacilityView=>facilityViews.find(view=>facilityViewSections[view].includes(section))!;
 export const isFacilityView=(entry:string):entry is FacilityView=>(facilityViews as readonly string[]).includes(entry);
 // The permissions that open a section, for the workspace's tabs and the sidebar's entries alike. The server still authorizes every
 // read and write.
 export function facilitySectionAvailable(section:FacilitySection,has:(...rights:string[])=>boolean):boolean{
  switch(section){
-  case 'trades':case 'crude-delivery':return has('ReadMarketData','ReadTrades');
+  case 'trades':case 'crude-delivery':case 'crude-parcels':return has('ReadMarketData','ReadTrades');
   case 'outlook':case 'gas-delivery':case 'transport':case 'route':return has('ReadMarketData','ReadTrades','ReadGasOperations');
   case 'quantities':case 'definitions':case 'activity':return has('ReadMarketData','ReadTrades','ReadFacilityQuantities');
  }

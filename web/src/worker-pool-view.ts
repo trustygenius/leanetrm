@@ -89,7 +89,7 @@ export function setupWorkerPool(options:Options){
         const metric=append(summary,'div');append(metric,'span',label+': ');append(metric,'strong',value);
       }
       const observation=append(panel,'p',pool.observedAt?'Status checked: '+options.instant(pool.observedAt):'Awaiting controller observation.');observation.className='field-help';
-      if(pool.diagnostic){const diagnostic=append(panel,'p',pool.diagnostic.replaceAll('_',' '));diagnostic.className='infra-notice';diagnostic.setAttribute('role','status');}
+      if(pool.diagnostic){const diagnostic=append(panel,'p',friendly(pool.diagnostic));diagnostic.className='infra-notice';diagnostic.setAttribute('role','status');}
       const controls=append(panel,'div');controls.className='infra-actions';
       if(pool.canScale){
         for(let count=1;count<=pool.maximum;count++)button(controls,'Run '+count+(count===1?' worker':' workers'),()=>options.scale(pool,count));
@@ -122,7 +122,7 @@ export function setupWorkerPool(options:Options){
           append(detail,'p',work.selectedTradeCount===null?'All eligible holdings in the admitted books':work.selectedTradeCount+' explicitly selected trades; this is the request filter, not an evaluated instrument count.');
           append(detail,'p',work.bookCount+' admitted '+(work.bookCount===1?'book':'books')+(work.booksTruncated?' · showing the first 100 by name':''));
           const books=append(detail,'div');books.className='table-wrap';
-          renderRegularTable(books,'worker-job-books',options.identity(),['Book','Book ID'],work.books.map(book=>[book.name,book.id]),[],options.busy);
+          renderRegularTable(books,'worker-job-books',options.identity(),['Book'],work.books.map(book=>[book.name]),[],options.busy);
           append(detail,'p','Workers claim retained jobs or independent sensitivity parts. Instruments and scenario paths are not automatically split between nodes. Evaluated instrument counts are available in completed risk results.').className='field-help';
         }
         append(detail,'p','Worker process state is reported by heartbeat. Process CPU usage, memory usage and uptime are not collected.').className='field-help';

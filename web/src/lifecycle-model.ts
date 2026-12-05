@@ -1,4 +1,5 @@
 import {cloneRead} from './read-references.js';
+import {friendly} from './market-view.js';
 import type {RequestCommand} from './pending-command.js';
 
 export type LifecycleContext={contextId:string;asOf:string;businessDate:string;snapshotId?:string|null};
@@ -25,9 +26,9 @@ export type LifecycleDiscovery={recordedCloseId?:string|null;scheduling?:Lifecyc
  optionSources?:LifecycleOptionSource[];swapOccurrences?:LifecycleSwapOccurrence[];futuresSetup?:LifecycleFutureSetup[];deliveryProfiles?:LifecycleDeliveryProfile[];deliveryAccounts?:LifecycleDeliveryAccount[]};
 export const lifecycleKey=(offer:LifecycleOffer)=>JSON.stringify([offer.target.handler,offer.target.scopeId,offer.target.bindingId,offer.action,offer.occurrenceId,...(offer.profileId?[offer.profileId]:[])]);
 const reasons:Record<string,string>={gas_transport_financial_not_due:'The Transport rights have not reached their contractual expiry.',gas_transport_financial_closed:'The Transport rights are closed. Independent fee cash remains available.',financial_state_future:'The latest financial state is not yet effective in this selected view.',gas_custody_complete:'Custody is fully returned. Any independent fee cash and the observation history remain available.',option_holding_closed:'The option holding is closed.',lifecycle_configuration_required:'Configure an action policy and the product settings.',lifecycle_policy_required:'Choose the action policy to review margin.',lifecycle_selection_required:'Choose a market close.',lifecycle_action_window:'Outside the configured action window.',option_instruction_cutoff:'The instruction window has ended.',option_instruction_closed:'The instruction cutoff has passed.',option_exercise_window:'Outside the exercise window.',option_exercise_style:'A European option is exercised only at expiry.'};
-export const lifecycleReason=(reason:string|null)=>reason?reasons[reason]??reason.replaceAll('_',' '):'Available';
+export const lifecycleReason=(reason:string|null)=>reason?reasons[reason]??friendly(reason):'Available';
 export function lifecycleRows(offers:LifecycleOffer[],instant:(value:string)=>string):string[][]{
- return offers.map(offer=>[offer.subject?.reference??'Holding',offer.subject?.product??offer.target.handler.replaceAll('_',' '),offer.subject?.book??'',offer.label,instant(offer.at),offer.eligible?'Available':offer.reason==='option_holding_closed'?'Closed':lifecycleReason(offer.reason)]);
+ return offers.map(offer=>[offer.subject?.reference??'Holding',offer.subject?.product??friendly(offer.target.handler),offer.subject?.book??'',offer.label,instant(offer.at),offer.eligible?'Available':offer.reason==='option_holding_closed'?'Closed':lifecycleReason(offer.reason)]);
 }
 /** Present explicit observed inputs over a backend-created native selection.
  * Eligibility, quantities, prices, calendars and all financial interpretation stay in the backend. */

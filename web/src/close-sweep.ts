@@ -1,5 +1,6 @@
 import {displayExactInstant,displayName,distinctChoices,friendly,referenceName} from './market-view.js';
 import {zonedInput} from './user-time.js';
+import {userZone} from './user-time-display.js';
 type Api=<T>(path:string,body?:unknown)=>Promise<T>;
 type Choices={sessions:{code:string;name:string}[];books:{id:string;name:string}[];futuresPolicies:{id:string;revision:number;mode:string;fromAt:string;untilAt:string}[];
  canEnroll:boolean;canSweepOptions:boolean;canDeliverPhysically:boolean;actions:string[];discoveryPolicy:string;swapDuePolicy:string;knowledgePolicy:string;
@@ -32,8 +33,8 @@ export function setupCloseSweep(host:HTMLElement,o:{api:Api;act:(work:()=>Promis
  const actions=Object.fromEntries(Object.entries(SWEEP_ACTIONS).map(([code,label])=>{const wrap=element('label',label),box=element('input');box.type='checkbox';box.dataset.closeSweep=code;wrap.prepend(box);actionBox.append(wrap);return[code,box];}));
  const futuresPolicy=choice('futures-policy','Futures margin policy'),swapDue=choice('swap-due','Swap due policy'),physical=choice('physical','Physically delivered occurrences');
  const discovery=choice('discovery','Discovery'),knowledge=choice('knowledge','Knowledge');
- const due=field('due','First poll','datetime-local'),expires=field('expires','Stop polling at','datetime-local');due.step=expires.step='1';
- const dueTime=zonedInput(due,o.zone,o.api),expiryTime=zonedInput(expires,o.zone,o.api);
+ const due=field('due','First poll · ','datetime-local'),expires=field('expires','Stop polling at · ','datetime-local');due.step=expires.step='1';due.before(userZone(o.zone()));expires.before(userZone(o.zone()));
+ const dueTime=zonedInput(due,o.zone,o.api,{allowNow:true}),expiryTime=zonedInput(expires,o.zone,o.api,{allowNow:true});
  const interval=field('interval','Poll every (seconds)','number'),pageSize=field('page-size','Occurrences per page','number'),dispatch=field('dispatch','New child tasks per page','number');
  const timeout=field('timeout','Page and child timeout (seconds)','number'),attempts=field('attempts','Maximum attempts','number');
  for(const input of [interval,pageSize,dispatch,timeout,attempts]){input.step='1';input.min='1';}

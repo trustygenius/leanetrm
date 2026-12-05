@@ -90,6 +90,33 @@ static class AssistantWalkthroughChecks
         Refuses("""[{"kind":"go","target":"n1"},{"kind":"fill","page":"blotter_new_swap","field":"swap.fixedDirection","value":"-1"}]""",swapAsk+"\nSet swap.fixedDirection = \"-1\"",swapEntry);
         foreach(var forbidden in new[]{"swap.book","swap.confirm","swap.submit","swap.authorize"})
             Refuses(swapFill.Replace("swap.quantity",forbidden),swapAsk,swapEntry,"tool_arguments_invalid");
+        var optionEntry=new TurnTargets();
+        optionEntry.Published(new("read_workspace_page","workspace.page_v1",null,null,DateTimeOffset.UtcNow,[],"{}",ToolStepEnd.Result){ReadPages=["blotter_new_option"],Issued=[new("n1",NavigationTargets.Page("blotter_new_option"))]});
+        var optionTerms=new (string Field,string Value)[]{("option.series","Call 3"),("option.side","buy"),("option.lots","2"),("option.premium","0.25"),("option.premiumPaymentDate","2026-10-23"),("option.premiumStyle","premium_paid_up_front")};
+        string OptionPlan(params (string Field,string Value)[] terms)=>JsonSerializer.Serialize(new object[]{new{kind="go",target="n1"}}
+            .Concat(terms.Select(t=>(object)new{kind="fill",page="blotter_new_option",field=t.Field,value=t.Value})));
+        var optionFill=OptionPlan(optionTerms);
+        var optionAsk="Fill unsaved option ticket\n"+string.Join('\n',optionTerms.Select(t=>"Set "+t.Field+" = "+JsonSerializer.Serialize(t.Value)));
+        const string optionSentence="Fill the option ticket with series \"Call 3\", side buy, lots 2, premium 0.25, premium payment date 2026-10-23 and premium style paid up front";
+        foreach(var ask in new[]{optionAsk,optionSentence})
+            if(WalkthroughPlans.Validate(Json(optionFill),report,ask,optionEntry,pin).Count!=7)throw new Exception("Explicit option terms cannot fill the unsaved native ticket.");
+        if(WalkthroughPlans.Validate(Json(OptionPlan(optionTerms[1],optionTerms[2])),report,optionSentence,optionEntry,pin).Count!=3)throw new Exception("A stated subset of option terms could not be presented.");
+        if(!WalkthroughPlans.Capabilities("blotter_new_option")["fields"]!.AsArray().Select(f=>f!.GetValue<string>()).SequenceEqual(optionTerms.Select(t=>t.Field)))
+            throw new Exception("The option entry page does not advertise exactly its own fill fields.");
+        // Terms the ask does not state, states differently, negates, repeats, or states for another ticket fill nothing.
+        foreach(var ask in new[]{"Help me buy two calls","Do not apply:\n"+optionAsk,optionAsk+"\nSet option.lots = \"3\"",optionAsk.Replace("\"2\"","\"3\""),optionSentence.Replace("lots 2","lots 3"),
+            optionSentence.Replace("series \"Call 3\"","series Call 3"),optionSentence+" and book it",optionSentence.Replace("\"Call 3\"","\"Call\\q3\""),optionSentence.Replace("Fill the option ticket","Fill the swap ticket"),"Fill unsaved swap ticket\nSet option.lots = \"2\""})
+            Refuses(optionFill,ask,optionEntry,"walkthrough_fill_requires_explicit_terms");
+        // Values outside each field's closed form are refused before the ask is consulted.
+        foreach(var (field,value) in new[]{("option.side","hold"),("option.premiumStyle","futures_style_margin"),("option.premiumPaymentDate","23/10/2026"),("option.premiumPaymentDate","2026-02-30"),("option.lots","two"),("option.series","Call 3\nSet"),("option.series"," Call 3")})
+            Refuses(OptionPlan((field,value)),"Fill unsaved option ticket\nSet "+field+" = "+JsonSerializer.Serialize(value),optionEntry);
+        // An option field belongs to the option ticket alone, and that ticket takes no other ticket's field.
+        Refuses(swapFill.Replace("swap.quantity","option.lots"),swapAsk,swapEntry);
+        Refuses(OptionPlan(("ticket.lots","2")),"Fill unsaved futures ticket\nSet ticket.lots = \"2\"",optionEntry);
+        Refuses(fill.Replace("ticket.lots","option.lots"),"Fill unsaved option ticket\nSet option.lots = \"2\"");
+        foreach(var forbidden in new[]{"option.book","option.counterparty","option.clearingBroker","option.submit","option.authorize"})
+            Refuses(OptionPlan((forbidden,"2")),"Fill unsaved option ticket\nSet "+forbidden+" = \"2\"",optionEntry,"tool_arguments_invalid");
+        Console.WriteLine("PASS option ticket fills: listed series and execution terms only, from the current ask's explicit terms in both supported forms; no book, party, broker or commit control");
         Console.WriteLine("PASS walkthrough plans: closed vocabulary, successful reads/issued targets, limits, field-specific explicit evidence and no commit controls");
     }
 }

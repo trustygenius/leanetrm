@@ -68,13 +68,47 @@ credentials. Principal identity/kind cannot be edited in place.
 
 The authentication adapter must verify signature/credentials, issuer, audience,
 expiry and permitted login flow before supplying verified claims. Invited human
-login and password-reset flows are implemented in the private pilot. General
-service/agent credential issuance and rotation remain work;
-credential rotation should preserve principal identity. Never log raw credentials
-or capability tokens. There are no seeded users, passwords, grants or universal
-administrator accounts in the migrations. The owned disposable preview fixture
-separately provisions seven clearly labeled synthetic test identities and scoped
-grants; these never establish a production login boundary.
+login and password-reset flows are implemented in the private pilot.
+Admin-issued scoped programmatic API bearer tokens for enabled `human` and
+`service` principals are merged on master in PR #484 (D531,
+deployment qualification is separate). External OIDC/OAuth workload federation,
+mTLS and automated credential rotation remain work; credential rotation should
+preserve principal identity. Never log raw credentials or capability tokens.
+There are no seeded users, passwords, grants or universal administrator accounts
+in the migrations. The owned disposable preview fixture separately provisions
+seven clearly labeled synthetic test identities and scoped grants; these never
+establish a production login boundary.
+
+### Programmatic API tokens (D531)
+
+Migration [0483_programmatic_api_tokens.sql](../db/migrations/0483_programmatic_api_tokens.sql)
+adds `security.api_tokens` and append-only `security.api_token_audit` owned by
+`openetrm_security_owner` with forced RLS and zero direct table privileges for
+`openetrm_runtime`, `openetrm_authenticator` or `PUBLIC`. Holders of both
+`ManageIdentities` and `ManageAccess` issue and revoke tokens via
+`/api/admin/tokens*` under exclusive `Admission.Administration` (`security.epoch
+FOR UPDATE`). Raw secrets (`oet_<64 lowercase hex>`) are returned once at
+creation and stored only as SHA-256 hex digests bound to exact
+`security.identity_bindings(issuer, subject)` rows. In hosted mode, service
+principals cannot be assigned `access_administrator` (`422 admin_input`).
+
+Bearer tokens authenticate solely on `/api/v1/*` (which skips hosted cookie
+authentication completely and never accepts browser cookies), while
+browser/administration/write routes never accept bearer tokens (enforced in HTTP
+middleware and via `c.api_token_id IS NULL` in PostgreSQL). Each `/api/v1/*`
+transaction issues a short-lived `security.request_contexts` capability via
+`openetrm_authenticator` (`security.issue_api_token_context`) and verifies
+`security.require_api_token()` and `security.has_permission(text)` before and
+after request work. Effective authority is always the live intersection of the
+token's explicit v1 read/risk scopes (`ReadMarketData`, `ReadTrades`,
+`RunScenario`) and the principal's current role grants;
+`security.authority_until(text)` returns `'-infinity'` for out-of-scope
+permissions and clamps in-scope deadlines to the token's expiry. Durable risk
+jobs submitted via `/api/v1/risk/jobs` pin `risk.jobs.api_token_id` so token
+revocation or expiry fences queued/running jobs, and gas-holdings/gas-operations
+jobs are isolated from API tokens. Disabling a principal or workspace membership
+triggers immediate automatic token revocation and an immutable `disabled` audit
+entry. See [programmatic API (v1)](programmatic-api.md).
 
 ## Common roles and scoped authority
 

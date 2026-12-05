@@ -363,7 +363,8 @@ public static class FuturesOptionPricing
                 }
             }
             var transport = new SurfaceSliceTransport(underlying, futures, series.Terms.Strike, surface.ModelId,
-                surfaceExpiry.Status, surfaceExpiry.Parameters, minK, maxK, surface.TransportWingRule);
+                surfaceExpiry.Status, surfaceExpiry.Parameters, minK, maxK, surface.TransportWingRule)
+                { Slice = new SurfaceSliceKey(surfaceExpiry.ExpiryAt.ToUniversalTime(), surfaceExpiry.UnderlyingCode) };
             calibration = new SurfaceAnchorVolatility(vol, surface.Source) { Transport = transport };
         }
         else if (outcome == "at_intrinsic")

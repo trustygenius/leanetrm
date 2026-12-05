@@ -53,6 +53,65 @@ public sealed class CmeStpTradeCaptureAdapter : IExchangeTradeCaptureConnector
             "connector_authentication", "connector_entitlement", "connector_rate_limit",
             "connector_unavailable", "connector_limit", "connector_proxy_not_permitted", ct);
 
+        var (executions, nextCursor, complete) = ParseFixmlDocument(bytes, sha256, query.MaximumRecords, query);
+
+        var completed = ConnectorValidation.UtcNowMicros();
+        var doc = new ConnectorEvidenceDocument(queryUri.AbsoluteUri, receivedAt, sha256, "application/xml",
+            settings.AllowSyntheticLoopback ? "synthetic_loopback_http" : "http_response", bytes.Length);
+        var inputSha = ConnectorValidation.CanonicalJsonSha256(new
+        {
+            query.RequestId, query.ExchangeCode, query.AccountCode,
+            fromUtc = ConnectorValidation.FormatUtc(query.FromUtc),
+            throughUtc = ConnectorValidation.FormatUtc(query.ThroughUtc),
+            query.Cursor, query.MaximumRecords
+        });
+        var outputSha = ConnectorValidation.CanonicalJsonSha256(executions.Select(e => e.EconomicPayloadSha256));
+        var receipt = new ConnectorBatchReceipt(
+            ConnectorBatchReceipt.IntakeSchema, Descriptor.ConnectorId, Descriptor.ProviderCode,
+            Descriptor.ProvenanceKind, query.RequestId, started, completed, inputSha, outputSha, [doc], tradingEnabled: false);
+
+        return new(receipt, executions, nextCursor, complete);
+    }
+
+    public static TradeCaptureBatch ParseRetainedDocument(
+        Guid requestId,
+        string fileName,
+        string rawPayload,
+        string connectorId = "cme_stp_fixml",
+        int maximumRecords = 500)
+    {
+        if (requestId == Guid.Empty)
+            throw new MarketDataException("exchange_intake_input", "Supply a non-empty requestId.");
+        if (!ConnectorValidation.IsCode(connectorId))
+            throw new MarketDataException("exchange_intake_input", "Supply a valid connectorId code.");
+        var started = ConnectorValidation.UtcNowMicros();
+        var (safeFile, sourceUri, bytes, sha256) = ConnectorHttpGuard.ValidateRetainedDocument(fileName, rawPayload);
+        var receivedAt = ConnectorValidation.UtcNowMicros();
+        var (executions, nextCursor, complete) = ParseFixmlDocument(bytes, sha256, maximumRecords, scopeQuery: null);
+        if (!complete || nextCursor is not null)
+            throw ResponseError("Retained CME FIXML file must be complete (Complete='true' without NextCursor); partial paginated batches are refused.");
+        if (executions.IsEmpty)
+            throw ResponseError("FIXML file must contain at least one TrdCaptRpt execution.");
+        _ = TradeCaptureReconciler.Classify(executions, []);
+        var completed = ConnectorValidation.UtcNowMicros();
+        var doc = new ConnectorEvidenceDocument(sourceUri, receivedAt, sha256, "application/xml", "operator_retained_file", bytes.Length);
+        var inputSha = ConnectorValidation.CanonicalJsonSha256(new
+        {
+            requestId, providerCode = "CME", connectorId, fileName = safeFile, documentSha256 = sha256, maximumRecords
+        });
+        var outputSha = ConnectorValidation.CanonicalJsonSha256(executions.Select(e => e.EconomicPayloadSha256));
+        var receipt = new ConnectorBatchReceipt(
+            ConnectorBatchReceipt.IntakeSchema, connectorId, "CME",
+            ConnectorProvenanceKind.OperatorRetainedFile, requestId, started, completed, inputSha, outputSha, [doc], tradingEnabled: false);
+        return new(receipt, executions, nextCursor, complete);
+    }
+
+    private static (ImmutableArray<CapturedTradeExecution> Executions, string? NextCursor, bool Complete) ParseFixmlDocument(
+        byte[] bytes,
+        string sha256,
+        int maximumRecords,
+        TradeCaptureQuery? scopeQuery)
+    {
         var xml = ConnectorHttpGuard.ParseSafeXml(bytes, "connector_response");
         var root = xml.Root;
         if (root is null || root.Name.LocalName != "FIXML")
@@ -92,38 +151,24 @@ public sealed class CmeStpTradeCaptureAdapter : IExchangeTradeCaptureConnector
         var executions = ImmutableArray.CreateBuilder<CapturedTradeExecution>();
         foreach (var rpt in reportElements)
         {
-            if (executions.Count >= query.MaximumRecords)
+            if (executions.Count >= maximumRecords)
                 throw new MarketDataException("connector_limit", "CME STP response exceeded the requested record bound.");
             var exec = ParseReport(rpt, sha256);
-            if (exec.ExchangeCode != query.ExchangeCode || exec.AccountCode != query.AccountCode ||
-                exec.ExecutedAtUtc < query.FromUtc || exec.ExecutedAtUtc > query.ThroughUtc)
+            if (scopeQuery is not null && (exec.ExchangeCode != scopeQuery.ExchangeCode || exec.AccountCode != scopeQuery.AccountCode ||
+                exec.ExecutedAtUtc < scopeQuery.FromUtc || exec.ExecutedAtUtc > scopeQuery.ThroughUtc))
                 throw ResponseError("CME STP execution lies outside the requested exchange, account or UTC window.");
             executions.Add(exec);
         }
 
-        var completed = ConnectorValidation.UtcNowMicros();
-        var doc = new ConnectorEvidenceDocument(queryUri.AbsoluteUri, receivedAt, sha256, "application/xml",
-            settings.AllowSyntheticLoopback ? "synthetic_loopback_http" : "http_response", bytes.Length);
-        var inputSha = ConnectorValidation.CanonicalJsonSha256(new
-        {
-            query.RequestId, query.ExchangeCode, query.AccountCode,
-            fromUtc = ConnectorValidation.FormatUtc(query.FromUtc),
-            throughUtc = ConnectorValidation.FormatUtc(query.ThroughUtc),
-            query.Cursor, query.MaximumRecords
-        });
-        var outputSha = ConnectorValidation.CanonicalJsonSha256(executions.Select(e => e.EconomicPayloadSha256));
-        var receipt = new ConnectorBatchReceipt(
-            ConnectorBatchReceipt.IntakeSchema, Descriptor.ConnectorId, Descriptor.ProviderCode,
-            Descriptor.ProvenanceKind, query.RequestId, started, completed, inputSha, outputSha, [doc], tradingEnabled: false);
-
-        return new(receipt, executions.ToImmutable(), nextCursor, complete);
+        return (executions.ToImmutable(), nextCursor, complete);
     }
 
     private static CapturedTradeExecution ParseReport(XElement rpt, string docSha)
     {
         var execId = Attr(rpt, "ExecID");
         var revisionText = Attr(rpt, "Rev");
-        if (!int.TryParse(revisionText, NumberStyles.None, CultureInfo.InvariantCulture, out var rev) || rev < 1)
+        if (revisionText.Length == 0 || revisionText[0] == '0' ||
+            !int.TryParse(revisionText, NumberStyles.None, CultureInfo.InvariantCulture, out var rev) || rev < 1)
             throw ResponseError("Invalid FIXML execution revision.");
         var supersedes = rpt.Attribute("OrigExecID")?.Value;
         if (supersedes is "") supersedes = null;
@@ -235,43 +280,106 @@ public sealed class CmeStpTradeCaptureAdapter : IExchangeTradeCaptureConnector
     private static MarketDataException ResponseError(string message) => new("connector_response", message);
 }
 
+public enum SyntheticCmeStpMode { Combined = 0, Initial = 1, Amendment = 2, CloseOut = 3, Cancellation = 4 }
+
 /// <summary>
 /// Deterministic synthetic loopback HTTP proxy simulating CME STP FIXML TradeCaptureReport payloads.
 /// Contains strictly synthetic contracts/prices for local development and TDD; never claims live exchange data.
 /// </summary>
 public sealed class SyntheticCmeStpProxyHandler : HttpMessageHandler
 {
+    private readonly SyntheticCmeStpMode mode;
+
+    public SyntheticCmeStpProxyHandler(SyntheticCmeStpMode mode = SyntheticCmeStpMode.Combined)
+    {
+        if (!Enum.IsDefined(mode))
+            throw new MarketDataException("connector_configuration", "Select a supported synthetic CME STP mode.");
+        this.mode = mode;
+    }
+
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         if (request.Headers.Authorization is null)
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Unauthorized));
 
-        const string fixml = """
+        var defaultDate = new DateOnly(2040, 11, 15);
+        var q = SyntheticProxyQueryHelper.ParseQuery(request.RequestUri);
+        var tradeDate = SyntheticProxyQueryHelper.ResolveFromDate(q, defaultDate);
+        if (!SyntheticProxyQueryHelper.TryNextMonth(tradeDate, out var maturity))
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.BadRequest));
+
+        var dateIso = tradeDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        var mmy = maturity.ToString("yyyyMM", CultureInfo.InvariantCulture);
+        var isDefault = tradeDate == defaultDate;
+        var idPrefix = isDefault ? "CME-SYNTH-" : $"CME-SYNTH-{tradeDate:yyyyMMdd}-";
+        var rev2Price = isDefault ? "3.255" : "3.275";
+        var closeOutPrice = isDefault ? "3.260" : "3.300";
+
+        var reports = new StringBuilder();
+        if (mode is SyntheticCmeStpMode.Combined or SyntheticCmeStpMode.Initial)
+        {
+            reports.Append($"""
+                    <TrdCaptRpt ExecID="{idPrefix}1001" Rev="1" TransTyp="0" TrdDt="{dateIso}" TxnTm="{dateIso}T14:15:00Z" LastQty="10" LastPx="3.250" Ccy="USD" PxUOM="MMBtu" ClrHouse="CME_CLEARING">
+                      <Instrmt Sym="SYN_NG" ID="SYN_NG_{mmy}" Exch="NYMEX" SecTyp="FUT" MMY="{mmy}" />
+                      <RptSide Side="1" Acct="ACCT-01" PosEfct="O">
+                        <Pty ID="FCM-01" R="4" />
+                        <Pty ID="BRK-01" R="1" />
+                      </RptSide>
+                    </TrdCaptRpt>
+                    <TrdCaptRpt ExecID="{idPrefix}1002" Rev="1" TransTyp="0" TrdDt="{dateIso}" TxnTm="{dateIso}T14:30:00Z" LastQty="5" LastPx="0.225" Ccy="USD" PxUOM="MMBtu" ClrHouse="CME_CLEARING">
+                      <Instrmt Sym="SYN_ON" ID="SYN_ON_{mmy}_C350" Exch="NYMEX" SecTyp="OOF" MMY="{mmy}" PutCall="1" StrkPx="3.50" />
+                      <RptSide Side="2" Acct="ACCT-01" PosEfct="O">
+                        <Pty ID="FCM-01" R="4" />
+                      </RptSide>
+                    </TrdCaptRpt>
+                """);
+            reports.AppendLine();
+        }
+        if (mode is SyntheticCmeStpMode.Combined or SyntheticCmeStpMode.Amendment)
+        {
+            reports.Append($"""
+                    <TrdCaptRpt ExecID="{idPrefix}1001" Rev="2" OrigExecID="{idPrefix}1001" TransTyp="2" TrdDt="{dateIso}" TxnTm="{dateIso}T14:45:00Z" LastQty="10" LastPx="{rev2Price}" Ccy="USD" PxUOM="MMBtu" ClrHouse="CME_CLEARING">
+                      <Instrmt Sym="SYN_NG" ID="SYN_NG_{mmy}" Exch="NYMEX" SecTyp="FUT" MMY="{mmy}" />
+                      <RptSide Side="1" Acct="ACCT-01" PosEfct="O">
+                        <Pty ID="FCM-01" R="4" />
+                        <Pty ID="BRK-01" R="1" />
+                      </RptSide>
+                    </TrdCaptRpt>
+                """);
+            reports.AppendLine();
+        }
+        if (mode == SyntheticCmeStpMode.CloseOut)
+        {
+            reports.Append($"""
+                    <TrdCaptRpt ExecID="{idPrefix}1004" Rev="1" TransTyp="0" TrdDt="{dateIso}" TxnTm="{dateIso}T15:00:00Z" LastQty="4" LastPx="{closeOutPrice}" Ccy="USD" PxUOM="MMBtu" ClrHouse="CME_CLEARING">
+                      <Instrmt Sym="SYN_NG" ID="SYN_NG_{mmy}" Exch="NYMEX" SecTyp="FUT" MMY="{mmy}" />
+                      <RptSide Side="2" Acct="ACCT-01" PosEfct="C">
+                        <Pty ID="FCM-01" R="4" />
+                        <Pty ID="BRK-01" R="1" />
+                      </RptSide>
+                    </TrdCaptRpt>
+                """);
+            reports.AppendLine();
+        }
+        if (mode == SyntheticCmeStpMode.Cancellation)
+        {
+            reports.Append($"""
+                    <TrdCaptRpt ExecID="{idPrefix}1003" Rev="1" TransTyp="1" TrdDt="{dateIso}" TxnTm="{dateIso}T15:15:00Z" LastQty="3" LastPx="3.240" Ccy="USD" PxUOM="MMBtu" ClrHouse="CME_CLEARING">
+                      <Instrmt Sym="SYN_NG" ID="SYN_NG_{mmy}" Exch="NYMEX" SecTyp="FUT" MMY="{mmy}" />
+                      <RptSide Side="1" Acct="ACCT-01" PosEfct="O">
+                        <Pty ID="FCM-01" R="4" />
+                      </RptSide>
+                    </TrdCaptRpt>
+                """);
+            reports.AppendLine();
+        }
+
+        var fixml = $"""
             <?xml version="1.0" encoding="utf-8"?>
             <FIXML>
               <Batch Complete="true">
-                <TrdCaptRpt ExecID="CME-SYNTH-1001" Rev="1" TransTyp="0" TrdDt="2040-11-15" TxnTm="2040-11-15T14:15:00Z" LastQty="10" LastPx="3.250" Ccy="USD" PxUOM="MMBtu" ClrHouse="CME_CLEARING">
-                  <Instrmt Sym="SYN_NG" ID="SYN_NG_204012" Exch="NYMEX" SecTyp="FUT" MMY="204012" />
-                  <RptSide Side="1" Acct="ACCT-01" PosEfct="O">
-                    <Pty ID="FCM-01" R="4" />
-                    <Pty ID="BRK-01" R="1" />
-                  </RptSide>
-                </TrdCaptRpt>
-                <TrdCaptRpt ExecID="CME-SYNTH-1002" Rev="1" TransTyp="0" TrdDt="2040-11-15" TxnTm="2040-11-15T14:30:00Z" LastQty="5" LastPx="0.225" Ccy="USD" PxUOM="MMBtu" ClrHouse="CME_CLEARING">
-                  <Instrmt Sym="SYN_ON" ID="SYN_ON_204012_C350" Exch="NYMEX" SecTyp="OOF" MMY="204012" PutCall="1" StrkPx="3.50" />
-                  <RptSide Side="2" Acct="ACCT-01" PosEfct="O">
-                    <Pty ID="FCM-01" R="4" />
-                  </RptSide>
-                </TrdCaptRpt>
-                <TrdCaptRpt ExecID="CME-SYNTH-1001" Rev="2" OrigExecID="CME-SYNTH-1001" TransTyp="2" TrdDt="2040-11-15" TxnTm="2040-11-15T14:45:00Z" LastQty="10" LastPx="3.255" Ccy="USD" PxUOM="MMBtu" ClrHouse="CME_CLEARING">
-                  <Instrmt Sym="SYN_NG" ID="SYN_NG_204012" Exch="NYMEX" SecTyp="FUT" MMY="204012" />
-                  <RptSide Side="1" Acct="ACCT-01" PosEfct="O">
-                    <Pty ID="FCM-01" R="4" />
-                    <Pty ID="BRK-01" R="1" />
-                  </RptSide>
-                </TrdCaptRpt>
-              </Batch>
+            {reports}  </Batch>
             </FIXML>
             """;
 

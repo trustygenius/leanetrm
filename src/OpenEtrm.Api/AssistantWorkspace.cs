@@ -215,7 +215,7 @@ internal sealed class AssistantWorkspace(PreviewDatabase database,string scope,s
             "jobs"=>held.Contains("ReadJobs"),
             "settings_ai"=>new[]{"ManageAgents","ManageModelProviders","ReadModelUsage","ManageAssistantPrompts"}.Any(held.Contains),
             "risk_jobs" or "blotter_risk" or "blotter_risk_lens"=>held.Contains("ReadTrades")&&held.Contains("RunScenario"),
-            "blotter_new_trade" or "blotter_new_future" or "blotter_new_swap"=>held.Contains("ReadTrades"),
+            "blotter_new_trade" or "blotter_new_future" or "blotter_new_swap" or "blotter_new_option"=>held.Contains("ReadTrades"),
             "physical_operations" or "lifecycle"=>held.Contains("ReadMarketData")&&held.Contains("ReadTrades"),
             "facility_quantities"=>new[]{"ReadMarketData","ReadTrades","ReadFacilityQuantities"}.All(held.Contains),
             _=>held.Contains("ReadMarketData")
@@ -248,7 +248,7 @@ internal sealed class AssistantWorkspace(PreviewDatabase database,string scope,s
         ct.ThrowIfCancellationRequested();
         var snapshot=endpoints().OfType<RouteEndpoint>().ToArray();var result=new JsonArray();
         var page=turn.PageReport.GetProperty("page").GetString()!;
-        foreach(var name in new[]{page,"blotter_new_trade","blotter_new_future","blotter_new_swap"}.Distinct())
+        foreach(var name in new[]{page,"blotter_new_trade","blotter_new_future","blotter_new_swap","blotter_new_option"}.Distinct())
         {
             var operations=DiscoverOperations(name,null,permissions,ct,snapshot);
             // Date-only facility questions retain their exact context and cannot issue pricing navigation.

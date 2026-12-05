@@ -1,4 +1,5 @@
 import {evidenceText} from './evidence-display.js';
+import {friendly} from './market-view.js';
 import type {Editor,Terms} from './ppa-contract.js';
 import type {Reference} from './desk-model.js';
 import {amountText,rationalText,prepareAmountDisplay} from './amount-display.js';
@@ -33,7 +34,7 @@ export function paymentLineageRequest(editor:Editor,bindingId:string,sideId:stri
  return {snapshotId,tradeId:editor.tradeId,expectedRevision:editor.head.revision,original,mappings,policies:{...policies,rounding:retained?.rounding??policies.rounding},roundingTerms:rounding};
 }
 
-export function mountPpaCashPreview(host:HTMLElement,o:{api:Api;act:(work:()=>Promise<void>)=>void;editor:Editor;snapshot:()=>string;known:()=>Promise<string>;capability:SettlementCapability;can:boolean;busy:()=>boolean;useCurrentKnowledge:()=>Promise<void>}){
+export function mountPpaCashPreview(host:HTMLElement,o:{api:Api;act:(work:()=>Promise<void>)=>void;editor:Editor;snapshot:()=>string;known:()=>Promise<string>;zone?:()=>string;capability:SettlementCapability;can:boolean;busy:()=>boolean;useCurrentKnowledge:()=>Promise<void>}){
  host.replaceChildren();if(!o.can)return {sync(){},dispose(){}};
  const el=<K extends keyof HTMLElementTagNameMap>(tag:K,text?:string)=>{const node=document.createElement(tag);if(text)node.textContent=text;return node;};
  const panel=el('details'),title=el('summary','Monthly cash preview'),fields=el('div');fields.className='schedule-fields';
@@ -42,7 +43,7 @@ export function mountPpaCashPreview(host:HTMLElement,o:{api:Api;act:(work:()=>Pr
  const currencyLabel=(currency:Reference)=>o.editor.currencyLabels?.find(c=>c.reference.code===currency.code&&c.reference.revision.catalogId===currency.revision.catalogId&&c.reference.revision.revisionId===currency.revision.revisionId)?.label??currency.code;
  const termCurrency=(t:Terms)=>currencyLabel({revision:{catalogId:t.referenceCatalogId,revisionId:t.referenceRevisionId},code:t.currency});
  const originals=o.editor.revisionBindings.find(r=>r.revision===1)?.bindings??[];
- for(const b of originals){const {instrument}=originalTerms(o.editor,b.bindingId);for(const s of instrument.sideIds.filter(s=>['strike_payment','indexed_payment'].includes(s.role)))selected.add(new Option(`${s.role.replace(/_/g,' ')} · ${s.ordinal+1} · ${termCurrency(instrument.terms)}`,JSON.stringify([b.bindingId,s.sideId])));}
+ for(const b of originals){const {instrument}=originalTerms(o.editor,b.bindingId);for(const s of instrument.sideIds.filter(s=>['strike_payment','indexed_payment'].includes(s.role)))selected.add(new Option(`${friendly(s.role)} · ${s.ordinal+1} · ${termCurrency(instrument.terms)}`,JSON.stringify([b.bindingId,s.sideId])));}
  const field=(name:string,input:HTMLElement)=>{const label=el('label',name);label.append(input);fields.append(label);};
  field('Original payment',selected);field('Rounding increment',increment);field('Tie rule',tie);field('Operating month',month);
  let lineages:Lineage[]=[],retained:Lineage|undefined,identity:string|undefined,generation=0;
@@ -54,7 +55,7 @@ export function mountPpaCashPreview(host:HTMLElement,o:{api:Api;act:(work:()=>Pr
   const [bindingId,sideId]=JSON.parse(selected.value),{instrument}=originalTerms(o.editor,bindingId),t=instrument.terms;
   currency.textContent=`Payment currency: ${termCurrency(t)} · rounding stage: complete payment total`;
   retained=lineages.find(l=>l.original_binding_id===bindingId&&l.original_side_id===sideId);
-  if(retained){identity=retained.id;increment.value=retained.rounding==='cash_2dp_half_even_per_occurrence_v1'?'0.01':retained.rounding_increment??'';tie.value=retained.rounding==='cash_2dp_half_even_per_occurrence_v1'?'to_even':retained.rounding_tie_rule??'';status.textContent='Retained immutable payment terms.';evidence.textContent=evidenceText(retained);}
+  if(retained){identity=retained.id;increment.value=retained.rounding==='cash_2dp_half_even_per_occurrence_v1'?'0.01':retained.rounding_increment??'';tie.value=retained.rounding==='cash_2dp_half_even_per_occurrence_v1'?'to_even':retained.rounding_tie_rule??'';status.textContent='Retained immutable payment terms.';evidence.textContent=evidenceText(retained,o.zone?{timeZone:o.zone()}:undefined);}
   sync();
  }
  function sync(){panel.inert=o.busy();increment.disabled=tie.disabled=o.busy()||!!retained;preview.disabled=o.busy()||!identity;plan.disabled=o.busy()||!selected.value;read.disabled=o.busy();}
@@ -70,7 +71,7 @@ export function mountPpaCashPreview(host:HTMLElement,o:{api:Api;act:(work:()=>Pr
   if(!identity||!month.value)throw Error('Select retained payment terms and one complete operating month.');const token=++generation;
   const result=await o.api<Preview>('settlement/ppa/preview',{snapshotId:o.snapshot(),lineageId:identity,expectedRevision:o.editor.head.revision,month:month.value+'-01',knownAt:await o.known()});
   await prepareAmountDisplay({cashAmount:result.exactCash,presentValue:result.roundedCash,contribution:result.roundingDifference},body=>o.api<string[]>('amounts/display',body));if(token!==generation)return;
-  const text=(v:Preview['exactCash'])=>amountText(rationalText(v)!,'money');output.replaceChildren(el('p',`Exact cash ${text(result.exactCash)} · rounded cash ${text(result.roundedCash)} ${currencyLabel(result.roundingTerms.currency)} · rounding difference ${text(result.roundingDifference)}`));evidence.textContent=evidenceText(result);
+  const text=(v:Preview['exactCash'])=>amountText(rationalText(v)!,'money');output.replaceChildren(el('p',`Exact cash ${text(result.exactCash)} · rounded cash ${text(result.roundedCash)} ${currencyLabel(result.roundingTerms.currency)} · rounding difference ${text(result.roundingDifference)}`));evidence.textContent=evidenceText(result,o.zone?{timeZone:o.zone()}:undefined);
  });
  sync();return {sync,dispose(){generation++;panel.inert=true;}};
 }

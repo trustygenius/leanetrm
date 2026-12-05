@@ -556,8 +556,8 @@ static class AgentToolChecks
             PageReports.Require(Json(report));
             Require(PageReports.Dispatch(Json(report)) is {Call:{} dispatchedCall} read&&read.Page==page&&dispatchedCall.Operation.Id==operation,$"{report} dispatches {operation}");
         }
-        var unsupported=new[]{"physical_power","facility_definitions","facility_activity","facility_outlook","facility_trades","curve_definitions","vol_surface_definitions","transport_capacity","transport_route_plans","delivery_workbench_gas","delivery_workbench_crude","rec_inventory","blotter_new_rec","blotter_operating_right","blotter_rec_forward","dashboard","vol_surfaces","options","blotter_new_lng","blotter_new_heat_rate_call","blotter_new_gas_storage","blotter_new_ppa","blotter_new_gas","blotter_new_park_loan","blotter_new_transport","blotter_new_crude","blotter_new_option","physical_gas","physical_crude"};
-        var workspace=new[]{"lifecycle","physical_operations","gas_setup","crude_setup","facility_quantities","risk_jobs","blotter_risk","blotter_risk_lens","blotter_new_trade","blotter_new_future","blotter_new_swap","delivery_prices","interval_series","interval_curves","users_access","settings_ai"};
+        var unsupported=new[]{"physical_power","facility_definitions","facility_activity","facility_outlook","facility_trades","curve_definitions","vol_surface_definitions","transport_capacity","transport_route_plans","delivery_workbench_gas","delivery_workbench_crude","crude_parcels","rec_inventory","blotter_new_rec","blotter_operating_right","blotter_rec_forward","dashboard","vol_surfaces","options","blotter_new_lng","blotter_new_heat_rate_call","blotter_new_gas_storage","blotter_new_ppa","blotter_new_gas","blotter_new_park_loan","blotter_new_transport","blotter_new_crude","physical_gas","physical_crude"};
+        var workspace=new[]{"lifecycle","physical_operations","gas_setup","crude_setup","facility_quantities","risk_jobs","blotter_risk","blotter_risk_lens","blotter_new_trade","blotter_new_future","blotter_new_swap","blotter_new_option","delivery_prices","interval_series","interval_curves","users_access","settings_ai"};
         Require(PageReports.NotSupported.Order().SequenceEqual(unsupported.Order())&&PageReports.Supported.Order()
                 .SequenceEqual(new[]{"curves","contract_definitions","schedules","power_tous","reference_data","parties","blotter","custom_curves","jobs","ppa"}.Concat(workspace).Order()),
             "the closed set keeps newer product reports while enabling the workspace operation pages");
@@ -928,7 +928,7 @@ static class AgentToolChecks
             ["jobs"]="Jobs",["risk_jobs"]="Risk",["delivery_prices"]="Delivery prices",["interval_series"]="Interval data",
             ["interval_curves"]="Hourly / sub-hourly curves",["users_access"]="Users & access",["settings_ai"]="AI settings",
             ["blotter_risk"]="Blotter risk",["blotter_risk_lens"]="Blotter risk lens",["blotter_new_trade"]="New trade",
-            ["blotter_new_future"]="New futures trade",["blotter_new_swap"]="New swap",["lifecycle"]="Lifecycle",["physical_operations"]="Physical operations",["gas_setup"]="Gas delivery setup",["crude_setup"]="Crude delivery setup"};
+            ["blotter_new_future"]="New futures trade",["blotter_new_swap"]="New swap",["blotter_new_option"]="New futures option trade",["lifecycle"]="Lifecycle",["physical_operations"]="Physical operations",["gas_setup"]="Gas delivery setup",["crude_setup"]="Crude delivery setup"};
         Require(PageReports.Navigable.Order().SequenceEqual(names.Keys.Order())
             &&names.All(n=>NavigationTargets.Page(n.Key) is {Kind:"page",Selection:null} target&&target.Page==n.Key&&target.Label==n.Value),
             "a page target names one of the supported navigable pages the assistant reads with no selection, the page as it opens, labeled with the page's name");

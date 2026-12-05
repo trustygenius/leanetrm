@@ -13,7 +13,7 @@ test('a proposed curve and a saved draft wait for explicit review on an idle unc
 import {pageReport,lookingAt,reportedPages,askKnowledge,changesContext,targetAction,NavigationHistory,stepLine,endingLine,startsOver,usageLine,consentText,grantExpiry,webPage,agentChoice,preselect,conversationChoice,panelMessage,keptAsk} from '../dist/assistant-pages.js';
 
 test('independent delivery and facility views retain their display-only report identities',()=>{
- for(const [facilitySection,page]of [['definitions','facility_definitions'],['activity','facility_activity'],['gas-delivery','delivery_workbench_gas'],['crude-delivery','delivery_workbench_crude']]){
+ for(const [facilitySection,page]of [['definitions','facility_definitions'],['activity','facility_activity'],['gas-delivery','delivery_workbench_gas'],['crude-delivery','delivery_workbench_crude'],['crude-parcels','crude_parcels']]){
   const report=pageReport({page:'facilities',facilitySection,businessDate:'2032-03-14',facilityLedger:'old-ledger'});
   assert.deepEqual(report,{page,selection:{}});
   assert.equal(lookingAt(report,{mode:'current',frameId:null,frameLabel:null},{curve:String,table:String}).supported,false);
@@ -307,10 +307,10 @@ test('a new trade in the Blotter\'s panel is reported by its product, and no uns
     assert.deepEqual(pageReport({page:'futures',...open,risk:false,trade:null,entry:{product},view:blotter}),{page:id,selection:{},layout});
   const names={curve:String,table:String},current={mode:'current',frameId:frame,frameLabel:'18 Dec 2020'};
   for(const [id,shown] of [['blotter_new_trade','A new trade is being started: no product is chosen yet. The assistant does not read a trade being entered.'],
-    ['blotter_new_future','A new future is being entered. The assistant does not read a trade being entered.'],['blotter_new_swap','A new swap is being entered. The assistant does not read a trade being entered.'],['blotter_new_ppa','A new PPA is being entered. The assistant does not read a trade being entered.'],['blotter_new_gas','A new physical gas trade is being entered. The assistant does not read a trade being entered.'],['blotter_new_transport','A new Transport agreement is being entered. The assistant does not read a trade being entered.'],['blotter_new_crude','A new physical crude trade is being entered. The assistant does not read a trade being entered.'],['blotter_new_lng','A new physical LNG cargo is being entered. The assistant does not read a trade being entered.'],['blotter_new_option','A new futures option is being entered. The assistant does not read a trade being entered.'],['blotter_new_heat_rate_call','A new heat-rate call option is being entered. The assistant does not read a trade being entered.'],['blotter_new_gas_storage','A new gas storage contract is being entered. The assistant does not read a trade being entered.']]){
+    ['blotter_new_future','A new future is being entered. The assistant does not read a trade being entered.'],['blotter_new_swap','A new swap is being entered. The assistant does not read a trade being entered.'],['blotter_new_ppa','A new PPA is being entered. The assistant does not read a trade being entered.'],['blotter_new_gas','A new physical gas trade is being entered. The assistant does not read a trade being entered.'],['blotter_new_transport','A new Transport agreement is being entered. The assistant does not read a trade being entered.'],['blotter_new_crude','A new physical crude trade is being entered. The assistant does not read a trade being entered.'],['blotter_new_lng','A new physical LNG cargo is being entered. The assistant does not read a trade being entered.'],['blotter_new_option','A new futures option is being entered. The assistant can read the listed series and fill the terms you state. Booking stays with you.'],['blotter_new_heat_rate_call','A new heat-rate call option is being entered. The assistant does not read a trade being entered.'],['blotter_new_gas_storage','A new gas storage contract is being entered. The assistant does not read a trade being entered.']]){
     const expected=shown.replace('The assistant does not read a trade being entered.', ['blotter_new_trade','blotter_new_future','blotter_new_swap'].includes(id)?'The assistant can inspect available terms, preview explicit drafts and prepare changes for your authorization.':'The assistant does not read a trade being entered.');
     const view=lookingAt({page:id,selection:{}},current,names);
-    assert.deepEqual([view.page,view.shows,view.supported],['New trade',expected,['blotter_new_trade','blotter_new_future','blotter_new_swap'].includes(id)],id);
+    assert.deepEqual([view.page,view.shows,view.supported],['New trade',expected,['blotter_new_trade','blotter_new_future','blotter_new_swap','blotter_new_option'].includes(id)],id);
   }
 });
 
@@ -343,7 +343,7 @@ test('Prepare curve draft is named in plain words, with each of its refusals',()
     assert.equal(stepLine({ordinal:2,tool:'save_custom_curve_draft',code}),`Prepare curve draft · ${reason}`);
 });
 
-test('Risk reports the view it shows, and only Reports the retained report open there (D392)',()=>{
+test('Risk reports the view it shows, the retained report open in Reports (D392) and the saved report P&L explain shows (D536)',()=>{
   const job={operation:'portfolio.risk.jobs.id_v1',inputJson:JSON.stringify({body:null,parameters:{id:trade}})};
   const working={mode:'current',frameId:frame,frameLabel:'Synthetic close'},names={curve:String,table:String};
   for(const [view,shown,name] of [['risk','reports','Reports'],['risk-pnl','pnl_explain','P&L explain'],['risk-scenarios','scenarios_greeks','Scenarios & Greeks'],
@@ -352,8 +352,10 @@ test('Risk reports the view it shows, and only Reports the retained report open 
     assert.deepEqual(report,{page:'risk_jobs',selection:{view:shown}});
     const seen=lookingAt(report,working,names);
     assert.equal(seen.page,`Risk · ${name}`);assert.equal(seen.supported,true);assert.equal(seen.askable,true);
-    assert.deepEqual(pageReport({page:'risk',view,assistant:job}).selection,view==='risk'?{view:shown,...job}:{view:shown});
+    assert.deepEqual(pageReport({page:'risk',view,assistant:job}).selection,view==='risk'||view==='risk-pnl'?{view:shown,...job}:{view:shown});
   }
+  const saved={operation:'portfolio.pnl.saved.id.summary_v1',inputJson:JSON.stringify({body:null,parameters:{id:trade}})};
+  assert.match(lookingAt(pageReport({page:'risk',view:'risk-pnl',assistant:saved}),working,names).shows,/^The saved P&L report open here · /);
   assert.match(lookingAt(pageReport({page:'risk',view:'risk',assistant:job}),working,names).shows,/^The retained report open here · /);
   assert.throws(()=>lookingAt({page:'risk_jobs',selection:{}},working,names),/inconsistent/);
 });

@@ -22,6 +22,15 @@ internal static class CrudeLifecycleChecks
    var invalid=body.GetRawText().Replace("\"expectedVersion\":0","\"expectedVersion\":"+malformed);
    try{CrudeLifecycleStore.Validate(JsonDocument.Parse(invalid).RootElement,"receipt");throw new Exception("Malformed version accepted");}catch(MarketDataException){}
   }
+  var linked=System.Text.Json.Nodes.JsonNode.Parse(body.GetRawText())!.AsObject();
+  var planId=Guid.NewGuid();
+  linked["parcelAllocations"]=JsonSerializer.SerializeToNode(new[]{new{planId,ordinal=1}});
+  CrudeLifecycleStore.Validate(JsonSerializer.SerializeToElement(linked),"receipt");
+  foreach(var invalidLinks in new[]{"null","[]","[{}]",$"[{{\"planId\":\"{planId}\",\"ordinal\":0}}]",$"[{{\"planId\":\"{planId}\",\"ordinal\":1}},{{\"planId\":\"{planId}\",\"ordinal\":1}}]"})
+  {
+   linked["parcelAllocations"]=System.Text.Json.Nodes.JsonNode.Parse(invalidLinks);
+   try{CrudeLifecycleStore.Validate(JsonSerializer.SerializeToElement(linked),"receipt");throw new Exception("Malformed or duplicate parcel link accepted");}catch(MarketDataException){}
+  }
   var reversal=System.Text.Json.Nodes.JsonNode.Parse(body.GetRawText())!.AsObject();
   foreach(var key in new[]{"quantity","titleTransferred","disposition","saleTradeId","saleRevision"})reversal.Remove(key);
   reversal["paymentId"]=Guid.NewGuid().ToString();reversal["reversalPolicy"]="crude_record_correction_v1";

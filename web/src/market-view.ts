@@ -45,6 +45,7 @@ const businessLabels:Readonly<Record<string,string>>={
  HoldingValue:'Holding value',OverdueBalance:'Overdue balance',OverdueEstimate:'Estimated overdue balance',
  DeliveredValue:'Delivered value',UnpaidCashPresentValue:'Unpaid cash present value',
  due_cash_policy_required:'Complete PV is unavailable with overdue cash',
+ publishedfixing:'Published fixing',
  option_settlement_at_intrinsic_v1:'Settlement at intrinsic value · Version 1',
  option_settlement_at_discounted_intrinsic_v1:'Settlement at discounted intrinsic value · Version 1',
  american_futures_option_crr_v1:'Cox–Ross–Rubinstein tree · Version 1',

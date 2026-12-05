@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using OpenEtrm.MarketData.Risk;
 
 namespace OpenEtrm.MarketData.Options;
 
@@ -7,6 +8,18 @@ public sealed record SmilePoint(LatticeDecimal LogMoneyness, LatticeDecimal Vola
 
 // vol(k) = A + B*k + C*k^2.
 public sealed record SmileParameters(LatticeDecimal A, LatticeDecimal B, LatticeDecimal C);
+
+/// <summary>Model-declared shockable volatility parameter contract (D512 Increment 5 / D528).</summary>
+public sealed record VolModelParameterSpec(
+    string Name,
+    string Label,
+    string Measure,
+    string MeasureLabel,
+    ScenarioFactorUnit FactorUnit,
+    string UnitLabelSuffix,
+    ExactDecimal PerUnit,
+    ExactDecimal MaxBumpSize,
+    string? CollinearWithBasis);
 
 public abstract record SmileFit;
 
@@ -20,6 +33,9 @@ public sealed record SmileGap(string Code) : SmileFit;
 public interface IVolModel
 {
     string Id { get; }
+    ImmutableArray<VolModelParameterSpec> Parameters { get; }
+    VolModelParameterSpec RequireParameter(string name);
+    SmileParameters ShiftParameter(SmileParameters parameters, string name, LatticeDecimal delta);
     SmileFit Fit(ImmutableArray<SmilePoint> points);
     LatticeDecimal Evaluate(SmileParameters parameters, LatticeDecimal logMoneyness);
 }
@@ -45,8 +61,42 @@ internal sealed class QuadraticSmile : IVolModel
     private const int MinimumStrikes = 5;
     private static readonly LatticeDecimal Zero = LatticeDecimal.Parse("0");
     private static readonly LatticeDecimal Two = LatticeDecimal.Parse("2");
+    private static readonly ExactDecimal PointUnit = ExactDecimal.Parse("0.01");
+    private static readonly ExactDecimal One = ExactDecimal.Parse("1");
+    private static readonly ExactDecimal Ten = ExactDecimal.Parse("10");
+
+    public static readonly ImmutableArray<VolModelParameterSpec> DeclaredParameters =
+    [
+        new("a", "Level (a)", "vegaLevel", "Level vega (a)", ScenarioFactorUnit.AnnualizedVolatility, "vol pt", PointUnit, One, VolSurfaceShockDefault.Absolute),
+        new("b", "Slope (b)", "vegaSlope", "Slope vega (b)", ScenarioFactorUnit.VolatilitySlope, "0.01 slope", PointUnit, Ten, null),
+        new("c", "Curvature (c)", "vegaCurvature", "Curvature vega (c)", ScenarioFactorUnit.VolatilityCurvature, "0.01 curvature", PointUnit, Ten, null),
+    ];
 
     public string Id => VolModels.QuadraticLogMoneyness;
+    public ImmutableArray<VolModelParameterSpec> Parameters => DeclaredParameters;
+
+    public VolModelParameterSpec RequireParameter(string name)
+    {
+        foreach (var spec in DeclaredParameters)
+            if (string.Equals(spec.Name, name, StringComparison.Ordinal)) return spec;
+        throw new MarketDataException("vol_model_param",
+            $"Volatility model '{Id}' does not declare shockable parameter '{name}'; choose one of: a, b, c.");
+    }
+
+    public SmileParameters ShiftParameter(SmileParameters parameters, string name, LatticeDecimal delta)
+    {
+        ArgumentNullException.ThrowIfNull(parameters);
+        return name switch
+        {
+            "a" => parameters.A + delta is var nextA && nextA.CompareTo(Zero) > 0
+                ? parameters with { A = nextA }
+                : throw new MarketDataException("scenario_volatility", "Quadratic smile level 'a' must remain strictly positive under a parameter shift."),
+            "b" => parameters with { B = parameters.B + delta },
+            "c" => parameters with { C = parameters.C + delta },
+            _ => throw new MarketDataException("vol_model_param",
+                $"Volatility model '{Id}' does not declare shockable parameter '{name}'; choose one of: a, b, c.")
+        };
+    }
 
     public LatticeDecimal Evaluate(SmileParameters parameters, LatticeDecimal k) =>
         parameters.A + k * (parameters.B + k * parameters.C);

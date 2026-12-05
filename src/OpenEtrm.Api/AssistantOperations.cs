@@ -16,7 +16,7 @@ internal sealed record AssistantOperation(string Id,string Page,string Method,st
 {
     internal bool ReviewedOperatingCash=>!Path.EndsWith("/status",StringComparison.Ordinal)&&(Path.StartsWith("crude/indexed/",StringComparison.Ordinal)||Path.StartsWith("lng/cash/",StringComparison.Ordinal));
     // Current-only is an execution restriction, not a declaration that financial inputs are unnecessary.
-    public bool NeedsFinancialContext=>!CurrentOnly||Page is "lifecycle" or "facility_quantities" or "gas_setup" or "crude_setup" or "blotter" or "blotter_new_future" or "blotter_new_swap"||
+    public bool NeedsFinancialContext=>!CurrentOnly||Page is "lifecycle" or "facility_quantities" or "gas_setup" or "crude_setup" or "blotter" or "blotter_new_future" or "blotter_new_swap" or "blotter_new_option"||
         Page=="interval_curves"||Path=="portfolio/risk/jobs"&&RequiresApproval||
         Path is "market/closes/register" or "power/catalog" or "power/preview" or "power/settlement"||
         Page=="ppa"&&Path is not ("ppa/frames" or "ppa/status")||
@@ -108,6 +108,8 @@ internal static class AssistantOperations
         Add("blotter","ReadTrades|ReadMarketData",false,"trading/directory trading/workspace trading/blotter trading/positions trading/position futures/catalog futures/editor futures/blotter futures/holdings swaps/catalog swaps/editor swaps/quantity-schedule swaps/scheduled-periods swaps/contract-observation-preview swaps/observation-options trade-formats/read");
         Add("blotter_new_future","ReadTrades|ReadMarketData",false,"futures/price");
         Add("blotter_new_swap","ReadTrades|ReadMarketData",false,"swaps/price ");
+        // The option ticket reads its listed series. Booking an option stays the person's own control: it is not offered as a proposal.
+        Add("blotter_new_option","ReadTrades|ReadMarketData",false,"options/catalog");
         Add("blotter_new_future","RunDealRisk|ReadTrades|ReadMarketData",false,"futures/draft-risk");
         Add("blotter_new_swap","RunDealRisk|ReadTrades|ReadMarketData",false,"swaps/draft-risk");
         // Legacy amendment/scheduled-write previews do not forward an exact context id. They stay closed until
@@ -119,6 +121,9 @@ internal static class AssistantOperations
         Add("risk_jobs","RunScenario|ReadTrades|ReadMarketData",true,"!portfolio/risk/jobs !portfolio/risk/jobs/{id:guid}","portfolio/risk/jobs portfolio/risk/jobs/{id:guid}/cancel");
         // The page's full VaR catalog, history and report exceed a tool result; these bounded reads run the same calculation.
         Add("risk_jobs","RunScenario|ReadTrades|ReadMarketData",false,"portfolio/risk/statistical/setup portfolio/risk/parametric/summary portfolio/risk/historical/summary portfolio/risk/historical/sample");
+        // A saved P&L report is its owner's sealed result between two dates of its own. Its full read exceeds a tool result; the
+        // directory names the saved reports and the summary projects one, neither pricing nor capturing anything.
+        Add("risk_jobs","RunScenario|ReadTrades|ReadMarketData",true,"!portfolio/pnl/saved !portfolio/pnl/saved/{id:guid}/summary");
         Add("ppa","ReadTrades|ReadMarketData",true,"!ppa/frames ppa/catalog ppa/directory ppa/editor ppa/legs ppa/validate ppa/preview ppa/inspect ppa/break-even ppa/status");
         Add("ppa","ProposeSettlementDeterminations|ReadTrades|ReadMarketData",true,"settlement/payment-lineages/read settlement/ppa/preview","settlement/payment-lineages/plan");
         Add("ppa","BookTrade|ReadTrades|ReadMarketData",true,"","ppa/book");

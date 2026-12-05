@@ -26,6 +26,15 @@ application. See [current implementation](../docs/implementation.md) and
 
 Recent schema groups and their contracts:
 
+- [0486](migrations/0486_workspace_trade_ceiling.sql) raises the trade ceiling that the
+  futures, futures-option, swap and PPA booking paths check from 256 to 100,000
+  trades per workspace, changing only that bound (D534).
+- [0475](migrations/0475_single_pass_permission_dispatch.sql) consolidates the
+  stacked `0056`/`0279`/`0472` pilot/lifecycle/volatility-sweep wrappers on
+  `security.has_permission(text)` into a single `security.request_contexts`
+  lookup and dispatch pass, preserving exact semantics, owner, `SECURITY DEFINER`,
+  `VOLATILE`, `search_path=pg_catalog` and runtime ACL while eliminating three
+  repeated lookups per RLS check.
 - [0471](migrations/0471_blotter_retained_program_batches.sql) lets the Blotter
   read the retained programs and schedule content of up to 64 PPA instruments in
   one call, each through the unchanged instrument read, returning a missing or
@@ -1957,3 +1966,75 @@ migration adds `IssueSettlementDocuments` to `settlement_officer` and the opt-in
 `settlement_administrator` role.
 
 See [counterparty documents](../docs/settlement-documents.md).
+
+## Migration 0481 — scoped observation-window reads
+
+`security.read_observation_windows(uuid,uuid,jsonb,uuid[])` replaces full-table
+`security.visible_observations()` scans for bounded series-and-time window reads
+(futures margin sources, custom-curve window queries, contract observation
+samples and calendar window checks). It merges overlapping or touching
+`(series_id, source_code, role, observed_from, observed_to)` windows per key,
+resolves candidate IDs through parameterized `LATERAL` lookups on
+`market_data.observations_history`, and delegates complete row visibility,
+`SELECT`/RLS policy attestation and current-authority checks to
+`security.read_observation_pins`. An initial `security.authority_until('ReadMarketData')`
+deadline is checked before and after reading so a prepublished later-starting
+grant cannot extend an in-flight call.
+
+See [exact observation reads](../docs/exact-observation-reads.md#scoped-observation-window-reads-d530).
+
+## Migration 0482 — bounded close visibility and header-only discovery
+
+Adds four covering visibility indexes (`market_close_pins_visibility`,
+`observations_visibility`, `knowledge_events_visibility` and
+`market_knowledge_receipts_visibility`) and updates
+`security.market_close_visible`, `security.market_close_batch_visible` and
+`security.read_market_close_parts` so historical close checks decompose
+independent pin predicates and deduplicate `(observation_id, definition_revision_id)`
+pairs scoped strictly to the requested closes without scanning unrelated
+`knowledge_events` or `observations`. Adds owner-only
+`security.exact_market_closes_policy()` and
+`security.market_close_batch_authority(uuid,uuid[],timestamptz)` for post-read
+authority rechecks, and runtime `security.read_market_close_headers(uuid,uuid,integer)`
+for bounded close-header discovery that evaluates `security.close_session_is_listed`
+only after visibility is proven and falls back to exact scalar RLS on hidden top
+candidates, unlisted sessions or scalar drift (pinned by `pg_get_functiondef`
+SHA-256).
+
+See [exact observation reads](../docs/exact-observation-reads.md#bounded-close-visibility-and-header-only-discovery-d530)
+and [historical context](../docs/context.md#bounded-close-visibility-and-header-only-discovery).
+
+## Integration migration identities (D530–D535)
+
+The combined migration chain reserves 0481–0482 for observation/close reads,
+0483 for programmatic API tokens, 0484 for exchange mapping reads and 0485 for
+crude parcels and measurement. These supersede colliding numbers used by the
+original unmerged branches.
+
+Migration 0485 admits managed API MPMS results through an authenticator-only
+attestation bound to the runtime backend, transaction and complete command.
+Runtime roles cannot issue proofs or read the private pending-proof table.
+The proof is consumed with the command; a preview savepoint rollback restores
+it. Fresh proof identities avoid a second issuance blocking on an uncommitted
+consumption in the same runtime transaction. Completed-transaction proofs are
+removed on later issuance. Direct-certified measurements retain their native
+exact consistency checks without needing a computed-result attestation.
+
+
+## Migration 0483 — scoped programmatic API tokens
+
+After the observation and close-read migrations, this adds private token custody
+and append-only audit tables, live token/role scope intersection, and durable
+risk-job token fencing. Revocation, expiry and principal disablement retain
+current-authority checks; no write or administration scope is exposed through
+programmatic tokens. Installation pins the replaced native helper contracts.
+See [programmatic API](../docs/programmatic-api.md) and
+[security](../docs/security.md#programmatic-api-tokens-d531).
+
+Migration 0486 raises the workspace booking ceiling to 100,000 trades (D534).
+Migration 0487 extends assistant navigation and walkthrough validators for the
+unsaved futures option ticket (D535); it does not grant booking authority.
+Migration 0488 validates the seven reviewed resulting booking definitions,
+owners and grants and refuses missing, altered or extra matching helpers. It
+does not undo 0486; an audit failure requires reconciliation before admitting
+writers.

@@ -3,15 +3,16 @@ import {node,table} from './risk-report-elements.js';
 import {renderChart} from './chart-view.js';
 import {parametricCharts,type ParametricView} from './parametric-risk.js';
 import {amountText} from './amount-display.js';
+import {friendly} from './market-view.js';
 
 export const newParametricView=()=>({partition:0,metric:'valueAtRisk' as 'valueAtRisk'|'expectedShortfall',rows:0,columns:0,matrix:'correlation' as 'correlation'|'covariance',history:historyGridState()});
 /** Shared Risk/Blotter rendering. Every risk amount, contribution and matrix cell is a backend result. */
-export function renderParametric(host:HTMLElement,view:ParametricView,state:ReturnType<typeof newParametricView>,redraw:()=>void,plots:HTMLElement[]){
+export function renderParametric(host:HTMLElement,view:ParametricView,state:ReturnType<typeof newParametricView>,redraw:()=>void,plots:HTMLElement[],zone='UTC'){
  const result=view.result,c=result.calibration;
  host.append(node('p',`Delta-normal · one adjacent business-session market move · signed upper loss tail · confidence ${result.policy.confidence} · ${result.policy.drift==='zero_drift_v1'?'explicit zero drift':'sample-mean drift'}.`),
   node('p','This method uses local delta. Gamma, time passage and full-repricing tail outcomes are outside this approximation.'),
-  node('p',`${c.samples} common changes · ${c.columns.length} dated factors · covariance rank ${c.rank} · ${c.conditioning.replaceAll('_',' ')}${c.correlationCondition===null?'':` · correlation condition ${c.correlationCondition}`}.`));
- if(!result.available){host.append(node('p','Parametric risk unavailable: '+result.unavailableReasons.map(v=>v.replaceAll('_',' ')).join('; ')));alignedGrid();diagnostics();return;}
+  node('p',`${c.samples} common changes · ${c.columns.length} dated factors · covariance rank ${c.rank} · ${friendly(c.conditioning)}${c.correlationCondition===null?'':` · correlation condition ${c.correlationCondition}`}.`));
+ if(!result.available){host.append(node('p','Parametric risk unavailable: '+result.unavailableReasons.map(v=>friendly(v)).join('; ')));alignedGrid();diagnostics();return;}
  if(state.partition>=result.partitions.length)state.partition=0;
  const p=result.partitions[state.partition],label=view.partitions.find(v=>v.measure===p.measure&&JSON.stringify(v.currencyReference)===JSON.stringify(p.currency))!;
  const controls=node('div');controls.className='risk-result-controls';
@@ -39,7 +40,7 @@ export function renderParametric(host:HTMLElement,view:ParametricView,state:Retu
  const book=node('details');book.open=true;book.append(node('summary','Exact component data'),table(['Book','Mean contribution','Covariance with portfolio loss','Component VaR','Component ES','Currency'],p.books.map(v=>[
   view.books.find(b=>b.id===v.id)!.name,v.mean,v.varianceCross,v.valueAtRisk,v.expectedShortfall,label.currency])));host.append(book);
  alignedGrid();diagnostics();
- function alignedGrid(){renderHistoryGrid(host,view.history,view.factors.map(f=>({id:f.id,label:f.factor.label,unit:f.factor.unit})),state.history,redraw);}
+ function alignedGrid(){renderHistoryGrid(host,view.history,view.factors.map(f=>({id:f.id,label:f.factor.label,unit:f.factor.unit})),state.history,redraw,zone);}
  function diagnostics(){
   const factor=(id:string)=>view.factors.find(f=>f.id===id)!.factor;
   if(c.covariance.length){

@@ -129,3 +129,92 @@ test('option cash figures use managed money formatting and sensitivities retain 
  assert.equal(requests.find(r=>r.value==='9.125').trimTrailingZeros,true);
  assert.equal(amountText('1.234567','money'),'managed:1.234567');
 });
+
+test('model-parameter volatility sensitivity rationals use backend money formatting',async()=>{
+ selectDisplayPrecision(initialDisplayPrecision());const requests=[];
+ const report={volatilityFactors:[{totals:[{values:{base:'500',upPnl:'10',downPnl:'-10',sensitivity:'987654321/10000000'}}]}]};
+ await prepareAmountDisplay(report,async body=>{requests.push(...body);return body.map(r=>r.value==='987654321/10000000'?'98.765':'ok');});
+ assert.ok(requests.some(r=>r.value==='987654321/10000000'&&r.trimTrailingZeros===false));
+ assert.equal(amountText('987654321/10000000','money'),'98.765');
+});
+
+test('sticky-moneyness P&L shown payload requests exact backend displays for 30-digit vol decimals, huge rationals and model decay',async()=>{
+ selectDisplayPrecision(initialDisplayPrecision());
+ const currency={code:'usd',revision:{catalogId:'cat',revisionId:'rev'}};
+ const money=amount=>({amount,currency});
+ const deltaRational='111559817144503455859/497000000000000000';
+ const gammaRational='-4500188209039799630727950060251926939852123/200000000000000000000000000000000000000000';
+ const wideDen='1'+'0'.repeat(159)+'7';
+ const wideVegaRational='9'.repeat(162)+'/'+wideDen;
+ assert.ok(wideVegaRational.length>256);
+ const openVol='0.549812345678901234567890123456';
+ const closeVol='0.561234567890123456789012345678';
+ const smileSlide='0.000175481938913519679966531929';
+ const effectiveChange='0.011246740272308702542255968071';
+ const modelDecay='-1836.68237404654315';
+ const shown={
+  totals:[{
+   currency,
+   values:{openingValue:money('10000'),closingValue:money('10200'),valueMovement:money('200'),cash:money('0'),priorCash:money('0'),transfers:money('0'),economicPnl:money('200'),explained:money(deltaRational),residual:money(gammaRational),unavailableEstimates:0},
+   bridge:[
+    {label:'Sticky-moneyness delta',kind:'greek',amount:money(deltaRational),start:money('0'),end:money(deltaRational),unavailableEstimates:0},
+    {label:'Sticky-moneyness gamma',kind:'greek',amount:money(gammaRational),start:money(deltaRational),end:money('201.965'),unavailableEstimates:0},
+    {label:'Fixed-moneyness vega',kind:'greek',amount:money(wideVegaRational),start:money('201.965'),end:money('200'),unavailableEstimates:0},
+   ],
+   factorEffects:[{axis:'price_0',delta:{amount:money(deltaRational),unavailableEstimates:0},gamma:{amount:money(gammaRational),unavailableEstimates:0}}],
+   volatilityFactorEffects:[{axis:'vol_0',vega:{amount:money(wideVegaRational),unavailableEstimates:0}}],
+  }],
+  positions:[{
+   position:{tradeId:'t1',bindingId:'b1',bookId:'bk'},
+   values:{openingValue:money('10000'),closingValue:money('10200'),valueMovement:money('200'),cash:money('0'),priorCash:money('0'),transfers:money('0'),economicPnl:money('200'),explained:money(deltaRational),residual:money(gammaRational),unavailableEstimates:0},
+   contributions:[
+    {formula:'central_first_difference_v1',label:'Sticky-moneyness delta',axes:['price_0'],amount:money(deltaRational),unavailableReason:null},
+    {formula:'central_diagonal_second_difference_v1',label:'Sticky-moneyness gamma',axes:['price_0'],amount:money(gammaRational),unavailableReason:null},
+    {formula:'central_first_difference_vega_v1',label:'Fixed-moneyness vega',axes:['vol_0'],amount:money(wideVegaRational),unavailableReason:null},
+   ],
+  }],
+  factors:[{axis:'price_0',priceTick:'0.001',unit:{currency,quantity:currency,multiplier:'1'},opening:{price:'3.25'},closing:{price:'3.30'},change:{price:'0.05'}}],
+  volatilityFactors:[{axis:'vol_0',opening:{volatility:openVol,futures:'3.25'},closing:{volatility:closeVol,futures:'3.30'},smileSlide,change:{volatility:effectiveChange}}],
+  time:{totals:[{currency,value:money(modelDecay)}]},
+  commissions:undefined,
+ };
+ const before=JSON.stringify(shown),requests=[];
+ const formatted=new Map([
+  [deltaRational,'224.466'],
+  [gammaRational,'-22.501'],
+  [wideVegaRational,'999.999'],
+  [openVol,'0.549812'],
+  [closeVol,'0.561235'],
+  [smileSlide,'0.000175'],
+  [effectiveChange,'0.011247'],
+  [modelDecay,'-1,836.682'],
+  ['3.25','3.250'],
+  ['3.30','3.300'],
+  ['0.05','0.050'],
+ ]);
+ await prepareAmountDisplay(shown,async body=>{requests.push(...body);return body.map(r=>formatted.get(r.value)??r.value);});
+ assert.equal(JSON.stringify(shown),before);
+ for(const [value,decimalPlaces,tick,trimTrailingZeros] of [
+  [deltaRational,3,null,false],
+  [gammaRational,3,null,false],
+  [wideVegaRational,3,null,false],
+  [modelDecay,3,null,false],
+  [openVol,6,null,true],
+  [closeVol,6,null,true],
+  [smileSlide,6,null,true],
+  [effectiveChange,6,null,true],
+  ['3.25',4,'0.001',true],
+ ]){
+  assert.ok(requests.some(r=>r.value===value&&r.decimalPlaces===decimalPlaces&&r.tick===tick&&r.trimTrailingZeros===trimTrailingZeros),
+   `missing display request for ${value}`);
+ }
+ assert.equal(amountText(deltaRational,'money'),'224.466');
+ assert.equal(amountText(gammaRational,'money'),'-22.501');
+ assert.equal(amountText(wideVegaRational,'money'),'999.999');
+ assert.equal(amountText(modelDecay,'money'),'-1,836.682');
+ assert.equal(amountText(openVol,'factor'),'0.549812');
+ assert.equal(amountText(closeVol,'factor'),'0.561235');
+ assert.equal(amountText(smileSlide,'factor'),'0.000175');
+ assert.equal(amountText(effectiveChange,'factor'),'0.011247');
+ assert.equal(amountText('3.25','price','0.001'),'3.250');
+});

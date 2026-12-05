@@ -27,8 +27,9 @@ static class ExchangeConnectorAdapterChecks
         await CheckUnifiedIsoIntervalConnector(powerUnit);
         await CheckUnifiedReferenceConnectors();
         await CheckClearingStatements(bizDate);
+        CheckRetainedDocumentParsers(bizDate);
 
-        Console.WriteLine("PASS exchange connector adapters: CME STP FIXML, ICE FIX 4.4, broker drop-copy, settlements, ISO intervals, reference capture and clearing statements");
+        Console.WriteLine("PASS exchange connector adapters: CME STP FIXML, ICE FIX 4.4, broker drop-copy, settlements, ISO intervals, reference capture, clearing statements and retained-file parsers");
     }
 
     static async Task CheckCmeStpTradeCapture(DateTimeOffset fromUtc, DateTimeOffset throughUtc)
@@ -350,6 +351,157 @@ static class ExchangeConnectorAdapterChecks
         var exactMatch = ClearingStatementReconciler.Reconcile(stmt, "CME_CLEARING", "FCM-01", "ACCT-01",
             stmt.AccountClass, bizDate, stmt.Positions, stmt.Requirements);
         Require(exactMatch.Status == ClearingReconciliationStatus.Matched, "identical clearing statement reconciles as Matched");
+    }
+
+    static void CheckRetainedDocumentParsers(DateOnly bizDate)
+    {
+        var dateIso = bizDate.ToString("yyyy-MM-dd");
+        var dateCompact = bizDate.ToString("yyyyMMdd");
+
+        // 1. Retained Settlements JSON
+        var settleJson = $$"""
+        {
+          "settlements": [
+            {
+              "exchangeCode": "NYMEX",
+              "productCode": "SYN_NG",
+              "contractCode": "SYN_NG_204012",
+              "maturityPeriod": "2040-12",
+              "instrumentKind": "Future",
+              "businessDate": "{{dateIso}}",
+              "observedAtUtc": "{{dateIso}}T16:00:00Z",
+              "role": "DailySettlement",
+              "publicationState": "Final",
+              "revisionNumber": 1,
+              "price": "3.285",
+              "currencyCode": "USD",
+              "quoteUnitCode": "MMBtu"
+            }
+          ]
+        }
+        """;
+        var settleBatch = ExchangeSettlementFeedClient.ParseRetainedDocument(
+            Guid.NewGuid(), "CME", "operator_retained_settlements", "cme-settle.json", settleJson);
+        Require(settleBatch.Receipt.ProvenanceKind == ConnectorProvenanceKind.OperatorRetainedFile, "retained settlement provenance");
+        Require(!settleBatch.Receipt.TradingEnabled, "retained settlement tradingEnabled=false");
+        Require(settleBatch.Receipt.Documents[0].SourceUri == "operator-file://cme-settle.json", "retained settlement source URI");
+        Require(settleBatch.Prices.Length == 1 && settleBatch.Prices[0].Price == ExactDecimal.Parse("3.285"), "retained settlement exact price");
+
+        // 2. Retained Clearing Statement JSON
+        var stmtJson = $$"""
+        {
+          "statements": [
+            {
+              "statementId": "STMT-RET-01",
+              "revisionNumber": 1,
+              "clearingHouseCode": "CME_CLEARING",
+              "clearingFirmCode": "FCM-01",
+              "accountCode": "ACCT-01",
+              "accountClass": "CustomerSegregated",
+              "businessDate": "{{dateIso}}",
+              "asOfUtc": "{{dateIso}}T22:00:00Z",
+              "sourceVersion": "operator_upload_v1",
+              "positions": [
+                {
+                  "exchangeCode": "NYMEX",
+                  "productCode": "SYN_NG",
+                  "contractCode": "SYN_NG_204012",
+                  "maturityPeriod": "2040-12",
+                  "instrumentKind": "Future",
+                  "longLots": "10",
+                  "shortLots": "0",
+                  "settlementPrice": "3.285",
+                  "currencyCode": "USD",
+                  "variationMarginAmount": "1200.00"
+                }
+              ],
+              "requirements": [
+                { "component": "InitialMargin", "currencyCode": "USD", "amount": "15000.00", "methodCode": "SPAN" }
+              ]
+            }
+          ]
+        }
+        """;
+        var stmtBatch = ClearingStatementFeedClient.ParseRetainedDocument(
+            Guid.NewGuid(), "CME", "operator_retained_clearing_statements", "cme-stmt.json", stmtJson);
+        Require(stmtBatch.Receipt.ProvenanceKind == ConnectorProvenanceKind.OperatorRetainedFile, "retained statement provenance");
+        Require(stmtBatch.Statements.Length == 1 && stmtBatch.Statements[0].StatementId == "STMT-RET-01", "retained statement parsed");
+
+        // 3. Retained CME FIXML XML
+        var fixml = $"""
+        <FIXML>
+          <Batch Complete="true">
+            <TrdCaptRpt ExecID="RET-CME-01" Rev="1" TransTyp="0" TrdDt="{dateIso}" TxnTm="{dateIso}T14:15:00Z" LastQty="5" LastPx="3.260" Ccy="USD" PxUOM="MMBtu" ClrHouse="CME_CLEARING">
+              <Instrmt Sym="SYN_NG" ID="SYN_NG_204012" Exch="NYMEX" SecTyp="FUT" MMY="204012" />
+              <RptSide Side="1" Acct="ACCT-01" PosEfct="O">
+                <Pty ID="FCM-01" R="4" />
+              </RptSide>
+            </TrdCaptRpt>
+          </Batch>
+        </FIXML>
+        """;
+        var cmeStp = CmeStpTradeCaptureAdapter.ParseRetainedDocument(Guid.NewGuid(), "cme-stp.xml", fixml);
+        Require(cmeStp.Receipt.ProvenanceKind == ConnectorProvenanceKind.OperatorRetainedFile, "retained CME FIXML provenance");
+        Require(cmeStp.Executions.Length == 1 && cmeStp.Executions[0].ExecutionId == "RET-CME-01", "retained CME FIXML parsed");
+
+        // 4. Retained ICE FIX 4.4 (SOH delimited, checksum-verified)
+        var fixFrame = SyntheticIceTradeCaptureProxyHandler.BuildFix44TradeCaptureFrame(
+            "RET-ICE-01", "TR-RET-01", "0", dateCompact, $"{dateCompact}-15:05:00.000",
+            "SYN_H", "IFED", "FUT", "204012", null, null, "1", "6", "3.190", "USD", "ACCT-ICE-01", "FCM-02", "O");
+        var iceStp = IceTradeCaptureAdapter.ParseRetainedDocument(Guid.NewGuid(), "ice-stp.fix", fixFrame);
+        Require(iceStp.Receipt.ProvenanceKind == ConnectorProvenanceKind.OperatorRetainedFile, "retained ICE FIX provenance");
+        Require(iceStp.Executions.Length == 1 && iceStp.Executions[0].ExecutionId == "RET-ICE-01", "retained ICE FIX parsed");
+
+        // 5. Retained Broker JSON Drop-Copy
+        var brokerJson = $$"""
+        {
+          "complete": true,
+          "executions": [
+            {
+              "executionId": "RET-BRK-01",
+              "revisionNumber": 1,
+              "tradeDate": "{{dateIso}}",
+              "executedAtUtc": "{{dateIso}}T16:00:00Z",
+              "exchangeCode": "SYNTH_EEX",
+              "clearingHouseCode": "SYNTH_ECC",
+              "instrumentKind": "Future",
+              "productCode": "SYN_DE_BASE",
+              "contractCode": "SYN_DE_BASE_204012",
+              "maturityPeriod": "2040-12",
+              "side": "Buy",
+              "quantityLots": "2",
+              "executionPrice": "74.50",
+              "currencyCode": "EUR",
+              "priceUnitCode": "MWh",
+              "accountCode": "ACCT-EU-01",
+              "clearingFirmCode": "FCM-09",
+              "status": "New"
+            }
+          ]
+        }
+        """;
+        var brkStp = BrokerDropCopyTradeCaptureAdapter.ParseRetainedDocument(Guid.NewGuid(), "BROKER", "broker-dc.json", brokerJson);
+        Require(brkStp.Receipt.ProvenanceKind == ConnectorProvenanceKind.OperatorRetainedFile, "retained broker drop-copy provenance");
+        Require(brkStp.Executions.Length == 1 && brkStp.Executions[0].ExecutionId == "RET-BRK-01", "retained broker drop-copy parsed");
+
+        // Adversarial refusals: path traversal, leading dot, backslash, empty payload, oversized >1 MiB, XXE DTD, tampered FIX checksum, empty arrays.
+        foreach (var badFile in new[] { "../etc/passwd", "sub/dir.json", "sub\\dir.json", ".hidden.json", "", "bad\nname.json" })
+            RefusedSync(() => ExchangeSettlementFeedClient.ParseRetainedDocument(Guid.NewGuid(), "CME", "operator_retained_settlements", badFile, settleJson), "exchange_intake_input");
+
+        RefusedSync(() => ExchangeSettlementFeedClient.ParseRetainedDocument(Guid.NewGuid(), "CME", "operator_retained_settlements", "empty.json", "   "), "exchange_intake_input");
+        RefusedSync(() => ExchangeSettlementFeedClient.ParseRetainedDocument(Guid.NewGuid(), "CME", "operator_retained_settlements", "huge.json", new string('a', 1024 * 1024 + 8)), "connector_limit");
+        RefusedSync(() => ExchangeSettlementFeedClient.ParseRetainedDocument(Guid.NewGuid(), "CME", "operator_retained_settlements", "zero.json", "{\"settlements\":[]}"), "connector_response");
+        RefusedSync(() => ClearingStatementFeedClient.ParseRetainedDocument(Guid.NewGuid(), "CME", "operator_retained_clearing_statements", "zero.json", "{\"statements\":[]}"), "connector_response");
+        RefusedSync(() => CmeStpTradeCaptureAdapter.ParseRetainedDocument(Guid.NewGuid(), "xxe.xml", "<!DOCTYPE foo [<!ENTITY xxe SYSTEM \"file:///etc/passwd\">]><FIXML/>"), "connector_response");
+        RefusedSync(() => IceTradeCaptureAdapter.ParseRetainedDocument(Guid.NewGuid(), "bad.fix", fixFrame[..^4] + "999\u0001"), "connector_response");
+        RefusedSync(() => BrokerDropCopyTradeCaptureAdapter.ParseRetainedDocument(Guid.NewGuid(), "BROKER", "dup.json", "{\"complete\":true,\"complete\":false,\"executions\":[]}"), "connector_response");
+        // M1 / L4 regressions: incomplete retained batches, leading-zero FIXML Rev, numeric enum coercion, lone UTF-16 surrogates.
+        RefusedSync(() => CmeStpTradeCaptureAdapter.ParseRetainedDocument(Guid.NewGuid(), "partial.xml", fixml.Replace("Complete=\"true\"", "Complete=\"false\"")), "connector_response");
+        RefusedSync(() => CmeStpTradeCaptureAdapter.ParseRetainedDocument(Guid.NewGuid(), "leadzero.xml", fixml.Replace("Rev=\"1\"", "Rev=\"01\"")), "connector_response");
+        RefusedSync(() => BrokerDropCopyTradeCaptureAdapter.ParseRetainedDocument(Guid.NewGuid(), "BROKER", "partial-dc.json", brokerJson.Replace("\"complete\": true", "\"complete\": false")), "connector_response");
+        RefusedSync(() => BrokerDropCopyTradeCaptureAdapter.ParseRetainedDocument(Guid.NewGuid(), "BROKER", "num-enum.json", brokerJson.Replace("\"side\": \"Buy\"", "\"side\": \"1\"")), "connector_response");
+        RefusedSync(() => ExchangeSettlementFeedClient.ParseRetainedDocument(Guid.NewGuid(), "CME", "operator_retained_settlements", "num-enum.json", settleJson.Replace("\"role\": \"DailySettlement\"", "\"role\": \"1\"")), "connector_response");
+        RefusedSync(() => ExchangeSettlementFeedClient.ParseRetainedDocument(Guid.NewGuid(), "CME", "operator_retained_settlements", "surrogate.json", settleJson + "\uD800"), "connector_response");
     }
 
     sealed class StaticHandler(HttpStatusCode status, string body, string mediaType) : HttpMessageHandler

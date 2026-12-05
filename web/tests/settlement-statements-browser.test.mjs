@@ -61,7 +61,7 @@ test('opening a statement shows its due rows, lines, exceptions and payments not
  assert.deepEqual(await evaluate(rows('lines')),[['trade-a','Monthly bill','Pay','Feb 2, 2021, 12:00 AM','-600','USD',''],['trade-b','Monthly bill','Receive','Feb 2, 2021, 12:00 AM','400','USD','SYN-000001']]);
  assert.deepEqual(await evaluate(rows('documents')),[['SYN-000001','Net statement','Original','2021-01-15','USD','400','0','400']]);
  assert.deepEqual(await evaluate(rows('exceptions')),[['trade-a','Determinations await the trade’s adjustment note','']]);
- assert.deepEqual(await evaluate(rows('not-covered')),[['trade-a','3','capacity','Charges and cash-outs have no daily determination']]);
+ assert.deepEqual(await evaluate(rows('not-covered')),[['trade-a','3','Capacity','Charges and cash-outs have no daily determination']]);
  assert.match(await evaluate("document.querySelector('[data-statements=detail]').textContent"),/Terms revision 2 · from January 2021/);
 
  // A refused statement has no due rows; an exception code this screen does not know is shown as the backend named it.

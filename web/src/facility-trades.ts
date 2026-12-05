@@ -1,4 +1,6 @@
 import {renderRegularTable} from './regular-table.js';
+import {friendly} from './market-view.js';
+import {zonedField} from './user-time.js';
 import {pricingLabel,type FacilityProfile} from './facility-profile.js';
 import type {setupFacilityQuantities} from './facility-quantities-view.js';
 
@@ -18,12 +20,13 @@ function button(text:string,handler:()=>void){const b=el('button',text);b.type='
 
 export function setupFacilityTrades(root:HTMLElement,o:Options){
  let generation=0,reportGeneration=0,dirty=false,directory:Directory|undefined,active='',from='',to='';
- const reset=()=>{generation++;directory=undefined;active=from=to='';root.replaceChildren();dirty=false;};
+ let effectiveControl:ReturnType<typeof zonedField>|undefined;
+ const reset=()=>{generation++;directory=undefined;effectiveControl=undefined;active=from=to='';root.replaceChildren();dirty=false;};
  async function load(profileId?:string){
-  const g=++generation,context=o.context();root.replaceChildren();dirty=false;
+  const g=++generation,context=o.context();root.replaceChildren();effectiveControl=undefined;dirty=false;
   const d=await o.api<Directory>('desk/facilities',{context});if(g!==generation)return;directory=d;
   const bar=el('div');bar.className='schedule-fields';root.append(el('h2','Facility trades and volumes'),bar);
-  const picker=field(bar,'Facility profile',select(d.profiles,p=>p.id,p=>p.name+' · '+p.kind));
+  const picker=field(bar,'Facility profile',select(d.profiles,p=>p.id,p=>p.name+' · '+friendly(p.kind)));
   if(profileId!==undefined)active=profileId;
   if(active)picker.value=active;
   const first=field(bar,'Volume window from',input('date',from||context.effectiveOn.slice(0,7)+'-01')),end=field(bar,'To (exclusive)',input('date',to||context.effectiveOn));
@@ -51,7 +54,7 @@ export function setupFacilityTrades(root:HTMLElement,o:Options){
     m.day,m.point,m.unit,m.measured,m.allocated??'Unreported',m.unallocated??'Unreported',m.currentSource===null?'Awaiting allocation':m.currentSource?'Current meter':'Earlier meter revision']));
    table('Linked trades',['Trade','Revision','Product','Book','Agreement','Confirmation'],result.trades.map(t=>[
     button(String(t.reference),()=>{const reason=o.tradeInspection();if(reason)void o.act(async()=>{throw Error(reason);});else void o.openTrade(t.tradeId,t.revision);}),
-    String(t.revision),t.product.replaceAll('_',' '),t.book,t.agreement??'Unrecorded',t.confirmation]));
+    String(t.revision),friendly(t.product),t.book,t.agreement??'Unrecorded',friendly(t.confirmation)]));
    if(d.working&&o.permission('BookTrade')){
     const form=el('form'),id=field(form,'Trade ID',input('text'));id.required=true;const save=el('button','Link trade');save.type='submit';form.append(save);
     form.onsubmit=e=>{e.preventDefault();void o.act(async()=>{await o.api('desk/attribute',{profileId:p.id,tradeId:id.value.trim()});await report();});};details.append(form);
@@ -62,8 +65,10 @@ export function setupFacilityTrades(root:HTMLElement,o:Options){
  }
  function configure(parent:HTMLElement,d:Directory,setup:Setup){
   const f=el('form');f.className='card';const fields=el('div');fields.className='schedule-fields';f.append(el('h3','Commercial facility profile'),fields);
-  const kind=field(fields,'Facility type',select(['storage','thermal'],x=>x,x=>x,'Choose…')),code=field(fields,'Profile code',input('text')),name=field(fields,'Profile name',input('text')),
-   date=field(fields,'Effective date (UTC)',input('date',o.context().effectiveOn)),section=el('div');
+  const kind=field(fields,'Facility type',select(['storage','thermal'],x=>x,x=>friendly(x),'Choose…')),code=field(fields,'Profile code',input('text')),name=field(fields,'Profile name',input('text'));
+  const effectiveInput=field(fields,'Effective time',input('datetime-local'));effectiveInput.required=true;
+  effectiveControl=zonedField(effectiveInput,o.zone,o.api,{allowNow:true});
+  const section=el('div');
   const overwriteWrap=el('div');overwriteWrap.hidden=true;
   const overwriteNote=el('p');overwriteNote.className='field-help';overwriteNote.setAttribute('role','status');
   const overwriteBox=input('checkbox');const overwriteLabel=el('label');overwriteLabel.append(overwriteBox,' ',el('span'));
@@ -127,14 +132,14 @@ export function setupFacilityTrades(root:HTMLElement,o:Options){
       return {plantId:v.id,plantVersion:v.version,fuelPipeline:a.pipeline,fuelZone:a.zone,fuelPoint:a.point,fuelProduct:a.product,powerLocation:b.location,powerAssignment:b.code};};
     }
    }asset.onchange=assetTerms;assetTerms();
-  }kind.onchange=choices;choices();const save=el('button','Save profile');save.type='submit';f.append(save,button('Cancel',()=>{f.remove();dirty=false;}));
+  }kind.onchange=choices;choices();const save=el('button','Save profile');save.type='submit';f.append(save,button('Cancel',()=>{f.remove();effectiveControl=undefined;dirty=false;}));
   f.oninput=()=>{dirty=true;};f.onsubmit=e=>{e.preventDefault();syncOverwrite();if(!f.reportValidity())return;void o.act(async()=>{
     const trimmedCode=code.value.trim(),existingRev=existingRevision(trimmedCode);
     if(existingRev>0&&!overwriteBox.checked)throw Error(`Profile code "${trimmedCode}" already exists (revision ${existingRev}). Choose a different code or confirm replacing it.`);
-    const record={kind:kind.value,code:trimmedCode,name:name.value,effectiveAt:date.value+'T00:00:00Z',definitionRevisionId:d.definitionRevisionId,
+    const record={kind:kind.value,code:trimmedCode,name:name.value,effectiveAt:await effectiveControl!.instant(),definitionRevisionId:d.definitionRevisionId,
       expectedRevision:existingRev,...build()};
     await o.api('desk/facility-profile',{operationId:crypto.randomUUID(),record});await load();
   });};parent.replaceChildren(f);
  }
- return {load,sync:()=>{},reset,edited:()=>dirty,unconfirmed:()=>false,refresh:()=>{},leave:()=>!dirty||window.confirm('Discard the unfinished commercial profile?')};
+ return {load,sync:()=>{},reset,edited:()=>dirty,unconfirmed:()=>false,refresh:()=>{effectiveControl?.refresh();},leave:()=>!dirty||window.confirm('Discard the unfinished commercial profile?')};
 }

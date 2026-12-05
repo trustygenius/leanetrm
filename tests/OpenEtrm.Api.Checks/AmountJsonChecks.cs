@@ -26,6 +26,7 @@ internal static class AmountJsonChecks
   if(!UnitOperations.Display(displays).SequenceEqual(new[]{"1,000","0.95","3.100","12,345,678,901,234,567,890.126"}))
    throw new Exception("Compact noncash display must preserve tick places and exact three-place money rounding.");
   Console.WriteLine("PASS money defaults to three places, noncash display is compact and futures retain tick places");
+  StickyMoneynessDisplayChecks();
   Console.WriteLine("PASS typed amounts retain exact canonical decimals and exact unit references in JSON");
   var catalog=new UnitCatalogData(revision,new Dictionary<string,ImmutableArray<JsonElement>>{
    ["units"]=[JsonSerializer.SerializeToElement(new{code="energy",dimension_code="energy_dimension",symbol="old symbol"})],
@@ -49,5 +50,80 @@ internal static class AmountJsonChecks
      referenceRow.GetProperty("ordinal").GetInt32()!=2||!referenceRow.GetProperty("is_business_day").GetBoolean()||referenceRow.GetProperty("missing").ValueKind!=JsonValueKind.Null)
    throw new Exception("Reference presentation must preserve exact numeric lexemes, ordinal ordering, booleans and nulls.");
   Console.WriteLine("PASS common API reference transport preserves numeric lexemes");
+ }
+
+ private static void StickyMoneynessDisplayChecks()
+ {
+  static void Expect(string actual,string expected,string label)
+  {
+   if(actual!=expected)throw new Exception($"{label}: expected '{expected}', got '{actual}'.");
+  }
+  static void Reject(string code,Action work,string label)
+  {
+   try{work();}
+   catch(MarketDataException error)when(error.Code==code){return;}
+   throw new Exception($"{label}: expected MarketDataException '{code}'.");
+  }
+
+  // Real sticky-moneyness P&L explain values: 30-fractional-digit LatticeDecimal vols / smile slide,
+  // large-numerator/denominator Greek rationals, and one-day model decay.
+  var wideDen=System.Numerics.BigInteger.Pow(10,160)+7;
+  var wideNum=wideDen*123456+wideDen*6789/10000;
+  var wideRational=$"{wideNum.ToString(System.Globalization.CultureInfo.InvariantCulture)}/{wideDen.ToString(System.Globalization.CultureInfo.InvariantCulture)}";
+  if(wideRational.Length<=256)throw new Exception($"Test fixture must exceed 256 chars; got {wideRational.Length}.");
+
+  var max4096=(System.Numerics.BigInteger.One<<4096)-1;
+  var max4096Text=max4096.ToString(System.Globalization.CultureInfo.InvariantCulture);
+  var negativeMaxRatio=$"-{max4096Text}/{max4096Text}";
+  if(negativeMaxRatio.Length!=2470)throw new Exception($"Expected 2470-char 4096-bit rational boundary, got {negativeMaxRatio.Length}.");
+
+  var requests=ImmutableArray.Create(
+   new DisplayNumberRequest("0.000175481938913519679966531929",6,null,true),
+   new DisplayNumberRequest("-0.000175481938913519679966531929",6,null,true),
+   new DisplayNumberRequest("0.549812345678901234567890123456",6,null,true),
+   new DisplayNumberRequest("0.000174500000000000000000000000",6,null,true),
+   new DisplayNumberRequest("0.000174500000000000000000000001",6,null,true),
+   new DisplayNumberRequest("0.000175500000000000000000000000",6,null,true),
+   new DisplayNumberRequest("-0.000174500000000000000000000001",6,null,true),
+   new DisplayNumberRequest("-0.000000000000000000000000000001",6,null,true),
+   new DisplayNumberRequest("-0.000000000000000000000000000000",3,null,false),
+   new DisplayNumberRequest("0.400000000000000000000000000000",6,null,true),
+   new DisplayNumberRequest("111559817144503455859/497000000000000000",3,null,false),
+   new DisplayNumberRequest("-4500188209039799630727950060251926939852123/200000000000000000000000000000000000000000",3,null,false),
+   new DisplayNumberRequest("-1836.68237404654315",3,null,false),
+   new DisplayNumberRequest(wideRational,3,null,false),
+   new DisplayNumberRequest(negativeMaxRatio,3,null,false));
+
+  var formatted=UnitOperations.Display(requests);
+  var expected=new[]{
+   "0.000175",
+   "-0.000175",
+   "0.549812",
+   "0.000174",
+   "0.000175",
+   "0.000176",
+   "-0.000175",
+   "0",
+   "0.000",
+   "0.4",
+   "224.466",
+   "-22.501",
+   "-1,836.682",
+   "123,456.679",
+   "-1.000"};
+  for(var i=0;i<expected.Length;i++)Expect(formatted[i],expected[i],$"display[{i}] ({requests[i].Value})");
+
+  // Exact 4096-bit boundary enforcement on both rationals and plain decimals.
+  var over4096=(System.Numerics.BigInteger.One<<4096).ToString(System.Globalization.CultureInfo.InvariantCulture);
+  Reject("numeric_range",()=>UnitOperations.Display([new($"{over4096}/1",3,null,false)]),"4097-bit rational numerator");
+  Reject("numeric_range",()=>UnitOperations.Display([new($"1/{over4096}",3,null,false)]),"4097-bit rational denominator");
+  Reject("numeric_range",()=>UnitOperations.Display([new("0."+new string('0',1233)+"1",6,null,true)]),"1234-fractional-digit decimal exceeds 4096-bit denominator");
+  Reject("numeric_format",()=>UnitOperations.Display([new(new string('9',2471),3,null,false)]),"oversized input length");
+
+  // Non-canonical and malformed inputs remain strictly rejected.
+  foreach(var invalid in new[]{""," 1","1 ","1\n","+1","01","-01","1.",".5","1e5","1,000","1/0","1/02","+1/2","01/2","1/2/3","1/2\n"})
+   Reject("numeric_format",()=>UnitOperations.Display([new(invalid,3,null,false)]),$"invalid display input '{invalid}'");
+
+  Console.WriteLine("PASS UnitOperations.Display formats >18-digit decimals and large exact rationals up to 4096 bits with exact half-to-even rounding");
  }
 }

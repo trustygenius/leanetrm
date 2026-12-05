@@ -321,3 +321,55 @@ terms explicitly present in this ask and follows the advertised prerequisite
 order. Labels in a plan, unknown values and unstated terms still refuse. Tool
 schemas, validators, events and grants were unchanged by D344, whose runtime
 was `turns_v20`. Later increments use the current runtime named above.
+
+
+## Option ticket assistance (D535)
+
+Status: merged through PR #491 at `4314b4b8`; deployment qualification is separate.
+
+New futures option (`blotter_new_option`) is a page the assistant reads and a walkthrough
+can go to, like New futures trade and New swap. Its page read discovers one operation, the
+listed-series catalog the ticket itself reads (`options.catalog_v1`). No booking or
+amendment is discoverable there, and `options/book` is proposable nowhere: an agent still
+cannot book an option ([futures options](futures-options.md), Agents). Lifecycle actions
+stay on the Lifecycle page under their own approval rules.
+
+Option fields are `option.series`, `option.side`, `option.lots`, `option.premium`,
+`option.premiumPaymentDate` and `option.premiumStyle`. Example complete ask:
+
+```text
+Fill the option ticket with series "Call 3", side buy, lots 2, premium 0.25, premium payment date 2026-10-23 and premium style paid up front
+```
+
+The equivalent literal form starts `Fill unsaved option ticket` and uses unique
+`Set option.FIELD = "value"` lines. The same evidence rule applies as for the other
+tickets: every filled value must be stated in the current ask, once, in one of the two
+whole-ask forms. The server admits these values:
+
+| Field | Admitted value |
+| --- | --- |
+| `option.series` | A listed series code of 1 to 64 letters, digits, spaces and `. _ / : + -`, starting and ending with a letter or digit; in the sentence form it is written in quotation marks |
+| `option.side` | `buy` or `sell` |
+| `option.lots`, `option.premium` | Decimal text of at most 64 characters |
+| `option.premiumPaymentDate` | A calendar date written `YYYY-MM-DD` |
+| `option.premiumStyle` | `premium_paid_up_front`, advertised under the label `paid up front`; margined premium is not offered |
+
+The server checks form only. It does not look the series up or compare the premium with
+the tick or range: the ticket and the booking operation keep those checks. In the browser a
+series fill selects the series through the ticket's own lists, exactly as the person would,
+and is refused when the selected close does not list the code or lists it under more than
+one definition; nothing is guessed. A choice the ticket does not offer is refused, and a
+ticket whose booking awaits its outcome takes no fill. Fills dispatch no input, change or
+submit event and send no request.
+
+The person chooses the book, legal entity, counterparty, clearing and executing brokers
+and memo, and books through the ordinary Book option control. No fill field exists for
+any of them.
+
+Migration `0487_assistant_option_ticket.sql` adds the page to the navigation-target check
+and the six fields to the stored-walkthrough check. The full workspace catalog refuses a result
+that exceeds the assistant result limit. For a larger catalog, a separately enabled and
+authorized `futures_option_catalog` tool reads one explicitly chosen product and expiry. Navigate's page list and the controls
+digest's entry pages gain the page. No tool is added and no event shape, grant or runtime
+contract changes, so the runtime set is unchanged: a stored plan with these steps is
+refused by a database that has not had the migration, and written by no earlier API.

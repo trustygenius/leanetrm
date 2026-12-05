@@ -5,8 +5,9 @@ import {renderChart,clearChart} from './chart-view.js';
 import {valuationReason} from './valuation-status.js';
 import {renderHistoryGrid,historyGridState,historyPriceLabels} from './risk-history-grid.js';
 import {validateFactorHistory,factorHistoryChart,type HistoryCapabilities,type HistoryScope,type HistoryRequest,type HistoryReport} from './factor-history.js';
+import {friendly} from './market-view.js';
 
-type Options={api:<T>(path:string,body?:unknown,signal?:AbortSignal)=>Promise<T>;act:(work:()=>Promise<void>)=>Promise<void>;busy:()=>boolean;identity:()=>string;scope:()=>HistoryScope;instant:(at:string)=>string;unconfirmed:()=>boolean;calculate:(request:StatisticalRequest,metadata:{pricingPolicy:unknown;convention:string;numericalPolicy:string;context:HistoryReport['context'];asOf:string},queued:boolean,signal?:AbortSignal)=>Promise<void>};
+type Options={api:<T>(path:string,body?:unknown,signal?:AbortSignal)=>Promise<T>;act:(work:()=>Promise<void>)=>Promise<void>;busy:()=>boolean;identity:()=>string;scope:()=>HistoryScope;instant:(at:string)=>string;zone?:()=>string;unconfirmed:()=>boolean;calculate:(request:StatisticalRequest,metadata:{pricingPolicy:unknown;convention:string;numericalPolicy:string;context:HistoryReport['context'];asOf:string},queued:boolean,signal?:AbortSignal)=>Promise<void>};
 type Configuration=StatisticalCapabilities&{scope:HistoryScope;history:HistoryCapabilities;pricingPolicy:unknown;convention:string;numericalPolicy:string};
 
 /** Guided inputs materialize the visible server preset; calculation APIs still require every policy explicitly. */
@@ -130,12 +131,12 @@ export function setupFactorHistory(o:Options){
   results.append(status,node('p',`${o.instant(r.asOf)} · known at ${o.instant(r.manifest.forecast.knownAt)} · ${r.scope.bookIds.length} books · ${r.scope.tradeIds==null?'all trades':r.scope.tradeIds.length+' selected trade'+(r.scope.tradeIds.length===1?'':'s')}`));
   const omitted=(r.manifest.calendar?.businessDates.length??r.manifest.sessions.length)-r.manifest.sessions.length;if(omitted)results.append(node('p',`${omitted} unfinished business sessions omitted at the captured forecast cutoff.`));
   if(r.excludedPositions.length)results.append(node('p','Excluded positions: '+r.excludedPositions.map(p=>p.tradeReference+' · '+valuationReason(p.reason,p.instrumentType)).join('; ')));
-  renderHistoryGrid(results,r.manifest,r.columns.map(c=>({id:c.id,label:c.factor.label,unit:c.factor.unit})),gridState,draw);
+  renderHistoryGrid(results,r.manifest,r.columns.map(c=>({id:c.id,label:c.factor.label,unit:c.factor.unit})),gridState,draw,o.zone?.()??'UTC');
   const details=node('details');details.append(node('summary','Individual factor history and rejected intervals'));
   if(!selectedColumn||!r.columns.some(c=>c.id===selectedColumn))selectedColumn=r.columns[0].id;
   const choose=node('select');choose.setAttribute('aria-label','History factor');choose.append(...r.columns.map(c=>new Option(c.factor.label+' · '+c.factor.unit,c.id)));choose.value=selectedColumn;choose.onchange=()=>{selectedColumn=choose.value;draw();};details.append(choose);
   if(r.manifest.samples.length){const plot=node('div');plot.className='chart risk-result-chart';details.append(plot);plots.push(plot);renderChart(plot,factorHistoryChart(r,selectedColumn));}
-  if(r.manifest.rejected.length)details.append(table(['Interval','Factor','Endpoint','Reason'],r.manifest.rejected.flatMap(s=>s.issues.map(i=>[s.id,r.columns.find(c=>c.id===i.factorId)!.factor.label,i.endpoint,i.reason.replaceAll('_',' ')]))));
+  if(r.manifest.rejected.length)details.append(table(['Interval','Factor','Endpoint','Reason'],r.manifest.rejected.flatMap(s=>s.issues.map(i=>[s.id,r.columns.find(c=>c.id===i.factorId)!.factor.label,friendly(i.endpoint),friendly(i.reason)]))));
   results.append(details);
  }
  async function prepare(signal?:AbortSignal):Promise<HistoryReport|undefined>{

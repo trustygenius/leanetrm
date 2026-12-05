@@ -231,6 +231,59 @@ def run_checks(url, query, manifest, fake, trap, psql, environment, tracker):
                                    page='blotter_new_swap')
     check('a workspace-issued New swap handle can be presented without a command', entry_plan_results[1].get('status') == 'presented')
 
+    _, option_results, _ = ask(
+        [("read_workspace_page", {"page": "blotter_new_option"})],
+        page="blotter_new_option",
+    )
+    option_operations = {op["id"] for op in option_results[0]["operations"]}
+    check(
+        "New futures option discovers its listed-series read and no booking, amendment or lifecycle command",
+        option_operations == {"options.catalog_v1"}
+        and option_results[0].get("target") == "n1",
+    )
+    option_terms = [
+        ("option.series", "Call 3"),
+        ("option.side", "buy"),
+        ("option.lots", "2"),
+        ("option.premium", "0.25"),
+        ("option.premiumPaymentDate", "2026-10-23"),
+        ("option.premiumStyle", "premium_paid_up_front"),
+    ]
+    option_plan = json.dumps(
+        [{"kind": "go", "target": "n1"}]
+        + [
+            {
+                "kind": "fill",
+                "page": "blotter_new_option",
+                "field": field,
+                "value": value,
+            }
+            for field, value in option_terms
+        ]
+        + [{"kind": "pause", "page": "blotter_new_option"}]
+    )
+    option_requests = [
+        ("read_workspace_page", {"page": "blotter_new_option"}),
+        ("present_walkthrough", {"planJson": option_plan}),
+    ]
+    _, option_filled, _ = ask(
+        option_requests,
+        page="blotter_new_swap",
+        question="Fill unsaved option ticket"
+        + "".join(
+            f"\nSet {field} = {json.dumps(value)}" for field, value in option_terms
+        ),
+    )
+    check(
+        "explicitly stated option terms are presented on the New futures option page and recorded without a command",
+        option_filled[1].get("status") == "presented"
+        and option_filled[1].get("businessEffect") == "none",
+    )
+    _, option_unstated, _ = ask(
+        option_requests, page="blotter_new_swap", question="Buy two of the calls for me."
+    )
+    check('option terms the question does not state fill nothing', option_unstated[1].get('code') == 'walkthrough_fill_requires_explicit_terms')
+
     command = {'operation': 'admin.update_v1', 'inputJson': json.dumps({'body': {'operationId': str(uuid4()), 'id': target['id'], 'expectedVersion': target['version'],
                 'name': 'Synthetic authorized prompt editor', 'enabled': True, 'roles': ['assistant_prompt_editor']}, 'parameters': {}})}
     refusal_turn, results, _ = ask([('read_page_operation', command)])
@@ -272,9 +325,9 @@ def run_checks(url, query, manifest, fake, trap, psql, environment, tracker):
           controls['text'].endswith('Screen controls only. Financial values were not read.')
           and controls['coverage'] == 'controls' and controls['pageStateSource'] == 'question'
           and 'Positions:' not in controls['text'] and 'Totals:' not in controls['text']
-          and [t['label'] for t in controls['targets']] == ['Blotter', 'New trade', 'New futures trade', 'New swap']
+          and [t['label'] for t in controls['targets']] == ['Blotter', 'New trade', 'New futures trade', 'New swap', 'New futures option trade']
           and all('tradeId' not in json.dumps(t) for t in controls['targets'])
-          and len(controls['screens']) == 4)
+          and len(controls['screens']) == 5)
     controls_plan = [{'kind': 'go', 'target': 'n4'}, {'kind': 'pause', 'page': 'blotter_new_swap'}]
     _, controls_presented, _ = ask([('read_page_digest', {'mode': 'controls'}), ('present_walkthrough', {'planJson': json.dumps(controls_plan)})], report=digest_report)
     check('controls metadata alone can open the native entry page without redundant discovery', controls_presented[1].get('status') == 'presented')
@@ -336,6 +389,22 @@ def run_checks(url, query, manifest, fake, trap, psql, environment, tracker):
             knowledge={'mode': 'retained', 'contextId': retained_context, 'frameId': retained_frame['id']})
         check('a retained-context digest keeps the pre-correction server values',
               retained_digest[0]['result']['text'].split('Status:', 1)[1] == pinned_lines)
+        option_knowledge={'mode':'retained','contextId':retained_context,'frameId':retained_frame['id']}
+        option_body={'snapshotId':retained_frame['id'],'convention':'futures_option_premium_v1',
+                     'knowledgeMode':'retained','contextId':retained_context}
+        option_input=lambda body: {'operation':'options.catalog_v1','inputJson':json.dumps({'body':body,'parameters':{}})}
+        option_turn, historical_option, _ = ask([('read_page_operation',option_input(option_body))],
+                                               page='blotter_new_option',knowledge=option_knowledge)
+        direct_option=owner.call('options/catalog',option_body)
+        check('option catalog uses the exact retained frame and context with no historical booking',
+              historical_option[0].get('operation')=='options.catalog_v1' and historical_option[0]['knowledge']=='pinned'
+              and historical_option[0]['data']==direct_option and not direct_option['canBook']
+              and option_turn['context']['contextId']==retained_context)
+        for key,value in [('snapshotId',str(uuid4())),('contextId',str(uuid4())),('knowledgeMode','current')]:
+            _, wrong, _ = ask([('read_page_operation',option_input({**option_body,key:value}))],
+                              page='blotter_new_option',knowledge=option_knowledge)
+            check('option catalog refuses changed '+key+' instead of escaping the pinned context',
+                  wrong[0].get('code')=='operation_context_mismatch')
         _, refusal_digest, _ = ask([('read_page_digest', {'mode': 'overview'})], report={'page': 'jobs', 'selection': {'view': 'jobs', 'job': None, 'page': 0, 'before': None}},
             knowledge={'mode': 'retained', 'contextId': retained_context, 'frameId': None})
         check('digest retains the underlying current-only job refusal', refusal_digest[0]['code'] == 'jobs_current_only')
@@ -368,6 +437,13 @@ def run_checks(url, query, manifest, fake, trap, psql, environment, tracker):
     check('one assistant turn reads nine independent selected report inputs without inheriting browser transport state',
           [result.get('data',{}).get('id') for result in report_results]==[job['id'] for job in risk_jobs]
           and query(f"SELECT context_id IS NULL AND pins IS NULL FROM assistant.turns WHERE id='{report_turn['id']}';")=='t')
+    # P&L explain: the assistant lists the person's saved reports and reads one by its bounded summary; one it does not hold is refused.
+    _,pnl_results,_=ask([('read_page_operation',{'operation':'portfolio.pnl.saved_v1','inputJson':json.dumps({'body':None,'parameters':{}})}),
+        ('read_page_operation',{'operation':'portfolio.pnl.saved.id.summary_v1','inputJson':json.dumps({'body':None,'parameters':{'id':str(uuid4())}})}),
+        ('read_page_operation',{'operation':'portfolio.pnl.saved.id_v1','inputJson':json.dumps({'body':None,'parameters':{'id':str(uuid4())}})})],
+        state=risk_agent,report={'page':'risk_jobs','selection':{'view':'pnl_explain'}},operational=True,timeout=90)
+    check('the assistant lists saved P&L reports from P&L explain, and neither reads a summary it does not hold nor the full report',
+          isinstance(pnl_results[0].get('data',{}).get('reports'),list) and 'data' not in pnl_results[1] and 'data' not in pnl_results[2])
     # A proposal's delegation can end while its ordinary command waits, without any role or epoch change. The final
     # guard must then roll back both the account mutation and the approval receipt rather than commit under the
     # human's lasting role. A term set to end on the clock before the request is sent can end before the first guard,

@@ -4,6 +4,17 @@ Contributions are welcome, including small bug fixes and documentation updates.
 The Project and ordinary contributions are licensed under the
 [Apache License, Version 2.0](LICENSE).
 
+Everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md). Report
+security vulnerabilities privately as described in [SECURITY.md](SECURITY.md),
+not in public issues.
+
+## Project stewardship
+
+Trusty Genius LLC, the Maintainer named in the [Core Contributor Agreement](CLA.md),
+stewards the Project, and Joe Isaac ([@zerodrift](https://github.com/zerodrift))
+leads it. [GOVERNANCE.md](GOVERNANCE.md) describes how decisions are made, and
+[MAINTAINERS.md](MAINTAINERS.md) lists individuals with commit access.
+
 ## Sign off your contributions
 
 Every contributor must certify the [Developer Certificate of Origin, version 1.1](https://developercertificate.org/)

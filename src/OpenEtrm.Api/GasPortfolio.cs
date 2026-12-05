@@ -3,6 +3,7 @@ using System.Globalization;
 using Npgsql;
 using OpenEtrm.MarketData;
 using OpenEtrm.MarketData.Gas;
+using OpenEtrm.MarketData.Options;
 using OpenEtrm.MarketData.Risk;
 using OpenEtrm.MarketData.Trading;
 
@@ -15,6 +16,9 @@ internal sealed record GasPortfolioInput(PreviewData Data,InputFrame Frame,Marke
  internal ImmutableArray<(RetainedGasInstrument Instrument,PhysicalCashState State)> ExerciseHoldings{get;init;}=[];
  // The other bindings of shared swing periods, whose Sides a held binding prices its peers' days with (D508).
  internal ImmutableArray<RetainedGasInstrument> SwingPeers{get;init;}=[];
+ internal ImmutableArray<RetainedCurveVolSurfaceBinding> CurveVolBindings{get;init;}=[];
+ internal ImmutableArray<RetainedVolSurfaceBinding> VolSurfaceBindings{get;init;}=[];
+ internal ImmutableDictionary<Guid,BoundVolSurface> BoundVolSurfaces{get;init;}=ImmutableDictionary<Guid,BoundVolSurface>.Empty;
 
  // Base PV qualifies the held group's price scope, publication and compatibility with recorded payments.
  internal int QualifyExercise(CurveBuild market,CancellationToken ct)
@@ -31,12 +35,15 @@ internal static class GasPortfolio
 {
  internal static async Task<ImmutableArray<GasPortfolioInput>> Prepare(NpgsqlConnection connection,PreviewDatabase database,
   InputFrame frame,ImmutableArray<GasPosition> positions,ImmutableArray<(PreviewData Data,InputFrame Frame)> supplied,
-  bool requirePinnedSources,CancellationToken ct)
+  bool requirePinnedSources,CancellationToken ct,FuturesOptionValuationPolicy? optionPolicy=null,
+  ImmutableDictionary<(Guid DefinitionRevisionId,VolSurfaceProductRef Product),WorkerBoundVolSurface>? workerVolSurfaces=null,
+  ImmutableDictionary<(Guid DefinitionRevisionId,string CurveCode),WorkerCurveVolBinding>? workerCurveVolBindings=null)
  {
   if(positions.IsDefault||supplied.IsDefault||frame.ContextId is not {} contextId)
    throw Invalid("Select explicit held positions and market frames under a retained context.");
   if(positions.IsEmpty)return [];
   var context=PinnedContext.Exact((await new KnowledgeResolver(database.Manifest.CatalogId).Read(connection,contextId,ct)).Context);
+  var businessDate=PublishedSchedules.ContextDate(context);
   var store=new GasCompositionStore(database);var result=ImmutableArray.CreateBuilder<GasPortfolioInput>();
   foreach(var group in positions.GroupBy(p=>p.Definition).OrderBy(g=>g.Key))
   {
@@ -48,6 +55,9 @@ internal static class GasPortfolio
    var exercises=new Dictionary<MeasureBinding,(RetainedGasInstrument Instrument,PhysicalCashState State)>();
    var states=ImmutableDictionary.CreateBuilder<MeasureBinding,IBindingValuationState>();
    var accounting=ImmutableDictionary.CreateBuilder<MeasureBinding,BindingAccountingFacts>();
+   var curvePins=new Dictionary<(Guid,string),RetainedCurveVolSurfaceBinding>();
+   var surfPins=new Dictionary<(Guid,VolSurfaceProductRef),RetainedVolSurfaceBinding>();
+   var boundSurfs=new Dictionary<Guid,BoundVolSurface>();
    foreach(var position in group)
    {
     var execution=position.Head.GetProperty("composition").GetBoolean()
@@ -70,7 +80,12 @@ internal static class GasPortfolio
       accounting.Add(new(position.Trade,position.Binding),await GasCashPaymentStore.Accounting(connection,database.Manifest.CatalogId,state,snapshot,ct));
      if(!execution.Rights.IsEmpty||!execution.SwingRights.IsEmpty)
      {
-      instrument=await new CurveMarkStore(database.Manifest.CatalogId).Bind(connection,instrument,snapshot,state,ct);
+      var bound=await new CurveMarkStore(database.Manifest.CatalogId).BindResolved(
+       connection,source.Data,source.Frame,businessDate,instrument,snapshot,state,optionPolicy,workerVolSurfaces,workerCurveVolBindings,ct);
+      instrument=bound.Instrument;
+      foreach(var cb in bound.CurveVolBindings)curvePins[(cb.DefinitionRevisionId,cb.CurveCode)]=cb;
+      foreach(var sb in bound.VolSurfaceBindings)surfPins[(sb.DefinitionRevisionId,sb.Product)]=sb;
+      foreach(var (sid,bs) in bound.BoundVolSurfaces)boundSurfs[sid]=bs;
       exercises.Add(new(position.Trade,position.Binding),(instrument,state));
      }
     }
@@ -80,6 +95,7 @@ internal static class GasPortfolio
      {TradeReference=TradingReference.Trade(position.Head),InstrumentReference=TradingReference.Instrument(position.Head),InstrumentType=GasPositions.Type}));
    }
    // Both admitted gas profiles explicitly select no discounting; each measure code is its own portfolio group.
+   var firstMeasure=true;
    foreach(var measured in held.GroupBy(h=>h.Measure).OrderBy(g=>g.Key,StringComparer.Ordinal))
    {
     // A trade with several bindings is one trade holding each of them.
@@ -90,7 +106,11 @@ internal static class GasPortfolio
       AccountingFacts=accounting.Where(s=>measured.Any(h=>h.Trade.Id==s.Key.TradeId)).ToImmutableDictionary()});
     result.Add(new(source.Data,source.Frame,snapshot,portfolio,[..measured.Select(h=>h.Evidence)],measured.Key)
      {ExerciseHoldings=[..exercises.Where(e=>measured.Any(h=>h.Trade.Id==e.Key.TradeId)).Select(e=>e.Value)],
-      SwingPeers=[..states.Where(s=>measured.Any(h=>h.Trade.Id==s.Key.TradeId)).Select(s=>s.Value).OfType<PhysicalCashState>().SelectMany(s=>s.SwingPeers).Select(p=>p.Instrument)]});
+      SwingPeers=[..states.Where(s=>measured.Any(h=>h.Trade.Id==s.Key.TradeId)).Select(s=>s.Value).OfType<PhysicalCashState>().SelectMany(s=>s.SwingPeers).Select(p=>p.Instrument)],
+      CurveVolBindings=firstMeasure?[..curvePins.Values.OrderBy(b=>b.DefinitionRevisionId).ThenBy(b=>b.CurveCode,StringComparer.Ordinal)]:[],
+      VolSurfaceBindings=firstMeasure?[..surfPins.Values.OrderBy(b=>b.DefinitionRevisionId).ThenBy(b=>b.Product.Code,StringComparer.Ordinal)]:[],
+      BoundVolSurfaces=firstMeasure?boundSurfs.ToImmutableDictionary():ImmutableDictionary<Guid,BoundVolSurface>.Empty});
+    firstMeasure=false;
    }
   }
   return result.ToImmutable();

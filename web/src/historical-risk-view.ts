@@ -4,17 +4,18 @@ import {renderChart} from './chart-view.js';
 import {historicalCharts,historicalSampleLabel,type HistoricalView} from './historical-risk.js';
 import {newParametricView,renderParametric} from './parametric-risk-view.js';
 import {amountText} from './amount-display.js';
+import {friendly} from './market-view.js';
 
 // Shown amounts use the money display precision; each keeps its exact value as its title.
 const money=(value:string)=>{const cell=node('span',amountText(value,'money'));cell.title=value;return cell;};
 export const newHistoricalView=()=>({partition:0,metric:'valueAtRisk' as 'valueAtRisk'|'expectedShortfall',book:'',sample:'',history:historyGridState(),comparison:newParametricView()});
 /** Shared Risk/Blotter report, using backend amounts and portfolio allocation weights. */
-export function renderHistorical(host:HTMLElement,v:HistoricalView,state:ReturnType<typeof newHistoricalView>,redraw:()=>void,plots:HTMLElement[]){
+export function renderHistorical(host:HTMLElement,v:HistoricalView,state:ReturnType<typeof newHistoricalView>,redraw:()=>void,plots:HTMLElement[],zone='UTC'){
  host.append(node('p',`Full-PV historical simulation · ${v.result.policy.confidence} confidence · one adjacent business-session market move · ${v.result.samples} equal-weight common changes.`));
  const assumptions=node('details');assumptions.append(node('summary','Frozen inputs and allocation rules'),
   node('p','Each historical factor vector shocks the same current portfolio. Valuation time, holdings, fixings, rates and current option calibration are frozen. This measures market-move loss without time passage or recalibrating volatility.'),
   node('p','Signed loss tails retain gains, zero changes and repeated outcomes. Quantile/tail allocations reconcile to the portfolio and are not marginal risk or Euler contributions.'));host.append(assumptions);
- if(!v.result.available){host.append(node('p','Historical risk unavailable: '+v.result.unavailableReasons.map(s=>s.replaceAll('_',' ')).join('; ')));grid();return;}
+ if(!v.result.available){host.append(node('p','Historical risk unavailable: '+v.result.unavailableReasons.map(s=>friendly(s)).join('; ')));grid();return;}
  if(state.partition>=v.result.partitions.length)state.partition=0;
  const p=v.result.partitions[state.partition],label=v.partitions.find(l=>l.measure===p.measure&&JSON.stringify(l.currencyReference)===JSON.stringify(p.currency))!;
  const controls=node('div');controls.className='risk-result-controls';host.append(controls);
@@ -41,8 +42,8 @@ export function renderHistorical(host:HTMLElement,v:HistoricalView,state:ReturnT
  samples.append(table(['Interval','Portfolio loss','VaR weight','ES weight'],v.history.samples.map(s=>{const l=p.samples.find(l=>l.id===s.id)!;return [`${historicalSampleLabel(v.history,s.id)}`,money(l.loss),l.varWeight,l.esWeight];})));host.append(samples);
  grid();
  if(v.comparison){const comparison=node('details');comparison.append(node('summary','Matching parametric comparison'),node('p','Same captured history, quantities, pricing inputs, confidence and frozen horizon. The normal approximation uses sample-mean drift.'));
-  if(v.comparison.report)renderParametric(comparison,v.comparison.report,state.comparison,redraw,plots);else comparison.append(node('p','Parametric comparison unavailable: '+v.comparison.unavailableReason!.message+' ('+v.comparison.unavailableReason!.code+'). Historical risk remains available. Completed work counters exclude this failed comparison attempt.'));
+  if(v.comparison.report)renderParametric(comparison,v.comparison.report,state.comparison,redraw,plots,zone);else comparison.append(node('p','Parametric comparison unavailable: '+v.comparison.unavailableReason!.message+'. Historical risk remains available. Completed work counters exclude this failed comparison attempt.'));
   host.append(comparison);
  }
- function grid(){renderHistoryGrid(host,v.history,v.factors.map(f=>({id:f.id,label:f.factor.label,unit:f.factor.unit})),state.history,redraw);}
+ function grid(){renderHistoryGrid(host,v.history,v.factors.map(f=>({id:f.id,label:f.factor.label,unit:f.factor.unit})),state.history,redraw,zone);}
 }

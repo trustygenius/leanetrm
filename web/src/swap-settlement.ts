@@ -2,7 +2,7 @@ import {evidenceText,evidenceView} from './evidence-display.js';
 import {retainedKnowledge} from './read-references.js';
 import {contractDateEvidence,displayPaymentDate} from './payment-date.js';
 import {renderRegularTable} from './regular-table.js';
-import {displayInstant} from './market-view.js';
+import {displayInstant,friendly} from './market-view.js';
 type Api=<T>(path:string,body?:unknown)=>Promise<T>;
 type Context=Record<string,unknown>;
 type Payment={membershipOrdinal:number;ordinal:number;deliveryFrom:string;deliveryTo:string;paymentAt:string;completionAt:string;state:string;final:boolean;realized:boolean;contractualAmount:string;remainingValue:string};
@@ -47,7 +47,7 @@ export function setupSwapSettlement(options:{api:Api;act:(work:()=>Promise<void>
  function invalidate(){generation++;evidence.replaceChildren();bridge.replaceChildren();sync();}
  async function run(work:()=>Promise<void>,keep=false){await options.act(async()=>{error.textContent='';try{await work();}catch(e){if(!keep)invalidate();error.textContent=(e as Error).message;}});sync();}
  function contributionName(report:Detail,id:string){const b=report.balances.find(b=>b.determinationId===id);return b?`Side ${b.membershipOrdinal+1} · ${b.deliveryFrom} to ${b.deliveryTo} · ${b.ordinal===1?'original':'adjustment '+String(b.ordinal-1)}`:id;}
- function allocationEvidence(report:Detail,allocations:Cash['allocations']){const details=node('details'),summary=node('summary',allocations.map(a=>`${contributionName(report,a.determinationId)}: ${a.amount}`).join('; ')),raw=node('pre');raw.className='swap-evidence';raw.textContent=evidenceText(allocations);details.append(summary,raw);return details;}
+ function allocationEvidence(report:Detail,allocations:Cash['allocations']){const details=node('details'),summary=node('summary',allocations.map(a=>`${contributionName(report,a.determinationId)}: ${a.amount}`).join('; ')),raw=node('pre');raw.className='swap-evidence';raw.textContent=evidenceText(allocations,{timeZone:options.zone()});details.append(summary,raw);return details;}
  // Offers a select new choices, keeping the one chosen while it is still offered.
  function offer(select:HTMLSelectElement,...choices:HTMLOptionElement[]){const chosen=select.value;select.replaceChildren(...choices);select.value=choices.some(o=>o.value===chosen)?chosen:'';}
  // A column that stacks several facts of a row (`stacked`) has no column filter: its rows' text is searched instead.
@@ -64,7 +64,7 @@ export function setupSwapSettlement(options:{api:Api;act:(work:()=>Promise<void>
   table(payments,'swap-settlement-payments',['Payment',`Signed cash · ${result.currencyLabel}`,`Remaining PV · ${result.currencyLabel}`],
    result.valuation.payments.map(p=>{
     const occurrence=node('div');occurrence.className='swap-settlement-stack';
-    occurrence.append(node('strong',`Side ${p.membershipOrdinal+1} · ${p.deliveryFrom} to ${p.deliveryTo}, end exclusive`),node('span',`${p.state} · ${p.realized?'P&L realized':'P&L not realized'}`),
+    occurrence.append(node('strong',`Side ${p.membershipOrdinal+1} · ${p.deliveryFrom} to ${p.deliveryTo}, end exclusive`),node('span',`${friendly(p.state)} · ${p.realized?'P&L realized':'P&L not realized'}`),
      node('span',`Delivery completes ${displayInstant(p.completionAt,options.zone())} · payment ${displayPaymentDate(p.paymentAt)}`));
     return[occurrence,p.contractualAmount,p.remainingValue];}),[1,2],[0]);
   table(balances,'swap-settlement-balances',['Contribution','Determined','Outstanding'],result.balances.map(b=>{const contribution=node('div');contribution.className='swap-settlement-stack';
@@ -90,7 +90,7 @@ export function setupSwapSettlement(options:{api:Api;act:(work:()=>Promise<void>
   table(bridge,'swap-settlement-bridge',['Bridge measure',`Amount · ${report.currencyLabel}`],Object.entries(value.report.trades[0].bridge).map(([key,amount])=>[labels[key]??key,amount]),[1]);bridge.append(node('p',value.report.overlaps));
   const transitions=node('div');bridge.append(node('h3','Period transitions'),transitions);
   table(transitions,'swap-settlement-transitions',['Period','Opening PV','Closing PV'],value.report.trades[0].transitions.map(p=>{const period=node('div');period.className='swap-settlement-stack';
-   period.append(node('strong',`Side ${p.membershipOrdinal+1} · ${p.deliveryFrom} to ${p.deliveryTo}, end exclusive`),node('span',`Opening ${p.openingState} · closing ${p.closingState}${p.forecastToFinal?' · forecast became final':''}`));return[period,p.openingPv,p.closingPv];}),[1,2],[0]);},true);
+   period.append(node('strong',`Side ${p.membershipOrdinal+1} · ${p.deliveryFrom} to ${p.deliveryTo}, end exclusive`),node('span',`Opening ${friendly(p.openingState)} · closing ${friendly(p.closingState)}${p.forecastToFinal?' · forecast became final':''}`));return[period,p.openingPv,p.closingPv];}),[1,2],[0]);},true);
  refresh.onclick=()=>{if(!options.busy())void run(load);};
  return {async open(id:string){if(tradeId!==id){contractPolicy.value='';openingSnapshot.value='';if(opening?.tradeId!==id)opening=undefined;}tradeId=id;error.textContent='';detail=undefined;await load();if(detail&&tradeId===id&&!mounted()){options.host().append(root);root.hidden=false;}},
   reset(){invalidate();detail=undefined;tradeId=undefined;contractPolicy.value='';openingSnapshot.value='';shelf.append(root);root.hidden=true;},sync,

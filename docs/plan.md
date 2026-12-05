@@ -1,5 +1,136 @@
 # Delivery plan and acceptance criteria
 
+Hosted failed-bearer qualification uses a bounded short burst that tolerates
+weighted minute rollover, with controlled-clock checks preserving exact
+threshold and decay expectations. Repository CI, attested release publication
+and hosted deployment retain their separate evidence gates.
+
+D534 merged the supported workspace booking ceiling of 100,000 trades and the futures Blotter pivot bound of 100,000 position rows. PR #492 merged a validation-only audit of the published migration result; performance above 256 trades or positions remains unqualified.
+
+
+PRs #482–#484 merged via PR #484 at `ad8feb33`, with migrations 0481–0483
+and decisions D530–D531. PR #490 merged the work from #485 and #487–#488 at
+`928a899c`, retaining migrations 0484–0485 and decisions D532–D533. PR #485 is
+closed as superseded. The merged integration covers exact currency aggregation,
+incomplete daily VM coverage, temporal mapping retargeting, authenticated crude
+calculation admission and its exact transient transaction classification in
+major-version upgrade preparation. Its CI passed; production deployment remains
+a separate evidence gate.
+
+PR #496 merged the `Users & access` Programmatic API token and OpenAPI 3.1
+console, the crude parcels visual custody desk, the Vol surfaces fit-coverage and
+on-demand close-sweep inspector, linked Exchange intake and `Risk → Margin`
+clearing comparison, and practitioner UI copy rules at `43d733f6`. Production
+deployment remains a separate evidence gate.
+Native settlement-day VM reconstruction remains open.
+
+The signed preview integration selects its explicit source frame or chosen-session
+close; exact P&L display accepts the managed formatter's bounded fractions.
+The signed changes are merged; hosted deployment remains a separate gate.
+
+D531 merged in PR #484 (deployment qualification is separate):
+admin-issued scoped bearer tokens for `human` and `service`
+principals (`0483_programmatic_api_tokens.sql`), cookie-isolated `/api/v1/*`
+stateless read/risk endpoints and machine-readable OpenAPI 3.1.0 schema
+([programmatic API](programmatic-api.md)). Dedicated `Users & access` token
+management and OpenAPI 3.1 contract browsing (`web/src/api-tokens-view.ts`,
+`GET /api/admin/tokens/schema`) are implemented in this revision. Remaining: `security.access_audit` export
+union, external OIDC/OAuth workload federation, and any future explicitly
+scoped programmatic write endpoints.
+
+D533 corrections developed in PR #485 and merged through PR #490 add exact
+native receipt/reservation fulfillment,
+so parcel allocations and native physical events share capacity without duplicate
+stock or cash records. Split children cannot exceed their carved entitlement;
+direct certified BS&W/GSV/NSV must reconcile exactly; repeated historical facts
+return their original identity without reactivation. Whole-event fulfillment is
+supported; fulfilled sources must remain in replacement plans and cannot be
+released. Partial links and correction of adopted receipts remain unsupported.
+Deployment qualification is separate. See
+[the owning contract](crude-parcels-and-measurement.md#native-receipt-and-sales-fulfillment).
+
+D533 is merged on master through PR #490 (migration
+`0485_crude_parcels_and_measurement.sql`, deployment qualification is separate):
+independent physical crude and liquids parcels across six marine and landborne
+modes, monotonic stage scheduling, parent-to-child splitting, multi-role
+custody measurements (`direct_certified_nsv_v1` and API MPMS Ch. 11.1-2004 Ad2 /
+ASTM D1250 observed-to-60°F conversion), ship/shore and load/discharge
+discrepancy assessment, independent supply/disposition governing quantity bases
+with explicit stale detection, complete-replacement many-to-many trade and
+owned-inventory allocations conserving combined trade capacity with legacy
+crude receipts, `CrudeParcelDeliveryBehavior` (`crude_parcel_movement_v1`), and
+the presentation-only **Scheduling → Crude → Receipts & dispatches → Parcels &
+movements** workspace. See [crude parcels and measurement](crude-parcels-and-measurement.md).
+Remaining follow-on slices: marine charterparties/voyages/port calls/laytime/demurrage,
+pipeline carrier cycle calendars/apportionment/linefill/tariffs, parcel
+landed-cost/COGS accounting, multi-grade tank blending, and automatic invoice
+generation from parcel allocations.
+
+## Next crude parcel increment — costs, back office and financial close
+
+The user-approved delivery extends the existing D533 parcel through landed costs,
+late freight, accruals, invoice matching, AP/AR, accounting recognition, journals,
+reconciliation and bounded financial close. The [cost contract](crude-parcel-cost.md),
+[shared accounting design](accounting-close.md) and [detailed plan](crude-parcel-plan.md)
+own the boundaries. The physical baseline is merged; all added phases remain
+unimplemented. F0 resolves the named book and remaining qualified policy inputs.
+
+| Gate | Required outcome |
+| --- | --- |
+| F0 | Resolve explicit book, fiscal calendar, policy applicability, sources, opening boundary, authority, first-profile restrictions and numerical oracles. Accepted accounting scope is retained. |
+| F1–F2 | Preserve D533/native baselines; pin explicit accounting/trading-book coverage, enroll the owned receipt and sequence each native dispatch ID without duplicate physical facts or added scheduler finance rights. |
+| F3–F4 | Adopt incurred acquisition/freight before or at invoice, retain exact costs, and apply replacement freight adjustments against a complete current quantity manifest. |
+| F5–F6 | Deliver cost components in shared human workflows and qualify the cost phase through CP01–CP23. This alone is not back-office completion. |
+| F7 | Extend F2 book coverage with journals/accruals and fresh openings; deliver required P46 C/P47 shared typed adapter/read contracts and native source participation once. |
+| F8 | Deliver required P46 C/D/E open-item, cash and received-matching slices; exact service-vendor identity, native receipt/dispatch/claim grain and accrual clearing, including unchanged actualization. |
+| F9 | Extend common journals with control-based revenue/COGS, unbilled-to-billed AR including void/reissue and explicit fiscal corrections. Qualify whole-sale cash rounding separately from parcel costs. |
+| F10 | Annual/interim inventory measurement, complete book reconciliation, close fences and controlled reopen/reclose. |
+| F11 | Consolidated cross-asset workspace and equivalent assistant operations; CP01–CP23 and AC01–AC25, populated upgrades, browser/accessibility and independent adversarial review. |
+
+Synthetic acceptance: receive 100,000 standard barrels at 7,000,000 USD acquisition
+cost plus 100,000 incurred estimated inbound freight; dispatch/recognize 40,000 and
+35,000 to two sales, leaving 25,000. Reservations alone retain stock cost. Freight
+actual 120,000 gives the following exact cost bridge:
+
+| Cost destination | Before | After | Freight adjustment |
+| --- | ---: | ---: | ---: |
+| First recognized sale | 2,840,000 | 2,848,000 | +8,000 |
+| Second recognized sale | 2,485,000 | 2,492,000 | +7,000 |
+| Remaining stock | 1,775,000 | 1,780,000 | +5,000 |
+| Total (USD) | 7,100,000 | 7,120,000 | +20,000 |
+
+If 100,000 remains accrued, invoice matching debits accrued freight 100,000,
+COGS 15,000 and inventory 5,000, and credits AP 120,000. At actual 100,000 there is no
+cost delta but the 100,000 accrual-to-AP reclassification is still required. A
+prior-period adjustment instead uses that period's recognition population.
+The [full-book oracle](accounting-close.md#independent-financial-oracle) extends
+this through sales, payments, NRV and reconciled close; none are executed feature
+checks yet. Missing costs, unsupported activity and hidden contributors block a
+complete-close claim. Original source, journal and close identities survive.
+
+Use one shared settlement/accounting workspace and backend contracts across asset
+classes/markets. Consolidate overlapping task screens into scoped table/detail/
+review views, reuse native documents/cash, and expose the same typed operations
+to assistants. Physical parcel details embed/link shared finance components.
+No crude-only AP/AR, matching, journal or close application and no marketing copy.
+
+Shipping/demurrage, pooled/split cost methods, indexed acquisition corrections,
+additional product posting adapters, unsupported fees/FX, tax/consolidation and
+complete entity financial statements remain outside this first book qualification.
+An external GL integration requires a named consumer and acknowledged reconciliation;
+internal financial close is a required phase, not a promise of external acceptance.
+
+D524/D525 merged on master in PR #469: fair
+lifecycle traversal, expiry independent of financial execution permissions, scoped
+waiting reasons and a visual [end-of-day status page](end-of-day.md). Remaining:
+trade-level setup completeness, deployment provisioning and retained sign-off.
+
+D526 wires both synthetic example markets through the real EOD scheduler under
+the existing modes, including post-exercise future discovery and recurring daily
+gas review. Merged on master in PR #469 after local qualification. Physical
+crude futures continuation remains an explicit adapter gap; general installation
+provisioning, full trade-level setup coverage and financial sign-off remain open.
+
 D516, implemented on local branch `d516/unit-instrument-reuse` (pending
 approval and merge), elevates economic equivalence, unit-instrument reuse and
 cross-instrument immutable `Side` sharing to enforced acceptance gates
@@ -98,7 +229,7 @@ explicit. Planned delivery areas include:
   cash application and received-invoice matching. Gas is the first consumer.
   Phase A (D515, merged) adds [settlement terms and the gas statement
   read](settlement-statements.md) with a Settlements → Statements page and a terms
-  editor. Phase B's first slice (D523, on its branch, pending review) adds
+  editor. Phase B's first slice (D523, merged in PR #463) adds
   [document series, billing details and issued invoices and net
   statements](settlement-documents.md) with a Documents page; remittance
   instructions, the full credit note and replacement, and dispatch evidence remain.
@@ -106,21 +237,43 @@ explicit. Planned delivery areas include:
   statements/determinants, bounded charge estimates, corrections, disputes and
   cash reconciliation before broader charge coverage.
 - [Exchange and clearing connectors](exchange-connectors.md) (D519, merged in
-  PR #468 as managed interfaces, clean-room wire adapters and synthetic loopback
-  proxies): trade capture STP (CME FIXML, ICE FIX 4.4, generic broker drop-copy),
-  CME/ICE settlements, unified ISO power interval wrapper, unified CME/ICE
-  reference-capture wrappers and clearing statement intake/reconciliation.
-  Database staging tables, booking/publication workers and live venue
+  PR #468; D527, merged in PR #471; D529, merged in PR #477; D532 implemented
+  in this revision):
+  D519 provides managed interfaces, clean-room wire adapters and synthetic
+  loopback proxies for trade capture STP (CME FIXML, ICE FIX 4.4, generic
+  broker drop-copy), CME/ICE settlements, unified ISO power interval and
+  reference-capture wrappers, and clearing statement intake/reconciliation.
+  D527 adds migration `0478_exchange_intake.sql` (private RLS staging for
+  settlements, contract mappings, promotions and clearing statements), atomic
+  reviewed promotion into native `market_data.observations` with `corrects_id`
+  revision chains, clearing-statement reconciliation routes and the
+  `Markets → Exchange intake` shared-table workspace. D529 adds migration
+  `0480_exchange_stp_intake.sql` (private RLS staging for STP executions,
+  external account-to-book mappings and booking receipts), strict role privacy,
+  reviewed atomic native futures booking via `FuturesStore.Book`, and
+  role-gated **Executions (STP)** and **Account mappings** tabs. D532 (local
+  branch) adds hosted-safe retained-file / payload import (`OperatorRetainedFile`,
+  4 MiB Kestrel/Nginx route caps, drag-and-drop UI) and live `InternalBooks`
+  clearing-statement reconciliation (`0484_exchange_contract_mappings_read.sql`,
+  dual ECharts comparison charts). Reviewed STP booking for options/swaps,
+  scheduled polling workers, persistent FIX sessions and live venue
   qualification remain planned.
 - [Margin method integration](margin-adapters.md)
-  ([plan](cross-trade-netting-margin-plan.md)): D519, merged in PR #468, implements the
-  managed adapter interfaces, centralized `MarginAssessment` facade, native
-  `RiskEngine` futures PV scenario-scan adapter (`NativeScenarioScanMarginAdapter`
-  and offline `tools/OpenEtrm.ExchangeDemo`), clean-room local SPAN risk-array /
-  BCBS–IOSCO schedule / SIMM evaluators, external CME SPAN 2 / ICE IRM 1–2 /
-  SIMM proxy clients and synthetic loopback proxies. Persisted bilateral/cleared
-  margin sets, calls, collateral, UI tables and official clearing conformance
-  remain planned.
+  ([plan](cross-trade-netting-margin-plan.md)): D519, merged in PR #468,
+  implements the managed adapter interfaces, centralized `MarginAssessment`
+  facade, native `RiskEngine` futures PV scenario-scan adapter
+  (`NativeScenarioScanMarginAdapter` and offline `tools/OpenEtrm.ExchangeDemo`),
+  clean-room local SPAN risk-array / BCBS–IOSCO schedule / SIMM evaluators,
+  external CME SPAN 2 / ICE IRM 1–2 / SIMM proxy clients and synthetic loopback
+  proxies; D527 (merged in PR #471) exposes local synthetic CME SPAN 2 / ICE
+  IRM 2 statement reconciliation inside `Markets → Exchange intake` (gated off in
+  hosted mode); D532 (in this revision) adds
+  the hosted-safe **`Risk → Margin`** workbench (`POST /api/margin/catalog`,
+  `POST /api/margin/evaluate`) evaluating real booked native futures across
+  `NativeScenarioScan`, `LocalSpanRiskArray` and `BcbsIoscoSchedule` under
+  `InternalEstimate` provenance and certified D375 `known_from` cutoffs.
+  Persisted bilateral/cleared margin sets, calls, collateral and official
+  clearing conformance remain planned.
 - [Settlements view](#settlements-view-d507) (D507, P47): one cross-product read
   of determined obligations and recorded cash in P46's Settlements group, then
   agent-proposed extraction from received documents and futures broker statements.
@@ -186,15 +339,14 @@ are **merged on `master`**. Parallel `absolute`/`relative` portfolio volatility
 surface shocks, `relative` defaults, dual `vega`/`relativeVega` analytics and
 volatility-layered `PriceSteps` refresh are **merged on `master`** (PR #461)
 ([D518](decisions.md#d518--parallel-volatility-surface-shocks-relative-defaults-dual-vega-analytics-and-volatility-layered-price-steps);
-not yet deployed). Scheduled close-triggered fitting (Phase B) is pending review
-in PR #462 on branch `vol-surface-close-sweep`
+not yet deployed). Scheduled close-triggered fitting (Phase B) is merged on `master` via PR #466
 ([D521](decisions.md#d521--scheduled-close-triggered-volatility-surface-fitting-sweeps),
-not yet merged or deployed). Smooth-model sticky-moneyness dynamics, explicit
+not yet deployed). Smooth-model sticky-moneyness dynamics, explicit
 transport wing rules, dynamics-named Greeks and explicit opt-in fixed-strike
 versus fixed-moneyness option volatility P&L attribution (Increment 3) are
-implemented locally on branch `vol-surface-sticky-moneyness`
+Merged on `master` via PR #466
 ([D522](decisions.md#d522--sticky-moneyness-volatility-dynamics-transport-wing-rules-dynamics-named-greeks-and-pl-option-volatility-attribution),
-not yet merged or deployed). Model-parameter/per-slice vegas and fuller
+not yet deployed). Model-parameter/per-slice vegas and fuller
 vomma/skew-slope/rate/correlation P&L explain remain planned work in
 [D512](decisions.md#d512--volatility-surfaces-as-priced-market-objects)
 ([design](superpowers/specs/2026-12-01-vol-surface-market-objects-design.md)).
@@ -960,6 +1112,18 @@ D344 advertises the existing walkthrough choice encodings so a model can map
 explicit human terms to valid fill values without guessing internal identifiers.
 Validation and business approval remain unchanged. Model adherence still needs
 real GUI verification; publishing a plan does not confirm browser execution.
+
+D535 (merged through PR #491 at `4314b4b8`) makes
+New futures option a page the assistant reads and opens, and adds typed unsaved
+fills for the option series, side, lots, premium, premium payment date and
+premium style under the same explicit-terms contract. Book, parties and brokers
+remain the person's, and no option booking or lifecycle command is discoverable.
+Remaining: fills for dynamic book, party and broker choices on any ticket, and
+verification of model adherence against a real provider.
+
+D536 adds a bounded assistant read of the person's saved P&L report, merged
+through PR #498 at `d21031f9`; deployment qualification is separate. Running comparisons through
+the assistant, reading unsaved results and P&L walkthrough targets remain open.
 
 D343 adds the [common physical delivery view](physical-delivery-view.md): explicit
 native intervals, exact membership/source references, quantity tracks and declared
@@ -2834,6 +2998,21 @@ attestation admission, bounded data-only packaging, isolated candidate checks an
 interruption/retention controls. Automatic database upgrades and rollback of
 financial state remain outside that contract. See [pilot operations](hosted-pilot.md) for release gates and limits.
 
+D538 raises the release envelope's file bound from 512 to 8,192, which leaves
+7,699 migrations beyond the 488 measured on 2026-12-05. Each installation needs
+that reader installed by hand before the poll that is to deploy a head with
+migration `0508` or later; see
+[pilot operations](hosted-pilot.md#automated-release-distribution). It is
+checked with synthetic bundles only, not with a published release or on an
+installed host. Three limits remain open. The installed updater refuses a schema
+dump above 32 MiB. The dump is 10.5 MiB at 488 migrations and, at the growth of
+the last hundred, passes that near migration 1,500, so the updater needs a
+changed bound and a hand install before an installation's schema reaches it.
+The packager does not read back the bundle it builds, so a bundle that every
+reader refuses, for example one whose expansion passes 2 GiB, can be published.
+The repository check on the present inventory fails only once a bound is
+exceeded.
+
 The standard execution-policy extension (D158) separates real exchange definitions
 from generated price observations and installation seeding. Qualification covers
 explicit execution eligibility, date-only source preservation, source/role matching,
@@ -3286,8 +3465,8 @@ curves that have none. Remaining, each its own increment with its own checks:
 2. **Volatility surfaces as priced market objects and volatility defaults
    (D512; Increments 1 and 2 merged on `master` under D513 and D514;
    Increment 4 merged on `master` under D518; Phase B scheduled close-triggered
-   fitting pending review in PR #462 under D521; Increment 3 sticky-moneyness
-   dynamics local on branch `vol-surface-sticky-moneyness` under D522).**
+   fitting merged on `master` via PR #466 under D521; Increment 3 sticky-moneyness
+   dynamics merged on `master` via PR #466 under D522).**
    Approved in [D512](decisions.md#d512--volatility-surfaces-as-priced-market-objects)
    ([design](superpowers/specs/2026-12-01-vol-surface-market-objects-design.md);
    [Increment 1 plan](superpowers/plans/2026-12-01-vol-surface-definitions.md);
@@ -3331,9 +3510,8 @@ curves that have none. Remaining, each its own increment with its own checks:
      single-axis dual `vega` and `relativeVega` D408 analytics without doubling
      tree solves, `PriceSteps` refresh under volatility layers, and Workbench
      UI controls and separate `Vega` / `Relative vega` displays.
-   - **Phase B — Scheduled close-triggered fitting (pending review in PR #462 on
-     branch `vol-surface-close-sweep`, [D521](decisions.md#d521--scheduled-close-triggered-volatility-surface-fitting-sweeps),
-     migration `0472_vol_surface_close_sweeps.sql`; not yet merged or deployed):**
+   - **Phase B — Scheduled close-triggered fitting (merged on `master` via PR #466, [D521](decisions.md#d521--scheduled-close-triggered-volatility-surface-fitting-sweeps),
+     migration `0472_vol_surface_close_sweeps.sql`; not yet deployed):**
      dedicated `vol_surface_close_sweep_v1` close-sweep enrollments per session
      and exact-version published surface definition list under minimal
      surface-fitting authority (`RunJobs`, `ReadMarketData`, `ReadTrades`,
@@ -3344,10 +3522,10 @@ curves that have none. Remaining, each its own increment with its own checks:
      `vol_surface_fit_v1` execution by `openetrm_risk_worker`, and **Jobs →
      Volatility surface close sweep** UI. Hosted scheduler provisioning and
      default cutover to `vol_surface_bound_v1` remain separate release steps.
-   - **Increment 3 (implemented locally on branch `vol-surface-sticky-moneyness`,
+   - **Increment 3 (merged on `master` via PR #466,
      [D522](decisions.md#d522--sticky-moneyness-volatility-dynamics-transport-wing-rules-dynamics-named-greeks-and-pl-option-volatility-attribution),
-     migration `0473_vol_surface_sticky_moneyness.sql`, stacked on pending
-     PR #462; not yet merged or deployed):** nullable `transport_wing_rule`
+     migration `0473_vol_surface_sticky_moneyness.sql`, including
+     PR #462; not yet deployed):** nullable `transport_wing_rule`
      (`model_continuation_v1` | `refuse`, zero backfill), smooth-model
      `sticky_moneyness_model_v1` transport in `ConnectedScenario` keeping
      `FuturesOptionInstrument` surface-unaware, zero fallback on missing wing
@@ -3358,14 +3536,48 @@ curves that have none. Remaining, each its own increment with its own checks:
      (`opening_central_greeks_with_volatility_v1`) with saved-report
      bound-surface reauthorization, and Workbench controls on Surface
      definitions, Risk and Trading P&L.
-   - **Increments 5–8 (planned):** model-parameter and per-slice
-     vegas; SVI with discrete and continuous butterfly checks and
-     same-underlying calendar checks; over-the-counter coordinates with
-     same-underlying time interpolation; and curve volatility marks plus
-     explicit structured-transaction extrinsic bindings (gas exercise/swing,
-     heat-rate calls, storage and toll extrinsic) sharing
-     `PricingInputs.Volatility` so structured extrinsic positions and
-     listed-option hedges reprice together under one surface shock.
+   - **Increment 5 (merged on `master`,
+     [D528](decisions.md#d528--model-parameter-and-per-slice-volatility-surface-vegas),
+     migration `0479_vol_surface_slice_and_model_shocks.sql`; not yet deployed):**
+     explicit per-slice (`SurfaceSliceKey`) parallel absolute and relative
+     volatility shocks (`vega` / `relativeVega`) and model-declared parameter
+     shocks (`a`, `b`, `c` on `smile_quadratic_log_moneyness_v1`, emitting
+     `vegaLevel` / `vegaSlope` / `vegaCurvature` with distinct
+     `ScenarioFactorUnit` dimensions) across `ConnectedScenario`, interactive
+     and queued `POST /api/portfolio/risk*`, `PortfolioJointRisk` parent
+     stresses, worker replay (`risk.retain_vol_surfaces` /
+     `risk.read_job_vol_surfaces`), and Risk / Vol-surfaces Workbench views,
+     with strict unfitted-slice refusal (`vol_model_param_unfitted`), exact
+     same-scope `absolute` vs level-parameter collinearity refusal
+     (`vol_surface_shock_collinear`), and `FuturesOptionInstrument` remaining
+     surface-unaware.
+   - **Increment 8, Slice 8A (implemented on the local integration under review,
+     [D537](decisions.md#d537--curve-volatility-term-structures-opt-in-atm-surface-bindings-hrco-unified-curve-marks-and-joint-volatility-risk-increment-8-slice-8a),
+     migration `0489_curve_volatility_term_structures.sql`; pending review,
+     merge and deployment):** first-class curve volatility term structures with
+     dated shock defaults (`market_data.curve_vol_shock_defaults`),
+     whole-curve and exact `YYYY-MM` monthly-bucket vegas and stresses, explicit
+     opt-in curve-to-surface ATM (`k = 0`) bindings
+     (`market_data.curve_vol_surface_bindings`, `listed_surface_atm_v1`),
+     explicit HRCO curve-mark selection while retaining the published pair-mark
+     policy and `/spread-marks/*` routes, lifted portfolio-wide
+     surface & curve-vol binding pinning (`PortfolioVolatilityMarket`,
+     `risk.job_curve_vol_bindings`, `risk.read_job_curve_vol_bindings`), Joint
+     Risk volatility derivative axes (`Vega`, `Volga`, `Vanna`, `Cross-volga`)
+     and named `surfaceVolatility` scenarios, and presentation-only Workbench UI.
+   - **Increments 6–7 & Increment 8 Slices 8B–8C (planned):**
+     - **Increment 6:** SVI with discrete and continuous butterfly checks and
+       same-underlying calendar checks.
+     - **Increment 7:** over-the-counter off-anchor strike interpolation and
+       same-underlying time interpolation.
+     - **Increment 8, Slice 8B — Extrinsic commercial gas storage (deferred
+       until Slice 8A review):** three explicit versioned stochastic models
+       selectable with zero silent default: `gas_storage_1f_trinomial_dp_v1`,
+       `gas_storage_2f_lsmc_v1`, and `gas_storage_rolling_intrinsic_cso_v1`.
+     - **Increment 8, Slice 8C — Extrinsic thermal power tolling (deferred
+       until Slice 8A review):** three explicit versioned stochastic models
+       selectable with zero silent default: `thermal_toll_2f_lattice_dp_v1`,
+       `thermal_toll_2f_lsmc_v1`, and `thermal_toll_1f_spark_lattice_dp_v1`.
    Parallel rate risk remains a separate increment.
 3. **Other consumers.** Saved risk run definitions, the trading P&L report's
    opening Greeks and the joint-risk editor's derivative axes keep request-level
@@ -3579,10 +3791,18 @@ Status: requirements agreed under
 the design below is proposal P47. Nothing is implemented. Phase S0 must close
 before any code is written.
 
+The 2026-12-05 [shared workspace requirement](accounting-close.md#consolidated-human-workspace-and-assistant-contracts)
+consolidates future overlapping screens into task views; source/authority contracts
+below remain unchanged. Crude accounting consumes these same adapters, not a fork.
+
 This read belongs to the Settlements workspace of the
 [counterparty statements design](superpowers/specs/2026-12-02-counterparty-statements-design.md)
-(P46). That design is per counterparty and agreement, and documents gas first.
-This one is across counterparties and products. They share one set of typed
+(P46). Its implemented gas documents are per counterparty and agreement/month;
+proposed open-item/matching adapters preserve each source's native grain, including
+crude receipt/dispatch and freight service claims without a commodity agreement.
+The [parcel delivery](crude-parcel-plan.md) implements its required shared slices
+in F7/F8 once; the P47 rollout and first sources below remain separate gates.
+This read is across counterparties and products. They share one set of typed
 product adapters: P46 Phase C presents them as one counterparty's open items
 with aging, and this read presents them as cash in and out. Neither builds a
 second adapter for a product, and this read adds no table, so P46's rule against
@@ -3723,7 +3943,7 @@ An accepted record retains the document digest, the extractor's identity and
 version, and the reviewer. Provider types stay out of domain contracts.
 
 Access and place. The read is a page of P46's **Settlements** sidebar group.
-It is the list of that group's **Cash** page (D507; the owner deferred this
+It is the list of that group's **Cash** view (D507; the owner deferred this
 choice to the maintainer on 2026-12-03). P46 Phase D later adds its recording
 actions to that page, and **Accounts** stays the view of one counterparty. Records are shown in the shared filterable tables with paging;
 selecting a row opens its lineage, applications, evidence and owning operation.
@@ -3732,8 +3952,8 @@ roles carry (`ReadMarketData`, `ReadTrades`, `ReadTradeParties`, `ReadPhysical`,
 `ReadRecInventory`, `ReadGasOwnedHoldings`). It adds no role. P46 Phase A
 (D515, merged) adds that permission and the `settlement_officer`
 role, and its screens add the Settlements group with its Statements page; Phase B
-(D523, pending) adds the Documents page. S1 adds its read to that group as the
-Cash page. Authority is workspace-wide.
+(D523, merged in PR #463) adds the Documents page. S1 adds its read to that group as the
+Cash view. Authority is workspace-wide.
 
 Rejected. A unified cash ledger that products write to: a second copy can
 disagree with the first, and immutable records would need conversion. A derived

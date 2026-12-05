@@ -14,7 +14,7 @@ export function setupCrudeIndexedOperations(o:{api:Api;act:(f:()=>Promise<void>)
  <form data-read><label>Operating business date<input name="businessDate" type="date" required></label><button type="submit">Read receipts and cash</button></form>
  <p data-message role="status"></p><div data-ledger></div><form data-command hidden><div class="schedule-fields">
  <label>Operation<select name="kind"><option value="">Choose operation</option></select></label><label>Business reference<input name="businessKey" required></label>
- <label>Effective time · <span data-zone></span><input name="effectiveAt" type="datetime-local" step="1" required></label><label>Evidence<input name="evidence" required maxlength="500"></label>
+ <label>Effective time · <span data-zone data-user-time-zone></span><input name="effectiveAt" type="datetime-local" step="1" required></label><label>Evidence<input name="evidence" required maxlength="500"></label>
  <label data-for="receipt">Certified received volume<input name="quantity" inputmode="decimal"></label>
  <label data-for="receipt"><input name="title" type="checkbox">Title transferred to the booked legal entity at the booked custody point</label>
  <label data-for="determination fee_invoice">Accepted receipt<select name="receipt"></select></label>
@@ -25,7 +25,7 @@ export function setupCrudeIndexedOperations(o:{api:Api;act:(f:()=>Promise<void>)
  <label data-for="document">Documents being adjusted<select name="adjusts" multiple></select></label>
  <label data-for="payment">Payment allocation<select name="paymentMode"><option value="">Choose allocation</option><option value="single">One obligation</option><option value="allocated">Explicit allocations to several obligations</option></select></label>
  <label data-for="payment" data-payment="single">Issued obligation<select name="obligation"></select></label>
- <div data-for="payment" data-payment="allocated"><p>Enter each signed allocation. Leave unused obligations blank. The server checks that allocations equal the external cash amount.</p><div data-allocations></div></div>
+ <div data-for="payment" data-payment="allocated"><p>Enter each signed allocation. Leave unused obligations blank. Allocations must equal the external cash amount.</p><div data-allocations></div></div>
  <label data-for="credit_application">Payable obligation<select name="payable"></select></label><label data-for="credit_application">Receivable obligation<select name="receivable"></select></label>
  <label data-for="fee_payment">Fee invoice<select name="feeInvoice"></select></label>
  <label data-for="payment credit_application fee_payment">Cash amount<input name="amount" inputmode="decimal"></label>
@@ -34,7 +34,7 @@ export function setupCrudeIndexedOperations(o:{api:Api;act:(f:()=>Promise<void>)
  </div><button type="submit">Review operation</button><button type="button" data-record disabled>Record reviewed operation</button></form><dl data-preview></dl>`;
  const get=<T extends HTMLElement>(s:string)=>root.querySelector<T>(s)!;
  const field=(n:string)=>get<HTMLInputElement|HTMLSelectElement>(`[name="${n}"]`);
- const time=zonedInput(field('effectiveAt') as HTMLInputElement,o.zone,o.api),due=paymentDateInput(field('dueAt') as HTMLInputElement);
+ const time=zonedInput(field('effectiveAt') as HTMLInputElement,o.zone,o.api,{allowNow:true}),due=paymentDateInput(field('dueAt') as HTMLInputElement);
  const dates=new Map<string,string>();let trade='',generation=0,dirty=false,detail:Read|undefined,reviewed:Record<string,unknown>|undefined,readScope='',displayZone=o.zone();
  let reviewedPrice:Row|undefined,rejectedPrice:Row|undefined;
  const key=()=>o.actor()+':'+trade;

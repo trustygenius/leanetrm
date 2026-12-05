@@ -11,7 +11,7 @@ type Sweep={source:{session:string;from:string;to:string;actions:string[];physic
  scans:{closeId:string|null;businessDate:string|null;items:number;dispatched:number;backpressure:boolean;recordedAt:string;
   dispatch:{action:string;tradeId:string;bindingId:string;occurrenceId:string;assessment:string;state:string|null;reason:string|null;jobId:string|null}[]}[]};
 type Report={sweep?:Sweep;job:{id:string;name:string;state:string};close:{id:string;name:string;at:string;businessDate:string}|null;definition:{kind?:string;action?:string;target?:{handler?:string};policyId?:string;policyRevision?:number;settings?:unknown;source?:unknown};scope?:{counts:Record<string,number>;executed:number;proposals:number;childJobs:number;scanSourceRunId:string|null;completedSourceRunId:string|null};results:Result[]};
-export function setupLifecycleJobReport(host:HTMLElement,o:{api:<T>(path:string,body?:unknown)=>Promise<T>;act:(work:()=>Promise<void>)=>Promise<void>;busy:()=>boolean;identity:()=>string;instant:(at:string)=>string;openLifecycle?:()=>void}){
+export function setupLifecycleJobReport(host:HTMLElement,o:{api:<T>(path:string,body?:unknown)=>Promise<T>;act:(work:()=>Promise<void>)=>Promise<void>;busy:()=>boolean;identity:()=>string;instant:(at:string)=>string;zone?:()=>string;openLifecycle?:()=>void}){
  let generation=0,report:Report|undefined;
  function draw(){
   host.replaceChildren();host.hidden=!report;if(!report)return;
@@ -32,7 +32,7 @@ export function setupLifecycleJobReport(host:HTMLElement,o:{api:<T>(path:string,
   if(report.scope){
    const scope=report.scope;host.append(element('p',scope.scanSourceRunId?'Scan in progress':scope.completedSourceRunId?'Selected scope assessed':'Scan has not started'),
     element('p',`Executed bills: ${scope.executed} · Review proposals: ${scope.proposals} · Child jobs: ${scope.childJobs}`),
-    element('p',Object.entries(scope.counts).map(([state,count])=>`${state.replaceAll('_',' ')}: ${count}`).join(' · ')),
+    element('p',Object.entries(scope.counts).map(([state,count])=>`${friendly(state)}: ${count}`).join(' · ')),
     element('p','Assessment counts describe the most recent inspected inputs. Queued work and proposals do not establish a completed bill.'));
   }
   if(!report.results.length)host.append(element('p','No completed lifecycle occurrence is retained yet.'));
@@ -41,7 +41,7 @@ export function setupLifecycleJobReport(host:HTMLElement,o:{api:<T>(path:string,
    const section=element('section');section.append(element('h4',labels[result.mode]),element('p',`Known as of ${o.instant(result.knownAt)} · recorded ${o.instant(result.recordedAt)}`));
    if(result.mode==='review'&&!report.close)section.append(element('p','The task retained a billing proposal. Reopen the trade’s Billing & corrections view to review its current quantity evidence before recording cash.'));
    if(result.mode==='review'&&report.close)section.append(element('p','The task prepared a proposal without recording financial effects. Open Lifecycle, select this recorded close and review the occurrence against its current native state before recording it.'));
-   const details=element('details');details.append(element('summary','Retained occurrence evidence'));const body=element('pre');body.textContent=evidenceText({runId:result.runId,sourceContextId:result.sourceContextId,policy:{id:report.definition.policyId,revision:report.definition.policyRevision},settings:report.definition.settings,proposal:result.proposal,outcome:result.outcome});details.append(body);section.append(details);host.append(section);
+   const details=element('details');details.append(element('summary','Retained occurrence evidence'));const body=element('pre');body.textContent=evidenceText({runId:result.runId,sourceContextId:result.sourceContextId,policy:{id:report.definition.policyId,revision:report.definition.policyRevision},settings:report.definition.settings,proposal:result.proposal,outcome:result.outcome},o.zone?{timeZone:o.zone()}:undefined);details.append(body);section.append(details);host.append(section);
   }
   if(o.openLifecycle&&report.close){const open=element('button','Open Lifecycle');open.type='button';open.className='secondary';open.disabled=o.busy();open.onclick=()=>{if(!o.busy())o.openLifecycle!();};host.append(open);}
  }

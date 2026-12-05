@@ -18,6 +18,8 @@ public abstract class PreparedValuationEnvironment
     internal abstract SignedRatio Volatility(VolatilityInput input);
     internal abstract ImmutableHashSet<Guid> ShiftedVolatilityInputs{get;}
     internal abstract ImmutableHashSet<Guid> ShiftedVolatilitySurfaces{get;}
+    internal abstract ImmutableHashSet<(Guid SurfaceId,Options.SurfaceSliceKey Slice)> ShiftedVolatilitySlices{get;}
+    internal abstract ImmutableHashSet<(Guid SurfaceId,DateOnly BucketMonth)> ShiftedVolatilityBuckets{get;}
     internal void RequireInputs(IEnumerable<UnitPricingContract> declarations)
     {
         var contracts=declarations.ToArray();
@@ -38,6 +40,24 @@ public abstract class PreparedValuationEnvironment
         foreach(var surfaceId in ShiftedVolatilitySurfaces)
             if(!surfaces.Contains(surfaceId))
                 throw new MarketDataException("risk_dependency","The volatility surface is outside the declared valuation closure.");
+        var shiftedSlices=ShiftedVolatilitySlices;
+        if(!shiftedSlices.IsEmpty)
+        {
+            var slices=declared.Values.Where(v=>v.SurfaceId.HasValue&&v.Transport?.Slice is not null)
+                .Select(v=>(v.SurfaceId!.Value,v.Transport!.Slice!)).ToHashSet();
+            foreach(var slice in shiftedSlices)
+                if(!slices.Contains(slice))
+                    throw new MarketDataException("risk_dependency","The volatility surface slice is outside the declared valuation closure.");
+        }
+        var shiftedBuckets=ShiftedVolatilityBuckets;
+        if(!shiftedBuckets.IsEmpty)
+        {
+            var buckets=declared.Values.Where(v=>v.SurfaceId.HasValue&&v.BucketMonth.HasValue)
+                .Select(v=>(v.SurfaceId!.Value,v.BucketMonth!.Value)).ToHashSet();
+            foreach(var bucket in shiftedBuckets)
+                if(!buckets.Contains(bucket))
+                    throw new MarketDataException("risk_dependency","The curve volatility bucket month is outside the declared valuation closure.");
+        }
         foreach(var input in declared.Values)_=Volatility(input);
     }
     // Pre-validated volatility closure built once on a parent market so child
@@ -48,6 +68,8 @@ public abstract class PreparedValuationEnvironment
         internal bool HasVolatility { get; }
         internal Dictionary<Guid,VolatilityInput> VolatilitiesById { get; }
         internal Dictionary<Guid,ImmutableArray<VolatilityInput>> VolatilitiesBySurface { get; }
+        internal HashSet<(Guid SurfaceId,Options.SurfaceSliceKey Slice)> DeclaredSlices { get; }
+        internal HashSet<(Guid SurfaceId,DateOnly BucketMonth)> DeclaredBuckets { get; }
         internal Dictionary<int,ImmutableArray<VolatilityInput>> StickyVolatilitiesByNode { get; }
         internal ImmutableArray<VolatilityInput> UnboundStickyVolatilities { get; }
         internal ValidatedInputClosure(PreparedValuationEnvironment parent,IEnumerable<UnitPricingContract> declarations)
@@ -62,11 +84,15 @@ public abstract class PreparedValuationEnvironment
             if(!HasVolatility)
             {
                 VolatilitiesBySurface=[];
+                DeclaredSlices=[];
+                DeclaredBuckets=[];
                 StickyVolatilitiesByNode=[];
                 UnboundStickyVolatilities=[];
                 return;
             }
             var bySurface=new Dictionary<Guid,List<VolatilityInput>>();
+            var slices=new HashSet<(Guid,Options.SurfaceSliceKey)>();
+            var buckets=new HashSet<(Guid,DateOnly)>();
             var byNode=new Dictionary<int,List<VolatilityInput>>();
             var unbound=ImmutableArray.CreateBuilder<VolatilityInput>();
             foreach(var vol in byId.Values)
@@ -75,18 +101,24 @@ public abstract class PreparedValuationEnvironment
                 {
                     if(!bySurface.TryGetValue(sid,out var list))bySurface.Add(sid,list=[]);
                     list.Add(vol);
+                    if(vol.Transport?.Slice is {} slice)slices.Add((sid,slice));
+                    if(vol.BucketMonth is {} month)buckets.Add((sid,month));
                 }
-                if(vol.Transport is {} transport&&parent.TryGetDependencyNode(transport.Underlying,out var node))
+                if(vol.Transport is {Underlying: {} underlying}&&parent.TryGetDependencyNode(underlying,out var node))
                 {
                     if(!byNode.TryGetValue(node,out var list))byNode.Add(node,list=[]);
                     list.Add(vol);
                 }
-                else if(parent.HasStickyMoneynessVolatility)
+                else if(parent.HasStickyMoneynessVolatility&&
+                    vol.SourceKind!=VolatilityInput.CurveTermStructureSource&&
+                    vol.Transport?.CoordinateKind!=Options.SurfaceCoordinateKind.AtmForward)
                 {
                     unbound.Add(vol);
                 }
             }
             VolatilitiesBySurface=bySurface.ToDictionary(p=>p.Key,p=>p.Value.ToImmutableArray());
+            DeclaredSlices=slices;
+            DeclaredBuckets=buckets;
             StickyVolatilitiesByNode=byNode.ToDictionary(p=>p.Key,p=>p.Value.ToImmutableArray());
             UnboundStickyVolatilities=unbound.ToImmutable();
         }
@@ -94,6 +126,7 @@ public abstract class PreparedValuationEnvironment
         {
             ParentMarketIdentity=parentMarketIdentity;HasVolatility=source.HasVolatility;
             VolatilitiesById=source.VolatilitiesById;VolatilitiesBySurface=source.VolatilitiesBySurface;
+            DeclaredSlices=source.DeclaredSlices;DeclaredBuckets=source.DeclaredBuckets;
             StickyVolatilitiesByNode=source.StickyVolatilitiesByNode;UnboundStickyVolatilities=source.UnboundStickyVolatilities;
         }
         internal ValidatedInputClosure WithParent(PreparedValuationEnvironment parent)=>new(parent.Identity,this);
@@ -105,7 +138,9 @@ public abstract class PreparedValuationEnvironment
         {RequireInputs(contracts.SelectMany(g=>g));return;}
         HashSet<Guid>? newVolInputs=null;
         HashSet<Guid>? newVolSurfaces=null;
-        if(!TryGetChangedVolatilitySince(parent,ref newVolInputs,ref newVolSurfaces))
+        HashSet<(Guid SurfaceId,Options.SurfaceSliceKey Slice)>? newVolSlices=null;
+        HashSet<(Guid SurfaceId,DateOnly BucketMonth)>? newVolBuckets=null;
+        if(!TryGetChangedVolatilitySince(parent,ref newVolInputs,ref newVolSurfaces,ref newVolSlices,ref newVolBuckets))
         {RequireInputs(contracts.SelectMany(g=>g));return;}
         if(newVolInputs is not null)
             foreach(var id in newVolInputs)
@@ -115,6 +150,14 @@ public abstract class PreparedValuationEnvironment
             foreach(var surfaceId in newVolSurfaces)
                 if(!validated.VolatilitiesBySurface.ContainsKey(surfaceId))
                     throw new MarketDataException("risk_dependency","The volatility surface is outside the declared valuation closure.");
+        if(newVolSlices is not null)
+            foreach(var slice in newVolSlices)
+                if(!validated.DeclaredSlices.Contains(slice))
+                    throw new MarketDataException("risk_dependency","The volatility surface slice is outside the declared valuation closure.");
+        if(newVolBuckets is not null)
+            foreach(var bucket in newVolBuckets)
+                if(!validated.DeclaredBuckets.Contains(bucket))
+                    throw new MarketDataException("risk_dependency","The curve volatility bucket month is outside the declared valuation closure.");
         if(!validated.HasVolatility)return;
         HashSet<Guid>? checkedVols=null;
         void CheckVol(VolatilityInput input)
@@ -178,7 +221,8 @@ public abstract class PreparedValuationEnvironment
     internal virtual bool HasStickyMoneynessVolatility=>false;
     internal virtual bool TryGetDependencyNode(CurveRequest request,out int node){node=-1;return false;}
     internal virtual bool TryGetAffectedGraphNodes(PreparedValuationEnvironment prior,List<int> nodes)=>false;
-    internal virtual bool TryGetChangedVolatilitySince(PreparedValuationEnvironment prior,ref HashSet<Guid>? inputs,ref HashSet<Guid>? surfaces)=>false;
+    internal virtual bool TryGetChangedVolatilitySince(PreparedValuationEnvironment prior,ref HashSet<Guid>? inputs,ref HashSet<Guid>? surfaces,
+        ref HashSet<(Guid SurfaceId,Options.SurfaceSliceKey Slice)>? slices,ref HashSet<(Guid SurfaceId,DateOnly BucketMonth)>? buckets)=>false;
     internal abstract ExactUnitPrice Price(CurveRequest request,CancellationToken cancellation);
     internal abstract void RequirePriceSource(Calculation.CapturedPriceSource source,CancellationToken cancellation);
     internal virtual UnitPrice WorkingPrice(CurveRequest request,CancellationToken cancellation)=>Price(request,cancellation).ToUnitPriceExact();

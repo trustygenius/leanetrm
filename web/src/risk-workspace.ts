@@ -109,7 +109,7 @@ export function setupRiskWorkspace(o:Options){
    o.view('risk');get<HTMLButtonElement>('risk-workspace-export').disabled=o.busy()||!economic?.canDownload();
   }});
  engine=setupRisk({api:reportApi,act:o.act,busy:o.busy,failed:o.failed,failureCleared:o.failureCleared,zone:o.zone,profile:o.identity,canRun:o.canRun,canRecordShockDefaults:o.canRecordShockDefaults,prefix,onDenied:reset,onChange:changed,ranNow:()=>{if(!host.hidden&&(view==='risk-var'||view==='risk-scenarios'))o.view('risk');},edited:o.changed,scope:requestScope});
- history=setupFactorHistory({api:catalogApi,act:o.act,busy:o.busy,identity:o.identity,scope:requestScope,instant:o.instant,unconfirmed:()=>!!engine?.unconfirmed()||!!economic?.unconfirmed()||unreadRecovery,async calculate(request,metadata,queued,signal){
+ history=setupFactorHistory({api:catalogApi,act:o.act,busy:o.busy,identity:o.identity,scope:requestScope,instant:o.instant,zone:o.zone,unconfirmed:()=>!!engine?.unconfirmed()||!!economic?.unconfirmed()||unreadRecovery,async calculate(request,metadata,queued,signal){
   const version=epoch,startedView=view;
   if(unreadRecovery)throw Error('Inspect Reports and runs before resolving the unreadable retained submission.');
   if(!await leave()||version!==epoch||signal?.aborted)return;
@@ -291,5 +291,6 @@ export function setupRiskWorkspace(o:Options){
   contextChanged(){epoch++;pnl.reset();history?.reset();economic?.reset();engine!.inputsChanged(engine!.edited());results.reset();shown=undefined;directory=undefined;selection=undefined;scopePicker.set([],{bookIds:[],portfolioIds:[]});tradesReady=false;tradeChoices.clear();pricingReady=false;pricingChoices=[];drawPricing();drawTrades();get('risk-workspace-note').textContent='The selected market context changed. Refresh Risk to read the new scope.';},
   edited:()=>engine!.edited()||!!economic?.edited(),unconfirmed:()=>engine!.unconfirmed()||pnl.unconfirmed()||!!economic?.unconfirmed(),
   address:()=>selectedJob?'#risk/job/'+encodeURIComponent(selectedJob):'',
+  pnlAssistant:()=>pnl.assistant(),
   assistant:()=>selectedJob&&(economic?.jobId()===selectedJob||engine!.current()?.retained&&engine!.current()?.parts.some(p=>p.job?.id===selectedJob))?{operation:'portfolio.risk.jobs.id_v1',inputJson:JSON.stringify({body:null,parameters:{id:selectedJob}})}:undefined};
 }

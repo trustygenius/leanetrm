@@ -17,13 +17,19 @@ internal static class RiskPricingPolicies
     internal static PortfolioValuationPolicy SurfaceBound=>Base with{FuturesOptions=FuturesOptionValuationPolicy.SurfaceBound};
     internal static PortfolioValuationPolicy NativeGas=>Base with{GasOwned=new(GasOwnedValuationPolicy.Version,
         GasOwnedValuationPolicy.WholeBooks,GasOwnedValuationPolicy.CurrencyDefault,RateDiscountTiming.Version)};
+    internal static PortfolioValuationPolicy CurveHeatRate=>Base with{HeatRateCalls=HeatRateCallValuationPolicy.CurveMarks};
+    internal static PortfolioValuationPolicy SurfaceCurveHeatRate=>SurfaceBound with{HeatRateCalls=HeatRateCallValuationPolicy.CurveMarks};
+    internal static PortfolioValuationPolicy GasCurveHeatRate=>NativeGas with{HeatRateCalls=HeatRateCallValuationPolicy.CurveMarks};
 
     internal static ImmutableArray<RiskPricingPolicyChoice> Choices(bool canReadGas,bool wholeBooks)
     {
         var result=ImmutableArray.CreateBuilder<RiskPricingPolicyChoice>();
         result.Add(new("base","Contractual positions",Base,false));
         result.Add(new("surface-bound-v1","Contractual positions (surface-backed option volatility)",SurfaceBound,false));
-        if(canReadGas&&wholeBooks)result.Add(new("native-gas-v1","Contractual positions and independent gas holdings",NativeGas,true));
+        result.Add(new("curve-heat-rate-v1","Contractual positions (curve-mark heat-rate volatility)",CurveHeatRate,false));
+        result.Add(new("surface-curve-heat-rate-v1","Contractual positions (surface-backed options and curve-mark heat-rate volatility)",SurfaceCurveHeatRate,false));
+        if(canReadGas&&wholeBooks){result.Add(new("native-gas-v1","Contractual positions and independent gas holdings",NativeGas,true));
+            result.Add(new("native-gas-curve-heat-rate-v1","Contractual positions and gas holdings (curve-mark heat-rate volatility)",GasCurveHeatRate,true));}
         return result.ToImmutable();
     }
 
@@ -32,14 +38,18 @@ internal static class RiskPricingPolicies
 
     internal static PortfolioValuationPolicy Resolve(PortfolioValuationPolicy? selected,bool canReadGas,ImmutableArray<Guid>? trades)
     {
-        if(selected is null||Same(selected,Base))return Base;
+        if(selected is null)return Base;
+        PortfolioValuation.ValidatePolicy(selected);
+        if(Same(selected,Base))return Base;
         if(Same(selected,SurfaceBound))return SurfaceBound;
-        if(!Same(selected,NativeGas))
+        if(Same(selected,CurveHeatRate))return CurveHeatRate;
+        if(Same(selected,SurfaceCurveHeatRate))return SurfaceCurveHeatRate;
+        if(!Same(selected,NativeGas)&&!Same(selected,GasCurveHeatRate))
             throw new MarketDataException("risk_pricing_policy","Select one exact pricing policy offered by ordinary Risk setup.");
         if(trades is not null)
             throw new MarketDataException("gas_owned_scope","Independent gas ownership requires the complete book scope. Select contractual pricing for individual trades.");
         if(!canReadGas)throw new PreviewDeniedException();
-        return NativeGas;
+        return Same(selected,GasCurveHeatRate)?GasCurveHeatRate:NativeGas;
     }
 
     internal static string? StatedId(JsonNode? report)

@@ -1,6 +1,7 @@
-import {displayExactInstant} from './market-view.js';
+import {displayExactInstant,friendly} from './market-view.js';
 import {cloneRead} from './read-references.js';
 import {zonedInput} from './user-time.js';
+import {userZone} from './user-time-display.js';
 import {renderRegularTable} from './regular-table.js';
 type Api=<T>(path:string,body?:unknown)=>Promise<T>;
 type Choices={canEnroll:boolean;books:{id:string;name:string}[];policies:{id:string;revision:number;mode:'review'|'automatic';from_at:string;until_at:string}[];
@@ -25,13 +26,13 @@ export function setupGasBillingScope(host:HTMLElement,o:{api:Api;act:(work:()=>P
   const wrap=element('label',label),select=element('select');select.dataset.gasScope=key;select.required=true;select.multiple=multiple;wrap.append(select);fields.append(wrap);return select;
  }
  function options(select:HTMLSelectElement,values:[string,string][]){select.replaceChildren(...select.multiple?[]:[new Option('Choose…','')],...values.map(([v,label])=>new Option(label,v)));}
- const business=field('business-date','First processing business date (UTC)','date'),due=field('due','First processing time','datetime-local');due.step='1';
- const dueTime=zonedInput(due,o.zone,o.api),load=element('button','Load books and policies');load.type='button';load.dataset.gasScope='choices';form.append(load);
+ const business=field('business-date','First processing business date (UTC)','date'),due=field('due','First processing time · ','datetime-local');due.step='1';due.before(userZone(o.zone()));
+ const dueTime=zonedInput(due,o.zone,o.api,{allowNow:true}),load=element('button','Load books and policies');load.type='button';load.dataset.gasScope='choices';form.append(load);
  const books=choice('books','Books',true),from=field('from','First delivery day','date'),to=field('to','Delivery end (not included)','date');
  const policy=choice('policy','Saved action policy and mode'),final=choice('final','Final quantity source'),profile=choice('profile','Billing calculation');
  const rounding=choice('rounding','Currency rounding'),discovery=choice('discovery','Discovery'),knowledge=choice('knowledge','Knowledge'),scheduled=choice('scheduled','Scheduled quantity source');
- const name=field('name','Job name'),expires=field('expires','Stop processing at','datetime-local');expires.step='1';name.maxLength=100;
- const expiryTime=zonedInput(expires,o.zone,o.api),cadence=field('cadence','Repeat scan every (seconds)','number');cadence.required=false;cadence.min='60';cadence.max='31536000';
+ const name=field('name','Job name'),expires=field('expires','Stop processing at · ','datetime-local');expires.step='1';expires.before(userZone(o.zone()));name.maxLength=100;
+ const expiryTime=zonedInput(expires,o.zone,o.api,{allowNow:true}),cadence=field('cadence','Repeat scan every (seconds)','number');cadence.required=false;cadence.min='60';cadence.max='31536000';
  const delay=field('delay','Wait after native day ends (seconds)','number'),pageSize=field('page-size','Occurrences per page','number'),dispatch=field('dispatch','New bill jobs per page','number');
  const timeout=field('timeout','Page and bill timeout (seconds)','number'),attempts=field('attempts','Maximum attempts','number');
  for(const input of [delay,pageSize,dispatch,timeout,attempts,cadence])input.step='1';delay.min='0';delay.max='86400';
@@ -55,7 +56,7 @@ export function setupGasBillingScope(host:HTMLElement,o:{api:Api;act:(work:()=>P
   preview.disabled=blocked||!choices;next.hidden=!page?.hasMore;next.disabled=blocked||!page?.hasMore;
   once.disabled=enroll.disabled=blocked||!choices?.canEnroll||!reviewed;
  }
- function showPolicies(){const selected=policy.value;options(policy,(choices?.policies??[]).map(p=>[JSON.stringify([p.id,p.revision,p.mode]),`${p.mode==='review'?'Review proposals':'Automatic original bills'} · ${p.id} · revision ${p.revision} · ${displayExactInstant(p.from_at,o.zone())} to ${displayExactInstant(p.until_at,o.zone())}`]));policy.value=selected;}
+ function showPolicies(){const selected=policy.value;options(policy,(choices?.policies??[]).map(p=>[JSON.stringify([p.id,p.revision,p.mode]),`${p.id} · ${p.mode==='review'?'Review proposals':'Automatic original bills'} · revision ${p.revision} · ${displayExactInstant(p.from_at,o.zone())} to ${displayExactInstant(p.until_at,o.zone())}`]));policy.value=selected;}
  async function context(){if(!business.value||!due.value)throw Error('Choose the processing business date and time.');return{convention:'gas_processing_instant_utc_v1',businessDate:business.value,evaluationAt:await dueTime.instant(),knowledgeMode:'current',retained:null};}
  load.onclick=()=>void o.act(async()=>{
   const version=++generation,actor=o.identity(),value=await o.api<Choices>('gas/billing/enrollment-choices',await context());
@@ -81,7 +82,7 @@ export function setupGasBillingScope(host:HTMLElement,o:{api:Api;act:(work:()=>P
   const result=await o.api<Page>('gas/billing/enrollment-preview',{source:selected,context:more&&page?{...processing,knowledgeMode:'retained',retained:page.context}:processing,after:more?page?.next:null});
   if(version!==generation||actor!==o.identity())return;source=cloneRead(selected);page=result;reviewed=true;
   renderRegularTable(table,'gas-billing-scope',actor,['Day','Trade','Payment','Status','Contract','Scheduled','Final','Amount','Currency'],result.items.map(i=>[
-   i.selection.day,i.selection.tradeId,String(i.selection.cashSlot),i.state.replaceAll('_',' '),i.reconciliation?.contractual??'',i.reconciliation?.scheduled??'Unavailable',
+   i.selection.day,i.selection.tradeId,String(i.selection.cashSlot),friendly(i.state),i.reconciliation?.contractual??'',i.reconciliation?.scheduled??'Unavailable',
    i.reconciliation?.final??'Unavailable',i.amount??'',i.currency??'']),[2,4,5,6,7],o.busy);
   status.textContent=`${result.items.length} candidates on this page${result.hasMore?'; more pages remain.':'; end of selected scope.'} Review the mode and limits before scheduling.`;sync();
  }

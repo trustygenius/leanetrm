@@ -1,5 +1,6 @@
 import {friendly} from './market-view.js';
-import {decimalText,liveSurface,type Measure,type SurfaceExpiry,type SurfaceSeries,type VolSurfaceResult} from './vol-surface-view.js';
+import {decimalText,liveSurface,significantText,type Measure,type SurfaceExpiry,type SurfaceSeries,type VolSurfaceResult} from './vol-surface-view.js';
+export {significantText};
 
 // The option chain of one expiry as the Options page draws it. Every figure is the stored surface's: this module orders,
 // selects and formats them for display and computes none.
@@ -13,20 +14,6 @@ export type ChainRow={strike:string;atTheMoney:boolean;call:ChainSide|null;put:C
 const dash='—';
 const absent=(missing:string):Cell=>({text:dash,missing});
 
-/**
- * Exact decimal text kept to `digits` significant figures, rounding half to even. Display only: sensitivities span several
- * orders of magnitude across products, so a fixed number of decimals would hide the small ones.
- */
-export function significantText(value:string,digits:number):string{
- const match=/^-?(\d+)(?:\.(\d+))?$/.exec(value);
- if(!match)throw Error('The surface returned a value that is not exact decimal text.');
- const whole=match[1].replace(/^0+/,''),fraction=match[2]??'';
- if(!whole&&!/[1-9]/.test(fraction))return '0';
- const places=whole?Math.max(0,digits-whole.length):fraction.search(/[1-9]/)+digits;
- const text=decimalText(value,{places});
- // Rounding can carry into a new leading digit (0.99995 to 1.0000): one decimal fewer keeps the figure count.
- return places>0&&text.replace(/^-/,'').replace('.','').replace(/^0+/,'').length>digits?decimalText(text,{places:places-1}):text;
-}
 
 const reasons:Record<string,string>={
  option_at_intrinsic:'Valued at intrinsic, so it has no sensitivities',

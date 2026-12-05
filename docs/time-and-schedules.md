@@ -141,20 +141,33 @@ conversion must not relabel the contractual operating date or hour-ending code.
 Changing the display zone never changes delivery, energy, TOU membership or PV.
 
 Instant labels in publication and contract-pricing evidence, curve marks,
-agreement history, certificate inventory, operating previews and saved Side terms
-retain their exact source instant separately from the displayed text. A profile
-zone change reformats those labels and their table filters and exports without
-rereading business facts. Structured-power and certificate valuation rows expose
-their existing `ValueTiming` (`Instant` or `UtcPaymentDay`) explicitly so the
-browser preserves contractual payment dates. Readable receipts format known
-instant fields in the profile zone; literal evidence, exact authorization
-payloads and machine interchange fields keep their original representation.
+agreement history, certificate inventory, exchange intake, clearing
+reconciliation, margin analytics, settlement statements, cross-trade netting,
+operating previews and saved Side terms retain their exact source instant
+separately from the displayed text. A profile zone change reformats those
+labels and their table filters and exports without rereading business facts.
+Structured-power and certificate valuation rows expose their existing
+`ValueTiming` (`Instant` or `UtcPaymentDay`) explicitly so the browser
+preserves contractual payment dates. Readable receipts format known instant
+fields in the profile zone; literal evidence, exact authorization payloads,
+printed counterparty legal documents and machine interchange files keep their
+original representation.
 
-Manual instant controls for publication cutoffs, assessments, REC delivery and
-inventory, operating states, hedge buckets, curve marks, exercise notices and
-recorded payments use the profile zone and the managed time resolver. Repeated
-local times require an explicit offset choice. A profile change redraws retained
-instants, including open trade and exercise tickets; unresolved local entries
+Server-stamped audit and knowledge timestamps (`known_from`, `recorded_at`,
+`booked_at`) and provider-supplied feed timestamps remain read-only in the GUI.
+Screens that support current working reads hide historical replay
+"Knowledge cutoff" / "As known on" datetime inputs behind an explicit
+"Current knowledge" versus "Historical cutoff" choice. Manual instant controls
+for effective times, publication cutoffs, assessments, REC delivery and
+inventory, operating states, hedge buckets, curve marks, exercise notices,
+settlement promotion cut times (when omitted by the feed) and recorded payments
+use the profile zone (`<span data-user-time-zone>`) and the managed time
+resolver (`POST /api/time/inspect`), never raw UTC ISO-8601 text inputs or
+silent browser-clock prefills. Effective-time inputs may offer an explicit
+"Use current time" button that populates the user's current local clock only
+when clicked. Repeated local times require an explicit offset choice, including
+on trade tickets. A profile change redraws retained instants and dynamic zone
+labels, including open trade and exercise tickets; unresolved local entries
 must be entered again. Resolution never changes contractual business, operating
 or payment dates, and a late response cannot submit an edited request.
 

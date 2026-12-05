@@ -1,6 +1,6 @@
 import {renderDataGrid,emptyGridLayout,type GridHandle,type GridLayout} from './data-grid.js';
 import {cloneRead} from './read-references.js';
-import {displayInstant} from './market-view.js';
+import {displayInstant,friendly} from './market-view.js';
 import {renderCounterpartyDocument,documentLabels,type DocumentModel} from './counterparty-document.js';
 type Api=<T>(path:string,body?:unknown)=>Promise<T>;
 type Party={id:string;code:string|null;name:string|null};
@@ -96,7 +96,7 @@ export function setupSettlementStatements(root:HTMLElement,o:{api:Api;context:()
   if(s.exceptions.length)table('exceptions',detail,'Exceptions',['Trade','Exception','Detail'],['trade','code','detail'],
    s.exceptions.map(e=>[e.tradeId,named(reasons,e.code),e.detail??'']),s.exceptions.map(e=>`${e.tradeId}:${e.code}`),[]);
   if(s.notCovered.length)table('not-covered',detail,'Payments not covered',['Trade','Slot','Payment','Reason'],['trade','slot','payment','reason'],
-   s.notCovered.map(p=>[p.tradeId,String(p.cashSlot),p.code,named(uncovered,p.reason)]),s.notCovered.map(p=>`${p.tradeId}:${p.cashSlot}`),[1]);
+   s.notCovered.map(p=>[p.tradeId,String(p.cashSlot),friendly(p.code),named(uncovered,p.reason)]),s.notCovered.map(p=>`${p.tradeId}:${p.cashSlot}`),[1]);
   if(s.next.length)nextDocuments(s,index);
  }
  // The statement names the next document of each currency. On working data, a settlement officer previews it in a chosen series
@@ -159,6 +159,7 @@ export function setupSettlementStatements(root:HTMLElement,o:{api:Api;context:()
   // A changed header context invalidates what was read; nothing is read again until the person asks.
   reset:forget,
   async load(){if(month.value)await load();},
+  refresh(){if(!read)return;const open=selected;showList();if(open!==undefined&&open<read.scopes.length)showDetail(open);},
   sync(){go.disabled=o.busy();month.disabled=o.busy();}
  };
 }

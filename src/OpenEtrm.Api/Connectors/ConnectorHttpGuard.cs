@@ -311,4 +311,36 @@ internal static class ConnectorHttpGuard
         if (!obj.TryGetProperty(name, out var prop) || prop.ValueKind == JsonValueKind.Null) return null;
         return RequiredDecimal(obj, name, errorCode);
     }
+
+    private static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
+
+    public static (string SafeFileName, string SourceUri, byte[] Bytes, string Sha256) ValidateRetainedDocument(
+        string? fileName,
+        string? rawPayload,
+        int maxBytes = 1024 * 1024,
+        string errorCode = "exchange_intake_input")
+    {
+        if (string.IsNullOrWhiteSpace(fileName))
+            throw new MarketDataException(errorCode, "Supply an explicit file name (1-128 safe characters, no path separators).");
+        var trimmed = fileName.Trim();
+        if (trimmed.Length is < 1 or > 128 || trimmed[0] == '.' || trimmed.Contains("..", StringComparison.Ordinal) ||
+            trimmed.Any(ch => !(char.IsAsciiLetterOrDigit(ch) || ch is '.' or '_' or '-' or ' ')))
+            throw new MarketDataException(errorCode, "File name must be 1-128 ASCII letters, digits, spaces, dots, hyphens or underscores without path traversal.");
+        if (string.IsNullOrWhiteSpace(rawPayload))
+            throw new MarketDataException(errorCode, "Supply a non-empty document payload.");
+        byte[] bytes;
+        try
+        {
+            var byteCount = StrictUtf8.GetByteCount(rawPayload);
+            if (byteCount <= 0 || byteCount > maxBytes)
+                throw new MarketDataException("connector_limit", $"Uploaded document exceeds the {maxBytes}-byte limit.");
+            bytes = StrictUtf8.GetBytes(rawPayload);
+        }
+        catch (EncoderFallbackException)
+        {
+            throw new MarketDataException("connector_response", "Uploaded document contains invalid Unicode surrogate characters.");
+        }
+        var sha256 = ConnectorValidation.Sha256Hex(bytes);
+        return (trimmed, $"operator-file://{Uri.EscapeDataString(trimmed)}", bytes, sha256);
+    }
 }

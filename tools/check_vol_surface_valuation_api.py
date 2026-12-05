@@ -524,6 +524,40 @@ def run_checks(url, query, manifest, *, run_worker):
         sensitivities=SENSITIVITIES, query=query,
     )
 
+    # 6c. D512 Increment 5 (D528): per-slice parallel and model-parameter (a, b, c) vegas, b-stress + sticky-moneyness, refusals, and worker replay.
+    import check_vol_surface_model_slice_vegas_api
+    risk_ms, r_frame_ms, retained_ms = refresh_risk_client()
+    surf_cat_ms = risk_ms.call('portfolio/risk/catalog', {
+        'context': retained_ms, 'bookIds': [book_on], 'portfolioIds': [], 'pricingPolicy': surface_policy,
+    }, timeout=TIMEOUT)
+    ng_factor_ms = next(f for f in surf_cat_ms['factors'] if f['curves'] == ['nymex_ng'] and f['deliveryFrom'] == '2026-12-01')
+    check_vol_surface_model_slice_vegas_api.run_checks(
+        risk=risk_ms, run_worker=run_worker, book_on=book_on,
+        surface_policy=surface_policy, surf_cat=surf_cat_ms,
+        ng_factor=ng_factor_ms, retained=retained_ms,
+    )
+
+    # 6d. D512 Increment 8A (D537): curve volatility shock defaults, curve-to-surface ATM bindings, Joint Vanna/Volga,
+    #     Joint surfaceVolatility scenarios, and worker replay.
+    import check_curve_vol_term_structures_api
+
+    check_curve_vol_term_structures_api.run_checks(
+        viewer=viewer,
+        editor=editor,
+        approver=approver,
+        risk=risk_ms,
+        refresh_risk_client=refresh_risk_client,
+        run_worker=run_worker,
+        manifest=manifest,
+        product_on=product_on,
+        book_on=book_on,
+        surface_policy=surface_policy,
+        val_frame=val_frame,
+        v_frame=v_frame,
+        e_frame=e_frame,
+        a_frame=a_frame,
+    )
+
     # 7. Observation revision -> vol_surface_stale refusal on interactive valuation.
     # Step 6b already restored nymex_on_default at val_frame['at']; verify D238 same-fact no-op and revise one of S1's pinned observations.
     a_now2 = approver.call('vol-surface-bindings/setup', {'snapshotId': a_frame['id'], 'products': [product_on]})
@@ -546,4 +580,4 @@ def run_checks(url, query, manifest, *, run_worker):
     check('revised surface input observation refuses vol_surface_bound_v1 with vol_surface_stale',
           refused_stale['code'] == 'vol_surface_stale', refused_stale)
 
-    print('All volatility surface valuation, shock and sticky-moneyness HTTP + worker checks passed.', flush=True)
+    print('All volatility surface valuation, shock, sticky-moneyness, and model/slice vega HTTP + worker checks passed.', flush=True)

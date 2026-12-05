@@ -31,14 +31,22 @@ public sealed class CrudeLifecycleStore(PreviewDatabase database)
   var sale=body.ValueKind==JsonValueKind.Object&&body.OptionalText("profile")==CrudeSaleCash.Implementation;
   var common=new[]{"context","tradeId","expectedRevision","expectedVersion","operationId","businessKey","profile","effectiveAt","evidence"};
   var fields=kind switch{
-   "receipt"=>new[]{"quantity","titleTransferred","disposition","saleTradeId","saleRevision"},
-   "allocation"=>new[]{"receiptId","quantity","saleTradeId","saleRevision"},
+   "receipt"=>new[]{"quantity","titleTransferred","disposition","saleTradeId","saleRevision","parcelAllocations"},
+   "allocation"=>new[]{"receiptId","quantity","saleTradeId","saleRevision","parcelAllocations"},
    "dispatch"=>new[]{"receiptId","quantity","titleTransferred","allocationId"},
    "invoice"=>new[]{sale?"dispatchId":"receiptId","component","decimalPlaces","roundingPolicy","previewHash"},
    "payment"=>new[]{"invoiceId","amount","direction"},
    "payment_reversal"=>new[]{"paymentId","reversalPolicy"},
    "invoice_void"=>new[]{"invoiceId","reversalPolicy"},_=>throw Invalid("Choose a supported operation.")};
-  if(body.ValueKind!=JsonValueKind.Object||body.EnumerateObject().Any(x=>!common.Contains(x.Name)&&!fields.Contains(x.Name))||common.Any(x=>!body.TryGetProperty(x,out _))||fields.Where(x=>x is not("previewHash" or "allocationId")).Any(x=>!body.TryGetProperty(x,out _)))throw Invalid("Supply only the complete declared command fields.");
+  if(body.ValueKind!=JsonValueKind.Object||body.EnumerateObject().Any(x=>!common.Contains(x.Name)&&!fields.Contains(x.Name))||common.Any(x=>!body.TryGetProperty(x,out _))||fields.Where(x=>x is not("previewHash" or "allocationId" or "parcelAllocations")).Any(x=>!body.TryGetProperty(x,out _)))throw Invalid("Supply only the complete declared command fields.");
+  if(body.TryGetProperty("parcelAllocations",out var parcelLinks))
+  {
+   if(parcelLinks.ValueKind!=JsonValueKind.Array||parcelLinks.GetArrayLength() is <1 or >2)throw Invalid("Select one or two exact parcel allocation lines.");
+   var seen=new HashSet<(Guid,int)>();
+   foreach(var link in parcelLinks.EnumerateArray())
+    if(link.ValueKind!=JsonValueKind.Object||link.EnumerateObject().Count()!=2||link.EnumerateObject().Any(p=>p.Name is not("planId" or "ordinal"))||link.Id("planId")==Guid.Empty||Int(link,"ordinal") is <1 or >256||!seen.Add((link.Id("planId"),Int(link,"ordinal"))))
+     throw Invalid("Select distinct exact parcel plan identities and line ordinals.");
+  }
   if(body.Text("profile") is not(CrudeReceiptCash.Implementation or CrudeSaleCash.Implementation)||body.Id("operationId")==Guid.Empty||body.Id("tradeId")==Guid.Empty||Int(body,"expectedRevision")<1||Int(body,"expectedVersion")<0)throw Invalid("Select the explicit receipt cash profile and retained command/version identities.");
   if(sale&&kind is "receipt" or "allocation" or "dispatch")throw Invalid("The sale profile records dispatch-backed cash; physical movement belongs to the source purchase.");
   _=Time(body,"effectiveAt");
@@ -92,6 +100,8 @@ public sealed class CrudeLifecycleStore(PreviewDatabase database)
  {
   _=await CrudePositions.Read(c,database.Manifest,[],[],ct,trade:trade);
   var state=await State(c,trade,ct);var result=JsonNode.Parse(state.GetRawText())!.AsObject();
+  await using(var choices=ScheduleStore.Command(c,"SELECT security.crude_parcel_native_choices($1,$2)::text",database.Manifest.CatalogId,trade))
+   result["parcelAllocations"]=JsonNode.Parse((string)(await choices.ExecuteScalarAsync(ct))!);
   result["canWrite"]=working&&state.GetProperty("canWrite").GetBoolean();
   var reconciled=Reconcile(state,frame.At);
   result["balances"]=JsonSerializer.SerializeToNode(BalanceView(reconciled.Balances),Json);

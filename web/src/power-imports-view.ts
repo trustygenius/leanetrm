@@ -4,7 +4,7 @@
 import {zonedInput} from './user-time.js';
 import {createAvailableDatePicker} from './available-date-picker.js';
 import {renderRegularTable} from './regular-table.js';
-import {displayDate,publicText,timeLabels} from './market-view.js';
+import {displayDate,friendly,publicText,timeLabels} from './market-view.js';
 import {deliveryPriceChoices,deliveryOpening,type DeliveryOpening,type DeliveryPriceSource} from './delivery-price-filters.js';
 import {collectionTile,periodChart,summaryTiles,type DeliveryCollection,type DeliveryRow,type DeliverySummary,type PeriodChart} from './delivery-price-desk.js';
 import {answeredOverlays,overlayMenu,renderTimeChart,type OverlayAnswer,type OverlayCatalog,type OverlayRequest,type TimeChart} from './time-chart.js';
@@ -21,7 +21,9 @@ const badges:Record<ChosenBy,string>={opening:'Newest delivery day',person:'Sele
 export function setupPowerImports(options:{zone:()=>string;api:<T>(path:string,body?:unknown)=>Promise<T>;act:(work:()=>Promise<void>)=>Promise<void>;busy:()=>boolean;
   instant:(value:string)=>string}){
  const get=<T extends HTMLElement=HTMLElement>(id:string)=>document.getElementById(id) as T;
- const known=zonedInput(get<HTMLInputElement>('delivery-price-cutoff'),options.zone,options.api);
+ const knowledge=get<HTMLSelectElement>('delivery-price-knowledge');
+ const cutoffField=get('delivery-price-cutoff-field'),cutoffInput=get<HTMLInputElement>('delivery-price-cutoff');
+ const known=zonedInput(cutoffInput,options.zone,options.api);
  const filterNames=['commodity','provider','market','location','source'] as const;
  const choiceNames={commodity:'commodities',provider:'providers',market:'markets',location:'locations',source:'sources'} as const;
  const select=(name:typeof filterNames[number])=>get<HTMLSelectElement>('delivery-price-'+name);
@@ -29,12 +31,19 @@ export function setupPowerImports(options:{zone:()=>string;api:<T>(path:string,b
  const overlays=get<HTMLDetailsElement>('delivery-price-overlays');
  let assistantSelection:{operation:string;inputJson:string}|undefined;
  let catalog:Catalog|undefined,generation=0,session=0,chosenBy:ChosenBy='opening',menu:OverlayCatalog|undefined,requests:OverlayRequest[]=[],chart:TimeChart|undefined;
+ let shownPeriod:{source:DeliveryPriceSource;range:{sourceId:string;fromDate:string;throughDate:string};cutoff:string;by:ChosenBy;result:Period;asked:OverlayRequest[];shownMenu?:OverlayCatalog}|undefined;
  let menuControls:ReturnType<typeof overlayMenu>|undefined;
  const firstDate=createAvailableDatePicker(get('delivery-price-from-calendar'),{id:'delivery-price-from-picker',label:'Delivery date from',busy:options.busy,onChange:date=>{from.value=date;syncDates();changed();}});
  const lastDate=createAvailableDatePicker(get('delivery-price-through-calendar'),{id:'delivery-price-through-picker',label:'Delivery date to',busy:options.busy,onChange:date=>{through.value=date;syncDates();changed();}});
  const show=(tab:string)=>{get('delivery-price-prices').hidden=tab!=='prices';get('delivery-price-collection').hidden=tab!=='collection';};
  const tabs=setupTabs(get('delivery-price-tabs'),[['prices','Prices'],['collection','Collection history']],{label:'Delivery prices',panel:get('delivery-price-view'),selected:'prices',select:show});
  const chosenSource=()=>catalog?.sources.find(s=>s.id===select('source').value);
+ function syncKnowledge(){
+  const historical=knowledge.value==='historical';
+  cutoffField.hidden=!historical;
+  cutoffInput.disabled=!historical||options.busy();
+  cutoffInput.required=historical;
+ }
  function syncDates(){
   const source=chosenSource(),dates=source?.availableDates??[];
   firstDate.set(dates,from.value);from.value=firstDate.value();
@@ -69,27 +78,27 @@ export function setupPowerImports(options:{zone:()=>string;api:<T>(path:string,b
  }
  // Puts away the prices on screen; a read that was under way is no longer shown.
  function clearShown(){
-  generation++;assistantSelection=undefined;chart?.dispose();chart=undefined;
+  generation++;assistantSelection=undefined;shownPeriod=undefined;chart?.dispose();chart=undefined;
   get('delivery-price-results').replaceChildren();get('delivery-price-head').hidden=true;tiles([]);empty(pending());
  }
  // A change of the person's: the range is theirs from now on, and is read when they choose Show prices.
  function changed(){chosenBy='person';clearShown();}
  filterNames.forEach((name,index)=>{select(name).onchange=()=>{for(const child of filterNames.slice(index+1))select(child).value='';from.value='';through.value='';filters();changed();};});
  for(const input of [from,through])input.onchange=()=>{syncDates();changed();};
- get('delivery-price-cutoff').addEventListener('input',()=>{changed();get('delivery-price-known').textContent='Unapplied cutoff · choose Show prices.';});
+ knowledge.onchange=()=>{syncKnowledge();changed();get('delivery-price-known').textContent='Unapplied cutoff · choose Show prices.';};
+ cutoffInput.addEventListener('input',()=>{changed();get('delivery-price-known').textContent='Unapplied cutoff · choose Show prices.';});
  function overlaySummary(){overlays.querySelector('summary')!.textContent=requests.length?`Overlays · ${requests.length} shown`:'Overlays';}
- async function read(){
-  if(!catalog)throw Error('Load available delivery-price sources.');
-  const eligible=deliveryPriceChoices(catalog.sources,{commodityKey:select('commodity').value,provider:select('provider').value,market:select('market').value,locationKey:select('location').value}).sources;
-  const source=catalog.sources.find(s=>s.id===select('source').value&&eligible.some(c=>c.value===s.id));
-  if(!source)throw Error('Choose the commodity, operator, market, location and source of the prices to show.');
-  if(!source.availableDates.includes(from.value)||!source.availableDates.includes(through.value)||through.value<from.value||through.value>(source.availableThrough[from.value]??''))throw Error('Choose available first and last delivery dates.');
-  clearShown();
-  const owner=catalog,started=generation,by=chosenBy,asked=requests,shownMenu=menu,range={sourceId:source.id,fromDate:from.value,throughDate:through.value};
-  const cutoff=await known.instant();
-  const result=await options.api<Period>('power-imports/period',{...range,knownAt:cutoff,...(asked.length?{overlays:asked}:{})});
-  if(catalog!==owner||generation!==started)return;
-  assistantSelection={operation:'power-imports.period_v1',inputJson:JSON.stringify({body:{...range,knownAt:cutoff,...(asked.length?{overlays:asked}:{})},parameters:{}})};
+ function renderCollection(){
+  if(!catalog)return;
+  const scope=JSON.stringify([catalog.knownAt,options.zone()]);
+  if(catalog.jobs.length)renderRegularTable(get('delivery-price-jobs'),'delivery-price-jobs',scope,['Collection job','Automatic schedule'],catalog.jobs.map(j=>[publicText(j.name),j.schedule_enabled?'Scheduled':'Paused']),[],options.busy);
+  else get('delivery-price-jobs').textContent='No collection jobs have been configured.';
+  renderRegularTable(get('delivery-price-attempts'),'delivery-price-attempts',scope,['Job','Operator','Delivery date from','Delivery date to','Started','Finished','Outcome','Details'],catalog.attempts.map(a=>[publicText(a.jobName),publicText(a.provider),a.fromDate,a.throughDate,options.instant(a.startedAt),a.finishedAt?options.instant(a.finishedAt):'In progress',friendly(a.state),a.errorCode?friendly(a.errorCode):'']),[],options.busy);
+ }
+ function renderPeriod(){
+  if(!shownPeriod)return;
+  const {source,range,cutoff,by,result,asked,shownMenu}=shownPeriod;
+  chart?.dispose();chart=undefined;
   // Overlays are asked for only from the menu, so a read with any to answer has the catalog they were chosen from.
   const drawn=shownMenu?answeredOverlays(asked,result.overlays,shownMenu):result.overlays===undefined?[]:(()=>{throw Error('The chart overlays do not match the ones chosen. Apply them again.');})();
   const points=periodChart(result),zone=options.zone(),rows=result.rows;
@@ -108,8 +117,23 @@ export function setupPowerImports(options:{zone:()=>string;api:<T>(path:string,b
   if(!rows.length){empty(['No prices at this cutoff','No interval of this range had been published by the knowledge cutoff.']);return;}
   get('delivery-price-empty').hidden=true;get('delivery-price-shown').hidden=false;
   chart=renderTimeChart(get('delivery-price-chart'),{title:publicText(source.name),unit:publicText(result.priceUnit),zone,points,overlays:drawn});
-  renderRegularTable(get('delivery-price-results'),'delivery-prices',JSON.stringify([source.id,range.fromDate,range.throughDate,cutoff]),['Delivery start','Delivery end',publicText(result.priceUnit),'Known at'],
+  renderRegularTable(get('delivery-price-results'),'delivery-prices',JSON.stringify([source.id,range.fromDate,range.throughDate,cutoff,zone]),['Delivery start','Delivery end',publicText(result.priceUnit),'Known at'],
    rows.map((r,i)=>[starts[i],ends[i],r.formattedPrice,options.instant(r.knownAt)]),[2],options.busy);
+ }
+ async function read(){
+  if(!catalog)throw Error('Load available delivery-price sources.');
+  const eligible=deliveryPriceChoices(catalog.sources,{commodityKey:select('commodity').value,provider:select('provider').value,market:select('market').value,locationKey:select('location').value}).sources;
+  const source=catalog.sources.find(s=>s.id===select('source').value&&eligible.some(c=>c.value===s.id));
+  if(!source)throw Error('Choose the commodity, operator, market, location and source of the prices to show.');
+  if(!source.availableDates.includes(from.value)||!source.availableDates.includes(through.value)||through.value<from.value||through.value>(source.availableThrough[from.value]??''))throw Error('Choose available first and last delivery dates.');
+  clearShown();
+  const owner=catalog,started=generation,by=chosenBy,asked=requests,shownMenu=menu,range={sourceId:source.id,fromDate:from.value,throughDate:through.value};
+  const cutoff=knowledge.value==='historical'?await known.instant():catalog.knownAt;
+  const result=await options.api<Period>('power-imports/period',{...range,knownAt:cutoff,...(asked.length?{overlays:asked}:{})});
+  if(catalog!==owner||generation!==started)return;
+  assistantSelection={operation:'power-imports.period_v1',inputJson:JSON.stringify({body:{...range,knownAt:cutoff,...(asked.length?{overlays:asked}:{})},parameters:{}})};
+  shownPeriod={source,range,cutoff,by,result,asked,shownMenu};
+  renderPeriod();
  }
  get<HTMLFormElement>('delivery-price-form').onsubmit=event=>{event.preventDefault();void options.act(read);};
  // The overlay catalog is read when the menu first opens, and the menu drawn once from it, so what the person entered stays while they
@@ -133,20 +157,19 @@ export function setupPowerImports(options:{zone:()=>string;api:<T>(path:string,b
  }
  return {
   assistant:()=>!get('delivery-price-prices').hidden?assistantSelection:undefined,
-  sync(){menuControls?.sync(options.busy());known.refresh();firstDate.sync();lastDate.sync();for(const name of filterNames)select(name).disabled=options.busy()||select(name).options.length<2;},
-  reset(){session++;reading=false;known.clear();forget();menu=undefined;menuControls=undefined;requests=[];get('delivery-price-overlay-menu').replaceChildren();overlays.open=false;overlaySummary();
+  sync(){menuControls?.sync(options.busy());known.refresh();knowledge.disabled=options.busy();syncKnowledge();firstDate.sync();lastDate.sync();for(const name of filterNames)select(name).disabled=options.busy()||select(name).options.length<2;},
+  refresh(){known.refresh();if(!catalog)return;renderCollection();if(shownPeriod)renderPeriod();else if(knowledge.value!=='historical')get('delivery-price-known').textContent='Knowledge cutoff · '+options.instant(catalog.knownAt);},
+  reset(){session++;reading=false;knowledge.value='current';syncKnowledge();known.clear();forget();menu=undefined;menuControls=undefined;requests=[];get('delivery-price-overlay-menu').replaceChildren();overlays.open=false;overlaySummary();
    for(const name of filterNames)select(name).replaceChildren();filters();tabs.mark('prices');show('prices');},
   async load(){
-   from.value='';through.value='';chosenBy='opening';forget();filters();const started=generation;
+   from.value='';through.value='';knowledge.value='current';syncKnowledge();chosenBy='opening';forget();filters();const started=generation;
    const next=await options.api<Catalog>('power-imports');
    if(generation!==started)return;
    const opening=deliveryOpening(next.sources,next.opening);
    catalog=next;known.set(catalog.knownAt);
    filters(opening?.source);if(opening){from.value=opening.fromDate;through.value=opening.throughDate;syncDates();}
    get('delivery-price-known').textContent='Knowledge cutoff · '+options.instant(catalog.knownAt);
-   if(catalog.jobs.length)renderRegularTable(get('delivery-price-jobs'),'delivery-price-jobs',catalog.knownAt,['Collection job','Automatic schedule'],catalog.jobs.map(j=>[publicText(j.name),j.schedule_enabled?'Scheduled':'Paused']),[],options.busy);
-   else get('delivery-price-jobs').textContent='No collection jobs have been configured.';
-   renderRegularTable(get('delivery-price-attempts'),'delivery-price-attempts',catalog.knownAt,['Job','Operator','Delivery date from','Delivery date to','Started','Finished','Outcome','Details'],catalog.attempts.map(a=>[publicText(a.jobName),publicText(a.provider),a.fromDate,a.throughDate,options.instant(a.startedAt),a.finishedAt?options.instant(a.finishedAt):'In progress',a.state,publicText(a.errorCode??'')]),[],options.busy);
+   renderCollection();
    clearShown();
    if(opening)await read();
   },
