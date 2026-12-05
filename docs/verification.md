@@ -11756,7 +11756,45 @@ bounded results.
 These are branch checks. CI, merge and production deployment are separate gates.
 
 
-## Official trade ledger (D538, 5 December 2026, local)
+## Release envelope file bound (5 December 2026)
+
+D538 raises the release reader's file bound from 512 to 8,192. Against a
+512-file reader the three new file-bound checks failed: the release with
+migration `0508` (513 files) and the 8,192-file release were refused at the
+expansion limit, and the 8,193-file check found 512 files written. With the
+raised bound they pass, together with the deployer's quarantine of a release
+past the bound.
+
+The check on the present inventory packs every migration, 488 when these checks
+ran, under its own name and bytes. In a scratch copy it failed for a migration
+of 1 MiB + 1 byte and for three names outside the reader's pattern, and passed
+for a migration of exactly 1 MiB. Nineteen single-change variants of the
+reader's file and byte bounds were each run against the release checks in a
+scratch copy; every one failed at least one check. On 400 generated archives,
+valid and malformed, the 8,192-file reader and the reader at `d21031f9` gave
+the same result and left the same files, except where the earlier reader
+stopped at its 512th file.
+
+An isolated unmodified PostgreSQL 19.0 database on a private socket, with
+`db/bootstrap.sql` and migrations `0001` to `0488` applied in order, gave
+`pg_dump --schema-only` output of 11,056,845 bytes (8,868,060 after 388
+migrations) in a form the deployer's schema fingerprint accepts. The database
+was removed. This measures the output that the installed updater bounds at
+32 MiB; the updater itself was not run.
+
+The release and worker-release unit checks passed (49 tests), and so did the
+unit discovery that the `repository` group runs (305 tests). After `master` at
+`83d7fe02`, which adds migration `0489`, was merged into the branch, the unit
+discovery passed again (306 tests). The locked `ruff` and `ty` report nothing
+on the changed definitions.
+
+Not run: `tools/check_all.py`, the Docker release qualification
+(`tools/check_release_docker.py`), a published release, an installed host and
+Linux CI. These are branch checks. CI, merge and production deployment are
+separate gates.
+
+
+## Official trade ledger (D539, 5 December 2026, local)
 
 Migration 0490 moves the sixteen trade tables to `trading_ledger`, adds the
 `official` record class and leaves official-row views under the former
@@ -11788,8 +11826,8 @@ the gas park custody browser check failed once and passed when rerun alone and
 in the final run. Index-only scan behavior through the views and lock duration
 of a populated upgrade were not measured. Full Linux CI remains a merge gate.
 
-After merging master (which published D536, D537 and migrations 0488 and
-0489 first), this work was renumbered D538 and migration 0490. On the merged
+After merging master (which published D536–D538 and migrations 0488 and
+0489 first), this work was renumbered D539 and migration 0490. On the merged
 tree the database (41 steps, including the curve volatility upgrade check
 through 0490 and the trade ledger check), trading (22) and risk (15) groups
 passed, as did 310 Python unit tests. The other groups were not rerun after

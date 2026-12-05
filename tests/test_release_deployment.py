@@ -1,4 +1,5 @@
 """Synthetic release inputs; no Docker daemon, accounts or live deployment."""
+import gzip
 import hashlib
 import io
 import json
@@ -38,16 +39,35 @@ def archive(path, entries):
                 output.addfile(item)
 
 
-def release_entries(migration_count=1):
-    files = {'compose.yaml': b'name: synthetic\n', 'LICENSE': b'Synthetic fixture\n',
-             'image.tar': b'owned synthetic image', 'bootstrap.sql': b'SELECT 1;\n'}
-    files.update({f'migrations/{number:04d}_baseline.sql': b'BEGIN; COMMIT;\n'
-                  for number in range(1, migration_count + 1)})
-    manifest = {'version': 1, 'repository': REPOSITORY, 'commit': COMMIT, 'runId': 17,
-                'runAttempt': 1, 'imageTag': 'openetrm-release:' + COMMIT,
-                'imageConfigSha256': 'b' * 64,
-                'files': {name: digest(data) for name, data in files.items()}}
-    return [('release.json', json.dumps(manifest).encode()), *files.items()]
+def release_entries(
+    migration_count: int = 1, members: dict[str, bytes] | None = None
+) -> list[tuple[str, bytes]]:
+    """Build a synthetic release: its manifest, then every member it names.
+
+    Args:
+        migration_count: The number of synthetic migrations.
+        members: Members to add or replace, by archive name.
+    """
+    files = {
+        "compose.yaml": b"name: synthetic\n",
+        "LICENSE": b"Synthetic fixture\n",
+        "image.tar": b"owned synthetic image",
+        "bootstrap.sql": b"SELECT 1;\n",
+    }
+    for number in range(1, migration_count + 1):
+        files[f"migrations/{number:04d}_baseline.sql"] = b"BEGIN; COMMIT;\n"
+    files.update(members or {})
+    manifest = {
+        "version": 1,
+        "repository": REPOSITORY,
+        "commit": COMMIT,
+        "runId": 17,
+        "runAttempt": 1,
+        "imageTag": "openetrm-release:" + COMMIT,
+        "imageConfigSha256": "b" * 64,
+        "files": {name: digest(data) for name, data in files.items()},
+    }
+    return [("release.json", json.dumps(manifest).encode()), *files.items()]
 
 
 class BundleChecks(unittest.TestCase):
@@ -69,27 +89,47 @@ class BundleChecks(unittest.TestCase):
         self.assertEqual(manifest['commit'], COMMIT)
         self.assertEqual((self.destination / 'image.tar').read_bytes(), b'owned synthetic image')
 
-    def test_bundle_with_current_migration_inventory_is_admitted(self):
-        migrations = list((Path(__file__).resolve().parents[1] / 'db/migrations').glob('*.sql'))
-        entries = release_entries(migration_count=len(migrations))
+    def test_bundle_with_current_migration_inventory_is_admitted(self) -> None:
+        # Every migration under its own name and bytes, so that one a reader would
+        # refuse fails here before a release carries it.
+        inventory = Path(__file__).resolve().parents[1] / "db/migrations"
+        migrations = {
+            "migrations/" + path.name: path.read_bytes()
+            for path in inventory.glob("*.sql")
+        }
+        entries = release_entries(migration_count=0, members=migrations)
         manifest = self.unpack(entries)
-        self.assertEqual(len(manifest['files']), len(migrations) + 4)
+        self.assertEqual(len(manifest["files"]), len(migrations) + 4)
         for name, value in entries:
             self.assertEqual((self.destination / name).read_bytes(), value)
 
-    def test_512_regular_files_are_admitted(self):
-        entries = release_entries(migration_count=507)
-        self.assertEqual(len(entries), 512)
-        self.unpack(entries)
-        self.assertEqual(sum(path.is_file() for path in self.destination.rglob('*')), 512)
-
-    def test_513th_regular_file_is_refused_before_its_body_is_written(self):
+    def test_the_release_that_carries_migration_0508_is_admitted(self) -> None:
+        # Its 508 migrations and five other members are one file more than a reader
+        # bounded at 512 files admits.
         entries = release_entries(migration_count=508)
         self.assertEqual(len(entries), 513)
-        with self.assertRaisesRegex(bundle.ReleaseError, 'expansion limit'):
+        self.unpack(entries)
+        self.assertEqual(
+            sum(path.is_file() for path in self.destination.rglob("*")), 513
+        )
+
+    def test_8192_regular_files_are_admitted(self) -> None:
+        entries = release_entries(migration_count=8187)
+        self.assertEqual(len(entries), 8192)
+        self.unpack(entries)
+        self.assertEqual(
+            sum(path.is_file() for path in self.destination.rglob("*")), 8192
+        )
+
+    def test_8193rd_regular_file_is_refused_before_its_body_is_written(self) -> None:
+        entries = release_entries(migration_count=8188)
+        self.assertEqual(len(entries), 8193)
+        with self.assertRaisesRegex(bundle.ReleaseError, "expansion limit"):
             self.unpack(entries)
         self.assertFalse((self.destination / entries[-1][0]).exists())
-        self.assertEqual(sum(path.is_file() for path in self.destination.rglob('*')), 512)
+        self.assertEqual(
+            sum(path.is_file() for path in self.destination.rglob("*")), 8192
+        )
 
     def test_rejects_traversal_links_duplicates_and_unlisted_files(self):
         for extra in [('../escape', b'x'), ('/escape', b'x'), ('image.tar', b'x'),
@@ -131,6 +171,56 @@ class BundleChecks(unittest.TestCase):
         with self.assertRaisesRegex(bundle.ReleaseError, 'limit'):
             bundle.unpack(self.artifact, self.destination, REPOSITORY, COMMIT, 17, 1, maximum_bytes=1024)
         self.assertFalse((self.destination / 'image.tar').exists())
+
+    def test_members_within_their_own_bounds_are_refused_past_the_bound_on_their_total(
+        self,
+    ) -> None:
+        entries = release_entries(migration_count=3)
+        archive(self.artifact, entries)
+        expansion = sum(len(data) + 512 for _, data in entries)
+        source = REPOSITORY, COMMIT, 17, 1
+        bundle.unpack(
+            self.artifact, self.root / "within", *source, maximum_bytes=expansion
+        )
+        with self.assertRaisesRegex(bundle.ReleaseError, "expansion limit"):
+            bundle.unpack(
+                self.artifact, self.destination, *source, maximum_bytes=expansion - 1
+            )
+        self.assertFalse((self.destination / entries[-1][0]).exists())
+
+    def test_an_expansion_past_2_gib_is_refused_from_its_header(self) -> None:
+        # A header without its body: the reader decides before it reads one. At the
+        # bound it goes on to the missing body; one byte past it, it stops.
+        for size, refusal in [
+            (2 * 1024**3 - 512, "truncated"),
+            (2 * 1024**3 - 511, "expansion limit"),
+        ]:
+            with self.subTest(size=size), tempfile.TemporaryDirectory() as temp:
+                image = tarfile.TarInfo("image.tar")
+                image.size = size
+                artifact, out = Path(temp) / "input.tar.gz", Path(temp) / "out"
+                artifact.write_bytes(gzip.compress(image.tobuf(tarfile.USTAR_FORMAT)))
+                with self.assertRaisesRegex(bundle.ReleaseError, refusal):
+                    bundle.unpack(artifact, out, REPOSITORY, COMMIT, 17, 1)
+
+    def test_only_the_image_may_exceed_one_mebibyte(self) -> None:
+        oversized = b" " * (1024 * 1024 + 1)
+        self.unpack(release_entries(members={"image.tar": oversized}))
+        refused = {
+            name: release_entries(members={name: oversized})
+            for name in ["compose.yaml", "migrations/0001_baseline.sql"]
+        }
+        # Trailing spaces leave the manifest valid, so only its size is wrong.
+        (_, manifest), *members = release_entries()
+        padded = manifest.ljust(len(oversized))
+        refused["release.json"] = [("release.json", padded), *members]
+        for name, entries in refused.items():
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as temp:
+                artifact, out = Path(temp) / "input.tar.gz", Path(temp) / "out"
+                archive(artifact, entries)
+                with self.assertRaisesRegex(bundle.ReleaseError, "expansion limit"):
+                    bundle.unpack(artifact, out, REPOSITORY, COMMIT, 17, 1)
+                self.assertFalse((out / name).exists())
 
     def test_docker_archive_rejects_foreign_tags_and_privileged_runtime(self):
         config = {'architecture': 'amd64', 'os': 'linux', 'config': {
@@ -493,6 +583,21 @@ class StateMachineChecks(unittest.TestCase):
         self.assertFalse(self.candidate_exists)
         deploy.Deployment(self.settings).run()
         self.assertEqual(self.created, 1)
+
+    def test_a_release_past_the_readers_file_bound_is_quarantined_and_not_retried(
+        self,
+    ) -> None:
+        archive(self.artifact, release_entries(migration_count=8188))
+        with self.assertRaisesRegex(deploy.ReleaseError, "expansion limit"):
+            deploy.Deployment(self.settings).run()
+        self.assertIn(COMMIT, self.state()["quarantined"])
+        self.assertEqual(self.state()["phase"], "idle")
+        self.assertEqual(deploy.environment(self.env), self.values)
+        deploy.Deployment(self.settings).run()
+        verify = ["/synthetic/gh", "attestation"]
+        self.assertEqual(sum(args[:2] == verify for args in self.commands), 1)
+        self.assertFalse(any(args[:2] == ["docker", "load"] for args in self.commands))
+        self.assertEqual((self.created, self.promotions), (0, 0))
 
     def test_transient_fetch_failure_can_retry_same_commit(self):
         self.transient_download = True

@@ -2985,6 +2985,21 @@ attestation admission, bounded data-only packaging, isolated candidate checks an
 interruption/retention controls. Automatic database upgrades and rollback of
 financial state remain outside that contract. See [pilot operations](hosted-pilot.md) for release gates and limits.
 
+D538 raises the release envelope's file bound from 512 to 8,192, which leaves
+7,699 migrations beyond the 488 measured on 2026-12-05. Each installation needs
+that reader installed by hand before the poll that is to deploy a head with
+migration `0508` or later; see
+[pilot operations](hosted-pilot.md#automated-release-distribution). It is
+checked with synthetic bundles only, not with a published release or on an
+installed host. Three limits remain open. The installed updater refuses a schema
+dump above 32 MiB. The dump is 10.5 MiB at 488 migrations and, at the growth of
+the last hundred, passes that near migration 1,500, so the updater needs a
+changed bound and a hand install before an installation's schema reaches it.
+The packager does not read back the bundle it builds, so a bundle that every
+reader refuses, for example one whose expansion passes 2 GiB, can be published.
+The repository check on the present inventory fails only once a bound is
+exceeded.
+
 The standard execution-policy extension (D158) separates real exchange definitions
 from generated price observations and installation seeding. Qualification covers
 explicit execution eligibility, date-only source preservation, source/role matching,
@@ -4044,7 +4059,7 @@ Each phase updates `README.md`, the
 and [assistant workspace](assistant-workspace.md), adds its contract to
 `docs/settlements.md`, and records only the checks actually run.
 
-### Trade statuses (D538)
+### Trade statuses (D539)
 
 Owner direction, 2026-12-05: a trade can be saved as a draft or as proposed, as
 a record on the trade ledger with the permissions of any other trade; credit
@@ -4055,14 +4070,14 @@ include one.
 
 | Step | Scope | Status |
 | --- | --- | --- |
-| 0 | Existing trade table names mean official trades: ledger schema, record class, official views, refusal of any other record, boundary check | Implemented on branch `claude/trade-statuses-design-analysis-a11562` (D538, migration 0490); pending review, not merged or deployed |
+| 0 | Existing trade table names mean official trades: ledger schema, record class, official views, refusal of any other record, boundary check | Implemented on branch `claude/trade-statuses-design-analysis-a11562` (D539, migration 0490); pending review, not merged or deployed |
 | 1 | Reviewed amendment and cancellation of an already-booked exchange execution stream | Not started |
 | 2 | Cancel event for booked futures and swaps, with its own effective and knowledge time; needs a decision on realised P&L, variation margin already exchanged and settlement already recorded | Not started |
 | 3 | Saving a ticket as a draft or as proposed, discarding one, and booking one as a new official trade that records the draft it came from | Not started; blocked on the two conditions below |
 | 4 | Status column, default filter and grouping in the Blotter | Not started |
 | 5 | Inclusion choice in position, P&L and risk reports; settlement, margin, confirmations and end-of-day stay official-only | Not started |
 
-Conditions on step 3, from D538: every trigger on a ledger table is classed as
+Conditions on step 3, from D539: every trigger on a ledger table is classed as
 applying to every record or to official trades only; every table that
 references a ledger table refuses a reference to a record that is not official;
 and every unique key on a ledger table, with the trade reference number, is

@@ -12620,8 +12620,114 @@ correlation from single-expiry smiles; denying an explicit curve-source option
 while preserving the published pair-mark contract; or bundling Slices 8B/8C into Slice 8A without separate
 review and numerical qualification.
 
+## D538 — The release envelope admits 8,192 files
 
-## D538 — Existing trade table names mean official trades
+Date: 2026-12-05. Status: implemented with unit checks; not exercised by a
+published release or on an installed host.
+
+Context. The strict release reader (`tools/release_bundle.py`, D135) bounds the
+regular files in a release envelope. The envelope holds five fixed members (the
+manifest, image, Compose file, bootstrap SQL and license) and one file for each
+migration, so the bound has followed the migration inventory. It started at 128
+on 2026-10-18 and was raised five times: to 131, 132 and 133 on 2026-10-29, to
+256 the next day and to 512 on 2026-11-13. A release never replaces the
+installed updater, so each raise also needed the reader installed by hand on
+every installation.
+
+Measured at `d21031f9` on 2026-12-05: 488 migrations, numbered `0001` to `0488`
+without a gap, so 493 files. `master` gained 86 migrations since the end of
+2026-11-25 and 100 since the end of 2026-11-21. The release that carries
+migration `0508` is the first above 512 files: twenty migrations away, two to
+three days at that pace and sooner in a burst such as the 25 added over
+2026-11-29 and 2026-11-30.
+
+What the 513th file stops, in order:
+- **The repository's own check, first.** `tests/test_release_deployment.py`
+  packs as many migrations as `db/migrations` holds and reads them back with the
+  reader. It runs in the `repository` verification group, which every pull
+  request and push selects, so the pull request whose merged result holds 508
+  migrations fails it. If two passing pull requests merge into 508, the `master`
+  push fails it instead.
+- **Publication, by consequence.** The publisher job needs the aggregate check
+  job, so a failing check on `master` skips it: no release for that head or a
+  later one. The packager checks none of the envelope's bounds.
+- **Installed readers, only once the repository's bound is raised.** From the
+  first release above 512 files, a reader from before the raise refuses the
+  release and its updater quarantines that head.
+
+Two designs were considered.
+- **Carry the migrations as one inventory member**, with each migration's hash
+  in the manifest, so that the file count stops growing. Rejected. A ceiling
+  remains: the manifest still names every migration within its 1 MiB, about
+  9,160 migrations at present name lengths, and an explicit bound on inventory
+  entries would again be a number in an installed reader. It changes the
+  envelope's names and manifest, which every installed reader refuses at once:
+  the first release after the merge would be quarantined on every installation,
+  where a raised bound keeps earlier readers working up to 512 files. It adds a
+  second archive parser at the trust boundary and changes how the release
+  qualification and an operator obtain the exact migration files. What it saves
+  is small files in a private temporary directory.
+- **Raise the bound far enough that it stops following the inventory.** Chosen.
+
+Decision.
+- `MAXIMUM_FILES` is 8,192: the five fixed members and up to 8,187 migrations.
+- Nothing else in the envelope changes: its names, its manifest, the 2 GiB bound
+  on the whole expansion, the 1 MiB bound on every member but the image and the
+  type, path and hash checks. The reader stays data-only: it writes regular
+  files under fixed names and executes nothing. Its change is that one number
+  and a comment, so against the 512-file reader the file an operator installs
+  differs in nothing else.
+- The manifest names every migration within its 1 MiB. At 488 migrations it is
+  56,468 bytes, 114.4 bytes a migration at an average filename of 31.4
+  characters. At that average it reaches 1 MiB near 9,160 migrations, after the
+  file bound. The file bound is the first reached while filenames average under
+  45 characters.
+
+Operator step.
+- On each installation, install the D538 reader by hand before the poll that is
+  to deploy a head with migration `0508` or later, at the end of the operator
+  window that brings its baseline there. Only `release_bundle.py` is replaced.
+  The steps and the check are in
+  [pilot operations](hosted-pilot.md#automated-release-distribution).
+- Publication of that release is not a deadline for an installation. A head
+  whose migrations differ from an installation's baseline is quarantined under
+  either reader, so a running timer loses it either way.
+- If that poll runs with a 512-file reader, the head is quarantined after the
+  schema upgrade. The earlier image then serves on the upgraded schema until a
+  newer head with the same migrations is published.
+- This change must be on `master` before the 508th migration is. Otherwise the
+  repository check fails as above and publication stops.
+
+Consequences and limits.
+- By the file bound, 7,699 migrations of room beyond the 488 measured: about
+  three years at fifty a week, two and a half at sixty.
+- The installed updater reaches another limit much sooner, and this decision
+  does not change it. `tools/deploy_release.py` reads the installed database's
+  `pg_dump --schema-only` output in every deployment and refuses output above
+  32 MiB, which quarantines the head. On a disposable PostgreSQL 19.0 database
+  with `db/bootstrap.sql` and those 488 migrations applied, that output is
+  11,056,845 bytes, and the last hundred migrations added 2,188,785 of them. At
+  that rate it passes 32 MiB near migration 1,500, about a thousand migrations
+  away, which `master` adds in four to five months at the paces above. Raising
+  that limit changes `deploy_release.py`, which is installed by hand as the
+  reader is.
+- The file bound is still a number in an installed reader, so the next raise
+  needs the same hand install. The repository check fails only once a bound is
+  exceeded and gives no earlier warning.
+- The repository check packs every migration under its own name and bytes, so a
+  migration above 1 MiB or under a name the reader refuses fails before a
+  release carries it. The packager still does not read back the bundle it
+  builds. The published bundle's image, its manifest as written, its expansion
+  as a whole and its size against the updater's 768 MiB download bound are
+  first read on an installation.
+- Verified with synthetic bundles in the unit checks, including the deployer's
+  quarantine of a release past the bound. Not run: the Docker release
+  qualification (`tools/check_release_docker.py`), a published release or an
+  installed host.
+
+
+
+## D539 — Existing trade table names mean official trades
 
 Date: 2026-12-05. Status: implemented on branch
 `claude/trade-statuses-design-analysis-a11562` (pending review; not merged or
