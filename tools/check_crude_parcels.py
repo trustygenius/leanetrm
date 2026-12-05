@@ -32,15 +32,15 @@ def fixture(root: Path) -> tuple[str, str, str, Manifest]:
 
 
 def before(query: QueryFn, migration: Path) -> None:
-    """Verify migration 0479 rejects drifted prompt-page and native writer contracts."""
-    if migration.name != "0479_crude_parcels_and_measurement.sql":
+    """Verify migration 0484 rejects drifted prompt-page and native writer contracts."""
+    if migration.name != "0484_crude_parcels_and_measurement.sql":
         return
     from check_fact_anchor_upgrade import run_checks as guard_checks
 
     guard_checks(
         query,
         migration,
-        number="0479",
+        number="0484",
         guard="crude_parcel_upgrade",
         signatures=(
             "assistant.is_prompt_page(text)",

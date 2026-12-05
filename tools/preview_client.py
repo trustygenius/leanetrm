@@ -1,6 +1,7 @@
 """Cookie/CSRF client for explicitly selected loopback synthetic previews."""
 import collections
 import base64
+from datetime import datetime, timedelta, timezone
 import hashlib
 import http.cookiejar
 import json
@@ -17,6 +18,41 @@ def initial_frame(workspace, effective_on):
     if len(frames) != 1:
         raise AssertionError(f'The fixture requires one exact original input frame for {effective_on}; found {len(frames)}')
     return frames[0]
+
+
+def _utc_instant(at):
+    value = datetime.fromisoformat(at)
+    if value.tzinfo is None or value.utcoffset() != timedelta(0):
+        raise ValueError(f'An explicit UTC instant is required; got {at!r}')
+    return value.astimezone(timezone.utc)
+
+
+def example_frame(client, target_at, workspace=None):
+    """Select the one exact built-in frame at `target_at`, or the explicitly chosen close session's in-force close on that UTC day."""
+    target = _utc_instant(target_at)
+    workspace = workspace if workspace is not None else client.call('workspace')
+    initial_ids = set(workspace['initialFrameIds'])
+    exact = [frame for frame in workspace['frames']
+             if frame['id'] in initial_ids
+             and (frame.get('close') or {}).get('replacedBy') is None
+             and _utc_instant(frame['at']) == target]
+    if len(exact) == 1:
+        return exact[0]
+    if len(exact) > 1:
+        raise ValueError(f'Expected one exact built-in frame at {target_at}; found {len(exact)}')
+    chosen = client.call('close-sessions/choice').get('session')
+    if not chosen:
+        raise ValueError(f'No exact built-in frame at {target_at} and no explicit close session choice is set.')
+    day = target.date().isoformat()
+    session_frames = [
+        frame for frame in workspace['frames']
+        if (frame.get('close') or {}).get('session') == chosen
+        and frame['close'].get('replacedBy') is None
+        and frame['close'].get('businessDate') == day
+    ]
+    if len(session_frames) != 1:
+        raise ValueError(f'Expected one in-force {chosen} close on {day}; found {len(session_frames)}')
+    return session_frames[0]
 
 
 class PreviewClient:

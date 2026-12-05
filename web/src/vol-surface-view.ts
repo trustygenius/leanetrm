@@ -241,7 +241,7 @@ export function hereHeading(here:Here|undefined,sessionName:(code:string)=>strin
 function termLine(host:HTMLElement,term:TermPoint[],label:(expiryAt:string)=>string,expiryOf:(code:string)=>string|undefined,choose:(expiryAt:string)=>void):View{
  const colors=volTheme(host),axis={axisLine:{lineStyle:{color:colors.border}},axisTick:{show:false},splitLine:{lineStyle:{color:colors.border,type:'dashed'}}};
  const tip=(p:{dataIndex:number})=>{const point=term[p.dataIndex];if(!point||point.level===null)return '';
-  return `<b>${escape(label(point.expiryAt))}</b><br>Level ${points(point.level)} vol pts · slope ${points(point.slope!,true)}`;};
+  return `<b>${escape(label(point.expiryAt))}</b><br>Level (a) ${points(point.level)} vol pts · Slope (b) ${points(point.slope!,true)}${point.curvature===null?'':` · Curvature (c) ${points(point.curvature,true)}`}`;};
  const {chart,dispose}=mount(host,chart=>chart.setOption({
   textStyle:{fontFamily:colors.font},animation:false,
   tooltip:{trigger:'item',className:'vol-tooltip',confine:true,backgroundColor:colors.surface,borderColor:colors.border,textStyle:{color:colors.text,fontSize:12},formatter:tip},
@@ -778,7 +778,7 @@ export function setupVolSurfaces(o:{api:Api;context:()=>FuturesReadRequest;histo
    card.append(el('span','vol-expiry-name',labelAt(point.expiryAt)));
    if(point.level===null)card.append(el('span','vol-expiry-gap',`Not fitted: ${expiryReason(point.status)}`));
    else card.append(el('span','vol-expiry-level',`${points(point.level)} vol pts`),
-    el('span','vol-expiry-facts',`Slope ${points(point.slope!,true)} · ${point.points} fit points${point.rmsResidual===null?'':` · RMS ${points(point.rmsResidual)}`}`));
+    el('span','vol-expiry-facts',`Slope ${points(point.slope!,true)}${point.curvature===null?'':` · Curvature ${points(point.curvature,true)}`} · ${point.points} fit points${point.rmsResidual===null?'':` · RMS ${points(point.rmsResidual)}`}`));
    card.onclick=()=>chooseExpiry(point.expiryAt);
    return card;
   }));

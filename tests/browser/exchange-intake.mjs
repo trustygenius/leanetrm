@@ -83,10 +83,66 @@ export async function run({command,evaluate,wait,click,set,persona,check,shot,id
  await check('Persisted exchange intake state survives full browser reload',
   "Number(document.querySelector('[data-exchange-tile=\"promoted\"] strong').textContent)>=2&&Number(document.querySelector('[data-exchange-tile=\"statements\"] strong').textContent)>=1&&document.querySelector('#error').hidden");
 
- // Viewer identity sees persisted tables read-only with synthetic bar & write forms hidden
+ // D529: Editor imports synthetic CME STP Rev 1 + Rev 2; sees Executions (STP) staging view only and never Account mappings
+ const beforeExecs1=await evaluate("Number(document.querySelector('[data-exchange-tile=\"executions\"] strong')?.textContent||0)");
+ await click('[data-exchange="import-stp-cme-1"]');
+ await wait(`Number(document.querySelector('[data-exchange-tile="executions"] strong')?.textContent||0)>${beforeExecs1}&&document.querySelector('[data-exchange="message"]')?.textContent.includes('CME STP Rev 1 imported')&&`+idle,20000);
+ const beforeExecs2=await evaluate("Number(document.querySelector('[data-exchange-tile=\"executions\"] strong')?.textContent||0)");
+ await click('[data-exchange="import-stp-cme-2"]');
+ await wait(`Number(document.querySelector('[data-exchange-tile="executions"] strong')?.textContent||0)>${beforeExecs2}&&document.querySelector('[data-exchange="message"]')?.textContent.includes('CME STP Rev 2 imported')&&`+idle,20000);
+ await click('[data-exchange-tab="executions"]');
+ await wait("document.querySelector('[data-exchange-table=\"executions\"]')?.textContent.includes('CME-SYNTH-20201218-1001')&&"+idle,15000);
+ await check('Editor sees staged CME STP executions without account mappings or trade-booking controls',
+  "document.querySelector('[data-exchange-tab=\"account-mappings\"]').hidden&&!document.querySelector('[data-exchange=\"book-execution-form\"]')&&document.querySelector('[data-exchange=\"execution-detail\"]').textContent.includes('trade-read and trade-booking authority')&&document.querySelector('#error').hidden");
+
+ // Switch to trader: map CME external account to Book A, then book Rev 2 Future (+10 @ 3.275) into native trading ledger
+ await persona('trader');
+ await click('#nav-exchange-intake');
+ await wait("document.querySelector('[data-exchange-tab=\"executions\"]')?.hidden===false&&"+idle,20000);
+ const beforeBooked=await evaluate("Number(document.querySelector('[data-exchange-tile=\"booked-executions\"] strong')?.textContent||0)");
+ await click('[data-exchange-tab="executions"]');
+ await wait("document.querySelector('[data-exchange-table=\"executions\"]')?.textContent.includes('CME-SYNTH-20201218-1001')&&"+idle,15000);
+ await evaluate(`(()=>{const rows=[...document.querySelectorAll('[data-exchange-table="executions"] .tabulator-row[data-row-key]')];const target=rows.find(r=>r.textContent.includes('CME-SYNTH-20201218-1001')&&r.textContent.includes('3.275'));if(!target)throw Error('Missing CME-SYNTH-20201218-1001 Rev 2 row');target.click();})()`);
+ await wait("(!!document.querySelector('[data-exchange=\"prefill-account-mapping\"]')||!!document.querySelector('[data-exchange=\"book-execution-form\"]'))&&"+idle,15000);
+ const needsAccountMap=await evaluate("!!document.querySelector('[data-exchange=\"prefill-account-mapping\"]')");
+ if(needsAccountMap){
+  await click('[data-exchange="prefill-account-mapping"]');
+  await wait("!!document.querySelector('[data-exchange=\"account-mapping-form\"]')&&"+idle,15000);
+  await evaluate(`(()=>{
+   const pick=(sel,pred)=>{const s=document.querySelector(sel);const opt=[...s.options].find(pred);if(!opt)throw Error('Missing option for '+sel);s.value=opt.value;s.dispatchEvent(new Event('change',{bubbles:true}));};
+   pick('[data-exchange="acct-map-book"]',o=>o.textContent.includes('Book A'));
+   pick('[data-exchange="acct-map-entity"]',o=>o.value!=='');
+   pick('[data-exchange="acct-map-counterparty"]',o=>o.value!=='');
+   pick('[data-exchange="acct-map-clearing-broker"]',o=>o.value!=='');
+  })()`);
+  await click('[data-exchange="account-mapping-save"]');
+  await wait("document.querySelector('[data-exchange-table=\"account-mappings\"]')?.textContent.includes('ACCT-01')&&"+idle,20000);
+  await click('[data-exchange-tab="executions"]');
+  await wait("document.querySelector('[data-exchange-table=\"executions\"]')?.textContent.includes('CME-SYNTH-20201218-1001')&&"+idle,15000);
+  await evaluate(`(()=>{const rows=[...document.querySelectorAll('[data-exchange-table="executions"] .tabulator-row[data-row-key]')];const target=rows.find(r=>r.textContent.includes('CME-SYNTH-20201218-1001')&&r.textContent.includes('3.275'));if(!target)throw Error('Missing CME-SYNTH-20201218-1001 Rev 2 row');target.click();})()`);
+  await wait("!!document.querySelector('[data-exchange=\"book-execution-form\"]')&&"+idle,15000);
+ }
+ const gasFutureOpt=await evaluate("Array.from(document.querySelector('[data-exchange=\"book-contract\"]').options).find(o=>o.textContent.includes('test_gas_202101'))?.value||''");
+ if(!gasFutureOpt)throw Error('Expected eligible native test_gas_202101 futures contract in book-contract selector');
+ await set('[data-exchange="book-contract"]',gasFutureOpt);
+ await click('[data-exchange="book-execution-submit"]');
+ await wait("!!document.querySelector('[data-exchange=\"booking-receipt\"]')&&"+idle,20000);
+ await check('Trader books CME STP Rev 2 Future into native Book A trade and sees persistent receipt',
+  "document.querySelector('[data-exchange=\"booking-receipt\"]').textContent.includes('Book A')&&document.querySelector('[data-exchange=\"booking-receipt\"]').textContent.includes('10 lots @ 3.275')&&document.querySelector('#error').hidden");
+ await shot('exchange-intake-stp-booking');
+
+ // Reload page as trader and verify booked STP trade receipt survives reload
+ await command('Page.reload',{ignoreCache:true});
+ await wait("document.querySelector('#nav-exchange-intake')&&"+idle,30000);
+ await click('#nav-exchange-intake');
+ await wait(`Number(document.querySelector('[data-exchange-tile="booked-executions"] strong')?.textContent||0)>${beforeBooked}&&`+idle,20000);
+ await check('Booked STP trade count survives full reload for trader',
+  `Number(document.querySelector('[data-exchange-tile="booked-executions"] strong').textContent)>${beforeBooked}&&document.querySelector('#error').hidden`);
+
+ // Viewer identity sees persisted settlement/clearing tables read-only with synthetic bar, write forms AND STP tabs hidden
  await persona('viewer');
  await click('#nav-exchange-intake');
  await wait("document.querySelector('[data-exchange-table=\"settlements\"]')?.textContent.includes('SYN_NG_202101')&&"+idle,20000);
- await check('Viewer inspects persisted exchange intake read-only without synthetic import or promotion controls',
-  "document.querySelector('[data-exchange=\"synthetic-bar\"]').hidden&&!document.querySelector('[data-exchange=\"promote-form\"]')&&document.querySelector('#error').hidden");
+ await check('Viewer inspects persisted exchange intake read-only without synthetic import, promotion, or STP trade-capture tabs',
+  "document.querySelector('[data-exchange=\"synthetic-bar\"]').hidden&&!document.querySelector('[data-exchange=\"promote-form\"]')&&document.querySelector('[data-exchange-tab=\"executions\"]').hidden&&document.querySelector('[data-exchange-tab=\"account-mappings\"]').hidden&&document.querySelector('#error').hidden");
 }

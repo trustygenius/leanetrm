@@ -9,16 +9,16 @@ const surface={modelId:'m',strikeAxis:[],series:[],sensitivities:null,expiries:[
  expiry('2027-02-23T19:30:00+00:00','vol_fit_insufficient_strikes',null),
  expiry('2027-03-26T19:30:00+00:00','fitted',{a:'0.398',b:'0.02',c:'0.5'},{points:9,rmsResidual:'0.0004'})]};
 
-test('the term structure has one point per expiry in the surface\'s order, with the fitted level and slope as stored',()=>{
+test('the term structure has one point per expiry in the surface\'s order, with the fitted level, slope and curvature as stored',()=>{
  assert.deepEqual(termPoints(surface),[
-  {expiryAt:'2027-01-26T19:30:00+00:00',status:'fitted',level:'0.451234567890123456789012345678',slope:'-0.1025',points:7,rmsResidual:'0.0012'},
-  {expiryAt:'2027-02-23T19:30:00+00:00',status:'vol_fit_insufficient_strikes',level:null,slope:null,points:0,rmsResidual:null},
-  {expiryAt:'2027-03-26T19:30:00+00:00',status:'fitted',level:'0.398',slope:'0.02',points:9,rmsResidual:'0.0004'}]);
+  {expiryAt:'2027-01-26T19:30:00+00:00',status:'fitted',level:'0.451234567890123456789012345678',slope:'-0.1025',curvature:'0.8',points:7,rmsResidual:'0.0012'},
+  {expiryAt:'2027-02-23T19:30:00+00:00',status:'vol_fit_insufficient_strikes',level:null,slope:null,curvature:null,points:0,rmsResidual:null},
+  {expiryAt:'2027-03-26T19:30:00+00:00',status:'fitted',level:'0.398',slope:'0.02',curvature:'0.5',points:9,rmsResidual:'0.0004'}]);
 });
 
-test('an expiry that is not fitted has no level: nothing is interpolated across it',()=>{
+test('an expiry that is not fitted has no level, slope or curvature: nothing is interpolated across it',()=>{
  const gap=termPoints(surface)[1];
- assert.equal(gap.level,null);assert.equal(gap.slope,null);
+ assert.equal(gap.level,null);assert.equal(gap.slope,null);assert.equal(gap.curvature,null);
 });
 
 test('a fitted expiry without its parameters is refused, not drawn at some other level',()=>{

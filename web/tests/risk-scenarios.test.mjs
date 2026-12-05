@@ -74,3 +74,43 @@ test('volatility surface shock and stress transport requires explicit target, ba
  assert.equal(knownRiskRejection('vol_surface_shock_policy'),true);
  assert.equal(knownRiskRejection('scenario_volatility'),true);
 });
+
+test('per-slice and model-parameter volatility shocks enforce fitted slices, collinearity and Increment 5 refusals',async()=>{
+ const {volSurfaceBump,volSurfaceShift,volSurfaceShockConflict,knownRiskRejection}=await import('../dist/risk-scenarios.js');
+ const baseRef={definitionRevisionId:'d1',product:{referenceCatalogId:'c1',referenceRevisionId:'r1',code:'on'}};
+ const fittedSlice={id:'s_fit',expiryAt:'2026-11-24T19:30:00Z',underlyingCode:'ng_z26',label:'ng_z26 · 2026-11-24',status:'fitted',fitted:true,activeSeriesCount:3,
+  parameters:{a:'0.4',b:'-0.2',c:'0.3'},target:{...baseRef,slice:{expiryAt:'2026-11-24T19:30:00Z',underlyingCode:'ng_z26'}}};
+ const gapSlice={id:'s_gap',expiryAt:'2026-12-24T19:30:00Z',underlyingCode:'ng_f27',label:'ng_f27 · 2026-12-24',status:'vol_fit_insufficient_strikes',fitted:false,activeSeriesCount:1,
+  parameters:null,target:{...baseRef,slice:{expiryAt:'2026-12-24T19:30:00Z',underlyingCode:'ng_f27'}}};
+ const modelParameters=[
+  {name:'a',label:'Level (a)',measure:'vegaLevel',measureLabel:'Level vega (a)',factorUnit:'annualized_decimal_volatility',unitLabelSuffix:'vol pt',perUnit:'0.01',maxBumpSize:'1',collinearWithBasis:'absolute'},
+  {name:'b',label:'Slope (b)',measure:'vegaSlope',measureLabel:'Slope vega (b)',factorUnit:'annualized_decimal_volatility_per_log_moneyness',unitLabelSuffix:'0.01 slope',perUnit:'0.01',maxBumpSize:'10',collinearWithBasis:null},
+  {name:'c',label:'Curvature (c)',measure:'vegaCurvature',measureLabel:'Curvature vega (c)',factorUnit:'annualized_decimal_volatility_per_log_moneyness_sq',unitLabelSuffix:'0.01 curvature',perUnit:'0.01',maxBumpSize:'10',collinearWithBasis:null},
+ ];
+ const target={id:'vol:def:on',label:'Synthetic Gas Option (on)',target:baseRef,surfaceRevisionId:'s1',bindingId:'b1',bindingRevision:1,productCode:'on',productName:'Synthetic Gas Option',
+  definitionId:'def1',definitionVersion:1,definitionCode:'on_def',definitionName:'ON Def',model:'smile_quadratic_log_moneyness_v1',solverPolicy:'american_futures_option_crr_v1',
+  activeSeriesCount:4,allActiveSlicesFitted:false,slices:[fittedSlice,gapSlice],modelParameters,shockDefault:{id:'sd1',revision:1,basis:'absolute',amount:'0.01'}};
+ const bumpConvs={absolute:'absolute_annualized_volatility_symmetric_v1',relative:'relative_annualized_volatility_symmetric_v1',modelParameter:'model_parameter_volatility_symmetric_v1'};
+ const stressConvs={absolute:'absolute_annualized_volatility_parent_additive_v1',relative:'relative_annualized_volatility_parent_multiplicative_v1',modelParameter:'model_parameter_volatility_parent_additive_v1'};
+
+ const slicePar=volSurfaceBump(target,'absolute','0.01',bumpConvs,'s_gap');
+ assert.deepEqual(slicePar,{target:gapSlice.target,basis:'absolute',size:'0.01',convention:bumpConvs.absolute});
+ const sliceB=volSurfaceBump(target,'param:b','0.05',bumpConvs,'s_fit');
+ assert.deepEqual(sliceB,{target:fittedSlice.target,basis:'model_parameter',size:'0.05',convention:bumpConvs.modelParameter,parameter:'b'});
+ const stressC=volSurfaceShift(target,'param:c','-0.1',stressConvs,'s_fit');
+ assert.deepEqual(stressC,{target:fittedSlice.target,size:'-0.1',convention:stressConvs.modelParameter,parameter:'c'});
+
+ // Unfitted slice or surface with an unfitted active slice refuses model-parameter bumps & stress.
+ assert.throws(()=>volSurfaceBump(target,'param:b','0.05',bumpConvs,'s_gap'),/fitted expiry slice/i);
+ assert.throws(()=>volSurfaceShift(target,'param:b','0.05',stressConvs,'s_gap'),/fitted expiry slice/i);
+ assert.throws(()=>volSurfaceBump(target,'param:b','0.05',bumpConvs),/every active expiry slice to be fitted/i);
+
+ // Collinearity: [absolute, quadratic a] on same scope refused; generic relative collinearity refused; [absolute, b] and distinct scopes allowed.
+ const existing=[{surfaceId:'vol:def:on',sliceId:'s_fit',basis:'absolute',collinearWithBasis:null}];
+ assert.match(volSurfaceShockConflict(existing,{surfaceId:'vol:def:on',sliceId:'s_fit',basis:'model_parameter',parameter:'a',collinearWithBasis:'absolute'})??'',/collinear/i);
+ assert.match(volSurfaceShockConflict([{surfaceId:'vol:def:on',sliceId:'s_fit',basis:'relative',collinearWithBasis:null}],{surfaceId:'vol:def:on',sliceId:'s_fit',basis:'model_parameter',parameter:'scale',collinearWithBasis:'relative'})??'',/collinear/i);
+ assert.equal(volSurfaceShockConflict(existing,{surfaceId:'vol:def:on',sliceId:'s_fit',basis:'model_parameter',parameter:'b',collinearWithBasis:null}),null);
+ assert.equal(volSurfaceShockConflict(existing,{surfaceId:'vol:def:on',sliceId:'',basis:'model_parameter',parameter:'a',collinearWithBasis:'absolute'}),null);
+ for(const code of ['vol_surface_shock_collinear','vol_model_param','vol_model_param_unfitted'])
+  assert.equal(knownRiskRejection(code),true,code);
+});

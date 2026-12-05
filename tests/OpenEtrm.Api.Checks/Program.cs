@@ -4,6 +4,7 @@ using System.Globalization;
 using OpenEtrm.Api;
 using OpenEtrm.MarketData;
 using var nativeInputs=NativeReadInputs.Open(args);
+if(args is ["--programmatic-api"]){ProgrammaticApiChecks.Run();return;}
 if(args is ["--lng-certified-commands"]){LngCashCommandChecks.Run();return;}
 if(args is ["--exchange-connectors"]){await ExchangeConnectorAdapterChecks.Run();return;}
 if(args is ["--margin-proxies"]){await MarginProxyAdapterChecks.Run();return;}
@@ -71,6 +72,7 @@ if(args is ["--vol-surface-bindings"]){VolSurfaceBindingApiChecks.Run();return;}
 if(args is ["--vol-surface-shocks"]){VolSurfaceShockApiChecks.Run();return;}
 if(args is ["--vol-surface-close-sweeps"]){VolSurfaceCloseSweepApiChecks.Run();return;}
 if(args is ["--vol-surface-sticky-moneyness"]){VolSurfaceStickyMoneynessApiChecks.Run();return;}
+if(args is ["--vol-surface-model-slice-vegas"]){VolSurfaceModelSliceApiChecks.Run();return;}
 if(args is ["--option-position-analytics"]){OptionPositionAnalyticsChecks.Run();return;}
 if(args is ["--option-strategy-request"]){OptionStrategyRequestChecks.Run();return;}
 if(args is ["--cash-option-value",var cashOptionPath]){await CashOptionValueChecks.Run(cashOptionPath);return;}
@@ -193,6 +195,7 @@ if(args is ["--date-lists"]){SchedulePublicationChecks.Run();return;}
 if(args is ["--schedule-preview"]){SchedulePreviewChecks.Run();return;}
 if(args is ["--ticket-description"]){TicketDescriptionChecks.Run();return;}
 if(args is ["--gas-swing-native-book",var prefixRoot,var prefixInput]){await GasSwingBookingFixture.Book(prefixRoot,prefixInput);return;}
+if(args is ["--gas-manifest-native-book",var manifestRoot,var manifestInput,var manifestAt]){await GasSwingBookingFixture.BookManifest(manifestRoot,manifestInput,manifestAt);return;}
 if(args is ["--gas-ticket"]){GasTicketChecks.Run();return;}
 if(args is ["--gas-payment-split"]){GasPaymentSplitChecks.Run();return;}
 if(args is ["--gas-park-loan-ticket"]){GasParkLoanTicketChecks.Run();GasParkLoanPortfolioChecks.Run();GasParkLoanPositionChecks.Run();GasParkLoanActionChecks.Run();return;}

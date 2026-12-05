@@ -1,4 +1,4 @@
--- D528: Physical crude and liquids parcels, scheduling stages, splits,
+-- D532: Physical crude and liquids parcels, scheduling stages, splits,
 -- multi-role custody measurements (direct NSV and API MPMS 11.1-2004 Ad2),
 -- explicit governing basis selections, and many-to-many trade allocations.
 BEGIN;

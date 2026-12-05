@@ -52,6 +52,7 @@ public static partial class MarketCloses
         RequireCommand(request);
         if(request.SnapshotId!=frame.Id)
             throw new MarketDataException("pilot_close_input","Select an exact existing frame and name this retained close.");
+        frame=await Hydrate(connection,database.Manifest.CatalogId,frame,ct);
         var data=await MarketInputSelection.Root(database,connection,frame,ct,referenceScope:ReferenceReadScope.TradeValuation);
         var primary=new CatalogueSource(data.DefinitionRevision.RevisionId,data.ReferenceRevision.CatalogId,data.ReferenceRevision.RevisionId);
         var inputs=new Dictionary<Guid,(PreviewData Data,InputFrame Frame)>
@@ -122,34 +123,108 @@ public static partial class MarketCloses
         return JsonSerializer.Deserialize<JsonElement>((string)(await command.ExecuteScalarAsync(ct))!);
     }
     public static Task<MarketCloseFrames> Frames(NpgsqlConnection connection,Guid catalog,Guid? contextId,CancellationToken ct,int limit=128)=>
-        Frames(connection,catalog,contextId,ct,limit,null);
+        Frames(connection,catalog,contextId,ct,limit,null,loadParts:true);
     internal static async Task<MarketCloseFrames> Frames(NpgsqlConnection connection,Guid catalog,Guid? contextId,CancellationToken ct,int limit,
-        RecordedInputCache? recordedInputs)
+        RecordedInputCache? recordedInputs,bool loadParts=true)
     {
         if(limit is <0 or >128)throw new MarketDataException("preview_limit","The retained frame catalog is limited to 128 choices.");
-        var rows=await PreviewDatabase.Rows(connection,"SELECT row_to_json(t)::text FROM(SELECT id,name,at,session_code,session_version,business_date,"+
-            "security.close_in_force(catalog_id,session_code,business_date) in_force "+
-            "FROM market_data.market_closes WHERE catalog_id=$1 AND security.close_session_is_listed(catalog_id,session_code) ORDER BY at DESC,id DESC LIMIT $2)t",[catalog,limit+1],ct);
+        var rows=await PreviewDatabase.Rows(connection,"SELECT row_to_json(t)::text FROM security.read_market_close_headers($1,$2::uuid,$3) t",
+            [catalog,(object?)contextId??DBNull.Value,limit],ct);
         var headers=rows.Take(limit).OrderBy(row=>row.Instant("at")).ThenBy(row=>row.Id("id")).ToArray();
         if(headers.Length==0)return new([],limit,rows.Length>limit);
-        // Fresh runtime RLS headers own visibility, ordering and capacity. Reuse
-        // only the immutable native payload for an exact close/context already
+        // Fresh native headers own visibility, ordering and capacity. Reuse only
+        // the immutable native payload for an exact close/context already
         // discovered by this session. Calendar execution reattests it again.
         var parts=recordedInputs is not null&&recordedInputs.Catalog==catalog&&recordedInputs.Context==contextId
             ?recordedInputs.Parts.ToDictionary():new Dictionary<Guid,CloseParts>();
-        var missing=headers.Select(row=>row.Id("id")).Where(id=>!parts.ContainsKey(id)).ToArray();
-        if(missing.Length!=0)
-            foreach(var(id,part)in await Parts(connection,catalog,missing,contextId,ct))parts.Add(id,part);
-        var frames=headers.Select(header=>CreateFrame(header.Id("id"),header.Text("name"),header.Instant("at"),parts[header.Id("id")],contextId,
-            Close(header.Id("id"),header.Text("session_code"),int.Parse(header.Text("session_version"),CultureInfo.InvariantCulture),DateOnly.Parse(header.Text("business_date"),CultureInfo.InvariantCulture),header.Id("in_force")))).ToImmutableArray();
+        if(loadParts)
+        {
+            var missing=headers.Select(row=>row.Id("id")).Where(id=>!parts.ContainsKey(id)).ToArray();
+            if(missing.Length!=0)
+                foreach(var(id,part)in await Parts(connection,catalog,missing,contextId,ct))parts.Add(id,part);
+        }
+        var frames=headers.Select(header=>
+        {
+            var id=header.Id("id");
+            var close=Close(id,header.Text("session_code"),int.Parse(header.Text("session_version"),CultureInfo.InvariantCulture),
+                DateOnly.Parse(header.Text("business_date"),CultureInfo.InvariantCulture),header.Id("in_force"));
+            return parts.TryGetValue(id,out var cached)
+                ?CreateFrame(id,header.Text("name"),header.Instant("at"),cached,contextId,close)
+                :CreateHeaderFrame(id,header.Text("name"),header.Instant("at"),contextId,close);
+        }).ToImmutableArray();
+        var retained=headers.Select(header=>header.Id("id")).Where(parts.ContainsKey).ToImmutableDictionary(id=>id,id=>parts[id]);
         return new(frames,limit,rows.Length>limit)
-        {RecordedInputs=new(catalog,contextId,headers.ToImmutableDictionary(header=>header.Id("id"),header=>parts[header.Id("id")]))};
+        {RecordedInputs=retained.IsEmpty?null:new(catalog,contextId,retained)};
     }
     public static async Task<InputFrame> Frame(NpgsqlConnection connection,Guid catalog,Guid close,Guid? contextId,CancellationToken ct)
     {
         var header=await Read(connection,catalog,close,ct);
         var parts=(await Parts(connection,catalog,[close],contextId,ct))[close];
         return CreateFrame(close,header.Name,header.At,parts,contextId,new(header.Session,header.SessionVersion,header.BusinessDate,header.ReplacedBy));
+    }
+    internal static async Task<InputFrame> Hydrate(NpgsqlConnection connection,Guid catalog,InputFrame frame,CancellationToken ct)
+    {
+        if(!frame.RequiresPartsHydration)return frame;
+        return (await HydrateWithParts(connection,catalog,frame,ct)).Frame;
+    }
+    internal static async Task<(InputFrame Frame,CloseParts Parts)> HydrateWithParts(NpgsqlConnection connection,Guid catalog,InputFrame frame,CancellationToken ct)
+    {
+        if(!frame.RequiresPartsHydration)
+            return (frame,new(frame.Source??throw new InvalidOperationException("A hydrated close frame requires its primary source."),
+                frame.SourceInputs??throw new InvalidOperationException("A hydrated close frame requires its source matrix.")));
+        if(frame.OriginCloseId is not {} close)
+            throw new InvalidOperationException("Only a recorded close header can be hydrated from native close parts.");
+        var recorded=await Frame(connection,catalog,close,frame.ContextId,ct);
+        if(recorded.Time!=frame.Time||recorded.Close?.Session!=frame.Close?.Session||
+            recorded.Close?.SessionVersion!=frame.Close?.SessionVersion||recorded.Close?.BusinessDate!=frame.Close?.BusinessDate)
+            throw new MarketDataException("market_inputs","The selected close header differs from its recorded exact metadata.");
+        var hydrated=recorded with{Id=frame.Id,RequiresPartsHydration=false};
+        return (hydrated,new(recorded.Source!,recorded.SourceInputs!));
+    }
+    internal static async Task<PinnedContext> Hydrate(NpgsqlConnection connection,Guid catalog,PinnedContext pin,CancellationToken ct)
+    {
+        if(pin.Frame is not {RequiresPartsHydration:true} frame)return pin;
+        var hydrated=await Hydrate(connection,catalog,pin.CalculationFrame!,ct);
+        return pin.WithFrame(hydrated with{ContextId=frame.ContextId});
+    }
+    internal static async Task<ImmutableArray<InputFrame>> HydrateAll(NpgsqlConnection connection,Guid catalog,ImmutableArray<InputFrame> frames,Guid? contextId,CancellationToken ct)
+    {
+        var missing=frames.Where(f=>f.RequiresPartsHydration).Select(f=>f.OriginCloseId??throw new InvalidOperationException("Only recorded close headers can be hydrated.")).Distinct().ToArray();
+        if(missing.Length==0)return frames;
+        var loaded=await Parts(connection,catalog,missing,contextId,ct);
+        return [..frames.Select(frame=>
+        {
+            if(!frame.RequiresPartsHydration)return frame;
+            var origin=frame.OriginCloseId!.Value;
+            return CreateFrame(origin,frame.Name,frame.At,loaded[origin],frame.ContextId,frame.Close!) with{Id=frame.Id};
+        })];
+    }
+    internal static async Task<ImmutableArray<InputFrame>> HydrateVisible(NpgsqlConnection connection,Guid catalog,ImmutableArray<InputFrame> frames,Guid? contextId,CancellationToken ct)
+    {
+        var missing=frames.Where(f=>f.RequiresPartsHydration).Select(f=>f.OriginCloseId??throw new InvalidOperationException("Only recorded close headers can be hydrated.")).Distinct().ToArray();
+        if(missing.Length==0)return frames;
+        var parts=new Dictionary<Guid,CloseParts?>();
+        await using var command=ScheduleStore.Command(connection,"SELECT close_id,parts::text,denied FROM security.read_market_close_parts_results($1,$2,$3::uuid)",
+            catalog,missing,(object?)contextId??DBNull.Value);
+        await using(var reader=await command.ExecuteReaderAsync(ct))
+            while(await reader.ReadAsync(ct))
+            {
+                CloseParts? selected=null;
+                if(!reader.GetBoolean(2))
+                {
+                    using var json=JsonDocument.Parse(reader.GetString(1));selected=ParsePart(json.RootElement);
+                }
+                parts.Add(reader.GetGuid(0),selected);
+            }
+        var hydrated=ImmutableArray.CreateBuilder<InputFrame>(frames.Length);
+        foreach(var frame in frames)
+        {
+            if(!frame.RequiresPartsHydration){hydrated.Add(frame);continue;}
+            var origin=frame.OriginCloseId!.Value;
+            if(!parts.TryGetValue(origin,out var loaded)||loaded is null)continue;
+            hydrated.Add(CreateFrame(origin,frame.Name,frame.At,loaded,frame.ContextId,frame.Close!) with{Id=frame.Id});
+        }
+        return hydrated.ToImmutable();
     }
     internal sealed record CloseParts(CatalogueSource Primary,ImmutableDictionary<Guid,MarketSourceInputs> Sources);
     // This carrier is minted from native parts, never reconstructed from a
@@ -209,6 +284,9 @@ public static partial class MarketCloses
         return new CloseParts(primary.Source,sources);
     }
     private static FrameClose Close(Guid id,string session,int version,DateOnly day,Guid inForce)=>new(session,version,day,inForce==id?null:inForce);
+    private static InputFrame CreateHeaderFrame(Guid close,string name,DateTimeOffset at,Guid? contextId,FrameClose session)=>
+        new(close,name,at,session.BusinessDate,[],ImmutableDictionary<string,ImmutableArray<Guid>>.Empty,contextId,[])
+        {OriginCloseId=close,Close=session,RequiresPartsHydration=true};
     private static InputFrame CreateFrame(Guid close,string name,DateTimeOffset at,CloseParts parts,Guid? contextId,FrameClose session)
     {
         var primary=parts.Sources[parts.Primary.DefinitionRevisionId];

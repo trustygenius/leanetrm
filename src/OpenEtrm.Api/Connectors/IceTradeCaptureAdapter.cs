@@ -274,10 +274,20 @@ public sealed class SyntheticIceTradeCaptureProxyHandler : HttpMessageHandler
         if (request.Headers.Authorization is null)
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Unauthorized));
 
-        var f1 = BuildFix44TradeCaptureFrame("ICE-SYNTH-2001", "TR-2001", "0", "20401115", "20401115-15:05:00.000",
-            "SYN_H", "IFED", "FUT", "204012", null, null, "1", "8", "3.180", "USD", "ACCT-ICE-01", "FCM-02", "O");
-        var f2 = BuildFix44TradeCaptureFrame("ICE-SYNTH-2002", "TR-2002", "0", "20401115", "20401115-15:10:00.000",
-            "SYN_HO", "IFED", "OPT", "204012", "0", "3.00", "2", "4", "0.145", "USD", "ACCT-ICE-01", "FCM-02", "O");
+        var defaultDate = new DateOnly(2040, 11, 15);
+        var q = SyntheticProxyQueryHelper.ParseQuery(request.RequestUri);
+        var tradeDate = SyntheticProxyQueryHelper.ResolveFromDate(q, defaultDate);
+        if (!SyntheticProxyQueryHelper.TryNextMonth(tradeDate, out var maturity))
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.BadRequest));
+
+        var dateCompact = tradeDate.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
+        var mmy = maturity.ToString("yyyyMM", CultureInfo.InvariantCulture);
+        var idPrefix = tradeDate == defaultDate ? "ICE-SYNTH-" : $"ICE-SYNTH-{dateCompact}-";
+
+        var f1 = BuildFix44TradeCaptureFrame($"{idPrefix}2001", "TR-2001", "0", dateCompact, $"{dateCompact}-15:05:00.000",
+            "SYN_H", "IFED", "FUT", mmy, null, null, "1", "8", "3.180", "USD", "ACCT-ICE-01", "FCM-02", "O");
+        var f2 = BuildFix44TradeCaptureFrame($"{idPrefix}2002", "TR-2002", "0", dateCompact, $"{dateCompact}-15:10:00.000",
+            "SYN_HO", "IFED", "OPT", mmy, "0", "3.00", "2", "4", "0.145", "USD", "ACCT-ICE-01", "FCM-02", "O");
 
         var response = new HttpResponseMessage(HttpStatusCode.OK)
         {

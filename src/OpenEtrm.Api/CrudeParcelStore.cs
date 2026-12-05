@@ -40,7 +40,7 @@ internal sealed record CrudeParcelAdmission(Guid Catalog, bool Writing, DateTime
     }
 }
 
-// Physical crude & liquids parcel store backed by migration 0479.
+// Physical crude & liquids parcel store backed by migration 0484.
 // All totals, discrepancies, API MPMS 11.1 conversions, conservation checks
 // and DeliveryBehavior assessments are executed in managed backend code.
 public sealed class CrudeParcelStore(PreviewDatabase database)

@@ -1,17 +1,20 @@
 # Delivery plan and acceptance criteria
 
-D528 corrections on PR #485 add exact native receipt/reservation fulfillment,
+D532 corrections on PR #485 add exact native receipt/reservation fulfillment,
 so parcel allocations and native physical events share capacity without duplicate
 stock or cash records. Split children cannot exceed their carved entitlement;
 direct certified BS&W/GSV/NSV must reconcile exactly; repeated historical facts
 return their original identity without reactivation. Whole-event fulfillment is
 supported; fulfilled sources must remain in replacement plans and cannot be
 released. Partial links and correction of adopted receipts remain unsupported.
+The PR integrates master through `ad8feb33`; its parcel migration is now 0484
+and its decision is D532, preserving the incoming migration/decision sequence.
+Local integration checks passed; GitHub CI and DCO remain merge gates.
 The PR is pending merge and is not deployed. See
 [the owning contract](crude-parcels-and-measurement.md#native-receipt-and-sales-fulfillment).
 
-D528 is implemented locally on `crude-parcels-and-measurement` (migration
-`0479_crude_parcels_and_measurement.sql`, pending review/merge; not deployed):
+D532 is implemented locally on `crude-parcels-and-measurement` (migration
+`0484_crude_parcels_and_measurement.sql`, pending review/merge; not deployed):
 independent physical crude and liquids parcels across six marine and landborne
 modes, monotonic stage scheduling, parent-to-child splitting, multi-role
 custody measurements (`direct_certified_nsv_v1` and API MPMS Ch. 11.1-2004 Ad2 /
@@ -26,6 +29,21 @@ Remaining follow-on slices: marine charterparties/voyages/port calls/laytime/dem
 pipeline carrier cycle calendars/apportionment/linefill/tariffs, parcel
 landed-cost/COGS accounting, multi-grade tank blending, and automatic invoice
 generation from parcel allocations.
+
+The signed integration branch combines pending PRs #482–#484. Observation
+windows and bounded close visibility retain migrations 0481–0482 (D530);
+programmatic tokens follow as migration 0483 (D531). Preview setup now uses an
+explicit source frame or chosen-session close, and exact P&L display accepts
+the managed formatter's bounded fractions. These changes are implemented on
+the branch; merge, full CI and hosted deployment remain separate gates.
+
+D531 is implemented locally on `programmatic-api-v1` (pending review and merge;
+not deployed): admin-issued scoped bearer tokens for `human` and `service`
+principals (`0483_programmatic_api_tokens.sql`), cookie-isolated `/api/v1/*`
+stateless read/risk endpoints and machine-readable OpenAPI 3.1.0 schema
+([programmatic API](programmatic-api.md)). Remaining: dedicated `Users & access`
+token UI, `security.access_audit` export union, external OIDC/OAuth workload
+federation, and any future explicitly scoped programmatic write endpoints.
 
 D524/D525 are implemented locally on `codex/lifecycle-eod`, pending review: fair
 lifecycle traversal, expiry independent of financial execution permissions, scoped
@@ -144,8 +162,8 @@ explicit. Planned delivery areas include:
   statements/determinants, bounded charge estimates, corrections, disputes and
   cash reconciliation before broader charge coverage.
 - [Exchange and clearing connectors](exchange-connectors.md) (D519, merged in
-  PR #468; D527 implemented on branch `exchange-intake-workspace`, pending
-  PR #471):
+  PR #468; D527, merged in PR #471; D529 implemented on branch
+  `exchange-stp-intake`):
   D519 provides managed interfaces, clean-room wire adapters and synthetic
   loopback proxies for trade capture STP (CME FIXML, ICE FIX 4.4, generic
   broker drop-copy), CME/ICE settlements, unified ISO power interval and
@@ -154,10 +172,14 @@ explicit. Planned delivery areas include:
   settlements, contract mappings, promotions and clearing statements), atomic
   reviewed promotion into native `market_data.observations` with `corrects_id`
   revision chains, clearing-statement reconciliation routes and the
-  `Markets → Exchange intake` shared-table workspace. Persisted trade-capture
-  STP staging/booking, live internal book-position reconciliation, scheduled
-  polling workers, persistent FIX sessions and live venue qualification remain
-  planned.
+  `Markets → Exchange intake` shared-table workspace. D529 adds migration
+  `0480_exchange_stp_intake.sql` (private RLS staging for STP executions,
+  external account-to-book mappings and booking receipts), strict role privacy,
+  reviewed atomic native futures booking via `FuturesStore.Book`, and
+  role-gated **Executions (STP)** and **Account mappings** tabs. Reviewed STP
+  booking for options/swaps, live internal book-position reconciliation,
+  scheduled polling workers, persistent FIX sessions and live venue
+  qualification remain planned.
 - [Margin method integration](margin-adapters.md)
   ([plan](cross-trade-netting-margin-plan.md)): D519, merged in PR #468,
   implements the managed adapter interfaces, centralized `MarginAssessment`
@@ -165,8 +187,8 @@ explicit. Planned delivery areas include:
   (`NativeScenarioScanMarginAdapter` and offline `tools/OpenEtrm.ExchangeDemo`),
   clean-room local SPAN risk-array / BCBS–IOSCO schedule / SIMM evaluators,
   external CME SPAN 2 / ICE IRM 1–2 / SIMM proxy clients and synthetic loopback
-  proxies; D527 (pending PR #471) exposes local synthetic CME SPAN 2 / ICE IRM 2
-  statement reconciliation inside `Markets → Exchange intake` (gated off in
+  proxies; D527 (merged in PR #471) exposes local synthetic CME SPAN 2 / ICE
+  IRM 2 statement reconciliation inside `Markets → Exchange intake` (gated off in
   hosted mode). Persisted bilateral/cleared margin sets, calls, collateral and
   official clearing conformance remain planned.
 - [Settlements view](#settlements-view-d507) (D507, P47): one cross-product read
@@ -3391,14 +3413,30 @@ curves that have none. Remaining, each its own increment with its own checks:
      (`opening_central_greeks_with_volatility_v1`) with saved-report
      bound-surface reauthorization, and Workbench controls on Surface
      definitions, Risk and Trading P&L.
-   - **Increments 5–8 (planned):** model-parameter and per-slice
-     vegas; SVI with discrete and continuous butterfly checks and
-     same-underlying calendar checks; over-the-counter coordinates with
-     same-underlying time interpolation; and curve volatility marks plus
+   - **Increment 5 (implemented on PR branch `vol-surface-model-slice-vegas`,
+     [D528](decisions.md#d528--model-parameter-and-per-slice-volatility-surface-vegas),
+     migration `0479_vol_surface_slice_and_model_shocks.sql`; not yet merged or
+     deployed):** explicit per-slice (`SurfaceSliceKey`) parallel absolute and
+     relative volatility shocks (`vega` / `relativeVega`) and model-declared
+     parameter shocks (`a`, `b`, `c` on `smile_quadratic_log_moneyness_v1`,
+     emitting `vegaLevel` / `vegaSlope` / `vegaCurvature` with distinct
+     `ScenarioFactorUnit` dimensions) across `ConnectedScenario`, interactive
+     and queued `POST /api/portfolio/risk*`, `PortfolioJointRisk` parent
+     stresses, worker replay (`risk.retain_vol_surfaces` /
+     `risk.read_job_vol_surfaces`), and Risk / Vol-surfaces Workbench views,
+     with strict unfitted-slice refusal (`vol_model_param_unfitted`), exact
+     same-scope `absolute` vs level-parameter collinearity refusal
+     (`vol_surface_shock_collinear`), and `FuturesOptionInstrument` remaining
+     surface-unaware.
+   - **Increments 6–8 (planned):** SVI with discrete and continuous butterfly
+     checks and same-underlying calendar checks (Increment 6); over-the-counter
+     coordinates with ATM (`k = 0`) and same-underlying time interpolation
+     (Increment 7); and first-class curve volatility term structures plus
      explicit structured-transaction extrinsic bindings (gas exercise/swing,
-     heat-rate calls, storage and toll extrinsic) sharing
-     `PricingInputs.Volatility` so structured extrinsic positions and
-     listed-option hedges reprice together under one surface shock.
+     heat-rate calls, power tolling and gas storage extrinsic `Side` pricers
+     with separate explicit correlation and mean-reversion/Samuelson inputs)
+     sharing `PricingInputs.Volatility` so structured extrinsic positions and
+     listed-option hedges reprice together under one surface shock (Increment 8).
    Parallel rate risk remains a separate increment.
 3. **Other consumers.** Saved risk run definitions, the trading P&L report's
    opening Greeks and the joint-risk editor's derivative axes keep request-level

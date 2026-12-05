@@ -75,6 +75,14 @@ public sealed partial class PreviewSession
     private Guid AliasId(string sourceKind,Guid source,InputFrame frame)=>AliasId(aliasNamespace,sourceKind,source,frame);
     private static Guid AliasId(Guid aliasNamespace,string sourceKind,Guid source,InputFrame frame)
     {
+        if(sourceKind=="stored_close")
+        {
+            // Recorded closes are database-immutable, so their session alias identity
+            // depends only on the close origin, context and instant (header-only and
+            // hydrated frames receive identical session IDs without sorting pins).
+            var closeIdentity=JsonSerializer.SerializeToUtf8Bytes(new{kind="session_close_alias_v1",scope=aliasNamespace,sourceKind,source,frame.ContextId,frame.At});
+            return new Guid(SHA256.HashData(closeIdentity).AsSpan(0,16));
+        }
         var identity=JsonSerializer.SerializeToUtf8Bytes(new{kind="session_frame_alias_v1",scope=aliasNamespace,sourceKind,source,frame.ContextId,frame.At,
             observations=frame.ObservationIds.Order().ToArray(),
             frozen=(frame.FrozenObservationIds.IsDefault?ImmutableArray<Guid>.Empty:frame.FrozenObservationIds).Order().ToArray(),
@@ -112,6 +120,18 @@ public sealed partial class PreviewSession
         discoveredFrames.Clear();
         foreach(var frame in plan.Frames){Frames.Add(frame.Id,frame);discoveredFrames.Add(frame.Id);}
         FrameCatalog=plan.Catalog;RecordedInputs=plan.RecordedInputs;HasDiscoveredFrames=true;
+    }
+    internal void HydrateFrame(Guid catalog,InputFrame hydrated,MarketCloses.CloseParts parts)
+    {
+        if(hydrated.RequiresPartsHydration||hydrated.OriginCloseId is not {} origin)return;
+        if(Frames.TryGetValue(hydrated.Id,out var current)&&current.OriginCloseId==origin&&current.ContextId==hydrated.ContextId)
+            Frames[hydrated.Id]=hydrated;
+        if(hydrated.ContextId==MarketContext?.ContextId)
+        {
+            var existing=RecordedInputs is not null&&RecordedInputs.Catalog==catalog&&RecordedInputs.Context==hydrated.ContextId
+                ?RecordedInputs.Parts:ImmutableDictionary<Guid,MarketCloses.CloseParts>.Empty;
+            RecordedInputs=new(catalog,hydrated.ContextId,existing.SetItem(origin,parts));
+        }
     }
     public void ForgetDiscoveredFrames(bool resetAliasIdentities=false)
     {

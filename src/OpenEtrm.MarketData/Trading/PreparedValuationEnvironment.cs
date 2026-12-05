@@ -18,6 +18,7 @@ public abstract class PreparedValuationEnvironment
     internal abstract SignedRatio Volatility(VolatilityInput input);
     internal abstract ImmutableHashSet<Guid> ShiftedVolatilityInputs{get;}
     internal abstract ImmutableHashSet<Guid> ShiftedVolatilitySurfaces{get;}
+    internal virtual ImmutableHashSet<(Guid SurfaceId,Options.SurfaceSliceKey Slice)> ShiftedVolatilitySlices=>[];
     internal void RequireInputs(IEnumerable<UnitPricingContract> declarations)
     {
         var contracts=declarations.ToArray();
@@ -38,6 +39,15 @@ public abstract class PreparedValuationEnvironment
         foreach(var surfaceId in ShiftedVolatilitySurfaces)
             if(!surfaces.Contains(surfaceId))
                 throw new MarketDataException("risk_dependency","The volatility surface is outside the declared valuation closure.");
+        var shiftedSlices=ShiftedVolatilitySlices;
+        if(!shiftedSlices.IsEmpty)
+        {
+            var slices=declared.Values.Where(v=>v.SurfaceId.HasValue&&v.Transport?.Slice is not null)
+                .Select(v=>(v.SurfaceId!.Value,v.Transport!.Slice!)).ToHashSet();
+            foreach(var slice in shiftedSlices)
+                if(!slices.Contains(slice))
+                    throw new MarketDataException("risk_dependency","The volatility surface slice is outside the declared valuation closure.");
+        }
         foreach(var input in declared.Values)_=Volatility(input);
     }
     internal SidePaymentFactor Discount(DiscountInput input)

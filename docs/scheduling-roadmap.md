@@ -16,7 +16,7 @@ entries still depend on the account's existing permissions.
 | --- | --- | --- |
 | Gas | Gas day position; per-trade delivery and billing; nominations, route plans and capacity; shared facility quantities and explicit allocations to booked gas deliveries | Pipeline connections; storage statements |
 | Power | REC inventory | Schedules and dispatch; transmission scheduling |
-| Crude | Per-trade delivery, receipts, inventory disposition, dispatch and the supported cash lifecycle; plus Slice 1 independent parcels & movements across marine/landborne modes with API MPMS 11.1 measurement, discrepancies, splits and many-to-many trade allocations on local branch `crude-parcels-and-measurement` (D528, pending merge; see [crude parcels and measurement](crude-parcels-and-measurement.md)) | Pipeline cycle calendars, apportionment & linefill; tank commingling & blending across trades; voyages and freight; time charters; laytime and demurrage; carrier-specific rail/truck manifests & charges |
+| Crude | Per-trade delivery, receipts, inventory disposition, dispatch and the supported cash lifecycle; plus Slice 1 independent parcels & movements across marine/landborne modes with API MPMS 11.1 measurement, discrepancies, splits and many-to-many trade allocations on local branch `crude-parcels-and-measurement` (D532, pending merge; see [crude parcels and measurement](crude-parcels-and-measurement.md)) | Pipeline cycle calendars, apportionment & linefill; tank commingling & blending across trades; voyages and freight; time charters; laytime and demurrage; carrier-specific rail/truck manifests & charges |
 | LNG | Retained cargo schedules; certified load/discharge evidence and fixed-price cash, freight/handling components, documents and payments | Broader cargo reconciliation; terminal operations; voyage operations; time charters; laytime and demurrage |
 
 **TBD is a missing implementation, not an unconfigured or unlicensed feature.**
@@ -32,7 +32,7 @@ see the [practitioner requirements](parcel-cargo-accounting.md). Receipt lots an
 certified cash are implemented foundations on `master`; Slice 1 independent
 physical parcels, API MPMS 11.1 custody measurement, splits and many-to-many
 trade allocations are implemented locally on branch `crude-parcels-and-measurement`
-(D528, pending review/merge; see [crude parcels and measurement](crude-parcels-and-measurement.md)).
+(D532, pending review/merge; see [crude parcels and measurement](crude-parcels-and-measurement.md)).
 Marine voyages, charters, laytime/demurrage, pipeline apportionment/linefill,
 tank blending and landed-cost/COGS accounting remain open.
 
@@ -54,7 +54,7 @@ policies or redistributed reference data.
 
 | TBD area | Records and questions to scope | A useful first contribution |
 | --- | --- | --- |
-| Cargo parcels & liftings (Slice 1 on local branch `crude-parcels-and-measurement`, D528; broader combinations/voyage links remain open) | Parcel identity, grade, owner, loading window, splits, API MPMS 11.1 / direct custody tickets, discrepancies, governing bases and many-to-many trade allocations (Slice 1 local); parcel combinations, multi-parcel co-loading and voyage links (TBD) | Combine two source parcels into one downstream lifting with conserved lineage and explicit ownership |
+| Cargo parcels & liftings (Slice 1 on local branch `crude-parcels-and-measurement`, D532; broader combinations/voyage links remain open) | Parcel identity, grade, owner, loading window, splits, API MPMS 11.1 / direct custody tickets, discrepancies, governing bases and many-to-many trade allocations (Slice 1 local); parcel combinations, multi-parcel co-loading and voyage links (TBD) | Combine two source parcels into one downstream lifting with conserved lineage and explicit ownership |
 | Pipeline movements (batch parcel tracking in Slice 1 local; carrier cycles, apportionment, linefill & tolls remain TBD) | Carrier cycle calendars, nominations, capacity/apportionment, linefill ownership, tariff tolls and loss settlement rules under a selected tariff | One carrier cycle batch from nomination through apportionment, linefill balance and late meter correction |
 | Tank inventory & blending | Tank and owner positions across trades, transfers, grade/quality evidence, measurement basis and blends | One tank transfer with independent quantity and ownership reconciliation; blending needs its own quality and conversion contract |
 | Voyages & freight | Vessel identity, port calls, loading/discharge windows, cargo allocations, voyage costs and freight agreements | One voyage with one parcel and an explicit freight contract |

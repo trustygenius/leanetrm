@@ -142,11 +142,10 @@ public static partial class RiskEngine
         }
         return(totals.MoveToImmutable(),positions.MoveToImmutable());
     }
-    private static readonly ExactDecimal VolatilityPoint=ExactDecimal.Parse("0.01");
     private static readonly ExactDecimal Two=ExactDecimal.Parse("2");
     private static ExactVolatilityRiskValues MeasureVolatilityValues(ExactMoney b,ExactMoney u,ExactMoney d,ConnectedVolatilityBump bump)=>
         new(b,u,d,u.Subtract(b),d.Subtract(b),
-            new(bump.Measure,u.Subtract(d).Scale(VolatilityPoint).DivideBy(Two).DivideBy(bump.Size),bump.FactorUnit,VolatilityPoint));
+            new(bump.Measure,u.Subtract(d).Scale(bump.PerUnit).DivideBy(Two).DivideBy(bump.Size),bump.FactorUnit,bump.PerUnit));
     private static (ImmutableArray<ExactVolatilityRiskBookTotal> Totals,ImmutableArray<ExactVolatilityRiskPositionResult> Positions) MeasureVolatilityPortfolio(
         ValuationPortfolio portfolio,PortfolioValue basis,PortfolioValue up,PortfolioValue down,ConnectedVolatilityBump bump,RiskDetail detail,CancellationToken cancellation)
     {

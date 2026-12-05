@@ -430,8 +430,21 @@ scaled by `(1 + h)` under combined relative volatility shifts) in exact
 `SignedRatio` while enforcing the definition's explicit `transport_wing_rule`
 (`model_continuation_v1` or `refuse`) and refusing unfitted slices, and
 `RiskEngine.WithLayer` refreshes declared `PriceSteps` under curve stress layers
-as well as volatility stress layers. Model-parameter/per-slice vegas and SVI /
-OTC / structured-extrinsic surface bindings remain planned increments in D512
+as well as volatility stress layers. On PR branch
+`vol-surface-model-slice-vegas`
+([D528](decisions.md#d528--model-parameter-and-per-slice-volatility-surface-vegas),
+Increment 5 of D512; pending review and merge; not yet deployed),
+`ConnectedScenario` additionally supports optional UTC-canonicalized
+`SurfaceSliceKey` targeting and `ModelParameterAdditive` shifts
+(`model_parameter_volatility_parent_additive_v1`), moving each anchor by
+`Δσ̂(k_eval) = σ̂(k_eval; p') − σ̂(k_eval; p)` in exact `SignedRatio`
+(telescoping cleanly to `σ' = σ_base + σ̂(k'; p') − σ̂(k_0; p_0)` under
+`sticky_moneyness_model_v1`), advancing `runningParams.A` across parallel
+`ParentAdditive` layers, and exposing `ShiftedVolatilitySlices` so
+`BookValuation.PV` skips unaffected slices while keeping `Scenario.Id` hashes
+byte-identical for omitted slices/parameters. SVI / arbitrage checks, OTC
+coordinates and structured-extrinsic surface bindings remain planned increments
+in D512
 ([design](superpowers/specs/2026-12-01-vol-surface-market-objects-design.md)).
 Recalibration from shocked market quotes is another explicit
 dependency path with its own cost and failure policy; it must not silently replace

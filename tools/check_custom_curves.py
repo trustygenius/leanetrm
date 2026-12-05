@@ -97,8 +97,14 @@ def run_checks(url, query=None, manifest=None, pg_log=None, *, check_budget=Fals
                 started=perf_counter()
                 again=client.call('custom-curves/preview',{'definition':templates['ng_average']['definition'],'snapshotId':frame['id']})
                 timings.append(round((perf_counter()-started)*1000,1))
-                counts.append(sum(b'execute ' in line and b'WITH requested AS MATERIALIZED(SELECT * FROM jsonb_to_recordset($3::jsonb)' in line
-                                  for line in log.read().splitlines()))
+                counts.append(
+                    sum(
+                        b"execute " in line
+                        and b"FROM security.read_observation_windows($1,$2,$3::jsonb,$4::uuid[])"
+                        in line
+                        for line in log.read().splitlines()
+                    )
+                )
                 assert again['rows']==average['rows'] and again['inputs']==average['inputs']
         print(f'Rolling average preview: 12 contracts, 20 historical dates, median {median(timings)} ms, history queries {counts}',flush=True)
         assert counts==[1]*len(counts), 'The rolling average must read its sample windows together.'

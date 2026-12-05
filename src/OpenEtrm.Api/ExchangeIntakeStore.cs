@@ -115,7 +115,10 @@ public sealed record ExchangeIntakeSummary(
     int SettlementCount,
     int PromotedCount,
     int MappingCount,
-    int ClearingStatementCount);
+    int ClearingStatementCount,
+    int ExecutionCount = 0,
+    int BookedExecutionCount = 0,
+    int AccountMappingCount = 0);
 
 public sealed record ExchangeSettlementPromotionView(
     Guid Id,
@@ -217,6 +220,9 @@ public sealed record ExchangeIntakeWorkspace(
     Guid DefinitionRevisionId,
     bool Working,
     bool CanEdit,
+    bool CanReadStp,
+    bool CanReadTrades,
+    bool CanBookTrades,
     bool SyntheticImportEnabled,
     string DefaultBusinessDate,
     string DefaultObservedAtUtc,
@@ -226,7 +232,10 @@ public sealed record ExchangeIntakeWorkspace(
     ImmutableArray<ExchangeStagedSettlementView> Settlements,
     ImmutableArray<ExchangeClearingStatementView> ClearingStatements,
     ImmutableArray<ExchangeTargetSeriesChoice> SeriesChoices,
-    ImmutableArray<ExchangeTargetSourceChoice> SourceChoices);
+    ImmutableArray<ExchangeTargetSourceChoice> SourceChoices,
+    ImmutableArray<ExchangeAccountMappingView> AccountMappings,
+    ImmutableArray<ExchangeStagedExecutionView> Executions,
+    ExchangeBookingDirectoryView? BookingDirectory);
 
 public sealed record ExchangeMarginProxySummary(
     string AdapterId,
@@ -279,7 +288,7 @@ public sealed record ExchangeClearingReconciliationResult(
     ImmutableArray<ExchangePositionDifferenceView> PositionDifferences,
     ImmutableArray<ExchangeMarginDifferenceView> MarginDifferences);
 
-internal sealed class ExchangeIntakeStore(PreviewDatabase database, bool syntheticImportEnabled)
+internal sealed partial class ExchangeIntakeStore(PreviewDatabase database, FuturesStore futuresStore, bool syntheticImportEnabled)
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private static readonly Regex IntakeCodePattern = new(@"\A[A-Za-z0-9._:-]{1,64}\z", RegexOptions.Compiled | RegexOptions.CultureInvariant);
@@ -310,6 +319,22 @@ internal sealed class ExchangeIntakeStore(PreviewDatabase database, bool synthet
         "exchange_promotion_mismatch" => "Promoting a revision correction requires the same native series, source and observed UTC instant as revision N-1.",
         "exchange_statement_conflict" => "A different clearing statement payload already exists for this clearing house, firm, account, statement ID and revision.",
         "exchange_statement_predecessor" => "Import revision N-1 for this clearing statement before importing revision N.",
+        "exchange_account_mapping_input" => "Supply valid provider, exchange, clearing house, firm, account codes, book and exact trade party/broker revisions.",
+        "exchange_account_mapping_target" => "Select an available book, legal entity, counterparty, clearing broker and optional executing broker in the current trading catalog.",
+        "exchange_account_mapping_stale" => "This external account mapping is superseded or changed since it was loaded. Reload the current revision before saving or booking.",
+        "exchange_account_mapping_mismatch" => "The selected external account mapping does not match the staged execution's provider, exchange, clearing house, firm and account.",
+        "exchange_execution_conflict" => "A different execution payload already exists for this provider, exchange, execution ID and revision number.",
+        "exchange_execution_predecessor" => "Import revision N-1 for this external execution before importing revision N.",
+        "exchange_execution_missing" => "The selected staged execution revision is not visible in the current context.",
+        "exchange_execution_superseded" => "A newer revision of this external execution is staged. Review and book the latest revision instead.",
+        "exchange_execution_already_booked" => "This external execution stream has already been booked into a native trade. Use explicit native trade amendment for later revisions.",
+        "exchange_book_input" => "Supply exact request, staged execution, account mapping, native definition revision, curve code and futures contract identifiers.",
+        "exchange_stp_unsupported_kind" => "Reviewed STP booking currently supports native Future executions only; options and cleared swaps require their own explicit booking workflow.",
+        "exchange_stp_cancelled" => "Cancelled or busted external executions cannot be booked into native trades.",
+        "exchange_stp_lots" => "Native futures booking requires a whole number of lots between 1 and 100000.",
+        "exchange_stp_target" => "Select a visible, directly observed native futures curve member in the current catalog.",
+        "exchange_stp_currency" => "The staged execution currency must match the target native futures quote currency.",
+        "exchange_stp_unit" => "The staged execution price unit must match the target native futures quote unit (with quote multiplier 1).",
         _ when code.Contains("clearing increment", StringComparison.OrdinalIgnoreCase) =>
             "The staged settlement price violates the mapped native quote's explicit clearing increment.",
         _ when code.Contains("role/domain", StringComparison.OrdinalIgnoreCase) =>
@@ -321,6 +346,7 @@ internal sealed class ExchangeIntakeStore(PreviewDatabase database, bool synthet
     {
         var frame = pin.RequireFrame();
         var raw = await ReadRawState(connection, ct);
+        var stp = await ReadRawStpState(connection, frame.At, raw.WorkingCeiling, ct);
         var data = await database.Read(connection, ct, observationIds: [], referenceScope: ReferenceReadScope.AllVisible);
 
         var mappings = raw.Mappings;
@@ -360,21 +386,53 @@ internal sealed class ExchangeIntakeStore(PreviewDatabase database, bool synthet
             });
         }
 
+        var accountMappingsByKey = stp.CanReadTrades
+            ? stp.AccountMappings
+                .GroupBy(AccountKey, StringComparer.Ordinal)
+                .ToDictionary(g => g.Key, g => ImmutableArray.Create(g.OrderByDescending(m => m.Revision).First().Id), StringComparer.Ordinal)
+            : new Dictionary<string, ImmutableArray<Guid>>(StringComparer.Ordinal);
+
+        var executions = ImmutableArray.CreateBuilder<ExchangeStagedExecutionView>(stp.Executions.Length);
+        foreach (var e in stp.Executions)
+        {
+            var matchingAccounts = stp.CanReadTrades && accountMappingsByKey.TryGetValue(AccountKey(e), out var matchedAccountIds)
+                ? matchedAccountIds
+                : ImmutableArray<Guid>.Empty;
+            executions.Add(e with { MatchingAccountMappingIds = matchingAccounts });
+        }
+
         var seriesChoices = BuildSeriesChoices(data);
         var sourceChoices = BuildSourceChoices(data);
+        var bookingDirectory = BuildBookingDirectory(stp, data, frame);
+        if (stp.CanReadTrades && !await PreviewDatabase.HasPermission(connection, "ReadTrades", ct))
+            throw new PreviewDeniedException();
+        if (stp.CanBookTrades && !await PreviewDatabase.HasPermission(connection, "BookTrade", ct))
+            throw new PreviewDeniedException();
+        if ((raw.CanEdit || (stp.CanReadStp && !stp.CanReadTrades)) && !await PreviewDatabase.HasPermission(connection, "ImportObservations", ct))
+            throw new PreviewDeniedException();
         var builtSettlements = settlements.ToImmutable();
-        var summary = raw.Counts ?? new ExchangeIntakeSummary(
+        var builtExecutions = executions.ToImmutable();
+        var baseCounts = raw.Counts ?? new ExchangeIntakeSummary(
             raw.Batches.Length,
             builtSettlements.Length,
             builtSettlements.Count(s => s.Promotion is not null),
             mappings.Length,
             raw.ClearingStatements.Length);
+        var summary = baseCounts with
+        {
+            ExecutionCount = stp.Counts?.ExecutionCount ?? builtExecutions.Length,
+            BookedExecutionCount = stp.Counts?.BookedExecutionCount ?? builtExecutions.Count(e => e.Booking is not null),
+            AccountMappingCount = stp.Counts?.AccountMappingCount ?? stp.AccountMappings.Length
+        };
 
         return new(
             database.Manifest.CatalogId,
             data.DefinitionRevision.RevisionId,
             raw.Working,
             raw.CanEdit,
+            stp.CanReadStp,
+            stp.CanReadTrades,
+            stp.CanBookTrades,
             syntheticImportEnabled,
             frame.BusinessDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
             ConnectorValidation.FormatUtc(frame.At),
@@ -384,7 +442,10 @@ internal sealed class ExchangeIntakeStore(PreviewDatabase database, bool synthet
             builtSettlements,
             raw.ClearingStatements,
             seriesChoices,
-            sourceChoices);
+            sourceChoices,
+            stp.AccountMappings,
+            builtExecutions,
+            bookingDirectory);
     }
 
     internal async Task<JsonElement> SaveMapping(NpgsqlConnection connection, ExchangeContractMappingSaveRequest request, CancellationToken ct)
@@ -1042,6 +1103,7 @@ internal sealed class ExchangeIntakeStore(PreviewDatabase database, bool synthet
     private sealed record RawExchangeIntakeState(
         bool Working,
         bool CanEdit,
+        int? WorkingCeiling,
         ExchangeIntakeSummary? Counts,
         ImmutableArray<ExchangeContractMappingView> Mappings,
         ImmutableArray<ExchangeIntakeBatchView> Batches,

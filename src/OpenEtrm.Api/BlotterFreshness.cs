@@ -41,7 +41,10 @@ internal static class BlotterFreshness
     {
         await using var command=ScheduleStore.Command(connection,"SELECT security.blotter_head($1)",manifest.CatalogId);
         var head=(string)(await command.ExecuteScalarAsync(ct)??throw new PreviewDeniedException());
-        var inputs=JsonSerializer.SerializeToUtf8Bytes(new{instance,head,manifest,request,selection.Profile,selection.Frame,selection.SelectedContext,selection.Live});
+        object frameIdentity=selection.Frame.OriginCloseId is {} origin
+            ?new{selection.Frame.Id,OriginCloseId=origin,selection.Frame.ContextId,selection.Frame.At,selection.Frame.Close}
+            :selection.Frame;
+        var inputs=JsonSerializer.SerializeToUtf8Bytes(new{instance,head,manifest,request,selection.Profile,Frame=frameIdentity,selection.SelectedContext,selection.Live});
         return Convert.ToHexStringLower(SHA256.HashData(inputs));
     }
 }

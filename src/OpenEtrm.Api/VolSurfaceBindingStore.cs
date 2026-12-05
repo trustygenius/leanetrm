@@ -340,7 +340,8 @@ internal sealed class VolSurfaceBindingStore(PreviewDatabase database)
 
     internal static bool RefusalCode(string code) => code.StartsWith("vol_surface_binding", StringComparison.Ordinal)
         || code.StartsWith("vol_dynamics", StringComparison.Ordinal)
-        || code is "vol_surface_missing" or "vol_surface_solver_policy" or "vol_surface_stale" or "vol_surface_shock_policy";
+        || code is "vol_surface_missing" or "vol_surface_solver_policy" or "vol_surface_stale" or "vol_surface_shock_policy"
+            or "vol_surface_shock_collinear" or "vol_model_param" or "vol_model_param_unfitted";
 
     internal static string Refusal(string code) => code switch
     {
@@ -356,6 +357,9 @@ internal sealed class VolSurfaceBindingStore(PreviewDatabase database)
         "vol_surface_solver_policy" => "The bound volatility surface's solver policy does not match the selected option valuation policy.",
         "vol_surface_stale" => "The bound volatility surface is stale because its market inputs were revised or differ from this close.",
         "vol_surface_shock_policy" => "Volatility surface shocks and stresses require the vol_surface_bound_v1 futures-option scenario policy.",
+        "vol_surface_shock_collinear" => "A model parameter collinear with a parallel absolute shift (such as quadratic level 'a') cannot be combined with a parallel absolute shock on the same surface scope.",
+        "vol_model_param" => "Select a shockable parameter declared by the bound volatility surface model.",
+        "vol_model_param_unfitted" => "Model-parameter volatility shocks require every targeted option expiry slice on the bound volatility surface to be fitted (gap expiries are refused).",
         "vol_dynamics" => "Select a supported option volatility dynamics model (sticky_strike_v1 or sticky_moneyness_model_v1).",
         "vol_dynamics_policy" => "Option volatility dynamics require the vol_surface_bound_v1 futures-option scenario policy and a supported sensitivity, joint, or trading P&L calculation.",
         "vol_dynamics_wing_rule_missing" => "Sticky-moneyness dynamics require an explicit transport wing rule on the bound volatility surface definition.",

@@ -235,43 +235,106 @@ public sealed class CmeStpTradeCaptureAdapter : IExchangeTradeCaptureConnector
     private static MarketDataException ResponseError(string message) => new("connector_response", message);
 }
 
+public enum SyntheticCmeStpMode { Combined = 0, Initial = 1, Amendment = 2, CloseOut = 3, Cancellation = 4 }
+
 /// <summary>
 /// Deterministic synthetic loopback HTTP proxy simulating CME STP FIXML TradeCaptureReport payloads.
 /// Contains strictly synthetic contracts/prices for local development and TDD; never claims live exchange data.
 /// </summary>
 public sealed class SyntheticCmeStpProxyHandler : HttpMessageHandler
 {
+    private readonly SyntheticCmeStpMode mode;
+
+    public SyntheticCmeStpProxyHandler(SyntheticCmeStpMode mode = SyntheticCmeStpMode.Combined)
+    {
+        if (!Enum.IsDefined(mode))
+            throw new MarketDataException("connector_configuration", "Select a supported synthetic CME STP mode.");
+        this.mode = mode;
+    }
+
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         if (request.Headers.Authorization is null)
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Unauthorized));
 
-        const string fixml = """
+        var defaultDate = new DateOnly(2040, 11, 15);
+        var q = SyntheticProxyQueryHelper.ParseQuery(request.RequestUri);
+        var tradeDate = SyntheticProxyQueryHelper.ResolveFromDate(q, defaultDate);
+        if (!SyntheticProxyQueryHelper.TryNextMonth(tradeDate, out var maturity))
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.BadRequest));
+
+        var dateIso = tradeDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        var mmy = maturity.ToString("yyyyMM", CultureInfo.InvariantCulture);
+        var isDefault = tradeDate == defaultDate;
+        var idPrefix = isDefault ? "CME-SYNTH-" : $"CME-SYNTH-{tradeDate:yyyyMMdd}-";
+        var rev2Price = isDefault ? "3.255" : "3.275";
+        var closeOutPrice = isDefault ? "3.260" : "3.300";
+
+        var reports = new StringBuilder();
+        if (mode is SyntheticCmeStpMode.Combined or SyntheticCmeStpMode.Initial)
+        {
+            reports.Append($"""
+                    <TrdCaptRpt ExecID="{idPrefix}1001" Rev="1" TransTyp="0" TrdDt="{dateIso}" TxnTm="{dateIso}T14:15:00Z" LastQty="10" LastPx="3.250" Ccy="USD" PxUOM="MMBtu" ClrHouse="CME_CLEARING">
+                      <Instrmt Sym="SYN_NG" ID="SYN_NG_{mmy}" Exch="NYMEX" SecTyp="FUT" MMY="{mmy}" />
+                      <RptSide Side="1" Acct="ACCT-01" PosEfct="O">
+                        <Pty ID="FCM-01" R="4" />
+                        <Pty ID="BRK-01" R="1" />
+                      </RptSide>
+                    </TrdCaptRpt>
+                    <TrdCaptRpt ExecID="{idPrefix}1002" Rev="1" TransTyp="0" TrdDt="{dateIso}" TxnTm="{dateIso}T14:30:00Z" LastQty="5" LastPx="0.225" Ccy="USD" PxUOM="MMBtu" ClrHouse="CME_CLEARING">
+                      <Instrmt Sym="SYN_ON" ID="SYN_ON_{mmy}_C350" Exch="NYMEX" SecTyp="OOF" MMY="{mmy}" PutCall="1" StrkPx="3.50" />
+                      <RptSide Side="2" Acct="ACCT-01" PosEfct="O">
+                        <Pty ID="FCM-01" R="4" />
+                      </RptSide>
+                    </TrdCaptRpt>
+                """);
+            reports.AppendLine();
+        }
+        if (mode is SyntheticCmeStpMode.Combined or SyntheticCmeStpMode.Amendment)
+        {
+            reports.Append($"""
+                    <TrdCaptRpt ExecID="{idPrefix}1001" Rev="2" OrigExecID="{idPrefix}1001" TransTyp="2" TrdDt="{dateIso}" TxnTm="{dateIso}T14:45:00Z" LastQty="10" LastPx="{rev2Price}" Ccy="USD" PxUOM="MMBtu" ClrHouse="CME_CLEARING">
+                      <Instrmt Sym="SYN_NG" ID="SYN_NG_{mmy}" Exch="NYMEX" SecTyp="FUT" MMY="{mmy}" />
+                      <RptSide Side="1" Acct="ACCT-01" PosEfct="O">
+                        <Pty ID="FCM-01" R="4" />
+                        <Pty ID="BRK-01" R="1" />
+                      </RptSide>
+                    </TrdCaptRpt>
+                """);
+            reports.AppendLine();
+        }
+        if (mode == SyntheticCmeStpMode.CloseOut)
+        {
+            reports.Append($"""
+                    <TrdCaptRpt ExecID="{idPrefix}1004" Rev="1" TransTyp="0" TrdDt="{dateIso}" TxnTm="{dateIso}T15:00:00Z" LastQty="4" LastPx="{closeOutPrice}" Ccy="USD" PxUOM="MMBtu" ClrHouse="CME_CLEARING">
+                      <Instrmt Sym="SYN_NG" ID="SYN_NG_{mmy}" Exch="NYMEX" SecTyp="FUT" MMY="{mmy}" />
+                      <RptSide Side="2" Acct="ACCT-01" PosEfct="C">
+                        <Pty ID="FCM-01" R="4" />
+                        <Pty ID="BRK-01" R="1" />
+                      </RptSide>
+                    </TrdCaptRpt>
+                """);
+            reports.AppendLine();
+        }
+        if (mode == SyntheticCmeStpMode.Cancellation)
+        {
+            reports.Append($"""
+                    <TrdCaptRpt ExecID="{idPrefix}1003" Rev="1" TransTyp="1" TrdDt="{dateIso}" TxnTm="{dateIso}T15:15:00Z" LastQty="3" LastPx="3.240" Ccy="USD" PxUOM="MMBtu" ClrHouse="CME_CLEARING">
+                      <Instrmt Sym="SYN_NG" ID="SYN_NG_{mmy}" Exch="NYMEX" SecTyp="FUT" MMY="{mmy}" />
+                      <RptSide Side="1" Acct="ACCT-01" PosEfct="O">
+                        <Pty ID="FCM-01" R="4" />
+                      </RptSide>
+                    </TrdCaptRpt>
+                """);
+            reports.AppendLine();
+        }
+
+        var fixml = $"""
             <?xml version="1.0" encoding="utf-8"?>
             <FIXML>
               <Batch Complete="true">
-                <TrdCaptRpt ExecID="CME-SYNTH-1001" Rev="1" TransTyp="0" TrdDt="2040-11-15" TxnTm="2040-11-15T14:15:00Z" LastQty="10" LastPx="3.250" Ccy="USD" PxUOM="MMBtu" ClrHouse="CME_CLEARING">
-                  <Instrmt Sym="SYN_NG" ID="SYN_NG_204012" Exch="NYMEX" SecTyp="FUT" MMY="204012" />
-                  <RptSide Side="1" Acct="ACCT-01" PosEfct="O">
-                    <Pty ID="FCM-01" R="4" />
-                    <Pty ID="BRK-01" R="1" />
-                  </RptSide>
-                </TrdCaptRpt>
-                <TrdCaptRpt ExecID="CME-SYNTH-1002" Rev="1" TransTyp="0" TrdDt="2040-11-15" TxnTm="2040-11-15T14:30:00Z" LastQty="5" LastPx="0.225" Ccy="USD" PxUOM="MMBtu" ClrHouse="CME_CLEARING">
-                  <Instrmt Sym="SYN_ON" ID="SYN_ON_204012_C350" Exch="NYMEX" SecTyp="OOF" MMY="204012" PutCall="1" StrkPx="3.50" />
-                  <RptSide Side="2" Acct="ACCT-01" PosEfct="O">
-                    <Pty ID="FCM-01" R="4" />
-                  </RptSide>
-                </TrdCaptRpt>
-                <TrdCaptRpt ExecID="CME-SYNTH-1001" Rev="2" OrigExecID="CME-SYNTH-1001" TransTyp="2" TrdDt="2040-11-15" TxnTm="2040-11-15T14:45:00Z" LastQty="10" LastPx="3.255" Ccy="USD" PxUOM="MMBtu" ClrHouse="CME_CLEARING">
-                  <Instrmt Sym="SYN_NG" ID="SYN_NG_204012" Exch="NYMEX" SecTyp="FUT" MMY="204012" />
-                  <RptSide Side="1" Acct="ACCT-01" PosEfct="O">
-                    <Pty ID="FCM-01" R="4" />
-                    <Pty ID="BRK-01" R="1" />
-                  </RptSide>
-                </TrdCaptRpt>
-              </Batch>
+            {reports}  </Batch>
             </FIXML>
             """;
 

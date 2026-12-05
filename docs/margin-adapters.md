@@ -6,10 +6,9 @@ explicitly synthetic loopback proxies (`OpenEtrm.Api.Margin`) are
 **merged on master in PR #468** (D519), without hosted deployment. This fulfills the managed adapter
 boundary proposed in
 [cross-trade netting and cross margining](cross-trade-netting-margin-design.md#margin-methodology-adapters).
-On branch `exchange-intake-workspace` (D527, pending PR #471), persisted clearing
-statements and local-only synthetic CME SPAN 2 / ICE IRM 2 statement
-reconciliation are wired into `Markets → Exchange intake` (gated off in hosted
-mode). Database persistence of bilateral margin agreements, clearing accounts,
+Merged on master in PR #471 (D527), persisted clearing statements and
+local-only synthetic CME SPAN 2 / ICE IRM 2 statement reconciliation are wired
+into `Markets → Exchange intake` (gated off in hosted mode). Database persistence of bilateral margin agreements, clearing accounts,
 retained assessments, margin calls, collateral movements, dedicated margin/collateral
 UI screens and official clearing-house conformance certification remain
 **planned** work (Phases D–G of the

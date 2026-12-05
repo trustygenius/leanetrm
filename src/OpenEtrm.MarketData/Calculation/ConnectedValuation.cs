@@ -181,6 +181,17 @@ public sealed class ConnectedValuation
                 return surfaces.ToImmutable();
             }
         }
+        internal override ImmutableHashSet<(Guid SurfaceId,Options.SurfaceSliceKey Slice)> ShiftedVolatilitySlices
+        {
+            get
+            {
+                var slices=ImmutableHashSet.CreateBuilder<(Guid,Options.SurfaceSliceKey)>();
+                for(var current=valuation.Scenario;current is not null;current=current.Parent)
+                    foreach(var shift in current.VolatilityShifts)
+                        if(shift.ParallelSurface&&shift.Slice is {} slice)slices.Add((shift.InputId,slice));
+                return slices.ToImmutable();
+            }
+        }
         public override string NumericalPolicy=>ConnectedCurves.NumericalPolicy;
         internal override object Identity=>this;
         internal override CurveBuild? Authority=>authority;

@@ -14,8 +14,13 @@ public sealed record VolatilityShift(Guid InputId,ExactDecimal Size,string Conve
 {
     public const string ParentAdditive="absolute_annualized_volatility_parent_additive_v1";
     public const string ParentMultiplicative="relative_annualized_volatility_parent_multiplicative_v1";
+    public const string ModelParameterAdditive="model_parameter_volatility_parent_additive_v1";
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)]
     public bool ParallelSurface{get;init;}
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    public Options.SurfaceSliceKey? Slice{get;init;}
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    public string? ModelParameter{get;init;}
 }
 
 public enum CurveShockCoordinate { MarketQuote=1, ComputedOutput }
@@ -56,25 +61,26 @@ public sealed class ConnectedScenario
     {
         if(VolatilityDynamics==Options.VolSurfaceDynamics.StickyMoneynessModel)
             throw Error("scenario_volatility","Use ApplyVolatility when sticky-moneyness volatility dynamics is active.");
-        if(VolatilityShifts.Any(v=>v.ParallelSurface||v.Convention!=VolatilityShift.ParentAdditive))
-            throw Error("scenario_volatility","Use ApplyVolatility when multiplicative or parallel-surface volatility shifts are present.");
+        if(VolatilityShifts.Any(v=>v.ParallelSurface||v.Convention!=VolatilityShift.ParentAdditive||v.Slice is not null||v.ModelParameter is not null))
+            throw Error("scenario_volatility","Use ApplyVolatility when multiplicative, parallel-surface, slice or model-parameter volatility shifts are present.");
         return (Parent?.VolatilityOffset(id)??default)+
             VolatilityShifts.Where(v=>v.InputId==id).Aggregate(default(ExactDecimal),(sum,v)=>sum+v.Size);
     }
-    // Applies sticky-moneyness smooth smile transport (when selected) followed by all matching direct and parallel-surface
-    // volatility shifts sequentially from root to leaf in exact rational arithmetic without intermediate rounding.
+    // Applies sticky-moneyness smooth smile transport (when selected) followed by all matching direct, parallel-surface,
+    // per-slice and model-parameter volatility shifts sequentially from root to leaf in exact rational arithmetic without intermediate rounding.
     public SignedRatio ApplyVolatility(VolatilityInput input)=>ApplyVolatility(input,null);
     internal SignedRatio ApplyVolatility(VolatilityInput input,Func<CurveRequest,ExactUnitPrice>? price)
     {
         ArgumentNullException.ThrowIfNull(input);
         SignedRatio value;
+        Options.LatticeDecimal? scenarioFutures=null;
         if(VolatilityDynamics==Options.VolSurfaceDynamics.StickyMoneynessModel)
         {
             var transport=Options.VolSurfaceTransport.RequireStickyMoneyness(input.Transport);
             if(price is null)
                 throw Error("instrument_context","Sticky-moneyness volatility evaluation requires the active scenario price resolver.");
-            var scenarioFutures=Options.LatticeDecimal.From(price(transport.Underlying).ToUnitPriceExact().Value);
-            value=Options.VolSurfaceTransport.TransportVolatility(input,scenarioFutures);
+            scenarioFutures=Options.LatticeDecimal.From(price(transport.Underlying).ToUnitPriceExact().Value);
+            value=Options.VolSurfaceTransport.TransportVolatility(input,scenarioFutures.Value);
         }
         else value=input.Ratio;
         if(!hasVolatilityShifts)return value;
@@ -82,25 +88,45 @@ public sealed class ConnectedScenario
         for(var current=this;current is not null&&current.hasVolatilityShifts;current=current.Parent)
             if(!current.VolatilityShifts.IsEmpty)chain.Add(current);
         var basePositive=value.Numerator.Sign>0;
+        var runningParams=input.Transport?.Parameters;
         for(var i=chain.Count-1;i>=0;i--)
         {
             VolatilityShift? matched=null;
             foreach(var shift in chain[i].VolatilityShifts)
             {
-                var applies=shift.ParallelSurface?input.SurfaceId is {} sid&&shift.InputId==sid:shift.InputId==input.Id;
+                var applies=shift.ParallelSurface
+                    ?input.SurfaceId is {} sid&&shift.InputId==sid&&(shift.Slice is null||input.Transport?.Slice==shift.Slice)
+                    :shift.InputId==input.Id;
                 if(!applies)continue;
                 if(matched is not null)
                     throw Error("scenario_volatility","A layer cannot shift the same volatility input twice; use an explicit nested layer.");
                 matched=shift;
             }
             if(matched is null)continue;
-            var size=new SignedRatio(matched.Size.ScaledValue,ExactDecimal.WorkingScale);
-            if(matched.Convention==VolatilityShift.ParentAdditive)value+=size;
-            else if(matched.Convention==VolatilityShift.ParentMultiplicative)value*=new SignedRatio(1,1)+size;
-            else throw Error("scenario_volatility","Unsupported volatility shift convention.");
+            if(matched.Convention==VolatilityShift.ModelParameterAdditive)
+            {
+                var delta=Options.VolSurfaceTransport.ModelParameterDelta(input.Transport,runningParams,matched.ModelParameter!,matched.Size,scenarioFutures,out runningParams);
+                value+=delta;
+            }
+            else
+            {
+                var size=new SignedRatio(matched.Size.ScaledValue,ExactDecimal.WorkingScale);
+                if(matched.Convention==VolatilityShift.ParentAdditive)
+                {
+                    value+=size;
+                    if(matched.ParallelSurface&&runningParams is not null&&input.Transport is {} transport)
+                    {
+                        var model=Options.VolModels.Require(transport.ModelId);
+                        if(model.Parameters.Any(p=>p.CollinearWithBasis==Options.VolSurfaceShockDefault.Absolute))
+                            runningParams=new Options.SmileParameters(runningParams.A+Options.LatticeDecimal.From(matched.Size),runningParams.B,runningParams.C);
+                    }
+                }
+                else if(matched.Convention==VolatilityShift.ParentMultiplicative)value*=new SignedRatio(1,1)+size;
+                else throw Error("scenario_volatility","Unsupported volatility shift convention.");
+            }
             if(value.Numerator.Sign<0)throw Error("scenario_volatility","A shifted volatility cannot be negative.");
             if(matched.ParallelSurface&&basePositive&&value.Numerator.Sign<=0)
-                throw Error("scenario_volatility","A parallel surface volatility shift must keep positive volatilities strictly positive.");
+                throw Error("scenario_volatility","A surface volatility shift must keep positive volatilities strictly positive.");
         }
         return value;
     }
@@ -169,12 +195,17 @@ public sealed class ConnectedScenario
             throw Error("scenario_shift","Supply an explicit nonempty typed scenario layer.");
         clock?.Require(Plan.Context.ValuationAt,CalculationAt);
         if(volatility.Any(v=>v is null||v.InputId==Guid.Empty||v.Size==default||
-            v.Convention is not(VolatilityShift.ParentAdditive or VolatilityShift.ParentMultiplicative)||
-            v.Convention==VolatilityShift.ParentMultiplicative&&v.Size.CompareTo(NegativeOne)<=0)||
-            volatility.Select(v=>(v.ParallelSurface,v.InputId)).Distinct().Count()!=volatility.Length)
-            throw Error("scenario_volatility","Supply distinct exact volatility inputs or surfaces and explicit nonzero parent-additive or parent-multiplicative (size > -1) annualized shifts.");
+            v.Convention is not(VolatilityShift.ParentAdditive or VolatilityShift.ParentMultiplicative or VolatilityShift.ModelParameterAdditive)||
+            v.Convention==VolatilityShift.ParentMultiplicative&&v.Size.CompareTo(NegativeOne)<=0||
+            v.Slice is not null&&(!v.ParallelSurface||v.Slice.ExpiryAt==default||string.IsNullOrWhiteSpace(v.Slice.UnderlyingCode)||v.Slice.UnderlyingCode.Trim()!=v.Slice.UnderlyingCode)||
+            (v.Convention==VolatilityShift.ModelParameterAdditive?string.IsNullOrWhiteSpace(v.ModelParameter):v.ModelParameter is not null)||
+            v.ModelParameter is not null&&!v.ParallelSurface)||
+            volatility.Select(v=>(v.ParallelSurface,v.InputId,v.Slice,v.ModelParameter)).Distinct().Count()!=volatility.Length)
+            throw Error("scenario_volatility","Supply distinct exact volatility inputs, surfaces, slices or model parameters with explicit nonzero shifts.");
         var ordered=shifts.IsEmpty?[]:ResolveShifts(shifts,point=>Price(point,cancellation),cancellation);
-        var vol=volatility.OrderBy(v=>v.ParallelSurface).ThenBy(v=>v.InputId).ToImmutableArray();
+        var vol=volatility.OrderBy(v=>v.ParallelSurface).ThenBy(v=>v.InputId)
+            .ThenBy(v=>v.Slice?.ExpiryAt).ThenBy(v=>v.Slice?.UnderlyingCode,StringComparer.Ordinal)
+            .ThenBy(v=>v.ModelParameter,StringComparer.Ordinal).ToImmutableArray();
         var child=session;
         if(!ordered.IsEmpty)
         {
@@ -183,11 +214,22 @@ public sealed class ConnectedScenario
         }
         // A price graph is one projection of this ancestry. Clock and volatility
         // edits share it unchanged; pricers consume all edits from this one child.
-        // Emit parallelSurface only when true so pre-0470 direct-shift scenario hashes stay byte-identical.
+        // Emit parallelSurface/slice/modelParameter only when present so pre-0470 and pre-0479 scenario hashes stay byte-identical.
+        static object DigestVol(VolatilityShift v)
+        {
+            if(v.Slice is null&&v.ModelParameter is null)
+                return v.ParallelSurface
+                    ?new{v.InputId,size=v.Size.ToString(),v.Convention,v.ParallelSurface}
+                    :new{v.InputId,size=v.Size.ToString(),v.Convention};
+            var normSlice=v.Slice is null?null:new Options.SurfaceSliceKey(v.Slice.ExpiryAt.ToUniversalTime(),v.Slice.UnderlyingCode);
+            if(normSlice is not null&&v.ModelParameter is not null)
+                return new{v.InputId,size=v.Size.ToString(),v.Convention,v.ParallelSurface,slice=normSlice,modelParameter=v.ModelParameter};
+            if(normSlice is not null)
+                return new{v.InputId,size=v.Size.ToString(),v.Convention,v.ParallelSurface,slice=normSlice};
+            return new{v.InputId,size=v.Size.ToString(),v.Convention,v.ParallelSurface,modelParameter=v.ModelParameter};
+        }
         var id=Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
-        {version=IdentityVersion,parent=Id,clock,volatility=vol.Select<VolatilityShift,object>(v=>v.ParallelSurface
-            ?new{v.InputId,size=v.Size.ToString(),v.Convention,v.ParallelSurface}
-            :new{v.InputId,size=v.Size.ToString(),v.Convention}),
+        {version=IdentityVersion,parent=Id,clock,volatility=vol.Select(DigestVol),
             prices=ordered.Select(s=>new{s.Coordinate,s.Point,size=s.Size.ToString(),currency=s.Unit.Currency,quantity=s.Unit.Quantity,multiplier=s.Unit.Multiplier.ToString(),s.Input,s.Observation})})));
         return new(Plan,child,targets,id,this,ordered,Layers.Add(ordered),clock,vol,VolatilityDynamics);
     }

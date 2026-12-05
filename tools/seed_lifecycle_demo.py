@@ -9,7 +9,7 @@ import json
 from pathlib import Path
 from uuid import NAMESPACE_URL, uuid5
 
-from preview_client import PreviewClient
+from preview_client import PreviewClient, example_frame
 from scheduler_fixture import DEMO_WINDOW
 
 DAYS = {'baseline': '2021-02-01', 'exchange': '2026-12-01'}
@@ -95,11 +95,7 @@ def finish_market(query, manifest, example):
         first['curveContracts'] = deepcopy(frame['curveContracts'])
         manifest['frames'].append(first)
         close_ats.insert(0, first['at'])
-    setup = deepcopy(original)
-    setup['at'] = (datetime.fromisoformat(original['at'])+timedelta(seconds=1)).isoformat().replace('+00:00','Z')
-    setup.pop('closeId', None)
-    manifest['frames'].append(setup)
-    manifest['eodDemo'] = dict(day=day, at=at, session='demo_eod', setupAt=setup['at'], sourceAt=original['at'], closeAts=close_ats)
+    manifest['eodDemo'] = dict(day=day, at=at, session='demo_eod', sourceAt=original['at'], closeAts=close_ats)
 
 
 class DemoCommands:
@@ -146,7 +142,9 @@ def install_close(query, manifest):
     for at in demo['closeAts']:
         selected = next(f for f in manifest['frames'] if f['at']==at)
         retained = [(source['revisionId'], f) for source in manifest.get('inputMarkets', []) for f in source['frames'] if f['at']==at]
-        demo['closeId'] = record_close(query, manifest, 'demo_eod', 1, selected, retained=retained)
+        close_id = record_close(query, manifest, 'demo_eod', 1, selected, retained=retained)
+        selected['closeId'] = close_id
+        demo['closeId'] = close_id
 
 
 def seed(url, run_id, owned_root, query, manifest, example):
@@ -170,7 +168,7 @@ def seed(url, run_id, owned_root, query, manifest, example):
             query('INSERT INTO security.role_permissions '+missing+' ON CONFLICT DO NOTHING;')
     commands.profile('trader')
     workspace = c.call('workspace')
-    frame = next(f for f in workspace['frames'] if canonical_instant(f['at'])==canonical_instant(manifest['eodDemo']['setupAt']))
+    frame = example_frame(c, manifest['eodDemo']['sourceAt'], workspace)
     selected = dict(snapshotId=frame['id'], convention='trading_workspace_v1', knowledgeMode='current')
     key = lambda name: identifier(catalog, name)
     def view(actor='trader'):
@@ -308,7 +306,13 @@ def seed_daily_gas(commands, manifest, frame, schedule, key, policy):
     body['operationId'] = key('daily-gas-booking')
     body['physicalSides'][0].update(deliveryTo='2021-01-02', quantityBasis='per_operating_day', quantity='100')
     result = commands.write('daily-gas-booking', 'gas/composition/book', body)
-    eod = next(f for f in c.call('workspace')['frames'] if f['at'].startswith(manifest['eodDemo']['day']+'T'))
+    eod_frames = [f for f in c.call('workspace')['frames']
+                  if (f.get('close') or {}).get('session') == manifest['eodDemo']['session']
+                  and f['close'].get('replacedBy') is None
+                  and canonical_instant(f['at']) == canonical_instant(manifest['eodDemo']['at'])]
+    if len(eod_frames) != 1:
+        raise ValueError(f"Expected one in-force {manifest['eodDemo']['session']} close at {manifest['eodDemo']['at']}; found {len(eod_frames)}")
+    eod = eod_frames[0]
     after = dict(snapshotId=eod['id'], convention='physical_gas_fixed_quantity_v4', knowledgeMode='current')
     quantities = c.call('gas/quantities/read', dict(context=after, tradeId=result['tradeId'], selectionPolicy='operational_projection_v1'))
     obligation = quantities['rows'][0]['obligationId']

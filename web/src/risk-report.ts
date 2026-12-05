@@ -84,18 +84,36 @@ export function validateDynamicsMeasures(report:Pick<ReportBase,'volatilityDynam
   throw Error('The risk report Greek measures do not match its option volatility dynamics.');
 }
 export type RiskFactorResult={factor:RiskFactor;bump:string;totals:RiskTotal[];positions:RiskPosition[]};
-export type VolRiskAmounts={base:string;up:string;down:string;upPnl:string;downPnl:string;vega?:string;relativeVega?:string};
-export type VolRiskValues=VolRiskAmounts&{display:VolRiskAmounts;currency:string;currencyReference:import('./desk-model.js').Reference;vegaUnit?:string;relativeVegaUnit?:string};
+export type VolRiskAmounts={base:string;up:string;down:string;upPnl:string;downPnl:string;vega?:string;relativeVega?:string;sensitivity?:string};
+export type VolRiskValues=VolRiskAmounts&{display:VolRiskAmounts;currency:string;currencyReference:import('./desk-model.js').Reference;vegaUnit?:string;relativeVegaUnit?:string;sensitivityUnit?:string};
 export type VolRiskTotal={unassessedDays?:number;incomplete?:boolean;bookId:string;book:string;measure:string;measureLabel:string;values:VolRiskValues};
 export type VolRiskPosition={unassessedDays?:number;incomplete?:boolean;tradeId:string;bindingId:string;bookId:string;book:string;tradeReference:string;instrumentReference:string;instrumentType:string;
   measure:string;measureLabel:string;values:VolRiskValues;calibrationMode?:string};
+export type VolRiskSliceInfo={expiryAt:string;underlyingCode:string;label:string};
 export type VolRiskFactorResult={
  id:string;label:string;
- target:{definitionRevisionId:string;product:{referenceCatalogId:string;referenceRevisionId:string;code:string}};
+ target:{definitionRevisionId:string;product:{referenceCatalogId:string;referenceRevisionId:string;code:string};slice?:{expiryAt:string;underlyingCode:string}};
  surfaceRevisionId:string;productCode:string;productName:string;
- basis:'absolute'|'relative';measure:'vega'|'relativeVega';bump:string;bumpConvention:string;
+ slice?:VolRiskSliceInfo|null;
+ basis:'absolute'|'relative'|'model_parameter';measure:string;measureLabel?:string;
+ modelParameter?:string|null;modelParameterLabel?:string|null;
+ bump:string;bumpConvention:string;
  totals:VolRiskTotal[];positions:VolRiskPosition[];
 };
+export function volFactorScopeLabel(f:Pick<VolRiskFactorResult,'slice'>):string{return f.slice?.label??'Whole surface';}
+export function volFactorKindLabel(f:Pick<VolRiskFactorResult,'basis'|'measure'|'measureLabel'|'modelParameter'|'modelParameterLabel'>):string{
+ if(f.basis==='model_parameter'){
+  const param=f.modelParameterLabel??(f.modelParameter?`Parameter ${f.modelParameter}`:'Model parameter');
+  return f.measureLabel?`${param} (${f.measureLabel})`:param;
+ }
+ return f.basis==='relative'?'Parallel relative (relative vega)':'Parallel absolute (vega)';
+}
+export function volFactorMeasureLabel(f:Pick<VolRiskFactorResult,'basis'|'measure'|'measureLabel'>):string{
+ if(f.measureLabel)return f.measureLabel;
+ if(f.basis==='relative')return 'Relative vega';
+ if(f.basis==='absolute')return 'Vega';
+ return f.measure;
+}
 export type RiskSensitivityReport=ReportBase&{monteCarlo?:undefined;joint?:undefined;parametric?:undefined;historical?:undefined;factors:RiskFactorResult[];volatilityFactors?:VolRiskFactorResult[]};
 export type RiskReport=RiskSensitivityReport|(ReportBase&{monteCarlo?:undefined;joint:JointReport;parametric?:undefined;historical?:undefined;factors?:never;volatilityFactors?:never})|(ReportBase&{monteCarlo?:undefined;parametric:ParametricView;joint?:undefined;historical?:undefined;factors?:never;volatilityFactors?:never})|(ReportBase&{monteCarlo?:undefined;historical:HistoricalView;parametric?:undefined;joint?:undefined;factors?:never;volatilityFactors?:never})|(ReportBase&{monteCarlo:MonteCarloView;historical?:undefined;parametric?:undefined;joint?:undefined;factors?:never;volatilityFactors?:never});
 export function sensitivityFactors(report:{factors?:RiskFactorResult[];joint?:unknown;parametric?:unknown;historical?:unknown;monteCarlo?:unknown}):RiskFactorResult[]{

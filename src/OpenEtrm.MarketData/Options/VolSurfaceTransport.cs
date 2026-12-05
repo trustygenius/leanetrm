@@ -4,9 +4,29 @@ using OpenEtrm.Shared.Numerics;
 
 namespace OpenEtrm.MarketData.Options;
 
+/// <summary>Canonical identity of one expiry slice on a fitted volatility surface (D512 Increment 5 / D528).</summary>
+public sealed record SurfaceSliceKey
+{
+    private readonly DateTimeOffset expiryAt;
+
+    public SurfaceSliceKey(DateTimeOffset ExpiryAt, string UnderlyingCode)
+    {
+        expiryAt = ExpiryAt.ToUniversalTime();
+        this.UnderlyingCode = UnderlyingCode;
+    }
+
+    public DateTimeOffset ExpiryAt
+    {
+        get => expiryAt;
+        init => expiryAt = value.ToUniversalTime();
+    }
+
+    public string UnderlyingCode { get; init; }
+}
+
 /// <summary>
-/// Scenario-owned smooth smile-transport metadata attached to a surface-backed anchor volatility input (D512 Increment 3 / D522).
-/// Kept invisible to instruments (Principle 1): pricers read only PricingInputs.Volatility while ConnectedScenario performs transport.
+/// Scenario-owned smooth smile-transport and slice metadata attached to a surface-backed volatility input (D512 Increment 3 / D522; Increment 5 / D528).
+/// Kept invisible to instruments (Principle 1): pricers read only PricingInputs.Volatility while ConnectedScenario performs transport and model-parameter shifts.
 /// </summary>
 public sealed record SurfaceSliceTransport(
     CurveRequest Underlying,
@@ -17,14 +37,70 @@ public sealed record SurfaceSliceTransport(
     SmileParameters? Parameters,
     LatticeDecimal? MinFittedLogMoneyness,
     LatticeDecimal? MaxFittedLogMoneyness,
-    string? WingRule);
+    string? WingRule)
+{
+    public SurfaceSliceKey? Slice { get; init; }
+}
 
 /// <summary>
-/// Smooth sticky-moneyness smile transport and fixed-strike / fixed-moneyness P&amp;L volatility movement helpers (D512 Increment 3 / D522).
+/// Smooth sticky-moneyness smile transport, model-parameter shift evaluation, and fixed-strike / fixed-moneyness P&amp;L volatility movement helpers (D512 Increment 3 / D522; Increment 5 / D528).
 /// </summary>
 public static class VolSurfaceTransport
 {
     private static readonly LatticeDecimal Zero = LatticeDecimal.Parse("0");
+
+    /// <summary>
+    /// Validates that a volatility input belongs to a fitted surface expiry and supports model-parameter shifts.
+    /// Refuses missing surface provenance, unfitted/gap expiries (vol_model_param_unfitted), and unknown parameters (vol_model_param).
+    /// </summary>
+    public static (SurfaceSliceTransport Transport, IVolModel Model, VolModelParameterSpec Spec) RequireModelParameter(
+        SurfaceSliceTransport? transport, string parameter)
+    {
+        if (transport is null)
+            throw new MarketDataException("vol_surface_shock_policy",
+                "Model-parameter volatility surface shifts require surface-backed valuation (vol_surface_bound_v1).");
+        var model = VolModels.Require(transport.ModelId);
+        var spec = model.RequireParameter(parameter);
+        if (transport.ExpiryStatus != "fitted" || transport.Parameters is null)
+            throw new MarketDataException("vol_model_param_unfitted",
+                $"The targeted volatility surface expiry is not fitted ('{transport.ExpiryStatus}'); model-parameter shifts refuse gap expiries without fallback.");
+        if (transport.BaseFutures.CompareTo(Zero) <= 0 || transport.Strike.CompareTo(default) <= 0)
+            throw new MarketDataException("scenario_volatility",
+                "Model-parameter volatility surface shifts require positive base futures and strike coordinates.");
+        return (transport, model, spec);
+    }
+
+    /// <summary>
+    /// Computes one model-parameter shift increment sigma_hat(k_eval; p') - sigma_hat(k_eval; p) in exact rational arithmetic.
+    /// When scenarioFutures is supplied (sticky_moneyness_model_v1), evaluates at k' = ln(K / F'); otherwise at k_0 = ln(K / F_0).
+    /// </summary>
+    public static SignedRatio ModelParameterDelta(
+        SurfaceSliceTransport? transport,
+        SmileParameters? runningParameters,
+        string parameter,
+        ExactDecimal size,
+        LatticeDecimal? scenarioFutures,
+        out SmileParameters nextParameters)
+    {
+        var (valid, model, _) = RequireModelParameter(transport, parameter);
+        var current = runningParameters ?? valid.Parameters!;
+        var referenceFutures = scenarioFutures ?? valid.BaseFutures;
+        if (referenceFutures.CompareTo(Zero) <= 0)
+            throw new MarketDataException("scenario_volatility",
+                "Model-parameter volatility evaluation requires a positive underlying futures price.");
+        var k = (LatticeDecimal.From(valid.Strike) / referenceFutures).Ln();
+        nextParameters = model.ShiftParameter(current, parameter, LatticeDecimal.From(size));
+        var hatCurr = model.Evaluate(current, k);
+        var hatNext = model.Evaluate(nextParameters, k);
+        if (hatCurr.CompareTo(Zero) <= 0 || hatNext.CompareTo(Zero) <= 0)
+            throw new MarketDataException("scenario_volatility",
+                "Model-parameter volatility shift produced a non-positive smile volatility.");
+        var delta = hatNext - hatCurr;
+        if (delta == Zero) return SignedRatio.Zero;
+        if (!SignedRatio.TryParse(delta.ToString(), out var ratio))
+            throw new MarketDataException("scenario_volatility", "Unable to represent the model-parameter volatility increment as an exact rational.");
+        return ratio;
+    }
 
     /// <summary>
     /// Validates that a volatility input can participate in sticky_moneyness_model_v1.

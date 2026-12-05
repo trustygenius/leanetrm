@@ -86,9 +86,14 @@ internal sealed class FuturesOptionMarkets
         Bindings=bindings.ToImmutable();
         VolSurfaceBindings=[..sources.SelectMany(s=>s.VolSurfaceBindings)
             .OrderBy(b=>b.DefinitionRevisionId).ThenBy(b=>b.Product.ReferenceCatalogId).ThenBy(b=>b.Product.ReferenceRevisionId).ThenBy(b=>b.Product.Code,StringComparer.Ordinal)];
+        var bound=ImmutableDictionary.CreateBuilder<Guid,BoundVolSurface>();
+        foreach(var surface in sources.SelectMany(s=>s.BoundSurfaces))
+            bound[surface.Key]=surface.Value;
+        BoundSurfaces=bound.ToImmutable();
     }
     internal ImmutableDictionary<Guid,FuturesOptionMarketBinding> Bindings{get;}
     internal ImmutableArray<RetainedVolSurfaceBinding> VolSurfaceBindings{get;}
+    internal ImmutableDictionary<Guid,BoundVolSurface> BoundSurfaces{get;}
     internal int TreePrices=>Bindings.Values.Sum(b=>b.TreePrices);
     internal ImmutableArray<FuturesOptionCalibrationReceipt> Receipts=>[..Bindings.Values.Select(b=>b.Receipt).OrderBy(r=>r.InstrumentId)];
 }
@@ -113,6 +118,7 @@ internal sealed class FuturesOptionMarket
     internal required MarketSnapshot Snapshot{get;init;}
     internal required ImmutableDictionary<MeasureBinding,RecordedCashValuation> CashStates{get;init;}
     internal ImmutableArray<RetainedVolSurfaceBinding> VolSurfaceBindings{get;init;}=[];
+    internal ImmutableDictionary<Guid,BoundVolSurface> BoundSurfaces{get;init;}=ImmutableDictionary<Guid,BoundVolSurface>.Empty;
 
     private RecordedCashValuation Cash(FuturesOptionPosition position)=>CashStates[new(position.Trade,position.PremiumBinding)];
     internal string PremiumState(FuturesOptionPosition position)
@@ -193,6 +199,7 @@ internal sealed record FuturesOptionCalibrations(ImmutableDictionary<Guid,Future
     CurveBuild? Basis,ImmutableDictionary<Guid,(CurveRequest Underlying,CurveRequest Settlement)> Requests)
 {
     internal ImmutableArray<RetainedVolSurfaceBinding> VolSurfaceBindings{get;init;}=[];
+    internal ImmutableDictionary<Guid,BoundVolSurface> BoundSurfaces{get;init;}=ImmutableDictionary<Guid,BoundVolSurface>.Empty;
 }
 
 internal static class FuturesOptionPortfolio
@@ -242,7 +249,7 @@ internal static class FuturesOptionPortfolio
             var calibrations=calculate(cancellation);
             return new(){Bindings=calibrations.Bindings,Settlements=calibrations.Settlements,OptionFailures=calibrations.Failures,Premiums=premiums,
                 PremiumFailures=calibrations.UncoveredPayments.ToImmutableDictionary(id=>id,_=>"discount_coverage"),Discounting=calibrations.Discounting,Snapshot=snapshot,CashStates=cashStates,
-                VolSurfaceBindings=calibrations.VolSurfaceBindings};
+                VolSurfaceBindings=calibrations.VolSurfaceBindings,BoundSurfaces=calibrations.BoundSurfaces};
         };
     }
 
@@ -374,7 +381,12 @@ internal static class FuturesOptionPortfolio
                 settlements.Add(option.Id,basis!.Values.Single(v=>v.Request==requests[option.Id].Settlement).Price.Value);
             }
             return new(bindings.ToImmutable(),settlements.ToImmutable(),failures.ToImmutableDictionary(),uncoveredPayments,discounting,
-                basis,requests.ToImmutableDictionary()){VolSurfaceBindings=retainedPins};
+                basis,requests.ToImmutableDictionary())
+            {
+                VolSurfaceBindings=retainedPins,
+                BoundSurfaces=boundSurfaces is null?ImmutableDictionary<Guid,BoundVolSurface>.Empty
+                    :boundSurfaces.Values.ToImmutableDictionary(s=>s.Source.SurfaceRevisionId)
+            };
         }
     }
 

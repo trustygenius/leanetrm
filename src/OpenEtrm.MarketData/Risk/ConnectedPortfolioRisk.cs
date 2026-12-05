@@ -14,10 +14,20 @@ public sealed record ConnectedVolatilityBump(Guid SurfaceId,string Basis,ExactDe
 {
     public const string AbsoluteConvention="absolute_annualized_volatility_symmetric_v1";
     public const string RelativeConvention="relative_annualized_volatility_symmetric_v1";
-    public string Measure=>Basis==VolSurfaceShockDefault.Relative?"relativeVega":"vega";
-    public ScenarioFactorUnit FactorUnit=>Basis==VolSurfaceShockDefault.Relative
+    public const string ModelParameterConvention="model_parameter_volatility_symmetric_v1";
+    public const string ModelParameterBasis="model_parameter";
+    private static readonly ExactDecimal VolatilityPoint=ExactDecimal.Parse("0.01");
+
+    public SurfaceSliceKey? Slice{get;init;}
+    public string? ModelId{get;init;}
+    public string? ModelParameter{get;init;}
+    public VolModelParameterSpec? ParameterSpec=>Basis==ModelParameterBasis&&ModelId is not null&&ModelParameter is not null
+        ?VolModels.Require(ModelId).RequireParameter(ModelParameter):null;
+    public string Measure=>Basis==ModelParameterBasis?ParameterSpec!.Measure:Basis==VolSurfaceShockDefault.Relative?"relativeVega":"vega";
+    public ScenarioFactorUnit FactorUnit=>Basis==ModelParameterBasis?ParameterSpec!.FactorUnit:Basis==VolSurfaceShockDefault.Relative
         ?ScenarioFactorUnit.RelativeVolatility:ScenarioFactorUnit.AnnualizedVolatility;
-    internal string ShiftConvention=>Basis==VolSurfaceShockDefault.Relative
+    public ExactDecimal PerUnit=>Basis==ModelParameterBasis?ParameterSpec!.PerUnit:VolatilityPoint;
+    internal string ShiftConvention=>Basis==ModelParameterBasis?VolatilityShift.ModelParameterAdditive:Basis==VolSurfaceShockDefault.Relative
         ?VolatilityShift.ParentMultiplicative:VolatilityShift.ParentAdditive;
 }
 public sealed record ExactVolatilitySensitivity(string Measure,ExactMoney Value,ScenarioFactorUnit FactorUnit,ExactDecimal PerUnit);
@@ -268,12 +278,34 @@ public static partial class RiskEngine
         if(bumps.IsDefault||bumps.Any(bump=>bump is null||bump.Target is null||bump.Unit is null||bump.Size.CompareTo(default)<=0||bump.ConventionId!=ConnectedRiskBump.Convention))
             throw Error("risk_bump","Supply explicit positive symmetric curve-coordinate bumps, or an explicit empty list for base valuation.");
         var one=ExactDecimal.Parse("1");
-        if(volatilityBumps.IsDefault||volatilityBumps.Any(bump=>bump is null||bump.SurfaceId==Guid.Empty||
-            bump.Size.CompareTo(default)<=0||bump.Size.CompareTo(one)>=0||
-            !(bump.Basis==VolSurfaceShockDefault.Absolute&&bump.ConventionId==ConnectedVolatilityBump.AbsoluteConvention||
-              bump.Basis==VolSurfaceShockDefault.Relative&&bump.ConventionId==ConnectedVolatilityBump.RelativeConvention))||
-            volatilityBumps.Select(b=>(b.SurfaceId,b.Basis)).Distinct().Count()!=volatilityBumps.Length)
-            throw Error("risk_bump","Supply distinct explicit positive volatility surface bumps below 1 with matching absolute or relative symmetric conventions.");
+        if(volatilityBumps.IsDefault)
+            throw Error("risk_bump","Supply explicit volatility surface bumps, or an explicit empty list.");
+        foreach(var bump in volatilityBumps)
+        {
+            if(bump is null||bump.SurfaceId==Guid.Empty||bump.Size.CompareTo(default)<=0||
+                bump.Slice is not null&&string.IsNullOrWhiteSpace(bump.Slice.UnderlyingCode))
+                throw Error("risk_bump","Supply explicit positive volatility surface bumps with valid target and slice identity.");
+            if(bump.Basis==ConnectedVolatilityBump.ModelParameterBasis)
+            {
+                if(bump.ConventionId!=ConnectedVolatilityBump.ModelParameterConvention||string.IsNullOrWhiteSpace(bump.ModelId)||string.IsNullOrWhiteSpace(bump.ModelParameter))
+                    throw Error("risk_bump","Supply explicit model identity, parameter name and symmetric convention for model-parameter volatility bumps.");
+                var spec=VolModels.Require(bump.ModelId).RequireParameter(bump.ModelParameter);
+                if(bump.Size.CompareTo(spec.MaxBumpSize)>=0)
+                    throw Error("risk_bump",$"Model-parameter volatility bump for '{spec.Name}' must be strictly below {spec.MaxBumpSize}.");
+            }
+            else if(bump.ModelParameter is not null||bump.Size.CompareTo(one)>=0||
+                !(bump.Basis==VolSurfaceShockDefault.Absolute&&bump.ConventionId==ConnectedVolatilityBump.AbsoluteConvention||
+                  bump.Basis==VolSurfaceShockDefault.Relative&&bump.ConventionId==ConnectedVolatilityBump.RelativeConvention))
+                throw Error("risk_bump","Supply positive volatility surface bumps below 1 with matching absolute or relative symmetric conventions.");
+        }
+        if(volatilityBumps.Select(b=>(b.SurfaceId,b.Slice,b.Basis,b.ModelParameter)).Distinct().Count()!=volatilityBumps.Length)
+            throw Error("risk_bump","Select each bound volatility surface target, slice, shock basis and parameter at most once.");
+        // Enforce model-declared collinearity boundary: e.g., quadratic level 'a' is collinear with parallel absolute shift on the same scope.
+        foreach(var scopeGroup in volatilityBumps.GroupBy(b=>(b.SurfaceId,b.Slice)))
+        {
+            if(scopeGroup.Any(b=>b.ParameterSpec?.CollinearWithBasis is {} col&&scopeGroup.Any(x=>x.Basis==col)))
+                throw Error("vol_surface_shock_collinear","A model parameter collinear with a parallel surface shift on the same scope cannot be combined with that parallel shock.");
+        }
         if(!bumps.IsEmpty||!volatilityBumps.IsEmpty)RequireStaticDerivatives(prepared.UnitContracts);
         var portfolios=prepared.Portfolios;var contracts=prepared.Contracts;
         var calculation=new PortfolioRiskCalculation(prepared.Market,portfolios,contracts,detail,cancellation);
@@ -306,8 +338,8 @@ public static partial class RiskEngine
         foreach(var bump in volatilityBumps)
         {
             cancellation.ThrowIfCancellationRequested();
-            var upShift=new VolatilityShift(bump.SurfaceId,bump.Size,bump.ShiftConvention){ParallelSurface=true};
-            var downShift=new VolatilityShift(bump.SurfaceId,default(ExactDecimal)-bump.Size,bump.ShiftConvention){ParallelSurface=true};
+            var upShift=new VolatilityShift(bump.SurfaceId,bump.Size,bump.ShiftConvention){ParallelSurface=true,Slice=bump.Slice,ModelParameter=bump.ModelParameter};
+            var downShift=new VolatilityShift(bump.SurfaceId,default(ExactDecimal)-bump.Size,bump.ShiftConvention){ParallelSurface=true,Slice=bump.Slice,ModelParameter=bump.ModelParameter};
             var upScenario=prepared.Scenario.WithLayer([],null,[upShift],cancellation);
             var downScenario=prepared.Scenario.WithLayer([],null,[downShift],cancellation);
             var upValuation=prepared.Valuation.WithScenario(upScenario);

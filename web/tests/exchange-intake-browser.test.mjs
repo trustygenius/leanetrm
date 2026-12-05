@@ -176,16 +176,253 @@ test('exchange intake renders backend deltas, sorts/filters numeric columns clea
 test('exchange intake hides synthetic proxy controls and VM input in hosted mode and for read-only identities',{skip:!browserAvailable,timeout:browserTestTimeout},()=>withBrowserPage(page,async evaluate=>{
  await evaluate(`(async()=>{
   const {setupExchangeIntake}=await import('/exchange-intake.js');
-  window.api=async()=>structuredClone(${JSON.stringify(workspaceFixture({canEdit:false,syntheticImportEnabled:false}))});
+  window.api=async()=>structuredClone(${JSON.stringify(workspaceFixture({canEdit:false,canReadStp:false,canReadTrades:false,canBookTrades:false,syntheticImportEnabled:false}))});
   window.view=setupExchangeIntake(document.querySelector('#host'),{api,snapshotId:()=>'snap-1',zone:()=>'UTC',busy:()=>false});
   await window.view.load();
  })()`);
  await waitFor(evaluate,`document.querySelectorAll('[data-exchange-table="settlements"] .tabulator-row[data-row-key]').length===2`);
  assert.equal(await evaluate("document.querySelector('[data-exchange=\"synthetic-bar\"]').hidden"),true);
  assert.equal(await evaluate("document.querySelector('[data-exchange=\"promote-form\"]')"),null);
+ assert.equal(await evaluate("document.querySelector('[data-exchange-tab=\"executions\"]').hidden"),true);
+ assert.equal(await evaluate("document.querySelector('[data-exchange-tab=\"account-mappings\"]').hidden"),true);
+ assert.equal(await evaluate("document.querySelector('[data-exchange-tile=\"executions\"]')"),null);
  await evaluate("document.querySelector('[data-exchange-tab=\"statements\"]').click()");
  await waitFor(evaluate,`document.querySelectorAll('[data-exchange-table="statements"] .tabulator-row[data-row-key]').length===1`);
  assert.equal(await evaluate("document.querySelector('[data-exchange=\"reconcile-synthetic\"]')"),null);
  assert.equal(await evaluate("document.querySelector('[data-exchange=\"reconcile-vm\"]')"),null);
  assert.ok(await evaluate("!!document.querySelector('[data-exchange=\"reconcile-explicit\"]')"));
 }));
+
+const stpFixture=(overrides={})=>workspaceFixture({
+ canEdit:false,
+ canReadStp:true,
+ canReadTrades:true,
+ canBookTrades:true,
+ syntheticImportEnabled:true,
+ summary:{batchCount:3,settlementCount:2,promotedCount:1,mappingCount:1,clearingStatementCount:1,executionCount:3,bookedExecutionCount:0,accountMappingCount:1},
+ accountMappings:[{
+  id:'am-1',providerCode:'CME',exchangeCode:'NYMEX',clearingHouseCode:'CME_CLEARING',clearingFirmCode:'FCM-01',accountCode:'ACCT-01',
+  revision:1,bookId:'book-a',bookName:'Book A',portfolioName:'Gas Desk',
+  legalEntityId:'le-1',legalEntityRevision:1,legalEntityCode:'LE1',legalEntityName:'Synth Energy LLC',
+  counterpartyId:'cp-1',counterpartyRevision:1,counterpartyCode:'CP1',counterpartyName:'Synth Exchange Clearing',
+  clearingBrokerId:'cb-1',clearingBrokerRevision:1,clearingBrokerCode:'CB1',clearingBrokerName:'Synth FCM',
+  executingBrokerId:null,executingBrokerRevision:null,executingBrokerCode:null,executingBrokerName:null,publicationOrder:5
+ }],
+ executions:[
+  {
+   id:'ex-rev2',batchId:'b-stp',provenanceKind:'SyntheticProxy',connectorId:'cme_stp_fixml',
+   providerCode:'CME',exchangeCode:'NYMEX',clearingHouseCode:'CME_CLEARING',
+   executionId:'CME-SYNTH-1001',revisionNumber:2,supersedesExecutionId:'CME-SYNTH-1001',highestVisibleRevision:2,
+   tradeDate:'2020-12-18',executedAtUtc:'2020-12-18T14:45:00.000000Z',instrumentKind:'Future',
+   productCode:'SYN_NG',contractCode:'SYN_NG_202101',maturityPeriod:'2021-01',optionRight:null,strikePrice:null,
+   side:'Buy',quantityLots:'10',executionPrice:'3.255',currencyCode:'USD',priceUnitCode:'MMBtu',positionEffect:'Open',
+   accountCode:'ACCT-01',clearingFirmCode:'FCM-01',executingBrokerCode:'BRK-01',counterpartyCode:null,status:'Amended',
+   documentSha256:'f'.repeat(64),dedupKey:'1'.repeat(64),economicPayloadSha256:'2'.repeat(64),
+   publicationOrder:6,streamBooked:false,booking:null,matchingAccountMappingIds:['am-1']
+  },
+  {
+   id:'ex-rev1',batchId:'b-stp',provenanceKind:'SyntheticProxy',connectorId:'cme_stp_fixml',
+   providerCode:'CME',exchangeCode:'NYMEX',clearingHouseCode:'CME_CLEARING',
+   executionId:'CME-SYNTH-1001',revisionNumber:1,supersedesExecutionId:null,highestVisibleRevision:2,
+   tradeDate:'2020-12-18',executedAtUtc:'2020-12-18T14:15:00.000000Z',instrumentKind:'Future',
+   productCode:'SYN_NG',contractCode:'SYN_NG_202101',maturityPeriod:'2021-01',optionRight:null,strikePrice:null,
+   side:'Buy',quantityLots:'10',executionPrice:'3.250',currencyCode:'USD',priceUnitCode:'MMBtu',positionEffect:'Open',
+   accountCode:'ACCT-01',clearingFirmCode:'FCM-01',executingBrokerCode:'BRK-01',counterpartyCode:null,status:'New',
+   documentSha256:'f'.repeat(64),dedupKey:'3'.repeat(64),economicPayloadSha256:'4'.repeat(64),
+   publicationOrder:5,streamBooked:false,booking:null,matchingAccountMappingIds:['am-1']
+  },
+  {
+   id:'ex-opt',batchId:'b-stp',provenanceKind:'SyntheticProxy',connectorId:'cme_stp_fixml',
+   providerCode:'CME',exchangeCode:'NYMEX',clearingHouseCode:'CME_CLEARING',
+   executionId:'CME-SYNTH-1002',revisionNumber:1,supersedesExecutionId:null,highestVisibleRevision:1,
+   tradeDate:'2020-12-18',executedAtUtc:'2020-12-18T14:30:00.000000Z',instrumentKind:'FuturesOption',
+   productCode:'SYN_ON',contractCode:'SYN_ON_202101_C350',maturityPeriod:'2021-01',optionRight:'Call',strikePrice:'3.50',
+   side:'Sell',quantityLots:'5',executionPrice:'0.225',currencyCode:'USD',priceUnitCode:'MMBtu',positionEffect:'Open',
+   accountCode:'ACCT-01',clearingFirmCode:'FCM-01',executingBrokerCode:null,counterpartyCode:null,status:'New',
+   documentSha256:'f'.repeat(64),dedupKey:'5'.repeat(64),economicPayloadSha256:'6'.repeat(64),
+   publicationOrder:5,streamBooked:false,booking:null,matchingAccountMappingIds:['am-1']
+  }
+ ],
+ bookingDirectory:{
+  books:[{id:'book-a',name:'Book A',portfolioId:'pf-1',portfolio:'Gas Desk'}],
+  legalEntities:[{id:'le-1',revision:1,code:'LE1',name:'Synth Energy LLC'}],
+  counterparties:[{id:'cp-1',revision:1,code:'CP1',name:'Synth Exchange Clearing'},{id:'cb-1',revision:1,code:'CB1',name:'Synth FCM'}],
+  futuresContracts:[{
+   definitionRevisionId:'60000000-0000-0000-0000-000000000001',curveCode:'future',contractId:'c-gas-1',
+   futuresSeriesCode:'test_gas_202101',productCode:'test_gas',exchangeCode:'NYMEX',
+   deliveryFrom:'2021-01-01',deliveryTo:'2021-02-01',currencyCode:'usd',currencyDisplayCode:'USD',
+   unitCode:'mmbtu_it',unitSymbol:'MMBtu (IT)',quoteMultiplier:'1',clearingIncrement:'0.001',tradingTick:'0.001',
+   label:'Synthetic Gas · test_gas_202101 (future · 2021-01-01..2021-02-01 · USD/MMBtu (IT))'
+  }]
+ },
+ ...overrides
+});
+
+test('STP executions tab enforces role separation, requires explicit contract selection, books native futures, and saves account mappings',{skip:!browserAvailable,timeout:browserTestTimeout},()=>withBrowserPage(page,async evaluate=>{
+ await evaluate(`(async()=>{
+  const {setupExchangeIntake}=await import('/exchange-intake.js');
+  window.calls=[];window.pageErrors=[];
+  window.addEventListener('error',e=>{if(!/ResizeObserver loop/.test(e.message))pageErrors.push(e.message);});
+  let booked=false;
+  window.api=async(path,body)=>{
+   calls.push({path,body:body===undefined?null:structuredClone(body)});
+   if(path.startsWith('exchange-intake?')){
+    const fx=structuredClone(${JSON.stringify(stpFixture())});
+    if(booked){
+     fx.summary.bookedExecutionCount=1;
+     fx.executions[0].streamBooked=true;
+     fx.executions[1].streamBooked=true;
+     fx.executions[0].booking={
+      id:'bk-1',accountMappingId:'am-1',tradeId:'tr-900',tradeRevision:1,bookId:'book-a',bookName:'Book A',
+      definitionRevisionId:'60000000-0000-0000-0000-000000000001',curveCode:'future',contractId:'c-gas-1',
+      signedLots:'10',executionPrice:'3.255',publicationOrder:9
+     };
+    }
+    return fx;
+   }
+   if(path==='exchange-intake/executions/book'){
+    booked=true;
+    return {bookingId:'bk-1',tradeId:'tr-900',bookName:'Book A',signedLots:'10',executionPrice:'3.255'};
+   }
+   if(path==='exchange-intake/account-mappings/save')return {id:'am-2',revision:1};
+   throw Error('Unexpected API call: '+path);
+  };
+  window.view=setupExchangeIntake(document.querySelector('#host'),{api,snapshotId:()=>'snap-1',zone:()=>'UTC',busy:()=>false});
+  await window.view.load();
+ })()`);
+ await waitFor(evaluate,"document.querySelector('[data-exchange-tab=\"executions\"]').hidden===false");
+ assert.equal(await evaluate("document.querySelector('[data-exchange-tab=\"account-mappings\"]').hidden"),false);
+ assert.equal(await evaluate("document.querySelector('[data-exchange=\"synthetic-bar\"]').hidden"),true);
+
+ // Open Executions (STP) tab and verify numeric sorting and explicit blank contract default.
+ await evaluate("document.querySelector('[data-exchange-tab=\"executions\"]').click()");
+ await waitFor(evaluate,`document.querySelectorAll('[data-exchange-table="executions"] .tabulator-row[data-row-key]').length===3`);
+ await evaluate("document.querySelector('[data-exchange-table=\"executions\"] .tabulator-col[tabulator-field=\"c11\"]').click()");
+ await settle();
+ assert.deepEqual(await evaluate('pageErrors'),[]);
+
+ // Submitting without selecting a native contract is refused client-side without silent default!
+ assert.equal(await evaluate("document.querySelector('[data-exchange=\"book-contract\"]').value"),'');
+ await evaluate("document.querySelector('[data-exchange=\"book-execution-submit\"]').click()");
+ await settle();
+ assert.equal(await evaluate("calls.some(c=>c.path==='exchange-intake/executions/book')"),false);
+
+ // Select explicit native contract and submit booking -> shows Booked native futures trade receipt.
+ await evaluate(`(()=>{
+  const sel=document.querySelector('[data-exchange="book-contract"]');
+  sel.value=sel.options[1].value;
+  document.querySelector('[data-exchange="book-memo"]').value='Desk reviewed';
+  document.querySelector('[data-exchange="book-execution-submit"]').click();
+ })()`);
+ await waitFor(evaluate,"!!document.querySelector('[data-exchange=\"booking-receipt\"]')");
+ const bookCall=await evaluate("calls.find(c=>c.path==='exchange-intake/executions/book')");
+ assert.equal(bookCall.body.stagedExecutionId,'ex-rev2');
+ assert.equal(bookCall.body.accountMappingId,'am-1');
+ assert.equal(bookCall.body.curveCode,'future');
+ assert.equal(bookCall.body.contractId,'c-gas-1');
+ assert.equal(bookCall.body.memo,'Desk reviewed');
+ assert.match(await evaluate("document.querySelector('[data-exchange=\"booking-receipt\"]').textContent"),/tr-900/);
+
+ // Switch to Account mappings tab and verify explicit selects (no silent defaults) and save payload.
+ await evaluate("document.querySelector('[data-exchange-tab=\"account-mappings\"]').click()");
+ await waitFor(evaluate,"!!document.querySelector('[data-exchange=\"account-mapping-form\"]')");
+ assert.equal(await evaluate("document.querySelector('[data-exchange=\"acct-map-book\"]').value"),'');
+ await evaluate(`(()=>{
+  const set=(sel,val)=>{document.querySelector(sel).value=val;};
+  set('[data-exchange="acct-map-provider"]','ICE');
+  set('[data-exchange="acct-map-exchange"]','IFED');
+  set('[data-exchange="acct-map-clearing-house"]','ICE_CLEAR_EUROPE');
+  set('[data-exchange="acct-map-clearing-firm"]','FCM-02');
+  set('[data-exchange="acct-map-account"]','ACCT-ICE-01');
+  set('[data-exchange="acct-map-book"]','book-a');
+  set('[data-exchange="acct-map-entity"]','le-1|1');
+  set('[data-exchange="acct-map-counterparty"]','cp-1|1');
+  set('[data-exchange="acct-map-clearing-broker"]','cb-1|1');
+  document.querySelector('[data-exchange="account-mapping-save"]').click();
+ })()`);
+ await waitFor(evaluate,"calls.some(c=>c.path==='exchange-intake/account-mappings/save')");
+ const acctCall=await evaluate("calls.find(c=>c.path==='exchange-intake/account-mappings/save')");
+ assert.equal(acctCall.body.providerCode,'ICE');
+ assert.equal(acctCall.body.bookId,'book-a');
+ assert.equal(acctCall.body.clearingBrokerId,'cb-1');
+ assert.equal(acctCall.body.executingBrokerId,null);
+}));
+
+test('market-data editor sees STP executions staging view only and never account mappings or trade booking forms',{skip:!browserAvailable,timeout:browserTestTimeout},()=>withBrowserPage(page,async evaluate=>{
+ await evaluate(`(async()=>{
+  const {setupExchangeIntake}=await import('/exchange-intake.js');
+  const fx=structuredClone(${JSON.stringify(stpFixture({canEdit:true,canReadStp:true,canReadTrades:false,canBookTrades:false,accountMappings:[],bookingDirectory:null}))});
+  fx.executions.forEach(e=>{e.matchingAccountMappingIds=[];e.booking=null;e.streamBooked=false;});
+  window.api=async()=>fx;
+  window.view=setupExchangeIntake(document.querySelector('#host'),{api,snapshotId:()=>'snap-1',zone:()=>'UTC',busy:()=>false});
+  await window.view.load();
+ })()`);
+ await waitFor(evaluate,"document.querySelector('[data-exchange-tab=\"executions\"]').hidden===false");
+ assert.equal(await evaluate("document.querySelector('[data-exchange-tab=\"account-mappings\"]').hidden"),true);
+ assert.equal(await evaluate("document.querySelector('[data-exchange-tile=\"account-mappings\"]')"),null);
+ await evaluate("document.querySelector('[data-exchange-tab=\"executions\"]').click()");
+ await waitFor(evaluate,"!!document.querySelector('[data-exchange=\"execution-detail\"]')");
+ assert.equal(await evaluate("document.querySelector('[data-exchange=\"book-execution-form\"]')"),null);
+ assert.equal(await evaluate("document.querySelector('[data-exchange=\"prefill-account-mapping\"]')"),null);
+ assert.match(await evaluate("document.querySelector('[data-exchange=\"execution-detail\"]').textContent"),/trade-read and trade-booking authority are required/);
+}));
+
+test('reset hides gated STP/account-mappings tabs and blank expectedRevision is refused without coercing to 0 (M3, L1)',{skip:!browserAvailable,timeout:browserTestTimeout},()=>withBrowserPage(page,async evaluate=>{
+ await evaluate(`(async()=>{
+  const {setupExchangeIntake}=await import('/exchange-intake.js');
+  window.calls=[];window.mode='trader';
+  window.api=async(path,body)=>{
+   calls.push({path,body:body===undefined?null:structuredClone(body)});
+   if(path.startsWith('exchange-intake?')){
+    if(window.mode==='trader')return structuredClone(${JSON.stringify(stpFixture({canEdit:true}))});
+    return structuredClone(${JSON.stringify(workspaceFixture({canEdit:false,canReadStp:false,canReadTrades:false,canBookTrades:false}))});
+   }
+   throw Error('Unexpected write call: '+path);
+  };
+  window.view=setupExchangeIntake(document.querySelector('#host'),{api,snapshotId:()=>'snap-1',zone:()=>'UTC',busy:()=>false});
+ })()`);
+ // Before first load, gated STP & account-mappings tabs must already be hidden (M3).
+ assert.equal(await evaluate("document.querySelector('[data-exchange-tab=\"executions\"]').hidden"),true);
+ assert.equal(await evaluate("document.querySelector('[data-exchange-tab=\"account-mappings\"]').hidden"),true);
+
+ // Load as trader+editor, verify blank expectedRevision is rejected in BOTH contract & account mapping forms (L1).
+ await evaluate("window.view.load()");
+ await waitFor(evaluate,"document.querySelector('[data-exchange-tab=\"account-mappings\"]').hidden===false");
+ await evaluate("document.querySelector('[data-exchange-tab=\"mappings\"]').click()");
+ await waitFor(evaluate,"!!document.querySelector('[data-exchange=\"mapping-form\"]')");
+ await evaluate(`(()=>{
+  document.querySelector('[data-exchange="map-expected-revision"]').value='   ';
+  document.querySelector('[data-exchange="mapping-save"]').click();
+ })()`);
+ await settle();
+ assert.equal(await evaluate("calls.some(c=>c.path==='exchange-intake/mappings/save')"),false);
+ assert.match(await evaluate("document.querySelector('[data-exchange=\"message\"]').textContent"),/non-negative integer/);
+
+ await evaluate("document.querySelector('[data-exchange-tab=\"account-mappings\"]').click()");
+ await waitFor(evaluate,"!!document.querySelector('[data-exchange=\"account-mapping-form\"]')");
+ await evaluate(`(()=>{
+  const set=(sel,val)=>{document.querySelector(sel).value=val;};
+  set('[data-exchange="acct-map-book"]','book-a');
+  set('[data-exchange="acct-map-entity"]','le-1|1');
+  set('[data-exchange="acct-map-counterparty"]','cp-1|1');
+  set('[data-exchange="acct-map-clearing-broker"]','cb-1|1');
+  set('[data-exchange="acct-map-expected-revision"]','');
+  document.querySelector('[data-exchange="account-mapping-save"]').click();
+ })()`);
+ await settle();
+ assert.equal(await evaluate("calls.some(c=>c.path==='exchange-intake/account-mappings/save')"),false);
+ assert.match(await evaluate("document.querySelector('[data-exchange=\"message\"]').textContent"),/non-negative integer/);
+
+ // Calling reset() (as on profile switch) must immediately hide gated tabs and reset activeTab to settlements (M3).
+ await evaluate("window.view.reset()");
+ assert.equal(await evaluate("document.querySelector('[data-exchange-tab=\"executions\"]').hidden"),true);
+ assert.equal(await evaluate("document.querySelector('[data-exchange-tab=\"account-mappings\"]').hidden"),true);
+ assert.equal(await evaluate("document.querySelector('[data-exchange-tab=\"settlements\"]').getAttribute('aria-selected')"),'true');
+
+ // Subsequent load as viewer keeps STP/account-mappings tabs hidden and displays settlements tab.
+ await evaluate("(async()=>{window.mode='viewer';await window.view.load();})()");
+ await waitFor(evaluate,"document.querySelectorAll('[data-exchange-table=\"settlements\"] .tabulator-row[data-row-key]').length===2");
+ assert.equal(await evaluate("document.querySelector('[data-exchange-tab=\"executions\"]').hidden"),true);
+ assert.equal(await evaluate("document.querySelector('[data-exchange-tab=\"account-mappings\"]').hidden"),true);
+}));
+

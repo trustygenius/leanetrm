@@ -75,7 +75,7 @@ owned booked schedules and the existing accounting-policy boundary remain in for
 
 ## Decision and contract record
 
-D528 corrections on PR #485 add exact native receipt/reservation fulfillment,
+D532 corrections on PR #485 add exact native receipt/reservation fulfillment,
 so parcel allocations and native physical events share capacity without duplicate
 stock or cash records. Split children cannot exceed their carved entitlement;
 direct certified BS&W/GSV/NSV must reconcile exactly; repeated historical facts
@@ -85,8 +85,8 @@ released. Partial links and correction of adopted receipts remain unsupported.
 The PR is pending merge and is not deployed. See
 [the owning contract](crude-parcels-and-measurement.md#native-receipt-and-sales-fulfillment).
 
-D528 (**implemented locally on branch `crude-parcels-and-measurement`**,
-pending review/merge; migration `0479_crude_parcels_and_measurement.sql`) adds
+D532 (**implemented locally on branch `crude-parcels-and-measurement`**,
+pending review/merge; migration `0484_crude_parcels_and_measurement.sql`) adds
 Slice 1 of physical crude and liquids scheduling and custody measurement:
 independent physical parcel identity across six marine and landborne transport
 modes (`marine_vessel`, `inland_barge`, `pipeline`, `rail`, `truck`,
@@ -107,22 +107,52 @@ remain authoritative through the explicit fulfillment boundary above. Marine
 voyages/charters/laytime/demurrage, pipeline carrier
 apportionment/linefill/tariffs, landed-cost/COGS accounting, and multi-grade
 blending remain follow-on slices. See
-[D528](decisions.md#d528--physical-crude-and-liquids-parcels-api-mpms-111-custody-measurement-splits-and-many-to-many-trade-allocations)
+[D532](decisions.md#d532--physical-crude-and-liquids-parcels-api-mpms-111-custody-measurement-splits-and-many-to-many-trade-allocations)
 and [crude parcels and measurement](crude-parcels-and-measurement.md).
 
-D527 (**implemented on branch `exchange-intake-workspace`**,
-pending PR #471; migration `0478_exchange_intake.sql`) adds
-immutable private PostgreSQL staging for exchange settlement revisions,
+D531 (**implemented on branch `programmatic-api-v1`**, pending review and merge;
+not deployed; migration `0483_programmatic_api_tokens.sql`) adds admin-issued,
+SHA-256-hashed, expiring, revocable programmatic API bearer tokens for `human`
+and `service` principals (`security.api_tokens`, immutable
+`security.api_token_audit`, automatic disable revocation triggers, live
+scope-and-role intersection inside single-pass `security.has_permission(text)`),
+browser-only `/api/admin/tokens*` administration routes (plus hosted `kind:
+"service"` creation on `/api/admin/create` while keeping `kind: "human"` refused
+with `403`), and a stateless cookie-free `/api/v1/*` read/risk surface covering
+deterministic context resolution, closes, curve evaluation/shapes/history,
+trading directory/positions/blotter/trade reads, portfolio risk catalog/calculate,
+idempotent durable risk jobs and an OpenAPI 3.1.0 contract at `GET /api/v1/schema`.
+Write/booking/amendment endpoints, token-management UI, `security.access_audit`
+unioning and external OIDC/OAuth federation remain future work. See
+[D531](decisions.md#d531--scoped-programmatic-api-tokens-stateless-temporal-readrisk-surface-and-openapi-31-contract)
+and [programmatic API (v1)](programmatic-api.md).
+
+D529 (**implemented on branch `exchange-stp-intake`**; migration
+`0480_exchange_stp_intake.sql`) extends `Markets → Exchange intake` with
+immutable private PostgreSQL staging for trade-capture (STP) execution
+revisions (CME FIXML, ICE FIX 4.4 and Broker drop-copy JSON), explicit
+external account-to-book mappings referencing exact party and broker
+revisions, strict role separation (`ReadMarketData` vs `ImportObservations` vs
+`ReadTrades` vs `BookTrade`), effective-time and D375 commit-certified
+directory filtering, and reviewed atomic native futures booking through
+`FuturesStore.Book` (`security.book_futures_with_brokers` +
+`CommissionDeterminations.Determine`) with `publication_xid` freshness
+enforcement and D238 replay across rotated snapshots. Reviewed STP booking for
+options/swaps, post-booking STP amendment workflows, live internal
+book-position clearing reconciliation, margin calls, collateral operations and
+live venue qualification remain planned work. See
+[D529](decisions.md#d529--persisted-trade-capture-stp-intake-external-account-to-book-mappings-and-reviewed-atomic-native-futures-booking)
+and [exchange connectors](exchange-connectors.md).
+
+D527 (**merged on master in PR #471**; migration `0478_exchange_intake.sql`)
+adds immutable private PostgreSQL staging for exchange settlement revisions,
 explicit exchange-contract-to-native-series mappings, atomic reviewed promotion
 into native `market_data.observations` (with linked `corrects_id` chains,
 currency/unit/date-proximity checks and native `guard_observation()` clearing
 increment enforcement), persisted clearing-statement intake and reconciliation
 (`ExplicitInputs` and local-only `SyntheticMarginProxy` gated out of hosted
 mode), D375 commit-certified visibility, D238 no-phantom-batch idempotency, and
-the presentation-only shared-table `Markets → Exchange intake` workspace.
-Persisted trade-capture STP staging/booking, live internal book-position
-clearing reconciliation, margin calls, collateral operations and live venue
-qualification remain planned work. See
+the presentation-only shared-table `Markets → Exchange intake` workspace. See
 [D527](decisions.md#d527--persisted-exchange-settlement-and-clearing-statement-intake-reviewed-native-observation-promotion-and-shared-table-workspace)
 and [exchange connectors](exchange-connectors.md).
 
@@ -258,8 +288,24 @@ with PR #448 integrated; not yet deployed):
   fixed-strike versus fixed-moneyness option volatility P&L attribution
   (`opening_central_greeks_with_volatility_v1`) with saved-report bound-surface
   reauthorization.
+- Increment 5 — model-parameter and per-slice volatility surface vegas
+  (**implemented on PR branch `vol-surface-model-slice-vegas`**,
+  [D528](decisions.md#d528--model-parameter-and-per-slice-volatility-surface-vegas),
+  migration `0479_vol_surface_slice_and_model_shocks.sql`; pending review and
+  merge; not yet deployed): UTC-canonicalized `SurfaceSliceKey` (`target.slice`)
+  per-slice parallel shocks with slice-isolated unit repricing and exact
+  additivity, `IVolModel.Parameters`-declared smile-parameter shocks and stress
+  layers (`a` level `vegaLevel`, `b` slope/skew `vegaSlope`, `c` curvature
+  `vegaCurvature`) with residual-preserving `Δσ̂(k_eval)` transport telescoping
+  under `sticky_moneyness_model_v1`, `ParentAdditive` `runningParams.A`
+  tracking, model-parameter `DeclaredPriceSteps` refresh, model-aware
+  collinearity (`vol_surface_shock_collinear`) and gap-expiry
+  (`vol_model_param_unfitted`) enforcement across domain, API, SQL admission,
+  worker replay and Workbench UI (keeping `FuturesOptionInstrument`
+  surface-unaware and keeping domain contracts instrument-agnostic for
+  Increment 8 structured extrinsic consumers).
 Default booked-option valuation remains `option_implied_volatility_held_v1`;
-Increments 5–8 remain planned work. See
+Increments 6–8 remain planned work. See
 [D512](decisions.md#d512--volatility-surfaces-as-priced-market-objects),
 [volatility surfaces](vol-surfaces.md) and
 [automation](automation.md#close-triggered-volatility-surface-sweeps-d521).

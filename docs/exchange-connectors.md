@@ -8,12 +8,18 @@ Status:
   (`db/migrations/0478_exchange_intake.sql`), explicit contract mappings,
   reviewed atomic promotion into native `market_data.observations` (with linked
   `corrects_id` chains), clearing-statement reconciliation endpoints and the
-  `Markets → Exchange intake` shared-table workspace are **implemented on branch
-  `exchange-intake-workspace`** (D527, pending PR #471), verified against stock
-  PostgreSQL 19.0 and headless Chrome.
-- Persisted trade-capture STP staging and reviewed trade booking, live
-  book-position clearing reconciliation, persistent FIX sessions, live exchange
-  sandbox qualification and hosted deployment remain **planned** work.
+  `Markets → Exchange intake` shared-table workspace are **merged on master in
+  PR #471** (D527).
+- Persisted PostgreSQL trade-capture (STP) staging, external account-to-book
+  mappings and reviewed atomic native futures booking
+  (`db/migrations/0480_exchange_stp_intake.sql`, `ExchangeStpStore`,
+  **Executions (STP)** and **Account mappings** tabs in `Markets → Exchange
+  intake`) are **implemented on branch `exchange-stp-intake`** (D529), verified
+  against stock PostgreSQL 19.0 and headless Chrome.
+- Live book-position clearing reconciliation, reviewed STP booking for
+  futures options and cleared swaps, persistent FIX sessions, scheduled
+  connector polling jobs, live exchange sandbox qualification and hosted
+  deployment remain **planned** work.
 
 ## Licensing and clean-room boundary
 
@@ -129,7 +135,7 @@ for both built-in adapters and future installation-owned plugins:
    than inventing zero; mismatches never silently substitute an internal estimate
    for an external statement.
 
-## Persisted exchange intake, native promotion and workspace (D527, pending PR #471)
+## Persisted exchange intake, native promotion and workspace (D527, merged PR #471)
 
 Migration [`0478_exchange_intake.sql`](../db/migrations/0478_exchange_intake.sql),
 [`ExchangeIntakeStore`](../src/OpenEtrm.Api/ExchangeIntakeStore.cs),
@@ -185,29 +191,82 @@ the `Markets → Exchange intake` workspace:
   enforces USD currency and bounded inputs, and binds the D375 margin cutoff to
   `pin.Context.KnownAt` when pinned.
 - **Shared-table workspace (`Markets → Exchange intake`):** uses the shared
-  `renderDataGrid` component across four tabs (**Settlements**, **Contract
-  mappings**, **Clearing statements**, **Intake batches**), keeping revision
-  deltas (`SignedRatio` / `HalfEven18`), totals, validation and reconciliation
-  in the managed backend while passing raw numeric values alongside formatted
-  `displayRows` for clean numeric sorting and filtering.
+  `renderDataGrid` component across **Settlements**, **Contract mappings**,
+  role-gated **Executions (STP)** and **Account mappings** (D529), **Clearing
+  statements** and **Intake batches**, keeping revision deltas (`SignedRatio` /
+  `HalfEven18`), totals, validation and reconciliation in the managed backend
+  while passing raw numeric values alongside formatted `displayRows` for clean
+  numeric sorting and filtering.
 
-### API routes (D527)
+## Persisted trade-capture STP intake, account mappings and reviewed futures booking (D529, branch `exchange-stp-intake`)
+
+Migration [`0480_exchange_stp_intake.sql`](../db/migrations/0480_exchange_stp_intake.sql),
+[`ExchangeStpStore`](../src/OpenEtrm.Api/ExchangeStpStore.cs),
+[`ExchangeIntakeRoutes`](../src/OpenEtrm.Api/ExchangeIntakeRoutes.cs) and
+[`web/src/exchange-intake.ts`](../web/src/exchange-intake.ts) extend the
+workspace with persisted STP trade capture, explicit external account-to-book
+mappings and reviewed atomic booking into the native futures ledger:
+
+- **Immutable private STP tables:** three additional append-only tables in
+  `market_data` (`exchange_account_mappings`, `exchange_execution_revisions`,
+  `exchange_execution_bookings`) protected by `ROW LEVEL SECURITY`
+  (`private_storage`) and immutability triggers, accessed only via `SECURITY
+  DEFINER` functions owned by `openetrm_security_owner`.
+- **Strict role privacy:** `ReadMarketData`-only viewers see zero STP
+  executions, zero `trade_executions` batches, zero account mappings and no
+  booking directory; `ImportObservations` editors without `ReadTrades` see
+  staged STP executions only (never account mappings, booking receipts or
+  booking directory); `ReadTrades` users without `BookTrade` inspect STP
+  executions, account mappings and booking receipts read-only; `BookTrade`
+  users save/revise external account mappings and execute reviewed booking in
+  working mode only.
+- **Explicit external account-to-book mappings:** bind `(providerCode,
+  exchangeCode, clearingHouseCode, clearingFirmCode, accountCode)` to an
+  internal `bookId` and exact-version legal entity, counterparty, clearing
+  broker and optional executing broker with optimistic concurrency
+  (`expectedRevision`). Superseded mapping revisions are excluded from
+  `matchingAccountMappingIds` and refused on booking (`409
+  exchange_account_mapping_stale`). `read_exchange_stp` filters books,
+  portfolios, legal entities and counterparties by both D375 commit-certified
+  knowledge and `effective_at <= as_of`.
+- **Reviewed atomic native futures booking:** `ExchangeStpStore.BookExecution`
+  runs `prepare_exchange_execution_booking`, native `FuturesStore.Book`
+  (`security.book_futures_with_brokers` + `CommissionDeterminations.Determine`),
+  and `complete_exchange_execution_booking` in a single PostgreSQL transaction.
+  Refuses non-`Future` kinds (`422 exchange_stp_unsupported_kind`),
+  `Cancelled`/`Bust` executions (`422 exchange_stp_cancelled`), superseded
+  revisions (`409 exchange_execution_superseded`), already-booked streams
+  (`409 exchange_execution_already_booked`), cross-endpoint `requestId` reuse
+  (`409 exchange_request_conflict`), currency/unit mismatches (`multiplier = 1`)
+  and native off-tick prices (`422 futures_execution`) with zero partial rows.
+  `complete_exchange_execution_booking` verifies `trade_revision = 1`,
+  `event_kind = 'booked'`, exact memo/party/broker parity and
+  `trading.publications.publication_xid = pg_current_xact_id()`, sharing the
+  native trade's `publication_order` for atomic D375 historical visibility.
+  D238 replay runs before frame pinning so retries with identical
+  whitespace-normalized memos succeed across rotated `snapshotId` values.
+
+### API routes (D527, D529)
 
 | Method & route | Required authority | Purpose |
 | --- | --- | --- |
-| `GET /api/exchange-intake?snapshotId=…` | `ReadMarketData` | Read visible summary counts, contract mappings, batches, staged settlements (with backend revision deltas and promotion receipts), clearing statements and sealed native series/source choices |
+| `GET /api/exchange-intake?snapshotId=…` | `ReadMarketData` (+ optional `ImportObservations` / `ReadTrades` / `BookTrade`) | Read visible summary counts, contract mappings, batches, staged settlements (with backend revision deltas and promotion receipts), clearing statements, sealed native series/source choices, and role-gated STP executions, external account mappings and booking directory |
 | `POST /api/exchange-intake/mappings/save` | `ImportObservations` (working) | Save/revise an explicit exchange-contract-to-native-series mapping (`expectedRevision` optimistic concurrency) |
 | `POST /api/exchange-intake/synthetic/settlements` | `ImportObservations` (working, local preview only) | Import synthetic CME or ICE settlement batches (Rev 1 or Rev 2 correction) via the loopback proxy adapters (`403` in hosted mode) |
 | `POST /api/exchange-intake/settlements/promote` | `ImportObservations` (working) | Atomically promote a staged settlement revision into native `market_data.observations` (and linked `corrects_id` chain for Rev `N > 1`) |
 | `POST /api/exchange-intake/synthetic/clearing-statements` | `ImportObservations` (working, local preview only) | Import synthetic CME or ICE clearing statements via the loopback proxy adapters (`403` in hosted mode) |
 | `POST /api/exchange-intake/clearing-statements/reconcile` | `ReadMarketData` | Reconcile a visible clearing statement using `ExplicitInputs` or (local preview only) `SyntheticMarginProxy` |
+| `POST /api/exchange-intake/synthetic/executions` | `ImportObservations` (working, local preview only) | Import synthetic CME FIXML, ICE FIX 4.4 or Broker JSON drop-copy STP execution batches via the loopback proxy adapters (`403` in hosted mode) |
+| `POST /api/exchange-intake/account-mappings/save` | `BookTrade` (working) | Save/revise an explicit external account-to-book mapping with exact-version legal entity, counterparty and broker revisions (`expectedRevision` optimistic concurrency) |
+| `POST /api/exchange-intake/executions/book` | `BookTrade` (working) | Atomically book the latest active staged STP `Future` execution into native `trading.trades` / `trading.execution_brokers` via `FuturesStore.Book` |
 
 ## Integrating an additional exchange, broker or ISO
 
 - **New execution venue or FCM:** implement `IExchangeTradeCaptureConnector` (or
   configure `BrokerDropCopyTradeCaptureAdapter` if a bridge emits
   `openetrm_trade_capture_v1` JSON), validate exact scope and UTC timestamps,
-  and pass batches through `TradeCaptureReconciler.Classify`.
+  pass batches through `TradeCaptureReconciler.Classify`, and persist via
+  `record_exchange_execution_batch`.
 - **New settlement feed:** implement `IMarketSettlementConnector`, map exact
   `ObservationRole` and `PublicationState`, preserve `null` for date-only feeds,
   and keep `TradingEnabled = false` until reviewed promotion through
@@ -217,10 +276,11 @@ the `Markets → Exchange intake` workspace:
 - **New clearing house:** implement `IClearingStatementConnector` and reconcile
   explicitly with `ClearingStatementReconciler.Reconcile`.
 
-## Remaining work (not implemented by D519 / D527)
+## Remaining work (not implemented by D519 / D527 / D529)
 
-- Persisted trade-capture STP staging tables (`IExchangeTradeCaptureConnector`),
-  external-account-to-book mapping and reviewed trade-booking workflows.
+- Reviewed STP booking workflows for `FuturesOption` and `ClearedSwap`
+  executions and explicit post-booking amendment workflows for later STP
+  revisions after an execution stream is already booked.
 - Live internal book-position extraction into clearing-statement reconciliation
   (the UI explicit-input action currently self-checks the statement baseline
   while custom book positions are accepted via API `ExplicitInputs`).

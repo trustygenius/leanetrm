@@ -149,6 +149,17 @@ public sealed class SyntheticBrokerDropCopyProxyHandler : HttpMessageHandler
         if (request.Headers.Authorization is null)
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Unauthorized));
 
+        var defaultDate = new DateOnly(2040, 11, 15);
+        var q = SyntheticProxyQueryHelper.ParseQuery(request.RequestUri);
+        var tradeDate = SyntheticProxyQueryHelper.ResolveFromDate(q, defaultDate);
+        if (!SyntheticProxyQueryHelper.TryNextMonth(tradeDate, out var maturity))
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.BadRequest));
+
+        var dateIso = tradeDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        var mmy = maturity.ToString("yyyyMM", CultureInfo.InvariantCulture);
+        var matPeriod = maturity.ToString("yyyy-MM", CultureInfo.InvariantCulture);
+        var idPrefix = tradeDate == defaultDate ? "BRK-SYNTH-" : $"BRK-SYNTH-{tradeDate:yyyyMMdd}-";
+
         var payload = JsonSerializer.Serialize(new
         {
             complete = true,
@@ -156,16 +167,16 @@ public sealed class SyntheticBrokerDropCopyProxyHandler : HttpMessageHandler
             {
                 new
                 {
-                    executionId = "BRK-SYNTH-9001",
+                    executionId = $"{idPrefix}9001",
                     revisionNumber = 1,
-                    tradeDate = "2040-11-15",
-                    executedAtUtc = "2040-11-15T16:00:00Z",
+                    tradeDate = dateIso,
+                    executedAtUtc = $"{dateIso}T16:00:00Z",
                     exchangeCode = "SYNTH_EEX",
                     clearingHouseCode = "SYNTH_ECC",
                     instrumentKind = "Future",
                     productCode = "SYN_DE_BASE",
-                    contractCode = "SYN_DE_BASE_204012",
-                    maturityPeriod = "2040-12",
+                    contractCode = $"SYN_DE_BASE_{mmy}",
+                    maturityPeriod = matPeriod,
                     side = "Buy",
                     quantityLots = "2",
                     executionPrice = "74.50",

@@ -1,6 +1,6 @@
 # D512 Increment 3: Sticky-Moneyness Volatility Dynamics Implementation Plan
 
-**Status:** Implemented locally on branch `vol-surface-sticky-moneyness` (not yet merged or deployed; stacked on pending PR #462 `0472_vol_surface_close_sweeps.sql` and merged `master` `993b968`).
+**Status:** **Merged on `master`** (PR #466, including PR #462 `0472_vol_surface_close_sweeps.sql`; not yet deployed).
 **Decision:** [D522](../../decisions.md#d522--sticky-moneyness-volatility-dynamics-transport-wing-rules-dynamics-named-greeks-and-pl-option-volatility-attribution).
 **Design spec:** [2026-12-01-vol-surface-market-objects-design.md](../specs/2026-12-01-vol-surface-market-objects-design.md) (§ Increment 3: sticky moneyness).
 

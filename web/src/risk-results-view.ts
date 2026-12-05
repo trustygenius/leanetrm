@@ -6,19 +6,20 @@ import {renderHistorical,newHistoricalView} from './historical-risk-view.js';
 import {renderParametric,newParametricView} from './parametric-risk-view.js';
 import {renderChart,clearChart} from './chart-view.js';
 import {signOf} from './desk-model.js';
-import {moved,movedTotals,movedVolTotals,optionValuation,reportPresentation,riskMetricLabelsFor,volMoved,volRiskMetricLabels,type RiskMetric,type VolRiskMetric} from './risk-results.js';
+import {moved,movedTotals,movedVolTotals,optionValuation,reportPresentation,riskMetricLabelsFor,volFactorShockText,volMoved,volRiskMetricLabels,type RiskMetric,type VolRiskMetric} from './risk-results.js';
 import type {RunView} from './risk-view.js';
-import type {RiskFactorResult,RiskValues,VolRiskFactorResult,VolRiskValues} from './risk-report.js';
+import {volFactorKindLabel,volFactorMeasureLabel,volFactorScopeLabel,type RiskFactorResult,type RiskValues,type VolRiskFactorResult,type VolRiskValues} from './risk-report.js';
 import {publicText,displayInstant} from './market-view.js';
 import {amountText} from './amount-display.js';
 import {valuationReason} from './valuation-status.js';
-import {volShockDefaultText} from './vol-surface-definitions-model.js';
 
 /** The same report widget is used in Risk and the Blotter. All financial amounts and their display strings come from the report. */
 /** A risk amount at the selected display precision: sensitivities as factors, values and P&L as money. */
 // A value at the display precision, with the backend's exact amount beneath it (D114), as the Blotter shows its figures.
 const shown=(v:RiskValues,key:'base'|'upPnl'|'downPnl'|'delta'|'gamma')=>{const exact=v[key],cell=node('span',amountText(exact,key==='delta'||key==='gamma'?'factor':'money'));cell.title=exact;return cell;};
-const shownVol=(v:VolRiskValues,key:'base'|'upPnl'|'downPnl'|'vega'|'relativeVega')=>{const exact=v[key]??'',cell=node('span',exact?amountText(exact,'money'):'—');if(exact)cell.title=exact;return cell;};
+const shownVol=(v:VolRiskValues,key:'base'|'upPnl'|'downPnl'|'vega'|'relativeVega'|'sensitivity')=>{const exact=v[key]??'',cell=node('span',exact?amountText(exact,'money'):'—');if(exact)cell.title=exact;return cell;};
+const volSensKey=(f:Pick<VolRiskFactorResult,'basis'>):'vega'|'relativeVega'|'sensitivity'=>f.basis==='model_parameter'?'sensitivity':f.basis==='relative'?'relativeVega':'vega';
+const volSensUnit=(f:Pick<VolRiskFactorResult,'basis'>,v:VolRiskValues):string=>(f.basis==='model_parameter'?v.sensitivityUnit:f.basis==='relative'?v.relativeVegaUnit:v.vegaUnit)??'';
 
 export function setupRiskResults(host:HTMLElement,zone:()=>string,reportUrl:(id:string)=>string=id=>location.pathname+location.search+'#risk/job/'+encodeURIComponent(id),starts:readonly {label:string;go:()=>void}[]=[]){
  let metric:RiskMetric='delta',volMetric:VolRiskMetric='sensitivity',kind:'bar'|'heatmap'='bar',current:RunView|undefined,selected:string|undefined,selectedVol:string|undefined,factorPage=0,bookPage=0,volFactorPage=0,volBookPage=0,groupKey:string|undefined,volGroupKey:string|undefined;
@@ -38,21 +39,24 @@ export function setupRiskResults(host:HTMLElement,zone:()=>string,reportUrl:(id:
   if(swing)target.append(swing);
  }
  function detailVol(target:HTMLElement,factor:VolRiskFactorResult){
-  const isRelative=factor.basis==='relative';
-  const sensKey=isRelative?'relativeVega':'vega';
-  const sensLabel=isRelative?'Relative vega':'Vega';
-  const shockLabel=volShockDefaultText({basis:factor.basis,amount:factor.bump});
+  const sensKey=volSensKey(factor);
+  const sensLabel=volFactorMeasureLabel(factor);
+  const scopeLabel=volFactorScopeLabel(factor);
+  const shockLabel=volFactorShockText(factor);
+  const detailText=factor.basis==='model_parameter'
+   ?`Independent ${shockLabel} ${volFactorKindLabel(factor)} shock · Scope: ${scopeLabel}`
+   :`Independent ${shockLabel} parallel volatility surface shock · Scope: ${scopeLabel} · ${factor.basis==='relative'?'Relative multiplicative shift (per 1% vol)':'Absolute vol-point shift (per 1 vol pt)'}`;
   target.replaceChildren(
-   node('h3',`${factor.label} · ${sensLabel}`),
-   node('p',`Independent ${shockLabel} parallel volatility surface shock · ${isRelative?'Relative multiplicative shift (per 1% vol)':'Absolute vol-point shift (per 1 vol pt)'}`),
+   node('h3',`${factor.label} · ${scopeLabel} · ${sensLabel}`),
+   node('p',detailText),
   );
   const totals=movedVolTotals(factor);
   target.append(table(['Book','Measure','Currency','Base','Up P&L','Down P&L',sensLabel,'Unit'],
-   totals.map(t=>[t.book,t.measureLabel,t.values.currency,shownVol(t.values,'base'),shownVol(t.values,'upPnl'),shownVol(t.values,'downPnl'),shownVol(t.values,sensKey),(isRelative?t.values.relativeVegaUnit:t.values.vegaUnit)??''])));
+   totals.map(t=>[t.book,t.measureLabel,t.values.currency,shownVol(t.values,'base'),shownVol(t.values,'upPnl'),shownVol(t.values,'downPnl'),shownVol(t.values,sensKey),volSensUnit(factor,t.values)])));
   if(!totals.length)target.append(node('p','This volatility surface shock moves no book measure.'));
   const held=factor.positions.filter(p=>volMoved(p.values)),positions=node('details'),title=node('summary',`Positions this volatility shock moves · ${held.length}`);positions.append(title);
   positions.append(table(['Trade','Instrument','Book','Measure','Base','Up P&L','Down P&L',sensLabel,'Unit'],
-   held.map(p=>[p.tradeReference,p.instrumentReference,p.book,p.measureLabel,shownVol(p.values,'base'),shownVol(p.values,'upPnl'),shownVol(p.values,'downPnl'),shownVol(p.values,sensKey),(isRelative?p.values.relativeVegaUnit:p.values.vegaUnit)??''])));
+   held.map(p=>[p.tradeReference,p.instrumentReference,p.book,p.measureLabel,shownVol(p.values,'base'),shownVol(p.values,'upPnl'),shownVol(p.values,'downPnl'),shownVol(p.values,sensKey),volSensUnit(factor,p.values)])));
   if(!factor.positions.length)positions.append(node('p','This report retains book totals only. Position detail was not requested.'));
   target.append(positions);
  }
@@ -65,7 +69,7 @@ export function setupRiskResults(host:HTMLElement,zone:()=>string,reportUrl:(id:
  }
  function draw(){
   clear();if(!current){host.append(empty());return;}
-  let view:ReturnType<typeof reportPresentation>;try{view=reportPresentation(current,metric,{offset:factorPage*64,limit:64},volMetric);}catch(error){const errorNode=node('p',error instanceof Error?error.message:'This report cannot be displayed.');errorNode.setAttribute('role','alert');host.append(errorNode);return;}
+  let view:ReturnType<typeof reportPresentation>;try{view=reportPresentation(current,metric,{offset:factorPage*64,limit:64},volMetric,{offset:volFactorPage*64,limit:64});}catch(error){const errorNode=node('p',error instanceof Error?error.message:'This report cannot be displayed.');errorNode.setAttribute('role','alert');host.append(errorNode);return;}
   const head=node('div');head.className='risk-result-heading';
   const title=view.monteCarlo?(view.monteCarlo.request.hybrid?'Hybrid Monte Carlo VaR / ES':'Monte Carlo VaR / ES'):view.historical?'Historical simulation VaR / ES':view.parametric?'Parametric VaR / ES':view.joint?.kind==='scenarios'?'Joint scenario report':view.joint?'Selected Greeks and cross-gamma':'Sensitivity report';
   if(view.unassessedDays)head.append(node('p',incompleteText(view.unassessedDays)));
@@ -126,18 +130,18 @@ export function setupRiskResults(host:HTMLElement,zone:()=>string,reportUrl:(id:
    if(view.volatilityFactors.length>64)section.append(paging('volatility shocks',volFactorPage,64,view.volatilityFactors.length,page=>{volFactorPage=page;volBookPage=0;}));
    const volCharts=node('div');volCharts.className='risk-report-charts';section.append(volCharts);
    if(volGroup){const {spec}=volGroup;if(volBookPage*16>=spec.series.length)volBookPage=0;if(spec.series.length>16)section.append(paging('books in volatility graphic',volBookPage,16,spec.series.length,page=>{volBookPage=page;}));const plot=node('div');plot.className='chart risk-result-chart';volCharts.append(plot);plots.push(plot);renderChart(plot,{...spec,series:spec.series.slice(volBookPage*16,volBookPage*16+16),kind,onSelect:id=>selectVolFactor(id)});}
-   const volEvidence=node('details');volEvidence.open=true;volEvidence.className='risk-vol-result-table';volEvidence.append(node('summary',`${volRiskMetricLabels[volMetric]} data · choose a volatility shock for position detail · absolute vega and relative vega remain separate`));
-   volEvidence.append(table(['Surface','Basis','Shock','Book','Measure','Value','Unit'],view.volatilityFactors.slice(volFactorPage*64,volFactorPage*64+64).flatMap(f=>{
-    const isRelative=f.basis==='relative';
-    const shockLabel=volShockDefaultText({basis:f.basis,amount:f.bump});
-    const basisLabel=isRelative?'Relative (relative vega)':'Absolute (vega)';
+   const volEvidence=node('details');volEvidence.open=true;volEvidence.className='risk-vol-result-table';volEvidence.append(node('summary',`${volRiskMetricLabels[volMetric]} data · choose a volatility shock for position detail · unlike volatility units and parameters remain separate`));
+   volEvidence.append(table(['Surface','Scope','Shock kind','Shock','Book','Measure','Value','Unit'],view.volatilityFactors.slice(volFactorPage*64,volFactorPage*64+64).flatMap(f=>{
+    const scopeLabel=volFactorScopeLabel(f);
+    const kindLabel=volFactorKindLabel(f);
+    const shockLabel=volFactorShockText(f);
     const factorButton=()=>{const button=node('button',f.label);button.type='button';button.className='text-button';button.dataset.riskVolFactor=f.id;button.onclick=()=>selectVolFactor(f.id);return button;};
     const totals=movedVolTotals(f);
-    if(!totals.length)return [()=>[factorButton(),basisLabel,shockLabel,'—','Moves no book measure','','']];
+    if(!totals.length)return [()=>[factorButton(),scopeLabel,kindLabel,shockLabel,'—','Moves no book measure','','']];
     return totals.map(t=>{
-     const key=volMetric==='sensitivity'?(isRelative?'relativeVega':'vega'):volMetric;
-     const unit=volMetric==='sensitivity'?((isRelative?t.values.relativeVegaUnit:t.values.vegaUnit)??''):t.values.currency;
-     return ()=>[factorButton(),basisLabel,shockLabel,t.book,t.measureLabel,shownVol(t.values,key),unit];
+     const key=volMetric==='sensitivity'?volSensKey(f):volMetric;
+     const unit=volMetric==='sensitivity'?volSensUnit(f,t.values):t.values.currency;
+     return ()=>[factorButton(),scopeLabel,kindLabel,shockLabel,t.book,t.measureLabel,shownVol(t.values,key),unit];
     });
    })));section.append(volEvidence);
    const selectedVolHost=node('section');selectedVolHost.className='risk-vol-factor-detail';selectedVolHost.tabIndex=-1;section.append(selectedVolHost);

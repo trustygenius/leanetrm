@@ -144,8 +144,8 @@ test('volatility surface shock results render Vega and Relative vega separately 
   assert.equal(out.chartChoices.length,2);
   assert.match(out.chartChoices[0],/USD \/ vol pt/);
   assert.match(out.chartChoices[1],/USD \/ 1% vol/);
-  assert.match(out.tableText,/Absolute \(vega\)/);
-  assert.match(out.tableText,/Relative \(relative vega\)/);
+  assert.match(out.tableText,/Parallel absolute \(vega\)/);
+  assert.match(out.tableText,/Parallel relative \(relative vega\)/);
   assert.match(out.detailHeading,/Relative vega/);
  });
 });
@@ -268,5 +268,174 @@ test('Risk offers explicit Option volatility dynamics under vol_surface_bound_v1
   assert.match(out.carriedNotice,/Sticky moneyness \(model v1\)/);
   assert.doesNotMatch(out.carriedNotice,/sticky_moneyness_model_v1/);
   assert.equal(out.secondSent.volatilityDynamics,undefined);
+ });
+});
+
+test('Risk offers progressive-disclosure expiry slices and model parameters, blocks collinear staging, and renders Scope/Shock kind columns',{skip:!browserAvailable,timeout:browserTestTimeout},async()=>{
+ const {readFile}=await import('node:fs/promises');
+ const markup=(await readFile(new URL('../src/index.html',import.meta.url),'utf8')).replace(/<script\b[^>]*>[\s\S]*?<\/script>/g,'');
+ await withBrowserPage(markup,async evaluate=>{
+  const out=await evaluate(`(async()=>{
+   const {setupRisk}=await import('/risk-view.js');
+   const {setupRiskResults}=await import('/risk-results-view.js');
+   const sent=[];let lastError='';
+   const baseRef={definitionRevisionId:'d1',product:{referenceCatalogId:'c1',referenceRevisionId:'r1',code:'on'}};
+   const slice1={id:'vol:def1:on:s1',expiryAt:'2026-11-24T19:30:00Z',underlyingCode:'ng_z26',label:'ng_z26 · 2026-11-24',status:'fitted',fitted:true,activeSeriesCount:3,
+    parameters:{a:'0.4',b:'-0.2',c:'0.3'},target:{...baseRef,slice:{expiryAt:'2026-11-24T19:30:00Z',underlyingCode:'ng_z26'}}};
+   const slice2={id:'vol:def1:on:s2',expiryAt:'2026-12-24T19:30:00Z',underlyingCode:'ng_f27',label:'ng_f27 · 2026-12-24',status:'fitted',fitted:true,activeSeriesCount:2,
+    parameters:{a:'0.38',b:'-0.15',c:'0.25'},target:{...baseRef,slice:{expiryAt:'2026-12-24T19:30:00Z',underlyingCode:'ng_f27'}}};
+   const modelParameters=[
+    {name:'a',label:'Level (a)',measure:'vegaLevel',measureLabel:'Level vega (a)',factorUnit:'AnnualizedVolatility',unitLabelSuffix:'vol pt',perUnit:'0.01',maxBumpSize:'1',collinearWithBasis:'absolute'},
+    {name:'b',label:'Slope (b)',measure:'vegaSlope',measureLabel:'Slope vega (b)',factorUnit:'VolatilitySlope',unitLabelSuffix:'0.01 slope',perUnit:'0.01',maxBumpSize:'10',collinearWithBasis:null},
+    {name:'c',label:'Curvature (c)',measure:'vegaCurvature',measureLabel:'Curvature vega (c)',factorUnit:'VolatilityCurvature',unitLabelSuffix:'0.01 curvature',perUnit:'0.01',maxBumpSize:'10',collinearWithBasis:null},
+   ];
+   const volTarget={id:'vol:def1:on',label:'Synthetic Gas Option (on)',target:baseRef,surfaceRevisionId:'s1',bindingId:'b1',bindingRevision:1,productCode:'on',productName:'Synthetic Gas Option',
+    definitionId:'def1',definitionVersion:1,definitionCode:'on_def',definitionName:'ON Def',model:'smile_quadratic_log_moneyness_v1',solverPolicy:'american_futures_option_crr_v1',
+    transportWingRule:'model_continuation_v1',activeSeriesCount:5,allActiveSlicesFitted:true,slices:[slice1,slice2],modelParameters,shockDefault:{id:'sd1',revision:1,basis:'absolute',amount:'0.01'}};
+   const catalog={limits:{maxHoldingsBumps:16,maxBooksBumps:64,maxStress:16,maxParts:4},pricingPolicy:{futuresOptions:{scenarioPolicy:'vol_surface_bound_v1'}},
+    scenarioTargets:[],volSurfaceTargets:[volTarget],
+    volatilityDynamicsChoices:[{id:'sticky_strike_v1',label:'Sticky strike (v1)'},{id:'sticky_moneyness_model_v1',label:'Sticky moneyness (model v1)'}],
+    volatilityBumpConventions:{absolute:'absolute_annualized_volatility_symmetric_v1',relative:'relative_annualized_volatility_symmetric_v1',modelParameter:'model_parameter_volatility_symmetric_v1'},
+    volatilityStressConventions:{absolute:'absolute_annualized_volatility_parent_additive_v1',relative:'relative_annualized_volatility_parent_multiplicative_v1',modelParameter:'model_parameter_volatility_parent_additive_v1'},
+    heldContractTargets:[],heldCurveTargets:[],heldContractsWithoutTarget:[],heldCurvesWithoutTarget:[],excludedPositions:[],
+    bumpConvention:'symmetric_bump_v1',stressConvention:'parent_additive_v1',convention:'portfolio_instrument_repricing_v1',numericalPolicy:'exact_v1',
+    context:{contextId:'c1',effectiveOn:'2026-10-16',knownAt:'2026-10-16T17:00:00Z',knownThrough:1},asOf:'2026-10-16T17:00:00Z'};
+   const report={context:{contextId:'c1'},snapshotId:'s1',scenario:{id:'base',depth:0,isBase:true},excludedPositions:[],projectionPolicies:[],
+    scenarioPolicy:'vol_surface_bound_v1',volatilityDynamics:'sticky_strike_v1',heldInstruments:2,
+    work:{positionCount:2,uniqueValuations:2,scenarioCount:5,preparationScenarioCount:1,rebuiltCurveNodes:0,reusedCurveNodes:0,repeatedInstrumentReferences:0,quantityApplications:2,unitPricerCalls:4},connectedScenarios:[],
+    factors:[],
+    volatilityFactors:[
+     {id:'vol:def1:on:s1:abs',label:'Synthetic Gas Option (on)',target:slice1.target,surfaceRevisionId:'s1',productCode:'on',productName:'Synthetic Gas Option',
+      slice:{expiryAt:slice1.expiryAt,underlyingCode:slice1.underlyingCode,label:slice1.label},basis:'absolute',measure:'vega',measureLabel:'Vega',bump:'0.01',bumpConvention:'absolute_annualized_volatility_symmetric_v1',
+      totals:[{bookId:'A',book:'Options desk',measure:'futures_option_pv',measureLabel:'Futures option PV',values:{base:'500',up:'530',down:'470',upPnl:'30',downPnl:'-30',vega:'30',display:{base:'500',up:'530',down:'470',upPnl:'30',downPnl:'-30',vega:'30'},currency:'USD',currencyReference:{code:'usd'},vegaUnit:'USD / vol pt'}}],positions:[]},
+     {id:'vol:def1:on:b',label:'Synthetic Gas Option (on)',target:baseRef,surfaceRevisionId:'s1',productCode:'on',productName:'Synthetic Gas Option',
+      slice:null,basis:'model_parameter',measure:'vegaSlope',measureLabel:'Slope vega (b)',modelParameter:'b',modelParameterLabel:'Slope (b)',bump:'0.05',bumpConvention:'model_parameter_volatility_symmetric_v1',
+      totals:[{bookId:'A',book:'Options desk',measure:'futures_option_pv',measureLabel:'Futures option PV',values:{base:'500',up:'490',down:'510',upPnl:'-10',downPnl:'10',sensitivity:'-2',display:{base:'500',up:'490',down:'510',upPnl:'-10',downPnl:'10',sensitivity:'-2'},currency:'USD',currencyReference:{code:'usd'},sensitivityUnit:'USD / 0.01 slope'}}],positions:[]},
+    ]};
+   const risk=setupRisk({api:async(path,body)=>{if(path==='portfolio/risk/catalog')return catalog;if(path==='portfolio/risk/jobs')return [];if(path==='portfolio/risk'){sent.push(body);return report;}throw Error('unexpected '+path);},
+    act:async w=>{try{await w();}catch(e){lastError=e instanceof Error?e.message:String(e);}},busy:()=>false,zone:()=>'UTC',profile:()=>'risk',canRun:()=>true,canRecordShockDefaults:()=>false,
+    scope:()=>({context:{snapshotId:'s1',contextId:'c1'},bookIds:['A'],portfolioIds:[],tradeIds:null}),onDenied(){},onChange(){}});
+   const mountHost=document.createElement('div');document.body.append(mountHost);risk.mountInto(mountHost);
+   await risk.open();
+   const $=s=>document.querySelector(s);
+   $('input[name=risk-choice][value=custom]').checked=true;$('input[name=risk-choice][value=custom]').dispatchEvent(new Event('change'));
+   $('#risk-vol-dynamics').value='sticky_strike_v1';$('#risk-vol-dynamics').dispatchEvent(new Event('change'));
+   // Slice box is hidden until a surface with slices is selected.
+   const sliceHiddenBefore=$('#risk-vol-slice-box').hidden;
+   $('#risk-vol-target').value=volTarget.id;$('#risk-vol-target').dispatchEvent(new Event('change'));
+   const sliceVisibleAfter=!$('#risk-vol-slice-box').hidden;
+   const kindValues=[...$('#risk-vol-basis').options].map(o=>o.value);
+   // Stage per-slice parallel absolute using active default!
+   $('#risk-vol-slice').value=slice1.id;$('#risk-vol-slice').dispatchEvent(new Event('change'));
+   const defaultVisibleForParallel=!$('#risk-vol-use-default').hidden;
+   $('#risk-vol-use-default').click();
+   $('#risk-vol-add').click();
+   await new Promise(r=>setTimeout(r,20));
+   // Attempt collinear per-slice param:a -> blocked client-side!
+   $('#risk-vol-target').value=volTarget.id;$('#risk-vol-target').dispatchEvent(new Event('change'));
+   $('#risk-vol-slice').value=slice1.id;$('#risk-vol-slice').dispatchEvent(new Event('change'));
+   $('#risk-vol-basis').value='param:a';$('#risk-vol-basis').dispatchEvent(new Event('change'));
+   const defaultHiddenForModelParam=$('#risk-vol-use-default').hidden;
+   $('#risk-vol-size').value='0.01';$('#risk-vol-size').dispatchEvent(new Event('input'));
+   $('#risk-vol-add').click();
+   await new Promise(r=>setTimeout(r,20));
+   const collinearError=lastError;
+   // Switch to whole-surface param:b -> succeeds and submits!
+   $('#risk-vol-slice').value='';$('#risk-vol-slice').dispatchEvent(new Event('change'));
+   $('#risk-vol-basis').value='param:b';$('#risk-vol-basis').dispatchEvent(new Event('change'));
+   $('#risk-vol-size').value='0.05';$('#risk-vol-size').dispatchEvent(new Event('input'));
+   $('#risk-vol-add').click();
+   await new Promise(r=>setTimeout(r,20));
+   $('#risk-form').requestSubmit($('#risk-run'));
+   await new Promise(r=>setTimeout(r,30));
+   const resultsHost=document.createElement('div');resultsHost.style.width='1000px';document.body.append(resultsHost);
+   const results=setupRiskResults(resultsHost,()=>'UTC');
+   results.show(risk.current());
+   const headers=[...resultsHost.querySelectorAll('.risk-vol-result-table thead th')].map(th=>th.textContent);
+   const bodyText=resultsHost.querySelector('.risk-vol-result-table tbody').textContent;
+   const unitSelectOptions=[...(resultsHost.querySelector('select[aria-label="Volatility measure and native unit"]')?.options??[])].map(o=>o.textContent);
+   return {sliceHiddenBefore,sliceVisibleAfter,kindValues,defaultVisibleForParallel,defaultHiddenForModelParam,collinearError,sent:sent[0],headers,bodyText,unitSelectOptions};
+  })()`);
+  assert.equal(out.sliceHiddenBefore,true);
+  assert.equal(out.sliceVisibleAfter,true);
+  assert.deepEqual(out.kindValues,['','absolute','relative','param:a','param:b','param:c']);
+  assert.equal(out.defaultVisibleForParallel,true);
+  assert.equal(out.defaultHiddenForModelParam,true,'Use active default hides for model parameters');
+  assert.match(out.collinearError,/collinear/i);
+  assert.equal(out.sent.volatilityBumps.length,2);
+  assert.equal(out.sent.volatilityBumps[0].target.slice.underlyingCode,'ng_z26');
+  assert.equal(out.sent.volatilityBumps[1].basis,'model_parameter');
+  assert.equal(out.sent.volatilityBumps[1].parameter,'b');
+  assert.equal(out.sent.volatilityBumps[1].target.slice,undefined);
+  assert.deepEqual(out.headers,['Surface','Scope','Shock kind','Shock','Book','Measure','Value','Unit']);
+  assert.match(out.bodyText,/ng_z26 · 2026-11-24/);
+  assert.match(out.bodyText,/Slope \(b\)/);
+  assert.equal(out.unitSelectOptions.length,2,'vega and slope vega keep separate native-unit chart panels');
+ });
+});
+
+test('carry-over clears dropped per-slice selection without morphing to whole-surface and drops staged model-parameter bumps when a slice turns unfitted',{skip:!browserAvailable,timeout:browserTestTimeout},async()=>{
+ const {readFile}=await import('node:fs/promises');
+ const markup=(await readFile(new URL('../src/index.html',import.meta.url),'utf8')).replace(/<script\b[^>]*>[\s\S]*?<\/script>/g,'');
+ await withBrowserPage(markup,async evaluate=>{
+  const out=await evaluate(`(async()=>{
+   const {setupRisk}=await import('/risk-view.js');
+   const baseRef={definitionRevisionId:'d1',product:{referenceCatalogId:'c1',referenceRevisionId:'r1',code:'on'}};
+   const slice1={id:'vol:def1:on:s1',expiryAt:'2026-11-24T19:30:00Z',underlyingCode:'ng_z26',label:'ng_z26 · 2026-11-24',status:'fitted',fitted:true,activeSeriesCount:3,
+    parameters:{a:'0.4',b:'-0.2',c:'0.3'},target:{...baseRef,slice:{expiryAt:'2026-11-24T19:30:00Z',underlyingCode:'ng_z26'}}};
+   const slice2Fitted={id:'vol:def1:on:s2',expiryAt:'2026-12-24T19:30:00Z',underlyingCode:'ng_f27',label:'ng_f27 · 2026-12-24',status:'fitted',fitted:true,activeSeriesCount:2,
+    parameters:{a:'0.38',b:'-0.15',c:'0.25'},target:{...baseRef,slice:{expiryAt:'2026-12-24T19:30:00Z',underlyingCode:'ng_f27'}}};
+   const slice2Gap={...slice2Fitted,status:'vol_fit_insufficient_strikes',fitted:false,parameters:null};
+   const modelParameters=[
+    {name:'a',label:'Level (a)',measure:'vegaLevel',measureLabel:'Level vega (a)',factorUnit:'annualized_decimal_volatility',unitLabelSuffix:'vol pt',perUnit:'0.01',maxBumpSize:'1',collinearWithBasis:'absolute'},
+    {name:'b',label:'Slope (b)',measure:'vegaSlope',measureLabel:'Slope vega (b)',factorUnit:'annualized_decimal_volatility_per_log_moneyness',unitLabelSuffix:'0.01 slope',perUnit:'0.01',maxBumpSize:'10',collinearWithBasis:null},
+   ];
+   let stage=1,snap='s1';
+   const makeCatalog=()=>({limits:{maxHoldingsBumps:16,maxBooksBumps:64,maxStress:16,maxParts:4},pricingPolicy:{futuresOptions:{scenarioPolicy:'vol_surface_bound_v1'}},
+    scenarioTargets:[],
+    volSurfaceTargets:[{id:'vol:def1:on',label:'Synthetic Gas Option (on)',target:baseRef,surfaceRevisionId:'s1',bindingId:'b1',bindingRevision:1,productCode:'on',productName:'Synthetic Gas Option',
+     definitionId:'def1',definitionVersion:1,definitionCode:'on_def',definitionName:'ON Def',model:'smile_quadratic_log_moneyness_v1',solverPolicy:'american_futures_option_crr_v1',
+     transportWingRule:'model_continuation_v1',activeSeriesCount:5,allActiveSlicesFitted:stage===1,slices:stage===1?[slice1,slice2Fitted]:[slice2Gap],modelParameters,shockDefault:{id:'sd1',revision:1,basis:'absolute',amount:'0.01'}}],
+    volatilityDynamicsChoices:[{id:'sticky_strike_v1',label:'Sticky strike (v1)'}],
+    volatilityBumpConventions:{absolute:'absolute_annualized_volatility_symmetric_v1',relative:'relative_annualized_volatility_symmetric_v1',modelParameter:'model_parameter_volatility_symmetric_v1'},
+    volatilityStressConventions:{absolute:'absolute_annualized_volatility_parent_additive_v1',relative:'relative_annualized_volatility_parent_multiplicative_v1',modelParameter:'model_parameter_volatility_parent_additive_v1'},
+    heldContractTargets:[],heldCurveTargets:[],heldContractsWithoutTarget:[],heldCurvesWithoutTarget:[],excludedPositions:[],
+    bumpConvention:'symmetric_bump_v1',stressConvention:'parent_additive_v1',convention:'portfolio_instrument_repricing_v1',numericalPolicy:'exact_v1',
+    context:{contextId:'c1',effectiveOn:'2026-10-16',knownAt:'2026-10-16T17:00:00Z',knownThrough:1},asOf:'2026-10-16T17:00:00Z'});
+   const risk=setupRisk({api:async(path)=>{if(path==='portfolio/risk/catalog')return makeCatalog();if(path==='portfolio/risk/jobs')return [];throw Error('unexpected '+path);},
+    act:async w=>w(),busy:()=>false,zone:()=>'UTC',profile:()=>'risk',canRun:()=>true,canRecordShockDefaults:()=>false,scope:()=>({context:{snapshotId:snap,contextId:'c1'},bookIds:['A'],portfolioIds:[],tradeIds:null}),onDenied(){},onChange(){}});
+   const mountHost=document.createElement('div');document.body.append(mountHost);risk.mountInto(mountHost);
+   await risk.open();
+   const $=s=>document.querySelector(s);
+   $('input[name=risk-choice][value=custom]').checked=true;$('input[name=risk-choice][value=custom]').dispatchEvent(new Event('change'));
+   // Stage param:b on slice2 (fitted in stage 1), then arm unstaged per-slice absolute shock on slice1!
+   $('#risk-vol-target').value='vol:def1:on';$('#risk-vol-target').dispatchEvent(new Event('change'));
+   $('#risk-vol-slice').value=slice2Fitted.id;$('#risk-vol-slice').dispatchEvent(new Event('change'));
+   $('#risk-vol-basis').value='param:b';$('#risk-vol-basis').dispatchEvent(new Event('change'));
+   $('#risk-vol-size').value='0.05';$('#risk-vol-size').dispatchEvent(new Event('input'));
+   $('#risk-vol-add').click();
+   await new Promise(r=>setTimeout(r,20));
+   $('#risk-vol-target').value='vol:def1:on';$('#risk-vol-target').dispatchEvent(new Event('change'));
+   $('#risk-vol-slice').value=slice1.id;$('#risk-vol-slice').dispatchEvent(new Event('change'));
+   $('#risk-vol-basis').value='absolute';$('#risk-vol-basis').dispatchEvent(new Event('change'));
+   $('#risk-vol-size').value='0.01';$('#risk-vol-size').dispatchEvent(new Event('input'));
+   // Reload with slice1 gone and slice2 unfitted!
+   stage=2;snap='s2';
+   risk.inputsChanged(true);
+   await risk.open();
+   return {
+    stagedCount:$('#risk-vol-bumps').children.length,
+    volSlice:$('#risk-vol-slice').value,
+    volBasis:$('#risk-vol-basis').value,
+    volSize:$('#risk-vol-size').value,
+    carriedText:$('#risk-carried').textContent,
+   };
+  })()`);
+  assert.equal(out.stagedCount,0,'staged param:b on newly unfitted slice2 must be dropped');
+  assert.equal(out.volSlice,'','dropped slice1 clears slice selector');
+  assert.equal(out.volBasis,'','dropped slice1 clears armed basis rather than morphing to whole-surface');
+  assert.equal(out.volSize,'','dropped slice1 clears armed size rather than morphing to whole-surface');
+  assert.match(out.carriedText,/ng_z26 · 2026-11-24/);
+  assert.match(out.carriedText,/ng_f27 · 2026-12-24/);
  });
 });

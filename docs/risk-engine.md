@@ -118,9 +118,20 @@ surface definition's explicit `transport_wing_rule` (`model_continuation_v1` or
 refreshing declared `PriceSteps` under curve stress layers as well as volatility
 stress layers, and reporting dynamics-named `deltaMeasure`, `gammaMeasure` and
 `mixedGammaMeasure` (`sticky_strike_*` versus `sticky_moneyness_*`) whenever
-options are valued under `vol_surface_bound_v1`. Correlation shocks and
-model-parameter/per-slice vegas remain planned increments in
-[D512](decisions.md#d512--volatility-surfaces-as-priced-market-objects)
+options are valued under `vol_surface_bound_v1`. On PR branch
+`vol-surface-model-slice-vegas`
+([D528](decisions.md#d528--model-parameter-and-per-slice-volatility-surface-vegas),
+Increment 5 of [D512](decisions.md#d512--volatility-surfaces-as-priced-market-objects),
+migration `0479_vol_surface_slice_and_model_shocks.sql`; pending review and
+merge; not yet deployed), `vol_surface_bound_v1` portfolio Risk additionally
+admits optional per-expiry-slice targets (`target.slice`) and model-declared
+smile-parameter bumps and stress layers (`a` level `vegaLevel`, `b` slope/skew
+`vegaSlope`, `c` curvature `vegaCurvature`), enforcing model-aware collinearity
+(`vol_surface_shock_collinear`), parameter validation (`vol_model_param`) and
+fitted-slice requirements (`vol_model_param_unfitted`) at both admission and
+worker replay while isolating unit repricing per slice. Correlation shocks and
+SVI / OTC / curve-vol / structured-extrinsic bindings remain planned increments
+in [D512](decisions.md#d512--volatility-surfaces-as-priced-market-objects)
 ([design](superpowers/specs/2026-12-01-vol-surface-market-objects-design.md);
 Increment 1 surface definitions and dated default shocks are merged on `master`
 under
@@ -129,10 +140,9 @@ Increment 2 bindings and opt-in `vol_surface_bound_v1` valuation are merged on
 `master` under
 [D514](decisions.md#d514--certified-per-product-volatility-surface-bindings-and-opt-in-surface-backed-option-valuation),
 Increment 4 is merged on `master` under D518, Phase B scheduled close-triggered
-fitting is merged on `master` via PR #466 under
-[D521](decisions.md#d521--scheduled-close-triggered-volatility-surface-fitting-sweeps),
-Increment 3 is merged on `master` via PR #466 under D522, and
-Increments 5–8 remain planned).
+fitting (D521) and Increment 3 sticky moneyness (D522) are merged on `master`
+via PR #462 / PR #466, Increment 5 is implemented on PR branch
+`vol-surface-model-slice-vegas` under D528, and Increments 6–8 remain planned).
 A future valuation regime needs a typed, versioned contract and a
 consuming model. Date rolls need explicit lifecycle semantics; they cannot be
 implemented as an arbitrary date property override.
@@ -359,8 +369,16 @@ parallel `absolute` (`vega`, `CCY / vol pt`) and `relative` (`relativeVega`,
 Increment 3, not yet deployed), `portfolio/risk` and queued `risk.jobs`
 also admit explicit `volatilityDynamics` (`sticky_strike_v1` or
 `sticky_moneyness_model_v1`) with curve-stress `PriceSteps` refresh and
-dynamics-named Delta/Gamma/Cross-gamma measures. Moving the remaining curve
-consumers is later work
+dynamics-named Delta/Gamma/Cross-gamma measures. On PR branch
+`vol-surface-model-slice-vegas`
+([D528](decisions.md#d528--model-parameter-and-per-slice-volatility-surface-vegas),
+Increment 5; not yet deployed), the Risk catalog also exposes active surface
+`slices`, model-declared `modelParameters` (`a`, `b`, `c`) and `modelParameter`
+conventions, and `portfolio/risk` plus queued `risk.jobs` admit per-slice
+parallel shocks and whole-surface/per-slice model-parameter bumps and stress
+layers while refusing same-scope collinear parallel-absolute + level `a`
+(`vol_surface_shock_collinear`) and unfitted expiries (`vol_model_param_unfitted`).
+Moving the remaining curve consumers is later work
 ([plan](plan.md#curve-owned-shock-defaults-d502)).
 
 Both holding detail and book summaries retain rational base/up/down values,

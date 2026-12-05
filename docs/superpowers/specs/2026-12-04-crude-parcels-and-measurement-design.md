@@ -1,8 +1,11 @@
-# Crude and Liquids Physical Parcels, Scheduling, Custody Measurement, and Trade Allocations (D528)
+# Crude and Liquids Physical Parcels, Scheduling, Custody Measurement, and Trade Allocations (D532)
 
-Date: 2026-12-04  
-Decision: D528  
-Migration: `0479_crude_parcels_and_measurement.sql`  
+Date: 2026-12-04
+
+Decision: D532
+
+Migration: `0484_crude_parcels_and_measurement.sql`
+
 Status: Implemented locally on branch `crude-parcels-and-measurement` (see [crude-parcels-and-measurement.md](../../crude-parcels-and-measurement.md) for the owning technical contract and [verification.md](../../verification.md) for local qualification); pending review and merge, not deployed.
 
 ## 1. Purpose and Scope
@@ -27,7 +30,7 @@ Existing OpenETRM crude operations (`D134`, `D136`, `D473`) record accepted rece
 6. Explicit versioned governing quantity basis selection for `supply` and `disposition` independently (`planned_schedule` or an exact pinned measurement ticket revision), with explicit staleness detection when a governing ticket is later revised.
 7. Complete-replacement many-to-many trade and owned-inventory allocation plans with exact FKs to `trading.crude_trade_revisions` and combined trade-capacity conservation spanning both `trading.crude_parcel_allocations` and legacy `trading.crude_receipts` / `trading.crude_inventory_allocations`.
 8. `CrudeParcelDeliveryBehavior` (`DeliveryBehavior<CrudeParcelDeliveryInput>`, profile `crude_parcel_movement_v1`) exposing interval lifting windows (`DeliveryIntervalGeometry`), discrete custody transfers (`DeliveryTransferGeometry`), measures, and constraint states.
-9. Additive migration `0479_crude_parcels_and_measurement.sql`, API endpoints `/api/crude/parcels/*`, and the `Parcels & movements` tab under `Scheduling -> Crude` (`facilities-crude`) using shared `renderDataGrid` tables.
+9. Additive migration `0484_crude_parcels_and_measurement.sql`, API endpoints `/api/crude/parcels/*`, and the `Parcels & movements` tab under `Scheduling -> Crude` (`facilities-crude`) using shared `renderDataGrid` tables.
 
 ### Explicitly Out of Scope (Follow-On Slices)
 - Marine charterparty voyages, NOR/SOF laytime statements, and demurrage claims.
@@ -78,9 +81,9 @@ Water density at 60°F: $\rho_{w,60} = 999.016\text{ kg/m}^3$. Standard shift co
 5. **Observed density/API inversion (§11.1.6.2)**:
    - Convert observed °API to observed density: $\rho_{\text{obs}} = 999.016 \times 141.5 / (131.5 + \text{API}_{\text{obs}})$.
    - If `glassHydrometerCorrection` is `true`, multiply $\rho_{\text{obs}}$ by $\text{HYC} = 1 - 0.00001278(t_{90,\text{F}} - 60) - 0.0000000062(t_{90,\text{F}} - 60)^2$.
-   - Fixed-point iteration $\rho_{60}^{(k+1)} = \rho_{\text{obs}} / \text{CTPL}(\rho_{60}^{(k)}, t_{90,\text{F}}, P)$ until $|\rho_{60}^{(k+1)} - \rho_{60}^{(k)}| < 10^{-12}\text{ kg/m}^3$ (max 50 iterations; validate converged $\rho_{60}$ inside valid commodity-group density band).
+   - Solve the observed-density equation using bracketed Newton-Raphson with a bisection safeguard separately in each smooth density band, as specified in the owning [measurement contract](../../crude-parcels-and-measurement.md#api_mpms_11_1_2004_ad2_v1). This replaces the initial fixed-point proposal and preserves the refined-products transition-band and breakpoint checks.
 
-## 4. Relational Schema (`0479_crude_parcels_and_measurement.sql`)
+## 4. Relational Schema (`0484_crude_parcels_and_measurement.sql`)
 
 All tables live in `trading`, are owned by `openetrm_security_owner`, enforce `ENABLE ROW LEVEL SECURITY` + `FORCE ROW LEVEL SECURITY` (runtime `SELECT` policy restricted to `owner_access` only; runtime interacts solely via `SECURITY DEFINER` `security.*` functions), and carry `BEFORE UPDATE OR DELETE` `market_data.guard_knowledge_receipt()` immutability triggers:
 
@@ -125,7 +128,7 @@ All tables live in `trading`, are owned by `openetrm_security_owner`, enforce `E
 | `PM13` | Combined trade capacity conservation (parcel allocations + legacy `crude_receipts` / `crude_inventory_allocations`) | Sum across all parcels and legacy receipts/allocations cannot exceed trade contract quantity |
 | `PM14` | `CrudeParcelDeliveryBehavior` (`crude_parcel_movement_v1`) | Lifting window emitted as `DeliveryIntervalGeometry`; custody measurements emitted as `DeliveryTransferGeometry`; measures and constraints complete |
 | `PM15` | Authorization, cross-actor privacy, idempotency, concurrency, and historical read-only cutoffs | `viewer`/`risk` read-only (`403` on writes); revoked `AmendTrade` fails before commit; retry returns identical outcome; conflicting request ID returns `409`; historical cutoff hides later revisions and blocks writes |
-| `PM16` | Upgrade `0478` -> `0479` & browser UI qualification | Existing crude trades/receipts/dispatches unaffected; Chrome walkthrough of `Parcels & movements` grid, detail, API MPMS 11.1 live preview, discrepancy view, allocations, reload recovery, and historical mode passes cleanly |
+| `PM16` | Upgrade `0483` -> `0484` & browser UI qualification | Existing crude trades/receipts/dispatches unaffected; Chrome walkthrough of `Parcels & movements` grid, detail, API MPMS 11.1 live preview, discrepancy view, allocations, reload recovery, and historical mode passes cleanly |
 
 Implementation clarification (PR #485): native receipts and sales reservations
 fulfill exact parcel plan lines through immutable event/source-receipt foreign

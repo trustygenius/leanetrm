@@ -1,6 +1,6 @@
 # Crude and liquids physical parcels, scheduling, and custody measurement
 
-Status: implemented on local branch `crude-parcels-and-measurement` (D528, migration `0479_crude_parcels_and_measurement.sql`). Not merged or deployed.
+Status: implemented on local branch `crude-parcels-and-measurement` (D532, migration `0484_crude_parcels_and_measurement.sql`). Not merged or deployed.
 
 This document defines the implemented Slice 1 contract for independent physical crude and liquids parcels across marine and landborne transport modes, API MPMS Ch. 11.1-2004 (Addendum 2, 2019) / ASTM D1250 and direct-certified 60°F custody measurements, explicit load/discharge discrepancy tracking, parcel splitting, and many-to-many trade and owned-inventory allocations.
 

@@ -11646,10 +11646,9 @@ financial sign-off remain separate work.
 
 ## D527 — Persisted exchange settlement and clearing-statement intake, reviewed native observation promotion and shared-table workspace
 
-Date: 2026-12-03. Status: implemented on branch `exchange-intake-workspace`
-(pending PR #471; over merged `master` `ba89382` including PR #468 / D519,
-PR #462 / D521, PR #466 / D522, PR #463 / D523, PR #476 / `0475`, and
-PR #469 / D524–D526).
+Date: 2026-12-03. Status: merged on master in PR #471 (over merged `master`
+`ba89382` including PR #468 / D519, PR #462 / D521, PR #466 / D522,
+PR #463 / D523, PR #476 / `0475`, and PR #469 / D524–D526).
 
 Context. D519 introduced managed exchange/clearing connector contracts, clean-room
 wire adapters, clearing-statement reconciliation and margin methodology proxies,
@@ -11725,10 +11724,320 @@ D238 imports; silently self-comparing clearing statement positions without
 explicit opt-in; or exposing synthetic loopback import/margin proxy controls in
 hosted mode.
 
-## D528 · Physical crude and liquids parcels, API MPMS 11.1 custody measurement, splits and many-to-many trade allocations
+## D528 — Model-parameter and per-slice volatility surface vegas
+
+Status: implemented on branch `vol-surface-model-slice-vegas` (2026-12-04,
+Increment 5 of [D512](#d512--volatility-surfaces-as-priced-market-objects),
+migration `0479_vol_surface_slice_and_model_shocks.sql`; pending review and
+merge; not yet deployed).
+
+Extends opt-in `vol_surface_bound_v1` portfolio Risk (interactive and queued,
+sensitivity and stress layers) and the Volatility surfaces / Risk workbench to
+support per-expiry-slice parallel shocks and model-declared smile-parameter
+vegas while keeping `FuturesOptionInstrument` completely surface-unaware
+(Principle 1) and keeping all domain contracts instrument-agnostic for future
+structured extrinsic consumers (Increment 8):
+
+- **Canonical slice identity and per-slice parallel shocks.** Adds
+  `SurfaceSliceKey(ExpiryAt, UnderlyingCode)` (canonicalized to UTC) on
+  `SurfaceSliceTransport` and optional `target.slice` (`{expiryAt, underlyingCode}`)
+  on volatility bumps and stress layers. Per-slice shocks reprice only options
+  on that slice (`BookValuation.PV` skips unaffected slices via
+  `ShiftedVolatilitySlices`), preserving unit reuse across slices and exact
+  additivity (`sum(per-slice parallel absolute) == whole-surface parallel absolute`).
+  Omitted `target.slice` and `parameter` stay absent from JSON and scenario
+  digests, keeping pre-0479 `Scenario.Id`, `PortfolioVolSurfaceTarget.Id`, and
+  retained job hashes byte-identical.
+- **Model-declared shockable parameters (`IVolModel.Parameters`).** Each vol
+  model explicitly declares its shockable parameters (`VolModelParameterSpec`)
+  with identifier, label, measure/unit (`ScenarioFactorUnit`), display unit
+  suffix, scale (`PerUnit = 0.01`), upper bump bound (`MaxBumpSize`), and
+  collinearity declaration (`CollinearWithBasis`). For
+  `smile_quadratic_log_moneyness_v1` (`σ̂(k) = a + b·k + c·k²`), this declares:
+  - `a` (level): `vegaLevel`, `annualized_decimal_volatility` (`CCY / vol pt`),
+    `MaxBumpSize = 1`, `CollinearWithBasis = "absolute"`, domain `a' > 0`;
+  - `b` (slope/skew): `vegaSlope`, `annualized_decimal_volatility_per_log_moneyness`
+    (`CCY / 0.01 slope`), `MaxBumpSize = 10`, `CollinearWithBasis = null`;
+  - `c` (curvature): `vegaCurvature`, `annualized_decimal_volatility_per_log_moneyness_sq`
+    (`CCY / 0.01 curvature`), `MaxBumpSize = 10`, `CollinearWithBasis = null`.
+  Surface default shocks (`VolSurfaceShockDefault`) remain strictly `absolute`
+  or `relative` and size whole-surface and per-slice parallel shocks only—never
+  model-parameter bumps.
+- **Exact residual-preserving parameter transport and layer folding.** A
+  `ModelParameterAdditive` shift (`model_parameter_volatility_parent_additive_v1`
+  / `model_parameter_volatility_symmetric_v1`) moves each anchor by
+  `Δσ̂(k_eval) = σ̂(k_eval; p') − σ̂(k_eval; p)` in exact `SignedRatio`
+  (preserving market-minus-fit residuals): at `k_0 = ln(K/F_0)` under
+  `sticky_strike_v1` and at `k' = ln(K/F')` under `sticky_moneyness_model_v1`
+  (telescoping cleanly to `σ' = σ_base + σ̂(k'; p') − σ̂(k_0; p_0)` so futures
+  bumps slide along the stressed smile `p'`). Parallel `ParentAdditive` layers
+  advance `runningParams.A` so stacked parallel + model-parameter stresses
+  enforce positivity against the true stressed smile. `RiskEngine.WithLayer`
+  re-resolves `DeclaredPriceSteps` under model-parameter stress layers as well.
+- **Collinearity, unfitted-expiry, and SQL replay hardening.** Combining a
+  parallel shock with a model parameter collinear with that basis (such as
+  parallel `absolute` + quadratic `a`) on the same `(surface, slice)` scope is
+  refused (`vol_surface_shock_collinear`) across domain, API, SQL admission
+  (`risk.retain_vol_surfaces`), worker replay (`risk.read_job_vol_surfaces`),
+  and UI; combining them across distinct scopes (e.g., whole-surface parallel
+  plus slice-1 `a`) or pairing parallel `relative` with `a` remains valid.
+  Model-parameter shocks targeting an unfitted/gap expiry refuse with
+  `vol_model_param_unfitted` (while per-slice parallel shocks on a gap expiry
+  and per-slice model-parameter shocks on fitted sibling slices remain allowed).
+  Unknown parameters refuse with `vol_model_param`. Migration `0479` adds zero
+  new tables or columns, guards exact pre-0479 SHA-256 digests and attributes on
+  all three replaced SQL functions, enforces strict 6-digit fractional ISO-8601
+  UTC/offset parsing (`invalid_datetime_format` / `invalid_time_zone_displacement_value`
+  mapped deterministically to `risk_axis_input`), enforces exact `(basis, convention)`
+  pairs, duplicate checks, and `series.outcome = 'solved'` predicates at both
+  submission and worker replay.
+- **Presentation-only Workbench UX.** **Vol surfaces** adds `Curvature (c)` on
+  fitted expiry cards and term-structure tooltips. **Risk** adds progressive-disclosure
+  **Scope / Expiry slice** and backend-driven **Shock kind** selectors (hiding
+  **Use active default** on model parameters, blocking collinear staging, and
+  clearing dropped slices/disabled model modes on carry-over without silently
+  morphing per-slice shocks into whole-surface shocks), renders `Scope` and
+  `Shock kind` columns with backend money formatting for exact rational
+  `sensitivity` values, and groups volatility charts strictly by
+  `(measure, currencyReference, unit, basis, volMeasure, modelParameter)` paged
+  to the active display window.
+
+Rejected. Summing quadratic level `a` with a parallel absolute shift on the
+same scope; silently falling back to parallel shifts on unfitted expiries;
+sizing model-parameter shocks from parallel surface defaults; silently morphing
+dropped per-slice carry-over selections into whole-surface shocks; or adding
+surface/slice/parameter awareness into `FuturesOptionInstrument`.
+
+## D529 — Persisted trade-capture (STP) intake, external account-to-book mappings and reviewed atomic native futures booking
+
+Date: 2026-12-04. Status: implemented on branch `exchange-stp-intake` (merged
+with `master` `144db4a`, including PR #468 / D519, PR #471 / D527 and PR #478 /
+D528).
+
+Context. D519 implemented clean-room trade-capture STP wire adapters (CME STP
+FIXML, ICE Trade Capture FIX 4.4 and generic broker drop-copy JSON) and D527
+added persisted PostgreSQL staging for settlements and clearing statements in
+`Markets → Exchange intake`, but trade-capture STP executions remained
+unpersisted and unlinked to internal trading books. Operations teams need a
+persisted, immutable STP staging boundary with strict role privacy, explicit
+external-account-to-book mappings referencing exact party/broker revisions, and
+reviewed atomic booking of staged exchange futures into the native
+`FuturesStore` / `trading.trades` ledger without bypassing native tick,
+eligibility, commission or D375 temporal rules.
+
+Decision.
+- **Immutable private STP staging and account-mapping tables (`db/migrations/0480_exchange_stp_intake.sql`).**
+  Extends `exchange_intake_batches` (`intake_kind = 'trade_executions'`) and
+  `exchange_intake_requests` (`kind IN ('executions', 'account_mapping', 'execution_book')`)
+  and adds three append-only tables in `market_data` (`exchange_account_mappings`,
+  `exchange_execution_revisions`, `exchange_execution_bookings`) protected by
+  `ROW LEVEL SECURITY` (`private_storage`) and immutability triggers forbidding
+  `UPDATE`/`DELETE`. All reads and writes go through `SECURITY DEFINER`
+  functions owned by `openetrm_security_owner` (`read_exchange_stp`,
+  `save_exchange_account_mapping`, `record_exchange_execution_batch`,
+  `replay_exchange_execution_booking`, `prepare_exchange_execution_booking`,
+  `complete_exchange_execution_booking`) under `security.epoch FOR SHARE`,
+  transaction-scoped advisory locking (`730849102`) and exit-side permission
+  rechecks.
+- **Strict role separation and temporal visibility (D375).**
+  `ReadMarketData`-only viewers see zero STP executions, zero `trade_executions`
+  batches (filtered inside `read_exchange_intake`), zero account mappings and no
+  booking directory. `ImportObservations` editors without `ReadTrades` can stage
+  STP execution batches and inspect staged execution rows, but see no external
+  account mappings, booking receipts or booking directory. `ReadTrades` users
+  without `BookTrade` (`risk`) inspect executions, account mappings, booking
+  receipts and directory read-only (`403` on writes). `BookTrade` users
+  (`trader`) save/revise external account mappings and perform reviewed booking
+  in working mode only (`422 exchange_intake_historical` in historical mode).
+  `read_exchange_intake` captures a working `publication_order` ceiling passed
+  to `read_exchange_stp` so paired working reads see a consistent snapshot, and
+  `read_exchange_stp` filters `trading.books`, `trading.portfolios`,
+  `trading.legal_entities` and `trading.counterparties` by both D375
+  commit-certified knowledge and `effective_at <= as_of`.
+- **Explicit external account-to-book mappings and optimistic concurrency.**
+  `save_exchange_account_mapping` binds `(providerCode, exchangeCode,
+  clearingHouseCode, clearingFirmCode, accountCode)` to an internal `bookId` and
+  exact-version `(legalEntityId, legalEntityRevision)`, `(counterpartyId,
+  counterpartyRevision)`, `(clearingBrokerId, clearingBrokerRevision)` and
+  optional `(executingBrokerId, executingBrokerRevision)` with optimistic
+  concurrency (`expectedRevision`). Only the latest mapping revision is active
+  for booking; booking with a superseded mapping revision fails with `409
+  exchange_account_mapping_stale`.
+- **Reviewed atomic native futures booking (`ExchangeStpStore.BookExecution`).**
+  Runs `prepare_exchange_execution_booking`, native `FuturesStore.Book`
+  (`security.book_futures_with_brokers` + `CommissionDeterminations.Determine`),
+  and `complete_exchange_execution_booking` in a single PostgreSQL transaction
+  so any native tick, eligibility, party or commission failure leaves zero
+  orphan trades or booking receipts. Refuses non-`Future` kinds (`422
+  exchange_stp_unsupported_kind`), `Cancelled`/`Bust` rows (`422
+  exchange_stp_cancelled`), superseded execution revisions (`409
+  exchange_execution_superseded`), already-booked execution streams (`409
+  exchange_execution_already_booked`, enforced by `UNIQUE(catalog_id,
+  provider_code, exchange_code, execution_id)`), cross-endpoint `requestId`
+  reuse against `trading.trades` / `trading.trade_revisions` (`409
+  exchange_request_conflict`), and mismatched currency or quote unit
+  (`multiplier = 1`). `complete_exchange_execution_booking` requires
+  `trade_revision = 1`, `event_kind = 'booked'`, exact economic/memo/broker
+  parity and `trading.publications.publication_xid = pg_current_xact_id()`,
+  reusing the native trade's `publication_order` so trade and booking receipt
+  share an atomic D375 visibility instant. D238 replay executes prior to frame
+  pinning so retries with identical whitespace-normalized payloads succeed
+  across rotated `snapshotId` values.
+- **Presentation-only shared-table UI (`web/src/exchange-intake.ts`).**
+  Adds role-gated **Executions (STP)** and **Account mappings** tabs built on
+  `renderDataGrid`, explicit blank default selectors (never silently picking a
+  book, party or native futures contract), strict non-negative integer
+  validation for `expectedRevision`, and immediate tab-state reset on profile
+  change or read error.
+
+Rejected. Auto-booking raw STP executions into `trading.trades` without
+explicit external account mapping and operator review; bypassing `FuturesStore`
+or `security.book_futures_with_brokers` with a parallel trade-insert path;
+allowing superseded execution or account-mapping revisions to book; exposing
+STP executions or account mappings to `ReadMarketData`-only viewers; or
+attaching a booking receipt to a pre-existing trade committed in an earlier
+transaction.
+
+## D530 — Scoped observation-window reads and bounded close visibility and header-only discovery
+
+Status: implemented and verified locally on branch
+`fix/hosted-scale-observation-and-close-reads` on 2026-12-04, pending PR review,
+merge, Linux CI and deployment.
+
+Multi-month catalogs with hundreds of thousands of observations and recorded
+close pins hit two database bottlenecks under existing worker and HTTP timeouts:
+bounded window reads (`FuturesMarginSources`, `CustomCurves`,
+`ContractObservationSamples`, `MarketDates`) triggered full-catalog
+`security.visible_observations()` scans through table RLS, and historical close
+discovery materialized every visible close's complete pin/member JSON matrix
+while re-evaluating unindexed four-way pin joins twice per call.
+
+Migration `0481_observation_window_reads.sql` adds
+`security.read_observation_windows(uuid,uuid,jsonb,uuid[])` and
+`PreviewDatabase.ReadObservationWindows`. It strictly validates and merges
+requested `(series_id, source_code, role, observed_from, observed_to)` windows,
+fetches candidate observation IDs via parameterized `LATERAL` probes on
+`market_data.observations_history`, and delegates complete row visibility,
+`SELECT`/RLS policy attestation and current authority to
+`security.read_observation_pins` under an initial `authority_until` deadline.
+
+Migration `0482_bounded_close_visibility.sql` adds four covering visibility
+indexes (`market_close_pins_visibility`, `observations_visibility`,
+`knowledge_events_visibility`, `market_knowledge_receipts_visibility`),
+decomposes historical pin checks over deduplicated `(observation_id, definition_revision_id)`
+pairs strictly scoped to the requested closes (never scanning unrelated catalog
+`knowledge_events` or `observations`), replaces the redundant post-read full pin
+scan in `security.read_market_close_parts` with owner-only
+`security.market_close_batch_authority(uuid,uuid[],timestamptz)` pinned to the
+initial `until_at` deadline, and adds
+`security.read_market_close_headers(uuid,uuid,integer)` guarded by
+`has_table_privilege`, owner-only `security.exact_market_closes_policy()`, and
+exact `pg_get_functiondef` SHA-256 pinning of `security.market_close_visible`.
+`security.close_session_is_listed` is invoked only on sessions proven to have at
+least one visible candidate close, preserving RLS security-barrier ordering.
+
+`OpenEtrm.Api` uses header-only close discovery (`loadParts: false`) for
+`GET /workspace/navigation`, `GET /workspace/catalog?frameDetail=summary`,
+`POST /market/context`, `POST /market/current` and `POST /profile`, marking
+unhydrated close frames explicitly with `RequiresPartsHydration = true` and
+failing closed in `PreviewData.Snapshot`, `InputFrame.SelectRevision`,
+`InputFrame.SelectSwapMarketRevision` and `MarketInputSelection.RootSource`.
+Stored closes derive historical session alias IDs from their immutable close
+identity `(origin, contextId, at)` and freshness tokens from canonical close
+identity, so lazy single-close hydration on demand preserves exact aliases and
+freshness hashes without mutating session state before transaction commit.
+
+Rejected: relaxing worker or HTTP command timeouts to mask broad scans;
+introducing a second observation visibility algorithm outside
+`read_observation_pins`; caching authorization decisions in `RecordedInputCache`;
+scanning catalog-wide `knowledge_events` for large close batches; and invoking
+`close_session_is_listed` on hidden or inaccessible sessions ahead of visibility.
+
+Remaining limitations: full 20-group Linux CI verification and any hosted
+schema-window deployment remain separate steps after PR merge. Synthetic
+benchmarks on disposable PostgreSQL 19.0 establish bounded query plans and
+sub-2-second synthetic execution rather than a general production latency SLA.
+
+## D531 — Scoped programmatic API tokens, stateless temporal read/risk surface and OpenAPI 3.1 contract
+
+- **Status:** Implemented on local branch `programmatic-api-v1` (pending review
+  and merge; not deployed). Migration `0483_programmatic_api_tokens.sql`.
+- **Token custody, authority clamping and risk-job fencing.**
+  Adds `security.api_tokens` and append-only `security.api_token_audit` owned by
+  `openetrm_security_owner` with forced RLS and zero direct table privileges for
+  `openetrm_runtime`, `openetrm_authenticator` or `PUBLIC`, plus a
+  `guard_control_change` trigger on `security.api_tokens`, control-character
+  prohibition on token names/reasons, and an immutability trigger on
+  `security.api_token_audit`. Tokens carry explicit `identity_issuer` and
+  `identity_subject` foreign keys to `security.identity_bindings(issuer,
+  subject)` and store only a prefix (`oet_<8 hex>`) and SHA-256 hex digest of
+  the ASCII bearer token. `security.api_token_info` (`VOLATILE`) and
+  `security.issue_api_token_context` run on `openetrm_authenticator` under
+  `security.epoch FOR SHARE`, clamp context expiry to the token's expiry and
+  bind `security.request_contexts.api_token_id` mutually exclusively with
+  `hosted_session_digest`. Exact post-`0480` SHA-256 + metadata + ACL upgrade
+  guards protect all 8 replaced `security.*` and `risk.*` functions. Single-pass
+  `security.has_permission(text)` (preserving single `checked_at :=
+  clock_timestamp();`) and `security.authority_until(text)` enforce the live
+  intersection of `security.principal_has_permission(...)`, explicit token
+  scopes, the exact 3-scope consumed v1 read/risk allowlist (`ReadMarketData`,
+  `ReadTrades`, `RunScenario`), non-revoked status and expiry (with
+  `authority_until` returning `'-infinity'` for out-of-scope permissions and
+  clamping to `token.expires_at`). `risk.jobs.api_token_id` (mutually exclusive
+  with `delegation_id`) fences queued/running token-submitted jobs in
+  `risk.authorized`, `risk.bind` and `risk.replay_submission`, and `risk.owner`
+  / `risk.list` enforce `security.has_permission('ReadGasOwnedHoldings')` and
+  `security.has_permission('ReadGasOperations')` so gas-holdings and
+  gas-operations risk jobs are never exposed or cancellable via API tokens.
+  Triggers on `security.principals` and `security.workspace_memberships`
+  automatically revoke active tokens with an immutable `disabled` audit entry
+  when disabled.
+- **Administration routes and hosted service principals.**
+  Browser-only `/api/admin/tokens` (`GET` up to 512 tokens / 100 audit rows;
+  `POST`) and `/api/admin/tokens/{id}/revoke` (`POST`) require
+  `ManageIdentities` and `ManageAccess`, exclusive `Admission.Administration`,
+  D238 `operationId` idempotency (`replayed: true, token: null` on replay; `409
+  api_token_conflict` on changed payload) and reject bearer tokens
+  (`c.api_token_id IS NULL`). Hosted `POST /api/admin/create` continues to
+  refuse `kind: "human"` (`403`) while admitting non-admin `kind: "service"`
+  bound to `hosted.IdentityIssuer`; both hosted `/api/admin/create` and
+  `/api/admin/update` refuse assigning `access_administrator` to `service`
+  principals (`422 admin_input`).
+- **Stateless cookie-free `/api/v1/*` surface and OpenAPI 3.1 schema.**
+  Dedicated `/api/v1` bearer middleware runs before hosted cookie
+  authentication, skips `UseAuthentication()` on `/api/v1/*` (zero cookie DB
+  lookups or `Set-Cookie` side effects), rejects missing/invalid bearer headers
+  (`401 api_token_required` / `api_token_invalid` + `WWW-Authenticate: Bearer
+  realm="OpenETRM"`), skips browser CSRF/mandatory `Origin` while rejecting
+  mismatched `Origin`/host/scheme with JSON `403 origin_denied`, sets
+  `Cache-Control: no-store`, and applies a hosted IPv6-`/64`-normalized
+  fail-closed sliding-window failed-bearer rate limiter (`429 rate_limited`,
+  4096-key overflow bucket and global ceiling). All 20 `/api/v1/*` routes
+  (`whoami`, `schema`, `contexts/resolve`, `closes`, `closes/history`,
+  `market/navigation`, `curves/{evaluate,shapes,history}`,
+  `trading/{directory,positions,blotter,swaps/read,futures/read}`,
+  `risk/{catalog,calculate,jobs,jobs/{id},jobs/{id}/result/{digest}/{index},jobs/{id}/cancel}`)
+  resolve explicit temporal coordinates (`current`, `at`, `end_of_day`) per
+  request without `PreviewSession`, reject JSON `null` on required
+  objects/arrays (`422`), filter `/api/v1/closes` and `/api/v1/curves/history`
+  to D375 in-force closes, strictly require pinned historical `mode: "at"` on
+  durable risk jobs (`422 risk_job_context` for `current` and `end_of_day`), and
+  publish an OpenAPI 3.1.0 contract at `GET /api/v1/schema` with
+  `additionalProperties: false` and `x-required-permissions`.
+
+Rejected. Accepting browser session cookies on `/api/v1/*` or bearer tokens on
+browser/admin/write routes; shipping a separate thin SDK package ahead of a
+stable server API contract; storing plaintext tokens or echoing secrets on
+replay; permitting unconsumed, write, admin or booking scopes in v1; allowing
+hosted service accounts to hold `access_administrator`; permitting sliding
+`end_of_day` or `current` contexts on durable risk jobs; silently defaulting
+context modes, limits, null arrays or expiry timestamps; or relying on in-memory
+`PreviewSession` state for programmatic requests.
+
+## D532 · Physical crude and liquids parcels, API MPMS 11.1 custody measurement, splits and many-to-many trade allocations
 
 Status: implemented locally on branch `crude-parcels-and-measurement`
-(migration `0479_crude_parcels_and_measurement.sql`, pending review and merge;
+(migration `0484_crude_parcels_and_measurement.sql`, pending review and merge;
 not deployed).
 
 Context. Physical crude trades previously supported per-trade receipt lots,
@@ -11793,7 +12102,7 @@ Decision. Implement Slice 1 as an additive physical parcel and measurement layer
   combined capacity and refuse backdated legacy inserts when any parcel
   referencing the trade holds a later plan or release.
 - **Private RLS storage, D375 bitemporal visibility, D238 idempotency, and presentation-only UI.**
-  Migration `0479_crude_parcels_and_measurement.sql` owns all nine
+  Migration `0484_crude_parcels_and_measurement.sql` owns all nine
   `trading.crude_parcel*` tables under `openetrm_security_owner` with `FORCE ROW
   LEVEL SECURITY` (`owner_access` only) and `guard_knowledge_receipt()`
   immutability triggers. `security.read_crude_parcel(catalog, parcel)` exposes

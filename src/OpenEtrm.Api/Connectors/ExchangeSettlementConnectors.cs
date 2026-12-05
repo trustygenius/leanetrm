@@ -260,6 +260,12 @@ internal static class SyntheticProxyQueryHelper
             ? parsed
             : fallback;
 
+    public static DateOnly ResolveFromDate(Dictionary<string, string> query, DateOnly fallback) =>
+        query.TryGetValue("from", out var text) &&
+        DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var parsed)
+            ? DateOnly.FromDateTime(parsed.UtcDateTime)
+            : fallback;
+
     public static bool TryNextMonth(DateOnly bizDate, out DateOnly next)
     {
         if (bizDate.Year >= 9999 && bizDate.Month == 12)

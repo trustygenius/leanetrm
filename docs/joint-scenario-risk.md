@@ -113,18 +113,23 @@ with `sticky_strike_v1`, ordinary price-only scenarios keep those volatility
 inputs fixed. Under `vol_surface_bound_v1`, joint named scenarios also admit
 parent-multiplicative relative volatility shifts
 (`relative_annualized_volatility_parent_multiplicative_v1`, D518 merged on
-`master`), and on the merged on `master` via PR #466
-([D522](decisions.md#d522--sticky-moneyness-volatility-dynamics-transport-wing-rules-dynamics-named-greeks-and-pl-option-volatility-attribution),
-not yet deployed), both named scenarios and joint derivatives admit
-explicit `volatilityDynamics` (`sticky_strike_v1` or `sticky_moneyness_model_v1`),
-emitting dynamics-named `deltaMeasure`, `gammaMeasure` and `mixedGammaMeasure`
-(`sticky_strike_mixed_gamma` versus `sticky_moneyness_mixed_gamma`) whenever
-options are valued under `vol_surface_bound_v1`. See
+`master`), and under
+[D522](decisions.md#d522--sticky-moneyness-volatility-dynamics-transport-wing-rules-dynamics-named-greeks-and-pl-option-volatility-attribution)
+(merged on `master` via PR #466; not yet deployed), both named scenarios and
+joint derivatives admit explicit `volatilityDynamics` (`sticky_strike_v1` or
+`sticky_moneyness_model_v1`), emitting dynamics-named `deltaMeasure`,
+`gammaMeasure` and `mixedGammaMeasure` (`sticky_strike_mixed_gamma` versus
+`sticky_moneyness_mixed_gamma`) whenever options are valued under
+`vol_surface_bound_v1`. On PR branch `vol-surface-model-slice-vegas`
+([D528](decisions.md#d528--model-parameter-and-per-slice-volatility-surface-vegas),
+Increment 5; not yet deployed), parent `volatilityStress` layers on joint runs
+also admit optional per-slice targets (`target.slice`) and model-parameter
+shifts (`model_parameter_volatility_parent_additive_v1`). See
 [volatility scope](vol-surfaces.md).
 
-The HTTP joint-derivative contract remains price-axis-only (parallel portfolio
-vega and relative vega run through `volatilityBumps` on ordinary sensitivity
-requests under D518). Derivative requests supply selected
+The HTTP joint-derivative contract remains price-axis-only (parallel, per-slice
+and model-parameter portfolio vegas run through `volatilityBumps` on ordinary
+sensitivity requests under D518 and D528). Derivative requests supply selected
 positive bump axes,
 explicit delta/gamma tolerances and selected mixed pairs with their tolerances.
 No default magnitudes, pairs, tolerances or probability model are introduced.
