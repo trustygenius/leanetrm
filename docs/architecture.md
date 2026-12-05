@@ -91,6 +91,13 @@ invoice. Separately borne incurred inbound freight is estimated then actualized,
 with explicit coverage/non-overlap. No duplicate stock, commercial obligation,
 invoice or cash movement is created by cost or accounting admission.
 
+D533 pins legal entity, not trading-book membership. F2 adds explicit accounting-
+book coverage and exact native trade/book guards (first profile one trading book),
+plus dispatch-ID participation. Native operators retain their existing rights;
+pending finance recognition and source-population fences preserve close completeness
+without requiring scheduler cost approval. SQL invoice magnitude/direction is
+normalized once to signed cash before positive cost admission.
+
 Per-component exact standard-volume allocation and cumulative currency rounding
 assign operational costs to dispatches and remaining stock; reservations retain
 stock cost. Freight replaces the same claim total, comparing old/new amounts on
@@ -105,7 +112,9 @@ must be qualified independently.
 Shared accounting books, mappings, periods, immutable journals, occurrence/purpose
 uniqueness, reconciliation and close form one cross-asset backend contract. Crude
 is the first qualified posting consumer, not a separate journal engine. Reuse
-P46/P47 settlement/document/cash adapters; native products retain typed references,
+the required P46/P47 shared adapter contracts delivered in F7/F8; merged
+0467/0474 are gas-only, not crude/freight matching APIs. Native products retain
+typed references,
 signs, correction semantics and source authority. No generic obligation registry,
 commodity switch, second event store or speculative financial framework. The
 accounting engine neither changes Instrument/Side PV nor creates external cash.

@@ -31,6 +31,15 @@ registry or extra invoice directory is selected. Annual/interim measurement,
 subsequent events, opening balances and whole-book completeness are explicit
 qualification gates, not inferred from a balanced parcel statement.
 
+Accounting-book coverage explicitly enumerates native trading books under one
+exact legal entity; the first profile admits one. Native scheduler/document/cash
+rights remain distinct from financial approval, with typed pending participation
+and book-population fences preserving completeness. The shared P46/P47 slices
+needed for crude/freight are work in F7/F8, not existing gas agreement/month APIs.
+The owning [close contract](accounting-close.md) specifies vendor identity,
+receipt/dispatch document grain, unbilled/billed AR and the proposed whole-sale
+cash-rounding restriction requiring F0 qualification.
+
 ## Current gas accounting coverage
 
 Gas accounting spans several workflows with different levels of implementation.

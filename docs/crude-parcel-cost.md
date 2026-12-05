@@ -24,8 +24,8 @@ Runtime operations select an exact published profile and accounting book policy.
 | Choice | Proposed first supported behavior |
 | --- | --- |
 | Purchase and receipt | One fixed-price purchase under the existing receipt/cash contract; one fully received, title-confirmed owned lot; physical receipt with consideration paid (direction -1), positive unit price, unit quote multiplier and no optional handling membership. Partial receipts and indexed acquisition costing need separate acceptance gates. |
-| Cost enrollment | One existing D533 parcel with one whole fulfilled supply receipt in owned-inventory disposition, enrolled before its first dispatch. One legal entity, trading book, grade, native receipt point and exact 60°F standard-barrel specification. Pin the existing parcel, fulfillment and receipt; create only the cost scope. Parent/child split parcels and multiple supply receipts are outside this first cost profile. |
-| Sales | Explicit allocations to compatible fixed-price sales in the same owning book using existing native capacity checks. Reservations retain title; confirmed dispatch removes owned quantity. No automatic sale or lot selection. |
+| Cost enrollment | One existing D533 parcel with one whole fulfilled supply receipt in owned-inventory disposition, enrolled before its first dispatch. One exact legal entity and accounting-book coverage revision admitting one trading book, grade, native receipt point and exact 60°F standard-barrel specification. Pin the existing parcel, fulfillment and receipt; create only the cost scope. Parent/child split parcels, multiple supply receipts and `onward_delivery` receipts are outside this first cost profile; onward delivery creates no owned lot. |
+| Sales | Explicit allocations to compatible fixed-price sales in the same explicitly admitted trading book; new cost-scope guards supplement existing native capacity checks. Reservations retain title; confirmed dispatch removes owned quantity. No automatic sale or lot selection. |
 | Cost scope | One goods-only acquisition component sourced from exact receipt/terms before invoice or the matching native invoice, plus a pinned set of separately borne, incurred inbound freight claim lines. Require evidence that freight is not already included in the acquisition amount or another cost component. Multiple freight lines are allowed; other charges and ambiguous/all-in coverage refuse. |
 | Cost method | Specific receipt/parcel identification; allocate each admitted cost component by certified standard volume to dispatched quantities and remaining owned stock. No weighted-average pool across parcels, FIFO, LIFO or value/mass allocation. |
 | Currency and arithmetic | One explicitly selected exact currency version, initially the USD synthetic consumer; currency-minor-unit cumulative rounding, ties to even, with rational intermediate arithmetic. No FX or browser arithmetic. |
@@ -57,8 +57,9 @@ the same as omitting that claim.
 Pin the cost policy to the enrolled parcel. A later published policy does not
 re-cost it automatically. Policy changes, owning-book moves and source-scope
 changes require a qualified transition; the first profile refuses those changes
-when they would invalidate its retained scope. Policy withdrawal can block new
-writes without rewriting old statements or restoring past authority.
+when they would invalidate its retained scope. Policy withdrawal blocks new
+financial admissions without rewriting old statements or restoring past authority.
+Native physical facts retain their own authority and append pending financial participation as specified below.
 
 ## Ownership and reuse
 
@@ -72,7 +73,7 @@ financial Instrument, a replacement Trade or a second quantity-bearing binding.
 | Sale reservation and outward title | Existing inventory allocation, sale-capacity admission and dispatch facts. Link them; do not copy them into another writable physical ledger. |
 | Parcel and fulfillment | Existing `trading.crude_parcels`, allocation plans/lines and `trading.crude_parcel_fulfillments`. Cost enrollment references their exact source relationships and the stable native receipt lineage. One active cost scope per parcel and per receipt lineage prevents duplicate costing across source revisions or repeated enrollment. |
 | Acquisition cost | One stable receipt acquisition occurrence. Exact accepted receipt/fixed terms support an uninvoiced amount; the matching native invoice later confirms the same cost. Retain coverage, currency, sign, source amount and numerical policy. Payment state is separate. |
-| Freight claim line | Proposed stable business identity, exact supplier reference, parcel, service coverage, evidence, estimate/actual status and immutable total-amount revisions. It records a cost claim, not a separately priced freight instrument or payable. |
+| Freight claim line | Proposed stable business identity, exact versioned `trading.counterparties` supplier reference, parcel, service coverage, evidence, estimate/actual status and immutable total-amount revisions. It records a cost claim, not a separately priced freight instrument or payable. |
 | Cost policy and determinations | Proposed published profile/version, exact source membership, immutable dispatched-cost assignments and linked corrections. No mutable per-unit cost cached on the receipt. |
 | Retained cost statement | Proposed immutable input/result receipt over an explicit operating context, policy, complete source manifest and engine/numerical version. |
 
@@ -107,6 +108,20 @@ certified quantity, equal to the whole purchase and parcel scope. Require zero
 parent/child splits and compatible supply/disposition governing quantities equal
 to Q. A planned sale allocation or an `owned_inventory` plan line is not proof of
 a native reservation, physical dispatch or stock balance.
+
+D533 parcels pin legal entity/revision, not a trading book. Native allocations
+currently compare legal entity/revision and can link trades in different books.
+The proposed accounting book has explicit versioned coverage over one exact legal
+entity and an enumerated set of `trading.books` IDs; this first cost profile
+requires exactly one trading book. F2 adds that shared coverage identity and its
+pins before journal implementation. Enrollment pins the coverage revision and
+purchase/sale `trading.crude_trade_revisions` with their exact `book_id` values.
+Validate every existing reservation and every subsequent reservation, dispatch
+and parcel-plan mutation against that coverage. Same legal entity alone is
+insufficient; do not describe these new guards as existing D533 behavior.
+Coverage changes and native trade-book moves that invalidate an enrollment refuse
+at the mutating operation until a qualified transition exists. Never infer a
+book from the parcel label or resolve a retained source through its latest trade.
 
 Before enrollment, explicitly adopt any existing native reservations into the
 same parcel's sale lines using D533's whole-event fulfillment operation. Enrollment
@@ -166,20 +181,33 @@ acquisition-correction policy, not a freight correction. Direct invoice adoption
 is also supported. Never use a market mark, cash paid, a re-rounded invoice or
 missing evidence as zero acquisition cost.
 
-The native purchase consideration calculation/invoice is signed cash. Validate
-the physical-receive and consideration-pay direction from the exact native terms,
-retain the original signed consideration amount I, and require I <= 0. The operational acquisition cost is
-C = -I in the same exact currency; never use absolute value or infer direction
-from the amount alone. Thus a signed -7,000,000 USD invoice yields +7,000,000 USD
-cost. An explicitly issued native zero invoice, including zero produced by its
-retained minor-unit rounding, yields known zero cost after the same direction
-and coverage checks. Absence of both invoice and qualified receipt-based evidence
-remains incomplete. Received consideration,
-a contradictory positive purchase-cash amount or an unsupported price/direction
-profile refuses cost admission without changing the commercial invoice.
+Normalize the native representation before applying the signed cash-to-cost
+rule. Managed `CrudeCashLedger.AllocateInvoice` returns signed cash, while
+`trading.crude_invoices` stores a nonnegative `amount` magnitude and a separate
+`direction`. For SQL evidence, retain both and derive I = amount × direction;
+then require I <= 0 and set acquisition cost C = -I. Do not require the raw SQL
+amount to be nonpositive, use `abs()`, or multiply an already signed managed
+amount by direction again. Example: native amount 7,000,000 and direction -1
+produce I = -7,000,000 and C = +7,000,000 in the exact source currency.
+
+Admission validates the exact receipt/purchase/instrument linkage, active invoice,
+full coverage and consideration `slot = 1`; purchase trade direction
+must be +1, instrument consideration direction and invoice direction both -1,
+fixed unit price positive, and unit quote multiplier exactly one. Require the
+native amount to be nonnegative and equal its retained cumulative rounded
+calculation. Apply equivalent direction and terms checks to pre-invoice evidence.
+A valid zero invoice comes from minor-unit rounding of positive-price native
+terms, not an admitted zero-price contract. It gives known zero cost after the
+same checks. Missing invoice and qualified receipt-based evidence is incomplete.
+Sale/handling invoices, negative raw magnitude, inconsistent direction/coverage
+or a fabricated zero refuse cost admission without changing commercial facts.
 
 Each freight line has a stable identity independent of estimate/invoice number:
-catalog, supplier, parcel and explicit claim key. Retain evidence document/line
+catalog, supplier, parcel and explicit claim key. The supplier is an exact
+`trading.counterparties` revision, with the owning legal entity and an explicitly
+admitted service-vendor role on the claim. It need not have a commodity trading
+agreement; no synthetic gas agreement or duplicate vendor master is created.
+Retain evidence document/line
 references, service coverage, amount currency and predecessor. Actual invoice
 evidence may replace an estimate for that same claim. Enforce unique use of an
 actual supplier document line in this first whole-line, single-parcel profile;
@@ -208,8 +236,10 @@ than rounding an externally stated total again. Fractions arise during allocatio
 not from an implicit remeasurement of the source claim.
 
 For each admitted component total C, Q is the fixed parcel quantity. Dispatches
-have a retained cost-allocation sequence assigned atomically by the opted-in
-parcel operation. Let S_i be cumulative dispatched quantity through sequence i,
+have a retained cost-allocation sequence assigned atomically by the native
+operation, keyed uniquely by `trading.crude_dispatches.id`. Two partial dispatches
+against one reservation have distinct IDs and ordinals; the reservation ID is
+not a withdrawal identity. Let S_i be cumulative dispatched quantity through sequence i,
 with S_0 = 0, and round() the selected currency-minor-unit ties-to-even operation:
 
 - Cumulative dispatched component cost at i = round(C × S_i / Q).
@@ -224,23 +254,36 @@ explicit business allocation order, not a query's row/insertion order and not a
 method for selecting revisions. Preserve it across corrections and paged reads.
 The first profile enrolls before any dispatch, so it needs no inferred ordering
 or synthetic backfill for legacy dispatches. Once enrolled, every native dispatch
-path must append its cost sequence and required cost evidence atomically, or
-refuse the opted-in operation. Legacy un-enrolled dispatches retain their behavior.
+path must append its system-derived participation record atomically, or roll back
+the transaction. This record carries dispatch ID, receipt/parcel lineage, exact
+quantity, ordinal and coverage/source-generation pins, not approved amounts or a
+posting period. Legacy unenrolled dispatches retain their behavior.
 
-A missing cost source must not erase a valid physical fact. An opted-in dispatch
-can retain its ordinal and a typed incomplete-cost state when costs are not yet
-adopted; it cannot publish a successful zero-cost determination. Later explicit
-adoption covers that same dispatch sequence once and records when the cost became
-effective/known. It does not backdate the physical event or duplicate withdrawal. Initial
-adoption supplies previously unknown costs; it is not a monetary adjustment from
+A missing cost source or finance approval must not erase a valid physical fact.
+The native dispatch retains its ordinal and pending cost/recognition participation;
+it cannot publish a successful zero-cost determination. A new dispatch invalidates
+current cost previews even when all component amounts are already known. An
+authorized cost admission derives its costs from that same sequence; until then,
+current statements disclose incomplete/pending coverage to authorized finance
+readers. Retained earlier statements stay exact. Later explicit adoption covers
+that sequence once and records when the cost became effective/known. It does not
+backdate the physical event or duplicate withdrawal. Initial adoption supplies
+previously unknown costs; it is not a monetary adjustment from
 an assumed zero. Retained incomplete statements remain incomplete. A bridge
 labels initial cost coverage separately from revisions of known amounts.
 
-Enrollment, new cost adoption and opted-in dispatch also enforce the profile's
-nondecreasing effective-time boundary against the last affected parcel head.
-A later report cannot insert a new earlier dispatch into a retained allocation
-sequence. These new admission limits apply only after explicit enrollment;
-legacy operations keep their existing effective-time contract.
+Native dispatch ordering uses its supported native/structural movement timeline
+and immutable dispatch-ID append order, never a hidden cost, policy or period head.
+A later-known dispatch can have an effective time earlier than a financial head
+while remaining valid against the native movement timeline. Append participation,
+invalidate current finance previews and await an authorized prospective cost/
+recognition admission and bridge. Do not insert it into an earlier retained
+sequence or rewrite earlier statements. For example, a Jan 5 dispatch following
+a Jan 2 native movement must not be refused because finance accepted a Jan 10
+freight revision; varying a native effective date must not reveal financial heads.
+Financial enrollment, adoption and correction retain their own nondecreasing
+financial effective-time boundary, accounting treatment and full source checks.
+Unenrolled operations keep their existing effective-time contract.
 
 ## Late freight correction contract
 
@@ -324,17 +367,29 @@ Do not expose an active replacement total while retaining successful old-cost
 assignments as if they used that replacement. Missing other components keeps
 the overall assessment incomplete.
 
-Full-parcel totals and writes require current access to the purchase, owning book,
-every contributing sale and cost source, plus the appropriate cost operation right.
-Deny before returning hidden totals, residuals, source identities or head changes.
-For the proposed first profile, an enrolled native reservation/dispatch writer
-needs the native operation rights plus cost-operation authority over the complete
-admitted scope. Missing cost data may yield incomplete costing; missing or revoked
-authority refuses the entire mutation. No service-account elevation is inferred.
-Withdrawal of the pinned profile blocks new cost-enrolled mutations, including
-dispatch, while retaining existing facts and authorized historical reads.
-Unenrolled native operations and recordable custody observations retain their
-existing contracts. F0 must explicitly accept this operational restriction.
+Full-parcel financial totals and cost writes require current access to the
+purchase, admitted trading book, every contributing sale and cost source, plus
+the appropriate financial operation right. Deny before returning hidden totals,
+residuals, source identities or financial head changes.
+
+Native reservation/dispatch commands retain their existing `AmendTrade` and
+source-authority requirements. Enrollment does not require a scheduler to gain
+cost approval, matching or posting rights. Structural enrollment/coverage guards
+and system-derived participation run within the native transaction; callers
+cannot supply financial amounts, approve policy or select a posting period.
+Native responses, status and replay expose only the authorized physical outcome,
+never hidden costs, financial head tokens, source existence or close blockers.
+No service-account or assistant elevation is inferred.
+
+Withdrawal of a financial profile or finance rights, or closure of a fiscal
+period, blocks the affected new financial admissions, not an otherwise valid
+native dispatch. Commit its pending participation and advance the internal book
+source-population generation even if no accounting period can yet be selected.
+This invalidates close previews; authorized finance must resolve the obligation
+before a later complete close. Structural violations of the enrolled quantity,
+source or trading-book boundary still refuse. Retries and semantic no-ops return
+the same native ID/ordinal and do not advance the generation again.
+
 Directory filtering and pagination must not turn an incomplete authorized subset
 into a complete parcel statement. Revocation applies to historical reads, export
 and command recovery as well as current writes. Retained reads/retries authorize
@@ -383,7 +438,7 @@ are not imported prices, universal tolerances or accounting-policy defaults.
 
 | Step | Expected quantity and cost |
 | --- | --- |
-| Receive and adopt | Receive/title 100,000 standard barrels, adopt the signed -7,000,000 USD purchase invoice as +7,000,000 acquisition cost and 100,000 USD estimated freight. Owned/available = 100,000; admitted cost = 7,100,000. |
+| Receive and adopt | Receive/title 100,000 standard barrels, adopt native purchase invoice amount 7,000,000 USD × direction -1 as signed cash -7,000,000 and acquisition cost +7,000,000 and 100,000 USD estimated freight. Owned/available = 100,000; admitted cost = 7,100,000. |
 | Reserve two sales | Reserve 40,000 and 35,000. Owned = 100,000, reserved = 75,000, available = 25,000. Remaining inventory cost is still 7,100,000; dispatched cost is zero. |
 | First dispatch | Dispatch 40,000 with outward title confirmation. Owned = 60,000, reserved = 35,000, available = 25,000. Dispatched cost = 2,840,000; remaining cost = 4,260,000. |
 | Second dispatch | Dispatch 35,000. Owned/available = 25,000, reserved = zero. Sale contributions cost 2,840,000 and 2,485,000; remaining cost = 1,775,000. Retain statement S1. |

@@ -25,6 +25,30 @@ other assets/markets need independent source qualifications, not duplicate engin
 Do not infer commodity-specific quantities, control events or correction semantics
 inside common accounting machinery. No new generic obligation registry is selected.
 
+PR #493 review alignment (design, not implementation): D533 enforces legal entity
+but has no parcel trading-book field. F2 therefore introduces shared versioned
+accounting-book coverage over exact native trading-book IDs, first restricted to
+one, and guards enrolled sources and mutations. Native purchase invoice magnitude
+and direction normalize once to signed consideration; positive-price rounded zero
+is distinct from missing evidence. `onward_delivery` is excluded from owned costing.
+
+This supersedes the earlier draft's requirement for scheduler cost-operation
+rights. Native dispatch/invoice/cash operations retain native authority and append
+only system-derived typed participation and book-population changes; financial
+approval remains separate. Closed periods or withdrawn finance rights/policy leave
+recognition pending, with no additional hidden accounting data in native outcomes;
+authorized native commercial inputs/results remain unchanged. Per-dispatch
+identity distinguishes multiple partial withdrawals against one reservation.
+
+Required P46 C/D/E and P47 shared slices are delivered once inside F7/F8; merged
+0467/0474 support gas monthly agreements only. Freight suppliers reuse exact
+`trading.counterparties` revisions in an explicit service-vendor role, without a
+commodity agreement. Native receipt, dispatch and supplier-line grains survive.
+Sale invoices reclassify unbilled to billed AR without new revenue; void/reissue
+retains that receivable. F0 must qualify the proposed fresh-sale/integral-minor-unit
+cash restriction across all source purchases; fractional cumulative streams need
+a later rounding policy and block affected financial completeness in this profile.
+
 Accepted interface direction applies across asset classes and markets: elegant,
 accessible human workflows with consolidated tables, details and focused reviews;
 reuse the existing Settlements workspace and finance components linked from
@@ -12290,8 +12314,8 @@ ownership and native authorization and consistency checks. See the owning
 
 ## D534 — A workspace books up to 100,000 trades
 
-Date: 2026-12-05. Status: implemented on branch `claude/project-thread-7n8fng`
-(pending review; not merged or deployed).
+Date: 2026-12-05. Status: merged through PR #489 at `e9b97075`.
+Deployment qualification remains separate.
 
 Context. Every booking path for futures, listed futures options, financial
 swaps and PPAs refused a new trade once its catalog held 256 trades of any

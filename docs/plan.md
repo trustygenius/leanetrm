@@ -62,14 +62,14 @@ unimplemented. F0 resolves the named book and remaining qualified policy inputs.
 | Gate | Required outcome |
 | --- | --- |
 | F0 | Resolve explicit book, fiscal calendar, policy applicability, sources, opening boundary, authority, first-profile restrictions and numerical oracles. Accepted accounting scope is retained. |
-| F1–F2 | Preserve D533/native baselines; enroll the existing parcel/whole receipt and sequence native cost withdrawals without duplicate physical facts. |
+| F1–F2 | Preserve D533/native baselines; pin explicit accounting/trading-book coverage, enroll the owned receipt and sequence each native dispatch ID without duplicate physical facts or added scheduler finance rights. |
 | F3–F4 | Adopt incurred acquisition/freight before or at invoice, retain exact costs, and apply replacement freight adjustments against a complete current quantity manifest. |
-| F5–F6 | Deliver cost components in shared human workflows and qualify the cost phase through CP01–CP21. This alone is not back-office completion. |
-| F7 | Shared book/journal/accrual foundations, fresh synthetic opening manifest and reuse of P46/P47 typed adapters. |
-| F8 | Shared received-document matching, AP/AR and cash reconciliation; clear accruals on invoices, including unchanged-amount actualization. |
-| F9 | Extend common journals with control-based revenue/COGS recognition and explicit fiscal correction populations/treatment. |
+| F5–F6 | Deliver cost components in shared human workflows and qualify the cost phase through CP01–CP23. This alone is not back-office completion. |
+| F7 | Extend F2 book coverage with journals/accruals and fresh openings; deliver required P46 C/P47 shared typed adapter/read contracts and native source participation once. |
+| F8 | Deliver required P46 C/D/E open-item, cash and received-matching slices; exact service-vendor identity, native receipt/dispatch/claim grain and accrual clearing, including unchanged actualization. |
+| F9 | Extend common journals with control-based revenue/COGS, unbilled-to-billed AR including void/reissue and explicit fiscal corrections. Qualify whole-sale cash rounding separately from parcel costs. |
 | F10 | Annual/interim inventory measurement, complete book reconciliation, close fences and controlled reopen/reclose. |
-| F11 | Consolidated cross-asset workspace and equivalent assistant operations; CP01–CP21 and AC01–AC20, populated upgrades, browser/accessibility and independent adversarial review. |
+| F11 | Consolidated cross-asset workspace and equivalent assistant operations; CP01–CP23 and AC01–AC25, populated upgrades, browser/accessibility and independent adversarial review. |
 
 Synthetic acceptance: receive 100,000 standard barrels at 7,000,000 USD acquisition
 cost plus 100,000 incurred estimated inbound freight; dispatch/recognize 40,000 and
@@ -3723,8 +3723,12 @@ below remain unchanged. Crude accounting consumes these same adapters, not a for
 
 This read belongs to the Settlements workspace of the
 [counterparty statements design](superpowers/specs/2026-12-02-counterparty-statements-design.md)
-(P46). That design is per counterparty and agreement, and documents gas first.
-This one is across counterparties and products. They share one set of typed
+(P46). Its implemented gas documents are per counterparty and agreement/month;
+proposed open-item/matching adapters preserve each source's native grain, including
+crude receipt/dispatch and freight service claims without a commodity agreement.
+The [parcel delivery](crude-parcel-plan.md) implements its required shared slices
+in F7/F8 once; the P47 rollout and first sources below remain separate gates.
+This read is across counterparties and products. They share one set of typed
 product adapters: P46 Phase C presents them as one counterparty's open items
 with aging, and this read presents them as cash in and out. Neither builds a
 second adapter for a product, and this read adds no table, so P46's rule against

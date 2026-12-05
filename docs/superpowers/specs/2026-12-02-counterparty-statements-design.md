@@ -11,6 +11,16 @@ contract](../../settlement-documents.md). Everything else here is proposed: name
 in later phases are not APIs, and each phase needs its own checks and review before
 publication.
 
+The [parcel/accounting delivery](../../crude-parcel-plan.md) delivers required
+shared P46 C/P47 adapter/read contracts in F7 and P46 C/D/E open-item, cash and
+received-matching slices in F8, once. Merged 0467/0474 are gas-only under
+`agreement_delivery_month_v1`; crude purchase receipts, sale dispatches and freight
+service-claim lines must retain their own native grain. Shared matching/open-item
+contracts cannot require a gas agreement/month. Freight service vendors use exact
+`trading.counterparties` revisions with explicit owning-entity/claim role and no
+fictitious trading agreement. This extends proposed phases, not the implemented
+gas contract or the separate P47 rollout's completion status.
+
 ## Intent
 
 Today each product keeps its own cash ledger, and every one of them stops at
