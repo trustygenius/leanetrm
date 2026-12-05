@@ -11659,3 +11659,36 @@ owned synthetic database and application processes were removed.
 All 66 check-routing and three migration-identity unit checks passed. The
 focused calendar result is recorded above. Full Linux CI remains a merge gate;
 these local checks do not establish production deployment or migration.
+
+
+## Official trade ledger (D536, 5 December 2026, local)
+
+Migration 0488 moves the sixteen trade tables to `trading_ledger`, adds the
+`official` record class and leaves official-row views under the former
+`trading` names. It was checked locally on stock PostgreSQL 19.0, .NET SDK
+10.0.402 and Node 24.22.3 on macOS; nothing was committed, merged or deployed.
+
+`tools/check_trade_ledger.py` passed on its own (six checks) and inside the
+unified trading preview, with 18 browser checks. It confirms the upgrade
+guards, class foreign keys and the refusal trigger; that the runtime and risk
+worker roles cannot reach the ledger schema; that planted non-official copies
+of every ledger row leave Blotter rows and pivot totals unchanged; that
+reopening the views to every row changes or refuses the Blotter read; and that
+the next trade reference after planted copies is the previous official
+maximum plus one.
+
+On the final tree, every database-backed group driven through `run_checks`
+passed with each step reporting success: database 39, trading 22, lifecycle 47,
+recovery 10, physical 35, risk 15, standard 11, exchange 9, assistant 13, gas
+20, gas-native 33, gas-browser 18, ppa 14, portfolio 27, settlement 9,
+workspace 20 and reference 22. The Python unit tests (299) passed. Changed
+Python definitions pass the pinned ruff and ty checks.
+
+Not covered: the frontend and managed groups were not run (no frontend or
+managed source changed). The repository group's headful browser-fence test
+(`tests/browser/hosted-fence.test.mjs`) failed four cases with
+`unexpected-browser-target-browser_ui` on this machine; neither it nor its
+imports changed, and it was not compared against master. Under parallel load
+the gas park custody browser check failed once and passed when rerun alone and
+in the final run. Index-only scan behavior through the views and lock duration
+of a populated upgrade were not measured. Full Linux CI remains a merge gate.

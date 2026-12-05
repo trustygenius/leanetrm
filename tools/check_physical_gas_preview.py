@@ -1,6 +1,8 @@
 """Physical gas ticket checks against an owned synthetic preview."""
-from uuid import uuid4
+from collections.abc import Callable
 from decimal import Decimal
+from uuid import uuid4
+
 from preview_client import PreviewClient, initial_frame
 from preview_fixture import gas_purchase, held_gas_measures
 
@@ -77,21 +79,38 @@ def run_checks(url,query=None,manifest=None,*,extra_locations=0):
     print('PASS physical gas: PV100 purchase oracle, points, gas days, tariffs, directions, retained booking, idempotency, temporal scope and authority',flush=True)
 
 
-def run_shape_checks(query, manifest, *, extra_locations=0):
+def run_shape_checks(
+    query: Callable[[str], str], manifest: dict, *, extra_locations: int = 0
+) -> None:
     """Alter only owned disposable rows inside rolled-back subtransactions."""
-    catalog=manifest['catalogId']
+    catalog = manifest["catalogId"]
     from check_booked_side_programs import runtime_query
-    assert query("SELECT has_function_privilege('openetrm_risk_worker','security.register_read_source(uuid,uuid,date,timestamptz,integer,text,integer)','EXECUTE') AND to_regprocedure('security.capture_pre_gas_setup_context(uuid,date,timestamptz)') IS NULL;")=='t'
+
+    assert (
+        query(
+            "SELECT has_function_privilege('openetrm_risk_worker','security.register_read_source(uuid,uuid,date,timestamptz,integer,text,integer)','EXECUTE') AND to_regprocedure('security.capture_pre_gas_setup_context(uuid,date,timestamptz)') IS NULL;"
+        )
+        == "t"
+    )
     # Single-point gas trades are no longer booked: the runtime cannot call their retired booking entry, while their status stays readable.
-    assert query("SELECT has_function_privilege('openetrm_runtime','security.book_physical_gas(uuid,jsonb,timestamptz)','EXECUTE'),has_function_privilege('openetrm_runtime','security.gas_operation_status(uuid,uuid)','EXECUTE');")=='f|t'
+    assert (
+        query(
+            "SELECT has_function_privilege('openetrm_runtime','security.book_physical_gas(uuid,jsonb,timestamptz)','EXECUTE'),has_function_privilege('openetrm_runtime','security.gas_operation_status(uuid,uuid)','EXECUTE');"
+        )
+        == "f|t"
+    )
     query(f"""BEGIN;SET LOCAL SESSION AUTHORIZATION openetrm_risk_worker;
       DO $test$ BEGIN BEGIN
         PERFORM security.resolve_operation_context('{catalog}','2020-12-18',NULL);
         RAISE EXCEPTION 'unclaimed_worker_context_accepted';
       EXCEPTION WHEN insufficient_privilege THEN IF SQLERRM<>'risk_job_denied' THEN RAISE;END IF;END;END $test$;
       ROLLBACK;""")
-    print('PASS gas setup temporal wrapper: worker entry ACL and original lease/pin guard preserved',flush=True)
-    reference=manifest['referenceCatalogId']; revision=manifest['referenceRevisionId']
+    print(
+        "PASS gas setup temporal wrapper: worker entry ACL and original lease/pin guard preserved",
+        flush=True,
+    )
+    reference = manifest["referenceCatalogId"]
+    revision = manifest["referenceRevisionId"]
     query(f"""BEGIN;
       ALTER TABLE ref_data.gas_meter_assignments DISABLE TRIGGER guard_definition;
       ALTER TABLE market_data.gas_valuation_assignments DISABLE TRIGGER guard_definition;
@@ -121,10 +140,13 @@ def run_shape_checks(query, manifest, *, extra_locations=0):
         RAISE EXCEPTION 'gas_stale_meter_snapshot_accepted';
       EXCEPTION WHEN SQLSTATE '25000' THEN IF SQLERRM<>'gas_reference_isolation' THEN RAISE;END IF;END;END $test$;
       ROLLBACK;""")
-    print('PASS gas reference integrity: meter overlap, external-identifier collisions, incompatible units and inconsistent group adjustments refuse',flush=True)
+    print(
+        "PASS gas reference integrity: meter overlap, external-identifier collisions, incompatible units and inconsistent group adjustments refuse",
+        flush=True,
+    )
     query("""BEGIN;
     CREATE POLICY gas_test_wide ON trading.gas_instruments FOR SELECT TO openetrm_runtime USING(true);
-    CREATE POLICY gas_test_wide ON trading.gas_trade_revisions FOR SELECT TO openetrm_runtime USING(true);
+    CREATE POLICY gas_test_wide ON trading_ledger.gas_trade_revisions FOR SELECT TO openetrm_runtime USING(true);
     CREATE POLICY gas_test_wide ON market_data.gas_valuation_assignments FOR SELECT TO openetrm_runtime USING(true);
     CREATE POLICY gas_test_wide ON market_data.gas_valuation_groups FOR SELECT TO openetrm_runtime USING(true);
     CREATE POLICY gas_test_wide ON market_data.gas_usage_tariffs FOR SELECT TO openetrm_runtime USING(true);
@@ -134,32 +156,82 @@ def run_shape_checks(query, manifest, *, extra_locations=0):
       IF EXISTS(SELECT 1 FROM trading.gas_instruments) OR EXISTS(SELECT 1 FROM trading.gas_trade_revisions)
        OR EXISTS(SELECT 1 FROM market_data.gas_valuation_assignments) OR EXISTS(SELECT 1 FROM market_data.gas_valuation_groups) OR EXISTS(SELECT 1 FROM market_data.gas_usage_tariffs) OR EXISTS(SELECT 1 FROM ref_data.gas_meter_assignments) THEN RAISE EXCEPTION 'gas_scope_bypassed';END IF;
     END $test$;ROLLBACK;""")
-    print('PASS physical gas: additional permissive policies cannot bypass current authority',flush=True)
+    print(
+        "PASS physical gas: additional permissive policies cannot bypass current authority",
+        flush=True,
+    )
 
     # A display-only reference revision must preserve and prove the physical hierarchy.
-    reference=manifest['referenceCatalogId'];source=manifest['referenceRevisionId'];draft=str(uuid4())
-    runtime_query(query,manifest,f"SELECT security.save_reference_display_edit('{reference}','{source}','{source}','{draft}','locations','synthetic_gas_point_a','{{\"name\":\"Renamed synthetic delivery point\"}}'::jsonb);",profile='editor')
-    assert query(f"SELECT (SELECT count(*) FROM ref_data.pipeline_zones WHERE(catalog_id,revision_id)=('{reference}','{draft}')),(SELECT count(*) FROM ref_data.pipeline_delivery_points WHERE(catalog_id,revision_id)=('{reference}','{draft}')),(SELECT count(*) FROM ref_data.gas_delivery_conventions WHERE(catalog_id,revision_id)=('{reference}','{draft}'));")==f'3|{6+extra_locations}|{5+extra_locations}', 'Display edits must preserve PZL relationships'
-    assert query(f"SELECT count(*) FROM ref_data.gas_meter_assignments WHERE(catalog_id,revision_id)=('{reference}','{draft}');")=='4', 'Display edits must retain dated meter bindings'
+    reference = manifest["referenceCatalogId"]
+    source = manifest["referenceRevisionId"]
+    draft = str(uuid4())
+    runtime_query(
+        query,
+        manifest,
+        f"SELECT security.save_reference_display_edit('{reference}','{source}','{source}','{draft}','locations','synthetic_gas_point_a','{{\"name\":\"Renamed synthetic delivery point\"}}'::jsonb);",
+        profile="editor",
+    )
+    assert (
+        query(
+            f"SELECT (SELECT count(*) FROM ref_data.pipeline_zones WHERE(catalog_id,revision_id)=('{reference}','{draft}')),(SELECT count(*) FROM ref_data.pipeline_delivery_points WHERE(catalog_id,revision_id)=('{reference}','{draft}')),(SELECT count(*) FROM ref_data.gas_delivery_conventions WHERE(catalog_id,revision_id)=('{reference}','{draft}'));"
+        )
+        == f"3|{6 + extra_locations}|{5 + extra_locations}"
+    ), "Display edits must preserve PZL relationships"
+    assert (
+        query(
+            f"SELECT count(*) FROM ref_data.gas_meter_assignments WHERE(catalog_id,revision_id)=('{reference}','{draft}');"
+        )
+        == "4"
+    ), "Display edits must retain dated meter bindings"
     # Inject corruption only in the owned disposable draft; normal reference rows cannot be changed.
-    query(f"BEGIN; ALTER TABLE ref_data.gas_delivery_conventions DISABLE TRIGGER guard_definition; ALTER TABLE ref_data.pipeline_delivery_points DISABLE TRIGGER guard_definition; DELETE FROM ref_data.gas_delivery_conventions WHERE(catalog_id,revision_id,point_code)=('{reference}','{draft}','synthetic_gas_point_unpriced'); DELETE FROM ref_data.pipeline_delivery_points WHERE(catalog_id,revision_id,point_code)=('{reference}','{draft}','synthetic_gas_point_unpriced'); ALTER TABLE ref_data.pipeline_delivery_points ENABLE TRIGGER guard_definition; ALTER TABLE ref_data.gas_delivery_conventions ENABLE TRIGGER guard_definition; COMMIT;")
-    apply=str(uuid4())
-    runtime_query(query,manifest,f"""DO $test$ BEGIN BEGIN
+    query(
+        f"BEGIN; ALTER TABLE ref_data.gas_delivery_conventions DISABLE TRIGGER guard_definition; ALTER TABLE ref_data.pipeline_delivery_points DISABLE TRIGGER guard_definition; DELETE FROM ref_data.gas_delivery_conventions WHERE(catalog_id,revision_id,point_code)=('{reference}','{draft}','synthetic_gas_point_unpriced'); DELETE FROM ref_data.pipeline_delivery_points WHERE(catalog_id,revision_id,point_code)=('{reference}','{draft}','synthetic_gas_point_unpriced'); ALTER TABLE ref_data.pipeline_delivery_points ENABLE TRIGGER guard_definition; ALTER TABLE ref_data.gas_delivery_conventions ENABLE TRIGGER guard_definition; COMMIT;"
+    )
+    apply = str(uuid4())
+    runtime_query(
+        query,
+        manifest,
+        f"""DO $test$ BEGIN BEGIN
       PERFORM security.apply_reference_display('{reference}','{source}','{draft}','{apply}',0);
       RAISE EXCEPTION 'physical_hierarchy_change_accepted';
       EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'reference_economic_change' THEN RAISE;END IF;END;
-    END $test$;""",profile='approver')
-    query(f"INSERT INTO ref_data.pipeline_delivery_points SELECT catalog_id,'{draft}',pipeline_code,zone_code,point_code FROM ref_data.pipeline_delivery_points WHERE(catalog_id,revision_id,point_code)=('{reference}','{source}','synthetic_gas_point_unpriced');")
-    query(f"INSERT INTO ref_data.gas_delivery_conventions SELECT catalog_id,'{draft}',pipeline_code,zone_code,point_code,product_code,clock_code,day_start_minute FROM ref_data.gas_delivery_conventions WHERE(catalog_id,revision_id,point_code)=('{reference}','{source}','synthetic_gas_point_unpriced');")
-    query(f"BEGIN;ALTER TABLE ref_data.gas_meter_assignments DISABLE TRIGGER guard_definition;UPDATE ref_data.gas_meter_assignments SET identifier='SYN-CORRUPTED' WHERE(catalog_id,revision_id,code)=('{reference}','{draft}','synthetic_gas_meter_a_jan');ALTER TABLE ref_data.gas_meter_assignments ENABLE TRIGGER guard_definition;COMMIT;")
-    runtime_query(query,manifest,f"""DO $test$ BEGIN BEGIN
+    END $test$;""",
+        profile="approver",
+    )
+    query(
+        f"INSERT INTO ref_data.pipeline_delivery_points SELECT catalog_id,'{draft}',pipeline_code,zone_code,point_code FROM ref_data.pipeline_delivery_points WHERE(catalog_id,revision_id,point_code)=('{reference}','{source}','synthetic_gas_point_unpriced');"
+    )
+    query(
+        f"INSERT INTO ref_data.gas_delivery_conventions SELECT catalog_id,'{draft}',pipeline_code,zone_code,point_code,product_code,clock_code,day_start_minute FROM ref_data.gas_delivery_conventions WHERE(catalog_id,revision_id,point_code)=('{reference}','{source}','synthetic_gas_point_unpriced');"
+    )
+    query(
+        f"BEGIN;ALTER TABLE ref_data.gas_meter_assignments DISABLE TRIGGER guard_definition;UPDATE ref_data.gas_meter_assignments SET identifier='SYN-CORRUPTED' WHERE(catalog_id,revision_id,code)=('{reference}','{draft}','synthetic_gas_meter_a_jan');ALTER TABLE ref_data.gas_meter_assignments ENABLE TRIGGER guard_definition;COMMIT;"
+    )
+    runtime_query(
+        query,
+        manifest,
+        f"""DO $test$ BEGIN BEGIN
       PERFORM security.apply_reference_display('{reference}','{source}','{draft}','{apply}',0);
       RAISE EXCEPTION 'meter_identity_change_accepted';
       EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'reference_economic_change' THEN RAISE;END IF;END;
-    END $test$;""",profile='approver')
-    query(f"BEGIN;ALTER TABLE ref_data.gas_meter_assignments DISABLE TRIGGER guard_definition;UPDATE ref_data.gas_meter_assignments SET identifier='SYN-METER-A-JAN' WHERE(catalog_id,revision_id,code)=('{reference}','{draft}','synthetic_gas_meter_a_jan');ALTER TABLE ref_data.gas_meter_assignments ENABLE TRIGGER guard_definition;COMMIT;")
-    runtime_query(query,manifest,f"SELECT security.apply_reference_display('{reference}','{source}','{draft}','{apply}',0);",profile='approver')
-    assert query(f"SELECT state FROM ref_data.revisions WHERE(catalog_id,id)=('{reference}','{draft}');")=='sealed'
+    END $test$;""",
+        profile="approver",
+    )
+    query(
+        f"BEGIN;ALTER TABLE ref_data.gas_meter_assignments DISABLE TRIGGER guard_definition;UPDATE ref_data.gas_meter_assignments SET identifier='SYN-METER-A-JAN' WHERE(catalog_id,revision_id,code)=('{reference}','{draft}','synthetic_gas_meter_a_jan');ALTER TABLE ref_data.gas_meter_assignments ENABLE TRIGGER guard_definition;COMMIT;"
+    )
+    runtime_query(
+        query,
+        manifest,
+        f"SELECT security.apply_reference_display('{reference}','{source}','{draft}','{apply}',0);",
+        profile="approver",
+    )
+    assert (
+        query(
+            f"SELECT state FROM ref_data.revisions WHERE(catalog_id,id)=('{reference}','{draft}');"
+        )
+        == "sealed"
+    )
     print('PASS physical references: display edits preserve hierarchy; altered memberships fail economic-equivalence admission',flush=True)
 
 

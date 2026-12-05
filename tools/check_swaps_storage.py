@@ -49,7 +49,7 @@ def run_checks(query, manifest, psql, environment):
      {reject(booking().replace('SELECT ', 'PERFORM ', 1), message='swap_projection')}
      ROLLBACK;""")
     check('expired duplicate cannot create an unpriceable extra reset')
-    check('all seven swap tables force row security', query("SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='trading' AND c.relname IN("+','.join("'"+t+"'" for t in tables)+") AND c.relrowsecurity AND c.relforcerowsecurity;") == '7')
+    check('all seven swap tables force row security', query("SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname IN('trading','trading_ledger') AND c.relkind='r' AND c.relname IN("+','.join("'"+t+"'" for t in tables)+") AND c.relrowsecurity AND c.relforcerowsecurity;") == '7')
     # Ensure each table contains real retained rows before exercising visibility and immutability.
     query(runtime(booking()))
     for table in tables:

@@ -20,7 +20,7 @@ def run_checks(query, manifest, owner, profile, request, dotnet, environment, ow
       SELECT format('%I.%I',n.nspname,c.relname) relation,
         ARRAY(SELECT o FROM unnest(c.reloptions)o ORDER BY o) options
       FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
-      WHERE c.relkind='r' AND n.nspname IN('security','trading','market_data','ref_data') ORDER BY n.nspname,c.relname)t;"""
+      WHERE c.relkind='r' AND n.nspname IN('security','trading','trading_ledger','market_data','ref_data') ORDER BY n.nspname,c.relname)t;"""
     settings = json.loads(query(settings_sql))
     restore_settings = []
     for table in settings:
@@ -28,14 +28,14 @@ def run_checks(query, manifest, owner, profile, request, dotnet, environment, ow
         assert option in (None, 'autovacuum_enabled=true', 'autovacuum_enabled=false')
         restore_settings.append('ALTER TABLE ' + table['relation'] + (' RESET(autovacuum_enabled);' if option is None else ' SET(' + option + ');'))
 
-    def statistics():
+    def statistics() -> str:
         # Counter comparisons require unchanged planner inputs outside the one
         # deliberately enlarged relation, including underlying RLS dependencies.
         return query("""SELECT md5(jsonb_agg(to_jsonb(t) ORDER BY oid)::text) FROM(
           SELECT c.oid,c.reltuples,c.relpages,c.relallvisible,
             (SELECT jsonb_agg(to_jsonb(s) ORDER BY staattnum,stainherit) FROM pg_statistic s WHERE s.starelid=c.oid) statistics
           FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
-          WHERE c.relkind='r' AND n.nspname IN('security','trading','market_data','ref_data')
+          WHERE c.relkind='r' AND n.nspname IN('security','trading','trading_ledger','market_data','ref_data')
           AND c.oid<>'market_data.curves'::regclass)t;""")
 
     def measure(mode, baseline=None):

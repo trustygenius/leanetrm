@@ -3941,3 +3941,33 @@ Each phase updates `README.md`, the
 [coverage map](front-to-back-coverage.md), [frontend wiring](frontend-wiring.md)
 and [assistant workspace](assistant-workspace.md), adds its contract to
 `docs/settlements.md`, and records only the checks actually run.
+
+### Trade statuses (D536)
+
+Owner direction, 2026-12-05: a trade can be saved as a draft or as proposed, as
+a record on the trade ledger with the permissions of any other trade; credit
+and agreement checks apply only when it becomes a booked trade; the Blotter and
+reports show a status that people can filter and group by, with records that
+are not booked trades left out unless asked for; and no official total may
+include one.
+
+| Step | Scope | Status |
+| --- | --- | --- |
+| 0 | Existing trade table names mean official trades: ledger schema, record class, official views, refusal of any other record, boundary check | Implemented on branch `claude/trade-statuses-design-analysis-a11562` (D536, migration 0488); pending review, not merged or deployed |
+| 1 | Reviewed amendment and cancellation of an already-booked exchange execution stream | Not started |
+| 2 | Cancel event for booked futures and swaps, with its own effective and knowledge time; needs a decision on realised P&L, variation margin already exchanged and settlement already recorded | Not started |
+| 3 | Saving a ticket as a draft or as proposed, discarding one, and booking one as a new official trade that records the draft it came from | Not started; blocked on the two conditions below |
+| 4 | Status column, default filter and grouping in the Blotter | Not started |
+| 5 | Inclusion choice in position, P&L and risk reports; settlement, margin, confirmations and end-of-day stay official-only | Not started |
+
+Conditions on step 3, from D536: every trigger on a ledger table is classed as
+applying to every record or to official trades only; every table that
+references a ledger table refuses a reference to a record that is not official;
+and every unique key on a ledger table, with the trade reference number, is
+decided as covering official trades only or every record. Until all three hold,
+the ledger keeps refusing such records. Index-only reads through the official
+views are restored only if a measured workload needs them.
+
+A shared, backend-evaluated trade selection (books or portfolios or explicit
+trades, statuses and typed criteria) for the Blotter, risk and P&L runs, the
+assistant and the programmatic API is proposed and has no decision record yet.

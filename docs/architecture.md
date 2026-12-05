@@ -3068,6 +3068,29 @@ committed facts, preserve amendments as retained transitions and serialize
 automated lifecycle processing with manual commands. Lifecycle inputs and state
 versions are part of schedules, valuation manifests and result identities.
 
+### 7.2 The trade ledger and official trades (D536)
+
+The sixteen tables that carry trades are stored in the `trading_ledger`
+schema. Each row carries an `official` record class, fixed for the life of its
+trade by a composite reference to the trade's own class. A booked trade is
+official, including one that a later revision ends.
+
+Every name a reader or writer uses, `trading.trades`,
+`trading.trade_revisions` and the other fourteen, is a view of the official
+rows with the table's original columns. Positions, valuation, risk, P&L,
+margin, settlement and every booking path therefore work on official trades
+by construction, under the calling role's row-level security. The runtime and
+risk worker roles are not granted the ledger schema.
+
+A record that is not an official trade, such as a saved draft, is refused
+until its operation is built. When it is, a read that must show such records
+names the ledger deliberately and is listed in the ledger check
+(`tools/check_trade_ledger.py`); leaving a status out of a read never means
+"everything". Migrations that alter a trade table, attach a trigger or add a
+foreign key name `trading_ledger.<name>`. See
+[D536](decisions.md#d536--existing-trade-table-names-mean-official-trades) for
+the conditions that must hold before the refusal is lifted.
+
 ## 8. Performance and result reuse
 
 D478 gives the initial Blotter row stream the same 60-second read limit as

@@ -263,10 +263,23 @@ def run_checks(query, manifest):
           save(amendment(1), change_operation) == amended)
     check('certified earlier knowledge retains the first exact trade revision',
           query('BEGIN;' + historical(before_amendment, scope) + 'ROLLBACK;') == '1')
-    check('an added permissive policy cannot bypass the retained knowledge cutoff',
-          query('BEGIN;CREATE POLICY synthetic_allow ON trading.ppa_trade_revisions FOR SELECT TO openetrm_runtime USING(true);'
-                + historical(before_amendment, f"SELECT max(revision) FROM trading.ppa_trade_revisions WHERE trade_id='{trade}';")
-                + 'ROLLBACK;') == '1')
+    # These checks also run on a database built before the trade tables moved (D536).
+    storage = query(
+        "SELECT coalesce(to_regclass('trading_ledger.ppa_trade_revisions'),"
+        "'trading.ppa_trade_revisions'::regclass)::text;"
+    )
+    check(
+        "an added permissive policy cannot bypass the retained knowledge cutoff",
+        query(
+            f"BEGIN;CREATE POLICY synthetic_allow ON {storage} FOR SELECT TO openetrm_runtime USING(true);"
+            + historical(
+                before_amendment,
+                f"SELECT max(revision) FROM trading.ppa_trade_revisions WHERE trade_id='{trade}';",
+            )
+            + "ROLLBACK;"
+        )
+        == "1",
+    )
     reject('BEGIN;' + historical(before_amendment, command(amendment(3))) + 'ROLLBACK;', 'historical_read_only')
     check('historical context cannot author a successor', True)
     termination = amendment(3, '2031-11-01T04:00:00Z', action='terminated', terms=None,

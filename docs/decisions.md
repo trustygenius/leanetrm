@@ -12340,3 +12340,141 @@ were verified against a scripted model, not
 against a model provider's adherence. Book, legal entity, counterparty, brokers
 and memo are not fillable. The pop-out Blotter window does not host the option
 ticket and so takes no option fill.
+
+## D536 — Existing trade table names mean official trades
+
+Date: 2026-12-05. Status: implemented on branch
+`claude/trade-statuses-design-analysis-a11562` (pending review; not merged or
+deployed).
+
+Context. The owner has directed that a trade may be saved as a draft or as
+proposed, as a record on the trade ledger itself with the permissions of any
+other trade, and that no official total may include one. Today nothing
+separates "a row in a trade table" from "a booked trade": 260 installed SQL
+functions, three views, eleven row-security policies on other tables and
+about 85 statements in 26 managed source files read the sixteen trade tables
+directly, and the security owner that runs most of those functions bypasses
+row-level security. Adding a status that each reader must remember to filter
+would make every existing and future read a place where a draft could enter a
+position, a valuation, a margin call or a settlement. The boundary therefore
+has to exist, and be proven, before any such record can.
+
+Decision.
+- **The physical trade tables move to `trading_ledger`.** Migration
+  `0488_official_trade_ledger.sql` moves the sixteen tables that carry trades
+  (`trades`, `trade_instruments`, the eleven `*_trade_revisions` tables and the
+  three gas trade tables) to a new schema, keeping their names, constraints,
+  indexes, triggers, row-security policies and owners.
+- **Each table gains an `official` record class.** `official` is `true` for a
+  booked trade and for every existing row. It is fixed for the life of a
+  trade: `trades` is unique on `(catalog_id, id, official)` and every other
+  ledger table references that key, so no row of a trade can carry a class
+  other than its trade's. A cancelled trade remains an official trade whose
+  later revision ends it; the class says whether a record belongs to the book
+  of record, not whether it is still open.
+- **Each former name is a view of the official rows.** `trading.<name>` is a
+  `security_invoker` view that selects the table's original columns where
+  `official`, with the table's owner and privileges. Row-level security is
+  still evaluated on the ledger table for the calling role. Every installed
+  function and every managed query therefore reads and books official trades
+  through the name it already uses, and no function text or upgrade
+  fingerprint changes. An insert through a view is an official booking by
+  definition; the view does not expose the class.
+- **Nothing else binds a ledger table.** The three dependent views, the
+  eleven policies and the five functions whose signatures carried a trade row
+  type are restated from their installed definitions so that they bind the
+  official views. A restated function keeps its owner and privileges. The
+  migration refuses to complete if any view rule, policy on another table or
+  function signature still binds a ledger table, or if a restated function's
+  owner or privileges changed.
+- **Only the security owner is granted the schema.** It owns five of the
+  tables and names their deferred constraints when it seals an operation. The
+  runtime and risk worker roles are not granted `trading_ledger`, so the API
+  and the workers cannot name a ledger table at all.
+- **A record that is not official is refused.** Until the operation that
+  saves a draft exists, a trigger on `trading_ledger.trades` raises
+  `unofficial_trade_unsupported` for any row that is not official, and the
+  class reference then refuses every other table. The class exists now so the
+  boundary can be exercised: `tools/check_trade_ledger.py` plants unofficial
+  copies of real bookings with row triggers disabled and requires every read
+  to be unchanged.
+- **Six functions are adjusted, with no change of behaviour.** Trade
+  references are assigned by a trigger that verified its table's schema; it
+  now accepts the ledger's `trades` table and the unmoved `instruments`
+  table, exactly. Bilateral admission compares a new revision with its
+  predecessor to decide whether commercial terms changed; it drops the record
+  class from the new row before comparing, because the predecessor is read
+  through the official view. A deferred constraint is named by the schema of
+  its table, and three constraint names are shared by a ledger table and
+  tables that stayed in `trading`. The four operations that defer and then
+  enforce them (gas park custody booking, gas balance fees, and booking and
+  recording gas transport financial trades) now name the constraint in both
+  schemas, so the ledger table's constraint keeps the timing it had. The
+  migration refuses to complete if any operation still sets the timing of a
+  ledger table's constraint under the former schema only.
+- **Future work names the ledger deliberately.** A later migration that
+  alters a trade table, adds a trigger or references one by foreign key names
+  `trading_ledger.<name>`. A reader that must see records that are not
+  official is a stated exception, listed in the check, not a default.
+
+Rejected alternatives. A status column that each reader filters: 260
+functions would have to change, each behind an upgrade fingerprint, and one
+forgotten filter would be silent. Row-level security as the filter: the
+security owner bypasses it. Renaming the tables instead of moving them: ten
+trigger functions choose their behaviour from the table's name. A separate
+store for drafts: the owner's direction is that a draft is a record on the
+ledger with a trade's permissions.
+
+Verification. `tools/check_trade_ledger.py` books synthetic futures before the
+migration, applies it over them and requires the same rows under each
+existing name, each classed official; requires each of the sixteen views to
+be exactly its table's official rows with the table's columns, owner and
+privileges; requires that nothing recorded in the catalog depends on a ledger
+table or its row type other than the table's own parts, the foreign keys that
+reference it and its official view; requires that no runtime role or managed
+source file can name a ledger table, that each function naming the schema is
+listed with its reason and that no operation sets a ledger constraint under
+the former schema; requires every ledger row to be tied to its trade's class
+and the refusal to be in force; plants unofficial copies and requires every
+existing name to read as before; and books beside the copies, requiring the
+next official trade reference. A planted copy keeps its original's book and
+instrument wherever the table allows a second trade there, and has its own
+trade reference and booking fact, so a read that missed the official names
+would return it. In the unified trading preview the same check plants such
+copies of a mixed portfolio of futures, swaps, power purchase agreements,
+heat-rate calls and physical gas and requires the Blotter's trades and its
+backend totals by commodity to be unchanged. It then shows that the
+comparison can fail: with the sixteen views restated over every ledger row
+the Blotter reads the copies and refuses them, and with the views restored it
+reads as before. The suites actually run are listed in
+[verification](verification.md).
+
+Remaining limitations. Nothing can save a draft or a proposed trade yet, and
+no status is shown anywhere; this decision changes no behaviour a user can
+see. Before the refusal is lifted, each trigger on a ledger table must be
+classed as applying to every record or to official trades only (credit and
+agreement admission, booking facts, facility attachment and gas delivery
+obligations are official-only), and every table that references a ledger
+table by foreign key must refuse a reference to a record that is not
+official; 58 tables hold such references today and their foreign keys still
+target the ledger tables. A third condition: every unique key on a ledger
+table spans both classes, so a saved draft would occupy its operation and
+event identifiers, the one trade an instrument may have in the storage,
+operating-right, transport and park tables, a transport entitlement and a
+book's business key, and the reference trigger would give it the next trade
+reference number. Each of those keys needs a decision, official trades only
+or every record, before a draft can be saved. Cancellation is not
+implemented. The boundary is proven with planted copies in the products the
+checks book, not with a production draft workflow, and the refusal itself is
+exercised by an insert as the database owner.
+
+A read through an official view that an index alone could previously answer
+now also visits the table row, because the record class is in no index of the
+fifteen tables other than `trades`. The cost has not been measured on a
+populated database; restoring index-only reads means adding the class to the
+affected constraint indexes and is deferred until a measured workload needs
+it. On a populated installation the migration holds its exclusive locks while
+it validates the fifteen class references, one scan of each table. A tool that
+replays withheld older migrations must apply them before 0488, because they
+alter trade tables under their former names; the preview does so for the two
+flows that replay such a chain.

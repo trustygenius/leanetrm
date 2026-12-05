@@ -1,8 +1,10 @@
 from fractions import Fraction
 from check_physical_operations import january_delivery_frame
 """Synthetic manual gas scheduling and independent statement imbalance lifecycle."""
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from uuid import uuid4
+
 from preview_client import PreviewClient, initial_frame
 from preview_fixture import trade_booking
 from synthetic_side_calendars import side_calendar_policy
@@ -51,17 +53,21 @@ def check_confirmation_agreements(client, query, manifest, booking):
 
 
 @contextmanager
-def counted_revision_reads(query):
+def counted_revision_reads(query: Callable[[str], str]) -> Iterator[Callable[[], int]]:
     """Counts the gas trade revisions on which runtime reads evaluate row security, across sessions."""
     query("""CREATE SEQUENCE public.synthetic_gas_revision_reads;
         CREATE FUNCTION public.synthetic_gas_revision_read() RETURNS boolean LANGUAGE plpgsql VOLATILE SECURITY DEFINER
         SET search_path=pg_catalog AS $count$BEGIN PERFORM nextval('public.synthetic_gas_revision_reads');RETURN true;END$count$;
-        CREATE POLICY synthetic_gas_revision_read ON trading.gas_trade_revisions AS RESTRICTIVE FOR SELECT TO openetrm_runtime
+        CREATE POLICY synthetic_gas_revision_read ON trading_ledger.gas_trade_revisions AS RESTRICTIVE FOR SELECT TO openetrm_runtime
         USING(public.synthetic_gas_revision_read());""")
     try:
-        yield lambda: int(query("SELECT CASE WHEN is_called THEN last_value ELSE 0 END FROM public.synthetic_gas_revision_reads;"))
+        yield lambda: int(
+            query(
+                "SELECT CASE WHEN is_called THEN last_value ELSE 0 END FROM public.synthetic_gas_revision_reads;"
+            )
+        )
     finally:
-        query("""DROP POLICY synthetic_gas_revision_read ON trading.gas_trade_revisions;
+        query("""DROP POLICY synthetic_gas_revision_read ON trading_ledger.gas_trade_revisions;
             DROP FUNCTION public.synthetic_gas_revision_read();DROP SEQUENCE public.synthetic_gas_revision_reads;""")
 
 
@@ -110,13 +116,18 @@ def run_checks(url, query, manifest, probe_database=True):
             children=[str(UUID(hex=hashlib.sha256(f"gas_location_booking_child_v1:{command['operationId']}:{i}".encode()).hexdigest()[:32])) for i in range(2)]
             query(f'''CREATE FUNCTION trading.test_location_second_refusal() RETURNS trigger LANGUAGE plpgsql AS $test$
                 BEGIN RAISE EXCEPTION 'gas_conflict';END$test$;
-                CREATE TRIGGER test_location_second_refusal BEFORE INSERT ON trading.gas_trade_revisions
+                CREATE TRIGGER test_location_second_refusal BEFORE INSERT ON trading_ledger.gas_trade_revisions
                 FOR EACH ROW WHEN(NEW.operation_id='{children[1]}') EXECUTE FUNCTION trading.test_location_second_refusal();''')
             try:
-                c.call('tickets/gas-locations/book',command,expected=409)
-                assert query(f"SELECT count(*) FROM trading.gas_trade_revisions WHERE operation_id IN('{children[0]}','{children[1]}')")=='0'
+                c.call("tickets/gas-locations/book", command, expected=409)
+                assert (
+                    query(
+                        f"SELECT count(*) FROM trading.gas_trade_revisions WHERE operation_id IN('{children[0]}','{children[1]}')"
+                    )
+                    == "0"
+                )
             finally:
-                query('DROP TRIGGER test_location_second_refusal ON trading.gas_trade_revisions;DROP FUNCTION trading.test_location_second_refusal()')
+                query('DROP TRIGGER test_location_second_refusal ON trading_ledger.gas_trade_revisions;DROP FUNCTION trading.test_location_second_refusal()')
         receipt=c.call('tickets/gas-locations/book',command)
         assert (receipt['purchaseTradeId']==receipt['saleTradeId'])==(agreements=='one_agreement')
         assert receipt==c.call('tickets/gas-locations/book',command)==c.call('tickets/gas-locations/status',{'requestId':command['operationId']})

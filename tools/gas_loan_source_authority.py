@@ -1,10 +1,10 @@
 """An loan source reader must retain its original deadline at final return."""
-from concurrent.futures import ThreadPoolExecutor
 import json
 import re
 import time
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from uuid import uuid4
-
 
 REQUIRE='security.require_gas_owned_read(uuid,uuid,timestamptz,timestamptz)'
 
@@ -13,14 +13,26 @@ def _literal(value):
     return "'"+json.dumps(value).replace("'","''")+"'::jsonb"
 
 
-def _state(query,catalog):
-    tables=json.loads(query("SELECT jsonb_agg(c.relname ORDER BY c.relname) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace "
-        "WHERE n.nspname='trading' AND c.relkind='r' AND c.relname LIKE 'gas\\_%' ESCAPE '\\' "
-        "AND EXISTS(SELECT 1 FROM pg_attribute a WHERE a.attrelid=c.oid AND a.attname='catalog_id' AND NOT a.attisdropped);"))
-    assert tables and all(re.fullmatch(r'gas_[a-z0-9_]+',name) for name in tables)
-    return query('SELECT jsonb_object_agg(name,digest ORDER BY name) FROM('+' UNION ALL '.join(
-        "SELECT '"+table+"'::text name,(SELECT md5(coalesce(jsonb_agg(to_jsonb(x) ORDER BY to_jsonb(x)::text),'[]')::text) "
-        f"FROM trading.{table} x WHERE x.catalog_id='{catalog}') digest" for table in [*tables,'publications','knowledge_receipts'])+')states;')
+def _state(query: Callable[[str], str], catalog: str) -> str:
+    tables = json.loads(
+        query(
+            "SELECT jsonb_agg(c.relname ORDER BY c.relname) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace "
+            "WHERE n.nspname='trading' AND(c.relkind='r' OR to_regclass('trading_ledger.'||quote_ident(c.relname)) IS NOT NULL) AND c.relname LIKE 'gas\\_%' ESCAPE '\\' "
+            "AND EXISTS(SELECT 1 FROM pg_attribute a WHERE a.attrelid=c.oid AND a.attname='catalog_id' AND NOT a.attisdropped);"
+        )
+    )
+    assert tables and all(re.fullmatch(r"gas_[a-z0-9_]+", name) for name in tables)
+    return query(
+        "SELECT jsonb_object_agg(name,digest ORDER BY name) FROM("
+        + " UNION ALL ".join(
+            "SELECT '"
+            + table
+            + "'::text name,(SELECT md5(coalesce(jsonb_agg(to_jsonb(x) ORDER BY to_jsonb(x)::text),'[]')::text) "
+            f"FROM trading.{table} x WHERE x.catalog_id='{catalog}') digest"
+            for table in [*tables, "publications", "knowledge_receipts"]
+        )
+        + ")states;"
+    )
 
 
 def checks(query,call,read,manifest,claim,context):

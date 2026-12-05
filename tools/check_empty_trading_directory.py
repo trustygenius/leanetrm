@@ -1,5 +1,8 @@
 """Consumer-scoped empty-directory checks in the owned synthetic database."""
+from collections.abc import Callable
 from uuid import UUID, uuid4
+
+from preview_client import PreviewClient
 
 
 def run_checks(c,check,query,manifest):
@@ -80,39 +83,85 @@ def run_checks(c,check,query,manifest):
     c.call('profile',{'profile':'viewer'})
 
 
-def run_nonempty_checks(c,query,manifest):
-    passed=0
-    def check(name,condition=True):
+def run_nonempty_checks(
+    c: PreviewClient, query: Callable[[str], str], manifest: dict
+) -> None:
+    """Check that a trading directory with booked trades never reads as empty."""
+    passed = 0
+
+    def check(name: str, condition: object = True) -> None:
         nonlocal passed
-        assert condition,name
-        passed+=1;print('PASS directory revision guard: '+name,flush=True)
-    c.call('profile',{'profile':'trader'});c.call('market/current',{})
-    data=c.call('workspace');frame=next(f for f in data['frames']if f['at'].startswith('2020-12-18'))
-    view={'mode':'trades','bookIds':[],'portfolioIds':[],'groupBy':[],'measures':[],'pivotConvention':None}
-    context={'snapshotId':frame['id'],'convention':'trading_workspace_v1','knowledgeMode':'current'}
-    both=c.call('trading/workspace',{'context':context,'view':view,'bookingCatalog':'directory'})
-    assert {r['instrumentType']for r in both['blotter']['holdings']}=={'future','financial_swap'}
-    retained={**context,'knowledgeMode':'retained','contextId':both['blotter']['context']['contextId']}
-    request={'context':retained,'view':view,'bookingCatalog':'directory'}
-    for hidden,visible in [('swap_trade_revisions','future'),('trade_revisions','financial_swap')]:
-        query(f'CREATE POLICY synthetic_other_product_guard ON trading.{hidden} AS RESTRICTIVE FOR SELECT TO openetrm_runtime USING(false);')
+        assert condition, name
+        passed += 1
+        print("PASS directory revision guard: " + name, flush=True)
+
+    c.call("profile", {"profile": "trader"})
+    c.call("market/current", {})
+    data = c.call("workspace")
+    frame = next(f for f in data["frames"] if f["at"].startswith("2020-12-18"))
+    view = {
+        "mode": "trades",
+        "bookIds": [],
+        "portfolioIds": [],
+        "groupBy": [],
+        "measures": [],
+        "pivotConvention": None,
+    }
+    context = {
+        "snapshotId": frame["id"],
+        "convention": "trading_workspace_v1",
+        "knowledgeMode": "current",
+    }
+    both = c.call(
+        "trading/workspace",
+        {"context": context, "view": view, "bookingCatalog": "directory"},
+    )
+    assert {r["instrumentType"] for r in both["blotter"]["holdings"]} == {
+        "future",
+        "financial_swap",
+    }
+    retained = {
+        **context,
+        "knowledgeMode": "retained",
+        "contextId": both["blotter"]["context"]["contextId"],
+    }
+    request = {"context": retained, "view": view, "bookingCatalog": "directory"}
+    for hidden, visible in [
+        ("swap_trade_revisions", "future"),
+        ("trade_revisions", "financial_swap"),
+    ]:
+        query(
+            f"CREATE POLICY synthetic_other_product_guard ON trading_ledger.{hidden} AS RESTRICTIVE FOR SELECT TO openetrm_runtime USING(false);"
+        )
         try:
-            legacy=c.call('trading/blotter',{'context':retained,'view':view})
-            light=c.call('trading/workspace',request)
-            check('a visible '+visible+' revision retains exact valuation',light['blotter']==legacy and {r['instrumentType']for r in legacy['holdings']}=={visible})
-            query('REVOKE SELECT ON market_data.contracts FROM openetrm_runtime;')
+            legacy = c.call("trading/blotter", {"context": retained, "view": view})
+            light = c.call("trading/workspace", request)
+            check(
+                "a visible " + visible + " revision retains exact valuation",
+                light["blotter"] == legacy
+                and {r["instrumentType"] for r in legacy["holdings"]} == {visible},
+            )
+            query("REVOKE SELECT ON market_data.contracts FROM openetrm_runtime;")
             try:
-                c.call('trading/workspace',request,expected=403)
-                check('a visible '+visible+' revision still requires economic data')
-            finally:query('GRANT SELECT ON market_data.contracts TO openetrm_runtime;')
-        finally:query(f'DROP POLICY synthetic_other_product_guard ON trading.{hidden};')
+                c.call("trading/workspace", request, expected=403)
+                check("a visible " + visible + " revision still requires economic data")
+            finally:
+                query("GRANT SELECT ON market_data.contracts TO openetrm_runtime;")
+        finally:
+            query(
+                f"DROP POLICY synthetic_other_product_guard ON trading_ledger.{hidden};"
+            )
     # Missing joined report material must not serve as an emptiness proof.
-    query('CREATE POLICY synthetic_join_guard ON trading.trade_references AS RESTRICTIVE FOR SELECT TO openetrm_runtime USING(false);')
+    query(
+        "CREATE POLICY synthetic_join_guard ON trading.trade_references AS RESTRICTIVE FOR SELECT TO openetrm_runtime USING(false);"
+    )
     try:
-        query('REVOKE SELECT ON market_data.contracts FROM openetrm_runtime;')
+        query("REVOKE SELECT ON market_data.contracts FROM openetrm_runtime;")
         try:
-            c.call('trading/workspace',request,expected=403)
-            check('failed report joins cannot replace the raw revision guard')
-        finally:query('GRANT SELECT ON market_data.contracts TO openetrm_runtime;')
-    finally:query('DROP POLICY synthetic_join_guard ON trading.trade_references;')
+            c.call("trading/workspace", request, expected=403)
+            check("failed report joins cannot replace the raw revision guard")
+        finally:
+            query("GRANT SELECT ON market_data.contracts TO openetrm_runtime;")
+    finally:
+        query("DROP POLICY synthetic_join_guard ON trading.trade_references;")
     print(f'{passed} nonempty directory revision checks passed.',flush=True)

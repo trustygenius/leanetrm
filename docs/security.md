@@ -235,6 +235,14 @@ The migration creates three isolated PostgreSQL roles:
   has narrowly granted market/reference access with RLS bypass for those routines.
   It is never granted to runtime or authenticator roles.
 
+The trade tables are stored in the `trading_ledger` schema (D536). The runtime
+and risk worker roles are not granted that schema and read trades only through
+the views of official rows under the `trading` names, where the ledger tables'
+row-level security still applies to the calling role. The security owner is
+granted the schema because it owns five of the tables and names their deferred
+constraints; `tools/check_trade_ledger.py` lists every function whose text names
+the schema.
+
 A rule said to hold even for a table's owner is a trigger or constraint on every
 insert, update and delete, whoever runs it. Truncating a table, or disabling or
 dropping its triggers and constraints, takes its owner: database-owner control is

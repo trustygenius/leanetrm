@@ -3,28 +3,33 @@
 The current fee source, managed actions and browser qualify separately on the
 complete fresh schema; this historical probe does not cross the reset boundary.
 """
-from decimal import Decimal
 import json
-from pathlib import Path
 import re
+from collections.abc import Callable
+from decimal import Decimal
+from pathlib import Path
 from uuid import uuid4
 
 import check_gas_fee_terms as fees
-from check_reference_editing import main as native_main
-from seed_fixture_market import load_fixture
-from preview_fixture import trading_fixture,catalogue_fixture,trade_booking
 from assistant_context import Contexts
+from check_reference_editing import main as native_main
+from preview_fixture import catalogue_fixture, trade_booking, trading_fixture
+from seed_fixture_market import load_fixture
 
 
 def _literal(value):
     return "'"+json.dumps(value).replace("'","''")+"'::jsonb"
 
 
-def _tables(query):
-    names=json.loads(query("SELECT coalesce(jsonb_agg(c.relname ORDER BY c.relname),'[]') FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace "
-        "WHERE n.nspname='trading' AND c.relkind='r' AND c.relname LIKE 'gas\\_%' ESCAPE '\\' "
-        "AND EXISTS(SELECT 1 FROM pg_attribute a WHERE a.attrelid=c.oid AND a.attname='catalog_id' AND NOT a.attisdropped);"))
-    assert names and all(re.fullmatch(r'gas_[a-z0-9_]+',name) for name in names)
+def _tables(query: Callable[[str], str]) -> list[str]:
+    names = json.loads(
+        query(
+            "SELECT coalesce(jsonb_agg(c.relname ORDER BY c.relname),'[]') FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace "
+            "WHERE n.nspname='trading' AND(c.relkind='r' OR to_regclass('trading_ledger.'||quote_ident(c.relname)) IS NOT NULL) AND c.relname LIKE 'gas\\_%' ESCAPE '\\' "
+            "AND EXISTS(SELECT 1 FROM pg_attribute a WHERE a.attrelid=c.oid AND a.attname='catalog_id' AND NOT a.attisdropped);"
+        )
+    )
+    assert names and all(re.fullmatch(r"gas_[a-z0-9_]+", name) for name in names)
     return [*names,'publications','knowledge_receipts']
 
 

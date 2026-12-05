@@ -1,6 +1,8 @@
 """Native HTTP fixed-volume crude qualification in a newly owned synthetic database."""
+from collections.abc import Callable
 from decimal import Decimal
 from uuid import uuid4
+
 from preview_client import PreviewClient, initial_frame
 from preview_fixture import trade_booking
 
@@ -121,24 +123,64 @@ def run_checks(url, query, manifest):
     return booked
 
 
-def run_shape_checks(query, manifest, receipt):
+def run_shape_checks(
+    query: Callable[[str], str], manifest: dict, receipt: dict
+) -> None:
     """Attack final admission in rolled-back owned rows, separately from byte seals."""
     import json
+
     from check_booked_side_programs import runtime_query
-    catalog=manifest['catalogId']; instrument=receipt['instrumentId']; trade=receipt['tradeId']
-    operation=query(f"SELECT operation_id FROM trading.crude_trade_revisions WHERE(catalog_id,trade_id)=('{catalog}','{trade}');")
-    cases=[
-        (0,"UPDATE ref_data.calendars SET coverage_to='2021-01-02' WHERE(catalog_id,revision_id,code) IN(SELECT b.reference_catalog_id,b.reference_revision_id,b.calendar_code FROM trading.side_calendar_bindings b JOIN trading.side_schedules h ON(h.catalog_id,h.side_id)=(b.catalog_id,b.side_id) WHERE(h.catalog_id,h.id,b.purpose)=(c,schedule,'Delivery'))",'calendar_coverage'),
-        (0,"UPDATE trading.side_schedule_rows SET parameters=jsonb_build_object('numerator','2','denominator','1') WHERE(catalog_id,schedule_id,operation)=(c,schedule,'quantity_literal')",'crude_schedule_quantity'),
-        (0,"UPDATE trading.side_schedule_grids SET origin=origin+interval '1 hour' WHERE(catalog_id,schedule_id)=(c,schedule)",'crude_schedule_grid'),
-        (0,"UPDATE trading.side_schedule_bindings SET coordinate=jsonb_set(coordinate::jsonb,'{StandardTemperature}','\"15\"')::text WHERE(catalog_id,schedule_id,kind)=(c,schedule,'crude_assignment')",'crude_schedule_sources'),
-        (0,"DELETE FROM trading.side_schedule_bindings WHERE(catalog_id,schedule_id,kind)=(c,schedule,'crude_grade')",'crude_schedule_sources'),
-        (0,"UPDATE trading.side_schedule_bindings SET location_code='test_hub_a' WHERE(catalog_id,schedule_id,port)=(c,schedule,'custody')",'crude_schedule_sources'),
-        (1,"UPDATE trading.side_schedule_rows SET parameters=jsonb_build_object('numerator','999','denominator','1') WHERE(catalog_id,schedule_id,operation)=(c,schedule,'constant_price')",'crude_schedule_price'),
-        (1,"DELETE FROM trading.side_schedule_edges WHERE(catalog_id,schedule_id,target)=(c,schedule,(SELECT ordinal FROM trading.side_schedule_rows WHERE(catalog_id,schedule_id,local_key)=(c,schedule,'side/pv')))",'crude_schedule_edges'),
+
+    catalog = manifest["catalogId"]
+    instrument = receipt["instrumentId"]
+    trade = receipt["tradeId"]
+    operation = query(
+        f"SELECT operation_id FROM trading.crude_trade_revisions WHERE(catalog_id,trade_id)=('{catalog}','{trade}');"
+    )
+    cases = [
+        (
+            0,
+            "UPDATE ref_data.calendars SET coverage_to='2021-01-02' WHERE(catalog_id,revision_id,code) IN(SELECT b.reference_catalog_id,b.reference_revision_id,b.calendar_code FROM trading.side_calendar_bindings b JOIN trading.side_schedules h ON(h.catalog_id,h.side_id)=(b.catalog_id,b.side_id) WHERE(h.catalog_id,h.id,b.purpose)=(c,schedule,'Delivery'))",
+            "calendar_coverage",
+        ),
+        (
+            0,
+            "UPDATE trading.side_schedule_rows SET parameters=jsonb_build_object('numerator','2','denominator','1') WHERE(catalog_id,schedule_id,operation)=(c,schedule,'quantity_literal')",
+            "crude_schedule_quantity",
+        ),
+        (
+            0,
+            "UPDATE trading.side_schedule_grids SET origin=origin+interval '1 hour' WHERE(catalog_id,schedule_id)=(c,schedule)",
+            "crude_schedule_grid",
+        ),
+        (
+            0,
+            "UPDATE trading.side_schedule_bindings SET coordinate=jsonb_set(coordinate::jsonb,'{StandardTemperature}','\"15\"')::text WHERE(catalog_id,schedule_id,kind)=(c,schedule,'crude_assignment')",
+            "crude_schedule_sources",
+        ),
+        (
+            0,
+            "DELETE FROM trading.side_schedule_bindings WHERE(catalog_id,schedule_id,kind)=(c,schedule,'crude_grade')",
+            "crude_schedule_sources",
+        ),
+        (
+            0,
+            "UPDATE trading.side_schedule_bindings SET location_code='test_hub_a' WHERE(catalog_id,schedule_id,port)=(c,schedule,'custody')",
+            "crude_schedule_sources",
+        ),
+        (
+            1,
+            "UPDATE trading.side_schedule_rows SET parameters=jsonb_build_object('numerator','999','denominator','1') WHERE(catalog_id,schedule_id,operation)=(c,schedule,'constant_price')",
+            "crude_schedule_price",
+        ),
+        (
+            1,
+            "DELETE FROM trading.side_schedule_edges WHERE(catalog_id,schedule_id,target)=(c,schedule,(SELECT ordinal FROM trading.side_schedule_rows WHERE(catalog_id,schedule_id,local_key)=(c,schedule,'side/pv')))",
+            "crude_schedule_edges",
+        ),
     ]
-    checks=[]
-    for slot,mutation,expected in cases:
+    checks = []
+    for slot, mutation, expected in cases:
         checks.append(f"""
         SELECT schedule_id INTO STRICT schedule FROM trading.instrument_side_schedules WHERE(catalog_id,instrument_id,slot)=(c,'{instrument}',{slot});
         BEGIN
@@ -148,43 +190,64 @@ def run_shape_checks(query, manifest, receipt):
          RAISE EXCEPTION 'crude_tamper_accepted';
         EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'{expected}' THEN RAISE;END IF;END;
         """)
-    query("""BEGIN;
+    query(
+        """BEGIN;
      ALTER TABLE ref_data.calendars DISABLE TRIGGER USER;
      ALTER TABLE trading.side_schedule_rows DISABLE TRIGGER USER;
      ALTER TABLE trading.side_schedule_edges DISABLE TRIGGER USER;
      ALTER TABLE trading.side_schedule_grids DISABLE TRIGGER USER;
      ALTER TABLE trading.side_schedule_bindings DISABLE TRIGGER USER;
-    """+f"""DO $test$ DECLARE c uuid='{catalog}';schedule uuid;i trading.crude_instruments;a market_data.crude_valuation_assignments;
+    """
+        + f"""DO $test$ DECLARE c uuid='{catalog}';schedule uuid;i trading.crude_instruments;a market_data.crude_valuation_assignments;
     BEGIN
      SELECT * INTO STRICT i FROM trading.crude_instruments WHERE(catalog_id,instrument_id)=(c,'{instrument}');
      SELECT * INTO STRICT a FROM market_data.crude_valuation_assignments WHERE(catalog_id,revision_id,code)=(c,i.definition_revision_id,i.assignment_code);
-     {''.join(checks)}
+     {"".join(checks)}
      SELECT schedule_id INTO STRICT schedule FROM trading.instrument_side_schedules WHERE(catalog_id,instrument_id,slot)=(c,'{instrument}',0);
      BEGIN
       UPDATE trading.side_schedule_bindings SET reference_revision_id='20000000-0000-0000-0000-000000000002'
        WHERE(catalog_id,schedule_id,kind)=(c,schedule,'crude_grade');
       RAISE EXCEPTION 'crude_cross_revision_grade_accepted';
      EXCEPTION WHEN foreign_key_violation THEN NULL;END;
-    END $test$;ROLLBACK;""")
-    changed=f"ALTER TABLE trading.trades DISABLE TRIGGER ALL;UPDATE trading.trades SET request=request||jsonb_build_object('changed',true) WHERE(catalog_id,id)=('{catalog}','{trade}');"
-    runtime_query(query,manifest,f"""DO $test$ BEGIN BEGIN
+    END $test$;ROLLBACK;"""
+    )
+    changed = f"ALTER TABLE trading_ledger.trades DISABLE TRIGGER ALL;UPDATE trading.trades SET request=request||jsonb_build_object('changed',true) WHERE(catalog_id,id)=('{catalog}','{trade}');"
+    runtime_query(
+        query,
+        manifest,
+        f"""DO $test$ BEGIN BEGIN
      PERFORM security.publish_side_schedules('{catalog}','{operation}','{instrument}');
      RAISE EXCEPTION 'crude_command_mismatch_accepted';
-     EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'side_schedule_command' THEN RAISE;END IF;END;END $test$;""",prefix=changed,commit=False)
-    runtime_query(query,manifest,f"""DO $test$ BEGIN BEGIN
+     EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'side_schedule_command' THEN RAISE;END IF;END;END $test$;""",
+        prefix=changed,
+        commit=False,
+    )
+    runtime_query(
+        query,
+        manifest,
+        f"""DO $test$ BEGIN BEGIN
      PERFORM security.crude_position_scope('{catalog}','{{}}'::uuid[],'{{}}'::uuid[]);
      RAISE EXCEPTION 'unbound_crude_scope_accepted';
-     EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'knowledge_coverage' THEN RAISE;END IF;END;END $test$;""")
-    original=json.loads(query(f"SELECT request::text FROM trading.trades WHERE(catalog_id,id)=('{catalog}','{trade}');"))
-    original.update(operationId=str(uuid4()),unmodeledTerm='unsupported')
-    encoded=json.dumps(original).replace("'","''")
-    runtime_query(query,manifest,f"""DO $test$ BEGIN BEGIN
+     EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'knowledge_coverage' THEN RAISE;END IF;END;END $test$;""",
+    )
+    original = json.loads(
+        query(
+            f"SELECT request::text FROM trading.trades WHERE(catalog_id,id)=('{catalog}','{trade}');"
+        )
+    )
+    original.update(operationId=str(uuid4()), unmodeledTerm="unsupported")
+    encoded = json.dumps(original).replace("'", "''")
+    runtime_query(
+        query,
+        manifest,
+        f"""DO $test$ BEGIN BEGIN
      PERFORM security.book_physical_crude('{catalog}','{encoded}'::jsonb,'2020-12-18T16:00:00Z');
      RAISE EXCEPTION 'crude_unknown_field_accepted';
-     EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'crude_input' THEN RAISE;END IF;END;END $test$;""")
+     EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'crude_input' THEN RAISE;END IF;END;END $test$;""",
+    )
     query("""BEGIN;
      CREATE POLICY crude_test_wide ON trading.crude_instruments FOR SELECT TO openetrm_runtime USING(true);
-     CREATE POLICY crude_test_wide ON trading.crude_trade_revisions FOR SELECT TO openetrm_runtime USING(true);
+     CREATE POLICY crude_test_wide ON trading_ledger.crude_trade_revisions FOR SELECT TO openetrm_runtime USING(true);
      CREATE POLICY crude_test_wide ON market_data.crude_valuation_assignments FOR SELECT TO openetrm_runtime USING(true);
      CREATE POLICY crude_test_wide ON ref_data.crude_grades FOR SELECT TO openetrm_runtime USING(true);
      SET LOCAL ROLE openetrm_runtime;
@@ -195,7 +258,7 @@ def run_shape_checks(query, manifest, receipt):
      END $test$;ROLLBACK;""")
     query("""BEGIN;
      CREATE POLICY crude_test_worker_wide ON trading.crude_instruments FOR SELECT TO openetrm_risk_worker USING(true);
-     CREATE POLICY crude_test_worker_wide ON trading.crude_trade_revisions FOR SELECT TO openetrm_risk_worker USING(true);
+     CREATE POLICY crude_test_worker_wide ON trading_ledger.crude_trade_revisions FOR SELECT TO openetrm_risk_worker USING(true);
      CREATE POLICY crude_test_worker_wide ON market_data.crude_valuation_assignments FOR SELECT TO openetrm_risk_worker USING(true);
      CREATE POLICY crude_test_worker_wide ON ref_data.crude_grades FOR SELECT TO openetrm_risk_worker USING(true);
      SET LOCAL SESSION AUTHORIZATION openetrm_risk_worker;
@@ -204,11 +267,33 @@ def run_shape_checks(query, manifest, receipt):
        OR EXISTS(SELECT 1 FROM market_data.crude_valuation_assignments) OR EXISTS(SELECT 1 FROM ref_data.crude_grades)
       THEN RAISE EXCEPTION 'unbound_crude_worker_read';END IF;
      END $test$;ROLLBACK;""")
-    reference=manifest['referenceCatalogId']; revision=manifest['referenceRevisionId']; draft=str(uuid4())
-    runtime_query(query,manifest,f"SELECT security.save_reference_display_edit('{reference}','{revision}','{revision}','{draft}','locations','test_facility_a','{{\"name\":\"Renamed synthetic crude facility\"}}'::jsonb);",profile='editor')
-    assert query(f"SELECT(SELECT count(*) FROM ref_data.crude_grades WHERE(catalog_id,revision_id)=('{reference}','{draft}')),(SELECT count(*) FROM ref_data.crude_delivery_points WHERE(catalog_id,revision_id)=('{reference}','{draft}'));")=='1|1'
-    runtime_query(query,manifest,f"SELECT security.apply_reference_display('{reference}','{revision}','{draft}','{uuid4()}',0);",profile='approver')
-    assert query(f"SELECT state FROM ref_data.revisions WHERE(catalog_id,id)=('{reference}','{draft}');")=='sealed'
+    reference = manifest["referenceCatalogId"]
+    revision = manifest["referenceRevisionId"]
+    draft = str(uuid4())
+    runtime_query(
+        query,
+        manifest,
+        f"SELECT security.save_reference_display_edit('{reference}','{revision}','{revision}','{draft}','locations','test_facility_a','{{\"name\":\"Renamed synthetic crude facility\"}}'::jsonb);",
+        profile="editor",
+    )
+    assert (
+        query(
+            f"SELECT(SELECT count(*) FROM ref_data.crude_grades WHERE(catalog_id,revision_id)=('{reference}','{draft}')),(SELECT count(*) FROM ref_data.crude_delivery_points WHERE(catalog_id,revision_id)=('{reference}','{draft}'));"
+        )
+        == "1|1"
+    )
+    runtime_query(
+        query,
+        manifest,
+        f"SELECT security.apply_reference_display('{reference}','{revision}','{draft}','{uuid4()}',0);",
+        profile="approver",
+    )
+    assert (
+        query(
+            f"SELECT state FROM ref_data.revisions WHERE(catalog_id,id)=('{reference}','{draft}');"
+        )
+        == "sealed"
+    )
     print(f'PASS crude final admission: {len(cases)} independent physical/cash graph mutations, exact accepted command, direct unknown terms and restrictive authority',flush=True)
 
 

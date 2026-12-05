@@ -177,8 +177,8 @@ def checks(query, manifest, case):
         assert len(helpers) == 15 and {h['name'] for h in helpers} == set(HELPERS), helpers
         sequences = lambda: query("SELECT jsonb_agg(to_jsonb(s) ORDER BY schemaname,sequencename)::text FROM pg_sequences s;")
         authority_sql = """SELECT jsonb_build_object('tables',(SELECT jsonb_agg(jsonb_build_array(c.oid,c.relname,c.relowner,c.relacl,c.relrowsecurity,c.relforcerowsecurity) ORDER BY c.oid)
-            FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname IN('trading','settlement_data') AND c.relkind='r'),
-            'policies',(SELECT jsonb_agg(to_jsonb(p) ORDER BY schemaname,tablename,policyname) FROM pg_policies p WHERE schemaname IN('trading','settlement_data')))::text;"""
+            FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname IN('trading','trading_ledger','settlement_data') AND c.relkind='r'),
+            'policies',(SELECT jsonb_agg(to_jsonb(p) ORDER BY schemaname,tablename,policyname) FROM pg_policies p WHERE schemaname IN('trading','trading_ledger','settlement_data')))::text;"""
         before, seq, authority = facts(), sequences(), query(authority_sql)
         upgrade_guards(query, repair, helpers, valid['id'])
         assert facts() == before and sequences() == seq and helper_state(query) == helpers and query(authority_sql) == authority, 'A rejected upgrade left changes'

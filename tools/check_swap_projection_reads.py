@@ -1,5 +1,6 @@
 """Bounded projection work and authority in retained swap reads."""
 import json
+from collections.abc import Callable
 from pathlib import Path
 from uuid import UUID
 
@@ -80,62 +81,107 @@ def _projection_rows(query, manifest, bind, statement, expected):
         query('DROP FUNCTION public.synthetic_swap_projection_visit();')
 
 
-def _upgrade(query, read):
+def _upgrade(query: Callable[[str], str], read: Callable[[], object]) -> None:
     """Upgrade populated predecessor data; an unexpected predecessor stays intact."""
     root = Path(__file__).resolve().parents[1]
-    original = (root / 'db/migrations/0148_swap_program_admission.sql').read_text()
-    start = original.index('CREATE VIEW trading.swap_revision_projection')
-    previous = original[start:original.index('ALTER VIEW trading.swap_revision_projection', start)]
-    previous = previous.replace('CREATE VIEW', 'CREATE OR REPLACE VIEW', 1)
-    migration = (root / 'db/migrations/0159_swap_projection_read_work.sql').read_text()
-    function = 'trading.read_swap_revisions(uuid,uuid,boolean,uuid[])'
+    original = (root / "db/migrations/0148_swap_program_admission.sql").read_text()
+    start = original.index("CREATE VIEW trading.swap_revision_projection")
+    previous = original[
+        start : original.index("ALTER VIEW trading.swap_revision_projection", start)
+    ]
+    previous = previous.replace("CREATE VIEW", "CREATE OR REPLACE VIEW", 1)
+    migration = (root / "db/migrations/0159_swap_projection_read_work.sql").read_text()
+    function = "trading.read_swap_revisions(uuid,uuid,boolean,uuid[])"
 
-    def function_state():
-        state = json.loads(query(f"SELECT to_jsonb(p) FROM pg_proc p WHERE oid='{function}'::regprocedure;"))
-        settings = dict(setting.split('=', 1) for setting in state.pop('proconfig') or [])
+    def function_state() -> tuple[dict, dict]:
+        state = json.loads(
+            query(
+                f"SELECT to_jsonb(p) FROM pg_proc p WHERE oid='{function}'::regprocedure;"
+            )
+        )
+        settings = dict(
+            setting.split("=", 1) for setting in state.pop("proconfig") or []
+        )
         return state, settings
 
     _, installed_settings = function_state()
-    tables = ['swap_trade_revisions', 'swap_instruments', 'swap_fixed_sides', 'swap_floating_sides',
-              'swap_reset_projections', 'swap_payment_rules', 'knowledge_receipts']
-    fingerprint = "SELECT jsonb_build_object('rows',jsonb_build_array(" + ','.join(
-        f"(SELECT md5(coalesce(string_agg(to_jsonb(t)::text,'' ORDER BY to_jsonb(t)::text),'')) FROM trading.{table} t)"
-        for table in tables) + "),'policies',(SELECT jsonb_agg(to_jsonb(p) ORDER BY schemaname,tablename,policyname) "\
-        "FROM pg_policies p WHERE schemaname IN('trading','ref_data')),'relations',(SELECT jsonb_agg(jsonb_build_array("\
-        "oid,relowner,relacl,reloptions,relrowsecurity,relforcerowsecurity) ORDER BY oid) FROM pg_class "\
-        "WHERE relnamespace IN('trading'::regnamespace,'ref_data'::regnamespace)));"
+    tables = [
+        "swap_trade_revisions",
+        "swap_instruments",
+        "swap_fixed_sides",
+        "swap_floating_sides",
+        "swap_reset_projections",
+        "swap_payment_rules",
+        "knowledge_receipts",
+    ]
+    fingerprint = (
+        "SELECT jsonb_build_object('rows',jsonb_build_array("
+        + ",".join(
+            f"(SELECT md5(coalesce(string_agg(to_jsonb(t)::text,'' ORDER BY to_jsonb(t)::text),'')) FROM trading.{table} t)"
+            for table in tables
+        )
+        + "),'policies',(SELECT jsonb_agg(to_jsonb(p) ORDER BY schemaname,tablename,policyname) "
+        "FROM pg_policies p WHERE schemaname IN('trading','trading_ledger','ref_data')),'relations',(SELECT jsonb_agg(jsonb_build_array("
+        "oid,relowner,relacl,reloptions,relrowsecurity,relforcerowsecurity) ORDER BY oid) FROM pg_class "
+        "WHERE relnamespace IN('trading'::regnamespace,'trading_ledger'::regnamespace,'ref_data'::regnamespace)));"
+    )
     try:
         # The owned fixture already applied 0159. Restore both parts of its
         # predecessor so this check actually qualifies the configuration upgrade.
         query(previous)
-        query(f'ALTER FUNCTION {function} RESET join_collapse_limit;')
+        query(f"ALTER FUNCTION {function} RESET join_collapse_limit;")
         before_function, before_settings = function_state()
         expected, unchanged = read(), query(fingerprint)
         query(migration)
         after_function, after_settings = function_state()
-        assert after_function == before_function, 'The planner change altered function authority or its definition.'
-        assert after_settings == {**before_settings, 'join_collapse_limit': '1'}, after_settings
+        assert after_function == before_function, (
+            "The planner change altered function authority or its definition."
+        )
+        assert after_settings == {**before_settings, "join_collapse_limit": "1"}, (
+            after_settings
+        )
         assert read() == expected and query(fingerprint) == unchanged
-        print('PASS swap projection upgrade preserves projected values, financial rows and authority with only its scoped planner setting', flush=True)
-        altered = previous.rstrip().removesuffix(';') + ' WHERE true;'
+        print(
+            "PASS swap projection upgrade preserves projected values, financial rows and authority with only its scoped planner setting",
+            flush=True,
+        )
+        altered = previous.rstrip().removesuffix(";") + " WHERE true;"
         query(altered)
-        altered_definition = query("SELECT pg_get_viewdef('trading.swap_revision_projection',true);")
+        altered_definition = query(
+            "SELECT pg_get_viewdef('trading.swap_revision_projection',true);"
+        )
         altered_function = function_state()
         try:
             query(migration)
         except RuntimeError as refusal:
-            assert 'swap_projection_upgrade_mismatch' in str(refusal), refusal
+            assert "swap_projection_upgrade_mismatch" in str(refusal), refusal
         else:
-            raise AssertionError('The projection upgrade accepted an unexpected predecessor view.')
-        assert query("SELECT pg_get_viewdef('trading.swap_revision_projection',true);") == altered_definition
-        assert function_state() == altered_function, 'A refused upgrade changed function configuration or authority.'
+            raise AssertionError(
+                "The projection upgrade accepted an unexpected predecessor view."
+            )
+        assert (
+            query("SELECT pg_get_viewdef('trading.swap_revision_projection',true);")
+            == altered_definition
+        )
+        assert function_state() == altered_function, (
+            "A refused upgrade changed function configuration or authority."
+        )
         assert query(fingerprint) == unchanged
-        print('PASS swap projection upgrade refuses an unexpected view without changing its data or authority', flush=True)
+        print(
+            "PASS swap projection upgrade refuses an unexpected view without changing its data or authority",
+            flush=True,
+        )
     finally:
         try:
             query(previous)
             query(migration)
         finally:
-            selected = installed_settings.get('join_collapse_limit')
-            query(f'ALTER FUNCTION {function} ' +
-                  ('RESET join_collapse_limit;' if selected is None else f'SET join_collapse_limit={int(selected)};'))
+            selected = installed_settings.get("join_collapse_limit")
+            query(
+                f"ALTER FUNCTION {function} "
+                + (
+                    "RESET join_collapse_limit;"
+                    if selected is None
+                    else f"SET join_collapse_limit={int(selected)};"
+                )
+            )

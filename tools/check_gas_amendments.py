@@ -1,32 +1,83 @@
 """Retained physical gas amendments through the ordinary deal ticket."""
+import json
+from collections.abc import Callable
 from copy import deepcopy
 from fractions import Fraction
-import json
 from uuid import uuid4
-from preview_client import PreviewClient,initial_frame
+
+from preview_client import PreviewClient, initial_frame
 from preview_fixture import trade_booking
 from synthetic_side_calendars import side_calendar_policy
 
 
-def check_hidden_head_elsewhere(c,query,manifest,context,trade,head):
-    """A gas trade's head revision held in another book, with its instrument hidden from the reader, leaves its earlier
-    revisions visible in the selected book. The authorized gas scope of that book is empty, but the gas heads read still
-    finds them, so the Blotter refuses rather than listing nothing."""
-    catalog=manifest['catalogId'];earlier=str(uuid4())
-    books=query(f"SELECT jsonb_object_agg(revision,book_id) FROM trading.gas_trade_revisions WHERE catalog_id='{catalog}' AND trade_id='{trade}';")
-    def held(table,sql):query(f'ALTER TABLE trading.{table} DISABLE TRIGGER USER;{sql}ALTER TABLE trading.{table} ENABLE TRIGGER USER;')
-    view=dict(mode='trades',bookIds=[earlier],portfolioIds=[],groupBy=[],measures=[],pivotConvention=None,priceNumericalPolicy=None)
-    query(f"INSERT INTO trading.books VALUES('{catalog}','{earlier}','d0000000-0000-0000-0000-000000000001','Synthetic earlier gas book',1,'2020-01-01T00:00:00Z');")
-    query(f"CREATE POLICY synthetic_head_elsewhere ON trading.gas_instruments AS RESTRICTIVE FOR SELECT TO openetrm_runtime USING(instrument_id<>'{head}');")
+def check_hidden_head_elsewhere(
+    c: PreviewClient,
+    query: Callable[[str], str],
+    manifest: dict,
+    context: dict,
+    trade: str,
+    head: str,
+) -> None:
+    """Check that a hidden head revision in another book refuses the Blotter.
+
+    A gas trade's head revision held in another book, with its instrument
+    hidden from the reader, leaves its earlier revisions visible in the selected
+    book. The authorized gas scope of that book is empty, but the gas heads read
+    still finds them, so the Blotter refuses rather than listing nothing.
+    """
+    catalog = manifest["catalogId"]
+    earlier = str(uuid4())
+    books = query(
+        f"SELECT jsonb_object_agg(revision,book_id) FROM trading.gas_trade_revisions WHERE catalog_id='{catalog}' AND trade_id='{trade}';"
+    )
+
+    def held(table: str, sql: str) -> None:
+        query(
+            f"ALTER TABLE {table} DISABLE TRIGGER USER;{sql}ALTER TABLE {table} ENABLE TRIGGER USER;"
+        )
+
+    view = {
+        "mode": "trades",
+        "bookIds": [earlier],
+        "portfolioIds": [],
+        "groupBy": [],
+        "measures": [],
+        "pivotConvention": None,
+        "priceNumericalPolicy": None,
+    }
+    query(
+        f"INSERT INTO trading.books VALUES('{catalog}','{earlier}','d0000000-0000-0000-0000-000000000001','Synthetic earlier gas book',1,'2020-01-01T00:00:00Z');"
+    )
+    query(
+        f"CREATE POLICY synthetic_head_elsewhere ON trading.gas_instruments AS RESTRICTIVE FOR SELECT TO openetrm_runtime USING(instrument_id<>'{head}');"
+    )
     try:
-        held('gas_trade_revisions',f"UPDATE trading.gas_trade_revisions SET book_id='{earlier}' WHERE catalog_id='{catalog}' AND trade_id='{trade}' AND instrument_id<>'{head}';")
-        refused=c.call('trading/workspace',dict(context=context,view=view,bookingCatalog='directory',summaries=[]),expected=422)
-        assert refused['code']=='position_facts',refused
+        held(
+            "trading_ledger.gas_trade_revisions",
+            f"UPDATE trading.gas_trade_revisions SET book_id='{earlier}' WHERE catalog_id='{catalog}' AND trade_id='{trade}' AND instrument_id<>'{head}';",
+        )
+        refused = c.call(
+            "trading/workspace",
+            {
+                "context": context,
+                "view": view,
+                "bookingCatalog": "directory",
+                "summaries": [],
+            },
+            expected=422,
+        )
+        assert refused["code"] == "position_facts", refused
     finally:
-        held('gas_trade_revisions',f"UPDATE trading.gas_trade_revisions r SET book_id=(b.value#>>'{{}}')::uuid FROM jsonb_each('{books}'::jsonb) b "
-             f"WHERE r.catalog_id='{catalog}' AND r.trade_id='{trade}' AND r.revision=b.key::integer;")
-        query('DROP POLICY synthetic_head_elsewhere ON trading.gas_instruments;')
-        held('books',f"DELETE FROM trading.books WHERE(catalog_id,id)=('{catalog}','{earlier}');")
+        held(
+            "trading_ledger.gas_trade_revisions",
+            f"UPDATE trading.gas_trade_revisions r SET book_id=(b.value#>>'{{}}')::uuid FROM jsonb_each('{books}'::jsonb) b "
+            f"WHERE r.catalog_id='{catalog}' AND r.trade_id='{trade}' AND r.revision=b.key::integer;",
+        )
+        query("DROP POLICY synthetic_head_elsewhere ON trading.gas_instruments;")
+        held(
+            "trading.books",
+            f"DELETE FROM trading.books WHERE(catalog_id,id)=('{catalog}','{earlier}');",
+        )
     print('PASS gas amendment: a hidden head held in another book refuses the Blotter of the book holding its earlier revisions',flush=True)
 
 

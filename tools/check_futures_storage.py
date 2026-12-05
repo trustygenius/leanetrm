@@ -26,14 +26,20 @@ def run_checks(query, manifest, psql, environment):
         return f"SELECT security.use_market_context('{catalog}','{context}'); SELECT security.use_trading_context('{catalog}','{at}');"
     context = query(runtime(f"SELECT security.resolve_operation_context('{catalog}','2020-12-18',NULL);"))
     count = query(f"SELECT count(*) FROM trading.trades WHERE catalog_id='{catalog}';")
-    check('every futures storage table forces RLS', query("SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='trading' AND c.relname IN('publications','knowledge_receipts','portfolios','books','futures_sides','instruments','instrument_sides','trades','trade_instruments','trade_revisions','trade_references','instrument_references','futures_contract_references','futures_revision_markets') AND c.relkind='r' AND c.relrowsecurity AND c.relforcerowsecurity;") == '14')
+    check('every futures storage table forces RLS', query("SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname IN('trading','trading_ledger') AND c.relname IN('publications','knowledge_receipts','portfolios','books','futures_sides','instruments','instrument_sides','trades','trade_instruments','trade_revisions','trade_references','instrument_references','futures_contract_references','futures_revision_markets') AND c.relkind='r' AND c.relrowsecurity AND c.relforcerowsecurity;") == '14')
     check('unbound trading reads cannot fall back to current state', query(runtime('SELECT count(*) FROM trading.trades; SELECT count(*) FROM trading.books;')) == '0\n0')
     check('same-day later executions are absent before their exact instant', query(runtime(bind(context, '2020-12-18T15:59:59Z')+'SELECT count(*) FROM trading.trades; SELECT count(*) FROM trading.trade_instruments;')) == '0\n0')
     check('exact execution instant includes the committed obligations', query(runtime(bind(context, '2020-12-18T16:00:00Z')+'SELECT count(*) FROM trading.trades;')) == count)
     for table in ['publications', 'knowledge_receipts', 'portfolios', 'books', 'futures_sides', 'instruments', 'instrument_sides', 'trades', 'trade_instruments', 'trade_revisions', 'trade_references', 'instrument_references','futures_contract_references','futures_revision_markets']:
         query(runtime(reject(f'INSERT INTO trading.{table} SELECT * FROM trading.{table} WHERE false;', '42501')))
         check('runtime has no direct write path to '+table)
-        check('immutable storage guard exists in '+table, query(f"SELECT count(*) FROM pg_trigger WHERE tgrelid='trading.{table}'::regclass AND tgname='immutable_record';")=='1')
+        # The three trade tables are stored in the ledger; their trading names are views of its official rows (D536).
+        storage = (
+            "trading_ledger."
+            if table in ("trades", "trade_instruments", "trade_revisions")
+            else "trading."
+        ) + table
+        check('immutable storage guard exists in '+table, query(f"SELECT count(*) FROM pg_trigger WHERE tgrelid='{storage}'::regclass AND tgname='immutable_record';")=='1')
         if query(f'SELECT EXISTS(SELECT 1 FROM trading.{table});')=='t':
             query('BEGIN; '+reject(f'UPDATE trading.{table} SET catalog_id=catalog_id;', '55000')+' ROLLBACK;')
     # Setup and close-session publications can precede the first trade. Select

@@ -26,6 +26,14 @@ application. See [current implementation](../docs/implementation.md) and
 
 Recent schema groups and their contracts:
 
+- [0488](migrations/0488_official_trade_ledger.sql) moves the sixteen tables that
+  carry trades to the `trading_ledger` schema with an `official` record class and
+  leaves a view of the official rows under each former `trading` name, so every
+  existing read and booking works on official trades unchanged. A record that
+  is not official is refused. A migration that alters a trade table, attaches a
+  trigger or adds a foreign key names `trading_ledger.<name>`; the former name
+  is a view. A function that sets the timing of a ledger table's deferred
+  constraint names `trading_ledger.<constraint>` (D536).
 - [0486](migrations/0486_workspace_trade_ceiling.sql) raises the trade ceiling that the
   futures, futures-option, swap and PPA booking paths check from 256 to 100,000
   trades per workspace, changing only that bound (D534).

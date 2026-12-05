@@ -168,9 +168,9 @@ def run_checks(url, query, manifest, booked):
     assert next(x for x in multi['balances']['cash'] if x['component']=='consideration')['invoiced']=='80000'
     historic=read(multi_sale,old_sale_context)
     assert len(historic['allocations'])==1 and historic['dispatches']==[] and historic['invoices']==[]
-    query(f"CREATE POLICY inventory_source_hidden ON trading.crude_trade_revisions AS RESTRICTIVE FOR SELECT TO openetrm_runtime USING(trade_id<>'{purchases[0]}'::uuid);")
+    query(f"CREATE POLICY inventory_source_hidden ON trading_ledger.crude_trade_revisions AS RESTRICTIVE FOR SELECT TO openetrm_runtime USING(trade_id<>'{purchases[0]}'::uuid);")
     try:c.call('crude/operations/read',dict(context=context,tradeId=multi_sale),expected=422)
-    finally:query('DROP POLICY inventory_source_hidden ON trading.crude_trade_revisions;')
+    finally:query('DROP POLICY inventory_source_hidden ON trading_ledger.crude_trade_revisions;')
     # Onward dispatches recorded before inventory allocation support remain valid
     # sales evidence; they use their immutable exact dispatch-to-sale relationship.
     original=read(booked['tradeId'])

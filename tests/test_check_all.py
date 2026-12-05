@@ -1138,6 +1138,24 @@ class CheckAllTests(unittest.TestCase):
             self.assertEqual(native, [[sys.executable, 'tools/check_permission_dispatch.py', '--pg-bin', '/pg']]
                 if group in ('all', 'database') else [], group)
 
+    def test_official_trade_ledger_check_runs_in_gate(self) -> None:
+        for group in ("all", *ALL_GROUPS):
+            commands = []
+            run_checks(
+                Path("/pg"),
+                Path("/sdk"),
+                Path("/browser"),
+                group=group,
+                run=lambda command, **options: commands.append(command),
+            )
+            native = [c for c in commands if "tools/check_trade_ledger.py" in c]
+            expected = [
+                [sys.executable, "tools/check_trade_ledger.py", "--pg-bin", "/pg"]
+            ]
+            self.assertEqual(
+                native, expected if group in ("all", "database") else [], group
+            )
+
     def test_observation_window_reads_check_runs_in_gate(self) -> None:
         for group in ("all", *ALL_GROUPS):
             commands = []

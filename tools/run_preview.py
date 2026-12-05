@@ -502,11 +502,19 @@ def main():
         operating_predecessors=None
         query((ROOT/'db/bootstrap.sql').read_text())
         for migration in sorted((ROOT/'db/migrations').glob('[0-9][0-9][0-9][0-9]_*.sql')):
-            if args.lng_cargo_check and migration.name[:4] in ('0433','0434','0435'):
+            # 0488 moves the trade tables; a chain that alters them under their original names is replayed before it.
+            if args.lng_cargo_check and (
+                migration.name[:4] in ("0433", "0434", "0435")
+                or migration.name[:4] >= "0488"
+            ):
                 lng_cash_chain.append(migration)
                 continue
             # The parcel FK depends on 0423's trade-revision key; replay it after the populated indexed upgrade.
-            if args.indexed_crude_check and migration.name[:4] in ('0420','0421','0422','0423','0424','0431','0485'):
+            if args.indexed_crude_check and (
+                migration.name[:4]
+                in ("0420", "0421", "0422", "0423", "0424", "0431", "0485")
+                or migration.name[:4] >= "0488"
+            ):
                 crude_indexed_chain.append(migration)
                 continue
             if migration.name.startswith('0432_'):
@@ -1392,6 +1400,10 @@ def main():
                 check_gas_purchase(url)
                 from check_gas_composition import run_checks as check_composed
                 check_composed(url,query,manifest,run_worker=run_demo_worker)
+                # Unofficial copies of the whole mixed portfolio stay in place for the browser checks below.
+                from check_trade_ledger import run_preview_checks as check_trade_ledger
+
+                check_trade_ledger(url, query)
                 if args.browser_check:
                     # This synthetic operator explicitly holds both manual scheduling capabilities.
                     principal=query("SELECT principal_id FROM security.identity_bindings WHERE issuer='https://preview.invalid' AND subject='trader';")
