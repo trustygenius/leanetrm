@@ -9,7 +9,7 @@ boundary proposed in
 Merged on master in PR #471 (D527), persisted clearing statements and
 local-only synthetic CME SPAN 2 / ICE IRM 2 statement reconciliation are wired
 into `Markets → Exchange intake` (gated off in hosted mode). Implemented on
-local branch `exchange-hosted-importer-margin-ui` (D530), the hosted-safe **`Risk → Margin`** analytics workbench
+local branch `exchange-hosted-importer-margin-ui` (D532), the hosted-safe **`Risk → Margin`** analytics workbench
 (`MarginAnalyticsStore`, `MarginAnalyticsRoutes`, `web/src/margin-workbench.ts`)
 and live `InternalBooks` clearing-statement reconciliation evaluate booked
 native futures across `NativeScenarioScan`, `LocalSpanRiskArray` and
@@ -121,7 +121,7 @@ Malformed records, wrong scenario counts, duplicate contracts, invalid cover
 fractions or undeclared combined commodities fail closed with
 `margin_parameter_format`.
 
-## Hosted-safe `Risk → Margin` analytics workbench (D530, local branch `exchange-hosted-importer-margin-ui`)
+## Hosted-safe `Risk → Margin` analytics workbench (D532, local branch `exchange-hosted-importer-margin-ui`)
 
 [`MarginAnalyticsStore`](../src/OpenEtrm.Api/MarginAnalyticsStore.cs),
 [`MarginAnalyticsRoutes`](../src/OpenEtrm.Api/MarginAnalyticsRoutes.cs) and
@@ -134,7 +134,7 @@ accounts holding `ReadMarketData`, `ReadTrades` and `RunScenario`:
 | `POST /api/margin/catalog` | `ReadMarketData + ReadTrades + RunScenario` | Read visible futures books/portfolios, valued vs unvalued position counts, exact valuation/cutoff timestamps and supported local methodologies |
 | `POST /api/margin/evaluate` | `ReadMarketData + ReadTrades + RunScenario` | Evaluate real booked native futures holdings across `NativeScenarioScan`, `LocalSpanRiskArray` or `BcbsIoscoSchedule` with zero silent parameter defaults |
 
-Key contracts enforced by D530:
+Key contracts enforced by D532:
 - **Explicit provenance:** every response carries `MarginResultKind.InternalEstimate`
   and `isOfficialClearingStatement = false` with a prominent UI provenance
   banner and deterministic SHA-256 input/output audit digests.
@@ -154,12 +154,12 @@ Key contracts enforced by D530:
   (`renderDataGrid`) present contract attribution, component breakdown and
   excluded/unvalued positions with clean `leave()` / `reset()` disposal.
 
-## Remaining work (not implemented by D519 / D527 / D530)
+## Remaining work (not implemented by D519 / D527 / D532)
 
 - PostgreSQL persistence for bilateral margin agreements, clearing accounts,
   retained margin assessments, margin calls, disputes and collateral movements
   (Phases D–F; external clearing statements, live `InternalBooks` reconciliation
-  and live `Risk → Margin` analytical evaluation are implemented in D527/D530).
+  and live `Risk → Margin` analytical evaluation are implemented in D527/D532).
 - Official qualification of live CME SPAN 2, ICE IRM 2 or licensed ISDA SIMM
   endpoints against authorized reference portfolios and data entitlements
   (Phase G).

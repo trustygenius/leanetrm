@@ -84,8 +84,8 @@ determinants, formulas, versions and source rights differ by market and method.
   strict role separation and reviewed atomic native futures booking via
   `FuturesStore.Book` are merged in PR #477 (D529). Hosted-safe retained-file
   import (`OperatorRetainedFile`) and live `InternalBooks` clearing-statement
-  reconciliation (`0481_exchange_contract_mappings_read.sql`) are implemented on
-  local branch `exchange-hosted-importer-margin-ui` (D530). STP booking for
+  reconciliation (`0484_exchange_contract_mappings_read.sql`) are implemented on
+  local branch `exchange-hosted-importer-margin-ui` (D532). STP booking for
   options/swaps and live exchange qualification remain planned.
 - [ISO settlement modules](iso-settlement-charges.md): statements, charge codes,
   billing determinants, supported estimates, resettlement, disputes and cash
@@ -100,7 +100,7 @@ determinants, formulas, versions and source rights differ by market and method.
   SIMM HTTP proxy clients with synthetic loopback proxies are merged in PR #468
   (D519); D527 (merged in PR #471) exposes local synthetic CME SPAN 2 / ICE
   IRM 2 clearing-statement reconciliation inside `Markets → Exchange intake`
-  (disabled in hosted mode); D530 (local branch
+  (disabled in hosted mode); D532 (local branch
   `exchange-hosted-importer-margin-ui`) adds the hosted-safe `Risk → Margin`
   analytics workbench across `NativeScenarioScan`, `LocalSpanRiskArray` and
   `BcbsIoscoSchedule`. Persisted margin calls, collateral and official clearing

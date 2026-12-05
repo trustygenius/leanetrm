@@ -1,4 +1,4 @@
-"""End-to-end PostgreSQL + API verification for persisted exchange intake (D527), STP booking (D529), and hosted importer + Risk -> Margin analytics (D530).
+"""End-to-end PostgreSQL + API verification for persisted exchange intake (D527), STP booking (D529), and hosted importer + Risk -> Margin analytics (D532).
 
 Verifies:
 - RLS private_storage refusal and immutability triggers on all 9 exchange intake and STP tables.
@@ -11,11 +11,11 @@ Verifies:
   direct-SQL publication_xid freshness enforcement (H1), effective-time party filtering (H2), and cross-endpoint requestId collision (409).
 - D375 commit-certified historical cutoff isolation and historical write refusal.
 - Persisted clearing statement intake and reconciliation (Matched, VarianceObserved, CoverageIncomplete)
-  across SyntheticMarginProxy (CME SPAN 2 & ICE IRM 2), ExplicitInputs, and live InternalBooks modes (D530).
+  across SyntheticMarginProxy (CME SPAN 2 & ICE IRM 2), ExplicitInputs, and live InternalBooks modes (D532).
 - Hosted-safe OperatorRetainedFile document import (settlements, clearing statements, CME FIXML, ICE FIX 4.4,
-  Broker JSON drop-copy) with SHA-256 receipts, path-traversal/XXE/checksum refusals, and D238 idempotency (D530).
+  Broker JSON drop-copy) with SHA-256 receipts, path-traversal/XXE/checksum refusals, and D238 idempotency (D532).
 - Live Risk -> Margin analytics (/api/margin/catalog & /api/margin/evaluate) across NativeScenarioScan,
-  LocalSpanRiskArray, and BcbsIoscoSchedule with independent exact arithmetic, RBAC, and D375 cutoff isolation (D530).
+  LocalSpanRiskArray, and BcbsIoscoSchedule with independent exact arithmetic, RBAC, and D375 cutoff isolation (D532).
 """
 from decimal import Decimal, ROUND_HALF_EVEN
 import hashlib
@@ -785,7 +785,7 @@ def run_checks(url, query, manifest):
     trader.call('market/current', {})
     print('PASS D529 adversarial regressions: H1 (publication_xid/rev=1), H2 (effective_at filtering), M2 (superseded account mapping 409), cross-endpoint requestId collision (409) & rotated-snapshotId whitespace-normalized replay', flush=True)
 
-    # 15. D530 Hosted-safe OperatorRetainedFile imports (Settlements JSON, Clearing Statements JSON, CME FIXML, ICE FIX 4.4, Broker JSON)
+    # 15. D532 Hosted-safe OperatorRetainedFile imports (Settlements JSON, Clearing Statements JSON, CME FIXML, ICE FIX 4.4, Broker JSON)
     def _build_fix44(fields: list[tuple[int, str]]) -> str:
         soh = "\x01"
         body = "".join(f"{tag}={val}{soh}" for tag, val in fields)
@@ -1135,11 +1135,11 @@ def run_checks(url, query, manifest):
         ), h_path
     editor.call("market/current", {})
     print(
-        "PASS D530 OperatorRetainedFile imports: Settlements JSON (incl. >42 KiB upload), Clearing Statements JSON, CME FIXML, ICE FIX 4.4 & Broker JSON verified with SHA-256, RBAC, D238 dedup and historical block",
+        "PASS D532 OperatorRetainedFile imports: Settlements JSON (incl. >42 KiB upload), Clearing Statements JSON, CME FIXML, ICE FIX 4.4 & Broker JSON verified with SHA-256, RBAC, D238 dedup and historical block",
         flush=True,
     )
 
-    # 16. D530 Live InternalBooks clearing reconciliation + 17. Risk -> Margin analytics (/api/margin/catalog & /api/margin/evaluate)
+    # 16. D532 Live InternalBooks clearing reconciliation + 17. Risk -> Margin analytics (/api/margin/catalog & /api/margin/evaluate)
     # First inspect live Risk -> Margin catalog & RBAC
     margin_ctx_r = {
         "snapshotId": r_snap,
@@ -1435,7 +1435,7 @@ def run_checks(url, query, manifest):
     ), (m_cat_hist, m_cat)
     risk.call("market/current", {})
     print(
-        "PASS D530 Risk -> Margin analytics: NativeScenarioScan, LocalSpanRiskArray & BcbsIoscoSchedule verified with independent exact math, RBAC, fail-closed validation and D375 cutoff isolation",
+        "PASS D532 Risk -> Margin analytics: NativeScenarioScan, LocalSpanRiskArray & BcbsIoscoSchedule verified with independent exact math, RBAC, fail-closed validation and D375 cutoff isolation",
         flush=True,
     )
 
@@ -1635,6 +1635,6 @@ def run_checks(url, query, manifest):
             == "exchange_reconcile_input"
         )
     print(
-        "PASS D530 live InternalBooks clearing reconciliation: Book A live futures & native RiskEngine IM match clearing statement with RBAC split (trader positions-only vs risk scenario scan)",
+        "PASS D532 live InternalBooks clearing reconciliation: Book A live futures & native RiskEngine IM match clearing statement with RBAC split (trader positions-only vs risk scenario scan)",
         flush=True,
     )

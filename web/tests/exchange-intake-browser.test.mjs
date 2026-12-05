@@ -494,7 +494,7 @@ test('exchange intake renders feed-supplied cut time read-only and edits absent 
  assert.equal(await evaluate("calls.find(c=>c.path==='exchange-intake/settlements/promote').body.observedAtUtc"),'2020-12-19T19:30:00Z');
 }));
 
-test('D530 hosted mode keeps synthetic bar hidden while exposing exchange file importer and live InternalBooks ECharts reconciliation with human labels',{skip:!browserAvailable,timeout:browserTestTimeout},()=>withBrowserPage(page,async evaluate=>{
+test('D532 hosted mode keeps synthetic bar hidden while exposing exchange file importer and live InternalBooks ECharts reconciliation with human labels',{skip:!browserAvailable,timeout:browserTestTimeout},()=>withBrowserPage(page,async evaluate=>{
  const hostedWorkspace=stpFixture({canEdit:true,canReadStp:true,canReadTrades:true,canBookTrades:true,canRunScenario:true,syntheticImportEnabled:false});
  const liveReconcile={
   statementRecordId:'cs-1',statementId:'CME-STMT-20201218-01',revisionNumber:1,

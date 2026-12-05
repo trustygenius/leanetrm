@@ -80,6 +80,7 @@ public sealed class MarketReads(PreviewDatabase database)
         ImmutableArray<Guid>? observationIds=null,ReferenceReadScope referenceScope=ReferenceReadScope.DefinitionClosure,bool includeCalendarDays=false,string? curve=null)
     {
         await pin.Bind(connection,database.Manifest.CatalogId,ct);
+        pin=await MarketCloses.Hydrate(connection,database.Manifest.CatalogId,pin,ct);
         var catalogue=await new CatalogueStore(database.Manifest.CatalogId).ReadBound(connection,ct,pin.Frame?.Time.Date);
         var source=curve is null?catalogue.RequireRole("primary"):(await Curves(connection,catalogue,pin.CalculationFrame,ct)).SingleOrDefault(c=>c.Code==curve)?.Source??throw new MarketDataException("catalogue_curve","The selected view does not contain this curve.");
         return await database.Read(connection,ct,observationIds:observationIds,referenceScope:referenceScope,includeCalendarDays:includeCalendarDays,ppaBundle:source);
@@ -104,6 +105,7 @@ public sealed class MarketReads(PreviewDatabase database)
     public async Task<NavigationRead> Navigation(NpgsqlConnection connection,PinnedContext pin,CancellationToken ct)
     {
         await pin.Bind(connection,database.Manifest.CatalogId,ct);
+        pin=await MarketCloses.Hydrate(connection,database.Manifest.CatalogId,pin,ct);
         var catalogue=await new CatalogueStore(database.Manifest.CatalogId).ReadBound(connection,ct,pin.Frame?.Time.Date);
         var primary=catalogue.RequireRole("primary").Apply(database.Manifest);
         var pins=await MarketBundle.Require(connection,primary,ct);
@@ -166,7 +168,10 @@ public sealed class MarketReads(PreviewDatabase database)
     {
         await pin.Bind(connection,database.Manifest.CatalogId,ct);
         if(definitionRevisionId is {} exact)
+        {
+            pin=await MarketCloses.Hydrate(connection,database.Manifest.CatalogId,pin,ct);
             await VolSurfaceStore.SelectedInputs(connection,database,pin.RequireFrame(),ct,exact);
+        }
         return await database.ReadReferencePage(connection,table,offset,search,code,ct,pin.Frame?.Time.Date,definitionRevisionId);
     }
 
@@ -183,19 +188,21 @@ public sealed class MarketReads(PreviewDatabase database)
     }
 
     // The pinned frame and the data its own observations select, for the date of the pin's context.
-    async Task<(InputFrame Frame,PreviewData Data,CatalogueSource Root)> Pinned(NpgsqlConnection connection,PinnedContext pin,string curve,bool scoped,CancellationToken ct)
+    async Task<(InputFrame Root,InputFrame Frame,PreviewData Data,CatalogueSource Source)> Pinned(NpgsqlConnection connection,PinnedContext pin,string curve,bool scoped,CancellationToken ct)
     {
         var frame=pin.RequireFrame();
         if(pin.Context is {} selected && PreviewSession.BusinessDay(frame)!=DateWorkspace.Date(selected.EffectiveOn))
             throw new MarketDataException("market_date","Choose inputs for the selected context date. No earlier market date is substituted.");
         await pin.Bind(connection,database.Manifest.CatalogId,ct);
-        var inputs=await MarketInputSelection.ForCurve(database,connection,frame,curve,ct,scoped);
-        return (inputs.Frame,inputs.Data,inputs.Root);
+        pin=await MarketCloses.Hydrate(connection,database.Manifest.CatalogId,pin,ct);
+        var root=pin.RequireFrame();
+        var inputs=await MarketInputSelection.ForCurve(database,connection,root,curve,ct,scoped);
+        return (root,inputs.Frame,inputs.Data,inputs.Root);
     }
 
     public async Task<PriceRead> Evaluate(NpgsqlConnection connection,PinnedContext pin,string curve,CancellationToken ct,bool includeWorkspace=false,CurveDisplaySelection? display=null,bool curveLineage=false,bool scoped=false)
     {
-        var (frame,data,primarySource)=await Pinned(connection,pin,curve,scoped,ct);
+        var (root,frame,data,primarySource)=await Pinned(connection,pin,curve,scoped,ct);
         if(display is not null)CurveDisplay.Require(display);
         var result=data.IsRateCurve(curve)?data.Result(frame,curve,await RateCurveResolver.Resolve(connection,data,frame,curve,ct)):
             CurveDisplay.Result(data,frame,curve,display??new(CurveDisplay.Version,CurveDisplay.Live));
@@ -214,7 +221,6 @@ public sealed class MarketReads(PreviewDatabase database)
         var observations=await PreviewDatabase.ReadObservationFacts(connection,data.DefinitionRevision.CatalogId,
             data.DefinitionRevision.RevisionId,used??frame.ObservationIds,ct);
         var source=new CatalogueSource(data.DefinitionRevision.RevisionId,data.ReferenceRevision.CatalogId,data.ReferenceRevision.RevisionId);
-        var root=pin.RequireFrame();
         if(!scoped)primarySource=await MarketInputSelection.RootSource(database,connection,root,ct);
         var primary=root.ObservationIds.ToHashSet();
         var legacy=(database.Manifest.InputMarkets??[]).Select(m=>(m.RevisionId,Pins:(database.InputMarketPins(root,m)??[]).ToHashSet())).ToArray();
@@ -244,6 +250,8 @@ public sealed class MarketReads(PreviewDatabase database)
         if(pin.Context is {} selected&&frame.Time.Date!=DateWorkspace.Date(selected.EffectiveOn))
             throw new MarketDataException("market_date","Choose inputs for the selected context date.");
         await pin.Bind(connection,database.Manifest.CatalogId,ct);
+        pin=await MarketCloses.Hydrate(connection,database.Manifest.CatalogId,pin,ct);
+        frame=pin.RequireFrame();
         var root=await MarketInputSelection.Root(database,connection,frame,ct);
         var catalogue=await new CatalogueStore(database.Manifest.CatalogId).ReadBound(connection,ct,frame.Time.Date);
         var rates=await MarketInputSelection.SelectedRates(database,connection,frame,catalogue,ct);
@@ -269,6 +277,8 @@ public sealed class MarketReads(PreviewDatabase database)
             curves.Distinct().Count()!=curves.Length)
             throw new MarketDataException("curve_shapes","Name distinct exact curve definitions within the inspection limit.");
         var frame=pin.RequireFrame();await pin.Bind(connection,database.Manifest.CatalogId,ct);
+        pin=await MarketCloses.Hydrate(connection,database.Manifest.CatalogId,pin,ct);
+        frame=pin.RequireFrame();
         var root=await MarketInputSelection.Root(database,connection,frame,ct);
         var resolved=new List<(string Curve,CatalogueSource Source)>();
         foreach(var group in curves.GroupBy(c=>c.DefinitionRevisionId))
@@ -340,8 +350,10 @@ public sealed class MarketReads(PreviewDatabase database)
     public async Task<ImmutableArray<HistorySample>> History(NpgsqlConnection connection,PinnedContext pin,ImmutableArray<InputFrame> frames,
         string curve,Guid? contractId,Guid? seriesId,string revisionPolicy,CancellationToken ct,Func<PreviewData,ImmutableArray<InputFrame>>? resolveFrames=null,ImmutableArray<Guid>? resolutionAnchors=null)
     {
-        var current=pin.RequireFrame();
+        await pin.Bind(connection,database.Manifest.CatalogId,ct);
+        pin=await MarketCloses.Hydrate(connection,database.Manifest.CatalogId,pin,ct);
         var metadata=await Data(connection,pin,ct,[],curve:curve);
+        var current=pin.RequireFrame();
         if(resolveFrames is not null)
         {
             if(pin.Context is null||resolutionAnchors is null)throw new ArgumentException("Live history requires its exact context and original frame anchors.");
@@ -350,6 +362,7 @@ public sealed class MarketReads(PreviewDatabase database)
             frames=resolveFrames(aliases);
         }
         var selected=frames.Select(pin.Require).Where(frame=>frame.At!=current.At).Append(current).OrderBy(frame=>frame.At).ThenBy(frame=>frame.Id).ToImmutableArray();
+        selected=await MarketCloses.HydrateAll(connection,database.Manifest.CatalogId,selected,pin.Context?.ContextId,ct);
         var demand=metadata.HistorySeries(curve,contractId,seriesId);
         var samples=new List<HistorySample>();
         var projected=ImmutableArray.CreateBuilder<InputFrame>();

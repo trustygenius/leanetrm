@@ -416,7 +416,7 @@ statement reconciliation and financial-accounting work for each.
   and assisted external lookup remain separate work. See
   [reference data](docs/reference-data.md) and
   [workspace scope](docs/reference-data-workspace.md).
-- **Exchange connectors, persisted intake workspace and margin analytics (D519 merged PR #468; D527 merged PR #471; D529 merged PR #477; D530 local branch `exchange-hosted-importer-margin-ui`):**
+- **Exchange connectors, persisted intake workspace and margin analytics (D519 merged PR #468; D527 merged PR #471; D529 merged PR #477; D532 local branch `exchange-hosted-importer-margin-ui`):**
   unified managed interfaces, centralized contract-enforcement facades
   (`ExchangeConnectors`, `MarginAssessment`) and clean-room wire adapters for CME
   STP (FIXML), ICE Trade Capture (FIX 4.4), generic broker drop-copy, CME/ICE
@@ -438,10 +438,10 @@ statement reconciliation and financial-accounting work for each.
   external account-to-book mappings with exact party/broker revisions, strict
   role separation (`viewer`/`editor`/`risk`/`trader`) and reviewed atomic
   native futures booking via `FuturesStore.Book`. On local branch
-  `exchange-hosted-importer-margin-ui` (D530), hosted-safe retained-file /
+  `exchange-hosted-importer-margin-ui` (D532), hosted-safe retained-file /
   payload import (`OperatorRetainedFile` with 4 MiB route caps and drag-and-drop
   UI), live `InternalBooks` clearing reconciliation
-  (`0481_exchange_contract_mappings_read.sql` + ECharts comparison charts), and
+  (`0484_exchange_contract_mappings_read.sql` + ECharts comparison charts), and
   the dedicated **`Risk → Margin`** workbench (`NativeScenarioScan`,
   `LocalSpanRiskArray`, `BcbsIoscoSchedule`) operate in both hosted and local
   modes without synthetic loopback proxies. STP booking for options/swaps,
@@ -624,6 +624,14 @@ statement reconciliation and financial-accounting work for each.
   see [coverage and limits](docs/async-reads.md)
 - **Access control:** roles enforced by PostgreSQL row-level security, with people
   and AI agents as separate principals; agent actions require an explicit delegation
+- **Programmatic API (v1, D531, branch `programmatic-api-v1`, pending merge):**
+  admin-issued, SHA-256-hashed, expiring, revocable scoped bearer tokens for
+  `human` and `service` principals (live scope-and-role intersection; no write
+  or admin scopes), cookie-isolated stateless `/api/v1/*` endpoints for context
+  resolution, market closes, curve evaluation/shapes/history, trading
+  directory/positions/blotter/trade reads, portfolio risk and durable risk jobs,
+  plus a live OpenAPI 3.1.0 schema at `GET /api/v1/schema`; see
+  [programmatic API (v1)](docs/programmatic-api.md)
 
 ### Assistants and administration
 

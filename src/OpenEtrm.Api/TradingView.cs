@@ -17,6 +17,7 @@ public sealed record TradingView
     }
     public InputFrame Frame {get;}
     public InputFrame CalculationFrame=>Frame with{ContextId=Context.ContextId};
+    internal TradingView WithFrame(InputFrame frame)=>new(frame,Context,Working);
     public ScheduleContext Context {get;}
     // The context was captured from current knowledge for this read over a working frame.
     public bool Working {get;}

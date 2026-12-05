@@ -1,4 +1,4 @@
--- Unbounded latest-mapping lookup for live internal-book clearing reconciliation (D530).
+-- Unbounded latest-mapping lookup for live internal-book clearing reconciliation (D532).
 -- Returns all latest visible contract mappings matching the requested native series IDs
 -- under the exact bound D375 knowledge cutoff, without the 500-row UI table cap or
 -- unrelated batch/settlement/statement scans.

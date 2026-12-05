@@ -1963,3 +1963,51 @@ migration adds `IssueSettlementDocuments` to `settlement_officer` and the opt-in
 `settlement_administrator` role.
 
 See [counterparty documents](../docs/settlement-documents.md).
+
+## Migration 0481 — scoped observation-window reads
+
+`security.read_observation_windows(uuid,uuid,jsonb,uuid[])` replaces full-table
+`security.visible_observations()` scans for bounded series-and-time window reads
+(futures margin sources, custom-curve window queries, contract observation
+samples and calendar window checks). It merges overlapping or touching
+`(series_id, source_code, role, observed_from, observed_to)` windows per key,
+resolves candidate IDs through parameterized `LATERAL` lookups on
+`market_data.observations_history`, and delegates complete row visibility,
+`SELECT`/RLS policy attestation and current-authority checks to
+`security.read_observation_pins`. An initial `security.authority_until('ReadMarketData')`
+deadline is checked before and after reading so a prepublished later-starting
+grant cannot extend an in-flight call.
+
+See [exact observation reads](../docs/exact-observation-reads.md#scoped-observation-window-reads-d530).
+
+## Migration 0482 — bounded close visibility and header-only discovery
+
+Adds four covering visibility indexes (`market_close_pins_visibility`,
+`observations_visibility`, `knowledge_events_visibility` and
+`market_knowledge_receipts_visibility`) and updates
+`security.market_close_visible`, `security.market_close_batch_visible` and
+`security.read_market_close_parts` so historical close checks decompose
+independent pin predicates and deduplicate `(observation_id, definition_revision_id)`
+pairs scoped strictly to the requested closes without scanning unrelated
+`knowledge_events` or `observations`. Adds owner-only
+`security.exact_market_closes_policy()` and
+`security.market_close_batch_authority(uuid,uuid[],timestamptz)` for post-read
+authority rechecks, and runtime `security.read_market_close_headers(uuid,uuid,integer)`
+for bounded close-header discovery that evaluates `security.close_session_is_listed`
+only after visibility is proven and falls back to exact scalar RLS on hidden top
+candidates, unlisted sessions or scalar drift (pinned by `pg_get_functiondef`
+SHA-256).
+
+See [exact observation reads](../docs/exact-observation-reads.md#bounded-close-visibility-and-header-only-discovery-d530)
+and [historical context](../docs/context.md#bounded-close-visibility-and-header-only-discovery).
+
+
+## Migration 0483 — scoped programmatic API tokens
+
+After the observation and close-read migrations, this adds private token custody
+and append-only audit tables, live token/role scope intersection, and durable
+risk-job token fencing. Revocation, expiry and principal disablement retain
+current-authority checks; no write or administration scope is exposed through
+programmatic tokens. Installation pins the replaced native helper contracts.
+See [programmatic API](../docs/programmatic-api.md) and
+[security](../docs/security.md#programmatic-api-tokens-d531).

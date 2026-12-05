@@ -75,8 +75,8 @@ owned booked schedules and the existing accounting-policy boundary remain in for
 
 ## Decision and contract record
 
-D530 (**implemented on local branch `exchange-hosted-importer-margin-ui`**;
-migration `0481_exchange_contract_mappings_read.sql`) makes exchange file
+D532 (**implemented on local branch `exchange-hosted-importer-margin-ui`**;
+migration `0484_exchange_contract_mappings_read.sql`) makes exchange file
 intake, clearing reconciliation and live futures margin analytics operational
 in both hosted (`hosted-pilot`) and local preview modes without exposing
 synthetic loopback proxies: adds hosted-safe `POST /api/exchange-intake/import/{settlements,
@@ -93,11 +93,31 @@ workbench (`POST /api/margin/catalog`, `POST /api/margin/evaluate`,
 `ReadMarketData + ReadTrades + RunScenario`, exact certified D375 `known_from`
 receipts, exact `Quote.Multiplier` notionals, zero silent parameter defaults and
 deterministic SHA-256 receipts (`MarginResultKind.InternalEstimate`). See
-[D530](decisions.md#d530--hosted-safe-retained-file-exchange-importer-live-internal-book-clearing-reconciliation-and-risk--margin-analytics-workbench),
+[D532](decisions.md#d532--hosted-safe-retained-file-exchange-importer-live-internal-book-clearing-reconciliation-and-risk--margin-analytics-workbench),
 [exchange connectors](exchange-connectors.md) and
 [margin adapters](margin-adapters.md).
 
-D529 (**merged on master in PR #477**; migration
+
+D531 (**implemented on branch `programmatic-api-v1`**, pending review and merge;
+not deployed; migration `0483_programmatic_api_tokens.sql`) adds admin-issued,
+SHA-256-hashed, expiring, revocable programmatic API bearer tokens for `human`
+and `service` principals (`security.api_tokens`, immutable
+`security.api_token_audit`, automatic disable revocation triggers, live
+scope-and-role intersection inside single-pass `security.has_permission(text)`),
+browser-only `/api/admin/tokens*` administration routes (plus hosted `kind:
+"service"` creation on `/api/admin/create` while keeping `kind: "human"` refused
+with `403`), and a stateless cookie-free `/api/v1/*` read/risk surface covering
+deterministic context resolution, closes, curve evaluation/shapes/history,
+trading directory/positions/blotter/trade reads, portfolio risk catalog/calculate,
+idempotent durable risk jobs and an OpenAPI 3.1.0 contract at `GET /api/v1/schema`.
+Write/booking/amendment endpoints, token-management UI, `security.access_audit`
+unioning and external OIDC/OAuth federation remain future work. See
+[D531](decisions.md#d531--scoped-programmatic-api-tokens-stateless-temporal-readrisk-surface-and-openapi-31-contract)
+and [programmatic API (v1)](programmatic-api.md).
+
+
+
+D529 (**implemented on branch `exchange-stp-intake`**; migration
 `0480_exchange_stp_intake.sql`) extends `Markets → Exchange intake` with
 immutable private PostgreSQL staging for trade-capture (STP) execution
 revisions (CME FIXML, ICE FIX 4.4 and Broker drop-copy JSON), explicit
@@ -108,8 +128,9 @@ directory filtering, and reviewed atomic native futures booking through
 `FuturesStore.Book` (`security.book_futures_with_brokers` +
 `CommissionDeterminations.Determine`) with `publication_xid` freshness
 enforcement and D238 replay across rotated snapshots. Reviewed STP booking for
-options/swaps, post-booking STP amendment workflows, margin calls, collateral
-operations and live venue qualification remain planned work. See
+options/swaps, post-booking STP amendment workflows, live internal
+book-position clearing reconciliation, margin calls, collateral operations and
+live venue qualification remain planned work. See
 [D529](decisions.md#d529--persisted-trade-capture-stp-intake-external-account-to-book-mappings-and-reviewed-atomic-native-futures-booking)
 and [exchange connectors](exchange-connectors.md).
 

@@ -240,6 +240,8 @@ def run_checks(url,query=None,manifest=None,log=None):
               AND NOT EXISTS(SELECT 1 FROM market_data.observations child WHERE child.catalog_id=o.catalog_id AND child.corrects_id=o.id)
               ORDER BY id LIMIT 1;""")
         requests=[{'curve':code,'timeZone':'UTC'} for code in (None,'ng_monthly','interest_rates')]
+        custom_body={'session':SESSION,'curve':None,'definition':templates['ng_average']['definition'],'timeZone':'UTC'}
+        custom_before=client.call('market/dates',custom_body)
         before=[client.call('market/dates',{'session':SESSION,**body}) for body in requests]
         query(f"""CREATE FUNCTION public.synthetic_unused_calendar_observation(id uuid) RETURNS boolean
           LANGUAGE plpgsql VOLATILE AS $$BEGIN
@@ -251,9 +253,7 @@ def run_checks(url,query=None,manifest=None,log=None):
             with visibility_probe(query,'public.synthetic_unused_calendar_observation(v.observation)'):
                 for body,expected in zip(requests,before):
                     assert client.call('market/dates',{'session':SESSION,**body})==expected, 'Built-in availability must use only all offered frame pins.'
-                # History still has a broader native visibility scope even when
-                # its returned observations are window-scoped. A refusal fails.
-                client.call('market/dates',{'session':SESSION,'curve':None,'definition':templates['ng_average']['definition'],'timeZone':'UTC'},expected=403)
+                assert client.call('market/dates',custom_body)==custom_before, 'Custom availability must read only its declared observation windows.'
         finally:
             query('DROP FUNCTION public.synthetic_unused_calendar_observation(uuid);')
         # A required pin for any offered frame cannot be silently substituted,

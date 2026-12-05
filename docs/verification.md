@@ -11302,11 +11302,11 @@ Hosted activation, live exchange qualification and production financial sign-off
 were not performed. Existing implementation limits in the connector and margin
 contracts remain in force.
 
-## Hosted-safe retained-file exchange importer, live InternalBooks reconciliation and Risk → Margin analytics workbench (D530)
+## Hosted-safe retained-file exchange importer, live InternalBooks reconciliation and Risk → Margin analytics workbench (D532)
 
 On 4 December 2026, verified branch `exchange-hosted-importer-margin-ui` (rebased
 onto `origin/master` after PR #477 / D529, migration
-`0481_exchange_contract_mappings_read.sql`)
+`0484_exchange_contract_mappings_read.sql`)
 after resolving all independent adversarial review findings (6 High, 3 Medium,
 5 Low: exact D375 `known_from` receipts and zero forward cutoff clamping, 4 MiB
 Kestrel/Nginx request body caps for 1 MiB UTF-8 retained imports,
@@ -11341,7 +11341,7 @@ Python 3.12.16, stock PostgreSQL 19.0 (`19.0-2.pgdg24.04+1`) and Google Chrome
   all 481 contiguous migrations, all 17 PostgreSQL/API checks (including >42 KiB
   retained upload above the 32 KiB default body limit, SHA-256 provenance, D238
   dedup/replay, live `InternalBooks` reconciliation with multi-mapping
-  disambiguation via `0481`, RBAC split between `trader` and `risk`, all 3
+  disambiguation via `0484`, RBAC split between `trader` and `risk`, all 3
   `Risk → Margin` methodologies verified by independent exact decimal math,
   high-precision `parameterSetVersion` bounds, omitted-parameter refusals and
   D375 cutoff isolation) and all 19 owned Chrome browser E2E checks passed;
@@ -11356,3 +11356,95 @@ Remaining gaps: live nginx gateway execution (`nginx` binary is not installed in
 this container; `tools/check_public_routes.py` runs in Linux CI), full 20-group
 CI matrix, hosted pilot activation, official clearing-house margin conformance
 and live exchange sandbox qualification were not executed here.
+### Scoped observation-window reads and bounded close visibility / header-only discovery (D530, 4 December 2026)
+
+Implemented and verified locally on branch
+`fix/hosted-scale-observation-and-close-reads` (rebased over `master` `3317e7f`,
+482 migrations through `0481_observation_window_reads.sql` and
+`0482_bounded_close_visibility.sql`) on Ubuntu 24.04 with stock PostgreSQL 19.0
+(`work_mem=4MB`) and `.NET` SDK 10.0.402 using disposable databases and
+synthetic data. No deployment was performed; full 20-group Linux CI remains
+pending PR submission and merge.
+
+- `.NET` builds (`OpenEtrm.Api`, `OpenEtrm.Worker`, `OpenEtrm.Api.Checks`):
+  passed with `0` warnings and `0` errors.
+- Managed unit checks (`OpenEtrm.Api.Checks --preview-data`): `46/46` preview
+  data checks passed, including header-only close frame alias parity, fail-closed
+  `RequiresPartsHydration` guards (`PreviewData.Snapshot`, `SelectRevision`,
+  `SelectSwapMarketRevision`) and `PreviewSession.HydrateFrame`.
+- Python lint, format and type checks (`uv run --locked ruff check`,
+  `ruff format --check`, `ty check --output-format concise`): passed in full on
+  `tools/check_observation_window_reads.py` and
+  `tools/check_close_visibility_scale.py`, and on all modified lines/blocks in
+  `tools/check_all.py`, `tests/test_check_all.py`, `tools/check_custom_curves.py`
+  and `tools/check_gas_cashout_upgrade.py`.
+- Repository Python unit tests (`test_check_all.py`, `test_migration_identity.py`,
+  `test_migration_spliced_conditions.py`): `68` tests passed;
+  `tools/check_standalone.py`: passed.
+- Scoped observation-window reads (`tools/check_observation_window_reads.py`):
+  `77/77` checks passed on the rebased 482-migration chain, including `0481`
+  upgrade guards, strict `22023`/`42501` refusals, prepublished later-grant
+  expiry refusal, and sparse-gap bounded tuple work (`2` rows, `8` tuples in
+  `0.141s` under `force_generic_plan` and `0.152s` under `force_custom_plan`
+  across `34,768` synthetic observations with `autovacuum=off`).
+- Bounded close visibility and header-only reads
+  (`tools/check_close_visibility_scale.py`): `65/65` checks passed on the
+  rebased 482-migration chain, including `0482` upgrade/RLS-policy tamper
+  guards, privilege isolation of owner-only helpers, native-RLS parity in
+  current and historical modes (`limit=0,1,10,128`), 9 replica-fault checks
+  across scalar/small-batch/large-batch/headers, scalar drift and
+  `NULL`/empty/duplicate rejection, hidden/future session
+  `close_session_is_listed` non-invocation across fast/empty/fallback paths,
+  prepublished later-grant expiry refusal, and synthetic scale checks
+  (`121+` closes / `121,000` pins at `work_mem=4MB` with `150,000` additional
+  unrelated historical observations/events/receipts and `0` sequential scans on
+  `observations`, `knowledge_events` and `market_knowledge_receipts`).
+- Custom-curves and predecessor-upgrade CI regressions verified on the rebased
+  482-migration tree: `tools/run_preview.py --custom-curves-check --no-build`
+  passed (`Rolling average preview: 12 contracts, 20 historical dates, median
+  546.1 ms, history queries [1, 1, 1]` matching
+  `security.read_observation_windows`), and `tools/check_gas_cashout_upgrade.py`
+  passed booking its predecessor `0444` trade via `--gas-manifest-native-book`
+  without requiring post-`0444` HTTP close-header discovery.
+- Earlier local verification on the pre-rebase 480-migration tree (`fab565e`)
+  also passed `tools/check_futures_margin_sources.py`,
+  `tools/check_observation_batch_reads.py`, `tools/check_close_sweeps.py`,
+  `tools/check_reference_schema.py --market --security` (`173` checks),
+  `tools/check_lifecycle_swaps.py`, `tools/check_point_trader_marks.py`,
+  `tools/run_preview.py --context-read-check`, `--market-dates-reads-check`,
+  `--pilot-close-check` (`22`), `--close-risk-check` (`28`), and
+  `--regional-closes-check` (`49`), plus independent adversarial review across
+  `0481`, `0482` and all C# lazy hydration call sites.
+
+
+## Scoped calendar CI correction (4 December 2026)
+
+The market-date qualification still expected a custom recipe to enumerate an
+unrelated observation after migrations 0481–0482 made that read window-scoped.
+The corrected assertion compares the full custom-calendar response before and
+after an unrelated observation is denied. Required frame pins, current
+authority and unexpected-policy refusals retain their existing assertions.
+This aligns the check with the existing exact-observation-read contract; it
+does not change application behavior or expand its access.
+
+The focused `tools/run_preview.py --market-dates-check --browser-check` run
+passed on the PR branch with stock PostgreSQL 19.0, .NET SDK 10.0.402 and
+Node 24.22.0, including 74 browser checks, the managed demand check and the
+native visibility/context checks. The synthetic database and owned processes
+were removed. Full Linux CI remains a merge gate; nothing was deployed.
+
+
+## Signed read/API integration qualification (4 December 2026)
+
+The branch combines PRs #482–#484 with unique migrations 0481–0483; token
+custody is D531 after the D530 observation/close readers. On stock PostgreSQL
+19.0 and .NET SDK 10.0.402, `tools/check_programmatic_api.py` passed all 28
+native, preview and hosted HTTPS groups. This includes exact upgrade guards,
+role and token isolation, immutable audit records, D238 retries, concurrent
+pinned-context reads, D375 close replacements, restarts, revocation/expiry and
+cookie middleware isolation. Its build had zero warnings or errors, and its
+owned synthetic database and application processes were removed.
+
+All 66 check-routing and three migration-identity unit checks passed. The
+focused calendar result is recorded above. Full Linux CI remains a merge gate;
+these local checks do not establish production deployment or migration.

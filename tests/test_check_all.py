@@ -827,7 +827,7 @@ class CheckAllTests(unittest.TestCase):
         self.assertEqual(executed, expected)
         schedule_commands = [c for c in commands if '--project' in c and 'Api.Checks' in c[c.index('--project') + 1]]
         self.assertEqual([c[-2:] for c in schedule_commands],
-                         [['--', flag] for flag in ('--context-resolution', '--read-references', '--schedules', '--schedule-pivots', '--power-hedge', '--async-reads', '--assistant-prompts', '--published-clock', '--calendar-authoring', '--gas-ticket', '--gas-payment-split', '--crude-indexed-commands', '--lng-certified-commands', '--curve-mark-editor', '--historical-risk', '--monte-carlo-risk', '--risk-report-encoding', '--position-adjustment', '--execution-broker-compatibility', '--exchange-connectors', '--margin-proxies', '--vol-surface-close-sweeps', '--vol-surface-sticky-moneyness', '--vol-surface-model-slice-vegas', '--close-risk', '--automation',
+                         [['--', flag] for flag in ('--context-resolution', '--read-references', '--schedules', '--schedule-pivots', '--power-hedge', '--async-reads', '--assistant-prompts', '--published-clock', '--calendar-authoring', '--gas-ticket', '--gas-payment-split', '--crude-indexed-commands', '--lng-certified-commands', '--curve-mark-editor', '--historical-risk', '--monte-carlo-risk', '--risk-report-encoding', '--position-adjustment', '--execution-broker-compatibility', '--exchange-connectors', '--margin-proxies', '--vol-surface-close-sweeps', '--vol-surface-sticky-moneyness', '--vol-surface-model-slice-vegas', '--programmatic-api', '--close-risk', '--automation',
                            '--live-calculation', '--reference-intake', '--issue-tracker', '--preview-data', '--side-observation-compatibility',
                        '--gas-park-custody','--gas-park-custody-ticket','--gas-park-custody-evidence',
                        '--gas-park-custody-actions','--gas-park-custody-effects','--gas-park-custody-handler',
@@ -1104,6 +1104,119 @@ class CheckAllTests(unittest.TestCase):
             native = [command for command in commands if 'tools/check_permission_dispatch.py' in command]
             self.assertEqual(native, [[sys.executable, 'tools/check_permission_dispatch.py', '--pg-bin', '/pg']]
                 if group in ('all', 'database') else [], group)
+
+    def test_observation_window_reads_check_runs_in_gate(self) -> None:
+        for group in ("all", *ALL_GROUPS):
+            commands = []
+            run_checks(
+                Path("/pg"),
+                Path("/sdk"),
+                Path("/browser"),
+                group=group,
+                run=lambda command, **options: commands.append(command),
+            )
+            native = [
+                command
+                for command in commands
+                if "tools/check_observation_window_reads.py" in command
+            ]
+            self.assertEqual(
+                native,
+                [
+                    [
+                        sys.executable,
+                        "tools/check_observation_window_reads.py",
+                        "--pg-bin",
+                        "/pg",
+                    ]
+                ]
+                if group in ("all", "database")
+                else [],
+                group,
+            )
+
+    def test_close_visibility_scale_check_runs_in_gate(self) -> None:
+        for group in ("all", *ALL_GROUPS):
+            commands = []
+            run_checks(
+                Path("/pg"),
+                Path("/sdk"),
+                Path("/browser"),
+                group=group,
+                run=lambda command, **options: commands.append(command),
+            )
+            native = [
+                command
+                for command in commands
+                if "tools/check_close_visibility_scale.py" in command
+            ]
+            self.assertEqual(
+                native,
+                [
+                    [
+                        sys.executable,
+                        "tools/check_close_visibility_scale.py",
+                        "--pg-bin",
+                        "/pg",
+                    ]
+                ]
+                if group in ("all", "database")
+                else [],
+                group,
+            )
+
+    def test_programmatic_api_v1_check_runs_in_gate(self) -> None:
+        for group in ("all", *ALL_GROUPS):
+            commands: list[list[str]] = []
+            run_checks(
+                Path("/pg"),
+                Path("/sdk"),
+                Path("/browser"),
+                group=group,
+                run=lambda command, **options: commands.append(command),
+            )
+            managed = [
+                command for command in commands if "--programmatic-api" in command
+            ]
+            self.assertEqual(
+                managed,
+                [
+                    [
+                        "/sdk",
+                        "run",
+                        "--no-restore",
+                        "--project",
+                        "tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj",
+                        "--",
+                        "--programmatic-api",
+                    ]
+                ]
+                if group in ("all", "managed")
+                else [],
+                group,
+            )
+            native = [
+                command
+                for command in commands
+                if "tools/check_programmatic_api.py" in command
+            ]
+            self.assertEqual(
+                native,
+                [
+                    [
+                        sys.executable,
+                        "tools/check_programmatic_api.py",
+                        "--pg-bin",
+                        "/pg",
+                        "--dotnet",
+                        "/sdk",
+                        "--no-build",
+                    ]
+                ]
+                if group in ("all", "database")
+                else [],
+                group,
+            )
 
 
 if __name__ == '__main__':

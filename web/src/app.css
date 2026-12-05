@@ -3554,7 +3554,7 @@ header>div:first-child{flex:1 1 160px}
 .audit-details-facts dd{margin:2px 0 0;font-family:var(--mono,ui-monospace,SFMono-Regular,Menlo,monospace);font-size:11.5px;overflow-wrap:anywhere}
 .user-time-now{display:inline-block;margin-top:4px;font-size:12px;padding:0;justify-self:start}
 
-/* Hosted-safe operator retained-file importer & clearing comparison charts (D530). */
+/* Hosted-safe operator retained-file importer & clearing comparison charts (D532). */
 .exchange-importer-card{border:1px solid var(--accent-border);border-radius:var(--radius-lg);background:var(--surface);box-shadow:var(--shadow);overflow:hidden}
 .exchange-importer-summary{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px;background:var(--surface-2);cursor:pointer;list-style:none}
 .exchange-importer-summary::-webkit-details-marker{display:none}
@@ -3577,7 +3577,7 @@ header>div:first-child{flex:1 1 160px}
 .exchange-chart-card,.margin-chart-card{padding:12px 14px;border:1px solid var(--border);border-radius:var(--radius);background:var(--surface);box-shadow:var(--shadow);min-width:0}
 .exchange-chart-card .standard-chart-plot,.margin-chart-card .standard-chart-plot{height:300px;min-width:0}
 
-/* Dedicated Risk -> Margin analytics workbench (D530). */
+/* Dedicated Risk -> Margin analytics workbench (D532). */
 .margin-workbench{display:grid;gap:16px;min-width:0}
 .margin-provenance-banner{display:grid;gap:8px;padding:14px 16px;border:1px solid var(--accent-border);border-radius:var(--radius-lg);background:var(--surface);box-shadow:var(--shadow)}
 .margin-provenance-lead{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;font-size:13px;color:var(--text-2)}

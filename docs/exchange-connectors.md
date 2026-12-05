@@ -19,9 +19,9 @@ Status:
   settlements, clearing statements, CME FIXML, ICE FIX 4.4 and Broker JSON with
   4 MiB Kestrel/Nginx request body limits and drag-and-drop UI) and live
   internal-book clearing reconciliation (`Mode = "InternalBooks"`,
-  `db/migrations/0481_exchange_contract_mappings_read.sql`, dual ECharts
+  `db/migrations/0484_exchange_contract_mappings_read.sql`, dual ECharts
   comparison charts) are **implemented on local branch
-  `exchange-hosted-importer-margin-ui`** (D530).
+  `exchange-hosted-importer-margin-ui`** (D532).
 - Reviewed STP booking for futures options and cleared swaps, persistent FIX
   sessions, scheduled connector polling jobs, live exchange sandbox
   qualification and hosted deployment remain **planned** work.
@@ -251,10 +251,10 @@ mappings and reviewed atomic booking into the native futures ledger:
   D238 replay runs before frame pinning so retries with identical
   whitespace-normalized memos succeed across rotated `snapshotId` values.
 
-## Hosted-safe retained-file import and live internal-book clearing reconciliation (D530, local branch `exchange-hosted-importer-margin-ui`)
+## Hosted-safe retained-file import and live internal-book clearing reconciliation (D532, local branch `exchange-hosted-importer-margin-ui`)
 
 Unlike `/api/exchange-intake/synthetic/*` and `SyntheticMarginProxy` (which
-remain disabled in `hosted-pilot` mode), D530 adds hosted-safe intake and live
+remain disabled in `hosted-pilot` mode), D532 adds hosted-safe intake and live
 reconciliation paths available in **both hosted and local preview** modes:
 
 - **Operator retained-file / payload import (`OperatorRetainedFile`):**
@@ -277,7 +277,7 @@ reconciliation paths available in **both hosted and local preview** modes:
   positions via `FuturesStore.ReadValuedPositions` (resolving exact
   `SettlementSource.ObservationSeries.Id`), maps contracts via unbounded
   D375-visible latest contract mappings
-  ([`0481_exchange_contract_mappings_read.sql`](../db/migrations/0481_exchange_contract_mappings_read.sql):
+  ([`0484_exchange_contract_mappings_read.sql`](../db/migrations/0484_exchange_contract_mappings_read.sql):
   `market_data.read_latest_exchange_contract_mappings`) or verbatim native
   coordinates, refuses conflicting currencies, mark prices or overlapping
   requirements, never defaults Variation Margin currency, tracks direct-scan
@@ -285,7 +285,7 @@ reconciliation paths available in **both hosted and local preview** modes:
   charts (`Stated vs Assessed Margin` and `Statement vs Book Lots`) above the
   reconciliation grids.
 
-### API routes (D527, D529, D530)
+### API routes (D527, D529, D532)
 
 | Method & route | Required authority | Purpose |
 | --- | --- | --- |
@@ -318,7 +318,7 @@ reconciliation paths available in **both hosted and local preview** modes:
 - **New clearing house:** implement `IClearingStatementConnector` and reconcile
   explicitly with `ClearingStatementReconciler.Reconcile`.
 
-## Remaining work (not implemented by D519 / D527 / D529 / D530)
+## Remaining work (not implemented by D519 / D527 / D529 / D532)
 
 - Reviewed STP booking workflows for `FuturesOption` and `ClearedSwap`
   executions and explicit post-booking amendment workflows for later STP

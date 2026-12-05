@@ -146,7 +146,7 @@ export async function run({command,evaluate,wait,click,set,persona,check,shot,id
  await check('Viewer inspects persisted exchange intake read-only without file importer, synthetic import, promotion, STP tabs or Margin nav',
   "document.querySelector('[data-exchange=\"file-importer\"]').hidden&&document.querySelector('[data-exchange=\"synthetic-bar\"]').hidden&&!document.querySelector('[data-exchange=\"promote-form\"]')&&document.querySelector('[data-exchange-tab=\"executions\"]').hidden&&document.querySelector('[data-exchange-tab=\"account-mappings\"]').hidden&&document.querySelector('#nav-margin').hidden&&document.querySelector('#error').hidden");
 
- // D530: Editor stages a retained settlement file via the hosted-safe exchange file importer UI
+ // D532: Editor stages a retained settlement file via the hosted-safe exchange file importer UI
  await persona('editor');
  await click('#nav-exchange-intake');
  await wait("document.querySelector('[data-exchange=\"file-importer\"]')?.hidden===false&&"+idle,20000);
@@ -166,7 +166,7 @@ export async function run({command,evaluate,wait,click,set,persona,check,shot,id
  await check('Exchange file importer stages document under Operator-uploaded file provenance',
   "document.querySelector('[data-exchange-table=\"settlements\"]').textContent.includes('SYN_NG_OP_FILE')&&document.querySelector('[data-exchange-table=\"settlements\"]').textContent.includes('Operator-uploaded file')&&document.querySelector('#error').hidden");
 
- // D530: Risk persona reconciles a clearing statement against live internal futures books with ECharts charts
+ // D532: Risk persona reconciles a clearing statement against live internal futures books with ECharts charts
  await persona('risk');
  await click('#nav-exchange-intake');
  await wait("document.querySelector('[data-exchange-tab=\"statements\"]')&&"+idle,20000);
@@ -178,7 +178,7 @@ export async function run({command,evaluate,wait,click,set,persona,check,shot,id
  await check('Risk reconciles clearing statement against live internal futures books with ECharts comparison charts',
   "document.querySelector('[data-exchange=\"reconcile-position-basis\"]').dataset.basis==='InternalFuturesBooks'&&!!document.querySelector('[data-exchange=\"reconcile-margin-chart\"] canvas')&&!!document.querySelector('[data-exchange=\"reconcile-position-chart\"] canvas')&&document.querySelector('#error').hidden");
 
- // D530: Risk opens dedicated Risk -> Margin workbench and evaluates all 3 methodologies on live booked futures
+ // D532: Risk opens dedicated Risk -> Margin workbench and evaluates all 3 methodologies on live booked futures
  await check('Risk persona sees Margin entry under Risk navigation group',
   "!document.querySelector('#nav-margin').hidden&&document.querySelector('#error').hidden");
  await click('#nav-margin');

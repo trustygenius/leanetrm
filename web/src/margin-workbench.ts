@@ -83,7 +83,7 @@ const fallbackMethodLabels:Record<string,string>={
 };
 
 /**
- * Interactive Futures Margin Analytics workbench (Risk -> Margin, D530).
+ * Interactive Futures Margin Analytics workbench (Risk -> Margin, D532).
  * Presentation-only: all valuations, scenario PV shocks, SPAN risk arrays, BCBS-IOSCO schedules
  * and deterministic SHA-256 audit receipts are produced by the managed backend.
  */

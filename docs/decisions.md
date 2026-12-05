@@ -11898,7 +11898,7 @@ STP executions or account mappings to `ReadMarketData`-only viewers; or
 attaching a booking receipt to a pre-existing trade committed in an earlier
 transaction.
 
-## D530 — Hosted-safe retained-file exchange importer, live internal-book clearing reconciliation and Risk → Margin analytics workbench
+## D532 — Hosted-safe retained-file exchange importer, live internal-book clearing reconciliation and Risk → Margin analytics workbench
 
 Context. In hosted deployments (`hosted-pilot`), all synthetic loopback intake
 routes (`/api/exchange-intake/synthetic/*` and `SyntheticMarginProxy`
@@ -11938,7 +11938,7 @@ Decision.
   futures via `FuturesStore.ReadValuedPositions` (resolving exact
   `SettlementSource.ObservationSeries.Id`), maps contracts through unbounded
   D375-visible latest contract mappings
-  (`db/migrations/0481_exchange_contract_mappings_read.sql`:
+  (`db/migrations/0484_exchange_contract_mappings_read.sql`:
   `market_data.read_latest_exchange_contract_mappings`) or verbatim native
   coordinates, refuses conflicting currencies, mark prices or overlapping
   requirement lines, never defaults missing Variation Margin currency to `"USD"`,
@@ -11990,3 +11990,139 @@ D375 knowledge cutoffs forward or falling back to `UtcNow`; defaulting
 `InitialToMaintenanceRatio` or Variation Margin currency; omitting
 `Quote.Multiplier` from notional calculations; accepting incomplete/paginated
 retained files as complete; or computing margin formulas in TypeScript.
+
+## D530 — Scoped observation-window reads and bounded close visibility and header-only discovery
+
+Status: implemented and verified locally on branch
+`fix/hosted-scale-observation-and-close-reads` on 2026-12-04, pending PR review,
+merge, Linux CI and deployment.
+
+Multi-month catalogs with hundreds of thousands of observations and recorded
+close pins hit two database bottlenecks under existing worker and HTTP timeouts:
+bounded window reads (`FuturesMarginSources`, `CustomCurves`,
+`ContractObservationSamples`, `MarketDates`) triggered full-catalog
+`security.visible_observations()` scans through table RLS, and historical close
+discovery materialized every visible close's complete pin/member JSON matrix
+while re-evaluating unindexed four-way pin joins twice per call.
+
+Migration `0481_observation_window_reads.sql` adds
+`security.read_observation_windows(uuid,uuid,jsonb,uuid[])` and
+`PreviewDatabase.ReadObservationWindows`. It strictly validates and merges
+requested `(series_id, source_code, role, observed_from, observed_to)` windows,
+fetches candidate observation IDs via parameterized `LATERAL` probes on
+`market_data.observations_history`, and delegates complete row visibility,
+`SELECT`/RLS policy attestation and current authority to
+`security.read_observation_pins` under an initial `authority_until` deadline.
+
+Migration `0482_bounded_close_visibility.sql` adds four covering visibility
+indexes (`market_close_pins_visibility`, `observations_visibility`,
+`knowledge_events_visibility`, `market_knowledge_receipts_visibility`),
+decomposes historical pin checks over deduplicated `(observation_id, definition_revision_id)`
+pairs strictly scoped to the requested closes (never scanning unrelated catalog
+`knowledge_events` or `observations`), replaces the redundant post-read full pin
+scan in `security.read_market_close_parts` with owner-only
+`security.market_close_batch_authority(uuid,uuid[],timestamptz)` pinned to the
+initial `until_at` deadline, and adds
+`security.read_market_close_headers(uuid,uuid,integer)` guarded by
+`has_table_privilege`, owner-only `security.exact_market_closes_policy()`, and
+exact `pg_get_functiondef` SHA-256 pinning of `security.market_close_visible`.
+`security.close_session_is_listed` is invoked only on sessions proven to have at
+least one visible candidate close, preserving RLS security-barrier ordering.
+
+`OpenEtrm.Api` uses header-only close discovery (`loadParts: false`) for
+`GET /workspace/navigation`, `GET /workspace/catalog?frameDetail=summary`,
+`POST /market/context`, `POST /market/current` and `POST /profile`, marking
+unhydrated close frames explicitly with `RequiresPartsHydration = true` and
+failing closed in `PreviewData.Snapshot`, `InputFrame.SelectRevision`,
+`InputFrame.SelectSwapMarketRevision` and `MarketInputSelection.RootSource`.
+Stored closes derive historical session alias IDs from their immutable close
+identity `(origin, contextId, at)` and freshness tokens from canonical close
+identity, so lazy single-close hydration on demand preserves exact aliases and
+freshness hashes without mutating session state before transaction commit.
+
+Rejected: relaxing worker or HTTP command timeouts to mask broad scans;
+introducing a second observation visibility algorithm outside
+`read_observation_pins`; caching authorization decisions in `RecordedInputCache`;
+scanning catalog-wide `knowledge_events` for large close batches; and invoking
+`close_session_is_listed` on hidden or inaccessible sessions ahead of visibility.
+
+Remaining limitations: full 20-group Linux CI verification and any hosted
+schema-window deployment remain separate steps after PR merge. Synthetic
+benchmarks on disposable PostgreSQL 19.0 establish bounded query plans and
+sub-2-second synthetic execution rather than a general production latency SLA.
+
+## D531 — Scoped programmatic API tokens, stateless temporal read/risk surface and OpenAPI 3.1 contract
+
+- **Status:** Implemented on local branch `programmatic-api-v1` (pending review
+  and merge; not deployed). Migration `0483_programmatic_api_tokens.sql`.
+- **Token custody, authority clamping and risk-job fencing.**
+  Adds `security.api_tokens` and append-only `security.api_token_audit` owned by
+  `openetrm_security_owner` with forced RLS and zero direct table privileges for
+  `openetrm_runtime`, `openetrm_authenticator` or `PUBLIC`, plus a
+  `guard_control_change` trigger on `security.api_tokens`, control-character
+  prohibition on token names/reasons, and an immutability trigger on
+  `security.api_token_audit`. Tokens carry explicit `identity_issuer` and
+  `identity_subject` foreign keys to `security.identity_bindings(issuer,
+  subject)` and store only a prefix (`oet_<8 hex>`) and SHA-256 hex digest of
+  the ASCII bearer token. `security.api_token_info` (`VOLATILE`) and
+  `security.issue_api_token_context` run on `openetrm_authenticator` under
+  `security.epoch FOR SHARE`, clamp context expiry to the token's expiry and
+  bind `security.request_contexts.api_token_id` mutually exclusively with
+  `hosted_session_digest`. Exact post-`0480` SHA-256 + metadata + ACL upgrade
+  guards protect all 8 replaced `security.*` and `risk.*` functions. Single-pass
+  `security.has_permission(text)` (preserving single `checked_at :=
+  clock_timestamp();`) and `security.authority_until(text)` enforce the live
+  intersection of `security.principal_has_permission(...)`, explicit token
+  scopes, the exact 3-scope consumed v1 read/risk allowlist (`ReadMarketData`,
+  `ReadTrades`, `RunScenario`), non-revoked status and expiry (with
+  `authority_until` returning `'-infinity'` for out-of-scope permissions and
+  clamping to `token.expires_at`). `risk.jobs.api_token_id` (mutually exclusive
+  with `delegation_id`) fences queued/running token-submitted jobs in
+  `risk.authorized`, `risk.bind` and `risk.replay_submission`, and `risk.owner`
+  / `risk.list` enforce `security.has_permission('ReadGasOwnedHoldings')` and
+  `security.has_permission('ReadGasOperations')` so gas-holdings and
+  gas-operations risk jobs are never exposed or cancellable via API tokens.
+  Triggers on `security.principals` and `security.workspace_memberships`
+  automatically revoke active tokens with an immutable `disabled` audit entry
+  when disabled.
+- **Administration routes and hosted service principals.**
+  Browser-only `/api/admin/tokens` (`GET` up to 512 tokens / 100 audit rows;
+  `POST`) and `/api/admin/tokens/{id}/revoke` (`POST`) require
+  `ManageIdentities` and `ManageAccess`, exclusive `Admission.Administration`,
+  D238 `operationId` idempotency (`replayed: true, token: null` on replay; `409
+  api_token_conflict` on changed payload) and reject bearer tokens
+  (`c.api_token_id IS NULL`). Hosted `POST /api/admin/create` continues to
+  refuse `kind: "human"` (`403`) while admitting non-admin `kind: "service"`
+  bound to `hosted.IdentityIssuer`; both hosted `/api/admin/create` and
+  `/api/admin/update` refuse assigning `access_administrator` to `service`
+  principals (`422 admin_input`).
+- **Stateless cookie-free `/api/v1/*` surface and OpenAPI 3.1 schema.**
+  Dedicated `/api/v1` bearer middleware runs before hosted cookie
+  authentication, skips `UseAuthentication()` on `/api/v1/*` (zero cookie DB
+  lookups or `Set-Cookie` side effects), rejects missing/invalid bearer headers
+  (`401 api_token_required` / `api_token_invalid` + `WWW-Authenticate: Bearer
+  realm="OpenETRM"`), skips browser CSRF/mandatory `Origin` while rejecting
+  mismatched `Origin`/host/scheme with JSON `403 origin_denied`, sets
+  `Cache-Control: no-store`, and applies a hosted IPv6-`/64`-normalized
+  fail-closed sliding-window failed-bearer rate limiter (`429 rate_limited`,
+  4096-key overflow bucket and global ceiling). All 20 `/api/v1/*` routes
+  (`whoami`, `schema`, `contexts/resolve`, `closes`, `closes/history`,
+  `market/navigation`, `curves/{evaluate,shapes,history}`,
+  `trading/{directory,positions,blotter,swaps/read,futures/read}`,
+  `risk/{catalog,calculate,jobs,jobs/{id},jobs/{id}/result/{digest}/{index},jobs/{id}/cancel}`)
+  resolve explicit temporal coordinates (`current`, `at`, `end_of_day`) per
+  request without `PreviewSession`, reject JSON `null` on required
+  objects/arrays (`422`), filter `/api/v1/closes` and `/api/v1/curves/history`
+  to D375 in-force closes, strictly require pinned historical `mode: "at"` on
+  durable risk jobs (`422 risk_job_context` for `current` and `end_of_day`), and
+  publish an OpenAPI 3.1.0 contract at `GET /api/v1/schema` with
+  `additionalProperties: false` and `x-required-permissions`.
+
+Rejected. Accepting browser session cookies on `/api/v1/*` or bearer tokens on
+browser/admin/write routes; shipping a separate thin SDK package ahead of a
+stable server API contract; storing plaintext tokens or echoing secrets on
+replay; permitting unconsumed, write, admin or booking scopes in v1; allowing
+hosted service accounts to hold `access_administrator`; permitting sliding
+`end_of_day` or `current` contexts on durable risk jobs; silently defaulting
+context modes, limits, null arrays or expiry timestamps; or relying on in-memory
+`PreviewSession` state for programmatic requests.

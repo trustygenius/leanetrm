@@ -1,21 +1,24 @@
 """Populated 0444-to-0445 cash-out upgrade in an owned disposable database (D497)."""
+
 import argparse
-from copy import deepcopy
 import json
 import os
-from pathlib import Path
-import shutil
 import subprocess
 import tempfile
-import time
-from urllib.request import urlopen
+from pathlib import Path
 from uuid import uuid4
 
 from assistant_context import migration_body
+from check_booked_side_programs import capture_context, runtime_query
 from check_reference_editing import main
-from check_booked_side_programs import runtime_query, capture_context
-from preview_fixture import fixture as baseline, trading_fixture, catalogue_fixture, CURRENCY
-
+from preview_fixture import (
+    CURRENCY,
+    catalogue_fixture,
+    trade_booking,
+    trading_fixture,
+)
+from preview_fixture import fixture as baseline
+from synthetic_side_calendars import side_calendar_policy
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -27,71 +30,113 @@ def fixture(root):
 
 
 def checks(query, manifest, dotnet):
-    from check_gas_pricing import request
-    from preview_client import PreviewClient
-    from run_preview import reserve_port
     catalog = manifest['catalogId']
     query(f"SELECT security.initialize_operating_policies('{manifest['tenantId']}','{manifest['workspaceId']}');")
     query(catalogue_fixture(manifest, 'https://preview.invalid'))
     # The native harness owns this cluster; derive its actual socket directory, never attach another server.
     socket = query("SELECT current_setting('unix_socket_directories');")
     port = query("SELECT current_setting('port');")
+    book_id = query(
+        f"SELECT id FROM trading.books WHERE catalog_id='{catalog}' ORDER BY name LIMIT 1;"
+    )
+    calendar = {
+        "revision": {
+            "catalogId": manifest["referenceCatalogId"],
+            "revisionId": manifest["referenceRevisionId"],
+        },
+        "code": "test_utc_every_day",
+    }
+    body = {
+        "snapshotId": "00000000-0000-0000-0000-000000000000",
+        "convention": "physical_gas_fixed_quantity_v4",
+        "knowledgeMode": "current",
+        **trade_booking(),
+        "operationId": str(uuid4()),
+        "bookId": book_id,
+        "definitionRevisionId": manifest["revisionId"],
+        "gasSetupId": None,
+        "discounting": False,
+        "profile": "indexed_gas_composition_v1",
+        "physicalSides": [
+            {
+                "code": "gas",
+                "pipeline": "test_pipeline_a",
+                "zone": "synthetic_gas_zone_a",
+                "deliveryPoint": "synthetic_quantity_point",
+                "product": "test_gas",
+                "direction": "receive",
+                "deliveryFrom": "2021-01-01",
+                "deliveryTo": "2021-01-05",
+                "quantityBasis": "per_operating_day",
+                "quantity": "10000",
+                "link": None,
+                "calendarPolicy": side_calendar_policy(
+                    calendar, delivery=True, observation=False, payment=False
+                ),
+            }
+        ],
+        "cashSides": [],
+        "imbalanceCashouts": [
+            {
+                "code": "balance",
+                "profile": "daily_index_cashout_v1",
+                "side": "gas",
+                "index": "synthetic_entry_daily",
+                "spreadOwedToUs": "0",
+                "spreadOwedByUs": "0",
+                "paymentDay": 15,
+                "statementPolicy": "final_statement_balance_v1",
+                "statementBasis": "daily_imbalance_v1",
+                "accountNetting": "net_accounts_v1",
+                "calendarPolicy": side_calendar_policy(
+                    calendar, delivery=True, observation=True, payment=True
+                ),
+            }
+        ],
+    }
     preview_root = Path(socket)
-    with tempfile.TemporaryDirectory(prefix='oetrm-cashout-upgrade-', dir='/tmp') as directory:
+    with tempfile.TemporaryDirectory(
+        prefix="oetrm-cashout-upgrade-", dir="/tmp"
+    ) as directory:
         owned = Path(directory)
-        run_id = str(uuid4())
-        (preview_root / '.openetrm-preview').write_text(run_id)
-        (preview_root / 'manifest.json').write_text(json.dumps(manifest))
-        shutil.copyfile(ROOT / 'deploy/process-limits.example.json', preview_root / 'process-limits.json')
-        shutil.copytree(ROOT / 'web/dist', owned / 'web')
-        shutil.copytree(ROOT / 'src/OpenEtrm.Api/bin/Debug/net10.0', owned / 'api')
-        api_port, reservation = reserve_port(0)
-        url = f'http://127.0.0.1:{api_port}'
-        env = {k: v for k, v in os.environ.items() if not k.startswith(('PG', 'OPENETRM_PREVIEW_', 'ASPNETCORE_'))}
-        env.update(OPENETRM_PREVIEW_ROOT=str(preview_root), OPENETRM_PREVIEW_PORT=str(api_port), OPENETRM_PREVIEW_WEB=str(owned / 'web'),
-            OPENETRM_PREVIEW_RUNTIME=f'Host={socket};Port={port};Database=postgres;Username=preview_runtime;SSL Mode=Disable;Timeout=5;Command Timeout=30;Maximum Pool Size=8',
-            OPENETRM_PREVIEW_AUTHENTICATOR=f'Host={socket};Port={port};Database=postgres;Username=preview_authenticator;SSL Mode=Disable;Timeout=5;Command Timeout=5;Maximum Pool Size=8')
-        reservation.close()
-        with (owned / 'api.log').open('w') as log:
-            process = subprocess.Popen([str(dotnet), str(owned / 'api/OpenEtrm.Api.dll'), '--local-preview'], cwd=ROOT, env=env, stdout=log, stderr=subprocess.STDOUT)
-            try:
-                deadline = time.monotonic() + 30
-                while True:
-                    if process.poll() is not None or time.monotonic() >= deadline:
-                        raise AssertionError('Owned baseline API did not start: ' + (owned / 'api.log').read_text())
-                    if f'PREVIEW_READY {url}' not in (owned / 'api.log').read_text():
-                        time.sleep(.1)
-                        continue
-                    try:
-                        with urlopen(url + '/api/health', timeout=1) as response:
-                            assert json.load(response)['runId'] == run_id, 'Health response did not identify the owned API'
-                            assert process.poll() is None, 'Owned API exited before client admission'
-                            break
-                    except OSError:
-                        if process.poll() is not None or time.monotonic() >= deadline:
-                            raise AssertionError('Owned baseline API did not start: ' + (owned / 'api.log').read_text())
-                        time.sleep(.1)
-                client = PreviewClient(url)
-                client.bootstrap()
-                client.call('profile', dict(profile='trader'))
-                _, template = request(client)
-                body = deepcopy(template)
-                body['physicalSides'][0].update(deliveryFrom='2021-01-01', deliveryTo='2021-01-05')
-                body['physicalSides'][0].pop('quantityPolicy')
-                body['cashSides'] = []
-                body['imbalanceCashouts'] = [dict(code='balance', profile='daily_index_cashout_v1', side='gas', index='synthetic_entry_daily',
-                    spreadOwedToUs='0', spreadOwedByUs='0', paymentDay=15, statementPolicy='final_statement_balance_v1',
-                    statementBasis='daily_imbalance_v1', accountNetting='net_accounts_v1', calendarPolicy=template['cashSides'][0]['calendarPolicy'])]
-                # Book an unstarted term. No new binding-aware stored valuation runs against the predecessor schema.
-                booked = client.call('gas/composition/book', body)
-            finally:
-                process.terminate()
-                try:
-                    process.wait(timeout=15)
-                except subprocess.TimeoutExpired:
-                    process.kill()
-                    process.wait(timeout=15)
-    trade, binding = booked['tradeId'], booked['instrumentId']
+        (preview_root / ".openetrm-preview").write_text(str(uuid4()))
+        (preview_root / "manifest.json").write_text(json.dumps(manifest))
+        target = owned / "cashout-book.json"
+        target.write_text(json.dumps(body))
+        env = {
+            k: v
+            for k, v in os.environ.items()
+            if not k.startswith(("PG", "OPENETRM_PREVIEW_", "ASPNETCORE_"))
+        }
+        env.update(
+            OPENETRM_PREVIEW_RUNTIME=f"Host={socket};Port={port};Database=postgres;Username=preview_runtime;SSL Mode=Disable;Timeout=5;Command Timeout=30;Maximum Pool Size=8",
+            OPENETRM_PREVIEW_AUTHENTICATOR=f"Host={socket};Port={port};Database=postgres;Username=preview_authenticator;SSL Mode=Disable;Timeout=5;Command Timeout=5;Maximum Pool Size=8",
+        )
+        check_dll = (
+            ROOT / "tests/OpenEtrm.Api.Checks/bin/Debug/net10.0/OpenEtrm.Api.Checks.dll"
+        )
+        # Book an unstarted term against the predecessor 0444 schema directly via the
+        # managed booking fixture without requiring post-0444 HTTP close-header discovery.
+        booked_run = subprocess.run(
+            [
+                str(dotnet),
+                str(check_dll),
+                "--gas-manifest-native-book",
+                str(preview_root),
+                str(target),
+                "2020-12-18T16:00:00Z",
+            ],
+            cwd=ROOT,
+            env=env,
+            text=True,
+            capture_output=True,
+            timeout=75,
+            check=False,
+        )
+        if booked_run.returncode:
+            raise RuntimeError(booked_run.stderr or booked_run.stdout)
+        booked = json.loads(booked_run.stdout.strip().splitlines()[-1])
+    trade, binding = booked["tradeId"], booked["instrumentId"]
     # Advance the ordinary knowledge-receipt frontier after the committed booking, as an operating read does.
     # Capturing its explicit business date does not bind the subsequent write to a historical read-only view.
     capture_context(query, manifest, '2021-01-05')
