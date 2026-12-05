@@ -40,7 +40,8 @@ static class AssistantSelectionChecks
         foreach(var selection in new object[]{new{view="pnl_explain",operation="portfolio.risk.jobs.id_v1",inputJson=job},
             new{view="reports",operation="portfolio.pnl.saved.id_v1",inputJson=job},new{view="pnl_explain",operation="portfolio.pnl.saved_v1",inputJson=job},
             new{view="var_es",operation="portfolio.pnl.saved.id_v1",inputJson=job},new{view="pnl_explain",operation="portfolio.pnl.saved.id_v1"},
-            new{view="pnl_explain",operation="portfolio.pnl.saved.id_v1",inputJson=JsonSerializer.Serialize(new{body=(object?)null,parameters=new{id="synthetic"}})}})
+            new{view="pnl_explain",operation="portfolio.pnl.saved.id_v1",inputJson=JsonSerializer.Serialize(new{body=(object?)null,parameters=new{id="synthetic"}})},
+            new{view="pnl_explain",operation="portfolio.pnl.saved.id_v1",inputJson=JsonSerializer.Serialize(new{body=(object?)null,parameters=new{id="71000000-0000-4000-8000-000000000009"},part=new{path=new[]{"report"}}})}})
             if(Code(()=>PageReports.Require(Risk(selection)))!="page_report_invalid")
                 throw new Exception($"Risk admitted the P&L selection {JsonSerializer.Serialize(selection)}.");
         foreach(var selection in new object[]{new{},new{view="risk"},new{view="VaR / ES"},new{view=(string?)null},new{view=1},new{view="reports",extra=1},

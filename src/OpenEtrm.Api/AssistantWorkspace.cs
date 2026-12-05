@@ -57,15 +57,16 @@ internal sealed class AssistantWorkspace(PreviewDatabase database,string scope,s
 {
     sealed record Owner(PreviewSession Session,string Profile,ClaimsPrincipal User);
     readonly ConcurrentDictionary<Guid,Owner> owners=new();
-    // The last result of a turn that was too large to return whole, kept until the turn ends so its parts are cut from
-    // one result and it is not computed again for each. Every read still passes the turn's checks before it is used.
-    sealed record Held(string Request,JsonNode? Value,ImmutableArray<ReadAccess> Access);
-    readonly ConcurrentDictionary<Guid,Held> held=new();
-    public void Release(Guid turn){owners.TryRemove(turn,out _);held.TryRemove(turn,out _);}
+    // The last result a turn read for its parts, kept until the turn ends so parts of one request are cut from one result
+    // and it is not computed again for each. A read that names no part always reads afresh. Every read still passes the
+    // turn's checks before a kept result is used, and a part cut from one states when that result was read.
+    sealed record Kept(string Request,JsonNode? Value,ImmutableArray<ReadAccess> Access,DateTimeOffset ReadAt);
+    readonly ConcurrentDictionary<Guid,Kept> results=new();
+    public void Release(Guid turn){owners.TryRemove(turn,out _);results.TryRemove(turn,out _);}
 
     public void Register(Guid turn,PreviewSession session,ClaimsPrincipal user)
     {
-        foreach(var old in owners.Where(p=>p.Value.Session.Ends<=DateTimeOffset.UtcNow)){owners.TryRemove(old.Key,out _);held.TryRemove(old.Key,out _);}
+        foreach(var old in owners.Where(p=>p.Value.Session.Ends<=DateTimeOffset.UtcNow)){owners.TryRemove(old.Key,out _);results.TryRemove(old.Key,out _);}
         owners[turn]=new(session,session.Profile??throw new PreviewDeniedException(),user.Clone());
     }
 
@@ -96,14 +97,14 @@ internal sealed class AssistantWorkspace(PreviewDatabase database,string scope,s
         return new(JsonNode.Parse(json.GetProperty("body").GetRawText()),parameters,part?ResultPart.Parse(JsonNode.Parse(json.GetProperty("part").GetRawText())):null);
     }
 
-    public static JsonElement ParseInput(string text)
+    public static JsonElement ParseInput(string text,bool parts=false)
     {
         try
         {
             var options=new JsonDocumentOptions{MaxDepth=32,AllowDuplicateProperties=false};
             using var parsed=JsonDocument.Parse(text,options);
             UniqueMembers(parsed.RootElement);
-            _=Input(parsed.RootElement,true);return parsed.RootElement.Clone();
+            _=Input(parsed.RootElement,parts);return parsed.RootElement.Clone();
         }
         catch(JsonException){throw new ToolRefusal("tool_arguments_invalid");}
     }
@@ -324,17 +325,32 @@ internal sealed class AssistantWorkspace(PreviewDatabase database,string scope,s
         JsonObject Result(JsonNode? data)=>new(){["operation"]=id,["data"]=data,["knowledge"]=operation.CurrentOnly?"current_operations_or_definitions":"pinned",
             ["cutoff"]=turn.Pin.Resolved?turn.Pin.Cutoff.ToString("O",CultureInfo.InvariantCulture):null,["selectedObservationCutoff"]=selectedCutoff?.ToString("O",CultureInfo.InvariantCulture)};
         if(!parts)return(Result(await Invoke(owner,invocation,operation,request,ct)),[..invocation.Access]);
-        // The same request in the same turn is the same result: its parts are cut from the one kept, under its recorded access.
+        // A read that names no part reads afresh. Parts of one request in one turn are cut from the result kept for it,
+        // under its recorded access, and say when it was read.
         var asked=id+"\n"+(request.Body?.ToJsonString()??"null")+"\n"+request.Parameters.ToJsonString();
-        var kept=held.TryGetValue(turn.TurnId,out var last)&&last.Request==asked?last:null;
-        var whole=kept is null?await Invoke(owner,invocation,operation,request,ct,AsyncReadChannel.MaximumResultBytes):kept.Value;
-        ImmutableArray<ReadAccess> access=kept?.Access??[..invocation.Access];
-        var (shown,described)=request.Part is {} part?part.Of(whole):(whole,null);
-        var result=Result(shown?.DeepClone());if(described is not null)result["part"]=described;
-        if(AgentTools.Bounded(result,AgentTools.CountRows(result),turn.OutputLimits) is not null)return(result,access);
-        if(kept is null)held[turn.TurnId]=new(asked,whole,access);
-        result["data"]=null;result["outline"]=ResultPart.Outline(shown);
-        return(result,access);
+        var kept=request.Part is not null&&results.TryGetValue(turn.TurnId,out var last)&&last.Request==asked?last:null;
+        if(kept is null)
+        {
+            var read=await Invoke(owner,invocation,operation,request,ct,AsyncReadChannel.MaximumResultBytes);
+            kept=new(asked,read,[..invocation.Access],DateTimeOffset.UtcNow);
+            if(request.Part is not null)results[turn.TurnId]=kept;else results.TryRemove(turn.TurnId,out _);
+        }
+        ct.ThrowIfCancellationRequested();
+        var (shown,described)=request.Part is {} part?part.Of(kept.Value):(kept.Value,null);
+        var result=Result(null);
+        if(described is not null){result["part"]=described;result["resultReadAt"]=kept.ReadAt.ToString("O",CultureInfo.InvariantCulture);}
+        // Measured where it stands: only a value that can fit is copied into the result.
+        var limits=turn.OutputLimits;
+        if(shown is null||AgentTools.CountRows(shown)<=limits.Rows&&System.Text.Encoding.UTF8.GetByteCount(shown.ToJsonString())<=limits.Bytes)
+        {
+            result["data"]=shown is {Parent:not null}?shown.DeepClone():shown;
+            if(AgentTools.Bounded(result,AgentTools.CountRows(result),limits) is not null)return(result,kept.Access);
+            result["data"]=null;
+        }
+        ct.ThrowIfCancellationRequested();
+        result["outline"]=ResultPart.Outline(shown);
+        result["limits"]=new JsonObject{["rows"]=limits.Rows,["bytes"]=limits.Bytes};
+        return(result,kept.Access);
     }
 
     internal static void RequireFacilityContext(AssistantOperation operation,AssistantOperationInput request,ScheduleContext? certificate,bool command)
@@ -460,8 +476,8 @@ internal sealed class AssistantWorkspace(PreviewDatabase database,string scope,s
         return result;
     }
 
-    // The response is held up to a ceiling: a tool result's largest size, or for a read answered in parts the largest result
-    // a person's own read may return.
+    // The response is held up to a ceiling: a tool result's largest size, or for a read answered in parts the result
+    // ceiling of the page's asynchronous read channel.
     async Task<JsonNode?> Invoke(Owner owner,AssistantInvocation invocation,AssistantOperation operation,AssistantOperationInput input,CancellationToken ct,int ceiling=65536)
     {
         var endpoint=Endpoint(operation);

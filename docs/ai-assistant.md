@@ -725,7 +725,8 @@ The tool set is fixed; each tool is switched on per agent version.
   names every member its schema states, those its view does not take as null, so a
   schema requires each member and needs no top-level composition, which a provider's
   tool schema need not accept; a member left out is `tool_arguments_invalid`. A result
-  over a bound fails with `result_too_large`, never truncated. The model may retry
+  over a bound fails with `result_too_large`, never truncated (since D536 a page
+  operation's read answers one by its outline and is read in named parts). The model may retry
   with narrower inputs the schema accepts; where it cannot narrow (a long party list)
   the agent cannot read it and the page still shows everything.
 - A tool step ends with a result; a **refusal** returned to the model as the step

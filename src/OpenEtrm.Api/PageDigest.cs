@@ -261,11 +261,12 @@ public sealed partial class AgentTools
                 var selected=PageReports.SelectedRead(page,selection);
                 var operation=selected?.Operation??"portfolio.risk.jobs_v1";
                 access=[..access.Concat(AssistantWorkspace.Access(AssistantOperations.RequireRead(operation))).Distinct()];
-                var read=await workspace.Read(turn,operation,selected?.Input??JsonSerializer.SerializeToElement(new{body=(object?)null,parameters=new{}}),ct);
+                // A selected read too large to return is outlined, not refused, so the digest still names the view and the read.
+                var read=await workspace.Read(turn,operation,selected?.Input??JsonSerializer.SerializeToElement(new{body=(object?)null,parameters=new{}}),ct,parts:selected is not null);
                 access=[..access.Concat(read.Access).Distinct()];
                 var data=read.Value["data"];var lines=new List<string>{PageDigest.Header(page,turn.Pin),"View: "+PageReports.RiskViewName(selection),"Risk operation: "+operation};
                 if(data is JsonArray jobs)lines.Add("Runs on selected page: "+PageDigest.Count(jobs.Count));
-                else if(data is JsonObject job)
+                else if(operation=="portfolio.risk.jobs.id_v1"&&data is JsonObject job)
                     foreach(var field in new[]{"id","name","state","createdAt","completedAt","inputs","holdings","samples"})
                         if(job[field] is JsonValue scalar)lines.Add(field+": "+PageDigest.Text(scalar));
                 digest=new(PageDigest.Bounded(lines),[],lines.Count);

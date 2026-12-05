@@ -16,11 +16,15 @@ static class ResultPartChecks
         if(Text(Part("""{"path":["rows",2,"amount"]}""").Of(result).Value)!="\"-2.50\""||Text(Part("""{"path":[]}""").Of(result).Value)!=Text(result)||
             Text(Part("""{"path":["rows"],"offset":7}""").Of(result).Value)!="[]"||Part("""{"path":["rows",1,"amount"]}""").Of(result).Value is not null)
             throw new Exception("A path must reach the exact member, the whole result when empty, no rows past the end and a null where the result states one.");
-        foreach(var refused in new[]{"""{"path":["absent"]}""","""{"path":["rows",3]}""","""{"path":["name"],"limit":1}""","""{"path":["nested"],"offset":0}""","""{"path":["rows","id"]}"""})
+        foreach(var refused in new[]{"""{"path":["absent"]}""","""{"path":["rows",3]}""","""{"path":["name"],"limit":1}""","""{"path":["rows",0,"id"],"offset":0}""","""{"path":["rows","id"]}"""})
             try{Part(refused).Of(result);throw new Exception("A part that leads nowhere was returned: "+refused);}catch(ToolRefusal e)when(e.Code=="tool_arguments_invalid"){}
         foreach(var refused in new[]{"""{}""","""{"path":"rows"}""","""{"path":[-1]}""","""{"path":[1.5]}""","""{"path":[true]}""","""{"path":[],"limit":0}""","""{"path":[],"offset":-1}""",
-            """{"path":[],"offset":"1"}""","""{"path":[],"sort":"id"}""","""{"path":[],"fields":["id"]}""","""[]""","""null"""})
+            """{"path":[],"offset":"1"}""","""{"path":[],"offset":null}""","""{"path":[],"limit":null}""","""{"path":[],"sort":"id"}""","""{"path":[],"fields":["id"]}""","""[]""","""null"""})
             try{Part(refused);throw new Exception("A part request outside the closed form was accepted: "+refused);}catch(ToolRefusal e)when(e.Code=="tool_arguments_invalid"){}
+        // An object's members are windowed in their order, as a list's rows are.
+        var (members,counted)=Part("""{"path":["rows",0],"offset":1,"limit":1}""").Of(result);
+        if(Text(members)!="""{"amount":"1/3"}"""||Text(counted)!="""{"path":["rows",0],"offset":1,"members":1,"count":3}""")
+            throw new Exception("A window of an object must be its own members from the offset: "+Text(members)+Text(counted));
         // The outline names members, kinds, counts and sizes; a list's rows by what they share. It holds no value of the result.
         var outline=ResultPart.Outline(result);var rows=outline["members"]!["rows"]!;var shared=rows["rows"]!["members"]!;
         if(Text(outline["kind"])!="\"object\""||outline["bytes"]!.GetValue<int>()!=System.Text.Encoding.UTF8.GetByteCount(result.ToJsonString())||rows["count"]!.GetValue<int>()!=3||

@@ -280,9 +280,11 @@ A read may also be taken in parts (D536). A `read_page_operation` whose result
 exceeds the turn's limits returns no data and an `outline`: member names,
 kinds, list counts and sizes, with no value of the result. The request may then
 name one `part` in its `inputJson`, `{"path":[...],"offset":n,"limit":n}`: a
-member by path, or a window of a list's rows, returned exactly as the operation
-produced it. The limits are the turn's admitted tool result rows and bytes; the
-full response is held up to the largest result a person's own read may return.
+member by path, or a window of a list's rows or an object's members, returned
+exactly as the operation produced it. The limits are the turn's admitted tool
+result rows and bytes; the full response is held up to the asynchronous read
+channel's result ceiling. A read that names no part reads afresh; parts of one
+request in one turn are cut from one kept result and state when it was read.
 Nothing is sorted, selected on meaning or summarized. On P&L explain the
 assistant reads the saved report directory (`portfolio/pnl/saved`) and one
 saved report (`portfolio/pnl/saved/{id}`) this way; it does not run a P&L

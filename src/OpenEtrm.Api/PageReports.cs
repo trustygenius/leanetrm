@@ -182,7 +182,9 @@ static class PageReports
     {
         if(!selection.TryGetProperty("operation",out _))return null;
         var read=page=="risk_jobs"?JsonSerializer.SerializeToElement(selection.EnumerateObject().Where(m=>m.Name!="view").ToDictionary(m=>m.Name,m=>m.Value)):selection;
-        return (WorkspaceArguments)AgentTools.Parse("read_page_operation",read).Arguments;
+        // A page reports the read it shows, never a part of one.
+        var arguments=(WorkspaceArguments)AgentTools.Parse("read_page_operation",read).Arguments;
+        return arguments.Input is {} input&&input.TryGetProperty("part",out _)?throw ToolInput.Invalid():arguments;
     }
 
     // Risk's views, by the name its report gives each and the name Looking at and the page digest show (D392).

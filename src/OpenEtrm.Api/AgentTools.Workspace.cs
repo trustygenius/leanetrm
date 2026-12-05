@@ -44,7 +44,7 @@ public sealed partial class AgentTools
         members.Exactly("operation","inputJson");
         var id=members.Text("operation",1,128);
         if(AssistantOperations.Find(id) is null)throw ToolInput.Invalid();
-        var input=AssistantWorkspace.ParseInput(members.Formula("inputJson"));
+        var input=AssistantWorkspace.ParseInput(members.Formula("inputJson"),tool=="read_page_operation");
         return new(Operations[tool=="read_page_operation"?"workspace.read_v1":"workspace.propose_v1"],new WorkspaceArguments(tool,null,id,input));
     }
     async Task<ToolStep> RunWorkspace(TurnReads turn,TurnTargets targets,string tool,JsonElement input,ToolCall call,WorkspaceArguments arguments,CancellationToken ct)
@@ -77,8 +77,17 @@ public sealed partial class AgentTools
                     value["pageStateSource"]=observed?"question":"unobserved";
                     if(PageReports.SelectedRead(arguments.Page!,selection) is {} selected)
                     {
-                        var selectedRead=await workspace.Read(turn,selected.Operation!,selected.Input!.Value,ct);
-                        value["selectedView"]=selectedRead.Value;access=[..access.Concat(selectedRead.Access).Distinct()];
+                        // The selected read is answered by its outline where it is too large, and a refusal is reported in its
+                        // place, so the rest of the page stays readable.
+                        try
+                        {
+                            var selectedRead=await workspace.Read(turn,selected.Operation!,selected.Input!.Value,ct,parts:true);
+                            value["selectedView"]=selectedRead.Value;access=[..access.Concat(selectedRead.Access).Distinct()];
+                        }
+                        catch(Exception e) when(e is ToolRefusal||Classify(e) is (_,ToolStepEnd.Refusal))
+                        {
+                            value["selectedView"]=JsonNode.Parse(Refusal(e is ToolRefusal refused?refused.Code:Classify(e).Item1!));
+                        }
                     }
                     else if(arguments.Page=="physical_operations"&&SelectedGasDay(selection,turn.Pin) is {} gasDay)
                     {

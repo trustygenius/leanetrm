@@ -12359,30 +12359,37 @@ Decision.
   takes an optional `part` beside `body` and `parameters`:
   `{"path":[member or index, ...],"offset":n,"limit":n}`. The path walks object
   members by name and list rows by index; an empty path is the whole result.
-  `offset` and `limit` window a list's rows and are refused on anything else.
-  The part is returned exactly as the operation produced it, with
-  `part: {path, offset, rows, count}` beside it. Nothing is sorted, filtered on
-  meaning, renamed or summarized.
+  `offset` and `limit` window a list's rows or an object's members, in their
+  order, and are refused on a single value. The part is returned exactly as the
+  operation produced it, with `part: {path, offset, rows or members, count}`
+  and `resultReadAt` beside it. Nothing is sorted, filtered on meaning, renamed
+  or summarized.
 - **A result or part over the turn's limits is answered by its outline.**
   `data` is null and `outline` states, for an object, its members; for a list,
   its count and the shape its rows share (kinds, members, longest nested list);
-  and the UTF-8 size of each object and list. An outline holds no value of the
-  result. An outline that itself exceeds the limits is `result_too_large`.
+  and the UTF-8 size of each object and list, with the turn's `limits` beside
+  it. An outline holds no value of the result; member names are stated. An
+  outline that itself exceeds the limits is `result_too_large`.
 - **No new limit and no content rule.** What fits is decided by the turn's
   admitted `toolResultRows` and `toolResultBytes`, which the workspace sets in
-  its assistant operating policy. The full response is held up to the largest
-  result a person's own asynchronous read may return
-  (`AsyncReadChannel.MaximumResultBytes`), so the assistant can be given no
-  result a person could not. There is no row count, field list or ordering in
-  code.
-- **One result per turn is kept.** The last result that did not fit is held in
-  memory until its turn ends, keyed by the exact operation and request, with the
-  access it recorded. Parts of the same request are cut from it; a different
-  request replaces it. Every read still passes the turn's session, permission,
-  context and pin checks before the kept result is used.
-- **Only `read_page_operation` takes a part.** A proposal, a page report's
-  selected read and the reads `read_workspace_page` makes take none and keep
-  their whole-or-refused behaviour.
+  its assistant operating policy. The full response is held up to the result
+  ceiling of the page's asynchronous read channel
+  (`AsyncReadChannel.MaximumResultBytes`), an existing constant; a person's
+  plain request for the same data has no such ceiling, so a larger result is
+  still refused to the assistant. There is no row count, field list or ordering
+  in code.
+- **One result per turn is kept, for parts only.** A read that names no part
+  always reads afresh. A read that names a part is cut from the result kept
+  for the same operation and request in the same turn, or reads it and keeps
+  it, with the access it recorded and the instant it was read
+  (`resultReadAt`). A different request replaces it. Every read still passes
+  the turn's session, permission, context and pin checks before a kept result
+  is used.
+- **Only `read_page_operation` takes a part.** A proposal and a page report's
+  selection that carry one are refused. The read a page's selection names is
+  made by `read_workspace_page` and the Risk digest with the same outline
+  behaviour, and a refusal of it is reported in its place, so a large or
+  unavailable selected report no longer refuses the whole page read.
 - **The saved P&L report is read by the page's own request.** The Risk page
   gains two current-only reads under `RunScenario`, `ReadTrades` and
   `ReadMarketData`: `portfolio.pnl.saved_v1` (the directory) and
@@ -12393,9 +12400,10 @@ Decision.
   single pin does not admit.
 
 Consequences and limits.
-- Any permitted read is now usable whatever its size, up to the person's own
+- A permitted read is usable beyond the tool result limits, up to the channel
   ceiling. Adding a page's read to the assistant is its line in the operation
-  catalog.
+  catalog. An object with more member names than an outline can hold is still
+  `result_too_large`, though its members can be read in windows.
 - The model makes more requests: an outline, then parts. Which parts it reads,
   and how well it answers from them, depend on the model and the
   installation's prompts.
@@ -12404,14 +12412,18 @@ Consequences and limits.
 - No sorting or column selection yet: a model that wants the largest rows of an
   unsorted list reads the list in windows.
 - The kept result is process memory: one result per running turn, each up to
-  the person's read ceiling.
+  the channel ceiling. Parsing, measuring and outlining a large result is work
+  the 64 KiB refusal used to avoid; it runs after the operation has returned
+  and holds no database connection.
 - A part is cut after the operation's own authorization; within one turn a kept
-  result is not reauthorized by the operation again.
+  result is not read or reauthorized by the operation again, so a part of a
+  current-only read shows the data as of `resultReadAt`, not of the step.
+- The outline's vocabulary (`kind`, `members`, `rows`, `count`, `bytes`,
+  `longest`) and the one-line `part` entry in the discovery `inputFormat` are
+  fixed in code: they are the tool's form, not instructions.
 - The reads of a saved P&L report are current-only: asked from a historical
   header view they refuse with `historical_read_only`. The result's `cutoff` is
   the turn's; the report's own dates are in its data.
-- A saved report on screen that no longer reauthorizes makes the page read
-  refuse, as a retained Risk report does.
 - The tool's JSON schema is unchanged (`inputJson` was already text), no
   migration is needed and the runtime set is not changed. Reviewers should
   confirm that reading is acceptable for a change in what `inputJson` accepts.

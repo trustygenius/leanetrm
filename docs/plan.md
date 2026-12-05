@@ -1028,6 +1028,13 @@ explicit human terms to valid fill values without guessing internal identifiers.
 Validation and business approval remain unchanged. Model adherence still needs
 real GUI verification; publishing a plan does not confirm browser execution.
 
+D536 (implemented on branch `claude/peaceful-keller-9wnid5`, pending merge) lets
+`read_page_operation` answer a result over the turn's limits by its outline and
+read it in named parts, with no content rule or new limit in code, and gives
+the assistant the saved P&L report directory and report on P&L explain.
+Remaining: sorting and column selection, retiring the D306 VaR summaries, and a
+turn that pins two dates so the assistant can run a P&L comparison.
+
 D535 makes
 New futures option a page the assistant reads and opens, and adds typed unsaved
 fills for the option series, side, lots, premium, premium payment date and

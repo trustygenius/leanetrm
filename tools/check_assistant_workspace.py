@@ -429,15 +429,15 @@ def run_checks(url, query, manifest, fake, trap, psql, environment, tracker):
     whole=part_results[0]['data'];rows_at=[] if isinstance(whole,list) else [next(key for key,value in whole.items() if isinstance(value,list) and len(value)>=2)]
     rows=whole if isinstance(whole,list) else whole[rows_at[0]];assert len(rows)>=2,whole
     _,part_results,_=ask([('read_page_operation',part({'path':rows_at,'offset':1,'limit':1})),('read_page_operation',part({'path':[*rows_at,0]})),
-        ('read_page_operation',part({'path':['synthetic-absent']})),('read_page_operation',part({'path':[*rows_at,0],'limit':1})),
+        ('read_page_operation',part({'path':['synthetic-absent']})),('read_page_operation',part({'path':[*rows_at,0,'id'],'limit':1})),
         ('read_page_operation',part({'path':rows_at,'sort':'id'})),
         ('read_page_operation',{'operation':'portfolio.pnl.saved_v1','inputJson':json.dumps({'body':None,'parameters':{}})}),
         ('read_page_operation',{'operation':'portfolio.pnl.saved.id_v1','inputJson':json.dumps({'body':None,'parameters':{'id':str(uuid4())}})})],
         state=risk_agent,report={'page':'risk_jobs','selection':{'view':'pnl_explain'}},operational=True,timeout=90)
     check('a read returns the named window of a list and the named row exactly as the whole result holds them',
-          part_results[0].get('data')==rows[1:2] and part_results[0].get('part')=={'path':rows_at,'offset':1,'rows':1,'count':len(rows)}
+          part_results[0].get('data')==rows[1:2] and part_results[0].get('part')=={'path':rows_at,'offset':1,'rows':1,'count':len(rows)} and part_results[0].get('resultReadAt')
           and part_results[1].get('data')==rows[0] and part_results[1].get('part')=={'path':[*rows_at,0]})
-    check('a path that leads nowhere, a window on what is not a list and a part member the read does not take are refused',
+    check('a path that leads nowhere, a window on a single value and a part member the read does not take are refused',
           all('data' not in result for result in part_results[2:5]))
     check('the assistant lists saved P&L reports from P&L explain and is refused a report the person does not hold',
           isinstance(part_results[5].get('data',{}).get('reports'),list) and 'data' not in part_results[6])
@@ -454,7 +454,7 @@ def run_checks(url, query, manifest, fake, trap, psql, environment, tracker):
     outline=small_results[0]['outline']
     for step in rows_at:outline=outline['members'][step]
     check('a result over the turn limit is answered by an outline of its kinds, counts and sizes, with no data',
-          small_results[0].get('data',0) is None and outline.get('kind')=='list' and outline.get('count')==len(rows) and 'id' in outline['rows']['members']
+          small_results[0].get('data',0) is None and small_results[0]['limits']['bytes']==reduced['values']['toolResultBytes'] and outline.get('kind')=='list' and outline.get('count')==len(rows) and 'id' in outline['rows']['members']
           and rows[1]['id'] not in json.dumps(small_results[0]))
     check('one member of the outlined result is then read exactly, and a window still too large is outlined in turn',
           small_results[1].get('data')==rows[1]['id'] and small_results[2].get('data',0) is None and small_results[2]['outline']['count']==len(rows)
