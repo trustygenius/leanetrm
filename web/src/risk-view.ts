@@ -774,8 +774,12 @@ export function setupRisk(options:{api:Api;act:(work:()=>Promise<void>)=>Promise
     const stressPayload={stress:curveStress,...(volStress.length?{volatilityStress:volStress}:{})};
     const choice=chosen();
     if(choice===null)throw Error('Choose a report: Shock every held contract, Parallel shift or Custom scenario.');
-    if(choice==='scenarios'||choice==='derivatives')return {parts:[cloneRead({...base,bumps:[],...stressPayload,joint:jointEditor.request()})],
-      setup:{report:choice,label:choice==='scenarios'?'Named joint scenarios':volTargets().length?'Selected Greeks and cross-sensitivities':'Selected Greeks and cross-gamma',sizes:{},defaulted:0,withoutTarget:[]}};
+    if(choice==='scenarios'||choice==='derivatives'){
+      const joint=jointEditor.request();
+      const hasVolAxis=!!joint.derivatives?.axes.some(a=>'volatilityBump' in a&&!!a.volatilityBump);
+      return {parts:[cloneRead({...base,bumps:[],...stressPayload,joint})],
+        setup:{report:choice,label:choice==='scenarios'?'Named joint scenarios':hasVolAxis?'Selected Greeks and cross-sensitivities':'Selected Greeks and cross-gamma',sizes:{},defaulted:0,withoutTarget:[]}};
+    }
     if(choice==='custom'){
       const curveBumps:ScenarioShift[]=[];
       if(select.value||bump.value.trim()){

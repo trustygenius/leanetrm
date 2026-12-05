@@ -439,3 +439,45 @@ test('carry-over clears dropped per-slice selection without morphing to whole-su
   assert.match(out.carriedText,/ng_f27 · 2026-12-24/);
  });
 });
+
+test('setupRiskResults renders Selected Greeks and cross-gamma for price-only joint derivatives and cross-sensitivities when volatility axes are present',{skip:!browserAvailable,timeout:browserTestTimeout},async()=>{
+ await withBrowserPage('<div id="host" style="width:1000px"></div>',async evaluate=>{
+  const out=await evaluate(`(async()=>{
+   const {setupRiskResults}=await import('/risk-results-view.js');
+   const host=document.querySelector('#host');
+   const results=setupRiskResults(host,()=>'UTC');
+   const identity={tradeId:'t1',bindingId:'b1',bookId:'A',book:'Book A',tradeReference:'TR-1',instrumentReference:'I-1',instrumentType:'future',measure:'pv',measureLabel:'Present value'};
+   const currencyReference={code:'usd',revision:'r1'};
+   const est=(val,unit)=>({half:val,nominal:val,double:val,stable:true,currency:'USD',currencyReference,unit,tolerance:{absolute:'0',relative:'0'},display:{half:val,nominal:val,double:val}});
+   const makeRun=(withVol)=>{
+    const axes=[{id:'px',kind:'price',factor:{label:'Synthetic Power',unit:'USD/MWh'},bump:'0.05'}];
+    const reqAxes=[{id:'px',bump:{factor:{coordinate:'market_quote',target:{}},size:'0.05',convention:'c'},deltaTolerance:{absolute:'0',relative:'0'},gammaTolerance:{absolute:'0',relative:'0'}}];
+    const derivatives=[
+     {id:'px',formula:'central_first_difference_v1',measure:'delta',measureLabel:'Delta',axes:['px'],factorUnits:[{unit:'USD/MWh'}],totals:[{...identity,values:est('10','USD / (USD/MWh)')}],positions:[{...identity,values:est('10','USD / (USD/MWh)')}]},
+     {id:'px',formula:'central_diagonal_second_difference_v1',measure:'gamma',measureLabel:'Gamma',axes:['px'],factorUnits:[{unit:'USD/MWh'}],totals:[{...identity,values:est('1','USD / ((USD/MWh) × (USD/MWh))')}],positions:[{...identity,values:est('1','USD / ((USD/MWh) × (USD/MWh))')}]},
+    ];
+    if(withVol){
+     axes.push({id:'v1',kind:'volatility',volatilityFactor:{id:'cv:pwr:2026-02',kind:'curve_vol',label:'Local Power — Feb 2026',basis:'absolute',bumpConvention:'vol_surface_parallel_absolute_v1'},bump:'0.01'});
+     reqAxes.push({id:'v1',volatilityBump:{target:{definitionRevisionId:'d1',kind:'curve_vol',curve:'local_power',bucketMonth:'2026-02'},basis:'absolute',size:'0.01',convention:'vol_surface_parallel_absolute_v1'},deltaTolerance:{absolute:'0',relative:'0'},gammaTolerance:{absolute:'0',relative:'0'}});
+     derivatives.push(
+      {id:'v1',formula:'central_first_difference_v1',measure:'vega',measureLabel:'Vega',axes:['v1'],factorUnits:[{unit:'annualized vol'}],totals:[{...identity,values:est('50','USD / (annualized vol)')}],positions:[{...identity,values:est('50','USD / (annualized vol)')}]},
+      {id:'v1',formula:'central_diagonal_second_difference_v1',measure:'volga',measureLabel:'Volga',axes:['v1'],factorUnits:[{unit:'annualized vol'}],totals:[{...identity,values:est('5','USD / ((annualized vol) × (annualized vol))')}],positions:[{...identity,values:est('5','USD / ((annualized vol) × (annualized vol))')}]},
+     );
+    }
+    const r={detail:'Holdings',context:{contextId:'c1'},snapshotId:'s1',scenario:{id:'base',depth:0,isBase:true},excludedPositions:[],projectionPolicies:[],
+     inputs:{positions:[identity],markets:[{definitions:{revisionId:'m1'}}]},
+     joint:{kind:'derivatives',request:{convention:'portfolio_joint_risk_v1',scenarios:null,derivatives:{convention:'exact_central_half_nominal_double_v1',axes:reqAxes,mixed:[]}},
+      baseTotals:[{...identity,value:'100',display:'100',currency:'USD',currencyReference}],axes,samples:[],derivatives,
+      partitions:[{definitions:{revisionId:'m1'},applicableAxes:axes.map(a=>a.id),work:{scenarioCount:2},samples:[{id:'stencil/0',unchanged:false,scenario:{id:'child/0'}}]}]}};
+    return {key:withVol?2:1,queued:false,running:false,retained:false,setupText:'Joint test',context:{contextId:'c1'},scope:{bookIds:['A'],portfolioIds:[]},parts:[{report:r,unknown:false,unlisted:false}]};
+   };
+   results.show(makeRun(false));
+   const priceHeading=host.querySelector('h3')?.textContent;
+   results.show(makeRun(true));
+   const volHeading=host.querySelector('h3')?.textContent;
+   return {priceHeading,volHeading};
+  })()`);
+  assert.equal(out.priceHeading,'Selected Greeks and cross-gamma');
+  assert.equal(out.volHeading,'Selected Greeks and cross-sensitivities');
+ });
+});

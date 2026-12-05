@@ -101,3 +101,15 @@ test('joint named scenarios accept surfaceVolatility shifts alongside curve shif
  assert.equal(p.joint.samples[0].surfaceVolatility[0].label,'Local Power (local_power) — Feb 2026');
  assert.equal(p.joint.samples[0].surfaceVolatility[0].unitLabel,'Annualized volatility');
 });
+
+test('joint report title stays Selected Greeks and cross-gamma for price-only derivatives and switches to cross-sensitivities when volatility axes are present',async()=>{
+ const {jointReportTitle}=await import('../dist/joint-risk.js');
+ assert.equal(jointReportTitle(report().joint),'Joint scenario report');
+ const priceOnly=structuredClone(joint);
+ priceOnly.kind='derivatives';
+ priceOnly.axes=[{id:'a',kind:'price',factor:{label:'Synthetic factor',unit:'USD / unit'},bump:'0.05'}];
+ assert.equal(jointReportTitle(priceOnly),'Selected Greeks and cross-gamma');
+ const withVol=structuredClone(priceOnly);
+ withVol.axes.push({id:'v1',kind:'volatility',volatilityFactor:{id:'cv:pwr:2026-02',kind:'curve_vol',label:'Local Power — Feb 2026',basis:'absolute',bumpConvention:'vol_surface_parallel_absolute_v1'},bump:'0.01'});
+ assert.equal(jointReportTitle(withVol),'Selected Greeks and cross-sensitivities');
+});

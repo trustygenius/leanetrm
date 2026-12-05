@@ -39,12 +39,17 @@ export function jointLabelsFor(volatilityDynamics?:string|null):Record<JointMetr
 export function jointAxisLabel(axis:JointReportAxis|undefined,fallback:string):string{
  return axis?.factor?.label??axis?.volatilityFactor?.label??fallback;
 }
+export function jointHasVolatilityAxes(j:JointReport):boolean{
+ return (j.axes??[]).some(a=>a.kind==='volatility'||!!a.volatilityFactor);
+}
+export function jointReportTitle(j:JointReport):string{
+ if(j.kind==='scenarios')return 'Joint scenario report';
+ return jointHasVolatilityAxes(j)?'Selected Greeks and cross-sensitivities':'Selected Greeks and cross-gamma';
+}
 export function jointMetricLabels(j:JointReport,volatilityDynamics?:string|null):Record<JointMetric,string>{
  const base=jointLabelsFor(volatilityDynamics);
- const axes=j.axes??[];
- const hasVol=axes.some(a=>a.kind==='volatility'||!!a.volatilityFactor);
- if(!hasVol)return base;
- const hasPrice=axes.some(a=>a.kind!=='volatility'&&!!a.factor);
+ if(!jointHasVolatilityAxes(j))return base;
+ const hasPrice=(j.axes??[]).some(a=>a.kind!=='volatility'&&!!a.factor);
  return {
   loss:base.loss,
   pnl:base.pnl,
