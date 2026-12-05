@@ -15,7 +15,7 @@ const mount=`
   books:[{id:'synthetic-book',name:'Synthetic book',portfolio:'Synthetic portfolio'}],bookingActor:party,legalEntities:[party],counterparties:[party],canBook:true};
  const sent=[],events=[];
  const api=async(path,body)=>{sent.push(path);if(path==='options/catalog')return catalog;throw new TypeError('Synthetic lost response');};
- const ticket=setupOptionTicket({api,source:()=>({snapshotId:'synthetic-close'}),historical:()=>false,actor:()=>'synthetic-trader',instant:String,zone:()=>'UTC',onBooked:async()=>{},surface:()=>{}});
+ const ticket=setupOptionTicket({api,source:()=>({snapshotId:'synthetic-close'}),historical:()=>false,actor:()=>'synthetic-trader',instant:String,zone:()=>'UTC',onBooked:async()=>{},surface:()=>{},unsavedChanged:()=>{}});
  await ticket.begin();
  for(const kind of ['input','change','submit'])document.querySelector('#option-page form').addEventListener(kind,()=>events.push(kind));
  const value=id=>document.getElementById('option-'+id).value;

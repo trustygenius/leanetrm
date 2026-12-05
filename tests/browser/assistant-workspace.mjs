@@ -196,6 +196,7 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
   await wait("!document.querySelector('.assistant-walkthrough-continue').hidden");
   await check('the walkthrough opens the new future on New trade\'s page, not in the Blotter\'s details',"document.querySelector('#page-title').textContent==='New future'&&document.querySelector('#futures-page').hasAttribute('data-entry')&&document.querySelector('#position-details-form').contains(document.querySelector('#futures-new-trade'))","[document.querySelector('#page-title').textContent,document.querySelector('#futures-page').hasAttribute('data-entry')]");
   await check('ticket fills remain unsaved and choose no unstated book or contract',"document.querySelector('#futures-book').value===''&&document.querySelector('#futures-contract').value===''&&!__selectionRequests.some(r=>r.path.endsWith('/futures/book')||r.path.endsWith('/assistant/actions/authorize'))");
+  await check('assistant-filled unsaved terms warn before the browser page is closed',"(()=>{const event=new Event('beforeunload',{cancelable:true});window.dispatchEvent(event);return event.defaultPrevented;})()");
   await check('the narration remains visible while paused',"document.querySelector('.assistant-walkthrough-status').textContent.includes('These terms remain unsaved')");
   await check('the filled control and labelled assistant cursor are visible',"(()=>{const field=document.querySelector('#futures-execution').getBoundingClientRect(),cursor=document.querySelector('.assistant-walkthrough-cursor');return field.top>=0&&field.bottom<=innerHeight&&!cursor.hidden&&cursor.getBoundingClientRect().top<innerHeight;})()");
   await shot('assistant-walkthrough');
@@ -211,6 +212,19 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
   await check('an entry navigation target keeps unsaved terms until the person confirms',"document.querySelector('#futures-lots').value==='2'&&document.querySelector('#futures-execution').value==='3.4'&&document.querySelector('#futures-new-trade').getBoundingClientRect().height>0");
   await evaluate("[...document.querySelectorAll('#assistant-turns .assistant-target button')].filter(button=>button.textContent==='Go anyway').at(-1).click()");await wait(idle);
   await check('confirmed Go opens the native swap ticket with no carried financial terms',"document.querySelector('#swap-form')?.getBoundingClientRect().height>0&&document.querySelector('#swap-quantity').value===''&&document.querySelector('#swap-price').value===''&&document.querySelector('#error').hidden");
+  await closeNewTrade({click,evaluate,wait});await wait(idle);
+  await check('an empty ticket leaves no browser close warning',"(()=>{const event=new Event('beforeunload',{cancelable:true});window.dispatchEvent(event);return !event.defaultPrevented;})()");
+  const optionPlan=[{kind:'go',target:'n1'},{kind:'pause',page:'blotter_new_option'},{kind:'fill',page:'blotter_new_option',field:'option.lots',value:'2'},{kind:'pause',page:'blotter_new_option'}];
+  await script([{tools:[['toolu_option_read','read_workspace_page',{page:'blotter_new_option'}]]},
+    {tools:[['toolu_option_fill','present_walkthrough',{planJson:JSON.stringify(optionPlan)}]]},
+    {text:'Synthetic option ticket walkthrough.'}]);
+  await set('#assistant-question','Fill unsaved option ticket\nSet option.lots = "2"');await sendQuestion();
+  await wait("document.querySelector('#option-lots')?.value===''&&!document.querySelector('.assistant-walkthrough-continue').hidden");
+  await check('an opened empty option ticket leaves no browser close warning',"(()=>{const event=new Event('beforeunload',{cancelable:true});window.dispatchEvent(event);return !event.defaultPrevented;})()");
+  await click('.assistant-walkthrough-continue');
+  await wait("document.querySelector('#option-lots')?.value==='2'&&!document.querySelector('.assistant-walkthrough-continue').hidden");
+  await check('assistant-filled option terms warn before closing the browser page',"(()=>{const event=new Event('beforeunload',{cancelable:true});window.dispatchEvent(event);return event.defaultPrevented;})()");
+  await closeNewTrade({click,evaluate,wait});await wait(idle);
   for(const [navigation,page] of [['dashboard','dashboard'],['crude-setup','crude_setup'],['vol-surfaces','vol_surfaces']]){
     if(navigation==='crude-setup')await openPhysical({click,evaluate,wait},navigation);else await click('#nav-'+navigation);await wait(idle);
     await evaluate(`(()=>{const value=document.createElement('p');value.textContent='Synthetic widget evidence 918273';document.querySelector('#'+${JSON.stringify(navigation)}+'-page').append(value);})()`);

@@ -190,6 +190,7 @@ def run_checks(pg_bin, dotnet, browser, *, group='all', run=subprocess.run):
         ],
         suite="database",
     )
+    check('workspace trade ceiling upgrade (0486)',[sys.executable,'tools/check_workspace_trade_ceiling.py','--pg-bin',str(pg_bin)], suite='database')
     check('owned reference metadata database',[sys.executable,'tools/check_reference_editing.py','--pg-bin',str(pg_bin)], suite='database')
     check('price index display authorization',[sys.executable,'tools/check_index_display.py','--pg-bin',str(pg_bin)], suite='database')
     check('populated price index display upgrade',[sys.executable,'tools/check_index_display_upgrade.py','--pg-bin',str(pg_bin)], suite='database')

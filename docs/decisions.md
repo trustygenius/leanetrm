@@ -1,5 +1,73 @@
 # Decisions and unresolved choices
 
+## Shared back office and accounting close — direction accepted, 2026-12-05
+
+Extend the merged D533 parcel baseline through landed costs and late freight,
+evidenced acquisition/incurred-service accruals, invoice matching, AP/AR,
+inventory/COGS, immutable journals, reconciliation and bounded financial close.
+PR #490 supplies the physical baseline; PR #485 is superseded. The prior local draft
+that ended at operational costing and deferred all financial postings is
+superseded by this accepted scope. No application implementation is claimed.
+
+Accepted policy direction: explicit eligible historical-cost book and currency;
+specific identification only for eligible identifiable parcels; goods and normal
+separately borne inbound freight with non-overlap; recognition evidence before
+invoice; control-based revenue/COGS; per-component exact allocation; replacement
+freight totals with linked sale/stock deltas; separately classified fiscal
+corrections; annual/interim inventory measurement; source-complete reconciliation
+and controlled close/reopen. Missing evidence is incomplete, not zero. Cost,
+commercial claim, document, accounting recognition and external cash are distinct.
+
+The [shared close contract](accounting-close.md) specifies product-neutral book,
+journal, period and close behavior. Reuse P46/P47 settlement/document/cash adapters
+and native exact relationships. Crude is the first qualified posting consumer;
+other assets/markets need independent source qualifications, not duplicate engines.
+Do not infer commodity-specific quantities, control events or correction semantics
+inside common accounting machinery. No new generic obligation registry is selected.
+
+PR #493 review alignment (design, not implementation): D533 enforces legal entity
+but has no parcel trading-book field. F2 therefore introduces shared versioned
+accounting-book coverage over exact native trading-book IDs, first restricted to
+one, and guards enrolled sources and mutations. Native purchase invoice magnitude
+and direction normalize once to signed consideration; positive-price rounded zero
+is distinct from missing evidence. `onward_delivery` is excluded from owned costing.
+
+This supersedes the earlier draft's requirement for scheduler cost-operation
+rights. Native dispatch/invoice/cash operations retain native authority and append
+only system-derived typed participation and book-population changes; financial
+approval remains separate. Closed periods or withdrawn finance rights/policy leave
+recognition pending, with no additional hidden accounting data in native outcomes;
+authorized native commercial inputs/results remain unchanged. Per-dispatch
+identity distinguishes multiple partial withdrawals against one reservation.
+
+Required P46 C/D/E and P47 shared slices are delivered once inside F7/F8; merged
+0467/0474 support gas monthly agreements only. Freight suppliers reuse exact
+`trading.counterparties` revisions in an explicit service-vendor role, without a
+commodity agreement. Native receipt, dispatch and supplier-line grains survive.
+Sale invoices reclassify unbilled to billed AR without new revenue; void/reissue
+retains that receivable. F0 must qualify the proposed fresh-sale/integral-minor-unit
+cash restriction across all source purchases; fractional cumulative streams need
+a later rounding policy and block affected financial completeness in this profile.
+
+Accepted interface direction applies across asset classes and markets: elegant,
+accessible human workflows with consolidated tables, details and focused reviews;
+reuse the existing Settlements workspace and finance components linked from
+physical operations. Related matching, correction and posting tasks stay together.
+No per-commodity back-office apps, redundant record screens or marketing copy.
+Assistants use the same typed authorized capabilities, explicit contexts and
+policies, structured errors and first-outcome recovery. This supersedes separate
+future screen proliferation in P46 while preserving implemented behavior and
+its selected commercial contracts.
+
+The [F0 gate](crude-parcel-plan.md#f0--finalize-the-contract-before-implementation)
+resolves first-profile bounds, named book/currency/calendar/accounts, fresh-book
+opening evidence, policy applicability and annual/interim/correction oracles,
+role mappings, limits and dependencies before implementation. The recommendations
+are accepted direction, not a live entity's automatic policy publication, account
+mapping, permission grant or accounting approval. Unsupported book activity cannot
+be silently omitted to claim close. Repository publication and deployment remain
+separate; no numeric decision or migration is reserved by this design update.
+
 ## Front-to-back scope and proposed module boundaries — 2026-11-30
 
 The product scope includes power, gas, crude, LNG and NGLs, multi-currency
@@ -12246,8 +12314,8 @@ ownership and native authorization and consistency checks. See the owning
 
 ## D534 — A workspace books up to 100,000 trades
 
-Date: 2026-12-05. Status: implemented on branch `claude/project-thread-7n8fng`
-(pending review; not merged or deployed).
+Date: 2026-12-05. Status: merged through PR #489 at `e9b97075`.
+Deployment qualification remains separate.
 
 Context. Every booking path for futures, listed futures options, financial
 swaps and PPAs refused a new trade once its catalog held 256 trades of any
@@ -12260,11 +12328,16 @@ positions. The futures domain itself already admitted 100,000 trades per
 valuation.
 
 Decision.
-- Migration `0486_workspace_trade_ceiling.sql` changes the stated ceiling in
-  every installed booking path from 256 to 100,000 trades. It finds each path
-  by its exact ceiling text, requires that text exactly once per definition,
-  replaces only that text, and refuses the upgrade if no path, or any
-  remaining 256-trade ceiling, is found. Refusal codes are unchanged.
+- Published migration `0486_workspace_trade_ceiling.sql` changes the stated
+  ceiling in matching installed booking paths from 256 to 100,000, requiring
+  the marker exactly once and refusing when none or an old marker remains.
+  It does not pin the complete function inventory before changing it.
+- The later validation-only migration `0488_workspace_trade_ceiling_audit.sql`
+  checks the seven reviewed post-upgrade definitions, owners and ACLs by digest
+  and rejects missing, altered or extra matching helpers. It changes no function
+  and does not undo an already applied 0486. Installation must stop and reconcile
+  if the audit fails; deployment separately qualifies the predecessor schema and
+  rehearses the full sequence before admitting writers.
 - `FuturesHoldings.MaximumTrades` (100,000) names the futures domain's existing
   bound; the Blotter pivot now admits that many positions instead of 256.
 
@@ -12275,10 +12348,10 @@ the settlement statement's 256 active gas trades, the crude position
 directory's latest 256 revisions and risk's explicit selection of up to 256
 trades (all trades remain selectable).
 
+
 ## D535 — Assistant opens and fills the unsaved futures option ticket
 
-Date: 2026-12-05. Status: implemented on branch `claude/peaceful-keller-9wnid5`;
-not merged or deployed.
+Date: 2026-12-05. Status: merged through PR #491 at `4314b4b8`; deployment qualification is separate.
 
 Context. D288 added listed futures options and left their entry page
 (`blotter_new_option`) as one the assistant is asked from but does not read.
@@ -12333,10 +12406,10 @@ fill plan through the API and database.
 
 Remaining limitations. A listed-series catalog larger than the tool result limit
 is refused as too large, as any oversized read is; the bounded
-`futures_option_catalog` tool remains the read for a long chain. An assistant
-fill marks the ticket unsaved but, like the person's own typing in this ticket,
-does not refresh the leave-page question until the next page action. The fills
-were verified against a scripted model, not
+`futures_option_catalog` tool remains the read for a long chain. This integration
+revision makes assistant fills and the person's own typing immediately update the
+leave-page warning while the ticket holds unsaved terms; that correction is not
+part of PR #491. The fills were verified against a scripted model, not
 against a model provider's adherence. Book, legal entity, counterparty, brokers
 and memo are not fillable. The pop-out Blotter window does not host the option
 ticket and so takes no option fill.

@@ -128,6 +128,19 @@ Security and data integrity guarantees:
 - Historical views filter every parcel, stage, split, measurement, governing selection, allocation plan, competing trade allocation, and `hasFutureHeads` check by exact `(context_id, known_at, trading_as_of)` (D375, never leaking post-cutoff writes) and refuse writes (`historical_read_only`).
 - The `crude_parcels` page identity is prompt-page admitted in `assistant.is_prompt_page(text)` and explicitly `Unsupported` in `PageReports` (no assistant read or write tool).
 
+## Next increment: landed costs through shared accounting close
+
+The [cost contract](crude-parcel-cost.md) and [implementation plan](crude-parcel-plan.md)
+attach costs to this existing parcel, receipt and fulfillment lineage. The accepted
+direction includes evidenced acquisition/incurred-freight accruals, sale/stock
+allocation and late corrections, followed by the [shared back-office and accounting
+consumer](accounting-close.md) through controlled financial close. Reservations
+retain stock cost; accounting recognition needs its own evidence. Shared finance
+components and typed operations serve all asset classes; no separate crude
+invoice/journal/close application. F0 resolves remaining book/profile inputs.
+D533 remains the implemented physical baseline; these cost/accounting phases
+remain unimplemented.
+
 ## 5. Remaining limitations (follow-on slices)
 
 - Marine charterparties, port-call statements of facts (SOF), notice of readiness (NOR), laytime, and demurrage claims.

@@ -100,6 +100,9 @@ are included in the implemented inventory.
   General termination and novation remain open; PPA termination has its own
   supported contract. See the [Blotter workbench](docs/blotter-workbench.md).
   Close-out creates an offsetting trade; it does not terminate the original.
+  The supported futures, option, swap and PPA booking paths admit up to 100,000
+  trades per workspace; the futures Blotter pivot admits up to 100,000 position
+  rows (D534). Performance above 256 trades or positions remains unqualified.
 - **Agreements, credit and confirmations:** versioned legal entities and
   counterparties, executed agreements with retained PDF evidence, product-specific
   credit clearance, and matched/disputed confirmations against the exact trade
@@ -666,7 +669,7 @@ statement reconciliation and financial-accounting work for each.
   search of your own chat history for an individual question. Walkthroughs use
   supported native controls and stop at unsaved edits. They can fill an unsaved
   futures, swap or futures option ticket from terms you state (option tickets:
-  D535, pending merge); booking stays with you. See
+  D535, merged through PR #491); booking stays with you. See
   [workspace operations](docs/assistant-workspace.md) and
   [walkthrough limits](docs/assistant-walkthroughs.md)
 - **Agent curve drafts:** authorized agents can read curve ingredients, prepare a

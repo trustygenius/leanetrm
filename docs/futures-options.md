@@ -506,8 +506,7 @@ See [the lifecycle contract](exchange-futures.md#option-lifecycle) for the full 
   book options or record lifecycle events: booking facts need a human booker.
   Migration `0166_futures_options.sql` adds the tool only when the agent tool list
   is exactly the expected one, and fails if any agent tool or the agent reader role
-  holds BookTrade or AmendTrade. Since D535 (implemented on branch
-  `claude/peaceful-keller-9wnid5`, pending merge) the option entry page
+  holds BookTrade or AmendTrade. Since D535 (merged through PR #491) the option entry page
   (`blotter_new_option`) is a page the assistant reads: its one workspace
   operation is the listed-series catalog, a walkthrough can open the page, and
   it can fill the unsaved ticket's series, side, lots, premium, premium payment
