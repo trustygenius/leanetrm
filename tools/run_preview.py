@@ -36,6 +36,17 @@ def reserve_port(requested):
     return requested, reservation
 
 
+def seed_demo_curve_shocks(url, manifest):
+    """D506: record one-trading-tick default shocks for every held curve on the preview's example trading close."""
+    from curve_shock_backfill import backfill
+    from preview_client import PreviewClient, example_frame
+    reader = PreviewClient(url); reader.bootstrap(); reader.call('profile', {'profile': 'risk'})
+    selected = example_frame(reader, manifest['example']['at'])
+    if selected.get('close') is None:
+        raise ValueError(f"Expected a recorded close at {manifest['example']['at']} for demo curve shock backfill.")
+    return backfill(url, selected['id'], 1, 'Synthetic demo default: one trading tick', True)
+
+
 def measure_worker(command, cwd, env, timeout):
     """Return the first and peak sampled worker RSS in KiB, and reap the owned process."""
     first = None
@@ -1105,12 +1116,10 @@ def main():
             ('2020-12-18',) if args.factor_history_check or args.context_read_check or args.curve_marks_check else ())
         if args.gas_swing_workload_check:
             working_days=(*working_days,'2040-12-31','2041-01-02')
-        if scheduler_enabled:
-            from seed_lifecycle_demo import finish_market
-            finish_market(query,manifest,'baseline')
         seed_session_closes(query,manifest,working=working_days,input_markets=close_inputs)
         if scheduler_enabled:
-            from seed_lifecycle_demo import install_close
+            from seed_lifecycle_demo import finish_market,install_close
+            finish_market(query,manifest,'baseline')
             install_close(query,manifest)
         if swing_chain:
             from check_gas_swing_upgrade import install_chain
@@ -1291,10 +1300,10 @@ def main():
             from seed_demo_instruments import owned_client,seed_ppas
             seed_ppas(owned_client(url,run_id,temporary),manifest)
             print('Loaded five synthetic physical, virtual and generation-linked PPA trades in the mixed book.',flush=True)
+        schedulers_ready=[]
         if scheduler_enabled:
             from scheduler_fixture import DEMO_POLICIES,environment as scheduler_environment,provision as provision_scheduler,seed_policies,start as start_scheduler,watch as watch_scheduler
             examples=[('baseline',manifest,temporary/'manifest.json')]+([('exchange',exchange_manifest,temporary/'exchange-manifest.json')] if exchange_manifest else [])
-            schedulers_ready=[]
             for example,selected,manifest_file in examples:
                 logins=provision_scheduler(query,selected,f'preview_{example}')
                 seed_policies(url,example,selected['catalogId'])
@@ -1304,6 +1313,12 @@ def main():
                 scheduler_env=scheduler_environment(env,temporary,logins,manifest_file,application=f'preview-{example}-scheduler')
                 scheduler_log=temporary/f'{example}-scheduler.log'
                 schedulers_ready.append((example,scheduler_env,scheduler_log))
+        if args.example=='standard' and not args.check and not args.regional_seed_startup_check:
+            # D506: an explicit synthetic demo policy, as the scheduler's are: each held seeded curve gets a one-tick default from its start.
+            # Finish all startup reads/writes before activating background EOD workers.
+            seeded=seed_demo_curve_shocks(url,manifest)
+            print(f"Recorded one-trading-tick default price shocks for {len(seeded['recorded'])} held demo curves (synthetic demo policy).",flush=True)
+        if schedulers_ready:
             # Bulk fixture loading and enrollment need current planner statistics before bounded workers begin.
             query('ANALYZE;')
             # Provisioning either catalog changes the shared authorization epoch. Activate workers only after both setups commit.
@@ -1311,14 +1326,6 @@ def main():
                 scheduler_processes.append(start_scheduler(dotnet,temporary/'worker'/worker_dll.name,scheduler_env,scheduler_log))
                 watch_scheduler(scheduler_processes[-1],scheduler_log,example,schedulers_stopping)
                 print(f'Started the {example} lifecycle scheduler with demo policies: '+', '.join(f'{a} {m}' for a,m in DEMO_POLICIES[example])+'.',flush=True)
-        if args.example=='standard' and not args.check and not args.regional_seed_startup_check:
-            # D506: an explicit synthetic demo policy, as the scheduler's are: each held seeded curve gets a one-tick default from its start.
-            from curve_shock_backfill import backfill
-            from preview_client import PreviewClient
-            reader=PreviewClient(url);reader.bootstrap();reader.call('profile',{'profile':'risk'})
-            latest=max(reader.call('workspace')['frames'],key=lambda frame:frame['at'])
-            seeded=backfill(url,latest['id'],1,'Synthetic demo default: one trading tick',True)
-            print(f"Recorded one-trading-tick default price shocks for {len(seeded['recorded'])} held demo curves (synthetic demo policy).",flush=True)
         print(f'PREVIEW_URL={url}',flush=True)
         print('Private synthetic database. Ctrl+C stops the app and removes its owned database.',flush=True)
         if args.regional_seed_startup_check:

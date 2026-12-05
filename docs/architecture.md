@@ -75,6 +75,23 @@ owned booked schedules and the existing accounting-policy boundary remain in for
 
 ## Decision and contract record
 
+D531 (**implemented on branch `programmatic-api-v1`**, pending review and merge;
+not deployed; migration `0483_programmatic_api_tokens.sql`) adds admin-issued,
+SHA-256-hashed, expiring, revocable programmatic API bearer tokens for `human`
+and `service` principals (`security.api_tokens`, immutable
+`security.api_token_audit`, automatic disable revocation triggers, live
+scope-and-role intersection inside single-pass `security.has_permission(text)`),
+browser-only `/api/admin/tokens*` administration routes (plus hosted `kind:
+"service"` creation on `/api/admin/create` while keeping `kind: "human"` refused
+with `403`), and a stateless cookie-free `/api/v1/*` read/risk surface covering
+deterministic context resolution, closes, curve evaluation/shapes/history,
+trading directory/positions/blotter/trade reads, portfolio risk catalog/calculate,
+idempotent durable risk jobs and an OpenAPI 3.1.0 contract at `GET /api/v1/schema`.
+Write/booking/amendment endpoints, token-management UI, `security.access_audit`
+unioning and external OIDC/OAuth federation remain future work. See
+[D531](decisions.md#d531--scoped-programmatic-api-tokens-stateless-temporal-readrisk-surface-and-openapi-31-contract)
+and [programmatic API (v1)](programmatic-api.md).
+
 D529 (**implemented on branch `exchange-stp-intake`**; migration
 `0480_exchange_stp_intake.sql`) extends `Markets → Exchange intake` with
 immutable private PostgreSQL staging for trade-capture (STP) execution

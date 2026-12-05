@@ -715,3 +715,96 @@ test('P&L option volatility attribution is explicit opt-in, sends backend surfac
  await evaluate("button('Restore offered values').click()");
  assert.equal(await evaluate("advanced('Option volatility attribution').value"),'');
 }));
+
+test('sticky-moneyness P&L report formats 30-digit vol decimals, huge Greek rationals and model decay through amounts/display',browser,()=>page(async evaluate=>{
+ await evaluate(setup);
+ await evaluate(`(async()=>{
+  const served=options.api;
+  const deltaExact='111559817144503455859/497000000000000000';
+  const gammaExact='-4500188209039799630727950060251926939852123/200000000000000000000000000000000000000000';
+  const vegaExact='9999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999/1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000007';
+  const openVol='0.549812345678901234567890123456';
+  const closeVol='0.561234567890123456789012345678';
+  const smileSlide='0.000175481938913519679966531929';
+  const effectiveVol='0.011246740272308702542255968071';
+  const decayExact='-1836.68237404654315';
+  const formatted=new Map([
+   [deltaExact,'224.466'],[gammaExact,'-22.501'],[vegaExact,'100.000'],
+   [openVol,'0.549812'],[closeVol,'0.561235'],[smileSlide,'0.000175'],[effectiveVol,'0.011247'],
+   [decayExact,'-1,836.682'],['3.30','3.30'],['3.33','3.33'],['0.03','0.03'],
+   ['301.965','301.965'],['201.965','201.965'],['10','10.000'],['0','0.000'],['95','95.000'],['103','103.000'],['8','8.000'],['2','2.000'],['-293.965','-293.965'],
+  ]);
+  window.display=r=>{
+   if(!formatted.has(r.value))return r.value;
+   return formatted.get(r.value);
+  };
+  const surfaceBoundPolicy={futuresOptions:{scenarioPolicy:'vol_surface_bound_v1'}};
+  options.api=(path,body)=>{
+   if(path==='portfolio/pnl/policies')return Promise.resolve(served(path,body)).then(p=>({
+    ...p,
+    volatilityAttribution:'opening_central_greeks_with_volatility_v1',
+    surfaceBoundPricingPolicy:surfaceBoundPolicy,
+    volatilityDynamicsChoices:[{id:'sticky_moneyness_model_v1',label:'Sticky moneyness (fixed-moneyness vega)'}],
+   }));
+   if(path==='portfolio/pnl/run'&&body.volatilityDynamics==='sticky_moneyness_model_v1'){
+    calls.push({path,body});
+    const volReport=structuredClone(report);
+    volReport.volatilityDynamics='sticky_moneyness_model_v1';
+    volReport.deltaMeasure='sticky_moneyness_delta';
+    volReport.gammaMeasure='sticky_moneyness_gamma';
+    volReport.mixedGammaMeasure='sticky_moneyness_mixed_gamma';
+    volReport.vegaMeasure='fixed_moneyness_vega';
+    volReport.volatilityFactors=[{
+     axis:'vol_0',label:'ON-C3 (nymex_on)',seriesCode:'ON-C3',productCode:'nymex_on',basis:'relative',
+     measure:'fixed_moneyness_vega',dynamics:'sticky_moneyness_model_v1',
+     opening:{volatility:openVol,futures:'3.30'},closing:{volatility:closeVol,futures:'3.33'},
+     smileSlide,change:{volatility:effectiveVol},unavailableReason:null,
+    }];
+    volReport.time.totals=[{currency:money(0).currency,value:money(decayExact)}];
+    volReport.totals[0].values.explained=money('301.965');
+    volReport.totals[0].values.residual=money('-293.965');
+    volReport.totals[0].values.unavailableEstimates=0;
+    volReport.totals[0].greekCoverage='selected_price_and_volatility_factors';
+    volReport.totals[0].factorEffects=[{axis:'price_0',delta:{amount:money(deltaExact),unavailableEstimates:0},gamma:{amount:money(gammaExact),unavailableEstimates:0}}];
+    volReport.totals[0].volatilityFactorEffects=[{axis:'vol_0',vega:{amount:money(vegaExact),unavailableEstimates:0}}];
+    volReport.totals[0].bridge=[
+     {label:'Sticky-moneyness delta',kind:'greek',amount:money(deltaExact),start:money('0'),end:money(deltaExact),unavailableEstimates:0},
+     {label:'Sticky-moneyness gamma',kind:'greek',amount:money(gammaExact),start:money(deltaExact),end:money('201.965'),unavailableEstimates:0},
+     {label:'Fixed-moneyness vega',kind:'greek',amount:money(vegaExact),start:money('201.965'),end:money('301.965'),unavailableEstimates:0},
+     {label:'Residual',kind:'residual',amount:money('-293.965'),start:money('301.965'),end:money('8'),unavailableEstimates:0},
+     {label:'Cash',kind:'cash',amount:money('2'),start:money('8'),end:money('10'),unavailableEstimates:0},
+    ];
+    volReport.positions[0].contributions=[
+     {formula:'central_first_difference_v1',measure:'sticky_moneyness_delta',label:'Sticky-moneyness delta',axes:['price_0'],amount:money(deltaExact),unavailableReason:null},
+     {formula:'central_diagonal_second_difference_v1',measure:'sticky_moneyness_gamma',label:'Sticky-moneyness gamma',axes:['price_0'],amount:money(gammaExact),unavailableReason:null},
+     {formula:'central_first_difference_vega_v1',measure:'fixed_moneyness_vega',label:'Fixed-moneyness vega',axes:['vol_0'],amount:money(vegaExact),unavailableReason:null},
+    ];
+    return Promise.resolve({report:volReport,...capture});
+   }
+   return served(path,body);
+  };
+  await desk.load();
+ })()`);
+ await evaluate("choose('Option volatility attribution','sticky_moneyness_model_v1');run()");
+ const sentDisplay=await evaluate("calls.filter(c=>c.path==='amounts/display').flatMap(c=>c.body)");
+ assert.ok(sentDisplay.some(r=>r.value==='0.000175481938913519679966531929'&&r.decimalPlaces===6&&r.trimTrailingZeros===true));
+ assert.ok(sentDisplay.some(r=>r.value==='111559817144503455859/497000000000000000'&&r.decimalPlaces===3&&r.trimTrailingZeros===false));
+ assert.ok(sentDisplay.some(r=>r.value==='-1836.68237404654315'&&r.decimalPlaces===3&&r.trimTrailingZeros===false));
+ const bridgeBars=await evaluate("[...document.querySelectorAll('.pnl-step')].map(s=>[s.querySelector('.pnl-bar-label').textContent,s.querySelector('.pnl-bar-value').textContent])");
+ assert.deepEqual(bridgeBars,[
+  ['Sticky-moneyness delta','224.466'],
+  ['Sticky-moneyness gamma','-22.501'],
+  ['Fixed-moneyness vega','100.000'],
+  ['Residual','-293.965'],
+  ['Cash','2.000'],
+  ['P&L','10.000'],
+ ]);
+ const priceRows=await evaluate("rows('.pnl-factors .table-wrap:nth-of-type(1) tbody tr')");
+ assert.deepEqual(priceRows,[['Gas futures · Dec 2026','3.30 USD/MMBtu','3.33 USD/MMBtu','0.03 USD/MMBtu','224.466','-22.501']]);
+ const volRows=await evaluate("rows('.pnl-factors .table-wrap:nth-of-type(2) tbody tr')");
+ assert.deepEqual(volRows,[['ON-C3 (nymex_on)','0.549812','0.561235','0.000175','0.011247','100.000']]);
+ const decayText=await evaluate("document.querySelector('.pnl-time .pnl-money').textContent");
+ const decayTitle=await evaluate("document.querySelector('.pnl-time .pnl-money').title");
+ assert.equal(decayText,'-1,836.682');
+ assert.equal(decayTitle,'-1836.68237404654315');
+}));

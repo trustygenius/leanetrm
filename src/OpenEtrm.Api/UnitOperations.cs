@@ -1,12 +1,25 @@
 using System.Collections.Immutable;
+using System.Globalization;
+using System.Numerics;
+using System.Text.RegularExpressions;
 using OpenEtrm.MarketData;
 
 namespace OpenEtrm.Api;
 
 public sealed record UnitConvertRequest(string? Value, string? From, string? To, int? DecimalPlaces, string? TieRule);
 public sealed record DisplayNumberRequest(string Value, int? DecimalPlaces, string? Tick, bool TrimTrailingZeros = false);
-public static class UnitOperations
+public static partial class UnitOperations
 {
+    // Up to 4096 bits per numerator and denominator (~1234 decimal digits each), matching AmountFormat.FormatFraction.
+    private const int MaxFractionDigits = 1234;
+    private const int MaxDisplayValueLength = 1 + MaxFractionDigits + 1 + MaxFractionDigits;
+
+    [GeneratedRegex(@"\A-?(0|[1-9][0-9]*)(\.[0-9]+)?\z", RegexOptions.CultureInvariant)]
+    private static partial Regex PlainDecimalSyntax();
+
+    [GeneratedRegex(@"\A-?(0|[1-9][0-9]*)/[1-9][0-9]*\z", RegexOptions.CultureInvariant)]
+    private static partial Regex RationalSyntax();
+
     internal static async Task<UnitConverter> ReadConverter(Npgsql.NpgsqlConnection c,ReferenceRevision revision,CancellationToken ct)
     {
         var references=ImmutableDictionary.CreateBuilder<string,ImmutableArray<System.Text.Json.JsonElement>>();
@@ -54,13 +67,48 @@ public static class UnitOperations
         {
             if (r is null) throw new MarketDataException("display_precision", "A display entry cannot be null.");
             var format = r.Tick is null ? new AmountFormat(r.DecimalPlaces ?? throw new MarketDataException("display_precision", "Display precision must be explicit."), CashTieRule.ToEven, true, r.TrimTrailingZeros) : AmountFormat.ForTick(ExactDecimal.Parse(r.Tick));
-            if (r.Value is null || r.Value.Length > 256) throw new MarketDataException("numeric_format", "The display value exceeds its supported bound.");
-            var ratio = r.Value.Split('/');
-            if (ratio.Length == 1) return ExactDecimal.Parse(r.Value).ToString(format);
-            if (ratio.Length != 2 || !System.Numerics.BigInteger.TryParse(ratio[0], System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out var n) ||
-                !System.Numerics.BigInteger.TryParse(ratio[1], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var d))
-                throw new MarketDataException("numeric_format", "Supply an exact decimal or rational display value.");
+            var (n, d) = ParseDisplayFraction(r.Value);
             return format.FormatFraction(n, d);
         }).ToArray();
+    }
+
+    private static (BigInteger Numerator, BigInteger Denominator) ParseDisplayFraction(string? value)
+    {
+        if (value is null || value.Length > MaxDisplayValueLength)
+            throw new MarketDataException("numeric_format", "The display value exceeds its supported bound.");
+        var slash = value.IndexOf('/');
+        if (slash < 0)
+        {
+            if (!PlainDecimalSyntax().IsMatch(value))
+                throw new MarketDataException("numeric_format", "Supply an exact decimal or rational display value.");
+            var negative = value[0] == '-';
+            var dot = value.IndexOf('.');
+            var integerPart = dot < 0 ? value.AsSpan() : value.AsSpan(0, dot);
+            var integerDigits = negative ? integerPart.Length - 1 : integerPart.Length;
+            if (integerDigits > MaxFractionDigits)
+                throw new MarketDataException("numeric_range", "Display fractions exceed the supported bound.");
+            if (dot < 0)
+                return (BigInteger.Parse(integerPart, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture), BigInteger.One);
+            var fraction = value.AsSpan(dot + 1).TrimEnd('0');
+            if (fraction.IsEmpty)
+                return (BigInteger.Parse(integerPart, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture), BigInteger.One);
+            // 10^1234 is 4,100 bits (> 4,096), whereas 10^1233 is 4,096 bits.
+            if (fraction.Length >= MaxFractionDigits)
+                throw new MarketDataException("numeric_range", "Display fractions exceed the supported bound.");
+            var integerIsZero = integerDigits == 1 && integerPart[^1] == '0';
+            if (!integerIsZero && integerDigits + fraction.Length > MaxFractionDigits)
+                throw new MarketDataException("numeric_range", "Display fractions exceed the supported bound.");
+            var unscaled = string.Concat(integerPart, fraction);
+            return (BigInteger.Parse(unscaled, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture), BigInteger.Pow(10, fraction.Length));
+        }
+        if (!RationalSyntax().IsMatch(value))
+            throw new MarketDataException("numeric_format", "Supply an exact decimal or rational display value.");
+        var numeratorSpan = value.AsSpan(0, slash);
+        var denominatorSpan = value.AsSpan(slash + 1);
+        var numeratorDigits = numeratorSpan[0] == '-' ? numeratorSpan.Length - 1 : numeratorSpan.Length;
+        if (numeratorDigits > MaxFractionDigits || denominatorSpan.Length > MaxFractionDigits)
+            throw new MarketDataException("numeric_range", "Display fractions exceed the supported bound.");
+        return (BigInteger.Parse(numeratorSpan, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture),
+            BigInteger.Parse(denominatorSpan, NumberStyles.None, CultureInfo.InvariantCulture));
     }
 }

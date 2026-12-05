@@ -378,6 +378,12 @@ The report states every figure the page shows. An amount is its exact text, a
 decimal or a fraction where no decimal is exact, with its currency reference.
 The page sends the amounts it shows to the shared amount display and keeps the
 exact value beside each; the evidence a report carries is not sent for display.
+The managed display boundary accepts canonical plain decimals and exact
+fractions, including long sticky-moneyness results, within the shared formatter's
+4,096-bit numerator and denominator bounds. It preserves the exact value until
+the caller's explicit display precision or tick is applied. Scientific notation,
+leading-plus or leading-zero spellings, nonpositive denominators and values
+outside those bounds refuse; the browser performs no numerical rounding.
 `factors` lists every opening price factor with its name, exact opening and
 closing prices and their change, its bump and the largest price step its
 holdings declare, if any. A factor with no exact closing price has

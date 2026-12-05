@@ -618,6 +618,14 @@ statement reconciliation and financial-accounting work for each.
   see [coverage and limits](docs/async-reads.md)
 - **Access control:** roles enforced by PostgreSQL row-level security, with people
   and AI agents as separate principals; agent actions require an explicit delegation
+- **Programmatic API (v1, D531, branch `programmatic-api-v1`, pending merge):**
+  admin-issued, SHA-256-hashed, expiring, revocable scoped bearer tokens for
+  `human` and `service` principals (live scope-and-role intersection; no write
+  or admin scopes), cookie-isolated stateless `/api/v1/*` endpoints for context
+  resolution, market closes, curve evaluation/shapes/history, trading
+  directory/positions/blotter/trade reads, portfolio risk and durable risk jobs,
+  plus a live OpenAPI 3.1.0 schema at `GET /api/v1/schema`; see
+  [programmatic API (v1)](docs/programmatic-api.md)
 
 ### Assistants and administration
 
@@ -977,6 +985,11 @@ Small fixes are welcome. Sign off contribution commits with `git commit -s`
 under the [Developer Certificate of Origin](https://developercertificate.org/).
 See [the contribution guide](CONTRIBUTING.md); designated core contributors also
 sign the [Core Contributor Agreement](CLA.md).
+
+[GOVERNANCE.md](GOVERNANCE.md) explains how decisions are made, and
+[MAINTAINERS.md](MAINTAINERS.md) lists individuals with commit access. Everyone
+taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md). Report
+security vulnerabilities privately under the [security policy](SECURITY.md).
 
 ## License
 

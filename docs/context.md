@@ -510,3 +510,30 @@ returned metadata field, both retained profile revisions, exclusion of a later
 effective account and later-published backdated accounts, and refusal after
 reference access is revoked. Existing selected-physical-authority checks cover
 original grant deadlines, ordered revocation and delegated permission subsets.
+
+## Bounded close visibility and header-only discovery
+
+Migrations `0481_observation_window_reads.sql` and
+`0482_bounded_close_visibility.sql` (D530) keep observation-window reads and
+historical close discovery bounded as catalog history grows, without changing
+any effective-time, knowledge-cutoff or current-authority rule:
+
+- `security.read_observation_windows` bounds window reads to merged
+  `(series_id, source_code, role, observed_from, observed_to)` index probes and
+  authorizes every candidate row through `security.read_observation_pins`.
+- `security.market_close_visible` and `security.market_close_batch_visible`
+  verify historical close pins over deduplicated `(observation_id, definition_revision_id)`
+  sets through four covering visibility indexes, avoiding full scans of
+  unrelated `knowledge_events` or `observations`.
+- `security.read_market_close_headers` discovers up to `max_count + 1` visible
+  close headers (`0..128`) without materializing full pin/member JSON matrices,
+  evaluates `security.close_session_is_listed` only after visibility is proven,
+  and falls back to exact scalar RLS when top candidates are hidden, a session
+  is unlisted or the scalar definition drifts.
+- Historical context selection and navigation endpoints carry header-only close
+  frames with stable contextual session alias IDs and hydrate the single
+  selected close on demand before pricing, settlement, lifecycle, or editing
+  operations; unhydrated frames fail closed if passed directly to pin consumers.
+
+See [exact observation reads](exact-observation-reads.md#scoped-observation-window-reads-d530)
+and [D530](decisions.md#d530--scoped-observation-window-reads-and-bounded-close-visibility-and-header-only-discovery).

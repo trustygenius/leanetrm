@@ -44,22 +44,8 @@ public sealed partial class PreviewDatabase
             return metadata.WithObservations(exact);
         }
         var requested=JsonSerializer.Serialize(windows.Distinct().Select(window=>new{series=window.SeriesId,source=window.SourceCode,role=window.Role,from=window.From,to=window.To}));
-        var rows=await Rows(connection,"""
-            WITH requested AS MATERIALIZED(SELECT * FROM jsonb_to_recordset($3::jsonb)
-                r(series uuid,source text,role text,"from" timestamptz,"to" timestamptz)),
-            spans AS MATERIALIZED(SELECT series,source,role,min("from") AS "from",max("to") AS "to"
-                FROM requested GROUP BY series,source,role),
-            selected AS(
-                SELECT o.* FROM market_data.observations o JOIN spans s
-                  ON o.series_id=s.series AND o.source_code=s.source AND o.role=s.role
-                    AND o.observed_at>=s."from" AND o.observed_at<=s."to"
-                WHERE o.catalog_id=$1 AND o.definition_revision_id=$2 AND EXISTS(SELECT 1 FROM requested r
-                    WHERE o.series_id=r.series AND o.source_code=r.source AND o.role=r.role
-                      AND o.observed_at>=r."from" AND o.observed_at<=r."to")
-                UNION
-                SELECT * FROM market_data.observations WHERE catalog_id=$1 AND definition_revision_id=$2 AND id=ANY($4::uuid[])
-            ) SELECT row_to_json(t)::text FROM(SELECT * FROM selected ORDER BY observed_at,received_at,id)t
-            """,[metadata.DefinitionRevision.CatalogId,metadata.DefinitionRevision.RevisionId,requested,
+        var rows=await Rows(connection,"SELECT row_to_json(o)::text FROM security.read_observation_windows($1,$2,$3::jsonb,$4::uuid[]) o ORDER BY o.observed_at,o.received_at,o.id",
+            [metadata.DefinitionRevision.CatalogId,metadata.DefinitionRevision.RevisionId,requested,
                 (exactPins.IsDefault?ImmutableArray<Guid>.Empty:exactPins).ToArray()],ct);
         Interlocked.Add(ref observationRowsRead,rows.Length);
         AsyncReadVisibility.Observations(metadata.DefinitionRevision.CatalogId,metadata.DefinitionRevision.RevisionId,rows);

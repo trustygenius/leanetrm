@@ -127,6 +127,14 @@ Both catalogs' service registrations, grants and product setup finish before
 either worker starts, so startup does not change authorization while a first
 sweep is running.
 
+Preview setup selects the unique, unreplaced built-in frame at the manifest's
+explicit source instant. If that frame is absent, it requires the user's explicit
+close-session choice and exactly one in-force close for that UTC business day.
+Missing or ambiguous selection refuses; setup does not choose the latest frame
+or manufacture a later setup frame. Synthetic one-tick shock setup uses that
+same recorded source close before lifecycle setup. Daily gas projection selects
+the exact synthetic EOD session and instant separately.
+
 Seed operations use ordinary authenticated product operations and preserve
 their exact request IDs and timed bodies in private preview files. Accepted
 bookings and quantity records reconcile by their public status operations;

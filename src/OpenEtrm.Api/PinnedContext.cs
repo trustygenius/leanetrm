@@ -25,6 +25,7 @@ public sealed record PinnedContext
     public static PinnedContext Retained(ScheduleContext context,InputFrame? frame=null)=>new(context,frame);
     // Working data as of a context captured earlier at its frame's date, as TradingView.Reread reads trades.
     public static PinnedContext Rereading(ScheduleContext context,InputFrame frame)=>frame is {ContextId:null}?new(context,frame,true):throw Missing();
+    internal PinnedContext WithFrame(InputFrame frame)=>new(Context,frame,rereading);
     internal InputFrame? CalculationFrame=>Frame is {} frame?frame with{ContextId=Context?.ContextId}:null;
     public InputFrame RequireFrame()=>CalculationFrame??throw Missing();
     // A frame belongs to exactly one knowledge view; working frames carry no context.

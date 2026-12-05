@@ -69,7 +69,8 @@ internal sealed class SwapNetLifecycleActions(PreviewDatabase database,Func<Guid
                 _=await LifecycleNative.Read(connection,"SELECT lifecycle.check_action_policy($1,$2,$3,$4,$5,$6)::text",ct,
                     Catalog,request.PolicyId,request.PolicyRevision,request.Action,request.Context.AsOf,request.Automatic);
                 var store=new SwapStore(database);
-                return await store.PrepareRecordedNet(connection,view.CalculationFrame,s.Net,ct)??await store.PrepareNet(connection,view.CalculationFrame,p,ct);
+                var calculation=await MarketCloses.Hydrate(connection,Catalog,view.CalculationFrame,ct);
+                return await store.PrepareRecordedNet(connection,calculation,s.Net,ct)??await store.PrepareNet(connection,calculation,p,ct);
             },ct);
         }
         finally

@@ -67,6 +67,7 @@ internal static class MarketInputSelection
     // reading or returning any market data.
     internal static async Task<CatalogueSource> RootSource(PreviewDatabase database,NpgsqlConnection connection,InputFrame frame,CancellationToken ct)
     {
+        if(frame.RequiresPartsHydration)throw new InvalidOperationException("A header-only close frame must be hydrated before resolving its recorded inputs.");
         var exact=frame.Source;
         if(frame.OriginCloseId is {} id)
         {
