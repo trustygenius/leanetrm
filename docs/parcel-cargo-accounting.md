@@ -49,8 +49,9 @@ The user accepted extending this plan through [shared back office and accounting
 close](accounting-close.md). Evidenced acquisition and incurred freight may accrue
 before invoices; matching clears the accrual and adjusts costs once. Shared book
 policy, recognition, journals, annual/interim measurement, reconciliation and
-controlled close are required phases. F0 resolves the remaining named book and
-profile inputs. None of this is implemented by the plan. Cost transfer through
+controlled close are required phases. F0 selects the synthetic book/profile and
+source visibility/void-repair contracts, allowing implementation to start; live-book
+activation remains separate. None of this is implemented by the plan. Cost transfer through
 splits/pools and other charges remain separately qualified consumers.
 
 Human workflows and backend accounting contracts are shared across asset classes

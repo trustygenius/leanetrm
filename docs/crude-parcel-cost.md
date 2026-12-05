@@ -1,9 +1,10 @@
 # Crude parcel landed costs and late freight corrections
 
-Status: accepted delivery direction, 2026-12-05, extending merged D533 through
-shared back office and accounting close. Design for review: no implementation,
-migration, live book-policy approval or production qualification is claimed.
-The [implementation plan](crude-parcel-plan.md) has a separate finalization gate.
+Status: F0 design selections approved on 2026-12-05, extending merged D533 through
+shared back office and accounting close. No implementation, migration, live-book
+activation or production qualification is claimed. The
+[implementation plan](crude-parcel-plan.md) records the selected synthetic profile
+and executable qualification gates. PR #492 integrated the earlier PR #493 draft.
 
 The requested next increment adds landed costs and late freight corrections to
 one existing crude parcel, allocating costs between dispatched sales and remaining
@@ -14,14 +15,14 @@ receipt/title/reservation/dispatch/invoice relationships. Do not introduce anoth
 parcel master, quantity pool or physical ledger. Broader
 [parcel/cargo requirements](parcel-cargo-accounting.md) remain intended scope.
 
-## Proposed first profile
+## Selected first profile
 
-The user accepted the policy direction and shared cross-asset delivery scope in
-the [decision record](decisions.md). These bounded implementation selections need
-F0 resolution against that direction; they are not live application defaults.
-Runtime operations select an exact published profile and accounting book policy.
+The [decision record](decisions.md) and completed F0 select this bounded consumer
+and shared cross-asset delivery. These are explicit first-build contracts, not
+live application defaults. Runtime operations require an exact published profile
+and accounting book policy; implementation qualification is still outstanding.
 
-| Choice | Proposed first supported behavior |
+| Choice | Selected first supported behavior |
 | --- | --- |
 | Purchase and receipt | One fixed-price purchase under the existing receipt/cash contract; one fully received, title-confirmed owned lot; physical receipt with consideration paid (direction -1), positive unit price, unit quote multiplier and no optional handling membership. Partial receipts and indexed acquisition costing need separate acceptance gates. |
 | Cost enrollment | One existing D533 parcel with one whole fulfilled supply receipt in owned-inventory disposition, enrolled before its first dispatch. One exact legal entity and accounting-book coverage revision admitting one trading book, grade, native receipt point and exact 60°F standard-barrel specification. Pin the existing parcel, fulfillment and receipt; create only the cost scope. Parent/child split parcels, multiple supply receipts and `onward_delivery` receipts are outside this first cost profile; onward delivery creates no owned lot. |
@@ -123,12 +124,18 @@ Coverage changes and native trade-book moves that invalidate an enrollment refus
 at the mutating operation until a qualified transition exists. Never infer a
 book from the parcel label or resolve a retained source through its latest trade.
 
-F0 must qualify the minimal structural enrollment and coverage constraints
-visible under native source authority before those constraints affect native
-admission. This disclosure grants no access to costs, financial adoption,
-approvals or period state. Identical native inputs and disclosed constraints
-must produce equivalent admission, status and replay behavior despite changes
-to hidden financial state.
+The selected structural view exposes only source-authorized enrollment identity,
+receipt/quantity/trading-book constraints and available mutations with plain
+reasons. It lives in the existing source detail and the same typed agent read;
+there is no extra enrollment screen or finance permission for native operators.
+It grants no access to accounting-book metadata, costs, adoption, approvals,
+financial heads or period state. Its structural revision changes only when a
+disclosed constraint changes, never on financial activity. Enrollment admission
+pins this disclosed view before its constraints affect native operations.
+Identical native inputs and disclosed constraints must produce equivalent
+admission, status and replay despite changes to hidden financial state. Native
+source authority still governs every disclosed identity; enrollment grants no
+access to a previously unreadable trade, book or receipt.
 
 Before enrollment, explicitly adopt any existing native reservations into the
 same parcel's sale lines using D533's whole-event fulfillment operation. Enrollment
@@ -172,14 +179,56 @@ The first profile does not change physical correction rules: allocation release,
 dispatch reversal, returns, loss/overdelivery policies and correction of a receipt
 already consumed downstream remain unsupported. This profile enrolls a fulfilled
 D533 receipt, whose correction is already refused by the native physical contract,
-independently of financial adoption. Acquisition-invoice voiding is an unresolved
-F0 decision: qualify either
-a structural restriction visible to the authorized native operator, or a permitted
-native void with atomic pending financial participation and invalidation of affected
-current cost completeness. Neither is a default. Admission, status and replay must
-not reveal hidden adoption, approval or period state. Preserve native paid-document
-restrictions and retained history; do not silently fall back to receipt-based cost
-evidence. Acquisition-cost replacement remains a separately qualified contract.
+independently of financial adoption. Acquisition-invoice voiding remains permitted
+under existing native authority, active-payment and invoice-order restrictions.
+Cost enrollment adds no void prohibition or finance-right requirement. A new void
+atomically records typed source participation and advances the book population
+witness; affected current cost completeness and financial previews become pending.
+The native outcome exposes only authorized commercial state, never whether finance
+adopted the invoice or closed a period. Preserve historical source, cost and journal
+receipts; do not silently fall back to receipt-based evidence. The bounded repair
+below is selected; monetary or scope-changing acquisition correction remains excluded.
+
+### Acquisition evidence repair after a native void
+
+F3 qualifies a reviewed repair of the same stable acquisition occurrence. It can
+select an active replacement invoice or deliberately re-adopt still-valid accepted
+receipt/fixed-term evidence. Retain exact purchase/trade revision, receipt lineage,
+consideration slot, owning scope/parties, quantity, currency, direction, price and
+numerical basis, and the identical acquisition total. Link the superseded evidence,
+void and replacement/adoption. Changed document identity is new evidence, not a
+new acquisition component, withdrawal or inventory receipt.
+
+Receipt re-adoption is available only with no active acquisition invoice and no
+unresolved matching discrepancy. If an equal active replacement exists, explicitly
+adopt that invoice; do not select receipt evidence around it. A replacement with
+different coverage or amount is an exception, never a reason to choose receipt
+evidence and ignore the conflict.
+The repair approves no changed goods cost. Existing incurred freight remains
+separately governed; changing invoice evidence cannot double cost or revive a
+superseded freight version.
+
+Void, adoption, repair and concurrent native reissue serialize under shared
+source/publication fences. If adoption commits first, a later valid void leaves
+its financial consequences pending. If void commits first, new adoption of that
+voided invoice refuses. Repair fences the complete current evidence and quantity
+manifest; a concurrent conflicting invoice or native movement makes its finance
+preview stale, even when the new invoice has the same amount. The native command
+never depends on hidden finance. If repair wins and a later native void follows,
+that accepted repair remains historical while current completeness becomes pending.
+Each command is idempotent; replay returns its first authorized outcome without
+reopening old source heads. Fresh repair knowledge/effective time follows the
+financial admission
+boundary and never backdates the void or rewrites an earlier statement.
+
+An unchanged cost total may be reallocated over a newer dispatch manifest using
+the existing sequence. Separate movement/previously pending coverage from a
+zero economic cost-evidence delta; do not compare incompatible quantity manifests.
+A qualified rounded-zero acquisition has an explicit zero-money source-resolution
+receipt on repair; it is not missing evidence or an excuse to omit its participation.
+Successful cost evidence repair does not imply successful accounting repair.
+[AP/accrual reconciliation](accounting-close.md#acquisition-invoice-void-and-repair)
+is required before affected financial close; native physical dispatch continues.
 
 ## Cost admission and allocation
 
@@ -475,15 +524,15 @@ The first cost statement feeds the [shared accounting and financial-close phases
 in this delivery plan. Those phases remain unimplemented; this allocator does
 not itself post journals or qualify whole-book accounting.
 
-## Accounting research and finalization boundary
+## Accounting research and activation boundary
 
 Source review, 2026-12-05: the [FASB standards overview](https://www.fasb.org/standards)
 identifies the Codification as authoritative and distinguishes it from ASUs.
-Accounting review must select applicable ASC 330 cost inclusion/measurement and
-ASC 250 estimate-versus-error treatment for the intended book. The accepted
-policy direction is qualified through explicit shared book contracts, not
-inferred from this operational allocator. No standards text is copied into runtime
-policy. The [FASB-hosted discussion of accounting changes](https://storage.fasb.org/PCC%20SBAC-Topic%205-20240625.pdf)
+The approved synthetic profile selects explicit cost inclusion/measurement and
+estimate/error boundaries. Each real book still requires current ASC applicability
+review before activation. Executable qualification uses the shared book contracts;
+none is inferred from this operational allocator. No standards text is copied into
+runtime policy. The [FASB-hosted discussion of accounting changes](https://storage.fasb.org/PCC%20SBAC-Topic%205-20240625.pdf)
 is supporting research, not an adopted policy or a substitute for current
 Codification review. A late invoice's arrival date alone is insufficient to
 classify a correction or choose a fiscal period.

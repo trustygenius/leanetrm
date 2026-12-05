@@ -79,14 +79,15 @@ Agreed direction, 2026-12-05: extend merged D533 through landed costs, late frei
 allocation, back office and accounting close. The [cost contract](crude-parcel-cost.md),
 [shared accounting/close contract](accounting-close.md) and
 [delivery plan](crude-parcel-plan.md) specify staged delivery. Nothing in this
-update implements costs, journals or close. F0 resolves the remaining named book,
-profile and accounting-review inputs before implementation; it does not defer the
-accepted accounting scope to an unspecified later increment.
+update implements costs, journals or close. F0 design selections are approved:
+the named synthetic book, account map, authority and exception boundaries permit
+F1–F2 to start. Runtime qualification and production-book applicability/onboarding
+remain separate. PR #492 integrated the earlier PR #493 design.
 
 Reuse parcel IDs, exact plans/fulfillments and native receipt/title/reservation/
-dispatch/invoice/cash facts. One unsplit full fixed-price receipt is the proposed
-first costing consumer. Its goods acquisition component can be evidenced by
-accepted receipt/native terms before invoice, then confirmed by the same native
+dispatch/invoice/cash facts. One unsplit full fixed-price receipt is the
+first costing consumer selected by F0. Its goods acquisition component can be
+evidenced by accepted receipt/native terms before invoice, then confirmed by the same native
 invoice. Separately borne incurred inbound freight is estimated then actualized,
 with explicit coverage/non-overlap. No duplicate stock, commercial obligation,
 invoice or cash movement is created by cost or accounting admission.
@@ -97,6 +98,17 @@ plus dispatch-ID participation. Native operators retain their existing rights;
 pending finance recognition and source-population fences preserve close completeness
 without requiring scheduler cost approval. SQL invoice magnitude/direction is
 normalized once to signed cash before positive cost admission.
+
+The selected native structural view exposes enrollment and source-authorized
+receipt/quantity/trading-book constraints, with a revision that changes only for
+those disclosed rules. Native invoice voids remain permitted under existing
+commercial authority and restrictions, atomically leaving affected finance
+participation pending. Explicit same-occurrence, equal-total evidence repair and
+AP/accrual reconciliation preserve cost, liability and historical identities.
+Conflicting evidence cannot be bypassed by receipt fallback; monetary acquisition
+correction remains excluded. Financial state cannot determine a hidden native
+refusal or appear in native status/replay. These are shared source/operation
+contracts with typed native consumers, not commodity-specific authorization forks.
 
 Per-component exact standard-volume allocation and cumulative currency rounding
 assign operational costs to dispatches and remaining stock; reservations retain

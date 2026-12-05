@@ -68,19 +68,21 @@ late freight, accruals, invoice matching, AP/AR, accounting recognition, journal
 reconciliation and bounded financial close. The [cost contract](crude-parcel-cost.md),
 [shared accounting design](accounting-close.md) and [detailed plan](crude-parcel-plan.md)
 own the boundaries. The physical baseline is merged; all added phases remain
-unimplemented. F0 resolves the named book and remaining qualified policy inputs.
+unimplemented. PR #492 integrated the earlier PR #493 design. F0 selections are
+approved for the explicit synthetic book/profile, account map and roles; F1–F2
+can start. Runtime qualification and live-book activation remain separate gates.
 
 | Gate | Required outcome |
 | --- | --- |
-| F0 | Resolve explicit book, fiscal calendar, policy applicability, sources, opening boundary, authority, first-profile restrictions and numerical oracles. Accepted accounting scope is retained. |
+| F0 | Completed design selection: named synthetic USD book, Jan–Dec/Chicago fiscal calendar, opening/account map, authority, visible structural constraints, permitted native void/equal evidence repair and explicit exception boundaries. No runtime or production approval implied. |
 | F1–F2 | Preserve D533/native baselines; pin explicit accounting/trading-book coverage, enroll the owned receipt and sequence each native dispatch ID without duplicate physical facts or added scheduler finance rights. |
-| F3–F4 | Adopt incurred acquisition/freight before or at invoice, retain exact costs, and apply replacement freight adjustments against a complete current quantity manifest. |
-| F5–F6 | Deliver cost components in shared human workflows and qualify the cost phase through CP01–CP23. This alone is not back-office completion. |
+| F3–F4 | Adopt incurred acquisition/freight, retain exact costs, qualify native void and equal acquisition evidence repair, and apply replacement freight adjustments against a complete current quantity manifest. |
+| F5–F6 | Deliver cost components in shared human workflows and qualify the cost phase through CP01–CP26. This alone is not back-office completion. |
 | F7 | Extend F2 book coverage with journals/accruals and fresh openings; deliver required P46 C/P47 shared typed adapter/read contracts and native source participation once. |
-| F8 | Deliver required P46 C/D/E open-item, cash and received-matching slices; exact service-vendor identity, native receipt/dispatch/claim grain and accrual clearing, including unchanged actualization. |
+| F8 | Deliver shared P46 C/D/E open items, cash and matching; qualify service-vendor/native grain, accrual clearing and AP/accrual reconciliation for acquisition void/evidence repair. |
 | F9 | Extend common journals with control-based revenue/COGS, unbilled-to-billed AR including void/reissue and explicit fiscal corrections. Qualify whole-sale cash rounding separately from parcel costs. |
 | F10 | Annual/interim inventory measurement, complete book reconciliation, close fences and controlled reopen/reclose. |
-| F11 | Consolidated cross-asset workspace and equivalent assistant operations; CP01–CP23 and AC01–AC25, populated upgrades, browser/accessibility and independent adversarial review. |
+| F11 | Consolidated cross-asset workspace and equivalent assistant operations; CP01–CP26 and AC01–AC30, populated upgrades, browser/accessibility and independent adversarial review. |
 
 Synthetic acceptance: receive 100,000 standard barrels at 7,000,000 USD acquisition
 cost plus 100,000 incurred estimated inbound freight; dispatch/recognize 40,000 and

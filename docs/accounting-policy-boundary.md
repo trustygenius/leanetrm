@@ -19,8 +19,10 @@ qualification for [shared back office and financial close](accounting-close.md).
 The user accepted staged delivery through accruals, matching, AP/AR, journals,
 recognition, inventory measurement, reconciliation and close on 2026-12-05.
 It remains unimplemented. The [F0 gate](crude-parcel-plan.md#f0--finalize-the-contract-before-implementation)
-resolves the named book, applicability, mappings, periods, controls and remaining
-profile choices. Operational title dispatch is not sufficient accounting control;
+now records approved synthetic book/profile, mapping, period, control and
+exception selections, permitting F1–F2 to start. Executable qualification and
+production-book applicability/onboarding remain separate. Operational title
+dispatch is not sufficient accounting control;
 current cost allocation is not a prior-period journal population.
 
 The shared contract applies across asset classes/markets, reusing P46/P47 typed
@@ -37,8 +39,10 @@ rights remain distinct from financial approval, with typed pending participation
 and book-population fences preserving completeness. The shared P46/P47 slices
 needed for crude/freight are work in F7/F8, not existing gas agreement/month APIs.
 The owning [close contract](accounting-close.md) specifies vendor identity,
-receipt/dispatch document grain, unbilled/billed AR and the proposed whole-sale
-cash-rounding restriction requiring F0 qualification.
+receipt/dispatch document grain, unbilled/billed AR, selected whole-sale cash
+rounding, native structural visibility and permitted invoice void with explicit
+equal evidence repair and AP/accrual reconciliation. These remain to be implemented
+and qualified, not unresolved choices or automatic financial fallback policies.
 
 ## Current gas accounting coverage
 

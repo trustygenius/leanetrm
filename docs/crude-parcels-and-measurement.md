@@ -138,7 +138,8 @@ allocation and late corrections, followed by the [shared back-office and account
 consumer](accounting-close.md) through controlled financial close. Reservations
 retain stock cost; accounting recognition needs its own evidence. Shared finance
 components and typed operations serve all asset classes; no separate crude
-invoice/journal/close application. F0 resolves remaining book/profile inputs.
+invoice/journal/close application. F0 selects the synthetic book/profile and
+source-visibility/void-repair contracts; implementation qualification remains open.
 D533 remains the implemented physical baseline; these cost/accounting phases
 remain unimplemented.
 

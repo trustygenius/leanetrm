@@ -1,5 +1,53 @@
 # Decisions and unresolved choices
 
+## Parcel and shared accounting F0 — selections approved, 2026-12-05
+
+The [F0 decision table](crude-parcel-plan.md#f0--finalize-the-contract-before-implementation)
+is complete for the first synthetic qualification consumer. It selects one exact
+entity/accounting/trading book, USD, a January–December year with monthly periods
+and America/Chicago fiscal boundaries, the January 1 2026 8m cash/equity opening,
+explicit account map and capabilities. F1–F2 may start; F1–F11 remain unimplemented.
+PR #492 integrated PR #493's prior design; that PR is closed. This follow-up changes
+selected design contracts, not installed policy, access, application or deployment.
+
+Retain eligible identifiable owned inventory, whole unsplit fixed-price receipt
+before dispatch, control/title coincidence, unconditional receivables and the
+whole-sale exact-minor-unit restriction. Use evidenced acquisition/incurred inbound
+freight, per-component cumulative ties-to-even allocation and replacement freight
+totals. Pin claim coverage; select 100 lifetime distinct claims and 10,000 total
+accepted freight revisions per parcel. Qualify additional technical budgets in
+the consuming phase without letting financial limits suppress native facts.
+
+Select explicit estimate/error/subsequent-event classification, period-specific
+populations, retained annual and eligible same-year interim basis layers, and
+AC20's close-blocking exception. No automatic tolerance, materiality percentage,
+write-off, unsupported acquisition correction or current-expense fallback. Policy
+publication and close/reopen require a different authorized approving principal.
+The named synthetic profile enables development; current standards applicability,
+real opening reconciliation and live activation need separate evidence.
+
+The two integration review choices are now selected. Native operators receive
+only source-authorized structural enrollment/coverage rules and their constraint-
+only revision. Hidden costs, adoption, approvals and periods cannot change native
+admission/status/replay. Permit acquisition invoice void under native commercial
+rights/payment/order rules with atomic pending participation. F3 qualifies
+same-occurrence/equal-total evidence repair; F8 reconciles AP/accrual and original
+posted purposes before close. Explicit receipt re-adoption cannot ignore an active
+conflicting invoice or matching discrepancy. This narrow evidence repair is
+included; acquisition money/scope changes remain excluded. Native void never
+implicitly unposts a journal, reverses cash or rewrites an old statement.
+
+The [shared interaction prototype](accounting-close.md#selected-interaction-prototype)
+fixes consolidated source detail/review, structural-only native access and whole-
+book close flows, using the same typed commands for assistants. F5/F11 provide
+visual refinement and executable human/assistant qualification. P46/P47 shared
+slices remain assigned once to F7/F8. Internal reconciled close is required;
+external GL needs a named consumer. No new numeric decision or migration is
+reserved by this design approval.
+
+The following direction record is retained as history; its unresolved F0 wording
+is superseded by the selections above.
+
 ## Shared back office and accounting close — direction accepted, 2026-12-05
 
 Extend the merged D533 parcel baseline through landed costs and late freight,

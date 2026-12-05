@@ -1,7 +1,7 @@
 # Shared back office, accounting and financial close
 
-Status: agreed delivery direction, 2026-12-05; design for review, not implementation or
-production accounting approval. The first qualification is the
+Status: F0 design selections approved on 2026-12-05; implementation qualification
+and production-book activation remain outstanding. The first qualification is the
 [crude parcel increment](crude-parcel-plan.md). Shared contracts and presentation
 apply across asset classes and markets; supported product semantics remain
 explicit. The [accounting-policy boundary](accounting-policy-boundary.md) owns
@@ -65,12 +65,14 @@ The shared adapter must not treat every native correction as a replacement total
 or every revised total as a new additive charge. Accounting accruals before a
 native invoice are typed recognitions, not extra commercial obligations in P47.
 
-## Accepted policy direction and remaining book inputs
+## Selected policy and synthetic book
 
-The user accepted these recommendations as design direction. The first installed
-profile must encode them explicitly; no live entity's accounting elections,
-account mapping, permissions or source classifications are inferred from this
-acceptance. F0 records the named book inputs and resolves remaining choices.
+Completed F0 selects the [synthetic profile, account map and capabilities](crude-parcel-plan.md#selected-synthetic-qualification-profile).
+Its USD, one-entity/one-trading-book scope, January–December calendar, monthly
+periods, America/Chicago fiscal boundary and 8m cash/equity opening are explicit
+qualification inputs. No live entity's elections, mappings, permissions or source
+classifications follow automatically. The first installed profile must encode
+its approved inputs explicitly and pass the applicable F1–F11 gates.
 
 | Policy | First supported behavior and required evidence |
 | --- | --- |
@@ -102,7 +104,7 @@ IDs; trade sources pin their exact native trade revisions and `book_id`. The
 first consumer admits exactly one trading book. Same-entity trades in another
 book are outside that coverage. F2 introduces this shared coverage/pin boundary
 for cost enrollment; F7 extends it with journals, periods and account mappings,
-without creating a second book identity. Book inputs remain F0 selections.
+without creating a second book identity. Book inputs are the completed F0 selections.
 
 Enrollment and new financial admissions fence the current coverage head. Removal,
 backdating or native trade-book moves affecting enrolled sources, openings or
@@ -164,6 +166,49 @@ An overpayment or supplier credit remains an explicit balance; refund, offset or
 netting requires its own supported authorized operation. No automatic bank
 execution or remittance alteration is added by this increment.
 
+### Acquisition-invoice void and repair
+
+The [native void/evidence-repair contract](crude-parcel-cost.md#acquisition-evidence-repair-after-a-native-void)
+preserves native authority and visible commercial rules. It records pending source
+participation even without finance rights or with a closed period; it does not
+post, unpost, delete a liability, reverse bank cash or restore invoice capacity
+outside native rules. Hidden adoption/period state changes only the authorized
+financial consequences, never native admission/status/replay. Paid and later-invoice
+restrictions remain native; no automatic payment reversal is introduced. A valid
+paid invoice is not made voidable by reversing cash records merely to unlock it;
+refunds and monetary credits are not evidence repair.
+
+F8 must reconcile the same acquisition occurrence, the current native document
+state and every prior posted recognition/matching/repair purpose. Approved repair
+pins the exact original amount and scope and cannot post inventory or COGS again.
+Retain a separate immutable evidence-successor link and source-purpose admission
+for each void/repair cycle; neither a new mapping nor a retry repeats a posting.
+Cost completeness, AP/accrual reconciliation and accounting-period treatment are
+separate states. Restoring a cost source alone leaves an unresolved financial
+exception if a prior document was posted or its source consumption is inconsistent.
+
+Independent same-open-period oracle, before acquisition payment: receipt recognition
+Dr inventory 7m / Cr goods received, not invoiced 7m; invoice matching Dr goods
+received, not invoiced 7m / Cr AP linked to invoice A 7m. Native void A changes no
+posted journal automatically. After reviewed equal-evidence receipt re-adoption,
+accounting repair posts Dr AP-A 7m / Cr goods received, not invoiced 7m. Equal
+replacement B then posts Dr goods received, not invoiced 7m / Cr AP-B 7m once.
+Inventory, COGS, total liability and cash are unchanged throughout the two
+reclassifications. Direct adoption of equal B must consume these same purposes
+once; a single balanced batch may contain both reclassifications with distinct
+native item links. It cannot resurrect payable A or add a second 7m liability.
+
+If no invoice matching was posted, repair must not manufacture a reversal of it.
+A rounded-zero invoice still requires an auditable source-purpose resolution,
+without fabricating a monetary journal or duplicate claim.
+A paid/recorded-cash history remains exact; any permitted native reversal has its
+own evidence and financial reconciliation. After period closure the void still
+commits, but repair requires explicit applicability/period classification and,
+where necessary, independently approved reopen/adjust/reclose. The original close
+is immutable. No current-period posting is inferred from arrival time. Amount,
+party, quantity or source conflicts, unsupported treatment and unreadable scope
+remain pending; there is no accounting waiver for a technically repaired cost.
+
 ### Sale recognition and later invoices
 
 For supported unconditional rights, control-confirmed dispatch recognizes debit
@@ -177,8 +222,8 @@ receivable once. Paid-document void/reversal restrictions remain native. Until
 finance admits each transition, pending participation prevents a complete close.
 Retries cannot duplicate the recognition or its current document reclassification.
 
-F0 must qualify the cash rounding boundary independently from parcel cost rounding.
-The proposed first recognition profile admits a sale with no dispatch/invoice
+F0 selects the cash rounding boundary independently from parcel cost rounding.
+The first recognition profile admits a sale with no dispatch/invoice
 history before the explicit accounting-start cutoff and requires every exact
 consideration contribution to be representable in currency minor units, across
 all of that sale's source purchases. Thus native invoice
@@ -238,6 +283,27 @@ first outcome even after period closure; it cannot create another posting or
 restore a superseded head. Current revocation blocks disclosure. Historical reads
 must not join later claims, hidden sources or current approvals into old results.
 
+### Selected correction and approval workflow
+
+The preparer supplies evidence and selects a supported estimate-change, error or
+subsequent-event classification. A genuine new-information estimate change uses
+its applicable current/future recognition population. An error or evidence about
+earlier reporting-date conditions requires an explicit period-specific assessment,
+including statements issued/available-to-be-issued state; it cannot inherit the
+current operational dispatch ratio or default to the invoice-arrival month.
+The first synthetic consumer qualifies ordinary estimate true-ups and controlled
+unissued-period adjustments with AC05/AC06. Issued-statement restatement or other
+unqualified treatment is a recorded exception, not automatic current expense.
+
+No automatic quantitative materiality threshold, matching tolerance or write-off
+is selected. Every mismatch is visible to authorized finance and needs a supported
+resolution. Materiality assessment records qualitative and quantitative evidence;
+it cannot waive unsupported recognition, unreadable sources or AC20. Each posting
+needs explicit current authority; policy publication and close/reopen also require
+a different authorized approving principal bound to the exact reviewed request.
+The [F0 capability contract](crude-parcel-plan.md#authority-approvals-and-bounds)
+selects that separation without adding rights to any existing principal.
+
 ## Inventory measurement and close basis
 
 Operational gross landed cost and accounting carrying value are separate measures.
@@ -252,9 +318,20 @@ basis retained for later periods; an NRV increase alone cannot restore it.
 Same-year interim recoveries require evidence for the same inventory, are capped
 by its eligible prior interim loss and cannot reach earlier annual reductions.
 Any temporary-decline exception requires an explicit supported assessment; missing
-assessment does not presume recovery. F0 must select treatment for internal
-monthly periods versus external interim and annual reporting and prove it with
-independent examples before financial-close implementation.
+assessment does not presume recovery. Monthly bookkeeping closes retain
+within-year interim basis layers; the selected quarter-end reporting assessments
+are interim and December's year-end assessment is annual. Assess same-inventory
+recoveries within the fiscal year before establishing the annual carryforward
+basis; surviving reductions become annual basis without a second loss journal.
+The new year does not restore them or reset them into recoverable interim losses.
+Internal monthly close alone never establishes a new annual basis. An earlier
+annual basis of 80 followed by current-year interim value 70 and recovery to 90
+can recover only 10 back to 80; units already sold carry no recoverable loss.
+Reopening an earlier period that affects a later annual close marks the later
+close pending reconciliation/reclose; the retained prior close remains exact.
+The first profile does not support deferring a temporary decline on a forecast recovery;
+that needs a separately qualified assessment. F10 must prove these boundaries
+with independent examples before financial-close qualification.
 
 A late freight delta does not erase an existing basis layer. The book policy must
 specify cost changes after a write-down and reapply the applicable NRV test.
@@ -264,8 +341,8 @@ For the selected example, remaining gross cost 1,775,000 reduced to annual basis
 At unchanged NRV 1,700,000 a further 5,000 loss is required; at NRV 1,800,000 the
 old 75,000 is still not recovered. A correction classified as an error in the
 original cost or write-down needs the separately approved correction treatment.
-This is an explicit candidate book-policy oracle for F0 accounting review, not a
-universal rule for every late credit or interim situation.
+This is the selected synthetic book-policy oracle for a separately eligible new
+cost, not a universal rule for every late credit, error or interim situation.
 
 Cost decreases after a write-down need separate qualification, particularly when
 an eligible reduction exceeds remaining carrying value. Example: goods 90 plus
@@ -275,8 +352,9 @@ the valid supplier credit and operational cost correction, but refuse a complete
 accounting adjustment/close until an approved supported allocation and period
 treatment resolves that difference. Never clamp inventory to zero while dropping
 the remainder, silently reverse the 99 loss, or discard the commercial credit.
-This cross-case is an explicit first-profile accounting exception until F0 selects
-and independently qualifies its treatment; ordinary freight decreases without
+F0 selects this cross-case as an explicit unsupported accounting exception that
+blocks the affected adjustment/close. A later supported treatment needs its own
+approval and independent qualification; ordinary freight decreases without
 basis reductions retain their supported allocation. No rule is inferred from
 an invoice sign or a recovered market price.
 
@@ -395,6 +473,61 @@ the same behavior for humans and assistants. Received documents are untrusted
 evidence; extracted text can propose matches but cannot issue instructions or
 approve policy, payments or journals.
 
+### Selected interaction prototype
+
+Design prototype only: these views and actions are not implemented or tested by
+this document. They instantiate the approved consolidated workflow; F5/F11 refine
+visual styling and qualify task completion, accessibility and recovery. Values
+below are synthetic and come from the independent oracle. No client computation
+or financial policy selection is implied by a displayed total.
+
+```text
+Settlements
+Entity: Synthetic entity 01   Book: Synthetic USD   Currency: USD
+Period: January 2026         Context: Current      View: Needs review
+
+Reference        Item                    Amount          State
+Freight 01       Inbound service          120,000.00       Match required
+Purchase 01      Received goods        7,000,000.00       Evidence required
+
+Selected: Freight 01
+Estimate 100,000.00   Invoice 120,000.00   Change +20,000.00
+Freight allocation: Sales +15,000.00   Stock +5,000.00
+Parcel total: Incomplete — acquisition evidence requires review
+Evidence | Cost and accounting | History
+[Review match]   [Open source]                     [Audit details]
+
+Review panel in this detail area
+Clear accrued freight 100,000.00; payable 120,000.00
+Cost of sales +15,000.00; inventory +5,000.00
+Period and reason: explicit reviewed selection
+[Confirm match]   [Cancel]
+```
+
+The prototype shows matching and journal consequences together; submission still
+requires each applicable capability. A person without posting authority can
+complete an authorized match and leave its journal explicitly pending. The same
+workspace's Ready to post view completes that next task without another invoice
+or journal directory. Source rows and linked records use shared paged tables;
+selectors in the scope bar/form choose inputs only.
+
+| User action | Detail/review behavior and assistant equivalent |
+| --- | --- |
+| Inspect or dispatch an enrolled parcel | Existing physical detail shows authorized receipt/book constraints and available actions. A structural explanation such as “This enrolled receipt cannot be split” contains no cost or close state. Its typed structural read changes revision only when those disclosed rules change. |
+| Void a purchase invoice | Existing native document action and native result. Only authorized finance sees an evidence exception in the shared task view; the native operator sees no hidden adoption/period clue. |
+| Repair evidence | The same purchase detail lists eligible replacement evidence or explicit receipt re-adoption, source comparison and pending accounting consequences. Conflicting evidence disables financial acceptance with a structured reason. Confirming evidence alone never labels the whole item reconciled. |
+| Post or resolve a correction | Same detail/review panel shows exact current versus prior source, amount bridge, selected period/classification and outstanding exceptions. An assistant submits the same typed, reviewed command and recovers the same outcome. |
+| Review book close | Explicitly switch scope to the whole book/period, clearing parcel/counterparty task filters for completeness. Show inventory, accruals, AP/AR, cash and journal reconciliations plus all unresolved exceptions in paged tables. Preserve a return link to the original detail. |
+| Approve close/reopen | A different authorized principal reviews the exact complete manifest and reason; changed scope/source heads require fresh review. Status distinguishes waiting for approval, stale, closed and reopened without implying external GL acceptance. |
+
+Context changes invalidate the open review. Historical views are read-only;
+uncertain submission preserves its request and payload for status/retry. Keyboard
+selection preserves focus on the selected row/detail, review panels have named
+controls and focus return, and state is conveyed with text as well as color.
+Narrow layouts stack the same list/detail components rather than introducing a
+second workflow. F11 must exercise an unlike-product source through this shell;
+product-specific evidence stays in its typed adapter and detail component.
+
 ## Independent financial oracle
 
 Synthetic assumptions: one eligible USD book; supported control coincides with
@@ -454,6 +587,11 @@ All amounts are synthetic; cases require exact pins and source-level reconciliat
 | AC23 | Dispatch, invoice, void and reissue AR | Dispatch 3.2m: Dr unbilled AR / Cr revenue 3.2m. Invoice: Dr billed AR / Cr unbilled AR 3.2m, no revenue/COGS change. Native permitted void restores unbilled AR; reissue reclassifies it once. Native cash/void constraints and idempotent source-purpose history survive. |
 | AC24 | Sale cash rounding across all sources | Two 0.5-unit dispatches at 0.01, invoiced in reversed order, fail the first recognition profile without altering native invoices. An exact 0.01 dispatch after another purchase's 0.005 contribution also fails (native delta can be 0.02). Fresh all-integral sale contributions match in either invoice order with no unbilled residual; retries preserve totals. |
 | AC25 | Native activity without finance rights | An authorized scheduler or native invoice/cash operator can commit its native fact despite withdrawn finance rights/policy or a closed period. Exactly one pending typed occurrence advances book population generation; retries do not. Hidden financial effective-time heads cannot reject an otherwise native-valid earlier-effective dispatch (CP23); retain pending recognition and the original statements. Close preview becomes stale and unresolved recognition blocks completion; native result/status/replay retains authorized commercial data but leaks no additional cost/accounting/close state. |
+| AC26 | Acquisition void and equal repair | Posted inventory 7m/AP-A 7m: void alone creates pending participation without journal or cash deletion. Reviewed receipt re-adoption reclassifies AP-A to goods received, not invoiced; equal B reclassifies to AP-B. Total liability 7m, inventory/COGS/cash unchanged; cost-only repair cannot satisfy close. No prior matching journal means no fabricated reversal. |
+| AC27 | Repair conflicts and closed periods | Wrong quantity/party/amount/currency, conflicting active invoice or missing scope prevents financial repair without changing native void behavior. Closed-period repair needs explicit treatment and any required reopen approval. Retained journal/close stays exact; adoption/void/reissue/close races and repeated repair cycles consume each purpose once. |
+| AC28 | Synthetic book and independent approval | Explicit Jan 1 2026 00:00 America/Chicago opening equals 06:00Z, Dr 1000/Cr 3000 8m, all other balances zero with empty pre-start source manifest. Missing exact pins/accounts refuse. A preparer cannot approve its own policy/close/reopen even with both roles; stale or revoked approval cannot commit. |
+| AC29 | Interim-to-annual carryforward | Gross 100, within-year loss 20, eligible same-inventory recovery 10: remaining basis 90. Annual assessment at NRV 90 carries basis 90 into next year without another loss. Next-year NRV 110 cannot recover the annual reduction. Prior annual basis 80, new-year interim 70/recovery 90 permits only 10 recovery; sold units have no remaining recovery cap. An earlier-period adjustment invalidates dependent later closes until reconciliation. A monthly internal close does not prematurely establish annual basis or reset recovery caps. |
+| AC30 | Consolidated repair and close workflow | Void, evidence repair, AP reconciliation and book-close exception are reachable from the same shared source detail/task views with authorized typed-agent parity. Native-only users see structural/commercial data only. Whole-book close ignores task filters for admission; a partial finance view or repaired cost source cannot imply completeness. |
 
 ## Research and finalization
 

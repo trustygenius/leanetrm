@@ -35,8 +35,9 @@ trade allocations are implemented in this revision
 (D533; see [crude parcels and measurement](crude-parcels-and-measurement.md)).
 The [next parcel increment](crude-parcel-plan.md) adds costs and late freight
 allocation over D533, then the [shared accounting workflow](accounting-close.md)
-through financial close. These phases are unimplemented; F0 resolves remaining
-book/profile choices. Physical scheduling retains its native actions, with shared
+through financial close. These phases are unimplemented; F0 selects the synthetic
+book/profile and source visibility/void-repair contracts, allowing F1–F2 to start.
+Physical scheduling retains its native actions, with shared
 finance detail components linked into the cross-asset Settlements workspace.
 No separate commodity matching/journal/close screens or backend engines.
 Marine voyages, charters, laytime/demurrage, pipeline apportionment/linefill and
