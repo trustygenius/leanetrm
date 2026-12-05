@@ -17,9 +17,9 @@ export function setupEndOfDay(host:HTMLElement,o:{api:<T>(path:string,body?:unkn
  host.classList.add('eod-page');
  const hero=el('div');hero.className='eod-hero';
  const intro=el('div'),kicker=el('p','OPERATIONS / DAILY CLOSE');kicker.className='eod-kicker';
- intro.append(kicker,el('h2','Bring the day into focus.'),el('p','Recorded prices. Enrolled processing. Every exception in sight.'));
+ intro.append(kicker,el('h2','End-of-day close & processing'),el('p','Recorded closes, enrolled sweeps, scheduled tasks and exceptions by business day.'));
  const stamp=el('p','Choose a business day to inspect the close sessions.');stamp.className='eod-stamp';intro.append(stamp);
- const orb=el('div');orb.className='eod-orbit';orb.setAttribute('aria-hidden','true');orb.append(el('span','EOD'));hero.append(intro,orb);
+ hero.append(intro);
  const form=el('form');form.className='eod-controls card';
  const dateLabel=el('label','Business day'),date=el('input');date.type='date';date.required=true;date.dataset.eod='date';dateLabel.append(date);
  const refresh=el('button','Inspect day');refresh.type='submit';refresh.dataset.eod='inspect';

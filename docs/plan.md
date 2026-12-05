@@ -1,11 +1,16 @@
 # Delivery plan and acceptance criteria
 
 PRs #482–#484 merged via PR #484 at `ad8feb33`, with migrations 0481–0483
-and decisions D530–D531. This branch integrates pending PRs #485 and #487–#488
-under migrations 0484–0485 and decisions D532–D533. Review corrections
+and decisions D530–D531. PRs #485 and #487–#488 merged via PR #490 at `928a899`,
+with migrations 0484–0485 and decisions D532–D533. Review corrections
 cover exact currency aggregation, incomplete daily VM coverage, temporal mapping
 retargeting, authenticated crude calculation admission and its exact transient
-transaction classification in major-version upgrade preparation. CI, merge and
+transaction classification in major-version upgrade preparation. Branch
+`practitioner-uis-and-no-marketing` adds the `Users & access` Programmatic API
+token & OpenAPI 3.1 console (`GET /api/admin/tokens/schema`), the crude parcels
+visual custody desk, the Vol surfaces fit-coverage & on-demand close-sweep
+inspector, linked Exchange intake ↔ `Risk → Margin` clearing comparison, and
+zero-marketing practitioner UI copy rules (`AGENTS.md`). CI, merge and
 production deployment have separate evidence gates.
 Native settlement-day VM reconstruction remains open.
 
@@ -17,9 +22,12 @@ D531 merged in PR #484 (deployment qualification is separate):
 admin-issued scoped bearer tokens for `human` and `service`
 principals (`0483_programmatic_api_tokens.sql`), cookie-isolated `/api/v1/*`
 stateless read/risk endpoints and machine-readable OpenAPI 3.1.0 schema
-([programmatic API](programmatic-api.md)). Remaining: dedicated `Users & access`
-token UI, `security.access_audit` export union, external OIDC/OAuth workload
-federation, and any future explicitly scoped programmatic write endpoints.
+([programmatic API](programmatic-api.md)). Dedicated `Users & access` token
+management and OpenAPI 3.1 contract browsing (`web/src/api-tokens-view.ts`,
+`GET /api/admin/tokens/schema`) are implemented on branch
+`practitioner-uis-and-no-marketing`. Remaining: `security.access_audit` export
+union, external OIDC/OAuth workload federation, and any future explicitly
+scoped programmatic write endpoints.
 
 D533 corrections on PR #485 add exact native receipt/reservation fulfillment,
 so parcel allocations and native physical events share capacity without duplicate

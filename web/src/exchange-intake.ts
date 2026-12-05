@@ -271,7 +271,7 @@ function buildImportTemplate(kind:RetainedImportKind,businessDate:string,observe
 }
 
 /** Persisted exchange settlement, STP trade-capture and clearing-statement intake, explicit mappings, native observation promotion and reviewed futures booking (D527, D529, D532). */
-export function setupExchangeIntake(root:HTMLElement,o:{api:Api;snapshotId:()=>string;zone:()=>string;busy:()=>boolean}){
+export function setupExchangeIntake(root:HTMLElement,o:{api:Api;snapshotId:()=>string;zone:()=>string;busy:()=>boolean;openInMargin?:(statement:ExchangeClearingStatementView)=>void|Promise<void>}){
  let epoch=0,actionToken=0,activeTab:TabName='settlements',workspace:ExchangeIntakeWorkspace|undefined;
  let selectedSettlementId:string|undefined,selectedStatementId:string|undefined,selectedExecutionId:string|undefined,selectedBatchId:string|undefined;
  let editingMapping:ExchangeContractMappingView|undefined;
@@ -1026,6 +1026,12 @@ export function setupExchangeIntake(root:HTMLElement,o:{api:Api;snapshotId:()=>s
    }));
   };
   controls.append(explicitBtn);
+  if(o.openInMargin&&workspace?.canReadTrades&&workspace?.canRunScenario){
+   const openMarginBtn=node('button','Open in Risk → Margin','secondary');
+   openMarginBtn.type='button';openMarginBtn.dataset.exchange='open-in-margin';openMarginBtn.disabled=isDisabled();
+   openMarginBtn.onclick=()=>{if(!isDisabled())void o.openInMargin!(cs);};
+   controls.append(openMarginBtn);
+  }
   host.append(controls,resultHost);
   if(reconciliation&&reconciliation.statementRecordId===cs.id)renderReconciliation(resultHost,reconciliation);
  }

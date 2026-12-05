@@ -645,7 +645,10 @@ statement reconciliation and financial-accounting work for each.
   or admin scopes), cookie-isolated stateless `/api/v1/*` endpoints for context
   resolution, market closes, curve evaluation/shapes/history, trading
   directory/positions/blotter/trade reads, portfolio risk and durable risk jobs,
-  plus a live OpenAPI 3.1.0 schema at `GET /api/v1/schema`; see
+  plus a live OpenAPI 3.1.0 schema at `GET /api/v1/schema` (and a dedicated
+  **Administration → Users & access** token management and OpenAPI contract
+  console backed by `GET /api/admin/tokens/schema`, implemented on branch
+  `practitioner-uis-and-no-marketing`); see
   [programmatic API (v1)](docs/programmatic-api.md)
 
 ### Assistants and administration

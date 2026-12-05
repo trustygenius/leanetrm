@@ -533,8 +533,9 @@ def run_preview_qualification(
             },
         )
 
-        # 2. Non-admin refusal on /api/admin/tokens.
+        # 2. Non-admin refusal on /api/admin/tokens and /api/admin/tokens/schema.
         trader.call("admin/tokens", expected=403)
+        trader.call("admin/tokens/schema", expected=403)
         trader.call(
             "admin/tokens",
             {
@@ -546,7 +547,10 @@ def run_preview_qualification(
             },
             expected=403,
         )
-        check("non-administrator is refused /api/admin/tokens read and issuance", True)
+        check(
+            "non-administrator is refused /api/admin/tokens read, schema and issuance",
+            True,
+        )
 
         # 3. Admin creates service principal & verifies issuance validation.
         admin = PreviewClient(url)
@@ -751,12 +755,19 @@ def run_preview_qualification(
         assert svc_token not in json.dumps(
             token_listing
         ) and human_token not in json.dumps(token_listing)
+        admin_schema = admin.call("admin/tokens/schema")
+        assert (
+            admin_schema["openapi"] == "3.1.0"
+            and "/api/v1/whoami" in admin_schema["paths"]
+            and "/api/v1/risk/jobs" in admin_schema["paths"]
+        )
 
         # Verify audit immutability at DB level.
         immut = query("DELETE FROM security.api_token_audit;", checked=False)
         assert immut.returncode != 0, "api_token_audit must reject DELETE"
         check(
-            "admin token listing omits secrets and api_token_audit is immutable", True
+            "admin token listing omits secrets, admin schema serves OpenAPI 3.1 and api_token_audit is immutable",
+            True,
         )
 
         # 5. Auth boundary & isolation tests on /api/v1/*.
@@ -765,6 +776,8 @@ def run_preview_qualification(
         assert err["code"] == "api_token_required"
         assert "Bearer" in hdrs.get("WWW-Authenticate", "")
         assert "no-store" in hdrs.get("Cache-Control", "")
+        _, anon_schema_hdrs = anon.call("/api/admin/tokens/schema", expected=(401, 403))
+        assert "no-store" in anon_schema_hdrs.get("Cache-Control", "")
 
         err_bad, _ = anon.call(
             "/api/v1/whoami", headers={"Authorization": "Bearer invalid"}, expected=401
@@ -801,6 +814,7 @@ def run_preview_qualification(
 
         # Bearer token MUST NOT work on browser/admin/write endpoints.
         svc_api.call("/api/admin/tokens", expected=(401, 403))
+        svc_api.call("/api/admin/tokens/schema", expected=(401, 403))
         svc_api.call(
             "/api/swaps/book", {"operationId": str(uuid4())}, expected=(401, 403)
         )
@@ -825,6 +839,7 @@ def run_preview_qualification(
         assert who_human["effectivePermissions"] == ["ReadMarketData"]
 
         schema, _ = svc_api.call("/api/v1/schema")
+        assert schema == admin_schema
         assert schema["openapi"] == "3.1.0" and "/api/v1/risk/jobs" in schema["paths"]
         assert (
             schema["paths"]["/api/v1/risk/jobs"]["get"]["responses"]["200"]["content"][
@@ -1869,6 +1884,15 @@ def run_hosted_qualification(
             },
         )
 
+        hosted_admin_schema, hosted_schema_hdrs = admin_browser.call(
+            "/api/admin/tokens/schema"
+        )
+        assert (
+            hosted_admin_schema["openapi"] == "3.1.0"
+            and "/api/v1/whoami" in hosted_admin_schema["paths"]
+        )
+        assert "no-store" in hosted_schema_hdrs.get("Cache-Control", "")
+
         # Signed-in hosted browser cookie without Bearer MUST get 401 api_token_required on /api/v1/*.
         cookie_v1, _ = admin_browser.call("/api/v1/whoami", expected=401)
         assert cookie_v1["code"] == "api_token_required", cookie_v1
@@ -1913,9 +1937,13 @@ def run_hosted_qualification(
             },
         )
 
-        # Bearer token without hosted cookie CANNOT reach /api/admin/tokens.
+        # Bearer token without hosted cookie CANNOT reach /api/admin/tokens or /api/admin/tokens/schema.
         err_admin, _ = hosted_svc_api.call("/api/admin/tokens", expected=401)
         assert err_admin["code"] == "sign_in_required", err_admin
+        err_admin_schema, _ = hosted_svc_api.call(
+            "/api/admin/tokens/schema", expected=401
+        )
+        assert err_admin_schema["code"] == "sign_in_required", err_admin_schema
 
         # Failed-bearer rate limiter triggers 429 after limits['signInAttemptsPerMinute'] failures
         # (including the earlier cookie-without-Bearer 401 probe from 127.0.0.1).
