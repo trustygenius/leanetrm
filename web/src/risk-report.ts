@@ -91,16 +91,20 @@ export type VolRiskPosition={unassessedDays?:number;incomplete?:boolean;tradeId:
   measure:string;measureLabel:string;values:VolRiskValues;calibrationMode?:string};
 export type VolRiskSliceInfo={expiryAt:string;underlyingCode:string;label:string};
 export type VolRiskFactorResult={
- id:string;label:string;
- target:{definitionRevisionId:string;product:{referenceCatalogId:string;referenceRevisionId:string;code:string};slice?:{expiryAt:string;underlyingCode:string}};
- surfaceRevisionId:string;productCode:string;productName:string;
+ id:string;kind?:'listed_surface'|'curve_vol';label:string;
+ target:{definitionRevisionId:string;kind?:'curve_vol';curve?:string;bucketMonth?:string;product?:{referenceCatalogId:string;referenceRevisionId:string;code:string};slice?:{expiryAt:string;underlyingCode:string}};
+ surfaceRevisionId:string;productCode?:string|null;productName?:string|null;
+ curveCode?:string|null;curveName?:string|null;bucketMonth?:string|null;bucketLabel?:string|null;
  slice?:VolRiskSliceInfo|null;
  basis:'absolute'|'relative'|'model_parameter';measure:string;measureLabel?:string;
  modelParameter?:string|null;modelParameterLabel?:string|null;
  bump:string;bumpConvention:string;
  totals:VolRiskTotal[];positions:VolRiskPosition[];
 };
-export function volFactorScopeLabel(f:Pick<VolRiskFactorResult,'slice'>):string{return f.slice?.label??'Whole surface';}
+export function volFactorScopeLabel(f:Pick<VolRiskFactorResult,'kind'|'slice'|'bucketMonth'|'bucketLabel'>):string{
+ if(f.kind==='curve_vol')return f.bucketLabel??f.bucketMonth??'Whole curve';
+ return f.slice?.label??'Whole surface';
+}
 export function volFactorKindLabel(f:Pick<VolRiskFactorResult,'basis'|'measure'|'measureLabel'|'modelParameter'|'modelParameterLabel'>):string{
  if(f.basis==='model_parameter'){
   const param=f.modelParameterLabel??(f.modelParameter?`Parameter ${f.modelParameter}`:'Model parameter');

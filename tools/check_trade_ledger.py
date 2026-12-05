@@ -1,7 +1,7 @@
-"""Every existing trade table name returns official trades only (D536).
+"""Every existing trade table name returns official trades only (D538).
 
 Run alone, this books synthetic futures in an owned PostgreSQL cluster before
-migration 0488_official_trade_ledger.sql, applies it over them and checks the
+migration 0490_official_trade_ledger.sql, applies it over them and checks the
 ledger boundary. The unified trading preview calls ``run_preview_checks`` over
 its mixed portfolio of futures, swaps, power and gas trades.
 """
@@ -12,7 +12,7 @@ from pathlib import Path
 from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[1]
-MIGRATION = "0488_official_trade_ledger.sql"
+MIGRATION = "0490_official_trade_ledger.sql"
 LEDGER = (
     "trades",
     "trade_instruments",

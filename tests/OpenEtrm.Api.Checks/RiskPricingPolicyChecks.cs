@@ -22,14 +22,15 @@ internal static class RiskPricingPolicyChecks
         var surfaceBound=RiskPricingPolicies.SurfaceBound;
         var native=RiskPricingPolicies.NativeGas;
         var choices=RiskPricingPolicies.Choices(true,true);
-        if(choices.Length!=3||choices[0].WholeBooksOnly||choices[1].WholeBooksOnly||!choices[2].WholeBooksOnly||
-            choices[0].Id!="base"||choices[1].Id!="surface-bound-v1"||choices[2].Id!="native-gas-v1"||
-            choices[0].PricingPolicy.GasOwned is not null||
-            choices[0].PricingPolicy.FuturesOptions?.ScenarioPolicy!="option_implied_volatility_held_v1"||
-            choices[1].PricingPolicy.FuturesOptions?.ScenarioPolicy!="vol_surface_bound_v1"||
-            !RiskPricingPolicies.Same(choices[2].PricingPolicy with{GasOwned=null},policy)||
-            RiskPricingPolicies.Choices(false,true).Length!=2||RiskPricingPolicies.Choices(true,false).Length!=2)
-            throw new Exception("Ordinary Risk must offer base (default), explicit surface-bound-v1, and only its authorized whole-book independent-gas variant.");
+        var byId=choices.ToDictionary(c=>c.Id);
+        if(!choices.Select(c=>c.Id).SequenceEqual(["base","surface-bound-v1","curve-heat-rate-v1","surface-curve-heat-rate-v1","native-gas-v1","native-gas-curve-heat-rate-v1"])||
+            choices.Count(c=>c.WholeBooksOnly)!=2||!byId["native-gas-v1"].WholeBooksOnly||!byId["native-gas-curve-heat-rate-v1"].WholeBooksOnly||
+            byId["base"].PricingPolicy.GasOwned is not null||
+            byId["base"].PricingPolicy.FuturesOptions?.ScenarioPolicy!="option_implied_volatility_held_v1"||
+            byId["surface-bound-v1"].PricingPolicy.FuturesOptions?.ScenarioPolicy!="vol_surface_bound_v1"||
+            !RiskPricingPolicies.Same(byId["native-gas-v1"].PricingPolicy with{GasOwned=null},policy)||
+            RiskPricingPolicies.Choices(false,true).Length!=4||RiskPricingPolicies.Choices(true,false).Length!=4)
+            throw new Exception("Risk must offer explicit source policies and gate independent gas ownership to authorized whole-book scopes.");
         foreach(var choice in choices)PortfolioValuation.ValidatePolicy(choice.PricingPolicy);
         if(!RiskPricingPolicies.Same(RiskPricingPolicies.Resolve(null,false,null),policy)||
             !RiskPricingPolicies.Same(RiskPricingPolicies.Resolve(policy,false,[Guid.NewGuid()]),policy)||
@@ -44,7 +45,7 @@ internal static class RiskPricingPolicyChecks
         Reject("risk_pricing_policy",()=>RiskPricingPolicies.RequireScopePolicy(accepted,native));
         static JsonNode Result(PortfolioValuationPolicy selected)=>new JsonObject{["inputs"]=new JsonObject{["pricingPolicy"]=JsonSerializer.SerializeToNode(selected,RiskJobs.Json)}};
         if(RiskPricingPolicies.StatedId(Result(policy))!=choices[0].Id||RiskPricingPolicies.StatedId(Result(surfaceBound))!=choices[1].Id||
-            RiskPricingPolicies.StatedId(Result(native))!=choices[2].Id||
+            RiskPricingPolicies.StatedId(Result(native))!="native-gas-v1"||
             RiskPricingPolicies.StatedId(Result(native with{BumpTicks=2})) is not null||
             PortfolioRiskPreview.UnderStatedPricingPolicy(Result(native))||!PortfolioRiskPreview.UnderStatedPricingPolicy(Result(native),native)||
             PortfolioRiskPreview.UnderStatedPricingPolicy(Result(surfaceBound))||!PortfolioRiskPreview.UnderStatedPricingPolicy(Result(surfaceBound),surfaceBound)||

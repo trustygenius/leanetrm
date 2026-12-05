@@ -19,6 +19,7 @@ public sealed record ConnectedVolatilityBump(Guid SurfaceId,string Basis,ExactDe
     private static readonly ExactDecimal VolatilityPoint=ExactDecimal.Parse("0.01");
 
     public SurfaceSliceKey? Slice{get;init;}
+    public DateOnly? BucketMonth{get;init;}
     public string? ModelId{get;init;}
     public string? ModelParameter{get;init;}
     public VolModelParameterSpec? ParameterSpec=>Basis==ModelParameterBasis&&ModelId is not null&&ModelParameter is not null
@@ -283,8 +284,9 @@ public static partial class RiskEngine
         foreach(var bump in volatilityBumps)
         {
             if(bump is null||bump.SurfaceId==Guid.Empty||bump.Size.CompareTo(default)<=0||
-                bump.Slice is not null&&string.IsNullOrWhiteSpace(bump.Slice.UnderlyingCode))
-                throw Error("risk_bump","Supply explicit positive volatility surface bumps with valid target and slice identity.");
+                bump.Slice is not null&&string.IsNullOrWhiteSpace(bump.Slice.UnderlyingCode)||
+                bump.BucketMonth is {} bm&&(bump.Slice is not null||bump.Basis==ConnectedVolatilityBump.ModelParameterBasis||bm==default||bm.Day!=1||bm<new DateOnly(1901,1,1)||bm>=new DateOnly(2200,1,1)))
+                throw Error("risk_bump","Supply explicit positive volatility surface or curve-bucket bumps with valid target, slice or delivery-month identity.");
             if(bump.Basis==ConnectedVolatilityBump.ModelParameterBasis)
             {
                 if(bump.ConventionId!=ConnectedVolatilityBump.ModelParameterConvention||string.IsNullOrWhiteSpace(bump.ModelId)||string.IsNullOrWhiteSpace(bump.ModelParameter))
@@ -298,10 +300,10 @@ public static partial class RiskEngine
                   bump.Basis==VolSurfaceShockDefault.Relative&&bump.ConventionId==ConnectedVolatilityBump.RelativeConvention))
                 throw Error("risk_bump","Supply positive volatility surface bumps below 1 with matching absolute or relative symmetric conventions.");
         }
-        if(volatilityBumps.Select(b=>(b.SurfaceId,b.Slice,b.Basis,b.ModelParameter)).Distinct().Count()!=volatilityBumps.Length)
-            throw Error("risk_bump","Select each bound volatility surface target, slice, shock basis and parameter at most once.");
+        if(volatilityBumps.Select(b=>(b.SurfaceId,b.Slice,b.BucketMonth,b.Basis,b.ModelParameter)).Distinct().Count()!=volatilityBumps.Length)
+            throw Error("risk_bump","Select each bound volatility surface target, slice, bucket month, shock basis and parameter at most once.");
         // Enforce model-declared collinearity boundary: e.g., quadratic level 'a' is collinear with parallel absolute shift on the same scope.
-        foreach(var scopeGroup in volatilityBumps.GroupBy(b=>(b.SurfaceId,b.Slice)))
+        foreach(var scopeGroup in volatilityBumps.GroupBy(b=>(b.SurfaceId,b.Slice,b.BucketMonth)))
         {
             if(scopeGroup.Any(b=>b.ParameterSpec?.CollinearWithBasis is {} col&&scopeGroup.Any(x=>x.Basis==col)))
                 throw Error("vol_surface_shock_collinear","A model parameter collinear with a parallel surface shift on the same scope cannot be combined with that parallel shock.");
@@ -338,8 +340,8 @@ public static partial class RiskEngine
         foreach(var bump in volatilityBumps)
         {
             cancellation.ThrowIfCancellationRequested();
-            var upShift=new VolatilityShift(bump.SurfaceId,bump.Size,bump.ShiftConvention){ParallelSurface=true,Slice=bump.Slice,ModelParameter=bump.ModelParameter};
-            var downShift=new VolatilityShift(bump.SurfaceId,default(ExactDecimal)-bump.Size,bump.ShiftConvention){ParallelSurface=true,Slice=bump.Slice,ModelParameter=bump.ModelParameter};
+            var upShift=new VolatilityShift(bump.SurfaceId,bump.Size,bump.ShiftConvention){ParallelSurface=true,Slice=bump.Slice,BucketMonth=bump.BucketMonth,ModelParameter=bump.ModelParameter};
+            var downShift=new VolatilityShift(bump.SurfaceId,default(ExactDecimal)-bump.Size,bump.ShiftConvention){ParallelSurface=true,Slice=bump.Slice,BucketMonth=bump.BucketMonth,ModelParameter=bump.ModelParameter};
             var upScenario=prepared.Scenario.WithLayer([],null,[upShift],cancellation);
             var downScenario=prepared.Scenario.WithLayer([],null,[downShift],cancellation);
             var upValuation=prepared.Valuation.WithScenario(upScenario);

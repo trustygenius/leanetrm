@@ -474,7 +474,7 @@ public sealed class GasCompositionStore(PreviewDatabase database)
    activePrices:[..PhysicalLifecycle.ActivePrices(programs.Select(p=>p.Program),dated).Concat(peers.SelectMany(p=>p.ActivePrices)).Distinct()],
    preparationScope:preparationScope,savedVersions:savedVersions);
   var instrument=GasCompositionExecution.BuildInstrument(held?.InstrumentId??draft!.Id,members,programs,dated,rights,swings,pricing);
-  if(!rights.IsEmpty||!swings.IsEmpty)instrument=await new CurveMarkStore(database.Manifest.CatalogId).Bind(c,instrument,snapshot,state,ct);
+  if(!rights.IsEmpty||!swings.IsEmpty)instrument=await new CurveMarkStore(database.Manifest.CatalogId).Bind(c,data,frame,PublishedSchedules.ContextDate(knowledge),instrument,snapshot,state,ct);
   return new(unit,programs,rights,state,instrument,prepared);
  }
  internal sealed record BlotterValue(string PresentValue,int UnassessedDays,ImmutableArray<ExerciseGroupReport> Groups,

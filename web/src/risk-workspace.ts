@@ -291,5 +291,6 @@ export function setupRiskWorkspace(o:Options){
   contextChanged(){epoch++;pnl.reset();history?.reset();economic?.reset();engine!.inputsChanged(engine!.edited());results.reset();shown=undefined;directory=undefined;selection=undefined;scopePicker.set([],{bookIds:[],portfolioIds:[]});tradesReady=false;tradeChoices.clear();pricingReady=false;pricingChoices=[];drawPricing();drawTrades();get('risk-workspace-note').textContent='The selected market context changed. Refresh Risk to read the new scope.';},
   edited:()=>engine!.edited()||!!economic?.edited(),unconfirmed:()=>engine!.unconfirmed()||pnl.unconfirmed()||!!economic?.unconfirmed(),
   address:()=>selectedJob?'#risk/job/'+encodeURIComponent(selectedJob):'',
+  pnlAssistant:()=>pnl.assistant(),
   assistant:()=>selectedJob&&(economic?.jobId()===selectedJob||engine!.current()?.retained&&engine!.current()?.parts.some(p=>p.job?.id===selectedJob))?{operation:'portfolio.risk.jobs.id_v1',inputJson:JSON.stringify({body:null,parameters:{id:selectedJob}})}:undefined};
 }

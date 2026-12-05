@@ -26,14 +26,14 @@ application. See [current implementation](../docs/implementation.md) and
 
 Recent schema groups and their contracts:
 
-- [0488](migrations/0488_official_trade_ledger.sql) moves the sixteen tables that
+- [0490](migrations/0490_official_trade_ledger.sql) moves the sixteen tables that
   carry trades to the `trading_ledger` schema with an `official` record class and
   leaves a view of the official rows under each former `trading` name, so every
   existing read and booking works on official trades unchanged. A record that
   is not official is refused. A migration that alters a trade table, attaches a
   trigger or adds a foreign key names `trading_ledger.<name>`; the former name
   is a view. A function that sets the timing of a ledger table's deferred
-  constraint names `trading_ledger.<constraint>` (D536).
+  constraint names `trading_ledger.<constraint>` (D538).
 - [0486](migrations/0486_workspace_trade_ceiling.sql) raises the trade ceiling that the
   futures, futures-option, swap and PPA booking paths check from 256 to 100,000
   trades per workspace, changing only that bound (D534).
@@ -2012,7 +2012,7 @@ SHA-256).
 See [exact observation reads](../docs/exact-observation-reads.md#bounded-close-visibility-and-header-only-discovery-d530)
 and [historical context](../docs/context.md#bounded-close-visibility-and-header-only-discovery).
 
-## Integration migration identities (D530–D533)
+## Integration migration identities (D530–D535)
 
 The combined migration chain reserves 0481–0482 for observation/close reads,
 0483 for programmatic API tokens, 0484 for exchange mapping reads and 0485 for
@@ -2038,3 +2038,11 @@ current-authority checks; no write or administration scope is exposed through
 programmatic tokens. Installation pins the replaced native helper contracts.
 See [programmatic API](../docs/programmatic-api.md) and
 [security](../docs/security.md#programmatic-api-tokens-d531).
+
+Migration 0486 raises the workspace booking ceiling to 100,000 trades (D534).
+Migration 0487 extends assistant navigation and walkthrough validators for the
+unsaved futures option ticket (D535); it does not grant booking authority.
+Migration 0488 validates the seven reviewed resulting booking definitions,
+owners and grants and refuses missing, altered or extra matching helpers. It
+does not undo 0486; an audit failure requires reconciliation before admitting
+writers.

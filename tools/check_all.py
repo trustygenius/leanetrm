@@ -21,6 +21,7 @@ CHECK_PROJECTS = (
     ('tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj', ('--vol-surface-shocks',)),
     ('tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj', ('--vol-surface-sticky-moneyness',)),
     ('tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj', ('--vol-surface-model-slice-vegas',)),
+    ('tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj', ('--curve-vol-term-structures',)),
     ('tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj', ('--calendar-policy',)),
     ('tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj', ('--payment-date-policy',)),
     ('tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj', ('--schedule-pivot',)),
@@ -55,6 +56,7 @@ CHECK_PROJECTS = (
     ('tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj', ('--vol-surface-close-sweeps',)),
     ('tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj', ('--vol-surface-sticky-moneyness',)),
     ('tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj', ('--vol-surface-model-slice-vegas',)),
+    ('tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj', ('--curve-vol-term-structures',)),
     ('tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj', ('--programmatic-api',)),
 )
 
@@ -153,9 +155,19 @@ def run_checks(pg_bin, dotnet, browser, *, group='all', run=subprocess.run):
     check('native volatility surface close sweeps',[sys.executable,'tools/check_vol_surface_close_sweeps.py','--pg-bin',str(pg_bin)], suite='database')
     check('native volatility surface sticky moneyness',[sys.executable,'tools/check_vol_surface_sticky_moneyness.py','--pg-bin',str(pg_bin)], suite='database')
     check('native volatility surface model-parameter and per-slice vegas',[sys.executable,'tools/check_vol_surface_model_slice_vegas.py','--pg-bin',str(pg_bin)], suite='database')
+    check(
+        "native curve volatility term structures and ATM bindings (0486)",
+        [
+            sys.executable,
+            "tools/check_curve_vol_term_structures.py",
+            "--pg-bin",
+            str(pg_bin),
+        ],
+        suite="database",
+    )
     check('single-pass permission dispatch (0475)',[sys.executable,'tools/check_permission_dispatch.py','--pg-bin',str(pg_bin)], suite='database')
     check(
-        "official trade ledger boundary over booked futures (0488)",
+        "official trade ledger boundary over booked futures (0490)",
         [sys.executable, "tools/check_trade_ledger.py", "--pg-bin", str(pg_bin)],
         suite="database",
     )
@@ -183,6 +195,7 @@ def run_checks(pg_bin, dotnet, browser, *, group='all', run=subprocess.run):
         ],
         suite="database",
     )
+    check('workspace trade ceiling upgrade (0486)',[sys.executable,'tools/check_workspace_trade_ceiling.py','--pg-bin',str(pg_bin)], suite='database')
     check('owned reference metadata database',[sys.executable,'tools/check_reference_editing.py','--pg-bin',str(pg_bin)], suite='database')
     check('price index display authorization',[sys.executable,'tools/check_index_display.py','--pg-bin',str(pg_bin)], suite='database')
     check('populated price index display upgrade',[sys.executable,'tools/check_index_display_upgrade.py','--pg-bin',str(pg_bin)], suite='database')

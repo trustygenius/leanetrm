@@ -263,7 +263,7 @@ def run_checks(query, manifest):
           save(amendment(1), change_operation) == amended)
     check('certified earlier knowledge retains the first exact trade revision',
           query('BEGIN;' + historical(before_amendment, scope) + 'ROLLBACK;') == '1')
-    # These checks also run on a database built before the trade tables moved (D536).
+    # These checks also run on a database built before the trade tables moved (D538).
     storage = query(
         "SELECT coalesce(to_regclass('trading_ledger.ppa_trade_revisions'),"
         "'trading.ppa_trade_revisions'::regclass)::text;"

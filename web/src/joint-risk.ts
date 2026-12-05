@@ -1,26 +1,57 @@
 import type {SwingRiskSample} from './risk-report-elements.js';
 import type {ChartSpec} from './chart-view.js';
 import {riskDeltaLabel,riskGammaLabel,riskMixedGammaLabel,type RiskFactor,type RiskReport} from './risk-report.js';
-import type {ScenarioShift} from './risk-scenarios.js';
+import type {ScenarioShift,VolSurfaceBump,VolSurfaceShift,VolSurfaceBumpConventions,VolSurfaceStressConventions} from './risk-scenarios.js';
 
 export type RiskTolerance={absolute:string;relative:string};
 export type JointVolatilityShift={inputId:string;size:string;convention:string};
-export type JointRequest={convention:string;scenarios:{id:string;version:string;convention:string;scenarios:{id:string;label:string;shifts:ScenarioShift[];volatility?:JointVolatilityShift[]}[]}|null;
- derivatives:{convention:string;axes:{id:string;bump:ScenarioShift;deltaTolerance:RiskTolerance;gammaTolerance:RiskTolerance}[];mixed:{id:string;firstAxis:string;secondAxis:string;tolerance:RiskTolerance}[]}|null};
-export type JointCapabilities={convention:string;scenarioConvention:string;derivativeConvention:string;bumpConvention:string;shiftConvention:string;maxScenarios:number;maxShifts:number;maxAxes:number;maxMixed:number};
+export type JointDerivativeAxisRequest=
+ |{id:string;bump:ScenarioShift;volatilityBump?:undefined;deltaTolerance:RiskTolerance;gammaTolerance:RiskTolerance}
+ |{id:string;volatilityBump:VolSurfaceBump;bump?:undefined;deltaTolerance:RiskTolerance;gammaTolerance:RiskTolerance};
+export type JointRequest={convention:string;
+ scenarios:{id:string;version:string;convention:string;scenarios:{id:string;label:string;shifts:ScenarioShift[];volatility?:JointVolatilityShift[];surfaceVolatility?:VolSurfaceShift[]}[]}|null;
+ derivatives:{convention:string;axes:JointDerivativeAxisRequest[];mixed:{id:string;firstAxis:string;secondAxis:string;tolerance:RiskTolerance}[]}|null};
+export type JointCapabilities={convention:string;scenarioConvention:string;derivativeConvention:string;bumpConvention:string;shiftConvention:string;
+ volatilityBumpConventions?:VolSurfaceBumpConventions;volatilityStressConventions?:VolSurfaceStressConventions;
+ maxScenarios:number;maxShifts:number;maxAxes:number;maxMixed:number};
 type RowIdentity={bookId:string;book:string;measure:string;measureLabel:string};
 type Position=RowIdentity&{tradeId:string;bindingId:string;tradeReference:string;instrumentReference:string;instrumentType:string};
 export type JointValues={base:string;value:string;pnl:string;loss:string;currency:string;currencyReference:unknown;display:{base:string;value:string;pnl:string;loss:string}};
 export type JointEstimate={half:string;nominal:string;double:string;stable:boolean;currency:string;currencyReference:unknown;unit:string;tolerance:RiskTolerance;display:{half:string;nominal:string;double:string}};
-export type JointSample={id:string;label:string;shifts:{factor:RiskFactor;size:string}[];volatility?:JointVolatilityShift[];totals:(RowIdentity&{values:JointValues})[];positions:(Position&{values:JointValues;swingRights?:Record<'base'|'value',SwingRiskSample[]>})[]};
-export type JointDerivative={id:string;formula:string;measure?:string|null;axes:string[];factorUnits:{unit:string;priceUnit:unknown}[];totals:(RowIdentity&{values:JointEstimate})[];positions:(Position&{values:JointEstimate})[]};
+export type JointSurfaceVolatilityShift=VolSurfaceShift&{label?:string;scopeLabel?:string;unitLabel?:string;modelParameterLabel?:string|null};
+export type JointSample={id:string;label:string;shifts:{factor:RiskFactor;size:string}[];volatility?:JointVolatilityShift[];surfaceVolatility?:JointSurfaceVolatilityShift[];totals:(RowIdentity&{values:JointValues})[];positions:(Position&{values:JointValues;swingRights?:Record<'base'|'value',SwingRiskSample[]>})[]};
+export type JointVolatilityAxisFactor={
+ id:string;kind:string;label:string;target?:unknown;
+ curveCode?:string|null;curveName?:string|null;bucketMonth?:string|null;
+ productCode?:string|null;productName?:string|null;
+ basis:string;bumpConvention:string;modelParameter?:string|null;modelParameterLabel?:string|null;
+};
+export type JointReportAxis={id:string;kind?:'price'|'volatility';factor?:RiskFactor;volatilityFactor?:JointVolatilityAxisFactor;bump:string};
+export type JointDerivative={id:string;formula:string;measure?:string|null;measureLabel?:string|null;axes:string[];factorUnits:{unit:string;priceUnit?:unknown;dimension?:string}[];totals:(RowIdentity&{values:JointEstimate})[];positions:(Position&{values:JointEstimate})[]};
 export type JointReport={kind:'scenarios'|'derivatives';request:JointRequest;baseTotals:(RowIdentity&{value:string;display:string;currency:string;currencyReference:unknown})[];
- axes:{id:string;factor:RiskFactor;bump:string}[];samples:JointSample[];derivatives:JointDerivative[];
+ axes:JointReportAxis[];samples:JointSample[];derivatives:JointDerivative[];
  partitions:{definitions:{revisionId:string};applicableAxes:string[];work:{scenarioCount:number};samples:{id:string;unchanged:boolean;scenario:unknown}[]}[]};
 export type JointMetric='loss'|'pnl'|'delta'|'gamma'|'mixedGamma';
 export const jointLabels={loss:'Scenario loss',pnl:'Scenario P&L',delta:'Delta',gamma:'Gamma',mixedGamma:'Cross-gamma'};
 export function jointLabelsFor(volatilityDynamics?:string|null):Record<JointMetric,string>{
  return {loss:'Scenario loss',pnl:'Scenario P&L',delta:riskDeltaLabel(volatilityDynamics),gamma:riskGammaLabel(volatilityDynamics),mixedGamma:riskMixedGammaLabel(volatilityDynamics)};
+}
+export function jointAxisLabel(axis:JointReportAxis|undefined,fallback:string):string{
+ return axis?.factor?.label??axis?.volatilityFactor?.label??fallback;
+}
+export function jointMetricLabels(j:JointReport,volatilityDynamics?:string|null):Record<JointMetric,string>{
+ const base=jointLabelsFor(volatilityDynamics);
+ const axes=j.axes??[];
+ const hasVol=axes.some(a=>a.kind==='volatility'||!!a.volatilityFactor);
+ if(!hasVol)return base;
+ const hasPrice=axes.some(a=>a.kind!=='volatility'&&!!a.factor);
+ return {
+  loss:base.loss,
+  pnl:base.pnl,
+  delta:hasPrice?'First-order (Delta & Vega)':'Vega',
+  gamma:hasPrice?'Second-order (Gamma & Volga)':'Volga',
+  mixedGamma:'Cross-sensitivities',
+ };
 }
 const formulas={delta:'central_first_difference_v1',gamma:'central_diagonal_second_difference_v1',mixedGamma:'central_mixed_second_difference_v1'};
 const canonical=(value:unknown):string=>JSON.stringify(value,(_key,v)=>v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.entries(v).sort(([a],[b])=>a.localeCompare(b))):v);
@@ -71,11 +102,11 @@ export function validateJoint(report:RiskReport):JointReport{
 
 /** Graph coordinates use exact server strings; no totals or sensitivities are calculated here. */
 export function jointCharts(j:JointReport,metric:JointMetric,volatilityDynamics?:string|null):{key:string;spec:ChartSpec}[]{
- const labels=jointLabelsFor(volatilityDynamics);
+ const labels=jointMetricLabels(j,volatilityDynamics);
  type Entry={id:string;label:string;rows:(RowIdentity&{values:JointValues|JointEstimate})[]};
  const scenarios=j.kind==='scenarios';
  const entries:Entry[]=scenarios?j.samples.map(s=>({id:s.id,label:s.label,rows:s.totals})):j.derivatives.filter(d=>d.formula===formulas[metric as keyof typeof formulas]).map(d=>({
-  id:d.formula+'/'+d.id,label:d.axes.map(id=>j.axes.find(a=>a.id===id)?.factor.label??id).join(' × '),rows:d.totals}));
+  id:d.formula+'/'+d.id,label:d.axes.map(id=>jointAxisLabel(j.axes.find(a=>a.id===id),id)).join(' × '),rows:d.totals}));
  const groups=new Map<string,{unit:string;measure:string;books:Map<string,{name:string;points:Map<string,{value:string;text:string}>}>}>();
  for(const entry of entries)for(const row of entry.rows){
   const v=row.values,field=scenarios?(metric==='pnl'?'pnl':'loss'):'nominal';

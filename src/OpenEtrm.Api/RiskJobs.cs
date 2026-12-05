@@ -80,7 +80,11 @@ public static class RiskJobs
         pinnedFrame["excludedPositions"]=JsonSerializer.SerializeToNode(prepared.Portfolio.Excluded,Json);
         // Option calibrations are recomputed from the pinned inputs on replay, which must reproduce these receipts exactly.
         pinnedFrame["optionCalibrations"]=JsonSerializer.SerializeToNode(prepared.Portfolio.OptionCalibrations,Json);
-        if(prepared.Portfolio.Policy.FuturesOptions?.ScenarioPolicy==OpenEtrm.MarketData.Trading.FuturesOptionPricing.SurfaceBoundScenarioPolicy)
+        var surfaceBound=prepared.Portfolio.Policy.FuturesOptions?.ScenarioPolicy==OpenEtrm.MarketData.Trading.FuturesOptionPricing.SurfaceBoundScenarioPolicy;
+        var hasAtmCurveBindings=prepared.Portfolio.CurveVolSurfaceBindings.Any(b=>b.SourceMode==OpenEtrm.MarketData.Options.CurveVolatilityTermStructures.ListedSurfaceAtmMode);
+        if(!prepared.Portfolio.CurveVolSurfaceBindings.IsEmpty)
+            pinnedFrame["curveVolSurfaceBindings"]=JsonSerializer.SerializeToNode(prepared.Portfolio.CurveVolSurfaceBindings,Json);
+        if(surfaceBound||hasAtmCurveBindings)
             pinnedFrame["volSurfaceBindings"]=JsonSerializer.SerializeToNode(prepared.Portfolio.VolSurfaceBindings,Json);
         if(prepared.Economic is {} economic)
             pinnedFrame["economicLifecycle"]=EconomicFrame(economic);
@@ -98,6 +102,7 @@ public static class RiskJobs
 
     internal static async Task<object?> Replay(NpgsqlConnection connection,Guid catalog,SubmitPortfolioRiskJob body,CancellationToken ct)
     {
+        if(body.Request?.PricingPolicy is {} policy)PortfolioValuation.ValidateHeatRateSource(policy);
         await using var command=ScheduleStore.Command(connection,"SELECT risk.replay_submission($1,$2,$3::jsonb)",catalog,body.RequestId,JsonSerializer.Serialize(body,Json));
         var existing=await command.ExecuteScalarAsync(ct);
         return existing is Guid id?await Read(connection,catalog,id,ct):null;
@@ -123,17 +128,29 @@ public static class RiskJobs
             throw new MarketDataException("risk_option_calibration","The replayed option calibrations differ from the receipts the job retained.");
     }
 
-    // A vol_surface_bound_v1 retained job must replay exactly the pinned binding and stored surface revisions it admitted.
-    internal static void RequireVolSurfaceBindings(bool surfaceBound,JsonNode? retained,ImmutableArray<RetainedVolSurfaceBinding> replayed)
+    // A vol_surface_bound_v1 or ATM-bound curve retained job must replay exactly the pinned binding and stored surface revisions it admitted.
+    internal static void RequireVolSurfaceBindings(bool allowSurfacePins,JsonNode? retained,ImmutableArray<RetainedVolSurfaceBinding> replayed)
     {
-        if(!surfaceBound)
+        if(!allowSurfacePins)
         {
             if(retained is not null||!replayed.IsEmpty)
-                throw new MarketDataException("risk_job_input","Only a vol_surface_bound_v1 risk job may retain volatility surface pins.");
+                throw new MarketDataException("risk_job_input","Only a vol_surface_bound_v1 or ATM-bound curve risk job may retain volatility surface pins.");
             return;
         }
         if(retained is not JsonArray||!JsonNode.DeepEquals(retained,JsonSerializer.SerializeToNode(replayed,Json)))
             throw new MarketDataException("risk_job_input","The replayed volatility surface pins differ from the revisions the job retained.");
+    }
+
+    internal static void RequireCurveVolSurfaceBindings(JsonNode? retained,ImmutableArray<RetainedCurveVolSurfaceBinding> replayed)
+    {
+        if(replayed.IsEmpty)
+        {
+            if(retained is not null)
+                throw new MarketDataException("risk_job_input","The replayed curve volatility surface bindings differ from the revisions the job retained.");
+            return;
+        }
+        if(retained is not JsonArray||!JsonNode.DeepEquals(retained,JsonSerializer.SerializeToNode(replayed,Json)))
+            throw new MarketDataException("risk_job_input","The replayed curve volatility surface bindings differ from the revisions the job retained.");
     }
 
     internal static void RequireEconomicFrame(JsonNode? retained,PreparedLifecyclePortfolio? prepared)
@@ -260,6 +277,8 @@ public static class RiskJobs
             "vol_surface_shock_default_context"=>"The surface definition or its default volatility shock was not known at the fit's knowledge cutoff.",
             "vol_surface_definition_source" or "vol_surface_definition_denied"=>"The selected volatility surface definition is unavailable at the fit's context.",
             string c when VolSurfaceBindingStore.RefusalCode(c)=>VolSurfaceBindingStore.Refusal(c),
+            string c when CurveVolSurfaceBindingStore.RefusalCode(c)=>CurveVolSurfaceBindingStore.Refusal(c),
+            string c when c.StartsWith("curve_vol_shock_default",StringComparison.Ordinal)||c=="curve_vol_shock_owner"=>CurveVolShockDefaultStore.Refusal(c),
             _=>"The risk job could not complete under its retained inputs and current authority."
         };
         value["error"]=code is null?null:JsonSerializer.SerializeToNode(new {code,message},Json);

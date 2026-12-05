@@ -73,9 +73,78 @@ consumers. These proposals select no plugin framework, table catalog, live
 financial policy or external deployment. Instrument/Side pricing, independently
 owned booked schedules and the existing accounting-policy boundary remain in force.
 
+## Next crude parcel increment: landed costs through financial close
+
+Agreed direction, 2026-12-05: extend merged D533 through landed costs, late freight
+allocation, back office and accounting close. The [cost contract](crude-parcel-cost.md),
+[shared accounting/close contract](accounting-close.md) and
+[delivery plan](crude-parcel-plan.md) specify staged delivery. Nothing in this
+update implements costs, journals or close. F0 resolves the remaining named book,
+profile and accounting-review inputs before implementation; it does not defer the
+accepted accounting scope to an unspecified later increment.
+
+Reuse parcel IDs, exact plans/fulfillments and native receipt/title/reservation/
+dispatch/invoice/cash facts. One unsplit full fixed-price receipt is the proposed
+first costing consumer. Its goods acquisition component can be evidenced by
+accepted receipt/native terms before invoice, then confirmed by the same native
+invoice. Separately borne incurred inbound freight is estimated then actualized,
+with explicit coverage/non-overlap. No duplicate stock, commercial obligation,
+invoice or cash movement is created by cost or accounting admission.
+
+D533 pins legal entity, not trading-book membership. F2 adds explicit accounting-
+book coverage and exact native trade/book guards (first profile one trading book),
+plus dispatch-ID participation. Native operators retain their existing rights;
+pending finance recognition and source-population fences preserve close completeness
+without requiring scheduler cost approval. SQL invoice magnitude/direction is
+normalized once to signed cash before positive cost admission.
+
+Per-component exact standard-volume allocation and cumulative currency rounding
+assign operational costs to dispatches and remaining stock; reservations retain
+stock cost. Freight replaces the same claim total, comparing old/new amounts on
+one current dispatch manifest. Original assignments and linked deltas survive.
+Accounting additionally requires its selected control/recognition population,
+capitalization policy, fiscal period and estimate/error/subsequent-event treatment.
+A prior-period adjustment must not use later dispatch ratios. Gross costs,
+write-down layers, accounting carrying value and operational quantity remain
+separate reconcilable measures. Annual and interim measurement/recovery policies
+must be qualified independently.
+
+Shared accounting books, mappings, periods, immutable journals, occurrence/purpose
+uniqueness, reconciliation and close form one cross-asset backend contract. Crude
+is the first qualified posting consumer, not a separate journal engine. Reuse
+the required P46/P47 shared adapter contracts delivered in F7/F8; merged
+0467/0474 are gas-only, not crude/freight matching APIs. Native products retain
+typed references,
+signs, correction semantics and source authority. No generic obligation registry,
+commodity switch, second event store or speculative financial framework. The
+accounting engine neither changes Instrument/Side PV nor creates external cash.
+
+Close discovers and fences the complete admitted book/period population,
+including openings, unposted sources, invoices, cash, basis assessments and
+exceptions. A parcel, balanced subset or permission-filtered empty queue cannot
+establish complete financial close. Late evidence, adjustments and reopen/reclose
+retain both original and successor statements with exact knowledge cutoffs.
+D375, D238, current full-scope authorization, native arithmetic admission and
+shared physical/accounting publication fences apply through every entry path.
+Internal subledger close, external GL acknowledgement and entity financial
+statements are separately evidenced outcomes.
+
+Human interfaces and assistant operations share the same business capabilities.
+Consolidate matching, documents, adjustments, open items, posting and close into
+task views and focused review panels in the existing Settlements workspace across
+asset classes and markets. Preserve one source identity and one common detail
+component; physical workspaces embed/link it rather than spawning commodity
+back-office applications. Keep entity/book/period scope explicit, shared paged
+tables and backend totals, concise factual labels, accessible polished interaction
+and audit details on demand. No marketing copy in operational UI. Assistant
+contracts expose typed schemas, exact amounts, policy eligibility, structured
+refusals, expected heads and idempotent recovery with identical authorization.
+These are shared product requirements, not crude-only interface conventions.
+
 ## Decision and contract record
 
-D533 corrections on PR #485 add exact native receipt/reservation fulfillment,
+D533 corrections developed in PR #485 and merged through PR #490 add exact
+native receipt/reservation fulfillment,
 so parcel allocations and native physical events share capacity without duplicate
 stock or cash records. Split children cannot exceed their carved entitlement;
 direct certified BS&W/GSV/NSV must reconcile exactly; repeated historical facts
@@ -85,7 +154,7 @@ released. Partial links and correction of adopted receipts remain unsupported.
 Deployment qualification is separate. See
 [the owning contract](crude-parcels-and-measurement.md#native-receipt-and-sales-fulfillment).
 
-D533 (**implemented in this revision**,
+D533 (**merged on master through PR #490**,
 migration `0485_crude_parcels_and_measurement.sql`) adds
 Slice 1 of physical crude and liquids scheduling and custody measurement:
 independent physical parcel identity across six marine and landborne transport
@@ -310,23 +379,40 @@ with PR #448 integrated; not yet deployed):
   (`opening_central_greeks_with_volatility_v1`) with saved-report bound-surface
   reauthorization.
 - Increment 5 — model-parameter and per-slice volatility surface vegas
-  (**implemented on PR branch `vol-surface-model-slice-vegas`**,
+  (**merged on `master`**,
   [D528](decisions.md#d528--model-parameter-and-per-slice-volatility-surface-vegas),
-  migration `0479_vol_surface_slice_and_model_shocks.sql`; pending review and
-  merge; not yet deployed): UTC-canonicalized `SurfaceSliceKey` (`target.slice`)
-  per-slice parallel shocks with slice-isolated unit repricing and exact
-  additivity, `IVolModel.Parameters`-declared smile-parameter shocks and stress
-  layers (`a` level `vegaLevel`, `b` slope/skew `vegaSlope`, `c` curvature
-  `vegaCurvature`) with residual-preserving `Δσ̂(k_eval)` transport telescoping
-  under `sticky_moneyness_model_v1`, `ParentAdditive` `runningParams.A`
-  tracking, model-parameter `DeclaredPriceSteps` refresh, model-aware
-  collinearity (`vol_surface_shock_collinear`) and gap-expiry
-  (`vol_model_param_unfitted`) enforcement across domain, API, SQL admission,
-  worker replay and Workbench UI (keeping `FuturesOptionInstrument`
-  surface-unaware and keeping domain contracts instrument-agnostic for
-  Increment 8 structured extrinsic consumers).
+  migration `0479_vol_surface_slice_and_model_shocks.sql`; not yet deployed):
+  UTC-canonicalized `SurfaceSliceKey` (`target.slice`) per-slice parallel shocks
+  with slice-isolated unit repricing and exact additivity, `IVolModel.Parameters`-declared
+  smile-parameter shocks and stress layers (`a` level `vegaLevel`, `b` slope/skew
+  `vegaSlope`, `c` curvature `vegaCurvature`) with residual-preserving
+  `Δσ̂(k_eval)` transport telescoping under `sticky_moneyness_model_v1`,
+  `ParentAdditive` `runningParams.A` tracking, model-parameter
+  `DeclaredPriceSteps` refresh, model-aware collinearity
+  (`vol_surface_shock_collinear`) and gap-expiry (`vol_model_param_unfitted`)
+  enforcement across domain, API, SQL admission, worker replay and Workbench UI.
+- Increment 8, Slice 8A — curve volatility term structures, opt-in ATM surface
+  bindings, HRCO unified curve marks and joint volatility risk
+  (**implemented on the local integration under review**,
+  [D537](decisions.md#d537--curve-volatility-term-structures-opt-in-atm-surface-bindings-hrco-unified-curve-marks-and-joint-volatility-risk-increment-8-slice-8a),
+  migration `0489_curve_volatility_term_structures.sql`; pending review, merge
+  and deployment): promotes `trading.volatility_marks` into first-class curve
+  volatility term-structure objects with dated default shocks
+  (`market_data.curve_vol_shock_defaults`), whole-curve and `YYYY-MM`
+  monthly-bucket vegas and stresses, and explicit opt-in ATM (`k = 0`) bindings
+  to certified listed option surfaces (`market_data.curve_vol_surface_bindings`,
+  `listed_surface_atm_v1` with `SurfaceCoordinateKind.AtmForward`, single-owner
+  `curve_vol_surface_bound_target` enforcement, and zero silent fallback);
+  allows explicit HRCO curve-mark selection while retaining the published
+  pair-specific mark contract and `/spread-marks/*` routes; lifts
+  surface and curve-vol binding resolution and worker replay pinning
+  (`risk.job_curve_vol_bindings` / `risk.job_vol_surfaces`) into
+  `PortfolioVolatilityMarket`; and exposes Joint Risk volatility derivative
+  axes (`Vega`, `Volga`, `Vanna`, `Cross-volga`) and named `surfaceVolatility`
+  scenarios alongside presentation-only Workbench controls.
 Default booked-option valuation remains `option_implied_volatility_held_v1`;
-Increments 6–8 remain planned work. See
+Increments 6–7 and Increment 8 Slices 8B (extrinsic commercial gas storage) and
+8C (extrinsic thermal power tolling) remain planned work. See
 [D512](decisions.md#d512--volatility-surfaces-as-priced-market-objects),
 [volatility surfaces](vol-surfaces.md) and
 [automation](automation.md#close-triggered-volatility-surface-sweeps-d521).
@@ -3068,7 +3154,7 @@ committed facts, preserve amendments as retained transitions and serialize
 automated lifecycle processing with manual commands. Lifecycle inputs and state
 versions are part of schedules, valuation manifests and result identities.
 
-### 7.2 The trade ledger and official trades (D536)
+### 7.2 The trade ledger and official trades (D538)
 
 The sixteen tables that carry trades are stored in the `trading_ledger`
 schema. Each row carries an `official` record class, fixed for the life of its
@@ -3088,7 +3174,7 @@ names the ledger deliberately and is listed in the ledger check
 (`tools/check_trade_ledger.py`); leaving a status out of a read never means
 "everything". Migrations that alter a trade table, attach a trigger or add a
 foreign key name `trading_ledger.<name>`. See
-[D536](decisions.md#d536--existing-trade-table-names-mean-official-trades) for
+[D538](decisions.md#d538--existing-trade-table-names-mean-official-trades) for
 the conditions that must hold before the refusal is lifted.
 
 ## 8. Performance and result reuse

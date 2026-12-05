@@ -197,6 +197,17 @@ public static class ProgrammaticApi
                 return Results.Ok(JsonSerializer.Deserialize<JsonElement>((string)(await command.ExecuteScalarAsync(ct))!));
             }, c.RequestAborted))));
 
+        api.MapGet("/admin/tokens/schema", (Func<HttpContext, Task<IResult>>)(c => locked(c, session =>
+            database.WithIdentity(profile(session), "ManageAccess", async (connection, ct) =>
+            {
+                await using var command = ScheduleStore.Command(
+                    connection,
+                    "SELECT security.has_permission('ManageIdentities') AND security.has_permission('ManageAccess')");
+                if (!Equals(await command.ExecuteScalarAsync(ct), true))
+                    throw new PreviewDeniedException();
+                return Results.Ok(ProgrammaticSchema.Build());
+            }, c.RequestAborted))));
+
         api.MapPost("/admin/tokens", (HttpContext c, ApiTokenIssueRequest body) => locked(c, async session =>
         {
             if (body.OperationId == Guid.Empty || body.PrincipalId == Guid.Empty

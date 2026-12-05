@@ -67,7 +67,7 @@ test('volatility surface shock and stress transport requires explicit target, ba
  assert.equal(target.target.product.code,'on');
  assert.deepEqual(volSurfaceBump(target,'relative','0.05',bumpConventions),{target:target.target,basis:'relative',size:'0.05',convention:bumpConventions.relative});
  assert.deepEqual(volSurfaceShift(target,'relative','-0.10',stressConventions),{target:target.target,size:'-0.10',convention:stressConventions.relative});
- assert.throws(()=>volSurfaceBump(undefined,'absolute','0.01',bumpConventions),/bound volatility surface/i);
+ assert.throws(()=>volSurfaceBump(undefined,'absolute','0.01',bumpConventions),/volatility surface or curve/i);
  assert.throws(()=>volSurfaceBump(target,'','0.01',bumpConventions),/shock basis/i);
  assert.throws(()=>volSurfaceBump(target,'relative','',bumpConventions),/relative volatility bump/i);
  assert.throws(()=>volSurfaceShift(target,'','0.05',stressConventions),/stress convention/i);
@@ -112,5 +112,33 @@ test('per-slice and model-parameter volatility shocks enforce fitted slices, col
  assert.equal(volSurfaceShockConflict(existing,{surfaceId:'vol:def:on',sliceId:'s_fit',basis:'model_parameter',parameter:'b',collinearWithBasis:null}),null);
  assert.equal(volSurfaceShockConflict(existing,{surfaceId:'vol:def:on',sliceId:'',basis:'model_parameter',parameter:'a',collinearWithBasis:'absolute'}),null);
  for(const code of ['vol_surface_shock_collinear','vol_model_param','vol_model_param_unfitted'])
+  assert.equal(knownRiskRejection(code),true,code);
+});
+
+test('curve volatility term-structure targets support whole-curve and monthly-bucket shocks, clone refs, refuse model parameters and recognize 8A refusals',async()=>{
+ const {volSurfaceBump,volSurfaceShift,isCurveVolTarget,knownRiskRejection}=await import('../dist/risk-scenarios.js');
+ const baseRef={definitionRevisionId:'d1',kind:'curve_vol',curve:'local_power'};
+ const feb={id:'2026-02',month:'2026-02',label:'Feb 2026',activeInputCount:3,target:{...baseRef,bucketMonth:'2026-02'}};
+ const mar={id:'2026-03',month:'2026-03',label:'Mar 2026',activeInputCount:2,target:{...baseRef,bucketMonth:'2026-03'}};
+ const curveTarget={
+  id:'curve_vol:c1:d1:local_power',kind:'curve_vol',label:'Local Power (local_power) — curve volatility',
+  definitionRevisionId:'d1',curveCode:'local_power',curveName:'Local Power',surfaceRevisionId:'cv1',
+  target:baseRef,activeInputCount:5,buckets:[feb,mar],
+  shockDefault:{id:'csd1',revision:2,basis:'absolute',amount:'0.02'},
+ };
+ const bumpConvs={absolute:'vol_surface_parallel_absolute_v1',relative:'vol_surface_parallel_relative_v1',modelParameter:'vol_surface_model_parameter_v1'};
+ const stressConvs={absolute:'vol_surface_parallel_absolute_stress_v1',relative:'vol_surface_parallel_relative_stress_v1',modelParameter:'vol_surface_model_parameter_stress_v1'};
+ assert.equal(isCurveVolTarget(curveTarget),true);
+ const whole=volSurfaceBump(curveTarget,'absolute','0.02',bumpConvs);
+ assert.deepEqual(whole,{target:baseRef,basis:'absolute',size:'0.02',convention:bumpConvs.absolute});
+ whole.target.curve='mutated';
+ assert.equal(curveTarget.target.curve,'local_power');
+ const bucketed=volSurfaceBump(curveTarget,'relative','0.05',bumpConvs,'2026-02');
+ assert.deepEqual(bucketed,{target:feb.target,basis:'relative',size:'0.05',convention:bumpConvs.relative});
+ const stressBucket=volSurfaceShift(curveTarget,'absolute','-0.03',stressConvs,'2026-03');
+ assert.deepEqual(stressBucket,{target:mar.target,size:'-0.03',convention:stressConvs.absolute});
+ assert.throws(()=>volSurfaceBump(curveTarget,'absolute','0.01',bumpConvs,'2026-04'),/monthly volatility bucket/i);
+ assert.throws(()=>volSurfaceBump(curveTarget,'param:b','0.05',bumpConvs),/shock basis|model parameter/i);
+ for(const code of ['curve_vol_surface_bound_target','curve_vol_surface_binding_missing','curve_vol_surface_binding_stale','vol_surface_slice_missing','vol_surface_slice_ambiguous','vol_surface_atm_unfitted','vol_surface_atm_nonpositive'])
   assert.equal(knownRiskRejection(code),true,code);
 });

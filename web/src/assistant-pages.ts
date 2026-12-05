@@ -68,8 +68,8 @@ export function pageReport(state:PageState):PageReport{
       {page:'facility_quantities',selection:state.businessDate?{ledgerId:state.facilityLedger??null}:{},...(state.businessDate?{businessDate:state.businessDate}:{})};
     case 'curve-definitions':return {page:'curve_definitions',selection:{}};
     case 'vol-surface-definitions':return {page:'vol_surface_definitions',selection:{}};
-    // Risk names the view it shows, and only Reports the retained report open there (D392).
-    case 'risk':return {page:'risk_jobs',selection:{view:riskReportViews[state.view],...(state.view==='risk'&&state.assistant?state.assistant:{})}};
+    // Risk names the view it shows, and Reports the retained report open there (D392), P&L explain the saved report it shows (D536).
+    case 'risk':return {page:'risk_jobs',selection:{view:riskReportViews[state.view],...((state.view==='risk'||state.view==='risk-pnl')&&state.assistant?state.assistant:{})}};
     case 'market':return {page:'curves',selection:state.curve===null?{view:'curves',curve:null}:{view:state.tab==='inputs'?'observations':'curve',curve:state.curve}};
     case 'power':return {page:'power_tous',selection:{view:state.frame?'power_hours':'tou_products'}};
     // Contract pricing and Publications have no assistant read contract; the panel stays unavailable on those views.
@@ -172,7 +172,7 @@ function shows(report:PageReport,names:Names,trade?:string){
     }
     case 'gas_setup':case 'crude_setup':return 'Published delivery setup and field definitions in the header context. Unsaved edits are not sent.';
     case 'facility_quantities':return 'Facility quantities and allocations at the header operating date and knowledge cutoff. Unsaved edits are not sent.';
-    case 'risk_jobs':return (s.operation?'The retained report open here · ':'')+'Authorized page operations, reads and previews. Changes require your authorization.';
+    case 'risk_jobs':return (s.operation?s.view==='pnl_explain'?'The saved P&L report open here · ':'The retained report open here · ':'')+'Authorized page operations, reads and previews. Changes require your authorization.';
     default:return readPages.includes(report.page)?'Authorized page operations, reads and previews. Changes require your authorization.':'The assistant does not read this page.';
   }
 }

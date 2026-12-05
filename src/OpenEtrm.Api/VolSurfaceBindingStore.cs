@@ -176,7 +176,7 @@ internal sealed class VolSurfaceBindingStore(PreviewDatabase database)
 
     internal static async Task<(BoundVolSurface Surface, RetainedVolSurfaceBinding Pin)> ResolveBoundSurface(
         NpgsqlConnection c, Guid catalog, PreviewData data, InputFrame frame, MarketSnapshot snapshot, DateOnly businessDate,
-        VolSurfaceProductRef product, OptionNumericalPolicy requiredSolver,
+        VolSurfaceProductRef product, OptionNumericalPolicy? requiredSolver,
         ImmutableDictionary<(Guid DefinitionRevisionId, VolSurfaceProductRef Product), WorkerBoundVolSurface>? workerSurfaces,
         CancellationToken ct)
     {
@@ -186,7 +186,7 @@ internal sealed class VolSurfaceBindingStore(PreviewDatabase database)
             if (!workerSurfaces.TryGetValue((data.DefinitionRevision.RevisionId, normalizedProduct), out var ws))
                 throw new MarketDataException("vol_surface_binding_missing",
                     $"Option product '{normalizedProduct.Code}' has no pinned volatility surface in this retained job.");
-            if (ws.SolverPolicy != requiredSolver.Id)
+            if (requiredSolver is not null && ws.SolverPolicy != requiredSolver.Id)
                 throw new MarketDataException("vol_surface_solver_policy",
                     $"Option product '{normalizedProduct.Code}': bound surface uses solver policy '{ws.SolverPolicy}', which does not match valuation policy '{requiredSolver.Id}'.");
             var framePins = frame.ObservationIds.ToHashSet();
@@ -207,7 +207,7 @@ internal sealed class VolSurfaceBindingStore(PreviewDatabase database)
         if (state is null || state.Status != "bound" || state.Selected is not { } binding)
             throw new MarketDataException("vol_surface_binding_missing",
                 $"Option product '{normalizedProduct.Code}' has no certified volatility surface binding active at this close.");
-        if (binding.Definition.SolverPolicy != requiredSolver.Id)
+        if (requiredSolver is not null && binding.Definition.SolverPolicy != requiredSolver.Id)
             throw new MarketDataException("vol_surface_solver_policy",
                 $"Option product '{normalizedProduct.Code}': bound surface definition '{binding.Definition.Code}' v{binding.Definition.Version} uses solver policy '{binding.Definition.SolverPolicy}', which does not match valuation policy '{requiredSolver.Id}'.");
 
@@ -222,9 +222,10 @@ internal sealed class VolSurfaceBindingStore(PreviewDatabase database)
                 $"Option product '{normalizedProduct.Code}' has no fitted volatility surface for bound definition '{binding.Definition.Code}' v{binding.Definition.Version} at this close.");
         var node = JsonNode.Parse(rawSurface)!.AsObject();
         var solverPolicy = node["solverPolicy"]!.GetValue<string>();
-        if (solverPolicy != requiredSolver.Id)
+        var expectedSolver = requiredSolver?.Id ?? binding.Definition.SolverPolicy;
+        if (solverPolicy != expectedSolver)
             throw new MarketDataException("vol_surface_solver_policy",
-                $"Option product '{normalizedProduct.Code}': fitted surface uses solver policy '{solverPolicy}', which does not match valuation policy '{requiredSolver.Id}'.");
+                $"Option product '{normalizedProduct.Code}': fitted surface uses solver policy '{solverPolicy}', which does not match valuation policy '{expectedSolver}'.");
         var inputsRevised = node["inputsRevised"]!.GetValue<bool>();
         var pinsMatch = node["pinsMatch"]!.GetValue<bool>();
         if (inputsRevised || !pinsMatch)

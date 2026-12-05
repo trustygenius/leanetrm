@@ -17,6 +17,7 @@ Slice 1 adds an independent physical movement layer under **Scheduling → Crude
 - **Explicit governing quantity bases** (`trading.crude_parcel_governing_selections`): pins `supply` and `disposition` independently to either `planned_schedule` or an exact measurement ticket revision. Recording a new measurement never silently switches a governing basis; superseding a pinned ticket revision raises an explicit stale-governing alert (`supplyGoverningStale` / `dispositionGoverningStale`) until explicitly updated.
 - **Many-to-many trade and owned-inventory allocations** (`trading.crude_parcel_allocation_plans`, `trading.crude_parcel_allocations`): complete-replacement allocation plans connecting a parcel's `origin` or `destination` custody side to one or more compatible booked crude purchases (`supply`), booked crude sales (`sale`), and/or explicit `owned_inventory` balances while conserving both parcel net capacity and combined trade contract capacity across all parcels and legacy `trading.crude_receipts` / `trading.crude_inventory_allocations`.
 - **Reusable delivery behavior** (`CrudeParcelDeliveryBehavior` in `OpenEtrm.MarketData.Physical`): projects the parcel's lifting window as `DeliveryIntervalGeometry`, active load/discharge custody measurement tickets as discrete `DeliveryTransferGeometry` events, and `in_tank_gauge` tickets distinctly as stock measure `in_tank_gauge_total`, keeping interval schedules, discrete transfers, and stock balances distinct.
+- **Visual custody & allocation desk** (`web/src/crude-parcels-visuals.ts`, mounted inside `web/src/crude-parcels-view.ts`, implemented in this revision): presentation-only stage progression rail, clickable parent/child split lineage strip, supply and disposition capacity/allocation stacked bars scaled from exact backend balances, grouped ECharts GOV/GSV/NSV custody volume comparison across active measurement tickets, and humanized discrepancy cards with zero client-side volume, balance or discrepancy arithmetic.
 
 ### Native receipt and sales fulfillment
 
@@ -127,6 +128,19 @@ Security and data integrity guarantees:
 - Bidirectional triggers on `trading.crude_receipts` and `trading.crude_inventory_allocations` enforce combined trade-capacity conservation and refuse backdated legacy inserts whenever a parcel referencing the trade holds a later allocation plan or release.
 - Historical views filter every parcel, stage, split, measurement, governing selection, allocation plan, competing trade allocation, and `hasFutureHeads` check by exact `(context_id, known_at, trading_as_of)` (D375, never leaking post-cutoff writes) and refuse writes (`historical_read_only`).
 - The `crude_parcels` page identity is prompt-page admitted in `assistant.is_prompt_page(text)` and explicitly `Unsupported` in `PageReports` (no assistant read or write tool).
+
+## Next increment: landed costs through shared accounting close
+
+The [cost contract](crude-parcel-cost.md) and [implementation plan](crude-parcel-plan.md)
+attach costs to this existing parcel, receipt and fulfillment lineage. The accepted
+direction includes evidenced acquisition/incurred-freight accruals, sale/stock
+allocation and late corrections, followed by the [shared back-office and accounting
+consumer](accounting-close.md) through controlled financial close. Reservations
+retain stock cost; accounting recognition needs its own evidence. Shared finance
+components and typed operations serve all asset classes; no separate crude
+invoice/journal/close application. F0 resolves remaining book/profile inputs.
+D533 remains the implemented physical baseline; these cost/accounting phases
+remain unimplemented.
 
 ## 5. Remaining limitations (follow-on slices)
 

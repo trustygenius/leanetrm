@@ -191,14 +191,17 @@ static class PageReports
         ["reports"]="Reports",["pnl_explain"]="P&L explain",["scenarios_greeks"]="Scenarios & Greeks",["var_es"]="VaR / ES",["run_history"]="Run history"
     }.ToImmutableDictionary(StringComparer.Ordinal);
 
-    // Risk's selection: exactly the view it shows and, in Reports only, the retained report open there, read by its id.
+    // Risk's selection: exactly the view it shows and, in Reports, the retained report open there or, in P&L explain, the saved
+    // report shown there, each read by its id.
     static void RiskSelection(JsonElement selection)
     {
         var input=new ToolInput(selection);
         var view=input.Choice("view",[..RiskViews.Keys]);
         if(!input.Has("operation")){input.Exactly("view");return;}
         input.Exactly("view","operation","inputJson");
-        if(view!="reports"||SelectedRead("risk_jobs",selection) is not {Operation:"portfolio.risk.jobs.id_v1",Input:{} read})throw ToolInput.Invalid();
+        // Reports names the retained report open there; P&L explain the saved report it shows. No other view names a read.
+        var named=view switch{"reports"=>"portfolio.risk.jobs.id_v1","pnl_explain"=>"portfolio.pnl.saved.id.summary_v1",_=>throw ToolInput.Invalid()};
+        if(SelectedRead("risk_jobs",selection) is not {Input:{} read} selected||selected.Operation!=named)throw ToolInput.Invalid();
         var request=new ToolInput(read);request.Exactly("body","parameters");request.Null("body");
         var parameters=request.Members("parameters");parameters.Exactly("id");_=parameters.Id("id");
     }

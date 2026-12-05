@@ -333,6 +333,11 @@ residual.
 
 ## Run and save
 
+The page assistant reads saved reports only (D536): the saved-report directory
+and a bounded summary of one report, under the asking person's ownership. It
+neither runs a comparison nor reads an unsaved result. See
+[workspace operations](assistant-workspace.md).
+
 The page has Run. After the result is presented it offers Save report. Save
 preserves the exact backend-produced artifact, both endpoint contexts, scope,
 policies, input identities and engine/result evidence. It does not recalculate

@@ -10,6 +10,7 @@ import {drawSurface3d,levelRange} from './vol-surface-3d.js';
 import {richCheapColour,richCheapTone,volTheme} from './vol-surface-theme.js';
 import {termPoints,type TermPoint} from './vol-term-structure.js';
 import {parseSurfaceDefinitionValue,surfaceDefinitionKey,volShockDefaultText,volSurfaceDefinitionChoiceLabel,type VolSurfaceDefinitionSelection,type VolSurfaceDefinitionVersion} from './vol-surface-definitions-model.js';
+import {setupVolSurfaceSweepBoard} from './vol-surface-sweep-board.js';
 
 // Vol surfaces (Markets): a library of the option products and the closes each is calibrated at, and the chosen product's stored
 // volatility surface at the selected close, fitted by a job on the risk queue, shown as a rich/cheap heat map, a rotatable 3D
@@ -297,7 +298,7 @@ export type VolSurfaceFrames={
  * to calibrate it there or to open a close that has one, and never shows another close's surface in its place.
  */
 export function setupVolSurfaces(o:{api:Api;context:()=>FuturesReadRequest;historical:()=>boolean;zone:()=>string;frames:VolSurfaceFrames;
- chain:(product:string,expiryAt:string,series:string,definitionRevisionId:string)=>void;openDefinitions?:()=>void}){
+ chain:(product:string,expiryAt:string,series:string,definitionRevisionId:string)=>void;openDefinitions?:()=>void;openJobs?:()=>void;identity?:()=>string}){
  const root=document.getElementById('vol-surfaces-page')!;root.dataset.ownControls='';
  const link=surfaceLink(),pending=new PendingCommand(definite);
  const button=(className:string,text:string,id?:string)=>{const b=el('button',className,text);b.type='button';if(id)b.id=id;return b;};
@@ -382,7 +383,9 @@ export function setupVolSurfaces(o:{api:Api;context:()=>FuturesReadRequest;histo
  term.append(termHead,termChart,strip);
  const smiles=el('section','vol-smiles');smiles.id='vol-smiles';
  const views=el('div','vol-views');views.append(heat,readout,surface3d,term,smiles);
- detail.append(placeholder,productHead,status,closes,missing,axesForm,views);
+ const expiryLabel=(e:{expiryAt:string})=>new Intl.DateTimeFormat('en',{month:'short',day:'numeric',year:'numeric',timeZone:o.zone()}).format(new Date(e.expiryAt));
+ const sweepBoard=setupVolSurfaceSweepBoard({api:o.api,zone:o.zone,identity:o.identity,openJobs:o.openJobs,expiryLabel,formatRms:points});
+ detail.append(placeholder,productHead,status,closes,missing,axesForm,views,sweepBoard.element);
  root.replaceChildren(hero,error,shelf,detail);
 
  // The generations of the reads under way: only a read of the current product and context stands for the next one.
@@ -394,7 +397,6 @@ export function setupVolSurfaces(o:{api:Api;context:()=>FuturesReadRequest;histo
  let generation=0,lifecycle=0,timer:ReturnType<typeof setTimeout>|undefined,submitting=false,completionPending=false,fitMessage='',moveMessage='';
  const day=longDay;
  const shortDay=(date:string)=>new Intl.DateTimeFormat('en',{month:'short',day:'numeric',timeZone:'UTC'}).format(new Date(date+'T00:00:00Z'));
- const expiryLabel=(e:SurfaceExpiry)=>new Intl.DateTimeFormat('en',{month:'short',day:'numeric',year:'numeric',timeZone:o.zone()}).format(new Date(e.expiryAt));
  const instant=(at:string)=>longInstant(at,o.zone());
  const shortInstant=(at:string)=>new Intl.DateTimeFormat('en',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit',timeZone:o.zone()}).format(new Date(at));
  // A close is named by its session and business day; a working snapshot by its instant, since it has no session.
@@ -415,6 +417,7 @@ export function setupVolSurfaces(o:{api:Api;context:()=>FuturesReadRequest;histo
  function clearViews(){
   for(const view of drawn)view.dispose();view3d?.dispose();drawn=[];view3d=undefined;cells=[];drawnFor=undefined;drawnRevision='';link.set(null);
   smiles.replaceChildren();strip.replaceChildren();scale.replaceChildren();canvasHost.replaceChildren();levelScale.replaceChildren();renderReadout(null);
+  sweepBoard.clearCoverage();
  }
  function stop(){clearTimeout(timer);timer=undefined;}
  const selectedDefinition=()=>definitionRevisionId??publishedDefinition;
@@ -583,7 +586,7 @@ export function setupVolSurfaces(o:{api:Api;context:()=>FuturesReadRequest;histo
   moreProducts.hidden=nextProductOffset===null;moreProducts.disabled=false;renderShelf();
  }
  async function refresh(){
-  const number=restart();publishedDefinition=undefined;publishedProducts.hidden=definitionRevisionId===undefined;root.dataset.state='loading';error.hidden=true;nextProductOffset=null;moreProducts.hidden=true;showHere();
+  const number=restart();publishedDefinition=undefined;publishedProducts.hidden=definitionRevisionId===undefined;root.dataset.state='loading';error.hidden=true;nextProductOffset=null;moreProducts.hidden=true;showHere();sweepBoard.refresh();
   cards.replaceChildren(el('p','vol-empty-shelf','Reading the library…'));renderDetail();
   try{
    o.context(); // an unapplied context reads nothing
@@ -765,6 +768,8 @@ export function setupVolSurfaces(o:{api:Api;context:()=>FuturesReadRequest;histo
   const projectionKey=revision+JSON.stringify(listed.projection);
   if(drawnRevision===projectionKey)return;
   const keep=link.current();clearViews();const {surface,expired}=liveSurface(listed);drawnFor=surface;drawnRevision=projectionKey;
+  const totalFitPoints=surface.expiries.filter(e=>e.status==='fitted').reduce((sum,e)=>sum+(e.points??0),0);
+  sweepBoard.updateCoverage(surface.expiries,expired.length,totalFitPoints);
   cells=heatCells(surface);
   const rich=surface.series.filter(s=>s.richCheap!==null);
   const largest=rich.reduce<SurfaceSeries|undefined>((top,s)=>!top||Math.abs(plotNumber(s.richCheap!))>Math.abs(plotNumber(top.richCheap!))?s:top,undefined);
@@ -863,10 +868,10 @@ export function setupVolSurfaces(o:{api:Api;context:()=>FuturesReadRequest;histo
    if(series&&drawnFor?.series.some(s=>s.series.code===series))link.set(series);
   },
   // Left for another page: what was drawn is released, and no read or check-back under way draws it again while away.
-  leave(){restart();clearViews();},
+  leave(){restart();clearViews();sweepBoard.reset();},
   reset(resetDefinition=false){
    if(resetDefinition&&definitionRevisionId!==undefined){definitionRevisionId=undefined;product='';}
-   publishedProducts.hidden=true;publishedDefinition=undefined;restart();products=[];library=[];libraryComplete=false;nextProductOffset=null;moreProducts.hidden=true;clearViews();views.hidden=true;missing.hidden=true;closes.hidden=true;
+   publishedProducts.hidden=true;publishedDefinition=undefined;restart();products=[];library=[];libraryComplete=false;nextProductOffset=null;moreProducts.hidden=true;clearViews();sweepBoard.reset();views.hidden=true;missing.hidden=true;closes.hidden=true;
    root.dataset.state='idle';error.hidden=true;hereKind.textContent='';hereTitle.textContent='Apply the selected context to see its surfaces';
    shelfCount.textContent='';cards.replaceChildren(el('p','vol-empty-shelf','Apply the selected context to see its surfaces.'));productHead.hidden=status.hidden=true;placeholder.hidden=!product;
   },

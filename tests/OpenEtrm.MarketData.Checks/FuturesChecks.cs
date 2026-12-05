@@ -347,8 +347,10 @@ internal static class FuturesChecks
             FuturesBlotterEntry Copy()=>new(portfolio,h with {TradeId=Guid.NewGuid(),BindingId=Guid.NewGuid()});
             var book=Enumerable.Range(0,257).Select(_=>Copy()).ToImmutableArray();
             var group=FuturesBlotter.Pivot(book,[],[BlotterDimension.Book,BlotterDimension.Contract],[BlotterMeasure.TradeCount,BlotterMeasure.Lots],FuturesBlotter.Implementation).Single();
-            Equal(group.TradeCount!.Value,257);Equal(group.Lots!.Value.ToString(),(h.Lots*ExactDecimal.Parse("257")).ToString());
-            var beyond=Enumerable.Range(0,FuturesHoldings.MaximumTrades+1).Select(_=>Copy()).ToImmutableArray();
+            Equal(group.TradeCount!.Value,257);Equal(group.Lots!.Value.ToString(),"514");
+            var beyond=Enumerable.Range(0,100001).Select(_=>Copy()).ToImmutableArray();
+            var full=FuturesBlotter.Pivot(beyond.Take(100000).ToImmutableArray(),[],[BlotterDimension.Book,BlotterDimension.Contract],[BlotterMeasure.TradeCount,BlotterMeasure.Lots],FuturesBlotter.Implementation).Single();
+            Equal(full.TradeCount!.Value,100000);Equal(full.Lots!.Value.ToString(),"200000");
             Reject("blotter_view",()=>FuturesBlotter.Pivot(beyond,[],[BlotterDimension.Book],[BlotterMeasure.TradeCount],FuturesBlotter.Implementation));
         });
         Check("pivot results are independent of supplied trade enumeration",()=>
