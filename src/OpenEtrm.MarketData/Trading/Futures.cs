@@ -349,7 +349,7 @@ public sealed record FuturesHolding(Guid TradeId, Guid BookId, Guid BindingId, G
 
 public static class FuturesHoldings
 {
-    /// <summary>The most trades one futures valuation or Blotter view admits; the database's booking ceiling (D534).</summary>
+    /// <summary>The futures valuation trade bound, also used for Blotter position rows and the workspace booking ceiling (D534).</summary>
     public const int MaximumTrades=100000;
     private static bool SameInputs(MarketSnapshot requested, MarketSnapshot retained) => requested.HasSameInputs(retained);
     internal sealed record ResolvedHolding(Guid TradeId,Guid BookId,TradeInstrument Position,Quantity Quantity,UnitPrice Mark);

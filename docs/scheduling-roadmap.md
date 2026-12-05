@@ -33,8 +33,14 @@ certified cash are implemented foundations on `master`; Slice 1 independent
 physical parcels, API MPMS 11.1 custody measurement, splits and many-to-many
 trade allocations are implemented in this revision
 (D533; see [crude parcels and measurement](crude-parcels-and-measurement.md)).
-Marine voyages, charters, laytime/demurrage, pipeline apportionment/linefill,
-tank blending and landed-cost/COGS accounting remain open.
+The [next parcel increment](crude-parcel-plan.md) adds costs and late freight
+allocation over D533, then the [shared accounting workflow](accounting-close.md)
+through financial close. These phases are unimplemented; F0 resolves remaining
+book/profile choices. Physical scheduling retains its native actions, with shared
+finance detail components linked into the cross-asset Settlements workspace.
+No separate commodity matching/journal/close screens or backend engines.
+Marine voyages, charters, laytime/demurrage, pipeline apportionment/linefill and
+tank blending remain separately open.
 
 A cargo parcel identifies a quantity of a grade being lifted or transported.
 It may be part of a vessel's cargo, and an explicit allocation may connect it

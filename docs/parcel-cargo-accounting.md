@@ -1,8 +1,8 @@
 # Crude parcel, LNG cargo and NGL accounting
 
-Status: practitioner requirements and proposed delivery scope, 2026-11-30.
-Existing receipt/certificate/cash consumers are identified below. The parcel,
-cost-pool, transformation and journal extensions are not implemented APIs or
+Status: practitioner requirements and proposed delivery scope, updated 2026-12-05.
+Existing parcel/receipt/certificate/cash consumers are identified below. Cost-pool,
+transformation and journal extensions remain proposed, not implemented APIs or
 selected accounting policies.
 
 ## Current implementation
@@ -11,8 +11,8 @@ Crude has receipt-owned quantity lots, title acceptance, explicit reservations
 and allocation to sales, dispatch, invoices and payments. Indexed purchases add
 receipt-based provisional/final pricing and corrections. Receipt totals cannot
 exceed the booked zero-tolerance quantity; partial delivery does not extinguish
-the remainder. On in this revision (D533, pending
-review/merge; see [crude parcels and measurement](crude-parcels-and-measurement.md)),
+the remainder. Merged through PR #490 (D533; see
+[crude parcels and measurement](crude-parcels-and-measurement.md)),
 Slice 1 adds independent physical parcel identity across marine and landborne
 modes, monotonic scheduling stages, parent-to-child splits, multi-role custody
 measurements (direct certified NSV and clean-room API MPMS Ch. 11.1-2004 Ad2 /
@@ -35,6 +35,28 @@ See [crude parcels and measurement](crude-parcels-and-measurement.md),
 [crude operations](physical-crude-operations.md),
 [indexed crude cash](indexed-crude-cash.md), [LNG certified cash](lng-certified-cash.md)
 and [physical-lifecycle extension rules](physical-lifecycle-extension-guide.md).
+
+## Next crude increment: costs over the merged parcel
+
+The [cost contract](crude-parcel-cost.md) and [implementation plan](crude-parcel-plan.md)
+propose cost enrollment of an existing D533 parcel and whole fulfilled owned
+receipt. They add explicit non-overlapping acquisition/inbound freight coverage,
+component allocations to native dispatches and remaining stock, retained cost
+statements and late freight replacement adjustments. No second parcel identity
+or quantity ledger is proposed. Reservations remain owned stock and retain cost.
+
+The user accepted extending this plan through [shared back office and accounting
+close](accounting-close.md). Evidenced acquisition and incurred freight may accrue
+before invoices; matching clears the accrual and adjusts costs once. Shared book
+policy, recognition, journals, annual/interim measurement, reconciliation and
+controlled close are required phases. F0 resolves the remaining named book and
+profile inputs. None of this is implemented by the plan. Cost transfer through
+splits/pools and other charges remain separately qualified consumers.
+
+Human workflows and backend accounting contracts are shared across asset classes
+and markets, with crude as the first posting consumer. Reuse existing settlement
+adapters and consolidated table/detail/review components instead of commodity
+back-office applications. Product-specific facts and policies remain explicit.
 
 ## Crude: parcel accounting through realised margin
 

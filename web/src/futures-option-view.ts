@@ -48,13 +48,13 @@ const levelLabels:Record<OptionLevel,string>={exchange:'Exchange',commodity:'Com
 /** New trade's futures option form: the listed series picked from the backend's catalog, booked with premium paid up front. Once a
  *  series is chosen, `surface` opens its product's volatility surface. */
 export function setupOptionTicket(o:{api:Api;source:()=>{snapshotId:string};historical:()=>boolean;actor:()=>string;instant:(at:string)=>string;
- zone:()=>string;onBooked:(tradeId:string)=>Promise<void>;surface:(product:string,definitionRevisionId:string)=>void}){
+ zone:()=>string;onBooked:(tradeId:string)=>Promise<void>;surface:(product:string,definitionRevisionId:string)=>void;unsavedChanged:()=>void}){
  // A booking request outlives the form that sent it, per person, until its outcome is known.
  const requests=actorTransport<RequestCommand>(()=>`option-ticket-request:${o.actor()}`,()=>sessionStorage);
  // The form keeps its controls' states itself: the page's busy state leaves its coming-soon items disabled and its cascade as drawn.
  const root=document.getElementById('option-page')!;root.classList.add('option-ticket');root.dataset.ownControls='';
  const status=el('p','side-panel-status');status.setAttribute('role','status');
- const form=el('form'),fields=el('fieldset','option-fields'),edits=trackEdits(form);
+ const form=el('form'),fields=el('fieldset','option-fields'),edits=trackEdits(form,[],o.unsavedChanged);
  form.noValidate=true;
  const clearFieldErrors=()=>{for(const node of form.querySelectorAll('.ticket-error'))node.remove();for(const node of form.querySelectorAll('[aria-invalid="true"]'))node.removeAttribute('aria-invalid');};
  const setFieldError=(id:string,message:string)=>{

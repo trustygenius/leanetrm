@@ -987,7 +987,7 @@ The tool set is fixed; each tool is switched on per agent version.
   the Risk lens, D222), `blotter_new_trade`, `blotter_new_future`,
   `blotter_new_swap` (a new trade being entered in the Blotter's panel, of its product,
   or of none while none is chosen), `delivery_prices`, `interval_series`,
-  `interval_curves`, `users_access` and `settings_ai`, which it does not. (As first decided. The entry pages for a new trade, a future and a swap have since become workspace pages the assistant reads (D284, D319), and the futures option entry page with them (D535, pending merge).)
+  `interval_curves`, `users_access` and `settings_ai`, which it does not. (As first decided. The entry pages for a new trade, a future and a swap have since become workspace pages the assistant reads (D284, D319), and the futures option entry page with them (D535, merged through PR #491).)
   A read page's selection is its read tool's input for a view the page shows; any other
   page's is empty, except Risk (`risk_jobs`), which names the view it shows as exactly
   `{"view"}` and on Reports may also name the retained report open there (D392).
@@ -1517,7 +1517,7 @@ totals with it, the trade open in the side panel at its revision, which is the o
 shows while it is open (D221: the panel is not modal, so the assistant is asked while it is
 open; a target for a trade is refused in a pivot), a new trade being entered there by its
 product (`blotter_new_future`, `blotter_new_swap`, or `blotter_new_trade` before one is
-chosen), which it did not read when this was decided (they are workspace pages since D284 and D319, as `blotter_new_option` is since D535, pending merge), the panel's open Risk report as `blotter_risk`, and, with no position
+chosen), which it did not read when this was decided (they are workspace pages since D284 and D319, as `blotter_new_option` is since D535, merged through PR #491), the panel's open Risk report as `blotter_risk`, and, with no position
 open in the panel, the trade rows under the Risk lens as `blotter_risk_lens` (D222), which it does not read;
 only a navigation event arriving live on the stream the tab's own ask opened moves the
 page, while the panel is open on an idle page without a dialog, keeping the page's

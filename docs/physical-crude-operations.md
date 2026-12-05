@@ -21,6 +21,15 @@ retains receipt-specific price determinations, issued documents, payments and
 reviewed credit applications, and supports exact maintained delivery mappings.
 The fixed-price profiles described below retain their original behavior.
 
+The [next parcel cost design](crude-parcel-cost.md) and
+[implementation plan](crude-parcel-plan.md) reuse these native receipts,
+reservations, title dispatches and cash through D533 fulfillment. The accepted
+scope extends acquisition/incurred-freight costs and late adjustments through
+[shared back office and financial close](accounting-close.md). Native quantity,
+commercial cash and accounting recognition remain independently traceable.
+No cost/accounting behavior is implemented by this plan; UI and backend contracts
+must be shared across asset classes, not another crude-specific application.
+
 ## Quantity, inventory cost and P&L boundary
 
 Crude has implemented commercial cash reconciliation: fixed purchase/sale
