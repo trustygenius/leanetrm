@@ -3342,6 +3342,9 @@ api.MapGet("/portfolio/pnl/saved",(Func<HttpContext,Task<IResult>>)(c=>Locked(c,
     Results.Ok(await pnlArtifacts.List(connection,ct)),c.RequestAborted))));
 api.MapGet("/portfolio/pnl/saved/{id:guid}",(HttpContext c,Guid id)=>Locked(c,session=>database.WithIdentity(Profile(session),"RunScenario",async(connection,ct)=>
     Results.Ok(await pnlArtifacts.Read(connection,id,ct)),c.RequestAborted)));
+// The saved report, reauthorized as its full read is, projected to what one bounded read can hold.
+api.MapGet("/portfolio/pnl/saved/{id:guid}/summary",(HttpContext c,Guid id)=>Locked(c,session=>database.WithIdentity(Profile(session),"RunScenario",async(connection,ct)=>
+    Results.Ok(PnlReportSummary.Project(await pnlArtifacts.Read(connection,id,ct))),c.RequestAborted)));
 Task<IResult> PortfolioRead(HttpContext c,FuturesReadRequest body,Func<NpgsqlConnection,PreviewData,InputFrame,CancellationToken,Task<object>> read)=>
     TradingRead(c,body,(connection,view,ct)=>tradeReads.Read(connection,view,
         data=>read(connection,data,view.CalculationFrame,ct),ct,

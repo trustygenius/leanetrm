@@ -421,6 +421,13 @@ def run_checks(url, query, manifest, fake, trap, psql, environment, tracker):
     check('one assistant turn reads nine independent selected report inputs without inheriting browser transport state',
           [result.get('data',{}).get('id') for result in report_results]==[job['id'] for job in risk_jobs]
           and query(f"SELECT context_id IS NULL AND pins IS NULL FROM assistant.turns WHERE id='{report_turn['id']}';")=='t')
+    # P&L explain: the assistant lists the person's saved reports and reads one by its bounded summary; one it does not hold is refused.
+    _,pnl_results,_=ask([('read_page_operation',{'operation':'portfolio.pnl.saved_v1','inputJson':json.dumps({'body':None,'parameters':{}})}),
+        ('read_page_operation',{'operation':'portfolio.pnl.saved.id.summary_v1','inputJson':json.dumps({'body':None,'parameters':{'id':str(uuid4())}})}),
+        ('read_page_operation',{'operation':'portfolio.pnl.saved.id_v1','inputJson':json.dumps({'body':None,'parameters':{'id':str(uuid4())}})})],
+        state=risk_agent,report={'page':'risk_jobs','selection':{'view':'pnl_explain'}},operational=True,timeout=90)
+    check('the assistant lists saved P&L reports from P&L explain, and neither reads a summary it does not hold nor the full report',
+          isinstance(pnl_results[0].get('data',{}).get('reports'),list) and 'data' not in pnl_results[1] and 'data' not in pnl_results[2])
     # A proposal's delegation can end while its ordinary command waits, without any role or epoch change. The final
     # guard must then roll back both the account mutation and the approval receipt rather than commit under the
     # human's lasting role. A term set to end on the clock before the request is sent can end before the first guard,

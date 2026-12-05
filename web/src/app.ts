@@ -1940,7 +1940,7 @@ function pageState():PageState{
     case 'crude-setup':case 'gas-setup':case 'gas':case 'crude':return {page};
     case 'ppa':return {page,...ppa.shown()};
     case 'custom-curves':return {page,...customCurves.report()};
-    case 'risk':return {page,view:riskViewsNav.current(),assistant:riskJobs.assistant()};
+    case 'risk':{const view=riskViewsNav.current();return {page,view,assistant:view==='risk-pnl'?riskJobs.pnlAssistant():riskJobs.assistant()};}
     case 'delivery':return {page,assistant:deliveryPrices.assistant()};
     case 'interval-series':return {page,assistant:intervalSeries.assistant()};
     case 'interval-curves':return {page,assistant:intervalCurves.assistant()};

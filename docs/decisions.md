@@ -12277,8 +12277,7 @@ trades (all trades remain selectable).
 
 ## D535 — Assistant opens and fills the unsaved futures option ticket
 
-Date: 2026-12-05. Status: implemented on branch `claude/peaceful-keller-9wnid5`;
-not merged or deployed.
+Date: 2026-12-05. Status: implemented and merged.
 
 Context. D288 added listed futures options and left their entry page
 (`blotter_new_option`) as one the assistant is asked from but does not read.
@@ -12340,3 +12339,63 @@ were verified against a scripted model, not
 against a model provider's adherence. Book, legal entity, counterparty, brokers
 and memo are not fillable. The pop-out Blotter window does not host the option
 ticket and so takes no option fill.
+
+## D536 — Assistant reads a saved P&L report by a bounded summary
+
+Date: 2026-12-05. Status: implemented on branch `claude/peaceful-keller-9wnid5`;
+not merged or deployed.
+
+Context. P&L explain is a Risk view the assistant is asked from but could not
+read: no `portfolio/pnl/*` request was in its operation catalog. A person who
+asked why a book's P&L changed got no answer from the report in front of them.
+
+Two ways to give the assistant a read were considered.
+- **Run the comparison for the assistant.** Rejected for this slice. A run names
+  two dates, each a frame with its own knowledge cutoff, and captures a
+  knowledge context for each before valuing. An assistant turn pins exactly one
+  frame and one retained context, and every pinned read is checked against that
+  pin (`operation_context_mismatch` otherwise). Admitting a run would change the
+  turn's temporal contract and add a capture, a write, to a read.
+- **Read the report the person saved.** Chosen. A saved report is a sealed
+  result that carries both of its own contexts, as a retained Risk report does.
+  Page operations already run under the asking person's profile, so the person's
+  own saved report is theirs to read; no ownership rule changes.
+
+Decision.
+- **Two current-only Risk-page reads** under `RunScenario`, `ReadTrades` and
+  `ReadMarketData`, the permissions the saved-report requests already require:
+  `portfolio.pnl.saved_v1` (the existing directory) and
+  `portfolio.pnl.saved.id.summary_v1` (new, `GET
+  portfolio/pnl/saved/{id}/summary`).
+- **The summary is a projection, not a calculation.** It runs the saved
+  report's ordinary read, with its ownership, integrity and reauthorization
+  checks, then states: id, name and saved time; scope; each date's instant,
+  knowledge cutoff and recorded close; time mode and status; and per currency
+  the reconciled values, the bridge, Greek coverage, and the ten largest
+  positions, price factor effects and volatility factor effects by exact size,
+  with the count of each. Amounts are `{value, display, currency}`: the report's
+  exact text and the default money display (D114). An amount the report does not
+  state stays absent, with its unavailable estimates counted. Ties keep the
+  report's order.
+- **The full saved report, a run and a save stay outside the catalog.** The
+  full report exceeds a tool result (D306's reasoning); a run and a save are the
+  person's.
+- **P&L explain reports the saved report it shows.** The Risk page report's
+  selection may name `portfolio.pnl.saved.id.summary_v1` with the report's id in
+  the `pnl_explain` view, as Reports names a retained report (D392). A result
+  that is not saved names nothing: the assistant reads what is kept.
+
+Consequences and limits.
+- The person runs and saves; the assistant explains. The answer matches the
+  screen because it is the same saved result, not a second run.
+- The reads are current-only: asked from a historical header view they refuse
+  with `historical_read_only`, as retained Risk reports do. The result's `cutoff`
+  is the turn's; the report's own dates are inside the summary.
+- A report with more than ten positions or factors in a currency is summarized,
+  not listed. The assistant cannot name a position outside the largest ten.
+- No walkthrough step points at parts of the P&L report: the view exposes no
+  walkthrough targets yet.
+- No migration: the operation catalog and the page report selection are code.
+  The runtime set is not changed.
+- Verified with the scripted model and the preview's own requests, not against
+  a model provider.

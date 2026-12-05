@@ -325,7 +325,7 @@ was `turns_v20`. Later increments use the current runtime named above.
 
 ## Option ticket assistance (D535)
 
-Status: implemented on branch `claude/peaceful-keller-9wnid5`; not merged or deployed.
+Status: implemented and merged.
 
 New futures option (`blotter_new_option`) is a page the assistant reads and a walkthrough
 can go to, like New futures trade and New swap. Its page read discovers one operation, the

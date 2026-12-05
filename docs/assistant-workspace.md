@@ -66,7 +66,7 @@ qualify model task completion or a deployed installation:
 | Facility allocations | Native quantity directory or explicitly selected ledger under the operating date and cutoff. |
 | Other Facilities views, including Nominations and Receipts & dispatches | Separate identity-only reports. Outlook, trades, definitions, physical activity, capacity, route plans and both delivery workbenches still need qualified page readers and control adapters. |
 | Curves & prices, date libraries/rules, reference data, parties, Curve builder and jobs | Existing dedicated readers; their bounded projections are not a complete rendered-page snapshot. Curve definitions is distinct and identity-only. |
-| Risk | Named subview and authorized job directory or selected retained report; this does not read every interactive risk view's visible contents. |
+| Risk | Named subview and authorized job directory or selected retained report; in P&L explain, the saved report shown there (D536). This does not read every interactive risk view's visible contents: an unsaved P&L result is not reported. |
 | Lifecycle, setup, delivery prices, interval data/curves and administration | Native operation catalogs with the existing qualified selected/directory reads; catalog discovery alone does not imply full page coverage. |
 | Dashboard, operating facilities, REC inventory, physical booking pages, volatility/options | Identity-only reports where admitted. Contract pricing, Publications and curve-mark authoring currently leave the panel unavailable. |
 
@@ -198,7 +198,7 @@ before metadata work and between operations; the configured read bound is unchan
 | Reference/parties/schedules | Authorized catalogs, editors, conversion, date resolution, preview, save and publication |
 | Trading | Catalogs, positions, draft pricing/risk, booking, amendments and swap settlement reads; swap determinations, cash and net settlement are [Lifecycle actions](swap-settlement.md#recording-through-lifecycle-actions) |
 | Physical setup/operations | Gas/crude setup catalogs, validation and reviewed publication; facility quantities and explicit allocations; gas daily quantities, manual service/scheduling operations and daily cash determinations |
-| Risk | Interactive calculations, bounded statistical VaR setup, parametric and historical summaries and historical scenario drill-down, retained job directory/reports, submission and cancellation |
+| Risk | Interactive calculations, bounded statistical VaR setup, parametric and historical summaries and historical scenario drill-down, retained job directory/reports, submission and cancellation; the saved P&L report directory and one saved report's bounded summary (D536) |
 | Interval/delivery data | Source/series catalogs, selected windows, corrections and supported curve/quantity previews |
 | Jobs/infrastructure | Existing directory, job creation/update/control and typed node operations |
 | Administration/AI | Account, provider/model/agent configuration, usage and page guidance |
@@ -276,6 +276,12 @@ tail scenarios and one scenario's factor moves and holding losses. They grow
 with the scope: at the baseline result bounds, roughly 150 trades in a measure, a 95% tail of 2,048 samples
 over three measures, or about 150 holdings in one scenario exceed the bound and
 refuse as usual after the calculation.
+A saved P&L report is read the same way (D536). `portfolio/pnl/saved` lists the
+asking person's saved reports and `portfolio/pnl/saved/{id}/summary` projects
+one: both dates with their knowledge cutoffs, scope, each currency's reconciled
+values and bridge, and the ten largest positions, price factor effects and
+volatility factor effects by exact size, with the counts of each. The assistant
+does not run a P&L comparison and does not read the full saved report.
 Large retained reports, missing frames/sources and unsupported financial contracts
 remain explicit refusals. Credential replacement stays in the human-only form;
 keys never enter the assistant catalog. Technical audit/context/usage records

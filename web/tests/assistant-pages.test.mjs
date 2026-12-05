@@ -343,7 +343,7 @@ test('Prepare curve draft is named in plain words, with each of its refusals',()
     assert.equal(stepLine({ordinal:2,tool:'save_custom_curve_draft',code}),`Prepare curve draft · ${reason}`);
 });
 
-test('Risk reports the view it shows, and only Reports the retained report open there (D392)',()=>{
+test('Risk reports the view it shows, the retained report open in Reports (D392) and the saved report P&L explain shows (D536)',()=>{
   const job={operation:'portfolio.risk.jobs.id_v1',inputJson:JSON.stringify({body:null,parameters:{id:trade}})};
   const working={mode:'current',frameId:frame,frameLabel:'Synthetic close'},names={curve:String,table:String};
   for(const [view,shown,name] of [['risk','reports','Reports'],['risk-pnl','pnl_explain','P&L explain'],['risk-scenarios','scenarios_greeks','Scenarios & Greeks'],
@@ -352,8 +352,10 @@ test('Risk reports the view it shows, and only Reports the retained report open 
     assert.deepEqual(report,{page:'risk_jobs',selection:{view:shown}});
     const seen=lookingAt(report,working,names);
     assert.equal(seen.page,`Risk · ${name}`);assert.equal(seen.supported,true);assert.equal(seen.askable,true);
-    assert.deepEqual(pageReport({page:'risk',view,assistant:job}).selection,view==='risk'?{view:shown,...job}:{view:shown});
+    assert.deepEqual(pageReport({page:'risk',view,assistant:job}).selection,view==='risk'||view==='risk-pnl'?{view:shown,...job}:{view:shown});
   }
+  const saved={operation:'portfolio.pnl.saved.id.summary_v1',inputJson:JSON.stringify({body:null,parameters:{id:trade}})};
+  assert.match(lookingAt(pageReport({page:'risk',view:'risk-pnl',assistant:saved}),working,names).shows,/^The saved P&L report open here · /);
   assert.match(lookingAt(pageReport({page:'risk',view:'risk',assistant:job}),working,names).shows,/^The retained report open here · /);
   assert.throws(()=>lookingAt({page:'risk_jobs',selection:{}},working,names),/inconsistent/);
 });

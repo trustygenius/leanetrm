@@ -33,6 +33,16 @@ static class AssistantSelectionChecks
         PageReports.Require(opened);
         if(PageReports.SelectedRead("risk_jobs",opened.GetProperty("selection")) is not {Operation:"portfolio.risk.jobs.id_v1"})
             throw new Exception("A retained report opened in Reports was not the selected read.");
+        var saved=Risk(new{view="pnl_explain",operation="portfolio.pnl.saved.id.summary_v1",inputJson=job});
+        PageReports.Require(saved);
+        if(PageReports.SelectedRead("risk_jobs",saved.GetProperty("selection")) is not {Operation:"portfolio.pnl.saved.id.summary_v1"})
+            throw new Exception("A saved report shown in P&L explain was not the selected read.");
+        foreach(var selection in new object[]{new{view="pnl_explain",operation="portfolio.risk.jobs.id_v1",inputJson=job},
+            new{view="reports",operation="portfolio.pnl.saved.id.summary_v1",inputJson=job},new{view="pnl_explain",operation="portfolio.pnl.saved_v1",inputJson=job},
+            new{view="var_es",operation="portfolio.pnl.saved.id.summary_v1",inputJson=job},new{view="pnl_explain",operation="portfolio.pnl.saved.id.summary_v1"},
+            new{view="pnl_explain",operation="portfolio.pnl.saved.id.summary_v1",inputJson=JsonSerializer.Serialize(new{body=(object?)null,parameters=new{id="synthetic"}})}})
+            if(Code(()=>PageReports.Require(Risk(selection)))!="page_report_invalid")
+                throw new Exception($"Risk admitted the P&L selection {JsonSerializer.Serialize(selection)}.");
         foreach(var selection in new object[]{new{},new{view="risk"},new{view="VaR / ES"},new{view=(string?)null},new{view=1},new{view="reports",extra=1},
             new{operation="portfolio.risk.jobs.id_v1",inputJson=job},new{view="run_history",operation="portfolio.risk.jobs.id_v1",inputJson=job},
             new{view="reports",operation="portfolio.risk.jobs_command_v1",inputJson=job},new{view="reports",operation="portfolio.risk.jobs.id_v1"},
