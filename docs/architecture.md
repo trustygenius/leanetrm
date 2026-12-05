@@ -73,9 +73,69 @@ consumers. These proposals select no plugin framework, table catalog, live
 financial policy or external deployment. Instrument/Side pricing, independently
 owned booked schedules and the existing accounting-policy boundary remain in force.
 
+## Next crude parcel increment: landed costs through financial close
+
+Agreed direction, 2026-12-05: extend merged D533 through landed costs, late freight
+allocation, back office and accounting close. The [cost contract](crude-parcel-cost.md),
+[shared accounting/close contract](accounting-close.md) and
+[delivery plan](crude-parcel-plan.md) specify staged delivery. Nothing in this
+update implements costs, journals or close. F0 resolves the remaining named book,
+profile and accounting-review inputs before implementation; it does not defer the
+accepted accounting scope to an unspecified later increment.
+
+Reuse parcel IDs, exact plans/fulfillments and native receipt/title/reservation/
+dispatch/invoice/cash facts. One unsplit full fixed-price receipt is the proposed
+first costing consumer. Its goods acquisition component can be evidenced by
+accepted receipt/native terms before invoice, then confirmed by the same native
+invoice. Separately borne incurred inbound freight is estimated then actualized,
+with explicit coverage/non-overlap. No duplicate stock, commercial obligation,
+invoice or cash movement is created by cost or accounting admission.
+
+Per-component exact standard-volume allocation and cumulative currency rounding
+assign operational costs to dispatches and remaining stock; reservations retain
+stock cost. Freight replaces the same claim total, comparing old/new amounts on
+one current dispatch manifest. Original assignments and linked deltas survive.
+Accounting additionally requires its selected control/recognition population,
+capitalization policy, fiscal period and estimate/error/subsequent-event treatment.
+A prior-period adjustment must not use later dispatch ratios. Gross costs,
+write-down layers, accounting carrying value and operational quantity remain
+separate reconcilable measures. Annual and interim measurement/recovery policies
+must be qualified independently.
+
+Shared accounting books, mappings, periods, immutable journals, occurrence/purpose
+uniqueness, reconciliation and close form one cross-asset backend contract. Crude
+is the first qualified posting consumer, not a separate journal engine. Reuse
+P46/P47 settlement/document/cash adapters; native products retain typed references,
+signs, correction semantics and source authority. No generic obligation registry,
+commodity switch, second event store or speculative financial framework. The
+accounting engine neither changes Instrument/Side PV nor creates external cash.
+
+Close discovers and fences the complete admitted book/period population,
+including openings, unposted sources, invoices, cash, basis assessments and
+exceptions. A parcel, balanced subset or permission-filtered empty queue cannot
+establish complete financial close. Late evidence, adjustments and reopen/reclose
+retain both original and successor statements with exact knowledge cutoffs.
+D375, D238, current full-scope authorization, native arithmetic admission and
+shared physical/accounting publication fences apply through every entry path.
+Internal subledger close, external GL acknowledgement and entity financial
+statements are separately evidenced outcomes.
+
+Human interfaces and assistant operations share the same business capabilities.
+Consolidate matching, documents, adjustments, open items, posting and close into
+task views and focused review panels in the existing Settlements workspace across
+asset classes and markets. Preserve one source identity and one common detail
+component; physical workspaces embed/link it rather than spawning commodity
+back-office applications. Keep entity/book/period scope explicit, shared paged
+tables and backend totals, concise factual labels, accessible polished interaction
+and audit details on demand. No marketing copy in operational UI. Assistant
+contracts expose typed schemas, exact amounts, policy eligibility, structured
+refusals, expected heads and idempotent recovery with identical authorization.
+These are shared product requirements, not crude-only interface conventions.
+
 ## Decision and contract record
 
-D533 corrections on PR #485 add exact native receipt/reservation fulfillment,
+D533 corrections developed in PR #485 and merged through PR #490 add exact
+native receipt/reservation fulfillment,
 so parcel allocations and native physical events share capacity without duplicate
 stock or cash records. Split children cannot exceed their carved entitlement;
 direct certified BS&W/GSV/NSV must reconcile exactly; repeated historical facts
@@ -85,7 +145,7 @@ released. Partial links and correction of adopted receipts remain unsupported.
 Deployment qualification is separate. See
 [the owning contract](crude-parcels-and-measurement.md#native-receipt-and-sales-fulfillment).
 
-D533 (**implemented in this revision**,
+D533 (**merged on master through PR #490**,
 migration `0485_crude_parcels_and_measurement.sql`) adds
 Slice 1 of physical crude and liquids scheduling and custody measurement:
 independent physical parcel identity across six marine and landborne transport

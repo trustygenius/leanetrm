@@ -14,6 +14,23 @@ not a permanent external-system-only exclusion. Proposed
 need separate supported consumers and reviewed policies. An external GL adapter
 can be useful without standing in for recognition, posting and reconciliation.
 
+The [next crude parcel consumer](crude-parcel-cost.md) now supplies the first
+qualification for [shared back office and financial close](accounting-close.md).
+The user accepted staged delivery through accruals, matching, AP/AR, journals,
+recognition, inventory measurement, reconciliation and close on 2026-12-05.
+It remains unimplemented. The [F0 gate](crude-parcel-plan.md#f0--finalize-the-contract-before-implementation)
+resolves the named book, applicability, mappings, periods, controls and remaining
+profile choices. Operational title dispatch is not sufficient accounting control;
+current cost allocation is not a prior-period journal population.
+
+The shared contract applies across asset classes/markets, reusing P46/P47 typed
+settlement/document/cash adapters and one consolidated human workspace with the
+same assistant operations. Native products supply supported evidence; accounting
+books/journals/close are common. No crude-only posting engine, duplicate payable
+registry or extra invoice directory is selected. Annual/interim measurement,
+subsequent events, opening balances and whole-book completeness are explicit
+qualification gates, not inferred from a balanced parcel statement.
+
 ## Current gas accounting coverage
 
 Gas accounting spans several workflows with different levels of implementation.
@@ -222,15 +239,16 @@ current authorized head; a stale review is refused rather than silently rebased.
 A comparative/restated report requires an explicit qualified reporting contract;
 ordinary historical reads keep their original meaning.
 
-## Proposed first executable consumer
+## Retained future gas accounting example
 
-Start with a synthetic, one-entity, one-currency, expense-at-delivery policy for
-one final gas billing claim. It is explicitly a numerical/workflow fixture, not
-an IFRS/US GAAP policy or an interpretation of a user's contract. No inventory
+Retain the synthetic, one-entity, one-currency, expense-at-delivery policy for
+one final gas billing claim as a future adapter oracle. The first shared posting
+qualification is now the crude plan above. This gas example is explicitly a
+numerical/workflow fixture, not an IFRS/US GAAP policy or an interpretation of a user's contract. No inventory
 costing, hedge accounting, tax, FX, bank dispatch or cross-party netting is assumed.
 Real accounting applicability and account mappings require separate review.
 
-The accounting adapter consumes an approved immutable commercial cash
+This gas adapter consumes an approved immutable commercial cash
 determination; it does not recalculate quantity × price with another algorithm.
 Source-head checks follow that approved determination/correction chain and its
 declared freshness policy. A later unaccepted measurement/allocation revision
@@ -241,7 +259,7 @@ completed native day/fixed-delivery component and its final-source corrections.
 Later commercial consumers add supported fixed/indexed billing,
 [monthly documents](gas-monthly-bills.md) and recorded payments. They add no
 accounting policy or postings. Quantity selection alone is not a cash
-determination; the proposed first accounting adapter consumes the exact approved
+determination; this proposed gas accounting adapter consumes the exact approved
 fixed daily result within its separately qualified scope. Extending that adapter
 to newer commercial profiles needs explicit acceptance coverage.
 
@@ -309,12 +327,15 @@ permission; refuse disclosure when current authority is insufficient.
 | A09: paid invoice corrected | Preserve payment evidence. A commercial credit is not proof of a refund; automatic payable/receivable reclassification or bank reversal remains unsupported without a selected qualified policy. |
 | A10: same numerical correction with different classifications | Require the approved treatment; the late timestamp and delta alone cannot choose estimate-change, error or policy-transition semantics. |
 
-Implement in order: qualify gas commercial determinations/correction coverage;
-add the narrow reviewed policy/reference and synthetic journal-preview consumer;
-qualify atomic posted batches and period controls; then add the native review UI
-and the same agent operations. An external GL adapter subsequently needs a named
-consumer, versioned mapping, stable export identities and acknowledged outcomes;
-export success alone cannot establish GL acceptance.
+The original gas example remains an independent future consumer and oracle.
+The 2026-12-05 [crude delivery plan](crude-parcel-plan.md) selects crude as the first
+shared accounting qualification: book/accruals, received matching and AP/AR,
+atomic journals/recognition, measurement/reconciliation/close, then complete
+consolidated human/assistant qualification. Reuse the same policy/journal contract
+for the gas example when its commercial prerequisites are qualified; do not build
+a second engine. External GL integration needs a named consumer, versioned mapping,
+stable export identity and acknowledged reconciliation. Internal close remains a
+required deliverable independently of connector availability.
 
 Keep source accounting review, deterministic implementation verification and
 production accounting approval as separate evidence. No deployment, accounting

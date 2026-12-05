@@ -1,12 +1,13 @@
 # Delivery plan and acceptance criteria
 
 PRs #482–#484 merged via PR #484 at `ad8feb33`, with migrations 0481–0483
-and decisions D530–D531. This branch integrates pending PRs #485 and #487–#488
-under migrations 0484–0485 and decisions D532–D533. Review corrections
-cover exact currency aggregation, incomplete daily VM coverage, temporal mapping
-retargeting, authenticated crude calculation admission and its exact transient
-transaction classification in major-version upgrade preparation. CI, merge and
-production deployment have separate evidence gates.
+and decisions D530–D531. PR #490 merged the work from #485 and #487–#488 at
+`928a899c`, retaining migrations 0484–0485 and decisions D532–D533. PR #485 is
+closed as superseded. The merged integration covers exact currency aggregation,
+incomplete daily VM coverage, temporal mapping retargeting, authenticated crude
+calculation admission and its exact transient transaction classification in
+major-version upgrade preparation. Its CI passed; production deployment remains
+a separate evidence gate.
 Native settlement-day VM reconstruction remains open.
 
 The signed preview integration selects its explicit source frame or chosen-session
@@ -21,7 +22,8 @@ stateless read/risk endpoints and machine-readable OpenAPI 3.1.0 schema
 token UI, `security.access_audit` export union, external OIDC/OAuth workload
 federation, and any future explicitly scoped programmatic write endpoints.
 
-D533 corrections on PR #485 add exact native receipt/reservation fulfillment,
+D533 corrections developed in PR #485 and merged through PR #490 add exact
+native receipt/reservation fulfillment,
 so parcel allocations and native physical events share capacity without duplicate
 stock or cash records. Split children cannot exceed their carved entitlement;
 direct certified BS&W/GSV/NSV must reconcile exactly; repeated historical facts
@@ -31,7 +33,7 @@ released. Partial links and correction of adopted receipts remain unsupported.
 Deployment qualification is separate. See
 [the owning contract](crude-parcels-and-measurement.md#native-receipt-and-sales-fulfillment).
 
-D533 is implemented in this revision (migration
+D533 is merged on master through PR #490 (migration
 `0485_crude_parcels_and_measurement.sql`, deployment qualification is separate):
 independent physical crude and liquids parcels across six marine and landborne
 modes, monotonic stage scheduling, parent-to-child splitting, multi-role
@@ -47,6 +49,60 @@ Remaining follow-on slices: marine charterparties/voyages/port calls/laytime/dem
 pipeline carrier cycle calendars/apportionment/linefill/tariffs, parcel
 landed-cost/COGS accounting, multi-grade tank blending, and automatic invoice
 generation from parcel allocations.
+
+## Next crude parcel increment — costs, back office and financial close
+
+The user-approved delivery extends the existing D533 parcel through landed costs,
+late freight, accruals, invoice matching, AP/AR, accounting recognition, journals,
+reconciliation and bounded financial close. The [cost contract](crude-parcel-cost.md),
+[shared accounting design](accounting-close.md) and [detailed plan](crude-parcel-plan.md)
+own the boundaries. The physical baseline is merged; all added phases remain
+unimplemented. F0 resolves the named book and remaining qualified policy inputs.
+
+| Gate | Required outcome |
+| --- | --- |
+| F0 | Resolve explicit book, fiscal calendar, policy applicability, sources, opening boundary, authority, first-profile restrictions and numerical oracles. Accepted accounting scope is retained. |
+| F1–F2 | Preserve D533/native baselines; enroll the existing parcel/whole receipt and sequence native cost withdrawals without duplicate physical facts. |
+| F3–F4 | Adopt incurred acquisition/freight before or at invoice, retain exact costs, and apply replacement freight adjustments against a complete current quantity manifest. |
+| F5–F6 | Deliver cost components in shared human workflows and qualify the cost phase through CP01–CP21. This alone is not back-office completion. |
+| F7 | Shared book/journal/accrual foundations, fresh synthetic opening manifest and reuse of P46/P47 typed adapters. |
+| F8 | Shared received-document matching, AP/AR and cash reconciliation; clear accruals on invoices, including unchanged-amount actualization. |
+| F9 | Extend common journals with control-based revenue/COGS recognition and explicit fiscal correction populations/treatment. |
+| F10 | Annual/interim inventory measurement, complete book reconciliation, close fences and controlled reopen/reclose. |
+| F11 | Consolidated cross-asset workspace and equivalent assistant operations; CP01–CP21 and AC01–AC20, populated upgrades, browser/accessibility and independent adversarial review. |
+
+Synthetic acceptance: receive 100,000 standard barrels at 7,000,000 USD acquisition
+cost plus 100,000 incurred estimated inbound freight; dispatch/recognize 40,000 and
+35,000 to two sales, leaving 25,000. Reservations alone retain stock cost. Freight
+actual 120,000 gives the following exact cost bridge:
+
+| Cost destination | Before | After | Freight adjustment |
+| --- | ---: | ---: | ---: |
+| First recognized sale | 2,840,000 | 2,848,000 | +8,000 |
+| Second recognized sale | 2,485,000 | 2,492,000 | +7,000 |
+| Remaining stock | 1,775,000 | 1,780,000 | +5,000 |
+| Total (USD) | 7,100,000 | 7,120,000 | +20,000 |
+
+If 100,000 remains accrued, invoice matching debits accrued freight 100,000,
+COGS 15,000 and inventory 5,000, and credits AP 120,000. At actual 100,000 there is no
+cost delta but the 100,000 accrual-to-AP reclassification is still required. A
+prior-period adjustment instead uses that period's recognition population.
+The [full-book oracle](accounting-close.md#independent-financial-oracle) extends
+this through sales, payments, NRV and reconciled close; none are executed feature
+checks yet. Missing costs, unsupported activity and hidden contributors block a
+complete-close claim. Original source, journal and close identities survive.
+
+Use one shared settlement/accounting workspace and backend contracts across asset
+classes/markets. Consolidate overlapping task screens into scoped table/detail/
+review views, reuse native documents/cash, and expose the same typed operations
+to assistants. Physical parcel details embed/link shared finance components.
+No crude-only AP/AR, matching, journal or close application and no marketing copy.
+
+Shipping/demurrage, pooled/split cost methods, indexed acquisition corrections,
+additional product posting adapters, unsupported fees/FX, tax/consolidation and
+complete entity financial statements remain outside this first book qualification.
+An external GL integration requires a named consumer and acknowledged reconciliation;
+internal financial close is a required phase, not a promise of external acceptance.
 
 D524/D525 merged on master in PR #469: fair
 lifecycle traversal, expiry independent of financial execution permissions, scoped
@@ -3661,6 +3717,10 @@ Status: requirements agreed under
 the design below is proposal P47. Nothing is implemented. Phase S0 must close
 before any code is written.
 
+The 2026-12-05 [shared workspace requirement](accounting-close.md#consolidated-human-workspace-and-assistant-contracts)
+consolidates future overlapping screens into task views; source/authority contracts
+below remain unchanged. Crude accounting consumes these same adapters, not a fork.
+
 This read belongs to the Settlements workspace of the
 [counterparty statements design](superpowers/specs/2026-12-02-counterparty-statements-design.md)
 (P46). That design is per counterparty and agreement, and documents gas first.
@@ -3805,7 +3865,7 @@ An accepted record retains the document digest, the extractor's identity and
 version, and the reviewer. Provider types stay out of domain contracts.
 
 Access and place. The read is a page of P46's **Settlements** sidebar group.
-It is the list of that group's **Cash** page (D507; the owner deferred this
+It is the list of that group's **Cash** view (D507; the owner deferred this
 choice to the maintainer on 2026-12-03). P46 Phase D later adds its recording
 actions to that page, and **Accounts** stays the view of one counterparty. Records are shown in the shared filterable tables with paging;
 selecting a row opens its lineage, applications, evidence and owning operation.
@@ -3815,7 +3875,7 @@ roles carry (`ReadMarketData`, `ReadTrades`, `ReadTradeParties`, `ReadPhysical`,
 (D515, merged) adds that permission and the `settlement_officer`
 role, and its screens add the Settlements group with its Statements page; Phase B
 (D523, merged in PR #463) adds the Documents page. S1 adds its read to that group as the
-Cash page. Authority is workspace-wide.
+Cash view. Authority is workspace-wide.
 
 Rejected. A unified cash ledger that products write to: a second copy can
 disagree with the first, and immutable records would need conversion. A derived

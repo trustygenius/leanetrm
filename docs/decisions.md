@@ -1,5 +1,49 @@
 # Decisions and unresolved choices
 
+## Shared back office and accounting close — direction accepted, 2026-12-05
+
+Extend the merged D533 parcel baseline through landed costs and late freight,
+evidenced acquisition/incurred-service accruals, invoice matching, AP/AR,
+inventory/COGS, immutable journals, reconciliation and bounded financial close.
+PR #490 supplies the physical baseline; PR #485 is superseded. The prior local draft
+that ended at operational costing and deferred all financial postings is
+superseded by this accepted scope. No application implementation is claimed.
+
+Accepted policy direction: explicit eligible historical-cost book and currency;
+specific identification only for eligible identifiable parcels; goods and normal
+separately borne inbound freight with non-overlap; recognition evidence before
+invoice; control-based revenue/COGS; per-component exact allocation; replacement
+freight totals with linked sale/stock deltas; separately classified fiscal
+corrections; annual/interim inventory measurement; source-complete reconciliation
+and controlled close/reopen. Missing evidence is incomplete, not zero. Cost,
+commercial claim, document, accounting recognition and external cash are distinct.
+
+The [shared close contract](accounting-close.md) specifies product-neutral book,
+journal, period and close behavior. Reuse P46/P47 settlement/document/cash adapters
+and native exact relationships. Crude is the first qualified posting consumer;
+other assets/markets need independent source qualifications, not duplicate engines.
+Do not infer commodity-specific quantities, control events or correction semantics
+inside common accounting machinery. No new generic obligation registry is selected.
+
+Accepted interface direction applies across asset classes and markets: elegant,
+accessible human workflows with consolidated tables, details and focused reviews;
+reuse the existing Settlements workspace and finance components linked from
+physical operations. Related matching, correction and posting tasks stay together.
+No per-commodity back-office apps, redundant record screens or marketing copy.
+Assistants use the same typed authorized capabilities, explicit contexts and
+policies, structured errors and first-outcome recovery. This supersedes separate
+future screen proliferation in P46 while preserving implemented behavior and
+its selected commercial contracts.
+
+The [F0 gate](crude-parcel-plan.md#f0--finalize-the-contract-before-implementation)
+resolves first-profile bounds, named book/currency/calendar/accounts, fresh-book
+opening evidence, policy applicability and annual/interim/correction oracles,
+role mappings, limits and dependencies before implementation. The recommendations
+are accepted direction, not a live entity's automatic policy publication, account
+mapping, permission grant or accounting approval. Unsupported book activity cannot
+be silently omitted to claim close. Repository publication and deployment remain
+separate; no numeric decision or migration is reserved by this design update.
+
 ## Front-to-back scope and proposed module boundaries — 2026-11-30
 
 The product scope includes power, gas, crude, LNG and NGLs, multi-currency
