@@ -349,6 +349,8 @@ public sealed record FuturesHolding(Guid TradeId, Guid BookId, Guid BindingId, G
 
 public static class FuturesHoldings
 {
+    /// <summary>The most trades one futures valuation or Blotter view admits; the database's booking ceiling (D534).</summary>
+    public const int MaximumTrades=100000;
     private static bool SameInputs(MarketSnapshot requested, MarketSnapshot retained) => requested.HasSameInputs(retained);
     internal sealed record ResolvedHolding(Guid TradeId,Guid BookId,TradeInstrument Position,Quantity Quantity,UnitPrice Mark);
     public static ImmutableArray<FuturesHolding> Price(ImmutableArray<Trade> trades, MarketSnapshot snapshot,
@@ -363,7 +365,7 @@ public static class FuturesHoldings
     {
         if (!FuturesMarketBinding.Supported(implementation))
             throw FuturesMarketBinding.Error("futures_convention", "Choose an explicit supported futures pricing convention.");
-        if (trades.IsDefault || trades.Length > 100000 || trades.Any(t => t is null) || trades.Select(t => t.Id).Distinct().Count() != trades.Length ||
+        if (trades.IsDefault || trades.Length > MaximumTrades || trades.Any(t => t is null) || trades.Select(t => t.Id).Distinct().Count() != trades.Length ||
             !SameInputs(snapshot,market.Snapshot) || !market.Scenario.IsBase || market.NumericalPolicy != CurveModel.NumericalPolicy ||
             !TradingInstant.IsSupported(snapshot.ValuationAt))
             throw FuturesMarketBinding.Error("futures_context", "Use distinct trades and a matching pinned snapshot, definition revision and numerical policy.");

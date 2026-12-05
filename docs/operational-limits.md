@@ -216,6 +216,7 @@ memory or work on untrusted input), *storage* (a stored field's length) or
 
 | Limit | Where | Value | Decision |
 | --- | --- | --- | --- |
+| Trades per workspace | futures, futures-option, swap and PPA booking paths in `security` (`0486_workspace_trade_ceiling.sql`) | 100,000 trades of any product, counted before each booking (256 before D534) | Fixed: contract |
 | Revisions per trade | `SwapStore.cs:437`; `SwapScheduled.cs:195`; `security.save_*`, `amend_futures*`, `book_futures*`; `trade_revisions` checks | 256 | Fixed: contract |
 | Reasons, memos, names | `SwapStore.cs:439` and similar; `TradeAnnotations.cs:28`; `security.require_trade_annotation`, `save_ppa_booking`; many name checks | reason 500, memo 4,000 (PPA 2,000), names 80, codes 48 or 64 | Fixed: storage |
 | PPA booking request | `security.save_ppa_booking` | 262,144 bytes | Fixed: guard |
@@ -226,7 +227,7 @@ memory or work on untrusted input), *storage* (a stored field's length) or
 | Exact numbers | `ExactDecimal.cs:18-71`; `ExactQuantity.cs:23`; `ExactRatio.cs:16`; `AmountFormat.cs:19-53`; `SignedRatio.cs:61`; `RecipeModel.cs:66`; numerator and denominator checks | 18 places, 4,096 bits, 10⁴², 1,234 digits | Fixed: domain (P15) |
 | Curve recipes | `RecipeEngine.cs:31-264`; `RecipeFormula.cs:12-57`; `RecipePanels.cs:27`; `ConnectedRecipe.cs:65-296`; `CustomCurves.cs:113-334`; `CustomCurves.Connected.cs:104`; `CustomCurves.Published.cs:31`, `:58`; `CurveLookup.cs:12-29`; `security.publish_custom_curve_activation`; `custom_curve_*` checks | up to 50,000 cumulative sample references, 64 nodes, 16,384-character formulas, depth 32, 120 positions, 366 dates, 16,384 contracts | Configurable preview reference budget within the versioned engine envelope. Other entries are contract bounds. |
 | Risk scenarios | `CurveScenarios.cs:26-56`; `DealRisk.cs:37`; `RiskEngine.cs:132`; `PortfolioRiskPreview.cs:89-91`; `GraphSession.cs:30`; `SwapDraft.cs:82`; `FuturesDraft.cs:39` | 16 bumps, 4,096 shifts, depth 64, 128 factors, 16 portfolios | Fixed: contract |
-| Futures and books | `Futures.cs:191-249`; `BookValuation.cs:219`; `FuturesBlotter.cs:44`; `ClosePortfolioValuation.cs:60`; `PortfolioValuation.cs:160`; `security.prepare_futures_binding` | 100,000 lots, trades and positions; 128 books; 256 rows | Fixed: contract |
+| Futures and books | `Futures.cs:191-249`; `BookValuation.cs:219`; `FuturesBlotter.cs:44`; `ClosePortfolioValuation.cs:60`; `PortfolioValuation.cs:160`; `security.prepare_futures_binding` | 100,000 lots, trades and positions (`FuturesHoldings.MaximumTrades`, which the Blotter pivot also admits since D534); 128 books | Fixed: contract |
 | Units and formats | `UnitConversion.cs:27`; `UnitOperations.cs:45-50`; `security.save_trade_amount_format`; `presentation.trade_amount_formats` check | 256 definitions, 1,024 conversions, 18 places | Fixed: contract |
 | Saved layouts | `TableViews.cs:27-128`; `presentation.table_views` check | 512-character keys, 128 columns, 20 views, 24,000 bytes | Fixed: storage |
 | Preview personas | `SchedulePreview.cs:98`; `DateWorkspace.cs:111`, `:153`; `ScheduleStore.cs:79-97`; `CustomCurvesStore.cs:108-264`; `ContractDateStore.cs:138-153`; `TouProductStore.cs:68-85` | 16 to 64 drafts or versions | Fixed: guard on the disposable preview's memory |

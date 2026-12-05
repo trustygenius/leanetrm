@@ -26,6 +26,9 @@ application. See [current implementation](../docs/implementation.md) and
 
 Recent schema groups and their contracts:
 
+- [0486](migrations/0486_workspace_trade_ceiling.sql) raises the trade ceiling that the
+  futures, futures-option, swap and PPA booking paths check from 256 to 100,000
+  trades per workspace, changing only that bound (D534).
 - [0475](migrations/0475_single_pass_permission_dispatch.sql) consolidates the
   stacked `0056`/`0279`/`0472` pilot/lifecycle/volatility-sweep wrappers on
   `security.has_permission(text)` into a single `security.request_contexts`

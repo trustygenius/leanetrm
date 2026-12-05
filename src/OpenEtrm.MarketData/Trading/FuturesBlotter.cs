@@ -41,7 +41,7 @@ public static class FuturesBlotter
                 return new Row(u.PortfolioId,u.TradeId,u.BookId,u.Position.Id,execution.MarketBinding.Market.Curve,execution.MarketBinding.Contract.Key,
                     execution.Lots(u.Position.Quantity),u.Position.Quantity,u.Position.Instrument.Currency,null);
             })).ToImmutableArray();
-        if(rows.Length>256 || rows.Any(r=>r.PortfolioId==Guid.Empty) ||
+        if(rows.Length>FuturesHoldings.MaximumTrades || rows.Any(r=>r.PortfolioId==Guid.Empty) ||
             rows.Select(r=>(r.TradeId,r.BindingId)).Distinct().Count()!=rows.Length ||
             rows.GroupBy(r=>r.BookId).Any(g=>g.Select(r=>r.PortfolioId).Distinct().Count()!=1))
             throw new MarketDataException("blotter_view","Use distinct authorized trade bindings with exact portfolio/book relationships.");
