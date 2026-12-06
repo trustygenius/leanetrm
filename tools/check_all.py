@@ -58,6 +58,14 @@ CHECK_PROJECTS = (
     ('tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj', ('--vol-surface-model-slice-vegas',)),
     ('tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj', ('--curve-vol-term-structures',)),
     ('tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj', ('--programmatic-api',)),
+    (
+        "tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj",
+        ("--p48b-slab-codec",),
+    ),
+    (
+        "tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj",
+        ("--p48b-slab-store",),
+    ),
 )
 
 
@@ -169,6 +177,19 @@ def run_checks(pg_bin, dotnet, browser, *, group='all', run=subprocess.run):
     check(
         "official trade ledger boundary over booked futures (0490)",
         [sys.executable, "tools/check_trade_ledger.py", "--pg-bin", str(pg_bin)],
+        suite="database",
+    )
+    check(
+        "packed FTR curve-grid slabs, partitioning and statement-level guards (0492)",
+        [
+            sys.executable,
+            "tools/check_curve_grid_slabs.py",
+            "--pg-bin",
+            str(pg_bin),
+            "--dotnet",
+            str(dotnet),
+            "--no-build",
+        ],
         suite="database",
     )
     check(

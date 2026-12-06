@@ -1,4 +1,7 @@
+using System.Buffers;
 using System.Collections.Immutable;
+using System.Data;
+using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Npgsql;
@@ -44,13 +47,88 @@ public sealed partial class PreviewDatabase
             return metadata.WithObservations(exact);
         }
         var requested=JsonSerializer.Serialize(windows.Distinct().Select(window=>new{series=window.SeriesId,source=window.SourceCode,role=window.Role,from=window.From,to=window.To}));
-        var rows=await Rows(connection,"SELECT row_to_json(o)::text FROM security.read_observation_windows($1,$2,$3::jsonb,$4::uuid[]) o ORDER BY o.observed_at,o.received_at,o.id",
+        var rows=await ReadObservationRows(connection,$"""
+            SELECT {ObservationColumns}
+            FROM security.read_observation_windows($1,$2,$3::jsonb,$4::uuid[]) o
+            ORDER BY o.observed_at,o.received_at,o.id
+            """,
             [metadata.DefinitionRevision.CatalogId,metadata.DefinitionRevision.RevisionId,requested,
                 (exactPins.IsDefault?ImmutableArray<Guid>.Empty:exactPins).ToArray()],ct);
         Interlocked.Add(ref observationRowsRead,rows.Length);
         AsyncReadVisibility.Observations(metadata.DefinitionRevision.CatalogId,metadata.DefinitionRevision.RevisionId,rows);
         return metadata.WithObservations(rows);
     }
+
+    internal const string ObservationColumns=
+        "o.catalog_id,o.id,o.definition_revision_id,o.series_id,o.reference_catalog_id,o.reference_revision_id,"+
+        "o.source_code::text,o.source_event_id,o.source_revision_id,o.role,o.publication_state,"+
+        "o.observed_at::timestamptz,o.received_at::timestamptz,o.value::text,o.corrects_id";
+
+    internal static async Task<ImmutableArray<JsonElement>> ReadObservationRows(
+        NpgsqlConnection connection,string sql,object[] parameters,CancellationToken ct)
+    {
+        await using var command=new NpgsqlCommand(sql,connection);
+        foreach(var value in parameters)command.Parameters.Add(new NpgsqlParameter{Value=value});
+        await using var reader=await command.ExecuteReaderAsync(CommandBehavior.SequentialAccess,ct);
+        var rows=ImmutableArray.CreateBuilder<JsonElement>();
+        var buffer=new ArrayBufferWriter<byte>(512);
+        while(await reader.ReadAsync(ct))
+        {
+            buffer.ResetWrittenCount();
+            rows.Add(WriteObservationRowJson(buffer,
+                reader.GetGuid(0),reader.GetGuid(1),reader.GetGuid(2),reader.GetGuid(3),
+                reader.GetGuid(4),reader.GetGuid(5),reader.GetString(6),reader.GetString(7),
+                reader.GetString(8),reader.GetString(9),reader.GetString(10),
+                reader.GetFieldValue<DateTimeOffset>(11),reader.GetFieldValue<DateTimeOffset>(12),
+                reader.GetString(13),reader.IsDBNull(14)?null:reader.GetGuid(14)));
+        }
+        return rows.ToImmutable();
+    }
+
+    internal static JsonElement FormatObservationRowJson(
+        Guid catalogId,Guid id,Guid definitionRevisionId,Guid seriesId,
+        Guid referenceCatalogId,Guid referenceRevisionId,string sourceCode,string sourceEventId,
+        string sourceRevisionId,string role,string publicationState,
+        DateTimeOffset observedAt,DateTimeOffset receivedAt,string valueText,Guid? correctsId)=>
+        WriteObservationRowJson(new ArrayBufferWriter<byte>(512),
+            catalogId,id,definitionRevisionId,seriesId,referenceCatalogId,referenceRevisionId,
+            sourceCode,sourceEventId,sourceRevisionId,role,publicationState,
+            observedAt,receivedAt,valueText,correctsId);
+
+    private static JsonElement WriteObservationRowJson(
+        ArrayBufferWriter<byte> buffer,
+        Guid catalogId,Guid id,Guid definitionRevisionId,Guid seriesId,
+        Guid referenceCatalogId,Guid referenceRevisionId,string sourceCode,string sourceEventId,
+        string sourceRevisionId,string role,string publicationState,
+        DateTimeOffset observedAt,DateTimeOffset receivedAt,string valueText,Guid? correctsId)
+    {
+        using(var writer=new Utf8JsonWriter(buffer))
+        {
+            writer.WriteStartObject();
+            writer.WriteString("catalog_id",catalogId);
+            writer.WriteString("id",id);
+            writer.WriteString("definition_revision_id",definitionRevisionId);
+            writer.WriteString("series_id",seriesId);
+            writer.WriteString("reference_catalog_id",referenceCatalogId);
+            writer.WriteString("reference_revision_id",referenceRevisionId);
+            writer.WriteString("source_code",sourceCode);
+            writer.WriteString("source_event_id",sourceEventId);
+            writer.WriteString("source_revision_id",sourceRevisionId);
+            writer.WriteString("role",role);
+            writer.WriteString("publication_state",publicationState);
+            writer.WriteString("observed_at",FormatPgUtcInstant(observedAt));
+            writer.WriteString("received_at",FormatPgUtcInstant(receivedAt));
+            writer.WriteString("value",valueText);
+            if(correctsId is {} prior)writer.WriteString("corrects_id",prior);
+            else writer.WriteNull("corrects_id");
+            writer.WriteEndObject();
+        }
+        using var document=JsonDocument.Parse(buffer.WrittenMemory);
+        return document.RootElement.Clone();
+    }
+
+    private static string FormatPgUtcInstant(DateTimeOffset instant)=>
+        instant.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss.FFFFFF'+00:00'",CultureInfo.InvariantCulture);
 
     // One SQL statement preserves working-data visibility across the frames.
     // The API holds one frame's returned observations at a time.

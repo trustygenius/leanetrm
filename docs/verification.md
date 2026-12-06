@@ -1,5 +1,35 @@
 # Local verification and continuous integration
 
+## P48B packed FTR curve-grid slabs, partitioned/BRIN interval storage, statement-level triggers and typed binary reads (`perf/p48b-curve-grid-slabs`, PR branch)
+
+Verified on 6 December 2026 on PR branch `perf/p48b-curve-grid-slabs` (pending
+review and merge; not deployed or qualified for production; architecture
+proposal [P48](decisions.md#proposed-architecture-p-records) /
+[ftr-scale-architecture-design.md](ftr-scale-architecture-design.md)), in a
+Linux x86-64 virtual machine with 2 vCPUs, stock PostgreSQL `19.0` (`--with-lz4`),
+Python `3.12`, and .NET 10 (host SDK `10.0.115` used via an external scratch
+`global.json`; repository `global.json` remains untouched at `10.0.402`). All
+checks below ran after resolving every Critical, High, Medium and Low finding
+from independent adversarial security/SQL/codec review against isolated
+disposable PostgreSQL 19 clusters with synthetic data.
+
+| Check | Result |
+| --- | --- |
+| Release builds (`OpenEtrm.MarketData`, `OpenEtrm.MarketData.Checks`, `OpenEtrm.Api`, `OpenEtrm.Api.Checks`) | Passed, 0 warnings, 0 errors |
+| `OpenEtrm.MarketData.Checks` default suite + `--p48b-slab-codec` | **844** managed core checks passed (including 5/5 `CurveGridSlabCodecChecks`: exact 64-byte `OETRMG01` header offsets, immutable `EncodedCurveGridSlab.Payload`, expected-dimension & transposed `2×3` into `3×2` refusals, LSB-first validity bitmask & row-major `int64 * 10^-6` layout, quoted-zero vs. explicit `missing_grid_mark` absence refusal, `ExactDecimal` parity / `precision_loss` / `numeric_range` guards, corruption guards, and 20,000 × 24 = 480,000-point `3,900,064 B` slab encode `19.39 ms` / decode+SHA-256 `18.18 ms`) |
+| `OpenEtrm.Api.Checks` (`--p48b-slab-store`, `--preview-data`, `--read-references`, `--curve-mark-editor`, `--async-reads`) | All 5 suites passed (including typed binary `PreviewDatabase.FormatObservationRowJson` exact wire parity against `ReferenceJson.PreserveNumericLexemes`, `CurveGridSlabStore` null guards, and 46/46 `--preview-data` checks) |
+| Native PostgreSQL 19 + live C# `CurveGridSlabStore` suite (`python3 tools/check_curve_grid_slabs.py --pg-bin /usr/lib/postgresql/19/bin --dotnet /usr/lib/dotnet/dotnet --api-checks-dll .../OpenEtrm.Api.Checks.dll`) | **34/34** checks passed (exit 0): D541 predecessor drift & missing-helper refusals on all 10 guarded helpers; clean `0491 -> 0492` upgrade on populated multi-month + Dec-9999 `power_data.prices` and `market_data.interval_series_values` with 100% row preservation, `*_p_default` routing & default-occupied refusals, monthly RANGE partitioning + `BRIN(pages_per_range=32)`, surviving incoming FK on `settlement_data.meter_finality_heads`, forced RLS across every table/partition, and single-partition pruning; `curve_grids` / `curve_grid_slabs` / `curve_grid_slab_publications` / `curve_grid_slab_knowledge_receipts` `READ COMMITTED` guard, concurrent cross-date catalog-global `publication_order` journal, `openetrm_risk_worker` service-revocation & attempt-lease fences (`risk_worker_service` + `risk.require_worker_attempt()`), D282 set-based RLS, D375 commit-certified cutoffs + hidden-revision + same-xact publish/read safety, installation-operator-only (`automation.operator('ManageInfrastructure')`) DDL + `vol_surface_close_sweep_v1` scope triggers, full SQL binary header/LE-dimension/trailing-mask validation (incl. `2×3` into `3×2`), preliminary-after-final refusal, `read_curve_grid_slab_headers` immediate certification & `openetrm_runtime` partition pruning, and 120k-pt LZ4 storage (`raw=975,064 B`, `stored=31,378 B`, `31.07x`); statement-level `guard_definition`, `guard_observation`, and `z_record_market_observation` (invalid rows rejected without blocking on `730849102`); D469 `postgresql_upgrade_data_digest()` (`relkind IN ('r','p')`) & `prepare_postgresql_upgrade` `xid8` inventory classification; and live C# `CurveGridSlabStore` + typed binary `PreviewDatabase.ReadObservationRows` end-to-end wire parity |
+| Native PostgreSQL 19 existing storage suites (`check_power_actual_storage`, `check_interval_curves_storage`, `check_ppa_storage`, `check_interval_series_storage`) | **203/203** checks passed on PG19 (`check_power_actual_storage` **19/19**, `check_interval_curves_storage` **84/84**, `check_ppa_storage` **80/80**, `check_interval_series_storage` **20/20**) |
+| Native PostgreSQL 19 schema & window regressions (`tools/check_reference_schema.py --pg-bin /usr/lib/postgresql/19/bin --market --security`, `tools/check_observation_window_reads.py --pg-bin /usr/lib/postgresql/19/bin`) | Passed (exit 0): **173/173** combined-schema checks and full `0481` observation-window + 34,768-row bulk-insert suite passed |
+| Python verification & lint/type checks (`python3 -m unittest tests/test_migration_identity.py tests/test_check_all.py`, `python3 tools/check_standalone.py`, `uv run --locked ruff check` / `ruff format --check` / `ty check`) | **73/73** unit tests passed; `check_standalone.py` passed; `tools/check_curve_grid_slabs.py` passed `ruff check`, `ruff format --check` and `ty check` in full with 0 diagnostics; 0 diagnostics on touched lines in modified existing Python files |
+
+Remaining limits noted explicitly: live HTTP preview (`run_preview.py`),
+worker/browser suites, Docker PG18→19 copy upgrade (`check_postgresql_upgrade.py`),
+and pinned SDK `10.0.402` CI checks were not executed in this worktree run;
+`PreviewDatabase.ReadFrameObservations` still uses `to_jsonb`; sealed
+`CurveModel` revision caching, `COPY TO STDOUT (FORMAT BINARY)` streaming,
+P48A, remaining P48C items and P48D remain proposed.
+
 ## Phase 0 managed hot-path optimizations and P48C Slice 1A inverted CSR risk dispatch (`perf/phase0-quick-wins`, PR branch)
 
 Verified on 5 December 2026 on PR branch `perf/phase0-quick-wins` (merged with

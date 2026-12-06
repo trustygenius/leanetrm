@@ -184,7 +184,7 @@ def run_checks(query, manifest):
         draft = str(uuid4())
         copy = (f"INSERT INTO market_data.{table} SELECT(jsonb_populate_record(NULL::market_data.{table},to_jsonb(r)||"
                 f"jsonb_build_object('revision_id','{draft}'))).* FROM market_data.{table} r WHERE revision_id='{revision}' LIMIT 1;")
-        reject('BEGIN;' + draft_header(draft) + runtime(issue(), copy) + 'ROLLBACK;', '55000')
+        reject('BEGIN;' + draft_header(draft) + runtime(issue(), copy) + 'ROLLBACK;', '42501')
         check(table + ' is immutable and cannot be authored with read authority', True)
     selected_source = f"SELECT count(*) FROM market_data.volume_sources WHERE revision_id='{revision}' AND code='{first_source['code']}';"
     check('a hidden required series hides its volume-source binding', query("BEGIN;CREATE POLICY synthetic_hide ON market_data.interval_series AS RESTRICTIVE FOR SELECT TO openetrm_runtime "

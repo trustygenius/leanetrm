@@ -294,8 +294,15 @@ explicit. Planned delivery areas include:
   review and merge; not deployed or qualified), Phase 0 hot-path fixes and Slice 1A of
   P48C (2-level inverted CSR `curveNode -> scopes -> bookHoldings` dispatch,
   sparse `CurveModel.Materialize` and incremental child `RequireInputs`) are
-  implemented; P48A, P48B, remaining P48C items (Side-level CSR, FTR sides,
-  accelerators, low-rank MC) and P48D kernel extraction remain proposed.
+  implemented; on PR branch `perf/p48b-curve-grid-slabs` (pending review and
+  merge; not deployed or qualified), Slice 1B of P48B (migration `0492` packed
+  LZ4 `curve_grid_slabs`, populated monthly RANGE+BRIN upgrades on
+  `power_data.prices` and `market_data.interval_series_values`, statement-level
+  `guard_definition`/`guard_observation` triggers, `CurveGridSlabCodec`
+  `ftr_slab_i64e6_v1`, typed binary `CurveGridSlabStore` and
+  `PreviewDatabase.ReadObservationRows`) is implemented; P48A, remaining P48C
+  items (Side-level CSR, FTR sides, accelerators, low-rank MC) and P48D kernel
+  extraction remain proposed.
 
 These are requirements and proposed delivery boundaries, not implemented modules
 or committed completion dates. First contracts, markets, methods and accounting

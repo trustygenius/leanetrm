@@ -755,7 +755,7 @@ class CheckAllTests(unittest.TestCase):
                          [[], ['--', '--futures-options'], ['--', '--spread-options'], ['--', '--unit-reuse'], ['--', '--exercise-rights'],
                           ['--', '--gas-swing'], ['--', '--vol-surface'], ['--', '--curve-shock-defaults'], ['--', '--vol-surface-definitions'], ['--', '--vol-surface-valuation'], ['--', '--vol-surface-shocks'], ['--', '--vol-surface-sticky-moneyness'], ['--', '--vol-surface-model-slice-vegas'], ['--', '--curve-vol-term-structures'], ['--', '--calendar-policy'], ['--', '--payment-date-policy'],
                           ['--', '--schedule-pivot'], ['--', '--hybrid-monte-carlo-risk'], ['--', '--execution-commissions'],
-                          ['--', '--exchange-connectors'], ['--', '--margin-adapters'],
+                          ['--', '--exchange-connectors'], ['--', '--margin-adapters'], ['--', '--p48b-slab-codec'],
                           *[['--', flag] for flag in ('--power-flat', '--power-atc', '--power-product-averages',
                                                       '--power-interval-quantities', '--ppa-sides')]])
         restores = [c for c in commands if 'restore' in c and c[c.index('restore') + 1] == market]
@@ -877,7 +877,7 @@ class CheckAllTests(unittest.TestCase):
         self.assertEqual(executed, expected)
         schedule_commands = [c for c in commands if '--project' in c and 'Api.Checks' in c[c.index('--project') + 1]]
         self.assertEqual([c[-2:] for c in schedule_commands],
-                         [['--', flag] for flag in ('--context-resolution', '--read-references', '--schedules', '--schedule-pivots', '--power-hedge', '--async-reads', '--assistant-prompts', '--published-clock', '--calendar-authoring', '--gas-ticket', '--gas-payment-split', '--crude-indexed-commands', '--crude-parcels', '--lng-certified-commands', '--curve-mark-editor', '--historical-risk', '--monte-carlo-risk', '--risk-report-encoding', '--position-adjustment', '--execution-broker-compatibility', '--exchange-connectors', '--margin-proxies', '--vol-surface-close-sweeps', '--vol-surface-sticky-moneyness', '--vol-surface-model-slice-vegas', '--curve-vol-term-structures', '--programmatic-api', '--close-risk', '--automation',
+                         [['--', flag] for flag in ('--context-resolution', '--read-references', '--schedules', '--schedule-pivots', '--power-hedge', '--async-reads', '--assistant-prompts', '--published-clock', '--calendar-authoring', '--gas-ticket', '--gas-payment-split', '--crude-indexed-commands', '--crude-parcels', '--lng-certified-commands', '--curve-mark-editor', '--historical-risk', '--monte-carlo-risk', '--risk-report-encoding', '--position-adjustment', '--execution-broker-compatibility', '--exchange-connectors', '--margin-proxies', '--vol-surface-close-sweeps', '--vol-surface-sticky-moneyness', '--vol-surface-model-slice-vegas', '--curve-vol-term-structures', '--programmatic-api', '--p48b-slab-store', '--close-risk', '--automation',
                            '--live-calculation', '--reference-intake', '--issue-tracker', '--preview-data', '--side-observation-compatibility',
                        '--gas-park-custody','--gas-park-custody-ticket','--gas-park-custody-evidence',
                        '--gas-park-custody-actions','--gas-park-custody-effects','--gas-park-custody-handler',
@@ -1347,6 +1347,75 @@ class CheckAllTests(unittest.TestCase):
                 group,
             )
 
+    def test_curve_grid_slabs_p48b_checks_run_in_gate(self) -> None:
+        for group in ("all", *ALL_GROUPS):
+            commands: list[list[str]] = []
+            run_checks(
+                Path("/pg"),
+                Path("/sdk"),
+                Path("/browser"),
+                group=group,
+                run=lambda command, **options: commands.append(command),
+            )
+            codec = [command for command in commands if "--p48b-slab-codec" in command]
+            self.assertEqual(
+                codec,
+                [
+                    [
+                        "/sdk",
+                        "run",
+                        "--no-restore",
+                        "--project",
+                        "tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj",
+                        "--",
+                        "--p48b-slab-codec",
+                    ]
+                ]
+                if group in ("all", "managed")
+                else [],
+                group,
+            )
+            store = [command for command in commands if "--p48b-slab-store" in command]
+            self.assertEqual(
+                store,
+                [
+                    [
+                        "/sdk",
+                        "run",
+                        "--no-restore",
+                        "--project",
+                        "tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj",
+                        "--",
+                        "--p48b-slab-store",
+                    ]
+                ]
+                if group in ("all", "managed")
+                else [],
+                group,
+            )
+            native = [
+                command
+                for command in commands
+                if "tools/check_curve_grid_slabs.py" in command
+            ]
+            self.assertEqual(
+                native,
+                [
+                    [
+                        sys.executable,
+                        "tools/check_curve_grid_slabs.py",
+                        "--pg-bin",
+                        "/pg",
+                        "--dotnet",
+                        "/sdk",
+                        "--no-build",
+                    ]
+                ]
+                if group in ("all", "database")
+                else [],
+                group,
+            )
 
-if __name__ == '__main__':
+
+if __name__ == "__main__":
     unittest.main()

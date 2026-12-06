@@ -555,7 +555,7 @@ public sealed partial class PreviewDatabase : IAsyncDisposable
             ObservationReadScope.ExactPins => ReadObservationPins(connection,selectedManifest,
                 observationIds??throw new ArgumentException("Exact observation reads require explicit pins.",nameof(observationIds)),ct),
             ObservationReadScope.FactHistory when observationIds is {} pins => ReadObservationFacts(connection,selectedManifest,pins,ct),
-            ObservationReadScope.FactHistory => Rows(connection, "SELECT row_to_json(t)::text FROM (SELECT * FROM market_data.observations WHERE catalog_id=$1 AND definition_revision_id=$2 ORDER BY observed_at,received_at,id) t", [selectedManifest.CatalogId, selectedManifest.RevisionId], ct),
+            ObservationReadScope.FactHistory => ReadObservationRows(connection, $"SELECT {ObservationColumns} FROM market_data.observations o WHERE o.catalog_id=$1 AND o.definition_revision_id=$2 ORDER BY o.observed_at,o.received_at,o.id", [selectedManifest.CatalogId, selectedManifest.RevisionId], ct),
             _ => throw new ArgumentOutOfRangeException(nameof(observationScope))
         });
         Interlocked.Add(ref observationRowsRead,observations.Length);
@@ -861,11 +861,10 @@ public sealed partial class PreviewDatabase : IAsyncDisposable
     private static Task<ImmutableArray<JsonElement>> ReadObservationPins(NpgsqlConnection connection,Guid catalog,Guid revision,ImmutableArray<Guid> pins,CancellationToken ct)
     {
         if(pins.IsEmpty)return Task.FromResult(ImmutableArray<JsonElement>.Empty);
-        return Rows(connection,"""
-            SELECT row_to_json(t)::text FROM (
-                SELECT * FROM security.read_observation_pins($1,$2,$3::uuid[])
-                ORDER BY observed_at,received_at,id
-            ) t
+        return ReadObservationRows(connection,$"""
+            SELECT {ObservationColumns}
+            FROM security.read_observation_pins($1,$2,$3::uuid[]) o
+            ORDER BY o.observed_at,o.received_at,o.id
             """,[catalog,revision,pins.ToArray()],ct);
     }
 
@@ -877,11 +876,10 @@ public sealed partial class PreviewDatabase : IAsyncDisposable
         if(pins.IsEmpty)return Task.FromResult(ImmutableArray<JsonElement>.Empty);
         // One bounded visibility set authorizes both the requested anchors and
         // their same-fact versions. This does not select a newer pricing input.
-        return Rows(connection,"""
-            SELECT row_to_json(t)::text FROM (
-                SELECT * FROM security.read_observation_facts($1,$2,$3::uuid[])
-                ORDER BY observed_at,received_at,id
-            ) t
+        return ReadObservationRows(connection,$"""
+            SELECT {ObservationColumns}
+            FROM security.read_observation_facts($1,$2,$3::uuid[]) o
+            ORDER BY o.observed_at,o.received_at,o.id
             """,[catalog,revision,pins.ToArray()],ct);
     }
 

@@ -73,7 +73,23 @@ def run_checks(query, manifest):
     check('an unavailable historical context sees no intervals',
           query('BEGIN;' + runtime(issue(), f"SELECT security.use_market_context('{catalog}','{outside}');" + count) + 'ROLLBACK;') == '0')
     interval_row = f"SELECT * FROM market_data.contract_intervals WHERE(catalog_id,revision_id,contract_id)=('{catalog}','{revision}','{first}')"
-    reject('BEGIN;' + runtime(issue('editor'), f"INSERT INTO market_data.contract_intervals SELECT * FROM({interval_row})q;") + 'ROLLBACK;', '55000')
+    unmapped_sealed_contract = query(
+        f"SELECT c.id FROM market_data.contracts c WHERE (c.catalog_id, c.revision_id) = ('{catalog}', '{revision}') "
+        f"AND NOT EXISTS (SELECT 1 FROM market_data.contract_intervals i "
+        f"WHERE (i.catalog_id, i.revision_id, i.contract_id) = (c.catalog_id, c.revision_id, c.id)) "
+        f"ORDER BY c.id LIMIT 1;"
+    )
+    assert unmapped_sealed_contract, "expected a non-interval contract on the sealed revision"
+    reject(
+        'BEGIN;'
+        + runtime(
+            issue('editor'),
+            f"INSERT INTO market_data.contract_intervals SELECT(jsonb_populate_record(NULL::market_data.contract_intervals,"
+            f"to_jsonb(q)||jsonb_build_object('contract_id','{unmapped_sealed_contract}'))).* FROM({interval_row})q;",
+        )
+        + 'ROLLBACK;',
+        '55000',
+    )
     for sql in [f"UPDATE market_data.contract_intervals SET occurrence=occurrence WHERE revision_id='{revision}';",
                 f"DELETE FROM market_data.contract_intervals WHERE revision_id='{revision}';",
                 f"UPDATE market_data.curve_blocks SET tou_version=tou_version WHERE revision_id='{revision}';",
@@ -83,10 +99,10 @@ def run_checks(query, manifest):
 
     draft = str(uuid4())
     check('an unaltered draft copy of the marked curve seals', sealed(clone(draft), draft))
-    # The definition guard locks its parent revision first; read authority cannot obtain that row.
+    # With statement-level AFTER INSERT guard_definition (0492), RLS INSERT WITH CHECK refuses read-only viewers with 42501.
     reject('BEGIN;' + f"INSERT INTO market_data.revisions VALUES('{catalog}','{draft}','{reference}','{ref_revision}','draft',0);"
            + runtime(issue(), f"INSERT INTO market_data.contract_intervals SELECT(jsonb_populate_record(NULL::market_data.contract_intervals,to_jsonb(q)||jsonb_build_object('revision_id','{draft}'))).* FROM({interval_row})q;")
-           + 'ROLLBACK;', '55000')
+           + 'ROLLBACK;', '42501')
     check('a viewer cannot author intervals on a draft', True)
     shorter = "||CASE WHEN i.contract_id='{0}' THEN jsonb_build_object('ends_at',i.starts_at+interval '30 minutes') ELSE '{{}}'::jsonb END".format(first)
     shorter_expiry = "||CASE WHEN k.id='{0}' THEN jsonb_build_object('expiry_at',(SELECT starts_at+interval '30 minutes' FROM market_data.contract_intervals x WHERE x.contract_id=k.id AND x.revision_id='{1}')) ELSE '{{}}'::jsonb END".format(first, revision)
@@ -338,7 +354,7 @@ def run_checks(query, manifest):
     check('anchor bindings require an explicit supported role', True)
     for table, insert in [('shaped_curve_actual_rules', shaped_rule), ('curve_expiry_rules', expiry_rule)]:
         draft = str(uuid4())
-        reject('BEGIN;' + clone(draft, blocks, [shaped]) + runtime(issue(), insert(draft)) + 'ROLLBACK;', '55000')
+        reject('BEGIN;' + clone(draft, blocks, [shaped]) + runtime(issue(), insert(draft)) + 'ROLLBACK;', '42501')
         check('read authority cannot author ' + table, True)
 
     # Exercise the runtime policies without leaving additional revisions in the shared fixture.

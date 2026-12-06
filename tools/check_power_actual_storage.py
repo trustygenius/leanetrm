@@ -109,12 +109,28 @@ def run_checks(query, manifest):
       EXPLAIN(FORMAT JSON) SELECT * FROM power_data.prices
       WHERE source_id='{source}' AND starts_at>='2021-03-01T00:00:00Z'
         AND starts_at<'2021-03-02T00:00:00Z' AND ends_at<='2021-03-02T00:00:00Z';ROLLBACK;"""))
-    def bounded_index(node):
-        condition = node.get('Index Cond', '')
-        return (node.get('Index Name') == 'prices_source_interval' and
-                condition.count('starts_at') == 2 and
-                all(term in condition for term in ('source_id =', ' >= ', ' < '))) or any(
-                    bounded_index(child) for child in node.get('Plans', []))
+    partition_indexes = set(
+        query(
+            "SELECT c.relname FROM pg_inherits i JOIN pg_class c ON c.oid=i.inhrelid "
+            "WHERE i.inhparent='power_data.prices_source_interval'::regclass;"
+        ).splitlines()
+    ) | {"prices_source_interval"}
+
+    def bounded_index(node: dict[str, object]) -> bool:
+        """Return whether node scans prices_source_interval or a child partition index."""
+        condition = str(node.get("Index Cond", ""))
+        children = node.get("Plans")
+        return (
+            node.get("Index Name") in partition_indexes
+            and condition.count("starts_at") == 2
+            and all(term in condition for term in ("source_id =", " >= ", " < "))
+        ) or (
+            isinstance(children, list)
+            and any(
+                bounded_index(child) for child in children if isinstance(child, dict)
+            )
+        )
+
     check('selected source/day can use a two-sided index range', bounded_index(plan[0]['Plan']))
     check('both explicit sources survive validated sealing', query(count) == '2')
     check('unbound runtime cannot read mappings', query('SET SESSION AUTHORIZATION preview_runtime;' + count) == '0')
@@ -134,10 +150,10 @@ def run_checks(query, manifest):
         return f"INSERT INTO market_data.curve_physical_price_sources VALUES('{catalog}','{draft}','{curve_code}','{reference}','{ref_id}','{source_id}');"
 
     check('current editor can author an exact source on a draft curve', query('BEGIN;' + setup + runtime(issue('editor'), insert() + f"SELECT count(*) FROM market_data.curve_physical_price_sources WHERE revision_id='{draft}';") + 'ROLLBACK;') == '1')
-    # The immutable-definition trigger locks its parent revision. A read-only
-    # principal cannot obtain that write-qualified row, so the existing guard
-    # rejects before the mapping's INSERT policy is evaluated.
-    reject('BEGIN;' + setup + runtime(issue(), insert()) + 'ROLLBACK;', '55000')
+    # With statement-level AFTER INSERT guard_definition (0492), the mapping's
+    # INSERT RLS policy refuses a read-only principal with 42501 before the
+    # statement-level revision guard runs.
+    reject('BEGIN;' + setup + runtime(issue(), insert()) + 'ROLLBACK;', '42501')
     print('PASS power actual storage: read authority cannot author physical sources', flush=True)
     passed += 1
     for field, value in [('quantity_code', 'test_gas_quantity'), ('location_code', 'test_node_a'), ('clock_code', 'synthetic_central')]:
