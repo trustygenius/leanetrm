@@ -83,12 +83,25 @@ def run_checks(query, manifest, psql=None, environment=None):
         "swap_settlement_operator",
         "gas_lifecycle_operator",
         "parcel_cost_agent",
+        "parcel_cost_recorder_agent",
     }
     check(
         "every human role that reads trades, and the setup role, reads operating facilities; no agent-only role does",
         holders("ReadPhysical")
         == (holders("ReadTrades") - agent_only) | {"market_data_editor"},
     )
+    source_rights = {"ReadMarketData", "ReadTrades", "ReadParcelCosts", "RecordParcelCosts"}
+    for role, expected in (
+        ("parcel_cost_recorder_agent", source_rights),
+        ("parcel_cost_recorder", source_rights | {"ReadPhysical", "ReadRecInventory", "ReadGasOwnedHoldings"}),
+    ):
+        permissions = set(query("SELECT p.permission FROM security.role_permissions p "
+                                "JOIN security.roles r ON r.id=p.role_id "
+                                f"WHERE r.code='{role}';").split())
+        check(role + ' has exactly its source authority and selected read prerequisites', permissions == expected)
+        check(role + ' grants no principal authority merely by being installed',
+              query("SELECT count(*) FROM security.role_grants g JOIN security.roles r ON r.id=g.role_id "
+                    f"WHERE r.code='{role}';") == '0')
     migration = (ROOT / 'db/migrations/0389_operating_role_grants.sql').read_text()
     grants = "SELECT count(*) FROM security.role_permissions;"
     installed = query(grants)

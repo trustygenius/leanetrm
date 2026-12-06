@@ -159,6 +159,16 @@ server {
         error_page 413 = @revision_too_large;
         proxy_pass http://$openetrm_backend;
     }
+    location ~ ^/api/crude/parcels/cost-scope/(?:preview|record)$ {
+        client_max_body_size 256k;
+        error_page 413 = @parcel_cost_too_large;
+        proxy_pass http://$openetrm_backend;
+    }
+    location @parcel_cost_too_large {
+        types { }
+        default_type "application/json; charset=utf-8";
+        return 413 '{"code":"request_too_large","message":"The request body exceeds its 256 KiB limit."}';
+    }
     location ~ ^/(?:examples/exchange/)?api/exchange-intake/import/(?:settlements|clearing-statements|executions)$ {
         client_max_body_size 4m;
         error_page 413 = @exchange_import_too_large;

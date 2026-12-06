@@ -1,7 +1,7 @@
 # Crude parcel delivery through shared back office and financial close
 
-Status: F0 selections and review corrections merged through PR #514. F1–F2
-implementation is on this branch, pending integration; F3–F11 remain planned.
+Status: F0 selections and review corrections merged through PR #514; F1–F2 merged
+in PR #518. F3 is implemented on this branch, pending integration; F4–F11 remain planned.
 PR #511 merged the F0 design from PR #499; both #499 and the earlier #493 are
 closed as superseded. PR #514 resolved the five #499 review gaps.
 PR #492 integrated the design from #493; D533 physical identity, measurement and
@@ -231,6 +231,12 @@ Exit: native quantity conservation and title remain correct with and without
 cost enrollment. Existing physical parcel IDs, rows and command outcomes are unchanged.
 
 ### F3 — Adopt acquisition and freight and retain statements
+
+Implemented on this branch, pending integration (D548, migration 0493). The
+[source-adoption contract](crude-parcel-cost.md#f3-source-adoption-and-statements-d548)
+documents commands, authority, immutable statements and bounded scope. Native and
+HTTP regression checks accompany the implementation; this is not financial-close
+qualification or delivery of the F5 human workspace.
 
 - Implement reviewed adoption of evidenced receipt/native fixed terms or the
   matching active acquisition invoice, incurred freight claim lines or the

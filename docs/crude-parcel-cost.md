@@ -1,9 +1,11 @@
 # Crude parcel landed costs and late freight corrections
 
 Status: F0 selections and review corrections are merged through PR #514.
-F1–F2 are implemented on this branch, pending integration: a pure exact cost
+F1–F2 merged in PR #518: a pure exact cost
 oracle, accepted accounting-book coverage, explicit enrollment and native dispatch
-participation. F3–F11 remain planned. No live-book activation, installed financial
+participation. F3 source adoption and retained operational cost statements are
+implemented on this branch, pending integration; F4–F11 remain planned.
+No live-book activation, installed financial
 recognition policy, journals or production accounting qualification is claimed.
 The [implementation plan](crude-parcel-plan.md) retains the selected synthetic
 financial profile and its remaining qualification gates.
@@ -18,8 +20,8 @@ Reservations retain owned-stock cost. Corrections evaluate the exact predecessor
 and replacement on the same quantity manifest before subtraction. Missing amounts
 or unselected freight coverage produce an incomplete result with no aggregate
 cost; known component allocations remain available. An evidenced zero is distinct
-from missing. `Complete` describes the supplied manifest: F3 must prove that it
-contains every pinned source/claim before using it as a completeness determination.
+from missing. `Complete` describes the supplied manifest: F3 native admission
+proves that it contains every pinned source/claim before accepting a determination.
 No market-price lookup, source selection, persistence or posting occurs here.
 
 The versioned `crude_parcel_cost_v1` calculation budget is 100 freight components
@@ -27,9 +29,8 @@ plus one acquisition, 10,000 dispatches and 100,000 component × (dispatch + sto
 allocation cells. Scalar quantities and amounts retain the shared exact-number
 bounds. Full F2 participation reads refuse more than 10,000 visible dispatches or
 4 MiB of canonical dispatch JSON; they never truncate the scope. These financial
-limits do not enter native dispatch admission. F3 still needs retained-statement,
-evidence-history and wire budgets, including maximum/one-over qualification;
-CP26 is not fully delivered by the F1 calculation limits.
+limits do not enter native dispatch admission. The F3 boundary below adds retained
+history and wire limits; broader CP26 qualification continues with F6/F11.
 
 Migration `0492_crude_parcel_cost_scopes.sql` introduces common `accounting.books`
 and immutable `accounting.book_coverage_revisions` for this current consumer.
@@ -95,6 +96,71 @@ native fulfillment as migration 0485; PR #485 is closed as superseded. Reuse
 receipt/title/reservation/dispatch/invoice relationships. Do not introduce another
 parcel master, quantity pool or physical ledger. Broader
 [parcel/cargo requirements](parcel-cargo-accounting.md) remain intended scope.
+
+## F3 source adoption and statements (D548)
+
+Migration `0493_crude_parcel_cost_sources.sql` adds accepted cost determinations
+over the existing enrolled receipt. `adopt_acquisition` explicitly selects either
+the full owned receipt's fixed goods-only terms or its exact active acquisition
+invoice. The invoice replaces evidence for the same acquisition component; its
+total must equal the receipt-derived amount, direction, currency and coverage.
+Optional handling fees, ambiguous/all-in purchase terms and caller-valued
+acquisition amounts are outside this contract.
+
+`adopt_freight` selects incurred inbound claim lines or an evidenced `no_freight`
+election. Each line pins an exact supplier revision, the explicit `service_vendor`
+role, service interval, owner's separate liability, documentary line and estimate
+or actual amount. A document revision does not make the same supplier/document/line
+eligible for a second actual charge. This increment admits initial freight totals;
+replacing them and reporting adjustment bridges remain F4.
+
+The database resolves the complete authorized quantity/source manifest and checks
+every cumulative allocation independently of the managed calculator. Source
+membership, the determination, dispatch/stock allocations and the authenticated
+request receipt commit together. Initial adoption after an uncosted dispatch uses
+that dispatch's original ordinal. `record_determination` assesses later movement
+explicitly; retrying an older adoption returns its first outcome. Missing acquisition
+or unselected freight leaves the aggregate cost unknown, including on a retained
+incomplete statement.
+
+Native acquisition invoice issue and void append typed book participation under
+native authority, including history that predates enrollment. They invalidate
+affected cost evidence even when the replacement money is equal. Payment reversal
+alone preserves acquisition cost. A permitted native void retains its existing
+payment/order checks; it never reads financial approval or cost history to decide
+whether the operator can record the native fact. An explicit equal-total evidence
+repair names its predecessor. Receipt re-adoption requires no active acquisition
+invoice or unresolved matching discrepancy. A later reissue or void makes the
+repair stale; recovering its request never reactivates old evidence.
+
+`retain_statement` retains an existing determination without publishing another
+cost or clearing pending work. The statement pins source membership, quantities,
+exact profile/currency, engine/rounding, effective time and the certified source
+knowledge cutoff; accepted-source and statement publication times remain separate.
+Retained reads authorize the original plan and sources at the requested cutoff
+under current authority. A current transaction's later writes cannot enter an
+earlier certified read. Preview writes no financial facts or command receipts.
+
+The existing session API gains `assessment` and `statement` reads; `preview`,
+`record` and `status` support the four F3 commands. Writes additionally require
+`RecordParcelCosts`. New unassigned `parcel_cost_recorder` and agent-only
+`parcel_cost_recorder_agent` roles opt into that capability; existing F2 role
+holders receive no extra authority. No financial screen or in-product assistant
+tool is added. F5/F11 will integrate these operations into the consolidated shared
+workflows, with presentation-only TypeScript.
+
+The supported F3 envelope is 100 freight claims, 10,000 dispatches, 100,000
+component × (dispatch + stock) cells, 20,000 relevant native events, 10,000
+acquisition evidence revisions, 20,000 determinations and 10,000 statements per
+enrollment. Canonical source input is bounded to 4 MiB, command requests and whole
+HTTP preview/record envelopes to 256 KiB, and complete API responses to 16 MiB.
+Limits refuse without truncation or partial financial writes. Native physical and
+cash facts remain admissible under their own limits when finance is pending.
+
+This delivers operational landed costs and immutable S1 evidence. It creates no
+AP/accrual open item, journal, COGS posting, payment, fiscal close or production-book
+activation. F7–F10 own those separately selected contracts; an acquisition evidence
+repair does not establish accounting reconciliation or book completeness.
 
 ## Selected first profile
 

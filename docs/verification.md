@@ -12244,3 +12244,52 @@ selected advisory close and priced board cards before their unchanged assertions
 All 74 market-date browser checks and the 71 focused market/delivery/lazy-read
 checks pass, together with their HTTP suites. Independent review found no
 remaining fixture issues; application behavior was not changed by this follow-up.
+
+### F3 parcel cost sources and statements — 2026-12-06
+
+Implemented on this branch, pending integration. Checks use isolated disposable
+stock PostgreSQL 19.0, .NET SDK 10.0.402 and Chrome with synthetic sources only.
+The API and frontend builds pass; the API build reports no warnings or errors.
+
+- Managed and API `--crude-parcel-costs` checks pass exact allocation, completeness,
+  explicit source schemas, culture-independent instants and whole-response limits.
+- `tools/check_crude_parcel_costs.py --no-build` passes real session/API adoption,
+  movement and immutable statements. The S1 100,000-barrel receipt costs 7,100,000:
+  40,000/35,000 barrels dispatched cost 2,840,000/2,485,000, with 1,775,000 on the
+  remaining 25,000 barrels. Separate checks preserve known zero versus missing,
+  including a rounded-zero acquisition invoice, void and explicit evidence repair.
+- The same suite passes native invoice confirmation, paid-void refusal, payment
+  reversal, successive equal reissue/void/receipt repairs, pre-enrollment invoice
+  participation and six independent-session invoice/adoption races. Both legal
+  serialization orders were observed across qualification runs. Earlier statements
+  and original retry outcomes remain unchanged.
+- Direct native admission refuses conserving but incorrect cells, omitted freight,
+  duplicate component/revision identities, stale sources/plans/heads and unauthorized
+  recovery. Refusals leave no financial facts or receipts. Current grants, exact
+  delegation, forced RLS, typed native source membership, same-transaction historical
+  cutoff isolation and policy-withdrawal preview admission pass.
+- Rollback-only relational history fixtures qualify the last public preview/record
+  at 20,000 determinations, 10,000 acquisition revisions and 10,000 statements, then
+  refuse the next preview and record. These exercise admission over generated valid
+  histories, not thousands of separate client requests. Pure native calculation
+  separately passes 100,000 allocation cells, 10,000 dispatches and 101 components,
+  with one-over refusals; this is not maximum-size persistence qualification.
+- `tools/check_crude_parcel_costs.py --upgrade --no-build` passes populated
+  0492-to-0493 preservation and predecessor definition/authority drift refusal.
+  Existing native rows, receipts, generations and dispatch ordinals stay exact;
+  no cost determination or principal writing grant is inferred.
+- Existing `tools/check_crude_parcels.py`, 54 native operating-facility checks,
+  native REC inventory and installed-role administration HTTP checks pass.
+  All 348 repository Python tests pass. Pinned Ruff/ty pass for new files and the
+  changed scope of existing Python helpers. `git diff --check` passes.
+- All 18 focused gateway envelope checks pass, including trusted forwarding and
+  256 KiB maximum/one-over behavior on both F3 write routes. The full gateway suite
+  encounters its existing case-sensitive `/Upper` assertion on this Mac's
+  case-insensitive filesystem; the full suite remains a hosted Linux CI gate.
+
+Independent adversarial review covered numerical/native parity, source identity,
+authorization, retained cutoffs, atomicity, replay, upgrade and race boundaries.
+Reported findings were fixed and regression checks pass. Hosted CI and the full
+multi-partition suite remain integration gates. F4 freight replacements, F5 human
+workflows, F7–F10 accounting/close and F11 assistant equivalence remain future work;
+these checks do not qualify production accounting or financial close.

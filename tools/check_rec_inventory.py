@@ -52,6 +52,7 @@ def run_checks(query, manifest, psql=None, environment=None):
         "swap_settlement_operator",
         "gas_lifecycle_operator",
         "parcel_cost_agent",
+        "parcel_cost_recorder_agent",
     }
     trade_readers = holders('ReadTrades') - agent_only
     check('every human role that reads trades reads REC inventory, and no other role does',

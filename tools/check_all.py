@@ -362,7 +362,26 @@ def run_checks(pg_bin, dotnet, browser, *, group='all', run=subprocess.run):
         ],
         suite="physical",
     )
-    for kind in ('physical','cash'):
+    for upgrade in (False, True):
+        check(
+            "populated parcel cost source upgrade"
+            if upgrade
+            else "reviewed parcel cost sources and immutable statements",
+            [
+                sys.executable,
+                "tools/check_crude_parcel_costs.py",
+                "--pg-bin",
+                str(pg_bin),
+                "--dotnet",
+                str(dotnet),
+                "--browser",
+                str(browser),
+                "--no-build",
+                *(["--upgrade"] if upgrade else []),
+            ],
+            suite="physical",
+        )
+    for kind in ("physical", "cash"):
         check('native '+kind+' option models in the application',[sys.executable,'tools/check_lifecycle_valuation_browser.py',
             '--pg-bin',str(pg_bin),'--dotnet',str(dotnet),'--browser',str(browser),'--kind',kind,'--no-build'],suite='lifecycle')
     for flag in ('--lifecycle-actions','--economic-risk-contract','--lifecycle-schedule-contract','--gas-billing-operating','--gas-billing-enrollment','--gas-owned-setup',

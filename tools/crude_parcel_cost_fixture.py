@@ -57,7 +57,13 @@ def check_participation(query: Callable[[str], str]) -> None:
         query(
             "SELECT string_agg(generation::text,',' ORDER BY generation) FROM accounting.book_source_participation;"
         )
-        == "1,2,3"
+        == "1,2,3,4"
+    )
+    assert (
+        query(
+            "SELECT count(*) FROM accounting.book_source_participation WHERE invoice_id IS NOT NULL;"
+        )
+        == "1"
     )
     assert query("SELECT count(*) FROM accounting.book_coverage_withdrawals;") == "1"
     for table in (

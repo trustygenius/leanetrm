@@ -623,6 +623,8 @@ app.Use((context,next)=>
     if(size is {IsReadOnly:false}&&context.Request.Path.Equals("/api/interval-series/revise",StringComparison.Ordinal))size.MaxRequestBodySize=processLimits.IntervalRevisionBytes;
     if(size is {IsReadOnly:false}&&context.Request.Path.Equals("/api/gas/swing/record",StringComparison.Ordinal))size.MaxRequestBodySize=GasSwingStore.ElectionCommandBytes;
     if(size is {IsReadOnly:false}&&context.Request.Path.Equals("/api/desk/agreement",StringComparison.Ordinal))size.MaxRequestBodySize=12*1024*1024;
+    if(size is {IsReadOnly:false}&&(path=="/api/crude/parcels/cost-scope/preview"||path=="/api/crude/parcels/cost-scope/record"))
+        size.MaxRequestBodySize=CrudeParcelCostSources.MaximumRequestBytes;
     if(size is {IsReadOnly:false}&&(
         path.Equals("/api/exchange-intake/import/settlements",StringComparison.Ordinal)||
         path.Equals("/api/exchange-intake/import/clearing-statements",StringComparison.Ordinal)||
@@ -2782,6 +2784,10 @@ api.MapPost("/crude/parcels/record",(HttpContext c,CrudeParcelWriteRequest body)
 api.MapPost("/crude/parcels/status",(HttpContext c,FacilityStatusRequest body)=>Locked(c,session=>
  database.WithIdentity(Profile(session),"ReadTrades",async(connection,ct)=>Results.Ok(await crudeParcels.Status(connection,body,ct)),c.RequestAborted)));
 var parcelCosts=new CrudeParcelCostStore(database);
+api.MapPost("/crude/parcels/cost-scope/assessment",(HttpContext c,CrudeParcelReadRequest body)=>Locked(c,session=>
+ database.WithIdentity(Profile(session),"ReadParcelCosts",async(connection,ct)=>Results.Ok(await parcelCosts.Assessment(connection,body,session.MarketContext,ct)),c.RequestAborted)));
+api.MapPost("/crude/parcels/cost-scope/statement",(HttpContext c,CrudeParcelCostStatementRequest body)=>Locked(c,session=>
+ database.WithIdentity(Profile(session),"ReadParcelCosts",async(connection,ct)=>Results.Ok(await parcelCosts.Statement(connection,body,session.MarketContext,ct)),c.RequestAborted)));
 api.MapPost("/crude/parcels/cost-scope/coverage",(HttpContext c,CrudeParcelCostCoverageRequest body)=>Locked(c,session=>
  database.WithIdentity(Profile(session),"ReadParcelCosts",async(connection,ct)=>Results.Ok(await parcelCosts.Coverage(connection,body,session.MarketContext,ct)),c.RequestAborted)));
 api.MapPost("/crude/parcels/cost-scope/read",(HttpContext c,CrudeParcelReadRequest body)=>Locked(c,session=>

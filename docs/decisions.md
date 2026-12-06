@@ -29,7 +29,8 @@ in the merged text. This follow-up resolves those contracts before implementatio
 
 The synthetic F0 scope and 56 acceptance cases are retained with explicit edge
 cases. This design correction is merged and grants no live financial authority.
-D544 below records subsequent F1–F2 implementation; F3–F11 remain planned.
+D544 records merged F1–F2; D548 records F3 implemented on this branch, pending
+integration. F4–F11 remain planned.
 The older F0 record below remains history where this correction supersedes it.
 
 ## Parcel and shared accounting F0 — selections approved, 2026-12-05
@@ -13463,7 +13464,7 @@ not refused. Only futures executions are covered, as for booking.
 
 ## D544 — Exact parcel costs and opt-in native source participation
 
-Implemented on this branch, pending integration. `CrudeParcelCosts` uses explicit
+Merged in PR #518. `CrudeParcelCosts` uses explicit
 quantity/currency/numerical policy, per-component cumulative ties-to-even rounding,
 and predecessor differences on one manifest. Completeness is conditional on the
 caller supplying every pinned source; F3 owns that admission proof. Versioned count
@@ -13495,3 +13496,37 @@ See [the implementation contract](crude-parcel-cost.md#f1f2-implementation-bound
 for limits, API capabilities and remaining qualifications. The implementation
 preserves the financial choices in F0; it selects only these bounded engineering
 contracts and no live accounting policy.
+
+## D548 — Reviewed parcel cost sources and immutable operational statements
+
+Implemented on this branch, pending integration. Migration 0493 implements F3
+under the settled F0 financial policies. Acquisition adoption pins full goods-only
+receipt/terms or the exact active equal-total native invoice as evidence for one
+component. Initial incurred freight lines require explicit supplier, service,
+liability and documentary coverage, or an explicit no-freight election.
+
+Native admission reconstructs the complete source manifest and independently
+checks exact cumulative minor-unit allocations. It commits source membership,
+determination, allocations and request outcome atomically. A saved statement
+references a determination, preserving incomplete results without clearing pending
+work. Source knowledge, accepted-source publication and statement publication are
+distinct pins. Original-manifest authorization and current grants govern retained
+reads and recovery; request replay never reactivates superseded evidence.
+
+Native acquisition issue/void participates in book population without acquiring
+financial permissions or consulting hidden approval/cost state. Existing payment
+and order rules still govern void. Explicit equal-total evidence repair replaces
+one component's evidence; a payment reversal does not erase acquisition cost.
+Fresh enrollment discovers earlier invoice/void occurrences exactly as the
+populated upgrade does.
+
+`RecordParcelCosts` is a new opt-in capability, with unassigned human and delegated
+agent role templates. Existing F2 holders gain no financial writing rights.
+F3 extends the session operations and adds no separate human screen. Count, work,
+canonical-input and whole-wire limits are explicit refusals, never truncation or
+native physical/cash admission rules. See the [F3 contract](crude-parcel-cost.md#f3-source-adoption-and-statements-d548).
+
+F4 owns replacement freight totals and adjustment bridges; F5/F11 own consolidated
+human/assistant workflows. F7–F10 own AP/accruals, financial recognition, journals
+and close. F3 costs and evidence repair establish no book-completeness or
+production-accounting qualification.

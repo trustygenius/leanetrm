@@ -22,6 +22,14 @@ ROOT = Path(__file__).resolve().parents[1]
 from gateway_configuration import render_template, render_gateway
 
 
+class GatewayApplication(ThreadingHTTPServer):
+    """Retain the synthetic upstream observations used by gateway assertions."""
+
+    requests: list[tuple[str, str, dict[str, str]]]
+    first_read: threading.Event
+    blotter_delay: float
+
+
 def available_port():
     with socket.socket() as listener:
         listener.bind(('127.0.0.1', 0))
@@ -96,11 +104,12 @@ class SyntheticApplication(BaseHTTPRequestHandler):
             self.wfile.write(content)
 
 
-def run_checks(nginx):
+def run_checks(nginx: Path, *, body_limits_only: bool = False) -> None:
+    """Check the owned gateway, optionally restricting work to body-limit admission."""
     if not __debug__:
         raise RuntimeError('Assertion-enabled Python is required; do not use -O for routing verification.')
     temporary = Path(tempfile.mkdtemp(prefix='openetrm-public-routes-')).resolve()
-    upstream = ThreadingHTTPServer(('127.0.0.1', 0), SyntheticApplication)
+    upstream = GatewayApplication(('127.0.0.1', 0), SyntheticApplication)
     upstream.daemon_threads = True
     upstream.requests = []
     thread = threading.Thread(target=upstream.serve_forever, daemon=True)
@@ -201,7 +210,69 @@ def run_checks(nginx):
             checked += 1
             return headers
 
-        home_headers = expect('public homepage', '/', 200, b'SYNTHETIC PUBLIC LANDING')
+        untrusted = {
+            "X-Forwarded-For": "192.0.2.99",
+            "X-Forwarded-Proto": "http",
+            "X-Forwarded-Host": "untrusted.example.test",
+            "Forwarded": "host=untrusted.example.test",
+        }
+
+        def forwarded_as(label: str, target: str) -> None:
+            """Require the gateway's trusted host and forwarding headers upstream."""
+            path, forwarded = upstream.requests[-1][1], upstream.requests[-1][2]
+            assert path == target, label + ": unexpected upstream URI"
+            assert forwarded.get("Host") == "public.example.test"
+            assert forwarded.get("X-Forwarded-Proto") == "https"
+            assert forwarded.get("X-Forwarded-For") == "127.0.0.1"
+            assert "Forwarded" not in forwarded and "X-Forwarded-Host" not in forwarded
+
+        def body_limits() -> None:
+            """Require whole-envelope maximum and one-over behavior at the gateway."""
+            private = {"Cookie": "synthetic=accepted"}
+            too_large = b'{"code":"request_too_large","message":"The request body exceeds its %d KiB limit."}'
+            for path, limit in [
+                ("/api", 32),
+                ("/api/private", 32),
+                ("/api/private.html", 32),
+                ("/api/interval-series/revise", 8192),
+                ("/api/crude/parcels/cost-scope/preview", 256),
+                ("/api/crude/parcels/cost-scope/record", 256),
+                ("/api/crude/parcels/cost-scope/assessment", 32),
+                ("/api/trading/workspace/stream", 32),
+                ("/examples/exchange/api/trading/workspace/stream", 32),
+            ]:
+                expect(
+                    f"API body at its {limit} KiB limit to {path}",
+                    path,
+                    200,
+                    b"SYNTHETIC PRIVATE APPLICATION",
+                    method="POST",
+                    body=b"x" * (limit * 1024),
+                    headers={**private, **untrusted},
+                )
+                forwarded_as(f"API body to {path}", path)
+                assert upstream.requests[-1][2].get("Content-Length") == str(
+                    limit * 1024
+                )
+                reached = len(upstream.requests)
+                headers = expect(
+                    f"API body over its {limit} KiB limit to {path}",
+                    path,
+                    413,
+                    method="POST",
+                    body=b"x" * (limit * 1024 + 1),
+                    headers=private,
+                    answer=too_large % limit,
+                )
+                assert headers.get("Content-Type") == "application/json; charset=utf-8"
+                assert len(upstream.requests) == reached
+
+        if body_limits_only:
+            body_limits()
+            print(f"PASS {checked} gateway envelope boundary checks", flush=True)
+            return
+
+        home_headers = expect("public homepage", "/", 200, b"SYNTHETIC PUBLIC LANDING")
         assert 'X-Robots-Tag' not in home_headers, 'Public homepage must remain indexable.'
         for cookie in ['synthetic=forged', 'synthetic=accepted']:
             headers = expect('public homepage ignores application cookies', '/', 200,
@@ -295,15 +366,6 @@ def run_checks(nginx):
         expect('failed login', '/auth/login', 302, location='/auth?failed=1', method='POST', body='valid=0')
         expect('other auth redirect', '/auth/claim', 302, location='/', method='POST', body='synthetic')
         private = {'Cookie': 'synthetic=accepted'}
-        untrusted = {'X-Forwarded-For': '192.0.2.99', 'X-Forwarded-Proto': 'http',
-                     'X-Forwarded-Host': 'untrusted.example.test', 'Forwarded': 'host=untrusted.example.test'}
-        def forwarded_as(label, target):
-            path, forwarded = upstream.requests[-1][1], upstream.requests[-1][2]
-            assert path == target, label + ': unexpected upstream URI'
-            assert forwarded.get('Host') == 'public.example.test', label + ': the upstream Host must be the public host'
-            assert forwarded.get('X-Forwarded-Proto') == 'https', label + ': forwarding headers must be the gateway\'s'
-            assert forwarded.get('X-Forwarded-For') == '127.0.0.1', label + ': forwarding headers must be the gateway\'s'
-            assert 'Forwarded' not in forwarded and 'X-Forwarded-Host' not in forwarded, label + ': untrusted forwarding headers must be cleared'
         app_ok = expect('authenticated application', '/app?synthetic=1', 200, b'SYNTHETIC PRIVATE APPLICATION', headers={**private, **untrusted})
         assert app_ok.get('X-Robots-Tag') == 'noindex, nofollow'
         forwarded_as('authenticated application', '/?synthetic=1')
@@ -313,18 +375,7 @@ def run_checks(nginx):
         expect('unknown nested path returns 404 even when authenticated', '/app/other?synthetic=1', 404, headers=private)
         # The gateway keeps the API's body limits and refuses a larger API body as the API does, so a page can
         # tell that nothing was written.
-        too_large = b'{"code":"request_too_large","message":"The request body exceeds its %d KiB limit."}'
-        for path, limit in [('/api', 32), ('/api/private', 32), ('/api/private.html', 32), ('/api/interval-series/revise', 8192),
-                            ('/api/trading/workspace/stream', 32), ('/examples/exchange/api/trading/workspace/stream', 32)]:
-            expect(f'API body at its {limit} KiB limit to {path}', path, 200, b'SYNTHETIC PRIVATE APPLICATION', method='POST',
-                   body=b'x' * (limit * 1024), headers={**private, **untrusted})
-            forwarded_as(f'API body to {path}', path)
-            assert upstream.requests[-1][2].get('Content-Length') == str(limit * 1024), 'The whole API body must reach the application.'
-            reached = len(upstream.requests)
-            headers = expect(f'API body over its {limit} KiB limit to {path}', path, 413, method='POST',
-                             body=b'x' * (limit * 1024 + 1), headers=private, answer=too_large % limit)
-            assert headers.get('Content-Type') == 'application/json; charset=utf-8', path + ': the refusal must be the API answer'
-            assert len(upstream.requests) == reached, 'An API body over its limit must not reach the application.'
+        body_limits()
         for path in ['/auth/login', '/auth/claim', '/app']:
             reached = len(upstream.requests)
             headers = expect(f'body over 32 KiB to {path}', path, 413, method='POST', body=b'x' * (32 * 1024 + 1))

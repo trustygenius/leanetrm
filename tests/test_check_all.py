@@ -252,6 +252,19 @@ class CheckAllTests(unittest.TestCase):
                 for command in commands
             )
             self.assertEqual(upgrade_count, 1 if group == "physical" else 0, group)
+            sources = [
+                command
+                for command in commands
+                if "tools/check_crude_parcel_costs.py" in command
+            ]
+            self.assertEqual(len(sources), 2 if group == "physical" else 0, group)
+            if sources:
+                self.assertEqual(sum("--upgrade" in command for command in sources), 1)
+                for command in sources:
+                    self.assertIn("--no-build", command)
+                    self.assertEqual(
+                        command[command.index("--pg-bin") + 1], "/stock pg"
+                    )
 
     def test_financial_transport_requires_native_upgrade_worker_and_actual_browser(self):
         helpers = {f'tools/check_gas_transport_financial{suffix}.py'

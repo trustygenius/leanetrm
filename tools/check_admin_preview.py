@@ -28,6 +28,7 @@ def run_checks(Client: Callable[[], PreviewClient], check: Callable[..., None]) 
     bilateral_roles = {"contracts_officer", "credit_officer", "trade_confirmations"}
     finance_roles = {
         "parcel_cost_operator",
+        "parcel_cost_recorder",
         "accounting_policy_editor",
         "accounting_policy_approver",
     }
@@ -61,6 +62,7 @@ def run_checks(Client: Callable[[], PreviewClient], check: Callable[..., None]) 
             "agent_reader",
             "gas_lifecycle_operator",
             "parcel_cost_agent",
+            "parcel_cost_recorder_agent",
             "swap_settlement_operator",
         ],
     )
@@ -260,6 +262,7 @@ def run_checks(Client: Callable[[], PreviewClient], check: Callable[..., None]) 
         "swap_settlement_operator",
         "gas_lifecycle_operator",
         "parcel_cost_agent",
+        "parcel_cost_recorder_agent",
     ):
         refusals.append(
             admin.call(
