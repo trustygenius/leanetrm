@@ -5,6 +5,11 @@ definitions and original synthetic observations. It is selected independently of
 the original synthetic workspace, with separate catalog, identity-provider,
 workspace, sessions, pending commands and account layouts.
 
+The local D544 draft-risk integration selects curve-owned shocks by default and
+offers an explicit legacy one-tick selection. Actual native bumps and settings
+receipts accompany the result; quantity scaling and the existing execution-P&L
+valuation convention are unchanged. See [curve risk settings](curve-risk-settings.md).
+
 There are 20 real exchange futures product definitions. Thirteen monthly families have 78
 source-confirmed maturities from November 2026 through April 2027; 67 are executable.
 Eleven ICE year-end maturities retain their real last-trading dates with unknown cutoff

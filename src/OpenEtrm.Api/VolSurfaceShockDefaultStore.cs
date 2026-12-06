@@ -127,8 +127,8 @@ internal sealed class VolSurfaceShockDefaultStore(PreviewDatabase database)
             context = known,
             asOf = frame.At,
             states,
-            canEdit = session.MarketContext is null && await PreviewDatabase.HasPermission(c, "SealMarketDefinitions", ct),
-            bases = VolSurfaceShockDefault.SupportedBases
+            canEdit = session.MarketContext is null && await PreviewDatabase.HasPermission(c, "WriteMarketDefinitions", ct),
+            bases = VolSurfaceShockDefault.AuthoringBases
         };
     }
 

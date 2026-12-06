@@ -162,7 +162,8 @@ public sealed class CurrencyDefaultDiscounting : ISideDiscounting
         var definition=input.Definition!;
         return factor with { RateDefinition=new(input.MappingId!.Value,definition.Key,definition.Currency,definition.Source,
             DateOnly.FromDateTime(Snapshot.ValuationAt.UtcDateTime),input.PaymentDate,definition.Conventions,input.RateNumericalPolicy!,
-            [..input.Pillars.Select(p=>new RateDiscountPillar(p.Maturity,Snapshot.Selections.Single(s=>s.Input==new InputKey(p.Series,InputUse.Variable) && s.Observation.Key==p.Observation).Observation))]) };
+            [..input.Pillars.Select(p=>new RateDiscountPillar(p.Maturity,Snapshot.Selections.Single(s=>s.Input==new InputKey(p.Series,InputUse.Variable) && s.Observation.Key==p.Observation).Observation))])
+            {ParallelCurveTerms=new(definition.DefinitionId,definition.DefinitionVersion,[..definition.Tenors.Select(t=>new RateDiscountTenor(t.Series,t.Maturity))])} };
     }
     public ImmutableArray<SidePaymentFactor> ResolveForValuation(ImmutableArray<SidePaymentKey> payments,MarketSnapshot snapshot,
         DateTimeOffset calculationAt,string? clockPolicy)

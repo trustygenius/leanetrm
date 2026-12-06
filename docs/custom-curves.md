@@ -493,3 +493,12 @@ reference. Stored `curve_price_lookup` rows carry the policy and query bounds.
 Common preparation discovers these sources from schedule price terms, including
 retained program lookups, and loads only their demanded closure. Normal
 instrument PV and immutable shared scenarios determine risk.
+
+
+## Curve risk settings integration (D544)
+
+See [curve risk settings](curve-risk-settings.md) for the versioned configured
+price contract, model-step sizing, existing curve-edit authority, retained worker
+receipts and compatibility rules. Publication and deployment are separate steps.
+The [delivery status](plan.md#curve-owned-shock-defaults-d502) distinguishes this
+local increment from merged capabilities and remaining consumer work.

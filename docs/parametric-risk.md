@@ -1,5 +1,14 @@
 # Parametric portfolio risk
 
+Locally implemented and qualified D544 extension: new VaR setup selects
+`configured_native_central_half_nominal_double_v1` with `tradingTicks: null` and
+`priceSettings: {version: "configured_curve_risk_v1", overrides: []}`. Each native
+factor uses its curves' resolved bump and any configured first-derivative relative
+tolerance. Absolute tolerances stay explicit. Reports and summaries retain actual
+bumps, effective tolerances and settings provenance; jobs replay admitted receipts
+under current authority. The legacy tick contract below keeps its original meaning.
+See [curve risk settings](curve-risk-settings.md).
+
 D299 adds one-session delta-normal VaR and expected shortfall to Risk. The engine
 consumes the complete [aligned dated-factor history](risk-factor-history.md),
 ordinary portfolio PV and shared market-factor scenarios. Run now and retained

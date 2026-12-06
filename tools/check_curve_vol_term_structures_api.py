@@ -10,6 +10,7 @@ Scenarios with surfaceVolatility shifts, and queued worker replay parity.
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
+from copy import deepcopy
 from decimal import Decimal
 from typing import TYPE_CHECKING
 from uuid import uuid4
@@ -69,11 +70,11 @@ def run_checks(
         (v_cv_setup["canEdit"], ng_state0),
     )
 
-    e_cv_setup = editor.call(
+    e_cv_setup = approver.call(
         "curve-vol-shock-defaults/setup",
-        {"snapshotId": e_frame["id"], "owners": [ng_owner]},
+        {"snapshotId": a_frame["id"], "owners": [ng_owner]},
     )
-    e_cv_denied = editor.call(
+    e_cv_denied = approver.call(
         "curve-vol-shock-defaults/record",
         {
             "context": e_cv_setup["context"],
@@ -90,15 +91,15 @@ def run_checks(
         expected=403,
     )
     check(
-        "editor without SealMarketDefinitions is denied curve-vol-shock-defaults/record (403)",
+        "approver without WriteMarketDefinitions is denied curve-vol-shock-defaults/record (403)",
         e_cv_setup["canEdit"] is False
         and e_cv_denied["code"] == "curve_vol_shock_default_denied",
         (e_cv_setup["canEdit"], e_cv_denied),
     )
 
-    a_cv_setup = approver.call(
+    a_cv_setup = editor.call(
         "curve-vol-shock-defaults/setup",
-        {"snapshotId": a_frame["id"], "owners": [ng_owner]},
+        {"snapshotId": e_frame["id"], "owners": [ng_owner]},
     )
     req_d1 = str(uuid4())
     cmd_d1 = {
@@ -109,7 +110,7 @@ def run_checks(
         "effectiveAt": None,
         "reason": "Initial NYMEX NG curve volatility shock default",
     }
-    d1 = approver.call(
+    d1 = editor.call(
         "curve-vol-shock-defaults/record",
         {
             "context": a_cv_setup["context"],
@@ -117,7 +118,7 @@ def run_checks(
             "command": cmd_d1,
         },
     )
-    d1_replay = approver.call(
+    d1_replay = editor.call(
         "curve-vol-shock-defaults/record",
         {
             "context": a_cv_setup["context"],
@@ -125,7 +126,7 @@ def run_checks(
             "command": cmd_d1,
         },
     )
-    d1_conflict = approver.call(
+    d1_conflict = editor.call(
         "curve-vol-shock-defaults/record",
         {
             "context": a_cv_setup["context"],
@@ -134,15 +135,15 @@ def run_checks(
         },
         expected=409,
     )
-    d1_status = approver.call("curve-vol-shock-defaults/status", {"requestId": req_d1})
-    d_missing_status = approver.call(
+    d1_status = editor.call("curve-vol-shock-defaults/status", {"requestId": req_d1})
+    d_missing_status = editor.call(
         "curve-vol-shock-defaults/status", {"requestId": str(uuid4())}
     )
-    a_cv_after = approver.call(
+    a_cv_after = editor.call(
         "curve-vol-shock-defaults/setup",
-        {"snapshotId": a_frame["id"], "owners": [ng_owner]},
+        {"snapshotId": e_frame["id"], "owners": [ng_owner]},
     )
-    d2 = approver.call(
+    d2 = editor.call(
         "curve-vol-shock-defaults/record",
         {
             "context": a_cv_after["context"],
@@ -157,11 +158,11 @@ def run_checks(
             },
         },
     )
-    a_cv_after2 = approver.call(
+    a_cv_after2 = editor.call(
         "curve-vol-shock-defaults/setup",
-        {"snapshotId": a_frame["id"], "owners": [ng_owner]},
+        {"snapshotId": e_frame["id"], "owners": [ng_owner]},
     )
-    cv_hist = approver.call(
+    cv_hist = editor.call(
         "curve-vol-shock-defaults/history",
         {
             "context": a_cv_after2["context"],
@@ -172,7 +173,7 @@ def run_checks(
         },
     )
     check(
-        "approver records dated curve-vol shock defaults with D238 replay, 409 conflict, status, and history",
+        "curve editor records dated curve-vol shock defaults with D238 replay, 409 conflict, status, and history",
         a_cv_setup["canEdit"] is True
         and d1["revision"] == 1
         and d1["changed"] is True
@@ -499,6 +500,92 @@ def run_checks(
         and done["result"]["joint"]["derivatives"] == vanna_rep["joint"]["derivatives"]
         and done["result"]["optionWork"]["calibrationTreePrices"] == 0,
         (done.get("state"), done.get("error")),
+    )
+
+    surface_target = surf_cat["volSurfaceTargets"][0]
+    source_owner = {
+        "catalogId": catalog,
+        "definitionId": surface_target["definitionId"],
+        "version": surface_target["definitionVersion"],
+    }
+    opened = editor.call(
+        "vol-surface-shock-defaults/setup",
+        {"snapshotId": e_frame["id"], "owners": [source_owner]},
+    )
+    policy = editor.call(
+        "vol-surface-shock-defaults/record",
+        {
+            "context": opened["context"],
+            "asOf": opened["asOf"],
+            "command": {
+                "requestId": str(uuid4()),
+                "owner": source_owner,
+                "expectedRevision": opened["states"][0]["headRevision"],
+                "default": {
+                    "basis": "relative",
+                    "amount": "0.05",
+                    "stability": {"first": "0.11", "second": "0.22"},
+                },
+                "effectiveAt": val_frame["at"],
+                "reason": "Synthetic configured joint stability",
+            },
+        },
+    )
+    configured_client, _, configured_context = refresh_risk_client()
+    configured_request = deepcopy(vanna_req)
+    configured_request["context"] = configured_context
+    assert isinstance(configured_request["joint"], dict)
+    assert isinstance(configured_request["joint"]["derivatives"], dict)
+    vol_axis = configured_request["joint"]["derivatives"]["axes"][1]
+    vol_axis["volatilityBump"].update(
+        basis="relative",
+        size="",
+        convention=joint_caps["volatilityBumpConventions"]["relative"],
+        settings={
+            "version": "configured_volatility_risk_v1",
+            "selection": "configured",
+        },
+    )
+    configured_report = configured_client.call(
+        "portfolio/risk", configured_request, timeout=TIMEOUT
+    )
+    receipt = configured_report["volatilitySettings"]["factors"][0]
+    assert receipt["surfaceSource"]["id"] == policy["id"] and receipt["stability"] == {
+        "first": "0.11",
+        "second": "0.22",
+    }
+    for derivative in configured_report["joint"]["derivatives"]:
+        if derivative["id"] == "on_vol":
+            relative = (
+                "0.11"
+                if derivative["formula"] == "central_first_difference_v1"
+                else "0.22"
+            )
+            assert derivative["totals"][0]["values"]["tolerance"] == {
+                "absolute": "100",
+                "relative": relative,
+            }
+    queued = configured_client.call(
+        "portfolio/risk/jobs",
+        {"requestId": str(uuid4()), "request": configured_request},
+        timeout=TIMEOUT,
+    )
+    run_worker()
+    replayed = configured_client.call(
+        f"portfolio/risk/jobs/{queued['id']}", timeout=TIMEOUT
+    )
+    assert replayed["state"] == "completed", replayed
+    assert (
+        replayed["result"]["joint"]["derivatives"]
+        == configured_report["joint"]["derivatives"]
+    )
+    assert (
+        replayed["result"]["volatilitySettings"]
+        == configured_report["volatilitySettings"]
+    )
+    print(
+        "PASS configured joint volatility retains source-owned first/second relative stability and calculation-owned absolute tolerances through worker replay",
+        flush=True,
     )
 
     # 4. Explicitly unbind nymex_ng back to direct_curve_marks_v1 (rev 2) so later checks see clean state.

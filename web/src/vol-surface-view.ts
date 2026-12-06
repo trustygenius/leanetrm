@@ -11,6 +11,9 @@ import {richCheapColour,richCheapTone,volTheme} from './vol-surface-theme.js';
 import {termPoints,type TermPoint} from './vol-term-structure.js';
 import {parseSurfaceDefinitionValue,surfaceDefinitionKey,volShockDefaultText,volSurfaceDefinitionChoiceLabel,type VolSurfaceDefinitionSelection,type VolSurfaceDefinitionVersion} from './vol-surface-definitions-model.js';
 import {setupVolSurfaceSweepBoard} from './vol-surface-sweep-board.js';
+import {prepareOptionRiskSettings,inspectOptionRiskSettings,type OptionPriceOffer} from './option-risk-settings.js';
+import {renderRegularTable} from './regular-table.js';
+import {riskSettingsReceipts,type PriceRiskReceipt} from './risk-settings-receipts.js';
 
 // Vol surfaces (Markets): a library of the option products and the closes each is calibrated at, and the chosen product's stored
 // volatility surface at the selected close, fitted by a job on the risk queue, shown as a rich/cheap heat map, a rotatable 3D
@@ -38,7 +41,7 @@ export type SurfaceProjection={numericalPolicy:string;normalImplementation:strin
 export type SurfaceExpiry={expiryAt:string;underlyingCode:string;futures:string|null;status:string;parameters:{a:string;b:string;c:string}|null;points:number;
  rmsResidual:string|null;maxAbsResidual:string|null;grid:{strike:string;logMoneyness:string;fitted:string}[];atTheMoneyStrike:string|null;daysToExpiry:string|null;yearFraction:string|null;timeLabel:string|null;nodes:AxisNode[]};
 /** The sensitivity selection a surface's analytics were computed under, with the clock and instant of its one day. */
-export type SurfaceSensitivities={policy:string;ticks:number;priceSteps:number|null;volatilityBump:string;volatilityBumpBasis?:'absolute'|'relative'|null;clockSource:string|null;clockZone:string|null;dayTo:string|null};
+export type SurfaceSensitivities={policy:string;ticks:number|null;priceSteps:number|null;priceSettings?:PriceRiskReceipt[]|null;volatilityBump:string;volatilityBumpBasis?:'absolute'|'relative'|null;clockSource:string|null;clockZone:string|null;dayTo:string|null};
 export type VolSurfaceResult={modelId:string;strikeAxis:string[];expiries:SurfaceExpiry[];series:SurfaceSeries[];sensitivities:SurfaceSensitivities|null;projection:SurfaceProjection;
  surfaceDefinition?:SurfaceDefinitionRef|null;shockDefault?:SurfaceShockDefaultRef|null};
 type Job={id:string;state:string;errorCode:string|null};
@@ -346,6 +349,14 @@ export function setupVolSurfaces(o:{api:Api;context:()=>FuturesReadRequest;histo
  clockLabel.append('One day counted on ',clock);clock.onchange=()=>{fitMessage='';if(shown)render();else renderRecovery();};
  actions.append(note,failure,defLabel,clockLabel,retry,fit);productHead.append(naming,actions);
  const status=el('p','vol-status');status.id='vol-fit-status';status.setAttribute('role','status');
+ const riskSettings=el('div','vol-risk-settings');
+ const overridePanel=el('details'),overrideSummary=el('summary',undefined,'Advanced price shock overrides');overridePanel.id='vol-price-overrides';
+ const inspectSettings=button('secondary','Review price risk settings','vol-price-settings-review'),overrideTable=el('div'),overrideStatus=el('p');
+ const overrideEditor=el('div'),overrideLabel=el('label'),overrideAmount=el('input');overrideAmount.id='vol-price-override';overrideAmount.inputMode='decimal';
+ overrideLabel.append('Absolute amount in the selected factor’s exact price unit ',overrideAmount);
+ const applyOverride=button('secondary','Use override','vol-price-override-apply'),resetOverride=button('secondary','Reset to configured','vol-price-override-reset');
+ overrideEditor.append(overrideLabel,applyOverride,resetOverride);overrideEditor.hidden=true;
+ overridePanel.append(overrideSummary,inspectSettings,overrideStatus,overrideTable,overrideEditor);
  const closes=el('nav','vol-closes');closes.id='vol-closes';closes.setAttribute('aria-label','Closes this product is calibrated at');
  const missing=el('div','vol-missing');missing.id='vol-missing';
  const heat=el('section','vol-card vol-heat');heat.id='vol-heatmap';
@@ -385,7 +396,7 @@ export function setupVolSurfaces(o:{api:Api;context:()=>FuturesReadRequest;histo
  const views=el('div','vol-views');views.append(heat,readout,surface3d,term,smiles);
  const expiryLabel=(e:{expiryAt:string})=>new Intl.DateTimeFormat('en',{month:'short',day:'numeric',year:'numeric',timeZone:o.zone()}).format(new Date(e.expiryAt));
  const sweepBoard=setupVolSurfaceSweepBoard({api:o.api,zone:o.zone,identity:o.identity,openJobs:o.openJobs,expiryLabel,formatRms:points});
- detail.append(placeholder,productHead,status,closes,missing,axesForm,views,sweepBoard.element);
+ detail.append(placeholder,productHead,status,riskSettings,overridePanel,closes,missing,axesForm,views,sweepBoard.element);
  root.replaceChildren(hero,error,shelf,detail);
 
  // The generations of the reads under way: only a read of the current product and context stands for the next one.
@@ -395,6 +406,32 @@ export function setupVolSurfaces(o:{api:Api;context:()=>FuturesReadRequest;histo
   drawnFor:VolSurfaceResult|undefined,drawnRevision='',here:Here|undefined;
  let axisOffer:AxisOffer|undefined,selectedSurfaceDef:VolSurfaceDefinitionSelection|null=null;
  let generation=0,lifecycle=0,timer:ReturnType<typeof setTimeout>|undefined,submitting=false,completionPending=false,fitMessage='',moveMessage='';
+ let priceOffers:OptionPriceOffer[]=[],selectedPrice:OptionPriceOffer|undefined;
+ const priceOverrides=new Map<string,{factor:unknown;size:string;convention:string}>();
+ function clearOverrides(){priceOffers=[];selectedPrice=undefined;priceOverrides.clear();overrideTable.replaceChildren();overrideStatus.textContent='';overrideEditor.hidden=true;inspectSettings.disabled=false;}
+ function priceSelection(base:unknown){return {...base as Record<string,unknown>,overrides:[...priceOverrides.values()]};}
+ function drawOverrides(){
+  renderRegularTable(overrideTable,'option-price-risk',scopeOf(),['Factor','Configured state','Configured bump','Effective selection','Exact unit','Model price step'],
+   priceOffers.map(row=>[row.axisId,row.shockDefault.status,row.shockDefault.size??row.shockDefault.reason??'Missing',
+    priceOverrides.has(row.axisId)?`Override · ${priceOverrides.get(row.axisId)!.size}`:'Configured',
+    `${row.unit.currency.code} / ${row.unit.quantity.code} · ${row.unit.multiplier}`,row.shockDefault.modelPriceStep??'None']),[],()=>false,
+   {onRowActivate:index=>{selectedPrice=priceOffers[index];overrideAmount.value=priceOverrides.get(selectedPrice.axisId)?.size??'';overrideEditor.hidden=false;}});
+ }
+ inspectSettings.onclick=()=>void(async()=>{
+  const offer=shown?.sensitivities??axisOffer?.sensitivities;
+  if(!offer?.offered?.priceSettings||o.historical()||submitting||pending.command)return;
+  const started=lifecycle,scope=scopeOf();inspectSettings.disabled=true;overrideStatus.textContent='Reading configured settings and model resolution…';
+  try{
+   const prepared=await inspectOptionRiskSettings(o.api,o.context(),product,requireDefinition(),offer.offered.priceSettings);
+   if(started!==lifecycle||scope!==scopeOf())return;
+   priceOffers=prepared.offers;overrideStatus.textContent='Select a factor to enter an override. Calibration resolves and checks the complete selection.';drawOverrides();
+  }catch(cause){if(started===lifecycle)overrideStatus.textContent=messageOf(cause);}
+  finally{if(started===lifecycle)inspectSettings.disabled=false;}
+ })();
+ applyOverride.onclick=()=>{if(!selectedPrice||o.historical()||submitting||pending.command)return;
+  const size=overrideAmount.value.trim();if(!size){overrideStatus.textContent='Enter an explicit amount, or reset to configured.';return;}
+  priceOverrides.set(selectedPrice.axisId,{factor:selectedPrice.factor,size,convention:'absolute_curve_coordinate_symmetric_v1'});drawOverrides();};
+ resetOverride.onclick=()=>{if(!selectedPrice||o.historical()||submitting||pending.command)return;priceOverrides.delete(selectedPrice.axisId);overrideAmount.value='';drawOverrides();};
  const day=longDay;
  const shortDay=(date:string)=>new Intl.DateTimeFormat('en',{month:'short',day:'numeric',timeZone:'UTC'}).format(new Date(date+'T00:00:00Z'));
  const instant=(at:string)=>longInstant(at,o.zone());
@@ -415,6 +452,7 @@ export function setupVolSurfaces(o:{api:Api;context:()=>FuturesReadRequest;histo
   views.hidden=true;clearViews();
  }
  function clearViews(){
+  riskSettings.replaceChildren();
   for(const view of drawn)view.dispose();view3d?.dispose();drawn=[];view3d=undefined;cells=[];drawnFor=undefined;drawnRevision='';link.set(null);
   smiles.replaceChildren();strip.replaceChildren();scale.replaceChildren();canvasHost.replaceChildren();levelScale.replaceChildren();renderReadout(null);
   sweepBoard.clearCoverage();
@@ -508,7 +546,7 @@ export function setupVolSurfaces(o:{api:Api;context:()=>FuturesReadRequest;histo
   timeline=page.surfaces;renderTimeline();renderMissing();
  }
  // A newly chosen product or context: what was shown and any read or check-back under way are given up.
- function restart(keepSurfaceDef=false){stop();generation++;lifecycle++;completionPending=false;axisOffer=undefined;axesForm.hidden=true;moreProducts.disabled=false;pending.clear();fitMessage='';moveMessage='';shown=undefined;timeline=undefined;if(!keepSurfaceDef){selectedSurfaceDef=null;defLabel.hidden=true;}return generation;}
+ function restart(keepSurfaceDef=false){stop();generation++;lifecycle++;clearOverrides();completionPending=false;axisOffer=undefined;axesForm.hidden=true;moreProducts.disabled=false;pending.clear();fitMessage='';moveMessage='';shown=undefined;timeline=undefined;if(!keepSurfaceDef){selectedSurfaceDef=null;defLabel.hidden=true;}return generation;}
  async function readProduct(keepSurfaceDef=false){
   const number=restart(keepSurfaceDef);
   root.dataset.state=product?'loading':'idle';error.hidden=true;
@@ -531,6 +569,7 @@ export function setupVolSurfaces(o:{api:Api;context:()=>FuturesReadRequest;histo
  }
  function renderRecovery(){
   const offer=axisOffer;if(!offer?.requiresRefit)return;
+  overridePanel.hidden=o.historical()||!offer.sensitivities.offered?.priceSettings||submitting||!!pending.command||active(offer.job);
   root.dataset.state='requiresRefit';views.hidden=true;actions.hidden=false;missing.hidden=true;
   error.hidden=false;error.textContent='This revision lacks retained axis inputs. Recalibrate explicitly to record them.';
   status.textContent=active(offer.job)?'Calibrating retained axis inputs…':'Retained axis inputs unavailable';
@@ -551,7 +590,7 @@ export function setupVolSurfaces(o:{api:Api;context:()=>FuturesReadRequest;histo
   void read(number).catch(cause=>{if(number===generation)failed(cause);});
  }
  defSelect.onchange=()=>{
-  selectedSurfaceDef=parseSurfaceDefinitionValue(defSelect.value);pending.clear();fitMessage='';
+  selectedSurfaceDef=parseSurfaceDefinitionValue(defSelect.value);pending.clear();clearOverrides();fitMessage='';
   if(axisOffer?.requiresRefit){void readProduct(true);return;}
   const number=++generation;stop();drawnRevision='';
   void Promise.all([read(number),readTimeline(number)]).catch(cause=>{if(number===generation)failed(cause);});
@@ -697,6 +736,7 @@ export function setupVolSurfaces(o:{api:Api;context:()=>FuturesReadRequest;histo
  function render(){
   const read=shown!;
   const job=read.job,running=active(job),revision=read.revision;
+  overridePanel.hidden=o.historical()||!read.sensitivities.offered?.priceSettings||submitting||!!pending.command||running;
   status.replaceChildren();
   if(running)status.append(el('span','vol-spinner'),`Calibrating at ${hereName(true)} · ${job!.state==='cancellation_requested'?'cancelling':friendly(job!.state)} · checking again every few seconds`);
   else if(read.state==='definitionRequired'){
@@ -733,6 +773,8 @@ export function setupVolSurfaces(o:{api:Api;context:()=>FuturesReadRequest;histo
   root.dataset.state=read.state;error.hidden=true;views.hidden=read.state!=='fitted';
   renderTimeline();renderMissing();
   if(read.state==='fitted')drawSurface(read.surface!,revision!.id);else clearViews();
+  const receipts=read.surface?.sensitivities?.priceSettings;
+  riskSettings.replaceChildren(...(receipts?.length?[riskSettingsReceipts(receipts,[],revision!.id)]:[]));
  }
 
  async function submit(){
@@ -741,8 +783,20 @@ export function setupVolSurfaces(o:{api:Api;context:()=>FuturesReadRequest;histo
   const offer=shown?.sensitivities??axisOffer?.sensitivities,named=offer?.clocks.find(rule=>rule.code===clock.value)??null;
   if(!offer?.offered){fitMessage='The selected surface definition has no active default volatility shock at this close.';if(shown)render();else failure.textContent=fitMessage;return;}
   if(offer.clockRequired&&!named){fitMessage='Choose the clock one day is counted on, then calibrate.';if(shown)render();else failure.textContent=fitMessage;return;}
-  let command;try{const c=o.context();command=pending.begin('vol-surfaces/fit',{snapshotId:c.snapshotId,product,model,surfaceDefinition:selectedSurfaceDef,
-   sensitivities:{...offer.offered,clock:offer.clockRequired?named:null},definitionRevisionId:requireDefinition()});}catch(cause){fitMessage=messageOf(cause);if(shown)render();else renderRecovery();return;}
+  let command=pending.command;
+  if(!command){
+   const preparingScope=scopeOf(),preparingLifecycle=lifecycle;
+   submitting=true;fitMessage='';if(shown)render();else renderRecovery();
+   try{
+    const c=o.context(),definitionRevisionId=requireDefinition();
+    const sensitivities={...offer.offered,...(offer.offered.priceSettings?{priceSettings:priceSelection(offer.offered.priceSettings)}:{})};
+    const prepared=sensitivities.priceSettings?await prepareOptionRiskSettings(o.api,c,product,definitionRevisionId,sensitivities.priceSettings):{};
+    if(preparingLifecycle!==lifecycle||preparingScope!==scopeOf())return;
+    command=pending.begin('vol-surfaces/fit',{snapshotId:c.snapshotId,product,model,surfaceDefinition:selectedSurfaceDef,
+     sensitivities:{...sensitivities,clock:offer.clockRequired?named:null},definitionRevisionId,...prepared});
+   }catch(cause){fitMessage=messageOf(cause);return;}
+   finally{submitting=false;if(shown)render();else renderRecovery();}
+  }
   const submittedScope=scopeOf(),submittedLifecycle=lifecycle;submitting=true;fitMessage='';if(shown)render();else renderRecovery();
   const previouslyUncertain=pending.sending();
   let queued=false;

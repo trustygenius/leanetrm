@@ -1,10 +1,11 @@
 """Heat-rate call option over HTTP: managed booking, shared spread marks and the valued position."""
+import json
 from collections.abc import Callable
 from copy import deepcopy
-import json
-from uuid import uuid4
 from fractions import Fraction
-from preview_client import initial_frame
+from uuid import uuid4
+
+from preview_client import PreviewClient, initial_frame
 from preview_fixture import trade_booking
 
 
@@ -335,6 +336,86 @@ def run_checks(client, query, manifest, *, run_worker: Callable[[], object] | No
         ],
     }
     vol_report = client.call("portfolio/risk", vol_request, timeout=60)
+    settings_editor = PreviewClient(client.url)
+    settings_editor.bootstrap()
+    settings_editor.call("profile", {"profile": "editor"})
+    configured_sources = []
+    for curve in ("local_power", "local_gas"):
+        source_owner = {
+            "catalogId": manifest["catalogId"],
+            "definitionRevisionId": terms["definitionRevisionId"],
+            "curveCode": curve,
+        }
+        opened = settings_editor.call(
+            "curve-vol-shock-defaults/setup",
+            {"snapshotId": frame, "owners": [source_owner]},
+        )
+        source = settings_editor.call(
+            "curve-vol-shock-defaults/record",
+            {
+                "context": opened["context"],
+                "asOf": opened["asOf"],
+                "command": {
+                    "requestId": str(uuid4()),
+                    "owner": source_owner,
+                    "expectedRevision": opened["states"][0]["headRevision"],
+                    "default": {"basis": "absolute", "amount": "0.01"},
+                    "effectiveAt": None,
+                    "reason": "Synthetic curve-volatility risk settings",
+                },
+            },
+        )
+        configured_sources.append(source["id"])
+    refreshed = client.call(
+        "portfolio/risk/catalog",
+        {**risk_scope, "context": workspace, "pricingPolicy": unified},
+        timeout=60,
+    )
+    configured_vol = {
+        **vol_request,
+        "context": dict(
+            workspace,
+            knowledgeMode="retained",
+            contextId=refreshed["context"]["contextId"],
+        ),
+        "volatilityBumps": [
+            {
+                **b,
+                "size": "",
+                "settings": {
+                    "version": "configured_volatility_risk_v1",
+                    "selection": "configured",
+                },
+            }
+            for b in vol_request["volatilityBumps"]
+        ],
+    }
+    configured_report = client.call("portfolio/risk", configured_vol, timeout=60)
+    assert configured_report["volatilityFactors"] == vol_report["volatilityFactors"]
+    assert all(
+        r["curveSource"]["id"] in configured_sources
+        and r["surfaceSource"] is None
+        and len(r["inputIds"]) == len(set(r["inputIds"]))
+        for r in configured_report["volatilitySettings"]["factors"]
+    )
+    if run_worker is not None:
+        queued = client.call(
+            "portfolio/risk/jobs",
+            {"requestId": str(uuid4()), "request": configured_vol},
+            timeout=60,
+        )
+        run_worker()
+        replayed = client.call(f"portfolio/risk/jobs/{queued['id']}", timeout=60)
+        assert replayed["state"] == "completed", replayed
+        assert (
+            replayed["result"]["volatilityFactors"]
+            == configured_report["volatilityFactors"]
+        )
+        assert (
+            replayed["result"]["volatilitySettings"]
+            == configured_report["volatilitySettings"]
+        )
+    print('PASS configured power/fuel volatility families: exact independent sources, monthly and parallel targets, deduplicated inputs and worker replay',flush=True)
     power_whole_vf = next(
         vf
         for vf in vol_report["volatilityFactors"]

@@ -15,6 +15,14 @@ operations and are refused at the page transport boundary. Unexpected worker
 failures keep a generic client response; server diagnostics contain only the
 operation, request ID, exception type, declaring method and optional SQL state.
 
+The local D544 increment adds `options.risk.settings.v1`
+(`POST /api/vol-surfaces/risk-settings`): a read lists a product's live underlying
+futures; a selected underlying prepares native price-settings receipts through
+ordinary calibration. Each bounded part uses the same explicit retained context.
+The browser transports the receipts to the separate ordinary fit command.
+This read neither queues nor publishes a fit; worker replay and the fit's
+publication fence independently validate the submitted provenance.
+
 Existing source-admission guards record the exact market/reference coordinates
 and book identities touched by one read. This immutable evidence is scoped to
 that worker and is checked again in a fresh publication transaction. It is not

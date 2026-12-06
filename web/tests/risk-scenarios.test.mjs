@@ -1,6 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
+test('configured volatility is a backend selection and explicit overrides retain their exact size',async()=>{
+ const {selectedVolSurfaceBump}=await import('../dist/risk-scenarios.js');
+ const target={target:{definitionRevisionId:'definition',product:{code:'synthetic'}},shockDefault:{basis:'absolute',amount:'0.07'}};
+ const conventions={absolute:'absolute_v1',relative:'relative_v1'};
+ assert.deepEqual(selectedVolSurfaceBump(target,'absolute','',conventions),{target:target.target,basis:'absolute',size:'',convention:'absolute_v1',settings:{version:'configured_volatility_risk_v1',selection:'configured'}});
+ assert.equal(selectedVolSurfaceBump(target,'absolute','0.023',conventions).settings.selection,'override');
+ assert.equal(selectedVolSurfaceBump(target,'absolute','0.023',conventions).size,'0.023');
+ assert.equal(selectedVolSurfaceBump(target,'absolute','',conventions).size,'','reset must not copy the offered amount');
+});
+
 test('scenario controls transport the exact offered coordinate and explicit decimal size',async()=>{
  const {scenarioShift}=await import('../dist/risk-scenarios.js');
  const offered={id:'computed-a',label:'Synthetic output',coordinate:'computed_output',kind:'points',unit:'USD/unit',factor:{coordinate:'computed_output',target:{kind:'points',curve:{revision:{catalogId:'catalog',revisionId:'revision'},code:'saved'},points:['point-a']}}};

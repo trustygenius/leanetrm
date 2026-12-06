@@ -3498,6 +3498,19 @@ contract, not arbitrary future portfolios or tail accuracy. See the
 
 ### Curve-owned shock defaults (D502)
 
+Implemented on this branch and qualified locally (D544; not merged or deployed): existing
+curve-edit permission for default revisions, explicit two/four model-step policies,
+versioned configured price and volatility requests, retained settings receipts,
+configured saved definitions, and parallel yield rho in P&L explain. Managed
+numerical checks, browser checks and disposable PostgreSQL qualification cover
+Risk/Blotter, P&L, Options, native statistical differences, drafts/hedges,
+multipart admission, generated and existing closes, source isolation and worker
+replay after edits. Populated upgrades preserve legacy completed reports, queued
+jobs, saved definitions and existing-close profiles. Independent adversarial
+reviews are complete. The owning guide records the browser startup retry and
+the independently rerun Options authoring section, alongside the verified scope.
+See [contracts and the IR delta/FX plan](curve-risk-settings.md).
+
 Merged (D502): a curve owns the default size of its price shock
 ([risk engine](risk-engine.md#curve-shock-defaults-d502)). Futures and forward curve
 definitions and custom curves are published with one, seeded curves receive one by
@@ -3506,10 +3519,11 @@ presets can run with them. Merged (D506):
 existing-close risk jobs can size each factor by its curves' default, refusing a
 job that has a factor without one, and one operation, used by the Risk view and
 `tools/curve_shock_backfill.py`, records first defaults in trading ticks for held
-curves that have none. Remaining, each its own increment with its own checks:
+curves that have none. Related increments and remaining scope:
 
-1. **Generated pilot closes.** Pin each factor's resolved default between the
-   preflight and the report, then admit `curve_default` there too.
+1. **Generated pilot closes (implemented locally, focused qualification passed).** Each
+   factor's resolved default is pinned between preflight and report, admitting
+   `curve_default` with typed source receipts. Legacy jobs keep their original policies.
 
 2. **Volatility surfaces as priced market objects and volatility defaults
    (D512; Increments 1 and 2 merged on `master` under D513 and D514;
@@ -3627,10 +3641,13 @@ curves that have none. Remaining, each its own increment with its own checks:
        until Slice 8A review):** three explicit versioned stochastic models
        selectable with zero silent default: `thermal_toll_2f_lattice_dp_v1`,
        `thermal_toll_2f_lsmc_v1`, and `thermal_toll_1f_spark_lattice_dp_v1`.
-   Parallel rate risk remains a separate increment.
-3. **Other consumers.** Saved risk run definitions, the trading P&L report's
-   opening Greeks and the joint-risk editor's derivative axes keep request-level
-   sizes until they read defaults explicitly.
+   Risk/Blotter IR delta and curve-owned rate defaults remain a separate,
+   parallel-only increment; P&L parallel rho is implemented locally under D544.
+3. **Other consumers (implemented and qualified locally under D544).** New saved
+   risk definitions, P&L opening price Greeks and configured joint volatility
+   axes use exact source settings. Explicit legacy requests retain their sizes.
+   The [IR delta and FX delivery plan](curve-risk-settings.md#interest-rate-and-fx-delivery-plan)
+   covers the remaining rate and currency extensions and their acceptance gates.
 
 **EWMA calibration** remains a separate explicit estimator increment with its own
 weighting/initialization and qualification contract. It is not silently bundled

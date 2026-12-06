@@ -238,7 +238,7 @@ def run_checks(*, risk, trader, editor, approver, refresh_risk_client, run_worke
             'joint': {
                 'convention': 'portfolio_joint_risk_v1',
                 'scenarios': {
-                    'id': 'refuse_curve_only_wing', 'version': '1', 'convention': 'independent_joint_scenarios_v1',
+                    'id': 'refuse_curve_only_wing', 'version': '1', 'convention': 'independent_joint_absolute_curve_scenarios_v1',
                     'scenarios': [{'id': 'wing_breach', 'label': 'Curve-only shift crossing refuse wing',
                                    'shifts': [{'factor': ng_factor['factor'], 'size': '2.50', 'convention': surf_cat['stressConvention']}]}],
                 },
@@ -274,7 +274,8 @@ def run_checks(*, risk, trader, editor, approver, refresh_risk_client, run_worke
     }, timeout=TIMEOUT)
     run_worker()
 
-    risk_pnl, _, _ = refresh_risk_client()
+    risk_pnl, pnl_frame, _ = refresh_risk_client()
+    pnl_previous = next(f for f in risk_pnl.call('workspace')['frames'] if f['at'] == prev_frame['at'] and not f.get('close'))
     policies = risk_pnl.call('portfolio/pnl/policies')
     check('portfolio/pnl/policies exposes volatilityAttribution, surfaceBoundPricingPolicy, and volatilityDynamicsChoices',
           policies.get('volatilityAttribution') == 'opening_central_greeks_with_volatility_v1'
@@ -284,7 +285,7 @@ def run_checks(*, risk, trader, editor, approver, refresh_risk_client, run_worke
 
     # Refresh cutoff after fitting prev_frame surface.
     cutoff = risk_pnl.call('trading/blotter', {
-        'context': {'snapshotId': val_frame['id'], 'knowledgeMode': 'current', 'convention': TRADING},
+        'context': {'snapshotId': pnl_frame['id'], 'knowledgeMode': 'current', 'convention': TRADING},
         'view': {'mode': 'trades', 'bookIds': [book_on], 'portfolioIds': [], 'groupBy': [], 'measures': [], 'pivotConvention': None},
     }, timeout=TIMEOUT)['context']['knownAt']
     ny_clock = next(c for c in policies['clocks'] if c.get('ianaZone') == 'America/New_York')
@@ -292,20 +293,32 @@ def run_checks(*, risk, trader, editor, approver, refresh_risk_client, run_worke
                 'clock': None if prev_frame.get('close') else ny_clock}
     endpoint = lambda f: {'snapshotId': f['id'], 'convention': TRADING, 'knowledgeMode': 'at'}
 
-    def pnl_run(dynamics=None):
+    def pnl_run(dynamics: str | None = None) -> dict:
         body = {
-            'opening': endpoint(prev_frame), 'closing': endpoint(val_frame),
-            'knownAt': None, 'knowledge': {'mode': 'restated_v1', 'openingKnownAt': cutoff, 'closingKnownAt': cutoff},
-            'bookIds': [book_on], 'portfolioIds': [], 'tradeIds': None,
-            'accountingPolicy': policies['accounting'],
-            'attributionPolicy': policies['volatilityAttribution'] if dynamics else policies['attribution'],
-            'factorPolicy': policies['factors'],
-            'factorBump': policies['factorBump']['offered'],
-            'pricingPolicy': policies['surfaceBoundPricingPolicy'] if dynamics else policies['pricingPolicy'],
-            'time': pnl_time,
+            "opening": endpoint(pnl_previous),
+            "closing": endpoint(pnl_frame),
+            "knownAt": None,
+            "knowledge": {
+                "mode": "restated_v1",
+                "openingKnownAt": cutoff,
+                "closingKnownAt": cutoff,
+            },
+            "bookIds": [book_on],
+            "portfolioIds": [],
+            "tradeIds": None,
+            "accountingPolicy": policies["accounting"],
+            "attributionPolicy": policies["volatilityAttribution"]
+            if dynamics
+            else policies["attribution"],
+            "factorPolicy": policies["factors"],
+            "factorBump": policies["factorBump"]["offered"],
+            "pricingPolicy": policies["surfaceBoundPricingPolicy"]
+            if dynamics
+            else policies["pricingPolicy"],
+            "time": pnl_time,
         }
         if dynamics:
-            body['volatilityDynamics'] = dynamics
+            body["volatilityDynamics"] = dynamics
         return risk_pnl.call('portfolio/pnl/run', body, timeout=TIMEOUT)
 
     pnl_legacy = pnl_run(None)

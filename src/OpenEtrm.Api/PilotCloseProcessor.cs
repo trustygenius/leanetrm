@@ -30,7 +30,8 @@ public sealed class PilotCloseProcessor(NpgsqlDataSource scheduler,NpgsqlDataSou
             var prepared=await WithRun(claim,(connection,database,cancellation)=>PrepareReport(connection,database,claim,cancellation),ct,RunPhase.Preparation);
             // Immutable admitted inputs only. No transaction or authorization
             // locks span the potentially long deterministic calculation.
-            var result=PortfolioValuation.Calculate(prepared.Preparation.Prepared,prepared.Preparation.Bumps,[],RiskDetail.Books,ct);
+            var result=PortfolioValuation.Calculate(prepared.Preparation.Prepared,prepared.Preparation.Bumps,[],RiskDetail.Books,ct)
+                with{PriceSettings=prepared.Preparation.PriceSettings};
             await WithRun(claim,async(connection,database,cancellation)=>
             {
                 await Bind(connection,manifest.CatalogId,prepared.Preparation.Context,prepared.At,cancellation);
@@ -86,6 +87,11 @@ public sealed class PilotCloseProcessor(NpgsqlDataSource scheduler,NpgsqlDataSou
             var preflight=await new PortfolioValuation(database).Calculate(connection,data,frame,context,definition.BookIds,definition.ValuationPolicy,cancellation,requireNativeEvidence:true);
             var covered=factors.Select(f=>f.Input).ToHashSet();
             if(preflight.Factors.Any(f=>f.Axis.Quote is null||!covered.Contains(f.Axis.Quote.Input)))throw Invalid("Selected root curves must cover every market factor used by every selected book.");
+            if(preflight.PriceSettings is {} settings)
+            {
+                await using var retain=ScheduleStore.Command(connection,"SELECT automation.retain_pilot_risk_settings($1::jsonb)",settings.GetRawText());
+                await retain.ExecuteNonQueryAsync(cancellation);
+            }
             var moves=definition.LeafMoves.ToDictionary(m=>m.Curve,m=>m.MaxTicks,StringComparer.Ordinal);
             var usedLeaves=build.Evaluations.Where(e=>e.Inputs.IsEmpty).Select(e=>e.Result.Request.Curve.Code).ToHashSet(StringComparer.Ordinal);
             if(moves.Keys.Any(code=>!usedLeaves.Contains(code)))throw Invalid("Native tick policies must name only direct leaves of the selected roots.");
@@ -126,7 +132,13 @@ public sealed class PilotCloseProcessor(NpgsqlDataSource scheduler,NpgsqlDataSou
             var frame=await MarketCloses.Frame(connection,header.Definition.CatalogId,header.Id,context.ContextId,cancellation);
             var data=await database.Read(connection,cancellation,ppaBundle:Source(header),observationIds:frame.ObservationIds,
                 referenceScope:ReferenceReadScope.TradeValuation,includeCalendarDays:true,observationScope:ObservationReadScope.ExactPins);
-            var result=await new PortfolioValuation(database).Calculate(connection,data,frame,context,definition.BookIds,definition.ValuationPolicy,cancellation,requireNativeEvidence:true);
+            JsonElement? pinned=null;
+            if(definition.ValuationPolicy.BumpBasis==PortfolioValuation.CurveDefaultBasis)
+            {
+                await using var retained=ScheduleStore.Command(connection,"SELECT automation.pilot_risk_settings_receipt()::text");
+                pinned=JsonSerializer.Deserialize<JsonElement>((string)(await retained.ExecuteScalarAsync(cancellation)??throw Invalid("The generated close has no admitted risk settings.")));
+            }
+            var result=await new PortfolioValuation(database).Calculate(connection,data,frame,context,definition.BookIds,definition.ValuationPolicy,cancellation,requireNativeEvidence:true,pinnedSettings:pinned);
             _=await PilotCloseReports.Publish(connection,claim.Id,result,cancellation);
             return true;
         },ct);
@@ -146,7 +158,9 @@ public sealed class PilotCloseProcessor(NpgsqlDataSource scheduler,NpgsqlDataSou
         var frame=await MarketCloses.Frame(connection,header.Definition.CatalogId,header.Id,context.ContextId,cancellation);
         var data=await database.Read(connection,cancellation,ppaBundle:Source(header),observationIds:frame.ObservationIds,
             referenceScope:ReferenceReadScope.TradeValuation,includeCalendarDays:true,observationScope:ObservationReadScope.ExactPins);
-        var preparation=await CloseBookRiskJobs.Prepare(database,connection,data,frame,context,retained,cancellation);
+        JsonElement? settings=json.RootElement.TryGetProperty("priceSettings",out var receipt)?receipt:null;
+        var preparation=await CloseBookRiskJobs.Prepare(database,connection,data,frame,context,retained,cancellation,
+            pinnedSettings:settings,legacyReplay:settings is null);
         if(preparation.DeclaredRows!=declaredRows||preparation.DeclaredRowScenarios!=declaredRowScenarios)throw Invalid("Declared work differs from the immutable admission plan.");
         if(!System.Text.Json.Nodes.JsonNode.DeepEquals(
             JsonSerializer.SerializeToNode(CloseBookRiskJobs.FactorPins(preparation),Json),System.Text.Json.Nodes.JsonNode.Parse(factorPins.GetRawText())))

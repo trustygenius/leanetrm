@@ -229,11 +229,20 @@ def run_checks(url, query, manifest, *, run_worker):
           econ_refused['code'] == 'option_policy', econ_refused)
 
     # 3. Record relative 0.05 default shock revision on nymex_on_default v1 and fit it via /api/vol-surfaces/fit + worker.
-    on_shock_setup = approver.call('vol-surface-shock-defaults/setup', {
-        'snapshotId': a_frame['id'],
-        'owners': [{'catalogId': catalog, 'definitionId': def_on['id'], 'version': def_on['version']}],
-    })
-    on_rel_rec = approver.call('vol-surface-shock-defaults/record', {
+    on_shock_setup = editor.call(
+        "vol-surface-shock-defaults/setup",
+        {
+            "snapshotId": e_frame["id"],
+            "owners": [
+                {
+                    "catalogId": catalog,
+                    "definitionId": def_on["id"],
+                    "version": def_on["version"],
+                }
+            ],
+        },
+    )
+    on_rel_rec = editor.call('vol-surface-shock-defaults/record', {
         'context': on_shock_setup['context'], 'asOf': on_shock_setup['asOf'],
         'command': {
             'requestId': str(uuid4()),
@@ -244,7 +253,7 @@ def run_checks(url, query, manifest, *, run_worker):
             'reason': 'Relative 5% default shock for D516 check',
         },
     })
-    check('approver records relative 0.05 default volatility shock revision',
+    check('curve editor records relative 0.05 default volatility shock revision',
           on_rel_rec['revision'] == 2 and on_rel_rec['default'] == {'basis': 'relative', 'amount': '0.05'},
           on_rel_rec)
 
@@ -397,6 +406,114 @@ def run_checks(url, query, manifest, *, run_worker):
         'pricingPolicy': surface_policy, 'stress': [], 'detail': 'holdings',
     }
     vol_only = risk.call('portfolio/risk', vol_only_req, timeout=TIMEOUT)
+    configured_vol_req = {
+        **vol_only_req,
+        "volatilityBumps": [
+            {
+                **vol_bumps[1],
+                "size": "",
+                "settings": {
+                    "version": "configured_volatility_risk_v1",
+                    "selection": "configured",
+                },
+            }
+        ],
+    }
+    configured_vol = risk.call("portfolio/risk", configured_vol_req, timeout=TIMEOUT)
+    settings = configured_vol["volatilitySettings"]["factors"]
+    assert len(settings) == 1 and settings[0]["surfaceSource"]["id"] == on_rel_rec["id"]
+    assert (
+        settings[0]["bump"]["size"] == "0.05" and len(settings[0]["inputIds"]) == 1
+    ), settings
+    assert configured_vol["volatilityFactors"] == [
+        next(v for v in vol_only["volatilityFactors"] if v["basis"] == "relative")
+    ]
+    explicit_vol = {
+        **configured_vol_req,
+        "volatilityBumps": [
+            {
+                **vol_bumps[0],
+                "size": "0.010",
+                "settings": {
+                    "version": "configured_volatility_risk_v1",
+                    "selection": "override",
+                },
+            }
+        ],
+    }
+    overridden_vol = risk.call("portfolio/risk", explicit_vol, timeout=TIMEOUT)
+    assert overridden_vol["volatilitySettings"]["factors"][0]["surfaceSource"] is None
+    assert overridden_vol["volatilityFactors"] == [
+        next(v for v in vol_only["volatilityFactors"] if v["basis"] == "absolute")
+    ]
+    explicit_job = risk.call(
+        "portfolio/risk/jobs",
+        {"requestId": str(uuid4()), "request": explicit_vol},
+        timeout=TIMEOUT,
+    )
+    run_worker()
+    explicit_replay = risk.call(
+        f"portfolio/risk/jobs/{explicit_job['id']}", timeout=TIMEOUT
+    )
+    assert explicit_replay["state"] == "completed", explicit_replay
+    assert (
+        explicit_replay["result"]["volatilitySettings"]
+        == overridden_vol["volatilitySettings"]
+    )
+    configured_job = risk.call(
+        "portfolio/risk/jobs",
+        {"requestId": str(uuid4()), "request": configured_vol_req},
+        timeout=TIMEOUT,
+    )
+
+    def revise_volatility(amount: str, effective: str | None = None) -> dict:
+        owner = {
+            "catalogId": catalog,
+            "definitionId": def_on["id"],
+            "version": def_on["version"],
+        }
+        setup = editor.call(
+            "vol-surface-shock-defaults/setup",
+            {"snapshotId": e_frame["id"], "owners": [owner]},
+        )
+        return editor.call(
+            "vol-surface-shock-defaults/record",
+            {
+                "context": setup["context"],
+                "asOf": setup["asOf"],
+                "command": {
+                    "requestId": str(uuid4()),
+                    "owner": owner,
+                    "expectedRevision": setup["states"][0]["headRevision"],
+                    "default": {"basis": "relative", "amount": amount},
+                    "effectiveAt": effective,
+                    "reason": "Synthetic volatility worker pinning",
+                },
+            },
+        )
+
+    revised_volatility = revise_volatility("0.06")
+    run_worker()
+    replayed_vol = risk.call(
+        f"portfolio/risk/jobs/{configured_job['id']}", timeout=TIMEOUT
+    )
+    assert replayed_vol["state"] == "completed", replayed_vol
+    assert (
+        replayed_vol["result"]["volatilitySettings"]
+        == configured_vol["volatilitySettings"]
+    )
+    assert (
+        replayed_vol["result"]["volatilityFactors"]
+        == configured_vol["volatilityFactors"]
+    )
+    assert (
+        replayed_vol["result"]["volatilitySettings"]["factors"][0]["surfaceSource"][
+            "id"
+        ]
+        != revised_volatility["id"]
+    )
+    revise_volatility("0.05", min(f["at"] for f in manifest["frames"]))
+    print('PASS configured volatility: exact source policy, normalized explicit override, shared-input deduplication and worker replay after settings edits',flush=True)
     abs_vf = next(v for v in vol_only['volatilityFactors'] if v['basis'] == 'absolute')
     rel_vf = next(v for v in vol_only['volatilityFactors'] if v['basis'] == 'relative')
     abs_tot = abs_vf['totals'][0]['values']
@@ -491,6 +608,40 @@ def run_checks(url, query, manifest, *, run_worker):
           and 'relativeVega' in on_group['subtotal'],
           (on_solved_row, on_group['subtotal']))
 
+    curve_owner = {
+        "kind": "native_curve",
+        "curve": {
+            "revision": {
+                "catalogId": catalog,
+                "revisionId": on_solved["definitionRevisionId"],
+            },
+            "code": "nymex_ng",
+        },
+    }
+    price_setup = editor.call(
+        "curve-shock-defaults/setup",
+        {"snapshotId": e_frame["id"], "owners": [curve_owner]},
+    )
+    editor.call(
+        "curve-shock-defaults/record",
+        {
+            "context": price_setup["context"],
+            "asOf": price_setup["asOf"],
+            "command": {
+                "requestId": str(uuid4()),
+                "owner": curve_owner,
+                "expectedRevision": price_setup["states"][0]["headRevision"],
+                "default": {
+                    "basis": "model_price_steps",
+                    "amount": None,
+                    "ticks": 1,
+                    "priceSteps": 2,
+                },
+                "effectiveAt": None,
+                "reason": "Synthetic configured strategy risk",
+            },
+        },
+    )
     strat_setup = trader.call('options/strategy/setup', {
         'context': {**current_ctx, 'convention': OPTION}, 'product': 'nymex_on', 'model': MODEL,
         'expiryAt': s1_solved_series['series']['expiryAt'], 'definitionRevisionId': on_solved['definitionRevisionId'],
@@ -503,6 +654,7 @@ def run_checks(url, query, manifest, *, run_worker):
         'volatilityShiftPoints': '0',
         'valuation': strat_setup['offered']['valuation'],
         'sensitivities': strat_setup['offered']['sensitivities'],
+        'volatilityOwner':strat_setup['offered']['volatilityOwner'],
         'expiryRule': strat_setup['offered']['expiryRule'],
     }, timeout=TIMEOUT)
     check('options/strategy/analyze echoes relative basis and returns separate strategy.vega and strategy.relativeVega',

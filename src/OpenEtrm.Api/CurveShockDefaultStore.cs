@@ -93,8 +93,8 @@ internal sealed class CurveShockDefaultStore(PreviewDatabase database)
     {
         var (known,states)=await Opened(c,session,frame,request.Owners,ct);
         return new{context=known,asOf=frame.At,states,
-            canEdit=session.MarketContext is null&&await PreviewDatabase.HasPermission(c,"SealMarketDefinitions",ct),
-            bases=new[]{CurveShockDefault.Absolute,CurveShockDefault.TradingTicks},maximumTicks=CurveShockDefault.MaximumTicks};
+            canEdit=session.MarketContext is null&&await PreviewDatabase.HasPermission(c,"WriteMarketDefinitions",ct),
+            bases=new[]{CurveShockDefault.Absolute,CurveShockDefault.TradingTicks,CurveShockDefault.ModelPriceSteps},maximumTicks=CurveShockDefault.MaximumTicks};
     }
 
     // The selected close's context, retained for a historical view or captured now, and the owners' defaults there.

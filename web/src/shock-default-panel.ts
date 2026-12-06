@@ -3,6 +3,7 @@
 import {emptyGridLayout,renderDataGrid} from './data-grid.js';
 import {displayInstant,publicText} from './market-view.js';
 import {zonedField} from './user-time.js';
+import {riskStabilityFields} from './risk-stability-fields.js';
 import {shockDefaultText,shockDefaultValue,type ShockDefault,type ShockOwner} from './shock-defaults.js';
 
 type Api=<T>(path:string,body?:unknown)=>Promise<T>;
@@ -15,27 +16,35 @@ function el<K extends keyof HTMLElementTagNameMap>(tag:K,text?:string):HTMLEleme
 
 /** The fields of a default, which the curve editors require to publish a version and the revise form reuses. */
 export function shockDefaultFields(id:string,absoluteOnly:boolean){
-  const element=el('fieldset'),basis=el('select'),amount=el('input'),ticks=el('input'),help=el('p');
+  const element=el('fieldset'),basis=el('select'),amount=el('input'),ticks=el('input'),steps=el('select'),help=el('p');
+  const stability=riskStabilityFields(id);
   element.className='shock-default-fields';element.append(el('legend','Default price shock'));
   basis.id=id+'-basis';amount.id=id+'-amount';ticks.id=id+'-ticks';
   basis.append(new Option('Choose how it is stated…',''),new Option('Absolute amount in the curve\'s price unit','absolute'),
-    ...absoluteOnly?[]:[new Option('Trading ticks of the shocked quote','trading_ticks')]);
+    ...absoluteOnly?[]:[new Option('Trading ticks of the shocked quote','trading_ticks'),new Option('Model price steps','model_price_steps')]);
+  steps.id=id+'-steps';steps.append(new Option('Choose steps…',''),new Option('Two steps','2'),new Option('Four steps','4'));
   amount.type='text';amount.inputMode='decimal';amount.maxLength=45;amount.autocomplete='off';amount.placeholder='Positive amount';
   ticks.type='number';ticks.min='1';ticks.max='1000';ticks.step='1';ticks.placeholder='1 to 1000';
   const label=(text:string,control:HTMLElement)=>{const node=el('label',text);node.htmlFor=control.id;return node;};
   const amountRow=el('div'),ticksRow=el('div');amountRow.append(label('Amount',amount),amount);ticksRow.append(label('Trading ticks',ticks),ticks);
+  const stepsRow=el('div');stepsRow.append(label('Model price steps',steps),steps,el('p','Trading ticks apply only when no model price step is declared.'));
   help.className='field-help';
   help.textContent=absoluteOnly?'Risk shocks this curve\'s output up and down by this amount unless a run states another size. A custom output has no trading tick.'
     :'Risk shocks this curve up and down by this size unless a run states another. There is no built-in size.';
-  const sync=()=>{amountRow.hidden=basis.value!=='absolute';ticksRow.hidden=basis.value!=='trading_ticks';};
+  const sync=()=>{amountRow.hidden=basis.value!=='absolute';ticksRow.hidden=!['trading_ticks','model_price_steps'].includes(basis.value);stepsRow.hidden=basis.value!=='model_price_steps';};
   basis.onchange=sync;
   const basisRow=el('div');basisRow.append(label('Stated as',basis),basis);
-  element.append(basisRow,amountRow,ticksRow,help);sync();
+  element.append(basisRow,amountRow,stepsRow,ticksRow,stability.element,help);sync();
   return {element,
-    value:()=>shockDefaultValue(basis.value,amount.value,ticks.value,absoluteOnly),
+    value:()=>{
+      const value=shockDefaultValue(basis.value,amount.value,ticks.value,absoluteOnly,steps.value);
+      const relative=stability.value();if(relative)value.stability=relative;
+      return value;
+    },
     /** Shows a default, or clears the fields when there is none to show: nothing is filled in on the person's behalf. */
-    set(value:ShockDefault|null){basis.value=value?.basis??'';amount.value=value?.amount??'';ticks.value=value?.ticks?String(value.ticks):'';sync();},
-    disabled(off:boolean){for(const control of [basis,amount,ticks])control.disabled=off;}};
+    set(value:ShockDefault|null){basis.value=value?.basis??'';amount.value=value?.amount??'';ticks.value=value?.ticks?String(value.ticks):'';steps.value=value?.priceSteps?String(value.priceSteps):'';
+      stability.set(value?.stability);sync();},
+    disabled(off:boolean){for(const control of [basis,amount,ticks,steps])control.disabled=off;stability.disabled(off);}};
 }
 
 /** The default in force for an owner at the selected close, as its editor pre-fills a new version from it; null when it has none. */

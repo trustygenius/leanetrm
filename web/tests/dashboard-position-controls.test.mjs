@@ -58,6 +58,7 @@ test('current price units are shown and their exact entered sizes reach the save
   throw Error('Unexpected operation '+path);
  });
  f.control.element.querySelectorAll('input')[0].value='Synthetic book exposure';
+ const sizing=f.control.element.querySelectorAll('select')[3];sizing.value='legacy_price_unit_v1';sizing.onchange();
  await f.read.onclick();assert.equal(f.sizes().length,1);
  f.sizes()[0].value='0.25';
  assert.deepEqual(await f.control.settle(),{kind:'positions',config:{definitionId:'saved-definition'}});
@@ -65,4 +66,13 @@ test('current price units are shown and their exact entered sizes reach the save
  assert.equal(body.name,'Synthetic book exposure');assert.deepEqual(body.bookIds,['a']);
  assert.equal(body.preset,'held_contracts');assert.deepEqual(body.sizes,[{unit:target.priceUnit,size:'0.25'}]);
  assert.ok(body.requestId,'the saved definition has its idempotent request identity');
+});
+
+test('new definitions select configured curve settings without inventing price-unit sizes',async()=>{
+ const sent=[];const f=controls(async(path,body)=>{sent.push([path,body]);return {definitionId:'configured-definition'};});
+ f.control.element.querySelectorAll('input')[0].value='Configured risk';
+ assert.equal(f.control.element.querySelectorAll('select')[3].value,'configured_curve_risk_v1');
+ await f.control.settle();
+ assert.equal(sent.length,1);assert.equal(sent[0][0],'risk/definitions');
+ assert.deepEqual(sent[0][1].sizes,[]);assert.equal(sent[0][1].sizingPolicy,'configured_curve_risk_v1');
 });

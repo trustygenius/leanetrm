@@ -807,3 +807,22 @@ Remaining work: hosted Compose/Swarm scheduler provisioning (shared with D492),
 preview service-role provisioning for `PublishMarketData` where operators opt
 into running surface sweeps in local previews, and unclaimed-task starvation
 shared with D492/D493.
+
+
+## Curve risk settings integration (D544)
+
+See [curve risk settings](curve-risk-settings.md) for the versioned configured
+price contract, model-step sizing, existing curve-edit authority, retained worker
+receipts and compatibility rules. Publication and deployment are separate steps.
+The [delivery status](plan.md#curve-owned-shock-defaults-d502) distinguishes this
+local increment from merged capabilities and remaining consumer work.
+
+New existing-close profiles retain configured settings beside their numeric
+factor pins. Generated closes capture settings once before market publication;
+recovery reuses that receipt. Multipart portfolio runs capture the complete
+factor universe before splitting and commit queued parts together. The same
+leased workers execute these contracts on a local process or the managed Swarm
+grid: they replay admitted scenarios, call ordinary instrument/Side PV, and
+publish only under current authority and the original lease. Editing a curve
+after admission never changes an already queued calculation. Legacy profiles
+without receipts retain their explicit numeric policies.

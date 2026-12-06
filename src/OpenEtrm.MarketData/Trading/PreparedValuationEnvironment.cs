@@ -20,6 +20,12 @@ public abstract class PreparedValuationEnvironment
     internal abstract ImmutableHashSet<Guid> ShiftedVolatilitySurfaces{get;}
     internal abstract ImmutableHashSet<(Guid SurfaceId,Options.SurfaceSliceKey Slice)> ShiftedVolatilitySlices{get;}
     internal abstract ImmutableHashSet<(Guid SurfaceId,DateOnly BucketMonth)> ShiftedVolatilityBuckets{get;}
+    internal virtual ExactDecimal RateOffset(CurveKey curve)=>default;
+    internal virtual ImmutableHashSet<CurveKey> ShiftedRateCurves=>[];
+    internal bool SameRateScenario(PreparedValuationEnvironment prior)=>
+        ShiftedRateCurves.Union(prior.ShiftedRateCurves).All(c=>RateOffset(c)==prior.RateOffset(c));
+    internal bool SameDiscounts(PreparedValuationEnvironment prior,ImmutableArray<DiscountInput> inputs)=>
+        SameRateScenario(prior)||inputs.All(input=>Discount(input).RateDefinition is not {} d||RateOffset(d.Curve)==prior.RateOffset(d.Curve));
     internal void RequireInputs(IEnumerable<UnitPricingContract> declarations)
     {
         var contracts=declarations.ToArray();
@@ -27,6 +33,13 @@ public abstract class PreparedValuationEnvironment
         {
             contract.RequireInputs();contract.Time.Require(LifecycleAt,CalculationAt);
             foreach(var discount in contract.DiscountInputs)Discount(discount);
+        }
+        if(!ShiftedRateCurves.IsEmpty)
+        {
+            var declaredRates=contracts.SelectMany(c=>c.DiscountInputs).Select(Discount).Where(d=>d.RateDefinition is not null)
+                .Select(d=>d.RateDefinition!.Curve).ToHashSet();
+            if(ShiftedRateCurves.Any(c=>!declaredRates.Contains(c)))
+                throw new MarketDataException("risk_dependency","The yield curve is outside the declared discount input closure.");
         }
         var declared=contracts.SelectMany(c=>c.Volatility).GroupBy(v=>v.Id).ToDictionary(g=>g.Key,g=>
         {
@@ -133,7 +146,7 @@ public abstract class PreparedValuationEnvironment
     }
     internal void RequireChildInputs(PreparedValuationEnvironment parent,ImmutableArray<ImmutableArray<UnitPricingContract>> contracts,ValidatedInputClosure? validated)
     {
-        if(validated is null||!ReferenceEquals(validated.ParentMarketIdentity,parent.Identity)||!Compatible(parent)||
+        if(validated is null||!SameRateScenario(parent)||!ReferenceEquals(validated.ParentMarketIdentity,parent.Identity)||!Compatible(parent)||
             CalculationAt!=parent.CalculationAt||LifecycleAt!=parent.LifecycleAt||ClockPolicy!=parent.ClockPolicy)
         {RequireInputs(contracts.SelectMany(g=>g));return;}
         HashSet<Guid>? newVolInputs=null;
@@ -195,6 +208,8 @@ public abstract class PreparedValuationEnvironment
             !factors[0].Snapshot.HasSameInputs(selected)||factors[0].DiscountFactor.CompareTo(default)<=0)
             throw new MarketDataException("risk_dependency","A discount provider must return its exact declared payment and retained source context.");
         var factor=factors[0];
+        if(factor.RateDefinition is {ParallelShift:var supplied}&&supplied!=default)
+            throw new MarketDataException("risk_dependency","Discount providers must supply original retained rates; shifts belong to the scenario.");
         if(factor.Source==DiscountFactorSource.CurrencyDefault&&factor.RateDefinition is null)
             throw new MarketDataException("discount_curve","Currency-default discounting requires its retained rate evidence.");
         if(!factor.HasValidPaymentDayTerms(CalculationAt))
@@ -205,7 +220,15 @@ public abstract class PreparedValuationEnvironment
                 throw new MarketDataException("discount_timing","Exact-instant evidence must retain this calculation instant.");
             definition.Require(factor,CalculationAt);
         }
-        return factors[0];
+        if(factor.RateDefinition is {} rate&&RateOffset(rate.Curve) is var shift&&shift!=default)
+        {
+            if(factor.ClockRoll is not null&&rate.Timing is null)
+                throw new MarketDataException("scenario_rate_clock","A rolled rate shock requires exact-instant curve geometry.");
+            var moved=rate with{ParallelShift=shift};
+            factor=factor with{RateDefinition=moved,DiscountFactor=moved.Factor([..rate.Pillars.Select(p=>RateCurveMath.DecimalRate(p.Observation.Value,rate.Conventions.MarkUnit))])};
+            moved.Require(factor,CalculationAt);
+        }
+        return factor;
     }
     internal virtual void RequireDiscountSource(MarketSnapshot selected)
     {

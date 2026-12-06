@@ -4,6 +4,9 @@
 > were superseded during integration. D537 now preserves the published pair-mark
 > policy and routes and makes curve marks an explicit Risk selection. The new
 > migration is 0489; these dated plans are not release qualification.
+> D544 subsequently assigns shock-default edits to `WriteMarketDefinitions`;
+> binding certification retains `SealMarketDefinitions`. See the current
+> [risk settings contract](../../curve-risk-settings.md).
 
 **Status:** Slice 8A active on branch `vol-surface-curve-vol-term-structures` (D537); Slices 8B and 8C proposed roadmap pending review of 8A.
 **Date:** 2026-12-05

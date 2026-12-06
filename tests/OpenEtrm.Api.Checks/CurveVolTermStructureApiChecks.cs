@@ -246,6 +246,20 @@ internal static class CurveVolTermStructureApiChecks
             resolver.ResolveBump(new(wholeTarget.Request, VolSurfaceShockDefault.Relative, "0.05", ConnectedVolatilityBump.RelativeConvention))
         );
         var run = PortfolioValuation.Calculate(prepared, [], [], bumps, [], RiskDetail.Holdings, default);
+        var compiled=new VolSurfaceBumpRequest(wholeTarget.Request,VolSurfaceShockDefault.Absolute,"0.01",ConnectedVolatilityBump.AbsoluteConvention);
+        var policy=new VolSurfaceShockDefault(VolSurfaceShockDefault.Absolute,"0.01"){Stability=new("0.12","0.23")};
+        var curveSettings=new CurveVolShockDefaultRevision(Guid.NewGuid(),new(catalogId,defRevId,"future"),1,null,policy,null,frame.At,"Synthetic curve settings");
+        var settingsReceipt=new VolatilityRiskSettingsReceipt(compiled with{Size="",Settings=new(VolatilityRiskSettingsSelection.Version1,"configured")},
+            compiled,bumps[0].Id,[..resolver.TouchedInputIds(wholeTarget).Order()],curveSettings,null,policy.Stability);
+        VolatilityRiskSettings.Validate(catalogId,resolver,bumps[0],settingsReceipt);
+        if(settingsReceipt.InputIds.Length!=2)throw new Exception("A parallel curve-volatility group must retain two distinct monthly inputs exactly once.");
+        Reject("risk_settings_receipt",()=>VolatilityRiskSettings.Validate(catalogId,resolver,bumps[0],settingsReceipt with{
+            CurveSource=curveSettings with{Owner=new(catalogId,Guid.NewGuid(),"future")}}));
+        Reject("risk_settings_receipt",()=>VolatilityRiskSettings.Validate(catalogId,resolver,bumps[0],settingsReceipt with{
+            CurveSource=null,SurfaceSource=new(Guid.NewGuid(),new(catalogId,Guid.NewGuid(),1),1,null,policy,null,frame.At,"Synthetic listed source")}));
+        Reject("risk_settings_receipt",()=>VolatilityRiskSettings.Validate(catalogId,resolver,bumps[0],settingsReceipt with{
+            InputIds=settingsReceipt.InputIds.Add(settingsReceipt.InputIds[0])}));
+        Console.WriteLine("PASS configured monthly volatility receipts preserve exact family/definition ownership, relative stability and deduplicated parallel inputs");
         var byId = run.VolatilityRisk.ToDictionary(r => r.Factor);
         var wholeVega = byId[bumps[0].Id].Sensitivity.Value;
         var juneVega = byId[bumps[1].Id].Sensitivity.Value;

@@ -278,6 +278,9 @@ explicitly; these govern their up/down evaluations and are not rescaled by
 
 ### Curve shock defaults (D502)
 
+D544 adds [model-step policies and versioned configured requests](curve-risk-settings.md).
+The explicit-size contract described below remains the legacy request contract.
+
 A curve owns the default size of the price shock applied to it: an exact
 positive amount in its price unit, or 1 to 1000 trading ticks of the shocked
 quote. The owner is an exact curve-definition version, an exact custom-curve
@@ -290,11 +293,12 @@ curve definitions and custom curves are published with their first default
 receives one by revision. Interest-rate curves take none.
 
 Revisions are dated facts on the certified trading publication chain, recorded
-with `SealMarketDefinitions`, a reason and an effective instant, or from the
+with `WriteMarketDefinitions`, a reason and an effective instant, or from the
 owner's start for a first revision and those that follow only such revisions. A
-revision cannot take effect before the one it follows. Stating the default of the
-latest revision at an instant again returns that revision; restating a default it
-superseded records a new one. A read at a business instant and
+revision cannot take effect before the one it follows. An identical owner, policy
+and effective instant returns its original revision, including after a later
+correction; restoring a superseded policy requires a new effective instant (D544).
+A read at a business instant and
 knowledge cutoff selects the latest known revision whose instant has arrived.
 
 | Operation | Purpose |
@@ -315,21 +319,22 @@ or built curve that computes it. Only `configured` carries a size: the sources
 must all state a default and give one size for the target's trading tick, however
 each states it. `missing` (a source has none), `conflict` (sizes differ) and
 `invalid` (ticks for a computed output, or for a target whose contracts have
-different ticks) carry a reason and no size. The Risk view's presets use
-`configured` sizes only when the person keeps that choice, and ask for a size
-for the price units of the other targets. A request still states every size, so
-a retained run carries what it ran with.
+different ticks) carry a reason and no size. The Risk view shows factors and their
+configured states with explicit per-factor overrides and reset. Configured
+requests leave sizes for backend resolution and retain settings receipts; legacy
+requests continue to state every size explicitly.
 
 An existing-close valuation policy with `bumpBasis: curve_default` and
 `bumpTicks: null` (D506) sizes each factor by the same resolution at the close's
 context. A factor without a single default refuses the job with
 `close_risk_shock_defaults`, naming every such factor; nothing is sized by ticks
-instead. The job pins each resolved size when it is created, and its worker
-resolves them again at the same retained context and refuses sizes that differ.
-Generated pilot closes, interactive risk and risk jobs refuse the basis: a pilot
-close pins no sizes between its preflight and its report.
+instead. New jobs pin each resolved size and its settings receipt when created;
+workers validate those original facts. Generated pilot closes now capture the
+same provenance before publishing marks. Interactive and queued portfolio
+requests select the separate `configured_curve_risk_v1` contract. Earlier
+numeric-only jobs remain executable under their original contract.
 
-`POST /api/curve-shock-defaults/record-first` (D506, `SealMarketDefinitions`)
+`POST /api/curve-shock-defaults/record-first` (D506, `WriteMarketDefinitions`)
 records in one transaction a first default of the stated trading ticks, from
 each curve's start and with the stated reason, for every stated curve with no
 revision; a curve with revisions keeps them and a custom curve is only named.

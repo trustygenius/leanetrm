@@ -1,6 +1,6 @@
 import {cloneRead} from './read-references.js';
 import {publicText} from './market-view.js';
-import {scenarioShift,volSurfaceBump,volSurfaceShift,parseVolShockMode,isCurveVolTarget,type ScenarioTarget,type ScenarioShift,type AnyVolShockTarget,type VolSurfaceShockTarget,type CurveVolShockTarget,type VolSurfaceBump,type VolSurfaceShift,type VolSurfaceShockBasis} from './risk-scenarios.js';
+import {scenarioShift,selectedVolSurfaceBump,volSurfaceShift,parseVolShockMode,isCurveVolTarget,type ScenarioTarget,type ScenarioShift,type AnyVolShockTarget,type VolSurfaceShockTarget,type CurveVolShockTarget,type VolSurfaceBump,type VolSurfaceShift,type VolSurfaceShockBasis} from './risk-scenarios.js';
 import {node} from './risk-report-elements.js';
 import type {JointRequest,JointCapabilities,RiskTolerance,JointDerivativeAxisRequest} from './joint-risk.js';
 
@@ -9,7 +9,7 @@ type SelectedVolShift={targetId:string;subScopeId:string;basis:VolSurfaceShockBa
 type SelectedVolAxis={targetId:string;subScopeId:string;basis:VolSurfaceShockBasis;parameter?:string;label:string;unit:string;bump:VolSurfaceBump};
 type SelectedJointAxis={id:string;target:SelectedShift;volTarget?:undefined}|{id:string;volTarget:SelectedVolAxis;target?:undefined};
 export type JointChoices={fields:Record<string,string>;staged:SelectedShift[];stagedVol?:SelectedVolShift[];scenarios:{id:string;label:string;shifts:SelectedShift[];volShifts?:SelectedVolShift[]}[];axes:SelectedJointAxis[];mixed:{id:string;firstAxis:string;secondAxis:string}[]};
-const empty=():JointChoices=>({fields:{},staged:[],stagedVol:[],scenarios:[],axes:[],mixed:[]});
+const empty=():JointChoices=>({fields:{'price-settings':'configured'},staged:[],stagedVol:[],scenarios:[],axes:[],mixed:[]});
 const volBasisUnit=(basis:VolSurfaceShockBasis,specLabel?:string)=>basis==='model_parameter'?(specLabel??'parameter unit'):basis==='relative'?'relative vol':'annualized vol';
 function volSubScopeChoices(target:AnyVolShockTarget|undefined):{label:string;emptyText:string;options:{id:string;label:string}[]}|null{
  if(!target)return null;
@@ -82,7 +82,7 @@ export function setupJointEditor(host:HTMLFieldSetElement,changed:(event:Event)=
  function chosenVolAxis():SelectedVolAxis{
   const target=volTargets.find(t=>t.id===value('vol-target'));
   const subScopeId=value('vol-scope');
-  const bump=volSurfaceBump(target,value('vol-basis'),value('vol-bump'),caps?.volatilityBumpConventions,subScopeId||undefined);
+  const bump=selectedVolSurfaceBump(target,value('vol-basis'),value('vol-bump'),caps?.volatilityBumpConventions,subScopeId||undefined);
   const parsed=parseVolShockMode(value('vol-basis'),target)!;
   const subLabel=subScopeId?(isCurveVolTarget(target!)?target!.buckets.find(b=>b.id===subScopeId)?.label:target!.slices?.find(s=>s.id===subScopeId)?.label):undefined;
   const label=`${target!.label}${subLabel?` · ${subLabel}`:''}${parsed.spec?` · ${parsed.spec.label}`:''}`;
@@ -101,7 +101,8 @@ export function setupJointEditor(host:HTMLFieldSetElement,changed:(event:Event)=
   if(scopeInfo)select(volFields,'vol-scope',scopeInfo.label,scopeInfo.options,true,scopeInfo.emptyText);
   else state.fields['vol-scope']='';
   select(volFields,'vol-basis',isStress?'Volatility shift convention':'Volatility shock kind',volModeChoices(selectedVol,value('vol-scope'),isStress),false,'Choose convention…');
-  input(volFields,isStress?'vol-shift':'vol-bump',isStress?'Signed volatility shift':'Positive volatility bump');
+  input(volFields,isStress?'vol-shift':'vol-bump',isStress?'Signed volatility shift':'Advanced volatility override (blank uses configured settings)');
+  if(!isStress)volFields.append(button('Reset to configured','reset-volatility',()=>{state.fields['vol-bump']='';state.fields['vol-basis']=selectedVol?.shockDefault?.basis??'absolute';}));
  }
  function draw(){
   host.replaceChildren();if(!mode)return;
@@ -113,8 +114,8 @@ export function setupJointEditor(host:HTMLFieldSetElement,changed:(event:Event)=
   else{
    const policies=node('div');policies.className='joint-risk-fields';
    host.append(node('p',hasVol
-    ?'Each price or volatility axis produces first-order (Delta / Vega) and second-order (Gamma / Volga) sensitivities at half, nominal and double its entered bump. Select mixed pairs (Cross-gamma, Vanna, Cross-volga) explicitly below.'
-    :'Each axis produces delta and diagonal gamma at half, nominal and double its entered bump. Select cross-gamma pairs explicitly below.'),policies);
+    ?'Each price or volatility axis produces first-order (Delta / Vega) and second-order (Gamma / Volga) sensitivities at half, nominal and double its effective bump. Select mixed pairs (Cross-gamma, Vanna, Cross-volga) explicitly below.'
+    :'Each axis produces delta and diagonal gamma at half, nominal and double its effective bump. Select cross-gamma pairs explicitly below.'),policies);
    for(const kind of ['delta','gamma','mixed']){
     const label=hasVol
      ?(kind==='mixed'?'Cross-sensitivity':kind==='gamma'?'Second-order (Gamma / Volga)':'First-order (Delta / Vega)')
@@ -158,9 +159,17 @@ export function setupJointEditor(host:HTMLFieldSetElement,changed:(event:Event)=
     list.append(row);
    });host.append(list,node('p',`${state.scenarios.length} scenarios in this set. Each branches independently from the selected parent; no probability is assigned.`));
   }else{
-   input(targetFields,'bump','Positive absolute bump');host.append(button('Add sensitivity axis','add-axis',()=>{
+   select(targetFields,'price-settings','Price risk settings',[{id:'configured',label:'Configured curve settings with explicit overrides'},{id:'explicit',label:'Explicit legacy bumps'}],true);
+   input(targetFields,'bump',value('price-settings')==='configured'?'Advanced absolute override (optional)':'Positive absolute bump');host.append(button('Add sensitivity axis','add-axis',()=>{
     if(state.axes.length>=caps!.maxAxes)throw Error(`Select at most ${caps!.maxAxes} sensitivity axes.`);
-    state.axes.push({id:crypto.randomUUID(),target:chosenShift('bump',caps!.bumpConvention)});state.fields.bump='';
+    let target:SelectedShift;
+    if(value('price-settings')==='configured'&&!value('bump').trim()){
+     const offered=targets.find(t=>t.id===value('factor'));
+     if(!offered||offered.shockDefault?.status!=='configured'||!offered.shockDefault.size)throw Error('Configure this factor’s curve settings or enter a complete absolute override.');
+     target={targetId:offered.id,label:offered.label,unit:offered.unit,
+      shift:{...scenarioShift(offered,offered.shockDefault.size,caps!.bumpConvention,{from:value('from'),to:value('to')}),size:''}};
+    }else target=chosenShift('bump',caps!.bumpConvention);
+    state.axes.push({id:crypto.randomUUID(),target});state.fields.bump='';
    }));
    if(hasVol&&caps.volatilityBumpConventions){
     renderVolPicker(false);
@@ -171,9 +180,10 @@ export function setupJointEditor(host:HTMLFieldSetElement,changed:(event:Event)=
    }
    const axes=node('ol');axes.className='joint-risk-list';state.axes.forEach((axis,index)=>{
     const text=axis.volTarget
-     ?`${publicText(axis.volTarget.label)} · ±${axis.volTarget.bump.size} (${axis.volTarget.unit}) `
-     :`${axis.target.label} · ±${axis.target.shift.size} ${axis.target.unit} `;
+     ?`${publicText(axis.volTarget.label)} · ${axis.volTarget.bump.settings?.selection==='configured'?'Configured risk settings':`Override ±${axis.volTarget.bump.size} (${axis.volTarget.unit})`} `
+     :`${axis.target.label} · ${axis.target.shift.size?'±'+axis.target.shift.size+' '+axis.target.unit+' · explicit override':'configured curve setting'} `;
     const row=node('li',text);
+    if(axis.target)row.append(button('Reset to configured','reset-axis-'+index,()=>{state.fields['price-settings']='configured';axis.target!.shift.size='';}));
     row.append(button('Remove axis and its pairs','remove-axis-'+index,()=>{state.axes.splice(index,1);state.mixed=state.mixed.filter(p=>p.firstAxis!==axis.id&&p.secondAxis!==axis.id);}));
     axes.append(row);
    });host.append(axes);
@@ -210,7 +220,7 @@ export function setupJointEditor(host:HTMLFieldSetElement,changed:(event:Event)=
   const deltaTol=tolerance('delta'),gammaTol=tolerance('gamma');
   const axes:JointDerivativeAxisRequest[]=state.axes.map(a=>a.volTarget
    ?{id:a.id,volatilityBump:cloneRead(a.volTarget.bump),deltaTolerance:deltaTol,gammaTolerance:gammaTol}
-   :{id:a.id,bump:cloneRead(a.target.shift),deltaTolerance:deltaTol,gammaTolerance:gammaTol});
+   :{id:a.id,bump:{...cloneRead(a.target.shift),size:value('price-settings')==='configured'?'':a.target.shift.size},deltaTolerance:deltaTol,gammaTolerance:gammaTol});
   return {convention:caps.convention,scenarios:null,derivatives:{convention:caps.derivativeConvention,axes,
    mixed:state.mixed.map(p=>({...p,tolerance:tolerance('mixed')}))}};
  }
@@ -218,5 +228,7 @@ export function setupJointEditor(host:HTMLFieldSetElement,changed:(event:Event)=
   load(next:JointCapabilities|undefined,offered:ScenarioTarget[],offeredVol:VolSurfaceShockTarget[]=[],offeredCurveVol:CurveVolShockTarget[]=[]){
    caps=next?.convention==='portfolio_joint_risk_v1'?next:undefined;targets=offered;volTargets=[...offeredVol,...offeredCurveVol];draw();
   },
-  choices:()=>cloneRead(state),put(kept:JointChoices){state=cloneRead(kept);if(!state.stagedVol)state.stagedVol=[];draw();},request};
+  priceSettings:()=>mode==='derivatives'&&value('price-settings')==='configured'&&state.axes.some(a=>a.target)?
+   {version:'configured_curve_risk_v1',overrides:state.axes.flatMap(a=>a.target?.shift.size?[cloneRead(a.target.shift)]:[])}:undefined,
+  choices:()=>cloneRead(state),put(kept:JointChoices){state=cloneRead(kept);state.fields['price-settings']??='explicit';if(!state.stagedVol)state.stagedVol=[];draw();},request};
 }

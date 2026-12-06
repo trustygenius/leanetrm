@@ -37,7 +37,7 @@ test('Run VaR prepares coverage locally and reset cancels its read without a sta
   window.actions=0;window.pending=[];
   const scope={context:{contextId:'synthetic-context',snapshotId:'synthetic-snapshot',convention:'synthetic',knowledgeMode:'retained'},bookIds:['synthetic-book'],portfolioIds:[],tradeIds:null};
   const config={context:scope.context,pricingPolicy:{},convention:'synthetic',numericalPolicy:'synthetic',
-   parametric:{profile:{convention:'synthetic-parametric'},drifts:{zero:'zero',sample:'sample'},defaults:{drift:'zero',confidence:'0.99',tradingTicks:1,deltaTolerance:{absolute:'0',relative:'0'}},finiteDifference:'synthetic'},
+   parametric:{profile:{convention:'synthetic-parametric'},drifts:{zero:'zero',sample:'sample'},defaults:{drift:'zero',confidence:'0.99',tradingTicks:1,deltaTolerance:{absolute:'0',relative:'0'}},finiteDifference:'synthetic',configuredFiniteDifference:'configured_native_central_half_nominal_double_v1',priceSettingsVersion:'configured_curve_risk_v1'},
    historical:{profile:{convention:'synthetic-historical'},defaults:{compareParametric:false,comparisonDrift:'zero'}},
    history:{guided:{profile:{convention:'synthetic'},lookback:'three_months',minimumSamples:2,closeTime:'end_of_day',priceTypes:['official_close_v1']},priceTypes:[],clockPolicy:{ambiguousTime:'reject',invalidTime:'reject'},
     calendars:[{reference:{code:'synthetic'},label:'Synthetic calendar',clockRule:{fixedOffsetSeconds:0},windows:[{code:'three_months',from:'2026-01-01',to:'2026-02-01',covered:true}]}]}};
@@ -46,6 +46,8 @@ test('Run VaR prepares coverage locally and reset cancels its read without a sta
   view.sync(true);view.prepare();await new Promise(resolve=>setTimeout(resolve,25));document.querySelector('#risk-parametric-run').click();await new Promise(resolve=>setTimeout(resolve,25));
  })()`);
  assert.equal(await evaluate('actions'),0,'a read-only VaR calculation must not acquire the global busy action');
+ assert.equal(await evaluate("document.querySelector('#risk-parametric-sizing').value"),'configured','new statistical requests select curve-owned sizing when supported');
+ assert.equal(await evaluate("document.querySelector('#risk-parametric-ticks').parentElement.hidden"),true,'configured native steps do not claim a report-wide tick count');
  assert.equal(await evaluate('pending[0].path'),'portfolio/risk/history');
  assert.equal(await evaluate("document.querySelector('#risk-parametric-fields').disabled"),true,'only this calculation form waits');
  assert.equal(await evaluate("document.querySelector('#navigation').disabled"),false);

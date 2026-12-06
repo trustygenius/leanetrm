@@ -2,9 +2,9 @@
 import {friendly,publicText,referenceName} from './market-view.js';
 
 export type VolSurfaceProductRef={referenceCatalogId:string;referenceRevisionId:string;code:string;name?:string;exerciseStyle?:string};
-export type VolSurfaceShockBasis='absolute'|'relative';
+export type VolSurfaceShockBasis='absolute'|'relative'|'volatility_points';
 export type VolTransportWingRule='model_continuation_v1'|'refuse';
-export type VolSurfaceShockDefault={basis:VolSurfaceShockBasis;amount:string};
+export type VolSurfaceShockDefault={basis:VolSurfaceShockBasis;amount:string;stability?:{first:string;second:string}};
 export type VolSurfaceShockOwner={catalogId:string;definitionId:string;version:number};
 export type VolSurfaceShockDefaultRevision={id:string;owner?:VolSurfaceShockOwner;revision:number;previousId?:string|null;default:VolSurfaceShockDefault;effectiveAt:string|null;knownAt:string;reason:string};
 export type VolSurfaceShockDefaultState={stated?:VolSurfaceShockOwner;owner?:VolSurfaceShockOwner;status:'configured'|'missing';selected:VolSurfaceShockDefaultRevision|null;headRevision:number};
@@ -67,19 +67,22 @@ function exactVolPoints(value:string):string{
 
 /** Formats an absolute or relative volatility default shock cleanly without floating-point arithmetic. */
 export function volShockDefaultText(value:VolSurfaceShockDefault):string{
- if(value.basis==='absolute')return `±${value.amount} (±${exactVolPoints(value.amount)} vol pts)`;
- if(value.basis==='relative')return `±${value.amount} (±${exactVolPoints(value.amount)}% relative)`;
+ const stability=value.stability?` · relative stability ${value.stability.first} / ${value.stability.second}`:'';
+ if(value.basis==='volatility_points')return `±${value.amount} vol pts${stability}`;
+ if(value.basis==='absolute')return `±${value.amount} (±${exactVolPoints(value.amount)} vol pts)${stability}`;
+ if(value.basis==='relative')return `±${value.amount} (±${exactVolPoints(value.amount)}% relative)${stability}`;
  throw Error('Unsupported volatility shock basis.');
 }
 
 /** Parses user input for an explicit absolute or relative volatility default shock without supplying any silent default. */
 export function volShockDefaultInput(amount:string,basis:string):VolSurfaceShockDefault{
  const normalizedBasis=(basis??'').trim();
- if(normalizedBasis!=='absolute'&&normalizedBasis!=='relative')
+ if(normalizedBasis!=='absolute'&&normalizedBasis!=='relative'&&normalizedBasis!=='volatility_points')
   throw Error('Choose the default volatility shock basis (absolute vol points or relative % of vol).');
  const trimmed=amount.trim();
  if(!trimmed)throw Error(normalizedBasis==='relative'
   ?'Enter the default relative volatility shock amount (for example 0.05 for 5% of volatility).'
+  :normalizedBasis==='volatility_points'?'Enter the absolute volatility shock in points (1 point = 0.01 annualized volatility).'
   :'Enter the default volatility shock amount (for example 0.01 for one volatility point).');
  return {basis:normalizedBasis,amount:trimmed};
 }

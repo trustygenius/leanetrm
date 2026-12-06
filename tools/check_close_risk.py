@@ -1,19 +1,31 @@
 """Independent existing-close risk acceptance in an owned synthetic database."""
-from copy import deepcopy
-from datetime import datetime,timedelta,timezone
-from fractions import Fraction
 import json
-from pathlib import Path
 import subprocess
+from collections.abc import Callable, Sequence
+from copy import deepcopy
+from datetime import datetime, timedelta, timezone
+from fractions import Fraction
+from pathlib import Path
 from uuid import uuid4
 
-from benchmark_ppa_http import HttpFixture,terms
-from exact_values import fraction,instant
-from preview_client import PreviewClient
+from benchmark_ppa_http import HttpFixture, terms
 from close_session_fixture import record
+from exact_values import fraction, instant
+from preview_client import PreviewClient
 
 
-def run_checks(url,query,manifest,dotnet,owned_root,app_environment,psql,environment):
+def run_checks(
+    url: str,
+    query: Callable[[str], str],
+    manifest: dict,
+    dotnet: str | Path,
+    owned_root: str | Path,
+    app_environment: dict[str, str],
+    psql: Sequence[str | Path],
+    environment: dict[str, str],
+    settings_upgrade: Sequence[Path] = (),
+) -> None:
+    """Qualify existing-close admission, upgrade custody and worker execution."""
     root=Path(owned_root).resolve()
     assert (root/'.openetrm-preview').is_file() and (root/'data/postmaster.pid').is_file()
     from check_pilot_close import prepare
@@ -29,7 +41,7 @@ def run_checks(url,query,manifest,dotnet,owned_root,app_environment,psql,environ
     trade,booking=fixture.book_resuming(terms(manifest),'2031-11-02T04:00:00Z','2031-11-03T05:00:00Z',book=book)
     frames=owner.call('workspace')['frames']
     live_owner=next(f for f in frames if instant(f['at'])==instant(manifest['closeRisk']['at']) and 'test_existing_close_energy' not in f['curveContracts'] and not f.get('ppaBundle'))
-    policy=owner.call('jobs/pilot-close/catalog')['valuationPolicyChoices'][0]['policy']
+    policy=next(p['policy'] for p in owner.call('jobs/pilot-close/catalog')['valuationPolicyChoices'] if p['policy']['bumpBasis']=='trading_tick')
     held_book=str(uuid4())
     query(f"INSERT INTO trading.books VALUES('{manifest['catalogId']}','{held_book}','d0000000-0000-0000-0000-000000000001','Synthetic retained certificate risk',1,'2020-01-01T00:00:00Z');")
     dates=manifest['closeRisk'];config=manifest['ppaBookings']['workloads']['60']
@@ -98,6 +110,30 @@ def run_checks(url,query,manifest,dotnet,owned_root,app_environment,psql,environ
     # This is an observable operation check, not a schema-name/source assertion.
     created=owner.call('jobs/close-book-risk/create',body)
     assert created==owner.call('jobs/close-book-risk/create',body)
+    if settings_upgrade:
+
+        def retained() -> dict[str, str]:
+            return {
+                table: query(
+                    "SELECT coalesce(jsonb_agg(to_jsonb(t) ORDER BY to_jsonb(t)::text),'[]')::text FROM "
+                    + table
+                    + " t;"
+                )
+                for table in (
+                    "automation.jobs",
+                    "automation.close_risk_profiles",
+                    "automation.close_risk_factors",
+                    "automation.commands",
+                )
+            }
+
+        before_upgrade = retained()
+        for migration in settings_upgrade:
+            query(migration.read_text())
+        assert retained() == before_upgrade
+        assert owner.call("jobs/close-book-risk/create", body) == created
+        assert query("SELECT count(*) FROM automation.close_risk_settings;") == "0"
+        print('PASS populated existing-close settings upgrade preserves the admitted profile, numeric factors and original command outcome',flush=True)
     print('PASS close risk: exact idempotent existing-close admission',flush=True)
 
     missing=deepcopy(body);missing['schedule']['requestId']=str(uuid4());del missing['definition']['pendingActuals']
@@ -214,18 +250,48 @@ def run_checks(url,query,manifest,dotnet,owned_root,app_environment,psql,environ
         for source in target['shockDefault']['sources']:
             if source['owner'] not in owners:owners.append(source['owner'])
     assert owners and all(o['kind']=='native_curve' for o in owners),owners
-    opened=owner.call('curve-shock-defaults/setup',{'snapshotId':held_frame['id'],'owners':owners})
+    editing = next(
+        f
+        for f in fixture.editor.call("workspace")["frames"]
+        if instant(f["at"]) == instant(dates["at"])
+        and "test_existing_close_energy" in f["curveContracts"]
+        and not f.get("ppaBundle")
+    )
+    opened=fixture.editor.call('curve-shock-defaults/setup',{'snapshotId':editing['id'],'owners':owners})
     for state in opened['states']:
-        owner.call('curve-shock-defaults/record',{'context':opened['context'],'asOf':opened['asOf'],'command':{'requestId':str(uuid4()),
+        fixture.editor.call('curve-shock-defaults/record',{'context':opened['context'],'asOf':opened['asOf'],'command':{'requestId':str(uuid4()),
             'owner':state['owner'],'expectedRevision':state['headRevision'],'default':{'basis':'absolute','amount':'0.02','ticks':None},
             'effectiveAt':None,'reason':'Synthetic close-risk default'}})
     by_default['schedule']['requestId']=str(uuid4())
     sized=owner.call('jobs/close-book-risk/create',by_default)
     assert sized['admission']['factors'] and all(Fraction(f['bump'])==Fraction('0.02') for f in sized['admission']['factors']),sized['admission']
+    receipts = [f["settings"] for f in sized["admission"]["factors"]]
+    assert all(r["selection"] == "configured" and r["sources"] for r in receipts)
+    edited = fixture.editor.call(
+        "curve-shock-defaults/setup", {"snapshotId": editing["id"], "owners": owners}
+    )
+    for state in edited["states"]:
+        fixture.editor.call(
+            "curve-shock-defaults/record",
+            {
+                "context": edited["context"],
+                "asOf": edited["asOf"],
+                "command": {
+                    "requestId": str(uuid4()),
+                    "owner": state["owner"],
+                    "expectedRevision": state["headRevision"],
+                    "default": {"basis": "absolute", "amount": "0.03", "ticks": None},
+                    "effectiveAt": None,
+                    "reason": "Synthetic later close risk settings",
+                },
+            },
+        )
+    assert owner.call('jobs/close-book-risk/create',by_default)==sized
     assert query(f"SELECT valuation_policy->>'bumpBasis' FROM automation.close_risk_profiles p JOIN automation.jobs j ON j.close_risk_profile_id=p.id WHERE j.id='{sized['id']}';")=='curve_default'
     due(sized);defaulted=work(sized)
     assert len(defaulted['risk'])==1 and Fraction(defaulted['risk'][0]['factor']['bumpSize'])==Fraction('0.02')
     assert fraction(defaulted['risk'][0]['upPnl'])==40*Fraction('0.02') and fraction(defaulted['risk'][0]['delta']['value'])==40
+    assert defaulted['priceSettings']==receipts
     print('PASS D506 close risk sized by curve defaults: refused while a factor has none, then pinned and run with each curve default',flush=True)
 
     from check_close_risk_discount import run_checks as check_discounts

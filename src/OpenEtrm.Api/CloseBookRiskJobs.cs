@@ -19,6 +19,7 @@ public sealed record CloseBookRiskCreate(JobCreate Schedule,CloseBookRiskDefinit
 public sealed record ClosePortfolioPreparation(PortfolioValuation.Prepared Prepared,ImmutableArray<PortfolioCurveBump> Bumps,
     long DeclaredRows,long DeclaredRowScenarios,ImmutableArray<ScheduleContext> ReadInputs)
 {
+    public JsonElement? PriceSettings{get;init;}
     public ScheduleContext Context=>Prepared.Context;
     public ImmutableArray<CloseQuoteFactor> Factors=>[..Bumps.Select(bump=>new CloseQuoteFactor(bump.Axis.Quote!,bump.Size))];
 }
@@ -61,11 +62,11 @@ public static class CloseBookRiskJobs
             observationScope:ObservationReadScope.ExactPins,ppaBundle:new(close.Definition.RevisionId,close.Reference.CatalogId,close.Reference.RevisionId));
         var preparation=await Prepare(database,connection,data,frame,context,request.Definition,ct);
         await using var command=ScheduleStore.Command(connection,"SELECT automation.create_close_risk_job($1::jsonb,$2,$3::jsonb,$4,$5)::text",
-            JsonSerializer.Serialize(request,Json),context.ContextId!.Value,JsonSerializer.Serialize(FactorPins(preparation),Json),preparation.DeclaredRows,preparation.DeclaredRowScenarios);
+            JsonSerializer.Serialize(request,Json),context.ContextId!.Value,JsonSerializer.Serialize(FactorPins(preparation,includeSettings:true),Json),preparation.DeclaredRows,preparation.DeclaredRowScenarios);
         return JsonSerializer.Deserialize<JsonElement>((string)(await command.ExecuteScalarAsync(ct))!);
     }
     internal static async Task<ClosePortfolioPreparation> Prepare(PreviewDatabase database,NpgsqlConnection connection,PreviewData data,
-        InputFrame frame,ScheduleContext context,CloseBookRiskDefinition definition,CancellationToken ct)
+        InputFrame frame,ScheduleContext context,CloseBookRiskDefinition definition,CancellationToken ct,JsonElement? pinnedSettings=null,bool legacyReplay=false)
     {
         Validate(definition);
         if(definition.ValuationPolicy.PpaPendingActuals is {} pending&&pending!=definition.PendingActuals)
@@ -82,10 +83,34 @@ public static class CloseBookRiskJobs
                 row.OptionalText("implementation") is null).ToArray();
             if(incompatible.Length>0)throw CloseRiskInputsException.For(incompatible,"exact_bundle_whole_operation_v1");
         }
+        var configured=definition.ValuationPolicy.BumpBasis==PortfolioValuation.CurveDefaultBasis&&!legacyReplay;
         var prepared=await new PortfolioValuation(database).Prepare(connection,data,frame,data.Snapshot(frame),exact,definition.BookIds,
-            definition.ValuationPolicy,[],[],ct,closePolicy:definition);
+            definition.ValuationPolicy,[],[],ct,closePolicy:definition,configuredRisk:configured);
         RequireNativeEvidence(prepared);
-        var bumps=await CurveShockSizing.CloseBumps(database,connection,prepared,frame.At,definition.ValuationPolicy,ct);
+        ImmutableArray<PortfolioCurveBump> bumps;
+        JsonElement? settings=null;
+        if(configured)
+        {
+            var axes=prepared.Factors.Select(f=>CurveRiskAxes.Quote(prepared,f,ct)).ToImmutableArray();
+            ImmutableArray<CurveRiskSettingsReceipt> receipts;
+            try
+            {
+                receipts=pinnedSettings is {} pinned?pinned.Deserialize<ImmutableArray<CurveRiskSettingsReceipt>>(RiskJobs.Json):
+                    await CurveRiskSettings.Resolve(database,connection,prepared,frame.At,axes,new(CurveRiskSettingsSelection.Version1,[]),ct);
+            }
+            catch(MarketDataException error)when(error.Code is "risk_settings_missing" or "risk_settings_conflict" or "risk_settings_unsupported")
+            {throw new MarketDataException("close_risk_shock_defaults","A factor has no single curve default shock at this close. "+error.Message);}
+            bumps=[..receipts.Select(r=>new PortfolioCurveBump(CurveRiskAxes.Resolve(prepared,r.Factor,ct),ExactDecimal.Parse(r.Size)))];
+            if(!bumps.Select(b=>b.Axis.Id).ToHashSet().SetEquals(axes.Select(a=>a.Id)))
+                throw new MarketDataException("risk_settings_receipt","Close settings must cover every admitted price factor.");
+            CurveRiskSettings.ValidateReplay(prepared,bumps,receipts,ct);
+            settings=JsonSerializer.SerializeToElement(receipts.OrderBy(r=>r.QuoteInput!.Value.Series.Id),RiskJobs.Json);
+        }
+        else
+        {
+            if(pinnedSettings is not null)throw new MarketDataException("risk_settings_receipt","Legacy close policies do not claim configured provenance.");
+            bumps=await CurveShockSizing.CloseBumps(database,connection,prepared,frame.At,definition.ValuationPolicy,ct);
+        }
         var work=prepared.Markets.Select(market=>RiskEngine.IntervalWork(market.Connected)).ToArray();
         var rowsCount=work.Sum(item=>item.Rows);var rowScenarios=work.Sum(item=>item.RowScenarios);
         CloseRiskAdmission.RequireRowScenarios(rowScenarios,bumps.Length);
@@ -93,7 +118,7 @@ public static class CloseBookRiskJobs
         var resolver=new KnowledgeResolver(database.Manifest.CatalogId);
         foreach(var id in prepared.Ppas.SelectMany(p=>p.ReadContexts).Distinct().Order())
             inputs.Add((await resolver.Read(connection,id,ct)).Context);
-        return new(prepared,bumps,rowsCount,rowScenarios,inputs.ToImmutable());
+        return new(prepared,bumps,rowsCount,rowScenarios,inputs.ToImmutable()){PriceSettings=settings};
     }
     internal static void RequireNativeEvidence(ImmutableArray<ConnectedMarketEvidence> markets)
     {
@@ -110,6 +135,12 @@ public static class CloseBookRiskJobs
         if(prepared.Ppas.Any(p=>!p.PowerLocations.IsEmpty))
             throw new MarketDataException("power_location_worker_unsupported","Power location graphs require complete retained assignment and settlement evidence before worker admission.");
     }
-    internal static object FactorPins(ClosePortfolioPreparation preparation)=>preparation.Factors.Select(f=>new {seriesId=f.Factor.Input.Series.Id,observationId=f.Factor.Observation.Id,
-        quote=f.Factor.Quote.Code,bump=f.BumpSize.ToString()}).OrderBy(f=>f.seriesId).ToArray();
+    internal static object FactorPins(ClosePortfolioPreparation preparation,bool includeSettings=false)=>preparation.Factors.OrderBy(f=>f.Factor.Input.Series.Id).Select(f=>
+    {
+        var pin=new Dictionary<string,object>{["seriesId"]=f.Factor.Input.Series.Id,["observationId"]=f.Factor.Observation.Id,
+            ["quote"]=f.Factor.Quote.Code,["bump"]=f.BumpSize.ToString()};
+        if(includeSettings&&preparation.PriceSettings is {} settings)
+            pin["settings"]=settings.EnumerateArray().Single(r=>r.GetProperty("quoteInput").GetProperty("series").GetProperty("id").GetGuid()==f.Factor.Input.Series.Id);
+        return pin;
+    }).ToArray();
 }

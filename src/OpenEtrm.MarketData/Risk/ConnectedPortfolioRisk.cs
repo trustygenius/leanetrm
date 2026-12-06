@@ -80,6 +80,8 @@ public sealed record ConnectedScenarioReceipt(string Id,string? ParentId,int Dep
     public ClockChange? Clock{get;init;}
     public ImmutableArray<VolatilityShift> Volatility{get;init;}=[];
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ImmutableArray<ParallelRateShift>? Rates{get;init;}
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? VolatilityDynamics{get;init;}
 }
 public sealed record ConnectedBookRiskFactor(ConnectedRiskBump Bump,ImmutableArray<ExactRiskBookTotal> Totals,
@@ -102,6 +104,7 @@ public sealed record ConnectedHoldingIdentity(int Group,Guid TradeId,Guid Bindin
 public sealed record ConnectedPreparationCounters(long EvaluatedNodes,long ReusedReads,int VolumeComputations);
 public sealed class PreparedConnectedPortfolioRisk
 {
+    internal bool ParallelRateInputs{get;init;}
     public ConnectedValuation Valuation{get;}
     public ConnectedScenario Scenario=>Valuation.Scenario;
     // Cumulative prepared state, sampled by a subsequent operation to report
@@ -150,6 +153,7 @@ public sealed class PreparedConnectedPortfolioRisk
         PreparedConnectedPortfolioRisk? parent=null,CurveBuild? intervalBasis=null,ImmutableArray<CurveRequest> inputDependencies=default)
     {
         Valuation=valuation;Market=market;IntervalBasis=intervalBasis;Portfolios=portfolios;Contracts=contracts;Parent=parent;Bindings=bindings;
+        ParallelRateInputs=parent?.ParallelRateInputs??false;
         baseFactors=parent?.baseFactors??factors;
         this.inputDependencies=parent?.inputDependencies??(inputDependencies.IsDefault?[]:inputDependencies);
         this.factors=new(parent is null?()=>baseFactors:ResolveFactors);
@@ -395,7 +399,7 @@ public static partial class RiskEngine
         };
     }
     private static ConnectedScenarioReceipt Receipt(ConnectedScenario scenario)=>
-        new(scenario.Id,scenario.ParentId,scenario.Depth,scenario.Plan.ManifestId,scenario.Shifts){CalculationAt=scenario.CalculationAt,Clock=scenario.Clock,Volatility=scenario.VolatilityShifts,VolatilityDynamics=scenario.VolatilityDynamics};
+        new(scenario.Id,scenario.ParentId,scenario.Depth,scenario.Plan.ManifestId,scenario.Shifts){CalculationAt=scenario.CalculationAt,Clock=scenario.Clock,Volatility=scenario.VolatilityShifts,VolatilityDynamics=scenario.VolatilityDynamics,Rates=scenario.RateShifts.IsEmpty?null:scenario.RateShifts};
     private static GraphWork AddGraphWork(GraphWork left,GraphWork right)=>new(left.EvaluatedNodes+right.EvaluatedNodes,left.ReusedReads+right.ReusedReads,
         checked(left.AffectedNodes+right.AffectedNodes),left.TraversedAffectedEdges+right.TraversedAffectedEdges,left.EvaluatedWork+right.EvaluatedWork);
 }

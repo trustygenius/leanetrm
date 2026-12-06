@@ -15,7 +15,14 @@ public sealed record RateDiscountDefinition(Guid MappingId, CurveKey Curve, Refe
 {
     public RateDiscountTiming? Timing{get;init;}
     public RateDiscountCurveTerms? CurveTerms{get;init;}
-    internal object Evidence=>Timing is null?DatedEvidence:new{Dated=DatedEvidence,Timing,CurveTerms};
+    // Complete native geometry for a new parallel-rate consumer. Dated legacy discount
+    // evidence and its identity remain unchanged; the rate report retains its own receipt.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public RateDiscountCurveTerms? ParallelCurveTerms{get;init;}
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public ExactDecimal ParallelShift{get;init;}
+    private object OriginalEvidence=>Timing is null?DatedEvidence:new{Dated=DatedEvidence,Timing,CurveTerms};
+    internal object Evidence=>ParallelShift==default?OriginalEvidence:new{Original=OriginalEvidence,ParallelShift=ParallelShift.ToString(),Policy=Calculation.ParallelRateShift.Convention};
     private object DatedEvidence => new { MappingId, Curve, Currency, Source, ReferenceDate, PaymentDate, Conventions, NumericalPolicy,
         Pillars = Pillars.Select(p => new { p.Maturity, p.Observation.Key, p.Observation.Series, p.Observation.Source,
             p.Observation.Role, p.Observation.State, p.Observation.ObservedAt, Mark = p.Observation.Value.ToString() }).ToArray() };
@@ -67,7 +74,7 @@ public sealed record RateDiscountDefinition(Guid MappingId, CurveKey Curve, Refe
     internal ExactDecimal Factor(ImmutableArray<ExactDecimal> rates)
     {
         if (rates.Length != Pillars.Length) throw new MarketDataException("discount_curve", "Every retained rate pillar requires its exact scalar input.");
-        var pillars=Pillars.Select((p,i)=>new RatePillarRate(p.Maturity,rates[i])).ToImmutableArray();
+        var pillars=Pillars.Select((p,i)=>new RatePillarRate(p.Maturity,rates[i]+ParallelShift)).ToImmutableArray();
         var discount=Timing is null?RateCurveMath.Discount(ReferenceDate,pillars,PaymentDate,Conventions):
             Instant(pillars);
         if (!discount.UsedPillars.SequenceEqual(Enumerable.Range(0, Pillars.Length)))

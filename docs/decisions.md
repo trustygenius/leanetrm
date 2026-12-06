@@ -10818,6 +10818,9 @@ Decided and implemented:
   shock and subsequent dated default revisions require `SealMarketDefinitions`;
   reading published definitions and shock defaults requires `ReadMarketData`.
   None of these operations requires `ReadTrades`.
+  D544 subsequently changes dated shock-default revision authority to
+  `WriteMarketDefinitions`; financial-definition publication keeps the authority
+  recorded here.
 - **Populated upgrade continuity without fabricated definitions.** Migration
   `0465_vol_surface_definitions.sql` adds nullable
   `(surface_definition_id, surface_definition_version, shock_default_id)` columns
@@ -13454,3 +13457,33 @@ transaction time is this decision's reading of a correction and awaits the
 owner's confirmation. An `unchanged` outcome writes no trade revision, so the
 native futures endpoints do not see its request id; reuse of that id there is
 not refused. Only futures executions are covered, as for booking.
+
+
+## D544 — Curve-edit authority, retained risk settings and parallel yield attribution
+
+Risk-default revisions use the existing `WriteMarketDefinitions` permission.
+This supersedes the separate publication-authority requirement for editing shock
+defaults in D502/D513; actual definition publication and binding certification keep
+their existing authority. No additional risk-settings role is introduced.
+
+A versioned configured request resolves exact curve policies in the managed
+backend and retains immutable revision references and native bump values at
+admission. Explicit factor overrides precede configuration. Legacy explicit-size
+requests and saved definitions retain their original meaning. A model-price-step
+policy states two or four steps and a fallback tick count explicitly. Fixed bumps
+are not silently enlarged. Curve and volatility revisions may own relative
+first/second derivative stability tolerances; absolute tolerances remain with
+calculation owners. Native statistical finite differences use the same resolver,
+while statistical assumptions and PCA direction policies retain their owners.
+An identical owner/policy/effective-time fact returns its existing revision even
+after a later correction; a restoration needs a new effective instant.
+
+Yield scenarios are parallel additive annual-zero-rate shifts only. P&L rho uses
+ordinary scenario PV, preserves rate conventions and reports signed currency per
+positive basis point independently of numerical bump size. Only an evidenced
+common change across exact tenor series is attributed; nonparallel changes stay
+in residual with a diagnostic. IR delta interfaces, curve-owned rate defaults,
+projection-rate consumers and FX risk are subsequent explicit contracts, described
+in [the delivery plan](curve-risk-settings.md#interest-rate-and-fx-delivery-plan).
+
+Implementation and qualification status are recorded in [the plan](plan.md#curve-owned-shock-defaults-d502).

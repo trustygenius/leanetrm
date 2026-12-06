@@ -59,6 +59,19 @@ internal static class CurveShockDefaultChecks
 
         // Sources agree on the size they produce, not on how they state it.
         var agreed=Agree(N("0.005"),(hub,cent),(basis,new CurveShockDefault(CurveShockDefault.TradingTicks,null,2)));
+        var stable=cent with{Stability=new("0.0200","0.040")};
+        if(stable.Normalize().Stability!=new RelativeRiskStability("0.02","0.04"))
+            throw new Exception("Relative stability tolerances must normalize as immutable policy facts.");
+        var stableAgreement=Agree(N("0.005"),(hub,stable),(basis,cent with{Stability=new("0.02","0.04")}));
+        if(stableAgreement.Stability!=new RelativeRiskStability("0.02","0.04"))
+            throw new Exception("Shared-factor resolution must retain the agreed relative first/second derivative tolerances.");
+        if(Agree(N("0.005"),(hub,stable),(basis,cent with{Stability=new("0.03","0.04")})).Status!=CurveShockResolution.Conflict||
+            Agree(N("0.005"),(hub,stable),(basis,cent)).Status!=CurveShockResolution.Conflict)
+            throw new Exception("Conflicting applicable relative policies must require a complete explicit factor override.");
+        Refused(()=>(cent with{Stability=new("-0.01","0.1")}).Normalize());
+        Refused(()=>(cent with{Stability=new("0.01","")}).Normalize());
+        if((cent with{Stability=new("0","0")}).Normalize().Stability!=new RelativeRiskStability("0","0"))
+            throw new Exception("Exact relative agreement is an explicit supported choice.");
         if(agreed.Status!=CurveShockResolution.Configured)throw new Exception("Equal sizes must agree.");
         Equal("0.01",agreed.Size);
         var conflict=Agree(N("0.005"),(hub,cent),(basis,threeTicks));
@@ -80,6 +93,20 @@ internal static class CurveShockDefaultChecks
         try{_=conflict.Require();throw new Exception("A conflict must refuse a size.");}
         catch(MarketDataException error)when(error.Code=="curve_shock_default_conflict"){}
         Equal("0.01",agreed.Require());
+        // A model declares 0.013 price steps, the market trades in 0.005 ticks: two steps
+        // span six ticks (0.030), four span eleven (0.055). Without a model, use exactly
+        // the configured fallback tick count. A fixed bump is never enlarged implicitly.
+        var model=new CurveShockDefault("model_price_steps",null,3){PriceSteps=2};
+        Equal("0.03",model.Size(N("0.005"),N("0.013")));
+        Equal("0.055",(model with{PriceSteps=4}).Size(N("0.005"),N("0.013")));
+        Equal("0.015",model.Size(N("0.005"),null));
+        Equal("0.026",model.Size(null,N("0.013")));
+        Refused(()=>model.Size(null,null));
+        Refused(()=>(model with{Ticks=null}).Normalize());
+        Refused(()=>(model with{PriceSteps=3}).Normalize());
+        Refused(()=>(cent with{PriceSteps=2}).Normalize());
+        Refused(()=>cent.Size(N("0.005"),N("0.013")));
+        Refused(()=>threeTicks.Size(N("0.005"),N("0.013")));
         Console.WriteLine("Curve shock defaults passed.");
     }
 }

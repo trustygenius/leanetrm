@@ -10,9 +10,11 @@ namespace OpenEtrm.MarketData.Trading;
 // What one calculation selects: the price bump and the agreement its estimates must reach (as a trading P&L report
 // selects them), and the volatility bump with its explicit basis (absolute or relative). First derivatives are held to Delta,
 // the second to Gamma.
-public sealed record OptionSensitivitySelection(PnlFactorBump Bump,FiniteDifferenceTolerance Delta,FiniteDifferenceTolerance Gamma,ExactDecimal VolatilityBump)
+public sealed record OptionSensitivitySelection(PnlFactorBump? Bump,FiniteDifferenceTolerance Delta,FiniteDifferenceTolerance Gamma,ExactDecimal VolatilityBump)
 {
     public string VolatilityBumpBasis{get;init;}=VolSurfaceShockDefault.Absolute;
+    public ConnectedSensitivityAxis? PriceAxis{get;init;}
+    public RelativeRiskStability? VolatilityStability{get;init;}
 }
 
 // A figure, or the code of why there is none. Exactly one is stated.
@@ -58,7 +60,7 @@ public static class FuturesOptionSensitivities
         ImmutableDictionary<Guid,FuturesOptionMarketBinding> bindings,OptionSensitivitySelection selection,ClockChange? day,CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        if(bindings is null||selection?.Bump is null||selection.Delta is null||selection.Gamma is null)
+        if(bindings is null||selection is null||selection.Delta is null||selection.Gamma is null)
             throw Error("Supply the series' bindings and an explicit selection.");
         try{_=new VolSurfaceShockDefault(selection.VolatilityBumpBasis,selection.VolatilityBump.ToString()).Normalize();}
         catch(MarketDataException error){throw new MarketDataException("option_sensitivity_input",error.Message,error);}
@@ -71,6 +73,7 @@ public static class FuturesOptionSensitivities
             b.BaseSettlement.ToExact(),null,Absent(AtIntrinsic),Absent(AtIntrinsic),Absent(AtIntrinsic),Absent(AtIntrinsic))
             {RelativeVega=Absent(AtIntrinsic)}).ToList();
         if(prepared is null)return Ordered(results);
+        if((selection.Bump is null)==(selection.PriceAxis is null))throw Error("Select exactly one legacy bump or admitted price axis.");
         if(prepared.Factors is not [{} future])throw Error("The series of one calculation are priced from one underlying future.");
 
         ExactDecimal Unit(Guid trade,ExactMoney contract)=>contract.DivideBy(solved[trade].Instrument.Series.Multiplier).ToMoney(Reported).Amount;
@@ -89,8 +92,12 @@ public static class FuturesOptionSensitivities
         ExactDecimal? bump=null;Dictionary<Guid,OptionMeasure> delta,gamma,vega,relativeVega,theta;
         try
         {
-            bump=selection.Bump.Size(future.TradingTick,prepared.DeclaredPriceSteps.TryGetValue(future.Input,out var step)?step:null);
-            var run=Sample([new("price",new PriceSensitivityInput(new(CurveShockCoordinate.MarketQuote,new ContractCurveTarget(future.Curves[0],future.Contract),
+            var axis=selection.PriceAxis;
+            if(axis is not null&&(axis.Id!="price"||axis.Bump is not PriceSensitivityInput{Bump:{Coordinate:CurveShockCoordinate.MarketQuote,Target:ContractCurveTarget target}} price||
+                target.Contract!=future.Contract||!future.Curves.Contains(target.Curve)||price.Bump.Unit!=future.Unit))
+                throw Error("The admitted price axis must identify this calculation's exact native future.");
+            bump=axis?.Bump.Size??selection.Bump!.Size(future.TradingTick,prepared.DeclaredPriceSteps.TryGetValue(future.Input,out var step)?step:null);
+            var run=Sample([axis??new("price",new PriceSensitivityInput(new(CurveShockCoordinate.MarketQuote,new ContractCurveTarget(future.Curves[0],future.Contract),
                 future.Unit,bump.Value,ConnectedRiskBump.Convention)),selection.Delta,selection.Gamma)],[]);
             delta=Estimates(run,"price",RiskEngine.CentralDelta,One);gamma=Estimates(run,"price",RiskEngine.CentralGamma,One);
         }
@@ -105,7 +112,9 @@ public static class FuturesOptionSensitivities
                 .Select((g,n)=>(Id:"volatility_"+n,Trades:g.Select(s=>s.Key).ToArray(),
                     Input:new ParallelVolatilitySensitivityInput(g.Key,selection.VolatilityBump,selection.VolatilityBumpBasis,ParallelVolatilitySensitivityInput.Convention)))
                 .ToArray();
-            var run=Sample([..surfaceGroups.Select(a=>new ConnectedSensitivityAxis(a.Id,a.Input,selection.Delta,selection.Gamma))],[]);
+            var deltaTolerance=selection.VolatilityStability is {} stability?selection.Delta with{Relative=ExactDecimal.Parse(stability.First)}:selection.Delta;
+            var gammaTolerance=selection.VolatilityStability is {} second?selection.Gamma with{Relative=ExactDecimal.Parse(second.Second)}:selection.Gamma;
+            var run=Sample([..surfaceGroups.Select(a=>new ConnectedSensitivityAxis(a.Id,a.Input,deltaTolerance,gammaTolerance))],[]);
             vega=new Dictionary<Guid,OptionMeasure>(solved.Count);
             relativeVega=new Dictionary<Guid,OptionMeasure>(solved.Count);
             var isRelative=selection.VolatilityBumpBasis==VolSurfaceShockDefault.Relative;

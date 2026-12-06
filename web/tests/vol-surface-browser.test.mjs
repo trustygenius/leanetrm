@@ -12,13 +12,14 @@ const fixture=`
   product:{referenceCatalogId:'r1',referenceRevisionId:'r2',code:'p',name:'Synthetic product',exerciseStyle:'american'},
   model,solverPolicy:'american_futures_option_crr_v1',publicationOrder:1,publishedAt:'2026-10-16T15:00:00Z',knownFrom:'2026-10-16T15:00:01Z',
   activeShockDefault:{id:'55555555-5555-4555-8555-555555555555',revision:1,default:{basis:'absolute',amount:'0.01'},effectiveAt:null,knownAt:'2026-10-16T15:00:01Z',reason:'Initial'}};
- let legacy=true,job=null,lose=false,hold=null,release,readReplies=[],historical=false,failLibrary=false,legacySurface=false;
+ let legacy=true,job=null,lose=false,hold=null,release,readReplies=[],historical=false,failLibrary=false,legacySurface=false,configured=false;
  let context={snapshotId:'s',convention:'futures_option_premium_v1',knowledgeMode:'current'};
  const axes=['server_first','server_second'].map(id=>({id,label:id,unit:'server unit',preset:{name:'Server preset',points:[{id:'zero',value:'0',label:'Server zero'}]}}));
  addEventListener('unhandledrejection',e=>errors.push(String(e.reason)));addEventListener('error',e=>errors.push(String(e.error)));
- const sensitivitiesFor=body=>({offered:body?.surfaceDefinition?{policy:'option_sensitivities_layers_v1',volatilityBump:'0.01'}:null,clocks:[clock],clockRequired:true});
+ const sensitivitiesFor=body=>({offered:body?.surfaceDefinition?(configured?{policy:'option_sensitivities_configured_v1',bump:null,volatilityBump:'0.01',priceSettings:{version:'configured_curve_risk_v1',overrides:[]}}:{policy:'option_sensitivities_layers_v1',volatilityBump:'0.01'}):null,clocks:[clock],clockRequired:true});
  const api=async(path,body)=>{
   calls.push({path,body});
+  if(path==='vol-surfaces/risk-settings')return {snapshotId:'s',definitionRevisionId:'d',context:{contextId:'risk-cut'},groups:['future'],receipts:body.underlying?[{axisId:'native',size:'0.012345678901234567'}]:[],offers:body.underlying?[{axisId:'native',factor:{coordinate:'market_quote',target:{kind:'contract',curve:{code:'synthetic'},contract:{id:'future'}}},unit:{currency:{code:'USD'},quantity:{code:'MWh'},multiplier:'1'},shockDefault:{status:'missing',size:null,reason:'Configure this curve',sources:[]}}]:[]};
   if(path.startsWith('reference/catalog'))return {definitionRevisionId:'d',rows:[{code:'p',name:'Synthetic product'}],hasMore:false};
   if(path==='vol-surfaces/library'){
    if(failLibrary)throw Error('Synthetic library unavailable');
@@ -53,6 +54,27 @@ const browser=(name,body,expected)=>test(name,{skip:!browserAvailable,timeout:br
  const result=await evaluate(`(async()=>{${fixture}${body}})()`);
  assert.deepEqual(result,expected,await evaluate("document.querySelector('#vol-surface-error')?.textContent"));
 }));
+
+browser('configured surface admission transports prepared settings and retries without recomputing them',`
+ configured=true;await view.open('p');await selectDef();selectClock();lose=true;
+ $('#vol-fit').click();await until(()=>!$('#vol-fit-retry').hidden);$('#vol-fit-retry').click();await tick();await tick();
+ const fits=calls.filter(c=>c.path==='vol-surfaces/fit'),reads=calls.filter(c=>c.path==='vol-surfaces/risk-settings');
+ const result={reads:reads.length,same:JSON.stringify(fits[0].body)===JSON.stringify(fits[1].body),
+  receipt:fits[0].body.resolvedPrices,cut:fits[0].body.preparedContext.contextId,errors};view.leave();return result;
+`,{reads:2,same:true,receipt:[{axisId:'native',size:'0.012345678901234567'}],cut:'risk-cut',errors:[]});
+
+browser('Options reviews missing factor settings, submits an explicit override and supports reset',`
+ configured=true;await view.open('p');await selectDef();selectClock();
+ $('#vol-price-overrides').open=true;$('#vol-price-settings-review').click();await until(()=>$('#vol-price-overrides tbody tr'));
+ $('#vol-price-overrides tbody tr').click();$('#vol-price-override').value='0.50';$('#vol-price-override-apply').click();
+ const marked=$('#vol-price-overrides').textContent.includes('Override · 0.50');
+ $('#vol-price-override-reset').click();const reset=!$('#vol-price-overrides').textContent.includes('Override · 0.50');
+ $('#vol-price-override').value='0.75';$('#vol-price-override-apply').click();$('#vol-fit').click();
+ await until(()=>calls.some(c=>c.path==='vol-surfaces/fit'));
+ const request=calls.find(c=>c.path==='vol-surfaces/fit').body;
+ view.leave();return {marked,reset,size:request.sensitivities.priceSettings.overrides[0].size,
+ target:request.sensitivities.priceSettings.overrides[0].factor.target.contract.id,errors};
+`,{marked:true,reset:true,size:'0.75',target:'future',errors:[]});
 
 browser('legacy surfaces expose a working clock and an explicit refit; lost acknowledgement retries the same command',`
  await view.open('p');

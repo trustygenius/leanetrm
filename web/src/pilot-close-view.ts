@@ -2,13 +2,13 @@ import {displayName} from './market-view.js';
 import {zonedInput} from './user-time.js';
 
 type Choice={value:string;label:string};
-type Policy={curveNumericalPolicy:string;riskNumericalPolicy:string;futuresConvention:string;swapConvention:string;rateNumericalPolicy:string;discountInterpolationPolicy:string;bumpConvention:string;bumpBasis:string;bumpTicks:number};
+type Policy={curveNumericalPolicy:string;riskNumericalPolicy:string;futuresConvention:string;swapConvention:string;rateNumericalPolicy:string;discountInterpolationPolicy:string;bumpConvention:string;bumpBasis:string;bumpTicks:number|null};
 const policies=['generator','tickBasis','parameterPolicy','frozenPolicy','membershipPolicy','calendarPolicy','closePolicy'] as const;
 type Catalog={operation:string;operationName:string;canCreate:boolean;warning:string;
  priorCloses:{id:string;name:string;at:string;kind:string}[];anchorFrames:{id:string;name:string;at:string;businessDate:string}[];
  anchorScopes:Choice[];
  books:{id:string;name:string}[];curves:{code:string;name:string;leafCurves:string[]}[];sources:{code:string;name:string}[];
- policies:Record<typeof policies[number],Choice[]>;valuationPolicyChoices:{value:string;label:string;policy:Policy}[];
+ policies:Record<typeof policies[number],Choice[]>;selectedValuationPolicy?:string;valuationPolicyChoices:{value:string;label:string;policy:Policy}[];
  scheduleChoices:{value:string;label:string;intervalSeconds:number|null}[];schedulePolicy:{timeZone:string;misfire:string;overlap:string};
  fields:{seed:{minimum:number;maximum:number};maximumTicks:{minimum:number;maximum:number};bumpTicks:{minimum:number;maximum:number};timeoutSeconds:{minimum:number;maximum:number};maximumAttempts:{minimum:number;maximum:number}}};
 
@@ -47,6 +47,8 @@ export function setupPilotClose(options:{api:<T>(path:string,body?:unknown)=>Pro
   choices('anchor',result.anchorFrames.map(f=>({value:f.id,label:`${displayName(f.name)} · ${options.instant(f.at)}`})));
   choices('anchor-scope',result.anchorScopes);
   choices('source',result.sources.map(s=>({value:s.code,label:displayName(s.name)})));choices('policy',result.valuationPolicyChoices);
+  if(result.selectedValuationPolicy)input('policy').value=result.selectedValuationPolicy;
+  sizing();
   choices('frequency',result.scheduleChoices);
   for(const p of policies)choices(p,result.policies[p]);
   for(const [id,values] of [['books',result.books.map(b=>({value:b.id,label:displayName(b.name)}))],['curves',result.curves.map(c=>({value:c.code,label:displayName(c.name)}))]] as const)
@@ -56,6 +58,11 @@ export function setupPilotClose(options:{api:<T>(path:string,body?:unknown)=>Pro
  }
  get('pilot-close-load').onclick=()=>void options.act(load);
  input('curves').onchange=moves;
+ function sizing(){
+  const configured=catalog?.valuationPolicyChoices.find(p=>p.value===input('policy').value)?.policy.bumpBasis==='curve_default';
+  const ticks=input('bump-ticks');ticks.required=!configured;ticks.closest('label')!.hidden=configured;
+ }
+ input('policy').onchange=sizing;
  get<HTMLFormElement>('pilot-close-anchor-form').onsubmit=event=>{event.preventDefault();void options.act(async()=>{
   const identity=options.identity(),request=generation;
   const frame=catalog?.anchorFrames.find(f=>f.id===input('anchor').value);if(!frame)throw Error('Choose an exact existing market close.');
@@ -77,7 +84,7 @@ export function setupPilotClose(options:{api:<T>(path:string,body?:unknown)=>Pro
   if(!input('session').value)throw Error('Choose the close session generated closes are recorded for.');
   const definition={session:input('session').value,priorCloseId:input('prior').value,bookIds:selected('books'),curveCodes:selected('curves'),sourceCode:input('source').value,
    seed:number('seed'),leafMoves:[...get('pilot-close-moves').querySelectorAll<HTMLInputElement>('input')].map(f=>{if(!f.value.trim())throw Error('Specify every maximum price move.');return{curve:f.dataset.curve!,maxTicks:Number(f.value)};}),
-   ...Object.fromEntries(policies.map(p=>[p,input(p).value])),valuationPolicy:{...policy.policy,bumpTicks:number('bump-ticks')}};
+   ...Object.fromEntries(policies.map(p=>[p,input(p).value])),valuationPolicy:{...policy.policy,bumpTicks:policy.policy.bumpBasis==='curve_default'?null:number('bump-ticks')}};
   const schedule={name:input('name').value,operation:source.operation,intervalSeconds:frequency.intervalSeconds,...source.schedulePolicy,
    timeoutSeconds:number('timeout'),maximumAttempts:number('attempts'),profileId:null,profileVersion:null};
   const dueAt=await due.instant(),expiresAt=await expiry.instant();

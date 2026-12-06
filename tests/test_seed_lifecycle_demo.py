@@ -7,6 +7,7 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'tools'))
+import curve_shock_backfill
 import preview_client
 import run_preview
 from seed_lifecycle_demo import DemoCommands, finish_market, install_close
@@ -264,6 +265,62 @@ class SeedFramesAndBackfillTarget(unittest.TestCase):
         self.assertEqual(captured['ticks'], 1)
         self.assertTrue(captured['record'])
         self.assertEqual(len(result['recorded']), 1)
+
+    def test_curve_shock_seed_uses_curve_edit_authority(self) -> None:
+        owner = {"kind": "native", "curveVersionId": "synthetic-curve"}
+        writes = []
+
+        class SettingsClient:
+            def __init__(self, _url: str) -> None:
+                self.profile = None
+
+            def bootstrap(self) -> dict:
+                return {}
+
+            def call(self, path: str, body: dict | None = None) -> dict:
+                if path == "profile":
+                    assert body is not None
+                    self.profile = body["profile"]
+                    return {}
+                if path == "portfolio/risk/catalog":
+                    return {
+                        "scenarioTargets": [
+                            {
+                                "shockDefault": {
+                                    "sources": [
+                                        {"owner": owner, "default": None},
+                                        {"owner": owner, "default": None},
+                                    ]
+                                }
+                            }
+                        ]
+                    }
+                if path == "curve-shock-defaults/record-first":
+                    if self.profile != "editor":
+                        raise PermissionError(
+                            "Recording risk settings requires curve-edit authority."
+                        )
+                    writes.append(body)
+                    return {
+                        "recorded": [owner],
+                        "keptWithRevisions": [],
+                        "customNeedingAmount": [],
+                    }
+                raise AssertionError(f"Unexpected call: {path}")
+
+        with patch("curve_shock_backfill.PreviewClient", SettingsClient):
+            result = curve_shock_backfill.backfill(
+                "http://127.0.0.1:1",
+                "synthetic-close",
+                3,
+                "Explicit synthetic policy",
+                True,
+            )
+        self.assertEqual(result["recorded"], [owner])
+        self.assertEqual(len(writes), 1)
+        self.assertEqual(writes[0]["owners"], [owner])
+        self.assertEqual(writes[0]["ticks"], 3)
+        self.assertEqual(writes[0]["snapshotId"], "synthetic-close")
 
 
 if __name__ == '__main__':

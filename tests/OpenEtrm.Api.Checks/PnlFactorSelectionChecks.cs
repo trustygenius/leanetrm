@@ -62,6 +62,21 @@ internal static class PnlFactorSelectionChecks
         Says(TradingPnlReport.Coverage(selected),"agree within 0.000001 plus 0.15 of the nominal estimate for a delta and 0.1 for a gamma");
         Says(TradingPnlReport.Coverage(ticks),"Each factor is bumped by 300 trading ticks.");
         Says(TradingPnlReport.Coverage(TradingPnlReport.Select(Request(TradingPnlReport.SelectedBump,offered with{Ticks=2,PriceSteps=4}))),"by 4 price steps where a holding that prices it declares a price step, and otherwise by 2 trading ticks");
+        var configured=Request(TradingPnlReport.ConfiguredBump,null) with
+        {PriceSettings=new(CurveRiskSettingsSelection.Version1,[]),Agreement=new("0.003","0.04","0.08")};
+        var configuredSelection=TradingPnlReport.Select(configured);
+        if(configuredSelection.Bump is not null||configuredSelection.Delta!=Within("0.003","0.04")||configuredSelection.Gamma!=Within("0.003","0.08"))
+            throw new Exception("Configured opening price risk keeps explicit calculation tolerances and has no report-wide bump.");
+        Reject("pnl_factor_bump",()=>TradingPnlReport.Select(configured with{FactorBump=offered}));
+        Reject("pnl_factor_bump",()=>TradingPnlReport.Select(configured with{Agreement=null}));
+        var rateSelection=new PnlRateSelection("parallel_annual_zero_rate_additive_v1","2.5","0.002","0.03");
+        var rate=TradingPnlReport.SelectRates(rateSelection);
+        if(rate.Step!=ExactDecimal.Parse("0.00025")||rate.Tolerance!=Within("20","0.03"))
+            throw new Exception("Rate steps convert basis points to decimal rates; absolute rho tolerance converts currency/bp to currency/decimal-rate.");
+        Reject("pnl_rate_policy",()=>TradingPnlReport.SelectRates(rateSelection with{Policy="key_rate"}));
+        Reject("pnl_rate_bump",()=>TradingPnlReport.SelectRates(rateSelection with{BasisPoints="0"}));
+        Reject("pnl_rate_bump",()=>TradingPnlReport.SelectRates(rateSelection with{BasisPoints="-1"}));
+        Says(TradingPnlReport.Coverage(configuredSelection,null,true),"nonparallel discount changes, rate convexity");
         Console.WriteLine("PASS P&L factor selection: an offered, bounded and fully stated bump and agreement; the one-tick policy retired; nothing filled in; the largest declared step per factor.");
     }
 }

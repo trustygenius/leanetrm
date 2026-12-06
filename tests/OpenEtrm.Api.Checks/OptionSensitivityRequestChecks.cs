@@ -59,6 +59,18 @@ internal static class OptionSensitivityRequestChecks
         if(pinned.ToJsonString()!=OptionSurfaceAnalytics.Pin(Request(Utc),null).ToJsonString()||JsonNode.Parse(pinned.ToJsonString())!["policy"]!.GetValue<string>()!=FuturesOptionSensitivities.Policy)
             throw new Exception("A pinned selection is one canonical object.");
         Console.WriteLine("PASS a pinned selection is canonical");
+
+        var configured=Request(Utc) with{Policy=OptionSurfaceAnalytics.ConfiguredPolicy,Bump=null,
+            PriceSettings=new(CurveRiskSettingsSelection.Version1,[]),Agreement=new("0.000001","0.15","0.1")};
+        Reject(()=>OptionSurfaceAnalytics.Pin(configured,null));
+        var configuredPlan=OptionSurfaceAnalytics.Plan(OptionSurfaceAnalytics.Pin(configured,null,priceSettings:[]),at);
+        if(configuredPlan.Selection.Bump is not null||configuredPlan.Stated.Ticks is not null||configuredPlan.Stated.PriceSettings is not {IsEmpty:true})
+            throw new Exception("Configured option requests must not retain a legacy tick fallback.");
+        Reject(()=>OptionSurfaceAnalytics.Pin(configured with{Bump=Bump},null,priceSettings:[]));
+        Reject(()=>OptionSurfaceAnalytics.Pin(configured with{Agreement=null},null,priceSettings:[]));
+        Reject(()=>OptionSurfaceAnalytics.Select(configured with{PriceSettings=new(CurveRiskSettingsSelection.Version1,[null!])}));
+        Reject(()=>OptionSurfaceAnalytics.Select(configured with{PriceSettings=new(CurveRiskSettingsSelection.Version1,[new(null!,"1",ConnectedRiskBump.Convention)])}));
+        Console.WriteLine("PASS configured option requests require admitted settings and explicit numerical tolerances");
     }
 
     private static void Reject(Action action)

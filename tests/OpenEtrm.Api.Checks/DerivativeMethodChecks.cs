@@ -15,6 +15,36 @@ internal static class DerivativeMethodChecks
         var parametric=new ParametricRiskPolicy(ParametricRiskPolicy.Version1,ParametricRiskPolicy.Numerics,ParametricRiskPolicy.Sample,ParametricRiskPolicy.Centered,
             ParametricRiskPolicy.Zero,ParametricRiskPolicy.Session,ParametricRiskPolicy.Signed,"0.99");
         var finite=new ParametricFiniteDifference(ParametricFiniteDifference.Version1,1,new("0","0"));
+        var configured=new ParametricFiniteDifference(ParametricFiniteDifference.Configured,null,new("0.001","0.02"));
+        PortfolioRiskPreview.ValidateParametricFiniteDifference(configured);
+        PortfolioRiskPreview.ValidateParametricFiniteDifference(finite);
+        var configuredVol=new VolSurfaceBumpRequest(new(Guid.NewGuid(),Kind:"curve_vol",Curve:"synthetic"),"absolute","",
+            ConnectedVolatilityBump.AbsoluteConvention,Settings:new(VolatilityRiskSettingsSelection.Version1,"configured"));
+        var volAxis=new PortfolioSensitivityAxisRequest("vol",null,new("0","0"),new("0","0"),configuredVol);
+        var joint=new PortfolioJointRiskRequest(PortfolioJointRiskRequest.Version1,null,new(ConnectedFiniteDifferenceRequest.HalfNominalDouble,[volAxis],[]));
+        PortfolioJointRisk.Validate(joint,configuredVolatility:true);
+        foreach(var broken in new[]{volAxis with{Id="other",DeltaTolerance=null!},volAxis with{Id="other",GammaTolerance=null!},(PortfolioSensitivityAxisRequest)null!})
+        {
+            try{PortfolioJointRisk.Validate(joint with{Derivatives=joint.Derivatives! with{Axes=[volAxis,broken]}},configuredVolatility:true);}
+            catch(MarketDataException error)when(error.Code=="risk_joint_contract"){continue;}
+            throw new Exception("Configured volatility must still validate every axis and explicit tolerance before sizing.");
+        }
+        var factor=new CurveRiskAxisRequest("market_quote",new("contract",new(new(Guid.NewGuid(),Guid.NewGuid()),"synthetic")));
+        var selection=new CurveRiskSettingsSelection(CurveRiskSettingsSelection.Version1,[new(factor,"0.05",ConnectedRiskBump.Convention)]);
+        var receipt=new CurveRiskSettingsReceipt(factor,"native-axis","override","0.05",ConnectedRiskBump.Convention,default!,null,null,[],[]);
+        CurveRiskSettings.ValidateReceiptSelection(selection,[receipt],_=>"native-axis");
+        foreach(var wrong in new[]{receipt with{Size="0.25"},receipt with{Selection="configured"},receipt with{AxisId="another-axis"}})
+        {
+            try{CurveRiskSettings.ValidateReceiptSelection(selection,[wrong],_=>"native-axis");}
+            catch(MarketDataException error)when(error.Code=="risk_settings_receipt"){continue;}
+            throw new Exception("A retained override must match its exact admitted factor, selection and size.");
+        }
+        foreach(var invalid in new[]{configured with{TradingTicks=1},finite with{TradingTicks=null},configured with{DeltaTolerance=new("-1","0")}})
+        {
+            try{PortfolioRiskPreview.ValidateParametricFiniteDifference(invalid);}
+            catch(MarketDataException error)when(error.Code=="risk_parametric_delta"){continue;}
+            throw new Exception("Configured native FD must carry no report-wide ticks and must retain explicit absolute tolerances.");
+        }
         // This dispatch consumes already validated envelopes; history loading
         // and policy qualification are checked by their existing native suites.
         var staticRequests=new[]{request with{Parametric=new(null!,parametric,finite)},

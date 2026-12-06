@@ -238,3 +238,12 @@ that catalogue and publish compatible graph versions and official closes through
 the ordinary versioned operations. An unavailable exact version refuses; it is
 never rescued by a timestamp-only frame substitution. Operational data-loading
 scripts and their datasets are private, not public application features.
+
+
+## Curve risk settings integration (D544)
+
+See [curve risk settings](curve-risk-settings.md) for the versioned configured
+price contract, model-step sizing, existing curve-edit authority, retained worker
+receipts and compatibility rules. Publication and deployment are separate steps.
+The [delivery status](plan.md#curve-owned-shock-defaults-d502) distinguishes this
+local increment from merged capabilities and remaining consumer work.

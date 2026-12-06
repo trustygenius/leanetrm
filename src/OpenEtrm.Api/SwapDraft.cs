@@ -18,7 +18,8 @@ public sealed record SwapDraftRequest(FuturesReadRequest Context,Guid Definition
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record ParRateInput(string Implementation,[property:JsonRequired]int DecimalPlaces,string TieRule);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed record SwapDraftRiskRequest(SwapDraftRequest Draft,string BumpPolicy,string NumericalPolicy);
+public sealed record SwapDraftRiskRequest(SwapDraftRequest Draft,string BumpPolicy,string NumericalPolicy,
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]CurveRiskSettingsSelection? PriceSettings=null);
 
 public sealed partial class SwapStore
 {
@@ -68,13 +69,14 @@ public sealed partial class SwapStore
         var connected=await ConnectedDraft(connection,draft,snapshot,CustomCurves.MarketPreparation.ValuationDependencies,ct);
         var value=FinancialSwapValuation.Evaluate(draft.Instrument,connected.Valuation,connected.Bindings,connected.Authority,draft.Discount,ct);
         return new{unbooked=true,measure="present_value",enteredQuantity=draft.Entered,quantity=draft.Quantity,parRate=draft.ParRate,resolvedFixedPrice=draft.Instrument.First is FixedSide{Price:FlatPrice fixedPrice}?fixedPrice.Price.Value.ToString():null,
-            currency=draft.Data.References["currencies"].Single(c=>c.Text("code")==draft.Instrument.Currency.Code).Text("display_code"),conversion=UnitConverter.Implementation,valuation=DraftValue(value,draft.Quantity),numericalPolicy=DealRisk.NumericalPolicy,bumpPolicy=DealRisk.BumpPolicy};
+            currency=draft.Data.References["currencies"].Single(c=>c.Text("code")==draft.Instrument.Currency.Code).Text("display_code"),conversion=UnitConverter.Implementation,valuation=DraftValue(value,draft.Quantity),numericalPolicy=DealRisk.NumericalPolicy,bumpPolicy=DealRisk.BumpPolicy,
+            riskSettingsVersion=CurveRiskSettingsSelection.Version1};
     }
     public async Task<object> RiskDraft(NpgsqlConnection connection,PreviewData data,InputFrame frame,SwapDraftRiskRequest body,CancellationToken ct)
     {
         var draft=await PrepareDraft(connection,data,frame,body.Draft,ct);var snapshot=draft.Data.Snapshot(draft.Frame);
         var connected=await ConnectedDraft(connection,draft,snapshot,CustomCurves.MarketPreparation.ScenarioUniverse,ct);
-        if(body.BumpPolicy!=DealRisk.BumpPolicy||body.NumericalPolicy!=DealRisk.NumericalPolicy)
+        if(body.BumpPolicy!=(body.PriceSettings is null?DealRisk.BumpPolicy:CurveRiskSettingsSelection.Version1)||body.NumericalPolicy!=DealRisk.NumericalPolicy)
             throw Error("risk_policy","Select the explicit quote-tick symmetric exact deal repricing policy.");
         var instrument=draft.Instrument;
         var connectedInputs=FinancialSwapValuation.CreateDiscounting(instrument,snapshot,draft.Discount);
@@ -83,12 +85,18 @@ public sealed partial class SwapStore
         var prepared=RiskEngine.PrepareConnected(connected.Valuation,connected.Bindings,[portfolio],connected.Authority,ct);
         if(prepared.Factors.Length>128)throw Error("risk_factor","A draft supports at most 128 explicit live quote factors.");
         var targets=PortfolioValuation.QuoteTargets(connected.Valuation.Scenario);
+        ImmutableArray<CurveRiskSettingsReceipt> settings=default;
+        if(body.PriceSettings is {} selectedSettings)
+        {
+            var context=(await new KnowledgeResolver(manifest.CatalogId).Read(connection,draft.Frame.ContextId!.Value,ct)).Context;
+            settings=await CurveRiskSettings.ResolveNative(database,connection,context,draft.Frame.At,CurveShockSizing.NativeFactors(prepared),prepared.DeclaredPriceSteps,selectedSettings,ct);
+        }
         var result=RiskEngine.CalculateExact(prepared,prepared.Factors.Select(f=>new ConnectedRiskBump(CurveShockCoordinate.MarketQuote,
-            targets[f.Input],f.Unit,f.TradingTick,ConnectedRiskBump.Convention)).ToImmutableArray(),RiskEngine.ExactNumericalPolicy,ct);
+            targets[f.Input],f.Unit,settings.IsDefault?f.TradingTick:ExactDecimal.Parse(settings.Single(r=>r.QuoteInput==f.Input).Size),ConnectedRiskBump.Convention)).ToImmutableArray(),RiskEngine.ExactNumericalPolicy,ct);
         var group=result.Groups.Single();
         var connectedRun=new DealRiskRun(group.BaseValues.Single().Value,group.Factors.Select((f,n)=>new DealFactorRisk(prepared.Factors[n],
             new(prepared.Factors[n].Input,prepared.Factors[n].Quote,f.Bump.Unit,f.Bump.Size,QuoteBump.Convention),f.Totals.Single().Values)).ToImmutableArray(),result.Work.ScenarioCount);
-        return DraftRisk.Result(draft.Data,connectedRun,"present_value",ProjectionPolicyReceipts.For(draft.Instrument));
+        return DraftRisk.Result(draft.Data,connectedRun,"present_value",ProjectionPolicyReceipts.For(draft.Instrument),settings);
     }
     private async Task<CustomCurves.PreparedMarket> ConnectedDraft(NpgsqlConnection connection,PreparedDraft draft,MarketSnapshot snapshot,CustomCurves.MarketPreparation purpose,CancellationToken ct)
     {

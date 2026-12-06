@@ -27,6 +27,7 @@ internal static class OptionSensitivityChecks
         Check("without a clock there is no theta", NoClockNoTheta);
         Check("a long option loses value over a day", LongOptionsDecay);
         Check("unit holdings and their sensitivities are reproducible", Reproducible);
+        Check("configured option price axis uses its exact admitted amount and ordinary PV", ConfiguredPriceAxis);
     }
 
     private sealed record Case(Market Market,PreparedConnectedPortfolioRisk Prepared,ImmutableDictionary<Guid,FuturesOptionMarketBinding> Bindings)
@@ -53,6 +54,20 @@ internal static class OptionSensitivityChecks
 
     private static LatticeDecimal Tree(Case c,int contract,LatticeDecimal futures,LatticeDecimal volatility,DateTimeOffset at)=>
         AmericanFuturesOptionModel.UnitPrice(c.Market.Option(contract).Series.Terms,futures,volatility,L("1"),at,Policy,CancellationToken.None);
+
+    private static void ConfiguredPriceAxis()
+    {
+        var c=Prepare();var future=c.Prepared.Factors.Single();var amount=ExactDecimal.Parse("0.5");
+        var selected=Selection with{Bump=null,PriceAxis=new("price",new PriceSensitivityInput(new(CurveShockCoordinate.MarketQuote,
+            new ContractCurveTarget(future.Curves[0],future.Contract),future.Unit,amount,ConnectedRiskBump.Convention)),
+            new(ExactDecimal.Parse("10"),ExactDecimal.Parse("1")),new(ExactDecimal.Parse("10"),ExactDecimal.Parse("1")))};
+        var actual=FuturesOptionSensitivities.Calculate(c.Prepared,c.Bindings,selected,NextDay,CancellationToken.None).Single(s=>s.InstrumentId==c.Market.Option(Call).Id);
+        Equal(actual.PriceBump!.Value.ToString(),"0.5");
+        var f=L(Market.Futures);var iv=c.Volatility(Call);var h=L("0.5");
+        var up=Tree(c,Call,f+h,iv,Market.At);var down=Tree(c,Call,f-h,iv,Market.At);var basis=Tree(c,Call,f,iv,Market.At);
+        Near(Value(actual.Delta),(up-down)/(h+h),"configured delta");
+        Near(Value(actual.Gamma),(up+down-basis-basis)/(h*h),"configured gamma");
+    }
 
     private static void EqualDirectTreeDifferences()
     {

@@ -13,29 +13,41 @@ namespace OpenEtrm.Api;
 // selects curve defaults sizes its factors by them and refuses when any factor has none (D506).
 internal static class CurveShockSizing
 {
-    internal sealed record ShockDefaultSource(CurveShockOwner Owner,int? Revision,CurveShockDefault? Default,DateTimeOffset? EffectiveAt,DateTimeOffset? KnownAt);
-    internal sealed record ShockDefaultOffer(string Status,string? Size,string? Reason,ImmutableArray<ShockDefaultSource> Sources);
+    internal sealed record ShockDefaultOffer(string Status,string? Size,string? Reason,ImmutableArray<CurveRiskSettingsSource> Sources)
+    {public string? TradingTick{get;init;}public string? ModelPriceStep{get;init;}public RelativeRiskStability? Stability{get;init;}}
 
     internal static async Task<ImmutableDictionary<string,ShockDefaultOffer>> Offers(PreviewDatabase database,NpgsqlConnection connection,
-        PortfolioValuation.Prepared portfolio,DateTimeOffset at,ImmutableArray<PortfolioRiskAxis> axes,CancellationToken ct)
+        PortfolioValuation.Prepared portfolio,DateTimeOffset at,ImmutableArray<PortfolioRiskAxis> axes,CancellationToken ct,
+        ImmutableArray<PortfolioCurveShift> stress=default,ImmutableArray<PortfolioVolSurfaceShift> volatilityStress=default)
     {
         if(axes.IsEmpty)return ImmutableDictionary<string,ShockDefaultOffer>.Empty;
         var stated=axes.ToDictionary(a=>a.Id,a=>Owners(portfolio,a));
         var owners=stated.Values.SelectMany(o=>o).Distinct().ToImmutableArray();
         var states=(await new CurveShockDefaultStore(database).Read(connection,null,new(portfolio.Context,at,owners),ct))
             .ToDictionary(s=>s.Stated);
-        return axes.ToImmutableDictionary(a=>a.Id,a=>Offer(stated[a.Id].Select(o=>states[o]),Tick(portfolio,a)));
+        var steps=PortfolioRiskPreview.ModelSteps(portfolio,axes,stress.IsDefault?[]:stress,volatilityStress.IsDefault?[]:volatilityStress,ct);
+        return axes.ToImmutableDictionary(a=>a.Id,a=>Offer(stated[a.Id].Select(o=>states[o]),Tick(portfolio,a),steps.GetValueOrDefault(a.Id)));
     }
 
-    private static ShockDefaultOffer Offer(IEnumerable<CurveShockDefaultState> states,(ExactDecimal? Tick,bool Mixed) tick)
+    internal static ShockDefaultOffer Offer(IEnumerable<CurveShockDefaultState> states,(ExactDecimal? Tick,bool Mixed) tick,ExactDecimal? step)
     {
         // Two stated curves materialized from one definition version share its default.
         var owned=states.DistinctBy(s=>s.Owner).ToImmutableArray();
-        var sources=owned.Select(s=>new ShockDefaultSource(s.Owner,s.Selected?.Revision,s.Selected?.Default,s.Selected?.EffectiveAt,s.Selected?.KnownAt)).ToImmutableArray();
-        if(tick.Mixed&&owned.Any(s=>s.Selected?.Default.Basis==CurveShockDefault.TradingTicks))
-            return new(CurveShockResolution.Invalid,null,"This target's contracts have different trading ticks, so a default in ticks gives no single size; enter a size.",sources);
-        var resolution=CurveShockDefaults.Agree([..owned.Select(s=>new CurveShockSource(s.Owner,s.Selected?.Default))],tick.Tick);
-        return new(resolution.Status,resolution.Size?.ToString(),resolution.Reason,sources);
+        var sources=owned.Select(s=>new CurveRiskSettingsSource(s.Owner,s.Selected?.Revision,s.Selected?.Default,s.Selected?.EffectiveAt,s.Selected?.KnownAt){Id=s.Selected?.Id}).ToImmutableArray();
+        if(tick.Mixed&&owned.Any(s=>s.Selected?.Default.Basis==CurveShockDefault.TradingTicks||s.Selected?.Default.Basis==CurveShockDefault.ModelPriceSteps&&step is null))
+            return new(CurveShockResolution.Invalid,null,"This target's contracts have different trading ticks, so a default in ticks gives no single size; enter a size.",sources)
+                {TradingTick=tick.Tick?.ToString(),ModelPriceStep=step?.ToString()};
+        var resolution=CurveShockDefaults.Agree([..owned.Select(s=>new CurveShockSource(s.Owner,s.Selected?.Default))],tick.Tick,step);
+        return new(resolution.Status,resolution.Size?.ToString(),resolution.Reason,sources){TradingTick=tick.Tick?.ToString(),ModelPriceStep=step?.ToString(),Stability=resolution.Stability};
+    }
+
+    // A native factor keeps every curve publishing the same primitive input.
+    // Computed outputs and upstream recipes do not become additional owners.
+    internal static ImmutableArray<QuoteFactor> NativeFactors(PreparedConnectedPortfolioRisk prepared)
+    {
+        var publishers=prepared.Valuation.Scenario.Plan.Points.Values.Where(p=>p.Expression is ConnectedSource)
+            .GroupBy(p=>((ConnectedSource)p.Expression).Input).ToDictionary(g=>g.Key,g=>g.Select(p=>p.Key.Curve).Distinct().ToImmutableArray());
+        return [..prepared.Factors.Select(f=>f with{Curves=publishers[f.Input]})];
     }
 
     // The curves that publish a target's points: for a market quote, every curve in the books' markets reading that input;
@@ -58,7 +70,7 @@ internal static class CurveShockSizing
     }
 
     // The trading tick of a target's quotes; a computed custom output has none, and quotes with different ticks have no one tick.
-    private static (ExactDecimal? Tick,bool Mixed) Tick(PortfolioValuation.Prepared portfolio,PortfolioRiskAxis axis)
+    internal static (ExactDecimal? Tick,bool Mixed) Tick(PortfolioValuation.Prepared portfolio,PortfolioRiskAxis axis)
     {
         var plan=portfolio.Markets.First(m=>m.Snapshot.Definitions==axis.Market).Connected.Scenario.Plan;
         var ticks=axis.Points.Select(p=>plan.Points[p].Expression switch

@@ -1,13 +1,14 @@
 """Saved operating-right trades through the owned public application routes."""
-from copy import deepcopy
+import time
 from concurrent.futures import ThreadPoolExecutor
+from copy import deepcopy
 from datetime import datetime
 from fractions import Fraction
-import time
 from uuid import uuid4
+
 from exact_values import fraction
-from preview_client import initial_frame
-from preview_fixture import trade_booking, futures_brokers
+from preview_client import PreviewClient, initial_frame
+from preview_fixture import futures_brokers, trade_booking
 
 
 def original_physical_authority(client, query, manifest, selected):
@@ -192,6 +193,58 @@ def run_checks(client, query, manifest, plan, *, operating_predecessors, other_p
     assert len(hedged['valuation']['positions'])==2
     assert all(Fraction(r['operating']['upPnl'])==0 and r['net']==r['hedges'] for r in hedged['priceChanges'])
     assert any(Fraction(r['hedges']['upPnl'])!=0 for r in hedged['priceChanges'])
+    configured = deepcopy(hedge_request)
+    assert isinstance(configured["bumps"], list) and isinstance(
+        configured["bumps"][0], dict
+    )
+    configured["bumps"][0]["size"] = ""
+    configured["priceSettings"] = {
+        "version": "configured_curve_risk_v1",
+        "overrides": [],
+    }
+    assert (
+        client.call(route + "hedges", configured, expected=422)["code"]
+        == "risk_settings_missing"
+    )
+    overridden = client.call(
+        route + "hedges",
+        {
+            **configured,
+            "priceSettings": {
+                **configured["priceSettings"],
+                "overrides": hedge_request["bumps"],
+            },
+        },
+    )
+    assert overridden["priceChanges"] == hedged["priceChanges"]
+    assert overridden["priceSettings"]["factors"][0]["selection"] == "override"
+    settings_editor = PreviewClient(client.url)
+    settings_editor.bootstrap()
+    settings_editor.call("profile", {"profile": "editor"})
+    for source in factor["shockDefault"]["sources"]:
+        owner = source["owner"]
+        setup = settings_editor.call(
+            "curve-shock-defaults/setup", {"snapshotId": frame, "owners": [owner]}
+        )
+        settings_editor.call(
+            "curve-shock-defaults/record",
+            {
+                "context": setup["context"],
+                "asOf": setup["asOf"],
+                "command": {
+                    "requestId": str(uuid4()),
+                    "owner": owner,
+                    "expectedRevision": setup["states"][0]["headRevision"],
+                    "default": {"basis": "absolute", "amount": "1", "ticks": None},
+                    "effectiveAt": None,
+                    "reason": "Synthetic hedge settings",
+                },
+            },
+        )
+    configured["context"] = {**context, "knowledgeMode": "current", "contextId": None}
+    configured_hedge = client.call(route + "hedges", configured)
+    assert configured_hedge["priceChanges"] == hedged["priceChanges"]
+    assert all(r['selection']=='configured' and r['sources'] for r in configured_hedge['priceSettings']['factors'])
     empty=deepcopy(hedge_request);empty['bumps']=[]
     assert client.call(route+'hedges',empty,expected=422)['code']=='power_hedge_contract'
     from check_power_market_http import run_checks as check_market_price

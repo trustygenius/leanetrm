@@ -26,7 +26,7 @@ internal static partial class PnlReportSummary
         var scope=report.GetProperty("scope");var time=report.GetProperty("time");var totals=report.GetProperty("totals").EnumerateArray().ToImmutableArray();
         // Fewer rows of each kind as currencies multiply, so a report in several currencies still fits one read.
         var largest=Math.Clamp(3*Largest/Math.Max(1,totals.Length),1,Largest);
-        var factors=Labels(report,"factors");var volatilities=Labels(report,"volatilityFactors");
+        var factors=Labels(report,"factors");var volatilities=Labels(report,"volatilityFactors");var rates=Labels(report,"rateFactors");
         var positions=report.GetProperty("positions").EnumerateArray().ToImmutableArray();
         return new()
         {
@@ -39,7 +39,7 @@ internal static partial class PnlReportSummary
             // The fee ledger's rows are counted, not projected: unpaid and paid commissions are read on the page.
             ["commissionRows"]=report.TryGetProperty("commissions",out var fees)&&fees.ValueKind==JsonValueKind.Object&&fees.TryGetProperty("rows",out var feeRows)&&feeRows.ValueKind==JsonValueKind.Array?feeRows.GetArrayLength():0,
             ["positions"]=positions.Length,["largestShown"]=largest,
-            ["totals"]=new JsonArray([..totals.Select(total=>(JsonNode?)Total(total,factors,volatilities,positions,largest))])
+            ["totals"]=new JsonArray([..totals.Select(total=>(JsonNode?)Total(total,factors,volatilities,rates,positions,largest))])
         };
     }
 
@@ -50,12 +50,13 @@ internal static partial class PnlReportSummary
             ?new JsonObject{["session"]=Text(close,"session"),["name"]=Text(close,"name"),["businessDate"]=Text(close,"businessDate")}:null
     };
 
-    static JsonObject Total(JsonElement total,Dictionary<string,string?> factors,Dictionary<string,string?> volatilities,ImmutableArray<JsonElement> positions,int largest)
+    static JsonObject Total(JsonElement total,Dictionary<string,string?> factors,Dictionary<string,string?> volatilities,Dictionary<string,string?> rates,ImmutableArray<JsonElement> positions,int largest)
     {
         var currency=total.GetProperty("currency");var currencyKey=CurrencyKey(currency);var values=total.GetProperty("values");
         var held=positions.Where(p=>CurrencyKey(p.GetProperty("values").GetProperty("economicPnl").GetProperty("currency"))==currencyKey).ToImmutableArray();
         var price=Effects(total,"factorEffects",factors,"delta","gamma");
         var volatility=Effects(total,"volatilityFactorEffects",volatilities,"vega");
+        var rate=Effects(total,"rateFactorEffects",rates,"rho");
         return new()
         {
             ["currency"]=currencyKey.Code,["currencyKey"]=JsonNode.Parse(currency.GetRawText()),["currencyLabel"]=Text(total,"currencyLabel"),["values"]=Values(values,Reconciled),["greekCoverage"]=Text(total,"greekCoverage"),
@@ -63,6 +64,7 @@ internal static partial class PnlReportSummary
                 {["label"]=Text(step,"label"),["kind"]=Text(step,"kind"),["amount"]=Money(step,"amount"),["unavailableEstimates"]=Count(step,"unavailableEstimates")})]),
             ["priceFactors"]=price.Count,["largestPriceFactorEffects"]=Top(price,largest),
             ["volatilityFactors"]=volatility.Count,["largestVolatilityFactorEffects"]=Top(volatility,largest),
+            ["rateFactors"]=rate.Count,["largestRateFactorEffects"]=Top(rate,largest),
             ["positions"]=held.Length,
             ["largestPositions"]=Top([..held.Select(p=>
             {

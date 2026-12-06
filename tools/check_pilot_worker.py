@@ -63,7 +63,7 @@ def run_checks(url,query,manifest,dotnet,owned_root,environment,psql):
     root_curve=next(c for c in choices['curves'] if c['code']=='local_power')
     source=next(s['code'] for s in choices['sources'] if s['code']=='fixture')
     policies={key:values[0]['value'] for key,values in choices['policies'].items()}
-    policy=choices['valuationPolicyChoices'][0]['policy']
+    policy=next(c['policy'] for c in choices['valuationPolicyChoices'] if c['policy']['bumpBasis']=='trading_tick')
     now=datetime.now(timezone.utc)
     body={'schedule':{'requestId':str(uuid4()),'name':'Synthetic mixed-book pilot close','operation':choices['operation'],
         'dueAt':(now+timedelta(minutes=10)).isoformat(),'expiresAt':(now+timedelta(hours=1)).isoformat(),'intervalSeconds':None,
@@ -256,6 +256,9 @@ def run_checks(url,query,manifest,dotnet,owned_root,environment,psql):
     from check_market_close_frames import check_generated_history
     check_generated_history(url,query,manifest,run,'future',future['id'])
     from check_pilot_report_resume import run_checks as check_report_resume
+    from check_pilot_risk_settings import run_checks as check_pilot_settings
+
+    check_pilot_settings(url,owner,body,query,psql,environment,[str(dotnet),str(published/'OpenEtrm.Worker.dll'),'--once'],worker_environment,repository)
     check_report_resume(owner,body,query,psql,environment,[str(dotnet),str(published/'OpenEtrm.Worker.dll'),'--once'],worker_environment,repository)
     from check_pilot_alias_bounds import run_checks as check_alias_bounds
     check_alias_bounds(owner,body,query,manifest)

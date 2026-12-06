@@ -1,5 +1,12 @@
 # Volatility surfaces
 
+Locally implemented and qualified D544 authoring extension: absolute defaults may be
+entered as `basis: "volatility_points"` (for example, `amount: "1"`). The managed
+backend converts this to canonical `absolute` annualized volatility `0.01` before
+the ordinary versioned write; the retained default displays both representations.
+Existing absolute-decimal and relative-fraction contracts retain their meanings.
+Volatility defaults may also retain relative first/second stability tolerances.
+
 ## Fitting and valuation capability boundary
 
 Implemented fitting calibrates listed series to their settlements and fits one
@@ -154,10 +161,9 @@ binding independently of trade visibility:
   defaults and product bindings requires `ReadMarketData` (drafts are visible to
   `WriteMarketDefinitions` and `SealMarketDefinitions`). Saving definition drafts
   requires `WriteMarketDefinitions`. Publishing a definition version with its
-  required initial `absolute` or `relative` default shock, recording dated
-  shock-default revisions
-  and recording certified product binding revisions require
-  `SealMarketDefinitions`.
+  required initial `absolute` or `relative` default shock and recording certified
+  product binding revisions require `SealMarketDefinitions`. D544 uses
+  `WriteMarketDefinitions` for dated shock-default revisions, including recovery.
 - **Immutable versions, mutable dated shock defaults.** Each definition version
   pins one exact `futures_option_products` row, one supported vol model
   (`smile_quadratic_log_moneyness_v1`), the solver policy matching the product's
@@ -666,7 +672,8 @@ when one is chosen) for the chips.
 | Read published surface definitions, shock defaults and product bindings, and **Surface definitions** | `ReadMarketData` (no `ReadTrades`) |
 | Read draft surface definitions | `ReadMarketData` plus `WriteMarketDefinitions` or `SealMarketDefinitions` (no `ReadTrades`) |
 | Save a surface definition draft | `WriteMarketDefinitions` (no `ReadTrades`) |
-| Publish a surface definition (with initial default shock), record dated shock-default revisions and record certified product binding revisions | `SealMarketDefinitions` (no `ReadTrades`, current human write context) |
+| Publish a surface definition (with initial default shock) and record certified product binding revisions | `SealMarketDefinitions` (no `ReadTrades`, current human write context) |
+| Record dated shock-default revisions and recover commands (D544) | `WriteMarketDefinitions` (no `ReadTrades`, current human write context) |
 | Read a stored surface, and **Vol surfaces** | `ReadMarketData` and `ReadTrades` |
 | Submit a fit job | `PublishMarketData`, `ReadTrades` and `ReadMarketData`, in the current workspace |
 | Run and record a fit (worker, as the job's actor) | the same three, rechecked under live attempt lease before the fit and at completion |

@@ -31,7 +31,8 @@ public sealed record OptionStrategyPriceRange([property:JsonRequired]ExactDecima
 public sealed record OptionStrategyAnalyzeRequest([property:JsonRequired]FuturesReadRequest Context,[property:JsonRequired]string Product,[property:JsonRequired]DateTimeOffset ExpiryAt,
     [property:JsonRequired]ImmutableArray<OptionStrategyLegRequest> Legs,[property:JsonRequired]OptionStrategyPriceRange Prices,[property:JsonRequired]ImmutableArray<DateTimeOffset> Instants,
     [property:JsonRequired]ExactDecimal VolatilityShiftPoints,[property:JsonRequired]FuturesOptionValuationPolicy Valuation,[property:JsonRequired]OptionSensitivityRequest Sensitivities,
-    [property:JsonRequired]string ExpiryRule,Guid? DefinitionRevisionId=null);
+    [property:JsonRequired]string ExpiryRule,Guid? DefinitionRevisionId=null,
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]VolSurfaceShockOwner? VolatilityOwner=null);
 
 /// <summary>What a strategy on one expiry of a product may be built from at a trading context, under an explicit vol model.</summary>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
@@ -86,7 +87,7 @@ internal static class OptionStrategyRead
         if(body.Sensitivities is null)throw new MarketDataException("option_sensitivity_policy","State the option sensitivity selection of the analysis.");
         if(string.IsNullOrWhiteSpace(body.Sensitivities.VolatilityBumpBasis))
             throw new MarketDataException("option_sensitivity_policy","State the volatility bump basis ('absolute' or 'relative').");
-        OptionSurfaceAnalytics.Select(body.Sensitivities.Policy,body.Sensitivities.Bump,body.Sensitivities.VolatilityBump,body.Sensitivities.VolatilityBumpBasis);
+        OptionSurfaceAnalytics.Select(body.Sensitivities);
         return new([..body.Legs.Select(l=>(l.Series,ExactDecimal.Parse((l.Side==Buy?l.Lots:-l.Lots).ToString(CultureInfo.InvariantCulture)),l.EntryPrice))],prices,
             body.VolatilityShiftPoints*FuturesOptionSensitivities.VolatilityPoint);
     }
@@ -98,7 +99,8 @@ internal static class OptionStrategyRead
     internal static async Task<object> Setup(NpgsqlConnection connection,PreviewDatabase database,TradingView view,OptionStrategySetupRequest body,CancellationToken ct)
     {
         if(string.IsNullOrWhiteSpace(body.Product))throw Error("strategy_product","Name the option product.");
-        var surface=await VolSurfaceStore.Surface(connection,database,view,body.Product,body.Model,body.DefinitionRevisionId,ct);
+        var document=await VolSurfaceStore.SurfaceDocument(connection,database,view,body.Product,body.Model,body.DefinitionRevisionId,ct);
+        var surface=document?["content"] is {} content?VolSurfaceStore.DecodeContent(content):null;
         var answer=new JsonObject{["product"]=body.Product,["model"]=body.Model,["expiryAt"]=Instant(body.ExpiryAt),["state"]=surface is null?"notFitted":"fitted",["limits"]=Limits};
         if(surface is null)return answer;
         // One calendar day is counted on the close convention's clock at a recorded close, which a request names none for,
@@ -112,6 +114,15 @@ internal static class OptionStrategyRead
         var horizon=OptionStrategies.CurveHorizon(terms.FuturesOptionSeries.Where(s=>s.Product.Code==body.Product&&s.Terms.ExpiryAt==body.ExpiryAt),view.Frame.At);
         foreach(var member in Offer(surface,body.ExpiryAt,view.Frame.At,horizon,convention is null?named:convention.Clock,named,convention is null?SurfaceClock:OptionSurfaceAnalytics.ConventionClock))
             answer[member.Key]=member.Value?.DeepClone();
+        if(document?["surfaceDefinition"] is {} definition)
+        {
+            var owner=new VolSurfaceShockOwner(database.Manifest.CatalogId,definition["id"]!.GetValue<Guid>(),definition["version"]!.GetValue<int>());
+            var active=await VolatilityPolicy(connection,database,view.Context,view.Frame.At,owner,
+                terms.FuturesOptionSeries.First(s=>s.Product.Code==body.Product).Product,ct);
+            answer["offered"]!["volatilityOwner"]=JsonSerializer.SerializeToNode(owner,Json);
+            answer["offered"]!["sensitivities"]!["volatilityBump"]=active.Default.Amount;
+            answer["offered"]!["sensitivities"]!["volatilityBumpBasis"]=active.Default.Basis;
+        }
         return answer;
     }
 
@@ -168,7 +179,7 @@ internal static class OptionStrategyRead
         // The clock a working snapshot's analysis names is offered whether or not this host can count days on it: an
         // analysis then states no day and its theta is missing, as a fit's is.
         var sensitivities=JsonSerializer.SerializeToNode(
-            OptionSurfaceAnalytics.OfferedFor(
+            OptionSurfaceAnalytics.ConfiguredOffer(
                 surface.Sensitivities?.VolatilityBump.ToString()??OptionSurfaceAnalytics.VolatilityBump,
                 surface.Sensitivities?.VolatilityBumpBasis??VolSurfaceShockDefault.Absolute),RiskJobs.Json)!.AsObject();
         sensitivities["clock"]=requestClock is null?null:JsonSerializer.SerializeToNode(requestClock,RiskJobs.Json);
@@ -214,7 +225,6 @@ internal static class OptionStrategyRead
         if(terms.Terms.ExpiryAt!=body.ExpiryAt)throw Error("strategy_expiry","The legs do not expire at the expiry the analysis names.");
         if(snapshot.ValuationAt>=body.ExpiryAt)throw new MarketDataException("option_expired","The legs are at or past their expiry at this valuation instant.");
         OptionStrategies.RequireInstants(body.Instants,snapshot.ValuationAt,OptionStrategies.CurveHorizon(legs.Select(l=>l.Option.Series),snapshot.ValuationAt));
-        var plan=OptionSurfaceAnalytics.Plan(OptionSurfaceAnalytics.Pin(body.Sensitivities,view.Frame.Close is {} recorded?await CloseConventions.Read(connection,catalog,recorded,ct):null),snapshot.ValuationAt);
         var expiry=OptionStrategies.AtExpiry(legs,selection.Prices);
 
         ImmutableArray<FuturesOptionInstrument> options=[..legs.Select(l=>l.Option)];
@@ -225,6 +235,16 @@ internal static class OptionStrategyRead
         // Each set of valuations has a market of its own, prepared in turn on the one connection, and then they run side by
         // side as a fit's expiries do: the sensitivities, and each dated curve in sets of its price points.
         var sensitivity=await OptionSurfaceAnalytics.Prepare(connection,database,data,frame,snapshot,context,options.RemoveAll(o=>!bindings.ContainsKey(o.Id)),bindings,ct);
+        var priceSettings=body.Sensitivities.PriceSettings is {} configured?
+            await CurveRiskSettings.ResolveNative(database,connection,context,frame.At,sensitivity is null?[]:CurveShockSizing.NativeFactors(sensitivity),
+                sensitivity?.DeclaredPriceSteps??ImmutableDictionary<InputKey,ExactDecimal>.Empty,configured,ct):default;
+        var volatility=body.Sensitivities.PriceSettings is null?null:
+            await VolatilityPolicy(connection,database,context,frame.At,body.VolatilityOwner??throw Error("risk_settings_missing",
+                "Select the volatility source policy for this configured strategy."),terms.Product,ct);
+        var plan=OptionSurfaceAnalytics.Plan(OptionSurfaceAnalytics.Pin(body.Sensitivities,view.Frame.Close is {} recorded?
+            await CloseConventions.Read(connection,catalog,recorded,ct):null,volatility?.Default.Amount,volatility?.Default.Basis,
+            priceSettings,volatility?.Default.Stability),snapshot.ValuationAt);
+        OptionSurfaceAnalytics.ValidatePrices(plan,sensitivity);
         var curves=new List<(DateTimeOffset At,ImmutableArray<ExactDecimal> Prices,PreparedConnectedPortfolioRisk Prepared)>();
         if(unsolved is null&&body.Instants.Length>0)
         {
@@ -233,7 +253,7 @@ internal static class OptionStrategyRead
                 foreach(var prices in selection.Prices.Chunk((selection.Prices.Length+sets-1)/sets))
                     curves.Add((at,[..prices],(await OptionSurfaceAnalytics.Prepare(connection,database,data,frame,snapshot,context,options,bindings,ct))!));
         }
-        var work=new Func<object>[]{()=>FuturesOptionSensitivities.Calculate(sensitivity,bindings,plan.Selection,plan.Day,ct)}
+        var work=new Func<object>[]{()=>FuturesOptionSensitivities.Calculate(sensitivity,bindings,OptionSurfaceAnalytics.SelectionFor(plan,sensitivity),plan.Day,ct)}
             .Concat(curves.Select(set=>(Func<object>)(()=>OptionStrategies.Dated(set.Prepared,bindings,legs,set.Prices,[set.At],selection.VolatilityShift,ct).Single()))).ToArray();
         var outcomes=work.AsParallel().AsOrdered().Select(run=>
         {
@@ -268,6 +288,7 @@ internal static class OptionStrategyRead
         answer["policies"]=new JsonObject
         {
             ["valuation"]=JsonSerializer.SerializeToNode(body.Valuation,Json),["sensitivities"]=JsonSerializer.SerializeToNode(plan.Stated,Json),["expiryRule"]=expiry.Rule,
+            ["volatilitySettings"]=volatility is null?null:JsonSerializer.SerializeToNode(volatility,Json),
             ["priceShift"]=CurveShift.ParentAdditive,["clock"]=ClockChange.FrozenInputs,
             ["volatilityShift"]=new JsonObject{["convention"]=VolatilityShift.ParentAdditive,["size"]=selection.VolatilityShift.ToString()},["rounding"]=HalfEven18.Policy
         };
@@ -332,6 +353,18 @@ internal static class OptionStrategyRead
         };
     }
 
+    private static async Task<VolSurfaceShockDefaultRevision> VolatilityPolicy(NpgsqlConnection connection,PreviewDatabase database,
+        ScheduleContext context,DateTimeOffset at,VolSurfaceShockOwner owner,ReferenceKey product,CancellationToken ct)
+    {
+        var catalog=database.Manifest.CatalogId;
+        var definitions=await LifecycleNative.Read(connection,"SELECT security.read_vol_surface_definitions($1,$2::uuid)::text",ct,catalog,context.ContextId!.Value);
+        if(owner.CatalogId!=catalog||!definitions.EnumerateArray().Any(d=>d.Id("id")==owner.DefinitionId&&d.GetProperty("version").GetInt32()==owner.Version&&
+            d.Text("state")=="published"&&d.GetProperty("product").Id("referenceCatalogId")==product.Revision.CatalogId&&
+            d.GetProperty("product").Id("referenceRevisionId")==product.Revision.RevisionId&&d.GetProperty("product").Text("code")==product.Code))
+            throw Error("risk_settings_receipt","The strategy volatility settings must belong to the exact listed-option product.");
+        return(await VolSurfaceShockDefaultStore.ReadActive(connection,catalog,context.ContextId.Value,at,[owner],ct)).Single().Selected
+            ??throw Error("risk_settings_missing","Configure risk settings for the selected volatility family.");
+    }
     private static JsonObject Extreme(OptionStrategyExtreme extreme)=>new(){["amount"]=extreme.Amount is {} amount?HalfEven18.Report(amount):null,["bounded"]=extreme.Bounded};
     private static SignedRatio Ratio(ExactDecimal value)=>OptionPositionAnalytics.Ratio(value);
     private static string Right(OptionRight right)=>right==OptionRight.Call?"call":"put";

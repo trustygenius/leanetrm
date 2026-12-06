@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using System.Text.Json.Serialization;
 using OpenEtrm.MarketData.Trading;
+using OpenEtrm.MarketData.Risk;
 
 namespace OpenEtrm.MarketData.Options;
 
@@ -49,11 +50,15 @@ public sealed record SurfaceExpiry(DateTimeOffset ExpiryAt, string UnderlyingCod
 
 // The sensitivity selection a fit computed its series' analytics under, every member as stated, with the calendar clock
 // one day was counted on and the instant that day runs to. The clock is absent where none could be read.
-public sealed record SurfaceSensitivities(string Policy, int Ticks, int? PriceSteps, string AbsoluteTolerance, string DeltaRelativeTolerance,
+public sealed record SurfaceSensitivities(string Policy, int? Ticks, int? PriceSteps, string AbsoluteTolerance, string DeltaRelativeTolerance,
     string GammaRelativeTolerance, ExactDecimal VolatilityBump, string? ClockSource, string? ClockZone, DateTimeOffset? DayTo)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? VolatilityBumpBasis { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ImmutableArray<NativeCurveRiskSettings>? PriceSettings { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public RelativeRiskStability? VolatilityStability { get; init; }
 }
 
 // StrikeAxis lists the strikes of the series of every expiry that has not expired.

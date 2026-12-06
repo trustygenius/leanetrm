@@ -1,5 +1,9 @@
 # Volatility Surface Definitions and Absolute Default Shocks (Increment 1) Implementation Plan
 
+Historical implementation plan. D544 supersedes the default-edit permission
+below with `WriteMarketDefinitions`; publication retains `SealMarketDefinitions`.
+See the current [risk settings contract](../../curve-risk-settings.md).
+
 > **For agentic workers:** Follow TDD task-by-task with failing behavior checks first, smallest correct implementation, and signed-off commits (`git commit -s`). Do not push until explicitly approved.
 
 **Goal:** Make volatility surface definitions versioned market-data objects published atomically with a required dated absolute default shock (D502 pattern), pin each surface fit to its exact definition version and default shock revision, and switch D408 option analytics from the hardcoded `0.01` volatility bump to that pinned default shock.

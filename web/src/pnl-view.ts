@@ -10,6 +10,8 @@ type ClockChoice={code:string;kind:string;fixedOffsetSeconds:number|null;ianaZon
 type BumpSelection={ticks:number;priceSteps:number|null;absoluteTolerance:string;deltaRelativeTolerance:string;gammaRelativeTolerance:string};
 type Bounds={min:number;max:number};
 type Policies={accounting:string;attribution:string;volatilityAttribution?:string;volatilityDynamicsChoices?:{id:string;label:string}[];factors:string;pricingPolicy?:unknown;surfaceBoundPricingPolicy?:unknown;factorBump:{offered:BumpSelection;ticks:Bounds;priceSteps:number[]};clockPolicy:string;
+ rateAttribution?:string;volatilityAndRateAttribution?:string;ratePolicy?:string;
+ configuredFactors?:string;priceSettingsVersion?:string;
  timeModes:{id:string;label:string}[];clocks:ClockChoice[]};
 // A date the person can compare: a recorded close of the header's close convention, named by its business day, or a working
 // snapshot, named by its instant. A working snapshot has no convention.
@@ -44,13 +46,17 @@ export function setupPnlView(host:HTMLElement,o:Options){
  // The price bump is an advanced setting: closed until opened, filled with what the backend offers, and sent as selected.
  const advanced=node('details'),selection=node('summary'),bumpFields=node('div'),basis=node('select'),steps=node('select'),ticks=node('input'),absolute=node('input'),deltaAgreement=node('input'),gammaAgreement=node('input'),
   agreements=[absolute,deltaAgreement,gammaAgreement],ticksName=node('label','Trading ticks'),volDynamics=node('select'),volDynamicsField=node('label','Option volatility attribution'),offer=node('button','Restore offered values');
+ const rateMode=node('select'),rateBump=node('input'),rateAbsolute=node('input'),rateRelative=node('input');
+ rateMode.append(new Option('Keep rate effects in residual',''),new Option('Parallel yield-curve rho','parallel'));
+ for(const input of [rateBump,rateAbsolute,rateRelative])input.inputMode='decimal';
  advanced.className='pnl-advanced';bumpFields.className='pnl-controls';offer.type='button';offer.className='secondary';
- basis.append(new Option('Price steps the pricing models declare','steps'),new Option('Trading ticks','ticks'));
+ basis.append(new Option('Configured curve settings','configured'),new Option('Override · model price steps','steps'),new Option('Override · trading ticks','ticks'));
  ticks.type='number';ticks.step='1';
  volDynamics.append(new Option('Price Greeks only (held IV)',''));volDynamicsField.hidden=true;
  for(const agreement of agreements)agreement.inputMode='decimal';
  for(const [label,input] of [['Price bump',basis],['Price steps',steps],[ticksName,ticks],['Agreement · absolute tolerance',absolute],
-  ['Delta agreement · relative tolerance',deltaAgreement],['Gamma agreement · relative tolerance',gammaAgreement],[volDynamicsField,volDynamics]] as const){
+  ['Delta agreement · relative tolerance',deltaAgreement],['Gamma agreement · relative tolerance',gammaAgreement],[volDynamicsField,volDynamics],
+  ['Rate attribution',rateMode],['Parallel rate bump · basis points',rateBump],['Rho agreement · currency per basis point',rateAbsolute],['Rho agreement · relative tolerance',rateRelative]] as const){
   const field=typeof label==='string'?node('label',label):label;field.append(input);bumpFields.append(field);
  }
  bumpFields.append(offer);
@@ -151,8 +157,9 @@ export function setupPnlView(host:HTMLElement,o:Options){
  function describeBump(){
   const byStep=basis.value==='steps',count=(value:string,unit:string)=>`${value} ${unit}${value==='1'?'':'s'}`;
   steps.parentElement!.hidden=!byStep;ticksName.firstChild!.textContent=byStep?'Trading ticks · where no model declares a step':'Trading ticks';
+  ticksName.hidden=basis.value==='configured';
   const volLabel=volDynamics.value?` · option vol: ${volDynamics.selectedOptions[0]?.textContent??volDynamics.value}`:'';
-  selection.textContent=policies?'Advanced settings · price bump of '+(byStep?`${count(steps.value,'price step')} where a model declares one, otherwise `:'')+count(ticks.value,'tick')+
+  selection.textContent=policies?(basis.value==='configured'?'Configured curve settings':'Advanced override · price bump of '+(byStep?`${count(steps.value,'price step')} where a model declares one, otherwise `:'')+count(ticks.value,'tick'))+
    ` · agreement within ${absolute.value.trim()} + ${deltaAgreement.value.trim()} of a delta, ${gammaAgreement.value.trim()} of a gamma${volLabel}`:'Advanced settings';
  }
  // Until the person changes it, the selection is what the backend offers. Its bounds are the backend's.
@@ -160,7 +167,7 @@ export function setupPnlView(host:HTMLElement,o:Options){
   const {offered,ticks:tickBounds,priceSteps:stepCounts}=policies!.factorBump,stepCount=steps.value;
   steps.replaceChildren(...stepCounts.map(count=>new Option(String(count))));steps.value=stepCount;ticks.min=String(tickBounds.min);ticks.max=String(tickBounds.max);
   if(!bumpChosen){
-   basis.value=offered.priceSteps===null?'ticks':'steps';steps.value=String(offered.priceSteps??stepCounts[0]);ticks.value=String(offered.ticks);
+   basis.value=policies!.configuredFactors?'configured':offered.priceSteps===null?'ticks':'steps';steps.value=String(offered.priceSteps??stepCounts[0]);ticks.value=String(offered.ticks);
    absolute.value=offered.absoluteTolerance;deltaAgreement.value=offered.deltaRelativeTolerance;gammaAgreement.value=offered.gammaRelativeTolerance;
   }
   describeBump();
@@ -215,17 +222,24 @@ export function setupPnlView(host:HTMLElement,o:Options){
    if(unseen)throw Error('The settings the backend offers are now shown, Advanced settings included. Check them, then run again.');
    const calendar=clockNeeded()?policies!.clocks.find(c=>c.code===clock.value)??null:null;
    if(clockNeeded()&&!calendar)throw Error('Choose the calendar clock. A working snapshot has no close convention to take it from.');
-   const factorBump=selectedBump();
+   const configured=basis.value==='configured',factorBump=configured?null:selectedBump();
+   if(agreements.some(input=>!input.value.trim()))throw Error('Enter the three numerical agreement tolerances.');
+   const agreement={absoluteTolerance:absolute.value.trim(),deltaRelativeTolerance:deltaAgreement.value.trim(),gammaRelativeTolerance:gammaAgreement.value.trim()};
    const cutoff=await knownAt.instant();if(!guarded(version))return;
    if(knowledgeMode.value===originalKnowledge&&!priorKnown.value)throw Error('Choose the prior endpoint knowledge cutoff.');
    const openingCutoff=knowledgeMode.value===originalKnowledge?await priorKnownAt.instant():cutoff;if(!guarded(version))return;
    const endpoint=(id:string)=>({snapshotId:id,convention:'trading_workspace_v1',knowledgeMode:'at'});
    const chosenDynamics=!volDynamicsField.hidden&&volDynamics.value?volDynamics.value:null;
+   const rates=rateMode.value?{policy:policies!.ratePolicy,basisPoints:rateBump.value.trim(),absoluteTolerance:rateAbsolute.value.trim(),relativeTolerance:rateRelative.value.trim()}:null;
+   if(rates&&(!rates.policy||!rates.basisPoints||!rates.absoluteTolerance||!rates.relativeTolerance))throw Error('Enter the parallel rate bump and both rho tolerances.');
    const response=await o.api<{report:Report;artifact:string|null;saveRefusal:{code:string;message:string}|null}>('portfolio/pnl/run',{...o.scope(),opening:endpoint(opening.value),closing:endpoint(closing.value),
     knownAt:null,knowledge:{mode:knowledgeMode.value,openingKnownAt:openingCutoff,closingKnownAt:cutoff},accountingPolicy:policies!.accounting,
-    attributionPolicy:chosenDynamics?policies!.volatilityAttribution!:policies!.attribution,factorPolicy:policies!.factors,factorBump,
+    attributionPolicy:rates?(chosenDynamics?policies!.volatilityAndRateAttribution:policies!.rateAttribution):chosenDynamics?policies!.volatilityAttribution!:policies!.attribution,
+    factorPolicy:configured?policies!.configuredFactors:policies!.factors,factorBump,
+    ...(configured?{priceSettings:{version:policies!.priceSettingsVersion,overrides:[]},agreement}:{}),
     pricingPolicy:chosenDynamics?policies!.surfaceBoundPricingPolicy!:policies!.pricingPolicy,
     ...(chosenDynamics?{volatilityDynamics:chosenDynamics}:{}),
+    ...(rates?{rates}:{}),
     time:{mode:timeMode.value,policy:policies!.clockPolicy,clock:calendar}});
    if(!guarded(version))return;
    // The result is presented whether or not the backend could keep it for a later Save.
@@ -241,7 +255,7 @@ export function setupPnlView(host:HTMLElement,o:Options){
  // A repeated local time adds an offset selector beside its input. Either control changes the retained cutoff.
  for(const field of [knownField,priorKnownField])field.addEventListener('change',inputsChanged,true);
  knowledgeMode.onchange=()=>{priorKnownField.hidden=knowledgeMode.value!==originalKnowledge;inputsChanged();};
- for(const field of [basis,steps,ticks,...agreements])field.onchange=()=>{bumpChosen=true;describeBump();inputsChanged();};
+ for(const field of [basis,steps,ticks,...agreements,rateMode,rateBump,rateAbsolute,rateRelative])field.onchange=()=>{bumpChosen=true;describeBump();inputsChanged();};
  volDynamics.onchange=()=>{describeBump();inputsChanged();};
  // A selection is one person's: it is dropped for what the backend offers when they ask, and when another person takes over.
  function forgetBump(){bumpChosen=false;if(policies)offerBump();}
@@ -281,7 +295,7 @@ export function setupPnlView(host:HTMLElement,o:Options){
    if(owner!==o.identity()){owner=o.identity();epoch++;current=undefined;pending.clear();restore();knownAt.clear();chosen=false;forgetSelections();draw();}
    knownField.firstChild!.textContent=knownName();knownAt.refresh();if(available)followKnowledge();
    priorKnownField.firstChild!.textContent=priorKnownName();priorKnownAt.refresh();
-   run.disabled=o.busy()||!o.canRun()||!available;for(const field of [opening,closing,known,priorKnown,knowledgeMode,timeMode,clock,basis,steps,ticks,...agreements,volDynamics,offer])field.disabled=o.busy();
+   run.disabled=o.busy()||!o.canRun()||!available;for(const field of [opening,closing,known,priorKnown,knowledgeMode,timeMode,clock,basis,steps,ticks,...agreements,volDynamics,rateMode,rateBump,rateAbsolute,rateRelative,offer])field.disabled=o.busy();
   },
   // A change of scope or market context. The dates a person chose stay chosen; ones they did not follow the header again.
   reset(){epoch++;current=undefined;knownAt.clear();priorKnownAt.clear();setNote('');if(owner!==o.identity()){owner=o.identity();pending.clear();restore();chosen=false;forgetSelections();}draw();},

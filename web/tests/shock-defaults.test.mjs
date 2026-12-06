@@ -2,6 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {shockDefaultText,shockDefaultValue} from '../dist/shock-defaults.js';
 
+test('model steps retain the selected count and explicit fallback ticks',()=>{
+ assert.deepEqual(shockDefaultValue('model_price_steps','','7',false,'4'),{basis:'model_price_steps',amount:null,ticks:7,priceSteps:4});
+ assert.throws(()=>shockDefaultValue('model_price_steps','','',false,'2'),/ticks/);
+ assert.throws(()=>shockDefaultValue('model_price_steps','','7',false,''),/steps/);
+ assert.equal(shockDefaultText({basis:'model_price_steps',amount:null,ticks:7,priceSteps:4}),'4 model price steps; otherwise 7 trading ticks');
+});
+
 // D502: the fields state a default by its basis and that basis's own field; the backend checks its range.
 test('a default is stated by its basis and only that basis\'s field',()=>{
  assert.deepEqual(shockDefaultValue('absolute',' 0.05 ','7',false),{basis:'absolute',amount:'0.05',ticks:null});

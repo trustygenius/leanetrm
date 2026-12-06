@@ -92,7 +92,7 @@ test('volatility surface shock results render Vega and Relative vega separately 
    $('input[name=risk-choice][value=custom]').dispatchEvent(new Event('change'));
    const volVisible=!$('#risk-vol-custom').hidden&&!$('#risk-vol-stress').hidden;
    const blankBeforeDefault=$('#risk-vol-basis').value===''&&$('#risk-vol-size').value==='';
-   // Select surface, click explicit Use active default button (populates relative 0.05), stage it via Add button.
+   // Select surface, reset to configured (backend resolves the amount), then stage it.
    $('#risk-vol-target').value=volTarget.id;$('#risk-vol-target').dispatchEvent(new Event('change'));
    const defaultBtnShown=!$('#risk-vol-use-default').hidden;
    $('#risk-vol-use-default').click();
@@ -128,15 +128,15 @@ test('volatility surface shock results render Vega and Relative vega separately 
   assert.equal(out.volVisible,true);
   assert.equal(out.blankBeforeDefault,true);
   assert.equal(out.defaultBtnShown,true);
-  assert.deepEqual(out.afterDefault,['relative','0.05']);
+  assert.deepEqual(out.afterDefault,['relative','']);
   assert.deepEqual(out.clearedAfterAdd,['','',''],'Add volatility shock clears target, basis, and size');
   assert.equal(out.stagedFormValid,true,'staged vol shock alone validates cleanly');
-  assert.deepEqual(out.stagedSent.volatilityBumps.map(b=>[b.basis,b.size]),[['relative','0.05']]);
+  assert.deepEqual(out.stagedSent.volatilityBumps.map(b=>[b.basis,b.size,b.settings.selection]),[['relative','','configured']]);
   assert.equal(out.formValid,true,'vol-only custom scenario validates cleanly without requiring a curve bump');
   assert.deepEqual(out.sent.bumps,[]);
   assert.equal(out.sent.volatilityBumps.length,2);
   assert.deepEqual(out.sent.volatilityBumps.map(b=>[b.basis,b.size,b.convention]),[
-   ['relative','0.05','parallel_vol_surface_relative_v1'],
+   ['relative','','parallel_vol_surface_relative_v1'],
    ['absolute','0.01','parallel_vol_surface_absolute_v1'],
   ]);
   assert.deepEqual(out.sent.volatilityStress.map(s=>[s.size,s.convention]),[['0.10','relative_annualized_volatility_parent_multiplicative_v1']]);

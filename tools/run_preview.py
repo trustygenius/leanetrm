@@ -106,6 +106,7 @@ def measure_worker(command, cwd, env, timeout):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--curve-risk-settings-check',action='store_true',help='Qualify curve-owned risk settings and editor authority')
     parser.add_argument('--ephemeral-context-check',action='store_true',help='Qualify runtime contexts, historical reads and worker reconstruction')
     parser.add_argument('--async-workbench-check',action='store_true',help='Qualify concurrent main-workbench SSE reads')
     parser.add_argument('--page-read-benchmark',action='store_true',help='Time covered page reads over ordinary HTTP and the response channel in the async workbench fixture and print a JSON report')
@@ -222,6 +223,27 @@ def main():
     parser.add_argument('--exchange-check',action='store_true',help='Qualify the independent exchange futures dataset')
     parser.add_argument('--exchange-intake-check',action='store_true',help='Qualify persisted exchange settlement intake, native observation promotion and clearing statement reconciliation')
     parser.add_argument('--cash-pnl-check',action='store_true',help='Qualify currency cash and two-close P&L in an owned exchange fixture')
+    parser.add_argument(
+        "--option-risk-settings-check",
+        action="store_true",
+        help="Qualify configured Options admission and worker replay",
+    )
+    parser.add_argument(
+        "--option-analytics-check",
+        action="store_true",
+        help="Qualify Options fit, strategies and retained job compatibility",
+    )
+    parser.add_argument(
+        "--option-governance-check",
+        action="store_true",
+        help="Qualify Options definition/default authoring and retained fit retries independently",
+    )
+    parser.add_argument(
+        "--curve-risk-upgrade-check",
+        action="store_true",
+        help="Qualify populated legacy risk jobs and saved definitions across the curve risk settings migrations",
+    )
+    parser.add_argument('--close-risk-settings-upgrade-check',action='store_true',help='Qualify pre-settings existing-close profiles and worker replay across migration 0501')
     parser.add_argument('--vol-surface-valuation-check',action='store_true',help='Qualify D512 Increment 2 product bindings, vol_surface_bound_v1 parity and worker pinning over HTTP')
     parser.add_argument('--with-exchange',action='store_true',help='Publish the independent exchange futures dataset in this newly owned database')
     parser.add_argument('--party-check', action='store_true', help='Run party-editor integration checks in an owned fixture')
@@ -255,6 +277,7 @@ def main():
     if args.ephemeral_context_check or args.curve_marks_check: args.check=True
     if args.historical_pool_check or args.risk_pool_workload_check: args.jobs_check=True
     if args.risk_report_check: args.monte_carlo_risk_check=True
+    if args.curve_risk_settings_check or args.curve_risk_upgrade_check: args.check=True
     if args.scheduler_check:
         if any(value for name,value in vars(args).items() if name.endswith(('_check','_benchmark')) and name!='scheduler_check'):
             parser.error('--scheduler-check runs alone; omit other named checks and benchmarks')
@@ -297,6 +320,7 @@ def main():
         args.ppa_check = True
     if args.close_risk_lease_check:
         args.close_risk_check = True
+    if args.close_risk_settings_upgrade_check:args.close_risk_check=True
     if args.close_risk_check:
         args.ppa_bookings_check = True
     if args.ppa_http_benchmark:
@@ -345,11 +369,13 @@ def main():
     if args.power_booked_roll_check:args.power_flat_check=True
     if args.power_flat_check:
         args.check=True
-    if args.cash_pnl_check or args.vol_surface_valuation_check:args.with_exchange=True
+    if args.option_analytics_check or args.option_governance_check:
+        args.option_risk_settings_check = True
+    if args.cash_pnl_check or args.vol_surface_valuation_check or args.option_risk_settings_check:args.with_exchange=True
     if args.context_read_check:
         args.check=True
         if args.example!='standard':parser.error('--context-read-check requires the standard fixture')
-    if args.side_calendar_check or args.lifecycle_swap_browser_check or args.factor_swap_check or args.scheduled_swap_check or args.side_observation_check or args.ppa_bookings_check or args.ppa_check or args.live_calculation_check or args.connected_portfolio_check or args.risk_jobs_check or args.async_workbench_check or args.factor_history_check or args.parametric_risk_check or args.historical_risk_check or args.monte_carlo_risk_check or args.power_actual_check or args.interval_series_check or args.interval_curves_check or args.index_fixing_check or args.swap_risk_holdings_check or args.close_out_drafts_check or args.pilot_close_check or args.regional_closes_check or args.contract_dates_check or args.identity_check or args.unit_check or args.party_check or args.execution_commissions_check or args.exchange_check or args.exchange_intake_check or args.cash_pnl_check or args.vol_surface_valuation_check or args.booking_check or args.draft_check or args.hosted_check or args.jobs_check or args.issue_report_check or args.reference_check or args.execution_check or args.assistant_check or args.provider_adapters_check or args.custom_curves_check or args.contract_observation_curve_check or args.market_dates_check or args.market_read_check or args.reference_demo_check or args.valuation_status_check or args.desk_fields_check:
+    if args.side_calendar_check or args.lifecycle_swap_browser_check or args.factor_swap_check or args.scheduled_swap_check or args.side_observation_check or args.ppa_bookings_check or args.ppa_check or args.live_calculation_check or args.connected_portfolio_check or args.risk_jobs_check or args.async_workbench_check or args.factor_history_check or args.parametric_risk_check or args.historical_risk_check or args.monte_carlo_risk_check or args.power_actual_check or args.interval_series_check or args.interval_curves_check or args.index_fixing_check or args.swap_risk_holdings_check or args.close_out_drafts_check or args.pilot_close_check or args.regional_closes_check or args.contract_dates_check or args.identity_check or args.unit_check or args.party_check or args.execution_commissions_check or args.exchange_check or args.exchange_intake_check or args.cash_pnl_check or args.vol_surface_valuation_check or args.option_risk_settings_check or args.booking_check or args.draft_check or args.hosted_check or args.jobs_check or args.issue_report_check or args.reference_check or args.execution_check or args.assistant_check or args.provider_adapters_check or args.custom_curves_check or args.contract_observation_curve_check or args.market_dates_check or args.market_read_check or args.reference_demo_check or args.valuation_status_check or args.desk_fields_check:
         args.check = True
         if args.example != 'standard' or args.identity_check and args.browser_check:
             parser.error('--identity-check requires the standard fixture without --browser-check')
@@ -501,7 +527,16 @@ def main():
         swing_successors=[]
         operating_predecessors=None
         query((ROOT/'db/bootstrap.sql').read_text())
+        curve_risk_chain=[]
         for migration in sorted((ROOT/'db/migrations').glob('[0-9][0-9][0-9][0-9]_*.sql')):
+            if (
+                args.curve_risk_upgrade_check
+                and migration.name[:4] >= "0492"
+                or args.close_risk_settings_upgrade_check
+                and migration.name[:4] >= "0501"
+            ):
+                curve_risk_chain.append(migration)
+                continue
             # 0490 moves the trade tables; a chain that alters them under their original names is replayed before it.
             if args.lng_cargo_check and (
                 migration.name[:4] in ("0433", "0434", "0435")
@@ -767,7 +802,7 @@ def main():
             if args.assistant_check and migration.name=='0087_hosted_turn_sessions.sql':
                 from check_agent_turns import check_hosted_upgrade
                 check_hosted_upgrade(query,migration.read_text())
-            if args.check and args.example=='standard' and not (args.exchange_check or args.cash_pnl_check or args.vol_surface_valuation_check) and migration.name=='0052_unambiguous_discount_defaults.sql':
+            if args.check and args.example=='standard' and not (args.exchange_check or args.cash_pnl_check or args.vol_surface_valuation_check or args.option_risk_settings_check) and migration.name=='0052_unambiguous_discount_defaults.sql':
                 from check_discount_default_upgrade import run_checks as check_default_upgrade
                 from swap_fixture import fixture as swap_fixture
                 from preview_fixture import trading_fixture
@@ -1020,7 +1055,7 @@ def main():
                 finish_market(query,exchange_manifest,'exchange');install_close(query,exchange_manifest)
             (temporary/'exchange-manifest.json').write_text(json.dumps(exchange_manifest))
             (temporary/'exchange-manifest.json').chmod(0o600)
-            if args.exchange_check:
+            if args.exchange_check or args.option_analytics_check:
                 from check_futures_option_storage import run_checks as check_futures_option_storage
                 check_futures_option_storage(query,exchange_manifest)
                 # Commits surface revisions, publications and contexts into the exchange catalog: later checks that count publications depend on running after it.
@@ -1084,7 +1119,7 @@ def main():
         if args.factor_swap_check:
             from check_factor_swap_upgrade import run_checks as check_factor_upgrade
             check_factor_upgrade(query,psql,env,ROOT)
-        if args.check and args.example=='standard' and not (args.exchange_check or args.cash_pnl_check or args.vol_surface_valuation_check or args.ephemeral_context_check):
+        if args.check and args.example=='standard' and not (args.exchange_check or args.cash_pnl_check or args.vol_surface_valuation_check or args.option_risk_settings_check or args.ephemeral_context_check):
             from check_trade_revision_upgrade import run_checks as check_upgrade
             legacy_reference,legacy_market,legacy_security,_=fixture(ROOT,current_schema=False)
             check_upgrade(query,psql,env,ROOT,[legacy_reference,legacy_market,legacy_security,trading_fixture(manifest['catalogId'],annotations=False)],manifest)
@@ -1247,7 +1282,7 @@ def main():
                     print(f'WORKLOAD fresh Debug worker first observed RSS {first_sample} KiB, peak {peak} KiB',flush=True)
                 return peak
             return run
-        if (scheduler_enabled or args.regional_seed_check or not gas_demo and not args.check or args.jobs_check or args.live_calculation_check or args.unit_check or args.risk_jobs_check or args.async_workbench_check or args.factor_history_check or args.parametric_risk_check or args.historical_risk_check or args.monte_carlo_risk_check or args.valuation_status_check or args.desk_fields_check or args.ephemeral_context_check) and args.example=='standard':
+        if (scheduler_enabled or args.curve_risk_settings_check or args.curve_risk_upgrade_check or args.regional_seed_check or not gas_demo and not args.check or args.jobs_check or args.live_calculation_check or args.unit_check or args.risk_jobs_check or args.async_workbench_check or args.factor_history_check or args.parametric_risk_check or args.historical_risk_check or args.monte_carlo_risk_check or args.valuation_status_check or args.desk_fields_check or args.ephemeral_context_check) and args.example=='standard':
             if not args.check and date_plan is not None:
                 from demo_date_plan import verify_instrument_dates
                 count=verify_instrument_dates(query,date_plan,manifest['catalogId'],manifest['revisionId'],manifest.get('contractsOutsideDatePlan',()))
@@ -1345,7 +1380,40 @@ def main():
             startup_checks(url)
             return
         if args.check:
-            if args.blotter_option_benchmark:
+            if args.curve_risk_upgrade_check:
+                from check_curve_risk_upgrade import (
+                    run_checks as check_curve_risk_upgrade,
+                )
+
+                check_curve_risk_upgrade(
+                    url,
+                    query,
+                    manifest,
+                    curve_risk_chain,
+                    risk_worker_runner(manifest, "curve_upgrade_worker"),
+                )
+            elif args.curve_risk_settings_check:
+                from check_curve_shock_defaults import (
+                    run_checks as check_curve_shock_defaults,
+                )
+                from preview_client import PreviewClient
+
+                class Client(PreviewClient):
+                    def __init__(self):
+                        super().__init__(url)
+
+                def check(name: str, condition: object = True) -> None:
+                    if not condition:
+                        raise AssertionError(name)
+                    print("PASS " + name, flush=True)
+
+                check_curve_shock_defaults(
+                    Client,
+                    check,
+                    query,
+                    risk_worker_runner(manifest, "curve_risk_worker"),
+                )
+            elif args.blotter_option_benchmark:
                 from benchmark_blotter_options import run_benchmark as benchmark_options
                 benchmark_options(url,exchange_manifest,query,dotnet=dotnet,api_pid=child.pid,owned_root=temporary,output=args.output.resolve(),managed_processors=args.benchmark_processors)
             elif args.blotter_stage_benchmark:
@@ -1827,7 +1895,7 @@ def main():
                 check_close_risk_leases(url,query,manifest,dotnet,temporary,app_env,psql,env)
             elif args.close_risk_check:
                 from check_close_risk import run_checks as check_close_risk
-                check_close_risk(url,query,manifest,dotnet,temporary,app_env,psql,env)
+                check_close_risk(url,query,manifest,dotnet,temporary,app_env,psql,env,settings_upgrade=curve_risk_chain)
             elif args.ppa_bookings_check:
                 from check_ppa_portfolio import run_checks as check_ppa_portfolio
                 check_ppa_portfolio(url,query,manifest,dotnet,temporary,app_env,psql,env)
@@ -2135,6 +2203,55 @@ def main():
                 check_definition_publication(query,manifest)
                 from check_booking_facts import run_checks as check_booking_facts
                 check_booking_facts(url,query,manifest)
+            elif args.option_risk_settings_check:
+                assert exchange_manifest is not None
+                if args.option_governance_check:
+                    from check_vol_surface_api import (
+                        run_checks as check_option_governance,
+                    )
+
+                    check_option_governance(
+                        url,
+                        query,
+                        exchange_manifest,
+                        run_worker=risk_worker_runner(
+                            exchange_manifest, "option_governance_worker", timeout=300
+                        ),
+                        worker_login="option_governance_worker",
+                        governance_only=True,
+                    )
+                elif args.option_analytics_check:
+                    from check_futures_option_portfolio import (
+                        run_checks as prepare_analytics_holdings,
+                    )
+
+                    prepare_analytics_holdings(
+                        url,
+                        query,
+                        exchange_manifest,
+                        run_worker=risk_worker_runner(
+                            exchange_manifest, "option_portfolio_worker", timeout=300
+                        ),
+                    )
+                    from check_vol_surface_api import (
+                        run_checks as check_option_analytics,
+                    )
+
+                    check_option_analytics(
+                        url,
+                        query,
+                        exchange_manifest,
+                        run_worker=risk_worker_runner(
+                            exchange_manifest, "option_analytics_worker", timeout=300
+                        ),
+                        worker_login="option_analytics_worker",
+                    )
+                else:
+                    from check_option_risk_settings import (
+                        run_checks as check_option_risk_settings,
+                    )
+
+                    check_option_risk_settings(url,query,exchange_manifest,run_worker=risk_worker_runner(exchange_manifest,'option_settings_worker',timeout=300))
             elif args.vol_surface_valuation_check:
                 from check_vol_surface_valuation_api import run_checks as check_vol_surface_valuation_api
                 check_vol_surface_valuation_api(url,query,exchange_manifest,run_worker=risk_worker_runner(exchange_manifest,'exchange_val_worker',timeout=300))

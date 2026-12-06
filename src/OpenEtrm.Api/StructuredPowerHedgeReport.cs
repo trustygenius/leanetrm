@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 using Npgsql;
 using OpenEtrm.MarketData;
@@ -19,7 +20,8 @@ public sealed record StructuredPowerHedgeRequest(
     [property:JsonRequired] string Convention,
     [property:JsonRequired] string NumericalPolicy,
     [property:JsonRequired] PortfolioValuationPolicy PricingPolicy,
-    [property:JsonRequired] string AggregationPolicy);
+    [property:JsonRequired] string AggregationPolicy,
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] CurveRiskSettingsSelection? PriceSettings=null);
 
 public sealed record PowerHedgeBaseValue(string Role,string Measure,ReferenceKey Currency,string Value);
 public sealed record PowerHedgeChanges(string UpPnl,string DownPnl,string Delta,string Gamma);
@@ -27,7 +29,8 @@ public sealed record PowerHedgeFactor(string Factor,ReferenceKey Currency,Deriva
     PowerHedgeChanges Operating,PowerHedgeChanges Hedges,PowerHedgeChanges Net);
 public sealed record PowerHedgeResult(string Convention,string AggregationPolicy,Guid OperatingTradeId,
     ImmutableArray<Guid> HedgeTradeIds,ImmutableArray<PowerHedgeBaseValue> BaseValues,
-    ImmutableArray<PowerHedgeFactor> PriceChanges,PortfolioValuationResult Valuation);
+    ImmutableArray<PowerHedgeFactor> PriceChanges,PortfolioValuationResult Valuation,
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] JsonElement? PriceSettings=null);
 
 // Reporting over the ordinary portfolio calculation. Every position is repriced
 // under the same immutable factor scenarios before signed price changes are added.
@@ -124,16 +127,26 @@ internal sealed class StructuredPowerHedgeService(PreviewDatabase database)
         // publishes a net result after silently excluding a failed holding.
         var prepared=await new PortfolioValuation(database).Prepare(connection,data,frame,data.Snapshot(frame),context,books,
             body.PricingPolicy,[],[],ct,selection:selection);
+        var settings=ImmutableArray<CurveRiskSettingsReceipt>.Empty;
+        if(body.PriceSettings is {} selected)
+        {
+            if(body.Bumps.Any(b=>b.Factor is null||b.Size!=""||b.Convention!=ConnectedRiskBump.Convention))
+                throw new MarketDataException("risk_settings","Configured hedge factors leave size empty; put explicit sizes in the override list.");
+            settings=await CurveRiskSettings.Resolve(database,connection,prepared,frame.At,
+                [..body.Bumps.Select(b=>CurveRiskAxes.Resolve(prepared,b.Factor,ct))],selected,ct);
+        }
         var bumps=body.Bumps.Select(b=>
         {
             if(b.Factor is null||b.Convention!=ConnectedRiskBump.Convention)
                 throw new MarketDataException("risk_bump","Select the explicit symmetric shared-factor bump convention.");
-            var size=ExactDecimal.Parse(b.Size??"");
+            var axis=CurveRiskAxes.Resolve(prepared,b.Factor,ct);
+            var size=ExactDecimal.Parse(body.PriceSettings is null?b.Size??"":settings.Single(s=>s.AxisId==axis.Id).Size);
             if(size.CompareTo(default)<=0)throw new MarketDataException("risk_bump","Select a positive absolute factor bump.");
-            return new PortfolioCurveBump(CurveRiskAxes.Resolve(prepared,b.Factor,ct),size);
+            return new PortfolioCurveBump(axis,size);
         }).ToImmutableArray();
         PortfolioRiskPreview.RequireTwoPriceSteps(prepared,bumps,[],ct);
         return StructuredPowerHedgeReport.Project(PortfolioValuation.Calculate(prepared,bumps,[],RiskDetail.Holdings,ct),
-            body.OperatingTradeId,body.HedgeTradeIds,body.AggregationPolicy);
+            body.OperatingTradeId,body.HedgeTradeIds,body.AggregationPolicy) with{PriceSettings=body.PriceSettings is null?null:
+                JsonSerializer.SerializeToElement(new{version=CurveRiskSettingsSelection.Version1,factors=settings},RiskJobs.Json)};
     }
 }

@@ -3448,6 +3448,16 @@ api.MapPost("/portfolio/risk/parametric/jobs",(HttpContext c,SubmitParametricRis
     return QueuePortfolioRisk(c,new(body.RequestId,request));
 });
 api.MapPost("/portfolio/risk/jobs",(HttpContext c,SubmitPortfolioRiskJob body)=>QueuePortfolioRisk(c,body));
+api.MapPost("/portfolio/risk/jobs/batch",async(HttpContext c,SubmitPortfolioRiskJob body)=>
+{
+    var prior=await WithSession(c,session=>database.WithIdentity(Profile(session),"RunScenario",
+        (connection,ct)=>PortfolioRiskBatch.Replay(connection,database.Manifest.CatalogId,body,ct),c.RequestAborted));
+    if(prior is not null)return Results.Ok(prior);
+    return await PortfolioRead(c,body.Request?.Context??throw new MarketDataException("risk_job_context","Supply the exact input selection."),
+        (connection,data,frame,ct)=>{c.Items["risk_job_attempted"]=true;return PortfolioRiskBatch.Submit(connection,database.Manifest,portfolioRisk,data,frame,body,ct);});
+});
+api.MapPost("/portfolio/risk/batch",(HttpContext c,PortfolioRiskRequest body)=>PortfolioRead(c,body.Context,
+    (connection,data,frame,ct)=>portfolioRisk.CalculateBatch(connection,data,frame,body,ct)));
 api.MapPost("/portfolio/risk/jobs/{id:guid}/cancel",(HttpContext c,Guid id)=>Locked(c,session=>
     database.WithIdentity(Profile(session),"RunScenario",async(connection,ct)=>Results.Ok(await RiskJobs.Read(connection,database.Manifest.CatalogId,id,ct,cancel:true,expectedConvention:PortfolioRiskPreview.Convention)),c.RequestAborted)));
 api.MapGet("/risk/definitions",(Func<HttpContext,Task<IResult>>)(c=>Locked(c,session=>
@@ -3543,7 +3553,14 @@ api.MapPost("/vol-surfaces/fit",(HttpContext c,VolSurfaceFitRequest body)=>Locke
     return await database.WithIdentity(Profile(session),"PublishMarketData",async(connection,ct)=>
     {
         if(!await PreviewDatabase.HasPermission(connection,"ReadTrades",ct))throw new PreviewDeniedException();
-        var view=await TradingView.Capture(connection,knowledgeStore,await HydrateFrame(connection,session,body.SnapshotId,ct),ct);
+        if(await VolSurfaceStore.ReplayCommand(connection,database.Manifest.CatalogId,body,ct) is {} prior)
+            return Results.Ok(new{jobId=prior.JobId,state=prior.State});
+        var frame=await HydrateFrame(connection,session,body.SnapshotId,ct);
+        if((body.Sensitivities?.PriceSettings is null)!=(body.PreparedContext is null))
+            throw new MarketDataException("option_risk_settings_required","Configured fits require their prepared read context; legacy fits retain their original context contract.");
+        var view=body.PreparedContext is {} prepared?
+            TradingView.Reread(frame,await knowledgeStore.Retained(connection,prepared,ct)):
+            await TradingView.Capture(connection,knowledgeStore,frame,ct);
         return Results.Ok(await tradeReads.ReadBound(connection,view,()=>VolSurfaceStore.Submit(connection,database,view,body,ct),ct));
     },c.RequestAborted);
 }));
@@ -3877,7 +3894,7 @@ ReadPlan Plan(PreviewSession session,ReadInput input)
         var scenario=input.Permissions.Contains("RunScenario");
         var combined=input.Body is TradingWorkspaceRequest;
         var convention=input.Body is FuturesEditorRequest?null:input.Body is SwapEditorRequest?SwapStore.Convention:
-            input.Body is OptionStrategyAnalyzeRequest?FuturesOptionStore.Convention:TradingBlotter.Convention;
+            input.Body is OptionStrategyAnalyzeRequest or OptionRiskSettingsReadRequest?FuturesOptionStore.Convention:TradingBlotter.Convention;
         Guid? head=input.Body switch{FuturesEditorRequest body=>body.TradeId,SwapEditorRequest body=>body.TradeId,_=>null};
         Func<NpgsqlConnection,TradingView,CancellationToken,Task<object>> operation=input.Body switch
         {
@@ -3891,6 +3908,7 @@ ReadPlan Plan(PreviewSession session,ReadInput input)
             SwapEditorRequest body=>(connection,view,ct)=>tradeReads.SwapTrade(connection,view,body.TradeId,body.Revision,ct),
             RiskScopeRequest body=>(connection,view,ct)=>tradeReads.ReadBound(connection,view,()=>RiskTradeScope.Directory(connection,database.Manifest.CatalogId,view.CalculationFrame,body,ct),ct),
             OptionStrategyAnalyzeRequest body=>(connection,view,ct)=>OptionStrategyRead.Read(tradeReads,connection,database,view,body,ct),
+            OptionRiskSettingsReadRequest body=>(connection,view,ct)=>tradeReads.ReadBound(connection,view,()=>VolSurfaceStore.PriceSettings(connection,database,view,body,ct),ct),
             _=>(connection,view,ct)=>tradeReads.Read(connection,view,data=>AsyncPortfolioRead(input,connection,data,view.CalculationFrame,ct),ct,
                 referenceScope:ReferenceReadScope.TradeValuation,observationScope:ObservationReadScope.ExactPins)
         };
@@ -3956,6 +3974,7 @@ async Task<IResult> ServeRead(HttpContext c,string operation,object body,Func<Pr
 // Each route keeps its own refusal of a missing selection; PrepareRead is the one definition of the read itself.
 T Selected<T>(T body,FuturesReadRequest? context,string code,string message)=>context is null?throw new MarketDataException(code,message):body;
 api.MapPost("/evaluate",(HttpContext c,BuildRequest body)=>ServeRead(c,"curve.evaluate.v1",body));
+api.MapPost("/vol-surfaces/risk-settings",(HttpContext c,OptionRiskSettingsReadRequest body)=>ServeRead(c,"options.risk.settings.v1",body));
 // The same pin, identity and permission as /evaluate, for the contract prices of several curves in one read; a selected context is stated as there.
 api.MapPost("/market/curve-shapes",(HttpContext c,CurveShapesRequest body)=>ServeRead(c,"curve.shapes.v1",body));
 // Frame discovery assigns session state, so this route does it under the gate that captures the read: a live update

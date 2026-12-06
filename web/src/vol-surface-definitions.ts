@@ -1,6 +1,7 @@
 // D512 (Increment 1): versioned volatility surface definitions and dated absolute default volatility shocks.
 // Presentation only: all validation, solver parity, authority and bitemporal resolution live in OpenEtrm.Api and PostgreSQL.
 import {emptyGridLayout,renderDataGrid} from './data-grid.js';
+import {riskStabilityFields} from './risk-stability-fields.js';
 import {displayInstant,distinctChoices,friendly,publicText,referenceName} from './market-view.js';
 import {zonedField} from './user-time.js';
 import {
@@ -157,7 +158,8 @@ export function setupVolSurfaceDefinitionEditor(o:{
   const s=el('select');s.id=id;
   s.append(
    new Option('Choose shock basis…',''),
-   new Option('Absolute (annualized vol points)','absolute'),
+   new Option('Absolute volatility points','volatility_points'),
+   new Option('Absolute annualized decimal','absolute'),
    new Option('Relative (% of volatility)','relative'),
   );
   return s;
@@ -166,6 +168,9 @@ export function setupVolSurfaceDefinitionEditor(o:{
   if(basis==='relative'){
    input.placeholder='e.g. 0.05 (5.00% of volatility)';
    help.textContent=`${prefix}positive relative fraction below 0.5 with an exact half step (0.05 = 5.00% of volatility).`;
+  }else if(basis==='volatility_points'){
+   input.placeholder='Volatility points';
+   help.textContent=`${prefix}1 point = 0.01 annualized volatility. The saved default shows the exact decimal equivalent.`;
   }else if(basis==='absolute'){
    input.placeholder='e.g. 0.01 (1.00 vol pt)';
    help.textContent=`${prefix}positive annualized volatility amount below 1 with an exact half step (0.01 = 1.00 vol pt).`;
@@ -178,6 +183,7 @@ export function setupVolSurfaceDefinitionEditor(o:{
  // Atomic publish requires an explicit absolute or relative initial default volatility shock (never pre-filled on a new definition).
  const publishBox=el('fieldset');publishBox.className='curve-definition-section';publishBox.id='vol-surface-def-publish-box';publishBox.hidden=true;
  const publishBasis=basisSelect('vol-surface-def-publish-basis');
+ const publishStability=riskStabilityFields('vol-surface-def-publish');
  const publishShock=el('input');publishShock.id='vol-surface-def-publish-shock';publishShock.type='text';publishShock.inputMode='decimal';publishShock.maxLength=45;publishShock.autocomplete='off';
  const publishHelp=el('p');publishHelp.className='field-help';
  syncShockBasisCopy('',publishShock,publishHelp,'Required on publish: ');
@@ -186,6 +192,7 @@ export function setupVolSurfaceDefinitionEditor(o:{
   el('legend','Initial default volatility shock (required to publish)'),
   fieldRow('Shock basis',publishBasis),
   fieldRow('Volatility shock amount',publishShock,publishHelp),
+  publishStability.element,
  );
 
  const actions=el('div');actions.className='schedule-actions';
@@ -204,6 +211,7 @@ export function setupVolSurfaceDefinitionEditor(o:{
  const shockMore=el('p');shockMore.className='field-help';shockMore.hidden=true;
  const shockForm=el('form');shockForm.id='vol-surface-shock-form';shockForm.noValidate=true;shockForm.hidden=true;
  const shockBasis=basisSelect('vol-surface-shock-basis');
+ const shockStability=riskStabilityFields('vol-surface-shock');
  const shockAmount=el('input');shockAmount.id='vol-surface-shock-amount';shockAmount.type='text';shockAmount.inputMode='decimal';shockAmount.maxLength=45;shockAmount.autocomplete='off';
  const shockHelp=el('p');shockHelp.className='field-help';
  syncShockBasisCopy('',shockAmount,shockHelp,'Explicit shock: ');
@@ -219,6 +227,7 @@ export function setupVolSurfaceDefinitionEditor(o:{
  shockForm.append(
   fieldRow('Shock basis',shockBasis),
   fieldRow('Volatility shock amount',shockAmount,shockHelp),
+  shockStability.element,
   startLabel,
   shockEffectiveRow,
   fieldRow('Reason',shockReason),
@@ -400,6 +409,7 @@ export function setupVolSurfaceDefinitionEditor(o:{
   shockEffectiveRow.hidden=false;
   shockBasis.value='';
   shockAmount.value='';
+  shockStability.set(state?.selected?.default.stability);
   syncShockBasisCopy('',shockAmount,shockHelp,'Explicit shock: ');
   shockReason.value='';
   const unavailable=o.authoringUnavailable();
@@ -437,6 +447,7 @@ export function setupVolSurfaceDefinitionEditor(o:{
   publishBox.hidden=!publishable;
   publishBtn.hidden=!publishable;
   publishBasis.value='';
+  publishStability.set();
   publishShock.value='';
   syncShockBasisCopy('',publishShock,publishHelp,'Required on publish: ');
 
@@ -468,7 +479,7 @@ export function setupVolSurfaceDefinitionEditor(o:{
   headHasEffectiveAt=false;
   renderDetailControls(true,false,false);
   saveBtn.hidden=false;saveBtn.textContent='Save draft';
-  publishBox.hidden=true;publishBtn.hidden=true;publishBasis.value='';publishShock.value='';
+  publishBox.hidden=true;publishBtn.hidden=true;publishBasis.value='';publishShock.value='';publishStability.set();
   syncShockBasisCopy('',publishShock,publishHelp,'Required on publish: ');
   shockSection.hidden=true;
  }
@@ -511,7 +522,7 @@ export function setupVolSurfaceDefinitionEditor(o:{
   const unavailable=o.authoringUnavailable();
   if(unavailable)throw Error(unavailable);
   let shockDefault:VolSurfaceShockDefault;
-  try{shockDefault=volShockDefaultInput(publishShock.value,publishBasis.value);}
+  try{shockDefault={...volShockDefaultInput(publishShock.value,publishBasis.value),...(publishStability.value()?{stability:publishStability.value()}:{})};}
   catch(cause){errorNote.textContent=cause instanceof Error?cause.message:String(cause);errorNote.hidden=false;return;}
   const body={id:opened.id,version:opened.version,generation:opened.generation,shockDefault};
   const key=JSON.stringify(body);
@@ -532,7 +543,7 @@ export function setupVolSurfaceDefinitionEditor(o:{
   const unavailable=o.authoringUnavailable();
   if(unavailable){shockError.textContent=unavailable;shockError.hidden=false;return;}
   try{
-   const stated=volShockDefaultInput(shockAmount.value,shockBasis.value);
+   const stated={...volShockDefaultInput(shockAmount.value,shockBasis.value),...(shockStability.value()?{stability:shockStability.value()}:{})};
    const reason=shockReason.value.trim();
    if(!reason)throw Error('State why this default volatility shock revision applies.');
    const effectiveAt=shockFromStart.checked?null:shockEffective.value?await shockInstant.instant()
@@ -797,10 +808,12 @@ export function setupVolSurfaceDefinitionEditor(o:{
   solverSelect.disabled=busy||!formEditable;
   wingRuleSelect.disabled=busy||!formEditable;
   publishBasis.disabled=busy;
+  publishStability.disabled(busy);
   publishShock.disabled=busy;
   saveBtn.disabled=busy;
   publishBtn.disabled=busy;
   shockBasis.disabled=busy;
+  shockStability.disabled(busy);
   shockAmount.disabled=busy;
   shockFromStart.disabled=busy||headHasEffectiveAt;
   shockEffective.disabled=busy;
@@ -841,8 +854,8 @@ export function setupVolSurfaceDefinitionEditor(o:{
   pendingSave=undefined;pendingPublish=undefined;pendingShock=undefined;pendingBinding=undefined;
   headHasEffectiveAt=false;bindingHeadHasEffectiveAt=false;renderDetailControls(false,true,true);
   wingRuleSelect.value='';
-  publishBasis.value='';publishShock.value='';syncShockBasisCopy('',publishShock,publishHelp,'Required on publish: ');
-  shockBasis.value='';shockAmount.value='';syncShockBasisCopy('',shockAmount,shockHelp,'Explicit shock: ');
+  publishBasis.value='';publishShock.value='';publishStability.set();syncShockBasisCopy('',publishShock,publishHelp,'Required on publish: ');
+  shockBasis.value='';shockAmount.value='';shockStability.set();syncShockBasisCopy('',shockAmount,shockHelp,'Explicit shock: ');
   bindingEffective.value='';bindingReason.value='';bindingFromStart.checked=false;bindingEffectiveRow.hidden=false;bindingForm.hidden=true;
   listHost.replaceChildren();detail.hidden=true;emptyNote.hidden=true;
   bindingsListHost.replaceChildren();bindingDetail.hidden=true;bindingsEmpty.hidden=true;bindingsTruncated.hidden=true;

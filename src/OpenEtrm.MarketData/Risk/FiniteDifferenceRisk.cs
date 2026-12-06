@@ -66,12 +66,15 @@ public static partial class RiskEngine
         var steps=axes.Select(a=>new[]{a.Bump.Size.DivideExact(two),a.Bump.Size,a.Bump.Size*two}).ToArray();
         var samples=ImmutableArray.CreateBuilder<ConnectedRiskScenario>(request.SampleCount);
         var singleSamples=new int[axes.Length,3,2];var mixedSamples=new int[pairs.Length,3,4];
-        (ImmutableArray<CurveShift> Prices,ImmutableArray<VolatilityShift> Volatility) Shift(int axis,int step,bool positive)=>
-            axes[axis].Bump.Edits(positive?steps[axis][step]:-steps[axis][step]);
-        int Add(string id,params (ImmutableArray<CurveShift> Prices,ImmutableArray<VolatilityShift> Volatility)[] edits)
+        (ImmutableArray<CurveShift> Prices,ImmutableArray<VolatilityShift> Volatility,ImmutableArray<ParallelRateShift> Rates) Shift(int axis,int step,bool positive)
+        {
+            var size=positive?steps[axis][step]:-steps[axis][step];var edits=axes[axis].Bump.Edits(size);
+            return(edits.Prices,edits.Volatility,axes[axis].Bump.RateEdits(size));
+        }
+        int Add(string id,params (ImmutableArray<CurveShift> Prices,ImmutableArray<VolatilityShift> Volatility,ImmutableArray<ParallelRateShift> Rates)[] edits)
         {
             var index=samples.Count;
-            samples.Add(new(id,id,[..edits.SelectMany(e=>e.Prices)]){Volatility=[..edits.SelectMany(e=>e.Volatility)]});
+            samples.Add(new(id,id,[..edits.SelectMany(e=>e.Prices)]){Volatility=[..edits.SelectMany(e=>e.Volatility)],Rates=[..edits.SelectMany(e=>e.Rates)]});
             return index;
         }
         for(var axis=0;axis<axes.Length;axis++)

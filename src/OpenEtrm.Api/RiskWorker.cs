@@ -321,9 +321,27 @@ public static class RiskWorker
         ImmutableDictionary<(Guid DefinitionRevisionId,VolSurfaceProductRef Product),WorkerBoundVolSurface>? workerVolSurfaces=null;
         if(allowSurfacePins)
             workerVolSurfaces=await VolSurfaceBindingStore.ReadWorkerSurfaces(connection,id,lease,job["frame"]!["volSurfaceBindings"],ct);
+        var settingsReceipts=ImmutableArray<CurveRiskSettingsReceipt>.Empty;
+        if(job["frame"]!["priceSettings"] is {} settings)
+        {
+            await using var read=ScheduleStore.Command(connection,"SELECT risk.read_job_curve_risk_settings($1,$2)",id,lease);
+            var retainedSettings=JsonNode.Parse((string)(await read.ExecuteScalarAsync(ct))!)!;
+            if(!JsonNode.DeepEquals(settings,retainedSettings))throw new MarketDataException("risk_settings_receipt","The retained settings receipt differs from its admitted facts.");
+            settingsReceipts=retainedSettings.Deserialize<ImmutableArray<CurveRiskSettingsReceipt>>(RiskJobs.Json);
+        }
+        else if(request.Parametric?.PriceSettings is not null||request.Historical?.Comparison?.PriceSettings is not null)
+            throw new MarketDataException("risk_settings_receipt","Configured statistical derivatives require their admitted settings receipts.");
         var prepared=await new PortfolioRiskPreview(database).Prepare(connection,data,frame,request,ct,markets.ToImmutable(),
-            new(connected,excluded,workerVolSurfaces,workerCurveVolBindings),historyPlan,historical,retainedReport:true);
+            new(connected,excluded,workerVolSurfaces,workerCurveVolBindings),historyPlan,historical,retainedReport:true,retainedPriceSettings:settingsReceipts);
         RiskJobs.RequireEconomicFrame(job["frame"]!["economicLifecycle"],prepared.Economic);
+        if(!settingsReceipts.IsEmpty)prepared=CurveRiskSettings.Replay(prepared,settingsReceipts,ct);
+        if(job["frame"]!["volatilitySettings"] is {} volatilitySettings)
+        {
+            await using var read=ScheduleStore.Command(connection,"SELECT risk.read_job_volatility_risk_settings($1,$2)::text",id,lease);
+            var retainedVolatility=JsonNode.Parse((string)(await read.ExecuteScalarAsync(ct))!)!;
+            if(!JsonNode.DeepEquals(volatilitySettings,retainedVolatility))throw new MarketDataException("risk_settings_receipt","Volatility settings differ from their admitted sources.");
+            prepared=VolatilityRiskSettings.Replay(manifest.CatalogId,prepared,retainedVolatility.Deserialize<ImmutableArray<VolatilityRiskSettingsReceipt>>(RiskJobs.Json));
+        }
         var axes=job["frame"]!["scenarioAxes"]?.Deserialize<ImmutableArray<RetainedRiskAxis>>(RiskJobs.Json)
             ??throw new MarketDataException("risk_graph_manifest","The retained job must include its exact resolved scenario coordinates.");
         if(JsonSerializer.Serialize(axes,RiskJobs.Json)!=JsonSerializer.Serialize(CurveRiskAxes.Retained(prepared),RiskJobs.Json))

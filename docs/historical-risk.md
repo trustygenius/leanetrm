@@ -1,5 +1,11 @@
 # Full-PV historical VaR and expected shortfall (D305)
 
+Locally implemented and qualified D544 extension: an optional parametric comparison may
+select the [configured native finite-difference contract](parametric-risk.md).
+Its curve settings are resolved at admission and pinned for worker replay.
+Historical scenario changes, covariance assumptions and PCA direction policies
+remain explicit inputs of their existing calculations.
+
 Historical simulation applies every complete aligned factor-change vector to the
 same captured current portfolio and calls ordinary instrument PV. Independent
 shared factors are shocked once per scenario; instrument dependencies select

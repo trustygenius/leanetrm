@@ -11,6 +11,11 @@ public sealed record ConnectedRiskScenario(string Id,string Label,ImmutableArray
     public bool Unchanged{get;init;}
     public ClockChange? Clock{get;init;}
     public ImmutableArray<VolatilityShift> Volatility{get;init;}=[];
+    [System.Text.Json.Serialization.JsonIgnore]
+    public ImmutableArray<ParallelRateShift> Rates{get;init;}=[];
+    [System.Text.Json.Serialization.JsonPropertyName("rates")]
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ImmutableArray<ParallelRateShift>? RetainedRates{get=>Rates.IsEmpty?null:Rates;init=>Rates=value??[];}
 }
 public sealed record ConnectedRiskScenarioSet(string Id,string Version,string Convention,ImmutableArray<ConnectedRiskScenario> Scenarios)
 {
@@ -93,10 +98,12 @@ public static partial class RiskEngine
         if(set is null||!ScenarioName(set.Id)||!ScenarioName(set.Version)||set.Convention!=ConnectedRiskScenarioSet.Independent||
             set.Scenarios.IsDefaultOrEmpty||set.Scenarios.Length>maximumScenarios||
             set.Scenarios.Any(s=>s is null||!ScenarioName(s.Id)||string.IsNullOrWhiteSpace(s.Label)||s.Label.Length>160||
-                s.Shifts.IsDefault||s.Volatility.IsDefault||(s.Shifts.IsEmpty&&s.Clock is null&&s.Volatility.IsEmpty)!=s.Unchanged||s.Shifts.Length+s.Volatility.Length>maximumShifts)||
+                s.Shifts.IsDefault||s.Volatility.IsDefault||s.Rates.IsDefault||(s.Shifts.IsEmpty&&s.Clock is null&&s.Volatility.IsEmpty&&s.Rates.IsEmpty)!=s.Unchanged||s.Shifts.Length+s.Volatility.Length+s.Rates.Length>maximumShifts)||
             set.Scenarios.Select(s=>s.Id).Distinct(StringComparer.Ordinal).Count()!=set.Scenarios.Length)
             throw Error("risk_scenarios",$"Supply one to {maximumScenarios} distinct independent scenarios, each with at most {maximumShifts} explicit shifts or an unchanged projection.");
         var width=ScenarioResultWidth(prepared,detail);
+        if(!prepared.ParallelRateInputs&&(prepared.Scenario.HasRateShifts||set.Scenarios.Any(s=>!s.Rates.IsEmpty)))
+            throw Error("risk_rate_inputs","Admit complete parallel rate inputs before evaluating rate scenarios.");
         if(width*(1+set.Scenarios.Length)>MaxJointResultValues)
             throw Error("risk_scenario_capacity","The selected scenario/detail matrix exceeds 250000 retained base and scenario value tuples; reduce the scenario set or select book detail.");
         var calculation=new PortfolioRiskCalculation(prepared.Market,prepared.Portfolios,prepared.Contracts,detail,cancellation);
@@ -106,7 +113,7 @@ public static partial class RiskEngine
         {
             cancellation.ThrowIfCancellationRequested();
             // Every sample starts from the selected parent, never the last sample.
-            var scenario=sample.Unchanged?prepared.Scenario:prepared.Scenario.WithLayer(sample.Shifts,sample.Clock,sample.Volatility,cancellation);
+            var scenario=sample.Unchanged?prepared.Scenario:prepared.Scenario.WithLayer(sample.Shifts,sample.Clock,sample.Volatility,sample.Rates,cancellation);
             var valuation=prepared.Valuation.WithScenario(scenario);
             var market=ConnectedValuation.WithScenario(prepared.Market,valuation,
                 prepared.IntervalBasis?.BindConnected(valuation,prepared.Bindings,cancellation));

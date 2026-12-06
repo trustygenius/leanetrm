@@ -8,11 +8,12 @@ public sealed record ScenarioFactorUnit(string Dimension,PriceUnit? Price)
 {
     public static ScenarioFactorUnit ForPrice(PriceUnit price)=>new("price",price);
     public static ScenarioFactorUnit AnnualizedVolatility{get;}=new("annualized_decimal_volatility",null);
+    public static ScenarioFactorUnit AnnualZeroRate{get;}=new("annual_decimal_zero_rate",null);
     public static ScenarioFactorUnit RelativeVolatility{get;}=new("relative_annualized_volatility",null);
     public static ScenarioFactorUnit VolatilitySlope{get;}=new("annualized_decimal_volatility_per_log_moneyness",null);
     public static ScenarioFactorUnit VolatilityCurvature{get;}=new("annualized_decimal_volatility_per_log_moneyness_sq",null);
 }
-internal readonly record struct SensitivityCoordinate(string Family,int Node,Guid Input);
+internal readonly record struct SensitivityCoordinate(string Family,int Node,Guid Input,CurveKey? Curve=null);
 
 // Axes produce typed edits. Sampling, PV, differentiation and stability are shared.
 public abstract record SensitivityInput
@@ -22,7 +23,26 @@ public abstract record SensitivityInput
     internal abstract bool Valid{get;}
     internal abstract HashSet<SensitivityCoordinate> Coordinates(PreparedConnectedPortfolioRisk prepared,CancellationToken cancellation);
     internal abstract (ImmutableArray<CurveShift> Prices,ImmutableArray<VolatilityShift> Volatility) Edits(ExactDecimal size);
+    internal virtual ImmutableArray<ParallelRateShift> RateEdits(ExactDecimal size)=>[];
     public static implicit operator SensitivityInput(ConnectedRiskBump bump)=>new PriceSensitivityInput(bump);
+}
+public sealed record ParallelRateSensitivityInput(CurveKey Curve,ExactDecimal BumpSize,string Policy):SensitivityInput
+{
+    public override ExactDecimal Size=>BumpSize;
+    public override ScenarioFactorUnit Unit=>ScenarioFactorUnit.AnnualZeroRate;
+    internal override bool Valid=>Policy==ParallelRateShift.Convention&&Size.CompareTo(default)>0&&
+        Curve.Revision.CatalogId!=Guid.Empty&&Curve.Revision.RevisionId!=Guid.Empty&&!string.IsNullOrWhiteSpace(Curve.Code);
+    internal override HashSet<SensitivityCoordinate> Coordinates(PreparedConnectedPortfolioRisk prepared,CancellationToken cancellation)
+    {
+        cancellation.ThrowIfCancellationRequested();
+        if(!prepared.ParallelRateInputs)throw new MarketDataException("risk_rate_inputs","Admit the complete parallel rate input contract before sampling.");
+        if(!prepared.Contracts.SelectMany(g=>g).SelectMany(c=>c.DiscountInputs)
+            .Any(d=>prepared.Market.Discount(d).RateDefinition?.Curve==Curve))
+            throw new MarketDataException("risk_dependency","The yield curve is outside the declared discount input closure.");
+        return [new("rate",0,Guid.Empty,Curve)];
+    }
+    internal override (ImmutableArray<CurveShift>,ImmutableArray<VolatilityShift>) Edits(ExactDecimal size)=>([],[]);
+    internal override ImmutableArray<ParallelRateShift> RateEdits(ExactDecimal size)=>[new(Curve,size,ParallelRateShift.Convention)];
 }
 public sealed record PriceSensitivityInput(ConnectedRiskBump Bump):SensitivityInput
 {

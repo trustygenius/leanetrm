@@ -57,6 +57,9 @@ public sealed class ConnectedScenario
     public int Depth=>Parent is null?0:Parent.Depth+1;
     public ClockChange? Clock {get;}
     public ImmutableArray<VolatilityShift> VolatilityShifts{get;}
+    public ImmutableArray<ParallelRateShift> RateShifts{get;}
+    public bool HasRateShifts=>!RateShifts.IsEmpty||Parent?.HasRateShifts==true;
+    public ExactDecimal RateOffset(CurveKey curve)=>(Parent?.RateOffset(curve)??default)+RateShifts.Where(r=>r.Curve==curve).Aggregate(default(ExactDecimal),(sum,r)=>sum+r.Size);
     public string? VolatilityDynamics{get;}
     internal bool HasVolatilityShifts=>hasVolatilityShifts;
     public ExactDecimal VolatilityOffset(Guid id)
@@ -155,8 +158,8 @@ public sealed class ConnectedScenario
     internal TargetIndex Targets=>targets;
 
     private ConnectedScenario(ConnectedCurvePlan plan,GraphSession<ExactUnitPrice> session,TargetIndex targets,
-        string id,ConnectedScenario? parent,ImmutableArray<ResolvedCurveShift> shifts,ImmutableArray<ImmutableArray<ResolvedCurveShift>> layers,ClockChange? clock=null,ImmutableArray<VolatilityShift> volatility=default,string? volatilityDynamics=null)
-    {VolatilityShifts=volatility.IsDefault?[]:volatility;hasVolatilityShifts=!VolatilityShifts.IsEmpty||(parent?.hasVolatilityShifts??false);VolatilityDynamics=volatilityDynamics??parent?.VolatilityDynamics;Clock=clock;CalculationAt=clock?.At??parent?.CalculationAt??plan.Context.ValuationAt;Plan=plan;this.session=session;this.targets=targets;Id=id;Parent=parent;ParentId=parent?.Id;Shifts=shifts;Layers=layers;}
+        string id,ConnectedScenario? parent,ImmutableArray<ResolvedCurveShift> shifts,ImmutableArray<ImmutableArray<ResolvedCurveShift>> layers,ClockChange? clock=null,ImmutableArray<VolatilityShift> volatility=default,string? volatilityDynamics=null,ImmutableArray<ParallelRateShift> rates=default)
+    {RateShifts=rates.IsDefault?[]:rates;VolatilityShifts=volatility.IsDefault?[]:volatility;hasVolatilityShifts=!VolatilityShifts.IsEmpty||(parent?.hasVolatilityShifts??false);VolatilityDynamics=volatilityDynamics??parent?.VolatilityDynamics;Clock=clock;CalculationAt=clock?.At??parent?.CalculationAt??plan.Context.ValuationAt;Plan=plan;this.session=session;this.targets=targets;Id=id;Parent=parent;ParentId=parent?.Id;Shifts=shifts;Layers=layers;}
 
     public static ConnectedScenario Base(ConnectedCurvePlan plan,ConnectedCalculationCache? cache=null,CancellationToken cancellation=default,string? volatilityDynamics=null)
     {
@@ -239,12 +242,16 @@ public sealed class ConnectedScenario
     public ConnectedScenario WithClock(ClockChange clock,CancellationToken cancellation=default)
         =>WithLayer([],clock,[],cancellation);
     public ConnectedScenario WithLayer(ImmutableArray<CurveShift> shifts,ClockChange? clock,ImmutableArray<VolatilityShift> volatility,CancellationToken cancellation=default)
+        =>WithLayer(shifts,clock,volatility,[],cancellation);
+    public ConnectedScenario WithLayer(ImmutableArray<CurveShift> shifts,ClockChange? clock,ImmutableArray<VolatilityShift> volatility,ImmutableArray<ParallelRateShift> rates,CancellationToken cancellation=default)
     {
         cancellation.ThrowIfCancellationRequested();
         if(Depth>=GraphSession<ExactUnitPrice>.MaximumDepth)throw Error("scenario_depth","The scenario layer depth exceeds the supported bound.");
-        if(shifts.IsDefault||volatility.IsDefault||shifts.IsEmpty&&clock is null&&volatility.IsEmpty)
+        if(shifts.IsDefault||volatility.IsDefault||rates.IsDefault||shifts.IsEmpty&&clock is null&&volatility.IsEmpty&&rates.IsEmpty)
             throw Error("scenario_shift","Supply an explicit nonempty typed scenario layer.");
         clock?.Require(Plan.Context.ValuationAt,CalculationAt);
+        ParallelRateShift.Require(rates);
+        rates=[..rates.OrderBy(r=>r.Curve.Revision.CatalogId).ThenBy(r=>r.Curve.Revision.RevisionId).ThenBy(r=>r.Curve.Code,StringComparer.Ordinal)];
         if(volatility.Any(v=>v is null||v.InputId==Guid.Empty||v.Size==default||
             v.Convention is not(VolatilityShift.ParentAdditive or VolatilityShift.ParentMultiplicative or VolatilityShift.ModelParameterAdditive)||
             v.Convention==VolatilityShift.ParentMultiplicative&&v.Size.CompareTo(NegativeOne)<=0||
@@ -286,7 +293,10 @@ public sealed class ConnectedScenario
         var id=Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
         {version=IdentityVersion,parent=Id,clock,volatility=vol.Select(DigestVol),
             prices=ordered.Select(s=>new{s.Coordinate,s.Point,size=s.Size.ToString(),currency=s.Unit.Currency,quantity=s.Unit.Quantity,multiplier=s.Unit.Multiplier.ToString(),s.Input,s.Observation})})));
-        return new(Plan,child,targets,id,this,ordered,Layers.Add(ordered),clock,vol,VolatilityDynamics);
+        // Earlier scenarios retain their exact identities when no rate layer is selected.
+        if(!rates.IsEmpty)id=Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
+            {version="valuation_input_scenario_rates_v1",layer=id,rates=rates.Select(r=>new{r.Curve,size=r.Size.ToString(),r.Policy})})));
+        return new(Plan,child,targets,id,this,ordered,Layers.Add(ordered),clock,vol,VolatilityDynamics,rates);
     }
 
     internal ImmutableArray<ResolvedCurveShift> ResolveShifts(ImmutableArray<CurveShift> shifts,Func<CurvePointKey,ExactUnitPrice> price,CancellationToken cancellation)

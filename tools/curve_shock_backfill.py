@@ -3,6 +3,7 @@ from and that has never stated one. It calls the same operation as the Risk view
 names the curves, and curve-shock-defaults/record-first records each from the curve's start with the stated reason, all or none.
 Custom curves need an absolute amount and are only listed. Without --record it lists what it would record and changes nothing."""
 import argparse
+from collections.abc import Sequence
 from uuid import uuid4
 
 from preview_client import PreviewClient
@@ -19,17 +20,55 @@ def missing_owners(catalog):
     return owners
 
 
-def backfill(url, snapshot_id, ticks, reason, record, books=(), reader='risk', writer='approver'):
-    def client(profile):
-        value = PreviewClient(url); value.bootstrap(); value.call('profile', {'profile': profile}); return value
-    catalog = client(reader).call('portfolio/risk/catalog', {'context': {'snapshotId': snapshot_id, 'convention': 'trading_workspace_v1',
-                                                                        'knowledgeMode': 'current'}, 'bookIds': list(books), 'portfolioIds': []})
+def backfill(
+    url: str,
+    snapshot_id: str,
+    ticks: int,
+    reason: str,
+    record: bool,
+    books: Sequence[str] = (),
+    reader: str = "risk",
+    writer: str = "editor",
+) -> dict:
+    """Record explicit first defaults using the existing curve-edit authority."""
+
+    def client(profile: str) -> PreviewClient:
+        value = PreviewClient(url)
+        value.bootstrap()
+        value.call("profile", {"profile": profile})
+        return value
+
+    catalog = client(reader).call(
+        "portfolio/risk/catalog",
+        {
+            "context": {
+                "snapshotId": snapshot_id,
+                "convention": "trading_workspace_v1",
+                "knowledgeMode": "current",
+            },
+            "bookIds": list(books),
+            "portfolioIds": [],
+        },
+    )
     owners = missing_owners(catalog)
     if not owners:
-        return {'recorded' if record else 'wouldRecord': [], 'keptWithRevisions': [], 'customNeedingAmount': []}
+        return {
+            "recorded" if record else "wouldRecord": [],
+            "keptWithRevisions": [],
+            "customNeedingAmount": [],
+        }
     # One operation decides, records all or none and returns the exact curves (D506); the same request identity replays it.
-    result = client(writer).call('curve-shock-defaults/record-first', {'requestId': str(uuid4()), 'snapshotId': snapshot_id, 'owners': owners,
-                                                                    'ticks': ticks, 'reason': reason, 'record': record})
+    result = client(writer).call(
+        "curve-shock-defaults/record-first",
+        {
+            "requestId": str(uuid4()),
+            "snapshotId": snapshot_id,
+            "owners": owners,
+            "ticks": ticks,
+            "reason": reason,
+            "record": record,
+        },
+    )
     return {key: result[key] for key in ('recorded' if record else 'wouldRecord', 'keptWithRevisions', 'customNeedingAmount')}
 
 

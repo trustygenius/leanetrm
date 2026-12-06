@@ -15,7 +15,7 @@ export type StrategyTemplate={id:string;name:string;legs:TemplateLeg[]|null;refu
 export type PriceRange={lower:string;upper:string;points:number};
 /** What an analysis may select, as the backend offers it for sending back. */
 export type StrategyOffer={prices:PriceRange|null;pointCounts:number[];instants:string[];instantsComplete:boolean;selectedInstants:string[];volatilityShiftPoints:string;
- valuation:Record<string,unknown>;sensitivities:Record<string,unknown>;expiryRule:string};
+ valuation:Record<string,unknown>;sensitivities:Record<string,unknown>;expiryRule:string;volatilityOwner?:{catalogId:string;definitionId:string;version:number}};
 export type StrategyLimits={legs:number;points:number;curves:number;lots:number;volatilityShiftPoints:number};
 export type StrategySetup={product:string;model:string;expiryAt:string;state:'fitted'|'notFitted';limits:StrategyLimits;underlyingSeries?:string;futures?:string|null;atTheMoneyStrike?:string|null;
  templateRule?:string;templates?:StrategyTemplate[];clock?:{source:string;zone:string}|null;offered?:StrategyOffer};
@@ -75,7 +75,8 @@ export function analysisRequest(context:FuturesReadRequest,setup:StrategySetup,c
  return {context,product:setup.product,expiryAt:setup.expiryAt,definitionRevisionId,
   legs:choice.legs.map(leg=>({series:leg.series,side:leg.side,lots:Number(leg.lots),entryPrice:leg.entryPrice})),
   prices:{lower:choice.lower,upper:choice.upper,points:choice.points},instants:[...choice.instants].sort((a,b)=>Date.parse(a)-Date.parse(b)),
-  volatilityShiftPoints:choice.volatilityShiftPoints,valuation:setup.offered.valuation,sensitivities:setup.offered.sensitivities,expiryRule:setup.offered.expiryRule};
+  volatilityShiftPoints:choice.volatilityShiftPoints,valuation:setup.offered.valuation,sensitivities:setup.offered.sensitivities,expiryRule:setup.offered.expiryRule,
+  ...(setup.offered.volatilityOwner?{volatilityOwner:setup.offered.volatilityOwner}:{})};
 }
 
 /** The analysed figures of each leg by series: implied volatility and delta as a chain shows them, or a dash that says why. */

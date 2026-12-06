@@ -9,6 +9,12 @@ namespace OpenEtrm.MarketData.Risk;
 
 // A factor's exact price change between the closes. It has none when the closing endpoint has no exact price for it.
 public sealed record PnlFactorMovement(string Axis,PriceUnit Unit,ExactDecimal? Change);
+public sealed record PnlRateMovement(string Axis,CurveKey Curve,ExactDecimal? Change,string? UnavailableReason)
+{
+    public ImmutableArray<PnlRateEndpointEvidence> Evidence{get;init;}=[];
+}
+public sealed record PnlRateEndpointEvidence(string Endpoint,Guid SnapshotId,DateTimeOffset At,RateDiscountCurveTerms Terms,
+    RateConventionSet Conventions,ImmutableArray<MarketObservation> Observations);
 // An option series' exact annualized volatility movement between the closes under the selected volatility dynamics.
 // Under sticky_strike_v1: EffectiveChange = sigma_close - sigma_open (fixed strike).
 // Under sticky_moneyness_model_v1: EffectiveChange = sigma_close - (sigma_open + sigma_hat_open(k_close) - sigma_hat_open(k_open)) (fixed moneyness).
@@ -54,6 +60,8 @@ public sealed record PnlGreekContribution(string Formula,ImmutableArray<string> 
     public string? Measure{get;init;}
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
     public ImmutableArray<ScenarioFactorUnit>? FactorUnits{get;init;}
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    public ExactMoney? PerBasisPoint{get;init;}
 }
 public sealed record PnlAttributionPosition(PnlAccountingPosition Accounting,ImmutableArray<PnlGreekContribution> Contributions,
     ExactMoney ExplainedValueMovement,ExactMoney ResidualValueMovement);
@@ -63,12 +71,16 @@ public sealed record PnlAttributionReport(PnlAccountingReport Accounting,string 
 {
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)]
     public ImmutableArray<PnlVolatilityMovement> VolatilityMoves{get;init;}=[];
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    public ImmutableArray<PnlRateMovement>? RateMoves{get;init;}
 }
 
-public static class TradingPnlAttribution
+public static partial class TradingPnlAttribution
 {
     public const string OpeningGreeks="opening_central_greeks_value_movement_v1";
     public const string OpeningGreeksWithVolatility="opening_central_greeks_with_volatility_v1";
+    public const string OpeningGreeksWithRates="opening_central_greeks_with_parallel_rates_v1";
+    public const string OpeningGreeksWithVolatilityAndRates="opening_central_greeks_with_volatility_and_parallel_rates_v1";
     public const string UnstableEstimate="finite_difference_unstable",ClosingPriceUnavailable="closing_exact_price_unavailable",
         ClosingVolatilityUnavailable="closing_volatility_unavailable";
     public static PnlAttributionReport Explain(PnlAccountingReport accounting,ImmutableArray<PnlGreekRun> evidence,
@@ -76,9 +88,13 @@ public static class TradingPnlAttribution
         =>Explain(accounting,evidence,moves,[],policy);
     public static PnlAttributionReport Explain(PnlAccountingReport accounting,ImmutableArray<PnlGreekRun> evidence,
         ImmutableArray<PnlFactorMovement> moves,ImmutableArray<PnlVolatilityMovement> volatilityMoves,string policy)
+        =>Explain(accounting,evidence,moves,volatilityMoves,[],policy);
+    public static PnlAttributionReport Explain(PnlAccountingReport accounting,ImmutableArray<PnlGreekRun> evidence,
+        ImmutableArray<PnlFactorMovement> moves,ImmutableArray<PnlVolatilityMovement> volatilityMoves,ImmutableArray<PnlRateMovement> rateMoves,string policy)
     {
-        var withVolatility=policy==OpeningGreeksWithVolatility;
-        if(policy is not(OpeningGreeks or OpeningGreeksWithVolatility))
+        var withVolatility=policy is OpeningGreeksWithVolatility or OpeningGreeksWithVolatilityAndRates;
+        var withRates=policy is OpeningGreeksWithRates or OpeningGreeksWithVolatilityAndRates;
+        if(policy is not(OpeningGreeks or OpeningGreeksWithVolatility or OpeningGreeksWithRates or OpeningGreeksWithVolatilityAndRates))
             throw Error("pnl_attribution_policy","Select an explicit supported opening-central-Greeks value-movement policy.");
         if(accounting is null||evidence.IsDefault||moves.IsDefault||volatilityMoves.IsDefault||
             moves.Any(m=>m is null||string.IsNullOrWhiteSpace(m.Axis)||m.Unit is null)||
@@ -94,6 +110,12 @@ public static class TradingPnlAttribution
             throw Error("pnl_factor_movement","Supply distinct option volatility movements with explicit volatility dynamics.");
         var changes=moves.ToDictionary(m=>m.Axis,StringComparer.Ordinal);
         var volChanges=volatilityMoves.ToDictionary(m=>m.Axis,StringComparer.Ordinal);
+        if(rateMoves.IsDefault||!withRates&&!rateMoves.IsEmpty||rateMoves.Any(m=>m is null||string.IsNullOrWhiteSpace(m.Axis)||
+            (m.Change is null)==string.IsNullOrWhiteSpace(m.UnavailableReason))||rateMoves.Select(m=>m.Axis).Distinct().Count()!=rateMoves.Length||
+            rateMoves.Select(m=>m.Curve).Distinct().Count()!=rateMoves.Length||rateMoves.Any(m=>changes.ContainsKey(m.Axis)||volChanges.ContainsKey(m.Axis)))
+            throw Error("pnl_factor_movement","Select distinct exact yield curves and evidenced parallel movements, or explicit unavailable reasons.");
+        var rateChanges=rateMoves.ToDictionary(m=>m.Axis,StringComparer.Ordinal);
+        var usedRates=new HashSet<string>(StringComparer.Ordinal);
         if(changes.Keys.Any(volChanges.ContainsKey))
             throw Error("pnl_factor_movement","Price and volatility sensitivity axes must be distinct.");
         var opening=accounting.Opening.Positions.ToDictionary(p=>p.Position);
@@ -152,7 +174,13 @@ public static class TradingPnlAttribution
                     volInputOwners[volId]=axis.Id;axisVolInputs[axis.Id]=volId;runVolInputs[axis.Id]=volId;
                     usedVol.Add(axis.Id);
                 }
-                else throw Error("pnl_factor_basis","This policy explains primitive live market quotes and declared single-series option volatilities only.");
+                else if(withRates&&axis.Bump is ParallelRateSensitivityInput rate&&
+                    rateChanges.TryGetValue(axis.Id,out var move)&&move.Curve==rate.Curve)
+                {
+                    _=RiskEngine.RateInputs(source.Prepared);
+                    usedRates.Add(axis.Id);
+                }
+                else throw Error("pnl_factor_basis","Each sensitivity requires a matching movement under its selected attribution policy.");
             }
             var declared=source.Prepared.DeclaredPriceInputs;
             var declaredVol=source.Prepared.DeclaredVolatilityInputs;
@@ -160,6 +188,16 @@ public static class TradingPnlAttribution
             {
                 FiniteDifferenceTolerance tolerance;
                 var diagonal=derivative.Formula is RiskEngine.CentralDelta or RiskEngine.CentralGamma;
+                if(diagonal&&rateChanges.TryGetValue(derivative.Id,out var rateMove))
+                {
+                    foreach(var (key,contribution) in RateContributions(source,derivative,rateMove,actual))
+                    {
+                        if(!distinct.Add((key,RiskEngine.CentralRho,derivative.Id,null)))throw Error("pnl_greek_context","Duplicate holding rate contribution.");
+                        if(!contributions.TryGetValue(key,out var values))contributions.Add(key,values=[]);
+                        values.Add(contribution);
+                    }
+                    continue;
+                }
                 var isVolAxis=diagonal&&runVolInputs.ContainsKey(derivative.Id);
                 if(isVolAxis)
                 {
@@ -275,7 +313,7 @@ public static class TradingPnlAttribution
                 }
             }
         }
-        if(changes.Keys.Any(k=>!used.Contains(k))||volChanges.Keys.Any(k=>!usedVol.Contains(k)))
+        if(changes.Keys.Any(k=>!used.Contains(k))||volChanges.Keys.Any(k=>!usedVol.Contains(k))||rateChanges.Keys.Any(k=>!usedRates.Contains(k)))
             throw Error("pnl_factor_movement","A movement must belong to a selected sensitivity axis.");
         var rows=accounting.Positions.Select(row=>
         {
@@ -283,7 +321,7 @@ public static class TradingPnlAttribution
             var explained=terms.Where(t=>t.Amount is not null).Select(t=>t.Amount!).Aggregate(ExactMoney.Parse("0",row.Currency),(a,b)=>a.Add(b));
             return new PnlAttributionPosition(row,terms,explained,row.ValueMovement.Subtract(explained));
         }).ToImmutableArray();
-        return new(accounting,policy,rows,evidence,moves){VolatilityMoves=volatilityMoves};
+        return new(accounting,policy,rows,evidence,moves){VolatilityMoves=volatilityMoves,RateMoves=rateMoves.IsEmpty?null:rateMoves};
     }
     private static void ValidateGroups(ConnectedDerivativeResult derivative,ConnectedScenarioRiskRun repricing)
     {
@@ -316,20 +354,23 @@ public static class TradingPnlAttribution
     }
     // One formula's opening-Greek amounts over holdings of one currency, for every factor or for one axis.
     public static PnlGreekEffect Effect(IEnumerable<PnlAttributionPosition> positions,string formula,string? axis=null)=>
-        formula is RiskEngine.CentralDelta or RiskEngine.CentralGamma or RiskEngine.CentralMixedGamma or RiskEngine.CentralVega
+        formula is RiskEngine.CentralDelta or RiskEngine.CentralGamma or RiskEngine.CentralMixedGamma or RiskEngine.CentralVega or RiskEngine.CentralRho
             ?Summarize(positions,c=>c.Formula==formula&&(axis is null||c.Axes.Contains(axis))):throw UnsupportedFormula();
     // What every opening Greek explains together, over holdings of one currency.
     public static PnlGreekEffect Explained(IEnumerable<PnlAttributionPosition> positions)=>Summarize(positions,_=>true);
+    public static PnlGreekEffect RhoPerBasisPoint(IEnumerable<PnlAttributionPosition> positions,string axis)=>
+        Summarize(positions,c=>c.Formula==RiskEngine.CentralRho&&c.Axes.Contains(axis),c=>c.PerBasisPoint);
     // Unavailable estimates are counted, never read as zero: an effect none of whose estimates is available has no amount.
-    private static PnlGreekEffect Summarize(IEnumerable<PnlAttributionPosition> positions,Func<PnlGreekContribution,bool> selected)
+    private static PnlGreekEffect Summarize(IEnumerable<PnlAttributionPosition> positions,Func<PnlGreekContribution,bool> selected,
+        Func<PnlGreekContribution,ExactMoney?>? value=null)
     {
         var rows=positions?.ToArray()??[];
         if(rows.Length==0||rows.Any(r=>r is null||r.Accounting.Currency!=rows[0].Accounting.Currency))
             throw Error("pnl_position","Summarize the holdings of one currency.");
-        var terms=rows.SelectMany(r=>r.Contributions).Where(selected).ToArray();
-        var unavailable=terms.Count(c=>c.Amount is null);
+        var terms=rows.SelectMany(r=>r.Contributions).Where(selected).Select(value??(c=>c.Amount)).ToArray();
+        var unavailable=terms.Count(c=>c is null);
         var amount=unavailable>0&&unavailable==terms.Length?null:
-            terms.Where(c=>c.Amount is not null).Select(c=>c.Amount!).Aggregate(ExactMoney.Parse("0",rows[0].Accounting.Currency),(a,b)=>a.Add(b));
+            terms.Where(c=>c is not null).Select(c=>c!).Aggregate(ExactMoney.Parse("0",rows[0].Accounting.Currency),(a,b)=>a.Add(b));
         return new(amount,unavailable);
     }
     private static InputKey PrimitiveInput(ConnectedScenarioRiskRun run,ConnectedSensitivityAxis axis)

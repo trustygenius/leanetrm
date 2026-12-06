@@ -1,5 +1,11 @@
 # Trading P&L and attribution
 
+The local D544 increment adds configured opening price settings and optional
+parallel yield-curve rho, with full rate-movement evidence and explicit residual
+diagnostics. See [the request and numerical contracts](curve-risk-settings.md#pl-explain)
+and [IR delta/FX delivery plan](curve-risk-settings.md#interest-rate-and-fx-delivery-plan).
+Existing attribution requests retain their original meaning.
+
 ## Lifecycle and currency qualification scope
 
 The [qualification plan](pnl-lifecycle-qualification.md) covers dated lifecycle
@@ -62,6 +68,15 @@ model-parameter changes, cross-close correlation, rate, fixing, model and state
 contributions are not a completed attribution decomposition. Stored option
 vega/theta on the Options page does not establish those P&L components.
 
+D544 adds explicit parallel yield rho through
+`opening_central_greeks_with_parallel_rates_v1` or
+`opening_central_greeks_with_volatility_and_parallel_rates_v1`. The request states
+the numerical bump in basis points and rho tolerances. The report shows signed
+currency per +1 bp and attributes only a common evidenced move across the exact
+yield-curve tenors. Nonparallel changes, rate convexity and unavailable movements
+stay residual. Without the rate selection, all rate effects remain residual as
+in the earlier contracts.
+
 Under default `option_implied_volatility_held_v1` (`opening_central_greeks_v1`),
 each listed option series is calibrated from the pinned unshocked base and
 ordinary curve up/down PV holds that volatility; a new base close can have a new
@@ -116,7 +131,7 @@ Phase B scheduled close-triggered fitting is merged on `master` via PR #466 unde
 and Increment 3 sticky-moneyness dynamics and opt-in fixed-strike /
 fixed-moneyness option volatility attribution are merged on `master` via PR #466 under
 [D522](decisions.md#d522--sticky-moneyness-volatility-dynamics-transport-wing-rules-dynamics-named-greeks-and-pl-option-volatility-attribution),
-while model-parameter/per-slice vegas and broader skew/rate/correlation explain
+while model-parameter/per-slice P&L attribution and broader skew/nonparallel-rate/correlation explain
 remain planned). See
 [listed options](futures-options.md), [surfaces](vol-surfaces.md) and
 [heat-rate marks](heat-rate-call-option.md#marks).
@@ -328,8 +343,9 @@ explicit `volatilityDynamics` choice additionally attributes first-order
 continuing listed-option volatility moves (fixed-strike or fixed-moneyness).
 Higher-order volatility (vomma), skew-slope/model-parameter changes, closed
 options without closing surface bindings (`closing_volatility_unavailable`),
-rate, fixing, correlation, model, state and other effects remain in the visible
-residual.
+fixing, correlation, model, state and other effects remain in the visible
+residual. Rate effects remain there unless the explicit D544 parallel-rate
+contract above attributes an evidenced common move.
 
 ## Run and save
 
@@ -534,5 +550,5 @@ required across the selected scope; unsupported futures variation margin,
 exercise transfers and other lifecycle gaps refuse a full report. General
 source composition, non-price worker requests, broader surface models/bindings
 and complete non-price attribution (vomma, skew-slope, closed-option closing
-volatility, rate, fixing and correlation effects) remain later scope. This is
+volatility, nonparallel rates/rate convexity, fixing and correlation effects) remain later scope. This is
 not a production qualification.

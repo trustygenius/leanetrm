@@ -80,7 +80,10 @@ public static class PilotCloseJobs
                 membershipPolicy=new[]{Choice("retained_live_members_v1","Retain explicitly anchored contracts still live at the close")},
                 calendarPolicy=new[]{Choice("every_utc_calendar_day_v1","Every UTC calendar day — simulation, not an exchange calendar")},
                 closePolicy=new[]{Choice("utc_due_instant_v1","Scheduled UTC due instant")}},
-            valuationPolicyChoices=new[]{new{value="mixed_futures_swaps_exact_v1",label="Futures execution P&L and swap PV; exact shared-scenario risk",policy=QualifiedPolicy}},
+            selectedValuationPolicy="mixed_futures_swaps_configured_risk_v1",
+            valuationPolicyChoices=new[]{
+                new{value="mixed_futures_swaps_configured_risk_v1",label="Futures execution P&L and swap PV; configured curve risk settings",policy=QualifiedPolicy with{BumpBasis=PortfolioValuation.CurveDefaultBasis,BumpTicks=null}},
+                new{value="mixed_futures_swaps_exact_v1",label="Futures execution P&L and swap PV; explicit trading-tick risk override",policy=QualifiedPolicy}},
             scheduleChoices=new[]{new{value="once",label="Once",intervalSeconds=(int?)null},new{value="daily",label="Every UTC calendar day",intervalSeconds=(int?)86400}},
             schedulePolicy=new{timeZone="UTC",misfire="run_once",overlap="forbid"},
             fields=new{seed=new{minimum=0,maximum=int.MaxValue},maximumTicks=new{minimum=1,maximum=PilotMarkGenerator.MaximumTickMove},bumpTicks=new{minimum=1,maximum=100},
@@ -110,7 +113,7 @@ public static class PilotCloseJobs
             definition.ValuationPolicy is null)throw Invalid();
         if(definition.ValuationPolicy.FuturesOptions?.ScenarioPolicy==OpenEtrm.MarketData.Trading.FuturesOptionPricing.SurfaceBoundScenarioPolicy)
             throw new MarketDataException("option_policy","Pilot close jobs require option_implied_volatility_held_v1.");
-        PortfolioValuation.ValidatePolicy(definition.ValuationPolicy);
+        PortfolioValuation.ValidatePolicy(definition.ValuationPolicy,curveDefaults:true);
         await using var command=ScheduleStore.Command(connection,"SELECT automation.create_pilot_close_job($1::jsonb,$2::jsonb)::text",JsonSerializer.Serialize(schedule,Json),JsonSerializer.Serialize(definition,Json));
         using var document=JsonDocument.Parse((string)(await command.ExecuteScalarAsync(ct)??throw Invalid()));
         return document.RootElement.Clone();

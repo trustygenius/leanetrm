@@ -11,12 +11,14 @@ using OpenEtrm.Shared.Numerics;
 namespace OpenEtrm.Api;
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed record ParametricFiniteDifference(string Convention,int TradingTicks,RiskToleranceRequest DeltaTolerance)
+public sealed record ParametricFiniteDifference(string Convention,int? TradingTicks,RiskToleranceRequest DeltaTolerance)
 {
     public const string Version1="native_tick_central_half_nominal_double_v1";
+    public const string Configured="configured_native_central_half_nominal_double_v1";
 }
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed record PortfolioParametricRequest(PortfolioHistoryRequest History,ParametricRiskPolicy Policy,ParametricFiniteDifference FiniteDifference);
+public sealed record PortfolioParametricRequest(PortfolioHistoryRequest History,ParametricRiskPolicy Policy,ParametricFiniteDifference FiniteDifference,
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] CurveRiskSettingsSelection? PriceSettings=null);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record SubmitParametricRiskJob(Guid RequestId,PortfolioParametricRequest Request);
 // Only reference/clock/session choices and exact source keys are retained here.
@@ -36,6 +38,7 @@ public sealed partial class PortfolioRiskPreview
             centering=ParametricRiskPolicy.Centered,horizon=ParametricRiskPolicy.Session,tail=ParametricRiskPolicy.Signed},
         defaults=new{confidence="0.99",drift=ParametricRiskPolicy.Zero,tradingTicks=1,deltaTolerance=new{absolute="0",relative="0.0001"}},
         drifts=new{zero=ParametricRiskPolicy.Zero,sample=ParametricRiskPolicy.Mean},finiteDifference=ParametricFiniteDifference.Version1,
+        configuredFiniteDifference=ParametricFiniteDifference.Configured,priceSettingsVersion=CurveRiskSettingsSelection.Version1,
         limits=new{maxFactors=ParametricRisk.MaximumFactors,maxProducts=ParametricRisk.MaximumProducts,maxExposures=ParametricRisk.MaximumExposures}};
     internal static PortfolioRiskRequest StatisticalRequest(PortfolioParametricRequest body)
     {
@@ -52,17 +55,20 @@ public sealed partial class PortfolioRiskPreview
             (outer.TradeIds is {} a?string.Join(',',a.Order()):null)!=(body.History.Scope.TradeIds is {} b?string.Join(',',b.Order()):null))
             throw new MarketDataException("risk_parametric_scope","Parametric risk uses the exact captured history, common retained holdings and an unstressed books-detail portfolio.");
         ValidateParametricFiniteDifference(body.FiniteDifference);
+        if((body.FiniteDifference.Convention==ParametricFiniteDifference.Configured)!=(body.PriceSettings is not null))
+            throw new MarketDataException("risk_parametric_delta","Configured native derivatives require a complete curve settings selection; legacy tick requests do not take one.");
     }
-    private static void ValidateParametricFiniteDifference(ParametricFiniteDifference fd)
+    internal static void ValidateParametricFiniteDifference(ParametricFiniteDifference fd)
     {
-        if(fd is null||fd.Convention!=ParametricFiniteDifference.Version1||fd.TradingTicks is <1 or >1000||fd.DeltaTolerance is null||
+        if(fd is null||!(fd.Convention==ParametricFiniteDifference.Version1&&fd.TradingTicks is >=1 and <=1000||
+            fd.Convention==ParametricFiniteDifference.Configured&&fd.TradingTicks is null)||fd.DeltaTolerance is null||
             ExactDecimal.Parse(fd.DeltaTolerance.Absolute??"").CompareTo(default)<0||ExactDecimal.Parse(fd.DeltaTolerance.Relative??"").CompareTo(default)<0)
-            throw new MarketDataException("risk_parametric_delta","Choose explicit 1–1000 trading ticks and nonnegative native absolute/relative delta agreement tolerances.");
+            throw new MarketDataException("risk_parametric_delta","Choose configured native steps without a tick count, or explicit 1–1000 trading ticks, and nonnegative native absolute/relative delta agreement tolerances.");
     }
     private static ImmutableArray<CurveBumpRequest> ParametricBumps(PortfolioValuation.Prepared portfolio,AlignedFactorHistory history,ParametricFiniteDifference policy,CancellationToken ct)
     {
         return [..history.Columns.Select(c=>new CurveBumpRequest(CurveRiskAxes.Quote(portfolio,c.Mapping.Factor,ct).Request,
-            ParametricRisk.ResolveStep(c.Mapping.Factor.TradingTick,policy.TradingTicks).ToString(),ConnectedRiskBump.Convention))];
+            policy.Convention==ParametricFiniteDifference.Configured?"":ParametricRisk.ResolveStep(c.Mapping.Factor.TradingTick,policy.TradingTicks!.Value).ToString(),ConnectedRiskBump.Convention))];
     }
     private static void RequireParametricWork(PortfolioValuation.Prepared portfolio,ImmutableArray<PortfolioCurveBump> bumps)
     {
@@ -128,11 +134,13 @@ public sealed partial class PortfolioRiskPreview
                 var bump=prepared.Bumps[i];
                 PortfolioFactorRisk Value(PortfolioValuationResult run)=>run.Risk.Single(v=>v.Factor==bump.Axis.Id&&v.BookId==total.BookId&&v.Measure==total.Measure&&v.Currency==total.Value.Currency);
                 var lo=Value(half!);var mid=Value(nominal);var hi=Value(twice!);
-                var assessed=RiskEngine.AssessFiniteDifference(lo.Delta.Value,mid.Delta.Value,hi.Delta.Value,tolerance);
+                var effectiveTolerance=prepared.PriceSettings.SingleOrDefault(r=>r.AxisId==bump.Axis.Id)?.Stability is {} stability?
+                    tolerance with{Relative=ExactDecimal.Parse(stability.First)}:tolerance;
+                var assessed=RiskEngine.AssessFiniteDifference(lo.Delta.Value,mid.Delta.Value,hi.Delta.Value,effectiveTolerance);
                 values.Add(new(history.Columns[i].Id,bump.Axis.Unit,mid.Delta.Value.ToExactString(),assessed.Stable));
                 estimates.Add(new{columnId=history.Columns[i].Id,total.BookId,total.Measure,currency=total.Value.Currency,
                     half=lo.Delta.Value.ToExactString(),nominal=mid.Delta.Value.ToExactString(),@double=hi.Delta.Value.ToExactString(),assessed.Stable,
-                    gamma=mid.Gamma.Value.ToExactString(),bump=bump.Size.ToString(),unit=PriceUnitReference(bump.Axis.Unit)});
+                    gamma=mid.Gamma.Value.ToExactString(),bump=bump.Size.ToString(),unit=PriceUnitReference(bump.Axis.Unit),effectiveTolerance});
             }
             var id=Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new{total.BookId,total.Measure,total.Value.Currency},RiskJobs.Json)));
             deltas.Add(new(id,total.BookId,total.Measure,total.Value.Currency,values.ToImmutable()));
@@ -188,7 +196,7 @@ public sealed partial class PortfolioRiskPreview
         var column=manifest.Columns.Select((c,i)=>(c.Id,i)).ToDictionary(c=>c.Id,c=>c.i,StringComparer.Ordinal);
         SignedRatio Size(string value)=>SignedRatio.TryParse(value,out var r)?r.CompareTo(SignedRatio.Zero)<0?SignedRatio.Zero-r:r:
             throw new MarketDataException("risk_parametric_numeric","Expected plain backend Gaussian output.");
-        return Shown(new{asOf=frame.At,contextId=portfolio.Context.ContextId,historyId=manifest.Id,run.Result.Available,run.Result.UnavailableReasons,
+        var summary=Shown(new{asOf=frame.At,contextId=portfolio.Context.ContextId,historyId=manifest.Id,run.Result.Available,run.Result.UnavailableReasons,
             policy=run.Spec.Policy,history=new{run.Spec.History.Calendar,run.Spec.History.From,run.Spec.History.To,run.Spec.History.Policy},
             coverage=SummaryCoverage(manifest,portfolio),
             excludedPositions=portfolio.Excluded,
@@ -199,5 +207,11 @@ public sealed partial class PortfolioRiskPreview
                 p.Mean,p.StandardDeviation,p.ValueAtRisk,p.ExpectedShortfall,
                 books=p.Books.Select(b=>new{bookId=Guid.Parse(b.Id),b.ValueAtRisk,b.ExpectedShortfall}),
                 factors=p.Factors.OrderByDescending(f=>Size(f.ValueAtRisk)).Select(f=>new{factor=column[f.Id],f.ValueAtRisk,f.ExpectedShortfall})})});
+        if(!prepared.PriceSettings.IsEmpty)
+        {
+            summary["priceSettings"]=JsonSerializer.SerializeToNode(new{version=CurveRiskSettingsSelection.Version1,factors=prepared.PriceSettings},RiskJobs.Json);
+            summary["finiteDifference"]=JsonSerializer.SerializeToNode(new{estimates=run.Estimates},RiskJobs.Json);
+        }
+        return summary;
     }
 }

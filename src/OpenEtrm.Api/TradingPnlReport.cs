@@ -23,7 +23,21 @@ public sealed record TradingPnlRequest(FuturesReadRequest Opening,FuturesReadReq
     public FxReportingSelection? Fx{get;init;}
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
     public string? VolatilityDynamics{get;init;}
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    public PnlRateSelection? Rates{get;init;}
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    public CurveRiskSettingsSelection? PriceSettings{get;init;}
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    public PnlRiskAgreement? Agreement{get;init;}
 }
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record PnlRiskAgreement([property:JsonRequired]string AbsoluteTolerance,[property:JsonRequired]string DeltaRelativeTolerance,
+    [property:JsonRequired]string GammaRelativeTolerance);
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record PnlRateSelection([property:JsonRequired]string Policy,[property:JsonRequired]string BasisPoints,
+    [property:JsonRequired]string AbsoluteTolerance,[property:JsonRequired]string RelativeTolerance);
 
 // The price bump and the agreement of estimates that a request selects. Every member is stated: a null PriceSteps
 // selects ticks alone, a missing one selects nothing.
@@ -39,6 +53,7 @@ internal sealed class TradingPnlReport(PreviewDatabase database)
     // The factor policy: the request states its own bump, in trading ticks or in price steps where holdings declare one,
     // and the agreement its estimates must reach.
     internal const string SelectedBump="held_primitive_prices_selected_bump_central_v1";
+    internal const string ConfiguredBump="held_primitive_prices_configured_central_v1";
     // What the page shows until the person changes it: two price steps where a holding declares one, one tick elsewhere,
     // and agreement within 0.000001 plus 15% of a delta or 10% of a gamma. One bump serves both Greeks: a delta's double
     // step errs about three times as far as its nominal, and an option bumped by another option's larger step has its
@@ -59,7 +74,8 @@ internal sealed class TradingPnlReport(PreviewDatabase database)
     private const string Covered="Opening price delta and gamma for each held factor, and mixed gamma for factors one holding prices together.",
         Remaining="Unavailable estimates and time, volatility, discount, fixing, position and other effects remain in the explicit residual.",
         RemainingWithVolatility="Unavailable estimates and time, second-order volatility (vomma), discount, fixing, position and other effects remain in the explicit residual.";
-    private static (string Formula,string Label)[] GreekLabels(string? dynamics)=>dynamics switch
+    private static (string Formula,string Label)[] GreekLabels(string? dynamics,bool rates=false)=>[..PriceGreekLabels(dynamics),..(rates?new[]{(RiskEngine.CentralRho,"Parallel rho")}:[])];
+    private static (string Formula,string Label)[] PriceGreekLabels(string? dynamics)=>dynamics switch
     {
         VolSurfaceDynamics.StickyStrike=>[(RiskEngine.CentralDelta,"Sticky-strike delta"),(RiskEngine.CentralGamma,"Sticky-strike gamma"),
             (RiskEngine.CentralMixedGamma,"Sticky-strike cross-gamma"),(RiskEngine.CentralVega,"Fixed-strike vega")],
@@ -73,19 +89,30 @@ internal sealed class TradingPnlReport(PreviewDatabase database)
     internal static ClockRule[] Clocks()=>[new("UTC","fixed_offset",0,null,null),new("New York","iana",null,"America/New_York",TimeZoneDatabase.Installed().Version())];
     // What a request may select, with the bump the page offers and its bounds.
     internal static object Policies=>new{accounting=TradingPnlAccounting.Version1,attribution=TradingPnlAttribution.OpeningGreeks,
-        attributions=new[]{TradingPnlAttribution.OpeningGreeks,TradingPnlAttribution.OpeningGreeksWithVolatility},
+        attributions=new[]{TradingPnlAttribution.OpeningGreeks,TradingPnlAttribution.OpeningGreeksWithVolatility,
+            TradingPnlAttribution.OpeningGreeksWithRates,TradingPnlAttribution.OpeningGreeksWithVolatilityAndRates},
         volatilityAttribution=TradingPnlAttribution.OpeningGreeksWithVolatility,
+        rateAttribution=TradingPnlAttribution.OpeningGreeksWithRates,volatilityAndRateAttribution=TradingPnlAttribution.OpeningGreeksWithVolatilityAndRates,
+        ratePolicy=ParallelRateShift.Convention,
         volatilityDynamicsChoices=new object[]{
             new{id=VolSurfaceDynamics.StickyStrike,label="Sticky strike (fixed-strike vega)"},
             new{id=VolSurfaceDynamics.StickyMoneynessModel,label="Sticky moneyness (fixed-moneyness vega)"}},
         factors=SelectedBump,
+        configuredFactors=ConfiguredBump,priceSettingsVersion=CurveRiskSettingsSelection.Version1,
         pricingPolicy=NativePricing,surfaceBoundPricingPolicy=SurfaceBoundPricing,feePolicy=CommissionPnl.Policy,factorBump=new{offered=Offered,ticks=new{min=1,max=PnlFactorBump.MaximumTicks},priceSteps=PnlFactorBump.SelectablePriceSteps},
         timeModes=TimeModes,knowledgeModes=new[]{new{id=PnlKnowledge.Original,label="As known at each endpoint"},new{id=PnlKnowledge.Restated,label="Restated at one cutoff"}},
         clockPolicy=ClockChange.FrozenInputs,clocks=Clocks(),maxAxes=RiskEngine.MaxSensitivityAxes,coverage=Covered+" "+Remaining};
     // What one request selects: its bump, and the agreement its deltas and gammas must reach.
-    internal sealed record FactorSelection(PnlFactorBump Bump,FiniteDifferenceTolerance Delta,FiniteDifferenceTolerance Gamma);
+    internal sealed record FactorSelection(PnlFactorBump? Bump,FiniteDifferenceTolerance Delta,FiniteDifferenceTolerance Gamma);
     internal static FactorSelection Select(TradingPnlRequest request)
     {
+        if(request.FactorPolicy==ConfiguredBump)
+        {
+            if(request.FactorBump is not null||request.PriceSettings is not{Version:CurveRiskSettingsSelection.Version1}||request.Agreement is not {} agreement)
+                throw Error("pnl_factor_bump","Configured price risk requires the versioned settings selection and explicit numerical tolerances.");
+            return new(null,Agreement(agreement.AbsoluteTolerance,agreement.DeltaRelativeTolerance),Agreement(agreement.AbsoluteTolerance,agreement.GammaRelativeTolerance));
+        }
+        if(request.PriceSettings is not null||request.Agreement is not null)throw Error("pnl_factor_bump","Select the configured factor policy with curve-owned settings.");
         if(request.FactorPolicy!=SelectedBump)throw Error("pnl_context","Select increasing closes, nondecreasing knowledge cutoffs and the explicit supported P&L policies.");
         return Select(request.FactorBump);
     }
@@ -96,7 +123,7 @@ internal sealed class TradingPnlReport(PreviewDatabase database)
         var bump=new PnlFactorBump(selected.Ticks,selected.PriceSteps);bump.Require();
         return new(bump,Agreement(selected.AbsoluteTolerance,selected.DeltaRelativeTolerance),Agreement(selected.AbsoluteTolerance,selected.GammaRelativeTolerance));
     }
-    private static FiniteDifferenceTolerance Agreement(string? absolute,string? relative)
+    internal static FiniteDifferenceTolerance Agreement(string? absolute,string? relative)
     {
         try
         {
@@ -107,10 +134,10 @@ internal sealed class TradingPnlReport(PreviewDatabase database)
         throw Error("pnl_factor_bump","State the agreement of estimates as a nonnegative absolute tolerance and relative tolerances from 0 to 1.");
     }
     // What a report explains, in the words the page shows, with the bump and the agreement it used.
-    internal static string Coverage(FactorSelection selection,string? volatilityDynamics=null)
+    internal static string Coverage(FactorSelection selection,string? volatilityDynamics=null,bool rates=false)
     {
-        var ticks=selection.Bump.Ticks==1?"1 trading tick":selection.Bump.Ticks+" trading ticks";
-        var bumped=selection.Bump.PriceSteps is {} steps?
+        var ticks=selection.Bump?.Ticks==1?"1 trading tick":selection.Bump?.Ticks+" trading ticks";
+        var bumped=selection.Bump is null?"Each factor uses its curve settings or its explicit factor override, resolved at the opening instant and knowledge cutoff.":selection.Bump.PriceSteps is {} steps?
             $"Each factor is bumped by {steps} price steps where a holding that prices it declares a price step, and otherwise by {ticks}.":
             $"Each factor is bumped by {ticks}.";
         var covered=volatilityDynamics switch
@@ -120,7 +147,11 @@ internal sealed class TradingPnlReport(PreviewDatabase database)
             _=>Covered
         };
         var remaining=volatilityDynamics is null?Remaining:RemainingWithVolatility;
-        return $"{covered} {bumped} An estimate is used when its half, nominal and double steps agree within {selection.Delta.Absolute} plus {selection.Delta.Relative} of the nominal estimate for a delta and {selection.Gamma.Relative} for a gamma. {remaining}";
+        if(rates)remaining=remaining.Replace("discount, ","nonparallel discount changes, rate convexity, ");
+        var agreement=selection.Bump is null?
+            $"Half, nominal and double samples use the relative tolerances retained with each factor; where the curve does not state them, or the factor is overridden, the explicit calculation tolerances are {selection.Delta.Relative} for delta and {selection.Gamma.Relative} for gamma. The absolute tolerance is {selection.Delta.Absolute}.":
+            $"An estimate is used when its half, nominal and double steps agree within {selection.Delta.Absolute} plus {selection.Delta.Relative} of the nominal estimate for a delta and {selection.Gamma.Relative} for a gamma.";
+        return $"{covered} {bumped} {agreement} {remaining}";
     }
     // The calendar clock one calendar day was counted on, and whose it is: the prior date's close convention's, or the one
     // the request named for a working snapshot. Its zone is its IANA zone, or its fixed offset from UTC.
@@ -164,21 +195,34 @@ internal sealed class TradingPnlReport(PreviewDatabase database)
             =ImmutableDictionary<(Guid,int),VolSurfaceShockDefaultRevision>.Empty;
     }
     private sealed record Samples(PortfolioValuation.MarketPartition Market,ConnectedFiniteDifferenceRequest? Request);
+    private static Endpoint WithRateInputs(Endpoint endpoint,CancellationToken ct)=>endpoint.Prepared is not {} portfolio?endpoint:
+        endpoint with{Prepared=portfolio with{Markets=[..portfolio.Markets.Select(m=>m with{Connected=RiskEngine.WithParallelRateInputs(m.Connected,ct)})]}};
+    internal static (ExactDecimal Step,FiniteDifferenceTolerance Tolerance) SelectRates(PnlRateSelection rates)
+    {
+        if(rates.Policy!=ParallelRateShift.Convention)throw Error("pnl_rate_policy","Yield risk supports parallel annual-zero-rate shocks only.");
+        var step=ExactDecimal.Parse(rates.BasisPoints)*RiskEngine.RateBasisPoint;
+        if(step.CompareTo(default)<=0)throw Error("pnl_rate_bump","Select a positive parallel rate bump in basis points.");
+        _=step.DivideExact(ExactDecimal.Parse("2"));_=step*ExactDecimal.Parse("2");
+        // The person states rho agreement in currency per basis point; the shared sampler differentiates decimal rates.
+        var agreement=Agreement(rates.AbsoluteTolerance,rates.RelativeTolerance);
+        return(step,agreement with{Absolute=agreement.Absolute.DivideExact(RiskEngine.RateBasisPoint)});
+    }
 
     // What a request and its two frames decide by themselves: its policies, the order of its dates, its factor
     // selection, its trade and book selections and its time effect. A run refused here has captured and read nothing.
     internal static (FactorSelection Selection,TimeEffect? Time) Admit(TradingPnlRequest request,InputFrame opening,InputFrame closing)
     {
         VolSurfaceDynamics.ValidateOptional(request.VolatilityDynamics);
+        var expected=request.Rates is null?
+            request.VolatilityDynamics is null?TradingPnlAttribution.OpeningGreeks:TradingPnlAttribution.OpeningGreeksWithVolatility:
+            request.VolatilityDynamics is null?TradingPnlAttribution.OpeningGreeksWithRates:TradingPnlAttribution.OpeningGreeksWithVolatilityAndRates;
+        if(request.AccountingPolicy!=TradingPnlAccounting.Version1||request.AttributionPolicy!=expected||opening.At>=closing.At)throw UnsupportedContext();
+        if(request.Rates is {} rates)_=SelectRates(rates);
         if(request.VolatilityDynamics is not null)
         {
             if(Pricing(request).FuturesOptions?.ScenarioPolicy!=FuturesOptionPricing.SurfaceBoundScenarioPolicy)
                 throw Error("vol_dynamics_policy",VolSurfaceBindingStore.Refusal("vol_dynamics_policy"));
-            if(request.AccountingPolicy!=TradingPnlAccounting.Version1||request.AttributionPolicy!=TradingPnlAttribution.OpeningGreeksWithVolatility||opening.At>=closing.At)
-                throw UnsupportedContext();
         }
-        else if(request.AccountingPolicy!=TradingPnlAccounting.Version1||request.AttributionPolicy!=TradingPnlAttribution.OpeningGreeks||opening.At>=closing.At)
-            throw UnsupportedContext();
         var selection=Select(request);
         PortfolioValuation.ValidatePolicy(Pricing(request));
         request.Fx?.Require();
@@ -205,10 +249,38 @@ internal sealed class TradingPnlReport(PreviewDatabase database)
         // A recorded prior close's clock is read with its endpoint, and decided before the closing endpoint is prepared.
         time??=ConventionTime(first.Convention!,opening.Frame.At);
         var last=await Read(connection,closing,request,ct);
+        if(request.Rates is not null)
+        {
+            first=WithRateInputs(first,ct);last=WithRateInputs(last,ct);
+        }
         if(request.TradeIds is {} selected&&!selected.ToHashSet().SetEquals(first.Trades.Concat(last.Trades).Select(t=>t.TradeId)))
             throw Error("risk_trade_scope","Every selected trade must be available in the named books at one or both endpoints.");
         var evidence=ImmutableArray.CreateBuilder<PnlGreekRun>();var movements=ImmutableArray.CreateBuilder<PnlFactorMovement>();
         var volMovements=ImmutableArray.CreateBuilder<PnlVolatilityMovement>();
+        var rateMovements=ImmutableArray.CreateBuilder<PnlRateMovement>();
+        var rateFactorDetails=new List<object>();
+        var rateAxesByMarket=new Dictionary<DefinitionRevision,List<ConnectedSensitivityAxis>>();
+        if(request.Rates is {} selectedRates)
+        {
+            var (step,tolerance)=SelectRates(selectedRates);
+            var openingRates=(first.Prepared?.Markets??[]).SelectMany(m=>RiskEngine.RateInputs(m.Connected)).ToImmutableArray();
+            var closingRates=(last.Prepared?.Markets??[]).SelectMany(m=>RiskEngine.RateInputs(m.Connected)).ToImmutableArray();
+            var curves=openingRates.Select(f=>f.RateDefinition!.Curve).Distinct().OrderBy(c=>c.Revision.CatalogId).ThenBy(c=>c.Revision.RevisionId).ThenBy(c=>c.Code,StringComparer.Ordinal).ToArray();
+            for(var i=0;i<curves.Length;i++)
+            {
+                var curve=curves[i];var id="rate_"+i;
+                var move=TradingPnlAttribution.RateMovement(id,curve,openingRates,closingRates);rateMovements.Add(move);
+                rateFactorDetails.Add(new{axis=id,label=curve.Code,curve,convention=ParallelRateShift.Convention,
+                    bump=new{basisPoints=selectedRates.BasisPoints,size=step.ToString()},
+                    change=move.Change?.ToString(),move.UnavailableReason,move.Evidence,measure="signed_currency_per_positive_basis_point"});
+                foreach(var market in first.Prepared?.Markets??[])
+                    if(RiskEngine.RateInputs(market.Connected).Any(f=>f.RateDefinition!.Curve==curve))
+                    {
+                        if(!rateAxesByMarket.TryGetValue(market.Snapshot.Definitions,out var list))rateAxesByMarket[market.Snapshot.Definitions]=list=[];
+                        list.Add(new(id,new ParallelRateSensitivityInput(curve,step,ParallelRateShift.Convention),tolerance,selection.Gamma));
+                    }
+            }
+        }
         var openingPoints=ImmutableArray.CreateBuilder<PnlAccountingPoint>();
         if(first.Point is {} emptyOpening)openingPoints.Add(emptyOpening);
         var plans=new List<Samples>();
@@ -224,18 +296,25 @@ internal sealed class TradingPnlReport(PreviewDatabase database)
         string Axis(QuoteFactor factor)=>"price_"+ordinals[factor.Input];
         var steps=PortfolioValuation.LargestPriceSteps((first.Prepared?.Markets??[]).SelectMany(m=>m.Connected.DeclaredPriceSteps));
         var bumps=new Dictionary<InputKey,ExactDecimal>();
+        var priceSettings=request.PriceSettings is {} configured&&first.Prepared is {} initialPortfolio?
+            await CurveRiskSettings.Resolve(database,connection,initialPortfolio,opening.Frame.At,[..axes.Select(f=>CurveRiskAxes.Quote(initialPortfolio,f,ct))],configured,ct):[];
+        var configuredSizes=priceSettings.ToDictionary(r=>r.AxisId,r=>ExactDecimal.Parse(r.Size));
+        var stabilityByInput=axes.ToDictionary(f=>f.Input,f=>priceSettings.SingleOrDefault(r=>r.AxisId==CurveRiskAxes.Quote(first.Prepared!,f,ct).Id)?.Stability);
+        FiniteDifferenceTolerance Delta(InputKey input)=>stabilityByInput[input] is {} stability?selection.Delta with{Relative=ExactDecimal.Parse(stability.First)}:selection.Delta;
+        FiniteDifferenceTolerance Gamma(InputKey input)=>stabilityByInput[input] is {} stability?selection.Gamma with{Relative=ExactDecimal.Parse(stability.Second)}:selection.Gamma;
         foreach(var factor in axes)
         {
             ExactDecimal? priceStep=steps.TryGetValue(factor.Input,out var declared)?declared:null;
             var label=CurveRiskAxes.Quote(first.Prepared!,factor,ct).Label;
-            try{bumps[factor.Input]=selection.Bump.Size(factor.TradingTick,priceStep);}
+            try{bumps[factor.Input]=selection.Bump is {} selectedBump?selectedBump.Size(factor.TradingTick,priceStep):configuredSizes[CurveRiskAxes.Quote(first.Prepared!,factor,ct).Id];}
             catch(MarketDataException e)when(e.Code=="pnl_factor_bump"){throw Error(e.Code,$"{label}: {e.Message}");}
             // A factor with no exact closing price keeps its opening estimates and has no movement to explain.
             var end=closingFactors.TryGetValue(factor.Input,out var quoted)&&quoted.Unit==factor.Unit&&quoted.Quote==factor.Quote?quoted:null;
             var change=end is null?(ExactDecimal?)null:end.BaseValue-factor.BaseValue;
             movements.Add(new(Axis(factor),factor.Unit,change));
             factorDetails.Add(new{axis=Axis(factor),label,input=factor.Input,unit=factor.Unit,unitLabel=priceLabels.Price(factor.Unit),priceTick=factor.TradingTick.ToString(),
-                bump=new{size=bumps[factor.Input].ToString(),priceStep=priceStep?.ToString()},
+                bump=new{size=bumps[factor.Input].ToString(),priceStep=priceStep?.ToString(),
+                    relativeStability=new{first=Delta(factor.Input).Relative.ToString(),second=Gamma(factor.Input).Relative.ToString()}},
                 opening=new{price=factor.BaseValue.ToString(),observation=factor.Observation},
                 closing=end is null?null:(object)new{price=end.BaseValue.ToString(),observation=end.Observation},
                 change=change is null?null:(object)new{price=change.Value.ToString()},
@@ -286,7 +365,11 @@ internal sealed class TradingPnlReport(PreviewDatabase database)
                 };
                 if(!volAxesByMarket.TryGetValue(market.Snapshot.Definitions,out var marketVolList))
                     volAxesByMarket[market.Snapshot.Definitions]=marketVolList=[];
-                marketVolList.Add(new(volAxisId,volSensitivity,selection.Delta,selection.Gamma));
+                var deltaTolerance=shock.Default.Stability is {} firstRelative
+                    ?selection.Delta with{Relative=ExactDecimal.Parse(firstRelative.First)}:selection.Delta;
+                var gammaTolerance=shock.Default.Stability is {} secondRelative
+                    ?selection.Gamma with{Relative=ExactDecimal.Parse(secondRelative.Second)}:selection.Gamma;
+                marketVolList.Add(new(volAxisId,volSensitivity,deltaTolerance,gammaTolerance));
                 closeByInstrument.TryGetValue(binding.Instrument.Id,out var closeBinding);
                 var volMove=VolSurfaceTransport.VolatilityMovement(volAxisId,volInput,closeBinding?.Calibration.AnchorVolatility,closeBinding?.BaseFutures,dynamics);
                 volMovements.Add(volMove);
@@ -300,7 +383,8 @@ internal sealed class TradingPnlReport(PreviewDatabase database)
                     basis=shock.Default.Basis,
                     measure=VolSurfaceDynamics.VegaMeasure(dynamics),
                     dynamics,
-                    bump=new{size=step.ToString(),basis=shock.Default.Basis,shockDefaultId=shock.Id,shockDefaultRevision=shock.Revision},
+                    bump=new{size=step.ToString(),basis=shock.Default.Basis,shockDefaultId=shock.Id,shockDefaultRevision=shock.Revision,
+                        deltaTolerance,gammaTolerance},
                     opening=new{volatility=volMove.OpeningVolatility,futures=binding.BaseFutures.ToString()},
                     closing=volMove.ClosingVolatility is null?null:(object)new{volatility=volMove.ClosingVolatility,futures=closeBinding?.BaseFutures.ToString()},
                     smileSlide=volMove.SmileSlide,
@@ -313,8 +397,9 @@ internal sealed class TradingPnlReport(PreviewDatabase database)
             ct.ThrowIfCancellationRequested();
             var priceAxes=market.Connected.Factors.OrderBy(factor=>ordinals[factor.Input]).Select(factor=>(
                 Axis:new ConnectedSensitivityAxis(Axis(factor),new PriceSensitivityInput(new(CurveShockCoordinate.MarketQuote,new ContractCurveTarget(factor.Curves[0],factor.Contract),
-                    factor.Unit,bumps[factor.Input],ConnectedRiskBump.Convention)),selection.Delta,selection.Gamma),factor.Input)).ToArray();
+                    factor.Unit,bumps[factor.Input],ConnectedRiskBump.Convention)),Delta(factor.Input),Gamma(factor.Input)),factor.Input)).ToArray();
             var marketVolAxes=volAxesByMarket.GetValueOrDefault(market.Snapshot.Definitions)??[];
+            var marketRateAxes=rateAxesByMarket.GetValueOrDefault(market.Snapshot.Definitions)??[];
             ConnectedRiskScenario? timeSample=null;
             var clock=time.Target;
             try
@@ -324,16 +409,18 @@ internal sealed class TradingPnlReport(PreviewDatabase database)
             }
             catch(MarketDataException e)when(e.Code is "valuation_time_unsupported" or "valuation_time_coverage" or "discount_roll_unsupported" or "discount_coverage" or "valuation_time_event")
             {missingTime=true;timeDiagnostics.Add(new{snapshotId=market.Snapshot.Id,status="unavailable",code=e.Code,detail=e.Message,clock,request.Time.Mode});}
-            if(priceAxes.Length==0&&marketVolAxes.Count==0&&timeSample is null){plans.Add(new(market,null));continue;}
+            if(priceAxes.Length+marketVolAxes.Count+marketRateAxes.Count>RiskEngine.MaxSensitivityAxes)
+                throw Error("pnl_factor_limit","The combined price, volatility and parallel rate axes exceed the supported bound; select a smaller scope.");
+            if(priceAxes.Length==0&&marketVolAxes.Count==0&&marketRateAxes.Count==0&&timeSample is null){plans.Add(new(market,null));continue;}
             var mixed=TradingPnlAttribution.JointPairs(market.Connected,[..priceAxes.Select(a=>(a.Axis.Id,a.Input))],selection.Gamma);
             if(mixed.Length>RiskEngine.MaxMixedSensitivities)
                 throw Error("pnl_factor_limit",$"Holdings in this scope price {mixed.Length} pairs of factors together. The mixed-gamma explanation covers at most {RiskEngine.MaxMixedSensitivities}; choose a smaller scope.");
-            plans.Add(new(market,new(ConnectedFiniteDifferenceRequest.HalfNominalDouble,[..priceAxes.Select(a=>a.Axis),..marketVolAxes],mixed){AdditionalScenarios=timeSample is null?[]:[timeSample]}));
+            plans.Add(new(market,new(ConnectedFiniteDifferenceRequest.HalfNominalDouble,[..priceAxes.Select(a=>a.Axis),..marketVolAxes,..marketRateAxes],mixed){AdditionalScenarios=timeSample is null?[]:[timeSample]}));
         }
         var workload=new List<RiskValuationWork>();
         if(first.Prepared is {} initial)workload.Add(RiskValuationAdmission.Work(initial,[..plans.Select(p=>1+(p.Request?.SampleCount??0))],RiskDetail.Holdings));
         if(last.Prepared is {} final)workload.Add(RiskValuationAdmission.Work(final,[..final.Markets.Select(_=>1)],RiskDetail.Holdings));
-        RiskValuationAdmission.Require(workload,axes.Length+volMovements.Count);
+        RiskValuationAdmission.Require(workload,axes.Length+volMovements.Count+rateMovements.Count);
         var closingPoint=(last.Point??PnlAccountingPoint.Combine([..last.Prepared!.Markets.Select(m=>RiskEngine.CaptureAccounting(m.Connected,ct))])).WithLedger(last.Cash);
         foreach(var plan in plans)
         {
@@ -367,17 +454,18 @@ internal sealed class TradingPnlReport(PreviewDatabase database)
             reportingCurrency=FxReportingStore.Wire(FxReportingPnl.Compare(FxReportingStore.Point(openingPoint),FxReportingStore.Point(closingPoint),fx.Market),
                 fx.Diagnostics,FxCommissionPnl.Compare(commissions,fx.Market));
         }
-        var report=TradingPnlAttribution.Explain(accounting,evidence.ToImmutable(),movements.ToImmutable(),volMovements.ToImmutable(),request.AttributionPolicy);
+        var report=TradingPnlAttribution.Explain(accounting,evidence.ToImmutable(),movements.ToImmutable(),volMovements.ToImmutable(),rateMovements.ToImmutable(),request.AttributionPolicy);
         var identities=(first.Prepared?.Positions??[]).Concat(last.Prepared?.Positions??[]).GroupBy(p=>(p.TradeId,p.BindingId)).ToDictionary(g=>g.Key,g=>g.Last());
         // Holdings read by trade reference, then instrument reference. Ledger cash of a trade held at neither close has no reference and comes last.
         var listed=report.Positions.Select(p=>(Row:p,Held:identities.GetValueOrDefault((p.Accounting.Position.TradeId,p.Accounting.Position.BindingId))))
             .OrderBy(p=>p.Held is null).ThenBy(p=>p.Held?.TradeReference,StringComparer.Ordinal).ThenBy(p=>p.Held?.InstrumentReference,StringComparer.Ordinal).ToArray();
-        var greeks=GreekLabels(request.VolatilityDynamics);
+        var greeks=GreekLabels(request.VolatilityDynamics,request.Rates is not null);
         // The policies a report ran under, with the agreement of its deltas and of its gammas.
         var policies=new{accounting=request.AccountingPolicy,attribution=request.AttributionPolicy,volatilityDynamics=request.VolatilityDynamics,
             factors=request.FactorPolicy,timeModes=TimeModes,clockPolicy=ClockChange.FrozenInputs,
             clocks=Clocks(),maxAxes=RiskEngine.MaxSensitivityAxes,absoluteTolerance=selection.Delta.Absolute.ToString(),deltaRelativeTolerance=selection.Delta.Relative.ToString(),
-            gammaRelativeTolerance=selection.Gamma.Relative.ToString(),coverage=Coverage(selection,request.VolatilityDynamics)};
+            gammaRelativeTolerance=selection.Gamma.Relative.ToString(),coverage=Coverage(selection,request.VolatilityDynamics,request.Rates is not null)+(request.Rates is null?"":
+                " Parallel rho explains a common change across every exact tenor of a yield curve. Nonparallel or unavailable changes, rate convexity and cross terms remain residual.")};
         var currencyLabels=await ReferenceDisplay.Read(connection,[],ct,report.Positions.Select(p=>p.Accounting.Currency));
         var result=new{id=Guid.NewGuid(),version="trading_pnl_report_v2",engineVersion=RiskJobs.EngineVersion,valuationPolicy=Pricing(request),
             volatilityDynamics=request.VolatilityDynamics,
@@ -391,16 +479,20 @@ internal sealed class TradingPnlReport(PreviewDatabase database)
             time=new{request.Time.Mode,status=missingTime?"unavailable":"complete",clock=time.Clock,
                 totals=missingTime?null:timeValues.GroupBy(v=>v.Currency).Select(g=>new{currency=g.Key,value=Money(g.Aggregate((a,b)=>a.Add(b)))}).ToArray(),partitions=timeDiagnostics},
             factors=factorDetails,
+            priceSettings,
             volatilityFactors=volFactorDetails,
+            rateFactors=rateFactorDetails,
             totals=report.Positions.GroupBy(p=>p.Accounting.Currency).Select(g=>
             {
                 var rows=g.ToArray();
-                return new{currency=g.Key,currencyLabel=currencyLabels.Currency(g.Key),values=Values(rows),bridge=Bridge(rows,request.VolatilityDynamics),
+                return new{currency=g.Key,currencyLabel=currencyLabels.Currency(g.Key),values=Values(rows),bridge=Bridge(rows,request.VolatilityDynamics,request.Rates is not null),
                     // What each factor these holdings price explains by itself.
                     factorEffects=movements.Select(m=>m.Axis).Where(axis=>rows.Any(r=>r.Contributions.Any(c=>c.Axes.Contains(axis)))).Select(axis=>new{axis,
                         delta=Greek(TradingPnlAttribution.Effect(rows,RiskEngine.CentralDelta,axis)),gamma=Greek(TradingPnlAttribution.Effect(rows,RiskEngine.CentralGamma,axis))}),
                     volatilityFactorEffects=volMovements.Select(m=>m.Axis).Where(axis=>rows.Any(r=>r.Contributions.Any(c=>c.Axes.Contains(axis)))).Select(axis=>new{axis,
                         vega=Greek(TradingPnlAttribution.Effect(rows,RiskEngine.CentralVega,axis))}),
+                    rateFactorEffects=rateMovements.Select(m=>m.Axis).Where(axis=>rows.Any(r=>r.Contributions.Any(c=>c.Axes.Contains(axis)))).Select(axis=>new{axis,
+                        rho=Greek(TradingPnlAttribution.Effect(rows,RiskEngine.CentralRho,axis)),rhoPerBasisPoint=Greek(TradingPnlAttribution.RhoPerBasisPoint(rows,axis))}),
                     greekCoverage=rows.SelectMany(r=>r.Contributions).Any(c=>c.Amount is null)?"partial":
                         request.VolatilityDynamics is null?"selected_price_factors":"selected_price_and_volatility_factors"};
             }).ToArray(),
@@ -408,6 +500,7 @@ internal sealed class TradingPnlReport(PreviewDatabase database)
                 p.Row.Accounting.OpeningMissingAssessments,p.Row.Accounting.ClosingMissingAssessments,
                 state=p.Row.Accounting.HeldAtOpening?p.Row.Accounting.HeldAtClosing?"continuing":"closed":p.Row.Accounting.HeldAtClosing?"new":"cash_only",values=Values([p.Row]),
                 contributions=p.Row.Contributions.Select(c=>new{c.Formula,c.Measure,label=greeks.Single(g=>g.Formula==c.Formula).Label,c.Axes,c.Units,c.FactorUnits,c.Estimate,
+                    perBasisPoint=c.PerBasisPoint is null?null:Money(c.PerBasisPoint),
                     amount=c.Amount is null?null:Money(c.Amount),c.UnavailableReason})}).ToArray(),
             holdings=new{opening=first.Prepared?.Positions??[],closing=last.Prepared?.Positions??[]},
             discounts=new{opening=DiscountEvidence(first.Prepared?.DiscountInputs??[]),closing=DiscountEvidence(last.Prepared?.DiscountInputs??[])},
@@ -527,9 +620,9 @@ internal sealed class TradingPnlReport(PreviewDatabase database)
     // The steps from zero to one currency's economic P&L, each of a kind: an opening Greek, the residual, period cash
     // or an adjustment. A Greek effect with no available estimate has no amount and moves nothing here: whatever it
     // would explain stays in the residual.
-    private static object Bridge(PnlAttributionPosition[] rows,string? volatilityDynamics=null)
+    private static object Bridge(PnlAttributionPosition[] rows,string? volatilityDynamics=null,bool rates=false)
     {
-        var greeks=GreekLabels(volatilityDynamics);
+        var greeks=GreekLabels(volatilityDynamics,rates);
         (string Label,string Kind,ExactMoney? Amount,int Unavailable)[] steps=[..greeks.Select(g=>
             {var effect=TradingPnlAttribution.Effect(rows,g.Formula);return(g.Label,"greek",effect.Amount,effect.Unavailable);}),
             ("Residual","residual",Sum(rows,r=>r.ResidualValueMovement),0),("Cash","cash",Sum(rows,r=>r.Accounting.PeriodCash),0),

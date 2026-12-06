@@ -28,6 +28,13 @@ static class PnlSummaryChecks
         };
         JsonElement Summary(object report)=>JsonSerializer.SerializeToElement(PnlReportSummary.Project(new(Guid.Empty,"Synthetic","hash","2026-01-03T00:00:00Z",JsonSerializer.SerializeToElement(report))));
         var summary=Summary(Report(1));
+        var withRates=JsonSerializer.SerializeToNode(Report(1))!.AsObject();
+        withRates["rateFactors"]=JsonSerializer.SerializeToNode(new[]{new{axis="yield",label="Synthetic yield"}});
+        withRates["totals"]![0]!["rateFactorEffects"]=JsonSerializer.SerializeToNode(new[]{new{axis="yield",rho=new{amount=Money("-2"),unavailableEstimates=0}}});
+        var rateSummary=Summary(withRates).GetProperty("totals")[0];
+        if(rateSummary.GetProperty("rateFactors").GetInt32()!=1||
+            rateSummary.GetProperty("largestRateFactorEffects")[0].GetProperty("rho").GetProperty("amount").GetProperty("value").GetString()!="-2")
+            throw new Exception("Saved P&L summaries must retain parallel rho effects and their exact amounts.");
         var total=summary.GetProperty("totals")[0];var pnl=total.GetProperty("values").GetProperty("economicPnl");
         if(pnl.GetProperty("value").GetString()!="1234567.8912"||pnl.GetProperty("display").GetString()!="1,234,567.891"||pnl.GetProperty("currency").GetString()!="USD")
             throw new Exception("A summary amount must keep its exact value beside the money display: "+pnl.GetRawText());

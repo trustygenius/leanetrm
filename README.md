@@ -484,9 +484,9 @@ statement reconciliation and financial-accounting work for each.
   supported PPA, gas, crude and LNG bindings; generated gas, crude and LNG closes refuse.
   A delta ladder shows each shocked contract's totals by book and measure, see
   [the delta ladder](docs/delta-ladder.md). P&L explain currently attributes price
-  delta/gamma and supported mixed effects with explicit time diagnostics; separate
-  volatility-level, skew/smile, correlation and rate contributions are incomplete
-  and remain in the residual. Listed-option price shocks hold each series' calibrated
+  delta/gamma, supported volatility and mixed effects, and explicit parallel-rate
+  rho, with time diagnostics. Unsupported smile, correlation, nonparallel-rate and
+  rate-convexity effects remain in the residual. Listed-option price shocks hold each series' calibrated
   volatility: up/down PV does not resample the fitted smile or recalibrate to a
   shocked settlement. Explicit volatility scenarios exist only for supported
   consumers. See [attribution limits](docs/trading-pnl.md#current-explain-and-volatility-policy).
@@ -494,15 +494,12 @@ statement reconciliation and financial-accounting work for each.
   trade-specific reports remain available. Cross-clock Transport and custody
   comparisons also require continuations that are not yet supported. See
   [physical P&L limits](docs/trading-pnl.md#physical-gas-and-accounting-boundaries).
-- **Curve shock defaults:** a curve owns the default size of its price shock, an
-  amount in its price unit or a number of trading ticks. Futures and forward curve
-  definitions and custom curves are published with one; seeded curves receive one
-  by dated revision. The risk catalog states each target's default or why it has
-  none, and the Risk view's presets can run with them while every request still
-  states its sizes. Existing-close risk can size each factor by its curves' default and
-  refuses a job with a factor that has none (D506). Generated pilot closes, volatility
-  and rate defaults are not yet covered. See
-  [curve shock defaults](docs/risk-engine.md#curve-shock-defaults-d502).
+- **Curve shock defaults:** exact curves own dated price policies; supported
+  volatility sources retain their distinct dated shock defaults. The local D544
+  increment adds model-step policies, ordinary curve-edit authority, configured
+  backend resolution and retained receipts, plus parallel yield rho in P&L explain.
+  Local qualification is complete; this branch is not merged or deployed. See
+  [curve risk settings and the IR delta/FX plan](docs/curve-risk-settings.md).
 - **Joint stresses and cross-gamma:** named scenarios move multiple factors
   together, with book/holding P&L and loss. Selected finite differences calculate
   delta, gamma and mixed-factor gamma at half, nominal and double steps, retaining

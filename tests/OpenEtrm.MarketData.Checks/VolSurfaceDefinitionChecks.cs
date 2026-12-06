@@ -23,6 +23,15 @@ internal static class VolSurfaceDefinitionChecks
         // Absolute volatility default shock: exact positive annualized decimal below 1.0 (100 vol points),
         // admitting an exact half step for central half/nominal/double finite differences.
         var onePoint = new VolSurfaceShockDefault(VolSurfaceShockDefault.Absolute, "0.01");
+        if(new VolSurfaceShockDefault("volatility_points","1").Normalize()!=onePoint)
+            throw new Exception("One volatility point must normalize to exactly 0.01 annualized volatility.");
+        Equal("0.025",new VolSurfaceShockDefault("volatility_points","2.5").Size());
+        Refused("vol_surface_shock_default",()=>new VolSurfaceShockDefault("volatility_points","100").Normalize());
+        Refused("vol_surface_shock_default",()=>new VolSurfaceShockDefault("volatility_points","0.000000000000000001").Normalize());
+        var stable=onePoint with{Stability=new("0.0300","0.050")};
+        if(stable.Normalize().Stability!=new OpenEtrm.MarketData.Risk.RelativeRiskStability("0.03","0.05"))
+            throw new Exception("A volatility family must retain canonical relative first/second derivative tolerance defaults.");
+        Refused("vol_surface_shock_default",()=>(onePoint with{Stability=new("0.03","-0.05")}).Normalize());
         Equal("0.01", onePoint.Size());
         Equal("0.005", new VolSurfaceShockDefault(VolSurfaceShockDefault.Absolute, "0.0050").Size());
         if (new VolSurfaceShockDefault(VolSurfaceShockDefault.Absolute, "0.0100").Normalize() != onePoint)

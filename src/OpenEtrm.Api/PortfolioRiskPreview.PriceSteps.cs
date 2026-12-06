@@ -38,12 +38,17 @@ public sealed partial class PortfolioRiskPreview
 
     internal static void RequireTwoPriceSteps(PortfolioValuation.Prepared portfolio,ImmutableArray<PortfolioCurveBump> bumps,
         ImmutableArray<PortfolioCurveShift> stress,ImmutableArray<PortfolioVolSurfaceShift> volStress,CancellationToken ct)=>
-        RequireTwoPriceSteps(DeclaredSteps(portfolio,bumps,stress,volStress,ct));
+        RequireTwoPriceSteps(DeclaredSteps(portfolio,bumps,stress,volStress,ct).Select(p=>(p.Axis.Label,p.Size,p.Declared)));
+
+    internal static ImmutableDictionary<string,ExactDecimal?> ModelSteps(PortfolioValuation.Prepared portfolio,ImmutableArray<PortfolioRiskAxis> axes,
+        ImmutableArray<PortfolioCurveShift> stress,ImmutableArray<PortfolioVolSurfaceShift> volatilityStress,CancellationToken ct)=>
+        DeclaredSteps(portfolio,[..axes.Select(a=>new PortfolioCurveBump(a,ExactDecimal.Parse("1")))],stress,volatilityStress,ct)
+            .ToImmutableDictionary(p=>p.Axis.Id,p=>p.Declared.IsEmpty?(ExactDecimal?)null:p.Declared.Max(s=>s.Size));
 
     // Each bump with the price steps that held valuations declare for the quoted prices it moves. A step is declared at
     // the unstressed price; where nested volatility or curve stresses move that lattice, volatility layers re-resolve the
     // step first and price stresses scale it to the stressed futures price.
-    private static IEnumerable<(string Target,ExactDecimal Size,ImmutableArray<DeclaredStep> Declared)> DeclaredSteps(PortfolioValuation.Prepared portfolio,
+    private static IEnumerable<(PortfolioRiskAxis Axis,ExactDecimal Size,ImmutableArray<DeclaredStep> Declared)> DeclaredSteps(PortfolioValuation.Prepared portfolio,
         ImmutableArray<PortfolioCurveBump> bumps,ImmutableArray<PortfolioCurveShift> stress,ImmutableArray<PortfolioVolSurfaceShift> volStress,CancellationToken ct)
     {
         IEnumerable<KeyValuePair<InputKey,ExactDecimal>> MarketSteps(PortfolioValuation.MarketPartition market)
@@ -80,7 +85,7 @@ public sealed partial class PortfolioRiskPreview
         foreach(var input in Stepped(shift.Axis))
             stressed[input]=stressed.GetValueOrDefault(input,factors[input].BaseValue)+shift.Size;
         foreach(var bump in bumps)
-            yield return(bump.Axis.Label,bump.Size,[..Stepped(bump.Axis).Select(input=>
+            yield return(bump.Axis,bump.Size,[..Stepped(bump.Axis).Select(input=>
             {
                 var factor=factors[input];
                 // A stress that takes the price to zero or below fails in the valuation that reads it.

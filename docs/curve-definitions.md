@@ -184,7 +184,7 @@ The editor shows **Default price shock** on a draft. A draft that follows a
 published version is pre-filled with that version's default in force at the
 selected close, with a note to review it; a new curve, or one whose previous
 version has none, starts empty. A published version shows its default's
-revisions and, with `SealMarketDefinitions` in a working view, records the next
+revisions and, with `WriteMarketDefinitions` in a working view, records the next
 one with an effective instant and a reason. Versions published before D502 have
 no default until one is recorded. The [risk engine](risk-engine.md#curve-shock-defaults-d502)
 describes revisions, reads and the risk catalog's use of defaults.
@@ -239,3 +239,12 @@ describes revisions, reads and the risk catalog's use of defaults.
    settlement role).
 4. The catalog and preview read every visible reference table; a targeted read
    of the terms they use would be smaller.
+
+
+## Curve risk settings integration (D544)
+
+See [curve risk settings](curve-risk-settings.md) for the versioned configured
+price contract, model-step sizing, existing curve-edit authority, retained worker
+receipts and compatibility rules. Publication and deployment are separate steps.
+The [delivery status](plan.md#curve-owned-shock-defaults-d502) distinguishes this
+local increment from merged capabilities and remaining consumer work.

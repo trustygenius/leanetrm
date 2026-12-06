@@ -9,6 +9,7 @@ using System.Text.Json.Serialization;
 using Npgsql;
 using OpenEtrm.MarketData;
 using OpenEtrm.MarketData.Options;
+using OpenEtrm.MarketData.Risk;
 using OpenEtrm.MarketData.Trading;
 
 namespace OpenEtrm.Api;
@@ -19,7 +20,13 @@ public sealed record VolSurfaceDefinitionSelection([property:JsonRequired]Guid I
 
 /// <summary>A fit of one option product's surface at a working frame, under an explicit published surface definition, vol model and option sensitivity selection.</summary>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed record VolSurfaceFitRequest(Guid RequestId,Guid SnapshotId,string Product,string Model,OptionSensitivityRequest Sensitivities,Guid? DefinitionRevisionId=null,VolSurfaceDefinitionSelection? SurfaceDefinition=null);
+public sealed record VolSurfaceFitRequest(Guid RequestId,Guid SnapshotId,string Product,string Model,OptionSensitivityRequest Sensitivities,Guid? DefinitionRevisionId=null,VolSurfaceDefinitionSelection? SurfaceDefinition=null,
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]ImmutableArray<CurveRiskSettingsReceipt>? ResolvedPrices=null,
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]ScheduleContext? PreparedContext=null);
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record OptionRiskSettingsReadRequest(FuturesReadRequest Context,string Product,CurveRiskSettingsSelection PriceSettings,
+    Guid? DefinitionRevisionId=null,string? Underlying=null,bool Inspect=false);
 
 /// <summary>A read of one option product's stored surface at a trading context, under an explicit vol model and optional surface definition version.</summary>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
@@ -108,7 +115,7 @@ internal static class VolSurfaceStore
         if(selection is null||!byKey.TryGetValue((selection.Id,selection.Version),out var found))
             return(null,null);
         var offered=found.ActiveShock?.Default is {Basis:{} basis,Amount:{} amount}
-            ?JsonSerializer.SerializeToNode(OptionSurfaceAnalytics.OfferedFor(amount,basis),RiskJobs.Json):null;
+            ?JsonSerializer.SerializeToNode(OptionSurfaceAnalytics.ConfiguredOffer(amount,basis),RiskJobs.Json):null;
         return(found.Summary.DeepClone(),offered);
     }
 
@@ -121,6 +128,11 @@ internal static class VolSurfaceStore
 
     internal static async Task<(Guid JobId,string State)> SubmitFit(NpgsqlConnection connection,PreviewDatabase database,TradingView view,VolSurfaceFitRequest body,CancellationToken ct)
     {
+        if(await ReplayCommand(connection,database.Manifest.CatalogId,body,ct) is {} recovered)return recovered;
+        if(body.Sensitivities?.PriceSettings is null&&(body.ResolvedPrices is not null||body.PreparedContext is not null))
+            throw new MarketDataException("option_risk_settings_required","Legacy option selections cannot claim prepared curve settings.");
+        if(body.Sensitivities?.PriceSettings is not null&&body.PreparedContext?.HasSameCoordinates(view.Context)!=true)
+            throw new MarketDataException("option_risk_settings_required","Admit the configured fit under its exact prepared context.");
         if(body.RequestId==Guid.Empty)throw new MarketDataException("vol_surface_input","Supply a stable request identity for the fit.");
         VolModels.Require(body.Model);
         if(body.SurfaceDefinition is not {Id:var defId,Version:var defVersion}||defId==Guid.Empty||defVersion is <1 or >VolSurfaceDefinitions.MaxVersion)
@@ -155,6 +167,7 @@ internal static class VolSurfaceStore
         }
         JsonObject shockDefaultNode;
         string expectedBump,expectedBasis;
+        RelativeRiskStability? stability;
         if(replay is not null)
         {
             var priorShock=replay["request"]?["shockDefault"]?.AsObject()
@@ -162,6 +175,7 @@ internal static class VolSurfaceStore
             expectedBump=priorShock["amount"]!.GetValue<string>();
             expectedBasis=priorShock["basis"]!.GetValue<string>();
             shockDefaultNode=(JsonObject)priorShock.DeepClone();
+            stability=replay["request"]?["sensitivities"]?["volatilityStability"]?.Deserialize<RelativeRiskStability>(RiskJobs.Json);
         }
         else
         {
@@ -171,12 +185,48 @@ internal static class VolSurfaceStore
                 ??throw new MarketDataException("vol_surface_shock_default_required",VolSurfaceShockDefaultStore.Refusal("vol_surface_shock_default_required"));
             expectedBump=activeShock.Default.Amount!;
             expectedBasis=activeShock.Default.Basis!;
+            stability=body.Sensitivities?.Policy==OptionSurfaceAnalytics.ConfiguredPolicy?activeShock.Default.Stability:null;
             shockDefaultNode=new JsonObject{["id"]=activeShock.Id,["revision"]=activeShock.Revision,["basis"]=activeShock.Default.Basis,["amount"]=activeShock.Default.Amount};
         }
         // The sensitivity selection (whose volatility bump and basis must match the active — or originally admitted replay — shock default)
         // and the clock its one calendar day is counted on are pinned here, with the fit's other inputs.
         JsonNode sensitivities;
-        try{sensitivities=OptionSurfaceAnalytics.Pin(body.Sensitivities,closeConvention,expectedBump,expectedBasis);}
+        ImmutableArray<CurveRiskSettingsReceipt> priceSettings=default;
+        if(body.Sensitivities?.PriceSettings is {} configured)
+        {
+            if(replay is not null)
+                priceSettings=replay["request"]?["sensitivities"]?["resolvedPrices"]?.Deserialize<ImmutableArray<CurveRiskSettingsReceipt>>(RiskJobs.Json)
+                    ??throw new MarketDataException("risk_job_conflict","This request identity already belongs to another sensitivity contract.");
+            else
+            {
+                priceSettings=body.ResolvedPrices??throw new MarketDataException("option_risk_settings_required",
+                    "Prepare the product's native price settings under its selected context before admitting the fit.");
+                if(priceSettings.IsDefault||priceSettings.Length>4096||priceSettings.Any(r=>r is null)||
+                    priceSettings.Select(r=>r.QuoteInput).Distinct().Count()!=priceSettings.Length)
+                    throw new MarketDataException("risk_settings_receipt","Supply the complete distinct prepared native price settings.");
+                var data=await database.Read(connection,ct,ppaBundle:selected.Source,observationIds:selected.Frame.ObservationIds);
+                var contracts=new HashSet<ContractKey>();
+                foreach(var series in data.FuturesOptionSeries.Where(s=>s.Product.Code==body.Product&&s.Terms.ExpiryAt>selected.Frame.At))
+                {
+                    try{contracts.Add(FuturesOptionPricing.Requests(data.Model,series,FuturesOptionPricing.DailySettlement).Underlying.Contract);}
+                    // Calibration retains these per-series failures. Admission
+                    // must preserve partial coverage and the same diagnostics.
+                    catch(MarketDataException error)when(error.Code is "option_settlement_missing" or "option_underlying_missing"){}
+                }
+                var factors=data.Model.QuoteFactors(data.Snapshot(selected.Frame)).Where(f=>contracts.Contains(f.Contract)&&priceSettings.Any(r=>r.QuoteInput==f.Input)).ToImmutableArray();
+                var claimedSteps=priceSettings.Where(r=>r.ModelPriceStep is not null).ToImmutableDictionary(r=>r.QuoteInput??throw new MarketDataException("risk_settings_receipt","A price receipt needs a native input."),r=>ExactDecimal.Parse(r.ModelPriceStep!));
+                CurveRiskSettings.ValidateNative(factors,claimedSteps,priceSettings);
+                CurveRiskSettings.ValidateReceiptSelection(configured,priceSettings,factor=>
+                {
+                    var target=factor.Target;
+                    var native=factors.Where(f=>factor.Coordinate=="market_quote"&&target is{Kind:"contract",Points:null,From:null,To:null,Convention:null}&&
+                        f.Contract==target.Contract&&f.Curves.Contains(target.Curve)).ToArray();
+                    return native is [{} one]?priceSettings.Single(r=>r.QuoteInput==one.Input).AxisId:
+                        throw new MarketDataException("risk_settings_override","Select an admitted native option factor for each override.");
+                });
+            }
+        }
+        try{sensitivities=OptionSurfaceAnalytics.Pin(body.Sensitivities,closeConvention,expectedBump,expectedBasis,priceSettings,stability);}
         catch(MarketDataException ex) when(replay is not null&&ex.Code=="vol_surface_shock_default_mismatch")
         {throw new MarketDataException("risk_job_conflict","This request identity already belongs to different risk inputs.");}
         var request=new JsonObject{["convention"]=Convention,["engineVersion"]=RiskJobs.EngineVersion,["product"]=Product(manifest,body.Product),
@@ -189,7 +239,42 @@ internal static class VolSurfaceStore
         await using var command=ScheduleStore.Command(connection,"SELECT risk.submit_vol_surface_fit($1,$2,$3,$4,$5,$6::jsonb,$7::jsonb)::text",
             manifest.CatalogId,body.RequestId,contextId,manifest.RevisionId,view.Frame.At,request.ToJsonString(),frame.ToJsonString(RiskJobs.Json));
         var job=JsonNode.Parse((string)(await command.ExecuteScalarAsync(ct))!)!;
-        return(job["jobId"]!.GetValue<Guid>(),job["state"]!.GetValue<string>());
+        var jobId=job["jobId"]!.GetValue<Guid>();
+        await using var remember=ScheduleStore.Command(connection,"SELECT risk.remember_option_fit_command($1,$2,$3::jsonb,$4)",
+            manifest.CatalogId,body.RequestId,JsonSerializer.Serialize(body,RiskJobs.Json),jobId);
+        await remember.ExecuteNonQueryAsync(ct);
+        return(jobId,job["state"]!.GetValue<string>());
+    }
+
+    internal static async Task<(Guid JobId,string State)?> ReplayCommand(NpgsqlConnection connection,Guid catalog,VolSurfaceFitRequest body,CancellationToken ct)
+    {
+        await using var command=ScheduleStore.Command(connection,"SELECT risk.recover_option_fit_command($1,$2,$3::jsonb)::text",
+            catalog,body.RequestId,JsonSerializer.Serialize(body,RiskJobs.Json));
+        if(await command.ExecuteScalarAsync(ct) is not string raw)return null;
+        var job=JsonSerializer.Deserialize<JsonElement>(raw);
+        return(job.Id("jobId"),job.Text("state"));
+    }
+
+    // A bounded read prepares one exact underlying future's solved option inputs.
+    // The browser transports these receipts; queue admission verifies their source
+    // policies and the worker independently reproduces the complete native universe.
+    internal static async Task<object> PriceSettings(NpgsqlConnection connection,PreviewDatabase database,TradingView view,
+        OptionRiskSettingsReadRequest body,CancellationToken ct)
+    {
+        if(body.PriceSettings is not{Version:CurveRiskSettingsSelection.Version1,Overrides.IsDefault:false}||string.IsNullOrWhiteSpace(body.Product))
+            throw new MarketDataException("risk_settings","Select the product and the configured price settings contract.");
+        var selected=await SelectedInputs(connection,database,view.CalculationFrame,ct,body.DefinitionRevisionId);
+        var data=await database.Read(connection,ct,ppaBundle:selected.Source,observationIds:selected.Frame.ObservationIds);
+        var context=PinnedContext.Exact(view.Context);var id=context.ContextId!.Value;
+        var snapshot=MarketSnapshotBinding.Bind(data.Snapshot(selected.Frame),id,SchedulePreview.ParseAt(context.KnownAt));
+        var groups=data.FuturesOptionSeries.Where(s=>s.Product.Code==body.Product&&s.Terms.ExpiryAt>selected.Frame.At)
+            .Select(s=>s.UnderlyingSeries.Code).Distinct().Order(StringComparer.Ordinal).ToImmutableArray();
+        if(groups.IsEmpty)throw new MarketDataException("vol_surface_product","Select a product with live listed series.");
+        if(body.Underlying is {} underlying&&!groups.Contains(underlying))
+            throw new MarketDataException("option_underlying_missing","Select one of this product's exact underlying futures.");
+        (ImmutableArray<CurveRiskSettingsReceipt> Receipts,ImmutableArray<CurveRiskSettings.NativeOffer> Offers) settings=body.Underlying is null?([],[]):
+            await OptionSurfaceAnalytics.ResolvePrices(connection,database,data,selected.Frame,snapshot,context,body.Product,body.PriceSettings,ct,body.Underlying,body.Inspect);
+        return new{context,snapshotId=view.Frame.Id,definitionRevisionId=selected.Source.DefinitionRevisionId,groups,receipts=settings.Receipts,offers=settings.Offers};
     }
 
     // The stored surface of a key fitted at the view's own close (or working snapshot), instant and pins, known at its bound
@@ -306,7 +391,11 @@ SELECT row_to_json(q)::text FROM ref_data.futures_option_products p JOIN ref_dat
     // Multiple definitions calibrated at the same close raise vol_surface_definition_ambiguous (HTTP 422) rather than choosing arbitrarily.
     internal static async Task<VolSurfaceResult?> Surface(NpgsqlConnection connection,PreviewDatabase database,TradingView view,string product,string model,
         Guid? definitionRevisionId,CancellationToken ct)=>
-        (await Value(connection,StoredSurface,(await Locate(connection,database,view,product,model,definitionRevisionId,null,ct)).Key,ct))?["content"].Deserialize<VolSurfaceResult>(Json);
+        (await SurfaceDocument(connection,database,view,product,model,definitionRevisionId,ct))?["content"].Deserialize<VolSurfaceResult>(Json);
+
+    internal static async Task<JsonNode?> SurfaceDocument(NpgsqlConnection connection,PreviewDatabase database,TradingView view,string product,string model,
+        Guid? definitionRevisionId,CancellationToken ct)=>
+        await Value(connection,StoredSurface,(await Locate(connection,database,view,product,model,definitionRevisionId,null,ct)).Key,ct);
 
     private const string StoredSurface="SELECT security.read_vol_surface($1,$2,$3::jsonb,$4,$5,$6::uuid,$7,$8,$9::uuid,$10::integer)::text";
     private const string StoredFitJob="SELECT risk.vol_surface_fit_job($1,$2,$3::jsonb,$4,$5,$6::uuid,$7,$8,$9::uuid,$10::integer)::text";
@@ -457,6 +546,13 @@ SELECT row_to_json(q)::text FROM ref_data.futures_option_products p JOIN ref_dat
         if(data.ReferenceRows("futures_option_products","code",product["code"]!.GetValue<string>()).ToArray() is [var listedProduct])
             RequireSolverPolicy(request["solverPolicy"]?.GetValue<string>(),listedProduct.Text("exercise_style"));
         var plan=OptionSurfaceAnalytics.Plan(request["sensitivities"],frame.At);
+        if(plan.RequestedPrices is not null)
+        {
+            await using var readSettings=ScheduleStore.Command(connection,"SELECT risk.read_option_curve_risk_settings($1,$2)::text",id,lease);
+            var retained=JsonNode.Parse((string)(await readSettings.ExecuteScalarAsync(ct))!);
+            if(!JsonNode.DeepEquals(retained,request["sensitivities"]?["resolvedPrices"]))
+                throw new MarketDataException("risk_settings_receipt","The worker must replay its fenced admission settings.");
+        }
         if(plan.Selection.VolatilityBump!=shockDefaultRef.Amount||plan.Selection.VolatilityBumpBasis!=shockDefaultRef.Basis)
             throw new MarketDataException("vol_surface_shock_default_mismatch",VolSurfaceShockDefaultStore.Refusal("vol_surface_shock_default_mismatch"));
         // Calibration and analytics value under the job's one certified context, as a portfolio valuation does.
@@ -488,7 +584,7 @@ SELECT row_to_json(q)::text FROM ref_data.futures_option_products p JOIN ref_dat
 
     // The deterministic refusals a fit job's completion can meet: each fails the job with its own code instead of being retried.
     internal static bool Refusal(string code)=>code is "vol_surface_nondeterministic" or "vol_surface_input" or "vol_surface_product" or "vol_model_unknown"
-        or "historical_read_only" or "risk_job_input" or "risk_result_limit"
+        or "historical_read_only" or "risk_job_input" or "risk_result_limit" or "risk_settings_receipt"
         or "vol_surface_definition_required" or "vol_surface_definition_source" or "vol_surface_definition_mismatch" or "vol_surface_definition_denied"
         or "vol_surface_shock_default_source" or "vol_surface_shock_default_context" or "vol_surface_shock_default_stale" or "vol_surface_shock_default_mismatch";
 

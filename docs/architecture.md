@@ -3932,3 +3932,15 @@ foreign-key references instead of repeated source matrices. See
 [assistant context and prompts](ai-assistant.md#72-pinned-context).
 
 The [managed risk worker pool](managed-risk-pool.md) uses a registered Docker Swarm service for placement. Each replica runs the existing risk worker and obtains its own PostgreSQL job lease. Jobs exposes workspace-scoped pool status, capacity requests and bounded diagnostics under D429.
+
+
+### Curve risk settings and rate scenario boundary (D544)
+
+[Curve risk settings](curve-risk-settings.md) are immutable dated policy revisions
+under existing curve-edit authority. Configured consumers resolve exact owner
+policies in the backend, retain native bumps and policy references before queued
+execution, and replay under current authority. Price-coordinate overlays remain
+distinct from primitive inputs. Yield scenarios add the same decimal annual rate
+to every tenor of an exact declared curve before ordinary Instrument/Side PV.
+Rate conventions and original observation evidence remain intact; dependency
+declarations select affected work rather than assigning exposure.

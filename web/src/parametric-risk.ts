@@ -5,15 +5,15 @@ import {exactNumber} from './exact-number.js';
 import {sameTradeSelection} from './risk-scope.js';
 
 export type ParametricPolicy={convention:string;numericalPolicy:string;estimator:string;centering:string;drift:string;horizon:string;tail:string;confidence:string};
-export type ParametricRequest={history:HistoryRequest;policy:ParametricPolicy;finiteDifference:{convention:string;tradingTicks:number;deltaTolerance:{absolute:string;relative:string}}};
-export type ParametricCapabilities={defaults:{confidence:string;drift:string;tradingTicks:number;deltaTolerance:{absolute:string;relative:string}};profile:Omit<ParametricPolicy,'confidence'|'drift'>;drifts:{zero:string;sample:string};finiteDifference:string;limits:{maxFactors:number;maxProducts:number;maxExposures:number}};
+export type ParametricRequest={history:HistoryRequest;policy:ParametricPolicy;finiteDifference:{convention:string;tradingTicks:number|null;deltaTolerance:{absolute:string;relative:string}};priceSettings?:{version:string;overrides:unknown[]}};
+export type ParametricCapabilities={defaults:{confidence:string;drift:string;tradingTicks:number;deltaTolerance:{absolute:string;relative:string}};profile:Omit<ParametricPolicy,'confidence'|'drift'>;drifts:{zero:string;sample:string};finiteDifference:string;configuredFiniteDifference?:string;priceSettingsVersion?:string;limits:{maxFactors:number;maxProducts:number;maxExposures:number}};
 type Contribution={id:string;mean:string;varianceCross:string;valueAtRisk:string;expectedShortfall:string};
 export type ParametricPartition={measure:string;currency:unknown;mean:string;variance:string;standardDeviation:string;valueAtRisk:string;expectedShortfall:string;
  books:Contribution[];factors:Contribution[];density:{score:string;loss:string;density:string}[];linearizedLosses:{sample:string;loss:string}[];varReconciliation:string;esReconciliation:string};
 export type ParametricView={request:ParametricRequest;history:HistoryManifest;result:{policy:ParametricPolicy;available:boolean;unavailableReasons:string[];
  calibration:{historyId:string;samples:number;columns:string[];means:string[];covariance:string[][];correlation:(string|null)[][];rank:number;constantColumns:string[];conditioning:string;correlationCondition:string|null};partitions:ParametricPartition[]};
  exposures:{bookId:string;measure:string;currency:unknown}[];factors:{id:string;factor:RiskFactor}[];books:{id:string;name:string}[];partitions:{measure:string;measureLabel:string;currencyReference:unknown;currency:string}[];
- finiteDifference:{convention:string;tradingTicks:number;deltaTolerance:{absolute:string;relative:string};evaluated:boolean;estimates:{columnId:string;bookId:string;measure:string;currency:unknown;half:string;nominal:string;double:string;stable:boolean;gamma:string;bump:string;unit:unknown}[]};passes:unknown[]};
+ finiteDifference:{convention:string;tradingTicks:number|null;deltaTolerance:{absolute:string;relative:string};evaluated:boolean;estimates:{columnId:string;bookId:string;measure:string;currency:unknown;half:string;nominal:string;double:string;stable:boolean;gamma:string;bump:string;unit:unknown}[]};passes:unknown[]};
 export type ParametricContainer={parametric:ParametricView;context:{contextId:string};snapshotId:string;tradeIds?:string[]|null;excludedPositions?:ExcludedPosition[];joint?:unknown;factors?:unknown};
 const canonical=(value:unknown)=>JSON.stringify(value,(_key,v)=>v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.entries(v).sort(([a],[b])=>a.localeCompare(b))):v);
 const number=(value:unknown):value is string=>typeof value==='string'&&exactNumber(value)!==null;

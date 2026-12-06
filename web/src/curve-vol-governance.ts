@@ -6,6 +6,7 @@ import {emptyGridLayout,renderDataGrid} from './data-grid.js';
 import {auditDetails} from './display-labels.js';
 import {displayInstant,distinctChoices,friendly,publicText,referenceName} from './market-view.js';
 import {zonedField} from './user-time.js';
+import {riskStabilityFields} from './risk-stability-fields.js';
 import {
  type CurveVolCurveMeta,
  type CurveVolOwner,
@@ -70,9 +71,11 @@ export function setupCurveVolGovernance(o:{
  const defaultMore=el('p');defaultMore.className='field-help';defaultMore.hidden=true;
  const defaultForm=el('form');defaultForm.id='curve-vol-shock-default-form';defaultForm.noValidate=true;defaultForm.hidden=true;
  const defaultBasis=el('select');defaultBasis.id='curve-vol-shock-default-basis';
+ const defaultStability=riskStabilityFields('curve-vol-shock-default');
  defaultBasis.append(
   new Option('Choose shock basis…',''),
-  new Option('Absolute (annualized vol points)','absolute'),
+  new Option('Absolute volatility points','volatility_points'),
+  new Option('Absolute annualized decimal','absolute'),
   new Option('Relative (% of volatility)','relative'),
  );
  const defaultAmount=el('input');defaultAmount.id='curve-vol-shock-default-amount';defaultAmount.type='text';defaultAmount.inputMode='decimal';defaultAmount.maxLength=45;defaultAmount.autocomplete='off';
@@ -81,6 +84,9 @@ export function setupCurveVolGovernance(o:{
   if(defaultBasis.value==='relative'){
    defaultAmount.placeholder='e.g. 0.05 (5.00% of volatility)';
    defaultHelp.textContent='Positive relative fraction below 0.5 with an exact half step (0.05 = 5.00% of volatility).';
+  }else if(defaultBasis.value==='volatility_points'){
+   defaultAmount.placeholder='Volatility points';
+   defaultHelp.textContent='1 point = 0.01 annualized volatility. The saved default shows the exact decimal equivalent.';
   }else if(defaultBasis.value==='absolute'){
    defaultAmount.placeholder='e.g. 0.01 (1.00 vol pt)';
    defaultHelp.textContent='Positive annualized volatility amount below 1 with an exact half step (0.01 = 1.00 vol pt).';
@@ -102,6 +108,7 @@ export function setupCurveVolGovernance(o:{
  defaultForm.append(
   fieldRow('Shock basis',defaultBasis),
   fieldRow('Volatility shock amount',defaultAmount,defaultHelp),
+  defaultStability.element,
   defaultStartLabel,
   defaultEffectiveRow,
   fieldRow('Reason',defaultReason),
@@ -265,7 +272,7 @@ export function setupCurveVolGovernance(o:{
   openedDefaultHistory=history;
   renderDefaultHistory(curve,history);
   defaultHeadHasEffectiveAt=!!history.revisions[0]?.effectiveAt;
-  defaultBasis.value='';defaultAmount.value='';syncDefaultHelp();
+  defaultBasis.value='';defaultAmount.value='';defaultStability.set(state?.selected?.default.stability);syncDefaultHelp();
   defaultFromStart.checked=false;defaultEffectiveRow.hidden=false;defaultInstant.clear();defaultReason.value='';
   defaultForm.hidden=!defaultSetup.canEdit||!!o.authoringUnavailable();
   sync();
@@ -277,7 +284,8 @@ export function setupCurveVolGovernance(o:{
   const unavailable=o.authoringUnavailable();
   if(unavailable){defaultError.textContent=unavailable;defaultError.hidden=false;return;}
   try{
-   const shock=volShockDefaultInput(defaultAmount.value,defaultBasis.value);
+   const shock=volShockDefaultInput(defaultAmount.value,defaultBasis.value),stability=defaultStability.value();
+   if(stability)shock.stability=stability;
    const reason=defaultReason.value.trim();
    if(!reason)throw Error('State why this default volatility shock applies.');
    const effectiveAt=defaultFromStart.checked?null:defaultEffective.value?await defaultInstant.instant()
@@ -492,6 +500,7 @@ export function setupCurveVolGovernance(o:{
  function sync(){
   const busy=o.isBusy();
   defaultBasis.disabled=busy;defaultAmount.disabled=busy;defaultFromStart.disabled=busy||defaultHeadHasEffectiveAt;
+  defaultStability.disabled(busy);
   defaultEffective.disabled=busy;defaultReason.disabled=busy;defaultRecordBtn.disabled=busy;
   bindingModeSelect.disabled=busy;bindingProductSelect.disabled=busy;bindingFromStart.disabled=busy||bindingHeadHasEffectiveAt;
   bindingEffective.disabled=busy;bindingReason.disabled=busy;bindingRecordBtn.disabled=busy;
@@ -515,6 +524,7 @@ export function setupCurveVolGovernance(o:{
   pendingDefault=undefined;pendingBinding=undefined;
   defaultHeadHasEffectiveAt=false;bindingHeadHasEffectiveAt=false;
   defaultInstant.clear();bindingInstant.clear();
+  defaultStability.set();
   defaultsListHost.replaceChildren();defaultDetail.hidden=true;defaultsEmpty.hidden=true;
   bindingsListHost.replaceChildren();bindingDetail.hidden=true;bindingsEmpty.hidden=true;
   defaultError.hidden=true;bindingError.hidden=true;

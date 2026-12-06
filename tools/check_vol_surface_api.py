@@ -4,9 +4,11 @@ reads market data and trades but may not. Fit jobs run in the risk worker exactl
 import json
 import threading
 import time
+from collections.abc import Callable
 from datetime import datetime, timezone
 from decimal import Decimal
 from uuid import uuid4
+
 from preview_client import PreviewClient
 
 OPTION = 'futures_option_premium_v1'
@@ -25,7 +27,16 @@ TIMEOUT = 120
 DAY = '2026-10-16'
 
 
-def run_checks(url, query, manifest, *, run_worker, worker_login):
+def run_checks(
+    url: str,
+    query: Callable[[str], str],
+    manifest: dict,
+    *,
+    run_worker: Callable[[], None],
+    worker_login: str,
+    governance_only: bool = False,
+) -> None:
+    """Qualify option analytics, immutable fit custody and definition authoring."""
     def sign_in():
         base = PreviewClient(url); base.bootstrap()
         client = PreviewClient(url, 'exchange'); client.opener = base.opener; client.bootstrap()
@@ -42,17 +53,38 @@ def run_checks(url, query, manifest, *, run_worker, worker_login):
         assert condition, f'{name}: {actual}'
         print('PASS ' + name, flush=True)
 
-    # The storage qualifier retained this revision with plot metadata and no fitted arrays.
-    first_at = datetime.fromisoformat(manifest['frames'][0]['at'])
-    navigation = c.call('workspace/navigation')
-    legacy, = [f for f in navigation['frames'] if f['id'] in navigation['initialFrameIds']
-               and not f.get('close') and datetime.fromisoformat(f['at']) == first_at]
-    legacy_request = {'context': {'snapshotId': legacy['id'], 'convention': OPTION, 'knowledgeMode': 'current'},
-                      'product': PRODUCT, 'model': MODEL}
-    offer = c.call('vol-surfaces/axes', legacy_request)
-    refused = c.call('vol-surfaces/read', {**legacy_request, 'axis': 'log_moneyness_v1', 'points': ['0']}, expected=422)
-    check('a retained revision without fitted arrays requires an explicit refit and supplies no projected value',
-          offer['snapshotId'] == legacy['id'] and offer['requiresRefit'] and refused['code'] == 'vol_axis_inputs_missing')
+    if not governance_only:
+        # The storage qualifier retained this revision with plot metadata and no fitted arrays.
+        first_at = datetime.fromisoformat(manifest["frames"][0]["at"])
+        navigation = c.call("workspace/navigation")
+        (legacy,) = [
+            f
+            for f in navigation["frames"]
+            if f["id"] in navigation["initialFrameIds"]
+            and not f.get("close")
+            and datetime.fromisoformat(f["at"]) == first_at
+        ]
+        legacy_request = {
+            "context": {
+                "snapshotId": legacy["id"],
+                "convention": OPTION,
+                "knowledgeMode": "current",
+            },
+            "product": PRODUCT,
+            "model": MODEL,
+        }
+        offer = c.call("vol-surfaces/axes", legacy_request)
+        refused = c.call(
+            "vol-surfaces/read",
+            {**legacy_request, "axis": "log_moneyness_v1", "points": ["0"]},
+            expected=422,
+        )
+        check(
+            "a retained revision without fitted arrays requires an explicit refit and supplies no projected value",
+            offer["snapshotId"] == legacy["id"]
+            and offer["requiresRefit"]
+            and refused["code"] == "vol_axis_inputs_missing",
+        )
 
     catalog_defs = c.call('vol-surface-definitions')
     published_defs = {d['product']['code']: {'id': d['id'], 'version': d['version'], 'code': d['code']}
@@ -122,6 +154,343 @@ def run_checks(url, query, manifest, *, run_worker, worker_login):
     INSERT INTO security.role_permissions VALUES('{role}','PublishMarketData');
     INSERT INTO security.role_grants VALUES('{grant}','{trader}','{role}','{tenant}','{workspace}',clock_timestamp(),'9999-12-31',false);""")
 
+    def check_default_governance() -> None:
+        nonlocal c, frame
+        # D512 Increment 1 end-to-end HTTP checks on 2026-10-14 (leaving 2026-10-16 single-definition for downstream browser suites):
+        # editor saves draft without ReadTrades, approver publishes atomically with required absolute shock default; the curve editor records a dated
+        # 0.02 revision without ReadTrades, D375 historical cutoff preserves 0.01, D238 fit retry survives shock-default change, trader
+        # fits under 0.02 driving D408 analytics without hardcoding 0.01, and omitting surfaceDefinition with two definitions returns definitionRequired.
+        fresh_scenario()
+        target_at = "2026-10-14T16:00:00Z"
+
+        def session_frame() -> dict:
+            return next(
+                f
+                for f in c.call("workspace")["frames"]
+                if f["at"].replace("+00:00", "Z") == target_at and not f.get("close")
+            )
+
+        c.call("profile", {"profile": "editor"})
+        editor_frame = session_frame()
+        check(
+            "market_data_editor has no ReadTrades and cannot read trading surfaces",
+            c.call(
+                "vol-surfaces/read",
+                {
+                    "context": {
+                        "snapshotId": editor_frame["id"],
+                        "convention": OPTION,
+                        "knowledgeMode": "current",
+                    },
+                    "product": PRODUCT,
+                    "model": MODEL,
+                    "axis": "log_moneyness_v1",
+                    "points": ["0"],
+                },
+                expected=403,
+            )["code"]
+            == "access_denied",
+        )
+        desk_req1 = str(uuid4())
+        desk_terms = {
+            "code": "nymex_on_desk",
+            "name": "NYMEX ON Desk Surface",
+            "product": {
+                "referenceCatalogId": manifest["referenceCatalogId"],
+                "referenceRevisionId": manifest["referenceRevisionId"],
+                "code": PRODUCT,
+            },
+            "model": MODEL,
+            "solverPolicy": SOLVER_POLICY,
+        }
+        desk_save = c.call(
+            "vol-surface-definitions/save",
+            {"requestId": desk_req1, "definition": desk_terms},
+        )
+        desk_replay = c.call(
+            "vol-surface-definitions/save",
+            {"requestId": desk_req1, "definition": desk_terms},
+        )
+        desk_id = desk_save["id"]
+        desk_edit = c.call(
+            "vol-surface-definitions/save",
+            {
+                "requestId": str(uuid4()),
+                "definition": {**desk_terms, "name": "NYMEX ON Desk"},
+                "id": desk_id,
+                "version": 1,
+                "generation": 1,
+                "expectedState": "draft",
+            },
+        )
+        editor_pub = c.call(
+            "vol-surface-definitions/publish",
+            {
+                "requestId": str(uuid4()),
+                "id": desk_id,
+                "version": 1,
+                "generation": 2,
+                "shockDefault": {"basis": "absolute", "amount": "0.01"},
+            },
+            expected=403,
+        )
+        check(
+            "editor without ReadTrades saves/replays/edits a draft surface definition and cannot publish",
+            desk_save == desk_replay
+            and desk_save["state"] == "draft"
+            and desk_edit["generation"] == 2
+            and editor_pub["code"] == "access_denied",
+            (desk_save, desk_edit, editor_pub),
+        )
+
+        c.call("profile", {"profile": "approver"})
+        approver_frame = session_frame()
+        check(
+            "market_data_approver has no ReadTrades and sees drafts in GET /api/vol-surface-definitions",
+            c.call(
+                "vol-surfaces/read",
+                {
+                    "context": {
+                        "snapshotId": approver_frame["id"],
+                        "convention": OPTION,
+                        "knowledgeMode": "current",
+                    },
+                    "product": PRODUCT,
+                    "model": MODEL,
+                    "axis": "log_moneyness_v1",
+                    "points": ["0"],
+                },
+                expected=403,
+            )["code"]
+            == "access_denied"
+            and any(
+                d["id"] == desk_id and d["state"] == "draft" and d["generation"] == 2
+                for d in c.call("vol-surface-definitions")["definitions"]
+            ),
+        )
+        no_shock = c.call(
+            "vol-surface-definitions/publish",
+            {"requestId": str(uuid4()), "id": desk_id, "version": 1, "generation": 2},
+            expected=422,
+        )
+        pub_req = str(uuid4())
+        desk_pub = c.call(
+            "vol-surface-definitions/publish",
+            {
+                "requestId": pub_req,
+                "id": desk_id,
+                "version": 1,
+                "generation": 2,
+                "shockDefault": {"basis": "absolute", "amount": "0.0100"},
+            },
+        )
+        desk_pub_replay = c.call(
+            "vol-surface-definitions/publish",
+            {
+                "requestId": pub_req,
+                "id": desk_id,
+                "version": 1,
+                "generation": 2,
+                "shockDefault": {"basis": "absolute", "amount": "0.01"},
+            },
+        )
+        check(
+            "approver without ReadTrades refuses publish without default shock and atomically publishes with canonical 0.01",
+            no_shock["code"] == "vol_surface_shock_default_required"
+            and desk_pub == desk_pub_replay
+            and desk_pub["state"] == "published"
+            and desk_pub["shockDefault"]["default"]
+            == {"basis": "absolute", "amount": "0.01"},
+            (no_shock, desk_pub),
+        )
+
+        c.call("profile", {"profile": "editor"})
+        approver_frame = session_frame()
+        desk_owner = {"catalogId": catalog, "definitionId": desk_id, "version": 1}
+        setup_before = c.call(
+            "vol-surface-shock-defaults/setup",
+            {"snapshotId": approver_frame["id"], "owners": [desk_owner]},
+        )
+        ctx_at_001 = setup_before["context"]
+        rev2_req = str(uuid4())
+        rev2 = c.call(
+            "vol-surface-shock-defaults/record",
+            {
+                "context": ctx_at_001,
+                "asOf": approver_frame["at"],
+                "command": {
+                    "requestId": rev2_req,
+                    "owner": desk_owner,
+                    "expectedRevision": 1,
+                    "default": {"basis": "absolute", "amount": "0.02"},
+                    "effectiveAt": approver_frame["at"],
+                    "reason": "Desk calibration step",
+                },
+            },
+        )
+        rev2_status = c.call(
+            "vol-surface-shock-defaults/status", {"requestId": rev2_req}
+        )
+        setup_after = c.call(
+            "vol-surface-shock-defaults/setup",
+            {"snapshotId": approver_frame["id"], "owners": [desk_owner]},
+        )
+        history_after = c.call(
+            "vol-surface-shock-defaults/history",
+            {
+                "context": setup_after["context"],
+                "asOf": approver_frame["at"],
+                "owner": desk_owner,
+                "offset": 0,
+                "limit": 10,
+            },
+        )
+        historical_read_001 = c.call(
+            "vol-surface-shock-defaults/read",
+            {
+                "context": ctx_at_001,
+                "asOf": approver_frame["at"],
+                "owners": [desk_owner],
+            },
+        )
+        check(
+            "curve editor records dated 0.02 shock default revision; D375 earlier cutoff retains 0.01 while current cutoff sees 0.02",
+            setup_before["canEdit"] is True
+            and setup_before["states"][0]["selected"]["default"]["amount"] == "0.01"
+            and rev2["revision"] == 2
+            and rev2["changed"] is True
+            and rev2_status["state"] == "recorded"
+            and setup_after["states"][0]["selected"]["default"]["amount"] == "0.02"
+            and [r["revision"] for r in history_after["revisions"]] == [2, 1]
+            and historical_read_001[0]["selected"]["default"]["amount"] == "0.01",
+            (setup_before, rev2, setup_after, historical_read_001),
+        )
+
+        c.call("profile", {"profile": "trader"})
+        day14_frame = session_frame()
+        desk_sel = {"id": desk_id, "version": 1}
+        desk_unfitted = read(snapshot=day14_frame["id"], surface_definition=desk_sel)
+        check(
+            "read for desk definition offers active 0.02 volatility bump and refuses 0.01 bump on fresh fit",
+            desk_unfitted["state"] == "notFitted"
+            and desk_unfitted["sensitivities"]["offered"]["volatilityBump"] == "0.02"
+            and fit(
+                snapshot=day14_frame["id"],
+                surface_definition=desk_sel,
+                sensitivities=SENSITIVITIES,
+                expected=422,
+            )["code"]
+            == "vol_surface_shock_default_mismatch",
+            desk_unfitted["sensitivities"],
+        )
+        desk_fit_req_id = str(uuid4())
+        desk_fit_job = fit(
+            snapshot=day14_frame["id"],
+            request=desk_fit_req_id,
+            surface_definition=desk_sel,
+            sensitivities={**SENSITIVITIES, "volatilityBump": "0.02"},
+        )
+        run_worker()
+        desk_fitted = read(snapshot=day14_frame["id"], surface_definition=desk_sel)
+        frame = next(
+            f
+            for f in c.call("workspace")["frames"]
+            if f["at"].startswith(DAY) and not f.get("close")
+        )
+        default_fitted = read()
+        check(
+            "fit under 0.02 default shock completes with 0.02 D408 analytics bump and distinct revision from 0.01 default",
+            desk_fitted["state"] == "fitted"
+            and desk_fitted["job"]["id"] == desk_fit_job["jobId"]
+            and desk_fitted["revision"]["id"] != default_fitted["revision"]["id"]
+            and desk_fitted["surfaceDefinition"]["code"] == "nymex_on_desk"
+            and desk_fitted["shockDefault"]["revision"] == 2
+            and desk_fitted["shockDefault"]["amount"] == "0.02"
+            and desk_fitted["surface"]["sensitivities"]["volatilityBump"] == "0.02"
+            and default_fitted["surface"]["sensitivities"]["volatilityBump"] == "0.01",
+            (
+                desk_fitted["shockDefault"],
+                desk_fitted["surface"]["sensitivities"],
+                default_fitted["surface"]["sensitivities"],
+            ),
+        )
+
+        # D238 HTTP fit retry after a subsequent shock-default revision (0.03) still returns desk_fit_job; mismatched payload conflicts (409).
+        c.call("profile", {"profile": "editor"})
+        approver_frame = session_frame()
+        setup_rev2 = c.call(
+            "vol-surface-shock-defaults/setup",
+            {"snapshotId": approver_frame["id"], "owners": [desk_owner]},
+        )
+        c.call(
+            "vol-surface-shock-defaults/record",
+            {
+                "context": setup_rev2["context"],
+                "asOf": approver_frame["at"],
+                "command": {
+                    "requestId": str(uuid4()),
+                    "owner": desk_owner,
+                    "expectedRevision": 2,
+                    "default": {"basis": "absolute", "amount": "0.03"},
+                    "effectiveAt": approver_frame["at"],
+                    "reason": "Subsequent bump update",
+                },
+            },
+        )
+        c.call("profile", {"profile": "trader"})
+        day14_frame = session_frame()
+        frame = next(
+            f
+            for f in c.call("workspace")["frames"]
+            if f["at"].startswith(DAY) and not f.get("close")
+        )
+        replayed_002 = fit(
+            snapshot=day14_frame["id"],
+            request=desk_fit_req_id,
+            surface_definition=desk_sel,
+            sensitivities={**SENSITIVITIES, "volatilityBump": "0.02"},
+        )
+        conflict_003 = fit(
+            snapshot=day14_frame["id"],
+            request=desk_fit_req_id,
+            surface_definition=desk_sel,
+            sensitivities={**SENSITIVITIES, "volatilityBump": "0.03"},
+            expected=409,
+        )
+        check(
+            "D238 HTTP fit retry survives subsequent 0.03 shock-default revision while mismatched payload under same requestId conflicts (409)",
+            replayed_002["jobId"] == desk_fit_job["jobId"]
+            and conflict_003["code"] == "risk_job_conflict",
+            (desk_fit_job, replayed_002, conflict_003),
+        )
+
+    def check_revoked_fitter() -> None:
+        # Current authority is required after admission as well as before it.
+        revoked = fit(product=UNFITTED)
+        query(f"UPDATE security.role_grants SET revoked=true WHERE id='{grant}';")
+        run_worker()
+        after = read(product=UNFITTED)
+        check(
+            "revoked fitter's job records nothing",
+            after["state"] == "notFitted"
+            and after["canFit"] is False
+            and revisions(UNFITTED) == 0
+            and after["job"]
+            == {
+                "id": revoked["jobId"],
+                "state": "failed",
+                "errorCode": "risk_job_authority_changed",
+            },
+            after,
+        )
+
+    if governance_only:
+        fit()
+        run_worker()
+        check_default_governance()
+        check_revoked_fitter()
+        return
+
     c.call('profile', {'profile': 'risk'})
     unfitted = read()
     check('not fitted before any fit', (unfitted['state'], unfitted['revision'], unfitted['job'], unfitted['surface'], unfitted['model'], unfitted['solverPolicy'])
@@ -139,8 +508,17 @@ def run_checks(url, query, manifest, *, run_worker, worker_login):
           unselected['sensitivities']['offered'] is None and len(unselected['definitions']) >= 1
           and unselected['definitions'][0]['activeShockDefault']['default'] == {'basis': 'absolute', 'amount': '0.01'}, unselected)
     offered = read()['sensitivities']
-    check('the read with an explicit surface definition offers its active default shock and the clocks a working snapshot may name',
-          offered['offered'] == {k: v for k, v in SENSITIVITIES.items() if k != 'clock'} and UTC in offered['clocks'] and offered['clockRequired'] is True, offered)
+    check(
+        "the read with an explicit surface definition offers its active default shock and the clocks a working snapshot may name",
+        offered["offered"]["policy"] == "option_sensitivities_configured_v1"
+        and offered["offered"]["bump"] is None
+        and offered["offered"]["priceSettings"]
+        == {"version": "configured_curve_risk_v1", "overrides": []}
+        and offered["offered"]["volatilityBump"] == "0.01"
+        and UTC in offered["clocks"]
+        and offered["clockRequired"] is True,
+        offered,
+    )
     unstated = [c.call('vol-surfaces/fit', {'requestId': str(uuid4()), 'snapshotId': frame['id'], 'product': PRODUCT, 'model': MODEL,
                                             'surfaceDefinition': surface_def(PRODUCT), 'sensitivities': selection},
                        expected=422, timeout=TIMEOUT)['code'] for selection in (
@@ -286,21 +664,84 @@ def run_checks(url, query, manifest, *, run_worker, worker_login):
           and setup['templateRule'] == 'listed_strike_offsets_from_at_the_money_v1', setup['templates'])
     check('the setup offers a price range, the days to expiry on the surface\'s clock and the policies an analysis names',
           setup['clock'] == {'source': 'surface', 'zone': 'UTC'} and offered['sensitivities']['clock']['code'] == 'UTC'
-          and offered['sensitivities']['policy'] == SENSITIVITY_POLICY and offered['expiryRule'] == 'option_expiry_exercise_value_v1'
+          and offered['sensitivities']['policy'] == 'option_sensitivities_configured_v1' and offered['expiryRule'] == 'option_expiry_exercise_value_v1'
           and datetime.fromisoformat(offered['instants'][0]) == datetime.fromisoformat(frame['at']) and offered['selectedInstants'] == offered['instants'][:1]
           and all(datetime.fromisoformat(b).timestamp() - datetime.fromisoformat(a).timestamp() == 86400 for a, b in zip(offered['instants'], offered['instants'][1:]))
           and datetime.fromisoformat(offered['instants'][-1]) < datetime.fromisoformat(offered['instantsBefore']) <= datetime.fromisoformat(live['expiryAt'])
           and Decimal(offered['prices']['lower']) < Decimal(live['atTheMoneyStrike']) < Decimal(offered['prices']['upper']) and offered['prices']['points'] == 21
           and setup['limits'] == {'legs': 4, 'points': 41, 'curves': 3, 'lots': 100000, 'volatilityShiftPoints': 100}, offered)
 
-    def analyse(legs, expected=200, **changes):
-        return c.call('options/strategy/analyze', {'context': context, 'product': PRODUCT, 'expiryAt': live['expiryAt'],
-                                                   'legs': [{'series': leg['series'], 'side': leg['side'], 'lots': leg['lots'], 'entryPrice': leg['entryPrice']} for leg in legs],
-                                                   'prices': {**offered['prices'], 'points': 11}, 'instants': offered['selectedInstants'], 'volatilityShiftPoints': '0',
-                                                   'valuation': offered['valuation'], 'sensitivities': offered['sensitivities'], 'expiryRule': offered['expiryRule'], **changes},
-                      expected=expected, timeout=TIMEOUT)
+    def analyse(legs: list[dict], expected: int = 200, **changes: object) -> dict:
+        assert offered is not None and live is not None
+        return c.call(
+            "options/strategy/analyze",
+            {
+                "context": context,
+                "product": PRODUCT,
+                "expiryAt": live["expiryAt"],
+                "legs": [
+                    {
+                        "series": leg["series"],
+                        "side": leg["side"],
+                        "lots": leg["lots"],
+                        "entryPrice": leg["entryPrice"],
+                    }
+                    for leg in legs
+                ],
+                "prices": {**offered["prices"], "points": 11},
+                "instants": offered["selectedInstants"],
+                "volatilityShiftPoints": "0",
+                "valuation": offered["valuation"],
+                "sensitivities": offered["sensitivities"],
+                "volatilityOwner": offered["volatilityOwner"],
+                "expiryRule": offered["expiryRule"],
+                **changes,
+            },
+            expected=expected,
+            timeout=TIMEOUT,
+        )
     stored = revisions(PRODUCT)
+    assert analyse(straddle["legs"], expected=422)["code"] == "risk_settings_missing"
+    editor = sign_in()
+    editor.call("profile", {"profile": "editor"})
+    edit_frame = next(
+        f
+        for f in editor.call("workspace")["frames"]
+        if f["at"].startswith(DAY) and not f.get("close")
+    )
+    curve_owner = {
+        "kind": "native_curve",
+        "curve": {
+            "revision": {"catalogId": catalog, "revisionId": manifest["revisionId"]},
+            "code": "nymex_ng",
+        },
+    }
+    policy_setup = editor.call(
+        "curve-shock-defaults/setup",
+        {"snapshotId": edit_frame["id"], "owners": [curve_owner]},
+    )
+    policy = editor.call(
+        "curve-shock-defaults/record",
+        {
+            "context": policy_setup["context"],
+            "asOf": policy_setup["asOf"],
+            "command": {
+                "requestId": str(uuid4()),
+                "owner": curve_owner,
+                "expectedRevision": policy_setup["states"][0]["headRevision"],
+                "default": {
+                    "basis": "model_price_steps",
+                    "amount": None,
+                    "ticks": 1,
+                    "priceSteps": 2,
+                },
+                "effectiveAt": None,
+                "reason": "Synthetic strategy price settings",
+            },
+        },
+    )
     analysis = analyse(straddle['legs'])
+    assert all(s['sources'][0]['id']==policy['id'] for s in analysis['policies']['sensitivities']['priceSettings'])
     strike, paid = Decimal(live['atTheMoneyStrike']), sum(Decimal(leg['entryPrice']) for leg in straddle['legs'])
     multiplier = Decimal(analysis['legs'][0]['multiplier'])
     expiry = analysis['expiry']
@@ -324,7 +765,7 @@ def run_checks(url, query, manifest, *, run_worker, worker_login):
           and all(Decimal(p['profitAndLoss']) >= next(Decimal(q['profitAndLoss']) for q in expiry['curve'] if q['price'] == p['price']) for p in dated['curves'][0]['points']), dated)
     check('the analysis echoes what it was asked and the policies it ran under, with its limits and the work done',
           analysis['request'] == {'prices': {**offered['prices'], 'points': 11}, 'instants': [dated['curves'][0]['at']], 'volatilityShiftPoints': '0'}
-          and analysis['policies']['valuation'] == offered['valuation'] and analysis['policies']['sensitivities']['policy'] == SENSITIVITY_POLICY
+          and analysis['policies']['valuation'] == offered['valuation'] and analysis['policies']['sensitivities']['policy'] == 'option_sensitivities_configured_v1'
           and analysis['policies']['sensitivities']['clockZone'] == 'UTC' and analysis['policies']['expiryRule'] == offered['expiryRule']
           and analysis['policies']['volatilityShift'] == {'convention': 'absolute_annualized_volatility_parent_additive_v1', 'size': '0'}
           and analysis['limits'] == setup['limits'] and analysis['work']['calibrationTreePrices'] > 0 and analysis['work']['valuationTreePrices'] >= 22
@@ -780,123 +1221,9 @@ def run_checks(url, query, manifest, *, run_worker, worker_login):
         publish_choices(original, changed['id'])
         c.call('profile', {'profile': 'trader'})
 
-    # D512 Increment 1 end-to-end HTTP checks on 2026-10-14 (leaving 2026-10-16 single-definition for downstream browser suites):
-    # editor saves draft without ReadTrades, approver publishes atomically with required absolute shock default and records a dated
-    # 0.02 revision without ReadTrades, D375 historical cutoff preserves 0.01, D238 fit retry survives shock-default change, trader
-    # fits under 0.02 driving D408 analytics without hardcoding 0.01, and omitting surfaceDefinition with two definitions returns definitionRequired.
-    fresh_scenario()
-    target_at = '2026-10-14T16:00:00Z'
-    def session_frame():
-        return next(f for f in c.call('workspace')['frames'] if f['at'].replace('+00:00', 'Z') == target_at and not f.get('close'))
+    check_default_governance()
 
-    c.call('profile', {'profile': 'editor'})
-    editor_frame = session_frame()
-    check('market_data_editor has no ReadTrades and cannot read trading surfaces',
-          c.call('vol-surfaces/read', {'context': {'snapshotId': editor_frame['id'], 'convention': OPTION, 'knowledgeMode': 'current'},
-                                       'product': PRODUCT, 'model': MODEL, 'axis': 'log_moneyness_v1', 'points': ['0']}, expected=403)['code'] == 'access_denied')
-    desk_req1 = str(uuid4())
-    desk_terms = {'code': 'nymex_on_desk', 'name': 'NYMEX ON Desk Surface',
-                  'product': {'referenceCatalogId': manifest['referenceCatalogId'], 'referenceRevisionId': manifest['referenceRevisionId'], 'code': PRODUCT},
-                  'model': MODEL, 'solverPolicy': SOLVER_POLICY}
-    desk_save = c.call('vol-surface-definitions/save', {'requestId': desk_req1, 'definition': desk_terms})
-    desk_replay = c.call('vol-surface-definitions/save', {'requestId': desk_req1, 'definition': desk_terms})
-    desk_id = desk_save['id']
-    desk_edit = c.call('vol-surface-definitions/save', {'requestId': str(uuid4()), 'definition': {**desk_terms, 'name': 'NYMEX ON Desk'},
-                                                        'id': desk_id, 'version': 1, 'generation': 1, 'expectedState': 'draft'})
-    editor_pub = c.call('vol-surface-definitions/publish', {'requestId': str(uuid4()), 'id': desk_id, 'version': 1, 'generation': 2,
-                                                            'shockDefault': {'basis': 'absolute', 'amount': '0.01'}}, expected=403)
-    check('editor without ReadTrades saves/replays/edits a draft surface definition and cannot publish',
-          desk_save == desk_replay and desk_save['state'] == 'draft' and desk_edit['generation'] == 2 and editor_pub['code'] == 'access_denied',
-          (desk_save, desk_edit, editor_pub))
-
-    c.call('profile', {'profile': 'approver'})
-    approver_frame = session_frame()
-    check('market_data_approver has no ReadTrades and sees drafts in GET /api/vol-surface-definitions',
-          c.call('vol-surfaces/read', {'context': {'snapshotId': approver_frame['id'], 'convention': OPTION, 'knowledgeMode': 'current'},
-                                       'product': PRODUCT, 'model': MODEL, 'axis': 'log_moneyness_v1', 'points': ['0']}, expected=403)['code'] == 'access_denied'
-          and any(d['id'] == desk_id and d['state'] == 'draft' and d['generation'] == 2 for d in c.call('vol-surface-definitions')['definitions']))
-    no_shock = c.call('vol-surface-definitions/publish', {'requestId': str(uuid4()), 'id': desk_id, 'version': 1, 'generation': 2}, expected=422)
-    pub_req = str(uuid4())
-    desk_pub = c.call('vol-surface-definitions/publish', {'requestId': pub_req, 'id': desk_id, 'version': 1, 'generation': 2,
-                                                          'shockDefault': {'basis': 'absolute', 'amount': '0.0100'}})
-    desk_pub_replay = c.call('vol-surface-definitions/publish', {'requestId': pub_req, 'id': desk_id, 'version': 1, 'generation': 2,
-                                                                 'shockDefault': {'basis': 'absolute', 'amount': '0.01'}})
-    check('approver without ReadTrades refuses publish without default shock and atomically publishes with canonical 0.01',
-          no_shock['code'] == 'vol_surface_shock_default_required' and desk_pub == desk_pub_replay
-          and desk_pub['state'] == 'published' and desk_pub['shockDefault']['default'] == {'basis': 'absolute', 'amount': '0.01'},
-          (no_shock, desk_pub))
-
-    c.call('profile', {'profile': 'approver'})
-    approver_frame = session_frame()
-    desk_owner = {'catalogId': catalog, 'definitionId': desk_id, 'version': 1}
-    setup_before = c.call('vol-surface-shock-defaults/setup', {'snapshotId': approver_frame['id'], 'owners': [desk_owner]})
-    ctx_at_001 = setup_before['context']
-    rev2_req = str(uuid4())
-    rev2 = c.call('vol-surface-shock-defaults/record', {
-        'context': ctx_at_001, 'asOf': approver_frame['at'],
-        'command': {'requestId': rev2_req, 'owner': desk_owner, 'expectedRevision': 1,
-                    'default': {'basis': 'absolute', 'amount': '0.02'}, 'effectiveAt': approver_frame['at'], 'reason': 'Desk calibration step'}
-    })
-    rev2_status = c.call('vol-surface-shock-defaults/status', {'requestId': rev2_req})
-    setup_after = c.call('vol-surface-shock-defaults/setup', {'snapshotId': approver_frame['id'], 'owners': [desk_owner]})
-    history_after = c.call('vol-surface-shock-defaults/history', {'context': setup_after['context'], 'asOf': approver_frame['at'], 'owner': desk_owner, 'offset': 0, 'limit': 10})
-    historical_read_001 = c.call('vol-surface-shock-defaults/read', {'context': ctx_at_001, 'asOf': approver_frame['at'], 'owners': [desk_owner]})
-    check('approver records dated 0.02 shock default revision; D375 earlier cutoff retains 0.01 while current cutoff sees 0.02',
-          setup_before['canEdit'] is True and setup_before['states'][0]['selected']['default']['amount'] == '0.01'
-          and rev2['revision'] == 2 and rev2['changed'] is True and rev2_status['state'] == 'recorded'
-          and setup_after['states'][0]['selected']['default']['amount'] == '0.02'
-          and [r['revision'] for r in history_after['revisions']] == [2, 1]
-          and historical_read_001[0]['selected']['default']['amount'] == '0.01',
-          (setup_before, rev2, setup_after, historical_read_001))
-
-    c.call('profile', {'profile': 'trader'})
-    day14_frame = session_frame()
-    desk_sel = {'id': desk_id, 'version': 1}
-    desk_unfitted = read(snapshot=day14_frame['id'], surface_definition=desk_sel)
-    check('read for desk definition offers active 0.02 volatility bump and refuses 0.01 bump on fresh fit',
-          desk_unfitted['state'] == 'notFitted' and desk_unfitted['sensitivities']['offered']['volatilityBump'] == '0.02'
-          and fit(snapshot=day14_frame['id'], surface_definition=desk_sel, sensitivities=SENSITIVITIES, expected=422)['code'] == 'vol_surface_shock_default_mismatch',
-          desk_unfitted['sensitivities'])
-    desk_fit_req_id = str(uuid4())
-    desk_fit_job = fit(snapshot=day14_frame['id'], request=desk_fit_req_id, surface_definition=desk_sel, sensitivities={**SENSITIVITIES, 'volatilityBump': '0.02'})
-    run_worker()
-    desk_fitted = read(snapshot=day14_frame['id'], surface_definition=desk_sel)
-    frame = next(f for f in c.call('workspace')['frames'] if f['at'].startswith(DAY) and not f.get('close'))
-    default_fitted = read()
-    check('fit under 0.02 default shock completes with 0.02 D408 analytics bump and distinct revision from 0.01 default',
-          desk_fitted['state'] == 'fitted' and desk_fitted['job']['id'] == desk_fit_job['jobId']
-          and desk_fitted['revision']['id'] != default_fitted['revision']['id']
-          and desk_fitted['surfaceDefinition']['code'] == 'nymex_on_desk'
-          and desk_fitted['shockDefault']['revision'] == 2 and desk_fitted['shockDefault']['amount'] == '0.02'
-          and desk_fitted['surface']['sensitivities']['volatilityBump'] == '0.02'
-          and default_fitted['surface']['sensitivities']['volatilityBump'] == '0.01',
-          (desk_fitted['shockDefault'], desk_fitted['surface']['sensitivities'], default_fitted['surface']['sensitivities']))
-
-    # D238 HTTP fit retry after a subsequent shock-default revision (0.03) still returns desk_fit_job; mismatched payload conflicts (409).
-    c.call('profile', {'profile': 'approver'})
-    approver_frame = session_frame()
-    setup_rev2 = c.call('vol-surface-shock-defaults/setup', {'snapshotId': approver_frame['id'], 'owners': [desk_owner]})
-    c.call('vol-surface-shock-defaults/record', {
-        'context': setup_rev2['context'], 'asOf': approver_frame['at'],
-        'command': {'requestId': str(uuid4()), 'owner': desk_owner, 'expectedRevision': 2,
-                    'default': {'basis': 'absolute', 'amount': '0.03'}, 'effectiveAt': approver_frame['at'], 'reason': 'Subsequent bump update'}
-    })
-    c.call('profile', {'profile': 'trader'})
-    day14_frame = session_frame()
-    frame = next(f for f in c.call('workspace')['frames'] if f['at'].startswith(DAY) and not f.get('close'))
-    replayed_002 = fit(snapshot=day14_frame['id'], request=desk_fit_req_id, surface_definition=desk_sel, sensitivities={**SENSITIVITIES, 'volatilityBump': '0.02'})
-    conflict_003 = fit(snapshot=day14_frame['id'], request=desk_fit_req_id, surface_definition=desk_sel, sensitivities={**SENSITIVITIES, 'volatilityBump': '0.03'}, expected=409)
-    check('D238 HTTP fit retry survives subsequent 0.03 shock-default revision while mismatched payload under same requestId conflicts (409)',
-          replayed_002['jobId'] == desk_fit_job['jobId'] and conflict_003['code'] == 'risk_job_conflict',
-          (desk_fit_job, replayed_002, conflict_003))
-
-    # The fitter loses PublishMarketData after submitting and before the worker runs; this also restores the trader's own roles.
-    revoked = fit(product=UNFITTED)
-    query(f"UPDATE security.role_grants SET revoked=true WHERE id='{grant}';")
-    run_worker()
-    after = read(product=UNFITTED)
-    check('revoked fitter\'s job records nothing', after['state'] == 'notFitted' and after['canFit'] is False and revisions(UNFITTED) == 0
-          and after['job'] == {'id': revoked['jobId'], 'state': 'failed', 'errorCode': 'risk_job_authority_changed'}, after)
+    check_revoked_fitter()
 
 
 def grant_browser_fitter(query, manifest):

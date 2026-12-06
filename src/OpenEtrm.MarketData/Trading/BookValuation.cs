@@ -765,7 +765,7 @@ public sealed class ValuationPortfolio
         {
             scratch.AffectedNodes.Clear();
             scratch.CandidateScopes.Clear();
-            if(market.LifecycleAt!=baseMarket.LifecycleAt)return false;
+            if(market.LifecycleAt!=baseMarket.LifecycleAt||!market.SameRateScenario(baseMarket))return false;
             if(!market.TryGetAffectedGraphNodes(baseMarket,scratch.AffectedNodes))return false;
             HashSet<Guid>? changedVolInputs=null;
             HashSet<Guid>? changedVolSurfaces=null;
@@ -871,6 +871,7 @@ public sealed class ValuationPortfolio
             if(contract.Id!=Scopes[s].Instrument.Id)throw Error("risk_contract","Declaration ordering must match exact instrument identities.");
             contract.Time.Require(market.LifecycleAt,market.CalculationAt);
             var affected=contract.Time.Use!=ValuationTimeDependency.TimeUse.Independent&&market.CalculationAt!=baseMarket.CalculationAt||
+                !market.SameDiscounts(baseMarket,contract.DiscountInputs)||
                 contract.Volatility.Any(v=>market.Volatility(v)!=baseMarket.Volatility(v))||
                 !market.Unchanged(baseMarket,contract.Dependencies,ct);
             if(!affected)continue;
@@ -980,6 +981,7 @@ public sealed class ValuationPortfolio
                 if(contract.Id!=Scopes[n].Instrument.Id)throw Error("risk_contract","Declaration ordering must match exact instrument identities.");
                 contract.Time.Require(market.LifecycleAt,market.CalculationAt);
                 var affected=contract.Time.Use!=ValuationTimeDependency.TimeUse.Independent&&market.CalculationAt!=baseMarket!.CalculationAt||
+                    !market.SameDiscounts(baseMarket!,contract.DiscountInputs)||
                     contract.Volatility.Any(v=>market.Volatility(v)!=baseMarket!.Volatility(v))||
                     !market.Unchanged(baseMarket!,contract.Dependencies,ct);
                 if(!affected)continue;
@@ -997,6 +999,7 @@ public sealed class ValuationPortfolio
                 if(contract.Id!=Scopes[n].Instrument.Id)throw Error("risk_contract","Declaration ordering must match exact instrument identities.");
                 contract.Time.Require(market.LifecycleAt,market.CalculationAt);
                 var affected=baseMarket is null||
+                    !market.SameDiscounts(baseMarket,contract.DiscountInputs)||
                     contract.Time.Use!=ValuationTimeDependency.TimeUse.Independent&&market.CalculationAt!=baseMarket.CalculationAt||
                     contract.Volatility.Any(v=>market.Volatility(v)!=baseMarket!.Volatility(v))||
                     !market.Unchanged(baseMarket,contract.Dependencies,ct);

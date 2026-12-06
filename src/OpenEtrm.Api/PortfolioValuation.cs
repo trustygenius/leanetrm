@@ -161,6 +161,8 @@ public sealed record PortfolioValuationResult(Guid SnapshotId,ScheduleContext Co
     ImmutableArray<PortfolioFactor> Factors,ImmutableArray<PortfolioTotal> Totals,
     ImmutableArray<PortfolioFactorRisk> Risk,RiskWork Work)
 {
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    public JsonElement? PriceSettings{get;init;}
     public int UnassessedDays => Totals.Sum(total=>total.UnassessedDays);
     public bool Incomplete => UnassessedDays != 0;
 
@@ -256,19 +258,35 @@ public sealed class PortfolioValuation(PreviewDatabase database)
         policy.HeatRateCalls?.Validate();
     }
     public async Task<PortfolioValuationResult> Calculate(NpgsqlConnection connection,PreviewData data,InputFrame frame,
-        ScheduleContext context,ImmutableArray<Guid> bookIds,PortfolioValuationPolicy policy,CancellationToken ct,bool requireNativeEvidence=false)
+        ScheduleContext context,ImmutableArray<Guid> bookIds,PortfolioValuationPolicy policy,CancellationToken ct,bool requireNativeEvidence=false,JsonElement? pinnedSettings=null)
     {
-        ValidatePolicy(policy);
+        ValidatePolicy(policy,curveDefaults:true);
         if(policy.FuturesOptions?.Physical is not null)await FuturesOptionPhysicalPermissionAdmission.Capture(connection,database,ct);
         var exact=PinnedContext.Exact(context);
         await RequireValuationContext(connection,exact,frame.At,ct);
         var snapshot=data.Snapshot(frame);
-        var prepared=await Prepare(connection,data,frame,snapshot,exact,bookIds,policy,[],excluded:[],ct);
+        var prepared=await Prepare(connection,data,frame,snapshot,exact,bookIds,policy,[],excluded:[],ct,configuredRisk:policy.BumpBasis==CurveDefaultBasis);
         if(requireNativeEvidence)CloseBookRiskJobs.RequireNativeEvidence(prepared);
-        var bumps=await CurveShockSizing.CloseBumps(database,connection,prepared,frame.At,policy,ct);
+        ImmutableArray<PortfolioCurveBump> bumps;
+        JsonElement? settings=null;
+        if(policy.BumpBasis==CurveDefaultBasis)
+        {
+            var axes=prepared.Factors.Select(f=>CurveRiskAxes.Quote(prepared,f,ct)).ToImmutableArray();
+            var receipts=pinnedSettings is {} pinned?pinned.Deserialize<ImmutableArray<CurveRiskSettingsReceipt>>(RiskJobs.Json):
+                await CurveRiskSettings.Resolve(database,connection,prepared,frame.At,axes,new(CurveRiskSettingsSelection.Version1,[]),ct);
+            bumps=[..receipts.Select(r=>new PortfolioCurveBump(CurveRiskAxes.Resolve(prepared,r.Factor,ct),ExactDecimal.Parse(r.Size)))];
+            if(!bumps.Select(b=>b.Axis.Id).ToHashSet().SetEquals(axes.Select(a=>a.Id)))throw new MarketDataException("risk_settings_receipt","The retained close settings must cover its complete factor universe.");
+            CurveRiskSettings.ValidateReplay(prepared,bumps,receipts,ct);
+            settings=JsonSerializer.SerializeToElement(receipts,RiskJobs.Json);
+        }
+        else
+        {
+            if(pinnedSettings is not null)throw new MarketDataException("risk_settings_receipt","Legacy close policies do not select configured settings.");
+            bumps=await CurveShockSizing.CloseBumps(database,connection,prepared,frame.At,policy,ct);
+        }
         var result=Calculate(prepared,bumps,[],RiskDetail.Books,ct);
         await RequireValuationContext(connection,exact,snapshot.ValuationAt,ct);
-        return result;
+        return result with{PriceSettings=settings};
     }
     private async Task RequireValuationContext(NpgsqlConnection connection,ScheduleContext context,DateTimeOffset at,CancellationToken ct)
     {
@@ -380,19 +398,19 @@ public sealed class PortfolioValuation(PreviewDatabase database)
         ImmutableArray<(PreviewData Data,InputFrame Frame)> supplemental,ImmutableArray<ExcludedPosition> excluded,CancellationToken ct,
         ImmutableArray<ConnectedMarketEvidence>? retainedGraphs=null,CloseBookRiskDefinition? closePolicy=null,RiskTradeSelection? selection=null,bool accounting=false,
         ImmutableDictionary<(Guid DefinitionRevisionId,VolSurfaceProductRef Product),WorkerBoundVolSurface>? workerVolSurfaces=null,string? volatilityDynamics=null,
-        ImmutableDictionary<(Guid DefinitionRevisionId,string CurveCode),WorkerCurveVolBinding>? workerCurveVolBindings=null)
+        ImmutableDictionary<(Guid DefinitionRevisionId,string CurveCode),WorkerCurveVolBinding>? workerCurveVolBindings=null,bool configuredRisk=false)
         =>await PrepareCore(connection,data,frame,snapshot,context,bookIds,policy,supplemental,excluded,ct,retainedGraphs,closePolicy,selection:selection,accounting:accounting,
-            workerVolSurfaces:workerVolSurfaces,volatilityDynamics:volatilityDynamics,workerCurveVolBindings:workerCurveVolBindings);
+            workerVolSurfaces:workerVolSurfaces,volatilityDynamics:volatilityDynamics,workerCurveVolBindings:workerCurveVolBindings,configuredRisk:configuredRisk);
 
     private async Task<Prepared> PrepareCore(NpgsqlConnection connection,PreviewData data,InputFrame frame,MarketSnapshot snapshot,
         ScheduleContext context,ImmutableArray<Guid> bookIds,PortfolioValuationPolicy policy,
         ImmutableArray<(PreviewData Data,InputFrame Frame)> supplemental,ImmutableArray<ExcludedPosition> excluded,CancellationToken ct,
         ImmutableArray<ConnectedMarketEvidence>? retainedGraphs=null,CloseBookRiskDefinition? closePolicy=null,PreparationScope? operation=null,RiskTradeSelection? selection=null,bool accounting=false,
         ImmutableDictionary<(Guid DefinitionRevisionId,VolSurfaceProductRef Product),WorkerBoundVolSurface>? workerVolSurfaces=null,string? volatilityDynamics=null,
-        ImmutableDictionary<(Guid DefinitionRevisionId,string CurveCode),WorkerCurveVolBinding>? workerCurveVolBindings=null)
+        ImmutableDictionary<(Guid DefinitionRevisionId,string CurveCode),WorkerCurveVolBinding>? workerCurveVolBindings=null,bool configuredRisk=false)
     {
         // Only an existing-close operation sizes its bumps by curve defaults (D506).
-        ValidatePolicy(policy,curveDefaults:closePolicy is not null);ct.ThrowIfCancellationRequested();
+        ValidatePolicy(policy,curveDefaults:closePolicy is not null||configuredRisk);ct.ThrowIfCancellationRequested();
         VolSurfaceDynamics.ValidateOptional(volatilityDynamics);
         if(policy.FuturesOptions?.Physical is not null)await FuturesOptionPhysicalPermissionAdmission.Capture(connection,database,ct);
         operation?.Require(data,frame,snapshot,context,bookIds,selection);

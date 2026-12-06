@@ -56,6 +56,7 @@ internal static class AsyncReadContract
         "futures.editor.v1"=>typeof(FuturesEditorRequest),
         "swaps.editor.v1"=>typeof(SwapEditorRequest),
         "options.strategy.analyze.v1"=>typeof(OptionStrategyAnalyzeRequest),
+        "options.risk.settings.v1"=>typeof(OptionRiskSettingsReadRequest),
         "portfolio.risk.scope.v1"=>typeof(RiskScopeRequest),
         "portfolio.risk.catalog.v1"=>typeof(PortfolioRiskCatalogRequest),
         "portfolio.risk.calculate.v1"=>typeof(PortfolioRiskRequest),
@@ -93,6 +94,7 @@ internal static class AsyncReadContract
             case FuturesEditorRequest future:return Trading(future.Context);
             case SwapEditorRequest swap:return Trading(swap.Context);
             case OptionStrategyAnalyzeRequest strategy:return Trading(strategy.Context);
+            case OptionRiskSettingsReadRequest settings:return Trading(settings.Context);
             case RiskScopeRequest scope:return Trading(scope.Context,true);
             case PortfolioRiskCatalogRequest catalog:return Trading(catalog.Context,true);
             case PortfolioRiskRequest risk:return Trading(risk.Context,true);

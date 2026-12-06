@@ -8,9 +8,9 @@ import {renderRegularTable} from './regular-table.js';
 import {curveName,deliveryLabel,publicText} from './market-view.js';
 
 type Api=<T>(path:string,body?:unknown)=>Promise<T>;
-export type DraftPrice={context:{contextId:string};canRunDealRisk:boolean;unbooked:boolean;measure:string;currency:string;executionPnl?:string;valuation?:{presentValue:string};quantity?:{amount:string;specification:unknown};bumpPolicy:string;numericalPolicy:string;resolvedFixedPrice?:string;parRate?:{price:{value:string};decimalPlaces:number;policy:string}|null};
+export type DraftPrice={context:{contextId:string};canRunDealRisk:boolean;unbooked:boolean;measure:string;currency:string;executionPnl?:string;valuation?:{presentValue:string};quantity?:{amount:string;specification:unknown};bumpPolicy:string;numericalPolicy:string;riskSettingsVersion?:string;resolvedFixedPrice?:string;parRate?:{price:{value:string};decimalPlaces:number;policy:string}|null};
 type Draft={context:Record<string,unknown>;[key:string]:unknown};
-type Risk={projectionPolicies:ProjectionPolicyReceipt[];measure:string;currency:string;factors:{factor:{curves:string[];deliveryFrom:string;deliveryTo:string};bump:string;basePv:string;upPnl:string;downPnl:string;delta:string;gamma:string;deltaUnit:string;gammaUnit:string}[]};
+type Risk={projectionPolicies:ProjectionPolicyReceipt[];measure:string;currency:string;factors:{factor:{curves:string[];deliveryFrom:string;deliveryTo:string;unit:string};bump:string;basePv:string;upPnl:string;downPnl:string;delta:string;gamma:string;deltaUnit:string;gammaUnit:string}[]};
 
 // Presentation only: prices, conversions and scenarios are authorized backend
 // operations. Risk uses the exact context returned by Price, with no market roll.
@@ -19,15 +19,19 @@ type Risk={projectionPolicies:ProjectionPolicyReceipt[];measure:string;currency:
 // or why there is none: the page reads it, from the desk's own read when it can, so that a curve is never read for the draft needlessly.
 export function draftValuation<D extends Draft>(host:HTMLElement,o:{product:'futures'|'swaps';api:Api;act:(work:()=>Promise<void>)=>Promise<void>;busy:()=>boolean;draft:()=>Promise<D>;key:()=>string;priced?:(result:DraftPrice)=>Promise<void>;denied:()=>void;amending?:()=>boolean;
  markets:(draft:D)=>DraftMarket[];shape:(market:DraftMarket)=>Promise<CurveShape|string>}){
- let generation=0,retained:unknown,canRisk=false,requested=false;
+ let generation=0,retained:{draft:Draft;bumpPolicy:string;numericalPolicy:string}|undefined,settingsVersion:string|undefined,canRisk=false,requested=false;
  const title=document.createElement('h3'),actions=document.createElement('div'),price=document.createElement('button'),risk=document.createElement('button'),summary=document.createElement('p'),note=document.createElement('p'),curves=document.createElement('div'),rows=document.createElement('div'),policies=document.createElement('div');
  title.className='draft-title';title.textContent='Price before booking';curves.className='draft-curves';
  const error=document.createElement('p');error.id=o.product+'-draft-error';error.className='draft-error';error.setAttribute('role','alert');error.hidden=true;
  actions.className='schedule-actions';price.type=risk.type='button';price.textContent='Price';risk.textContent='Risk';price.className=risk.className='secondary';summary.setAttribute('role','status');note.className='field-help';note.id=o.product+'-draft-note';rows.className='table-wrap';actions.append(price,risk);host.replaceChildren(title,actions,error,summary,note,curves,policies,rows);policies.id=o.product+'-draft-projection-policies';
  price.id=o.product+'-draft-price';risk.id=o.product+'-draft-risk';summary.id=o.product+'-draft-value';rows.id=o.product+'-draft-exposure';curves.id=o.product+'-draft-curves';
- function sync(){title.textContent=o.amending?.()?'Price proposed terms':'Price before booking';price.disabled=o.busy();risk.disabled=o.busy()||!retained||!canRisk;}
+ const settings=document.createElement('select'),settingsLabel=document.createElement('label');settings.id=o.product+'-draft-risk-settings';
+ settings.append(new Option('Configured curve risk settings','configured'),new Option('Explicit one-tick override','legacy'));
+ settingsLabel.textContent='Risk sizing ';settingsLabel.append(settings);settingsLabel.hidden=true;actions.append(settingsLabel);
+ settings.onchange=()=>{rows.replaceChildren();note.textContent=settings.value==='configured'?'Risk uses the curves’ configured native shocks. Interest rates stay fixed.':'Risk uses the explicitly selected one-tick shock for every native price factor. Interest rates stay fixed.';};
+ function sync(){title.textContent=o.amending?.()?'Price proposed terms':'Price before booking';price.disabled=o.busy();risk.disabled=o.busy()||!retained||!canRisk;settings.disabled=o.busy()||!retained||!settingsVersion;}
  function takeDownCurves(){for(const plot of curves.querySelectorAll<HTMLElement>('.chart'))clearChart(plot);curves.replaceChildren();}
- function reset(clearRequest=true){if(clearRequest)requested=false;generation++;retained=undefined;canRisk=false;summary.textContent='';note.textContent='';error.hidden=true;error.textContent='';policies.replaceChildren();takeDownCurves();rows.replaceChildren();sync();}
+ function reset(clearRequest=true){if(clearRequest)requested=false;generation++;retained=undefined;settingsVersion=undefined;settingsLabel.hidden=true;canRisk=false;summary.textContent='';note.textContent='';error.hidden=true;error.textContent='';policies.replaceChildren();takeDownCurves();rows.replaceChildren();sync();}
  async function safe(work:()=>Promise<void>){const started=generation,key=o.key();try{await work();}catch(failure){if(started!==generation||key!==o.key())return;reset(false);error.textContent=publicText(failure instanceof Error?failure.message:'The calculation failed.');error.hidden=false;error.scrollIntoView({block:'nearest'});if((failure as {code?:string}).code==='access_denied')o.denied();throw failure;}}
  async function priceCurrent(){
   requested=true;const started=generation,key=o.key(),draft=await o.draft();if(started!==generation||key!==o.key())return;
@@ -38,6 +42,8 @@ export function draftValuation<D extends Draft>(host:HTMLElement,o:{product:'fut
   note.textContent=o.amending?.()?'Estimate of proposed terms. To save, enter an amendment reason, choose Preview changes, review and confirm, then Save amendment.':result.measure==='present_value'?'Unbooked estimate. Risk uses ±one tick per price factor; interest rates stay fixed.':'Unbooked execution P&L and open-price exposure. Margin and settlement PV are not processed.';
   const resolved=result.resolvedFixedPrice!==undefined&&draft.fixed?{...draft,fixed:{...(draft.fixed as Record<string,unknown>),price:result.resolvedFixedPrice},parRatePolicy:null}:draft;
   retained={draft:{...resolved,context:{...draft.context,...retainedKnowledge(result.context)}},bumpPolicy:result.bumpPolicy,numericalPolicy:result.numericalPolicy};canRisk=result.canRunDealRisk;
+  settingsVersion=result.riskSettingsVersion;settings.value=settingsVersion?'configured':'legacy';settingsLabel.hidden=!settingsVersion;
+  if(settingsVersion&&!o.amending?.())note.textContent='Unbooked estimate. Risk uses the curves’ configured native shocks. Interest rates stay fixed.';
   await o.priced?.(result);if(started!==generation||key!==o.key())return;
   await drawCurves(draft,started,key);if(started===generation&&key===o.key())sync();
  }
@@ -62,12 +68,14 @@ export function draftValuation<D extends Draft>(host:HTMLElement,o:{product:'fut
  price.onclick=()=>void o.act(()=>{reset(false);return safe(priceCurrent);});
  risk.onclick=()=>void o.act(()=>safe(async()=>{
   if(!retained)throw Error('Price the current instrument first.');const started=generation,key=o.key();rows.replaceChildren();policies.replaceChildren();
-  const result=await o.api<Risk>(o.product+'/draft-risk',retained);if(started!==generation||key!==o.key())return;
+  if(settings.value==='configured'&&!settingsVersion)throw Error('Read the supported curve risk settings contract first.');
+  const request=settings.value==='configured'?{...retained,bumpPolicy:settingsVersion!,priceSettings:{version:settingsVersion!,overrides:[]}}:retained;
+  const result=await o.api<Risk>(o.product+'/draft-risk',request);if(started!==generation||key!==o.key())return;
   await prepareAmountDisplay(result,body=>o.api<string[]>('amounts/display',body));if(started!==generation||key!==o.key())return;
   policies.replaceChildren(...projectionPolicyLabels(result.projectionPolicies).map(line));
-  const raw=result.factors.map(r=>[r.factor.curves.map(curveName).join(' / '),deliveryLabel(r.factor.deliveryFrom,r.factor.deliveryTo),r.delta,r.deltaUnit,r.gamma,r.gammaUnit,r.basePv,r.upPnl,r.downPnl]);
-  const display=raw.map((values,i)=>[...values.slice(0,2),amountText(result.factors[i].delta,'factor'),values[3],amountText(result.factors[i].gamma,'factor'),values[5],amountText(result.factors[i].basePv,'money'),amountText(result.factors[i].upPnl,'money'),amountText(result.factors[i].downPnl,'money')]);
-  renderRegularTable(rows,o.product+'-draft-risk',key,['Market factor','Contract','Exposure','Exposure unit','Gamma','Gamma unit',`Base (${result.currency})`,`Up change (${result.currency})`,`Down change (${result.currency})`],raw,[2,4,6,7,8],o.busy,{displayRows:display});
+  const raw=result.factors.map(r=>[r.factor.curves.map(curveName).join(' / '),deliveryLabel(r.factor.deliveryFrom,r.factor.deliveryTo),r.bump+' '+r.factor.unit,r.delta,r.deltaUnit,r.gamma,r.gammaUnit,r.basePv,r.upPnl,r.downPnl]);
+  const display=raw.map((values,i)=>[...values.slice(0,3),amountText(result.factors[i].delta,'factor'),values[4],amountText(result.factors[i].gamma,'factor'),values[6],amountText(result.factors[i].basePv,'money'),amountText(result.factors[i].upPnl,'money'),amountText(result.factors[i].downPnl,'money')]);
+  renderRegularTable(rows,o.product+'-draft-risk',key,['Market factor','Contract','Actual shock','Exposure','Exposure unit','Gamma','Gamma unit',`Base (${result.currency})`,`Up change (${result.currency})`,`Down change (${result.currency})`],raw,[3,5,7,8,9],o.busy,{displayRows:display});
  }));
  sync();return{reset:()=>reset(),sync,async liveRefresh(){const priced=requested;reset(false);if(priced)await safe(priceCurrent);}};
 }

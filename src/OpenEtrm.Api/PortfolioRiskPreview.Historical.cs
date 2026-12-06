@@ -15,7 +15,8 @@ using OpenEtrm.Shared.Numerics;
 namespace OpenEtrm.Api;
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed record HistoricalParametricComparison(ParametricRiskPolicy Policy,ParametricFiniteDifference FiniteDifference);
+public sealed record HistoricalParametricComparison(ParametricRiskPolicy Policy,ParametricFiniteDifference FiniteDifference,
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] CurveRiskSettingsSelection? PriceSettings=null);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record PortfolioHistoricalRequest(PortfolioHistoryRequest History,HistoricalRiskPolicy Policy,
     [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] HistoricalParametricComparison? Comparison=null,
@@ -57,6 +58,8 @@ public sealed partial class PortfolioRiskPreview
             if(comparison.Policy.Confidence!=body.Policy.Confidence||comparison.Policy.Horizon!=body.Policy.Horizon||comparison.Policy.Drift!=ParametricRiskPolicy.Mean)
                 throw new MarketDataException("risk_historical_comparison","The matching parametric comparison must use the same confidence and frozen horizon with explicit sample-mean drift.");
             ValidateParametricFiniteDifference(comparison.FiniteDifference);
+            if((comparison.FiniteDifference.Convention==ParametricFiniteDifference.Configured)!=(comparison.PriceSettings is not null))
+                throw new MarketDataException("risk_parametric_delta","Configured comparison derivatives require an explicit curve settings selection.");
         }
     }
     private static PortfolioJointRisk.Resolved ResolveHistorical(PortfolioValuation.Prepared portfolio,AlignedFactorHistory history,
@@ -192,7 +195,7 @@ public sealed partial class PortfolioRiskPreview
     private static JsonObject? RunHistoricalComparison(Prepared prepared,HistoricalRun run,string studyId,CancellationToken ct)
     {
         if(run.Spec.Comparison is not {} selected||!run.Eligible)return null;
-        var normal=new PortfolioParametricRequest(run.Spec.History,selected.Policy,selected.FiniteDifference);
+        var normal=new PortfolioParametricRequest(run.Spec.History,selected.Policy,selected.FiniteDifference,selected.PriceSettings);
         var normalPrepared=prepared with{Request=StatisticalRequest(normal),Detail=RiskDetail.Books,Bumps=prepared.HistoricalComparisonBumps,Joint=null,HistoricalAxes=[]};
         var compared=HistoricalComparison(()=>CalculateParametric(normalPrepared,ct),ct);
         compared["studyId"]=studyId;compared["request"]=JsonSerializer.SerializeToNode(selected,RiskJobs.Json);return compared;

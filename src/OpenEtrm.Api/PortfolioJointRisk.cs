@@ -81,7 +81,7 @@ internal static class PortfolioJointRisk
         if(absolute.CompareTo(default)<0||relative.CompareTo(default)<0)throw Invalid();
         return new(absolute,relative);
     }
-    internal static void Validate(PortfolioJointRiskRequest request)
+    internal static void Validate(PortfolioJointRiskRequest request,bool configuredPrices=false,bool configuredVolatility=false)
     {
         if(request is null||request.Convention!=PortfolioJointRiskRequest.Version1||(request.Scenarios is null)==(request.Derivatives is null))throw Invalid();
         if(request.Scenarios is {} set)
@@ -124,10 +124,11 @@ internal static class PortfolioJointRisk
             {
                 if(axis.Bump is {} bump)
                 {
-                    if(bump.Factor?.Target is null||bump.Convention!=ConnectedRiskBump.Convention||Number(bump.Size).CompareTo(default)<=0)throw Invalid();
-                    try
+                    if(bump.Factor?.Target is null||bump.Convention!=ConnectedRiskBump.Convention)throw Invalid();
+                    if(!(configuredPrices&&bump.Size==""))try
                     {
                         var step=Number(bump.Size);
+                        if(step.CompareTo(default)<=0)throw Invalid();
                         _=step.DivideExact(Two);_=step*Two;
                     }
                     catch(MarketDataException){throw Invalid();}
@@ -136,17 +137,22 @@ internal static class PortfolioJointRisk
                 {
                     var vb=axis.VolatilityBump!;
                     if(vb.Target is null)throw Invalid();
-                    var step=Number(vb.Size);
-                    if(step.CompareTo(default)<=0)throw Invalid();
-                    ExactDecimal doubled;
-                    try{_=step.DivideExact(Two);doubled=step*Two;}
-                    catch(MarketDataException){throw Invalid();}
+                    var configured=configuredVolatility&&vb.Settings is{Version:VolatilityRiskSettingsSelection.Version1,Selection:"configured"};
+                    ExactDecimal? doubled=null;
+                    if(configured){if(vb.Size!=""||vb.Parameter is not null)throw Invalid();}
+                    else
+                    {
+                        var step=Number(vb.Size);
+                        if(step.CompareTo(default)<=0)throw Invalid();
+                        try{_=step.DivideExact(Two);doubled=step*Two;}
+                        catch(MarketDataException){throw Invalid();}
+                    }
                     if(vb.Basis==ConnectedVolatilityBump.ModelParameterBasis)
                     {
-                        if(vb.Target.Kind==PortfolioVolSurfaceTarget.CurveVolKind||vb.Convention!=ConnectedVolatilityBump.ModelParameterConvention||
-                            string.IsNullOrWhiteSpace(vb.Parameter)||doubled.CompareTo(Ten)>=0)throw Invalid();
+                        if(configured||vb.Target.Kind==PortfolioVolSurfaceTarget.CurveVolKind||vb.Convention!=ConnectedVolatilityBump.ModelParameterConvention||
+                            string.IsNullOrWhiteSpace(vb.Parameter)||doubled!.Value.CompareTo(Ten)>=0)throw Invalid();
                     }
-                    else if(vb.Parameter is not null||doubled.CompareTo(One)>=0||
+                    else if(vb.Parameter is not null||doubled is {} twice&&twice.CompareTo(One)>=0||
                         !(vb.Basis==VolSurfaceShockDefault.Absolute&&vb.Convention==ConnectedVolatilityBump.AbsoluteConvention||
                           vb.Basis==VolSurfaceShockDefault.Relative&&vb.Convention==ConnectedVolatilityBump.RelativeConvention))throw Invalid();
                 }

@@ -69,7 +69,7 @@ def run_checks(url, query, manifest, dotnet, owned_root, app_environment, psql, 
             time.sleep(min(remaining, 30))
             remaining = (instant(manifest['closeRisk']['at']) - datetime.now(timezone.utc)).total_seconds()
     close = record(owner, frame, 'Synthetic renewable close')
-    policy = owner.call('jobs/pilot-close/catalog')['valuationPolicyChoices'][0]['policy']
+    policy = next(p['policy'] for p in owner.call('jobs/pilot-close/catalog')['valuationPolicyChoices'] if p['policy']['bumpBasis']=='trading_tick')
     now = datetime.now(timezone.utc)
     body = {'schedule': {'requestId': str(uuid4()), 'name': 'Synthetic renewable completion', 'operation': 'close_book_risk_v1',
         'dueAt': (now+timedelta(minutes=10)).isoformat(), 'expiresAt': (now+timedelta(hours=1)).isoformat(),

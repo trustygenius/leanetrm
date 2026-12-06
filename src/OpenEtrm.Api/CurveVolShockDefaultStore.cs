@@ -170,8 +170,8 @@ internal sealed class CurveVolShockDefaultStore(PreviewDatabase database)
             asOf = frame.At,
             curves,
             states,
-            canEdit = session.MarketContext is null && await PreviewDatabase.HasPermission(c, "SealMarketDefinitions", ct),
-            bases = VolSurfaceShockDefault.SupportedBases
+            canEdit = session.MarketContext is null && await PreviewDatabase.HasPermission(c, "WriteMarketDefinitions", ct),
+            bases = VolSurfaceShockDefault.AuthoringBases
         };
     }
 

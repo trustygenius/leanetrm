@@ -16,6 +16,7 @@ public sealed record ClosePortfolioValuationResult(Guid SnapshotId,ScheduleConte
     ImmutableArray<CloseQuoteFactor> Factors,ImmutableArray<PortfolioTotal> Totals,
     ImmutableArray<CloseFactorRisk> Risk,RiskWork Work)
 {
+    public JsonElement? PriceSettings{get;init;}
     public ImmutableArray<PortfolioDiscountEvidence> DiscountInputs{get;init;}=[];
     public ValuationReceipt? PpaReceipt{get;init;}
     public ImmutableArray<BookValueMeasures> PpaMeasures{get;init;}=[];
@@ -44,7 +45,7 @@ public static class PilotCloseReports
         var risk=result.Risk.Select(r=>new CloseFactorRisk(r.Measure,r.BookId,r.Currency,factors[byId[r.Factor]].Factor.Input,
             r.Up,r.Down,r.UpPnl,r.DownPnl,r.Delta,r.Gamma)).ToImmutableArray();
         return new ClosePortfolioValuationResult(result.SnapshotId,result.Context,result.Policy,result.ModelContracts,
-            result.Positions,factors,result.Totals,risk,result.Work){DiscountInputs=result.DiscountInputs,PpaReceipt=result.PpaReceipts.SingleOrDefault(),PpaMeasures=result.PpaMeasures};
+            result.Positions,factors,result.Totals,risk,result.Work){PriceSettings=result.PriceSettings,DiscountInputs=result.DiscountInputs,PpaReceipt=result.PpaReceipts.SingleOrDefault(),PpaMeasures=result.PpaMeasures};
     }
     public static async Task<Guid> Publish(NpgsqlConnection connection,Guid runId,ClosePortfolioValuationResult result,CancellationToken ct)
     {
@@ -134,7 +135,9 @@ public static class PilotCloseReports
             positions=result.Positions.Select((p,ordinal)=>new{ordinal,trade=p.TradeId,future=p.Measure==PortfolioValuation.FuturesMeasure?(int?)p.Revision:null,
                 swap=p.Measure==PortfolioValuation.SwapMeasure?(int?)p.Revision:null,ppa=p.Measure==PortfolioValuation.PpaMeasure?(int?)p.Revision:null,coverage_from=p.Coverage?.From,coverage_to=p.Coverage?.To,book=p.BookId,binding=p.BindingId,instrument=p.InstrumentId,publication=p.PublicationOrder,valuation=p.ValuationId,quantity=p.Quantity.Amount.ToString(),unit=p.Quantity.Specification.Code}),
             factors,totals,risk,discounts,discountObservations=observations};
-        await using var command=ScheduleStore.Command(connection,"SELECT automation.publish_pilot_report($1,$2::jsonb)",runId,JsonSerializer.Serialize(payload,Json));
+        var encoded=JsonSerializer.SerializeToNode(payload,Json)!.AsObject();
+        if(result.PriceSettings is {} settings)encoded["priceSettings"]=System.Text.Json.Nodes.JsonNode.Parse(settings.GetRawText());
+        await using var command=ScheduleStore.Command(connection,"SELECT automation.publish_pilot_report($1,$2::jsonb)",runId,encoded.ToJsonString(Json));
         return (Guid)(await command.ExecuteScalarAsync(ct)??throw Invalid());
     }
     public static async Task<object> Read(NpgsqlConnection connection,Guid runId,PinnedContext pin,CancellationToken ct)
@@ -190,6 +193,9 @@ public static class PilotCloseReports
                     currency=Key(d.Text("currency_code")),paymentDate=d.Text("payment_date"),rateNumericalPolicy=d.OptionalText("rate_policy"),interpolationPolicy=d.OptionalText("interpolation_policy"),
                     observations=observationsByDiscount[d.Text("ordinal")].Select(o=>new{observation=new ObservationKey(catalog,o.Id("observation_id")),inputUse=o.Text("input_use"),maturity=o.Text("maturity"),annualRate=o.Text("annual_rate"),discountFactor=o.Text("discount_factor"),days=int.Parse(o.Text("days"))}).ToArray()}}).ToArray()};
         await Guard();
-        return result;
+        if(!rowsets.TryGetProperty("priceSettings",out var settings))return result;
+        var withSettings=JsonSerializer.SerializeToNode(result,Json)!.AsObject();
+        withSettings["priceSettings"]=System.Text.Json.Nodes.JsonNode.Parse(settings.GetRawText());
+        return withSettings;
     }
 }

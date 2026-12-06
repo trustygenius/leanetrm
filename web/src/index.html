@@ -675,8 +675,8 @@
    <label for="risk-vol-target">Volatility surface or curve</label><select id="risk-vol-target"><option value="">Choose a volatility surface or curve…</option></select>
    <div id="risk-vol-slice-box" hidden><label for="risk-vol-slice">Expiry slice / delivery month</label><select id="risk-vol-slice"><option value="">Whole surface / curve</option></select></div>
    <label for="risk-vol-basis">Shock kind</label><select id="risk-vol-basis"><option value="">Choose shock kind…</option><option value="absolute">Absolute (annualized vol points · vega)</option><option value="relative">Relative (% of volatility · relative vega)</option></select>
-   <label for="risk-vol-size">Symmetric volatility bump</label><input id="risk-vol-size" type="text" inputmode="decimal" maxlength="45" placeholder="Choose a shock kind, then enter bump"><p id="risk-vol-unit" class="field-help"></p>
-   <div class="pricing-toolbar"><button id="risk-vol-use-default" type="button" class="secondary" hidden>Use active default</button><button id="risk-vol-add" type="button" class="secondary">Add volatility shock</button><button id="risk-vol-clear" type="button" class="text-button" disabled>Clear volatility shocks</button></div><ol id="risk-vol-bumps"></ol></div></div>
+   <label for="risk-vol-size">Advanced volatility override (blank uses configured settings)</label><input id="risk-vol-size" type="text" inputmode="decimal" maxlength="45" placeholder="Configured risk settings"><p id="risk-vol-unit" class="field-help"></p>
+   <div class="pricing-toolbar"><button id="risk-vol-use-default" type="button" class="secondary" hidden>Reset to configured</button><button id="risk-vol-add" type="button" class="secondary">Add volatility shock</button><button id="risk-vol-clear" type="button" class="text-button" disabled>Clear volatility shocks</button></div><ol id="risk-vol-bumps"></ol></div></div>
   </fieldset>
   <fieldset id="risk-joint" class="risk-joint-editor" hidden disabled></fieldset>
   <fieldset id="risk-parent" hidden disabled><legend>Parent market scenario</legend><p id="risk-parent-context" class="field-help"></p>

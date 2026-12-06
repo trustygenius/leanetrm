@@ -168,6 +168,17 @@ public sealed class ConnectedValuation
         public override string ScenarioId=>valuation.Scenario.Id;
         public override DateTimeOffset CalculationAt=>valuation.Scenario.CalculationAt;
         public override string? ClockPolicy=>valuation.Scenario.ClockPolicy;
+        internal override ExactDecimal RateOffset(CurveKey curve)=>valuation.Scenario.RateOffset(curve);
+        internal override ImmutableHashSet<CurveKey> ShiftedRateCurves
+        {
+            get
+            {
+                var curves=ImmutableHashSet.CreateBuilder<CurveKey>();
+                for(var current=valuation.Scenario;current is not null;current=current.Parent)
+                    foreach(var shift in current.RateShifts)curves.Add(shift.Curve);
+                return curves.ToImmutable();
+            }
+        }
         internal override OpenEtrm.Shared.Numerics.SignedRatio Volatility(VolatilityInput input)=>
             valuation.Scenario.ApplyVolatility(input,request=>Price(request,default));
         internal override ImmutableHashSet<Guid> ShiftedVolatilityInputs
@@ -268,6 +279,9 @@ public sealed class ConnectedValuation
         }
         internal override SideValuationContext Context(ISideDiscounting? discounting,ImmutableArray<CurveRequest> dependencies,CancellationToken cancellation,PricingInputs? inputs=null)
         {
+            if(discounting is not null&&!ShiftedRateCurves.IsEmpty)
+                discounting=new ParallelRateDiscounting(discounting,[..ShiftedRateCurves.Where(c=>RateOffset(c)!=default)
+                    .Select(c=>new ParallelRateShift(c,RateOffset(c),ParallelRateShift.Convention))]);
             SideValuationContext context=authority is null?new(Snapshot,discounting,dependencies,request=>Price(request,cancellation),NumericalPolicy,ScenarioId,valuation.Scenario.ParentId is null,inputs):
                 new(authority,discounting,dependencies,request=>Price(request,cancellation),request=>Lineage(request,cancellation),NumericalPolicy,ScenarioId,valuation.Scenario.ParentId is null,inputs);
             return valuation.ContractObservations is {} observations?context.WithContractObservations(observations,valuation.Scenario):context;

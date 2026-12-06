@@ -301,27 +301,98 @@ try:
 
     req_rev2 = str(uuid4())
     cmd_rev2 = rec_cmd(req_rev2, 1, '0.02', frame_at, 'Wider vol step')
-    check('editor and viewer cannot record a dated shock-default revision',
-          as_user_refused('editor', f"PERFORM security.record_vol_surface_shock_default('{catalog}','{ctx_after_publish}','{frame_at}'::timestamptz,{jlit(cmd_rev2)})", 'vol_surface_shock_default_denied', '42501')
-          and as_user_refused('viewer', f"PERFORM security.record_vol_surface_shock_default('{catalog}','{ctx_after_publish}','{frame_at}'::timestamptz,{jlit(cmd_rev2)})", 'vol_surface_shock_default_denied', '42501'))
-    rev2 = json.loads(as_user('approver', f"SELECT security.record_vol_surface_shock_default('{catalog}','{ctx_after_publish}','{frame_at}'::timestamptz,{jlit(cmd_rev2)})::text;"))
-    check('approver without ReadTrades records dated revision 2 (0.02) and D238 replay/conflict/status hold',
-          rev2['revision'] == 2 and rev2['changed'] is True and rev2['default'] == {'basis': 'absolute', 'amount': '0.02'}
-          and json.loads(as_user('approver', f"SELECT security.record_vol_surface_shock_default('{catalog}','{ctx_after_publish}','{frame_at}'::timestamptz,{jlit(cmd_rev2)})::text;")) == rev2
-          and as_user_refused('approver', f"PERFORM security.record_vol_surface_shock_default('{catalog}','{ctx_after_publish}','{frame_at}'::timestamptz,{jlit(rec_cmd(req_rev2, 1, '0.02', frame_at, 'Changed reason'))})", 'vol_surface_shock_default_request_conflict')
-          and json.loads(as_user('approver', f"SELECT security.vol_surface_shock_default_status('{catalog}','{req_rev2}')::text;", end='ROLLBACK'))['state'] == 'recorded', rev2)
+    check(
+        "approver and viewer cannot record a dated shock-default revision without curve-edit authority",
+        as_user_refused(
+            "approver",
+            f"PERFORM security.record_vol_surface_shock_default('{catalog}','{ctx_after_publish}','{frame_at}'::timestamptz,{jlit(cmd_rev2)})",
+            "vol_surface_shock_default_denied",
+            "42501",
+        )
+        and as_user_refused(
+            "viewer",
+            f"PERFORM security.record_vol_surface_shock_default('{catalog}','{ctx_after_publish}','{frame_at}'::timestamptz,{jlit(cmd_rev2)})",
+            "vol_surface_shock_default_denied",
+            "42501",
+        ),
+    )
+    rev2 = json.loads(
+        as_user(
+            "editor",
+            f"SELECT security.record_vol_surface_shock_default('{catalog}','{ctx_after_publish}','{frame_at}'::timestamptz,{jlit(cmd_rev2)})::text;",
+        )
+    )
+    check(
+        "curve editor without ReadTrades records dated revision 2 (0.02) and D238 replay/conflict/status hold",
+        rev2["revision"] == 2
+        and rev2["changed"] is True
+        and rev2["default"] == {"basis": "absolute", "amount": "0.02"}
+        and json.loads(
+            as_user(
+                "editor",
+                f"SELECT security.record_vol_surface_shock_default('{catalog}','{ctx_after_publish}','{frame_at}'::timestamptz,{jlit(cmd_rev2)})::text;",
+            )
+        )
+        == rev2
+        and as_user_refused(
+            "editor",
+            f"PERFORM security.record_vol_surface_shock_default('{catalog}','{ctx_after_publish}','{frame_at}'::timestamptz,{jlit(rec_cmd(req_rev2, 1, '0.02', frame_at, 'Changed reason'))})",
+            "vol_surface_shock_default_request_conflict",
+        )
+        and json.loads(
+            as_user(
+                "editor",
+                f"SELECT security.vol_surface_shock_default_status('{catalog}','{req_rev2}')::text;",
+                end="ROLLBACK",
+            )
+        )["state"]
+        == "recorded",
+        rev2,
+    )
 
-    same_fact = json.loads(as_user('approver', f"SELECT security.record_vol_surface_shock_default('{catalog}','{ctx_after_publish}','{frame_at}'::timestamptz,{jlit(rec_cmd(str(uuid4()), 2, '0.02', frame_at, 'Duplicate fact'))})::text;"))
-    rev3 = json.loads(as_user('approver', f"SELECT security.record_vol_surface_shock_default('{catalog}','{ctx_after_publish}','{frame_at}'::timestamptz,{jlit(rec_cmd(str(uuid4()), 2, '0.01', frame_at, 'Revert'))})::text;"))
-    rev4 = json.loads(as_user('approver', f"SELECT security.record_vol_surface_shock_default('{catalog}','{ctx_after_publish}','{frame_at}'::timestamptz,{jlit(rec_cmd(str(uuid4()), 3, '0.02', frame_at, 'Restate 0.02'))})::text;"))
-    shock_rev4_id = rev4['id']
+    same_fact = json.loads(
+        as_user(
+            "editor",
+            f"SELECT security.record_vol_surface_shock_default('{catalog}','{ctx_after_publish}','{frame_at}'::timestamptz,{jlit(rec_cmd(str(uuid4()), 2, '0.02', frame_at, 'Duplicate fact'))})::text;",
+        )
+    )
+    rev3 = json.loads(
+        as_user(
+            "editor",
+            f"SELECT security.record_vol_surface_shock_default('{catalog}','{ctx_after_publish}','{frame_at}'::timestamptz,{jlit(rec_cmd(str(uuid4()), 2, '0.01', frame_at, 'Revert'))})::text;",
+        )
+    )
+    rev4 = json.loads(
+        as_user(
+            "editor",
+            f"SELECT security.record_vol_surface_shock_default('{catalog}','{ctx_after_publish}','{frame_at}'::timestamptz,{jlit(rec_cmd(str(uuid4()), 3, '0.02', frame_at, 'Restate 0.02'))})::text;",
+        )
+    )
+    shock_rev4_id = rev3['id']
     earlier_at = (at_dt - timedelta(hours=1)).isoformat().replace('+00:00', 'Z')
-    check('same-fact no-op, restating superseded default, stale expectedRevision, and non-monotonic effectiveAt behave per D238/D502',
-          same_fact['changed'] is False and same_fact['id'] == rev2['id']
-          and (rev3['revision'], rev3['changed'], rev4['revision'], rev4['changed']) == (3, True, 4, True)
-          and as_user_refused('approver', f"PERFORM security.record_vol_surface_shock_default('{catalog}','{ctx_after_publish}','{frame_at}'::timestamptz,{jlit(rec_cmd(str(uuid4()), 2, '0.03', frame_at))})", 'vol_surface_shock_default_stale')
-          and as_user_refused('approver', f"PERFORM security.record_vol_surface_shock_default('{catalog}','{ctx_after_publish}','{frame_at}'::timestamptz,{jlit(rec_cmd(str(uuid4()), 4, '0.03', earlier_at))})", 'vol_surface_shock_default_time')
-          and as_user_refused('approver', f"PERFORM security.record_vol_surface_shock_default('{catalog}','{ctx_after_publish}','{frame_at}'::timestamptz,{jlit(rec_cmd(str(uuid4()), 4, '0.03', None))})", 'vol_surface_shock_default_time'))
+    check(
+        "same-fact no-op after a correction, stale expectedRevision, and non-monotonic effectiveAt behave per D238/D502",
+        same_fact["changed"] is False
+        and same_fact["id"] == rev2["id"]
+        and (rev3["revision"], rev3["changed"], rev4["revision"], rev4["changed"])
+        == (3, True, 2, False)
+        and rev4["id"] == rev2["id"]
+        and as_user_refused(
+            "editor",
+            f"PERFORM security.record_vol_surface_shock_default('{catalog}','{ctx_after_publish}','{frame_at}'::timestamptz,{jlit(rec_cmd(str(uuid4()), 2, '0.03', frame_at))})",
+            "vol_surface_shock_default_stale",
+        )
+        and as_user_refused(
+            "editor",
+            f"PERFORM security.record_vol_surface_shock_default('{catalog}','{ctx_after_publish}','{frame_at}'::timestamptz,{jlit(rec_cmd(str(uuid4()), 3, '0.03', earlier_at))})",
+            "vol_surface_shock_default_time",
+        )
+        and as_user_refused(
+            "editor",
+            f"PERFORM security.record_vol_surface_shock_default('{catalog}','{ctx_after_publish}','{frame_at}'::timestamptz,{jlit(rec_cmd(str(uuid4()), 3, '0.03', None))})",
+            "vol_surface_shock_default_time",
+        ),
+    )
 
     ctx_after_rev4 = capture('approver')
     at_earlier_ctx = json.loads(as_user('viewer', f"SELECT security.read_vol_surface_shock_defaults('{catalog}','{ctx_after_publish}','{frame_at}'::timestamptz,{jlit([owner])})::text;", end='ROLLBACK'))[0]
@@ -329,12 +400,19 @@ try:
     before_eff_ctx = json.loads(as_user('viewer', f"SELECT security.read_vol_surface_shock_defaults('{catalog}','{ctx_after_rev4}','{earlier_at}'::timestamptz,{jlit([owner])})::text;", end='ROLLBACK'))[0]
     hist_p1 = json.loads(as_user('viewer', f"SELECT security.vol_surface_shock_default_history('{catalog}','{ctx_after_rev4}','{frame_at}'::timestamptz,{jlit(owner)},0,1)::text;", end='ROLLBACK'))
     hist_p2 = json.loads(as_user('viewer', f"SELECT security.vol_surface_shock_default_history('{catalog}','{ctx_after_rev4}','{frame_at}'::timestamptz,{jlit(owner)},1,5)::text;", end='ROLLBACK'))
-    check('D375 knowledge cutoff, business effective_at selection, and paged history work cleanly',
-          at_earlier_ctx['selected']['revision'] == 1 and at_earlier_ctx['selected']['default']['amount'] == '0.01'
-          and at_later_ctx['selected']['revision'] == 4 and at_later_ctx['selected']['default']['amount'] == '0.02'
-          and before_eff_ctx['selected']['revision'] == 1 and before_eff_ctx['selected']['default']['amount'] == '0.01'
-          and [r['revision'] for r in hist_p1['revisions']] == [4] and hist_p1['hasMore'] is True
-          and [r['revision'] for r in hist_p2['revisions']] == [3, 2, 1] and hist_p2['hasMore'] is False)
+    check(
+        "D375 knowledge cutoff, business effective_at selection, and paged history work cleanly",
+        at_earlier_ctx["selected"]["revision"] == 1
+        and at_earlier_ctx["selected"]["default"]["amount"] == "0.01"
+        and at_later_ctx["selected"]["revision"] == 3
+        and at_later_ctx["selected"]["default"]["amount"] == "0.01"
+        and before_eff_ctx["selected"]["revision"] == 1
+        and before_eff_ctx["selected"]["default"]["amount"] == "0.01"
+        and [r["revision"] for r in hist_p1["revisions"]] == [3]
+        and hist_p1["hasMore"] is True
+        and [r["revision"] for r in hist_p2["revisions"]] == [2, 1]
+        and hist_p2["hasMore"] is False,
+    )
 
     # 6. Fit submission pinning, worker attempt fencing, and refit after dated default shock revision.
     def fit_frame(ctx, frame_id=None):
@@ -359,7 +437,7 @@ try:
     check('fit submission refuses missing definition, draft definition, bump mismatch, and future/stale shock default',
           as_user_refused('trader', f"PERFORM risk.submit_vol_surface_fit('{catalog}','{uuid4()}','{ctx_after_rev4}','{manifest['revisionId']}','{frame_at}',{jlit(bad_missing)},{jlit(fit_frame(ctx_after_rev4))})", 'risk_job_input', prefix=scope(ctx_after_rev4))
           and as_user_refused('trader', f"PERFORM risk.submit_vol_surface_fit('{catalog}','{uuid4()}','{ctx_after_rev4}','{manifest['revisionId']}','{frame_at}',{jlit(fit_request(2, shock_rev1_id, 1, '0.01'))},{jlit(fit_frame(ctx_after_rev4))})", 'risk_job_denied', '42501', prefix=scope(ctx_after_rev4))
-          and as_user_refused('trader', f"PERFORM risk.submit_vol_surface_fit('{catalog}','{uuid4()}','{ctx_after_rev4}','{manifest['revisionId']}','{frame_at}',{jlit(fit_request(1, shock_rev4_id, 4, '0.02', bump='0.01'))},{jlit(fit_frame(ctx_after_rev4))})", 'vol_surface_shock_default_mismatch', prefix=scope(ctx_after_rev4))
+          and as_user_refused('trader', f"PERFORM risk.submit_vol_surface_fit('{catalog}','{uuid4()}','{ctx_after_rev4}','{manifest['revisionId']}','{frame_at}',{jlit(fit_request(1, shock_rev4_id, 3, '0.01', bump='0.02'))},{jlit(fit_frame(ctx_after_rev4))})", 'vol_surface_shock_default_mismatch', prefix=scope(ctx_after_rev4))
           and as_user_refused('trader', f"PERFORM risk.submit_vol_surface_fit('{catalog}','{uuid4()}','{ctx_after_rev4}','{manifest['revisionId']}','{frame_at}',{jlit(fit_request(1, shock_rev1_id, 1, '0.01'))},{jlit(fit_frame(ctx_after_rev4))})", 'vol_surface_shock_default_stale', prefix=scope(ctx_after_rev4)))
 
     # Submit a valid fit pinned to shock rev 4 (0.02) at current knowledge.
@@ -421,7 +499,7 @@ try:
 
     # Record rev 2 (0.02) on nymex_on_alt without minting a new definition version, then refit!
     alt_owner = {'catalogId': catalog, 'definitionId': alt_id, 'version': 1}
-    alt_rev2 = json.loads(as_user('approver',
+    alt_rev2 = json.loads(as_user('editor',
         f"SELECT security.record_vol_surface_shock_default('{catalog}','{ctx_after_fit1}','{frame_at}'::timestamptz,"
         f"{jlit({'requestId': str(uuid4()), 'owner': alt_owner, 'expectedRevision': 1, 'default': {'basis': 'absolute', 'amount': '0.02'}, 'effectiveAt': frame_at, 'reason': 'Double vol bump'})})::text;"))
     alt_shock2 = alt_rev2['id']
@@ -464,7 +542,7 @@ try:
     req_002 = alt_request(alt_shock2, 2, '0.02')
     job_r = json.loads(as_user('trader', scope(ctx_after_fit2) +
         f"SELECT risk.submit_vol_surface_fit('{catalog}','{replay_op}','{ctx_after_fit2}','{manifest['revisionId']}','{frame_at}',{jlit(req_002)},{jlit(fit_frame(ctx_after_fit2, replay_frame_id))})::text;"))
-    alt_rev3 = json.loads(as_user('approver',
+    alt_rev3 = json.loads(as_user('editor',
         f"SELECT security.record_vol_surface_shock_default('{catalog}','{ctx_after_fit2}','{frame_at}'::timestamptz,"
         f"{jlit({'requestId': str(uuid4()), 'owner': alt_owner, 'expectedRevision': 2, 'default': {'basis': 'absolute', 'amount': '0.03'}, 'effectiveAt': frame_at, 'reason': 'Triple vol bump'})})::text;"))
     ctx_after_rev3 = capture('trader')
@@ -505,7 +583,7 @@ try:
     # Also verify risk.vol_surface_fit_job refuses ambiguity when two definitions have jobs at the same location.
     job_def1 = json.loads(as_user('trader', scope(ctx_after_rev3) +
         f"SELECT risk.submit_vol_surface_fit('{catalog}','{uuid4()}','{ctx_after_rev3}','{manifest['revisionId']}','{frame_at}',"
-        f"{jlit(fit_request(1, shock_rev4_id, 4, '0.02'))},"
+        f"{jlit(fit_request(1, shock_rev4_id, 3, '0.01'))},"
         f"{jlit(fit_frame(ctx_after_rev3))})::text;"))
     check('risk.vol_surface_fit_job refuses with vol_surface_definition_ambiguous when multiple definitions have jobs and surfaceDefinition is omitted',
           job_def1['jobId'] is not None and as_user_refused('trader',

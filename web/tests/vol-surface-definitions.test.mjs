@@ -22,6 +22,11 @@ const DEF_ID='11111111-1111-4111-8111-111111111111';
 const REF_CAT='22222222-2222-4222-8222-222222222222';
 const REF_REV='33333333-3333-4333-8333-333333333333';
 
+test('volatility point entry submits an explicit unit without browser conversion',()=>{
+ assert.deepEqual(volShockDefaultInput('2.5','volatility_points'),{basis:'volatility_points',amount:'2.5'});
+ assert.equal(volShockDefaultText({basis:'volatility_points',amount:'2.5'}),'±2.5 vol pts');
+});
+
 test('model, solver policy and transport wing rule labels map to readable names and refuse unknown identifiers',()=>{
  assert.equal(volModelLabel('smile_quadratic_log_moneyness_v1'),'Quadratic log-moneyness smile · version 1');
  assert.equal(solverPolicyLabel('american_futures_option_crr_v1'),'Cox–Ross–Rubinstein binomial tree (American)');

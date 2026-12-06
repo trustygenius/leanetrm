@@ -103,10 +103,11 @@ export function sizeUnits(targets:readonly Pick<ScenarioTarget,'unit'|'priceUnit
 }
 
 /** The terms a definition is saved with: a size for every unit, entered by the person; a missing one is refused, never filled in. */
-export function definitionTerms(input:{name:string;bookIds:string[];preset:Definition['preset'];units:readonly SizeUnit[];sizes:readonly string[]}){
+export function definitionTerms(input:{name:string;bookIds:string[];preset:Definition['preset'];units:readonly SizeUnit[];sizes:readonly string[];sizingPolicy?:string}){
   const name=input.name.trim();
   if(!name)throw Error('Name the definition.');
   if(!input.bookIds.length)throw Error('Choose at least one book.');
+  if(input.sizingPolicy==='configured_curve_risk_v1')return {name,bookIds:input.bookIds,preset:input.preset,sizes:[],sizingPolicy:input.sizingPolicy};
   if(!input.units.length)throw Error('Read the price units the preset shocks, then enter a size for each.');
   const sizes=input.units.map((unit,index)=>{
     const size=input.sizes[index]?.trim();
@@ -257,17 +258,20 @@ export function setupPositions(api:Api){
     const element=node('div','dashboard-add-positions'),status=node('p','field-help');status.setAttribute('role','status');
     const field=<T extends HTMLElement>(text:string,control:T)=>{const row=node('label','',text);row.append(control);element.append(row);return control;};
     const make=<K extends keyof HTMLElementTagNameMap>(tag:K)=>{const control=node(tag,'dashboard-edit');return control;};
-    const existing=field('Definition',make('select')),name=field('Name',make('input')),books=field('Books',make('select')),preset=field('Preset',make('select')),
+    const existing=field('Definition',make('select')),name=field('Name',make('input')),books=field('Books',make('select')),preset=field('Preset',make('select')),sizing=field('Risk settings',make('select')),
       read=node('button','secondary dashboard-edit','Read price units') as HTMLButtonElement,sizes=node('div','dashboard-add-sizes');
     books.multiple=true;read.type='button';
+    sizing.add(new Option('Configured curve settings at each run','configured_curve_risk_v1'));
+    sizing.add(new Option('Explicit legacy size per price unit','legacy_price_unit_v1'));
     for(const [value,{label}] of Object.entries(presets))preset.add(new Option(label,value));
     element.append(read,sizes,status);
     let units:SizeUnit[]=[],reading=0;
     const fresh=()=>existing.value==='';
     const inputs=()=>[...sizes.querySelectorAll<HTMLInputElement>('input')];
-    function show(){for(const row of [name,books,preset].map(control=>control.parentElement!))row.hidden=!fresh();read.hidden=sizes.hidden=!fresh();}
+    function show(){for(const row of [name,books,preset,sizing].map(control=>control.parentElement!))row.hidden=!fresh();read.hidden=sizes.hidden=!fresh()||sizing.value==='configured_curve_risk_v1';}
     function invalidate(){reading++;units=[];sizes.replaceChildren();status.textContent='';}
     existing.onchange=()=>{invalidate();show();};books.onchange=invalidate;preset.onchange=invalidate;
+    sizing.onchange=()=>{invalidate();show();};
     read.onclick=async()=>{
       invalidate();const started=reading,selectedPreset=preset.value as Definition['preset'];status.textContent='Reading the price units…';
       try{
@@ -296,7 +300,7 @@ export function setupPositions(api:Api){
     }
     async function settle():Promise<WidgetContent>{
       if(!fresh())return {kind:'positions',config:{definitionId:existing.value}};
-      const terms=definitionTerms({name:name.value,bookIds:[...books.selectedOptions].map(o=>o.value),preset:preset.value as Definition['preset'],units,sizes:inputs().map(i=>i.value)});
+      const terms=definitionTerms({name:name.value,bookIds:[...books.selectedOptions].map(o=>o.value),preset:preset.value as Definition['preset'],units,sizes:inputs().map(i=>i.value),sizingPolicy:sizing.value});
       const command=saving.begin('risk/definitions',{definitionId:null,expectedVersion:null,...terms}),previouslyUncertain=saving.sending();
       try{
         const saved=await api<Definition>(command.path,{...command.body,requestId:command.operationId});

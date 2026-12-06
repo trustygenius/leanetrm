@@ -114,7 +114,7 @@ test('P&L offers theta modes, sends explicit inputs and presents results before 
 test('the price bump sits in closed Advanced settings, shows what the backend offers and is sent as selected',browser,()=>page(async evaluate=>{
  await evaluate(setup);
  const summary="document.querySelector('.pnl-advanced > summary').textContent",bump="calls.filter(c=>c.path==='portfolio/pnl/run').at(-1).body.factorBump";
- const offered='Advanced settings · price bump of 2 price steps where a model declares one, otherwise 1 tick · agreement within 0.000001 + 0.15 of a delta, 0.1 of a gamma';
+ const offered='Advanced override · price bump of 2 price steps where a model declares one, otherwise 1 tick · agreement within 0.000001 + 0.15 of a delta, 0.1 of a gamma';
  const ticksElsewhere='Trading ticks · where no model declares a step',agreements=['Agreement · absolute tolerance','Delta agreement · relative tolerance','Gamma agreement · relative tolerance'];
  // Closed until the person opens it, and saying what will be sent.
  assert.deepEqual(await evaluate(`[document.querySelector('.pnl-advanced').open,${summary}]`),[false,offered]);
@@ -126,7 +126,7 @@ test('the price bump sits in closed Advanced settings, shows what the backend of
  // Ticks alone: the steps count goes, the result is cleared, and the request says exactly that.
  await evaluate("choose('Price bump','ticks');choose('Trading ticks','300');choose('Gamma agreement · relative tolerance','0.05')");
  assert.deepEqual(await evaluate(`[document.querySelector('[role=status]').textContent,document.querySelector('.pnl-hero'),advanced('Price steps').parentElement.hidden,${summary}]`),
-  ['Inputs changed. Run P&L for this selection.',null,true,'Advanced settings · price bump of 300 ticks · agreement within 0.000001 + 0.15 of a delta, 0.05 of a gamma']);
+  ['Inputs changed. Run P&L for this selection.',null,true,'Advanced override · price bump of 300 ticks · agreement within 0.000001 + 0.15 of a delta, 0.05 of a gamma']);
  await evaluate('run()');
  assert.deepEqual(await evaluate(bump),{ticks:300,priceSteps:null,absoluteTolerance:'0.000001',deltaRelativeTolerance:'0.15',gammaRelativeTolerance:'0.05'});
  // A tick count that is not a whole number within the stated bounds is not sent, and neither is an empty tolerance.
@@ -141,7 +141,7 @@ test('the price bump sits in closed Advanced settings, shows what the backend of
  assert.deepEqual(await evaluate(`[advanced('Price bump').value,advanced('Price steps').value,advanced('Price steps').parentElement.hidden,advanced(${JSON.stringify(ticksElsewhere)}).value,advanced('Delta agreement · relative tolerance').value,${summary}]`),
   ['steps','2',false,'1','0.15',offered]);
  await evaluate(`choose('Price steps','4');choose(${JSON.stringify(ticksElsewhere)},'2')`);
- assert.equal(await evaluate(summary),'Advanced settings · price bump of 4 price steps where a model declares one, otherwise 2 ticks · agreement within 0.000001 + 0.15 of a delta, 0.1 of a gamma');
+ assert.equal(await evaluate(summary),'Advanced override · price bump of 4 price steps where a model declares one, otherwise 2 ticks · agreement within 0.000001 + 0.15 of a delta, 0.1 of a gamma');
 }));
 test('a selection the person made in Advanced settings survives the policies being read again, and is not handed to another person',browser,()=>page(async evaluate=>{
  await evaluate(setup);

@@ -12,7 +12,7 @@ import {riskContextLabel} from './risk-time.js';
 import {pricerCallText,requirePricerCalls,riskWorkDetails,volatilityDynamicsLabel,type ExcludedPosition,type RiskReport} from './risk-report.js';
 import {PendingCommand} from './pending-command.js';
 import {publicText,timeLabels,friendly} from './market-view.js';
-import {scenarioShift,volSurfaceBump,volSurfaceShift,parseVolShockMode,volSurfaceShockConflict,knownRiskRejection,isCurveVolTarget,type ScenarioTarget,type ScenarioShift,type VolSurfaceShockTarget,type CurveVolShockTarget,type AnyVolShockTarget,type VolSurfaceBump,type VolSurfaceShift,type VolSurfaceShockBasis,type VolSurfaceBumpConventions,type VolSurfaceStressConventions,type VolDynamicsChoice,type VolSurfaceDynamics} from './risk-scenarios.js';
+import {scenarioShift,selectedVolSurfaceBump,volSurfaceShift,parseVolShockMode,volSurfaceShockConflict,knownRiskRejection,isCurveVolTarget,type ScenarioTarget,type ScenarioShift,type VolSurfaceShockTarget,type CurveVolShockTarget,type AnyVolShockTarget,type VolSurfaceBump,type VolSurfaceShift,type VolSurfaceShockBasis,type VolSurfaceBumpConventions,type VolSurfaceStressConventions,type VolDynamicsChoice,type VolSurfaceDynamics} from './risk-scenarios.js';
 import {transportWingRuleLabel,volShockDefaultText} from './vol-surface-definitions-model.js';
 import {ownersWithoutDefault,presetGaps,presetRequest,presetSizing,presetTargets,runParts,sizesByUnit,splitBumps,riskLimits,type RiskLimits,type Preset} from './risk-presets.js';
 import {emptyGridLayout,renderDataGrid} from './data-grid.js';
@@ -44,6 +44,7 @@ type StressLayer={kind:'curve';id:string;shift:ScenarioShift;label:string;unit:s
 type StagedVolBump={id:string;sliceId:string;sliceLabel:string;basis:VolSurfaceShockBasis;parameter?:string;parameterLabel?:string;collinearWithBasis?:string|null;bump:VolSurfaceBump;label:string};
 export type RiskCalculationRequest=Scope&{pricingPolicy:unknown;bumps:ScenarioShift[];stress:ScenarioShift[];convention:string;numericalPolicy:string;
   volatilityDynamics?:VolSurfaceDynamics;
+  priceSettings?:{version:string;overrides:ScenarioShift[]};
   volatilityBumps?:VolSurfaceBump[];volatilityStress?:VolSurfaceShift[];
   joint?:JointRequest;parametric?:ParametricRequest;historical?:HistoricalRequest;monteCarlo?:MonteCarloRequest;detail?:string};
 type Request=RiskCalculationRequest;
@@ -281,29 +282,30 @@ export function setupRisk(options:{api:Api;act:(work:()=>Promise<void>)=>Promise
       :`${plural(targets.length,text.noun)}, ${text.each}: ${how}.${parts>1?` The run is made in ${parts} parts of at most ${catalog!.limits.maxHoldingsBumps} shocks, at one market context.`:''}`;
     get('risk-preset-gaps').hidden=!gaps.length;get('risk-preset-gaps').textContent=gaps.length?publicText(`${text.gaps} ${gaps.join('; ')}.`):'';
     drawDefaults(targets);drawBackfill(targets);
-    get('risk-sizes').replaceChildren(...sizesByUnit(entered).map((unit,index)=>{
-      const entry=sizes.get(unit)??{value:'',prefilled:false};sizes.set(unit,entry);
-      const field=document.createElement('div'),label=document.createElement('label'),input=document.createElement('input'),note=document.createElement('span');
-      field.className='risk-size';input.id=`risk-size-${index}`;input.dataset.unit=unit;input.type='text';input.inputMode='decimal';input.required=true;input.maxLength=45;input.autocomplete='off';
-      input.id=prefix+input.id;input.placeholder='Enter a positive size';input.value=entry.value;label.htmlFor=input.id;label.textContent=publicText(`Shock size · ${unit}`);
-      note.id=prefix+`risk-size-${index}-note`;note.className='risk-prefilled';note.textContent='Prefilled · the size you last used';note.hidden=!entry.prefilled;
-      if(entry.prefilled)input.setAttribute('aria-describedby',note.id);
-      input.oninput=()=>{sizes.set(unit,{value:input.value,prefilled:false});note.hidden=true;input.removeAttribute('aria-describedby');edit();};
-      field.append(label,input,note);return field;
-    }));
+    get('risk-sizes').replaceChildren(document.createTextNode('Select a factor row to set an explicit override or reset it to its configured setting.'));
   }
   /** Each target of the preset and the default shock its curves give it at this close, or why it has none (D502). */
   function drawDefaults(targets:ScenarioTarget[]){
     const host=get('risk-defaults');host.hidden=!targets.length;
     const rows=targets.map(target=>{
       const offered=target.shockDefault;
-      return [publicText(target.label),target.unit,offered?.status==='configured'&&offered.size?`±${offered.size}`:'None',
-        offered?.status==='configured'?'From the curve':publicText(offered?.reason??'The catalog states no default for this target.')];
+      const override=sizes.get(target.id)?.value.trim();
+      return [publicText(target.label),target.unit,offered?.status==='configured'&&offered.size?`±${offered.size}`:'Missing',
+        override?`±${override} · override`:useDefaults()&&offered?.status==='configured'?`±${offered.size} · configured`:'Requires configuration or override',
+        publicText(offered?.reason??'')];
     });
     const table=get('risk-defaults-table');table.replaceChildren();get('risk-defaults-owner').replaceChildren();
-    if(targets.length)renderDataGrid(table,'risk-defaults','preset',['Target','Price unit','Curve default','Basis'],rows,[],()=>false,
-      {keys:['target','unit','default','basis'],rowKeys:targets.map(t=>t.id),layout:emptyGridLayout(),onLayout(){},pageSize:25,
-        onRowOpen:index=>{void options.act(()=>openDefaults(targets[index]));return true;}});
+    if(targets.length)renderDataGrid(table,'risk-defaults','preset',['Factor','Price unit','Configured bump','Effective bump','Diagnostic'],rows,[],()=>false,
+      {keys:['target','unit','default','effective','diagnostic'],rowKeys:targets.map(t=>t.id),layout:emptyGridLayout(),onLayout(){},pageSize:25,
+        onRowOpen:index=>{editFactor(targets[index]);return true;}});
+  }
+  function editFactor(target:ScenarioTarget){
+    const host=get('risk-sizes'),label=document.createElement('label'),input=document.createElement('input'),reset=document.createElement('button'),configure=document.createElement('button');
+    label.textContent=publicText(`Advanced override · ${target.label} · ${target.unit}`);input.id=prefix+'risk-factor-override';input.inputMode='decimal';input.value=sizes.get(target.id)?.value??'';
+    input.placeholder='Use configured setting';label.append(input);reset.type=configure.type='button';reset.textContent='Reset to configured';configure.textContent='Edit curve settings';
+    input.oninput=()=>{sizes.set(target.id,{value:input.value,prefilled:false});edit();const choice=chosen();if(choice==='held'||choice==='parallel')drawDefaults(presetTargets(catalog!,choice));};
+    reset.onclick=()=>{sizes.delete(target.id);get<HTMLInputElement>('risk-use-defaults').checked=true;input.value='';edit();const choice=chosen();if(choice==='held'||choice==='parallel')drawDefaults(presetTargets(catalog!,choice));};
+    configure.onclick=()=>void options.act(()=>openDefaults(target));host.replaceChildren(label,reset,configure);
   }
   /**
    * The curves these targets are priced from that have never stated a default, and a command that records one for each: the number
@@ -313,12 +315,12 @@ export function setupRisk(options:{api:Api;act:(work:()=>Promise<void>)=>Promise
     const host=get('risk-defaults-backfill');let missing:ReturnType<typeof ownersWithoutDefault>;
     try{missing=ownersWithoutDefault(targets);}catch{host.hidden=true;return;}
     host.hidden=!missing.ticked.length&&!missing.custom.length;backfill=undefined;
-    // Recording needs market-data publishing authority, which running risk does not grant; the server decides each request.
+    // Recording needs curve-edit authority, which running risk does not grant; the server decides each request.
     const record=options.canRecordShockDefaults();
     const custom=missing.custom.length?`${plural(missing.custom.length,'custom curve')}${missing.ticked.length?' also':''} need${missing.custom.length===1?'s':''} an absolute amount${record
       ?`: open ${missing.custom.length===1?'its':'their'} row to state it`:''}.`:'';
     get('risk-defaults-missing').textContent=[...missing.ticked.length?[`${plural(missing.ticked.length,'curve')} these targets are priced from state${missing.ticked.length===1?'s':''} no default shock. ${record
-      ?'Review a first default for each, in trading ticks, from each curve\'s start.':'A market-data approver records their first defaults.'}`]:[],...custom?[custom]:[]].join(' ');
+      ?'Review a first default for each, in trading ticks, from each curve\'s start.':'A curve editor records their first defaults.'}`]:[],...custom?[custom]:[]].join(' ');
     get('risk-defaults-entry').hidden=!missing.ticked.length||!record;get('risk-defaults-preview').hidden=true;get('risk-defaults-backfill-status').textContent='';
     get('risk-defaults-review').onclick=()=>void options.act(()=>reviewMissing(missing.ticked));
     // A review states the ticks and reason it was made with; changing either asks for a new review before anything is recorded.
@@ -639,7 +641,7 @@ export function setupRisk(options:{api:Api;act:(work:()=>Promise<void>)=>Promise
     restoreVolForm(kept.volStressTarget,kept.volStressSlice,kept.fields['risk-vol-stress-basis']??'',kept.volStressBasisLabel,volStressTarget,volStressSliceBox,volStressSlice,volStressBasis,volStressSize,true);
     volDynamicsDetails();volTargetDetails();volStressDetails();
     if(kept.choice==='held'||kept.choice==='parallel'){
-      const shown=preset(kept.choice),sized='error' in shown?undefined:sizing(shown.targets),units=!sized||'error' in sized?[]:sizesByUnit(sized.entered);
+      const shown=preset(kept.choice),sized='error' in shown?undefined:sizing(shown.targets),units='error' in shown?[]:shown.targets.map(t=>t.id);
       for(const [unit,entry] of kept.sizes)if(!entry.prefilled&&entry.value.trim()&&!units.includes(unit))gone.push(`the shock size for ${unit}`);
     }
     return gone;
@@ -672,7 +674,7 @@ export function setupRisk(options:{api:Api;act:(work:()=>Promise<void>)=>Promise
     if(!catalog)throw Error('Read the risk catalog for the selected scope first.');
     const target=volTargets().find(t=>t.id===volTarget.value);
     const sliceId=volSlice.value;
-    const built=volSurfaceBump(target,volBasis.value,volSize.value,catalog.volatilityBumpConventions,sliceId||undefined);
+    const built=selectedVolSurfaceBump(target,volBasis.value,volSize.value,catalog.volatilityBumpConventions,sliceId||undefined);
     const parsed=parseVolShockMode(volBasis.value,target)!;
     const subLabel=sliceId?(isCurveVolTarget(target!)?target!.buckets.find(b=>b.id===sliceId)?.label:target!.slices?.find(s=>s.id===sliceId)?.label):undefined;
     return {
@@ -688,7 +690,7 @@ export function setupRisk(options:{api:Api;act:(work:()=>Promise<void>)=>Promise
       const kindText=item.basis==='model_parameter'
         ?`${item.parameterLabel??`Parameter ${item.parameter}`} · ±${item.bump.size}`
         :`${item.basis==='relative'?'Relative (relative vega)':'Absolute (vega)'} · ${volShockDefaultText({basis:item.basis,amount:item.bump.size})}`;
-      detail.textContent=` · ${kindText}`;
+      detail.textContent=item.bump.settings?.selection==='configured'?' · Configured risk settings':` · Override · ${kindText}`;
       remove.type='button';remove.className='text-button';remove.textContent='Remove';
       remove.onclick=event=>{chose(event);edit();volBumps=volBumps.filter((_,i)=>i!==index);renderVolBumps();};
       li.append(label,detail,' ',remove);return li;
@@ -713,7 +715,8 @@ export function setupRisk(options:{api:Api;act:(work:()=>Promise<void>)=>Promise
   select.onchange=()=>{edit();targetDetails('risk');};
   bump.oninput=()=>{syncCustomRequired();edit();};
   volDynamics.onchange=()=>{edit();volDynamicsDetails();};
-  volTarget.onchange=()=>{edit();volTargetDetails();};
+  volTarget.onchange=()=>{edit();volTargetDetails();const target=volTargets().find(t=>t.id===volTarget.value);
+    if(target&&!volBasis.value){volBasis.value=target.shockDefault?.basis??'absolute';volTargetDetails();}};
   volSlice.onchange=()=>{edit();volTargetDetails();};
   volBasis.onchange=()=>{edit();volTargetDetails();};
   volSize.oninput=()=>{syncCustomRequired();edit();};
@@ -726,7 +729,7 @@ export function setupRisk(options:{api:Api;act:(work:()=>Promise<void>)=>Promise
   volUseDefault.onclick=event=>{
     const target=volTargets().find(t=>t.id===volTarget.value);
     if(!target?.shockDefault)return;
-    chose(event);volBasis.value=target.shockDefault.basis;volSize.value=target.shockDefault.amount;volTargetDetails();edit();
+    chose(event);volBasis.value=target.shockDefault.basis;volSize.value='';volTargetDetails();edit();
   };
   volAdd.onclick=event=>void options.act(async()=>{
     const staged=buildStagedVolBump();
@@ -774,7 +777,7 @@ export function setupRisk(options:{api:Api;act:(work:()=>Promise<void>)=>Promise
     const stressPayload={stress:curveStress,...(volStress.length?{volatilityStress:volStress}:{})};
     const choice=chosen();
     if(choice===null)throw Error('Choose a report: Shock every held contract, Parallel shift or Custom scenario.');
-    if(choice==='scenarios'||choice==='derivatives')return {parts:[cloneRead({...base,bumps:[],...stressPayload,joint:jointEditor.request()})],
+    if(choice==='scenarios'||choice==='derivatives')return {parts:[cloneRead({...base,bumps:[],...stressPayload,joint:jointEditor.request(),...(jointEditor.priceSettings()?{priceSettings:jointEditor.priceSettings()}:{} )})],
       setup:{report:choice,label:choice==='scenarios'?'Named joint scenarios':volTargets().length?'Selected Greeks and cross-sensitivities':'Selected Greeks and cross-gamma',sizes:{},defaulted:0,withoutTarget:[]}};
     if(choice==='custom'){
       const curveBumps:ScenarioShift[]=[];
@@ -799,13 +802,24 @@ export function setupRisk(options:{api:Api;act:(work:()=>Promise<void>)=>Promise
     }
     const targets=presetTargets(catalog,choice),withoutTarget=presetGaps(catalog,choice);
     if(!targets.length)throw Error(presetText[choice].none);
-    const defaults=useDefaults(),sized=presetSizing(targets,defaults);
-    const entered=Object.fromEntries(sizesByUnit(sized.entered).map(unit=>[unit,sizes.get(unit)?.value.trim()??'']));
-    const parts=splitBumps(presetRequest(targets,entered,catalog.bumpConvention,defaults),catalog.limits.maxHoldingsBumps).map(part=>cloneRead({...base,bumps:part,stress:[]}));
-    return {parts,setup:{report:choice,label:presetText[choice].label,sizes:entered,defaulted:sized.defaulted.length,withoutTarget:[...withoutTarget]},sizes:entered};
+    const defaults=useDefaults(),entered:Record<string,string>={},display:Record<string,string>={};
+    const selected=targets.map(target=>{
+      const value=sizes.get(target.id)?.value.trim();
+      if(!value&&(!defaults||target.shockDefault?.status!=='configured'))throw Error(`Configure ${target.label} or enter its explicit factor override.`);
+      if(value){entered[target.id]=value;display[`${target.label} (${target.unit})`]=value;}
+      return {bump:{factor:target.factor,size:'',convention:catalog!.bumpConvention},override:value?scenarioShift(target,value,catalog!.bumpConvention):null};
+    });
+    const parts=splitBumps(selected,catalog.limits.maxHoldingsBumps).map(part=>cloneRead({...base,bumps:part.map(p=>p.bump),stress:[],
+      priceSettings:{version:'configured_curve_risk_v1',overrides:part.flatMap(p=>p.override?[p.override]:[])}}));
+    return {parts,setup:{report:choice,label:presetText[choice].label,sizes:display,defaulted:selected.filter(p=>!p.override).length,withoutTarget:[...withoutTarget]},sizes:entered};
   }
 
   // --- running and queueing --------------------------------------------------------------------------------------------------
+  function batchRequest(current:Run):Request{
+    const first=current.parts[0].request!;
+    return {...first,bumps:current.parts.flatMap(p=>p.request!.bumps),priceSettings:{version:first.priceSettings!.version,
+      overrides:current.parts.flatMap(p=>p.request!.priceSettings!.overrides)}};
+  }
   function admitReport(part:Part,report:RiskReport){
     requirePricerCalls(report.work);
     projectionPolicyLabels(report.projectionPolicies);
@@ -819,6 +833,14 @@ export function setupRisk(options:{api:Api;act:(work:()=>Promise<void>)=>Promise
     const controller=calculationController=new AbortController(),signal=parentSignal?AbortSignal.any([controller.signal,parentSignal]):controller.signal;
     let first:unknown;const stale=()=>version!==generation||signal.aborted;sync();
     try{
+    if(current.parts.length>1&&current.parts.every(p=>p.request?.priceSettings)){
+      get('risk-progress').textContent='Admitting all factor settings and calculating the run…';
+      const batch=await options.api<{reports:RiskReport[]}>('portfolio/risk/batch',batchRequest(current),signal);
+      if(stale())return;
+      if(batch.reports.length!==current.parts.length)throw Error('The admitted run returned an incomplete part set.');
+      batch.reports.forEach((report,i)=>admitReport(current.parts[i],report));
+      current.making=false;current.finishedAt=new Date().toISOString();get('risk-progress').textContent='';showRun();options.ranNow?.();return;
+    }
     await runParts(current.parts,stale,async(part,index)=>{
       get('risk-progress').textContent=current.parts.length>1?`Running part ${index+1} of ${current.parts.length}…`:'Calculating the selected risk report…';
       try{const report=await options.api<RiskReport>('portfolio/risk',part.request,signal);if(stale())return false;admitReport(part,report);}
@@ -843,6 +865,20 @@ export function setupRisk(options:{api:Api;act:(work:()=>Promise<void>)=>Promise
    */
   async function submit(current:Run,version:number){
     const owner=options.profile();let first:unknown;const stale=()=>version!==generation;
+    if(current.parts.length>1&&current.parts.every(p=>p.request?.priceSettings)){
+      if(!current.id)throw Error('A configured batch requires its retained run identity.');
+      const uncertainBefore=current.parts.map(p=>p.recovery?.command?p.recovery.sending():false);
+      try{
+        const batch=await options.api<{jobs:Job[]}>('portfolio/risk/jobs/batch',{requestId:current.id,request:batchRequest(current)});
+        if(batch.jobs.length!==current.parts.length)throw Error('The batch admission returned an incomplete job set.');
+        batch.jobs.forEach((job,i)=>{current.parts[i].recovery?.clear();take(current.parts[i],job);});
+        submissions.delete(owner);if(!stale()){options.onChange();showRun();}return;
+      }catch(error){
+        current.parts.forEach((p,i)=>{if(p.recovery?.command)p.recovery.failed(code(error),uncertainBefore[i]);if(!p.recovery?.command&&!p.job)p.failure=failure(error,'The run was not queued.');});
+        if(!uncertain(current).length&&submissions.get(owner)===current)submissions.delete(owner);
+        if(!stale()){options.onChange();showRun();sync();}throw error;
+      }
+    }
     await runParts(current.parts,stale,async(part,index)=>{
       // A part is sent once and then only again with the same identity: a queued or refused part is settled, and one not yet sent is begun.
       // A part of a run made in parts states the run, its part and the run's part count (D222).
@@ -993,12 +1029,13 @@ export function setupRisk(options:{api:Api;act:(work:()=>Promise<void>)=>Promise
     for(const index of uncertain(retained)){
       const part=retained.parts[index],command=part.recovery?.command;
       if(!command)continue;
-      const match=recent.find(j=>j.requestId===command.operationId);
+      const batch=retained.parts.length>1&&retained.parts.every(p=>p.request?.priceSettings);
+      const match=recent.find(j=>batch?j.run?.id===retained.id&&j.run?.part===index+1:j.requestId===command.operationId);
       if(!match)continue;
       const receipt=await retainedReceipt(match.id,retained,owner,version);
       if(!receipt||!ownsRecovery(retained,owner,version))return false;
       if(part.recovery?.command!==command)continue;
-      if(receipt.id!==match.id||receipt.requestId!==command.operationId)throw Error('The retained job receipt does not match the unconfirmed request.');
+      if(receipt.id!==match.id||(batch?receipt.run?.id!==retained.id||receipt.run?.part!==index+1:receipt.requestId!==command.operationId))throw Error('The retained job receipt does not match the unconfirmed request.');
       part.recovery!.clear();take(part,receipt);restoreSources(retained,receipt);found=true;
     }
     if(!found)return false;

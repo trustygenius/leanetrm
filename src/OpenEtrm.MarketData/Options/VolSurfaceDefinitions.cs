@@ -22,20 +22,29 @@ public sealed record VolSurfaceShockOwner(Guid CatalogId, Guid DefinitionId, int
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record VolSurfaceShockDefault(string Basis, string? Amount)
 {
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    public OpenEtrm.MarketData.Risk.RelativeRiskStability? Stability{get;init;}
     public const string Absolute = "absolute";
     public const string Relative = "relative";
+    public const string VolatilityPoints = "volatility_points";
     public static readonly ImmutableArray<string> SupportedBases = [Absolute, Relative];
+    public static readonly ImmutableArray<string> AuthoringBases = [VolatilityPoints, Absolute, Relative];
     private static readonly ExactDecimal Two = ExactDecimal.Parse("2");
     private static readonly ExactDecimal AbsoluteBound = ExactDecimal.Parse("1");
     private static readonly ExactDecimal RelativeBound = ExactDecimal.Parse("0.5");
 
     public VolSurfaceShockDefault Normalize()
     {
-        if (Basis is not (Absolute or Relative) || Amount is null)
+        if (Basis is not (Absolute or Relative or VolatilityPoints) || Amount is null)
             throw Invalid("State an absolute or relative annualized volatility shock default (for example 0.01 for one volatility point or 0.05 for 5% relative).");
-        var amount = Number(Amount);
-        RequireSize(Basis, amount);
-        return this with { Amount = amount.ToString() };
+        try
+        {
+            var amount=Number(Amount);var basis=Basis;
+            if(basis==VolatilityPoints){amount=amount.DivideExact(ExactDecimal.Parse("100"));basis=Absolute;}
+            RequireSize(basis,amount);
+            return this with{Basis=basis,Amount=amount.ToString(),Stability=Stability?.Normalize()};
+        }
+        catch(MarketDataException error){throw new MarketDataException("vol_surface_shock_default",error.Message,error);}
     }
 
     public ExactDecimal Size() => ExactDecimal.Parse(Normalize().Amount!);

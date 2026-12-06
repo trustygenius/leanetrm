@@ -678,3 +678,30 @@ The sensitivities are the option model's own; Risk reports keep theirs.
   in continuous integration has not yet been observed for this change.
 - **Realized P&L.** Exercised value moves into the linked future's execution P&L; no
   separate realized lifecycle P&L or paid-premium lifecycle record exists.
+
+
+## Curve risk settings integration (D544)
+
+See [curve risk settings](curve-risk-settings.md) for the versioned configured
+price contract, model-step sizing, existing curve-edit authority, retained worker
+receipts and compatibility rules. Publication and deployment are separate steps.
+The [delivery status](plan.md#curve-owned-shock-defaults-d502) distinguishes this
+local increment from merged capabilities and remaining consumer work.
+
+New interactive fit and strategy selections use `option_sensitivities_configured_v1`
+with curve settings and explicit numerical tolerances. Fits first prepare native
+prices in bounded per-underlying reads at one cutoff, then admit the unchanged
+receipts with that context. The worker reproduces their model steps and retains
+actual native bumps in the surface's sensitivity provenance. Settings edits after
+admission do not alter queued fits. The ordinary legacy tick/model-step option
+contract and existing saved close-sweep selections remain executable unchanged.
+
+The **Advanced price shock overrides** table reads each exact native factor's
+configured state, effective bump, unit and declared model resolution. Selecting a
+row allows an explicit absolute override or **Reset to configured**. Missing
+settings stay visible; neither review nor reset invents a size. Calibration
+validates the complete selection again and lost acknowledgements retry the
+original admitted command. Historical views expose retained receipts read-only.
+Strategy setup identifies the exact published volatility-definition owner;
+configured strategy analysis resolves its current-at-cutoff policy and records
+that source separately from its native price settings.

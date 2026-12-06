@@ -36,6 +36,11 @@ internal static class HistoricalRiskContractChecks
         Reject("risk_historical_scope",()=>PortfolioRiskPreview.ValidateHistorical(outer,spec with{History=history with{ExpectedManifestId=null}}));
         var comparison=new HistoricalParametricComparison(normalPolicy,fd);var compared=spec with{Comparison=comparison};
         PortfolioRiskPreview.ValidateHistorical(PortfolioRiskPreview.HistoricalRequest(compared),compared);
+        var configured=compared with{Comparison=comparison with{
+            FiniteDifference=new(ParametricFiniteDifference.Configured,null,new("0.001","0.04")),
+            PriceSettings=new(CurveRiskSettingsSelection.Version1,[])}};
+        PortfolioRiskPreview.ValidateHistorical(PortfolioRiskPreview.HistoricalRequest(configured),configured);
+        Reject("risk_parametric_delta",()=>PortfolioRiskPreview.ValidateHistorical(outer,configured with{Comparison=configured.Comparison! with{PriceSettings=null}}));
         foreach(var bad in new[]{compared with{Comparison=comparison with{Policy=normalPolicy with{Confidence="0.95"}}},
             compared with{Comparison=comparison with{Policy=normalPolicy with{Drift=ParametricRiskPolicy.Zero}}}})
             Reject("risk_historical_comparison",()=>PortfolioRiskPreview.ValidateHistorical(PortfolioRiskPreview.HistoricalRequest(bad),bad));

@@ -15,15 +15,60 @@ const openEditor=`(async()=>{
    act:async work=>{actions++;await work();},failed:error=>failures.push(error.message),failureCleared:()=>cleared++,busy:()=>false,zone:()=> 'UTC',profile:()=> 'synthetic-reader',canRun:()=>true,canRecordShockDefaults:()=>false,scope:()=>scope,onDenied(){},onChange(){}});
   document.querySelector('#risk-report').hidden=false;document.body.append(document.querySelector('#risk-report'));
   await risk.open();document.querySelector('input[name=risk-choice][value=held]').click();
-  const size=document.querySelector('#risk-size-0');size.focus();size.select();
+  for(let n=0;n<100&&!document.querySelector('#risk-defaults .openable-row');n++)await new Promise(r=>setTimeout(r,10));
+  document.querySelector('#risk-defaults .openable-row').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
+  const size=document.querySelector('#risk-factor-override');size.focus();size.select();
  })()`;
+
+const openBatch=openEditor
+ .replaceAll('synthetic-context','11111111-1111-1111-1111-111111111111')
+ .replace("effectiveOn:'2026-01-01',knownThrough:1","effectiveOn:'2026-01-01',knownAt:'2026-01-01T00:00:00Z',knownThrough:1")
+ .replace("scenarioTargets:[target],heldContractTargets:[target.id]",
+  "scenarioTargets:Array.from({length:17},(_,i)=>({...target,id:'target-'+i,label:'Synthetic '+i})),heldContractTargets:Array.from({length:17},(_,i)=>'target-'+i)")
+ .replace("status:'missing',size:null","status:'configured',size:'0.1'")
+ .replace("api:async path=>","api:async (path,body)=>")
+ .replace("path==='portfolio/risk/jobs'?[]:","path==='portfolio/risk/jobs'?[]:path!=='portfolio/risk/jobs/batch'&&path.startsWith('portfolio/risk/jobs/')?jobs.find(j=>path.endsWith('/'+j.id)):")
+ .replace("pending.push({resolve,reject})","pending.push({resolve,reject,path,body})")
+ .replace("act:async work=>{actions++;await work();}","act:async work=>{actions++;try{await work();}catch(error){failures.push(error.message);}}");
+
+test('a configured batch submits its complete factor universe once and a known refusal releases recovery',
+ {skip:!browserAvailable,timeout:browserTestTimeout},()=>withBrowserPage(markup,async evaluate=>{
+ await evaluate(openBatch);
+ await evaluate("document.querySelector('#risk-form').requestSubmit(document.querySelector('#risk-queue'));new Promise(r=>setTimeout(r,20))");
+ assert.deepEqual(await evaluate("[pending[0].path,pending[0].body.request.bumps.length,pending[0].body.request.priceSettings,risk.unconfirmed()]"),
+  ['portfolio/risk/jobs/batch',17,{version:'configured_curve_risk_v1',overrides:[]},true]);
+ await evaluate("pending[0].reject(Object.assign(Error('Configure the last factor'),{code:'risk_settings_missing'}));new Promise(r=>setTimeout(r,30))");
+ assert.deepEqual(await evaluate("[risk.unconfirmed(),document.querySelector('#risk-job-retry').hidden,failures]"),[false,true,['Configure the last factor']]);
+ await evaluate("document.querySelector('#risk-form').requestSubmit(document.querySelector('#risk-queue'));new Promise(r=>setTimeout(r,20))");
+ assert.equal(await evaluate("pending.length"),2,'a refused batch must not block a new submission');
+ assert.notEqual(await evaluate("pending[1].body.requestId"),await evaluate("pending[0].body.requestId"));
+}));
+
+test('configured batch recovery preserves known parts in a partially reconciled handoff',
+ {skip:!browserAvailable,timeout:browserTestTimeout},()=>withBrowserPage(markup,async evaluate=>{
+ await evaluate(openBatch);
+ await evaluate("document.querySelector('#risk-form').requestSubmit(document.querySelector('#risk-queue'));pending[0].reject(Error('Synthetic lost response'));new Promise(r=>setTimeout(r,30))");
+ assert.equal(await evaluate("risk.unconfirmed()"),true);
+ await evaluate(`(async()=>{
+  window.given=risk.handOff();window.parentId=given.id;
+  (await import('/read-references.js')).attachReadReferences(given.context,{'11111111-1111-1111-1111-111111111111':'synthetic-proof'});
+  window.jobs=given.parts.map((p,i)=>({id:'job-'+i,state:'queued',kind:'sensitivities',run:{id:given.id,part:i+1,parts:2},context:given.context,asOf:given.asOf}));
+  given.parts[0].job=jobs[0];given.parts[0].command=null;
+  risk.handedOff();risk.adopt(given);await risk.open();
+  document.querySelector('#risk-job-retry').click();await new Promise(r=>setTimeout(r,20));
+  const request=pending.findLast(p=>p.path==='portfolio/risk/jobs/batch');window.retried=request.body;request.resolve({jobs,admission:'synthetic-admission'});
+  await new Promise(r=>setTimeout(r,30));
+ })()`);
+ assert.deepEqual(await evaluate("[retried.requestId===parentId,risk.unconfirmed(),risk.current().parts.map(p=>p.job.id),failures]"),
+  [true,false,['job-0','job-1'],['Synthetic lost response']]);
+}));
 
 test('submitting a focused shock size consumes its edits even when every read is refused',{skip:!browserAvailable,timeout:browserTestTimeout},()=>withBrowserPage(markup,async(evaluate,command)=>{
  await evaluate(openEditor);
  await command('Input.insertText',{text:'0.09'});
  assert.equal(await evaluate('risk.edited()'),true);
  await evaluate("document.querySelector('#risk-form').requestSubmit();pending[0].reject(Error('Synthetic refused read'));new Promise(resolve=>setTimeout(resolve,30))");
- await evaluate("document.querySelector('#risk-size-0').blur()");
+ await evaluate("document.querySelector('#risk-factor-override').blur()");
  assert.equal(await evaluate('risk.edited()'),false,'a later native change event must not restore edits already submitted');
  assert.deepEqual(await evaluate('failures'),['Synthetic refused read'],'read refusals must still reach the owning page error display');
  assert.equal(await evaluate('cleared'),1,'a new explicit read clears the previous page error');
@@ -45,7 +90,7 @@ for(const mode of ['immediate','polled']){
     const before=pending.length,polled=${JSON.stringify(mode)}==='polled';
     if(polled)await risk.reviewJob(job.id,job);
     else{
-     const size=document.querySelector('#risk-size-0');size.value='0.1';size.dispatchEvent(new Event('input',{bubbles:true}));
+     const size=document.querySelector('#risk-factor-override');size.value='0.1';size.dispatchEvent(new Event('input',{bubbles:true}));
      document.querySelector('#risk-form').requestSubmit();
     }
     const deadline=performance.now()+5000;

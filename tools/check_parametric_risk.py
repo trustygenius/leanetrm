@@ -1,4 +1,5 @@
 """Delta-normal integration against the owned generated dated-factor history."""
+from collections.abc import Callable
 from copy import deepcopy
 from fractions import Fraction
 from math import exp, isclose, pi, sqrt
@@ -77,8 +78,15 @@ def run_checks(url, manifest, query, run_worker):
     covariance=[[sum((s[i]-means[i])*(s[j]-means[j]) for s in samples)/(n-1) for j in range(d)] for i in range(d)]
     for partition in mixed['result']['partitions']:
         estimates=[e for e in mixed['finiteDifference']['estimates'] if e['measure']==partition['measure'] and e['currency']==partition['currency']]
-        delta=[sum(Fraction(e['nominal']) for e in estimates if e['columnId']==column['id']) for column in mixed_history['manifest']['columns']]
-        assert Fraction(partition['variance'])==sum(delta[i]*covariance[i][j]*delta[j] for i in range(d) for j in range(d))
+        mixed_delta = [
+            sum(
+                Fraction(e["nominal"])
+                for e in estimates
+                if e["columnId"] == column["id"]
+            )
+            for column in mixed_history["manifest"]["columns"]
+        ]
+        assert Fraction(partition['variance'])==sum(mixed_delta[i]*covariance[i][j]*mixed_delta[j] for i in range(d) for j in range(d))
     check_compact_reads(c, {**scope, 'bookIds': [], 'tradeIds': None}, mixed_request, mixed, mixed_history)
     assert query(source_count) == '0', 'Pricing and statistical history must leave the inspected cutoff in memory'
     mixed_job=c.call('portfolio/risk/parametric/jobs',{'requestId':str(uuid4()),'request':mixed_request});run_worker()
@@ -128,6 +136,195 @@ def run_checks(url, manifest, query, run_worker):
     c.call('portfolio/risk/parametric/summary', request, expected=403)
     c.call('profile', {'profile': 'risk'})
     print('PASS parametric authority: retained identity never grants a viewer calculation or report access', flush=True)
+    check_configured(url, history['request'], request['policy'], delta, run_worker)
+
+
+def check_configured(
+    url: str,
+    original_history: dict,
+    policy: dict,
+    delta: Fraction,
+    run_worker: Callable[[], None],
+) -> None:
+    """Verify configured native finite differences against an independent linear variance."""
+    c = PreviewClient(url)
+    c.opener.addheaders = [("X-OpenETRM-View", str(uuid4()))]
+    c.bootstrap()
+    c.call("profile", {"profile": "risk"})
+    frame = initial_frame(c.call("workspace"), "2020-12-18")
+    selected = c.call(
+        "market/context",
+        {
+            "effectiveOn": "2020-12-18",
+            "mode": "current",
+            "selection": "latest_correction",
+            "snapshotId": frame["id"],
+            "frameSelectionPolicy": "preserve_origin_or_unique_asof_frame_v1",
+        },
+    )
+    source = deepcopy(original_history)
+    source.pop("expectedManifestId")
+    source["scope"]["context"]["contextId"] = selected["context"]["contextId"]
+    source["scope"]["context"]["snapshotId"] = selected["snapshotId"]
+    catalog = c.call("portfolio/risk/catalog", source["scope"])
+    profile = catalog["parametric"]
+    history = c.call("portfolio/risk/history", source)
+    request = {
+        "history": history["request"],
+        "policy": policy,
+        "finiteDifference": {
+            "convention": profile["finiteDifference"],
+            "tradingTicks": 1,
+            "deltaTolerance": {"absolute": "0", "relative": "0"},
+        },
+    }
+    direct = c.call("portfolio/risk/parametric", request)
+    moves = [Fraction(s["changes"][0]) for s in history["manifest"]["samples"]]
+    mean = sum(moves) / len(moves)
+    variance = (
+        delta * delta * sum((move - mean) ** 2 for move in moves) / (len(moves) - 1)
+    )
+    configured = {
+        **request,
+        "finiteDifference": {
+            "convention": profile["configuredFiniteDifference"],
+            "tradingTicks": None,
+            "deltaTolerance": {"absolute": "0", "relative": "0"},
+        },
+        "priceSettings": {"version": profile["priceSettingsVersion"], "overrides": []},
+    }
+    assert (
+        c.call("portfolio/risk/parametric", configured, expected=422)["code"]
+        == "risk_settings_missing"
+    )
+    factor = next(
+        t
+        for t in catalog["scenarioTargets"]
+        if t["id"] == direct["parametric"]["factors"][0]["factor"]["id"]
+    )
+    override = c.call(
+        "portfolio/risk/parametric",
+        {
+            **configured,
+            "priceSettings": {
+                **configured["priceSettings"],
+                "overrides": [
+                    {
+                        "factor": factor["factor"],
+                        "size": "0.05",
+                        "convention": catalog["bumpConvention"],
+                    }
+                ],
+            },
+        },
+    )
+    assert (
+        Fraction(override["parametric"]["result"]["partitions"][0]["variance"])
+        == variance
+    )
+    assert override["priceSettings"]["factors"][0]["selection"] == "override"
+    editor = PreviewClient(url)
+    editor.bootstrap()
+    editor.call("profile", {"profile": "editor"})
+    owners = [s["owner"] for s in factor["shockDefault"]["sources"]]
+
+    def defaults(amount: str) -> None:
+        setup = editor.call(
+            "curve-shock-defaults/setup", {"snapshotId": frame["id"], "owners": owners}
+        )
+        for state in setup["states"]:
+            editor.call(
+                "curve-shock-defaults/record",
+                {
+                    "context": setup["context"],
+                    "asOf": setup["asOf"],
+                    "command": {
+                        "requestId": str(uuid4()),
+                        "owner": state["owner"],
+                        "expectedRevision": state["headRevision"],
+                        "default": {
+                            "basis": "absolute",
+                            "amount": amount,
+                            "ticks": None,
+                            "stability": {"first": "0.02", "second": "0.04"},
+                        },
+                        "effectiveAt": None,
+                        "reason": "Synthetic statistical sensitivity policy",
+                    },
+                },
+            )
+
+    defaults("0.05")
+    configured_client = PreviewClient(url)
+    configured_client.opener.addheaders = [("X-OpenETRM-View", str(uuid4()))]
+    configured_client.bootstrap()
+    configured_client.call("profile", {"profile": "risk"})
+    configured_frame = initial_frame(configured_client.call("workspace"), "2020-12-18")
+    fresh = configured_client.call(
+        "market/context",
+        {
+            "effectiveOn": "2020-12-18",
+            "mode": "current",
+            "selection": "latest_correction",
+            "snapshotId": configured_frame["id"],
+            "frameSelectionPolicy": "preserve_origin_or_unique_asof_frame_v1",
+        },
+    )
+    new_history = deepcopy(history["request"])
+    new_history.pop("expectedManifestId")
+    new_history["scope"]["context"]["contextId"] = fresh["context"]["contextId"]
+    new_history["scope"]["context"]["snapshotId"] = fresh["snapshotId"]
+    refreshed = configured_client.call("portfolio/risk/history", new_history)
+    configured = {**configured, "history": refreshed["request"]}
+    configured_report = configured_client.call("portfolio/risk/parametric", configured)
+    estimate = configured_report["parametric"]["finiteDifference"]["estimates"][0]
+    assert estimate["bump"] == "0.05" and estimate["effectiveTolerance"] == {
+        "absolute": "0",
+        "relative": "0.02",
+    }
+    assert (
+        Fraction(configured_report["parametric"]["result"]["partitions"][0]["variance"])
+        == variance
+    )
+    configured_job = configured_client.call(
+        "portfolio/risk/parametric/jobs",
+        {"requestId": str(uuid4()), "request": configured},
+    )
+    historical = {
+        "history": refreshed["request"],
+        "policy": {**catalog["historical"]["profile"], "confidence": "0.99"},
+        "comparison": {
+            "policy": {**request["policy"], "drift": profile["drifts"]["sample"]},
+            "finiteDifference": configured["finiteDifference"],
+            "priceSettings": configured["priceSettings"],
+        },
+    }
+    compared = configured_client.call("portfolio/risk/historical", historical)
+    assert (
+        Fraction(
+            compared["historical"]["comparison"]["report"]["result"]["partitions"][0][
+                "variance"
+            ]
+        )
+        == variance
+    )
+    comparison_job = configured_client.call(
+        "portfolio/risk/historical/jobs",
+        {"requestId": str(uuid4()), "request": historical},
+    )
+    defaults("0.25")
+    for queued, immediate in (
+        (configured_job, configured_report),
+        (comparison_job, compared),
+    ):
+        run_worker()
+        completed = configured_client.call("portfolio/risk/jobs/" + queued["id"])
+        assert completed["state"] == "completed", completed
+        assert completed["result"]["priceSettings"] == immediate["priceSettings"]
+    print(
+        "PASS configured native statistical FD: missing refusal, override, exact linear variance, source tolerances, historical comparison and worker settings replay after edits",
+        flush=True,
+    )
 
 
 ASSISTANT_RESULT_BYTES = 65536

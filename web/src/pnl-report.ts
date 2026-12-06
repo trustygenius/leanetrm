@@ -97,7 +97,7 @@ function metrics(values:Values){
 function factorsSection(report:Report,total:Total){
  const part=section('pnl-factors','What moved'),named=new Map(report.factors.map(f=>[f.axis,f]));
  const deltaHead=riskDeltaLabel(report.volatilityDynamics)+' effect',gammaHead=riskGammaLabel(report.volatilityDynamics)+' effect';
- if(!total.factorEffects.length&&!total.volatilityFactorEffects?.length){part.append(node('p','No holding in this currency is priced on a market factor.'));return part;}
+ if(!total.factorEffects.length&&!total.volatilityFactorEffects?.length&&!total.rateFactorEffects?.length){part.append(node('p','No holding in this currency is priced on a market factor.'));return part;}
  if(total.factorEffects.length)part.append(table(['Factor','Opening','Closing','Change',deltaHead,gammaHead],total.factorEffects.map(effect=>{
   const factor=named.get(effect.axis);if(!factor)throw Error('The backend P&L result is incomplete.');
   const price=(value:string)=>amountText(value,'price',factor.priceTick)+' '+(factor.unitLabel??`${factor.unit.currency.code}/${factor.unit.quantity.code}`);
@@ -114,6 +114,13 @@ function factorsSection(report:Report,total:Total){
      factor.closing?vol(factor.closing.volatility):reasons[factor.unavailableReason??'']??reasons.closing_volatility_unavailable,
      factor.smileSlide?vol(factor.smileSlide):'—',factor.change?vol(factor.change.volatility):'—',greek(effect.vega)];
    })));
+ }
+ if(report.rateFactors?.length&&total.rateFactorEffects?.length){
+  const namedRates=new Map(report.rateFactors.map(f=>[f.axis,f]));
+  part.append(node('h4','Parallel yield curves'),table(['Yield curve','Bump (basis points)','Parallel change (decimal annual rate)','Rho per +1 bp','Rho effect'],total.rateFactorEffects.map(effect=>{
+   const factor=namedRates.get(effect.axis);if(!factor)throw Error('The backend P&L result is incomplete.');
+   return [factor.label,factor.bump.basisPoints,factor.change??factor.unavailableReason??'Unavailable',greek(effect.rhoPerBasisPoint),greek(effect.rho)];
+  })));
  }
  return part;
 }
