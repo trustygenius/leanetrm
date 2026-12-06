@@ -930,6 +930,21 @@ The tool set is fixed; each tool is switched on per agent version.
 - Text from reads, providers and tool results is untrusted and cannot change the
   agent's tools, authority, provider, context or targets.
 
+- **Assistant settings (D543).** Administration → AI → Prompts also holds the
+  installation's assistant settings, for all pages and for each page: whether the
+  assistant opens the page, whether it reads and previews there, whether it prepares
+  proposals there, and a choice for each agent tool and each operation the page owns.
+  Each choice is allow, deny or absent. An absent choice inherits: a page's own choice
+  first, then All pages, and with neither the assistant may. Settings only narrow: the
+  agent version's switched-on tools, the person's permissions, the operation catalog and
+  the person's approval of every proposal still apply. An operation follows the page that
+  owns it wherever it is shown; a tool choice applies on the page the question was asked
+  from. Every scope's version current at ask is pinned to the turn; a later save reaches
+  only later questions. A denied page, operation or tool is refused with
+  `page_setting_denied`, or is not offered. Saving settings needs
+  `ManageAssistantPrompts`; the assistant reads them but never proposes a change to
+  them. Nothing is seeded: an installation with no settings behaves as before.
+
 ### 7.6 Prompt and conversation memory
 
 - Administration → AI → Prompts configures application, page and tool guidance for the

@@ -201,6 +201,7 @@ const string malformed="The request is incomplete or malformed.";
         =>(409,p.MessageText,"The workspace operating policy must be explicitly provisioned before this operation."),
     PostgresException p when p.SqlState=="P0001"&&p.MessageText=="page_prompt_required"=>(409,p.MessageText,"Configure the provider-test question in Settings → AI → Prompts before running a test."),
     PostgresException p when p.SqlState=="P0001"&&p.MessageText.StartsWith("page_prompt_",StringComparison.Ordinal)=>(409,p.MessageText,"The prompt or request changed. Reload its current version or retry the same request."),
+    PostgresException p when p.SqlState=="P0001"&&p.MessageText.StartsWith("page_setting_",StringComparison.Ordinal)=>(409,p.MessageText,"The settings or request changed. Reload their current version or retry the same request."),
     PostgresException p when p.SqlState=="P0001"&&p.MessageText=="proposal_not_ready"=>(409,p.MessageText,"Wait for the assistant answer to complete before reviewing this proposal."),
     // A missing or ended session is session_ended on the assistant's routes, which offer a reload; pages keep access_denied (§8).
     PreviewSessionEnded when apiPath.StartsWithSegments("/api/assistant") => (403,"session_ended",TurnStream.Refusal("session_ended")),
@@ -3505,7 +3506,8 @@ api.MapPost("/commissions/schedule/save",(HttpContext c,CommissionRowCommand bod
     return database.WithIdentity(Profile(session),"ManageAgreements",async(connection,ct)=>Results.Ok(await LifecycleNative.Read(connection,
         "SELECT security.save_execution_commission_row($1,$2,$3::jsonb)::text",ct,database.Manifest.CatalogId,body.OperationId,row)),c.RequestAborted);
 }));
-// Option bookings and lifecycle events, written by a human under the booking authority; no agent tool writes them.
+// Option bookings and lifecycle events, written by a human under the booking authority. The assistant may prepare one for the
+// person to approve, which then runs here under the person's own authority (D544).
 Task<IResult> OptionWrite(HttpContext c,Guid snapshot,Func<NpgsqlConnection,InputFrame,CancellationToken,Task<JsonElement>> write)=>Locked(c,async session=>
 {
     if(session.MarketContext is not null)throw new MarketDataException("historical_read_only","Return to working data before booking or recording option events.");
@@ -3535,7 +3537,7 @@ api.MapPost("/options/strategy/setup",(HttpContext c,OptionStrategySetupRequest 
     (connection,view,ct)=>tradeReads.ReadBound(connection,view,()=>OptionStrategyRead.Setup(connection,database,view,body,ct),ct),expectedConvention:FuturesOptionStore.Convention));
 // Volatility surfaces: a fit is a job on the retained risk queue, admitted over working data by those who may publish market data
 // and read trades; the read returns the stored revision fitted at the selected close and known at the selected context, and the
-// library lists the stored surfaces with the close each belongs to. No agent tool fits.
+// library lists the stored surfaces with the close each belongs to. The assistant may prepare a fit for the person to approve (D544).
 api.MapPost("/vol-surfaces/fit",(HttpContext c,VolSurfaceFitRequest body)=>Locked(c,async session=>
 {
     if(session.MarketContext is not null)throw new MarketDataException("historical_read_only","Return to working data to fit a volatility surface.");
@@ -3697,6 +3699,10 @@ api.MapGet("/settings/ai/page-prompts",(Func<HttpContext,Task<IResult>>)(c=>Lock
     database.WithIdentity(Profile(session),"ManageAssistantPrompts",async(connection,ct)=>Results.Ok(await AssistantPagePrompts.Directory(connection,ct)),c.RequestAborted))));
 api.MapPost("/settings/ai/page-prompts/save",(HttpContext c,SavePagePromptRequest body)=>Locked(c,session=>
     database.WithIdentity(Profile(session),"ManageAssistantPrompts",async(connection,ct)=>Results.Ok(await AssistantPagePrompts.Save(connection,body,ct)),c.RequestAborted)));
+api.MapGet("/settings/ai/page-settings",(Func<HttpContext,Task<IResult>>)(c=>Locked(c,session=>
+    database.WithIdentity(Profile(session),"ManageAssistantPrompts",async(connection,ct)=>Results.Ok(await AssistantPageSettings.Directory(connection,ct)),c.RequestAborted))));
+api.MapPost("/settings/ai/page-settings/save",(HttpContext c,SavePageSettingRequest body)=>Locked(c,session=>
+    database.WithIdentity(Profile(session),"ManageAssistantPrompts",async(connection,ct)=>Results.Ok(await AssistantPageSettings.Save(connection,body,ct)),c.RequestAborted)));
 api.MapPost("/settings/ai/agents/create",(HttpContext c,CreateAgentRequest body)=>AgentCommand(c,(connection,ct)=>AgentAdministration.Create(connection,body,ct),control:true));
 api.MapPost("/settings/ai/agents/save",(HttpContext c,SaveAgentRequest body)=>AgentCommand(c,(connection,ct)=>AgentAdministration.Save(connection,body,ct)));
 api.MapPost("/settings/ai/agents/save-operating-role",(HttpContext c,SaveAgentOperatingRoleRequest body)=>AgentCommand(c,(connection,ct)=>AgentAdministration.SaveOperatingRole(connection,body,ct)));

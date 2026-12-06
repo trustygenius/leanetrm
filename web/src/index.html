@@ -518,6 +518,13 @@
           <div class="actions"><button id="ai-prompt-save" type="submit">Save prompt</button><button id="ai-prompt-retry" type="button" class="secondary" hidden>Retry same save</button><button id="ai-prompt-discard" type="button" class="secondary" hidden>Discard saved request</button></div>
         </form><p id="ai-prompt-status" role="status"></p>
       </div>
+      <div class="card"><h2>Assistant settings</h2><p>Choose what the assistant may do, for all pages or page by page: open a page, read it, prepare proposals for approval, and use each tool and operation. A page’s own choice comes first, then All pages; with neither, the assistant may. Settings only narrow: the agent’s tools, the person’s permissions and their approval of every proposal still apply.</p>
+        <form id="ai-setting-form"><label>Scope<select id="ai-setting-scope"></select></label><p id="ai-setting-version" class="field-help"></p>
+          <div id="ai-setting-table" class="table-wrap"></div>
+          <p class="field-help">An operation follows the page that owns it, wherever it is shown. Saved versions are retained for the questions that used them.</p>
+          <div class="actions"><button id="ai-setting-save" type="submit">Save settings</button><button id="ai-setting-retry" type="button" class="secondary" hidden>Retry same save</button><button id="ai-setting-discard" type="button" class="secondary" hidden>Discard saved request</button></div>
+        </form><p id="ai-setting-status" role="status"></p>
+      </div>
     </section>
     <section id="ai-usage" role="tabpanel" aria-labelledby="ai-tab-usage" hidden>
       <div class="card"><div class="card-heading"><div><h2>Usage</h2><p>Model calls, tokens and exact cost by model, user or agent.</p></div><button id="ai-usage-refresh" type="button" class="secondary">Refresh AI settings</button></div><p class="field-help">A call falls on the local date of its start in the time zone you choose. Each currency reference has its own totals, never added to another’s, and provider tests are a row of their own. Usage shows who made calls and what they cost, never what was asked or answered.</p>

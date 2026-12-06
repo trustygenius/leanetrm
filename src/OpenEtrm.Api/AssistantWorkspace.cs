@@ -226,6 +226,7 @@ internal sealed class AssistantWorkspace(PreviewDatabase database,string scope,s
             "blotter_new_trade" or "blotter_new_future" or "blotter_new_swap" or "blotter_new_option"=>held.Contains("ReadTrades"),
             "physical_operations" or "lifecycle"=>held.Contains("ReadMarketData")&&held.Contains("ReadTrades"),
             "facility_quantities"=>new[]{"ReadMarketData","ReadTrades","ReadFacilityQuantities"}.All(held.Contains),
+            "vol_surfaces" or "options"=>held.Contains("ReadMarketData")&&held.Contains("ReadTrades"),
             _=>held.Contains("ReadMarketData")
         };
     }
@@ -244,7 +245,7 @@ internal sealed class AssistantWorkspace(PreviewDatabase database,string scope,s
     public async Task<JsonObject> Discover(TurnReads turn,string page,string? id,CancellationToken ct)
     {
         var owner=await Reader(turn,ct);var permissions=await Permissions(owner,turn.ReadLimit,ct);
-        var operations=DiscoverOperations(page,id,permissions,ct);
+        var operations=DiscoverOperations(page,id,permissions,ct,settings:turn.Settings);
         if(id is not null&&operations.Count>0&&AssistantOperations.Find(id)!.NeedsFinancialContext)await turn.EnsureContext(ct);
         return new(){["operations"]=operations,["context"]=JsonSerializer.SerializeToNode(id is not null&&operations.Count>0&&AssistantOperations.Find(id)!.NeedsFinancialContext?await Certificate(turn,ct):null,JsonSerializerOptions.Web),["frameId"]=turn.Pin.Frame?.Id.ToString(),
             ["inputFormat"]=new JsonObject{["body"]="object|null",["parameters"]="object<string,string>",["part"]="absent|{path:array<string|integer>,offset?:integer,limit?:integer}"}};
@@ -258,7 +259,7 @@ internal sealed class AssistantWorkspace(PreviewDatabase database,string scope,s
         var page=turn.PageReport.GetProperty("page").GetString()!;
         foreach(var name in new[]{page,"blotter_new_trade","blotter_new_future","blotter_new_swap","blotter_new_option"}.Distinct())
         {
-            var operations=DiscoverOperations(name,null,permissions,ct,snapshot);
+            var operations=DiscoverOperations(name,null,permissions,ct,snapshot,turn.Settings);
             // Date-only facility questions retain their exact context and cannot issue pricing navigation.
             if(name!=page&&(turn.Pin.BusinessDate is not null||operations.Count==0))continue;
             result.Add(new JsonObject{["page"]=name,["operations"]=operations,["presentation"]=WalkthroughPlans.Capabilities(name)});
@@ -266,10 +267,13 @@ internal sealed class AssistantWorkspace(PreviewDatabase database,string scope,s
         return result;
     }
 
-    internal JsonArray DiscoverOperations(string page,string? id,string[] permissions,CancellationToken ct,RouteEndpoint[]? snapshot=null)
+    // Only what the person may do and the installation's settings allow is offered (D543).
+    internal JsonArray DiscoverOperations(string page,string? id,string[] permissions,CancellationToken ct,RouteEndpoint[]? snapshot=null,PageSettings? settings=null)
     {
         ct.ThrowIfCancellationRequested();
-        var visible=AssistantOperations.ForPage(page).Where(o=>(id is null||o.Id==id)&&o.Permissions.All(permissions.Contains)).ToArray();
+        settings??=PageSettings.None;
+        var visible=AssistantOperations.ForPage(page).Where(o=>(id is null||o.Id==id)&&o.Permissions.All(permissions.Contains)&&
+            (page is "all" or IssueReports.Page||settings.Opens(page))&&settings.Allows(o)).ToArray();
         var operations=new JsonArray();
         if(visible.Length==0)return operations;
         // Resolve the catalog against one read-local snapshot of the route source, never one read per operation;
@@ -291,7 +295,9 @@ internal sealed class AssistantWorkspace(PreviewDatabase database,string scope,s
     // of it (D536). Without, a request names no part and a result too large is refused whole, as before.
     public async Task<(JsonObject Value,ImmutableArray<ReadAccess> Access)> Read(TurnReads turn,string id,JsonElement input,CancellationToken ct,bool parts=false)
     {
-        var operation=AssistantOperations.RequireRead(id);var owner=await Reader(turn,ct);
+        var operation=AssistantOperations.RequireRead(id);
+        if(!turn.Settings.Allows(operation))throw new ToolRefusal("page_setting_denied");
+        var owner=await Reader(turn,ct);
         if(turn.Pin.Operational&&!operation.CurrentOnly)throw new ToolRefusal("context_required");
         if(operation.CurrentOnly&&!turn.Pin.Working)throw new ToolRefusal("historical_read_only");
         var permissions=await Permissions(owner,turn.ReadLimit,ct);
@@ -394,6 +400,7 @@ internal sealed class AssistantWorkspace(PreviewDatabase database,string scope,s
     {
         var operation=AssistantOperations.Find(id)??throw new ToolRefusal("tool_arguments_invalid");
         if(!operation.RequiresApproval)throw new ToolRefusal("tool_arguments_invalid");
+        if(!turn.Settings.Allows(operation))throw new ToolRefusal("page_setting_denied");
         if(!turn.Pin.Working)throw new ToolRefusal("historical_read_only");
         var owner=await Reader(turn,ct);var permissions=await Permissions(owner,turn.ReadLimit,ct);
         if(!operation.Permissions.All(permissions.Contains))throw new PreviewDeniedException();
@@ -414,7 +421,9 @@ internal sealed class AssistantWorkspace(PreviewDatabase database,string scope,s
     internal async Task<(T Value,ImmutableArray<ReadAccess> Access)> Project<T>(TurnReads turn,string operationId,
         Func<Npgsql.NpgsqlConnection,CancellationToken,Task<T>> read,CancellationToken ct)
     {
-        var operation=AssistantOperations.RequireRead(operationId);var owner=await Reader(turn,ct);
+        var operation=AssistantOperations.RequireRead(operationId);
+        if(!turn.Settings.Allows(operation))throw new ToolRefusal("page_setting_denied");
+        var owner=await Reader(turn,ct);
         if(turn.Pin.Operational&&!operation.CurrentOnly)throw new ToolRefusal("context_required");
         if(operation.CurrentOnly&&!turn.Pin.Working)throw new ToolRefusal("historical_read_only");
         var held=await Permissions(owner,turn.ReadLimit,ct);

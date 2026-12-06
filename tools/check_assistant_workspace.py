@@ -170,7 +170,44 @@ def run_checks(url, query, manifest, fake, trap, psql, environment, tracker):
           and pending_calls[1]['system'][0]['text'].startswith(application + '\n\n')
           and next(t['description'] for t in pending_calls[1]['tools'] if t['name'] == 'navigate') == '')
 
-    for page in ('dashboard', 'vol_surfaces', 'facility_outlook', 'facility_trades', 'curve_definitions'):
+    # Installation settings narrow the assistant globally and page by page; a turn keeps the settings it was asked under (D543).
+    settings_path = 'settings/ai/page-settings'
+    trader.call(settings_path, expected=403)
+    settings_directory = admin.call(settings_path)
+    check('the settings directory lists every tool, the application and each page with its own operations',
+          set(tools) <= set(settings_directory['tools']) and settings_directory['scopes'][0]['id'] == 'application'
+          and any(o['id'] == 'admin.update_v1' and o['effect'] == 'proposal' for s in settings_directory['scopes'] if s['id'] == 'users_access' for o in s['operations'])
+          and settings_directory['configuration']['settings'] == [])
+    for scope, bad in (('users_access', {'reads': 'maybe'}), ('users_access', {'operations': {'swaps.book_v1': 'deny'}}),
+                       ('nowhere', {}), ('application', {'tools': {'no_such_tool': 'deny'}}), ('application', {'other': 'deny'})):
+        assert admin.call(settings_path + '/save', {'operationId': str(uuid4()), 'scope': scope, 'expectedVersion': 0, 'settings': bad}, expected=422)['code'] == 'page_setting_input', (scope, bad)
+    check('settings name only allow or deny for a scope, tool or operation the application offers', True)
+    denial = {'operationId': str(uuid4()), 'scope': 'users_access', 'expectedVersion': 0, 'settings': {'operations': {'admin.update_v1': 'deny'}, 'tools': {'navigate': 'deny'}}}
+    saved_setting = admin.call(settings_path + '/save', denial)
+    check('a page setting saves one immutable version and a retry returns it', saved_setting['version'] == 1 and admin.call(settings_path + '/save', denial) == saved_setting)
+    check('stale settings versions refuse',
+          admin.call(settings_path + '/save', {**denial, 'operationId': str(uuid4()), 'settings': {}}, expected=409)['code'] == 'page_setting_version_conflict')
+    admin.call(settings_path + '/save', {'operationId': str(uuid4()), 'scope': 'application', 'expectedVersion': 0, 'settings': {'page': 'deny'}})
+    admin.call(settings_path + '/save', {'operationId': str(uuid4()), 'scope': 'users_access', 'expectedVersion': 1,
+                                         'settings': {**denial['settings'], 'page': 'allow'}})
+    narrowed, narrowed_results, narrowed_calls = ask([('discover_page_operations', {'page': 'users_access', 'operation': None}),
+        ('propose_page_action', {'operation': 'admin.update_v1', 'inputJson': '{"body":{},"parameters":{}}'}),
+        ('read_workspace_page', {'page': 'risk_jobs'})])
+    offered = {o['id'] for o in narrowed_results[0]['operations']}
+    check('a page denial, a page operation denial and a page tool denial narrow the turn asked from that page',
+          'admin.create_v1' in offered and 'admin.update_v1' not in offered
+          and narrowed_results[1]['code'] == 'page_setting_denied' and narrowed_results[2]['code'] == 'page_setting_denied'
+          and 'navigate' not in {t['name'] for t in narrowed_calls[0]['tools']})
+    check('the turn pins each configured scope at its exact version',
+          query(f"SELECT string_agg(scope||':'||version,',' ORDER BY scope) FROM assistant.turn_page_setting_pins WHERE turn_id='{narrowed['id']}';") == 'application:1,users_access:2')
+    admin.call(settings_path + '/save', {'operationId': str(uuid4()), 'scope': 'application', 'expectedVersion': 1, 'settings': {}})
+    admin.call(settings_path + '/save', {'operationId': str(uuid4()), 'scope': 'users_access', 'expectedVersion': 2, 'settings': {}})
+    cleared, cleared_results, cleared_calls = ask([('discover_page_operations', {'page': 'users_access', 'operation': None})])
+    check('cleared settings inherit again: the agent and permissions alone bound the next turn',
+          'admin.update_v1' in {o['id'] for o in cleared_results[0]['operations']} and 'navigate' in {t['name'] for t in cleared_calls[0]['tools']}
+          and query(f"SELECT string_agg(scope||':'||version,',' ORDER BY scope) FROM assistant.turn_page_setting_pins WHERE turn_id='{narrowed['id']}';") == 'application:1,users_access:2')
+
+    for page in ('dashboard', 'rec_inventory', 'facility_outlook', 'facility_trades', 'curve_definitions'):
         admin.call(prompt_path + '/save', {'operationId': str(uuid4()), 'page': page, 'expectedVersion': 0, 'instructions': 'Synthetic identity-only guidance.'})
         identity_turn, identity_results, _ = ask([('read_page_digest', {'mode': 'overview'}), ('read_current_page', {})], page=page)
         check(page + ' admits an empty report and pins guidance without inventing widget values',
@@ -180,6 +217,28 @@ def run_checks(url, query, manifest, fake, trap, psql, environment, tracker):
               and identity_results[0]['result']['pageStateSource'] == 'question'
               and identity_results[0]['result']['coverage'] == 'identity_and_selection'
               and identity_results[0]['result']['targets'] == [] and identity_results[1]['code'] == 'page_not_supported')
+    # Vol surfaces and Options are read and opened; Surface definitions is read where it is shown; their commands are proposals (D544).
+    _, surface_results, _ = ask([('read_workspace_page', {'page': 'vol_surfaces'}), ('read_workspace_page', {'page': 'vol_surface_definitions'}),
+                                 ('discover_page_operations', {'page': 'options', 'operation': None}), ('navigate', {'page': 'options', 'target': None})],
+                                page='vol_surfaces')
+    surface_ids = {o['id']: o['effect'] for o in surface_results[0]['operations']}
+    option_ids = {o['id']: o['effect'] for o in surface_results[2]['operations']}
+    check('Vol surfaces is read with its own operations and a target, and a fit is a proposal',
+          surface_ids.get('vol-surfaces.read_v1') == 'read_or_preview' and 'target' in surface_results[0]
+          and {'id': 'vol-surfaces.fit_v1', 'page': 'vol_surfaces', 'effect': 'proposal'} in next(
+              s for s in admin.call(settings_path)['scopes'] if s['id'] == 'vol_surfaces')['operations'])
+    check('Surface definitions is read where it is shown and issues no target',
+          'vol-surface-definitions_v1' in {o['id'] for o in surface_results[1]['operations']} and 'target' not in surface_results[1])
+    check('every option booking and event is a proposal the person approves, and Options opens',
+          all(option_ids.get('options.' + name + '_v1') == 'requires_user_approval' for name in ('book', 'exercise', 'assignment', 'instruction', 'expiry'))
+          and option_ids.get('options.positions_v1') == 'read_or_preview' and surface_results[3].get('target', {}).get('page') == 'options')
+    admin.call(settings_path + '/save', {'operationId': str(uuid4()), 'scope': 'options', 'expectedVersion': 0, 'settings': {'proposals': 'deny'}})
+    _, closed_results, _ = ask([('discover_page_operations', {'page': 'options', 'operation': None})], page='vol_surfaces')
+    check("an installation closes a page's proposals and keeps its reads",
+          not any(o['effect'] == 'requires_user_approval' for o in closed_results[0]['operations'])
+          and 'options.positions_v1' in {o['id'] for o in closed_results[0]['operations']})
+    admin.call(settings_path + '/save', {'operationId': str(uuid4()), 'scope': 'options', 'expectedVersion': 1, 'settings': {}})
+
     # Risk names the view it shows (D392): a report naming none is refused before admission, and the page read and digest name it.
     unnamed = owner.call('assistant/turns/ask', {'operationId': str(uuid4()), 'conversationId': None, 'agentId': agent['id'], 'version': 1,
                                                  'question': 'Which Risk view is this?', 'pageReport': {'page': 'risk_jobs', 'selection': {}},
@@ -400,6 +459,12 @@ def run_checks(url, query, manifest, fake, trap, psql, environment, tracker):
               historical_option[0].get('operation')=='options.catalog_v1' and historical_option[0]['knowledge']=='pinned'
               and historical_option[0]['data']==direct_option and not direct_option['canBook']
               and option_turn['context']['contextId']==retained_context)
+        # D544: the Options page's own positions read runs at the question's retained context, as the page reads it.
+        positions_body={'context':option_body,'model':'smile_quadratic_log_moneyness_v1'}
+        _, held_options, _ = ask([('read_page_operation',{'operation':'options.positions_v1','inputJson':json.dumps({'body':positions_body,'parameters':{}})})],
+                                 page='options',knowledge=option_knowledge)
+        check('option positions are read on the Options page at the exact retained context',
+              held_options[0].get('knowledge')=='pinned' and held_options[0]['data']==owner.call('options/positions',positions_body))
         for key,value in [('snapshotId',str(uuid4())),('contextId',str(uuid4())),('knowledgeMode','current')]:
             _, wrong, _ = ask([('read_page_operation',option_input({**option_body,key:value}))],
                               page='blotter_new_option',knowledge=option_knowledge)

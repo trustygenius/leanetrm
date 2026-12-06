@@ -29,7 +29,7 @@ const blotter={mode:'trades',bookIds:[book],portfolioIds:[],groupBy:['contract']
 test('dashboard, setup and volatility reports retain their labels and supported read capabilities',()=>{
   for(const [page,label] of [['dashboard','Dashboard'],['gas-setup','Gas delivery setup'],['crude-setup','Crude delivery setup'],['vol-surfaces','Vol surfaces'],['options','Options']]){
     const report=pageReport({page}),seen=lookingAt(report,{mode:'current',frameId:frame,frameLabel:'Synthetic close'},{curve:String,table:String});
-    assert.deepEqual(report.selection,{});assert.equal(seen.page,label);assert.equal(seen.askable,true);assert.equal(seen.supported,page==='gas-setup'||page==='crude-setup');if(!seen.supported)assert.match(seen.shows,/does not read this page/);
+    assert.deepEqual(report.selection,{});assert.equal(seen.page,label);assert.equal(seen.askable,true);assert.equal(seen.supported,page!=='dashboard');if(!seen.supported)assert.match(seen.shows,/does not read this page/);
   }
 });
 

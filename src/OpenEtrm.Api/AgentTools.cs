@@ -68,6 +68,8 @@ public sealed record TurnReads(TurnPin Selection,AgentIdentity Agent,JsonElement
 {
     public string Question{get;init;}="";
     public bool SearchHistory{get;init;}
+    // The installation's assistant settings the turn pinned at ask (D543).
+    internal PageSettings Settings{get;init;}=PageSettings.None;
     TurnPin? resolved;
     public TurnPin Pin=>resolved??Selection;
     internal Func<CancellationToken,Task<TurnPin>>? Resolve {get;set;}
@@ -215,12 +217,17 @@ public sealed partial class AgentTools(PreviewDatabase database,MarketReads mark
 
     // What a started turn's reads run with (§7.1, §7.2), from start_turn's answer: its pin, rebuilt from its record for
     // this scope's catalog, the agent and grant it was asked under, its stored page report and its version's tools.
-    public TurnReads Reads(JsonElement turn,JsonElement started,TurnPin? selection=null)=>new(
+    // The version's switched-on tools are offered less those the installation's settings deny on the page asked from (D543).
+    public TurnReads Reads(JsonElement turn,JsonElement started,TurnPin? selection=null)
+    {
+        var settings=PageSettings.From(started);var page=turn.GetProperty("pageReport").GetProperty("page").GetString()!;
+        return new(
         selection??TurnPin.From(turn.GetProperty("context"),started.GetProperty("pins"),started.GetProperty("catalogId").GetGuid(),database.Manifest,turn.GetProperty("pageReport")),
         new(started.GetProperty("agentPrincipal").GetString()!,started.GetProperty("delegationId").GetGuid()),turn.GetProperty("pageReport").Clone(),
-        [..started.GetProperty("tools").EnumerateArray().Select(t=>t.GetString()!)],turn.GetProperty("id").GetGuid(),
+        [..started.GetProperty("tools").EnumerateArray().Select(t=>t.GetString()!).Where(t=>settings.Offers(page,t))],turn.GetProperty("id").GetGuid(),
         TimeSpan.FromSeconds(started.GetProperty("limits").GetProperty("readSeconds").GetInt32()),
-        ToolOutputLimits.From(started.GetProperty("operatingLimits"))){Question=turn.GetProperty("question").GetString()!,SearchHistory=turn.TryGetProperty("searchHistory",out var allowed)&&allowed.ValueKind==JsonValueKind.True};
+        ToolOutputLimits.From(started.GetProperty("operatingLimits"))){Question=turn.GetProperty("question").GetString()!,SearchHistory=turn.TryGetProperty("searchHistory",out var allowed)&&allowed.ValueKind==JsonValueKind.True,Settings=settings};
+    }
 
     // The definitions a version's request offers: its switched-on tools that this release implements, in the fixed order.
     public static ImmutableArray<ModelTool> Offered(IEnumerable<string> switchedOn,JsonElement guidance=default)
@@ -419,6 +426,7 @@ public sealed partial class AgentTools(PreviewDatabase database,MarketReads mark
         ["custom_curve_conflict"]="The curve or the exact references it was prepared with changed, or its code is already used. Nothing was saved: "+
             "the retained preparation no longer matches.",
         ["delegation_denied"]="The assistant saves a curve draft only while the user may author market data and the grant allows saving drafts. Nothing was saved.",
+        ["page_setting_denied"]="This installation's assistant settings do not let the assistant use this page or operation here. Nothing was read or prepared.",
         ["agent_runtime_unavailable"]="The assistant's turn is no longer running here. Nothing was saved."
     }.ToImmutableDictionary();
     internal const string GenericText="The read refused this request; its code states why.";
@@ -490,6 +498,11 @@ public sealed partial class AgentTools(PreviewDatabase database,MarketReads mark
                 throw new ToolRefusal("context_required");
             if(call.Arguments is SaveCurveArguments draft&&DraftRefusal(turn,draft) is {} refusal)throw new ToolRefusal(refusal);
             if(turn.Pin.BusinessDate is not null&&call.Arguments is NavigateArguments or WalkthroughArguments)throw new ToolRefusal("page_selection_unavailable");
+            // A page the installation's settings close is not read, whether as the page asked from or by name (D543).
+            var current=turn.PageReport.GetProperty("page").GetString()!;
+            if((request.Name is "read_current_page" or "read_page_digest"||dispatched is not null)&&!turn.Settings.Opens(current)||
+                call.Arguments is WorkspaceArguments{Page:{} named}&&PageReports.All.Contains(named)&&!turn.Settings.Opens(named))
+                throw new ToolRefusal("page_setting_denied");
             Require(turn.Pin,call.Operation.Needs);
         }
         catch(ToolRefusal refused){return Before(refused.Code,refused.Code=="tool_arguments_invalid"?null:input);}
@@ -498,6 +511,7 @@ public sealed partial class AgentTools(PreviewDatabase database,MarketReads mark
         if(call.Arguments is NavigateArguments navigate)
         {
             if(Target(targets,navigate) is not {} target)return Before("tool_arguments_invalid",input);
+            if(!turn.Settings.Opens(target.Page))return Before("page_setting_denied",input);
             // A historical view does not move to a page of current operational records, as it does not read them.
             if(!turn.Pin.Working&&PageReports.Operations(target.Page).Any(o=>Operations[o].Needs==ToolNeeds.Operational))return Before("jobs_current_only",input);
             return await Navigate(turn,tool,input!.Value,target,ct);

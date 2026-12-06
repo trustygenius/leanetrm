@@ -27,12 +27,16 @@ static class AssistantWorkspaceChecks
         _=AgentTools.Requested(historyTurn with{SearchHistory=true},historyRequest);
 
         DiscoveryWork();
+        SettingsPrecedence();
         RoutingTableWork().GetAwaiter().GetResult();
         foreach(var page in new[]{"physical_operations","dashboard","crude_setup","vol_surfaces","options","facility_quantities","facility_outlook","facility_trades","curve_definitions","vol_surface_definitions"})
         {
             PageReports.Require(JsonSerializer.SerializeToElement(new{page,selection=new{}}));
-            if((page is "dashboard" or "vol_surfaces" or "options" or "facility_outlook" or "facility_trades" or "curve_definitions" or "vol_surface_definitions")&&(PageReports.Dispatch(JsonSerializer.SerializeToElement(new{page,selection=new{}})) is not null||PageReports.Opens(page)))
+            if((page is "dashboard" or "facility_outlook" or "facility_trades" or "curve_definitions")&&(PageReports.Dispatch(JsonSerializer.SerializeToElement(new{page,selection=new{}})) is not null||PageReports.Opens(page)))
                 throw new Exception("An identity-only page gained a reader or navigation target.");
+            // D544: the surface and option pages are read; Surface definitions issues no target of its own.
+            if(page is "vol_surfaces" or "options" or "vol_surface_definitions"&&(PageReports.Dispatch(JsonSerializer.SerializeToElement(new{page,selection=new{}})) is null||PageReports.Opens(page)!=(page!="vol_surface_definitions")))
+                throw new Exception("A surface or option page lost its reader or changed its navigation.");
             foreach(var invalid in new[]{"{\"value\":\"918273\"}","{}"})
             foreach(var extra in invalid=="{}"?new[]{",\"layout\":{}",",\"view\":{}",",\"focus\":{}"}:new[]{""})
             {
@@ -217,6 +221,30 @@ static class AssistantWorkspaceChecks
         catch(OperationCanceledException){}
         if(enumerations!=before)throw new Exception("Cancelled discovery read route metadata.");
         Console.WriteLine("PASS assistant discovery: one route snapshot, fresh permissions/endpoints and cancellation before metadata work");
+    }
+
+    // A page's own setting comes first, then the application's, then allow; an operation follows the page that owns it (D543).
+    static void SettingsPrecedence()
+    {
+        static PageSettings Of(string json){using var started=JsonDocument.Parse("{\"pageSettings\":"+json+"}");return PageSettings.From(started.RootElement);}
+        var book=AssistantOperations.Find("swaps.book_v1")!;var catalog=AssistantOperations.Find("swaps.catalog_v1")!;
+        void Expect(bool actual,bool expected,string what){if(actual!=expected)throw new Exception("Assistant settings: "+what);}
+        Expect(PageSettings.None.Opens("options")&&PageSettings.None.Allows(book)&&PageSettings.None.Offers("options","navigate"),true,"no settings narrowed the assistant");
+        var global=Of("""{"application":{"proposals":"deny","tools":{"navigate":"deny"}},"blotter":{"operations":{"swaps.book_v1":"allow"}}}""");
+        Expect(global.Allows(book),true,"a page's operation choice did not override the application's proposals");
+        Expect(global.Allows(AssistantOperations.Find("futures.amend_v1")!),false,"the application's proposals choice was not inherited");
+        Expect(global.Allows(catalog),true,"a proposals choice narrowed reads");
+        Expect(global.Offers("curves","navigate"),false,"the application's tool choice was not inherited");
+        var page=Of("""{"application":{"operations":{"swaps.catalog_v1":"allow"}},"blotter":{"reads":"deny"},"options":{"page":"deny","tools":{"navigate":"allow"}}}""");
+        Expect(page.Allows(catalog),false,"the application's operation choice overrode the page's reads choice");
+        Expect(page.Opens("options")||page.Opens("blotter")==false,false,"a page choice was not applied to its page alone");
+        Expect(Of("""{"blotter":{"page":"deny"}}""").Allows(book),false,"an operation of a closed page stayed open");
+        Expect(Of("""{"application":{"page":"deny"},"options":{"page":"allow"}}""").Opens("options"),true,"a page's own choice did not override the application's");
+        Expect(AssistantPageSettings.Valid("blotter",JsonDocument.Parse("""{"operations":{"swaps.book_v1":"deny"}}""").RootElement),true,"a page's own operation was refused");
+        Expect(AssistantPageSettings.Valid("blotter_new_swap",JsonDocument.Parse("""{"operations":{"swaps.book_v1":"deny"}}""").RootElement),false,"a page named another page's operation");
+        Expect(AssistantPageSettings.Valid("application",JsonDocument.Parse("""{"tools":{"no_such_tool":"deny"}}""").RootElement),false,"an unknown tool was accepted");
+        Expect(AssistantPageSettings.Valid("application",JsonDocument.Parse("""{"reads":"inherit"}""").RootElement),false,"a choice other than allow or deny was accepted");
+        Console.WriteLine("PASS assistant settings: page before application before allow, operations follow their page, only offered ids");
     }
 
     // Discovery in a started application builds its routes at most once, however many discoveries follow.

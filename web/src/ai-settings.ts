@@ -5,6 +5,7 @@ import {zonedInput} from './user-time.js';
 import {setupAgentSettings,aiTabNames,type AiTab} from './agent-settings.js';
 import {setupUsageSettings} from './usage-settings.js';
 import {setupPagePrompts} from './page-prompts.js';
+import {setupPageSettings} from './page-settings.js';
 import {currencyKey,currencyLabels,type Currency,type CurrencyReference} from './currency-labels.js';
 
 type Api=<T>(path:string,body?:unknown)=>Promise<T>;
@@ -380,7 +381,7 @@ export function setupAiSettings(options:{api:Api;act:(work:()=>Promise<void>)=>P
     get('ai-key-pending-text').textContent=keyPending.command?`A key replacement for ${name} is unconfirmed. The providers table shows the current key once it loads. To retry, enter the same key and choose Retry; a different key is refused. Discard the request once the table shows your key.`:'';
     get<HTMLButtonElement>('ai-key-submit').disabled=busy||!!keyPending.command;get<HTMLButtonElement>('ai-key-cancel').hidden=!!keyPending.command;
   }
-  const agents=setupAgentSettings(options),usage=setupUsageSettings(options),prompts=setupPagePrompts(options);
+  const agents=setupAgentSettings(options),usage=setupUsageSettings(options),prompts=setupPagePrompts(options),pageSettings=setupPageSettings(options);
   async function loadModels(){
     const request=++generation,identity=options.identity();
     clearDirectories();
@@ -406,7 +407,7 @@ export function setupAiSettings(options:{api:Api;act:(work:()=>Promise<void>)=>P
       case 'models':case 'providers':await loadModels();break;
       case 'usage':await usage.load();break;
       case 'agents':await agents.load();break;
-      case 'prompts':await prompts.load();break;
+      case 'prompts':await Promise.all([prompts.load(),pageSettings.load()]);break;
     }
   }
   // A confirmed change clears only the form that made it.
@@ -534,9 +535,9 @@ export function setupAiSettings(options:{api:Api;act:(work:()=>Promise<void>)=>P
     for(const name of aiTabNames){const active=name===tab,b=get('ai-tab-'+name);get('ai-'+name).hidden=!active;b.classList.toggle('active',active);b.setAttribute('aria-selected',String(active));}
   }
   return {load,
-    sync(){sync();agents.sync();usage.sync();prompts.sync();},
+    sync(){sync();agents.sync();usage.sync();prompts.sync();pageSettings.sync();},
     // A change, key, test or export whose outcome is unconfirmed, on any tab.
-    unconfirmed:()=>[pending,providerPending,keyPending,testPending].some(p=>!!p.command)||agents.unconfirmed()||usage.unconfirmed()||prompts.unconfirmed(),
+    unconfirmed:()=>[pending,providerPending,keyPending,testPending].some(p=>!!p.command)||agents.unconfirmed()||usage.unconfirmed()||prompts.unconfirmed()||pageSettings.unconfirmed(),
     refresh(){for(const zoned of [priceFrom,priceTo,withdrawFrom,withdrawTo])zoned.refresh();render();sync();agents.refresh();usage.refresh();},
     reset(){
       generation++;loadedTabs.clear();clearDirectories();selected=undefined;selectedVendor=undefined;statementPair='';
@@ -546,6 +547,6 @@ export function setupAiSettings(options:{api:Api;act:(work:()=>Promise<void>)=>P
       providerPending.command=stored(providerPending,c=>providerPaths.includes(c.path));
       keyPending.command=stored(keyPending,c=>c.path===keyPath&&Object.keys(c.body).sort().join()==='expectedVersion,vendor');
       testPending.command=stored(testPending,c=>c.path===testPath&&Object.keys(c.body).sort().join()==='modelId,reasoning');
-      sync();agents.reset();usage.reset();prompts.reset();
+      sync();agents.reset();usage.reset();prompts.reset();pageSettings.reset();
     }};
 }

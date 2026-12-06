@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {aiTabs} from '../dist/agent-settings.js';
 import {grantPhrase} from '../dist/agent-grants.js';
 import {promptRequest} from '../dist/page-prompts.js';
+import {settingsRequest} from '../dist/page-settings.js';
 import {newPreferences,parsePreferences} from '../dist/preferences.js';
 
 test('prompt administration is separately delegable',()=>{
@@ -29,4 +30,11 @@ test('history search requires a saved boolean opt-in and older profiles start un
   assert.equal(parsePreferences(JSON.stringify(older)).assistantSearchHistory,false);
   assert.equal(parsePreferences(JSON.stringify({...initial,assistantSearchHistory:true})).assistantSearchHistory,true);
   for(const value of [null,'true',1,{},[]])assert.throws(()=>parsePreferences(JSON.stringify({...initial,assistantSearchHistory:value})));
+});
+
+test('a settings save keeps only the choices made',()=>{
+  assert.deepEqual(settingsRequest('options',2,{page:'allow',reads:undefined,tools:{navigate:'deny',read_trades:''},operations:{}}),
+    {scope:'options',expectedVersion:2,settings:{page:'allow',tools:{navigate:'deny'}}});
+  assert.throws(()=>settingsRequest('',0,{}));
+  assert.throws(()=>settingsRequest('application',-1,{}));
 });

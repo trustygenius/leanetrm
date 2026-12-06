@@ -20,7 +20,9 @@ internal sealed record AssistantOperation(string Id,string Page,string Method,st
         Page=="interval_curves"||Path=="portfolio/risk/jobs"&&RequiresApproval||
         Path is "market/closes/register" or "power/catalog" or "power/preview" or "power/settlement"||
         Page=="ppa"&&Path is not ("ppa/frames" or "ppa/status")||
-        Path is "custom-curves/save" or "custom-curves/publish" or "custom-curves/activation"||ReviewedOperatingCash;
+        Path is "custom-curves/save" or "custom-curves/publish" or "custom-curves/activation"||ReviewedOperatingCash||
+        // A fit and every option booking or event hydrate the frame they name (D544).
+        Path=="vol-surfaces/fit"||Page=="options"&&RequiresApproval;
 }
 
 internal static class AssistantOperations
@@ -108,7 +110,7 @@ internal static class AssistantOperations
         Add("blotter","ReadTrades|ReadMarketData",false,"trading/directory trading/workspace trading/blotter trading/positions trading/position futures/catalog futures/editor futures/blotter futures/holdings swaps/catalog swaps/editor swaps/quantity-schedule swaps/scheduled-periods swaps/contract-observation-preview swaps/observation-options trade-formats/read");
         Add("blotter_new_future","ReadTrades|ReadMarketData",false,"futures/price");
         Add("blotter_new_swap","ReadTrades|ReadMarketData",false,"swaps/price ");
-        // The option ticket reads its listed series. Booking an option stays the person's own control: it is not offered as a proposal.
+        // The option ticket reads its listed series. A booking the assistant prepares is a proposal of the Options page, approved by the person (D544).
         Add("blotter_new_option","ReadTrades|ReadMarketData",false,"options/catalog");
         Add("blotter_new_future","RunDealRisk|ReadTrades|ReadMarketData",false,"futures/draft-risk");
         Add("blotter_new_swap","RunDealRisk|ReadTrades|ReadMarketData",false,"swaps/draft-risk");
@@ -125,6 +127,17 @@ internal static class AssistantOperations
         // (read in parts where it exceeds a tool result) and the bounded summary remain distinct reads (D536).
         // A run and a save stay the person's.
         Add("risk_jobs","RunScenario|ReadTrades|ReadMarketData",true,"!portfolio/pnl/saved !portfolio/pnl/saved/{id:guid} !portfolio/pnl/saved/{id:guid}/summary");
+        // Volatility surfaces, their definitions and listed options are read through their pages' own handlers at the turn's
+        // context. A fit, a definition change and every option booking or event is a proposal the person approves, and an
+        // installation may close any of them in its assistant settings (D543, D544). Close sweep enrollment stays the person's.
+        Add("vol_surfaces","ReadTrades|ReadMarketData",false,"vol-surfaces/read vol-surfaces/axes vol-surfaces/library");
+        Add("vol_surfaces","ReadTrades",true,"!vol-surfaces/sweeps/choices");
+        Add("vol_surfaces","PublishMarketData|ReadTrades|ReadMarketData",true,"","vol-surfaces/fit");
+        Add("vol_surface_definitions","ReadMarketData",false,"!vol-surface-definitions");
+        Add("vol_surface_definitions","WriteMarketDefinitions",true,"","vol-surface-definitions/save");
+        Add("vol_surface_definitions","SealMarketDefinitions",true,"","vol-surface-definitions/publish");
+        Add("options","ReadTrades|ReadMarketData",false,"options/listings options/positions options/holding options/strategy/setup options/strategy/analyze options/status");
+        Add("options","BookTrade|ReadTrades|ReadMarketData",true,"","options/book options/exercise options/assignment options/instruction options/expiry");
         Add("ppa","ReadTrades|ReadMarketData",true,"!ppa/frames ppa/catalog ppa/directory ppa/editor ppa/legs ppa/validate ppa/preview ppa/inspect ppa/break-even ppa/status");
         Add("ppa","ProposeSettlementDeterminations|ReadTrades|ReadMarketData",true,"settlement/payment-lineages/read settlement/ppa/preview","settlement/payment-lineages/plan");
         Add("ppa","BookTrade|ReadTrades|ReadMarketData",true,"","ppa/book");
@@ -138,7 +151,8 @@ internal static class AssistantOperations
         Add("settings_ai","ManageModelProviders",true,"!settings/ai/providers !settings/ai/models","settings/ai/providers/terms settings/ai/providers/attest settings/ai/providers/enable settings/ai/providers/disable settings/ai/providers/test settings/ai/models/add settings/ai/models/rename settings/ai/models/price settings/ai/models/withdraw settings/ai/models/edit settings/ai/models/enable settings/ai/models/disable");
         Add("settings_ai","ManageAgents",true,"!settings/ai/agents","settings/ai/agents/create settings/ai/agents/save settings/ai/agents/publish settings/ai/agents/retire");
         Add("settings_ai","ReadModelUsage",true,"!settings/ai/usage settings/ai/usage/report","settings/ai/usage/export");
-        Add("settings_ai","ManageAssistantPrompts",true,"!settings/ai/page-prompts","settings/ai/page-prompts/save");
+        // The assistant reads its own settings but does not propose changing them: they are the installation's alone (D543).
+        Add("settings_ai","ManageAssistantPrompts",true,"!settings/ai/page-prompts !settings/ai/page-settings","settings/ai/page-prompts/save");
         // A person reports an issue from whatever page they are on, so these belong to no page of their own.
         // Looking a report up, resending it, giving it up and the workspace policy stay the person's own controls.
         Add(IssueReports.Page,IssueReports.Submit,true,"!issue-reports","issue-reports");
