@@ -3004,14 +3004,22 @@ that reader installed by hand before the poll that is to deploy a head with
 migration `0508` or later; see
 [pilot operations](hosted-pilot.md#automated-release-distribution). It is
 checked with synthetic bundles only, not with a published release or on an
-installed host. Three limits remain open. The installed updater refuses a schema
-dump above 32 MiB. The dump is 10.5 MiB at 488 migrations and, at the growth of
-the last hundred, passes that near migration 1,500, so the updater needs a
-changed bound and a hand install before an installation's schema reaches it.
+installed host. Two limits remain open.
 The packager does not read back the bundle it builds, so a bundle that every
 reader refuses, for example one whose expansion passes 2 GiB, can be published.
 The repository check on the present inventory fails only once a bound is
 exceeded.
+
+D539 replaces the installed updater's 32 MiB bound on the schema dump. The
+updater reads the dump as it arrives, within 1 GiB and 60 seconds, so the file
+bound above is the nearer limit on its size. The dump is 10.6 MiB at 489
+migrations; under an earlier deployer it stops deployments near migration 1,350
+to 1,470. Each installation needs the D539 deployer installed by hand before the
+poll that follows the schema window taking its dump past 32 MiB, and the visit
+that installs the D538 reader can install both files. On a host where the
+present dump takes more than about three seconds, the 60 seconds come before the
+file bound. It is checked with unit checks and a disposable database in the
+pinned image, not with a published release or on an installed host.
 
 The standard execution-policy extension (D158) separates real exchange definitions
 from generated price observations and installation seeding. Qualification covers

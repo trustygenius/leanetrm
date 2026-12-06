@@ -12,7 +12,7 @@ from uuid import uuid4
 
 from preview_fixture import fixture, catalogue_fixture
 from seed_fixture_market import load_fixture
-from deploy_release import schema_fingerprint, SCHEMA_DUMP
+from deploy_release import schema_fingerprint, SCHEMA_DUMP_HEADER
 from check_risk_jobs_db import provision_worker
 from check_pilot_close import prepare as prepare_pilot_worker
 
@@ -352,8 +352,20 @@ COPY --from=old /usr/share/doc/postgresql-client-18 /usr/share/doc/postgresql-cl
         target_dump = schema_dump()
         target_schema = schema_fingerprint(target_dump)
         if target_schema != source_schema:
-            difference = difflib.unified_diff(SCHEMA_DUMP.match(expected_dump)['schema'].decode().splitlines(),
-                                             SCHEMA_DUMP.match(target_dump)['schema'].decode().splitlines())
+
+            def schema_lines(dump: bytes) -> list[str]:
+                """Return the schema's lines from a dump that was fingerprinted.
+
+                Such a dump has the header, and ends with its closing key line and a
+                blank one.
+                """
+                header = SCHEMA_DUMP_HEADER.match(dump)
+                assert header
+                return dump[header.end() :].decode().splitlines()[:-2]
+
+            difference = difflib.unified_diff(
+                schema_lines(expected_dump), schema_lines(target_dump)
+            )
             raise AssertionError('Upgraded schema differs:\n' + '\n'.join(list(difference)[:100]))
         check('the complete schema, owners and ACLs survive unchanged', target_schema == source_schema)
         check('the native copy upgrade preserves the exact abandoned measurement proof', query(orphan_sql) == orphan_before)
