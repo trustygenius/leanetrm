@@ -1,4 +1,4 @@
-import {displayName} from './market-view.js';
+import {displayName,friendly} from './market-view.js';
 import {PendingCommand} from './pending-command.js';
 type Api=<T>(path:string,body?:unknown)=>Promise<T>;
 type Choice='allow'|'deny';
@@ -7,6 +7,11 @@ type Version={scope:string;version:number;settings:Settings;recorded_at:string};
 type Operation={id:string;page:string;effect:'read'|'proposal'};
 type Directory={tools:string[];scopes:{id:string;name:string;operations:Operation[]}[];configuration:{settings:Version[]}};
 const choices:[string,string][]=[['','Inherit'],['allow','Allow'],['deny','Deny']];
+// A readable name for an operation, from its identity: the words of its path, without its version. The identity stays the value saved.
+export function operationLabel(id:string){
+  const words=id.replace(/(_command)?_v\d+$/,'').split(/[.\-_]+/).filter(Boolean).map(w=>w==='id'?'by id':w).join(' ');
+  return words.charAt(0).toUpperCase()+words.slice(1);
+}
 const scopeChoices:[keyof Settings,string][]=[['page','Open this page'],['reads','Reads and previews'],['proposals','Proposals for approval']];
 
 // A scope's settings as saved: only the choices made, an inherited one left out.
@@ -56,9 +61,9 @@ export function setupPageSettings(options:{api:Api;act:(work:()=>Promise<void>)=
     };
     for(const [key,label] of scopeChoices)row('Setting',label,picker(current[key] as string|undefined,value=>{
       const next={...current} as Record<string,unknown>;if(value)next[key]=value;else delete next[key];current=next as Settings;},label));
-    for(const tool of directory.tools)row('Tool',tool,picker(current.tools?.[tool],value=>set('tools',tool,value),tool));
-    for(const operation of chosen.operations)row(operation.effect==='proposal'?'Proposal':'Read',operation.id,
-      picker(current.operations?.[operation.id],value=>set('operations',operation.id,value),operation.id));
+    for(const tool of directory.tools)row('Tool',friendly(tool),picker(current.tools?.[tool],value=>set('tools',tool,value),friendly(tool)));
+    for(const operation of chosen.operations)row(operation.effect==='proposal'?'Proposal':'Read',operationLabel(operation.id),
+      picker(current.operations?.[operation.id],value=>set('operations',operation.id,value),operationLabel(operation.id)));
     const head=document.createElement('thead');head.innerHTML='<tr><th>Kind</th><th>Name</th><th>Choice</th></tr>';
     const body=document.createElement('tbody');body.append(...rows);
     const element=document.createElement('table');element.append(head,body);table.replaceChildren(element);

@@ -21,6 +21,13 @@ static class AssistantWalkthroughChecks
         }
         var valid="""[{"kind":"sort","page":"blotter","column":"presentValue","direction":"desc"},{"kind":"select","page":"blotter","focus":{"tradeIds":["71000000-0000-4000-8000-000000000001"],"pivotCell":null}},{"kind":"pause","page":"blotter"}]""";
         if(WalkthroughPlans.Validate(Json(valid),report,"",targets,pin).Count!=3)throw new Exception("The exact issued selection could not be presented.");
+        // D543: a page the installation closes is neither walked to nor shown, whatever targets were issued there.
+        using(var closed=JsonDocument.Parse("""{"pageSettings":{"blotter":{"page":"deny"}}}"""))
+            foreach(var plan in new[]{valid,"""[{"kind":"go","target":"n1"}]"""})
+            {
+                try{WalkthroughPlans.Validate(Json(plan),report,"",targets,pin,PageSettings.From(closed.RootElement));throw new Exception("A walkthrough reached a page the settings close.");}
+                catch(ToolRefusal e) when(e.Code=="page_setting_denied"){}
+            }
         Refuses("""[{"kind":"submit","page":"blotter"}]""");
         Refuses("""[{"kind":"go","target":"n99"}]""");
         Refuses("["+string.Join(',',Enumerable.Repeat("{\"kind\":\"pause\",\"page\":\"blotter\"}",13))+"]");

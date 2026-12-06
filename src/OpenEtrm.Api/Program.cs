@@ -201,6 +201,7 @@ const string malformed="The request is incomplete or malformed.";
         =>(409,p.MessageText,"The workspace operating policy must be explicitly provisioned before this operation."),
     PostgresException p when p.SqlState=="P0001"&&p.MessageText=="page_prompt_required"=>(409,p.MessageText,"Configure the provider-test question in Settings → AI → Prompts before running a test."),
     PostgresException p when p.SqlState=="P0001"&&p.MessageText.StartsWith("page_prompt_",StringComparison.Ordinal)=>(409,p.MessageText,"The prompt or request changed. Reload its current version or retry the same request."),
+    PostgresException p when p.SqlState=="P0001"&&p.MessageText=="page_setting_input"=>(422,p.MessageText,"Choose the application or a page, and give each setting as allow or deny."),
     PostgresException p when p.SqlState=="P0001"&&p.MessageText.StartsWith("page_setting_",StringComparison.Ordinal)=>(409,p.MessageText,"The settings or request changed. Reload their current version or retry the same request."),
     PostgresException p when p.SqlState=="P0001"&&p.MessageText=="proposal_not_ready"=>(409,p.MessageText,"Wait for the assistant answer to complete before reviewing this proposal."),
     // A missing or ended session is session_ended on the assistant's routes, which offer a reload; pages keep access_denied (§8).
@@ -3506,7 +3507,7 @@ api.MapPost("/commissions/schedule/save",(HttpContext c,CommissionRowCommand bod
     return database.WithIdentity(Profile(session),"ManageAgreements",async(connection,ct)=>Results.Ok(await LifecycleNative.Read(connection,
         "SELECT security.save_execution_commission_row($1,$2,$3::jsonb)::text",ct,database.Manifest.CatalogId,body.OperationId,row)),c.RequestAborted);
 }));
-// Option bookings and lifecycle events, written by a human under the booking authority. The assistant may prepare one for the
+// Option bookings and lifecycle events, written by a human under the booking authority. The assistant may prepare a booking for the
 // person to approve, which then runs here under the person's own authority (D544).
 Task<IResult> OptionWrite(HttpContext c,Guid snapshot,Func<NpgsqlConnection,InputFrame,CancellationToken,Task<JsonElement>> write)=>Locked(c,async session=>
 {

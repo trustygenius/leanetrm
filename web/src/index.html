@@ -521,7 +521,7 @@
       <div class="card"><h2>Assistant settings</h2><p>Choose what the assistant may do, for all pages or page by page: open a page, read it, prepare proposals for approval, and use each tool and operation. A page’s own choice comes first, then All pages; with neither, the assistant may. Settings only narrow: the agent’s tools, the person’s permissions and their approval of every proposal still apply.</p>
         <form id="ai-setting-form"><label>Scope<select id="ai-setting-scope"></select></label><p id="ai-setting-version" class="field-help"></p>
           <div id="ai-setting-table" class="table-wrap"></div>
-          <p class="field-help">An operation follows the page that owns it, wherever it is shown. Saved versions are retained for the questions that used them.</p>
+          <p class="field-help">An operation follows the page that owns it, wherever it is shown. A page’s own choice for reads or proposals also comes before an All pages choice for one operation. Saved versions are retained for the questions that used them.</p>
           <div class="actions"><button id="ai-setting-save" type="submit">Save settings</button><button id="ai-setting-retry" type="button" class="secondary" hidden>Retry same save</button><button id="ai-setting-discard" type="button" class="secondary" hidden>Discard saved request</button></div>
         </form><p id="ai-setting-status" role="status"></p>
       </div>

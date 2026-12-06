@@ -21,8 +21,10 @@ internal sealed class PageSettings
     readonly ImmutableDictionary<string,JsonElement> scopes;
     PageSettings(ImmutableDictionary<string,JsonElement> scopes)=>this.scopes=scopes;
 
-    public static PageSettings From(JsonElement started)=>started.ValueKind==JsonValueKind.Object&&started.TryGetProperty("pageSettings",out var pinned)&&pinned.ValueKind==JsonValueKind.Object
-        ?new(pinned.EnumerateObject().ToImmutableDictionary(p=>p.Name,p=>p.Value.Clone(),StringComparer.Ordinal)):None;
+    // Every started turn carries its pinned settings, empty when none were configured; a start without them is a defect.
+    public static PageSettings From(JsonElement started)=>started.GetProperty("pageSettings") is {ValueKind:JsonValueKind.Object} pinned
+        ?new(pinned.EnumerateObject().ToImmutableDictionary(p=>p.Name,p=>p.Value.Clone(),StringComparer.Ordinal))
+        :throw new InvalidOperationException("A started turn carried no pinned assistant settings.");
 
     string? Choice(string scope,string key)=>scopes.TryGetValue(scope,out var settings)&&settings.TryGetProperty(key,out var value)&&value.ValueKind==JsonValueKind.String?value.GetString():null;
     string? Entry(string scope,string group,string id)=>scopes.TryGetValue(scope,out var settings)&&settings.TryGetProperty(group,out var entries)&&

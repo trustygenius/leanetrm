@@ -128,16 +128,17 @@ internal static class AssistantOperations
         // A run and a save stay the person's.
         Add("risk_jobs","RunScenario|ReadTrades|ReadMarketData",true,"!portfolio/pnl/saved !portfolio/pnl/saved/{id:guid} !portfolio/pnl/saved/{id:guid}/summary");
         // Volatility surfaces, their definitions and listed options are read through their pages' own handlers at the turn's
-        // context. A fit, a definition change and every option booking or event is a proposal the person approves, and an
-        // installation may close any of them in its assistant settings (D543, D544). Close sweep enrollment stays the person's.
+        // context. A fit, a draft definition and an option booking are proposals the person approves, and an
+        // installation may close any of them in its assistant settings (D543, D544). Close sweep enrollment and publishing a definition stay the person's.
         Add("vol_surfaces","ReadTrades|ReadMarketData",false,"vol-surfaces/read vol-surfaces/axes vol-surfaces/library");
         Add("vol_surfaces","ReadTrades",true,"!vol-surfaces/sweeps/choices");
         Add("vol_surfaces","PublishMarketData|ReadTrades|ReadMarketData",true,"","vol-surfaces/fit");
         Add("vol_surface_definitions","ReadMarketData",false,"!vol-surface-definitions");
         Add("vol_surface_definitions","WriteMarketDefinitions",true,"","vol-surface-definitions/save");
-        Add("vol_surface_definitions","SealMarketDefinitions",true,"","vol-surface-definitions/publish");
-        Add("options","ReadTrades|ReadMarketData",false,"options/listings options/positions options/holding options/strategy/setup options/strategy/analyze options/status");
-        Add("options","BookTrade|ReadTrades|ReadMarketData",true,"","options/book options/exercise options/assignment options/instruction options/expiry");
+        // Publishing names a draft, which the read at the turn's context does not show; it stays the person's (D544).
+        Add("options","ReadTrades|ReadMarketData",false,"options/listings options/positions options/holding options/strategy/setup options/strategy/analyze");
+        // Exercise, assignment, instructions and expiry are Lifecycle actions (lifecycle/execute), not these retired routes.
+        Add("options","BookTrade|ReadTrades|ReadMarketData",true,"options/status","options/book");
         Add("ppa","ReadTrades|ReadMarketData",true,"!ppa/frames ppa/catalog ppa/directory ppa/editor ppa/legs ppa/validate ppa/preview ppa/inspect ppa/break-even ppa/status");
         Add("ppa","ProposeSettlementDeterminations|ReadTrades|ReadMarketData",true,"settlement/payment-lineages/read settlement/ppa/preview","settlement/payment-lineages/plan");
         Add("ppa","BookTrade|ReadTrades|ReadMarketData",true,"","ppa/book");

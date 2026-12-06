@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {aiTabs} from '../dist/agent-settings.js';
 import {grantPhrase} from '../dist/agent-grants.js';
 import {promptRequest} from '../dist/page-prompts.js';
-import {settingsRequest} from '../dist/page-settings.js';
+import {settingsRequest,operationLabel} from '../dist/page-settings.js';
 import {newPreferences,parsePreferences} from '../dist/preferences.js';
 
 test('prompt administration is separately delegable',()=>{
@@ -37,4 +37,10 @@ test('a settings save keeps only the choices made',()=>{
     {scope:'options',expectedVersion:2,settings:{page:'allow',tools:{navigate:'deny'}}});
   assert.throws(()=>settingsRequest('',0,{}));
   assert.throws(()=>settingsRequest('application',-1,{}));
+});
+
+test('settings rows name operations in words, keeping the identity as the saved value',()=>{
+  assert.equal(operationLabel('vol-surfaces.read_v1'),'Vol surfaces read');
+  assert.equal(operationLabel('portfolio.risk.jobs.id.cancel_v1'),'Portfolio risk jobs by id cancel');
+  assert.equal(operationLabel('swaps.book_command_v1'),'Swaps book');
 });

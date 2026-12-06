@@ -48,8 +48,11 @@ internal static partial class WalkthroughPlans
     internal static JsonObject Capabilities(string page)=>new(){["steps"]=JsonSerializer.SerializeToNode(new[]{"go","say","pause","scroll_to","open"}.Concat(Page(page)=="blotter"?["select","sort","filter","fill"]:Array.Empty<string>())),
         ["panes"]=JsonSerializer.SerializeToNode(Page(page)=="blotter"?new[]{"details","charts","new_future","review"}:["review"]),["columns"]=JsonSerializer.SerializeToNode(Page(page)=="blotter"?Columns:[]),["fields"]=JsonSerializer.SerializeToNode(Page(page)=="blotter"?TicketFields(Ticket(page)??"futures"):[]),
         ["narration"]=JsonSerializer.SerializeToNode(Narration),["fillEvidence"]=FillEvidence};
-    internal static JsonArray Validate(JsonElement steps,JsonElement report,string question,TurnTargets targets,TurnPin pin)
+    internal static JsonArray Validate(JsonElement steps,JsonElement report,string question,TurnTargets targets,TurnPin pin,PageSettings? settings=null)
     {
+        // A page the installation's settings close is neither walked to nor shown in a step (D543).
+        settings??=PageSettings.None;
+        void Open(string shown){if(!settings.Opens(shown))throw new ToolRefusal("page_setting_denied");}
         if(steps.ValueKind!=JsonValueKind.Array||steps.GetArrayLength() is <1 or >12)throw Invalid();
         var page=report.GetProperty("page").GetString()!;var ticket=Ticket(page);string? structure=null,priceMode=null;var sameView=true;var result=new JsonArray();
         foreach(var step in steps.EnumerateArray())
@@ -59,11 +62,13 @@ internal static partial class WalkthroughPlans
             {
                 m.Exactly("kind","target");var target=targets.Find(m.Text("target",2,10))??throw Invalid();
                 if(!targets.Read(target.Page)||!PageReports.Opens(target.Page)||target.Kind is "proposal" or "draft")throw Invalid();
+                Open(target.Page);
                 sameView&=target.Kind=="page"&&Page(page)==Page(target.Page);page=target.Page;ticket=Ticket(page);structure=null;priceMode=null;
                 result.Add(new JsonObject{["kind"]=kind,["target"]=NavigationTargets.Json(target,pin)});continue;
             }
             var named=m.Text("page",1,64);
             if(named!=page||!targets.Read(page))throw Invalid();
+            Open(page);
             var normalized=new JsonObject{["kind"]=kind,["page"]=page};
             switch(kind)
             {
@@ -96,6 +101,7 @@ internal static partial class WalkthroughPlans
                         {
                             if(pane!="details")throw Invalid();var target=targets.Find(m.Text("target",2,10));
                             if(target is not{Page:"blotter",Kind:"record"}||!targets.Read("blotter"))throw Invalid();
+                            Open(target.Page);
                             normalized["target"]=NavigationTargets.Json(target,pin);
                         }
                         if(pane=="new_future")ticket="futures";
@@ -194,7 +200,7 @@ public sealed partial class AgentTools
         {
             await database.WithAgent(turn.Agent,turn.ReadLimit,[AssistantOperations.Permission],instant=>at=instant,(_,_)=>Task.FromResult(true),ct);
             access=[..access.Concat(await (Workspace??throw new ToolRefusal("operation_unavailable")).SourceAccess(turn,ct)).Distinct()];
-            var steps=WalkthroughPlans.Validate(args.Steps,turn.PageReport,turn.Question,targets,turn.Pin);
+            var steps=WalkthroughPlans.Validate(args.Steps,turn.PageReport,turn.Question,targets,turn.Pin,turn.Settings);
             var plan=new JsonObject{["pageReport"]=JsonNode.Parse(turn.PageReport.GetRawText()),["context"]=NavigationTargets.Json(NavigationTargets.Page(turn.PageReport.GetProperty("page").GetString()!),turn.Pin)["context"]!.DeepClone(),["steps"]=steps};
             if(System.Text.Encoding.UTF8.GetByteCount(plan.ToJsonString())>16384||Bounded(plan,steps.Count,turn.OutputLimits) is null)throw new ToolRefusal("result_too_large");
             return new(request.Name,"workspace.walkthrough_v1",request.Input,null,at,access,"{\"status\":\"presented\",\"businessEffect\":\"none\"}",ToolStepEnd.Result){Walkthrough=plan};

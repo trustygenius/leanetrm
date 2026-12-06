@@ -229,8 +229,9 @@ def run_checks(url, query, manifest, fake, trap, psql, environment, tracker):
               s for s in admin.call(settings_path)['scopes'] if s['id'] == 'vol_surfaces')['operations'])
     check('Surface definitions is read where it is shown and issues no target',
           'vol-surface-definitions_v1' in {o['id'] for o in surface_results[1]['operations']} and 'target' not in surface_results[1])
-    check('every option booking and event is a proposal the person approves, and Options opens',
-          all(option_ids.get('options.' + name + '_v1') == 'requires_user_approval' for name in ('book', 'exercise', 'assignment', 'instruction', 'expiry'))
+    check('an option booking is a proposal the person approves, retired event routes are not offered, and Options opens',
+          option_ids.get('options.book_v1') == 'requires_user_approval'
+          and not any('options.' + name + '_v1' in option_ids for name in ('exercise', 'assignment', 'instruction', 'expiry'))
           and option_ids.get('options.positions_v1') == 'read_or_preview' and surface_results[3].get('target', {}).get('page') == 'options')
     admin.call(settings_path + '/save', {'operationId': str(uuid4()), 'scope': 'options', 'expectedVersion': 0, 'settings': {'proposals': 'deny'}})
     _, closed_results, _ = ask([('discover_page_operations', {'page': 'options', 'operation': None})], page='vol_surfaces')

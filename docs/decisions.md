@@ -13261,7 +13261,7 @@ Decision.
   from: a denied tool is not offered to the model on that turn.
 - **Settings only narrow.** The agent version's tools, the person's permissions,
   the catalog and the person's approval of every proposal still apply. A denied
-  page is not read, discovered, opened or walked to; a denied operation is not
+  page is not read, discovered, opened, or shown in a walkthrough step; a denied operation is not
   discovered, read or proposed. Each refusal is `page_setting_denied`.
 - **A turn keeps the settings it was asked under.** Every scope's version
   current at ask is pinned to the turn and added to the worker's start answer.
@@ -13281,6 +13281,12 @@ an operation and a tool on a real turn, checks the pinned versions, clears them
 and checks that the next turn inherits again, and closes a page's proposals while
 its reads stay. The provider check's inventory of tables and definer functions is
 updated. The web test covers the saved request.
+
+Independent adversarial review found that a walkthrough could still go to, or show
+steps on, a page the settings close, through a target a typed read had issued; the
+walkthrough now refuses such a page. A missing settings pin at start now fails the
+turn instead of reading as no settings. The editor names tools and operations in
+words, keeping their identities as the saved values.
 
 Remaining limitations. A proposal prepared while allowed can still be approved
 after a later save denies it: approval is the person's own act under their own
@@ -13302,24 +13308,33 @@ Decision.
   context through the page's own handlers, and the close sweep choices as
   current data. A fit is a proposal the person approves. Enrolling a close sweep
   stays the person's own control.
-- **Surface definitions** reads its definitions at the turn's context. Saving and
-  publishing a definition are proposals. The page is read where it is shown and
+- **Surface definitions** reads its definitions at the turn's context. Saving a
+  draft definition is a proposal. Publishing stays the person's: it names a draft,
+  and the read at the turn's context shows only published definitions. The page is
+  read where it is shown and
   issues no navigation target: a person opens it from Vol surfaces, as the page
   does. Shock defaults and bindings are not catalogued: their handlers read their
   request body themselves, so the catalog cannot describe it.
 - **Options** reads listings, positions, a holding, strategy setup and analysis
-  and an operation's status at the turn's context. Booking, exercise,
-  assignment, an instruction and expiry are proposals the person approves; this
-  replaces the earlier rule that an option booking is never proposed (D535).
+  at the turn's context, and an operation's status as current data. Booking is a
+  proposal the person approves; this replaces the earlier rule that an option
+  booking is never proposed (D535). Exercise, assignment, instructions and expiry
+  run through Lifecycle, whose actions are already proposals; the Options page's
+  own event routes are retired and are not catalogued.
 - Migration `0492_assistant_surface_option_pages.sql` adds Vol surfaces and
   Options to the navigation targets. No permission, grant or command is added:
   each operation keeps its handler's permissions, temporal checks and request
   identity.
 
 Verification. The integration check reads Vol surfaces and Surface definitions,
-discovers Options' proposals, navigates to Options, reads option positions at a
+discovers Options' booking proposal and that the retired event routes are not
+offered, navigates to Options, reads option positions at a
 retained context exactly as the page reads them, and closes the Options page's
 proposals through settings while its reads stay.
+
+Independent adversarial review found that `options/status` reads current data and
+was classed as a pinned read, that the Options event routes always refuse, and that
+publishing could not be prepared from the pinned read; each is corrected as above.
 
 Remaining limitations. The remaining identity-only pages (physical power, REC
 inventory, the facility views, the gas and crude workbenches and bookings, curve
