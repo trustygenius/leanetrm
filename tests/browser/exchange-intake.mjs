@@ -131,6 +131,20 @@ export async function run({command,evaluate,wait,click,set,persona,check,shot,id
   "document.querySelector('[data-exchange=\"booking-receipt\"]').textContent.includes('Book A')&&document.querySelector('[data-exchange=\"booking-receipt\"]').textContent.includes('10 lots @ 3.275')&&document.querySelector('#error').hidden");
  await shot('exchange-intake-stp-booking');
 
+ // D543: a later exchange revision of a booked stream is listed under Changes after booking and applied on review
+ await wait("[...document.querySelectorAll('[data-exchange-table=\"follow-ups\"] .tabulator-row[data-row-key]')].some(r=>r.textContent.includes('AMD-1'))&&"+idle,15000);
+ const beforeChanges=await evaluate("Number(document.querySelector('[data-exchange-tile=\"follow-ups\"] strong').textContent)");
+ await evaluate(`(()=>{const rows=[...document.querySelectorAll('[data-exchange-table="follow-ups"] .tabulator-row[data-row-key]')];const target=rows.find(r=>r.textContent.includes('AMD-2'));if(!target)throw Error('Missing AMD-2 cancellation');target.click();})()`);
+ await wait("document.querySelector('[data-exchange=\"execution-detail\"]')?.textContent.includes('Cancelling a booked trade is not supported yet')&&"+idle,15000);
+ await evaluate(`(()=>{const rows=[...document.querySelectorAll('[data-exchange-table="follow-ups"] .tabulator-row[data-row-key]')];const target=rows.find(r=>r.textContent.includes('AMD-1'));if(!target)throw Error('Missing AMD-1 amendment');target.click();})()`);
+ await wait("!!document.querySelector('[data-exchange=\"amend-execution-form\"]')&&"+idle,15000);
+ await set('[data-exchange="amend-reason"]','Exchange price correction');
+ await click('[data-exchange="amend-execution-submit"]');
+ await wait("!!document.querySelector('[data-exchange=\"amendment-receipt\"]')&&"+idle,20000);
+ await check('Trader applies a later exchange revision to the booked trade and sees the amendment receipt',
+  `document.querySelector('[data-exchange="amendment-receipt"]').textContent.includes('Applied to the booked trade')&&document.querySelector('[data-exchange="amendment-receipt"]').textContent.includes('8 lots @ 3.3')&&Number(document.querySelector('[data-exchange-tile="follow-ups"] strong').textContent)===${beforeChanges}-1&&document.querySelector('#error').hidden`);
+ await shot('exchange-intake-stp-amendment');
+
  // Reload page as trader and verify booked STP trade receipt survives reload
  await command('Page.reload',{ignoreCache:true});
  await wait("document.querySelector('#nav-exchange-intake')&&"+idle,30000);

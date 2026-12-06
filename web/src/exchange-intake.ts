@@ -33,7 +33,7 @@ export type ExchangeTargetSeriesChoice={
 export type ExchangeTargetSourceChoice={code:string;kind:string;locator:string};
 export type ExchangeIntakeSummary={
  batchCount:number;settlementCount:number;promotedCount:number;mappingCount:number;clearingStatementCount:number;
- executionCount?:number;bookedExecutionCount?:number;accountMappingCount?:number;
+ executionCount?:number;bookedExecutionCount?:number;accountMappingCount?:number;followUpCount?:number;
 };
 export type ExchangeSettlementPromotionView={
  id:string;mappingId:string;observationId:string;definitionRevisionId:string;seriesId:string;
@@ -84,6 +84,10 @@ export type ExchangeExecutionBookingView={
  id:string;accountMappingId:string;tradeId:string;tradeRevision:number;bookId:string;bookName:string;
  definitionRevisionId:string;curveCode:string;contractId:string;signedLots:string;executionPrice:string;publicationOrder:number;
 };
+export type ExchangeExecutionAmendmentView={
+ id:string;outcome:'amended'|'unchanged';tradeId:string;tradeRevision:number;bookId:string;bookName:string;
+ signedLots:string;executionPrice:string;reason:string;publicationOrder:number;
+};
 export type ExchangeStagedExecutionView={
  id:string;batchId:string;provenanceKind:string;connectorId:string;providerCode:string;exchangeCode:string;clearingHouseCode:string;
  executionId:string;revisionNumber:number;supersedesExecutionId:string|null;highestVisibleRevision:number;
@@ -92,7 +96,7 @@ export type ExchangeStagedExecutionView={
  priceUnitCode:string;positionEffect:string|null;accountCode:string;clearingFirmCode:string;
  executingBrokerCode:string|null;counterpartyCode:string|null;status:string;documentSha256:string;dedupKey:string;
  economicPayloadSha256:string;publicationOrder:number;streamBooked:boolean;booking:ExchangeExecutionBookingView|null;
- matchingAccountMappingIds:string[];
+ matchingAccountMappingIds:string[];followUp:'Amendment'|'Cancellation'|null;amendment:ExchangeExecutionAmendmentView|null;
 };
 export type ExchangeBookChoice={id:string;name:string;portfolioId:string;portfolio:string};
 export type ExchangePartyChoice={id:string;revision:number;code:string;name:string};
@@ -107,7 +111,7 @@ export type ExchangeBookingDirectoryView={
 };
 export type ExchangeIntakeWorkspace={
  catalogId:string;definitionRevisionId:string;working:boolean;canEdit:boolean;
- canReadStp?:boolean;canReadTrades?:boolean;canBookTrades?:boolean;canRunScenario?:boolean;
+ canReadStp?:boolean;canReadTrades?:boolean;canBookTrades?:boolean;canRunScenario?:boolean;canAmendTrades?:boolean;
  syntheticImportEnabled:boolean;
  defaultBusinessDate:string;defaultObservedAtUtc:string;summary:ExchangeIntakeSummary;
  mappings:ExchangeContractMappingView[];batches:ExchangeIntakeBatchView[];
@@ -137,7 +141,7 @@ export type ExchangeClearingReconciliationResult={
 };
 
 type TabName='settlements'|'mappings'|'executions'|'account-mappings'|'statements'|'batches';
-type TableName='settlements'|'mappings'|'executions'|'account-mappings'|'statements'|'batches'|'statement-positions'|'statement-requirements'|'reconcile-positions'|'reconcile-margins';
+type TableName='settlements'|'mappings'|'executions'|'follow-ups'|'account-mappings'|'statements'|'batches'|'statement-positions'|'statement-requirements'|'reconcile-positions'|'reconcile-margins';
 type RetainedImportKind='settlements'|'clearing-statements'|'executions:CmeFixml'|'executions:IceFix44'|'executions:BrokerDropCopyJson';
 
 const node=<K extends keyof HTMLElementTagNameMap>(tag:K,text?:string,css?:string)=>{
@@ -328,6 +332,7 @@ export function setupExchangeIntake(root:HTMLElement,o:{api:Api;snapshotId:()=>s
  const canSeeStp=()=>Boolean(workspace?.canReadStp);
  const canSeeTrades=()=>Boolean(workspace?.canReadTrades);
  const canBook=()=>Boolean(workspace?.canBookTrades);
+ const canAmend=()=>Boolean(workspace?.canAmendTrades);
 
  function clearTable(name:TableName){
   const grid=tables.get(name);if(!grid)return;
@@ -564,6 +569,7 @@ export function setupExchangeIntake(root:HTMLElement,o:{api:Api;snapshotId:()=>s
   }
   if(canSeeTrades()){
    items.push(['Booked STP',String(s.bookedExecutionCount??0),'booked-executions']);
+   items.push(['Changes after booking',String(s.followUpCount??0),'follow-ups']);
    items.push(['Account mappings',String(s.accountMappingCount??workspace.accountMappings?.length??0),'account-mappings']);
   }
   for(const [label,value,key] of items){
@@ -1137,6 +1143,9 @@ export function setupExchangeIntake(root:HTMLElement,o:{api:Api;snapshotId:()=>s
 
  function executionBookingStatus(e:ExchangeStagedExecutionView){
   if(e.booking)return 'Booked';
+  if(e.amendment)return e.amendment.outcome==='amended'?'Applied to trade':'No change to trade';
+  if(e.followUp==='Amendment')return 'Change to review';
+  if(e.followUp==='Cancellation')return 'Cancelled after booking';
   if(e.streamBooked)return 'Stream booked';
   if(e.revisionNumber<e.highestVisibleRevision)return 'Superseded';
   if(e.status==='Cancelled'||e.status==='Bust')return 'Non-bookable';
@@ -1150,6 +1159,17 @@ export function setupExchangeIntake(root:HTMLElement,o:{api:Api;snapshotId:()=>s
   if(!list.length){
    body.append(node('p','No trade-capture STP executions are visible in this context.','exchange-intake-empty'));
    return;
+  }
+  const changes=list.filter(e=>e.followUp);
+  if(changes.length){
+   drawTable('follow-ups',body,'Changes after booking',
+    ['Provider','Exchange','Exec ID','Rev','Change','Side','Lots','Price','Account'],
+    ['provider','exchange','execId','rev','change','side','lots','price','account'],
+    changes.map(e=>[e.providerCode,e.exchangeCode,e.executionId,String(e.revisionNumber),
+     e.followUp==='Amendment'?'Amendment to review':'Cancelled by the exchange',e.side,rawNum(e.quantityLots),rawNum(e.executionPrice),e.accountCode]),
+    changes.map(e=>e.id),[3,6,7],index=>{
+     selectedExecutionId=changes[index].id;renderExecutionDetail(detailHost,changes[index]);return true;
+    });
   }
   const rows=list.map(e=>[
    e.providerCode,e.exchangeCode,e.executionId,String(e.revisionNumber),executionStatusLabel(e.status),
@@ -1208,8 +1228,20 @@ export function setupExchangeIntake(root:HTMLElement,o:{api:Api;snapshotId:()=>s
    return;
   }
 
+  if(e.amendment){
+   renderAmendmentReceipt(host,e.amendment);
+   return;
+  }
   if(!canSeeTrades()){
    host.append(node('p','Staging view only: trade-read and trade-booking authority are required to map external accounts or book trades.','exchange-intake-note'));
+   return;
+  }
+  if(e.followUp==='Cancellation'){
+   host.append(node('p','The exchange cancelled this execution after it was booked. Cancelling a booked trade is not supported yet; the booked trade is unchanged.','exchange-intake-note'));
+   return;
+  }
+  if(e.followUp==='Amendment'){
+   renderAmendmentForm(host,e);
    return;
   }
   if(!canBook()){
@@ -1217,7 +1249,7 @@ export function setupExchangeIntake(root:HTMLElement,o:{api:Api;snapshotId:()=>s
    return;
   }
   if(e.streamBooked){
-   host.append(node('p','Another revision of this external execution stream is already booked into a trade. Use explicit trade amendment for later revisions.','exchange-intake-note'));
+   host.append(node('p','Another revision of this external execution stream is already booked into a trade. Its later revisions are listed under Changes after booking.','exchange-intake-note'));
    return;
   }
   if(e.revisionNumber<e.highestVisibleRevision){
@@ -1289,6 +1321,85 @@ export function setupExchangeIntake(root:HTMLElement,o:{api:Api;snapshotId:()=>s
      definitionRevisionId:defRev,curveCode,contractId,memo:memoInput.value.trim()||null
     });
     return `Booked futures trade in ${res.bookName} (${res.signedLots} lots @ ${res.executionPrice}).`;
+   });
+  };
+  host.append(form);
+ }
+
+ function streamRows(e:ExchangeStagedExecutionView){
+  return (workspace!.executions??[]).filter(x=>x.providerCode===e.providerCode&&x.exchangeCode===e.exchangeCode&&x.executionId===e.executionId);
+ }
+
+ function renderAmendmentReceipt(host:HTMLElement,a:ExchangeExecutionAmendmentView){
+  const box=node('div',undefined,'exchange-intake-promoted');box.dataset.exchange='amendment-receipt';
+  box.append(node('h4',a.outcome==='amended'?'Applied to the booked trade':'Reviewed: no booked term changed'));
+  const facts=node('dl',undefined,'exchange-intake-facts');
+  appendFact(facts,'Book',a.bookName);
+  appendFact(facts,'Trade version',a.outcome==='amended'?`${a.tradeRevision} (new)`:`${a.tradeRevision} (unchanged)`);
+  appendFact(facts,'Signed lots / Price',`${a.signedLots} lots @ ${a.executionPrice}`);
+  appendFact(facts,'Reason',a.reason);
+  box.append(facts,auditDetails('Amendment audit IDs',[['Trade ID',a.tradeId],['Amendment ID',a.id]]));
+  host.append(box);
+ }
+
+ function renderAmendmentForm(host:HTMLElement,e:ExchangeStagedExecutionView){
+  const stream=streamRows(e);
+  const booked=stream.find(x=>x.booking)?.booking;
+  if(!booked){
+   host.append(node('p','The booked revision of this execution is not in the current list, so this change cannot be reviewed here.','exchange-intake-note'));
+   return;
+  }
+  const applied=stream.map(x=>x.amendment).filter(a=>a?.outcome==='amended').sort((a,b)=>b!.tradeRevision-a!.tradeRevision)[0];
+  const contract=workspace!.bookingDirectory?.futuresContracts.find(c=>c.contractId===booked.contractId&&c.curveCode===booked.curveCode&&c.definitionRevisionId===booked.definitionRevisionId);
+  const box=node('div',undefined,'exchange-intake-promoted');box.dataset.exchange='amendment-booked';
+  box.append(node('h4','Booked trade as last recorded from the exchange'));
+  const facts=node('dl',undefined,'exchange-intake-facts');
+  appendFact(facts,'Book',applied?.bookName??booked.bookName);
+  appendFact(facts,'Trade version',String(applied?.tradeRevision??booked.tradeRevision));
+  appendFact(facts,'Signed lots / Price',`${applied?.signedLots??booked.signedLots} lots @ ${applied?.executionPrice??booked.executionPrice}`);
+  appendFact(facts,'Contract',contract?contract.label:'Not in the current contract directory');
+  appendFact(facts,'This revision',`${e.side} ${e.quantityLots} lots @ ${e.executionPrice} ${e.currencyCode}/${e.priceUnitCode}`);
+  box.append(facts);host.append(box);
+  if(!canAmend()){
+   host.append(node('p',workspace!.working?'Read-only account: trade-amendment permission is required to apply this change.':'Historical view is read-only. Return to working data to apply this change.','exchange-intake-note'));
+   return;
+  }
+  const matchingAccounts=(workspace!.accountMappings??[]).filter(m=>e.matchingAccountMappingIds.includes(m.id));
+  if(!matchingAccounts.length){
+   host.append(node('p','No external account-to-book mapping exists for this account. Save an explicit account mapping first.','exchange-intake-note'));
+   return;
+  }
+  const form=node('form',undefined,'exchange-intake-form');form.dataset.exchange='amend-execution-form';form.noValidate=true;
+  form.append(node('h4','Apply to the booked trade'),
+   node('p','The booked trade keeps its contract, execution time and trade date. If nothing it books changes, the review is recorded without a new trade version.','exchange-intake-note'));
+  const fields=node('div',undefined,'exchange-intake-fields');
+  const acctLabel=node('label','External account mapping');
+  const acctSel=node('select');acctSel.dataset.exchange='amend-account-mapping';
+  for(const m of matchingAccounts)acctSel.append(new Option(`Rev ${m.revision} → ${m.bookName} (${m.legalEntityName} / ${m.counterpartyName} / CB ${m.clearingBrokerName})`,m.id));
+  acctLabel.append(acctSel);
+  const reasonLabel=node('label','Reason');
+  const reasonInput=node('input');reasonInput.type='text';reasonInput.maxLength=500;reasonInput.dataset.exchange='amend-reason';
+  reasonLabel.append(reasonInput);
+  const memoLabel=node('label','Trade memo (optional)');
+  const memoInput=node('input');memoInput.type='text';memoInput.dataset.exchange='amend-memo';
+  memoInput.placeholder=`STP ${e.providerCode}/${e.exchangeCode} ${e.executionId} rev ${e.revisionNumber}`;
+  memoLabel.append(memoInput);
+  const submit=node('button','Apply amendment');submit.type='submit';submit.dataset.exchange='amend-execution-submit';submit.disabled=isDisabled();
+  fields.append(acctLabel,reasonLabel,memoLabel);
+  form.append(fields,submit);
+  form.onsubmit=event=>{
+   event.preventDefault();if(isDisabled())return;
+   if(!acctSel.value||!reasonInput.value.trim()){
+    message.textContent='Select an account mapping and state a reason before applying.';return;
+   }
+   void runAction('Applying the exchange revision to the booked trade…',async()=>{
+    const res=await o.api<ExchangeExecutionAmendmentView&{outcome:'amended'|'unchanged'}>('exchange-intake/executions/amend',{
+     requestId:newRequestId(),snapshotId:o.snapshotId(),stagedExecutionId:e.id,accountMappingId:acctSel.value,
+     definitionRevisionId:booked.definitionRevisionId,curveCode:booked.curveCode,contractId:booked.contractId,reason:reasonInput.value.trim(),memo:memoInput.value.trim()||null
+    });
+    return res.outcome==='amended'
+     ?`Amended the trade in ${res.bookName} to ${res.signedLots} lots @ ${res.executionPrice} (version ${res.tradeRevision}).`
+     :`Recorded the review: no booked term changed (trade version ${res.tradeRevision}).`;
    });
   };
   host.append(form);

@@ -51,7 +51,7 @@ def run_checks(url, query, manifest):
     assert v_read['canReadStp'] is False and v_read['canReadTrades'] is False and v_read['canBookTrades'] is False and v_read['bookingDirectory'] is None, v_read
     assert v_read['summary'] == {
         'batchCount': 0, 'settlementCount': 0, 'promotedCount': 0, 'mappingCount': 0, 'clearingStatementCount': 0,
-        'executionCount': 0, 'bookedExecutionCount': 0, 'accountMappingCount': 0
+        'executionCount': 0, 'bookedExecutionCount': 0, 'accountMappingCount': 0, 'followUpCount': 0
     }, v_read['summary']
     viewer.call('exchange-intake/synthetic/settlements', {
         'requestId': str(uuid4()), 'snapshotId': snap_id, 'venue': 'CME',

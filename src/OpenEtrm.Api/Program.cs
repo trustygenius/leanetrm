@@ -996,7 +996,7 @@ CustomCurveOperation CurrentMarketOperation(string code,string message)=>(c,perm
     {
         // Accepted commands resolve under current authority before looking up an
         // ephemeral page snapshot; a retry never requires a new pricing context.
-        if(permission is "WriteMarketDefinitions" or "SealMarketDefinitions" or "ImportObservations" or "BookTrade" && Pin(session).Context is not null)
+        if(permission is "WriteMarketDefinitions" or "SealMarketDefinitions" or "ImportObservations" or "BookTrade" or "AmendTrade" && Pin(session).Context is not null)
             throw new MarketDataException(code,message);
         if(replay is not null&&await replay(connection,ct) is {} accepted)return accepted;
         var pin=Pin(session,snapshotId);
@@ -2081,7 +2081,7 @@ SessionFuturesOperation sessionFuturesOp=(c,snapshotId,run,requireScenario)=>Loc
 MarginTradingOperation marginTradingOp=(c,readReq,run,requireScenario)=>TradingRead(c,readReq,
     (connection,view,ct)=>tradeReads.Read(connection,view,data=>run(connection,data,view.CalculationFrame,view,ct),ct),
     scenario:requireScenario);
-api.MapExchangeIntake(database,futuresStore,CurrentMarketOperation("exchange_intake_historical","Return to working data to import exchange data, save mappings, promote observations or book STP executions."),sessionFuturesOp,hosted is null && database.Manifest.Mode=="local-synthetic-preview");
+api.MapExchangeIntake(database,futuresStore,CurrentMarketOperation("exchange_intake_historical","Return to working data to import exchange data, save mappings, promote observations, or book or amend STP executions."),sessionFuturesOp,hosted is null && database.Manifest.Mode=="local-synthetic-preview");
 api.MapMarginAnalytics(database,futuresStore,marginTradingOp);
 api.MapPost("/physical/power-trades/get",(HttpContext c,StructuredPowerTradeReadRequest body)=>
 {

@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using Npgsql;
 using OpenEtrm.Api.Connectors;
@@ -57,6 +58,18 @@ public sealed record BookExchangeExecutionRequest(
     [property: JsonRequired] Guid ContractId,
     string? Memo);
 
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record AmendExchangeExecutionRequest(
+    [property: JsonRequired] Guid RequestId,
+    [property: JsonRequired] Guid SnapshotId,
+    [property: JsonRequired] Guid StagedExecutionId,
+    [property: JsonRequired] Guid AccountMappingId,
+    [property: JsonRequired] Guid DefinitionRevisionId,
+    [property: JsonRequired] string CurveCode,
+    [property: JsonRequired] Guid ContractId,
+    [property: JsonRequired] string Reason,
+    string? Memo);
+
 public sealed record ExchangeAccountMappingView(
     Guid Id,
     string ProviderCode,
@@ -100,6 +113,18 @@ public sealed record ExchangeExecutionBookingView(
     string ExecutionPrice,
     int PublicationOrder);
 
+public sealed record ExchangeExecutionAmendmentView(
+    Guid Id,
+    string Outcome,
+    Guid TradeId,
+    int TradeRevision,
+    Guid BookId,
+    string BookName,
+    string SignedLots,
+    string ExecutionPrice,
+    string Reason,
+    int PublicationOrder);
+
 public sealed record ExchangeStagedExecutionView(
     Guid Id,
     Guid BatchId,
@@ -137,7 +162,9 @@ public sealed record ExchangeStagedExecutionView(
     int PublicationOrder,
     bool StreamBooked,
     ExchangeExecutionBookingView? Booking,
-    ImmutableArray<Guid> MatchingAccountMappingIds);
+    ImmutableArray<Guid> MatchingAccountMappingIds,
+    string? FollowUp = null,
+    ExchangeExecutionAmendmentView? Amendment = null);
 
 public sealed record ExchangeBookChoice(Guid Id, string Name, Guid PortfolioId, string Portfolio);
 
@@ -540,6 +567,96 @@ internal sealed partial class ExchangeIntakeStore
         return completeDoc.RootElement.Clone();
     }
 
+    internal async Task<JsonElement?> ReplayExecutionAmendment(
+        NpgsqlConnection connection, AmendExchangeExecutionRequest request, CancellationToken ct)
+    {
+        await using var command = ScheduleStore.Command(connection,
+            "SELECT market_data.replay_exchange_execution_amendment($1,$2,$3::jsonb)::text",
+            database.Manifest.CatalogId, request.RequestId, AmendmentBody(request));
+        var scalar = await command.ExecuteScalarAsync(ct);
+        if (scalar is null or DBNull) return null;
+        using var doc = JsonDocument.Parse((string)scalar);
+        return doc.RootElement.Clone();
+    }
+
+    // Applies a later exchange revision of a booked stream to its trade through the native amendment, or records that
+    // it changes nothing, in the request's transaction. The database plans and verifies; this only sequences.
+    internal async Task<JsonElement> AmendExecution(
+        NpgsqlConnection connection, PinnedContext pin, AmendExchangeExecutionRequest request, CancellationToken ct)
+    {
+        var body = AmendmentBody(request);
+        await using var prepare = ScheduleStore.Command(connection,
+            "SELECT market_data.prepare_exchange_execution_amendment($1,$2,$3::jsonb)::text",
+            database.Manifest.CatalogId, request.RequestId, body);
+        using var planDoc = JsonDocument.Parse((string)(await prepare.ExecuteScalarAsync(ct))!);
+        var plan = planDoc.RootElement;
+        if (plan.GetProperty("replayed").GetBoolean())
+            return plan.GetProperty("outcome").Clone();
+
+        var revision = plan.GetProperty("baseRevision").GetInt32();
+        if (!plan.GetProperty("unchanged").GetBoolean())
+        {
+            var frame = pin.RequireFrame();
+            var terms = await MarketInputSelection.ReadTerms(database, connection, request.DefinitionRevisionId, ct);
+            await futuresStore.Amend(connection, terms, frame, new FuturesAmendRequest(
+                OperationId: request.RequestId,
+                SnapshotId: request.SnapshotId,
+                TradeId: plan.Id("tradeId"),
+                ExpectedRevision: revision,
+                BookId: plan.Id("bookId"),
+                Curve: request.CurveCode,
+                ContractId: request.ContractId,
+                Lots: plan.Text("signedLots"),
+                ExecutionPrice: plan.Text("executionPrice"),
+                ExecutedAt: null,
+                EffectiveAt: frame.At.UtcDateTime.ToString("O", CultureInfo.InvariantCulture),
+                Reason: request.Reason.Trim(),
+                Convention: database.Manifest.FuturesConvention,
+                AmendmentConvention: FuturesStore.AmendmentConvention,
+                KnowledgeMode: "current",
+                Memo: plan.Text("memo"),
+                LegalEntityId: plan.Id("legalEntityId"),
+                LegalEntityRevision: plan.GetProperty("legalEntityRevision").GetInt32(),
+                CounterpartyId: plan.Id("counterpartyId"),
+                CounterpartyRevision: plan.GetProperty("counterpartyRevision").GetInt32(),
+                ClearingBrokerId: plan.Id("clearingBrokerId"),
+                ClearingBrokerRevision: plan.GetProperty("clearingBrokerRevision").GetInt32(),
+                ExecutingBrokerId: plan.OptionalId("executingBrokerId"),
+                ExecutingBrokerRevision: plan.TryGetProperty("executingBrokerRevision", out var executing) && executing.ValueKind == JsonValueKind.Number ? executing.GetInt32() : null,
+                PositionEffect: plan.OptionalText("positionEffect"),
+                DefinitionRevisionId: request.DefinitionRevisionId), ct);
+            revision++;
+        }
+
+        var completion = JsonNode.Parse(body)!.AsObject();
+        completion["tradeRevision"] = revision;
+        await using var complete = ScheduleStore.Command(connection,
+            "SELECT market_data.complete_exchange_execution_amendment($1,$2,$3::jsonb)::text",
+            database.Manifest.CatalogId, request.RequestId, completion.ToJsonString());
+        using var outcome = JsonDocument.Parse((string)(await complete.ExecuteScalarAsync(ct))!);
+        return outcome.RootElement.Clone();
+    }
+
+    private static string AmendmentBody(AmendExchangeExecutionRequest request)
+    {
+        if (request is null || request.RequestId == Guid.Empty || request.StagedExecutionId == Guid.Empty ||
+            request.AccountMappingId == Guid.Empty || request.DefinitionRevisionId == Guid.Empty ||
+            request.ContractId == Guid.Empty || !IsSourceCode(request.CurveCode))
+        {
+            throw new MarketDataException("exchange_amend_input", Refusal("exchange_amend_input"));
+        }
+        return JsonSerializer.Serialize(new
+        {
+            stagedExecutionId = request.StagedExecutionId,
+            accountMappingId = request.AccountMappingId,
+            definitionRevisionId = request.DefinitionRevisionId,
+            curveCode = request.CurveCode,
+            contractId = request.ContractId,
+            reason = request.Reason?.Trim(),
+            memo = request.Memo
+        }, Json);
+    }
+
     private static string? ValidateBookExecutionRequest(BookExchangeExecutionRequest request)
     {
         if (request is null || request.RequestId == Guid.Empty || request.StagedExecutionId == Guid.Empty ||
@@ -560,7 +677,7 @@ internal sealed partial class ExchangeIntakeStore
     private static string AccountKey(ExchangeStagedExecutionView e) =>
         $"{e.ProviderCode}|{e.ExchangeCode}|{e.ClearingHouseCode}|{e.ClearingFirmCode}|{e.AccountCode}";
 
-    private sealed record RawExchangeStpCounts(int ExecutionCount, int BookedExecutionCount, int AccountMappingCount);
+    private sealed record RawExchangeStpCounts(int ExecutionCount, int BookedExecutionCount, int AccountMappingCount, int FollowUpCount);
 
     private sealed record RawExchangeStpState(
         bool CanReadStp,

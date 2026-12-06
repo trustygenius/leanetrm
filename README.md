@@ -462,7 +462,12 @@ statement reconciliation and financial-accounting work for each.
   (`0484_exchange_contract_mappings_read.sql` + ECharts comparison charts), and
   the dedicated **`Risk → Margin`** workbench (`NativeScenarioScan`,
   `LocalSpanRiskArray`, `BcbsIoscoSchedule`) operate in both hosted and local
-  modes without synthetic loopback proxies. STP booking for options/swaps,
+  modes without synthetic loopback proxies. On branch
+  `claude/exchange-amendments-after-booking`, pending review (D543, migration
+  `0491_exchange_execution_amendments.sql`), later exchange revisions of a
+  booked stream are listed under **Changes after booking** and an amended
+  revision is applied to the booked futures trade after review; cancellations
+  and busts are listed until booked trades can be cancelled. STP booking for options/swaps,
   persisted margin calls/collateral and live exchange/clearing qualification
   remain planned. See [exchange connectors](docs/exchange-connectors.md) and
   [margin adapters](docs/margin-adapters.md).

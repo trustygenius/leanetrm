@@ -11907,3 +11907,30 @@ Not run: `tools/check_all.py`, the Docker release qualification
 (`tools/check_postgresql_upgrade.py`), a published release, an installed host
 and Linux CI. These are branch checks. CI, merge and production deployment are
 separate gates.
+
+## Amendments to booked exchange executions (D543, 5 December 2026, local)
+
+Migration 0491 adds reviewed application of later exchange revisions to a
+booked futures trade. It was checked locally on stock PostgreSQL 19.0, .NET SDK
+10.0.402 and Node 24.22.3 on macOS; nothing was committed, merged or deployed.
+
+`tools/check_exchange_amendments.py` passed inside the exchange intake preview
+with 21 browser checks, including applying an amendment on screen. It confirms
+that a later revision of a booked stream is reported for review; that refusals
+(no permission, superseded, not booked, already booked, blank reason) leave the
+trade and receipts unchanged; that an amended revision writes one trade
+revision and replays its first outcome; that a revision with no booked change
+is acknowledged without a trade revision; that trade-date and month changes, a
+different contract, an off-tick price and a cancellation are refused; that a
+trade changed by hand after booking is not overwritten; that a typed memo is
+applied and the reason is trimmed; that receipts are private, immutable and
+follow the knowledge cutoff; and that historical-mode writes are refused.
+
+On the final tree, rebased on the D542 branch after it merged master, the
+database group passed (41 steps, each reporting success), the API built with no
+warnings, the web bundle type-checked, and the Python unit tests (330) passed.
+Changed Python definitions pass the pinned ruff and ty checks.
+
+Not covered: the other `run_checks` groups were not run for this change.
+Cancellation and bust of a booked stream are not implemented (step 2). Full
+Linux CI remains a merge gate.

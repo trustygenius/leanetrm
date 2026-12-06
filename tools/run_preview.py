@@ -2188,6 +2188,11 @@ def main():
             elif args.exchange_intake_check:
                 from check_exchange_intake import run_checks as check_exchange_intake
                 check_exchange_intake(url,query,manifest)
+                from check_exchange_amendments import (
+                    run_checks as check_exchange_amendments,
+                )
+
+                check_exchange_amendments(url,query,manifest)
                 if args.browser_check:
                     target=temporary/'browser-target.json'
                     target.write_text(json.dumps({'suite':'business_browser_v1','url':url,'runId':run_id}))
