@@ -116,11 +116,12 @@ parent-multiplicative relative volatility shifts
 `master`), and under
 [D522](decisions.md#d522--sticky-moneyness-volatility-dynamics-transport-wing-rules-dynamics-named-greeks-and-pl-option-volatility-attribution)
 (merged on `master` via PR #466; not yet deployed), both named scenarios and
-joint derivatives admit explicit `volatilityDynamics` (`sticky_strike_v1` or
-`sticky_moneyness_model_v1`), emitting dynamics-named `deltaMeasure`,
-`gammaMeasure` and `mixedGammaMeasure` (`sticky_strike_mixed_gamma` versus
-`sticky_moneyness_mixed_gamma`) whenever options are valued under
-`vol_surface_bound_v1`. Under
+joint derivatives take an explicit `volatilityDynamics` (`sticky_strike_v1` or
+`sticky_moneyness_model_v1`), stated wherever the choice applies and refused
+elsewhere (amended 2026-12-06; see [volatility surfaces](vol-surfaces.md)),
+emitting dynamics-named `deltaMeasure`, `gammaMeasure` and `mixedGammaMeasure`
+(`sticky_strike_mixed_gamma` versus `sticky_moneyness_mixed_gamma`) wherever
+the choice applies. Under
 [D528](decisions.md#d528--model-parameter-and-per-slice-volatility-surface-vegas)
 (merged on `master`), joint parent `volatilityStress` layers also admit per-slice
 parallel and model-parameter (`a`, `b`, `c`) shifts. Under

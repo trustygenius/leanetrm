@@ -5,7 +5,8 @@
   explicit volatilityDynamics/deltaMeasure/gammaMeasure, CalibrationTreePrices == 0,
 - Joint derivatives & named scenarios under sticky_moneyness_model_v1,
 - Queued worker replay pinning for sticky_moneyness_model_v1 with bit-for-bit parity & CalibrationTreePrices == 0,
-- Refusals: vol_dynamics, vol_dynamics_policy, vol_dynamics_wing_rule_missing, vol_dynamics_wing_refused,
+- Refusals: vol_dynamics (unknown, or omitted where the catalog offers the choice), vol_dynamics_policy,
+  vol_dynamics_wing_rule_missing, vol_dynamics_wing_refused,
 - P&L Explain fixed-strike vs fixed-moneyness option volatility attribution + saved P&L bound-surface reauthorization."""
 from decimal import Decimal
 from uuid import uuid4
@@ -83,6 +84,20 @@ def run_checks(*, risk, trader, editor, approver, refresh_risk_client, run_worke
     check('risk refuses unknown volatilityDynamics (vol_dynamics) and held-IV pairing (vol_dynamics_policy)',
           bad_dyn['code'] == 'vol_dynamics' and bad_pol['code'] == 'vol_dynamics_policy',
           (bad_dyn, bad_pol))
+    omitted = risk.call(
+        "portfolio/risk", sens_req(surface_policy), expected=422, timeout=TIMEOUT
+    )
+    omitted_job = risk.call(
+        "portfolio/risk/jobs",
+        {"requestId": str(uuid4()), "request": sens_req(surface_policy)},
+        expected=422,
+        timeout=TIMEOUT,
+    )
+    check(
+        "risk refuses a calculation and a queued job that state no volatilityDynamics where the catalog offers the choice",
+        omitted["code"] == "vol_dynamics" and omitted_job["code"] == "vol_dynamics",
+        (omitted, omitted_job),
+    )
 
     ss_rep = risk.call('portfolio/risk', sens_req(surface_policy, 'sticky_strike_v1'), timeout=TIMEOUT)
     sm_rep = risk.call('portfolio/risk', sens_req(surface_policy, 'sticky_moneyness_model_v1'), timeout=TIMEOUT)
@@ -231,23 +246,48 @@ def run_checks(*, risk, trader, editor, approver, refresh_risk_client, run_worke
             'pricingPolicy': surface_policy, 'volatilityDynamics': 'sticky_moneyness_model_v1', 'detail': 'holdings',
         },
     }, expected=422, timeout=TIMEOUT)
-    ref_joint_curve_only = risk_ref.call('portfolio/risk/jobs', {
-        'requestId': str(uuid4()),
-        'request': {
-            'context': retained_ref, 'bookIds': [book_on], 'portfolioIds': [], 'bumps': [], 'stress': [],
-            'joint': {
-                'convention': 'portfolio_joint_risk_v1',
-                'scenarios': {
-                    'id': 'refuse_curve_only_wing', 'version': '1', 'convention': 'independent_joint_scenarios_v1',
-                    'scenarios': [{'id': 'wing_breach', 'label': 'Curve-only shift crossing refuse wing',
-                                   'shifts': [{'factor': ng_factor['factor'], 'size': '2.50', 'convention': surf_cat['stressConvention']}]}],
+    ref_joint_curve_only = risk_ref.call(
+        "portfolio/risk/jobs",
+        {
+            "requestId": str(uuid4()),
+            "request": {
+                "context": retained_ref,
+                "bookIds": [book_on],
+                "portfolioIds": [],
+                "bumps": [],
+                "stress": [],
+                "joint": {
+                    "convention": "portfolio_joint_risk_v1",
+                    "scenarios": {
+                        "id": "refuse_curve_only_wing",
+                        "version": "1",
+                        "convention": "independent_joint_absolute_curve_scenarios_v1",
+                        "scenarios": [
+                            {
+                                "id": "wing_breach",
+                                "label": "Curve-only shift crossing refuse wing",
+                                "shifts": [
+                                    {
+                                        "factor": ng_factor["factor"],
+                                        "size": "2.50",
+                                        "convention": surf_cat["stressConvention"],
+                                    }
+                                ],
+                            }
+                        ],
+                    },
+                    "derivatives": None,
                 },
-                'derivatives': None,
+                "convention": surf_cat["convention"],
+                "numericalPolicy": surf_cat["numericalPolicy"],
+                "pricingPolicy": surface_policy,
+                "volatilityDynamics": "sticky_moneyness_model_v1",
+                "detail": "holdings",
             },
-            'convention': surf_cat['convention'], 'numericalPolicy': surf_cat['numericalPolicy'],
-            'pricingPolicy': surface_policy, 'volatilityDynamics': 'sticky_moneyness_model_v1', 'detail': 'holdings',
         },
-    }, expected=422, timeout=TIMEOUT)
+        expected=422,
+        timeout=TIMEOUT,
+    )
     jobs_after_refuse = int(query("SELECT count(*) FROM risk.jobs;")) if query is not None else None
     check('refuse wing rule allows small in-range moves and refuses out-of-range curve move, vol-only stressed job, and curve-only joint job without creating a job',
           ref_small['volatilityDynamics'] == 'sticky_moneyness_model_v1'
@@ -274,7 +314,12 @@ def run_checks(*, risk, trader, editor, approver, refresh_risk_client, run_worke
     }, timeout=TIMEOUT)
     run_worker()
 
-    risk_pnl, _, _ = refresh_risk_client()
+    # The P&L runs in the risk session, whose frames carry identities of their own: a working snapshot's differs from one
+    # session to the next. It opens on this session's frame at the instant the opening surface was fitted.
+    risk_pnl, pnl_close, _ = refresh_risk_client()
+    pnl_open = next(
+        f for f in risk_pnl.call("workspace")["frames"] if f["at"] == prev_frame["at"]
+    )
     policies = risk_pnl.call('portfolio/pnl/policies')
     check('portfolio/pnl/policies exposes volatilityAttribution, surfaceBoundPricingPolicy, and volatilityDynamicsChoices',
           policies.get('volatilityAttribution') == 'opening_central_greeks_with_volatility_v1'
@@ -283,30 +328,71 @@ def run_checks(*, risk, trader, editor, approver, refresh_risk_client, run_worke
           policies)
 
     # Refresh cutoff after fitting prev_frame surface.
-    cutoff = risk_pnl.call('trading/blotter', {
-        'context': {'snapshotId': val_frame['id'], 'knowledgeMode': 'current', 'convention': TRADING},
-        'view': {'mode': 'trades', 'bookIds': [book_on], 'portfolioIds': [], 'groupBy': [], 'measures': [], 'pivotConvention': None},
-    }, timeout=TIMEOUT)['context']['knownAt']
+    cutoff = risk_pnl.call(
+        "trading/blotter",
+        {
+            "context": {
+                "snapshotId": pnl_close["id"],
+                "knowledgeMode": "current",
+                "convention": TRADING,
+            },
+            "view": {
+                "mode": "trades",
+                "bookIds": [book_on],
+                "portfolioIds": [],
+                "groupBy": [],
+                "measures": [],
+                "pivotConvention": None,
+            },
+        },
+        timeout=TIMEOUT,
+    )["context"]["knownAt"]
     ny_clock = next(c for c in policies['clocks'] if c.get('ianaZone') == 'America/New_York')
-    pnl_time = {'mode': 'one_calendar_day_model_decay_v1', 'policy': policies['clockPolicy'],
-                'clock': None if prev_frame.get('close') else ny_clock}
+    pnl_time = {
+        "mode": "one_calendar_day_model_decay_v1",
+        "policy": policies["clockPolicy"],
+        "clock": None if pnl_open.get("close") else ny_clock,
+    }
     endpoint = lambda f: {'snapshotId': f['id'], 'convention': TRADING, 'knowledgeMode': 'at'}
 
-    def pnl_run(dynamics=None):
+    def pnl_body(dynamics: str | None = None, *, surface: bool | None = None) -> dict:
+        """Build a P&L run request.
+
+        It takes the option volatility attribution when it names dynamics, else the price-only one, and surface-bound
+        pricing with the dynamics unless chosen explicitly.
+        """
+        bound = dynamics is not None if surface is None else surface
         body = {
-            'opening': endpoint(prev_frame), 'closing': endpoint(val_frame),
-            'knownAt': None, 'knowledge': {'mode': 'restated_v1', 'openingKnownAt': cutoff, 'closingKnownAt': cutoff},
-            'bookIds': [book_on], 'portfolioIds': [], 'tradeIds': None,
-            'accountingPolicy': policies['accounting'],
-            'attributionPolicy': policies['volatilityAttribution'] if dynamics else policies['attribution'],
-            'factorPolicy': policies['factors'],
-            'factorBump': policies['factorBump']['offered'],
-            'pricingPolicy': policies['surfaceBoundPricingPolicy'] if dynamics else policies['pricingPolicy'],
-            'time': pnl_time,
+            "opening": endpoint(pnl_open),
+            "closing": endpoint(pnl_close),
+            "knownAt": None,
+            "knowledge": {
+                "mode": "restated_v1",
+                "openingKnownAt": cutoff,
+                "closingKnownAt": cutoff,
+            },
+            "bookIds": [book_on],
+            "portfolioIds": [],
+            "tradeIds": None,
+            "accountingPolicy": policies["accounting"],
+            "attributionPolicy": policies["volatilityAttribution"]
+            if dynamics
+            else policies["attribution"],
+            "factorPolicy": policies["factors"],
+            "factorBump": policies["factorBump"]["offered"],
+            "pricingPolicy": policies["surfaceBoundPricingPolicy"]
+            if bound
+            else policies["pricingPolicy"],
+            "time": pnl_time,
         }
         if dynamics:
-            body['volatilityDynamics'] = dynamics
-        return risk_pnl.call('portfolio/pnl/run', body, timeout=TIMEOUT)
+            body["volatilityDynamics"] = dynamics
+        return body
+
+    def pnl_run(dynamics: str | None = None, *, surface: bool | None = None) -> dict:
+        return risk_pnl.call(
+            "portfolio/pnl/run", pnl_body(dynamics, surface=surface), timeout=TIMEOUT
+        )
 
     pnl_legacy = pnl_run(None)
     pnl_ss = pnl_run('sticky_strike_v1')
@@ -326,6 +412,50 @@ def run_checks(*, risk, trader, editor, approver, refresh_risk_client, run_worke
           and Decimal(sm_vf['opening']['volatility']) + Decimal(sm_vf['smileSlide']) + Decimal(sm_vf['change']['volatility']) == Decimal(sm_vf['closing']['volatility'])
           and pnl_sm['saveRefusal'] is None and pnl_sm['artifact'] is not None,
           (ss_vf, sm_vf, list(sm_bridge.keys())))
+
+    # The price-only attribution takes no dynamics: under surface-bound pricing it values options under sticky strike, a fixed
+    # term of it (D522), so its price Greeks are the sticky-strike volatility attribution's, named so on the report and on
+    # each contribution.
+    price_bound = pnl_run(None, surface=True)["report"]
+    price_bound_stated = risk_pnl.call(
+        "portfolio/pnl/run",
+        {**pnl_body(None, surface=True), "volatilityDynamics": "sticky_strike_v1"},
+        expected=422,
+        timeout=TIMEOUT,
+    )
+    price_bridge = [step["label"] for step in price_bound["totals"][0]["bridge"]]
+
+    def price_measures(report: dict) -> set[tuple[str, str]]:
+        """Return each price Greek's formula with the measure its contributions name."""
+        return {
+            (c["formula"], c["measure"])
+            for p in report["positions"]
+            for c in p["contributions"]
+            if not (c["measure"] or "").endswith("_vega")
+        }
+
+    check(
+        "price-only P&L under surface-bound pricing runs, names sticky strike on the report and each contribution and explains the sticky-strike price Greeks, and a stated choice is refused",
+        price_bound["volatilityDynamics"] == "sticky_strike_v1"
+        and price_bound["deltaMeasure"] == pnl_ss["report"]["deltaMeasure"]
+        and price_bound["gammaMeasure"] == pnl_ss["report"]["gammaMeasure"]
+        and price_bound["mixedGammaMeasure"] == pnl_ss["report"]["mixedGammaMeasure"]
+        and price_bound["vegaMeasure"] is None
+        and price_measures(price_bound) == price_measures(pnl_ss["report"]) != set()
+        and price_bound["volatilityFactors"] == []
+        and price_bridge[:3]
+        == ["Sticky-strike delta", "Sticky-strike gamma", "Sticky-strike cross-gamma"]
+        and "Fixed-strike vega" not in price_bridge
+        and price_bound["totals"][0]["factorEffects"]
+        == pnl_ss["report"]["totals"][0]["factorEffects"]
+        and price_bound_stated["code"] == "pnl_context",
+        (
+            price_bound["volatilityDynamics"],
+            price_measures(price_bound),
+            price_bridge,
+            price_bound_stated,
+        ),
+    )
 
     saved_sm = risk_pnl.call('portfolio/pnl/save', {
         'requestId': str(uuid4()), 'name': 'Sticky moneyness P&L check', 'artifact': pnl_sm['artifact'],

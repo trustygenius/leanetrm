@@ -15,6 +15,7 @@ a future's own contract and the contracts of a swap's projected resets, as the s
 """
 from synthetic_side_calendars import all_dates_policy
 from collections import defaultdict
+from collections.abc import Callable, Mapping
 from fractions import Fraction
 import json
 from uuid import uuid4
@@ -148,23 +149,71 @@ def check_money_example(read, check, rows):
           len(units) > 1 and swap_pv == sum(Fraction(r['presentValue']) for r in swaps) and all(total(rs, 'presentValue') != swap_pv for rs in units.values()))
 
 
-def check_money_refusals(c, check, context):
+def check_money_refusals(
+    c: PreviewClient, check: Callable[..., None], context: Mapping[str, str]
+) -> None:
     """Under the money convention a view or a summary asks for money and trade counts only; the rest is refused (D223)."""
-    asked = {'quantity': {}, 'lots': {}, 'markMax': {}, 'fixedPriceMin': {}, 'executionPriceMean': {'priceNumericalPolicy': MEAN_POLICY}}
-    everything = {**TRADES, 'mode': 'pivot', 'groupBy': ['contract'], 'measures': ['presentValue', *asked], 'pivotConvention': TOTALS,
-                  'priceNumericalPolicy': MEAN_POLICY}
-    check('the totals convention still accepts quantity, lots and price statistics beside money',
-          c.call('trading/blotter', {'context': context, 'view': everything})['groups'])
+    asked = {
+        "quantity": {},
+        "lots": {},
+        "markMax": {},
+        "fixedPriceMin": {},
+        "executionPriceMean": {"priceNumericalPolicy": MEAN_POLICY},
+    }
+    everything = {
+        **TRADES,
+        "mode": "pivot",
+        "groupBy": ["contract"],
+        "measures": ["presentValue", *asked],
+        "pivotConvention": TOTALS,
+        "priceNumericalPolicy": MEAN_POLICY,
+    }
+    check(
+        "the totals convention still accepts quantity, lots and price statistics beside money",
+        c.call("trading/blotter", {"context": context, "view": everything})["groups"],
+    )
 
-    def refused(name, path, body):
-        check(name, c.call(path, {'context': context, **body}, expected=422)['code'] == 'blotter_view')
+    def refused(name: str, path: str, body: Mapping[str, object]) -> None:
+        check(
+            name,
+            c.call(path, {"context": context, **body}, expected=422)["code"]
+            == "blotter_view",
+        )
+
     for measure, changes in asked.items():
-        refused(f'the money convention refuses {measure}', 'trading/blotter', {'view': {**money_view('contract'), 'measures': ['presentValue', measure], **changes}})
-    quantity = {**money_view('book'), 'measures': ['presentValue', 'quantity']}
-    refused('a workspace read refuses quantity in a money view', 'trading/workspace', {'view': quantity})
-    refused('a workspace read refuses quantity in a money summary', 'trading/workspace', {'view': TRADES, 'summaries': [quantity]})
-    refused('a money view of an unknown convention is refused', 'trading/blotter', {'view': {**money_view('book'), 'pivotConvention': MONEY_TOTALS+'_v2'}})
-    refused('a money view takes no price policy, which only price statistics use', 'trading/blotter', {'view': {**money_view('book'), 'priceNumericalPolicy': MEAN_POLICY}})
+        refused(
+            f"the money convention refuses {measure}",
+            "trading/blotter",
+            {
+                "view": {
+                    **money_view("contract"),
+                    "measures": ["presentValue", measure],
+                    **changes,
+                }
+            },
+        )
+    quantity = {**money_view("book"), "measures": ["presentValue", "quantity"]}
+    priced = {"bookingCatalog": "priced_contracts"}
+    refused(
+        "a workspace read refuses quantity in a money view",
+        "trading/workspace",
+        {**priced, "view": quantity},
+    )
+    refused(
+        "a workspace read refuses quantity in a money summary",
+        "trading/workspace",
+        {**priced, "view": TRADES, "summaries": [quantity]},
+    )
+    refused(
+        "a money view of an unknown convention is refused",
+        "trading/blotter",
+        {"view": {**money_view("book"), "pivotConvention": MONEY_TOTALS + "_v2"}},
+    )
+    refused(
+        "a money view takes no price policy, which only price statistics use",
+        "trading/blotter",
+        {"view": {**money_view("book"), "priceNumericalPolicy": MEAN_POLICY}},
+    )
 
 
 def check_summaries(c, check, context):

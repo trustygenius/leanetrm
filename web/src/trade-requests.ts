@@ -1,11 +1,10 @@
-import {isRetiredSwapRequest} from './retired-swap-request.js';
 export const crudeOperationPaths=['crude/operations/allocation','crude/operations/receipt','crude/operations/dispatch','crude/operations/invoice/issue','crude/operations/payment','crude/operations/payment/reverse','crude/operations/invoice/void',
  'crude/indexed/receipt','crude/indexed/determination','crude/indexed/document','crude/indexed/payment','crude/indexed/credit_application','crude/indexed/fee_invoice','crude/indexed/fee_payment'] as const;
 export const isCrudeOperation=(path:string):boolean=>(crudeOperationPaths as readonly string[]).includes(path);
 export const lngCashPaths=['lng/cash/certificate','lng/cash/determination','lng/cash/document','lng/cash/payment','lng/cash/credit_application'] as const;
 export const isLngCash=(path:string):boolean=>(lngCashPaths as readonly string[]).includes(path);
-export const isLifecycleCommand=(path:string):boolean=>path==='gas/billing/determine'||path==='gas/bills/issue'||path==='gas/payments/record'||path==='gas/operations/record'||path==='gas/operations/configure'||path==='gas/quantities/record'||path.startsWith('swaps/settlement/')||isCrudeOperation(path)||isLngCash(path);
-export const tradeStatusPath=(path:string)=>path.startsWith('gas/operations/')?'gas/operations/status':path==='gas/quantities/record'?'gas/quantities/status':path==='gas/billing/determine'?'gas/billing/status':path==='gas/bills/issue'?'gas/bills/status':path==='gas/payments/record'?'gas/payments/status':isCrudeOperation(path)?'crude/operations/status':isLngCash(path)?'lng/cash/status':path.startsWith('swaps/settlement/')?'swaps/settlement/status':path.startsWith('swaps/')?'swaps/status':'futures/status';
+export const isLifecycleCommand=(path:string):boolean=>path==='gas/billing/determine'||path==='gas/bills/issue'||path==='gas/payments/record'||path==='gas/operations/record'||path==='gas/operations/configure'||path==='gas/quantities/record'||isCrudeOperation(path)||isLngCash(path);
+export const tradeStatusPath=(path:string)=>path.startsWith('gas/operations/')?'gas/operations/status':path==='gas/quantities/record'?'gas/quantities/status':path==='gas/billing/determine'?'gas/billing/status':path==='gas/bills/issue'?'gas/bills/status':path==='gas/payments/record'?'gas/payments/status':isCrudeOperation(path)?'crude/operations/status':isLngCash(path)?'lng/cash/status':path.startsWith('swaps/')?'swaps/status':'futures/status';
 
 // Refusals that prove a first booking or amendment wrote nothing, so its retained request can be released. Every swap
 // code is one, except an outcome the API could not confirm.
@@ -17,10 +16,10 @@ export function knownTradeRejection(code:string|undefined):boolean{
 
 // Refusals that say nothing of a retried original: of the caller rather than of the request (its access, its request token, or a
 // historical view it reads), and of an operation identity the backend holds for another actor or payload, which may be the original's.
-const unprovenOnRetry=new Set(['access_denied','request_token','historical_read_only','trade_operation_conflict','settlement_operation_conflict','crude_conflict','crude_operation_conflict','gas_billing_conflict']);
-// The requests whose backend answers a retry with the original's outcome before it refuses one: swap bookings, amendments and
-// settlement commands. A futures booking or amendment is admitted (eligibility, the trading interval) before its earlier outcome is
-// looked up, so a refused retry of one says nothing of the original.
+const unprovenOnRetry=new Set(['access_denied','request_token','historical_read_only','trade_operation_conflict','crude_conflict','crude_operation_conflict','gas_billing_conflict']);
+// The requests whose backend answers a retry with the original's outcome before it refuses one: swap bookings and amendments. A
+// futures booking or amendment is admitted (eligibility, the trading interval) before its earlier outcome is looked up, so a refused
+// retry of one says nothing of the original.
 const replaysFirst=(path:string)=>path.startsWith('swaps/');
 
 /**
@@ -32,15 +31,13 @@ export function releasesRetained(path:string,code:string|undefined,retrying:bool
 }
 
 /** What the page says of a request whose outcome it does not know: which request it is, and what can be done about it. */
-export const retainedText=(command:{label?:string;path?:string})=>command.path&&isRetiredSwapRequest(command.path)?
- `${command.label??'An earlier settlement request'} · its outcome is not known. Check its committed outcome here. New actions use Lifecycle.`:
+export const retainedText=(command:{label?:string})=>
  `${command.label??'A trade request'} · its outcome is not known. The identical request is retained: check its committed outcome or retry it before entering another booking.`;
 
 
 
 /** Whether the account may retry a retained request: an amendment or a settlement command needs AmendTrade, a booking BookTrade. */
 export function retryAllowed(path:string,catalog:{canBook?:boolean;canAmendTrades?:boolean;canConfigureGasServices?:boolean;canRecordGasOperations?:boolean}|undefined):boolean{
-  if(isRetiredSwapRequest(path))return false;
   if(path==='gas/operations/configure')return !!catalog?.canConfigureGasServices;
   if(path==='gas/operations/record')return !!catalog?.canRecordGasOperations;
   return !!(path.endsWith('/amend')||isLifecycleCommand(path)?catalog?.canAmendTrades:catalog?.canBook);

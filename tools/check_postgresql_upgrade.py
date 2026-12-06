@@ -143,8 +143,12 @@ WHERE(m.catalog_id,m.revision_id,m.curve_code)=('{catalog}','{revision}','future
     job = json.loads(runtime(f'SELECT automation.create_pilot_close_job({literal(schedule)},{literal(definition)});', profile='approver').splitlines()[-1])
     query(f"UPDATE automation.jobs SET next_due_at='2020-12-19T16:00:00Z' WHERE id='{job['id']}';")
 
-    def claim():
-        return json.loads(query(f"SET SESSION AUTHORIZATION pilot_fixture_scheduler; SELECT automation.claim_next('{uuid4()}',120,true);"))
+    def claim() -> dict:
+        return json.loads(
+            query(
+                f"SET SESSION AUTHORIZATION pilot_fixture_scheduler; SELECT automation.claim_next('{uuid4()}',120,ARRAY['worker_check','swarm_job','generated_pilot_close_v1']);"
+            )
+        )
 
     def operation(claimed, sql):
         token = query(f"SET SESSION AUTHORIZATION pilot_fixture_scheduler; SELECT automation.issue_pilot_context('{claimed['id']}',{claimed['fence']},'{claimed['workerId']}');")

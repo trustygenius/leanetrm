@@ -17,9 +17,9 @@ export async function run({command,evaluate,wait,click,persona,check,idle,fitsWi
   await call('admin/create',{operationId:crypto.randomUUID(),login:grantee,name:person,kind:'human',roles:['trader']});
   const modelVersion=(await side.call('settings/ai/models')).models.find(m=>m.id===model).capability.version;
   let agent=await call('settings/ai/agents/create',{operationId:crypto.randomUUID(),name:guide});
-  agent=await call('settings/ai/agents/save',{operationId:crypto.randomUUID(),agentId:agent.id,expectedVersion:agent.version,description:'Reads the page it is opened on.',
+  agent=await call('settings/ai/agents/save-operating-role',{operationId:crypto.randomUUID(),agentId:agent.id,expectedVersion:agent.version,description:'Reads the page it is opened on.',
     instructions:'Synthetic agent test instructions.',modelId:model,modelVersion,reasoning:'low',caching:false,tools:['read_market_data','read_trades'],allowedRoles:['trader'],
-    limits:{toolSteps:4,inputTokens:100000,outputTokens:1024,elapsedSeconds:60,readSeconds:10,retries:1,historyTurns:10},grantDays:7});
+    limits:{toolSteps:4,inputTokens:100000,outputTokens:1024,elapsedSeconds:60,readSeconds:10,retries:1,historyTurns:10},grantDays:7,operatingRole:'none'});
   agent=await call('settings/ai/agents/publish',{operationId:crypto.randomUUID(),agentId:agent.id,expectedVersion:agent.version});
   const grant=()=>call('assistant/grants/grant',{operationId:crypto.randomUUID(),agentId:agent.id,version:1});
 

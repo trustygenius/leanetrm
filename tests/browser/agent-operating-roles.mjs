@@ -33,12 +33,11 @@ async function run({command,evaluate,wait,click,set,submit,persona,check,shot,id
   await check('Retry returns the first role-version outcome without saving a second version',"(()=>{const a=observed.filter(r=>r.path==='/api/settings/ai/agents/save-operating-role');return a.length===2&&JSON.stringify(a[0].body)===JSON.stringify(a[1].body)&&JSON.stringify(a[0].value)===JSON.stringify(a[1].value)&&a[1].value.newest.version===1&&document.querySelector('#ai-agents-pending').hidden;})()");
   const accepted=await evaluate("observed.filter(r=>r.path==='/api/settings/ai/agents/save-operating-role').at(-1).body");
   for(const [path,body,status,code] of [
-    ['settings/ai/agents/save',{...accepted,operationId:crypto.randomUUID()},400,'request_format'],
     ['settings/ai/agents/save-operating-role',Object.fromEntries(Object.entries({...accepted,operationId:crypto.randomUUID()}).filter(([key])=>key!=='operatingRole')),400,'request_format'],
     ['settings/ai/agents/save-operating-role',{...accepted,operationId:crypto.randomUUID(),operatingRole:'swap_settlement_operator'},422,'model_admin_input'],
     ['settings/ai/agents/save-operating-role',{...accepted,operatingRole:'none'},409,'model_admin_conflict']]){
     const result=await evaluate(`__api(${JSON.stringify(path)},${JSON.stringify(body)})`);
-    await check('Closed role-save admission refuses '+(path.endsWith('/save')?'an operating role on the legacy endpoint':body.operatingRole??'a missing explicit role'),JSON.stringify(result.status===status&&result.data.code===code));
+    await check('Closed role-save admission refuses '+(body.operatingRole??'a missing explicit role'),JSON.stringify(result.status===status&&result.data.code===code));
   }
   await click('#ai-agent-publish');
   const state=async()=>{const d=await api('settings/ai/agents');return d.agents.find(a=>a.name===fixture.name);};

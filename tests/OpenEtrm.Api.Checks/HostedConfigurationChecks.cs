@@ -27,16 +27,23 @@ static class HostedConfigurationChecks
             var read=Read(complete);
             var smaller=read.Limits with{PreviewRecipeSampleReferences=17};
             smaller.Validate();
-            Require(smaller.RecipePreviewBudget==17&&smaller.Digest!=read.Limits.Digest,"selected preview budget is explicit in process identity");
-            var legacy=read.Limits with{Implementation="bounded_process_limits_v1",PreviewRecipeSampleReferences=null};
-            legacy.Validate();
-            Require(legacy.RecipePreviewBudget==read.Limits.RecipePreviewBudget,"legacy limits retain their versioned recipe admission");
-            foreach(var bad in new[]{read.Limits with{PreviewRecipeSampleReferences=null},read.Limits with{PreviewRecipeSampleReferences=0},
-                read.Limits with{PreviewRecipeSampleReferences=read.Limits.RecipePreviewBudget+1},legacy with{PreviewRecipeSampleReferences=17}})
+            Require(smaller.Digest!=read.Limits.Digest,"selected preview budget is explicit in process identity");
+            foreach(var bad in new[]{read.Limits with{PreviewRecipeSampleReferences=0},
+                read.Limits with{PreviewRecipeSampleReferences=OpenEtrm.MarketData.CustomCurves.RecipeEngine.MaximumSampleReferences+1}})
             {
                 try{bad.Validate();throw new Exception("Invalid recipe preparation budget was accepted.");}
                 catch(InvalidOperationException){}
             }
+            // Every host names its recipe preview budget under version 2; version 1, which named none, is refused (D541).
+            JsonElement Limits(Action<System.Text.Json.Nodes.JsonObject> change)
+            {
+                var limits=System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText("deploy/process-limits.example.json"))!.AsObject();
+                change(limits);return JsonSerializer.SerializeToElement(limits);
+            }
+            Refused(()=>Read(new(complete){["limits"]=Limits(limits=>{limits["implementation"]="bounded_process_limits_v1";limits.Remove("previewRecipeSampleReferences");})}),
+                "version 1 process limits","bounded_process_limits_v2");
+            Refused(()=>Read(new(complete){["limits"]=Limits(limits=>limits.Remove("previewRecipeSampleReferences"))}),
+                "process limits that name no recipe preview budget","previewRecipeSampleReferences");
             var selected=read.Limits with {RequestSeconds=6,ExtendedRequestSeconds=11,ResponseGraceSeconds=3,PageSessions=8};
             selected.Validate();
             Require(JsonSerializer.SerializeToElement(selected.RequestDeadlines).GetProperty("normalMilliseconds").GetInt32()==9000

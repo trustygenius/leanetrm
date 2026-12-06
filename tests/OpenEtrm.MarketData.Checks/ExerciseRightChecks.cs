@@ -133,7 +133,8 @@ internal static class ExerciseRightChecks
                     ScheduleDefinitionCompiler.Generate(early, lifecycle: ScheduleLifecycleSelection.StartedPhysicalDelivery))));
             }
             var lookups = assignments.Select(a => a.Lookup).ToImmutableArray();
-            Instrument = new(f.Instrument.Id, members, assignments, index ? lookups.Add(strike) : lookups, [right], Marks);
+            Instrument = new(f.Instrument.Id, members, assignments, earlierPhysical ? [0, 0, 2] : [0, 0],
+                index ? lookups.Add(strike) : lookups, [right], Marks);
             var size = periodTotal ? 100000 : 10000;
             var q = ExactQuantity.FromRatio(new(size, periodTotal ? days : 1), f.Quote.Quantity);
             var state = f.State([..Enumerable.Range(0, days).Select(d => new HeldDayQuantity(0, from.AddDays(d), q, q,
@@ -155,7 +156,7 @@ internal static class ExerciseRightChecks
             return instrument.PV(instrument.PrepareValuation(basis, scenario, new ExplicitDiscounting(E("1"), discount), State));
         }
         internal RetainedGasInstrument WithMarks(ExerciseMarks? marks) =>
-            new(Instrument.Id, Instrument.Members, Instrument.Assignments, Instrument.PriceLookups, Instrument.Rights, marks);
+            new(Instrument.Id, Instrument.Members, Instrument.Assignments, Instrument.PhysicalSources, Instrument.PriceLookups, Instrument.Rights, marks);
     }
 
     private static ExactMoney TradeValue(PreparedConnectedPortfolioRisk risk) =>
@@ -211,8 +212,8 @@ internal static class ExerciseRightChecks
         Reject("exercise_marks", () => f.Direct(f.WithMarks(f.Marks with { Volatilities = [] })));
         var cash = f.Instrument.Members[1];
         var unsourced = f.Instrument.Members.SetItem(1, new(cash.SideId, cash.Direction, cash.Ratio, cash.Program));
-        var unbound = new RetainedGasInstrument(f.Instrument.Id, unsourced, f.Instrument.Assignments, f.Instrument.PriceLookups,
-            f.Instrument.Rights, f.Marks);
+        var unbound = new RetainedGasInstrument(f.Instrument.Id, unsourced, f.Instrument.Assignments, f.Instrument.PhysicalSources,
+            f.Instrument.PriceLookups, f.Instrument.Rights, f.Marks);
         Reject("physical_lifecycle_quantity", () => f.Direct(unbound));
         Reject("physical_lifecycle_quantity", () => f.Instrument.ValidateValuationState(new PhysicalCashState(f.State.TradeId,
             f.State.BindingId, f.State.Quantity, f.State.BookId, [], PhysicalCashState.Policy)));
@@ -232,7 +233,7 @@ internal static class ExerciseRightChecks
         var zeroShortfall = new RetainedGasMember(indexed.SideId, indexed.Direction, indexed.Ratio, indexed.Program, 0,
             part: QuantityPart.Shortfall(R("1")));
         var shortfall = new RetainedGasInstrument(spread.Instrument.Id, spread.Instrument.Members.SetItem(1, zeroShortfall),
-            spread.Instrument.Assignments, spread.Instrument.PriceLookups, spread.Instrument.Rights, spread.Marks);
+            spread.Instrument.Assignments, spread.Instrument.PhysicalSources, spread.Instrument.PriceLookups, spread.Instrument.Rights, spread.Marks);
         if(!spread.Prepare(shortfall).Risk.UnitContracts.Single().Volatility.SequenceEqual([spread.Marks.Volatilities[0].Volatility]) ||
             spread.Direct(shortfall).Groups.Single().Counted.Ratio != R("32000"))
             throw new Exception("A zero-quantity payment uses no volatility or correlation.");
@@ -453,7 +454,7 @@ internal static class ExerciseRightChecks
         var shortfall = new RetainedGasMember(cash.SideId, cash.Direction, cash.Ratio, cash.Program, 0,
             part: QuantityPart.Shortfall(R("1")));
         var keptWhole = new RetainedGasInstrument(instrument.Id, instrument.Members.SetItem(1, shortfall), instrument.Assignments,
-            instrument.PriceLookups, instrument.Rights, instrument.Marks);
+            instrument.PhysicalSources, instrument.PriceLookups, instrument.Rights, instrument.Marks);
         var part = EvaluateElections(scheduled, held, at, keptWhole);
         if (part.Value.Groups[0].Counted.Ratio != R("24900") || TradeValue(part.Risk).Ratio != R("56900"))
             throw new Exception("The exercised day pays for its 1,000-unit shortfall and masking creates no shortfall on other days.");
@@ -622,7 +623,8 @@ internal static class ExerciseRightChecks
             var lookups = source.Assignments.Select(a => a.Lookup).ToList();
             if (payments.Any(p => p.SideId == Daily.SideId)) lookups.Add(source.PriceLookups[5]);
             if (payments.Any(p => p.SideId == Monthly.SideId)) lookups.Add(source.PriceLookups[6]);
-            return new(source.Id, [source.Members[0], ..payments], source.Assignments, [..lookups], [right], marks);
+            return new(source.Id, [source.Members[0], ..payments], source.Assignments, [0, ..payments.Select(_ => (int?)0)],
+                [..lookups], [right], marks);
         }
 
         internal (PreparedConnectedPortfolioRisk Risk, ExerciseGroupValue Group) Value(RetainedGasInstrument instrument,
@@ -662,7 +664,7 @@ internal static class ExerciseRightChecks
             RefusesRight("a cash deadline different from its latest fixing", () =>
                 Save(instrument, [right with { Groups = [group with { ExerciseAt = time }] }]));
         RefusesRight("an indexed member without its exact fixing", () =>
-            new RetainedGasInstrument(instrument.Id, instrument.Members, instrument.Assignments,
+            new RetainedGasInstrument(instrument.Id, instrument.Members, instrument.Assignments, instrument.PhysicalSources,
                 [..instrument.PriceLookups.Where(p => p.Fixing?.FixingAt != f.FixingAt)], [right]));
         RefusesRight("a cash group with only fixed payments", () => f.Instrument(ExerciseHolder.Us, null, f.Fixed, f.Fixed));
 
@@ -672,7 +674,7 @@ internal static class ExerciseRightChecks
         var staggered = right with { Period = ExercisePeriod.DeliveryMonth,
             Groups = [new(f.Market.From, f.Market.To, f.FixingAt)] };
         _ = new RetainedGasInstrument(source.Id, [source.Members[0], source.Members[1], f.Daily],
-            source.Assignments, source.PriceLookups, [staggered]);
+            source.Assignments, [0, 0, 0], source.PriceLookups, [staggered]);
         var cap = f.Instrument(ExerciseHolder.Us, f.Marks, f.Daily, CashPayment(f.Fixed, "-1"));
         var (_, coherent) = f.Value(cap, f.FixingAt.AddMinutes(1), "3.80");
         if (coherent.State != "undecided_forecast" || coherent.Counted.Ratio != R("3000"))
@@ -690,7 +692,7 @@ internal static class ExerciseRightChecks
             var lookups = held.PriceLookups.Replace(lookup, changed);
             var wrong = saved with { Groups = [saved.Groups.Single() with { ExerciseAt = deadline }] };
             RefusesRight("a supplied fixing inconsistent with the same booked Side", () =>
-                new RetainedGasInstrument(held.Id, held.Members, held.Assignments, lookups, [wrong], held.Marks));
+                new RetainedGasInstrument(held.Id, held.Members, held.Assignments, held.PhysicalSources, lookups, [wrong], held.Marks));
         }
     }
 
@@ -901,7 +903,7 @@ internal static class ExerciseRightChecks
         var lookup = f.Market.Instrument.PriceLookups[3];
         var mark = new CurveVolatilityMark(lookup.Market.Curve, f.Market.From, new(Guid.NewGuid(), "0.5", VolatilityInput.Annualized));
         var instrument = new RetainedGasInstrument(f.Instrument.Id, f.Instrument.Members.SetItem(1, index), f.Instrument.Assignments,
-            [..f.Instrument.PriceLookups, ..f.Market.Instrument.PriceLookups.Skip(3).Take(3)], [cash], new([mark], [], ExerciseMarks.HeldLogReturn));
+            f.Instrument.PhysicalSources, [..f.Instrument.PriceLookups, ..f.Market.Instrument.PriceLookups.Skip(3).Take(3)], [cash], new([mark], [], ExerciseMarks.HeldLogReturn));
         var (_, _, value) = EvaluateElections(f, held, at, instrument);
         if (value.Groups[0].State != "undecided" || value.Groups[0].Counted.Ratio != R("27000") ||
             value.Sides[0].Contribution.Ratio != R("8.94"))
@@ -1051,7 +1053,7 @@ internal static class ExerciseRightChecks
         var from = fixture.Physical.Quantities.From;
         var to = from.AddDays(2);
         RetainedGasInstrument WithCash(GasDayClock? selected) =>
-            new(original.Id, original.Members.SetItem(1, CashMember(fixture, from, to, selected)), original.Assignments);
+            new(original.Id, original.Members.SetItem(1, CashMember(fixture, from, to, selected)), original.Assignments, [0, 0]);
 
         var dated = WithCash(cashClock);
         var groups = DayGroups(from, 2, cashClock);
@@ -1098,7 +1100,7 @@ internal static class ExerciseRightChecks
             var program = BookedSideProgram.Compile(ScheduleDefinitionCompiler.Generate(native,
                 lifecycle: ScheduleLifecycleSelection.StartedPhysicalDelivery));
             return new(original.Id, [new(native.Id, E("1"), ExactRatio.One, program), CashMember(fixture, cashDay, cashDay.AddDays(1), cashClock)],
-                [assignment]);
+                [assignment], [0, 0]);
         }
 
         var cashStartsLater = Staggered(from, west, second, east);
@@ -1133,7 +1135,7 @@ internal static class ExerciseRightChecks
             OptionNumericalPolicies.ActualOver365FixedInstant, groups);
 
     private static RetainedGasInstrument Save(RetainedGasInstrument instrument, ImmutableArray<ExerciseRight> rights) =>
-        new(instrument.Id, instrument.Members, instrument.Assignments, instrument.PriceLookups, rights);
+        new(instrument.Id, instrument.Members, instrument.Assignments, instrument.PhysicalSources, instrument.PriceLookups, rights);
 
     private static void RefusesRight(string label, Action run)
     {

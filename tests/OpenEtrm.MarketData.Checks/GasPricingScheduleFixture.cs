@@ -84,7 +84,7 @@ internal sealed class GasPricingScheduleFixture
         var prices = assignments.Select(a => a.Lookup).Concat(Enumerable.Range(3, 4).Select(n => new IndexPriceLookup(
             PriceSettlementSelection.CurveTarget(reference.R(n == 6 ? "synthetic_monthly" : "synthetic_daily")), Quote,
             new(n == 6 ? monthly.Key : daily.Key, contracts[n].Key), contracts[n], null, fixings[n]) { PublishedWhenAvailable = true })).ToImmutableArray();
-        Instrument = new(Guid.NewGuid(), members.ToImmutable(), assignments, prices);
+        Instrument = new(Guid.NewGuid(), members.ToImmutable(), assignments, [..members.Select(_ => (int?)0)], prices);
     }
     internal ImmutableArray<HeldDayQuantity> Days(params (int Quantity, string Source)[] selected) =>
         [..selected.Select((d, n) => new HeldDayQuantity(0, From.AddDays(n), Q(Size), Q(d.Quantity), d.Source,

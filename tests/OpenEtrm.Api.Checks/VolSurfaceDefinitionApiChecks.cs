@@ -26,8 +26,8 @@ internal static class VolSurfaceDefinitionApiChecks
         var at = DateTimeOffset.Parse("2026-10-16T21:00:00Z");
 
         // 1. D408 analytics accept any valid absolute surface shock default and pin canonical text.
-        var bump02 = new OptionSensitivityRequest(FuturesOptionSensitivities.Policy, Bump, "0.020", Utc);
-        var pinned = OptionSurfaceAnalytics.Pin(bump02, null, "0.02");
+        var bump02 = new OptionSensitivityRequest(FuturesOptionSensitivities.Policy, Bump, "0.020", Utc, VolSurfaceShockDefault.Absolute);
+        var pinned = OptionSurfaceAnalytics.Pin(bump02, null, "0.02", VolSurfaceShockDefault.Absolute);
         if (pinned["volatilityBump"]!.GetValue<string>() != "0.02")
             throw new Exception($"Expected canonical volatilityBump '0.02', got {pinned["volatilityBump"]}.");
         var planned = OptionSurfaceAnalytics.Plan(pinned, at);
@@ -38,10 +38,10 @@ internal static class VolSurfaceDefinitionApiChecks
         if (offered02["volatilityBump"]!.GetValue<string>() != "0.02" || offered02["policy"]!.GetValue<string>() != FuturesOptionSensitivities.Policy)
             throw new Exception($"OfferedFor(0.02) unexpected: {offered02}.");
 
-        Reject("vol_surface_shock_default_mismatch", () => OptionSurfaceAnalytics.Pin(bump02, null, "0.01"));
-        Reject("option_sensitivity_policy", () => OptionSurfaceAnalytics.Pin(bump02 with { VolatilityBump = "0" }, null, "0.02"));
-        Reject("option_sensitivity_policy", () => OptionSurfaceAnalytics.Pin(bump02 with { VolatilityBump = "1" }, null, "0.02"));
-        Reject("option_sensitivity_policy", () => OptionSurfaceAnalytics.Pin(bump02 with { VolatilityBump = "0.000000000000000001" }, null, "0.02"));
+        Reject("vol_surface_shock_default_mismatch", () => OptionSurfaceAnalytics.Pin(bump02, null, "0.01", VolSurfaceShockDefault.Absolute));
+        Reject("option_sensitivity_policy", () => OptionSurfaceAnalytics.Pin(bump02 with { VolatilityBump = "0" }, null, "0.02", VolSurfaceShockDefault.Absolute));
+        Reject("option_sensitivity_policy", () => OptionSurfaceAnalytics.Pin(bump02 with { VolatilityBump = "1" }, null, "0.02", VolSurfaceShockDefault.Absolute));
+        Reject("option_sensitivity_policy", () => OptionSurfaceAnalytics.Pin(bump02 with { VolatilityBump = "0.000000000000000001" }, null, "0.02", VolSurfaceShockDefault.Absolute));
         Console.WriteLine("PASS D408 sensitivity pinning accepts valid non-0.01 default shocks and refuses mismatch or invalid bumps");
 
         // 2. Surface definition save/publish request normalization.

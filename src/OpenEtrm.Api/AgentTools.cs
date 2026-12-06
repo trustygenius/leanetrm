@@ -392,7 +392,7 @@ public sealed partial class AgentTools(PreviewDatabase database,MarketReads mark
         ["market_navigation"]="The curve directory has missing or conflicting classifications.",
         ["revision_conflict"]="An observation has conflicting corrections.",
         ["snapshot_inputs"]="The pinned As of frame does not name each of its inputs exactly once.",
-        ["blotter_view"]="Choose available books and portfolios, with supported groupings and measures; lots need contract grouping.",
+        ["blotter_view"]="Choose available books and portfolios, with supported groupings and measures, and one of the operation's booking catalogs; lots need contract grouping.",
         ["futures_trade"]="This futures trade is unavailable at the pinned knowledge.",
         ["option_definition"]="No option product with this code, or no unexpired series of it with this expiry date, is listed at the pinned knowledge and As of frame.",
         ["swap_trade"]="This swap is unavailable at the pinned knowledge.",

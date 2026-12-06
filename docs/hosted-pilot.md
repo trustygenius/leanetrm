@@ -101,6 +101,196 @@ apply the migration, then reseed: publish the deployment's close sessions, grant
 each recorder their sessions, record the seeded closes through the new rules and
 record each person's session choice.
 
+### Removed compatibility entry points
+
+Under D541, routes, request forms and database
+functions kept for earlier clients, and configuration versions kept for existing
+installations, are removed. Each removal below breaks an integration that still
+uses what it removes. None adds a required stop: its migration applies in
+sequence after the earlier ones once its named prerequisite holds. After the
+migration, the installed API and workers serve on the upgraded schema until the
+release's own images replace them (see [Automated release
+distribution](#automated-release-distribution)). An entry names the earlier
+releases whose images still call what it drops or no longer lets them call;
+those calls fail in that interval. What was recorded through a removed entry
+point stays as recorded. Checking out an earlier release tag does not restore a
+dropped function or a revoked right; to return to an earlier release, restore
+the backup taken before the upgrade.
+
+- **Direct futures-option events (migration 0492).** `POST /api/options/exercise`,
+  `options/assignment`, `options/instruction` and `options/expiry`, which only
+  refused, are removed. Migration 0492 drops `security.record_futures_option_event`
+  and `security.process_futures_option_expiry`, which have had no runtime grant
+  since migration 0262, and `options/status` reports booking operations only.
+  Record exercise, assignment, instructions and expiry as Lifecycle actions.
+  Prerequisite: none.
+- **Direct swap settlement writes.** `POST /api/swaps/settlement/determine`,
+  `swaps/settlement/payment` and `swaps/settlement/net`, which only refused, are
+  removed; `swaps/settlement/status` remains. Record determinations, payments and
+  net settlements as Lifecycle actions. No migration. Prerequisite: none.
+- **Per-question history choice and `turns_v22` (migration 0493).** An ask
+  carrying `searchHistory` is refused as malformed and writes nothing. The
+  migration drops the `assistant.ask_turn` overload that accepted the field, and
+  turns run only under `turns_v23`. An API from a release that carries migration
+  0340 but not 0365 asks under `turns_v22`; one that carries 0365 but not 0375
+  sends every ask, and one that carries 0375 but not 0493 an ask carrying the
+  field, through the dropped overload. Those asks fail while such an API serves
+  on the upgraded schema. Prerequisite: no `turns_v22` turn is queued, running
+  or cancelling. The migration refuses until then; starting the installed
+  release once and stopping it ends such turns as interrupted.
+- **Agent-version save without an operating role (migration 0494).**
+  `POST /api/settings/ai/agents/save` and the original
+  `assistant.save_agent_version` signature are removed. Save through
+  `POST /api/settings/ai/agents/save-operating-role`, naming the operating role;
+  `none` saves what the removed route saved. The assistant no longer proposes an
+  agent-version save, and authorizing such a proposal recorded before the upgrade
+  is refused as unavailable. An API from a release that carries migration 0121
+  but not 0494 saves an agent version without an operating role through the
+  dropped signature, so that save fails while such an API serves on the upgraded
+  schema. Prerequisite: none; authorize first any pending proposal to save an
+  agent version that should still apply.
+- **Futures commands without execution brokers (migration 0495).** A futures
+  booking or amendment, or a futures-option booking, that names no clearing
+  broker is refused with `execution_brokers`, a retry included. The migration
+  drops the signatures that replayed commands accepted before brokers were
+  required, and their admission check. Revisions recorded without brokers stay
+  as recorded. An API from a release before the one that first carries migration
+  0495 sends a futures command naming no clearing broker, as every command did
+  before D494, to the dropped signatures; that command fails while such an API
+  serves on the upgraded schema. Prerequisite: none. A command first sent before
+  brokers were required no longer returns its first outcome on retry: without
+  brokers it is refused, and with them it conflicts with its receipt. Its sender
+  reads that outcome with `futures/status` or `options/status`.
+- **Risk job list without a convention filter (migration 0496).** The migration
+  drops the one-argument `risk.list`, kept beside the filtered list since
+  migration 0074; every job list names its convention filter, NULL for all
+  conventions. An API from a release that carries migration 0073 but not 0080
+  lists futures risk jobs (`GET /api/futures/risk/jobs`) through it, so that
+  list fails while such an API serves on the upgraded schema. No API since the
+  release that first carries migration 0080 calls it. Prerequisite: none.
+- **Worker claims that name no operations (migration 0497).** The migration
+  drops the two `automation.claim_next` signatures that named no operation
+  list: the readiness-only claim and the claim taking a pilot flag. Every claim
+  names the operations its worker supports. A worker from a release that
+  carries migration 0035 but not 0094 claims through them, so its claims fail
+  while it runs on the upgraded schema. No worker since the release that first
+  carries migration 0094 calls them. Prerequisite: none.
+- **Tool steps recorded without the walkthrough check (migration 0499).** The
+  migration revokes the application's right to call the nine-argument
+  `assistant.record_tool_step` directly. Every tool step is recorded through the
+  ten-argument entry point, which checks a walkthrough's presentation plan and
+  runs the nine-argument recorder with its owner's rights; recorded steps are
+  unchanged. An API from a release that carries migration 0086 but not 0195
+  calls the nine-argument function directly to record its tool steps, so those
+  steps fail while such an API serves on the upgraded schema. No API since the
+  release that first carries migration 0195 calls it. Prerequisite: none.
+- **Blotter reads that name no booking catalog.** `POST /api/trading/workspace`,
+  `trading/workspace/stream`, the asynchronous `trading.workspace.v1` read and the
+  page assistant's `trading.workspace_v1` operation refuse a request that names no
+  `bookingCatalog`, or names it null, with `blotter_view`, as they refuse an
+  unknown catalog; the asynchronous read refuses it when it is submitted. The
+  assistant's operation contract lists the catalog as required, with its two
+  values. Name `priced_contracts` for the priced booking catalog that an omitted
+  one returned, or `directory` for the booking directory alone. No migration. A
+  page served by one of the eight releases from
+  `deploy-5089a428a56a18d39b7e1cf90a9258b4936bbfb6` to
+  `deploy-4e42ed9b220c6165fb235ada3121826f83836ae5` reads the Blotter without
+  naming a catalog; if such a page is still open when the upgraded API starts,
+  its Blotter reads are refused until it is reloaded. Every later page names one.
+  Prerequisite: none.
+- **Process limits version 1.** The API refuses to start when `host.json`
+  selects `bounded_process_limits_v1`, which named no recipe preview budget, or
+  names no `previewRecipeSampleReferences`. Select `bounded_process_limits_v2`
+  and name `previewRecipeSampleReferences`; naming the engine policy's maximum,
+  50,000 sample references, keeps the allowance version 1 applied, under a new
+  `PROCESS_LIMITS` digest. No migration, and the gateway needs no change, since
+  no time limit changes. Prerequisite: `host.json` selects version 2 when the
+  head's candidate starts. A candidate that finds version 1 exits during startup,
+  and the deployer quarantines that head while the earlier image keeps serving.
+  Change the file with `openetrm-deployment.timer` stopped and no poll running,
+  as step 1 of [Hosted capacity](#hosted-capacity-d458) stops it, and start the
+  timer again only once the site serves under the new file and its recorded
+  hash: a poll that finds the file changed before its hash is recorded
+  quarantines the head it found.
+  - Every release from `deploy-440a45451b2556872d2c3b1043d18f21a6d7c011` on
+    accepts version 2. Under one of them, install the changed file as step 4.2
+    of Hosted capacity installs changed limits, with that step's check and way
+    back: install `host.json`, record `hostConfigurationSha256` and restart the
+    API.
+  - The 91 releases from `deploy-ac688dd8e6c3df7d88f7dd53c1a90d05cd29593b` to
+    `deploy-7f202f1effe6ff95cc03cff8a483d21bf98d27c2` accept only version 1.
+    Under one of them the host configuration changes last, as for the [page
+    assistant](#page-assistant)'s key files. First bring the recorded baseline up
+    to the head's release, its schema window included, as "Will the updater
+    deploy this head?" under Hosted capacity describes. Then, once the earlier
+    API has started for the last time, install the version 2 `host.json`, record
+    its hash and deploy the head at once with one poll, as Hosted capacity step 3
+    does. Keep the version 1 file and its hash: if the earlier API restarts
+    before the head serves, or to return to the earlier image, restore both
+    first.
+  - Earlier releases name no process limits. Their upgrade goes through the
+    [operating configuration transition](#operating-configuration-transition-d302),
+    whose target `host.json` states version 2 limits.
+- **Surface fits that name no volatility bump basis.**
+  `POST /api/vol-surfaces/fit` refuses a sensitivity selection that names no
+  `volatilityBumpBasis`, or names it null, with `option_sensitivity_policy`, as
+  an options strategy analysis already does; it no longer reads the omission as
+  `absolute`. Name the basis of the surface definition's active default shock, as
+  the page's offered selection does. No migration. A page served by a release
+  before `deploy-1baf34831ac9eb30183fb621b0401ead8233e5b0` sends no basis; if such
+  a page is still open when the upgraded API starts, its fits are refused until it
+  is reloaded, and a fit it kept unconfirmed is refused when retried. Every later
+  page names one. Fits admitted and surfaces stored without a basis are unchanged
+  and are still read as computed under the absolute basis. Prerequisite: none.
+- **Preference saves in an earlier form (migration 0502).**
+  `POST /api/settings/preferences` refuses, with `user_preferences_input`, a save
+  that names no `contractDisplay` or no `assistantSearchHistory`, or that collapses
+  a group the sidebar no longer has (`operations`, `settings` or `admin`). A save
+  may now collapse every current sidebar group; Risk, Scheduling, Settlements,
+  Reference Data and Administration were refused before. A page served by a
+  release before `deploy-36f17562276ad9efe2ab757226995ba01894b48c` saves
+  preferences without the history search choice, so its saves are refused once
+  the migration applies, until the page is reloaded from a later release. A save
+  first sent before the upgrade replays its first outcome when retried, and
+  recorded versions are unchanged. A page now reads a saved profile only in the
+  current form: it starts a profile saved in an earlier form from new
+  preferences, says so, and saves nothing until a time zone is chosen and saved
+  in Profile. Prerequisite: none.
+- **Risk requests and saved risk definitions that omit the option volatility
+  dynamics (migration 0503).** Where the risk catalog offers
+  `volatilityDynamicsChoices`, `POST /api/portfolio/risk`,
+  `portfolio/risk/jobs`, `/api/v1/risk/calculate` and `/api/v1/risk/jobs` refuse
+  a sensitivity or joint request that names no `volatilityDynamics` with
+  `vol_dynamics`, instead of valuing it under sticky strike; elsewhere they
+  refuse a stated one with `vol_dynamics_policy`. Parametric, historical and
+  Monte Carlo requests still take none: their results name `sticky_strike_v1`
+  wherever the choice would apply, and results whose books hold listed options
+  at held volatilities beside ATM-bound curves no longer name it, in any method;
+  values are unchanged. Under `vol_surface_bound_v1`,
+  `POST /api/portfolio/pnl/run` refuses the option volatility attribution without
+  `volatilityDynamics` with `vol_dynamics` instead of `pnl_context`. The
+  price-only attribution still runs without it under either pricing, and its
+  report now names `sticky_strike_v1` and the sticky-strike measures wherever
+  the choice would apply to its opening holdings, including books whose only
+  surface use is ATM-bound curves under held implied volatility pricing, with
+  unchanged values.
+  `POST /api/risk/definitions` refuses a save that names none; a save first sent
+  before the upgrade returns its first outcome when retried. The migration
+  records `sticky_strike_v1` on every saved definition version, which is how
+  their runs were valued, and keeps their names, presets, books, sizes and save
+  outcomes as recorded. The Risk page and the saved-definition form start the
+  choice at Sticky strike (v1). An API from a release that carries migration
+  0140 but not 0503 records a definition version without the choice, which the
+  upgraded schema refuses, so its saves fail while it serves on the upgraded
+  schema, and a page it served saves definitions without the choice, so those
+  saves are refused until the page is reloaded from a later release. Risk jobs
+  are unchanged: each keeps the engine fingerprint that admitted it, so only
+  workers of the release that queued it run it. Prerequisite: let the portfolio
+  risk jobs the installed release queued finish before the cutover, as the
+  [coordinated cutover](#optional-retained-risk-workers) drains admitted work.
+  A job still queued after it stays queued until it is cancelled; queue it
+  again from this release.
+
 ## Page assistant
 
 The page assistant runs under `--hosted-pilot` ([ai-assistant.md](ai-assistant.md) §11,
@@ -650,7 +840,8 @@ installation or private configuration is modified by these sources.
    work through the existing worker-generation contract. D302 introduced
    `turns_v12` admission; subsequent reviewed migrations advance the required
    runtime to [the current workspace contract](assistant-workspace.md),
-   `turns_v23`. Old request receipts remain replayable.
+   `turns_v23`. A retried request in its current form replays its first
+   outcome; one kept in a form a later release removed is refused.
 4. Render a private gateway file using the same target `host.json` and a private
    JSON file containing the seven operator placeholders:
    `python3 tools/gateway_configuration.py --host /private/host.json --values /private/gateway-values.json --output /private/nginx.candidate.conf`.
@@ -728,9 +919,12 @@ Before starting:
    `composeSha256`. The serving API is unchanged by this step. Way back: reinstall
    the previous three files and record the previous hash.
 3. **Deploy the image with the timer still stopped:** run one poll with
-   `sudo systemctl start openetrm-deployment.service`, leaving `host.json`
-   unchanged; earlier images refuse an ordinary limit above 15 s or an extended
-   limit above 20 s, so the limits wait for step 4. A journal ending
+   `sudo systemctl start openetrm-deployment.service`, leaving the time limits in
+   `host.json` unchanged; earlier images refuse an ordinary limit above 15 s or an
+   extended limit above 20 s, so the limits wait for step 4. The head refuses
+   process limits version 1: if `host.json` still selects it, select version 2
+   before this poll, as [Removed compatibility entry
+   points](#removed-compatibility-entry-points) describes. A journal ending
    `DEPLOYMENT_SUCCEEDED <commit>` means the candidate ran under the new Compose
    limits and promotion recreated the API under them, both checked by the
    deployer. Any other ending leaves the earlier image serving, or, after a
@@ -765,9 +959,10 @@ Before starting:
    `docker inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' <API container>`
    prints a commit that contains D458 (`git merge-base --is-ancestor <D458 commit> <printed commit>`).
    Way back: there is no automatic rollback. To return to the earlier image, use
-   the D302 paired rollback (its `host.json` is still in place). To return to the
-   earlier memory limit as well, reinstall the previous Compose file, record its
-   hash and recreate the API with
+   the D302 paired rollback: its `host.json` is still in place, unless this step
+   replaced a version 1 file; restore that file and its hash first. To return to
+   the earlier memory limit as well, reinstall the previous Compose file, record
+   its hash and recreate the API with
    `sudo docker compose --env-file /etc/openetrm/compose.env -f /etc/openetrm/release-compose.yaml up -d --no-deps api`.
    Keep the timer stopped until the new Compose file is installed again: every
    later release carries it, so against the previous hash each would be

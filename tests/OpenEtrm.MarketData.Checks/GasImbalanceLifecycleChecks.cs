@@ -213,7 +213,7 @@ internal static class GasImbalanceLifecycleChecks
             [..sides.Take(pair ? 4 : 2).Select((side, slot) => new RetainedGasMember(side.Id, N(slot is 0 or 2 ? "1" : "-1"), ExactRatio.One,
                 BookedSideProgram.Compile(ScheduleDefinitionCompiler.Generate(side, lifecycle: ScheduleLifecycleSelection.StartedPhysicalDelivery)),
                 pair ? 0 : null, balance: slot < 2 ? null : new(ReportedBalanceFollow.DailyIndexProfile, slot == 2, basis,
-                    netting, GasImbalanceTrading.FinalPolicy)))], assignments, lookups);
+                    netting, GasImbalanceTrading.FinalPolicy)))], assignments, [..Enumerable.Repeat<int?>(0, pair ? 4 : 2)], lookups);
         internal ImmutableArray<AccountDayBalance> Balances(params string?[] amounts) => [..amounts.Select((amount, n) => (amount, n))
             .Where(item => item.amount is not null).Select(item => new AccountDayBalance(account, From.AddDays(item.n),
                 ExactQuantity.FromQuantity(new(N(item.amount!), Quote.Quantity)), Guid.NewGuid(), "final", "Synthetic statement"))];

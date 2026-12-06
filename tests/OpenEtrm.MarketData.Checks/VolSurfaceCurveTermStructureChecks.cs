@@ -33,6 +33,7 @@ internal static class VolSurfaceCurveTermStructureChecks
         Check("curve-vol monthly bucket vegas isolate repricing by month, sum identically to whole-curve vega, and match Kirk oracle", CurveVolMonthlyBucketVegasAndReuse);
         Check("ATM (k = 0) listed-surface binding produces exact net portfolio vega with listed options and zero b/c sensitivity", AtmSurfaceBoundSharedScenarioNetVega);
         Check("mixed book under sticky_moneyness_model_v1 scopes smile transport per volatility source while still refusing unbound listed options", MixedBookStickyMoneynessScoping);
+        Check("a book valued without a stated volatility dynamics has exactly the values and Greeks it has under sticky strike", OmittedDynamicsValuesAsStickyStrike);
         Check("gas exercise rights consume curve-vol term structures and ATM surface bindings through PricingInputs.Volatility", GasExerciseCurveVolAndAtmBinding);
         Check("joint finite differences compute convergent Vanna and Volga on both curve-vol buckets and listed surfaces", JointFiniteDifferenceVannaAndVolga);
         Check("Scenario.Id preserves pre-0489 hashes when BucketMonth is null and validation refuses invalid combinations", ScenarioIdContinuityAndRefusals);
@@ -205,6 +206,28 @@ internal static class VolSurfaceCurveTermStructureChecks
                 dynamics: VolSurfaceDynamics.StickyMoneynessModel));
     }
 
+    // Saved risk definitions ran without stating a dynamics until migration 0503 recorded sticky strike for each. A surface-bound
+    // listed option and ATM- and curve-bound heat-rate calls keep every base and shocked value and Greek under that record.
+    private static void OmittedDynamicsValuesAsStickyStrike()
+    {
+        string[] Values(string? dynamics)
+        {
+            var env = TwoMonthHrcoFixture.CreateWithListedOptionSurface(VolTransportWingRules.ModelContinuation, dynamics, includeDirectHrco: true);
+            var bump = new ConnectedRiskBump(CurveShockCoordinate.MarketQuote, new PointCurveTarget(env.FutureCurve, [env.FuturePoint]),
+                env.FuelUnit, D("0.1"), ConnectedRiskBump.Convention);
+            var positions = RiskEngine.CalculateExact(env.Prepared, [bump], [], RiskEngine.ExactNumericalPolicy, detail: RiskDetail.Holdings)
+                .Groups[0].Factors[0].Positions;
+            return [.. new[] { env.OptionInstrument.Id, env.AtmHrcoInstrument.Id, env.DirectHrcoInstrument!.Id }
+                .Select(id => positions.Single(p => p.ValuationId == id).Values)
+                .Select(v => string.Join(" ", new[] { v.Base, v.Up, v.Down, v.Delta.Value, v.Gamma.Value }.Select(m => m.ToExactString())))];
+        }
+        var stickyStrike = Values(VolSurfaceDynamics.StickyStrike);
+        var omitted = Values(null);
+        string[] names = ["surface-bound listed option", "ATM-bound heat-rate call", "curve-bound heat-rate call"];
+        for (var i = 0; i < names.Length; i++)
+            Equal(stickyStrike[i], omitted[i], $"{names[i]} base, shocked values, delta and gamma without a stated dynamics");
+    }
+
     private static void GasExerciseCurveVolAndAtmBinding()
     {
         var f = new GasPricingScheduleFixture();
@@ -236,7 +259,7 @@ internal static class VolSurfaceCurveTermStructureChecks
         RetainedGasMember Member(Side side, bool receive) => new(side.Id, D(receive ? "1" : "-1"), ExactRatio.One,
             BookedSideProgram.Compile(ScheduleDefinitionCompiler.Generate(side, lifecycle: ScheduleLifecycleSelection.StartedPhysicalDelivery)), 0);
         var instrument = new RetainedGasInstrument(f.Instrument.Id, [Member(gas, true), Member(payment, false)],
-            [assignment], [assignment.Lookup], [right], marks);
+            [assignment], [0, 0], [assignment.Lookup], [right], marks);
         var q = ExactQuantity.FromRatio(new(10000, 1), f.Quote.Quantity);
         var rawState = f.State([new(0, from, q, q, PhysicalLifecycle.ContractQuantity, [])]);
         var state = new PhysicalCashState(rawState.TradeId, rawState.BindingId, new(D("10000"), f.Quote.Quantity),

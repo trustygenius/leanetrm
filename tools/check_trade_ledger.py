@@ -379,7 +379,12 @@ def run_preview_checks(url: str, query: Query) -> None:
     }
 
     def blotter() -> tuple[list[dict], list[dict]]:
-        body = {"context": context, "view": view, "summaries": [totals]}
+        body = {
+            "context": context,
+            "view": view,
+            "bookingCatalog": "priced_contracts",
+            "summaries": [totals],
+        }
         read = client.call("trading/workspace", body)
         return read["blotter"]["holdings"], read["summaries"]
 

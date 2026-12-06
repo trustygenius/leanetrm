@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readBlotterStream,streamBlotter,BlotterStreamError} from '../dist/blotter-stream.js';
 
 const ctx={contextId:'c1',effectiveOn:'2026-10-30',knownAt:'2026-10-30T00:00:00Z'};
-const request=(mode='trades',contextId)=>({context:{snapshotId:'s1',convention:'v1',knowledgeMode:'current',...(contextId?{contextId}:{})},view:{mode},summaries:[]});
+const request=(mode='trades',contextId)=>({context:{snapshotId:'s1',convention:'v1',knowledgeMode:'current',...(contextId?{contextId}:{})},view:{mode},bookingCatalog:'directory',summaries:[]});
 const start=(positions=3,context=ctx)=>({type:'start',positions,context,asOf:'2026-10-30'});
 const rows=(n,valued,positions=3)=>({type:'rows',valued,rows:Array.from({length:n},(_,i)=>({id:`r${valued}-${i}`})),positions});
 const complete=(valued=3,positions=3)=>({type:'complete',valued,positions,blotter:{b:1},summaries:[],catalog:{}});

@@ -7,6 +7,18 @@ type Command={ownerId:string;operationId:string;expectedVersion:number;preferenc
 type Owner={ownerId:string;identity:string;version:number;confirmed?:Preferences;pending?:Command;queue:Promise<void>;blocked:boolean;loaded:boolean;needsZoneChoice:boolean};
 const changed=()=>Error('The account changed while preferences were being saved.');
 const copy=(preferences:Preferences)=>parsePreferences(JSON.stringify(preferences));
+// Stored preferences as this visit shows them, and why a time zone must be chosen and saved before any save. A zone this
+// browser does not support is replaced for the visit. A profile in an earlier format is not translated: the visit starts
+// from new preferences.
+function shown(stored:Preferences,zone:string):{preferences:Preferences;warning?:string}{
+ const unsupported=typeof stored?.timeZone==='string'&&!validTimeZone(stored.timeZone);
+ try{
+  const preferences=copy(unsupported?{...stored,timeZone:zone}:stored);
+  return unsupported?{preferences,warning:`Your saved time zone is unsupported by this browser. This visit displays times in ${zone}. Choose and save a supported time zone in Profile.`}:{preferences};
+ }catch{
+  return {preferences:newPreferences(zone),warning:`Your saved preferences are in an earlier format and were not applied. This visit uses the starting layout and displays times in ${zone}. Choose and save your time zone in Profile.`};
+ }
+}
 
 /** One ordered writer per authenticated owner; uncertain requests retain their original identity and payload. */
 export function preferenceSession(api:Api,warn:(message:string)=>void){
@@ -29,9 +41,8 @@ export function preferenceSession(api:Api,warn:(message:string)=>void){
    const saved=read.current;owner.ownerId=read.ownerId;
    if(current!==owner)throw changed();
    if(saved!==null&&(!saved||!Number.isInteger(saved.version)||saved.version<1))throw Error('The saved preference version is invalid. Reload your profile.');
-   const incompatible=saved!==null&&typeof saved.preferences?.timeZone==='string'&&!validTimeZone(saved.preferences.timeZone);
-   const preferences=saved===null?newPreferences(zone):copy(incompatible?{...saved.preferences,timeZone:zone}:saved.preferences);
-   if(incompatible){owner.needsZoneChoice=true;warn(`Your saved time zone is unsupported by this browser. This visit displays times in ${zone}. Choose and save a supported time zone in Profile.`);}
+   const {preferences,warning}=saved===null?{preferences:newPreferences(zone)}:shown(saved.preferences,zone);
+   if(warning){owner.needsZoneChoice=true;warn(warning);}
    owner.version=saved?.version??0;owner.confirmed=saved===null?undefined:cloneRead(saved.preferences);owner.loaded=true;
    return preferences;
   },
@@ -41,7 +52,7 @@ export function preferenceSession(api:Api,warn:(message:string)=>void){
    const saving=owner.queue.catch(()=>{}).then(async()=>{
     if(current!==owner)throw changed();
     if(owner.blocked)throw Error('Reload your profile before saving preferences that changed elsewhere.');
-    if(owner.needsZoneChoice&&!confirmZone)throw Error('Choose and save a supported time zone in Profile before saving preferences.');
+    if(owner.needsZoneChoice&&!confirmZone)throw Error('Choose and save your time zone in Profile before saving preferences.');
     try{
      if(owner.pending)await transmit(owner);
      if(JSON.stringify(owner.confirmed)===JSON.stringify(captured))return;

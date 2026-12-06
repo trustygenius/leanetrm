@@ -254,22 +254,19 @@ export function setupOptionTicket(o:{api:Api;source:()=>{snapshotId:string};hist
 type Outcome={eventId:string;kind:string;lots:string|null;remainingLots:string;futuresTradeId:string|null;futuresTradeReference?:string|null;businessAt:string;outcome?:string|null};
 type HoldingRead={tradeId:string;lots:string;openLots:string;events:Outcome[];commissions:Commission[]};
 const eventNames:Record<string,string>={exercise:'Exercise',assignment:'Assignment',expiry:'Expiry',exercise_instruction:'Exercise at expiry instruction',abandon_instruction:'Abandon instruction'};
-/** What an option view needs of its host: whether lifecycle events may be recorded now, asked again when one is sent; who is recording,
- *  whose unanswered requests it keeps; what hears a recorded event; and what opens a product's volatility surface, null where the
- *  host has no Vol surfaces page. */
-export type OptionHost={actor:()=>string;recorded:(note:string)=>void;surface:((product:string,definitionRevisionId:string)=>void)|null;chain?:(product:string,expiry:string,series:string,definition:string)=>void;lifecycle?:()=>void};
+/** What an option view needs of its host: what opens a product's volatility surface, null where the host has no Vol surfaces
+ *  page; what opens a series in its option chain; and what opens Lifecycle, where the host has it. */
+export type OptionHost={surface:((product:string,definitionRevisionId:string)=>void)|null;chain?:(product:string,expiry:string,series:string,definition:string)=>void;lifecycle?:()=>void};
 
 /**
  * An option trade's Details: its series, lots, settlement and value per contract from the Blotter row, its recorded events and
- * its revision's commissions from options/holding, and its lifecycle actions, each offered as the row's `actions` state, with the
- * backend's reason when it is not.
+ * its revision's commissions from options/holding, and the way to Lifecycle, where its exercise, assignment and expiry are reviewed.
  */
 export async function readOptionView(api:Api,context:Record<string,unknown>&{snapshotId:string},h:Holding,host:OptionHost):Promise<DetailRead>{
  const held=await api<HoldingRead>('options/holding',{context:{...context,convention:optionConvention},tradeId:h.tradeId});
  if(held.tradeId!==h.tradeId)throw Error('The option holding read is for another trade. Refresh the Blotter.');
  const option=h.component==='option';
- let widget:ReturnType<typeof lifecycle>|undefined;
- return {amend:{allowed:false,reason:'Option trades are not amended; exercise, assignment and expiry are recorded as their own events.'},updatesBlocked:()=>!!widget?.blocked(),view:zone=>{
+ return {amend:{allowed:false,reason:'Option trades are not amended; exercise, assignment and expiry are recorded as their own events.'},view:zone=>{
   const terms:TermSection[]=[{title:'Futures option trade',rows:[['Trade',h.tradeReference],['Instrument',h.instrumentReference],['Book',displayName(h.book)],['Exchange',displayName(h.exchange?.name??'')],
     ['Product',displayName(h.productName??'')],['Call / put',friendly(h.right??'')],['Strike',h.strike??''],['Expiry',h.expiryAt?displayInstant(h.expiryAt,zone):''],
     ['Exercise',h.exerciseStyle?optionExerciseLabel(h.exerciseStyle):''],
@@ -287,51 +284,17 @@ export async function readOptionView(api:Api,context:Record<string,unknown>&{sna
   const actions=[];
   if(chain&&product&&expiryAt&&series&&definitionRevisionId)actions.push({id:'option-trade-chain',label:'View option chain',run:()=>chain(product,expiryAt,series,definitionRevisionId)});
   if(surface&&product&&definitionRevisionId)actions.push({id:'option-trade-vol-surface',label:'Volatility surface',run:()=>surface(product,definitionRevisionId)});
-  return {terms,history,...(option?{termsContent:(box:HTMLElement)=>{widget=lifecycle(box,api,h,host);return()=>{widget?.dispose();widget=undefined;};}}:{}),
+  return {terms,history,...(option?{termsContent:(box:HTMLElement)=>lifecycle(box,host)}:{}),
    actions};
  }};
 }
 
-// Each lifecycle request outlives the view that sent it, per person and trade, until its outcome is known: a redraw offers only its retry.
-const lifecycleRequests=new Map<string,ReturnType<typeof actorTransport<RequestCommand>>>();
-function lifecycleTransport(actor:string,trade:string){
- const key=JSON.stringify([actor,trade]);let transport=lifecycleRequests.get(key);
- if(!transport)lifecycleRequests.set(key,transport=actorTransport<RequestCommand>(()=>`option-lifecycle-request:${actor}:${trade}`,()=>sessionStorage));
- return transport;
-}
-
-// Older releases retained event requests in the Details pane. Their status is
-// recoverable here; new actions use the policy-bound workspace.
-function lifecycle(host:HTMLElement,api:Api,h:Holding,o:OptionHost){
+// Exercise, assignment and expiry are reviewed and recorded in the policy-bound Lifecycle workspace.
+function lifecycle(host:HTMLElement,o:OptionHost){
  const box=section('Lifecycle');box.classList.add('option-lifecycle');box.dataset.ownControls='';host.append(box);
  box.append(el('p','field-help','Review exercise, assignment and expiry with the saved action policies in Trading → Lifecycle.'));
- const owner=o.actor(),transport=lifecycleTransport(owner,h.tradeId);
- let command=restoreTradeRequest(transport.read()),checking=false,alive=true,notFound=false;
- const current=()=>alive&&o.actor()===owner;
- const said=el('p','field-help');said.setAttribute('role','status');
- const open=el('button','secondary','Open Lifecycle');open.id='option-open-lifecycle';open.type='button';open.onclick=()=>{if(current()&&!command)o.lifecycle?.();};
- if(o.lifecycle)box.append(open);else box.append(el('p','field-help','Open Lifecycle under Trading in the main workspace.'));
- const check=el('button','secondary','Check earlier request');check.id='option-lifecycle-status';check.type='button';
- const dismiss=el('button','secondary','Dismiss unrecorded request');dismiss.id='option-lifecycle-dismiss';dismiss.type='button';
- function sync(){
-  open.disabled=checking||!!command;check.hidden=!command;check.disabled=checking;
-  dismiss.hidden=!command||!notFound;dismiss.disabled=checking;
- }
- if(command)said.textContent='An earlier event request has an unconfirmed outcome. Check its status before recording another action.';
- check.onclick=()=>{if(!current()||!command||checking)return;const sent=command;checking=true;notFound=false;sync();
-  void(async()=>{try{
-   const status=await api<{found?:boolean;operationId?:string;tradeId?:string}>('options/status',{operationId:sent.operationId});
-   if(status.found===false){if(current()){notFound=true;said.textContent='No accepted event was found for this earlier request. Dismiss it before reviewing an action in Lifecycle.';}return;}
-   if(status.operationId!==sent.operationId||status.tradeId!==h.tradeId)throw Error('The earlier request status did not identify this exact operation and trade.');
-   if(restoreTradeRequest(transport.read())?.operationId===sent.operationId)transport.write(undefined);
-   if(!current())return;command=undefined;said.textContent='The earlier request was recorded. Refresh the trade to read its accepted events.';o.recorded(said.textContent);
-  }catch(error){if(current())said.textContent=`Status not confirmed: ${reason(error)} The original request remains retained.`;}
-  finally{checking=false;if(current())sync();}})();
- };
- dismiss.onclick=()=>{if(!current()||!notFound||checking||!command)return;
-  if(restoreTradeRequest(transport.read())?.operationId!==command.operationId)return;
-  transport.write(undefined);command=undefined;notFound=false;said.textContent='The unrecorded request was dismissed. Review the action in Lifecycle.';sync();
- };
- box.append(check,dismiss,said);sync();
- return {dispose:()=>{alive=false;box.remove();},blocked:()=>checking||!!command};
+ const opener=o.lifecycle;
+ if(opener){const open=el('button','secondary','Open Lifecycle');open.id='option-open-lifecycle';open.type='button';open.onclick=()=>opener();box.append(open);}
+ else box.append(el('p','field-help','Open Lifecycle under Trading in the main workspace.'));
+ return ()=>box.remove();
 }

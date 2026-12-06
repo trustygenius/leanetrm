@@ -107,7 +107,6 @@ export const clearingMethodLabels:Readonly<Record<string,string>>={
  cme_span2_api_v1:'CME SPAN 2',
  cme_vm:'CME variation margin',
  ice_irm_v1:'ICE IRM',
- native_futures_execution_pnl:'Futures execution P&L',
  native_futures_pv_scenario_scan:'Futures PV scenario scan',
  span_clean_room_local:'16-scenario SPAN risk array',
  bilateral_standardized_schedule:'BCBS–IOSCO standardized schedule',

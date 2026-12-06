@@ -67,9 +67,11 @@ the other market pages, and adds a Board / Morning switch.
   minutes; it reads the widget again once every part has finished, or else says
   the run is still running and to Reload. A retry after a lost reply resends the
   same request id. Leaving the page releases every widget and stops following. A new definition is built from
-  the readable books, a preset (Shock every held contract or Parallel shift) and
-  a shock size for each exact price unit the risk catalog states for what the
-  preset shocks; no size is prefilled.
+  the readable books, a preset (Shock every held contract or Parallel shift), the
+  option volatility dynamics its runs use where the choice applies (starting at
+  Sticky strike (v1), shown and changeable) and a shock size for each exact
+  price unit the risk catalog states for what the preset shocks; no size is
+  prefilled.
 - **Freshness.** Each widget's footer states source, observation time and state
   from backend fields: Latest, Newer available (also for an earlier selected
   close), Valued at an earlier close or Chosen run (Positions) or Historical in

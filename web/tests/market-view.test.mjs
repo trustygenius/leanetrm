@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {summaryTiles,contractCountText,displayDate,frameOptions,deliveryMonth,deliveryLabel,historyPriceLabel,displayInstant,timeLabels,publicText,publicColumns,quoteUnit,curveName,setCurveNames,clockLabel,displayExactInstant,indexedRow} from '../dist/market-view.js';
 import {dataSections,referenceGroups} from '../dist/data-sections.js';
 import {newPreferences,parsePreferences} from '../dist/preferences.js';
+import {navigationGroups} from '../dist/navigation-groups.js';
 const id='12345678-1234-1234-1234-123456789012';
 const frame=(at,name='Initial synthetic inputs',suffix='')=>({id:id+suffix,name,at,observationIds:[]});
 const workspace={references:{currencies:[{code:'currency',display_code:'TST'}],units:[{code:'energy',symbol:'E_A'}],quantity_specifications:[{code:'gas_energy',unit_code:'energy'}],quote_specifications:[{code:'quote',quantity_code:'gas_energy',currency_code:'currency',multiplier:'1'}]}};
@@ -49,8 +50,8 @@ test('execution admission inspection has source-code labels and no tab of its ow
 });
 
 
-test('older saved profiles acquire only presentation layout defaults',()=>{const old={version:1,timeZone:'UTC',browseBy:'commodity',commodity:'all',marketType:'all',tab:'prices'};const prefs=parsePreferences(JSON.stringify(old));assert.deepEqual(prefs,newPreferences('UTC'));});
-test('menus collapsed in the earlier sidebar are dropped when a saved profile loads',()=>{const load=collapsedMenus=>parsePreferences(JSON.stringify({...newPreferences('UTC'),browseBy:'marketType',collapsedMenus}));assert.deepEqual(load(['market-menu','trading-menu','markets']).collapsedMenus,['markets']);assert.deepEqual(load(['settings-menu','settings','admin']).collapsedMenus,[]);assert.equal(load(['market-menu']).browseBy,'marketType');});
+test('a saved profile without every current member is not read',()=>{const prefs=newPreferences('UTC');for(const name of Object.keys(prefs)){const {[name]:_,...older}=prefs;assert.throws(()=>parsePreferences(JSON.stringify(older)),name);}});
+test('collapsed menus are the current sidebar groups, and a menu the sidebar no longer has is not read',()=>{const load=collapsedMenus=>parsePreferences(JSON.stringify({...newPreferences('UTC'),collapsedMenus}));const groups=navigationGroups.map(group=>group.id);assert.deepEqual(load(groups).collapsedMenus,groups);for(const retired of ['operations','settings','admin','market-menu'])assert.throws(()=>load(['markets',retired]),retired);});
 test('invalid and unbounded layout preferences are rejected',()=>{for(const patch of [{sidebarCollapsed:'true'},{libraryCollapsed:1},{collapsedMenus:['unknown']},{collapsedMenus:['markets','markets']},{collapsedCurveGroups:['x'.repeat(129)]},{collapsedCurveGroups:Array.from({length:65},(_,i)=>String(i))}])assert.throws(()=>parsePreferences(JSON.stringify({...newPreferences('UTC'),...patch})));});
 test('curve names come from the served directory and are never invented from codes',()=>{setCurveNames([{code:'future',name:'Synthetic futures'},{code:'rates',name:'Synthetic rates'},{code:'split',name:'One'},{code:'split',name:'Two'}]);assert.equal(curveName('future'),'Synthetic futures');assert.equal(curveName('rates'),'Synthetic rates');assert.throws(()=>curveName('missing_curve'),/missing or inconsistent/);assert.throws(()=>curveName('split'),/missing or inconsistent/);setCurveNames([]);assert.throws(()=>curveName('future'),/missing or inconsistent/);});
 test('summary tiles and the contract count come from the backend summary, not from the order or number of points',()=>{

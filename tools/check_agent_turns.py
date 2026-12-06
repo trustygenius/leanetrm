@@ -4,6 +4,7 @@ tool steps, the source set and its rechecks, earlier turns' inclusion, cancellat
 recovery at a worker start, the owner's reads and the Providers directory's tests; in SQL, playing the asking request
 and the worker; owned synthetic preview only."""
 import base64
+from collections.abc import Callable
 import hashlib
 import json
 from pathlib import Path
@@ -13,6 +14,7 @@ import subprocess
 import tempfile
 import threading
 import time
+from typing import TypedDict
 from uuid import UUID, uuid4
 from assistant_context import ISSUER, WINDOW, Contexts, check_guard, expect, holding, migration_body, refused, waiting
 from assistant_fixture import AGENTS, MODELS, Fixture
@@ -25,7 +27,16 @@ GRANTS = 'assistant/grants'
 EFFECTIVE = '2020-12-18'
 REPORT = {'page': 'curves', 'selection': {'curve': 'test_curve'}}
 # A step refusing a request before any read, as record_tool_step's arguments after the token.
-DECLINED = ("'read_current_page'", 'NULL', "'{}'::jsonb", "'page_not_supported'", 'NULL', 'NULL', 'NULL')
+DECLINED = (
+    "'read_current_page'",
+    "NULL",
+    "'{}'::jsonb",
+    "'page_not_supported'",
+    "NULL",
+    "NULL",
+    "NULL",
+    "NULL",
+)
 # Usage by dimension for close_turn_call: nothing sent bills nothing; unknown once anything was sent.
 NOTHING, UNKNOWN = ('nb',) * 5, (None,) * 5
 # Every row an ask or a worker write touches.
@@ -606,6 +617,134 @@ def check_pin_bound_upgrade(query, migration):
     print('PASS migration 0122 applies over a pin_turn that already carries its definition', flush=True)
 
 
+RUNTIME_HELPERS = (
+    (
+        "assistant.ask_turn_core(uuid,text,uuid,uuid,integer,text,jsonb,uuid,text,uuid,uuid,text,text,"
+        "timestamp with time zone,text,bigint,text,integer,integer,integer)"
+    ),
+    "assistant.pin_market_turn(uuid,bytea,date,jsonb)",
+    "assistant.record_tool_step(uuid,bytea,text,text,jsonb,text,timestamp with time zone,jsonb,jsonb,jsonb)",
+    "assistant.resolve_turn_context(uuid,bytea,date,jsonb)",
+    "assistant.start_turn_without_page_prompt(uuid,bytea)",
+)
+SYNTHETIC_INSTANT = "'2020-01-01'"
+# What a turn in each state records beside what every turn records; a turn has ended once it records ended_at.
+STATE_VALUES = {
+    "queued": {},
+    "running": {"started_at": SYNTHETIC_INSTANT},
+    "cancel_requested": {"cancel_requested_at": SYNTHETIC_INSTANT},
+    "completed": {"started_at": SYNTHETIC_INSTANT, "ended_at": SYNTHETIC_INSTANT},
+    "failed": {
+        "started_at": SYNTHETIC_INSTANT,
+        "ended_at": SYNTHETIC_INSTANT,
+        "outcome": "'request_cancelled'",
+    },
+    "cancelled": {
+        "cancel_requested_at": SYNTHETIC_INSTANT,
+        "ended_at": SYNTHETIC_INSTANT,
+    },
+    "interrupted": {"started_at": SYNTHETIC_INSTANT, "ended_at": SYNTHETIC_INSTANT},
+}
+
+
+def check_current_runtime_upgrade(query: Callable[[str], str], migration: str) -> None:
+    """Before 0494 applies: it refuses a changed helper it narrows to turns_v23, and an unfinished turns_v22 turn.
+
+    Applied, it leaves one ask entry point and no function that names turns_v22.
+    """
+    check_guard(
+        query,
+        migration,
+        "0494",
+        "current_turn_runtime_upgrade",
+        [
+            (change, helper)
+            for helper in RUNTIME_HELPERS
+            for change in (
+                f"ALTER FUNCTION {helper} SET work_mem='64kB';",
+                f"GRANT EXECUTE ON FUNCTION {helper} TO PUBLIC;",
+                f"ALTER FUNCTION {helper} SECURITY INVOKER;",
+                f"ALTER FUNCTION {helper} OWNER TO openetrm_runtime;",
+                # The same definition with one more space in its body.
+                (
+                    f"DO $change$BEGIN EXECUTE replace(pg_get_functiondef('{helper}'::regprocedure),"
+                    "'AS $function$','AS $function$ ');END$change$;"
+                ),
+            )
+        ],
+    )
+    body = migration_body(migration)
+    identities = (
+        "id",
+        "conversation_id",
+        "tenant_id",
+        "workspace_id",
+        "owner_id",
+        "operation_id",
+        "agent_id",
+        "delegation_id",
+        "catalog_id",
+    )
+    for runtime, state in [
+        *(("turns_v22", state) for state in STATE_VALUES),
+        ("turns_v23", "queued"),
+    ]:
+        row = {
+            **{column: f"'{uuid4()}'" for column in identities},
+            "ordinal": "1",
+            "agent_version": "1",
+            "draft": "false",
+            "question": "'Synthetic unfinished question'",
+            "page_report": literal(json.dumps(REPORT)),
+            "knowledge_mode": "'current'",
+            "included_turns": "'{}'",
+            "runtime_set": f"'{runtime}'",
+            "state": f"'{state}'",
+            "answer": "''",
+            "incomplete": "false",
+            "generation": "1",
+            "token_digest": f"'{'0' * 64}'",
+            "session_digest": f"'{'c' * 64}'",
+            "profile": "'Synthetic person'",
+            "session_ends_at": SYNTHETIC_INSTANT,
+            "asked_at": SYNTHETIC_INSTANT,
+            **STATE_VALUES[state],
+        }
+        # The row alone: no conversation, agent or delegation stands behind it.
+        turn = (
+            "SET LOCAL session_replication_role=replica;"
+            f"INSERT INTO assistant.turns({','.join(row)}) VALUES({','.join(row.values())});"
+            "SET LOCAL session_replication_role=origin;"
+        )
+        refuses = runtime == "turns_v22" and "ended_at" not in row
+        try:
+            query(f"BEGIN;{turn}{body}ROLLBACK;")
+        except RuntimeError as error:
+            assert (
+                refuses
+                and "current_turn_runtime_upgrade: unfinished turns_v22 turns"
+                in str(error)
+                and "Start the installed release once and stop it" in str(error)
+            ), error
+        else:
+            assert not refuses, f"Migration 0494 applied over a {state} {runtime} turn"
+    print(
+        "PASS migration 0494 refuses, naming the remedy, while a turns_v22 turn is queued, running or cancelling, "
+        "and applies over completed, failed, cancelled and interrupted turns_v22 turns and an unfinished turns_v23 turn",
+        flush=True,
+    )
+    remaining = query(
+        f"BEGIN;{body}SELECT 'remaining '"
+        "||count(*) FILTER(WHERE pronamespace='assistant'::regnamespace AND proname='ask_turn')"
+        "||' '||count(*) FILTER(WHERE position('turns_v22' IN prosrc)>0) FROM pg_proc;ROLLBACK;"
+    )
+    assert "remaining 1 0" in remaining.splitlines(), remaining
+    print(
+        "PASS migration 0494 leaves one ask entry point and no function that names turns_v22",
+        flush=True,
+    )
+
+
 def conversation_0072():
     """The conversation read as 0072 defined it, in a schema of its own so that its parameters keep their names, for a
     transaction that creates it to compare with the read that replaced it and then rolls back."""
@@ -630,6 +769,18 @@ def lapsed_in(failure, function):
         entry = 'ask_turn_core'
     return bool(failure and '42501' in failure and re.search(
         rf'function assistant\.grant_actor\(boolean\) line \d+ at RAISE\n(?:(?!PL/pgSQL function).*\n)*PL/pgSQL function assistant\.{entry}\(', failure))
+
+
+class ToolStep(TypedDict, total=False):
+    """The fields of a tool step that a check passes to `step_sql` by keyword."""
+
+    tool: str | None
+    operation: str | None
+    arguments: str | None
+    code: str | None
+    at: str | None
+    access: str | list[tuple[str, str, str]] | None
+    target: str | None
 
 
 class Turn:
@@ -714,15 +865,35 @@ def run_checks(url, query, psql, manifest, environment, dotnet):
         return query("SET SESSION AUTHORIZATION preview_authenticator;SELECT security.issue_context("
                      f"'{ISSUER}','{subject}','human_interactive','{contexts.tenant}','{contexts.workspace}',NULL,'preview_runtime',60);")
 
-    def ask_sql(turn, profile='trader', operation=None, scope='api', conversation=None, agent_id=None, version=1, question='What does this page show?',
-                report=None, mode='current', context=None, frame=None, generation=None, limit=4000, workspace=4, deadline=30, session='c' * 64,
-                ends="clock_timestamp()+interval '30 minutes'", runtime="turns_v22"):
+    def ask_sql(
+        turn: Turn,
+        profile: str = "trader",
+        operation: str | None = None,
+        scope: str = "api",
+        conversation: str | None = None,
+        agent_id: str | None = None,
+        version: int = 1,
+        question: str = "What does this page show?",
+        report: dict[str, object] | None = None,
+        mode: str = "current",
+        context: str | None = None,
+        frame: str | None = None,
+        generation: int | None = None,
+        limit: int = 4000,
+        workspace: int = 4,
+        deadline: int = 30,
+        session: str = "c" * 64,
+        ends: str = "clock_timestamp()+interval '30 minutes'",
+        runtime: str = "turns_v23",
+    ) -> str:
         # The asking process names the catalog, the session binding, the token's digest under its worker generation and
         # the runtime set it applies: its version, the question bound, the workspace's turns and the admission deadline.
-        return (f"assistant.ask_turn({literal(operation or uuid4())},'{scope}',{literal(conversation)},{literal(agent_id or guide['id'])},{version},"
-                f"{literal(question)},{literal(json.dumps(REPORT if report is None else report))}::jsonb,'{catalog}','{mode}',{literal(context)},"
-                f"{literal(frame)},'{session}',{literal(profile)},{ends},'{turn.digest}',"
-                f"{worker.generation if generation is None else generation},'{runtime}',{limit},{workspace},{deadline})")
+        return (
+            f"assistant.ask_turn({literal(operation or uuid4())},'{scope}',{literal(conversation)},{literal(agent_id or guide['id'])},{version},"
+            f"{literal(question)},{literal(json.dumps(REPORT if report is None else report))}::jsonb,'{catalog}','{mode}',{literal(context)},"
+            f"{literal(frame)},'{session}',{literal(profile)},{ends},'{turn.digest}',"
+            f"{worker.generation if generation is None else generation},'{runtime}',{limit},{workspace},{deadline})"
+        )
 
     def ask(turn, profile='trader', **request):
         asked = as_person(profile, f'SELECT {ask_sql(turn, profile, **request)}::text;')
@@ -773,14 +944,49 @@ def run_checks(url, query, psql, manifest, environment, dotnet):
         stop = stop or ('end_turn' if outcome in ('succeeded', 'usage_unrecognized') else None)
         return query(f'SET SESSION AUTHORIZATION preview_runtime;SELECT {close_sql(turn, opened, outcome, counts, status, stop, requests, token)};') == 't'
 
-    def step_sql(turn, tool='read_market_data', operation=None, arguments='{}', code=None, at=None, access=None, target=None, token=None):
-        """A step answering `turn`'s next tool request; `access` lists what a read ran under, as (function, catalog,
-        permission) or as JSON, and `target` is the JSON of the navigation target a Navigate step issued."""
-        accesses = access if isinstance(access, str) or access is None else json.dumps(
-            [{'access': function, 'catalogId': catalog_id, 'permission': permission} for function, catalog_id, permission in access])
-        return worker_sql('record_tool_step', turn, literal(tool), literal(operation), 'NULL' if arguments is None else literal(arguments) + '::jsonb',
-                          literal(code), at or 'NULL', 'NULL' if accesses is None else literal(accesses) + '::jsonb',
-                          'NULL' if target is None else literal(target) + '::jsonb', token=token)
+    def step_sql(
+        turn: Turn,
+        tool: str | None = "read_market_data",
+        operation: str | None = None,
+        arguments: str | None = "{}",
+        code: str | None = None,
+        at: str | None = None,
+        access: str | list[tuple[str, str, str]] | None = None,
+        target: str | None = None,
+        token: bytes | None = None,
+    ) -> str:
+        """A step answering `turn`'s next tool request, recorded as the application records it, with no walkthrough plan.
+
+        `access` lists what a read ran under, as (function, catalog, permission) or as JSON, and `target` is the JSON
+        of the navigation target a Navigate step issued.
+        """
+        accesses = (
+            access
+            if isinstance(access, str) or access is None
+            else json.dumps(
+                [
+                    {
+                        "access": function,
+                        "catalogId": catalog_id,
+                        "permission": permission,
+                    }
+                    for function, catalog_id, permission in access
+                ]
+            )
+        )
+        return worker_sql(
+            "record_tool_step",
+            turn,
+            literal(tool),
+            literal(operation),
+            "NULL" if arguments is None else literal(arguments) + "::jsonb",
+            literal(code),
+            at or "NULL",
+            "NULL" if accesses is None else literal(accesses) + "::jsonb",
+            "NULL" if target is None else literal(target) + "::jsonb",
+            "NULL",
+            token=token,
+        )
 
     def read(turn, tool='read_market_data', access=None, code=None, arguments='{"curve":"test_curve"}'):
         """The step of a read that ran under `access`, by default the catalog's market data."""
@@ -878,16 +1084,28 @@ def run_checks(url, query, psql, manifest, environment, dotnet):
     refusal('trader', 'agent_runtime_unavailable', runtime='turns_v14')
     refusal('trader', 'agent_runtime_unavailable', runtime='turns_v19')
     refusal('trader', 'agent_runtime_unavailable', runtime='turns_v15')
+    refusal("trader", "agent_runtime_unavailable", runtime="turns_v22")
 
     # A turn from ask to completion (§7.4).
     first = Turn()
     asked = ask(first)
-    conversation = asked['turn']['conversationId']
-    check('an admitted ask creates the conversation and the queued turn under the covering grant, with its accepted event, and is answered '
-          'as admitted', asked.get('admitted') is True and asked['turn']['state'] == 'queued' and asked['turn']['ordinal'] == 1 and asked['turn']['version'] == 1 and not asked['turn']['draft']
-          and query(f"SELECT delegation_id||' '||cardinality(included_turns)||' '||generation||' '||token_digest||' '||runtime_set FROM assistant.turns "
-                    f"WHERE id='{first.id}';") == f"{covering['id']} 0 {worker.generation} {first.digest} turns_v22"
-          and kinds(first) == 'accepted', asked)
+    conversation = asked["turn"]["conversationId"]
+    check(
+        "an admitted ask creates the conversation and the queued turn under the covering grant, with its accepted event, and is answered "
+        "as admitted",
+        asked.get("admitted") is True
+        and asked["turn"]["state"] == "queued"
+        and asked["turn"]["ordinal"] == 1
+        and asked["turn"]["version"] == 1
+        and not asked["turn"]["draft"]
+        and query(
+            f"SELECT delegation_id||' '||cardinality(included_turns)||' '||generation||' '||token_digest||' '||runtime_set FROM assistant.turns "
+            f"WHERE id='{first.id}';"
+        )
+        == f"{covering['id']} 0 {worker.generation} {first.digest} turns_v23"
+        and kinds(first) == "accepted",
+        asked,
+    )
     records = query(RECORDS)
     operation = query(f"SELECT operation_id FROM assistant.turns WHERE id='{first.id}';")
     replayed = ask(Turn(), operation=operation, runtime='turns_v11')
@@ -927,13 +1145,21 @@ def run_checks(url, query, psql, manifest, environment, dotnet):
     signature = 'assistant.ask_turn_core(uuid,text,uuid,uuid,integer,text,jsonb,uuid,text,uuid,uuid,text,text,timestamptz,text,bigint,text,integer,integer,integer)'
     check('the admission core cannot bypass the preference entry point',
           query(f"SELECT has_function_privilege('preview_runtime','{signature}','EXECUTE');") == 'f')
+    check(
+        "a tool step cannot bypass the entry point that checks presentation plans",
+        query(
+            "SELECT proacl='{openetrm_security_owner=X/openetrm_security_owner}'::aclitem[] FROM pg_proc WHERE oid="
+            "'assistant.record_tool_step(uuid,bytea,text,text,jsonb,text,timestamptz,jsonb,jsonb)'::regprocedure;"
+        )
+        == "t",
+    )
     admission = query(f"SELECT pg_get_functiondef('{signature}'::regprocedure);")
-    assert admission.count("runtime_set NOT IN('turns_v22','turns_v23')") == 1
+    assert admission.count("runtime_set<>'turns_v23'") == 1
     legacy_person = persona('legacy_plan', ['trader'])
     grant(legacy_person, guide)
     legacy_plan_turn = Turn()
     try:
-        query(admission.replace("runtime_set NOT IN('turns_v22','turns_v23')", "runtime_set<>'turns_v19'"))
+        query(admission.replace("runtime_set<>'turns_v23'", "runtime_set<>'turns_v19'"))
         legacy_admitted = ask(legacy_plan_turn, profile=login('legacy_plan'), runtime='turns_v19')
         assert legacy_admitted.get('admitted') is True, legacy_admitted
     finally:
@@ -1678,7 +1904,8 @@ def run_checks(url, query, psql, manifest, environment, dotnet):
 
     def sources_of(turn):
         return query(f"SELECT string_agg(access||' '||permission,',' ORDER BY access) FROM assistant.turn_sources('{turn.id}');")
-    declining = {'tool': 'read_current_page', 'code': 'page_not_supported'}
+
+    declining: ToolStep = {"tool": "read_current_page", "code": "page_not_supported"}
     reader = agent('reader', toolSteps=3)
     grant(trader, reader)
     looping = Turn()
@@ -1691,7 +1918,12 @@ def run_checks(url, query, psql, manifest, environment, dotnet):
     write_refused('turn_state_conflict', 'end_turn', looping, "'completed'", 'NULL')
     check('a step answers a request of a closed call, and until each request has one no call opens and the turn does not complete')
     records = query(RECORDS)
-    reading = {'operation': 'market_data.curves_v1', 'arguments': '{"curve":"test_curve"}', 'at': 'clock_timestamp()', 'access': market}
+    reading: ToolStep = {
+        "operation": "market_data.curves_v1",
+        "arguments": '{"curve":"test_curve"}',
+        "at": "clock_timestamp()",
+        "access": market,
+    }
     for wrong in ({**reading, 'tool': 'read_schedules'}, {**reading, 'tool': None}, {**declining, 'code': 'Not a code'}, {**reading, 'arguments': '[]'},
                   {**reading, 'arguments': json.dumps({'curve': 'x' * 8200})}, {**reading, 'arguments': None}, {**reading, 'operation': 'Market data'},
                   {**reading, 'at': None}, {**reading, 'at': "clock_timestamp()+interval '1 minute'"}, {**reading, 'at': "clock_timestamp()-interval '1 hour'"},
@@ -1705,8 +1937,11 @@ def run_checks(url, query, psql, manifest, environment, dotnet):
                   {**reading, 'access': json.dumps([{'access': 'market_access', 'catalogId': catalog.replace('-', ''), 'permission': 'ReadMarketData'}])},
                   {**reading, 'access': json.dumps({'access': 'market_access', 'catalogId': catalog, 'permission': 'ReadMarketData'})}):
         step_refused('turn_input', looping, **wrong)
-    query('SET SESSION AUTHORIZATION preview_runtime;'
-          + refused(f"PERFORM {step_sql(looping, **{**reading, 'operation': 'market-data.curves_v1'})};", 'turn_input'))
+    misnamed: ToolStep = {**reading, "operation": "market-data.curves_v1"}
+    query(
+        "SET SESSION AUTHORIZATION preview_runtime;"
+        + refused(f"PERFORM {step_sql(looping, **misnamed)};", "turn_input")
+    )
     check("a step names one of the version's tools and a code if any; a read names a versioned operation, an instant from its call's close "
           'until now and each market, reference, trades or parties access it ran under in a catalog of that kind; a refusal before any read '
           "names neither; and the request's input is an object of at most 8 KiB", query(RECORDS) == records)
@@ -1745,8 +1980,14 @@ def run_checks(url, query, psql, manifest, environment, dotnet):
                     'label': 'Curves & prices: curve test_curve'}
     page_target = {'page': 'blotter', 'selection': None, 'context': pinned, 'kind': 'page', 'label': 'Blotter'}
     curves_access = [*market, ('reference_access', reference, 'ReadMarketData')]
-    moving = {'tool': 'navigate', 'operation': 'navigation.target_v1', 'arguments': '{"page":null,"target":"n1"}', 'at': 'clock_timestamp()',
-              'access': curves_access, 'target': json.dumps(curve_target)}
+    moving: ToolStep = {
+        "tool": "navigate",
+        "operation": "navigation.target_v1",
+        "arguments": '{"page":null,"target":"n1"}',
+        "at": "clock_timestamp()",
+        "access": curves_access,
+        "target": json.dumps(curve_target),
+    }
 
     def aimed(**changes):
         return {**moving, 'target': json.dumps({**curve_target, **changes})}
@@ -1775,8 +2016,12 @@ def run_checks(url, query, psql, manifest, environment, dotnet):
     refused_target = after(unlisted_market, step_sql(navigating, **moving))
     to_curve = as_worker(f'SELECT {step_sql(navigating, **moving)}::text;')
     to_nothing = declined(navigating, 'tool_arguments_invalid', 'navigate', '{"page":null,"target":"n9"}')
-    to_blotter = {**moving, 'arguments': '{"page":"blotter","target":null}', 'target': json.dumps(page_target),
-                  'access': [('trading_access', catalog, 'ReadTrades'), *curves_access]}
+    to_blotter: ToolStep = {
+        **moving,
+        "arguments": '{"page":"blotter","target":null}',
+        "target": json.dumps(page_target),
+        "access": [("trading_access", catalog, "ReadTrades"), *curves_access],
+    }
     opened_page = as_worker(f'SELECT {step_sql(navigating, **to_blotter)}::text;')
     events = [(int(sequence), kind, json.loads(payload)) for sequence, kind, payload in (line.split(' ', 2) for line in query(
         f"SELECT string_agg(sequence||' '||kind||' '||payload::text,E'\\n' ORDER BY sequence) FROM assistant.turn_events "

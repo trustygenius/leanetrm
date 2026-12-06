@@ -127,6 +127,23 @@ def run_checks(url, query, manifest, fake, trap, psql, environment, tracker):
           and discovery['swaps.book_v1']['effect'] == 'requires_user_approval'
           and discovery['admin.update_v1']['effect'] == 'requires_user_approval'
           and discovery['swaps.catalog_v1']['effect'] == 'read_or_preview')
+    _, contract, _ = ask(
+        [
+            (
+                "discover_page_operations",
+                {"page": "blotter", "operation": "trading.workspace_v1"},
+            )
+        ]
+    )
+    workspace_read = contract[0]["operations"][0]["input"]["body"]
+    catalog = workspace_read["properties"]["bookingCatalog"]
+    check(
+        "the Blotter workspace read requires a booking catalog and offers its two catalogs",
+        "bookingCatalog" in workspace_read["required"]
+        and catalog["type"] == "string"
+        and catalog.get("values") == ["directory", "priced_contracts"]
+        and not catalog.get("nullable"),
+    )
     check('only the admitted application, agent and page guidance reaches the provider',
           calls[0]['system'][0]['text'] == application + '\n\nSynthetic agent instructions.\n\n' + prompt['instructions'])
     check('tool guidance is explicitly configured and absent guidance remains empty',

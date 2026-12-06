@@ -106,8 +106,7 @@ public sealed partial class PortfolioRiskPreview(PreviewDatabase database)
                     Convention:DeliveryBucketCurveTarget.WholeDelivery)),shockDefault=defaults[a.Id]})).ToArray();
         var volSurfaceTargets=await VolSurfaceTargets(connection,portfolio,markets,frame.At,ct);
         var curveVolTargets=await CurveVolTargets(connection,portfolio,markets,frame.At,ct);
-        var volatilityDynamicsChoices=volSurfaceTargets.Length>0&&
-            (pricing.FuturesOptions?.ScenarioPolicy==FuturesOptionPricing.SurfaceBoundScenarioPolicy||portfolio.Options is null)
+        var volatilityDynamicsChoices=VolatilityDynamicsApply(portfolio)
             ?new object[]{
                 new{id=VolSurfaceDynamics.StickyStrike,label="Sticky strike (v1)"},
                 new{id=VolSurfaceDynamics.StickyMoneynessModel,label="Sticky moneyness (model v1)"}}
@@ -333,20 +332,23 @@ public sealed partial class PortfolioRiskPreview(PreviewDatabase database)
     }
 
     // The held targets a preset shocks in the books (blotter-desk.md, Risk report inline), as the catalog offers them and in its
-    // order: each with its exact price unit and that unit's label.
-    internal async Task<ImmutableArray<(PortfolioRiskAxis Axis,string Unit)>> Held(NpgsqlConnection connection,PreviewData data,InputFrame frame,
-        ImmutableArray<Guid> bookIds,bool curves,CancellationToken ct)
+    // order: each with its exact price unit and that unit's label. Whether the option volatility dynamics choice applies to the
+    // books comes with them.
+    internal async Task<(ImmutableArray<(PortfolioRiskAxis Axis,string Unit)> Targets,bool VolatilityDynamicsApply)> Held(NpgsqlConnection connection,
+        PreviewData data,InputFrame frame,ImmutableArray<Guid> bookIds,bool curves,CancellationToken ct)
     {
         var (portfolio,_,_)=await PreparePortfolio(connection,data,frame,bookIds,[],PricingPolicy,ct);
         var axes=CurveRiskAxes.Catalog(portfolio,ct);var held=CurveRiskAxes.Held(portfolio,axes,ct);
         var markets=portfolio.Markets.Select(m=>m.Data).ToImmutableArray();
         var chosen=(curves?held.Curves:held.Contracts).ToHashSet(StringComparer.Ordinal);
-        return [..axes.Where(a=>chosen.Contains(a.Id)).Select(a=>(a,Unit(markets,a.Unit)))];
+        return ([..axes.Where(a=>chosen.Contains(a.Id)).Select(a=>(a,Unit(markets,a.Unit)))],VolatilityDynamicsApply(portfolio));
     }
-    // A request for the books that bumps each factor under the conventions and policies the catalog states.
-    internal static PortfolioRiskRequest Request(FuturesReadRequest context,ImmutableArray<Guid> bookIds,IEnumerable<(CurveRiskAxisRequest Factor,ExactDecimal Size)> bumps)=>
+    // A request for the books that bumps each factor under the conventions and policies the catalog states, stating the option
+    // volatility dynamics where the choice applies and nothing elsewhere.
+    internal static PortfolioRiskRequest Request(FuturesReadRequest context,ImmutableArray<Guid> bookIds,
+        IEnumerable<(CurveRiskAxisRequest Factor,ExactDecimal Size)> bumps,string? volatilityDynamics)=>
         new(context,bookIds,[],[..bumps.Select(b=>new CurveBumpRequest(b.Factor,b.Size.ToString(),ConnectedRiskBump.Convention))],
-            Convention,RiskEngine.ExactNumericalPolicy,PricingPolicy,Stress:[]);
+            Convention,RiskEngine.ExactNumericalPolicy,PricingPolicy,Stress:[],VolatilityDynamics:volatilityDynamics);
 
     // A queued run retains its connected graphs, the positions its submission left out (D220), and any pinned volatility surfaces
     // and curve-to-surface ATM bindings, preparing exactly the positions and revisions its submission admitted.
@@ -375,13 +377,24 @@ public sealed partial class PortfolioRiskPreview(PreviewDatabase database)
         return (portfolio,selected,books);
     }
 
-    internal static string? EffectiveVolatilityDynamics(Prepared prepared)
+    // The option volatility dynamics choice applies where the books value something from a bound volatility surface and any
+    // listed options they hold are priced from bound surfaces too. The catalog offers the choice exactly there, a request states
+    // it exactly there (D522), and a result names the dynamics only there.
+    internal static bool VolatilityDynamicsApply(PortfolioValuation.Prepared portfolio)=>
+        !portfolio.VolSurfaceBindings.IsEmpty&&
+        (portfolio.Policy.FuturesOptions?.ScenarioPolicy==FuturesOptionPricing.SurfaceBoundScenarioPolicy||portfolio.Options is null);
+    internal static void RequireVolatilityDynamics(string? dynamics,PortfolioValuation.Prepared portfolio)
     {
-        if(prepared.Portfolio.Options is null&&prepared.Portfolio.VolSurfaceBindings.IsEmpty)return null;
-        var hasSurfaceSource=prepared.Portfolio.Policy.FuturesOptions?.ScenarioPolicy==FuturesOptionPricing.SurfaceBoundScenarioPolicy
-            ||prepared.Portfolio.CurveVolSurfaceBindings.Any(b=>b.SourceMode==CurveVolatilityTermStructures.ListedSurfaceAtmMode);
-        return prepared.Request.VolatilityDynamics??(hasSurfaceSource?VolSurfaceDynamics.StickyStrike:null);
+        var applies=VolatilityDynamicsApply(portfolio);
+        if(applies&&dynamics is null)throw new MarketDataException("vol_dynamics",VolSurfaceBindingStore.Refusal("vol_dynamics"));
+        if(!applies&&dynamics is not null)throw new MarketDataException("vol_dynamics_policy",VolSurfaceBindingStore.Refusal("vol_dynamics_policy"));
     }
+    // The option volatility dynamics a result names. A sensitivity or joint request states its choice where the choice applies. The
+    // parametric, historical and Monte Carlo methods take none: they value options under sticky strike, a fixed term of theirs
+    // (D522), which their results name wherever the choice would apply to the books.
+    internal static string? ResultVolatilityDynamics(PortfolioRiskRequest request,PortfolioValuation.Prepared portfolio)=>
+        request.Parametric is null&&request.Historical is null&&request.MonteCarlo is null?request.VolatilityDynamics
+            :VolatilityDynamicsApply(portfolio)?VolSurfaceDynamics.StickyStrike:null;
 
     private static HashSet<VolSurfaceProductRef> HeldOptionProducts(PortfolioValuation.Prepared portfolio)
     {
@@ -636,10 +649,8 @@ public sealed partial class PortfolioRiskPreview(PreviewDatabase database)
         if(rawStressCount>MaxStress||(!body.Stress.IsDefault&&body.Stress.Any(s=>s is null))||rawVolStress.Any(s=>s is null))
             throw new MarketDataException("risk_stress","Select at most sixteen explicit parent-relative curve or volatility shifts.");
         var (portfolio,bookIds,books)=await PreparePortfolio(connection,data,frame,body.BookIds,body.PortfolioIds,body.PricingPolicy!,ct,supplemental,retained,body.TradeIds,body.VolatilityDynamics);
-        var surfaceBound=portfolio.Policy.FuturesOptions?.ScenarioPolicy==FuturesOptionPricing.SurfaceBoundScenarioPolicy;
-        var hasAtmCurveBindings=portfolio.CurveVolSurfaceBindings.Any(b=>b.SourceMode==CurveVolatilityTermStructures.ListedSurfaceAtmMode);
-        if(body.VolatilityDynamics is not null&&!surfaceBound&&(!hasAtmCurveBindings||!portfolio.OptionCalibrations.IsEmpty))
-            throw new MarketDataException("vol_dynamics_policy",VolSurfaceBindingStore.Refusal("vol_dynamics_policy"));
+        // The statistical methods take no dynamics, refused above when stated: sticky strike is a fixed term of theirs (D522).
+        if(body.Parametric is null&&body.Historical is null&&body.MonteCarlo is null)RequireVolatilityDynamics(body.VolatilityDynamics,portfolio);
         RequireStaticMethod(body,portfolio.Markets.SelectMany(m=>m.Connected.UnitContracts));
         AlignedFactorHistory? history=null;
         if(body.Parametric is {} parametric)
@@ -760,7 +771,7 @@ public sealed partial class PortfolioRiskPreview(PreviewDatabase database)
     private static object PresentSensitivity(Prepared prepared,PortfolioValuationResult run,int trees)
     {
         var optionWork=prepared.Portfolio.OptionWork is {} work?work with{ScenarioTreePrices=prepared.Portfolio.Options!.TreePrices-trees}:null;
-        var dynamics=EffectiveVolatilityDynamics(prepared);
+        var dynamics=ResultVolatilityDynamics(prepared.Request,prepared.Portfolio);
         var markets=prepared.Portfolio.Markets.Select(m=>m.Data).ToImmutableArray();
         var positions=run.Positions.ToDictionary(p=>(p.Owner,p.BindingId));
         var bookNames=prepared.Books.ToDictionary(b=>b.Id("id"),b=>b.Text("name"));

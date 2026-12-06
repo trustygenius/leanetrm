@@ -297,7 +297,7 @@ internal static class PhysicalLifecycleProjectionChecks
             var stock=oldStock with{Owner=stockOwner,OriginalInstrument=new GasCommodityHoldingInstrument(Guid.NewGuid(),oldStock.OriginalInstrument.Mark,first.Terms.Quantity,first.Terms.Currency,null,GasHoldingCarrying.Nominal),
                 Lot=oldStock.Lot with{Id=stockId,Quantity=quantity,TitleAt=at,AvailableAt=at},Receipt=receipt};
             var performance=original with{Id=Guid.NewGuid(),BusinessReference="synthetic later title",SignedQuantity=quantity,PerformedAt=at,
-                ReceiptStockOwner=stockOwner,TitleEvidenceId=Guid.NewGuid(),Receipt=receipt};
+                ReceiptStockOwner=stockOwner,TitleEvidenceId=Guid.NewGuid(),Receipt=receipt,OriginalPublicationOrder=receipt.PublicationOrder};
             var firstStep=first.PrincipalRuns.Single().Steps.Single();var retainedStep=firstStep with{Id=Guid.NewGuid(),PreviousDeterminationId=firstStep.Id,
                 Adjustment=new(default,first.Terms.Currency)};
             var nextStep=new GasPhysicalKnownPrincipalStep(Guid.NewGuid(),performance.Id,null,retainedStep.Id,cumulative,ExactMoney.Parse("-45",first.Terms.Currency),
@@ -356,8 +356,9 @@ internal static class PhysicalLifecycleProjectionChecks
                 .Evaluate("known_titles_following_correction_effective_time",[]);
             if(!correctedValue.Values.SequenceEqual(result.Values))
                 throw new Exception("A same-price final correction cannot redate title, duplicate principal or change the retained wealth.");
+            var laterReceipt=receipt with{PublicationOrder=correctionReceipt.PublicationOrder+1};
             var laterPerformance=correction with{Performances=correction.Performances.SetItem(1,performance with{
-                Receipt=receipt with{PublicationOrder=correctionReceipt.PublicationOrder+1}})};
+                Receipt=laterReceipt,OriginalPublicationOrder=laterReceipt.PublicationOrder})};
             Reject("gas_physical_projection",()=>new GasPhysicalLifecycleProjection([correctedParent with{Native=laterPerformance}],quantities));
             var earlyReceipt=correctionReceipt with{KnownAt=correctionReceipt.KnownAt.AddMinutes(-1)};
             var earlyFinal=correctedFinal with{Receipt=earlyReceipt};
@@ -451,7 +452,7 @@ internal static class PhysicalLifecycleProjectionChecks
         var stockAt=positive?at:native.SourceSnapshot.ValuationAt.AddDays(-1);
         return native with{
             Performances=[new(performance,"synthetic title",positive?quantity:new(-quantity.Amount,quantity.Specification),at,positive?evidence:null,positive?owner:null,
-                positive?[]:[new(1,consumption.Id,owner,evidence,null,quantity,1,false,receipt)],1,false,GasSourceAllocation.Initial,receipt)],
+                positive?[]:[new(1,consumption.Id,owner,evidence,null,quantity,1,false,receipt)],1,false,GasSourceAllocation.Initial,receipt,receipt.PublicationOrder)],
             Stocks=[new(owner,account,new(Guid.NewGuid(),Guid.NewGuid(),1),new(Guid.NewGuid(),native.Terms.Mark,native.Terms.Quantity,native.Terms.Currency,null,GasHoldingCarrying.Nominal),
                 new(stock,account,quantity,stockAt,stockAt,receipt.KnownAt,evidence),[],[],[],positive?[]:[consumption],1,false,receipt)],
             PrincipalRuns=[new(1,native.CurrentFinal.DeterminationId,native.SourceSnapshot.Knowledge.ContextId,at,

@@ -281,8 +281,8 @@ internal static class DeliveryQuantityChecks
             }
             Programs=[Book(gas),Book(cash)];
             Instrument=new(Guid.NewGuid(),[new(gas.Id,ExactDecimal.Parse("1"),ExactRatio.One,Programs[0],follows?0:null,follows?"delivery_schedule_v1":null),
-                new(cash.Id,ExactDecimal.Parse("-1"),ExactRatio.One,Programs[1],follows?0:null)],Assignments);
-            legacy=new(Instrument.Id,[..Instrument.Members.Select(m=>new RetainedGasMember(m.SideId,m.Direction,m.Ratio,m.Program))],Assignments);
+                new(cash.Id,ExactDecimal.Parse("-1"),ExactRatio.One,Programs[1],follows?0:null)],Assignments,[0,0]);
+            legacy=new(Instrument.Id,[..Instrument.Members.Select(m=>new RetainedGasMember(m.SideId,m.Direction,m.Ratio,m.Program))],Assignments,[0,0]);
         }
         internal ExactQuantity Q(string amount)=>ExactQuantity.FromQuantity(new(ExactDecimal.Parse(amount),Unit));
         internal ImmutableArray<HeldDayQuantity> Days(params (string? Selected,string Source)[] values)
@@ -320,7 +320,7 @@ internal static class DeliveryQuantityChecks
             var sources=new ScheduleMarketSources(basis.Graph.Plan.Context,basis,null,null,IntervalKnowledgePolicy.ResolvedCutoff,PendingActualsPolicy.RequireActuals,
                 Instrument.PriceLookups,[],Assignments);
             var inputs=new RetainedProgramContext(sources,scenario){Cash=state,Owner=new(Instrument.Id,Instrument.EconomicIdentity,Instrument.RetainedScheduleIdentity),
-                Geometries=[..Enumerable.Repeat(PhysicalLifecycle.PrepareGeometry([Programs[0]],[],context.Snapshot),2)],HeldFactors=[new(1000,1),new(-1000,1)]};
+                Geometries=[..Enumerable.Repeat(PhysicalLifecycle.PrepareGeometry(Programs[0],[],context.Snapshot),2)],HeldFactors=[new(1000,1),new(-1000,1)]};
             return Instrument.PV(context.SideContextRetained(inputs));
         }
         internal ImmutableArray<SideViewInput> Views(DateTimeOffset at)=>[..Members(at,"3.2",false).Select((m,n)=>new SideViewInput(
@@ -334,7 +334,7 @@ internal static class DeliveryQuantityChecks
                 var followed=!state.OwnerDays.IsEmpty;
                 instrument=new(Instrument.Id,[..instrument.Members,
                     new RetainedGasMember(Instrument.Members[0].SideId,ExactDecimal.Parse("1"),ExactRatio.One,Programs[0],followed?2:null),
-                    new RetainedGasMember(Instrument.Members[1].SideId,ExactDecimal.Parse("-1"),ExactRatio.One,Programs[1],followed?2:null)],Assignments);
+                    new RetainedGasMember(Instrument.Members[1].SideId,ExactDecimal.Parse("-1"),ExactRatio.One,Programs[1],followed?2:null)],Assignments,[0,0,2,2]);
             }
             var(prepared,portfolio)=PrepareFor(instrument,at,mark,state);
             var context=new UnitValuationContext(prepared.Market.Snapshot,portfolio.Setup,prepared.Market).For(prepared.Contracts[0][0],null,state);

@@ -54,7 +54,6 @@ internal static class SwapSettlementAgentChecks
             catch(MarketDataException e)when(e.Code==code){return;}
             throw new Exception("Expected controlled agent refusal "+code);
         }
-        await Denied(()=>operations.Determine(agent,frame,command,CancellationToken.None),"lifecycle_configuration_required");
         await Denied(()=>actions.Determine(new("synthetic_settlement_readonly",fixture.Id("readonlyDelegation")),frame,command,CancellationToken.None));
         await Denied(()=>actions.Determine(agent,frame,command with{PreviewHash=new('f',64)},CancellationToken.None),"settlement_stale_preview");
         var accepted=Json(await actions.Determine(agent,frame,command,CancellationToken.None));

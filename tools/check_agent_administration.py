@@ -7,8 +7,10 @@ from assistant_context import ISSUER, Contexts, check_guard, expect, holding, mi
 from check_model_qualification import command as provider_command, terms
 from check_model_versions import SECOND_MAPPING, capabilities, command as model_command
 from check_provider_tests import KEY
+from preview_client import PreviewClient
 
 AGENTS, MODELS, PROVIDERS = 'settings/ai/agents', 'settings/ai/models', 'settings/ai/providers'
+SAVE = f"{AGENTS}/save-operating-role"
 READER = 'a0000000-0000-0000-0000-000000000007'
 VIEWER = 'a0000000-0000-0000-0000-000000000001'
 # Synthetic rates per million tokens, as the catalog checks use; no vendor's real price ships (D150).
@@ -223,18 +225,40 @@ def run_checks(query, psql, manifest, environment, admin, viewer, again):
     disabled = model(f'model-agent-disabled-{stamp}', enabled=False)
     unpriced = model(f'model-agent-unpriced-{stamp}', priced=False)
 
-    def save_body(agent_state, **changes):
-        body = {'operationId': str(uuid4()), 'agentId': agent_state['id'], 'expectedVersion': agent_state['version'],
-                'description': 'Answers questions about the page it is opened on.',
-                'instructions': 'Synthetic agent test instructions.\nSynthetic additional instructions.',
-                'modelId': usable, 'modelVersion': version_of(usable), 'reasoning': 'low', 'caching': False,
-                'tools': ['read_current_page', 'read_market_data', 'read_trades', 'navigate'], 'allowedRoles': ['trader', 'risk_analyst'],
-                'limits': {'toolSteps': 8, 'inputTokens': 200000, 'outputTokens': 2048, 'elapsedSeconds': 120, 'readSeconds': 15, 'retries': 2,
-                           'historyTurns': 20},
-                'grantDays': 28}
+    def save_body(agent_state: dict, **changes: object) -> dict:
+        limits: dict[str, object] = {
+            "toolSteps": 8,
+            "inputTokens": 200000,
+            "outputTokens": 2048,
+            "elapsedSeconds": 120,
+            "readSeconds": 15,
+            "retries": 2,
+            "historyTurns": 20,
+        }
+        body: dict[str, object] = {
+            "operationId": str(uuid4()),
+            "agentId": agent_state["id"],
+            "expectedVersion": agent_state["version"],
+            "description": "Answers questions about the page it is opened on.",
+            "instructions": "Synthetic agent test instructions.\nSynthetic additional instructions.",
+            "modelId": usable,
+            "modelVersion": version_of(usable),
+            "reasoning": "low",
+            "caching": False,
+            "tools": [
+                "read_current_page",
+                "read_market_data",
+                "read_trades",
+                "navigate",
+            ],
+            "allowedRoles": ["trader", "risk_analyst"],
+            "limits": limits,
+            "grantDays": 28,
+            "operatingRole": "none",
+        }
         for key, value in changes.items():
-            if key in body['limits']:
-                body['limits'][key] = value
+            if key in limits:
+                limits[key] = value
             else:
                 body[key] = value
         return body
@@ -250,13 +274,37 @@ def run_checks(query, psql, manifest, environment, admin, viewer, again):
             return f"ARRAY[{','.join(literal(item) for item in value)}]::text[]"
         return "'" + value.replace("'", "''") + "'"
 
-    def sql_save(body, instructions_limit=6000, grant_days_limit=90):
+    def sql_save(
+        body: dict,
+        instructions_limit: int | None = 6000,
+        grant_days_limit: int | None = 90,
+    ) -> str:
         """The save a body names, as the API sends it, with the runtime set's bounds or others."""
-        limits = body['limits']
-        values = (body['operationId'], body['agentId'], body['expectedVersion'], body['description'], body['instructions'], body['modelId'],
-                  body['modelVersion'], body['reasoning'], body['caching'], body['tools'], body['allowedRoles'], limits['toolSteps'],
-                  limits['inputTokens'], limits['outputTokens'], limits['elapsedSeconds'], limits['readSeconds'], limits['retries'], limits['historyTurns'], body['grantDays'],
-                  instructions_limit, grant_days_limit)
+        limits = body["limits"]
+        values = (
+            body["operationId"],
+            body["agentId"],
+            body["expectedVersion"],
+            body["description"],
+            body["instructions"],
+            body["modelId"],
+            body["modelVersion"],
+            body["reasoning"],
+            body["caching"],
+            body["tools"],
+            body["allowedRoles"],
+            limits["toolSteps"],
+            limits["inputTokens"],
+            limits["outputTokens"],
+            limits["elapsedSeconds"],
+            limits["readSeconds"],
+            limits["retries"],
+            limits["historyTurns"],
+            body["grantDays"],
+            instructions_limit,
+            grant_days_limit,
+            body["operatingRole"],
+        )
         return f"assistant.save_agent_version({','.join(literal(value) for value in values)})"
 
     # Create.
@@ -362,23 +410,58 @@ def run_checks(query, psql, manifest, environment, admin, viewer, again):
           + refused(f'PERFORM security.apply_administration({literal(json.dumps(over))}::jsonb);', 'admin_limit') + 'ROLLBACK;')
     check('the 256-member limit counts agents, so neither agent administration nor Users & access adds a member beyond it')
 
-    # Save.
+    # Save. A route mapped for POST answers a GET with 405; the removed original save is not found.
+    admin.call(SAVE, expected=405)
+    admin.call(f"{AGENTS}/save", expected=404)
+    check(
+        "a version is saved only with its operating role: the original save route and its signature are gone",
+        query(
+            "SELECT count(*) FROM pg_proc WHERE pronamespace='assistant'::regnamespace AND proname='save_agent_version';"
+        )
+        == "1",
+    )
     body = save_body(guide)
-    first = admin.call(f'{AGENTS}/save', body)
+    first = admin.call(SAVE, body)
     newest = first['newest']
-    check('a save names every field and creates the next version as an unpublished draft, advancing the agent',
-          first['version'] == 2 and first['publishedVersion'] is None and first['published'] is None and newest['version'] == 1
-          and newest['description'] == body['description'] and newest['instructions'] == body['instructions']
-          and newest['model']['id'] == usable and newest['model']['version'] == version_of(usable) and newest['model']['current'] is True
-          and newest['reasoning'] == 'low' and newest['caching'] is False
-          and newest['tools'] == sorted(body['tools']) and newest['allowedRoles'] == ['risk_analyst', 'trader']
-          and newest['limits'] == body['limits'] and newest['grantDays'] == 28 and newest['savedBy'] and newest['savedAt'])
+    check(
+        "a save names every field and creates the next version as an unpublished draft, advancing the agent",
+        first["version"] == 2
+        and first["publishedVersion"] is None
+        and first["published"] is None
+        and newest["version"] == 1
+        and newest["description"] == body["description"]
+        and newest["instructions"] == body["instructions"]
+        and newest["model"]["id"] == usable
+        and newest["model"]["version"] == version_of(usable)
+        and newest["model"]["current"] is True
+        and newest["reasoning"] == "low"
+        and newest["caching"] is False
+        and newest["tools"] == sorted(body["tools"])
+        and newest["allowedRoles"] == ["risk_analyst", "trader"]
+        and newest["limits"] == body["limits"]
+        and newest["grantDays"] == 28
+        and newest["operatingRole"] == "none"
+        and newest["savedBy"]
+        and newest["savedAt"],
+    )
     records = query(RECORDS)
-    check('repeating the identical save returns the same agent and writes nothing',
-          admin.call(f'{AGENTS}/save', body) == first and query(RECORDS) == records)
-    refusal(f'{AGENTS}/save', {**body, 'description': 'Another description.'}, 409, 'model_admin_conflict')
-    refusal(f'{AGENTS}/save', {**save_body(first), 'operationId': users_operation}, 409, 'model_admin_conflict')
-    refusal(f'{AGENTS}/save', save_body(guide), 409, 'model_admin_conflict')
+    check(
+        "repeating the identical save returns the same agent and writes nothing",
+        admin.call(SAVE, body) == first and query(RECORDS) == records,
+    )
+    refusal(
+        SAVE,
+        {**body, "description": "Another description."},
+        409,
+        "model_admin_conflict",
+    )
+    refusal(
+        SAVE,
+        {**save_body(first), "operationId": users_operation},
+        409,
+        "model_admin_conflict",
+    )
+    refusal(SAVE, save_body(guide), 409, "model_admin_conflict")
     check('a save under a request identity used for another request, Users & access included, or a stale agent version is refused',
           query(RECORDS) == records)
 
@@ -387,8 +470,8 @@ def run_checks(query, psql, manifest, environment, admin, viewer, again):
     def overlapping(body):
         answers = {}
 
-        def send(key, client):
-            answers[key] = client.call(f'{AGENTS}/save', body)
+        def send(key: str, client: PreviewClient) -> None:
+            answers[key] = client.call(SAVE, body)
 
         def race():
             threads = [threading.Thread(target=send, args=pair) for pair in (('original', admin), ('repeat', again))]
@@ -404,16 +487,39 @@ def run_checks(query, psql, manifest, environment, admin, viewer, again):
           'original' in raced and raced.get('repeat') == raced['original'] and raced['original']['version'] == first['version'] + 1)
     first, records = raced['original'], query(RECORDS)
 
-    def refused_save(code, status=422, **changes):
-        return refusal(f'{AGENTS}/save', save_body(first, **changes), status, code)
-    for field in ('description', 'instructions', 'modelVersion', 'reasoning', 'caching', 'tools', 'allowedRoles', 'limits',
-                  'grantDays', 'expectedVersion', 'toolSteps', 'inputTokens', 'outputTokens', 'elapsedSeconds', 'readSeconds', 'retries', 'historyTurns'):
+    def refused_save(code: str, status: int = 422, /, **changes: object) -> dict:
+        return refusal(SAVE, save_body(first, **changes), status, code)
+
+    for field in (
+        "description",
+        "instructions",
+        "modelVersion",
+        "reasoning",
+        "caching",
+        "tools",
+        "allowedRoles",
+        "limits",
+        "grantDays",
+        "operatingRole",
+        "expectedVersion",
+        "toolSteps",
+        "inputTokens",
+        "outputTokens",
+        "elapsedSeconds",
+        "readSeconds",
+        "retries",
+        "historyTurns",
+    ):
         refused_save('model_admin_input', **{field: None})
     # An identity that does not bind makes the body a bad request (§5.2).
     for field in ('operationId', 'agentId', 'modelId'):
-        admin.call(f'{AGENTS}/save', save_body(first, **{field: None}), expected=400)
-    admin.call(f'{AGENTS}/save', {**save_body(first), 'temperature': 0.5}, expected=400)
-    admin.call(f'{AGENTS}/save', save_body(first, limits={**save_body(first)['limits'], 'turns': 1}), expected=400)
+        admin.call(SAVE, save_body(first, **{field: None}), expected=400)
+    admin.call(SAVE, {**save_body(first), "temperature": 0.5}, expected=400)
+    admin.call(
+        SAVE,
+        save_body(first, limits={**save_body(first)["limits"], "turns": 1}),
+        expected=400,
+    )
     check('a save names every field, and nothing else', query(RECORDS) == records)
     for text in ('', ' Leading space', 'Trailing space ', 'Line\nbreak', 'x' * 501):
         refused_save('model_admin_input', description=text)
@@ -421,9 +527,16 @@ def run_checks(query, psql, manifest, environment, admin, viewer, again):
         refused_save('model_admin_input', instructions=text)
     for length in (6001, 32001):
         refused_save('instructions_too_long', instructions='x' * length)
-    lines = admin.call(f'{AGENTS}/save', save_body(first, instructions='Line one.\n\n  - indented line three', description='x' * 500))
+    lines = admin.call(
+        SAVE,
+        save_body(
+            first,
+            instructions="Line one.\n\n  - indented line three",
+            description="x" * 500,
+        ),
+    )
     longest_body = save_body(lines, instructions='x' * 6000)
-    longest = admin.call(f'{AGENTS}/save', longest_body)
+    longest = admin.call(SAVE, longest_body)
     check('a description is plain text of 1 to 500 characters, and instructions are lines of up to 6,000 characters without control '
           'or formatting characters but line feeds, and no space at either end',
           lines['newest']['instructions'] == 'Line one.\n\n  - indented line three' and len(longest['newest']['instructions']) == 6000)
@@ -433,13 +546,24 @@ def run_checks(query, psql, manifest, environment, admin, viewer, again):
     check("a repeat answers as before whatever the runtime set's bounds, and writes nothing", replayed == longest and query(RECORDS) == records)
     policy = next(p['current'] for p in admin.call('settings/operating-policies')['policies'] if p['kind']=='assistant')
     reduced = admin.call('settings/operating-policies', {'operationId':str(uuid4()), 'kind':'assistant', 'expectedVersion':policy['version'], 'values':{**policy['values'],'maxGrantDays':1}})
-    check('an admitted agent-version save replays after the grant cap is reduced', admin.call(f'{AGENTS}/save',longest_body)==longest)
+    check(
+        "an admitted agent-version save replays after the grant cap is reduced",
+        admin.call(SAVE, longest_body) == longest,
+    )
     contexts.runtime('admin', refused(f"PERFORM {sql_save({**longest_body,'operationId':str(uuid4()),'expectedVersion':longest['newest']['version']})};",'grant_duration_exceeded'))
     admin.call('settings/operating-policies', {'operationId':str(uuid4()), 'kind':'assistant', 'expectedVersion':reduced['version'], 'values':policy['values']})
     for bounds, code in (((5999, 90), 'instructions_too_long'), ((6000, 27), 'grant_duration_exceeded'), ((None, 90), 'model_admin_input'),
                          ((6000, None), 'model_admin_input')):
         contexts.runtime('admin', refused(f"PERFORM {sql_save({**longest_body, 'operationId': str(uuid4())}, *bounds)};", code))
     check('a new save is refused beyond the bounds the API passes, and without them')
+    for role in (None, "trader"):
+        save = sql_save(
+            {**longest_body, "operationId": str(uuid4()), "operatingRole": role}
+        )
+        contexts.runtime("admin", refused(f"PERFORM {save};", "model_admin_input"))
+    check(
+        "the database refuses a save that names no operating role or one this settings consumer does not offer"
+    )
     current = longest
     for limits in ({'toolSteps': 0}, {'toolSteps': 101}, {'inputTokens': 0}, {'inputTokens': 100000001}, {'elapsedSeconds': 0},
                    {'elapsedSeconds': 3601}, {'readSeconds': 0}, {'readSeconds': 31}, {'elapsedSeconds': 10, 'readSeconds': 11},
@@ -447,9 +571,21 @@ def run_checks(query, psql, manifest, environment, admin, viewer, again):
         refused_save('model_admin_input', expectedVersion=current['version'], **limits)
     refused_save('model_limit_exceeded', expectedVersion=current['version'], outputTokens=4097)
     refused_save('grant_duration_exceeded', expectedVersion=current['version'], grantDays=91)
-    bounds = admin.call(f'{AGENTS}/save', save_body(current, toolSteps=100, inputTokens=100000000, outputTokens=4096, elapsedSeconds=3600,
-                                                     readSeconds=30, retries=10, historyTurns=1000, grantDays=90))
-    unwindowed = admin.call(f'{AGENTS}/save', save_body(bounds, historyTurns=0))
+    bounds = admin.call(
+        SAVE,
+        save_body(
+            current,
+            toolSteps=100,
+            inputTokens=100000000,
+            outputTokens=4096,
+            elapsedSeconds=3600,
+            readSeconds=30,
+            retries=10,
+            historyTurns=1000,
+            grantDays=90,
+        ),
+    )
+    unwindowed = admin.call(SAVE, save_body(bounds, historyTurns=0))
     check("limits stay within their bounds, a read's time within 30 seconds and its turn's, earlier turns sent from 0 to 1,000, "
           "output within the model version's limit, and the grant within the runtime set's duration (D245, D249)",
           bounds['newest']['limits'] == {'toolSteps': 100, 'inputTokens': 100000000, 'outputTokens': 4096, 'elapsedSeconds': 3600, 'readSeconds': 30,
@@ -475,12 +611,19 @@ def run_checks(query, psql, manifest, environment, admin, viewer, again):
     check('the agent reader role is never an allowed role')
     drafting = ['read_custom_curves', 'prepare_custom_curve', 'save_custom_curve_draft']
     lacking = refused_save('agent_role_lacks_permission', expectedVersion=current['version'], tools=drafting, allowedRoles=['trader'])
-    drafter = admin.call(f'{AGENTS}/save', save_body(current, tools=drafting, allowedRoles=['market_data_editor']))
+    drafter = admin.call(
+        SAVE, save_body(current, tools=drafting, allowedRoles=["market_data_editor"])
+    )
     check('saving curve drafts needs market-definition authoring as well as market data: a role without it is refused, one with it is allowed (D260)',
           (lacking['role'], lacking['permission']) == ('Trader', 'WriteMarketDefinitions')
           and drafter['newest']['tools'] == sorted(drafting) and drafter['newest']['allowedRoles'] == ['market_data_editor'])
-    narrower = admin.call(f'{AGENTS}/save', save_body(drafter, tools=['read_market_data'], allowedRoles=['market_data_editor']))
-    tool_free = admin.call(f'{AGENTS}/save', save_body(narrower, tools=[], allowedRoles=[]))
+    narrower = admin.call(
+        SAVE,
+        save_body(
+            drafter, tools=["read_market_data"], allowedRoles=["market_data_editor"]
+        ),
+    )
+    tool_free = admin.call(SAVE, save_body(narrower, tools=[], allowedRoles=[]))
     check("a version whose tools need only what its roles hold saves, and so does one that switches no tool on or allows no role yet",
           narrower['newest']['allowedRoles'] == ['market_data_editor'] and tool_free['newest']['tools'] == []
           and tool_free['newest']['allowedRoles'] == [])
@@ -527,7 +670,7 @@ def run_checks(query, psql, manifest, environment, admin, viewer, again):
     refusal(f'{AGENTS}/publish', {'operationId': str(uuid4()), 'agentId': guide['id'], 'expectedVersion': published['version']}, 409, 'model_admin_conflict')
     refusal(f'{AGENTS}/publish', {'operationId': str(uuid4()), 'agentId': guide['id'], 'expectedVersion': current['version']}, 409, 'model_admin_conflict')
     check('Publish needs the current agent version and a version newer than the published one', query(RECORDS) == records)
-    draft = admin.call(f'{AGENTS}/save', save_body(published))
+    draft = admin.call(SAVE, save_body(published))
     admin.call(f'{MODELS}/disable', model_command(usable, row_version(usable)))
     refusal(f'{AGENTS}/publish', {'operationId': str(uuid4()), 'agentId': guide['id'], 'expectedVersion': draft['version']}, 409, 'model_disabled')
     admin.call(f'{MODELS}/enable', model_command(usable, row_version(usable)))
@@ -571,7 +714,9 @@ def run_checks(query, psql, manifest, environment, admin, viewer, again):
           'allows, a time per read of 1 to 30 seconds within its time per turn and 0 to 1,000 earlier turns sent, and an agent starts at version 1 with an agent principal, unpublished and active')
 
     # A model change after publication marks the agent until a newer version is published.
-    marked = admin.call(f'{AGENTS}/save', save_body(draft, modelId=changed, modelVersion=version_of(changed)))
+    marked = admin.call(
+        SAVE, save_body(draft, modelId=changed, modelVersion=version_of(changed))
+    )
     marked = admin.call(f'{AGENTS}/publish', {'operationId': str(uuid4()), 'agentId': guide['id'], 'expectedVersion': marked['version']})
     admin.call(f'{MODELS}/edit', capabilities(changed, row_version(changed), outputLimit=4096, reasoningEfforts=['low', 'high']))
     entry = listed(guide['id'])
@@ -619,9 +764,25 @@ def run_checks(query, psql, manifest, environment, admin, viewer, again):
           admin.call(f'{AGENTS}/retire', retire) == retired and query(RECORDS) == records)
     refusal(f'{AGENTS}/publish', retire, 409, 'model_admin_conflict')
     check("a Publish under a Retire's request identity is refused, not answered as the Retire", query(RECORDS) == records)
-    for path, command in ((f'{AGENTS}/retire', {'operationId': str(uuid4()), 'agentId': waiting_agent['id'], 'expectedVersion': retired['version']}),
-                          (f'{AGENTS}/save', save_body(retired)),
-                          (f'{AGENTS}/publish', {'operationId': str(uuid4()), 'agentId': waiting_agent['id'], 'expectedVersion': retired['version']})):
+    for path, command in (
+        (
+            f"{AGENTS}/retire",
+            {
+                "operationId": str(uuid4()),
+                "agentId": waiting_agent["id"],
+                "expectedVersion": retired["version"],
+            },
+        ),
+        (SAVE, save_body(retired)),
+        (
+            f"{AGENTS}/publish",
+            {
+                "operationId": str(uuid4()),
+                "agentId": waiting_agent["id"],
+                "expectedVersion": retired["version"],
+            },
+        ),
+    ):
         refusal(path, command, 409, 'agent_retired')
     check('a retired agent cannot be retired, saved or published again', query(RECORDS) == records)
     check('the Users & access audit records the Retire as the agent losing access',

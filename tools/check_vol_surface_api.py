@@ -14,9 +14,22 @@ MODEL = 'smile_quadratic_log_moneyness_v1'
 SOLVER_POLICY = 'american_futures_option_crr_v1'
 SENSITIVITY_POLICY = 'option_sensitivities_layers_v1'
 UTC = {'code': 'UTC', 'kind': 'fixed_offset', 'fixedOffsetSeconds': 0, 'ianaZone': None, 'tzdbVersion': None}
+# The price bump a fit's selection states.
+BUMP = {
+    "ticks": 1,
+    "priceSteps": 2,
+    "absoluteTolerance": "0.000001",
+    "deltaRelativeTolerance": "0.15",
+    "gammaRelativeTolerance": "0.1",
+}
 # The selection a fit states in full. The example's frames are working snapshots, so each fit names its clock.
-SENSITIVITIES = {'policy': SENSITIVITY_POLICY, 'bump': {'ticks': 1, 'priceSteps': 2, 'absoluteTolerance': '0.000001', 'deltaRelativeTolerance': '0.15',
-                                                        'gammaRelativeTolerance': '0.1'}, 'volatilityBump': '0.01', 'volatilityBumpBasis': 'absolute', 'clock': UTC}
+SENSITIVITIES = {
+    "policy": SENSITIVITY_POLICY,
+    "bump": BUMP,
+    "volatilityBump": "0.01",
+    "volatilityBumpBasis": "absolute",
+    "clock": UTC,
+}
 PRODUCT = 'nymex_on'
 # The product the failing and revoked fits use, so that neither leaves a stored surface behind.
 UNFITTED = 'nymex_lo'
@@ -141,15 +154,39 @@ def run_checks(url, query, manifest, *, run_worker, worker_login):
     offered = read()['sensitivities']
     check('the read with an explicit surface definition offers its active default shock and the clocks a working snapshot may name',
           offered['offered'] == {k: v for k, v in SENSITIVITIES.items() if k != 'clock'} and UTC in offered['clocks'] and offered['clockRequired'] is True, offered)
-    unstated = [c.call('vol-surfaces/fit', {'requestId': str(uuid4()), 'snapshotId': frame['id'], 'product': PRODUCT, 'model': MODEL,
-                                            'surfaceDefinition': surface_def(PRODUCT), 'sensitivities': selection},
-                       expected=422, timeout=TIMEOUT)['code'] for selection in (
-        None, {**SENSITIVITIES, 'clock': None}, {**SENSITIVITIES, 'policy': 'option_sensitivities_unknown_v1'},
-        {**SENSITIVITIES, 'volatilityBump': '0'}, {**SENSITIVITIES, 'bump': {**SENSITIVITIES['bump'], 'priceSteps': 3}})]
+    unstated = [
+        c.call(
+            "vol-surfaces/fit",
+            {
+                "requestId": str(uuid4()),
+                "snapshotId": frame["id"],
+                "product": PRODUCT,
+                "model": MODEL,
+                "surfaceDefinition": surface_def(PRODUCT),
+                "sensitivities": selection,
+            },
+            expected=422,
+            timeout=TIMEOUT,
+        )["code"]
+        for selection in (
+            None,
+            {**SENSITIVITIES, "clock": None},
+            {**SENSITIVITIES, "policy": "option_sensitivities_unknown_v1"},
+            {**SENSITIVITIES, "volatilityBump": "0"},
+            {**SENSITIVITIES, "bump": {**BUMP, "priceSteps": 3}},
+            {k: v for k, v in SENSITIVITIES.items() if k != "volatilityBumpBasis"},
+            {**SENSITIVITIES, "volatilityBumpBasis": None},
+        )
+    ]
     mismatched_bump = fit(sensitivities={**SENSITIVITIES, 'volatilityBump': '0.02'}, expected=422)
-    check('a fit that does not state a supported sensitivity selection and its clock is refused at submit, and bump mismatch returns vol_surface_shock_default_mismatch',
-          unstated == ['option_sensitivity_policy'] * 5 and mismatched_bump['code'] == 'vol_surface_shock_default_mismatch' and read()['job'] is None,
-          (unstated, mismatched_bump))
+    check(
+        "a fit that does not state a supported sensitivity selection, its volatility bump basis and its clock is refused at submit, "
+        "and bump mismatch returns vol_surface_shock_default_mismatch",
+        unstated == ["option_sensitivity_policy"] * 7
+        and mismatched_bump["code"] == "vol_surface_shock_default_mismatch"
+        and read()["job"] is None,
+        (unstated, mismatched_bump),
+    )
     base_read={'context':{'snapshotId':frame['id'],'convention':OPTION,'knowledgeMode':'current'},'product':PRODUCT,'model':MODEL,'axis':'quick_delta_v1'}
     check('surface points are explicit and invalid JSON values are structured refusals',
           all(c.call('vol-surfaces/read',{**base_read,**extra},expected=422)['code']=='vol_axis_points'

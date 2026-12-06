@@ -106,6 +106,17 @@ The live, machine-readable OpenAPI 3.1.0 contract (including `x-required-permiss
 | `GET /api/v1/risk/jobs/{id}/result/{digest}/{index}` | `ReadMarketData`, `ReadTrades`, `RunScenario` | Reads an indexed chunk of a retained risk report artifact. |
 | `POST /api/v1/risk/jobs/{id}/cancel` | `ReadMarketData`, `ReadTrades`, `RunScenario` | Requests cancellation of an owned risk job. |
 
+Where `risk/catalog` returns `volatilityDynamicsChoices`, a sensitivity or joint
+request to `risk/calculate` or `risk/jobs` must state `volatilityDynamics`
+(`sticky_strike_v1` or `sticky_moneyness_model_v1`); an omitted choice is
+refused with `422 vol_dynamics`, never read as sticky strike. Where the catalog
+offers none, and with parametric, historical, Monte Carlo or economic methods, a
+stated choice is refused with `422 vol_dynamics_policy`. Sticky strike is a fixed
+term of the parametric, historical and Monte Carlo methods: their results name
+`sticky_strike_v1` and the sticky-strike measures wherever the choice would
+apply. The schema leaves the field optional because the requirement depends on
+the books and the method (D522, amended 2026-12-06).
+
 ## 6. Wire contracts and error responses
 
 - **Numbers:** Financial values are exact base-10 decimal strings (`ExactDecimal`).

@@ -129,9 +129,9 @@ internal static class GasChargeChecks
         RetainedGasMember Member(OwnedQuantity terms, int? source = null, string? policy = null, QuantityPart? part = null) =>
             new(capacity.Side.Id, Number("-1"), ExactRatio.One, program, source, policy, part, terms);
         RetainedGasInstrument Keep(OwnedQuantity terms) =>
-            new(saved.Id, saved.Members.Add(Member(terms)), saved.Assignments);
+            new(saved.Id, saved.Members.Add(Member(terms)), saved.Assignments, [0, 0, null]);
         var unchanged = new RetainedGasInstrument(saved.Id, saved.Members.Add(
-            new RetainedGasMember(capacity.Side.Id, Number("-1"), ExactRatio.One, program)), saved.Assignments);
+            new RetainedGasMember(capacity.Side.Id, Number("-1"), ExactRatio.One, program)), saved.Assignments, [0, 0, 0]);
         var held = Keep(owned);
         Require(held.Members[^1].Owned == owned && ((IRetainedProgramMember)held.Members[^1]).ValuationOwned == owned &&
             held.EconomicIdentity != unchanged.EconomicIdentity &&
@@ -145,9 +145,10 @@ internal static class GasChargeChecks
 
         var byQuantity = new RetainedGasInstrument(saved.Id,
             [new(saved.Members[0].SideId, Number("1"), ExactRatio.One, saved.Members[0].Program, 0, "delivery_schedule_v1"),
-             new(saved.Members[1].SideId, Number("-1"), ExactRatio.One, saved.Members[1].Program, 0), Member(owned)], saved.Assignments);
-        Require(byQuantity.PhysicalSources.SequenceEqual([0, 0, null]) && byQuantity.Members[^1].SourceSlot is null,
-            "Charge ownership stays independent when its neighbors follow held delivery quantities.");
+             new(saved.Members[1].SideId, Number("-1"), ExactRatio.One, saved.Members[1].Program, 0), Member(owned)], saved.Assignments,
+            [0, 0, null]);
+        Require(byQuantity.RetainedScheduleIdentity.EndsWith("/physical_sources_v1/0/0/owned", StringComparison.Ordinal),
+            "A charge owning its quantity names no source beside entries that hold delivery quantities.");
         Refused(() => new RetainedGasInstrument(saved.Id, byQuantity.Members, saved.Assignments,
             physicalSources: [0, 0, 0]), "gas_membership");
         Refused(() => new RetainedGasInstrument(saved.Id, byQuantity.Members, saved.Assignments,
@@ -158,7 +159,7 @@ internal static class GasChargeChecks
         var independent = new GasCompositionInstrument(id, [physical], [cash], [right], [capacity]);
         var retainedRight = independent.ResolveRights().Single();
         Require(retainedRight.Slots.SequenceEqual([0]) &&
-            new RetainedGasInstrument(saved.Id, held.Members, saved.Assignments, rights: [retainedRight]).Rights.Length == 1,
+            new RetainedGasInstrument(saved.Id, held.Members, saved.Assignments, held.PhysicalSources, rights: [retainedRight]).Rights.Length == 1,
             "An independent charge can coexist with a physical right in draft and retained admissions.");
         var overlappingLump = lump with { Side = GasChargeSides.LumpSum(Guid.NewGuid(), ((FlatPrice)lump.Side.Price).Price,
             old.Physical.UnitQuantity, clock, PaymentDatePolicy.Start(old.Physical.Quantities.To.AddDays(1)), calendars, quote) };
@@ -169,7 +170,7 @@ internal static class GasChargeChecks
         var retainedLump = new RetainedGasMember(overlappingLump.Side.Id, Number("-1"), new(1, 10000),
             BookedSideProgram.Compile(ScheduleDefinitionCompiler.Generate(overlappingLump.Side,
                 lifecycle: ScheduleLifecycleSelection.StartedPhysicalDelivery)), owned: new(ChargeBasis.LumpSum, clock, ExactRatio.One));
-        Refused(() => new RetainedGasInstrument(saved.Id, saved.Members.Add(retainedLump), saved.Assignments,
+        Refused(() => new RetainedGasInstrument(saved.Id, saved.Members.Add(retainedLump), saved.Assignments, [0, 0, null],
             rights: [retainedRight with { Slots = [0, 2] }]), "exercise_right");
 
         Refused(() => Draft(lump with { ClockSide = "missing" }));
@@ -301,9 +302,9 @@ internal static class GasChargeChecks
         Amounts(Value(chargeOnly, booking).Rows.Single(r => r.Slot == 1), "-5000", "0");
         Refused(() => chargeOnly.Value(Context(chargeOnly, booking, held: false)), "gas_delivery_lifecycle");
 
-        var pooledLump = new RetainedGasMember(sameDay.SideId, sameDay.Direction, sameDay.Ratio, sameDay.Program);
-        var pooled = new RetainedGasInstrument(original.Id, [physical, ordinary, pooledLump], original.Assignments);
-        Refused(() => Value(pooled, booking), "physical_lifecycle_unsupported");
+        var unownedLump = new RetainedGasMember(sameDay.SideId, sameDay.Direction, sameDay.Ratio, sameDay.Program);
+        var unowned = new RetainedGasInstrument(original.Id, [physical, ordinary, unownedLump], original.Assignments, [0, 0, 0]);
+        Refused(() => Value(unowned, booking), "physical_lifecycle_unsupported");
 
         var multi = With(Capacity(new(2027, 1, 20), new(2027, 3, 11)));
         PhysicalLifecycleRow[] Charges(RetainedGasInstrument instrument, DateTimeOffset instant) =>
@@ -367,7 +368,7 @@ internal static class GasChargeChecks
 
         var selectedPhysical = new RetainedGasMember(physical.SideId, physical.Direction, physical.Ratio, physical.Program, 0, "delivery_schedule_v1");
         var selectedPayment = new RetainedGasMember(ordinary.SideId, ordinary.Direction, ordinary.Ratio, ordinary.Program, 0);
-        var selected = new RetainedGasInstrument(original.Id, [selectedPhysical, selectedPayment, month], original.Assignments);
+        var selected = new RetainedGasInstrument(original.Id, [selectedPhysical, selectedPayment, month], original.Assignments, [0, 0, null]);
         var facts = fixture.Days((10000, PhysicalLifecycle.ContractQuantity), (10000, PhysicalLifecycle.ContractQuantity),
             (10000, PhysicalLifecycle.ContractQuantity));
         Amounts(selected.EvaluateLifecycle(Context(selected, tenDays, ownerDays: facts)).Rows.Single(r => r.Slot == 2), "-2000", "-4000");
@@ -376,9 +377,9 @@ internal static class GasChargeChecks
         var curve = original.Assignments[0].Projection.Market.Curve;
         var marks = new ExerciseMarks([new(curve, from, new(Guid.NewGuid(), "0.5", VolatilityInput.Annualized))],
             [], ExerciseMarks.HeldLogReturn);
-        var withoutPremium = new RetainedGasInstrument(original.Id, [selectedPhysical, selectedPayment], original.Assignments,
+        var withoutPremium = new RetainedGasInstrument(original.Id, [selectedPhysical, selectedPayment], original.Assignments, [0, 0],
             rights: [right], marks: marks);
-        var withPremium = new RetainedGasInstrument(original.Id, [selectedPhysical, selectedPayment, sameDay], original.Assignments,
+        var withPremium = new RetainedGasInstrument(original.Id, [selectedPhysical, selectedPayment, sameDay], original.Assignments, [0, 0, null],
             rights: [right], marks: marks);
         var election = new ExerciseElection(0, from, "exercised", booking, Guid.NewGuid(), "Synthetic holder notice");
         var undecidedState = fixture.State(facts);

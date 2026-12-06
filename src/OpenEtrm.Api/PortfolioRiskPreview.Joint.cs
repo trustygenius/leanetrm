@@ -113,7 +113,7 @@ public sealed partial class PortfolioRiskPreview
         }
         var connected=run.Partitions.Select(p=>new PortfolioConnectedScenario(p.Market.Snapshot.Definitions,p.Run.BaseScenario.ManifestId,p.Run.BaseScenario.Id,
             p.Run.BaseScenario.ParentId,p.Run.BaseScenario.Depth,p.Run.GraphWork,p.Market.Preparation)).ToImmutableArray();
-        var dynamics=EffectiveVolatilityDynamics(prepared);
+        var dynamics=ResultVolatilityDynamics(prepared.Request,prepared.Portfolio);
         var axesById=request.Axes.ToDictionary(a=>a.Id,StringComparer.Ordinal);
         (string? Measure,string Label) DerivativeMeasure(JointDerivativeDefinition def)
         {

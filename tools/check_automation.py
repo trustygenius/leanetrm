@@ -19,12 +19,20 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def checks(query, worker_once=None, controller_once=None):
     assert query("SELECT to_regclass('automation.jobs') IS NOT NULL;") == 't', 'Durable jobs are missing'
-    assert query("""SELECT
+    assert (
+        query("""SELECT
       NOT pg_has_role('openetrm_scheduler','openetrm_reference_importer','MEMBER')
       AND NOT pg_has_role('openetrm_reference_importer','openetrm_scheduler','MEMBER')
       AND NOT has_function_privilege('openetrm_scheduler','security.import_reference_capture(uuid,uuid,jsonb)','EXECUTE')
-      AND NOT has_function_privilege('openetrm_reference_importer','automation.claim_next(uuid,integer)','EXECUTE');
-      """) == 't', 'Independent service executors must not inherit each other\'s authority'
+      AND NOT has_function_privilege('openetrm_reference_importer','automation.claim_next(uuid,integer,text[])','EXECUTE');
+      """)
+        == "t"
+    ), "Independent service executors must not inherit each other's authority"
+    assert (
+        query("""SELECT to_regprocedure('automation.claim_next(uuid,integer)') IS NULL
+      AND to_regprocedure('automation.claim_next(uuid,integer,boolean)') IS NULL;""")
+        == "t"
+    ), "A claim that names no operation list remains"
     tenant, workspace, alice, bob, admin, worker = [str(uuid4()) for _ in range(6)]
     query(f"""INSERT INTO security.tenants VALUES('{tenant}','synthetic_automation');
     INSERT INTO security.workspaces VALUES('{tenant}','{workspace}','synthetic_jobs');
@@ -57,6 +65,12 @@ def checks(query, worker_once=None, controller_once=None):
             assert code in str(error), str(error)
         else:
             raise AssertionError(f'Expected rejection: {code}')
+
+    def claim_next(worker: str) -> str:
+        return query(
+            "SET SESSION AUTHORIZATION automation_test_worker;"
+            f"SELECT automation.claim_next('{worker}',20,ARRAY['worker_check','swarm_job'])::text;"
+        )
 
     assert query("SELECT count(*) FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='automation' AND c.relname IN('workers','installation_operators','execution_profiles') AND t.tgname='guard_control_change';") == '3', 'Automation grants must share the security revocation fence'
     profile = str(uuid4())
@@ -112,15 +126,17 @@ def checks(query, worker_once=None, controller_once=None):
     reject(lambda:edit('alice',{**edit_request,'requestId':str(uuid4()),'expectedVersion':revised['version'],'ownerId':bob}),'job_input')
     # Restore the once-only execution terms for the existing worker lifecycle checks.
     paused=edit('alice',{**edit_request,'requestId':str(uuid4()),'expectedVersion':revised['version'],'intervalSeconds':None})
-    assert query("SET SESSION AUTHORIZATION automation_test_worker; SELECT automation.claim_next('00000000-0000-0000-0000-000000000011',20)::text;") == ''
+    assert claim_next("00000000-0000-0000-0000-000000000011") == ""
     resumed = control('alice', 'resume', paused['version'])
-    claim = json.loads(query("SET SESSION AUTHORIZATION automation_test_worker; SELECT automation.claim_next('00000000-0000-0000-0000-000000000011',20)::text;"))
+    claim = json.loads(claim_next("00000000-0000-0000-0000-000000000011"))
     assert claim['jobId'] == job
     assert not json.loads(user('alice','SELECT automation.job_list()::text'))['jobs'][0]['canEdit']
     reject(lambda:edit('alice',{**edit_request,'requestId':str(uuid4()),'expectedVersion':resumed['version']}),'job_transition')
-    assert query("SET SESSION AUTHORIZATION automation_test_worker; SELECT automation.claim_next('00000000-0000-0000-0000-000000000012',20)::text;") == '', 'Overlapping workers claimed one job'
+    assert claim_next("00000000-0000-0000-0000-000000000012") == "", (
+        "Overlapping workers claimed one job"
+    )
     query(f"UPDATE automation.runs SET lease_until=clock_timestamp()-interval '1 second' WHERE id='{claim['id']}';")
-    replacement = json.loads(query("SET SESSION AUTHORIZATION automation_test_worker; SELECT automation.claim_next('00000000-0000-0000-0000-000000000012',20)::text;"))
+    replacement = json.loads(claim_next("00000000-0000-0000-0000-000000000012"))
     assert replacement['id'] == claim['id'] and replacement['fence'] != claim['fence']
     reject(lambda:query(f"SET SESSION AUTHORIZATION automation_test_worker;SELECT automation.finish_run('{claim['id']}',NULL,NULL,true,NULL,NULL);"),'job_fence')
     def finish(c):
@@ -151,7 +167,7 @@ def checks(query, worker_once=None, controller_once=None):
     # A retained occurrence cannot become the next cursor again: it would be skipped
     # forever by the scheduler's exact (job, due) identity.
     collision=create('bob',{**request,'requestId':str(uuid4()),'intervalSeconds':60})
-    executed=json.loads(query("SET SESSION AUTHORIZATION automation_test_worker;SELECT automation.claim_next('00000000-0000-0000-0000-000000000013',20)::text;"))
+    executed = json.loads(claim_next("00000000-0000-0000-0000-000000000013"))
     assert executed['jobId']==collision['id']
     next_due=query(f"SELECT ('{due}'::timestamptz+(floor(extract(epoch FROM(clock_timestamp()-'{due}'::timestamptz))/60)+1)*interval '60 seconds')::text;")
     query(f"SET SESSION AUTHORIZATION automation_test_worker;SELECT automation.finish_run('{executed['id']}',{executed['fence']},'{executed['workerId']}',true,NULL,'{next_due}');")
@@ -195,7 +211,7 @@ def checks(query, worker_once=None, controller_once=None):
     assert query(f"SELECT owner_id='{agent}' AND delegation_id='{delegation}' FROM automation.jobs WHERE id='{agent_job['id']}';")=='t'
     assert agent_job['id'] not in [j['id'] for j in json.loads(user('alice','SELECT automation.job_list()::text'))['jobs']]
     query(f"UPDATE security.agent_delegations SET revoked=true WHERE id='{delegation}';")
-    assert query("SET SESSION AUTHORIZATION automation_test_worker;SELECT automation.claim_next('00000000-0000-0000-0000-000000000012',20)::text;")==''
+    assert claim_next("00000000-0000-0000-0000-000000000012") == ""
     assert query(f"SELECT state FROM automation.jobs WHERE id='{agent_job['id']}';")=='blocked'
     reject(lambda:agent_context('SELECT automation.job_list()'),'job_denied')
     print('PASS agent scheduling requires its own identity and current explicit delegation',flush=True)
@@ -204,7 +220,7 @@ def checks(query, worker_once=None, controller_once=None):
     second = create('alice', {**request, 'requestId': str(uuid4())})
     query(f"UPDATE security.workspace_memberships SET enabled=false WHERE principal_id='{alice}';")
     reject(lambda: user('alice', 'SELECT automation.job_list()'), 'job_denied')
-    assert query("SET SESSION AUTHORIZATION automation_test_worker; SELECT automation.claim_next('00000000-0000-0000-0000-000000000012',20)::text;") == ''
+    assert claim_next("00000000-0000-0000-0000-000000000012") == ""
     assert query(f"SELECT state FROM automation.jobs WHERE id='{second['id']}';") == 'blocked'
     assert query("SELECT bool_and(relrowsecurity AND relforcerowsecurity) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='automation' AND c.relkind='r';") == 't'
     query(f"UPDATE security.workspace_memberships SET enabled=true WHERE principal_id='{alice}';")
@@ -252,7 +268,7 @@ def checks(query, worker_once=None, controller_once=None):
     assert query(f"SELECT state FROM automation.node_commands WHERE id='{uncertain['id']}';")=='reconciled'
     query(f"UPDATE automation.execution_profiles SET enabled=true WHERE id='{profile}';INSERT INTO security.role_permissions SELECT id,'LaunchWorkloads' FROM security.roles WHERE code='viewer';")
     image_job=create('alice',{**request,'requestId':str(uuid4()),'operation':'swarm_job','profileId':profile,'profileVersion':1,'maximumAttempts':1})
-    image_claim=json.loads(query("SET SESSION AUTHORIZATION automation_test_worker;SELECT automation.claim_next('00000000-0000-0000-0000-000000000015',20)::text;"))
+    image_claim = json.loads(claim_next("00000000-0000-0000-0000-000000000015"))
     assert image_claim['jobId']==image_job['id'] and not image_claim['mustStop'] and not image_claim['launchPrepared']
     reject(lambda:query(f"SET SESSION AUTHORIZATION automation_test_worker;SELECT automation.authorize_workload('{image_claim['id']}',NULL,NULL,false);"),'job_fence')
     admission=f"SELECT automation.authorize_workload('{image_claim['id']}','{image_claim['workerId']}',{image_claim['fence']},false)"
@@ -260,11 +276,11 @@ def checks(query, worker_once=None, controller_once=None):
     reject(lambda:query('SET SESSION AUTHORIZATION automation_test_worker;'+admission+';'),'job_fence')
     query(f"SET SESSION AUTHORIZATION automation_test_worker;SELECT automation.record_service('{image_claim['id']}','{image_claim['workerId']}',{image_claim['fence']},'syntheticservice0000000001');")
     later=create('bob',{**request,'requestId':str(uuid4()),'operation':'swarm_job','profileId':profile,'profileVersion':1,'maximumAttempts':1})
-    fair=json.loads(query(f"SET SESSION AUTHORIZATION automation_test_worker;SELECT automation.claim_next('{image_claim['workerId']}',20)::text;"))
+    fair = json.loads(claim_next(image_claim["workerId"]))
     assert fair['jobId']==later['id'], 'An uncertain earlier launch starved another due job'
     query(f"UPDATE automation.jobs SET state='cancelled' WHERE id='{later['id']}';UPDATE automation.runs SET state='cancelled',finished_at=clock_timestamp() WHERE job_id='{later['id']}';")
     cleanup_job=create('alice',{**request,'requestId':str(uuid4()),'operation':'swarm_job','profileId':profile,'profileVersion':1,'maximumAttempts':1,'intervalSeconds':60})
-    cleanup_run=json.loads(query("SET SESSION AUTHORIZATION automation_test_worker;SELECT automation.claim_next('00000000-0000-0000-0000-000000000019',20)::text;"))
+    cleanup_run = json.loads(claim_next("00000000-0000-0000-0000-000000000019"))
     assert cleanup_run['jobId']==cleanup_job['id']
     next_due=query(f"SELECT ('{due}'::timestamptz+(floor(extract(epoch FROM(clock_timestamp()-'{due}'::timestamptz))/60)+1)*interval '60 seconds')::text;")
     query(f"SET SESSION AUTHORIZATION automation_test_worker;SELECT automation.authorize_workload('{cleanup_run['id']}','{cleanup_run['workerId']}',{cleanup_run['fence']},false);SELECT automation.record_service('{cleanup_run['id']}','{cleanup_run['workerId']}',{cleanup_run['fence']},'syntheticcleanupservice001');SELECT automation.finish_run('{cleanup_run['id']}',{cleanup_run['fence']},'{cleanup_run['workerId']}',true,NULL,'{next_due}');")
@@ -278,7 +294,7 @@ def checks(query, worker_once=None, controller_once=None):
     print('PASS job amendments: current authority after waits/revocation, exact replay, optimistic versions, occurrence identity and terminal physical cleanup fence',flush=True)
     reject(lambda:node_command('admin',{**command,'requestId':str(uuid4())}),'infrastructure_busy')
     query(f"UPDATE automation.execution_profiles SET enabled=false WHERE id='{profile}';")
-    rejected=json.loads(query(f"SET SESSION AUTHORIZATION automation_test_worker;SELECT automation.claim_next('{image_claim['workerId']}',20)::text;"))
+    rejected = json.loads(claim_next(image_claim["workerId"]))
     assert rejected['mustStop'] and rejected['launchPrepared']
     reject(lambda:finish(rejected),'job_fence')
     def expired_worker_wait(sql,table,identifier):

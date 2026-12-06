@@ -75,27 +75,27 @@ public sealed record RetainedGasInstrument : RetainedProgramInstrument<RetainedG
         (false, null) => DefinitionIdentity.For(SwingPricingBindings[0]),
         (false, {} marks) => DefinitionIdentity.For(new RetainedGasPricingBindings(SwingPricingBindings[0], marks))
     };
-    // Existing component terms already own this connection. Keep legacy economic
-    // bytes, while retaining the connection in the schedule's execution identity.
-    // An explicit map has a null slot only for a charge that owns its quantity.
+    // Each membership names the physical entry whose geometry it follows: a physical
+    // entry itself, a payment its physical source, and a charge that owns its
+    // quantity none. The map belongs to the schedule's execution identity, not to
+    // the economic identity.
     public ImmutableArray<int?> PhysicalSources { get; }
     public override string RetainedScheduleIdentity =>
-        PhysicalSources.IsDefault && Rights.IsEmpty && !HasSwing && Members.All(m => m.Owned is null) ? base.RetainedScheduleIdentity :
-        base.RetainedScheduleIdentity + "/physical_sources_v1/" + string.Join('/', Members.Select((member, slot) =>
-            member.Owned is not null ? "owned" : GeometrySource(slot)?.ToString(CultureInfo.InvariantCulture) ?? "pooled"));
+        base.RetainedScheduleIdentity + "/physical_sources_v1/" + string.Join('/', PhysicalSources.Select(source =>
+            source?.ToString(CultureInfo.InvariantCulture) ?? "owned"));
     public ImmutableArray<IndexPriceLookup> PriceLookups { get; }
     public ImmutableArray<SchedulePriceTerm> ActivePrices => PhysicalLifecycle.ActivePrices(Members.Select(m=>m.Program),PriceLookups);
     public override ReferenceKey Currency => Assignments[0].Quote.Currency;
     public override Quantity UnitQuantity => new(ExactDecimal.Parse("1"), Assignments[0].Quote.Quantity);
 
     public RetainedGasInstrument(Guid id, ImmutableArray<RetainedGasMember> members,
-        ImmutableArray<GasValuationAssignment> assignments, ImmutableArray<IndexPriceLookup> priceLookups = default,
-        ImmutableArray<ExerciseRight> rights = default, ExerciseMarks? marks = null, ImmutableArray<int?> physicalSources = default)
+        ImmutableArray<GasValuationAssignment> assignments, ImmutableArray<int?> physicalSources,
+        ImmutableArray<IndexPriceLookup> priceLookups = default, ImmutableArray<ExerciseRight> rights = default, ExerciseMarks? marks = null)
         : this(id, members, assignments, priceLookups, rights, marks, physicalSources, [], null) { }
 
     public RetainedGasInstrument(Guid id, ImmutableArray<RetainedGasMember> members, ImmutableArray<GasValuationAssignment> assignments,
-        SwingQuantityRight quantityRight, SwingPricingBinding pricing, ImmutableArray<IndexPriceLookup> priceLookups = default,
-        ImmutableArray<ExerciseRight> rights = default, ExerciseMarks? marks = null, ImmutableArray<int?> physicalSources = default)
+        SwingQuantityRight quantityRight, SwingPricingBinding pricing, ImmutableArray<int?> physicalSources,
+        ImmutableArray<IndexPriceLookup> priceLookups = default, ImmutableArray<ExerciseRight> rights = default, ExerciseMarks? marks = null)
         : this(id, members, assignments, priceLookups, rights, marks, physicalSources, [pricing], quantityRight) { }
 
     private RetainedGasInstrument(Guid id, ImmutableArray<RetainedGasMember> members, ImmutableArray<GasValuationAssignment> assignments,
@@ -120,13 +120,12 @@ public sealed record RetainedGasInstrument : RetainedProgramInstrument<RetainedG
                 : hasQuantityTerms && m.Owned is null).Any())
             throw new MarketDataException("gas_membership", "Retain each required physical source and its exact membership slot.");
         Members = members; Assignments = assignments.Distinct().ToImmutableArray();
-        if (physicalSources.IsDefault && hasQuantityTerms) physicalSources = [..members.Select(m => m.SourceSlot)];
-        if (!physicalSources.IsDefault && (physicalSources.Length != members.Length || physicalSources.Where((source, slot) =>
+        if (physicalSources.IsDefault || physicalSources.Length != members.Length || physicalSources.Where((source, slot) =>
             members[slot].Owned is not null ? source is not null :
             source is not {} owner || owner < 0 || owner >= members.Length || members[owner].Program.Document.Family != "gas" ||
             members[slot].Program.Document.Family == "gas" && owner != slot ||
-            members[slot].SourceSlot is {} declared && declared != owner).Any()))
-            throw new MarketDataException("gas_membership", "Every execution entry requires physical geometry consistent with its quantity terms; an owned charge cannot name a physical source.");
+            members[slot].SourceSlot is {} declared && declared != owner).Any())
+            throw new MarketDataException("gas_membership", "Name each entry's physical source, consistent with its quantity terms; an owned charge names none.");
         PhysicalSources=physicalSources;
         PriceLookups=priceLookups.IsDefault?[..Assignments.Select(a=>a.Lookup).Distinct()]:priceLookups.Distinct().ToImmutableArray();
         GasImbalanceCashoutEntries.RequireRetained(members);
@@ -429,18 +428,15 @@ public sealed record RetainedGasInstrument : RetainedProgramInstrument<RetainedG
         if(context.BindingState is not PhysicalCashState cash)return input;
         var quantity=new SignedRatio(cash.Quantity.Amount.ScaledValue,ExactDecimal.WorkingScale);
         var owners = new Dictionary<int, PhysicalLifecycleGeometry>();
-        PhysicalLifecycleGeometry? pooled = null;
         PhysicalLifecycleGeometry? owned = null;
         PhysicalLifecycleGeometry Geometry(int slot)
         {
-            if (Members[slot].Owned is not null)
-                return owned ??= PhysicalLifecycle.PrepareGeometry([], Members.Select((member, index) => (member, index))
+            if (PhysicalSources[slot] is not {} owner)
+                return owned ??= PhysicalLifecycle.PrepareGeometry(null, Members.Select((member, index) => (member, index))
                     .Where(entry => entry.member.Owned is not null)
                     .Select(entry => (entry.index, entry.member.Program, entry.member.Owned!)), context.Snapshot, cash.Coverage);
-            if (GeometrySource(slot) is not {} owner)
-                return pooled ??= PhysicalLifecycle.PrepareGeometry(Members.Where(m => m.Program.Document.Family == "gas").Select(m => m.Program), [], context.Snapshot, cash.Coverage);
             if (!owners.TryGetValue(owner, out var geometry))
-                owners.Add(owner, geometry = PhysicalLifecycle.PrepareGeometry([Members[owner].Program], [], context.Snapshot, cash.Coverage));
+                owners.Add(owner, geometry = PhysicalLifecycle.PrepareGeometry(Members[owner].Program, [], context.Snapshot, cash.Coverage));
             return geometry;
         }
         ImmutableArray<PhysicalLifecycleGeometry> geometries = [..Enumerable.Range(0, Members.Length).Select(Geometry)];
@@ -450,14 +446,6 @@ public sealed record RetainedGasInstrument : RetainedProgramInstrument<RetainedG
             SwingPeers=[..cash.SwingPeers.Select(peer=>(peer,peer.Instrument.PeerContext(context,peer.State,
                 peer.Instrument.SideDeclaration(context.ForCoverage(null,peer.State)),basis,scenario)))]};
     }
-    internal int? GeometrySource(int slot)
-    {
-        if (!PhysicalSources.IsDefault) return PhysicalSources[slot];
-        if (Rights.IsEmpty && !HasSwing) return null; // Legacy direct callers have pooled compatible geometry.
-        var member = Members[slot];
-        return member.Program.Document.Family == "gas" ? slot : member.SourceSlot;
-    }
-
     // Each Side owns its own accrued/paid rows. The Instrument only aggregates
     // signed membership amounts in the held binding's exact quantity basis.
     public PhysicalLifecycleValue EvaluateLifecycle(UnitValuationContext context)

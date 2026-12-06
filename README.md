@@ -572,8 +572,10 @@ statement reconciliation and financial-accounting work for each.
   surface definitions add an explicit nullable `transport_wing_rule`
   (`model_continuation_v1` or `refuse`, zero backfill), opt-in
   `vol_surface_bound_v1` portfolio Risk (sensitivity, joint
-  scenarios/derivatives, interactive and queued) admits explicit
-  `volatilityDynamics` (`sticky_strike_v1` or `sticky_moneyness_model_v1`) with
+  scenarios/derivatives, interactive and queued) takes an explicit
+  `volatilityDynamics` (`sticky_strike_v1` or `sticky_moneyness_model_v1`),
+  stated by every request where the choice applies and starting at sticky
+  strike in the Risk page and saved-definition forms (amended 2026-12-06), with
   smooth-model smile transport, curve-stress `PriceSteps` refresh and
   dynamics-named Delta/Gamma/Cross-gamma measures, and Trading P&L offers
   explicit opt-in fixed-strike versus fixed-moneyness option volatility
@@ -674,8 +676,8 @@ statement reconciliation and financial-accounting work for each.
 
 - **Page assistant:** bounded delegated reads, human-approved business proposals,
   page guidance, selection questions and presentation walkthroughs, plus recorded
-  conversations, provider configuration and usage accounting. You can enable
-  search of your own chat history for an individual question. Walkthroughs use
+  conversations, provider configuration and usage accounting. You can allow it
+  to search your own chat history in Personal Settings. Walkthroughs use
   supported native controls and stop at unsaved edits. They can fill an unsaved
   futures, swap or futures option ticket from terms you state (option tickets:
   D535, merged through PR #491); booking stays with you. On P&L explain the

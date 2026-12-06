@@ -302,7 +302,7 @@ internal static class GasImbalanceCashoutChecks
             new(cash.Side.Id, cash.Direction, ExactRatio.One, Book(cash.Side), slot, policy, part, balance: cash.Balance);
         var owner = new RetainedGasMember(f.Physical.Id, N("1"), ExactRatio.One, Book(f.Physical), 0);
         RetainedGasInstrument Saved(ReportedBalanceFollow? change = null) => new(Guid.NewGuid(),
-            [owner, Member(toUs with { Balance = change ?? toUs.Balance }), Member(byUs with { Balance = change is null ? byUs.Balance : change with { OwedToUs = false } })], f.Assignments);
+            [owner, Member(toUs with { Balance = change ?? toUs.Balance }), Member(byUs with { Balance = change is null ? byUs.Balance : change with { OwedToUs = false } })], f.Assignments, [0, 0, 0]);
         var saved = Saved();
         Require(saved.EconomicIdentity != Saved(toUs.Balance! with { Basis = StatementBasis.MonthToDateBalance }).EconomicIdentity,
             "The saved Instrument retains its balance terms in economic identity.");
@@ -311,11 +311,11 @@ internal static class GasImbalanceCashoutChecks
         Refused(() => Member(toUs, part: QuantityPart.Shortfall(new(1, 1))), "gas_membership");
         Refused(() => Member(toUs with { Direction = N("-1") }), "gas_membership");
         Refused(() => Member(toUs with { Side = f.Physical }), "gas_membership");
-        Refused(() => new RetainedGasInstrument(Guid.NewGuid(), [owner, Member(toUs)], f.Assignments), "gas_membership");
+        Refused(() => new RetainedGasInstrument(Guid.NewGuid(), [owner, Member(toUs)], f.Assignments, [0, 0]), "gas_membership");
         Refused(() => new RetainedGasInstrument(Guid.NewGuid(), [owner, Member(toUs), Member(byUs with
-            { Balance = byUs.Balance! with { Netting = AccountNetting.EachAccount } })], f.Assignments), "gas_membership");
-        Refused(() => new RetainedGasInstrument(Guid.NewGuid(), [owner, Member(toUs), Member(byUs with { Side = f.Indexed(strict: true) })], f.Assignments), "gas_membership");
-        Refused(() => new RetainedGasInstrument(Guid.NewGuid(), [owner, Member(toUs), Member(byUs with { Side = f.Indexed(fromDay: 1) })], f.Assignments), "gas_membership");
+            { Balance = byUs.Balance! with { Netting = AccountNetting.EachAccount } })], f.Assignments, [0, 0, 0]), "gas_membership");
+        Refused(() => new RetainedGasInstrument(Guid.NewGuid(), [owner, Member(toUs), Member(byUs with { Side = f.Indexed(strict: true) })], f.Assignments, [0, 0, 0]), "gas_membership");
+        Refused(() => new RetainedGasInstrument(Guid.NewGuid(), [owner, Member(toUs), Member(byUs with { Side = f.Indexed(fromDay: 1) })], f.Assignments, [0, 0, 0]), "gas_membership");
         var right = new GasExerciseRight(["cashout.to_us", "cashout.by_us"], ExercisePeriod.DeliveryDay,
             ExerciseHolder.Us, ExerciseSettlement.CashAutomatic, null);
         Refused(() => new GasCompositionInstrument(Guid.NewGuid(), [source], [toUs, byUs], [right]));

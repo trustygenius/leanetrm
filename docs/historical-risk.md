@@ -47,7 +47,10 @@ same current base. The horizon is
 contractual state, known fixings, rates and current solved option calibration
 (or the existing declared intrinsic-residual mode) stay fixed. No time passage,
 contract roll, volatility recalibration, covariance scaling or implicit proxy is
-introduced. Stored fitted volatility surfaces remain view-only under D304.
+introduced. Under `vol_surface_bound_v1` each listed option takes its
+volatility from its product's bound fitted surface, held at the option's strike
+in every sample: sticky strike is a fixed term of this method, which its result
+names ([D522](decisions.md#d522--sticky-moneyness-volatility-dynamics-transport-wing-rules-dynamics-named-greeks-and-pl-option-volatility-attribution), amended 2026-12-06).
 A historical sample outside a pricing domain fails the whole run; no sample is
 dropped, clipped or replaced. All-zero rows and repeated vectors retain distinct
 sample identities and their full equal probability mass.

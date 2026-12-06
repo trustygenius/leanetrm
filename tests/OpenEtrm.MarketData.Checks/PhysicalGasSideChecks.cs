@@ -221,8 +221,8 @@ internal static class PhysicalGasSideChecks
         var ratios = new OpenEtrm.Shared.Numerics.ExactRatio[] { new(1,3), new(2,3), new(3,2) };
         var members = purchase.Sides.Select((member, slot) => new RetainedGasMember(member.Side.Id, member.Coefficient,
             ratios[slot], BookedSideProgram.Compile(ScheduleDefinitionCompiler.Generate(member.Side)))).ToImmutableArray();
-        var instrument = new RetainedGasInstrument(purchase.Id, members, [assignment]);
-        RetainedInstrumentContractChecks.Gas(instrument);
+        var instrument = new RetainedGasInstrument(purchase.Id, members, [assignment], [0, 0, 0]);
+        RetainedInstrumentContractChecks.Gas(instrument, "0/0/0");
         var sources = new ScheduleMarketSources(market.Graph.Plan.Context, market, null, null,
             IntervalKnowledgePolicy.ResolvedCutoff, OpenEtrm.MarketData.Power.PendingActualsPolicy.RequireActuals,
             [assignment.Lookup], [], [assignment]);

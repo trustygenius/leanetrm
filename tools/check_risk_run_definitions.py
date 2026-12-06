@@ -40,26 +40,64 @@ def run_checks(url, query, browsers):
     other_unit = {**unit, 'multiplier': '100'}
     size = lambda u, amount: dict(unit=u, size=amount)
     def save(session, status=200, **terms):
-        body = dict(requestId=str(uuid4()), definitionId=None, expectedVersion=None, name='Gas desk shift', bookIds=books,
-                    preset='held_curves', sizes=[size(unit, '0.01')])
+        body = {
+            "requestId": str(uuid4()),
+            "definitionId": None,
+            "expectedVersion": None,
+            "name": "Gas desk shift",
+            "bookIds": books,
+            "preset": "held_curves",
+            "sizes": [size(unit, "0.01")],
+            "volatilityDynamics": "sticky_strike_v1",
+        }
         return session.call('risk/definitions', {**body, **terms}, expected=status)
-    def refused(**terms):
-        return save(risk, 422, **terms)['code'] == 'risk_definition'
+
+    def refused(code: str = "risk_definition", **terms: object) -> bool:
+        return save(risk, 422, **terms)["code"] == code
 
     check('an account starts without definitions', risk.call('risk/definitions') == [])
     saved = save(risk)
-    check('a definition is saved with exact books, preset and sizes',
-          saved['version'] == 1 and saved['name'] == 'Gas desk shift' and saved['bookIds'] == books and saved['preset'] == 'held_curves'
-          and saved['sizes'] == [dict(unit=unit, size='0.01')] and saved['savedAt'] and other_browser.call('risk/definitions') == [saved])
+    check(
+        "a definition is saved with exact books, preset, sizes and option volatility dynamics",
+        saved["version"] == 1
+        and saved["name"] == "Gas desk shift"
+        and saved["bookIds"] == books
+        and saved["preset"] == "held_curves"
+        and saved["sizes"] == [{"unit": unit, "size": "0.01"}]
+        and saved["volatilityDynamics"] == "sticky_strike_v1"
+        and saved["savedAt"]
+        and other_browser.call("risk/definitions") == [saved],
+    )
 
-    revised = save(risk, definitionId=saved['definitionId'], expectedVersion=1, name='Gas desk shift, wider', preset='held_contracts',
-                   bookIds=books[:1], sizes=[size(unit, '0.02'), size(other_unit, '1.5')])
+    revised = save(
+        risk,
+        definitionId=saved["definitionId"],
+        expectedVersion=1,
+        name="Gas desk shift, wider",
+        preset="held_contracts",
+        bookIds=books[:1],
+        sizes=[size(unit, "0.02"), size(other_unit, "1.5")],
+        volatilityDynamics="sticky_moneyness_model_v1",
+    )
     listed = other_browser.call('risk/definitions')
-    check('revising creates version 2 and keeps version 1 readable',
-          revised['definitionId'] == saved['definitionId'] and revised['version'] == 2 and revised['preset'] == 'held_contracts'
-          and revised['bookIds'] == books[:1] and len(revised['sizes']) == 2 and listed == [revised]
-          and query(f"SELECT name||'|'||preset FROM risk.run_definition_versions WHERE definition_id='{saved['definitionId']}' AND version=1;") == 'Gas desk shift|held_curves'
-          and query(f"SELECT count(*) FROM risk.run_definition_sizes WHERE definition_id='{saved['definitionId']}' AND version=1;") == '1')
+    check(
+        "revising creates version 2 and keeps version 1 readable",
+        revised["definitionId"] == saved["definitionId"]
+        and revised["version"] == 2
+        and revised["preset"] == "held_contracts"
+        and revised["bookIds"] == books[:1]
+        and len(revised["sizes"]) == 2
+        and listed == [revised]
+        and revised["volatilityDynamics"] == "sticky_moneyness_model_v1"
+        and query(
+            f"SELECT name||'|'||preset||'|'||volatility_dynamics FROM risk.run_definition_versions WHERE definition_id='{saved['definitionId']}' AND version=1;"
+        )
+        == "Gas desk shift|held_curves|sticky_strike_v1"
+        and query(
+            f"SELECT count(*) FROM risk.run_definition_sizes WHERE definition_id='{saved['definitionId']}' AND version=1;"
+        )
+        == "1",
+    )
     for statement in (f"UPDATE risk.run_definition_versions SET name='Renamed' WHERE definition_id='{saved['definitionId']}' AND version=1;",
                       f"DELETE FROM risk.run_definition_sizes WHERE definition_id='{saved['definitionId']}' AND version=1;"):
         try:
@@ -88,6 +126,26 @@ def run_checks(url, query, browsers):
                refused(expectedVersion=1), refused(sizes=[size({**unit, 'multiplier': '0'}, '1')]),
                refused(sizes=[size({**unit, 'currency': {**unit['currency'], 'code': 'no_such_currency'}}, '1')])])
           and len(other_browser.call('risk/definitions')) == 2)
+    unstated = {
+        "requestId": str(uuid4()),
+        "definitionId": None,
+        "expectedVersion": None,
+        "name": "Gas desk shift",
+        "bookIds": books,
+        "preset": "held_curves",
+        "sizes": [size(unit, "0.01")],
+    }
+    check(
+        "a save that names no option volatility dynamics, names them null or names an unknown model is refused",
+        risk.call("risk/definitions", unstated, expected=422)["code"] == "vol_dynamics"
+        and all(
+            [
+                refused("vol_dynamics", volatilityDynamics=None),
+                refused("vol_dynamics", volatilityDynamics="sticky_delta_v1"),
+            ]
+        )
+        and len(other_browser.call("risk/definitions")) == 2,
+    )
 
     other_account = account(url, 'synthetic_risk_colleague', ['risk_analyst'], other_browser)
     check('another account sees none of these definitions', other_account.call('risk/definitions') == [])
@@ -139,8 +197,20 @@ def run_now_checks(url, query, run_worker):
     amounts = {label: f'0.{index + 1}' for index, label in enumerate(labels)}
     size = lambda label, amount: dict(unit=units[label], size=amount)
     def save(session, preset, sizes):
-        return session.call('risk/definitions', dict(requestId=str(uuid4()), definitionId=None, expectedVersion=None, name='Held shift',
-                                                     bookIds=books, preset=preset, sizes=sizes))
+        return session.call(
+            "risk/definitions",
+            {
+                "requestId": str(uuid4()),
+                "definitionId": None,
+                "expectedVersion": None,
+                "name": "Held shift",
+                "bookIds": books,
+                "preset": preset,
+                "sizes": sizes,
+                "volatilityDynamics": "sticky_strike_v1",
+            },
+        )
+
     def run(session, definition, status=200, context=retained, **terms):
         body = dict(requestId=str(uuid4()), version=definition['version'], context=context)
         return session.call(f"risk/definitions/{definition['definitionId']}/run", {**body, **terms}, expected=status)
@@ -163,6 +233,15 @@ def run_now_checks(url, query, run_worker):
           [p['shocks'] for p in parts] == [len(bumps[i:i + 16]) for i in range(0, len(bumps), 16)]
           and [p['run'] for p in parts] == [dict(id=first['runId'], part=i + 1, parts=len(parts)) for i in range(len(parts))]
           and [job['part'] for job in first['jobs']] == list(range(1, len(parts) + 1)) and jobs() == queued)
+    stated = ",".join(f"'{job['jobId']}'" for job in first["jobs"])
+    check(
+        "a run states no option volatility dynamics for books whose risk values nothing from a bound volatility surface",
+        held["volatilityDynamicsChoices"] == []
+        and query(
+            f"SELECT count(*) FROM risk.jobs WHERE id IN({stated}) AND request ? 'volatilityDynamics';"
+        )
+        == "0",
+    )
     other = save(risk, 'held_curves', [size(label, '0.1') for label in labels])
     retried = run(risk, shocked, requestId=request_id)
     check('a retried run returns its first outcome; its request id for another run is a conflict',

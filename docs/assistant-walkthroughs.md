@@ -149,7 +149,9 @@ result bounds; storage also refuses oversized/unknown event vocabulary. Runtime
 `turns_v14` covers workspace page target results and the existing tool/report/event
 contract. Migration 0196 refuses v13 admission and stored walkthrough writes. Migration 0198
 extends identity-only page admission and requires v15 at both boundaries;
-previous runtime histories and grants remain unchanged.
+previous runtime histories and grants remain unchanged. Migration 0499 revokes
+the application's right to call the inner step recorder, so every tool step is
+recorded through the entry point that checks presentation plans.
 
 Eligible live asks in this tab can start a plan. History, reload, gaps and duplicate
 events never start one automatically. Start/Resume/Replay rechecks the owner's stored

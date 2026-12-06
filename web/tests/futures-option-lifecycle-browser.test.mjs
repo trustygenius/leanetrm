@@ -58,23 +58,3 @@ test('an open option ticket refreshes its clock without changing edits or an unc
   assert.equal(await evaluate("document.querySelector('#option-retry').hidden"),false);
  });
 });
-
-test('an earlier option event status failure retains its request and cannot start a duplicate check',{skip:!browserAvailable,timeout:browserTestTimeout},()=>withBrowserPage('<div id="host"></div>',async evaluate=>{
- await evaluate(`(async()=>{
-  const {readOptionView}=await import('/futures-option-view.js');window.sent=[];window.asked=0;
-  window.retained={operationId:'earlier-operation',path:'options/exercise',body:{tradeId:'t1',lots:'1'},uncertain:true};
-  sessionStorage.setItem('option-lifecycle-request:trader:t1',JSON.stringify(retained));
-  const api=async(path,body)=>{sent.push(path);if(path==='options/holding')return {tradeId:'t1',lots:'2',openLots:'2',events:[],commissions:[]};asked++;return new Promise((_,reject)=>{window.refuse=()=>reject(Error('Your permissions could not be read.'));});};
-  const h={tradeId:'t1',component:'option',tradeReference:'T-1',instrumentReference:'I-1',book:'Synthetic book',revision:'1',executedAt:'2026-10-16T18:00:00Z',booking:{tradeDate:'2026-10-16'},currency:'USD'};
-  const read=await readOptionView(api,{snapshotId:'s1'},h,{writes(){throw Error('No legacy write authority is needed for a status read.');},actor:()=>'trader',recorded(){}});
-  read.view('America/Chicago').termsContent(document.querySelector('#host'));
-  document.querySelector('#option-lifecycle-status').click();document.querySelector('#option-lifecycle-status').click();
-  await new Promise(r=>setTimeout(r,20));window.during={asked,disabled:document.querySelector('#option-lifecycle-status').disabled};
-  refuse();await new Promise(r=>setTimeout(r,20));
- })()`);
- assert.deepEqual(await evaluate('during'),{asked:1,disabled:true});
- assert.deepEqual(await evaluate('sent'),['options/holding','options/status']);
- assert.match(await evaluate("document.querySelector('.option-lifecycle [role=status]').textContent"),/^Status not confirmed: Your permissions could not be read\./);
- assert.equal(await evaluate("document.querySelector('#option-lifecycle-status').disabled"),false);
- assert.deepEqual(await evaluate("JSON.parse(sessionStorage.getItem('option-lifecycle-request:trader:t1'))"),await evaluate('retained'));
-}));

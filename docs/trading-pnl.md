@@ -66,7 +66,18 @@ Under default `option_implied_volatility_held_v1` (`opening_central_greeks_v1`),
 each listed option series is calibrated from the pinned unshocked base and
 ordinary curve up/down PV holds that volatility; a new base close can have a new
 calibration so volatility movement affects actual close-to-close P&L without
-being separately explained. Under explicit opt-in `vol_surface_bound_v1` with
+being separately explained. The option volatility attribution takes
+`vol_surface_bound_v1` and states its `volatilityDynamics`: under that pricing a
+request that names none is refused with `vol_dynamics` (D522, amended
+2026-12-06). The price-only attribution takes none and refuses a stated one, with
+`vol_dynamics_policy` under held implied volatility pricing and `pnl_context`
+under `vol_surface_bound_v1`. It values options from bound surfaces under sticky
+strike, a fixed term of it, and wherever the choice would apply to its opening
+holdings, by the rule a risk request follows, its report names `sticky_strike_v1`
+with sticky-strike delta, gamma and cross-gamma, on the report and on each
+contribution, and no vega. The page sends surface-bound pricing only with the
+chosen option volatility attribution. Under explicit opt-in
+`vol_surface_bound_v1` with
 `opening_central_greeks_with_volatility_v1` and explicit `volatilityDynamics`
 (D522, merged on `master` via PR #466):
 

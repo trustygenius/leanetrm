@@ -35,9 +35,11 @@ positions.
 
 Brokers are recorded in `trading.execution_brokers`, one row per revision with an
 exact key to that revision. The booking and amendment operations that record
-them wrap the existing operations in the same transaction; the legacy operations without
-brokers reconcile accepted pre-upgrade requests only; fresh writes require brokers. A retry returns its first
-outcome and a retry with different brokers conflicts (`futures_conflict`). An
+them wrap the existing operations in the same transaction. Every booking and
+amendment names its clearing broker. One that names none is refused, even as a retry of
+a command accepted before brokers were required; revisions recorded before
+brokers stay as recorded. A retry returns its first outcome and a retry with
+different brokers conflicts (`futures_conflict`). An
 amendment that changes only brokers or the position effect is a change.
 A close-out draft repeats the position's recorded brokers and leaves the
 position effect for the person to state.
@@ -237,6 +239,9 @@ cash-out binding and undelivered-day reads. The repair retains the original
 writer OIDs as private helpers, keeps broker-aware entry-point OIDs and grants, and restores the
 old signatures for authorized replay of accepted pre-broker commands only.
 Fresh brokered writes continue through their explicit broker-aware operations.
+Migration 0496 has since dropped those old signatures and their admission
+check, so a pre-broker command retried now is refused; the private writers
+remain the bodies of the broker-aware operations.
 
 The repair validates retained due parameters before replacing the constraint.
 An invalid retained row, including a withdrawn revision, refuses the migration;
@@ -268,7 +273,7 @@ outcomes even after a later broker amendment.
 |---|---|
 | Owner-selected policies (D494) | Decided 2026-11-29 |
 | Commission calculation (bases, due rules, rounding, unassessed reasons) | Implemented: `src/OpenEtrm.MarketData/Trading/ExecutionCommissions.cs`; `tests/OpenEtrm.MarketData.Checks/ExecutionCommissionChecks.cs` (`--execution-commissions`) |
-| Broker and position-effect fields on futures and option revisions | Implemented: `db/migrations/0441_execution_brokers.sql` and `0447_execution_commission_contract_repairs.sql` (`trading.execution_brokers`, brokered booking and amendment functions; the legacy entry points accept retained pre-upgrade requests only), `src/OpenEtrm.Api/ExecutionBrokers.cs`, the futures and option tickets and the futures amendment editor (`web/src/execution-brokers.ts`); close-out drafts repeat a position's recorded brokers; `tools/check_execution_brokers.py` (`run_preview.py --check --execution-commissions-check`) |
+| Broker and position-effect fields on futures and option revisions | Implemented: `db/migrations/0441_execution_brokers.sql` and `0447_execution_commission_contract_repairs.sql` (`trading.execution_brokers`, brokered booking and amendment functions; migration 0496 dropped the pre-broker entry points), `src/OpenEtrm.Api/ExecutionBrokers.cs`, the futures and option tickets and the futures amendment editor (`web/src/execution-brokers.ts`); close-out drafts repeat a position's recorded brokers; `tools/check_execution_brokers.py` (`run_preview.py --check --execution-commissions-check`) |
 | Commission schedule rows, save/withdraw and reads | Implemented: `db/migrations/0442_execution_commission_rows.sql`, `src/OpenEtrm.Api/CommissionSchedule.cs`, the **Broker commissions** card on the Parties page (`web/src/broker-commissions.ts`); `tools/check_execution_commission_schedule.py` |
 | Determination at booking and amendment; Determine commissions | Implemented: `db/migrations/0443_execution_commission_determinations.sql` and `0447_execution_commission_contract_repairs.sql`, `src/OpenEtrm.Api/CommissionDeterminations.cs`, the futures editor's **Commissions** section and **Determine commissions** action; `tools/check_execution_commission_determination.py`. Run all three checks with `--execution-commissions-check` |
 | Cash obligation, value and P&L line | Implemented (D496): each nonzero determined fee owns a trade cash membership on its payment date, payable through recorded cash. `src/OpenEtrm.Api/CommissionLines.cs` reads each trade's line for futures reads (`FuturesStore`) and option rows (`FuturesOptionBlotter`), and the Blotter's totals (`TradingBlotter`); `ExecutionCommission.Line` and `Totals` calculate them; `web/src/execution-commissions.ts` words them in the summary strip, the Commissions column and the position summary. Checks: `--execution-commissions` (managed), `tools/check_execution_commission_value.py` (futures in `--execution-commissions-check`, options in `--exchange-check`), `web/tests/execution-commissions.test.mjs`. The trading P&L report states commission payments apart from economic P&L (`TradingPnlAccounting`, ledger marked by migration 0444; `--trading-pnl` and the option check's P&L oracle); it refuses futures holdings |

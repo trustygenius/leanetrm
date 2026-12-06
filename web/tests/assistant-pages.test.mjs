@@ -281,7 +281,9 @@ test('a kept ask is read back from browser storage only in the exact form the pa
   for(const bad of [null,'','not json','[]',JSON.stringify({...stored,path:'assistant/grants/grant'}),JSON.stringify({...stored,operationId:'x'}),
     JSON.stringify({...stored,extra:1}),JSON.stringify({...stored,body:{...body,question:''}}),JSON.stringify({...stored,body:{...body,version:0}}),
     JSON.stringify({...stored,body:{...body,agentId:'../../x'}}),JSON.stringify({...stored,body:{...body,conversationId:'../x'}}),
-    JSON.stringify({...stored,body:{...body,more:1}}),JSON.stringify({...stored,body:{...body,pageReport:{page:'curves'}}})])
+    JSON.stringify({...stored,body:{...body,more:1}}),JSON.stringify({...stored,body:{...body,pageReport:{page:'curves'}}}),
+    // An ask names no history choice of its own; the saved preference decides at admission.
+    JSON.stringify({...stored,body:{...body,searchHistory:true}}),JSON.stringify({...stored,body:{...body,searchHistory:false}})])
     assert.equal(keptAsk(bad),undefined,bad);
 });
 

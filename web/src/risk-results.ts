@@ -1,6 +1,6 @@
 import {validateMonteCarlo,type MonteCarloView} from './monte-carlo-risk.js';
 import type {ChartSpec} from './chart-view.js';
-import {riskDeltaLabel,riskGammaLabel,sensitivityFactors,sensitivityVolatilityFactors,validateDynamicsMeasures,volFactorMeasureLabel,volFactorScopeLabel,type RiskFactorResult,type RiskSensitivityReport,type ExcludedPosition,type VolRiskFactorResult,type VolRiskValues} from './risk-report.js';
+import {riskDeltaLabel,riskGammaLabel,sensitivityFactors,sensitivityVolatilityFactors,validateDynamicsMeasures,volatilityDynamicsLabel,volFactorMeasureLabel,volFactorScopeLabel,type RiskFactorResult,type RiskSensitivityReport,type ExcludedPosition,type VolRiskFactorResult,type VolRiskValues} from './risk-report.js';
 import type {RunView,RiskJob} from './risk-view.js';
 import {runExclusions,runGaps,type RunGap} from './risk-lens.js';
 import {sameRiskScope,sameTradeSelection,type RiskScope} from './risk-scope.js';
@@ -141,8 +141,8 @@ export function reportPresentation(run:RunView,metric:RiskMetric,window?:{offset
 }
 
 /**
- * The option valuation policy a run's reports were valued under, in the backend's own identifiers: one line for each distinct policy and
- * none for a run that values no option. A report states that it values options by their scenario policy or their calibrations. One
+ * The option valuation policy a run's reports were valued under, in the backend's own identifiers, with the volatility dynamics by name:
+ * one line for each distinct policy and none for a run that values no option. A report states that it values options by their scenario policy or their calibrations. One
  * that does so without stating its selected policy in full says so: nothing stands in for it.
  */
 export function optionValuation(run:RunView):string[]{
@@ -162,7 +162,7 @@ export function optionValuation(run:RunView):string[]{
   });
   const surfaceNote=scenarioPolicy==='vol_surface_bound_v1'&&surfaces.length
    ?` · bound surface: ${surfaces.length} series across ${new Set(surfaces).size} surface revision${new Set(surfaces).size===1?'':'s'}`:'';
-  const dynamicsNote=report.volatilityDynamics?` · volatility dynamics ${report.volatilityDynamics}`:'';
+  const dynamicsNote=report.volatilityDynamics?` · volatility dynamics ${volatilityDynamicsLabel(report.volatilityDynamics)}`:'';
   return [`Option valuation · numerical policy ${numericalPolicy} · scenario policy ${scenarioPolicy} · calibration fallback ${calibrationFallback} · observation role ${observationRole}`+
    (european==null?'':` · European series: numerical policy ${european.numericalPolicy} · calibration fallback ${european.calibrationFallback}`)+surfaceNote+dynamicsNote];
  }))];

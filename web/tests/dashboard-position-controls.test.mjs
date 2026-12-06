@@ -17,9 +17,9 @@ function controls(api){
  globalThis.document={createElement:tag=>new Element(tag)};
  globalThis.Option=class extends Element{constructor(text,value){super('option');this.textContent=text;this.value=value;}};
  const control=setupPositions(api).configurator(()=>({snapshotId:'close',navigation:{context:null}}));
- const fields=control.element.querySelectorAll('select'),books=fields[1],preset=fields[2];
+ const fields=control.element.querySelectorAll('select'),books=fields[1],preset=fields[2],dynamics=fields[3];
  books.replaceChildren(new Option('Book A','a'),new Option('Book B','b'));books.options[0].selected=true;
- return {control,books,preset,read:control.element.querySelectorAll('button')[0],sizes:()=>control.element.querySelectorAll('input').filter(input=>input.attributes['aria-label'])};
+ return {control,books,preset,dynamics,read:control.element.querySelectorAll('button')[0],sizes:()=>control.element.querySelectorAll('input').filter(input=>input.attributes['aria-label'])};
 }
 const target={id:'held',kind:'contract',unit:'USD / MWh',priceUnit:{currency:{code:'usd'},quantity:{code:'mwh'},multiplier:'1'}};
 const catalog={scenarioTargets:[target],heldContractTargets:['held'],heldCurveTargets:[]};
@@ -64,5 +64,25 @@ test('current price units are shown and their exact entered sizes reach the save
  const [path,body]=sent.at(-1);assert.equal(path,'risk/definitions');
  assert.equal(body.name,'Synthetic book exposure');assert.deepEqual(body.bookIds,['a']);
  assert.equal(body.preset,'held_contracts');assert.deepEqual(body.sizes,[{unit:target.priceUnit,size:'0.25'}]);
+ assert.equal(body.volatilityDynamics,'sticky_strike_v1','the visible starting value is saved');
  assert.ok(body.requestId,'the saved definition has its idempotent request identity');
+});
+
+test('a new definition offers both option volatility dynamics, starts at sticky strike and saves the one chosen',async()=>{
+ const sent=[];
+ const f=controls(async(path,body)=>{
+  sent.push([path,body]);
+  if(path==='trading/directory')return {context:{contextId:'retained'},books:[]};
+  if(path==='portfolio/risk/catalog')return catalog;
+  if(path==='risk/definitions')return {definitionId:'saved-definition'};
+  throw Error('Unexpected operation '+path);
+ });
+ assert.deepEqual(f.dynamics.options.map(option=>[option.value,option.textContent]),
+  [['sticky_strike_v1','Sticky strike (v1)'],['sticky_moneyness_model_v1','Sticky moneyness (model v1)']]);
+ assert.equal(f.dynamics.value,'sticky_strike_v1');
+ f.dynamics.value='sticky_moneyness_model_v1';
+ f.control.element.querySelectorAll('input')[0].value='Synthetic moneyness book';
+ await f.read.onclick();f.sizes()[0].value='0.25';
+ await f.control.settle();
+ assert.equal(sent.at(-1)[1].volatilityDynamics,'sticky_moneyness_model_v1');
 });

@@ -7,6 +7,8 @@ export type ScenarioTarget={id:string;label:string;coordinate:string;kind:string
   shockDefault?:ShockDefaultOffer};
 export type ScenarioShift={factor:ScenarioTarget['factor'];size:string;convention:string};
 export type VolSurfaceDynamics='sticky_strike_v1'|'sticky_moneyness_model_v1';
+/** The option volatility dynamics a form starts at wherever it offers the choice: shown and changeable, never sent unseen. */
+export const initialVolDynamics:VolSurfaceDynamics='sticky_strike_v1';
 export type VolDynamicsChoice={id:VolSurfaceDynamics;label:string};
 export type VolSurfaceShockDefaultOffer={id:string;revision:number;basis:'absolute'|'relative';amount:string};
 export type VolSurfaceSliceRef={expiryAt:string;underlyingCode:string};

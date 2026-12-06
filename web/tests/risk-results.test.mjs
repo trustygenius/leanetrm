@@ -197,7 +197,9 @@ test('dynamics-named Delta and Gamma labels distinguish sticky moneyness from st
  const ssDelta=reportPresentation(run([stickyStrike]),'delta');
  assert.equal(ssDelta.volatilityDynamics,'sticky_strike_v1');
  assert.match(ssDelta.charts[0].spec.title,/Sticky-strike delta/);
- assert.match(optionValuation(run([stickyMoneyness]))[0],/volatility dynamics sticky_moneyness_model_v1/);
+ // The dynamics read by their name, never their identifier.
+ assert.match(optionValuation(run([stickyMoneyness]))[0],/ · volatility dynamics Sticky moneyness \(model v1\)$/);
+ assert.doesNotMatch(optionValuation(run([stickyStrike]))[0],/sticky_strike_v1/);
  assert.throws(()=>reportPresentation(run([stickyMoneyness,stickyStrike]),'delta'),/do not share one option volatility dynamics model/i);
  assert.throws(()=>reportPresentation(run([{...stickyMoneyness,volatilityDynamics:'sticky_delta_v1'}]),'delta'),/Unsupported option volatility dynamics/);
  assert.throws(()=>reportPresentation(run([{...stickyMoneyness,deltaMeasure:'sticky_strike_delta'}]),'delta'),/Greek measures do not match/);

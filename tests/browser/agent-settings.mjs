@@ -167,6 +167,12 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
   await persona(manager);await agentsTab();
   await check('the identity that sent it is offered it again',
     `!document.querySelector('#ai-agents-pending').hidden&&JSON.parse(sessionStorage.getItem(${retained})).operationId===${JSON.stringify(kept?.operationId)}`);
+  // A request kept for the removed original save, which named no operating role, is not offered; this one is again once restored.
+  const keptKey=await evaluate(retained),keep=value=>evaluate(`sessionStorage.setItem(${JSON.stringify(keptKey)},${JSON.stringify(JSON.stringify(value))})`);
+  const {operatingRole,...original}=kept.body;
+  await keep({...kept,path:'settings/ai/agents/save',body:original});await persona('admin');await persona(manager);await agentsTab();
+  await check('a request kept for the removed original save is not offered',"document.querySelector('#ai-agents-pending').hidden");
+  await keep(kept);await persona('admin');await persona(manager);await agentsTab();
   // A refusal after an uncertain attempt says nothing about that attempt, so the request stays kept.
   await evaluate("window.__refuseSave=true;window.__tracked3=window.fetch;window.fetch=async(...args)=>{if(window.__refuseSave&&String(args[0])==='/api/settings/ai/agents/save-operating-role'){window.__refuseSave=false;"
     +"return new Response(JSON.stringify({code:'model_admin_conflict',message:'Synthetic'}),{status:409,headers:{'Content-Type':'application/json'}});}return window.__tracked3(...args);}");
@@ -196,9 +202,9 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
   // Another administrator saves a newer version while this form is open: saving the form is refused until it starts again.
   await open();
   const listing=(await side.call('settings/ai/agents')).agents.find(a=>a.name===name);
-  await side.call('settings/ai/agents/save',{operationId:crypto.randomUUID(),agentId:listing.id,expectedVersion:listing.version,description:'Saved by another administrator.',
+  await side.call('settings/ai/agents/save-operating-role',{operationId:crypto.randomUUID(),agentId:listing.id,expectedVersion:listing.version,description:'Saved by another administrator.',
     instructions:'Answer only about market data.',modelId:added.id,modelVersion:2,reasoning:'high',caching:true,tools:['read_market_data'],allowedRoles:['trader'],
-    limits:{toolSteps:4,inputTokens:100000,outputTokens:1024,elapsedSeconds:60,readSeconds:10,retries:1,historyTurns:10},grantDays:7});
+    limits:{toolSteps:4,inputTokens:100000,outputTokens:1024,elapsedSeconds:60,readSeconds:10,retries:1,historyTurns:10},grantDays:7,operatingRole:'none'});
   await set('#ai-agent-description','Edited while another administrator saved.');await click('#ai-agents-refresh');
   const saves=await evaluate(`${sent('save')}.length`);
   await submit('#ai-agent-form');

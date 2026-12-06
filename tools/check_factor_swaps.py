@@ -116,9 +116,13 @@ def run_checks(url,query,manifest,run_worker=None):
             preview=c.call('swaps/settlement/preview',p)
             assert F(preview['calculation']['amount'])==F(amount)
             command=dict(preview=p,operationId=str(uuid4()),expectedVersion=version,previewHash=preview['previewHash'],duePolicy='swap_due_nominal_v1',recognitionPolicy='swap_completed_period_trading_pnl_v1',correctionPolicy='swap_explicit_correction_due_v1',correctionDueAt=None)
-            determination=c.call('swaps/settlement/determine',command);assert c.call('swaps/settlement/determine',command)==determination;version+=1
+            determination = c.act("swap.determine", command)
+            assert c.act("swap.determine", command) == determination
+            version += 1
             payment=dict(context=after,tradeId=saved['tradeId'],operationId=str(uuid4()),expectedRevision=1,expectedVersion=version,determinationId=determination['determinationId'],amount=amount,currency=value['currency'],effectiveAt=after_frame['at'],reference=f'Synthetic factor side {slot} period {ordinal}',reversesId=None)
-            receipt=c.call('swaps/settlement/payment',payment);assert c.call('swaps/settlement/payment',payment)==receipt;version+=1
+            receipt = c.act("swap.payment", payment)
+            assert c.act("swap.payment", payment) == receipt
+            version += 1
     inspection=c.call('swaps/settlement/inspect',dict(context=after,tradeId=saved['tradeId'],revision=None,duePolicy='swap_due_nominal_v1',recognitionPolicy='swap_completed_period_trading_pnl_v1'))
     assert F(inspection['valuation']['netCash'])==6300 and F(inspection['valuation']['remainingValue'])==0
     # A March MW schedule uses 743 actual New York hours. A quantity factor

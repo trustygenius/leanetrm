@@ -10,7 +10,6 @@ const reasons:Record<string,[one:string,many:string]>={
  missing_curve_view:['needs a curve the selected market data omits','need a curve the selected market data omits'],
  ppa_definition_revision:['uses a market-data version different from the selected prices','use a market-data version different from the selected prices'],
  ppa_reference_revision:['uses a reference-data version different from the selected inputs','use a reference-data version different from the selected inputs'],
- ppa_terms:['has PPA terms incompatible with the selected inputs','have PPA terms incompatible with the selected inputs'],
 };
 
 const advice='Review the affected positions in the Blotter before choosing a different scope.';

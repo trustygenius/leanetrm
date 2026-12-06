@@ -333,8 +333,12 @@ def run_lifecycle_checks(url, query, manifest):
         return c.call('options/book', {'operationId': str(uuid4()), **context, 'bookId': book, 'series': option['series'], 'definitionRevisionId': option['definitionRevisionId'], **side_lots(lots),
                                        'premium': '0.125', 'premiumPaymentDate': '2026-10-19', 'premiumStyle': 'premium_paid_up_front', **parties, **futures_brokers(parties)})['tradeId']
 
-    def event(path, trade, expected=200, **fields):
-        return c.call('options/' + path, {'operationId': str(uuid4()), **context, 'tradeId': trade, **fields}, expected=expected)
+    def event(path: str, trade: str, expected: int = 200, **fields: str) -> dict:
+        return c.act(
+            path,
+            {"operationId": str(uuid4()), **context, "tradeId": trade, **fields},
+            expected=expected,
+        )
 
     def future(trade):
         """The linked futures trade as booked: lots, execution price, book, parties, series, booker and execution time."""
@@ -359,18 +363,24 @@ def run_lifecycle_checks(url, query, manifest):
     long_call = booked(call, '5')
     before_event = c.call('options/catalog', context)['context']['contextId']
     exercise = {'operationId': str(uuid4()), **context, 'tradeId': long_call, 'lots': '3'}
-    exercised = c.call('options/exercise', exercise)
+    exercised = c.act("exercise", exercise)
     check('a partial early exercise of 3 of 5 lots books 3 long NG futures at the strike in the option\'s book and parties and leaves 2 open',
           future(exercised['futuresTradeId']) == expected_future('3', call) and exercised['remainingLots'] == '2' and
           holding(long_call, {})['openLots'] == '2', (future(exercised['futuresTradeId']), exercised))
     before = counts()
-    check('retrying an exercise request returns its first outcome and the same futures trade, recording nothing',
-          c.call('options/exercise', exercise) == exercised and counts() == before)
+    check(
+        "retrying an exercise request returns its first outcome and the same futures trade, recording nothing",
+        c.act("exercise", exercise) == exercised and counts() == before,
+    )
     acknowledgement=str(uuid4());ack=c.acknowledge(exercise['operationId'],acknowledgement)
     check('a new command acknowledging the same exercise returns its own operation identity and the existing native event',
           ack=={**exercised,'operationId':acknowledgement,'acknowledgedOperationId':exercise['operationId'],'semanticAcknowledgement':True} and counts()==before,ack)
-    check('an exercise request retried with different lots is refused',
-          c.call('options/exercise', {**exercise, 'lots': '2'}, expected=409)['code'] == 'lifecycle_command_conflict' and counts() == before)
+    check(
+        "an exercise request retried with different lots is refused",
+        c.act("exercise", {**exercise, "lots": "2"}, expected=409)["code"]
+        == "lifecycle_command_conflict"
+        and counts() == before,
+    )
     check('exercising more than the open lots is refused', event('exercise', long_call, 422, lots='3')['code'] == 'option_lots_exceeded' and counts() == before)
     for lots in ['0', '-1', '1.5']:
         assert event('exercise', long_call, 422, lots=lots)['code'] == 'option_lots', lots
@@ -398,7 +408,11 @@ def run_lifecycle_checks(url, query, manifest):
 
     # Authority mirrors booking.
     c.call('profile', {'profile': 'risk'})
-    c.call('options/exercise', {'operationId': str(uuid4()), **context, 'tradeId': long_call, 'lots': '1'}, expected=403)
+    c.act(
+        "exercise",
+        {"operationId": str(uuid4()), **context, "tradeId": long_call, "lots": "1"},
+        expected=403,
+    )
     c.call('profile', {'profile': 'trader'})
     check('a user without booking permission cannot exercise and nothing is recorded', counts() == before)
 
@@ -412,7 +426,12 @@ def run_lifecycle_checks(url, query, manifest):
     unseen = withdrawn('reference_catalog_scopes', 'catalog_id', reference[0], lambda: event('exercise', long_call, 403, lots='1'))
     check('a trader whose reference scope is withdrawn cannot exercise through the shared action',
           unseen['code']=='gas_owned_denied' and counts() == before, unseen)
-    retried = withdrawn('reference_catalog_scopes', 'catalog_id', reference[0], lambda: c.call('options/exercise', exercise, expected=403))
+    retried = withdrawn(
+        "reference_catalog_scopes",
+        "catalog_id",
+        reference[0],
+        lambda: c.act("exercise", exercise, expected=403),
+    )
     check('a retried exercise does not return its recorded outcome once the trader\'s reference scope is withdrawn', retried['code']=='lifecycle_denied', retried)
     check('a holding read without its context is an input error',
           c.call('options/holding', {'context': None, 'tradeId': long_call}, expected=422)['code'] == 'option_context')
@@ -447,5 +466,17 @@ def run_lifecycle_checks(url, query, manifest):
           len(accepted)==len(refused)==1 and refused[0]['code']=='lifecycle_event_revision' and
           holding(raced,{})['openLots']=='0' and query(f"SELECT count(*) FROM trading.futures_option_events e JOIN settlement_data.futures_margin_adoptions a ON(a.catalog_id,a.trade_id,a.publication_order)=(e.catalog_id,e.futures_trade_id,e.publication_order) WHERE(e.catalog_id,e.trade_id)=('{catalog_id}','{raced}');")=='1',raced_results)
 
-    assert query("SELECT NOT has_function_privilege('preview_runtime','security.record_futures_option_event(uuid,uuid,uuid,text,numeric,timestamptz)','EXECUTE') AND NOT has_function_privilege('preview_runtime','security.process_futures_option_expiry(uuid,uuid,uuid,uuid,uuid[])','EXECUTE');")=='t'
-    print('PASS shared option lifecycle: explicit v2 delivery enrolment, qualified events, first outcomes and current authority; retired direct producers unavailable',flush=True)
+    assert (
+        query(
+            "SELECT to_regprocedure('security.record_futures_option_event(uuid,uuid,uuid,text,numeric,timestamptz)') IS NULL AND to_regprocedure('security.process_futures_option_expiry(uuid,uuid,uuid,uuid,uuid[])') IS NULL;"
+        )
+        == "t"
+    )
+    # A route mapped for POST answers a GET with 405; a removed one is not found.
+    c.call("options/book", expected=405)
+    for action in ("exercise", "assignment", "instruction", "expiry"):
+        c.call("options/" + action, expected=404)
+    print(
+        "PASS shared option lifecycle: explicit v2 delivery enrolment, qualified events, first outcomes and current authority; no direct event routes or producers",
+        flush=True,
+    )

@@ -84,8 +84,6 @@ internal static class OptionStrategyRead
         if(body.Valuation!=FuturesOptionValuationPolicy.Release2)throw new MarketDataException("option_policy","Select the offered option valuation policy in full.");
         if(body.ExpiryRule!=OptionStrategies.ExerciseRule)throw Error("strategy_expiry_rule",$"Select the {OptionStrategies.ExerciseRule} rule for what a leg is worth at expiry.");
         if(body.Sensitivities is null)throw new MarketDataException("option_sensitivity_policy","State the option sensitivity selection of the analysis.");
-        if(string.IsNullOrWhiteSpace(body.Sensitivities.VolatilityBumpBasis))
-            throw new MarketDataException("option_sensitivity_policy","State the volatility bump basis ('absolute' or 'relative').");
         OptionSurfaceAnalytics.Select(body.Sensitivities.Policy,body.Sensitivities.Bump,body.Sensitivities.VolatilityBump,body.Sensitivities.VolatilityBumpBasis);
         return new([..body.Legs.Select(l=>(l.Series,ExactDecimal.Parse((l.Side==Buy?l.Lots:-l.Lots).ToString(CultureInfo.InvariantCulture)),l.EntryPrice))],prices,
             body.VolatilityShiftPoints*FuturesOptionSensitivities.VolatilityPoint);

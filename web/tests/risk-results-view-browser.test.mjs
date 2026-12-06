@@ -201,7 +201,7 @@ test('carry-over clears hidden stale volatility inputs when bound surfaces disap
  });
 });
 
-test('Risk offers explicit Option volatility dynamics under vol_surface_bound_v1, labels Sticky-moneyness delta/gamma, and clears on switch to held IV',{skip:!browserAvailable,timeout:browserTestTimeout},async()=>{
+test('Risk offers Option volatility dynamics under vol_surface_bound_v1 starting at sticky strike, labels Sticky-moneyness delta/gamma, and clears on switch to held IV',{skip:!browserAvailable,timeout:browserTestTimeout},async()=>{
  const {readFile}=await import('node:fs/promises');
  const markup=(await readFile(new URL('../src/index.html',import.meta.url),'utf8')).replace(/<script\b[^>]*>[\s\S]*?<\/script>/g,'');
  await withBrowserPage(markup,async evaluate=>{
@@ -235,13 +235,17 @@ test('Risk offers explicit Option volatility dynamics under vol_surface_bound_v1
    const $=s=>document.querySelector(s);
    const boxVisible=!$('#risk-vol-dynamics-box').hidden;
    const initialDynamics=$('#risk-vol-dynamics').value;
-   $('#risk-vol-dynamics').value='sticky_moneyness_model_v1';
-   $('#risk-vol-dynamics').dispatchEvent(new Event('change'));
-   const helpText=$('#risk-vol-dynamics-help').textContent;
+   const dynamicsOptions=[...$('#risk-vol-dynamics').options].map(o=>o.value);
+   const initialHelp=$('#risk-vol-dynamics-help').textContent;
    $('input[name=risk-choice][value=custom]').checked=true;
    $('input[name=risk-choice][value=custom]').dispatchEvent(new Event('change'));
    $('#risk-factor').value=curveTarget.id;$('#risk-factor').dispatchEvent(new Event('change'));
    $('#risk-bump').value='0.25';$('#risk-bump').dispatchEvent(new Event('input'));
+   $('#risk-form').requestSubmit($('#risk-run'));
+   await new Promise(r=>setTimeout(r,30));
+   $('#risk-vol-dynamics').value='sticky_moneyness_model_v1';
+   $('#risk-vol-dynamics').dispatchEvent(new Event('change'));
+   const helpText=$('#risk-vol-dynamics-help').textContent;
    $('#risk-form').requestSubmit($('#risk-run'));
    await new Promise(r=>setTimeout(r,30));
    const resultsHost=document.createElement('div');resultsHost.style.width='1000px';document.body.append(resultsHost);
@@ -256,18 +260,34 @@ test('Risk offers explicit Option volatility dynamics under vol_surface_bound_v1
    const carriedNotice=$('#risk-carried').textContent;
    $('#risk-form').requestSubmit($('#risk-run'));
    await new Promise(r=>setTimeout(r,30));
-   return {boxVisible,initialDynamics,helpText,firstSent:sent[0],metricButtons,hiddenAfterSwitch,carriedNotice,secondSent:sent[1]};
+   // Offered again, the choice starts at sticky strike; left untouched, it is not a choice the person made, so a later read that
+   // no longer offers it names nothing left out for it.
+   surfaceBound=true;snap='s3';
+   risk.inputsChanged(true);
+   await risk.open();
+   const offeredAgain=$('#risk-vol-dynamics').value;
+   surfaceBound=false;snap='s4';
+   risk.inputsChanged(true);
+   await risk.open();
+   const untouchedNotice=$('#risk-carried').textContent;
+   return {boxVisible,initialDynamics,dynamicsOptions,initialHelp,helpText,sent,metricButtons,hiddenAfterSwitch,carriedNotice,offeredAgain,untouchedNotice};
   })()`);
   assert.equal(out.boxVisible,true);
-  assert.equal(out.initialDynamics,'','Option volatility dynamics starts blank (zero silent default)');
+  assert.equal(out.initialDynamics,'sticky_strike_v1','Option volatility dynamics starts at sticky strike, visible and changeable');
+  assert.deepEqual(out.dynamicsOptions,['sticky_strike_v1','sticky_moneyness_model_v1'],'only the catalog choices, no blank entry');
+  assert.match(out.initialHelp,/opening strike/);
+  assert.equal(out.sent[0].volatilityDynamics,'sticky_strike_v1','a run with the starting value states it');
   assert.match(out.helpText,/Model continuation \(v1\)/);
-  assert.equal(out.firstSent.volatilityDynamics,'sticky_moneyness_model_v1');
+  assert.equal(out.sent[1].volatilityDynamics,'sticky_moneyness_model_v1');
   assert.ok(out.metricButtons.includes('Sticky-moneyness delta'));
   assert.ok(out.metricButtons.includes('Sticky-moneyness gamma'));
   assert.equal(out.hiddenAfterSwitch,true);
   assert.match(out.carriedNotice,/Sticky moneyness \(model v1\)/);
   assert.doesNotMatch(out.carriedNotice,/sticky_moneyness_model_v1/);
-  assert.equal(out.secondSent.volatilityDynamics,undefined);
+  assert.equal(out.sent[2].volatilityDynamics,undefined);
+  assert.equal(out.offeredAgain,'sticky_strike_v1');
+  assert.match(out.untouchedNotice,/read again for them with your choices/);
+  assert.doesNotMatch(out.untouchedNotice,/option volatility dynamics/,'an untouched starting value is not named as left out');
  });
 });
 

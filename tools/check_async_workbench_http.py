@@ -215,6 +215,17 @@ def run_checks(url, query, psql, environment, manifest):
             check('HTTP/SSE financial and response-contract parity for '+path,reply['requestId']==request['requestId'] and reply['operation']==operation and
                   reply['state']=='completed' and actual==wanted)
         assert not failures,'; '.join(failures)
+        uncatalogued = {
+            "channelId": channel,
+            "requestId": str(uuid4()),
+            "operation": "trading.workspace.v1",
+            "body": {"context": context, "view": view, "summaries": []},
+        }
+        refused = c.call("async-reads", uncatalogued, expected=422, timeout=5)
+        check(
+            "an asynchronous workspace read that names no booking catalog is refused when submitted",
+            refused["code"] == "blotter_view",
+        )
         def waiting(count):
             deadline=time.monotonic()+6
             while int(query("SELECT count(DISTINCT pid) FROM pg_locks WHERE relation='market_data.observations'::regclass AND NOT granted AND mode='AccessShareLock';"))!=count:

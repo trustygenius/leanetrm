@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
 using OpenEtrm.Api;
 using OpenEtrm.MarketData;
+using OpenEtrm.MarketData.Options;
 using OpenEtrm.MarketData.Power;
 using OpenEtrm.MarketData.Risk;
 using OpenEtrm.MarketData.Trading;
@@ -13,7 +14,7 @@ internal static class OptionSensitivityRequestChecks
     private static readonly PnlBumpSelection Bump=new(1,2,"0.000001","0.15","0.1");
     private static readonly ClockRule Utc=new("UTC","fixed_offset",0,null,null);
     private static ClockRule NewYork=>new("New York","iana",null,"America/New_York",TimeZoneDatabase.Installed().Version());
-    private static OptionSensitivityRequest Request(ClockRule? clock=null)=>new(FuturesOptionSensitivities.Policy,Bump,"0.01",clock);
+    private static OptionSensitivityRequest Request(ClockRule? clock=null)=>new(FuturesOptionSensitivities.Policy,Bump,"0.01",clock,VolSurfaceShockDefault.Absolute);
 
     internal static void Run()
     {
@@ -23,7 +24,7 @@ internal static class OptionSensitivityRequestChecks
         foreach(var invalid in new[]{Request(Utc) with{Policy="option_sensitivities_unknown_v1"},Request(Utc) with{VolatilityBump="0"},
             Request(Utc) with{VolatilityBump="1"},Request(Utc) with{VolatilityBump="0.000000000000000001"},
             Request(Utc) with{Bump=Bump with{PriceSteps=3}},Request(Utc) with{Bump=Bump with{Ticks=0}},Request(Utc) with{Bump=Bump with{DeltaRelativeTolerance="2"}},
-            Request(Utc) with{Bump=null!},Request(),Request(new("Sydney","iana",null,"Australia/Sydney",TimeZoneDatabase.Installed().Version()))})
+            Request(Utc) with{Bump=null!},Request(Utc) with{VolatilityBumpBasis=null},Request(),Request(new("Sydney","iana",null,"Australia/Sydney",TimeZoneDatabase.Installed().Version()))})
             Reject(()=>OptionSurfaceAnalytics.Pin(invalid,null));
         Reject(()=>OptionSurfaceAnalytics.Pin(Request(Utc),convention));
         Console.WriteLine("PASS a fit states one supported sensitivity selection, and names a clock only at a working snapshot");
@@ -31,7 +32,7 @@ internal static class OptionSensitivityRequestChecks
         var working=OptionSurfaceAnalytics.Plan(OptionSurfaceAnalytics.Pin(Request(Utc),null),at);
         if(working.Selection!=new OptionSensitivitySelection(new(1,2),new(ExactDecimal.Parse("0.000001"),ExactDecimal.Parse("0.15")),
             new(ExactDecimal.Parse("0.000001"),ExactDecimal.Parse("0.1")),ExactDecimal.Parse("0.01")))throw new Exception("The pinned selection is not the stated one.");
-        var customBump=OptionSurfaceAnalytics.Plan(OptionSurfaceAnalytics.Pin(Request(Utc) with{VolatilityBump="0.02"},null,"0.02"),at);
+        var customBump=OptionSurfaceAnalytics.Plan(OptionSurfaceAnalytics.Pin(Request(Utc) with{VolatilityBump="0.02"},null,"0.02",VolSurfaceShockDefault.Absolute),at);
         if(customBump.Selection.VolatilityBump!=ExactDecimal.Parse("0.02"))throw new Exception("A valid non-0.01 surface default shock must be preserved.");
         if(working.Day?.At!=at.AddHours(24)||working.Stated is not {ClockSource:"request",ClockZone:"UTC",PriceSteps:2,Ticks:1}||working.Stated.DayTo!=at.AddHours(24)||
             working.Stated.Policy!=FuturesOptionSensitivities.Policy)throw new Exception($"A working snapshot counts its day on the named clock: {working.Stated}.");

@@ -76,6 +76,37 @@ tolling (Slice 8C) pricers remain planned work. See
 [scenario policy](futures-options.md) and
 [P&L explain](trading-pnl.md#current-explain-and-volatility-policy).
 
+A request states the volatility dynamics exactly where the choice applies: the
+books value something from a bound volatility surface (listed options under
+`vol_surface_bound_v1`, or curves bound to a surface's ATM volatility) and any
+listed options they hold are priced from bound surfaces too. The risk catalog
+offers `volatilityDynamicsChoices` exactly there, and the Risk page's **Option
+volatility dynamics** selector starts at Sticky strike (v1), shown and
+changeable ([D522](decisions.md#d522--sticky-moneyness-volatility-dynamics-transport-wing-rules-dynamics-named-greeks-and-pl-option-volatility-attribution),
+amended 2026-12-06). On every request path (interactive, queued, `/api/v1` and
+assistant) an omitted choice is refused with `vol_dynamics` and is never read as
+sticky strike, and a saved risk definition save always states one. Close-book
+risk automation states none: it refuses surface-bound option pricing, so its
+only surface use is ATM-bound curves, where the choice changes no value.
+Elsewhere a stated choice is refused with `vol_dynamics_policy`, and a
+sensitivity or joint result states no `volatilityDynamics` or dynamics-named
+measures. The parametric, historical and Monte Carlo methods take no choice and
+refuse a stated one with `vol_dynamics_policy`: sticky strike is a fixed term of
+theirs, and their results name `sticky_strike_v1` and the sticky-strike measures
+wherever the choice would apply to the books. The economic method takes none and
+refuses `vol_surface_bound_v1`. Where a book's only surface use is ATM-bound
+curves, both choices give the same values, because an ATM-forward volatility
+keeps its value under either; sticky moneyness also requires the bound
+definition's transport wing rule and fitted slices. A saved risk run definition
+stores the choice (migration 0503) and states it on a run only where it applies
+to the books at that run's context. Trading P&L's option volatility attribution,
+which takes `vol_surface_bound_v1`, states it whatever the books hold. The
+price-only attribution takes none and refuses a stated one
+(`vol_dynamics_policy` under held implied volatility pricing, `pnl_context`
+under `vol_surface_bound_v1`). It values options under sticky strike, a fixed
+term of it, and wherever the choice would apply to its opening holdings its
+report names `sticky_strike_v1` and the sticky-strike measures, with no vega.
+
 Status: Increments 1 and 2 are merged on `master` (not yet deployed); Increment 4
 is merged on `master` (PR #461, D518); Phase B scheduled close-triggered fitting
 (D521) and Increment 3 sticky moneyness (D522) are merged on `master` (PR #462 /
@@ -453,16 +484,17 @@ or the code of why there is none. `priceBump` is the nominal futures bump used.
   prepared portfolio, valued by ordinary instrument PV under the shared layers
   through the common finite-difference sampler. Price, volatility and clock are
   sampled separately, so a refused sample leaves only its own measures missing.
-- **Selection.** A fit states `{policy, bump, volatilityBump, clock}`: policy
-  `option_sensitivities_layers_v1`; `bump` as a trading P&L report states its
-  factor bump (`ticks`, `priceSteps`, `absoluteTolerance`,
-  `deltaRelativeTolerance`, `gammaRelativeTolerance`); `volatilityBump` matching
-  the selected published surface definition's active `absolute` default shock
-  revision at the frame's valuation instant and captured context (D513, replacing
-  the prior hardcoded `0.01`); and `clock`, null at a recorded close and one of
-  the offered clock rules at a working snapshot. When an explicit published
-  surface definition is selected, the read returns `sensitivities.offered`,
-  `clocks` and `clockRequired` for the page to send back; nothing is filled in.
+- **Selection.** A fit states `{policy, bump, volatilityBump,
+  volatilityBumpBasis, clock}`: policy `option_sensitivities_layers_v1`; `bump`
+  as a trading P&L report states its factor bump (`ticks`, `priceSteps`,
+  `absoluteTolerance`, `deltaRelativeTolerance`, `gammaRelativeTolerance`);
+  `volatilityBump` and `volatilityBumpBasis` (`absolute` or `relative`) matching
+  the selected published surface definition's active default shock revision at
+  the frame's valuation instant and captured context (D513, D518); and `clock`,
+  null at a recorded close and one of the offered clock rules at a working
+  snapshot. When an explicit published surface definition is selected, the read
+  returns `sensitivities.offered`, `clocks` and `clockRequired` for the page to
+  send back; nothing is filled in.
 - **What the surface states.** `sensitivities` on the surface echoes the
   selection with `clockSource` (`close_convention` or `request`), `clockZone`
   and `dayTo`, the instant theta's day runs to, and `surfaceDefinition` /
@@ -577,7 +609,8 @@ cache.
   definition version visible at the captured context whose product, model and
   solver policy match. `sensitivities` states the
   [option analytics](#option-analytics) selection in full, with `volatilityBump`
-  matching the active shock-default revision unconditionally (refused with
+  and `volatilityBumpBasis` matching the active shock-default revision
+  unconditionally (refused with
   `vol_surface_shock_default_mismatch`, `option_sensitivity_policy` or
   `request_format` when absent, mismatched or unsupported). Admission runs only
   over working data, at the context captured for the working frame; the submit
@@ -732,8 +765,8 @@ Request-level codes:
 | `vol_surface_solver_policy` | The option valuation numerical policy does not match the bound surface's `solverPolicy` (for example Leisen-Reimer against a CRR surface) |
 | `vol_surface_stale` | The bound surface's inputs were revised after fitting, its observation pins or valuation instant drifted, a series is missing/duplicated, or its underlying futures, settlement or discount factor drifted |
 | `vol_surface_binding_source` / `vol_surface_binding_stale` / `vol_surface_binding_time` / `vol_surface_binding_request_conflict` | Product binding target is unpublished or cross-product, `expectedRevision` is stale, `effectiveAt` violates monotonicity, or a `requestId` was reused with conflicting content |
-| `vol_dynamics` | Unsupported option volatility dynamics model (expected `sticky_strike_v1` or `sticky_moneyness_model_v1`) |
-| `vol_dynamics_policy` | Option volatility dynamics supplied outside `vol_surface_bound_v1` or paired with an unsupported risk method (`parametric`, `historical`, `monteCarlo`, `economic`) |
+| `vol_dynamics` | A request names no option volatility dynamics where the choice applies, trading P&L's option volatility attribution names none, or a saved risk definition save names none; or a request names one other than `sticky_strike_v1` or `sticky_moneyness_model_v1` |
+| `vol_dynamics_policy` | Option volatility dynamics stated where the choice does not apply (no bound surface in the books, listed options at held volatilities, or a `parametric`, `historical`, `monteCarlo` or `economic` method), or in trading P&L without `vol_surface_bound_v1`; trading P&L's option volatility attribution over an option volatility not taken from a bound surface |
 | `vol_dynamics_wing_rule_missing` | `sticky_moneyness_model_v1` encountered a bound surface definition with `transport_wing_rule IS NULL` |
 | `vol_dynamics_unfitted` | `sticky_moneyness_model_v1` encountered a held solved anchor on an unfitted/gap expiry (`status != 'fitted'`) — refused even at base PV |
 | `vol_dynamics_wing_refused` | Under `transport_wing_rule = 'refuse'`, a futures move placed a held option strike outside the fitted log-moneyness range `[k_min, k_max]` |
@@ -747,7 +780,7 @@ Request-level codes:
 | `option_expired` | Every listed series of the product is at or past its expiry |
 | `discount_coverage` | No live listed series' expiry is covered by the discount curve |
 | `vol_surface_input` | A malformed request, request identity reuse with other contents, an inconsistent fit input, or a surface that states no sensitivity selection or contradicts its pinned shock default |
-| `option_sensitivity_policy` | The fit states no supported sensitivity selection, names a clock at a recorded close, or names none or an unoffered one at a working snapshot |
+| `option_sensitivity_policy` | The fit states no supported sensitivity selection, names no volatility bump basis, names a clock at a recorded close, or names none or an unoffered one at a working snapshot |
 | `vol_surface_nondeterministic` | A refit at the same valuation instant, definition, shock default and pinned observations produced different content |
 | `historical_read_only` | A fit was requested from a historical context, or at a context not captured from current knowledge |
 | `discount_curve_missing` | The currency has no discount default |

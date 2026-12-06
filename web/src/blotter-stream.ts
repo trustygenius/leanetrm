@@ -3,7 +3,7 @@ import {attachReadReferences} from './read-references.js';
 // Parses and validates the frame contract only; it performs no financial arithmetic.
 
 export type BlotterStreamRequest={context:{snapshotId:string;convention:string;knowledgeMode:'current'|'retained';contextId?:string};
-  view:{mode:'trades'|'pivot'}&Record<string,unknown>;bookingCatalog?:'directory'|'priced_contracts';summaries:unknown[]};
+  view:{mode:'trades'|'pivot'}&Record<string,unknown>;bookingCatalog:'directory'|'priced_contracts';summaries:unknown[]};
 export type BlotterStreamStart={context:{contextId:string;effectiveOn:string;knownAt:string};asOf:string;positions:number}&Record<string,unknown>;
 export type BlotterStreamHandlers={start(s:BlotterStreamStart):void|Promise<void>;rows(rows:Record<string,unknown>[],valued:number,positions:number):void|Promise<void>;
   complete(c:{blotter:Record<string,unknown>;summaries:unknown[];catalog:unknown}):void|Promise<void>};

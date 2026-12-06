@@ -85,14 +85,48 @@ def run_checks(url,query,dotnet,owned_root,environment):
     # The knowledge the February close had before any of it was settled.
     unsettled=client.call('swaps/editor',{'context':settlement_context,'tradeId':settled,'revision':None})['context']
     currency=client.call('swaps/editor',{'context':swap_context,'tradeId':scheduled,'revision':None})['valuation']['currency']
-    def determine(trade,membership,period,context=settlement_context,revision=1):
-        version=client.call('swaps/settlement/inspect',{'context':context,'tradeId':trade,'revision':None,'duePolicy':'swap_due_nominal_v1',
-                                                         'recognitionPolicy':'swap_completed_period_trading_pnl_v1'})['settlement']['version']
-        request={'context':context,'tradeId':trade,'expectedRevision':revision,'membershipOrdinal':membership,'paymentOrdinal':period,
-                 'currency':currency,'decimalPlaces':2,'roundingPolicy':'currency_minor_units_to_even_v1'}
-        calculation=client.call('swaps/settlement/preview',request)
-        client.call('swaps/settlement/determine',{'preview':request,'operationId':str(uuid4()),'expectedVersion':version,'previewHash':calculation['previewHash'],
-            'duePolicy':'swap_due_nominal_v1','recognitionPolicy':'swap_completed_period_trading_pnl_v1','correctionPolicy':'swap_explicit_correction_due_v1','correctionDueAt':None})
+
+    def determine(
+        trade: str,
+        membership: int,
+        period: int,
+        context: dict[str, str] = settlement_context,
+        revision: int = 1,
+    ) -> None:
+        version = client.call(
+            "swaps/settlement/inspect",
+            {
+                "context": context,
+                "tradeId": trade,
+                "revision": None,
+                "duePolicy": "swap_due_nominal_v1",
+                "recognitionPolicy": "swap_completed_period_trading_pnl_v1",
+            },
+        )["settlement"]["version"]
+        request = {
+            "context": context,
+            "tradeId": trade,
+            "expectedRevision": revision,
+            "membershipOrdinal": membership,
+            "paymentOrdinal": period,
+            "currency": currency,
+            "decimalPlaces": 2,
+            "roundingPolicy": "currency_minor_units_to_even_v1",
+        }
+        calculation = client.call("swaps/settlement/preview", request)
+        client.act(
+            "swap.determine",
+            {
+                "preview": request,
+                "operationId": str(uuid4()),
+                "expectedVersion": version,
+                "previewHash": calculation["previewHash"],
+                "duePolicy": "swap_due_nominal_v1",
+                "recognitionPolicy": "swap_completed_period_trading_pnl_v1",
+                "correctionPolicy": "swap_explicit_correction_due_v1",
+                "correctionDueAt": None,
+            },
+        )
     for period in (0,1):
         for membership in (0,1):
             for trade in (settled,contract_total):determine(trade,membership,period)

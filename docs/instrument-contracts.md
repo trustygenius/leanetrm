@@ -39,17 +39,16 @@ owner days remain trade facts outside identity. The schedule validates them,
 computes each entry's own-date quantities once and supplies them through the
 occurrence context; the Side owns row pricing, lifecycle and inspection.
 
-Gas draft and stored compositions also retain each entry's physical owner in
-the schedule execution identity, including entries without quantity terms.
-Each payment uses only that owner's day quantities and clock. The prepared
-context and reuse fence include this exact source map; legacy economic canonical
-bytes remain unchanged. Direct managed callers with quantity terms can derive
-the complete map from their declared membership source slots. With a right and
-without a complete map, each physical entry uses its own native geometry and
-connected cash uses its declared source slot. Pooled geometry is the compatibility
-path for direct calls without a map, quantity terms or rights, and for unsourced
-cash outside that explicit connection in a direct rights call. A covered payment
-still needs an explicit source for its held day quantities.
+Every retained gas Instrument receives a complete physical source map: a
+physical entry names itself, a payment names the physical entry whose days it
+follows, and a charge that owns its quantity names none. The Instrument refuses
+a missing or inconsistent map. The map is part of the schedule execution
+identity, including for entries without quantity terms, but not of the economic
+identity. Each payment uses only its source's day quantities and clock, and its
+lifecycle geometry comes from that one physical program; charges that own their
+quantities take theirs from none. The prepared context
+and reuse fence include this exact map. A covered payment still needs an
+explicit source for its held day quantities.
 
 ## Exercise rights (D448)
 

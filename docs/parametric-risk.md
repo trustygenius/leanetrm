@@ -58,7 +58,11 @@ ticks and absolute native/relative delta agreement tolerances. Every factor,
 book, valuation measure and currency retains all three estimates, nominal gamma,
 unit and agreement result. Agreement is a local diagnostic, not proof of global
 linearity. Unstable deltas, excluded positions or insufficient history make risk
-unavailable; partial successful VaR/ES totals are never presented.
+unavailable; partial successful VaR/ES totals are never presented. Under
+`vol_surface_bound_v1` they are sticky-strike deltas: each listed option's
+volatility from its product's bound fitted surface is held at the option's
+strike, a fixed term of this method that its result names
+([D522](decisions.md#d522--sticky-moneyness-volatility-dynamics-transport-wing-rules-dynamics-named-greeks-and-pl-option-volatility-attribution), amended 2026-12-06).
 
 The horizon is `frozen_portfolio_one_adjacent_session_v1`: current holdings,
 quantities, contractual state, rates, actual fixings and other inputs stay fixed

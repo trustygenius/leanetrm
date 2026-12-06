@@ -81,8 +81,17 @@ def run_checks(url,query,manifest,dotnet,owned_root,environment,psql):
     # no sealed definitions, native prices, trade rows or server clock change.
     due='2020-12-19T16:00:00+00:00'
     query(f"UPDATE automation.jobs SET next_due_at='{due}' WHERE id='{created['id']}';")
-    assert query(f"SET SESSION AUTHORIZATION pilot_fixture_scheduler;SELECT automation.claim_next('{uuid4()}',120) IS NULL;")=='t', 'Readiness-only claim stole a financial occurrence'
-    claim=json.loads(query(f"SET SESSION AUTHORIZATION pilot_fixture_scheduler;SELECT automation.claim_next('{uuid4()}',120,true)::text;"))
+    assert (
+        query(
+            f"SET SESSION AUTHORIZATION pilot_fixture_scheduler;SELECT automation.claim_next('{uuid4()}',120,ARRAY['worker_check','swarm_job']) IS NULL;"
+        )
+        == "t"
+    ), "Readiness-only claim stole a financial occurrence"
+    claim = json.loads(
+        query(
+            f"SET SESSION AUTHORIZATION pilot_fixture_scheduler;SELECT automation.claim_next('{uuid4()}',120,ARRAY['worker_check','swarm_job','generated_pilot_close_v1'])::text;"
+        )
+    )
     query(f"""SET SESSION AUTHORIZATION pilot_fixture_scheduler;
     DO $$BEGIN PERFORM automation.finish_run('{claim['id']}',{claim['fence']},'{claim['workerId']}',true,NULL,NULL);
     RAISE EXCEPTION 'A financial occurrence completed without a report';EXCEPTION WHEN SQLSTATE '42501' THEN NULL;END$$;""")

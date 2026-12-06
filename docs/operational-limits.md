@@ -28,8 +28,14 @@ listed limit is configurable or that a release has been qualified.
   for an active human/workspace/example. An opaque server owner binding fences
   account changes. Ordered writes retain uncertain requests; conflicts require
   reload. Financial context, permissions and values cannot be preference fields.
-  An unsupported browser time zone is explained and requires explicit selection
-  before saving a replacement. Old local-storage preferences are not imported.
+  A save states every member of the current form, and its collapsed menus name
+  only the sidebar's current groups. Recorded versions keep the form they were
+  saved in, and a save recorded in an earlier form replays its first outcome. The
+  page reads only the current form: a profile saved in an earlier form is not
+  translated, and the visit starts from new preferences. That profile, or a saved
+  time zone this browser does not support, is explained and requires explicit
+  selection of a time zone before saving a replacement. Old local-storage
+  preferences are not imported.
 - The example host selects `bounded_process_limits_v2` in `host.json` under `limits`.
   [The example](../deploy/process-limits.example.json) states the synthetic
   baseline explicitly. API request/body/session/sign-in/hash/agent/provider
@@ -37,13 +43,16 @@ listed limit is configurable or that a release has been qualified.
   SHA-256 configuration identity. A fixed startup guard precedes bootstrap only.
   Page admission is atomic; logout releases capacity and a full hosted registry
   reclaims only sign-ins verified ended by the database.
-- Version 2 requires an integer `previewRecipeSampleReferences` for custom-curve
-  preparation. An operator can lower it in the host limits or in the standalone
-  preview's process-limits file. Startup checks it against the positive range in
-  the [versioned engine policy](../src/OpenEtrm.MarketData/CustomCurves/recipe-preparation-v1.json).
-  Existing version 1 settings keep their original configuration digest and
-  preparation allowance. Retained valuation and risk replay use the versioned
-  engine allowance independently of the current host setting.
+- Version 2 is the only accepted implementation. It requires an integer
+  `previewRecipeSampleReferences` for custom-curve preparation. An operator can
+  lower it in the host limits or in the standalone preview's process-limits file.
+  Startup checks it against the positive range in the
+  [versioned engine policy](../src/OpenEtrm.MarketData/CustomCurves/recipe-preparation-v1.json)
+  and refuses version 1 limits, which named no budget; naming the policy's
+  maximum keeps the allowance version 1 applied, under a new configuration
+  digest ([pilot operations guide](hosted-pilot.md#removed-compatibility-entry-points)).
+  Retained valuation and risk replay use the versioned engine allowance
+  independently of the current host setting.
 - This budget counts references while preparing a recipe's panels. Two branches
   that consume the same samples still count both uses. The check can follow
   database reads for selecting the inputs. It applies to draft, saved and
@@ -242,7 +251,7 @@ of server limits that the page should read from the API instead of restating:
 | --- | --- | --- | --- |
 | Request timeout | `app.ts:120` | 20 s | **Move:** served by the API (above) |
 | Copies of server limits | `blotter-layout.ts:32-51` (`TableViews.cs`); `risk-view.ts:78` (`RiskJobs.MaxParts`); `risk-presets.ts:38`, `risk-view.ts:327` (16 stresses and bumps); `date-editor.ts:214` (120 contracts); `curve-blend.ts:31` (30 inputs); `analytics-model.ts:30` (128 columns); `app.ts:616` (200 rows); `trade-annotations.ts:36` (4,000); `ppa-editor.ts:37` (1,000); `ai-settings.ts:44`, `agent-settings.ts:110-113` (range messages) | as listed | **Move:** the API serves each operation's limits, as PPA and settlement previews already do; the page reads them and keeps no copy |
-| Saved preferences | `preferences.ts:17-19` | 128 and 64 entries | Fixed: storage of a browser preference |
+| Saved preferences | `preferences.ts:18-20` | 128 and 64 entries | Fixed: storage of a browser preference |
 | Pacing and display | `app.ts:673` (250 ms); `risk-view.ts:448` (750 ms); `interval-refresh.ts:10` (Off, 5 s, 30 s); `assistant-text.ts:55` (2,000); `assistant-panel.ts:430-445`; `power-view.ts:67` (60 rows); `ppa-editor.ts:141-175` (48 rows); `amount-display.ts:35` (128 per batch); `time-chart.ts:210` (6 places); `chart-view.ts`; `desk-model.ts:83` | as listed | Fixed: presentation |
 
 ## Recording the value used
@@ -268,10 +277,11 @@ for their pinned financial contracts or historical authority.
 ## Migrations and remaining work
 
 0181 installs the reviewed carried-forward policy baseline and current consumers;
-0182 adds personal presentation; 0183 binds access consumers. Each replacement of
-an existing privileged function checks its exact body, owner and ACL first. Owned
-upgrade checks retain completed turns, versions, grants and session identity/
-expiry, and refuse altered bodies or extra execution privileges. See
+0182 adds personal presentation; 0183 binds access consumers; 0502 requires the
+current preference form on save. Each replacement of an existing privileged
+function checks its exact body, owner and ACL first. Owned upgrade checks retain
+completed turns, versions, grants and session identity/expiry, and refuse altered
+bodies or extra execution privileges. See
 [the operator transition](hosted-pilot.md#operating-configuration-transition-d302).
 
 The remaining P42 targets include collection/reference-command transport settings,

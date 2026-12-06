@@ -185,7 +185,6 @@ export async function run({command,evaluate,wait,click,set,persona,check,idle,ur
  const driver={command,evaluate};
  const target=await newTarget(command,async()=>{await press(driver,row+' .desk-reference',1);await press(driver,row+' .desk-reference',2);},url+'/position.html#');
  if(!target)throw Error('A double click on the option opened no trade window.');
- await check('the window opened from working data says so in its selection',q(new URLSearchParams(new URL(target.url).hash.slice(1)).get('lifecycle')==='working'));
  const popup=await tab(target.targetId);await popup.command('Emulation.setDeviceMetricsOverride',{width:1180,height:1400,deviceScaleFactor:1,mobile:false});
  await popup.wait("document.body.getAttribute('aria-busy')==='false'&&!!document.querySelector('.option-lifecycle')",30000);
  await check('the position window retains open lots while new actions use the shared workspace',q(await popup.evaluate(

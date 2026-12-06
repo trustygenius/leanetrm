@@ -3277,7 +3277,9 @@ same RLS and historical cutoff; calculations still consume the exact frame pins,
 in every market bundle the frame reads (D172).
 The browser replaces source rows with that response and formats only displayed
 results through the managed formatter. There is no cross-request authority cache.
-The full workspace read remains available for existing inspection clients.
+The full workspace read (`GET /api/workspace`, and `GET /api/workspace/catalog`
+without `frameDetail=summary`) is an operator inspection read with its own
+checks; the browser reads navigation and frame summaries (D144).
 
 Optimize duplicate work and data movement before distributing services:
 

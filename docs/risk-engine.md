@@ -108,17 +108,21 @@ Increment 3 of [D512](decisions.md#d512--volatility-surfaces-as-priced-market-ob
 including PR #462 /
 [D521](decisions.md#d521--scheduled-close-triggered-volatility-surface-fitting-sweeps);
 not yet deployed), `vol_surface_bound_v1` portfolio Risk (both
-sensitivity and joint scenarios/derivatives, interactive and queued) also admits
-explicit `volatilityDynamics` (`sticky_strike_v1` or
-`sticky_moneyness_model_v1`), transporting each solved anchor volatility along
+sensitivity and joint scenarios/derivatives, interactive and queued) also takes
+an explicit `volatilityDynamics` (`sticky_strike_v1` or
+`sticky_moneyness_model_v1`), which every request states where the choice
+applies and no request states elsewhere (D522, amended 2026-12-06; see
+[volatility surfaces](vol-surfaces.md)), transporting each solved anchor volatility along
 the bound slice's smooth fitted model `σ̂` (`σ′ = σ_base + σ̂(k′) − σ̂(k)`,
 scaled by `(1 + h)` under combined relative volatility shifts), enforcing each
 surface definition's explicit `transport_wing_rule` (`model_continuation_v1` or
 `refuse`) with zero fallback on gap expiries (`vol_dynamics_unfitted`),
 refreshing declared `PriceSteps` under curve stress layers as well as volatility
 stress layers, and reporting dynamics-named `deltaMeasure`, `gammaMeasure` and
-`mixedGammaMeasure` (`sticky_strike_*` versus `sticky_moneyness_*`) whenever
-options are valued under `vol_surface_bound_v1`. Under
+`mixedGammaMeasure` (`sticky_strike_*` versus `sticky_moneyness_*`) wherever
+the choice applies. The parametric, historical and Monte Carlo methods take no
+choice: sticky strike is a fixed term of theirs, and their results name it
+wherever the choice would apply to the books. Under
 [D528](decisions.md#d528--model-parameter-and-per-slice-volatility-surface-vegas)
 (merged on `master`, Increment 5 of
 [D512](decisions.md#d512--volatility-surfaces-as-priced-market-objects),
@@ -367,9 +371,14 @@ parallel `absolute` (`vega`, `CCY / vol pt`) and `relative` (`relativeVega`,
 `option_implied_volatility_held_v1` with `vol_surface_shock_policy`). On `master` (PR #466)
 ([D522](decisions.md#d522--sticky-moneyness-volatility-dynamics-transport-wing-rules-dynamics-named-greeks-and-pl-option-volatility-attribution),
 Increment 3, not yet deployed), `portfolio/risk` and queued `risk.jobs`
-also admit explicit `volatilityDynamics` (`sticky_strike_v1` or
+also take an explicit `volatilityDynamics` (`sticky_strike_v1` or
 `sticky_moneyness_model_v1`) with curve-stress `PriceSteps` refresh and
-dynamics-named Delta/Gamma/Cross-gamma measures. Under
+dynamics-named Delta/Gamma/Cross-gamma measures. A sensitivity or joint request
+that omits it where the catalog offers `volatilityDynamicsChoices` is refused
+with `vol_dynamics`, and one that states it elsewhere with `vol_dynamics_policy`;
+parametric, historical and Monte Carlo requests state none and their results
+name sticky strike, a fixed term of those methods, wherever the choice would
+apply (D522, amended 2026-12-06). Under
 [D528](decisions.md#d528--model-parameter-and-per-slice-volatility-surface-vegas)
 (merged on `master`, Increment 5; not yet deployed), the Risk catalog also
 exposes active surface `slices`, model-declared `modelParameters` (`a`, `b`,

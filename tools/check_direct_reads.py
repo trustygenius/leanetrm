@@ -2,7 +2,8 @@
 import json
 import subprocess
 from pathlib import Path
-from preview_client import initial_frame
+
+from preview_client import PreviewClient, initial_frame
 
 # An author's pages also carry authoring rights, which differ between working and historical views.
 PROFILE = 'editor'
@@ -40,34 +41,108 @@ def page_view(c, name, context=None):
                         for kind in ('legal_entity', 'counterparty')}}
 
 
-def trade_view(c):
-    """Record trading pages as a trader, who may read trades: the workspace over working data
-    captured now with two summaries, a re-read of that capture and a selected historical context,
-    and the booking directory, a pivoted Blotter and trade detail under the re-read."""
-    c.call('profile', {'profile': TRADER})
-    full = c.call('workspace')
-    frame = initial_frame(full, '2020-12-18')
-    report = {'mode': 'trades', 'bookIds': [], 'portfolioIds': [], 'groupBy': [],
-              'measures': [], 'pivotConvention': None}
-    pivot = {**report, 'mode': 'pivot', 'groupBy': ['book', 'market', 'contract'],
-             'measures': ['quantity'], 'pivotConvention': 'trading_blotter_totals_v1'}
-    summaries = [pivot, {**pivot, 'groupBy': ['market'], 'measures': ['presentValue', 'tradeCount']}]
-    current = {'snapshotId': frame['id'], 'convention': 'trading_workspace_v1', 'knowledgeMode': 'current'}
-    captured = c.call('trading/workspace', {'context': current, 'view': report, 'summaries': summaries})
-    reread = {**current, 'knowledgeMode': 'retained', 'contextId': captured['catalog']['context']['contextId']}
-    future = next(r for r in captured['blotter']['holdings'] if r['instrumentType'] != 'financial_swap')
-    trade = {'context': {**reread, 'convention': full['futuresConvention']}, 'tradeId': future['tradeId'], 'revision': None}
-    recorded = {'profile': TRADER, 'frames': full['frames'], 'frameId': frame['id'], 'report': report, 'pivot': pivot, 'summaries': summaries,
-                'captured': captured, 'reread': c.call('trading/workspace', {'context': reread, 'view': report}),
-                'directory': c.call('trading/workspace', {'context': reread, 'view': report, 'bookingCatalog': 'directory'}),
-                'pivoted': c.call('trading/blotter', {'context': reread, 'view': pivot}),
-                'trade': {'request': trade, 'response': c.call('futures/editor', trade)}}
-    selected = c.call('market/context', {'effectiveOn': '2020-12-18', 'mode': 'current', 'selection': 'latest_correction'})['context']
-    past = initial_frame(c.call('workspace'), '2020-12-18')
-    retained = {**current, 'snapshotId': past['id'], 'knowledgeMode': 'retained', 'contextId': selected['contextId']}
-    recorded['historical'] = {'context': selected, 'frame': past,
-                              'response': c.call('trading/workspace', {'context': retained, 'view': report})}
-    c.call('market/current', {})
+def trade_view(c: PreviewClient) -> dict[str, object]:
+    """Record trading pages as a trader, who may read trades.
+
+    The workspace over working data captured now with two summaries, a re-read of that capture and a selected
+    historical context, and the booking directory, a pivoted Blotter and trade detail under the re-read; each
+    workspace read but the directory names the priced catalog.
+    """
+    c.call("profile", {"profile": TRADER})
+    full = c.call("workspace")
+    frame = initial_frame(full, "2020-12-18")
+    report = {
+        "mode": "trades",
+        "bookIds": [],
+        "portfolioIds": [],
+        "groupBy": [],
+        "measures": [],
+        "pivotConvention": None,
+    }
+    pivot = {
+        **report,
+        "mode": "pivot",
+        "groupBy": ["book", "market", "contract"],
+        "measures": ["quantity"],
+        "pivotConvention": "trading_blotter_totals_v1",
+    }
+    summaries = [
+        pivot,
+        {**pivot, "groupBy": ["market"], "measures": ["presentValue", "tradeCount"]},
+    ]
+    current = {
+        "snapshotId": frame["id"],
+        "convention": "trading_workspace_v1",
+        "knowledgeMode": "current",
+    }
+    priced = "priced_contracts"
+    captured = c.call(
+        "trading/workspace",
+        {
+            "context": current,
+            "view": report,
+            "summaries": summaries,
+            "bookingCatalog": priced,
+        },
+    )
+    reread = {
+        **current,
+        "knowledgeMode": "retained",
+        "contextId": captured["catalog"]["context"]["contextId"],
+    }
+    future = next(
+        r
+        for r in captured["blotter"]["holdings"]
+        if r["instrumentType"] != "financial_swap"
+    )
+    trade = {
+        "context": {**reread, "convention": full["futuresConvention"]},
+        "tradeId": future["tradeId"],
+        "revision": None,
+    }
+    recorded = {
+        "profile": TRADER,
+        "frames": full["frames"],
+        "frameId": frame["id"],
+        "report": report,
+        "pivot": pivot,
+        "summaries": summaries,
+        "captured": captured,
+        "reread": c.call(
+            "trading/workspace",
+            {"context": reread, "view": report, "bookingCatalog": priced},
+        ),
+        "directory": c.call(
+            "trading/workspace",
+            {"context": reread, "view": report, "bookingCatalog": "directory"},
+        ),
+        "pivoted": c.call("trading/blotter", {"context": reread, "view": pivot}),
+        "trade": {"request": trade, "response": c.call("futures/editor", trade)},
+    }
+    selected = c.call(
+        "market/context",
+        {
+            "effectiveOn": "2020-12-18",
+            "mode": "current",
+            "selection": "latest_correction",
+        },
+    )["context"]
+    past = initial_frame(c.call("workspace"), "2020-12-18")
+    retained = {
+        **current,
+        "snapshotId": past["id"],
+        "knowledgeMode": "retained",
+        "contextId": selected["contextId"],
+    }
+    recorded["historical"] = {
+        "context": selected,
+        "frame": past,
+        "response": c.call(
+            "trading/workspace",
+            {"context": retained, "view": report, "bookingCatalog": priced},
+        ),
+    }
+    c.call("market/current", {})
     return recorded
 
 

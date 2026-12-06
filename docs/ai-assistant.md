@@ -277,7 +277,7 @@ foreign keys, audited operations with operation identities and expected versions
 | Confirmed mappings | Vendor, usage-mapping version, confirmation date and sources, and the reasoning efforts its adapter sends, installed by a reviewed migration (§6.3); and, per vendor, the confirmed mapping its adapter applies in the release, which states its efforts | Confirmations and efforts immutable; a release repoints its adapters' mappings |
 | Models | Provider, vendor identifier (immutable), display name (audited presentation field). Versions: output limit, reasoning control, identifier-stability source, accepted served identifiers, tool and streaming confirmation, each sourced and dated, and the usage mapping version they were validated under; temperature support and range join with the first mapping that sends temperature (the Messages mapping sends none). State: enabled | Identity plus immutable versions |
 | Price revisions | Model identity, kind (rate set or withdrawal); for a rate set, exact currency reference, rates and optional tier; `effective_from`/`effective_to`, append sequence, `recorded_at` | Immutable; corrections and withdrawals append |
-| Agents, agent versions | Agent: name, principal, published version, active or retired. Version: description, instructions, exact model version, temperature, reasoning, caching switch, tools, allowed roles, limits (§7.5), grant duration | Head moves forward; versions immutable |
+| Agents, agent versions | Agent: name, principal, published version, active or retired. Version: description, instructions, exact model version, temperature, reasoning, caching switch, tools, allowed roles, limits (§7.5), grant duration, operating role | Head moves forward; versions immutable |
 | Model administration audit | Operation identity, actor, target, redacted request, before and after; usage exports | Append-only |
 | Grant audit | Operation identity, delegation, delegator, agent principal and version, provider and model identity, permissions, expiry, actor, outcome, time | Append-only |
 | Conversations | Owner, agent, scope, read-through sequence | Immutable except read-through |
@@ -406,10 +406,11 @@ audit as history.
   additional principal grant under exclusive control-table admission and ends
   existing delegations when that role changes. Switching back requires a fresh
   explicit grant; an older delegation cannot gain rights from the new role.
-  The base reader grant remains. The legacy save API retains its reader-only
-  request and first-outcome contract; explicit role saves have their own closed
-  endpoint and native signature. Other agent-only roles are not offered by this
-  qualified settings consumer.
+  The base reader grant remains. Every save names its operating role, None or
+  the gas lifecycle operator. The API no longer offers the original reader-only
+  save, migration 0494 drops its signature, and the assistant catalog offers no
+  agent-version save. Other agent-only roles are not offered by this qualified
+  settings consumer.
 - Creating an agent is one `ManageAgents` security-definer operation: the principal,
   an `agent_credential` binding at the manifest issuer with the principal id as
   subject, its workspace membership (counted in the 256-member limit) and the agent
@@ -1144,7 +1145,8 @@ credential entries read only "key replaced".
   when a later worker closed it (§7.4) or the handler failed before the stream's final
   event.
 - **Agents** (`ManageAgents`): name, description, instructions, model, temperature and
-  reasoning where applicable, §7.5 limits, grant duration, tools and allowed roles.
+  reasoning where applicable, §7.5 limits, grant duration, tools, allowed roles and
+  operating role.
   Only enabled, qualified, priced models on enabled, qualified providers are offered;
   a save names the exact model version shown and fails with the §7.1 model and
   provider codes. Each save is a draft; Publish, with the expected version, publishes

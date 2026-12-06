@@ -33,7 +33,8 @@ internal static partial class PnlReportSummary
             ["id"]=saved.Id,["name"]=saved.Name,["savedAt"]=saved.SavedAt,["version"]=Text(report,"version"),
             ["scope"]=new JsonObject{["books"]=new JsonArray([..scope.GetProperty("books").EnumerateArray().Select(b=>(JsonNode?)Text(b,"name"))]),["tradeSelection"]=Text(scope,"tradeSelection")},
             ["opening"]=Endpoint(report.GetProperty("opening")),["closing"]=Endpoint(report.GetProperty("closing")),
-            ["volatilityDynamics"]=Text(report,"volatilityDynamics"),
+            // A report names the dynamics its Greeks were taken under, and attributes option volatility where it names its vega measure.
+            ["volatilityDynamics"]=Text(report,"volatilityDynamics"),["vegaMeasure"]=Text(report,"vegaMeasure"),
             ["time"]=new JsonObject{["mode"]=Text(time,"mode"),["status"]=Text(time,"status"),
                 ["totals"]=time.TryGetProperty("totals",out var effects)&&effects.ValueKind==JsonValueKind.Array?new JsonArray([..effects.EnumerateArray().Select(t=>(JsonNode?)Money(t,"value"))]):null},
             // The fee ledger's rows are counted, not projected: unpaid and paid commissions are read on the page.

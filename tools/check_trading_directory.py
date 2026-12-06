@@ -1,5 +1,8 @@
 """Deferred booking prices preserve the exact authorized trading report."""
+from collections.abc import Callable, Mapping
 from uuid import UUID, uuid4
+
+from preview_client import PreviewClient
 
 
 def check_unusable_marks(c, check, query, manifest, workspace, frame, context, view, holdings):
@@ -58,79 +61,179 @@ def check_unusable_marks(c, check, query, manifest, workspace, frame, context, v
             append(preliminary, 'final')
 
 
-def run_checks(c, check, query, manifest):
-    c.call('profile', {'profile': 'trader'})
-    c.call('market/current', {})
-    workspace = c.call('workspace')
-    frame = next(row for row in workspace['frames'] if row['at'].startswith('2020-12-18'))
-    context = {'snapshotId': frame['id'], 'convention': 'trading_workspace_v1',
-               'knowledgeMode': 'current'}
-    view = {'mode': 'trades', 'bookIds': [], 'portfolioIds': [], 'groupBy': [],
-            'measures': [], 'pivotConvention': None}
-    legacy = c.call('trading/workspace', {'context': context, 'view': view})
-    directory = c.call('trading/workspace', {'context': context, 'view': view,
-                                           'bookingCatalog': 'directory'})
-    check('directory mode explicitly omits booking contract prices while retaining report rows',
-          directory['catalog']['kind'] == 'directory' and 'contracts' not in directory['catalog']
-          and bool(directory['blotter']['holdings']))
-    check('directory and report retain one shared financial context and current booking authority',
-          directory['catalog']['context'] == directory['blotter']['context']
-          and directory['catalog']['asOf'] == directory['blotter']['asOf'] == frame['at']
-          and directory['catalog']['canBook'])
+def run_checks(
+    c: PreviewClient,
+    check: Callable[..., None],
+    query: Callable[[str], str],
+    manifest: Mapping[str, str],
+) -> None:
+    """Check the Blotter's booking catalog modes: each read names one, and none confers authority or prices."""
+    c.call("profile", {"profile": "trader"})
+    c.call("market/current", {})
+    workspace = c.call("workspace")
+    frame = next(
+        row for row in workspace["frames"] if row["at"].startswith("2020-12-18")
+    )
+    context = {
+        "snapshotId": frame["id"],
+        "convention": "trading_workspace_v1",
+        "knowledgeMode": "current",
+    }
+    view = {
+        "mode": "trades",
+        "bookIds": [],
+        "portfolioIds": [],
+        "groupBy": [],
+        "measures": [],
+        "pivotConvention": None,
+    }
+    priced = c.call(
+        "trading/workspace",
+        {"context": context, "view": view, "bookingCatalog": "priced_contracts"},
+    )
+    directory = c.call(
+        "trading/workspace",
+        {"context": context, "view": view, "bookingCatalog": "directory"},
+    )
+    check(
+        "directory mode explicitly omits booking contract prices while retaining report rows",
+        directory["catalog"]["kind"] == "directory"
+        and "contracts" not in directory["catalog"]
+        and bool(directory["blotter"]["holdings"]),
+    )
+    check(
+        "directory and report retain one shared financial context and current booking authority",
+        directory["catalog"]["context"] == directory["blotter"]["context"]
+        and directory["catalog"]["asOf"] == directory["blotter"]["asOf"] == frame["at"]
+        and directory["catalog"]["canBook"],
+    )
 
-    retained = {**context, 'knowledgeMode': 'retained',
-                'contextId': directory['catalog']['context']['contextId']}
-    request = {'context': retained, 'view': view}
-    full = c.call('trading/workspace', {**request, 'bookingCatalog': 'priced_contracts'})
-    default = c.call('trading/workspace', request)
-    light = c.call('trading/workspace', {**request, 'bookingCatalog': 'directory'})
-    check('omitted booking mode preserves the complete legacy priced catalog contract',
-          full == default and full['catalog']['kind'] == 'priced_contracts'
-          and len(full['catalog']['contracts']) == len(legacy['catalog']['contracts']))
-    check('deferred catalog pricing leaves every actual retained holding and exact amount unchanged',
-          full['blotter'] == light['blotter'])
-    common = lambda catalog: {key: value for key, value in catalog.items()
-                              if key not in ('kind', 'contracts', 'unavailable')}
-    check('directory and priced catalogs preserve identical metadata under the same retained context',
-          common(full['catalog']) == common(light['catalog']))
-    for mode in ['', 'unknown', 'Directory', 'priced']:
-        error = c.call('trading/workspace', {**request, 'bookingCatalog': mode}, expected=422)
-        check('unsupported booking catalog mode fails explicitly: ' + repr(mode),
-              error['code'] == 'blotter_view')
+    retained = {
+        **context,
+        "knowledgeMode": "retained",
+        "contextId": directory["catalog"]["context"]["contextId"],
+    }
+    request = {"context": retained, "view": view}
+    full = c.call(
+        "trading/workspace", {**request, "bookingCatalog": "priced_contracts"}
+    )
+    light = c.call("trading/workspace", {**request, "bookingCatalog": "directory"})
+    check(
+        "the retained priced catalog lists the same booking contracts as the current one",
+        full["catalog"]["kind"] == "priced_contracts"
+        and len(full["catalog"]["contracts"]) == len(priced["catalog"]["contracts"]),
+    )
+    check(
+        "deferred catalog pricing leaves every actual retained holding and exact amount unchanged",
+        full["blotter"] == light["blotter"],
+    )
+    common = lambda catalog: {
+        key: value
+        for key, value in catalog.items()
+        if key not in ("kind", "contracts", "unavailable")
+    }
+    check(
+        "directory and priced catalogs preserve identical metadata under the same retained context",
+        common(full["catalog"]) == common(light["catalog"]),
+    )
+    error = c.call("trading/workspace", request, expected=422)
+    check(
+        "a workspace read that names no booking catalog is refused",
+        error["code"] == "blotter_view",
+    )
+    for mode in [None, "", "unknown", "Directory", "priced"]:
+        error = c.call(
+            "trading/workspace", {**request, "bookingCatalog": mode}, expected=422
+        )
+        check(
+            "unsupported booking catalog mode fails explicitly: " + repr(mode),
+            error["code"] == "blotter_view",
+        )
 
-    selected = c.call('market/context', {'effectiveOn': '2020-12-18',
-                      'knownAt': directory['catalog']['context']['knownAt'],
-                      'mode': 'at', 'selection': 'latest_correction'})['context']
-    historical_frame = next(row for row in c.call('workspace/catalog')['frames']
-                            if row.get('contextId') == selected['contextId'] and row['at'] == frame['at'])
-    historical = {**retained, 'snapshotId': historical_frame['id'], 'contextId': selected['contextId']}
-    history = c.call('trading/workspace', {'context': historical, 'view': view,
-                                         'bookingCatalog': 'directory'})
-    check('directory mode keeps selected historical contexts read only',
-          history['catalog']['context'] == selected == history['blotter']['context']
-          and not history['catalog']['canBook'] and 'contracts' not in history['catalog'])
-    c.call('market/current', {})
-    check_unusable_marks(c, check, query, manifest, workspace, frame, context, view,
-                         directory['blotter']['holdings'])
+    selected = c.call(
+        "market/context",
+        {
+            "effectiveOn": "2020-12-18",
+            "knownAt": directory["catalog"]["context"]["knownAt"],
+            "mode": "at",
+            "selection": "latest_correction",
+        },
+    )["context"]
+    historical_frame = next(
+        row
+        for row in c.call("workspace/catalog")["frames"]
+        if row.get("contextId") == selected["contextId"] and row["at"] == frame["at"]
+    )
+    historical = {
+        **retained,
+        "snapshotId": historical_frame["id"],
+        "contextId": selected["contextId"],
+    }
+    history = c.call(
+        "trading/workspace",
+        {"context": historical, "view": view, "bookingCatalog": "directory"},
+    )
+    check(
+        "directory mode keeps selected historical contexts read only",
+        history["catalog"]["context"] == selected == history["blotter"]["context"]
+        and not history["catalog"]["canBook"]
+        and "contracts" not in history["catalog"],
+    )
+    c.call("market/current", {})
+    check_unusable_marks(
+        c,
+        check,
+        query,
+        manifest,
+        workspace,
+        frame,
+        context,
+        view,
+        directory["blotter"]["holdings"],
+    )
 
     # Current scope is checked afresh even when the request reuses a retained context.
-    catalog, tenant, scope_workspace = [str(UUID(manifest[key])) for key in
-                                       ['referenceCatalogId', 'tenantId', 'workspaceId']]
+    catalog, tenant, scope_workspace = [
+        str(UUID(manifest[key]))
+        for key in ["referenceCatalogId", "tenantId", "workspaceId"]
+    ]
     scope = f"catalog_id='{catalog}' AND tenant_id='{tenant}' AND workspace_id='{scope_workspace}'"
-    access = query(f'SELECT access_mode FROM security.reference_catalog_scopes WHERE {scope};')
-    if access not in ('owner', 'read_only'):
-        raise AssertionError('Owned reference scope missing before directory revocation check')
+    access = query(
+        f"SELECT access_mode FROM security.reference_catalog_scopes WHERE {scope};"
+    )
+    if access not in ("owner", "read_only"):
+        raise AssertionError(
+            "Owned reference scope missing before directory revocation check"
+        )
     try:
-        query(f'DELETE FROM security.reference_catalog_scopes WHERE {scope};')
-        for mode in ['directory', 'priced_contracts']:
-            error = c.call('trading/workspace', {**request, 'bookingCatalog': mode}, expected=403)
-            check('a retained trading read cannot use exact references outside current scope: ' + mode,
-                  error['code'] == 'access_denied' and set(error) == {'code', 'message'})
+        query(f"DELETE FROM security.reference_catalog_scopes WHERE {scope};")
+        for mode in ["directory", "priced_contracts"]:
+            error = c.call(
+                "trading/workspace", {**request, "bookingCatalog": mode}, expected=403
+            )
+            check(
+                "a retained trading read cannot use exact references outside current scope: "
+                + mode,
+                error["code"] == "access_denied" and set(error) == {"code", "message"},
+            )
     finally:
-        query(f"INSERT INTO security.reference_catalog_scopes VALUES('{catalog}','{tenant}','{scope_workspace}','{access}');")
-    for profile in ['viewer', 'admin']:
-        c.call('profile', {'profile': profile})
-        c.call('trading/workspace', {**request, 'bookingCatalog': 'directory'}, expected=403)
-        c.call('trading/workspace', {**request, 'bookingCatalog': 'priced_contracts'}, expected=403)
-        check('booking catalog mode cannot confer missing current trading permissions: ' + profile)
-    c.call('profile', {'profile': 'viewer'})
+        query(
+            f"INSERT INTO security.reference_catalog_scopes VALUES('{catalog}','{tenant}','{scope_workspace}','{access}');"
+        )
+    for profile in ["viewer", "admin"]:
+        c.call("profile", {"profile": profile})
+        c.call(
+            "trading/workspace",
+            {**request, "bookingCatalog": "directory"},
+            expected=403,
+        )
+        c.call(
+            "trading/workspace",
+            {**request, "bookingCatalog": "priced_contracts"},
+            expected=403,
+        )
+        check(
+            "booking catalog mode cannot confer missing current trading permissions: "
+            + profile
+        )
+    c.call("profile", {"profile": "viewer"})

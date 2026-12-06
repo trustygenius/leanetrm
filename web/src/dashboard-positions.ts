@@ -2,14 +2,15 @@ import {retainedKnowledge} from './read-references.js';
 // The Positions widget: a saved risk run definition's latest completed run as a delta ladder by month, with Run now to queue a new one. The
 // ladder is `deltaLadder` of the backend's parts and the choice of run, its freshness and any newer or incomplete run are the backend's;
 // nothing is re-derived here. A definition is configured only from the books the page can read and the exact price units the risk
-// catalog states for what its preset shocks, each with a size the person enters (never prefilled).
+// catalog states for what its preset shocks, each with a size the person enters (never prefilled), and states the option
+// volatility dynamics its runs use where the choice applies, shown starting at sticky strike.
 import {deltaLadder,type Ladder} from './delta-ladder.js';
 import {curveName,displayInstant,displayName} from './market-view.js';
 import {freshnessFooter,type Freshness} from './freshness.js';
 import {PendingCommand} from './pending-command.js';
 import {presetTargets,type Preset,type PresetCatalog} from './risk-presets.js';
-import type {RiskReport} from './risk-report.js';
-import type {ScenarioTarget} from './risk-scenarios.js';
+import {volatilityDynamicsLabel,type RiskReport} from './risk-report.js';
+import {initialVolDynamics,type ScenarioTarget,type VolSurfaceDynamics} from './risk-scenarios.js';
 import {node} from './tiles.js';
 import {refusalNote,type DashboardMarket} from './dashboard-levels.js';
 import type {WidgetContent} from './dashboard-layout.js';
@@ -28,13 +29,15 @@ export type Latest=
 export type PositionsView=
   {ladder:Ladder;freshness:Freshness;newer:RunRef|null;incomplete:IncompleteRun|null}|{none:string;newer:RunRef|null;incomplete:IncompleteRun|null}|{tie:TiedRun[]}|{refusal:string};
 type SizeUnit={label:string;priceUnit:unknown};
-type Definition={definitionId:string;version:number;name:string;preset:'held_contracts'|'held_curves';bookIds:string[]};
+type Definition={definitionId:string;version:number;name:string;preset:'held_contracts'|'held_curves';volatilityDynamics:VolSurfaceDynamics;bookIds:string[]};
 type Directory={context:{contextId:string};books:{id:string;name:string}[]};
 type PageContext={snapshotId:string;convention:'trading_workspace_v1';knowledgeMode:'current'|'retained';contextId?:string};
 type Context=PageContext&{knowledgeMode:'retained';contextId:string};
 type Job={state:string};
 
 export const noRunYet='No completed run yet';
+// The option volatility dynamics a definition can state, in the order the form offers them.
+const volDynamicsChoices:readonly VolSurfaceDynamics[]=['sticky_strike_v1','sticky_moneyness_model_v1'];
 /** With a newer completed run beyond the close, there is a run, just not one at or before this close. */
 export const noRunAtClose='No completed run at or before this close';
 // The presets a definition can store and the catalog preset each shocks.
@@ -102,18 +105,20 @@ export function sizeUnits(targets:readonly Pick<ScenarioTarget,'unit'|'priceUnit
   return [...units.values()];
 }
 
-/** The terms a definition is saved with: a size for every unit, entered by the person; a missing one is refused, never filled in. */
-export function definitionTerms(input:{name:string;bookIds:string[];preset:Definition['preset'];units:readonly SizeUnit[];sizes:readonly string[]}){
+/** The terms a definition is saved with: its volatility dynamics and a size for every unit, entered by the person; a missing one is
+ * refused, never filled in. */
+export function definitionTerms(input:{name:string;bookIds:string[];preset:Definition['preset'];volatilityDynamics:string;units:readonly SizeUnit[];sizes:readonly string[]}){
   const name=input.name.trim();
   if(!name)throw Error('Name the definition.');
   if(!input.bookIds.length)throw Error('Choose at least one book.');
+  if(!input.volatilityDynamics)throw Error('Choose the option volatility dynamics.');
   if(!input.units.length)throw Error('Read the price units the preset shocks, then enter a size for each.');
   const sizes=input.units.map((unit,index)=>{
     const size=input.sizes[index]?.trim();
     if(!size)throw Error(`Enter a shock size for ${unit.label}.`);
     return {unit:unit.priceUnit,size};
   });
-  return {name,bookIds:input.bookIds,preset:input.preset,sizes};
+  return {name,bookIds:input.bookIds,preset:input.preset,volatilityDynamics:input.volatilityDynamics,sizes};
 }
 
 /** Each amount as a share of the largest magnitude among them (missing cells draw no bar): a visual scale only; the amounts themselves stay the backend's. */
@@ -258,14 +263,19 @@ export function setupPositions(api:Api){
     const field=<T extends HTMLElement>(text:string,control:T)=>{const row=node('label','',text);row.append(control);element.append(row);return control;};
     const make=<K extends keyof HTMLElementTagNameMap>(tag:K)=>{const control=node(tag,'dashboard-edit');return control;};
     const existing=field('Definition',make('select')),name=field('Name',make('input')),books=field('Books',make('select')),preset=field('Preset',make('select')),
+      dynamics=field('Option volatility dynamics',make('select')),
       read=node('button','secondary dashboard-edit','Read price units') as HTMLButtonElement,sizes=node('div','dashboard-add-sizes');
     books.multiple=true;read.type='button';
     for(const [value,{label}] of Object.entries(presets))preset.add(new Option(label,value));
+    for(const value of volDynamicsChoices)dynamics.add(new Option(volatilityDynamicsLabel(value),value));
+    dynamics.value=initialVolDynamics;
+    dynamics.parentElement!.append(node('span','field-help',
+      'Runs value listed options at their held implied volatilities, so this choice reaches only at-the-money volatilities drawn from a bound surface, where both choices give the same values. Sticky moneyness also needs the surface’s wing rule and fitted expiries, or the run is refused.'));
     element.append(read,sizes,status);
     let units:SizeUnit[]=[],reading=0;
     const fresh=()=>existing.value==='';
     const inputs=()=>[...sizes.querySelectorAll<HTMLInputElement>('input')];
-    function show(){for(const row of [name,books,preset].map(control=>control.parentElement!))row.hidden=!fresh();read.hidden=sizes.hidden=!fresh();}
+    function show(){for(const row of [name,books,preset,dynamics].map(control=>control.parentElement!))row.hidden=!fresh();read.hidden=sizes.hidden=!fresh();}
     function invalidate(){reading++;units=[];sizes.replaceChildren();status.textContent='';}
     existing.onchange=()=>{invalidate();show();};books.onchange=invalidate;preset.onchange=invalidate;
     read.onclick=async()=>{
@@ -296,7 +306,8 @@ export function setupPositions(api:Api){
     }
     async function settle():Promise<WidgetContent>{
       if(!fresh())return {kind:'positions',config:{definitionId:existing.value}};
-      const terms=definitionTerms({name:name.value,bookIds:[...books.selectedOptions].map(o=>o.value),preset:preset.value as Definition['preset'],units,sizes:inputs().map(i=>i.value)});
+      const terms=definitionTerms({name:name.value,bookIds:[...books.selectedOptions].map(o=>o.value),preset:preset.value as Definition['preset'],
+        volatilityDynamics:dynamics.value,units,sizes:inputs().map(i=>i.value)});
       const command=saving.begin('risk/definitions',{definitionId:null,expectedVersion:null,...terms}),previouslyUncertain=saving.sending();
       try{
         const saved=await api<Definition>(command.path,{...command.body,requestId:command.operationId});

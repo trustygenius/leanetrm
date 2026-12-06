@@ -309,25 +309,20 @@ public static class PhysicalLifecycle
     }
     // A binding that governs part of its instrument has a state only for those gas days. Every physical day keeps its
     // quantity and end, which a payment over several days needs to state the governed days' share of it.
-    internal static PhysicalLifecycleGeometry PrepareGeometry(IEnumerable<BookedSideProgram> programs,
+    // The geometry of one physical source, or of the charges that own their quantities.
+    internal static PhysicalLifecycleGeometry PrepareGeometry(BookedSideProgram? physical,
         IEnumerable<(int Slot, BookedSideProgram Program, OwnedQuantity Quantity)> owningEntries, MarketSnapshot snapshot, DeliveryDayCoverage? coverage = null)
     {
         var at=snapshot.ValuationAt;
         var days=new Dictionary<DateOnly,DeliveryState>();
         var quantities=new Dictionary<DateOnly,ExactQuantity>();
         var ends=new Dictionary<DateOnly,DateTimeOffset>();
-        foreach(var program in programs)
+        foreach(var day in physical is null?[]:PhysicalDeliverySchedule.ReadLiteralQuantities(physical,ExactRatio.One))
         {
-            var seen=new HashSet<DateOnly>();
-            foreach(var day in PhysicalDeliverySchedule.ReadLiteralQuantities(program,ExactRatio.One))
-            {
-                var delivered=DeliveryAt(day.Start,day.End,at);
-                if(days.TryGetValue(day.OperatingDate,out var known)&&known!=delivered||!seen.Add(day.OperatingDate))
-                    throw Unsupported("Every physical member must agree whether each operating day has started or ended at the valuation instant.");
-                days[day.OperatingDate]=delivered;
-                ends[day.OperatingDate]=day.End;
-                quantities[day.OperatingDate]=quantities.TryGetValue(day.OperatingDate,out var sum)?sum.Add(day.Quantity):day.Quantity;
-            }
+            if(!days.TryAdd(day.OperatingDate,DeliveryAt(day.Start,day.End,at)))
+                throw Unsupported("A physical program retains each operating day once.");
+            ends[day.OperatingDate]=day.End;
+            quantities[day.OperatingDate]=day.Quantity;
         }
         var ownedDays = ImmutableDictionary.CreateBuilder<int,ImmutableDictionary<DateOnly,DeliveryState>>();
         foreach (var (slot, program, owned) in owningEntries)
@@ -434,7 +429,7 @@ public static class PhysicalLifecycle
                         {ReportedQuantity=reported});
                     continue;
                 }
-                // A charge owns one constant daily quantity. Pooled physical quantities must agree before using the same fraction.
+                // A charge owns one constant daily quantity. The source's daily quantities must agree before using the same fraction.
                 var follows=!ownsDays&&!entryDays.IsDefault;
                 if(!ownsDays&&!follows&&Enumerable.Range(0,termDays).Select(n=>geometry.Quantities[termFrom.AddDays(n)]).Distinct().Count()!=1)
                     throw new MarketDataException("physical_lifecycle_quantity","Whole-day accrual of a multi-day payment requires equal daily contract quantities.");

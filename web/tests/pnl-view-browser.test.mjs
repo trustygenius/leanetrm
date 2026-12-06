@@ -298,6 +298,19 @@ test('what moved lists each factor with its prices, its change and what it expla
  assert.deepEqual(await evaluate("rows('.pnl-factors tbody tr')"),[['Gas futures · Dec 2026','3.30 USD/MMBtu','3.33 USD/MMBtu','0.03 USD/MMBtu','4','Unavailable'],['Crude futures · Dec 2026','60.50 USD/bbl','61.25 USD/bbl','0.75 USD/bbl','2','Unavailable'],
   ['Power futures · Dec 2026','40.00 USD/MWh','No closing price','—','Unavailable','Unavailable']]);
 }));
+
+test('a price-only report that names sticky strike shows sticky-strike price Greeks, not option volatility attribution',browser,()=>page(async evaluate=>{
+ await evaluate(setup);
+ // Price-only P&L under surface-bound pricing values options under sticky strike, a fixed term it names, and attributes no volatility.
+ await evaluate("Object.assign(report,{volatilityDynamics:'sticky_strike_v1',deltaMeasure:'sticky_strike_delta',gammaMeasure:'sticky_strike_gamma',mixedGammaMeasure:'sticky_strike_mixed_gamma',vegaMeasure:null,volatilityFactors:[]})");
+ await evaluate('run()');
+ assert.match(await evaluate("document.querySelector('.pnl-hero').textContent"),/Option volatility dynamics · Sticky strike \(v1\)/);
+ assert.deepEqual(await evaluate("texts('.pnl-factors thead th')"),['Factor','Opening','Closing','Change','Sticky-strike delta effect','Sticky-strike gamma effect']);
+ const headings=await evaluate("texts('.pnl-positions thead th')");
+ assert.ok(headings.includes('Price Greeks')&&!headings.includes('Price & vol Greeks'),headings.join(' | '));
+ assert.match(await evaluate("document.querySelector('.pnl-legend').textContent"),/^Solid bars are opening price Greeks and cash\./);
+ assert.match(await evaluate("document.querySelector('.pnl-bridge').textContent"),/Partial price-Greek coverage/);
+}));
 test('a Greek effect with no available estimate reads Unavailable in the bridge chart and table, never 0',browser,()=>page(async evaluate=>{
  await evaluate(setup);await evaluate('run()');
  // The bridge ends in its result; adjustments that are exactly zero are listed in the table and not drawn.

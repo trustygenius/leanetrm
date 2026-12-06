@@ -38,10 +38,7 @@ internal static class GasSwingAdmission
         {
             var member = members[slot];
             var payment = member.Program.Document.Family != "gas" && member.Owned is null && member.Balance is null;
-            var owner = instrument.GeometrySource(slot);
-            if (payment && owner is null)
-                throw SwingFeasibility.InvalidRight("Retain each ordinary payment's exact physical source to establish swing coverage.");
-            var followsSwing = payment && owner == physicalSlot;
+            var followsSwing = payment && instrument.PhysicalSources[slot] == physicalSlot;
             if (covered.Contains(slot) != (slot == physicalSlot || followsSwing))
                 throw SwingFeasibility.InvalidRight("Swing must cover its physical source and every ordinary payment following it.");
             if (followsSwing && (member.Program.Document.Family != "fixed" || member.Part is not null))

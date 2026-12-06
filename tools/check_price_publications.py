@@ -141,6 +141,22 @@ def main():
         reject('publication_revision_conflict',lambda:ingest(release | {'value':'3.29'}))
         reject('publication_denied',lambda:ingest(release,login='viewer'))
         reject('publication_time',lambda:ingest(release | {'sourceRevisionId':'early','publishedAt':'2020-12-29T12:00:00Z'}))
+        # A final must come from the source of the fixing it publishes, and cannot be
+        # published before that fixing.
+        reject(
+            "publication_target",
+            lambda: ingest(release | {"sourceCode": "synthetic_other_source"}),
+        )
+        reject(
+            "publication_legacy_boundary",
+            lambda: ingest(
+                release
+                | {
+                    "sourceEventId": "synthetic-early-release",
+                    "publishedAt": "2020-12-31T11:00:00Z",
+                }
+            ),
+        )
         correction = release | dict(sourceRevisionId='revision-b',publishedAt='2021-01-02T12:05:00Z',value='3.28',correctsReleaseId=first_release['releaseId'])
         corrected = ingest(correction)
         assert corrected['correctsReleaseId'] == first_release['releaseId']

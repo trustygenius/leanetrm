@@ -15,9 +15,12 @@ internal static partial class GasSwingChecks
     };
 
     private static RetainedGasInstrument Expanded(HeldFixture f, SwingQuantityRight right,
-        ImmutableArray<RetainedGasMember> members = default, ExerciseMarks? marks = null) =>
-        new(f.Instrument.Id, members.IsDefault ? f.Instrument.Members : members, f.Instrument.Assignments,
-            right, Pricing, marks: marks ?? f.Instrument.Marks);
+        ImmutableArray<RetainedGasMember> members = default, ExerciseMarks? marks = null)
+    {
+        var selected = members.IsDefault ? f.Instrument.Members : members;
+        return new(f.Instrument.Id, selected, f.Instrument.Assignments, right, Pricing,
+            [..selected.Select(m => m.SourceSlot)], marks: marks ?? f.Instrument.Marks);
+    }
 
     private static void RetainedQuantityLifecycle()
     {
@@ -259,7 +262,7 @@ internal static partial class GasSwingChecks
         var curve = original.Assignments[0].Projection.Market.Curve;
         var marks = new ExerciseMarks([new(curve, f.From, new(Guid.NewGuid(),"0",VolatilityInput.Annualized))], [], ExerciseMarks.HeldLogReturn);
         var instrument = new RetainedGasInstrument(original.Id, original.Members, original.Assignments, terms,
-            Pricing, original.PriceLookups, marks:marks);
+            Pricing, original.PhysicalSources, original.PriceLookups, marks:marks);
         var fact = new SwingElection(0,terms.Days[0].Day, ExactQuantity.FromQuantity(new(ExactDecimal.Parse("0"),f.Quote.Quantity)),
             ExerciseHolder.Us, terms.Days[0].ExerciseAt,terms.Days[0].ExerciseAt,Guid.NewGuid(),"Synthetic accepted zero");
         var at = f.Clock.Boundary(f.From.AddDays(2));
@@ -411,7 +414,7 @@ internal static partial class GasSwingChecks
 
         var coupled = new RetainedGasInstrument(instrument.Id, instrument.Members, instrument.Assignments,
             terms with { ChangeCount = 1, CountRule = SwingQuantityRight.DiffersFromBase }, Pricing,
-            instrument.PriceLookups, marks:instrument.Marks);
+            instrument.PhysicalSources, instrument.PriceLookups, marks:instrument.Marks);
         var allMissing = f.State(coupled, f.Balances("0", null, null, null));
         var allMissingRisk = f.Prepare(coupled, allMissing, 2, null, null).Risk;
         var books = RiskEngine.CalculateScenarios(allMissingRisk, samples, RiskEngine.ExactNumericalPolicy, detail: RiskDetail.Books)

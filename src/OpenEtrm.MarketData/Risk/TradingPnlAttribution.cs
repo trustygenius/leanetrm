@@ -71,15 +71,20 @@ public static class TradingPnlAttribution
     public const string OpeningGreeksWithVolatility="opening_central_greeks_with_volatility_v1";
     public const string UnstableEstimate="finite_difference_unstable",ClosingPriceUnavailable="closing_exact_price_unavailable",
         ClosingVolatilityUnavailable="closing_volatility_unavailable";
+    // Price-only attribution of holdings no option volatility dynamics applies to.
     public static PnlAttributionReport Explain(PnlAccountingReport accounting,ImmutableArray<PnlGreekRun> evidence,
         ImmutableArray<PnlFactorMovement> moves,string policy)
-        =>Explain(accounting,evidence,moves,[],policy);
+        =>Explain(accounting,evidence,moves,[],policy,null);
+    // The volatility dynamics name the measures of the opening Greeks: the opening scenario's own, or sticky strike, which
+    // values the same as a scenario that states none. Null names none. Option volatility attribution names its dynamics.
     public static PnlAttributionReport Explain(PnlAccountingReport accounting,ImmutableArray<PnlGreekRun> evidence,
-        ImmutableArray<PnlFactorMovement> moves,ImmutableArray<PnlVolatilityMovement> volatilityMoves,string policy)
+        ImmutableArray<PnlFactorMovement> moves,ImmutableArray<PnlVolatilityMovement> volatilityMoves,string policy,string? volatilityDynamics)
     {
         var withVolatility=policy==OpeningGreeksWithVolatility;
         if(policy is not(OpeningGreeks or OpeningGreeksWithVolatility))
             throw Error("pnl_attribution_policy","Select an explicit supported opening-central-Greeks value-movement policy.");
+        if(VolSurfaceDynamics.ValidateOptional(volatilityDynamics) is null&&withVolatility)
+            throw Error("pnl_attribution_policy","Option volatility attribution names its explicit volatility dynamics.");
         if(accounting is null||evidence.IsDefault||moves.IsDefault||volatilityMoves.IsDefault||
             moves.Any(m=>m is null||string.IsNullOrWhiteSpace(m.Axis)||m.Unit is null)||
             moves.Select(m=>m.Axis).Distinct(StringComparer.Ordinal).Count()!=moves.Length)
@@ -123,6 +128,8 @@ public static class TradingPnlAttribution
                 }
             }
             var runDynamics=source.Prepared.Scenario.VolatilityDynamics;
+            if(runDynamics is null?volatilityDynamics is not(null or VolSurfaceDynamics.StickyStrike):volatilityDynamics!=runDynamics)
+                throw Error("pnl_greek_context","Name the opening scenario's volatility dynamics, or sticky strike where it states none.");
             var runInputs=new Dictionary<string,InputKey>(StringComparer.Ordinal);
             var runVolInputs=new Dictionary<string,Guid>(StringComparer.Ordinal);
             var declaredVolById=source.Prepared.UnitContracts.SelectMany(c=>c.Volatility).DistinctBy(v=>v.Id).ToDictionary(v=>v.Id);
@@ -142,8 +149,7 @@ public static class TradingPnlAttribution
                 {
                     if(!volChanges.TryGetValue(axis.Id,out var volMove)||volMove.VolatilityInputId!=volId)
                         throw Error("pnl_factor_movement","Each opening volatility sensitivity axis requires a matching volatility movement.");
-                    var expectedDynamics=runDynamics??VolSurfaceDynamics.StickyStrike;
-                    if(volMove.Dynamics!=expectedDynamics)
+                    if(volMove.Dynamics!=volatilityDynamics)
                         throw Error("pnl_greek_context","Each option volatility movement must match the opening scenario's volatility dynamics.");
                     if(!declaredVolById.TryGetValue(volId,out var declaredInput)||declaredInput.Value!=volMove.OpeningVolatility)
                         throw Error("pnl_greek_context","Each option volatility movement must retain the exact declared opening volatility.");
@@ -235,13 +241,13 @@ public static class TradingPnlAttribution
                 var inputs=derivative.Axes.Select(a=>runInputs.TryGetValue(a,out var input)?input:
                     throw Error("pnl_greek_context","A derivative must address the axes its own run selected.")).ToArray();
                 var moved=derivative.Axes.Select(a=>changes[a].Change).ToArray();
-                string? measure=withVolatility||runDynamics is not null?derivative.Formula switch
+                string? measure=volatilityDynamics is null?null:derivative.Formula switch
                 {
-                    RiskEngine.CentralDelta=>VolSurfaceDynamics.DeltaMeasure(runDynamics),
-                    RiskEngine.CentralGamma=>VolSurfaceDynamics.GammaMeasure(runDynamics),
-                    RiskEngine.CentralMixedGamma=>VolSurfaceDynamics.MixedGammaMeasure(runDynamics),
+                    RiskEngine.CentralDelta=>VolSurfaceDynamics.DeltaMeasure(volatilityDynamics),
+                    RiskEngine.CentralGamma=>VolSurfaceDynamics.GammaMeasure(volatilityDynamics),
+                    RiskEngine.CentralMixedGamma=>VolSurfaceDynamics.MixedGammaMeasure(volatilityDynamics),
                     _=>null
-                }:null;
+                };
                 foreach(var group in derivative.Groups)foreach(var position in group.Positions)
                 {
                     var key=new AccountingPositionKey(position.Owner,position.BindingId,position.BookId);

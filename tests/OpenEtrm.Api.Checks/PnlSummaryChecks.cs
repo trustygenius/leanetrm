@@ -14,7 +14,7 @@ static class PnlSummaryChecks
         var amounts=Enumerable.Range(1,12).Select(n=>n%2==0?$"-{n}.5":$"{n}/3").ToArray();
         object Report(int currencies,string version="trading_pnl_report_v2")=>new
         {
-            id=Guid.Empty,version,scope=new{books=new[]{new{id=Guid.Empty,name="Synthetic book"}},tradeSelection="Selected trades"},
+            id=Guid.Empty,version,volatilityDynamics="sticky_strike_v1",vegaMeasure="fixed_strike_vega",scope=new{books=new[]{new{id=Guid.Empty,name="Synthetic book"}},tradeSelection="Selected trades"},
             opening=new{at="2026-01-01T00:00:00Z",context=new{knownAt="2026-01-01T01:00:00Z"},close=new{session="synthetic",name="Synthetic close",businessDate="2026-01-01"}},
             closing=new{at="2026-01-02T00:00:00Z",context=new{knownAt="2026-01-02T01:00:00Z"}},
             time=new{mode="one_day",status="complete",totals=new[]{new{value=Money("-3")}}},commissions=new{rows=new[]{new{},new{}}},
@@ -44,6 +44,9 @@ static class PnlSummaryChecks
         if(total.GetProperty("priceFactors").GetInt32()!=3||effects[0].GetProperty("factor").GetString()!="Synthetic factor B"||effects[1].GetProperty("factor").GetString()!="c"||
             effects[2].GetProperty("gamma").GetProperty("amount").ValueKind!=JsonValueKind.Null||total.GetProperty("volatilityFactors").GetInt32()!=0)
             throw new Exception("Factor effects must be named by their label and ordered by the size of their available Greeks.");
+        // A report that names its volatility dynamics attributes option volatility only where it names its vega measure too.
+        if(summary.GetProperty("volatilityDynamics").GetString()!="sticky_strike_v1"||summary.GetProperty("vegaMeasure").GetString()!="fixed_strike_vega")
+            throw new Exception("A summary names the report's volatility dynamics and its vega measure: "+summary.GetRawText());
         if(summary.GetProperty("opening").GetProperty("close").GetProperty("name").GetString()!="Synthetic close"||summary.GetProperty("closing").GetProperty("close").ValueKind!=JsonValueKind.Null||
             summary.GetProperty("closing").GetProperty("knownAt").GetString()!="2026-01-02T01:00:00Z")
             throw new Exception("Each date must state its instant, its knowledge cutoff and its recorded close where it has one.");

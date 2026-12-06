@@ -106,12 +106,12 @@ export function setupLifecycle(root:HTMLElement,o:{api:Api;act:(work:()=>Promise
   finally{if(o.identity()===actor){saving=false;sync();}}
  }
  async function send(command:RequestCommand){const actor=o.identity(),epoch=generation,wasUncertain=pending.sending();let confirmed=false;saving=true;store();sync();try{
-   const outcome=await o.api<{operationId?:string;changed?:boolean;semanticAcknowledgement?:boolean;acknowledgedRevision?:number;acknowledgedVersion?:number;currentRevision?:number;currentVersion?:number}>(command.path,command.body);
+   const outcome=await o.api<{operationId?:string;changed?:boolean;semanticAcknowledgement?:boolean;acknowledgedRevision?:number;currentRevision?:number;currentVersion?:number}>(command.path,command.body);
    requireReceipt(command,outcome);
    if(!current(epoch,actor))return;confirmed=true;pending.clear();store();clearPanel();
    if(lifecycleChangesFinancialSource(command))await o.committed?.();
    if(!current(epoch,actor))return;
-   const accepted=outcome.acknowledgedRevision??outcome.acknowledgedVersion,head=outcome.currentRevision??outcome.currentVersion;
+   const accepted=outcome.acknowledgedRevision,head=outcome.currentRevision??outcome.currentVersion;
    message.textContent=command.path==='gas/transport/financial/record'?'Transport financial operation confirmed from its recorded outcome.':outcome.semanticAcknowledgement===true||outcome.changed===false?
     `Existing fact acknowledged${accepted!==undefined?' · revision '+accepted:''}${head!==undefined?' · current revision '+head+' retained':''}.`:command.path==='jobs/lifecycle/create'?'Lifecycle task retained. Its outcome is available in Jobs.':command.path==='cash-payments/record'?'Observed payment recorded.':'Lifecycle change recorded.';
    saving=false;await load(false);

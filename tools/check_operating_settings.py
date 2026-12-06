@@ -1,7 +1,24 @@
 """Versioned operating policies and personal presentation in an owned synthetic database."""
+
 import json
+import re
+from collections.abc import Callable, Mapping
+from pathlib import Path
 from uuid import uuid4
+
+from assistant_context import check_guard
 from check_reference_editing import main
+from check_settings_upgrade import before_migration as settings_upgrade
+
+
+def sidebar_groups() -> list[str]:
+    """The sidebar's group ids, which the page saves for the groups a person collapses."""
+    source = (
+        Path(__file__).resolve().parents[1] / "web/src/navigation-groups.ts"
+    ).read_text()
+    union = re.search(r"export type NavigationGroup=\{id:([^;]+);", source)
+    assert union, "The sidebar groups could not be read."
+    return re.findall(r"'([a-z]+)'", union.group(1))
 
 
 def run_checks(query, manifest):
@@ -50,9 +67,25 @@ def run_checks(query, manifest):
     assert query(f"SELECT count(*) FROM security.operating_policy_versions WHERE tenant_id='{tenant}' AND workspace_id='{workspace}' AND kind='assistant';") == '3'
     print('PASS operating settings: explicit baseline, complete bounded values, current authority, optimistic writes, no-op facts and retained request replay', flush=True)
 
-    preferences = dict(version=1, timeZone='America/Chicago', browseBy='commodity', market=None, marketType='all', tab='prices',
-                       sidebarCollapsed=False, libraryCollapsed=False, assistantHidden=False, assistantMinimized=False,
-                       collapsedMenus=[], collapsedCurveGroups=[])
+    preferences = {
+        "version": 1,
+        "timeZone": "America/Chicago",
+        "browseBy": "commodity",
+        "market": None,
+        "marketType": "all",
+        "tab": "prices",
+        "sidebarCollapsed": False,
+        "libraryCollapsed": False,
+        "assistantHidden": False,
+        "assistantMinimized": False,
+        "assistantSearchHistory": False,
+        "collapsedMenus": [],
+        "collapsedCurveGroups": [],
+        "contractDisplay": {
+            "version": "curve_display_v1",
+            "contracts": "eligible_contracts_v1",
+        },
+    }
     owner = json.loads(call('admin', "SELECT presentation.user_preferences('api')::text"))
     assert owner['current'] is None
     preference_operation = str(uuid4())
@@ -84,7 +117,85 @@ def run_checks(query, manifest):
     refused(lambda: prefer(op=str(uuid4()), expected=2, values={**preferences, 'knownAt': '2040-01-01T00:00:00Z'}), 'user_preferences_input')
     refused(lambda: prefer(op=str(uuid4()), expected=2, values={**preferences, 'timeZone': 'Synthetic/Unknown'}), 'user_preferences_input')
     refused(lambda: prefer(op=str(uuid4()), expected=2, values={**preferences, 'collapsedMenus': ['synthetic-unknown']}), 'user_preferences_input')
-    print('PASS user preferences: active-human ownership, namespace isolation, exact replay, no-op revisions, conflicts and financial-field refusal', flush=True)
+    # A save states every member of the current form and collapses only current sidebar groups.
+    for member in ("contractDisplay", "assistantSearchHistory"):
+        partial = {k: v for k, v in changed_preferences.items() if k != member}
+        refused(
+            lambda partial=partial: prefer(op=str(uuid4()), expected=2, values=partial),
+            "user_preferences_input",
+        )
+    for retired in ("operations", "settings", "admin"):
+        refused(
+            lambda retired=retired: prefer(
+                op=str(uuid4()),
+                expected=2,
+                values={**changed_preferences, "collapsedMenus": [retired]},
+            ),
+            "user_preferences_input",
+        )
+    groups = sidebar_groups()
+    collapsed = prefer(
+        op=str(uuid4()),
+        expected=2,
+        values={**changed_preferences, "collapsedMenus": groups},
+    )
+    assert (
+        collapsed["version"] == 3
+        and collapsed["preferences"]["collapsedMenus"] == groups
+    )
+    # Earlier releases saved forms that a save no longer accepts. Those versions remain valid records,
+    # and a save recorded in one still replays its first outcome.
+    earlier = {
+        k: v
+        for k, v in preferences.items()
+        if k not in ("contractDisplay", "assistantSearchHistory")
+    }
+    for form in (
+        earlier,
+        {**earlier, "contractDisplay": preferences["contractDisplay"]},
+        {**earlier, "collapsedMenus": ["operations", "settings", "admin"]},
+    ):
+        assert (
+            query(
+                "SELECT presentation.valid_user_preferences('"
+                + json.dumps(form)
+                + "'::jsonb)"
+            )
+            == "t"
+        )
+    admin = query(
+        "SELECT principal_id FROM security.identity_bindings WHERE (issuer,subject)=('https://preview.invalid','admin');"
+    )
+    earlier_operation = str(uuid4())
+    query(
+        "DO $$DECLARE v presentation.user_preference_versions;BEGIN "
+        f"INSERT INTO presentation.user_preference_versions VALUES('{tenant}','{workspace}','{admin}','exchange',1,"
+        f"gen_random_uuid(),'{json.dumps(earlier)}'::jsonb,clock_timestamp()) RETURNING * INTO v;"
+        "INSERT INTO presentation.user_preference_commands VALUES(v.tenant_id,v.workspace_id,v.principal_id,"
+        f"'{earlier_operation}','exchange',0,v.preferences,1,presentation.user_preference_state(v));END$$;"
+    )
+    exchange = json.loads(
+        call("admin", "SELECT presentation.user_preferences('exchange')::text")
+    )
+
+    def prefer_exchange(
+        op: str, expected: int, values: Mapping[str, object]
+    ) -> dict[str, object]:
+        return json.loads(
+            call(
+                "admin",
+                f"SELECT presentation.save_user_preferences('exchange','{op}',{expected},"
+                f"'{json.dumps(values)}'::jsonb,'{exchange['ownerId']}')::text",
+            )
+        )
+
+    assert prefer_exchange(earlier_operation, 0, earlier) == exchange["current"]
+    refused(lambda: prefer_exchange(str(uuid4()), 1, earlier), "user_preferences_input")
+    print(
+        "PASS user preferences: active-human ownership, namespace isolation, exact replay, no-op revisions, conflicts, "
+        "financial-field refusal, the complete current form with current sidebar groups, and replay of earlier forms",
+        flush=True,
+    )
 
     # Access-only administration and personal presentation need neither market
     # authority nor identity-management authority.
@@ -132,6 +243,40 @@ def run_checks(query, manifest):
     print('PASS access policy: exact new-session lifetime, successful-login replay, invitation replay, fixed old expiry and enrollment policy recheck', flush=True)
 
 
-if __name__ == '__main__':
-    from check_settings_upgrade import before_migration
-    main(run_checks,before_migration)
+def before_migration(query: Callable[[str], str], migration: Path) -> None:
+    """Migration 0502 refuses to replace a preference helper changed from the definition it was written against."""
+    settings_upgrade(query, migration)
+    if migration.name != "0502_user_preference_form.sql":
+        return
+    helpers = {
+        "presentation.valid_user_preferences(jsonb)": ("VOLATILE", "DEFINER"),
+        "presentation.save_user_preferences(text,uuid,integer,jsonb,text)": (
+            "STABLE",
+            "INVOKER",
+        ),
+    }
+    changes = [
+        (change, signature)
+        for signature, (volatility, security) in helpers.items()
+        for change in (
+            f"ALTER FUNCTION {signature} SET work_mem='64kB';",
+            f"ALTER FUNCTION {signature} STRICT;",
+            f"ALTER FUNCTION {signature} LEAKPROOF;",
+            f"ALTER FUNCTION {signature} PARALLEL SAFE;",
+            f"ALTER FUNCTION {signature} {volatility};",
+            f"ALTER FUNCTION {signature} SECURITY {security};",
+            f"GRANT EXECUTE ON FUNCTION {signature} TO PUBLIC;",
+            f"ALTER FUNCTION {signature} OWNER TO CURRENT_USER;",
+            (
+                f"DO $$DECLARE d text=pg_get_functiondef('{signature}'::regprocedure);BEGIN "
+                "EXECUTE replace(d,'AS $function$','AS $function$ /* synthetic drift */ ');END$$;"
+            ),
+        )
+    ]
+    check_guard(
+        query, migration.read_text(), "0502", "user_preference_form_upgrade", changes
+    )
+
+
+if __name__ == "__main__":
+    main(run_checks, before_migration)

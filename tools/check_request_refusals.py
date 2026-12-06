@@ -2,6 +2,7 @@
 import json
 import secrets
 import time
+from pathlib import Path
 from uuid import uuid4
 from preview_client import PreviewClient
 
@@ -35,38 +36,89 @@ def one_message_per_code(answers):
     return all(len(texts) == 1 for texts in messages.values())
 
 
-def run_checks(url, log):
+def run_checks(url: str, log: Path) -> PreviewClient:
     """Returns its administrator session, which the later page-assistant modules reuse."""
     passed = 0
 
-    def check(name, condition=True):
+    def check(name: str, condition: bool = True) -> None:
         nonlocal passed
         assert condition, name
         passed += 1
-        print('PASS ' + name, flush=True)
+        print("PASS " + name, flush=True)
 
     admin = PreviewClient(url)
-    admin.bootstrap(); admin.call('profile', {'profile': 'admin'})
+    admin.bootstrap()
+    admin.call("profile", {"profile": "admin"})
     # Each body is readable and its handler refuses it without administering anything, so a variant bound by mistake
     # would administer nothing either.
-    key = {'operationId': str(uuid4()), 'vendor': 'acme', 'expectedVersion': 0, 'key': 'sk-synthetic-' + secrets.token_hex(16)}
-    edit = {'operationId': str(uuid4()), 'modelId': str(uuid4()), 'expectedVersion': 1, 'identifierPolicy': 'fixed', 'outputLimitSource': 'https://example.invalid/limit'}
-    save = {'operationId': str(uuid4()), 'agentId': str(uuid4()), 'modelId': str(uuid4()), 'description': 'Synthetic agent', 'limits': {'toolSteps': 8}}
-    routes = (('settings/ai/providers/key', key, 'key', {**key, 'expectedVersion': 99999999999}),
-              ('settings/ai/models/edit', edit, 'outputLimitSource', {**edit, 'expectedVersion': 99999999999}),
-              ('settings/ai/agents/save', save, 'description', {**save, 'limits': {'toolSteps': 99999999999}}))
+    key = {
+        "operationId": str(uuid4()),
+        "vendor": "acme",
+        "expectedVersion": 0,
+        "key": "sk-synthetic-" + secrets.token_hex(16),
+    }
+    edit = {
+        "operationId": str(uuid4()),
+        "modelId": str(uuid4()),
+        "expectedVersion": 1,
+        "identifierPolicy": "fixed",
+        "outputLimitSource": "https://example.invalid/limit",
+    }
+    save = {
+        "operationId": str(uuid4()),
+        "agentId": str(uuid4()),
+        "modelId": str(uuid4()),
+        "description": "Synthetic agent",
+        "limits": {"toolSteps": 8},
+        "operatingRole": "none",
+    }
+    routes = (
+        (
+            "settings/ai/providers/key",
+            key,
+            "key",
+            {**key, "expectedVersion": 99999999999},
+        ),
+        (
+            "settings/ai/models/edit",
+            edit,
+            "outputLimitSource",
+            {**edit, "expectedVersion": 99999999999},
+        ),
+        (
+            "settings/ai/agents/save-operating-role",
+            save,
+            "description",
+            {**save, "limits": {"toolSteps": 99999999999}},
+        ),
+    )
     logged, answers = log.read_bytes(), []
     for path, body, text, overflow in routes:
         for case, payload, status, code in unreadable(body, text, overflow):
             answers.append(admin.call(path, payload, expected=status))
-            check(f'{path}: {case} is refused {status} {code}, echoing nothing', is_refusal(answers[-1], code, body[text]))
-    answers.append(admin.call('bootstrap?includeAccess=unknown', expected=400))
-    check('a query value that does not bind is refused 400 request_format', is_refusal(answers[-1], 'request_format', 'unknown'))
-    check('answers with the same code share one message, whatever was sent', one_message_per_code(answers))
+            check(
+                f"{path}: {case} is refused {status} {code}, echoing nothing",
+                is_refusal(answers[-1], code, body[text]),
+            )
+    answers.append(admin.call("bootstrap?includeAccess=unknown", expected=400))
+    check(
+        "a query value that does not bind is refused 400 request_format",
+        is_refusal(answers[-1], "request_format", "unknown"),
+    )
+    check(
+        "answers with the same code share one message, whatever was sent",
+        one_message_per_code(answers),
+    )
     # The console logger writes from its own thread.
-    time.sleep(.5)
-    check('a refused request adds nothing to the application log, so no character of a refused key reaches it', log.read_bytes() == logged)
+    time.sleep(0.5)
+    check(
+        "a refused request adds nothing to the application log, so no character of a refused key reaches it",
+        log.read_bytes() == logged,
+    )
     for path, body, _, _ in routes:
-        check(f'{path}: the readable body reaches its handler, which refuses it', admin.call(path, body, expected=422)['code'] == 'model_admin_input')
-    print(f'{passed} request refusal checks passed.', flush=True)
+        check(
+            f"{path}: the readable body reaches its handler, which refuses it",
+            admin.call(path, body, expected=422)["code"] == "model_admin_input",
+        )
+    print(f"{passed} request refusal checks passed.", flush=True)
     return admin

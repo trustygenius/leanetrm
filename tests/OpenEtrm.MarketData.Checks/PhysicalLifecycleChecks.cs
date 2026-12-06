@@ -15,16 +15,18 @@ internal static class PhysicalLifecycleChecks
 {
     // Test-only access for fabricated price states and deliberately malformed
     // contribution columns. Real economic examples use the retained Instrument.
-    internal static PhysicalLifecycleValue ConstructedSideRows(ImmutableArray<LifecycleMember> members, PhysicalCashState state,
-        MarketSnapshot snapshot, ReferenceKey currency)
+    // Each member follows the geometry of the physical member its source slot names.
+    internal static PhysicalLifecycleValue ConstructedSideRows(ImmutableArray<LifecycleMember> members, ImmutableArray<int> sources,
+        PhysicalCashState state, MarketSnapshot snapshot, ReferenceKey currency)
     {
-        var geometry = PhysicalLifecycle.PrepareGeometry(members.Where(m => m.Physical).Select(m => m.Program), [], snapshot);
+        var geometries = sources.Distinct().ToDictionary(source => source,
+            source => PhysicalLifecycle.PrepareGeometry(members[source].Program, [], snapshot));
         var one = ExactMoney.Parse("1", currency); var zero = ExactMoney.Parse("0", currency);
         var parts = members.Select((member, slot) =>
         {
             var factor = member.Held(one).Over(one);
             return PhysicalLifecycle.Scale(PhysicalLifecycle.EvaluateSide(member.Program, member.Evaluation, member.Physical,
-                slot, factor, geometry, state, snapshot, currency, default), factor);
+                slot, factor, geometries[sources[slot]], state, snapshot, currency, default), factor);
         }).ToArray();
         return new(parts.Aggregate(zero, (sum, p) => sum.Add(p.Unrealized)), parts.Aggregate(zero, (sum, p) => sum.Add(p.RealizedUnsettled)),
             parts.Aggregate(zero, (sum, p) => sum.Add(p.Total)), [..parts.SelectMany(p => p.Rows)]);
@@ -167,24 +169,19 @@ internal static class PhysicalLifecycleChecks
             "A fixed whole-month row accrues its ended days while the month is in progress.");
         Equal(fixedRow.Accrued!,"-1550");Equal(fixedRow.Unrealized!,"-7750");
         Equal(fixedValue.RealizedUnsettled,"-1550");Equal(fixedValue.Unrealized,"343");
-
-        // One fixed 3.00 row over Oct 1-Dec 1 across the October and November members: 36 of 61 days ended.
-        var spanning=demo.Term(Demo.Close,[demo.Physical[1],demo.Physical[2]],"3");
-        Equal(spanning.Rows.Single(r=>r.Slot==2).Accrued!,"-10800");Equal(spanning.RealizedUnsettled!,"-10800");
         // The whole-month average remains projected until all its fixings qualify.
         // Remaining physical value is 8,093; the entire expected cash is -9,648.
-        var projectedMonth=demo.Term(Demo.Close,[demo.Physical[2]],null);
+        var projectedMonth=demo.Term(Demo.Close,demo.Physical[2],null);
         Equal(projectedMonth.Unrealized,"-1555");Equal(projectedMonth.RealizedUnsettled,"0");
         Require(projectedMonth.Rows.Single(r=>r.Slot==1).Settlement==SettlementState.Projected,
             "Partially fixed monthly cash retains its projection without accruing a partial average.");
         // A retained program whose first November day carries twice the contract quantity cannot accrue a month pro rata.
         Reject("physical_lifecycle_quantity",()=>demo.FixedNovember(Demo.Close,d=>new(d.SideId,d.Family,d.EconomicIdentity,d.PricingBindingIdentity,d.SchemaVersion,d.GeneratorVersion,
             d.Rows.Select(r=>r.Key=="gas/0/quantity"?r with{Parameters=r.Parameters.SetItem("numerator","2")}:r).ToArray(),d.Edges,d.Bindings,d.Roots,d.Ports,d.Grids)));
-
-        // October also delivered on a clock an hour later: the cash days are defined once both clocks agree a day has ended.
-        var shifted=demo.Shifted(10,60);
-        Equal(demo.Term(Demo.Close,[demo.Physical[1],shifted],"3").RealizedUnsettled,"-9300");
-        Reject("physical_lifecycle_unsupported",()=>demo.Term(Fixture.Utc("2026-10-02T15:30:00Z"),[demo.Physical[1],shifted],"3"));
+        // A retained program that labels two delivery days' intervals with one operating day refuses rather than choosing either.
+        Reject("physical_lifecycle_unsupported",()=>demo.FixedNovember(Demo.Close,d=>new(d.SideId,d.Family,d.EconomicIdentity,d.PricingBindingIdentity,d.SchemaVersion,d.GeneratorVersion,
+            d.Rows,d.Edges,d.Bindings,d.Roots,d.Ports,d.Grids.Select(g=>g.Ordinal==1?g with{OperatingDays=d.Grids[0].OperatingDays}:g).ToArray())),
+            "A physical program retains each operating day once.");
         // Review Focus 5: an old future-lifecycle holding beside the started one refuses the portfolio; it is never omitted.
         // Each position alone: the started one values, the old one refuses; held together the total refuses.
         Equal(demo.MixedPortfolio(Demo.Close,paid,started:true,old:false),"-10855");
@@ -335,18 +332,11 @@ internal static class PhysicalLifecycleChecks
                 ExactRatio.One,FloatingSide.IndexedImplementation))])))];
             BookedSideProgram Book(Side side)=>BookedSideProgram.Compile(ScheduleDefinitionCompiler.Generate(side,default,lifecycle));
             Instrument=new(Guid.NewGuid(),[..Physical.Select(s=>new RetainedGasMember(s.Id,ExactDecimal.Parse("1"),ExactRatio.One,Book(s))),
-                ..payments.Select(s=>new RetainedGasMember(s.Id,ExactDecimal.Parse("-1"),ExactRatio.One,Book(s)))],assignments);
+                ..payments.Select(s=>new RetainedGasMember(s.Id,ExactDecimal.Parse("-1"),ExactRatio.One,Book(s)))],assignments,Sources);
             Held=new(ExactDecimal.Parse("100"),Instrument.UnitQuantity.Specification);
             Trade=new(Guid.NewGuid(),Guid.NewGuid(),[new(Binding,Instrument,Held)]);
         }
 
-        // The same month's delivery on a gas-day clock starting `minutes` later.
-        internal PhysicalGasSide Shifted(int month,int minutes)
-        {
-            var side=Physical[month-9];var clock=GasDayClock.Capture(f.R("synthetic_gas_clock_shifted"),TimeZoneInfo.CreateCustomTimeZone("synthetic_fixed_minus_six_shifted",Central,"synthetic","synthetic"),9*60+minutes);
-            var q=side.Quantities;
-            return new(Guid.NewGuid(),location,f.R("gas"),new(clock,q.From,q.To,q.Basis,q.Receipt,q.FuelConvention,q.FuelFraction),side.Assignments,SyntheticSideCalendars.Physical());
-        }
         internal CashOccurrencePayment Payment(int slot,int occurrence,DateTimeOffset paidAt,DateTimeOffset knownAt,string amount)=>
             new(Guid.NewGuid(),slot,occurrence,paidAt,knownAt,ExactMoney.Parse(amount,quote.Currency));
         internal ImmutableArray<CashOccurrencePayment> SeptemberPaid(DateTimeOffset knownAt)=>
@@ -358,7 +348,7 @@ internal static class PhysicalLifecycleChecks
             // The same September cash Side is paid under its original payable
             // membership and independently unpaid under an added receivable one.
             var original=Instrument.Members[Months];
-            var repeated=new RetainedGasInstrument(Guid.NewGuid(),Instrument.Members.Add(new(original.SideId,ExactDecimal.Parse("1"),original.Ratio,original.Program)),assignments,Instrument.PriceLookups);
+            var repeated=new RetainedGasInstrument(Guid.NewGuid(),Instrument.Members.Add(new(original.SideId,ExactDecimal.Parse("1"),original.Ratio,original.Program)),assignments,[..Sources,0],Instrument.PriceLookups);
             Require(ReferenceEquals(repeated.Sides[Months].Side,repeated.Sides[^1].Side),"One sealed program has one reusable Side definition, independently of its membership slots.");
             var snapshot=Snapshot(Close,null);
             var dependencies=PhysicalLifecycle.PriceDependencies(repeated.Members.Select(m=>m.Program),repeated.PriceLookups,snapshot);
@@ -369,7 +359,7 @@ internal static class PhysicalLifecycleChecks
             var input=new RetainedProgramContext(sources,market)
             {
                 Cash=state,Owner=new(repeated.Id,repeated.EconomicIdentity,repeated.RetainedScheduleIdentity),
-                Geometries=[..Enumerable.Repeat(PhysicalLifecycle.PrepareGeometry(repeated.Members.Where(m=>m.Program.Document.Family=="gas").Select(m=>m.Program),[],snapshot),repeated.Members.Length)],
+                Geometries=[..repeated.PhysicalSources.Select(source=>PhysicalLifecycle.PrepareGeometry(repeated.Members[source!.Value].Program,[],snapshot))],
                 HeldFactors=[..repeated.Members.Select(m=>quantity*new SignedRatio(m.Direction.ScaledValue,ExactDecimal.WorkingScale)*new SignedRatio(m.Ratio.Numerator,m.Ratio.Denominator))]
             };
             SideValuationContext Context(RetainedProgramContext selected,PhysicalCashState cash,ISideDiscounting discount)=>new SideValuationContext(market,discount)
@@ -472,7 +462,7 @@ internal static class PhysicalLifecycleChecks
                 return new LifecycleMember(m.Program,evaluation,slot<Months,v=>v.Scale(m.Direction).Scale(Held.Amount));
             });
             var valued=knowledge?snapshot:new MarketSnapshot(snapshot.Id,f.Revision,at,at,InputSelectionPolicy.ExactPinnedFinalObservationsNoAgeFiltering,snapshot.Selections);
-            return ConstructedSideRows([..members],State([]),valued,quote.Currency);
+            return ConstructedSideRows([..members],[..Sources.Select(source=>source!.Value)],State([]),valued,quote.Currency);
         }
         // The holding's headline is the ordinary unit value scaled by the booked quantity.
         internal string Headline(DateTimeOffset at,ImmutableArray<CashOccurrencePayment>? paid,ISideDiscounting discount,(DateOnly,string?)? marked=null,DeliveryDayCoverage? coverage=null)
@@ -485,7 +475,7 @@ internal static class PhysicalLifecycleChecks
         {
             BookedSideProgram Old(Side side)=>BookedSideProgram.Compile(ScheduleDefinitionCompiler.Generate(side,default,ScheduleLifecycleSelection.FutureDelivery));
             var previous=new RetainedGasInstrument(Guid.NewGuid(),[..Physical.Select(s=>new RetainedGasMember(s.Id,ExactDecimal.Parse("1"),ExactRatio.One,Old(s))),
-                ..payments.Select(s=>new RetainedGasMember(s.Id,ExactDecimal.Parse("-1"),ExactRatio.One,Old(s)))],assignments);
+                ..payments.Select(s=>new RetainedGasMember(s.Id,ExactDecimal.Parse("-1"),ExactRatio.One,Old(s)))],assignments,Sources);
             var future=new Trade(Guid.NewGuid(),Guid.NewGuid(),[new(Guid.NewGuid(),previous,Held)]);
             var (prepared,_)=Prepare([..started?[Trade]:Array.Empty<Trade>(),..old?[future]:Array.Empty<Trade>()],at,started?State(paid):null,Undiscounted);
             return RiskEngine.CalculateExact(prepared,[],RiskEngine.ExactNumericalPolicy).Groups.Single().BaseValues.Single().Value.ToExactString();
@@ -523,21 +513,24 @@ internal static class PhysicalLifecycleChecks
             })];
         }
         internal DateTimeOffset Boundary(DateOnly day)=>Physical[0].Quantities.Clock.Boundary(day);
-        internal PhysicalLifecycleValue FixedNovember(DateTimeOffset at,Func<ScheduleDefinition,ScheduleDefinition>? physical=null)=>Term(at,[Physical[2]],"3.10",physical);
-        // One dated cash row over the whole term of the selected physical members, paid Dec 10.
-        internal PhysicalLifecycleValue Term(DateTimeOffset at,ImmutableArray<PhysicalGasSide> members,string? fixedPrice,Func<ScheduleDefinition,ScheduleDefinition>? physical=null)
+        // Each month's payment follows that month's physical delivery.
+        ImmutableArray<int?> Sources=>[..Physical.Select((_,p)=>(int?)p),..payments.Select((_,p)=>(int?)p)];
+        internal PhysicalLifecycleValue FixedNovember(DateTimeOffset at,Func<ScheduleDefinition,ScheduleDefinition>? physical=null)=>Term(at,Physical[2],"3.10",physical);
+        // One dated cash row over the whole term of one physical member, paid Dec 10.
+        internal PhysicalLifecycleValue Term(DateTimeOffset at,PhysicalGasSide member,string? fixedPrice,Func<ScheduleDefinition,ScheduleDefinition>? physical=null)
         {
-            var from=members[0].Quantities.From;var to=members[^1].Quantities.To;var count=to.DayNumber-from.DayNumber;var payment=Fixture.Utc("2026-12-10T00:00:00Z");
+            var from=member.Quantities.From;var to=member.Quantities.To;var count=to.DayNumber-from.DayNumber;var payment=Fixture.Utc("2026-12-10T00:00:00Z");
             var term=Enumerable.Range(0,days.Length).Where(n=>days[n].DeliveryFrom>=from&&days[n].DeliveryFrom<to).ToArray();
-            Side price=fixedPrice is null?new FloatingSide(Guid.NewGuid(),PriceSettlementSelection.CurveTarget(f.R("index")),quote,members[0].UnitQuantity,
+            Side price=fixedPrice is null?new FloatingSide(Guid.NewGuid(),PriceSettlementSelection.CurveTarget(f.R("index")),quote,member.UnitQuantity,
                     [new(from,to,fixings[term[0]].FixingAt,payment,FloatingAveraging.CalendarDayArithmetic,[..term.Select(n=>new SwapProjection(new(curve.Key,days[n].Key),days[n]))],
                         [..term.Select(n=>fixings[n])],null,new UnitPrice(default,quote),null,null,new(count,1),FloatingSide.IndexedImplementation)],SyntheticSideCalendars.FloatingPeriods([new(from,to,fixings[term[0]].FixingAt,payment,FloatingAveraging.CalendarDayArithmetic,[..term.Select(n=>new SwapProjection(new(curve.Key,days[n].Key),days[n]))],
                         [..term.Select(n=>fixings[n])],null,new UnitPrice(default,quote),null,null,new(count,1),FloatingSide.IndexedImplementation)])):
-                new FixedSide(Guid.NewGuid(),new FlatPrice(new UnitPrice(ExactDecimal.Parse(fixedPrice),quote)),quote,members[0].UnitQuantity,[new(from,to,payment,new(count,1),null)],SyntheticSideCalendars.FixedPeriods([new(from,to,payment,new(count,1),null)]));
+                new FixedSide(Guid.NewGuid(),new FlatPrice(new UnitPrice(ExactDecimal.Parse(fixedPrice),quote)),quote,member.UnitQuantity,[new(from,to,payment,new(count,1),null)],SyntheticSideCalendars.FixedPeriods([new(from,to,payment,new(count,1),null)]));
             BookedSideProgram Book(Side side)=>BookedSideProgram.Compile(ScheduleDefinitionCompiler.Generate(side,default,ScheduleLifecycleSelection.StartedPhysicalDelivery));
-            var instrument=new RetainedGasInstrument(Guid.NewGuid(),[..members.Select(m=>{var d=ScheduleDefinitionCompiler.Generate(m,default,ScheduleLifecycleSelection.StartedPhysicalDelivery);
-                    return new RetainedGasMember(m.Id,ExactDecimal.Parse("1"),ExactRatio.One,BookedSideProgram.Compile(physical?.Invoke(d)??d));}),
-                new(price.Id,ExactDecimal.Parse("-1"),ExactRatio.One,Book(price))],[..members.SelectMany(m=>m.Assignments)]);
+            var delivery=ScheduleDefinitionCompiler.Generate(member,default,ScheduleLifecycleSelection.StartedPhysicalDelivery);
+            var instrument=new RetainedGasInstrument(Guid.NewGuid(),
+                [new(member.Id,ExactDecimal.Parse("1"),ExactRatio.One,BookedSideProgram.Compile(physical?.Invoke(delivery)??delivery)),
+                 new(price.Id,ExactDecimal.Parse("-1"),ExactRatio.One,Book(price))],[..member.Assignments],[0,0]);
             var binding=Guid.NewGuid();var trade=new Trade(Guid.NewGuid(),Guid.NewGuid(),[new(binding,instrument,Held)]);
             return Lifecycle(trade,instrument,new(trade.Id,binding,Held,trade.BookId,[],PhysicalCashState.Policy),at,Undiscounted,null,null);
         }
@@ -642,6 +635,6 @@ internal static class PhysicalLifecycleChecks
     private static void Equal(string actual,string expected)
     {if(actual!=expected)throw new Exception($"Expected {expected}, got {actual}.");}
     private static void Require(bool condition,string message){if(!condition)throw new Exception(message);}
-    private static void Reject(string code,Action action)
-    {try{action();}catch(MarketDataException error)when(error.Code==code){return;}throw new Exception("Expected "+code);}
+    private static void Reject(string code,Action action,string? message=null)
+    {try{action();}catch(MarketDataException error)when(error.Code==code&&(message is null||error.Message==message)){return;}throw new Exception("Expected "+code);}
 }

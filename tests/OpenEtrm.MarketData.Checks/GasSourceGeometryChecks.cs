@@ -47,7 +47,15 @@ internal static class GasSourceGeometryChecks
         Require(contextWithElection.EvaluatedSides == 4, "An exercised group reuses its own ordinary occurrences.");
         Refused("gas_membership", () => _ = new RetainedGasInstrument(right.Id, right.Members, right.Assignments,
             rights: right.Rights, physicalSources: [0, 1, 0, 0]));
-        Console.WriteLine("PASS gas source geometry: independent partial terms and clocks, exact accrual, legacy identity and source-map reuse fences");
+        // Every membership names its physical source: no geometry is pooled or derived.
+        var mapped = new Sources(laterClock: false, follows: false).Instrument;
+        Refused("gas_membership", () => _ = new RetainedGasInstrument(mapped.Id, mapped.Members, mapped.Assignments,
+            physicalSources: default));
+        Refused("gas_membership", () => _ = new RetainedGasInstrument(right.Id, right.Members, right.Assignments,
+            rights: right.Rights, physicalSources: default));
+        Require(mapped.RetainedScheduleIdentity.EndsWith("/physical_sources_v1/0/1/0/1", StringComparison.Ordinal),
+            "The retained schedule identity names every membership's physical source.");
+        Console.WriteLine("PASS gas source geometry: independent partial terms and clocks, exact accrual, required source maps, legacy identity and source-map reuse fences");
     }
     static void Require(bool value,string message){if(!value)throw new Exception(message);}
     static void Equal(ExactMoney amount,string expected)=>Require(amount.ToExactString()==expected,$"Expected {expected}, got {amount.ToExactString()}.");
@@ -89,7 +97,7 @@ internal static class GasSourceGeometryChecks
             ImmutableArray<ExerciseRight> rights=exercise?
                 [new(0,[1,3],ExercisePeriod.DeliveryMonth,ExerciseHolder.Us,ExerciseSettlement.Physical,
                     KirkSpreadCall.Implementation,OptionNumericalPolicies.ActualOver365FixedInstant,[new(from,from.AddDays(2),exerciseAt)])]:[];
-            Instrument=new(Guid.NewGuid(),members,assignments,rights:rights,physicalSources:follows||exercise?default:[0,1,0,1]);
+            Instrument=new(Guid.NewGuid(),members,assignments,rights:rights,physicalSources:[0,1,0,1]);
             var at=clock.Boundary(from.AddDays(2)).AddHours(1);
             snapshot=new MarketSnapshot(Guid.NewGuid(),f.Revision,at,at,InputSelectionPolicy.ExactPinnedFinalObservationsNoAgeFiltering,
                 [..series.Select(s=>new SelectedObservation(new(s.Key,InputUse.Variable),new(new(f.Revision.CatalogId,Guid.NewGuid()),s.Key,f.R("source"),

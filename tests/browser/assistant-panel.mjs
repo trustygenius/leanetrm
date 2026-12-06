@@ -30,9 +30,9 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
   const model=await pricedModel(side,{identifier:'browser-panel-model-'+stamp,displayName:'Browser panel model',efforts:['low']});await model.enable();
   const modelVersion=(await side.call('settings/ai/agents')).models.find(m=>m.id===model.id).version;
   async function publish(agent,tools,allowedRoles=['trader']){
-    const saved=await side.call('settings/ai/agents/save',{operationId:crypto.randomUUID(),agentId:agent.id,expectedVersion:agent.version,
+    const saved=await side.call('settings/ai/agents/save-operating-role',{operationId:crypto.randomUUID(),agentId:agent.id,expectedVersion:agent.version,
       description:'Answers questions about the page it is opened on.',instructions:'Synthetic agent test instructions.',modelId:model.id,modelVersion,reasoning:'low',
-      caching:false,tools,allowedRoles,limits:{toolSteps:8,inputTokens:200000,outputTokens:2048,elapsedSeconds:120,readSeconds:15,retries:2,historyTurns:20},grantDays:28});
+      caching:false,tools,allowedRoles,limits:{toolSteps:8,inputTokens:200000,outputTokens:2048,elapsedSeconds:120,readSeconds:15,retries:2,historyTurns:20},grantDays:28,operatingRole:'none'});
     return side.call('settings/ai/agents/publish',{operationId:crypto.randomUUID(),agentId:saved.id,expectedVersion:saved.version});
   }
   const create=name=>side.call('settings/ai/agents/create',{operationId:crypto.randomUUID(),name});

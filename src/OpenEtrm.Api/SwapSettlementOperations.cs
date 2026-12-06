@@ -64,10 +64,6 @@ public sealed class SwapSettlementOperations(PreviewDatabase database)
             return JsonSerializer.SerializeToElement(new{context=view.Context,value},RiskJobs.Json);
         },ct);
 
-    public Task<object> Determine(AgentIdentity agent,InputFrame frame,SwapSettlementDetermineRequest request,CancellationToken ct) =>throw SwapStore.LifecycleRequired();
-
-    public Task<object> RecordCash(AgentIdentity agent,InputFrame frame,SwapCashRequest request,CancellationToken ct) =>throw SwapStore.LifecycleRequired();
-
     public Task<object> PreviewNet(AgentIdentity agent,InputFrame frame,SwapNetPreviewRequest request,CancellationToken ct) =>
         Agent(agent,"swap_settlement.net_preview_v1",async(connection,cancellation)=>
         {
@@ -75,7 +71,6 @@ public sealed class SwapSettlementOperations(PreviewDatabase database)
             var value=await reads.Read(connection,view,data=>store.PreviewSwapNet(connection,data,view.CalculationFrame,request,cancellation),cancellation);
             return JsonSerializer.SerializeToElement(new{context=view.Context,value},RiskJobs.Json);
         },ct);
-    public Task<object> RecordNet(AgentIdentity agent,InputFrame frame,SwapNetRecordRequest request,CancellationToken ct) =>throw SwapStore.LifecycleRequired();
 
     public Task<object> Status(AgentIdentity agent,Guid operation,CancellationToken ct) =>
         Agent(agent,"swap_settlement.status_v1",async(connection,cancellation)=>

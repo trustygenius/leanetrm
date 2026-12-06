@@ -116,5 +116,4 @@ public sealed partial class SwapStore
     }
     public async Task<object> PreviewSwapNet(NpgsqlConnection connection,PreviewData data,InputFrame frame,SwapNetPreviewRequest request,CancellationToken ct)
         =>(await PrepareNet(connection,frame,request,ct)).Review;
-    public Task<object> RecordSwapNet(NpgsqlConnection connection,InputFrame frame,SwapNetRecordRequest request,CancellationToken ct) =>throw LifecycleRequired();
 }

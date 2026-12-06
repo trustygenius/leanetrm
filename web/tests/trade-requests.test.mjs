@@ -13,9 +13,8 @@ test('a request whose outcome is not known is named by what it is, so it can be 
   assert.equal(retainedText({}).startsWith('A trade request · '),true,'a request kept by an earlier visit that had no name still says what it is');
 });
 
-test('retired settlement writers cannot retry; booking and amendment permissions remain independent',()=>{
+test('booking and amendment permissions remain independent',()=>{
   const catalog=(canBook,canAmendTrades)=>({canBook,canAmendTrades});
-  for(const path of ['swaps/settlement/determine','swaps/settlement/payment','swaps/settlement/net'])assert.equal(retryAllowed(path,catalog(true,true)),false,path);
   for(const path of ['futures/amend','swaps/amend']){
     assert.equal(retryAllowed(path,catalog(false,true)),true,path);assert.equal(retryAllowed(path,catalog(true,false)),false,path);
   }
@@ -24,14 +23,14 @@ test('retired settlement writers cannot retry; booking and amendment permissions
 });
 
 test('a refusal for good releases a retained request on a first send, and on a retry where the backend replays an earlier outcome before it refuses',()=>{
-  for(const path of ['swaps/settlement/determine','swaps/settlement/payment','swaps/settlement/net','swaps/book','swaps/amend']){
-    for(const code of ['settlement_version_conflict','settlement_stale_preview','swap_input','request_format']){
+  for(const path of ['swaps/book','swaps/amend']){
+    for(const code of ['swap_input','scheduled_swap_input','request_format']){
       assert.equal(releasesRetained(path,code,false),true,`${path} ${code}`);assert.equal(releasesRetained(path,code,true),true,`${path} ${code} on a retry`);
     }
     // A refusal of the caller rather than of the request says nothing of a retried original.
     for(const code of ['access_denied','request_token','historical_read_only'])assert.equal(releasesRetained(path,code,true),false,`${path} ${code} on a retry`);
     // Nor does an operation identity the backend holds for another actor or payload, which may be the original's own outcome.
-    for(const code of ['trade_operation_conflict','settlement_operation_conflict']){
+    for(const code of ['trade_operation_conflict']){
       assert.equal(releasesRetained(path,code,true),false,`${path} ${code} on a retry`);assert.equal(releasesRetained(path,code,false),true,`${path} ${code}`);
     }
   }

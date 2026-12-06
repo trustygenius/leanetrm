@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Native PostgreSQL 19 qualification for single-pass security.has_permission dispatch
-(0475_single_pass_permission_dispatch.sql)."""
+(0475_single_pass_permission_dispatch.sql) and the later removal of the rules it replaced."""
 import argparse
 import os
 from pathlib import Path
@@ -14,15 +14,21 @@ from uuid import uuid4
 SOURCE = Path(__file__).resolve().parents[1]
 MIGRATION = '0475_single_pass_permission_dispatch.sql'
 
+# The stacked permission rules that 0475 replaced; a later migration drops them.
+REPLACED_RULES = (
+    "security.has_permission_pre_vol_surface_sweeps(text)",
+    "security.has_permission_pre_lifecycle_jobs(text)",
+    "security.has_pre_pilot_permission(text)",
+)
 GUARDED_FUNCTIONS = (
-    'security.has_permission(text)',
-    'security.has_permission_pre_vol_surface_sweeps(text)',
-    'security.has_permission_pre_lifecycle_jobs(text)',
-    'security.has_pre_pilot_permission(text)',
-    'security.principal_has_permission(uuid,uuid,uuid,text,timestamp with time zone)',
+    "security.has_permission(text)",
+    *REPLACED_RULES,
+    "security.principal_has_permission(uuid,uuid,uuid,text,timestamp with time zone)",
 )
 
-parser = argparse.ArgumentParser(description='Qualify 0475 single-pass permission dispatch.')
+parser = argparse.ArgumentParser(
+    description="Qualify 0475 single-pass permission dispatch and the removal of the rules it replaced."
+)
 parser.add_argument('--pg-bin', type=Path, required=True)
 PG = parser.parse_args().pg_bin.resolve()
 sys.path.insert(0, str(SOURCE / 'tools'))
@@ -59,26 +65,13 @@ def expect_guard_failure(mutation, label, body):
     print('PASS migration 0475 refuses ' + label, flush=True)
 
 
-def assert_zero_wrappers(label, expected_fn=None):
-    counts = query("""
-        SELECT coalesce(sum(calls) FILTER (WHERE funcname='has_permission'), 0) || '|' ||
-               coalesce(sum(calls) FILTER (WHERE funcname='has_permission_pre_vol_surface_sweeps'), 0) || '|' ||
-               coalesce(sum(calls) FILTER (WHERE funcname='has_permission_pre_lifecycle_jobs'), 0) || '|' ||
-               coalesce(sum(calls) FILTER (WHERE funcname='has_pre_pilot_permission'), 0) || '|' ||
-               coalesce(sum(calls) FILTER (WHERE funcname='pilot_context_live'), 0) || '|' ||
-               coalesce(sum(calls) FILTER (WHERE funcname='lifecycle_context_until'), 0) || '|' ||
-               coalesce(sum(calls) FILTER (WHERE funcname='vol_surface_sweep_context_until'), 0)
-        FROM pg_stat_user_functions WHERE schemaname IN ('security', 'automation');
-    """)
-    parts = [int(x) for x in counts.split('|')]
-    ok = parts[0] > 0 and parts[1:4] == [0, 0, 0]
-    if expected_fn == 'pilot_context_live':
-        ok = ok and parts[4] > 0
-    elif expected_fn == 'lifecycle_context_until':
-        ok = ok and parts[5] > 0
-    elif expected_fn == 'vol_surface_sweep_context_until':
-        ok = ok and parts[6] > 0
-    check(label, ok, counts)
+def assert_dispatched(label: str, context_function: str) -> None:
+    """Check that `security.has_permission` dispatched through `context_function` since the statistics were reset."""
+    calls = query(
+        "SELECT coalesce(sum(calls), 0) FROM pg_stat_user_functions "
+        f"WHERE schemaname='automation' AND funcname='{context_function}';"
+    )
+    check(label, int(calls) > 0, calls)
 
 
 startup_attempted = False
@@ -114,6 +107,20 @@ try:
     expect_guard_failure('DROP FUNCTION security.has_permission_pre_vol_surface_sweeps(text);', 'missing guarded predecessor', body_0475)
 
     query(sql_0475 + '\n' + '\n'.join(p.read_text() for p in later))
+    names = [
+        signature.removeprefix("security.").removesuffix("(text)")
+        for signature in REPLACED_RULES
+    ]
+    listed = ",".join(f"'{name}'" for name in names)
+    remaining = query(
+        "SELECT (SELECT count(*) FROM pg_proc WHERE pronamespace='security'::regnamespace "
+        f"AND proname IN ({listed}))||'|'||(SELECT count(*) FROM pg_proc WHERE prosrc ~* '{'|'.join(names)}');"
+    )
+    check(
+        "the permission rules 0475 replaced are dropped and no function names them",
+        remaining == "0|0",
+        remaining,
+    )
 
     # 2. Exact metadata and ACL preservation on security.has_permission(text).
     meta = query("""
@@ -161,14 +168,12 @@ try:
     res = query(f"BEGIN; UPDATE security.request_contexts SET backend_pid=pg_backend_pid(), transaction_id=pg_current_xact_id() WHERE id='{tok_wrong_login}'; SET LOCAL SESSION AUTHORIZATION preview_runtime; SELECT security.has_permission('BookTrade'); ROLLBACK;")
     check('mismatched runtime_login denies permission', res == 'f', res)
 
-    # 5. Human runtime context: allowed, ungranted, NULL, single-pass count, expired, disabled, revoked/expired/future grants.
+    # 5. Human runtime context: allowed, ungranted, NULL, repeated probe, expired, disabled, revoked/expired/future grants.
     res = run_as_runtime(tok_human, "SELECT security.has_permission('BookTrade') || '|' || security.has_permission('ManageAccess') || '|' || security.has_permission(NULL);")
     check('human context allows granted permission and denies ungranted and NULL', res == 'true|false|false', res)
 
-    query('SELECT pg_stat_reset();')
     passed_count = run_as_runtime(tok_human, "SELECT count(*) FROM generate_series(1, 50) g WHERE security.has_permission('BookTrade');")
     check('human repeated permission probe evaluates true on every call', passed_count == '50', passed_count)
-    assert_zero_wrappers('human single-pass dispatch invokes has_permission without stacked wrapper calls')
 
     tok_expired = str(uuid4())
     query(f"INSERT INTO security.request_contexts(id,actor_id,tenant_id,workspace_id,delegation_id,runtime_login,expires_at) VALUES('{tok_expired}','{human}','{tenant}','{workspace}',NULL,'preview_runtime',clock_timestamp()-interval '1 second');")
@@ -218,10 +223,8 @@ try:
           ('{tok_human_with_deleg}','{human}','{tenant}','{workspace}','{deleg}','preview_runtime',clock_timestamp()+interval '10 minutes'),
           ('{tok_service_with_deleg}','{service_p}','{tenant}','{workspace}','{deleg}','preview_runtime',clock_timestamp()+interval '10 minutes');
     """)
-    query('SELECT pg_stat_reset();')
     res = run_as_runtime(tok_agent, "SELECT security.has_permission('ReadMarketData') || '|' || security.has_permission('ReadTrades') || '|' || security.has_permission('BookTrade') || '|' || security.has_permission(NULL);")
     check('delegated agent admits delegated+held permission and denies undelegated, agent-unheld and NULL', res == 'true|false|false|false', res)
-    assert_zero_wrappers('delegated agent single-pass dispatch invokes zero stacked wrappers')
 
     # Verify rename safety ($1 instead of has_permission.permission) for agent callers.
     res = query(f"""BEGIN;
@@ -297,7 +300,10 @@ try:
     query('SELECT pg_stat_reset();')
     res = run_as_runtime(tok_pilot, "SELECT security.has_permission('ReadMarketData') || '|' || security.has_permission('ImportObservations') || '|' || security.has_permission('PublishMarketData') || '|' || security.has_permission(NULL);", login='perm_dispatch_runtime')
     check('generated_pilot_close_v1 with pilot_publication=false allows ReadMarketData and denies publication/NULL', res == 'true|false|false|false', res)
-    assert_zero_wrappers('generated_pilot_close_v1 dispatches via pilot_context_live with zero stacked wrappers', expected_fn='pilot_context_live')
+    assert_dispatched(
+        "generated_pilot_close_v1 dispatches via pilot_context_live",
+        "pilot_context_live",
+    )
 
     res = query(f"BEGIN; UPDATE security.request_contexts SET pilot_publication=true WHERE id='{tok_pilot}'; SET LOCAL SESSION AUTHORIZATION perm_dispatch_runtime; SELECT security.use_context('{tok_pilot}'); SELECT security.has_permission('ReadMarketData') || '|' || security.has_permission('ImportObservations') || '|' || security.has_permission('PublishMarketData') || '|' || security.has_permission(NULL); ROLLBACK;")
     check('generated_pilot_close_v1 with pilot_publication=true admits publication and denies NULL', res == 'true|true|true|false', res)
@@ -353,7 +359,10 @@ try:
     query('SELECT pg_stat_reset();')
     res = run_as_runtime(tok_vs, "SELECT security.has_permission('RunJobs') || '|' || security.has_permission('PublishMarketData') || '|' || security.has_permission('AmendTrade') || '|' || security.has_permission(NULL);", login='perm_dispatch_ex_runtime')
     check('vol_surface_close_sweep_v1 admits sweep permissions and denies AmendTrade (held by service) and NULL', res == 'true|true|false|false', res)
-    assert_zero_wrappers('vol_surface_close_sweep_v1 dispatches via vol_surface_sweep_context_until with zero stacked wrappers', expected_fn='vol_surface_sweep_context_until')
+    assert_dispatched(
+        "vol_surface_close_sweep_v1 dispatches via vol_surface_sweep_context_until",
+        "vol_surface_sweep_context_until",
+    )
 
     res = query(f"BEGIN; UPDATE security.role_grants SET revoked=true WHERE principal_id='{ex_owner}'; SET LOCAL SESSION AUTHORIZATION perm_dispatch_ex_runtime; SELECT security.use_context('{tok_vs}'); SELECT security.has_permission('RunJobs') || '|' || security.has_permission('ReadMarketData'); ROLLBACK;")
     check('vol_surface_close_sweep_v1 denies permissions on owner revocation without ordinary fallthrough', res == 'false|false', res)
@@ -386,7 +395,10 @@ try:
     query('SELECT pg_stat_reset();')
     res = run_as_runtime(tok_lc, "SELECT security.has_permission('RunJobs') || '|' || security.has_permission('ReadMarketData') || '|' || security.has_permission('PublishMarketData') || '|' || security.has_permission(NULL);", login='perm_dispatch_runtime')
     check('lifecycle_action_v1 admits lifecycle permissions and denies PublishMarketData (held by service) and NULL', res == 'true|true|false|false', res)
-    assert_zero_wrappers('lifecycle_action_v1 dispatches via lifecycle_context_until with zero stacked wrappers', expected_fn='lifecycle_context_until')
+    assert_dispatched(
+        "lifecycle_action_v1 dispatches via lifecycle_context_until",
+        "lifecycle_context_until",
+    )
 
     res = query(f"BEGIN; UPDATE security.role_grants SET revoked=true WHERE principal_id='{human}'; SET LOCAL SESSION AUTHORIZATION perm_dispatch_runtime; SELECT security.use_context('{tok_lc}'); SELECT security.has_permission('RunJobs') || '|' || security.has_permission('ReadMarketData'); ROLLBACK;")
     check('lifecycle_action_v1 denies permissions on owner revocation without ordinary fallthrough', res == 'false|false', res)

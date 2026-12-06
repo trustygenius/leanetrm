@@ -62,7 +62,7 @@ internal static class GasPhysicalQuantityMapping
             // beyond the requested horizon, so hypothetical supply cannot spend it.
             foreach(var performance in native.Performances.Where(p=>!p.Retracted&&p.PerformedAt>known.Source.ValuationAt))
             {
-                if(performance.OriginalPublicationOrder is not >0||performance.SignedQuantity.Specification!=native.Terms.Quantity||
+                if(performance.OriginalPublicationOrder<1||performance.SignedQuantity.Specification!=native.Terms.Quantity||
                     performance.SignedQuantity.Amount==default||performance.PerformedAt<native.EffectiveAt||
                     performance.SignedQuantity.Amount.CompareTo(default)!=native.OriginalQuantity.Amount.CompareTo(default))throw Error();
                 var movements=ImmutableArray.CreateBuilder<GasKnownStockMovement>();
@@ -106,7 +106,7 @@ internal static class GasPhysicalQuantityMapping
                 }
                 Add(new(LifecycleProjectionEvent.ScopedId(native.DeliveryOwner,performance.Id),performance.PerformedAt,knownAt,
                     native.EffectiveAt>known.Source.ValuationAt&&performance.PerformedAt==native.EffectiveAt?[origin]:[],
-                    movements.ToImmutable(),[new(native.DeliveryOwner,quantity)],receipts.ToImmutable()),performance.OriginalPublicationOrder.Value);
+                    movements.ToImmutable(),[new(native.DeliveryOwner,quantity)],receipts.ToImmutable()),performance.OriginalPublicationOrder);
             }
         }
         var result=new GasPhysicalQuantitySupplement(holdings.ToImmutable(),[..events.OrderBy(e=>e.At).ThenBy(e=>publications[e.Id])],publications.ToImmutable());

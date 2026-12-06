@@ -112,17 +112,14 @@ local MVP, not production qualification.
   reversal and net forms. Backend previews bind market inputs, trade revision,
   settlement head and prior determination. Changed context or stale submission
   requires recalculation. Lifecycle commands return their first outcome on exact
-  replay. A determine, payment or net request that the browser retained from the
-  earlier direct routes offers only **Check earlier settlement** (the status read)
-  or, when no accepted outcome exists, dismissal; it is never retried.
+  replay.
 
 ### Recording through Lifecycle actions
 
 Determinations, cash and same-trade net settlement are recorded only through the
 reviewed Lifecycle actions. [D401](decisions.md#d401--shared-lifecycle-ownership-and-economic-horizon-risk)
 adopted the shared Lifecycle path that owns review, authorization and
-idempotent commits. Under [D264](decisions.md), retired writers refuse
-rather than remain executable.
+idempotent commits. There is no direct write route.
 
 | Action | Records | Configuration |
 | --- | --- | --- |
@@ -146,16 +143,8 @@ identity, source admission, acknowledgement of existing facts and receipt-first
 retries. Migrations 0261 and 0263 define `swap.determine` and `swap.payment`;
 0283 defines `swap.net`.
 
-The earlier direct writes still exist as routes and methods, but they refuse with
-`lifecycle_configuration_required` ("Configure and review the exact swap lifecycle
-action before recording settlement or cash.") and record nothing:
-
-- HTTP `POST /api/swaps/settlement/determine`, `/payment` and `/net`;
-- `SwapStore.DetermineSettlement`, `RecordSwapCash` and `RecordSwapNet`;
-- host-facing `SwapSettlementOperations.Determine`, `RecordCash` and `RecordNet`.
-
 HTTP `preview`, `inspect`, `pnl`, `net-preview` and `status` under
-`/api/swaps/settlement/` remain the read paths. The host-facing
+`/api/swaps/settlement/` are the read paths. The host-facing
 `SwapSettlementOperations` adapter catalogs only the inspect, preview, net preview,
 status and reconciliation reads, under current principal/delegator/delegation
 checks. `swap_settlement_operator` remains an opt-in, agent-only role, and the
@@ -209,9 +198,9 @@ margining and physical settlement remain outside this MVP.
 
 **Historical record.** This section and [D216 local verification](#d216-local-verification)
 record the D215 and D216 increments. Those runs recorded determinations, cash and
-net settlement through the direct HTTP routes, delegated operations and
-trade-panel forms that now refuse with `lifecycle_configuration_required`. They
-are kept as evidence for those increments and do not verify the
+net settlement through direct HTTP routes, delegated operations and trade-panel
+forms that have since been removed. They are kept as evidence for those
+increments and do not verify the
 [Lifecycle path](#recording-through-lifecycle-actions). The browser workflows
 `tests/browser/swap-settlement.mjs` and `tests/browser/swap-netting.mjs` now
 drive the Lifecycle forms; no run of them is recorded here.
@@ -278,9 +267,8 @@ occur once; an immutable reversal restores the original gross balances, includin
 zero-net discharge. History retains effective and recording knowledge separately.
 
 Net settlement is recorded only through the `swap.net` Lifecycle action under its
-same-trade net profile ([see above](#recording-through-lifecycle-actions)). HTTP
-`net` and the host-facing `RecordNet` refuse with `lifecycle_configuration_required`.
-HTTP `net-preview` and the host-facing `PreviewNet` remain reads under these
+same-trade net profile ([see above](#recording-through-lifecycle-actions)).
+HTTP `net-preview` and the host-facing `PreviewNet` are reads under these
 checks: preview binds selected terms, balances, frame and versions. The Lifecycle
 review compares the complete proposed cash and gross lines with the selection,
 and execution requires the reviewed hash. The backend derives reversal amounts and

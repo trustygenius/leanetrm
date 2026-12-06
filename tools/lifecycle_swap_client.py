@@ -1,13 +1,16 @@
-"""Explicit synthetic Lifecycle enrollment for the settlement HTTP regressions.
+"""Explicit synthetic Lifecycle enrollment for the swap settlement HTTP checks.
 
-The checks retain their product-native preview/read assertions. Financial writes
-use saved review policies and the shared action API; the retired routes remain
-separately tested as unavailable to new commands.
+The checks keep their product-native preview and read assertions. Determinations,
+payments and net settlements are reviewed and recorded through saved policies and
+the shared Lifecycle action API.
 """
-from copy import deepcopy
-from uuid import NAMESPACE_URL, uuid4, uuid5
-import json
 
+import json
+from copy import deepcopy
+from typing import Any
+from uuid import NAMESPACE_URL, uuid4, uuid5
+
+from preview_client import PreviewClient
 
 SYNTHETIC_SWAP_REVIEW=dict(from_at='2020-01-01T00:00:00Z',until_at='2035-01-01T00:00:00Z',
     rounding_policy='currency_minor_units_to_even_v1',due_policy='swap_due_nominal_v1',
@@ -15,13 +18,27 @@ SYNTHETIC_SWAP_REVIEW=dict(from_at='2020-01-01T00:00:00Z',until_at='2035-01-01T0
 
 
 class LifecycleSwapClient:
-    def __init__(self, client, *, from_at, until_at, rounding_policy, due_policy, recognition_policy, correction_policy):
-        self.client=client
-        self.window=(from_at,until_at)
-        self.terms=dict(duePolicy=due_policy,recognitionPolicy=recognition_policy,correctionPolicy=correction_policy)
-        self.receipts={}
-        self.retired_checked=set()
-        self.rounding_policy=rounding_policy
+    def __init__(
+        self,
+        client: PreviewClient,
+        *,
+        from_at: str,
+        until_at: str,
+        rounding_policy: str,
+        due_policy: str,
+        recognition_policy: str,
+        correction_policy: str,
+    ) -> None:
+        """Wrap a client with one policy window and the swap settlement policies it enrols."""
+        self.client = client
+        self.window = (from_at, until_at)
+        self.terms = {
+            "duePolicy": due_policy,
+            "recognitionPolicy": recognition_policy,
+            "correctionPolicy": correction_policy,
+        }
+        self.receipts = {}
+        self.rounding_policy = rounding_policy
 
     def __getattr__(self, name):return getattr(self.client,name)
 
@@ -100,48 +117,63 @@ class LifecycleSwapClient:
         else:value['selection']['net']={k:deepcopy(v) for k,v in body.items() if k not in ('operationId','previewHash')}
         return value
 
-    def call(self, path, body=None, expected=200, **options):
-        try:return self.run(path,body,expected,**options)
-        except AssertionError as error:
-            # A policy/profile or review may refuse before the final producer.
-            # Preserve the actual HTTP code and response from that earlier gate.
-            marker=f'expected 200, got {expected}: '
-            if expected!=200 and marker in str(error):return json.loads(str(error).split(marker,1)[1])
-            raise
+    def act(
+        self, action: str, body: dict[str, Any], expected: int = 200, **options: object
+    ) -> dict[str, Any]:
+        """Review and execute a swap determination, payment or net settlement in Lifecycle.
 
-    def run(self, path, body=None, expected=200, **options):
-        if path not in ('swaps/settlement/preview','swaps/settlement/net-preview','swaps/settlement/determine','swaps/settlement/payment','swaps/settlement/net'):
-            return self.client.call(path,body,expected=expected,**options)
-        action={'swaps/settlement/determine':'swap.determine','swaps/settlement/payment':'swap.payment','swaps/settlement/net':'swap.net'}.get(path)
-        if not isinstance(body,dict):return self.client.call(path,body,expected=expected,**options)
-        preview=body.get('preview',body)
-        context=preview.get('context') if isinstance(preview,dict) else None
-        # Malformed transport and historical writes still exercise their real
-        # HTTP admission, before any fixture settings can be recorded.
-        if not isinstance(context,dict) or context.get('knowledgeMode')!='current' or context.get('contextId') is not None:
-            return self.client.call(path,body,expected=expected,**options)
-        operation=body.get('operationId')
-        if action and operation in self.receipts:
-            original,retained=self.receipts[operation]
-            changed=self.fill(retained,action,body)
-            if original!=body:changed['previewHash']=body.get('previewHash','f'*64) if body.get('previewHash')!=original.get('previewHash') else 'f'*64
-            return self.client.call('lifecycle/execute',changed,expected=expected,**options)
-        if action is None:return self.client.call(path,body,expected=expected,**options)
-        if expected==200 and path not in self.retired_checked:
-            refusal=self.client.call(path,body,expected=422,**options)
-            if refusal.get('code')!='lifecycle_configuration_required':raise AssertionError('The retired financial adapter did not require explicit Lifecycle settings.')
-            self.retired_checked.add(path)
-        if action=='swap.payment':profile=self.configure(preview,action,body['determinationId'])
-        elif action=='swap.net':profile=self.configure_net(preview)
-        else:profile=self.configure(preview,action)
-        request=self.selection(action,body,profile)
-        review=self.client.call('lifecycle/preview',request,**options)
-        if review['offer'].get('profileId')!=profile:raise AssertionError('The review changed its exact saved swap profile.')
-        request['previewHash']=review['hash']
-        if action!='swap.payment':
-            native_path='swaps/settlement/net-preview' if action=='swap.net' else 'swaps/settlement/preview'
-            current=self.client.call(native_path,preview)
-            if current['previewHash']!=body['previewHash']:request['previewHash']=body['previewHash']
-        outcome=self.client.call('lifecycle/execute',request,expected=expected,**options)
-        if expected==200:self.receipts[operation]=(deepcopy(body),deepcopy(request))
+        The action is swap.determine, swap.payment or swap.net, and the body is the
+        settlement request it records. A repeated operation sends the request first
+        executed for it again, with a changed body's terms and an unreviewed hash. A
+        body whose preview hash no longer matches its native preview is executed with
+        that stale hash. An expected refusal returns its response, whether the review
+        or the execution gives it.
+        """
+        operation = body["operationId"]
+        if operation in self.receipts:
+            original, retained = self.receipts[operation]
+            changed = self.fill(retained, action, body)
+            if original != body:
+                changed["previewHash"] = (
+                    body.get("previewHash", "f" * 64)
+                    if body.get("previewHash") != original.get("previewHash")
+                    else "f" * 64
+                )
+            return self.client.call(
+                "lifecycle/execute", changed, expected=expected, **options
+            )
+        try:
+            if action == "swap.payment":
+                profile = self.configure(body, action, body["determinationId"])
+            elif action == "swap.net":
+                profile = self.configure_net(body["preview"])
+            else:
+                profile = self.configure(body["preview"], action)
+            request = self.selection(action, body, profile)
+            review = self.client.call("lifecycle/preview", request, **options)
+            if review["offer"].get("profileId") != profile:
+                raise AssertionError("The review changed its exact saved swap profile.")
+            request["previewHash"] = review["hash"]
+            if action != "swap.payment":
+                native = (
+                    "swaps/settlement/net-preview"
+                    if action == "swap.net"
+                    else "swaps/settlement/preview"
+                )
+                if (
+                    self.client.call(native, body["preview"])["previewHash"]
+                    != body["previewHash"]
+                ):
+                    request["previewHash"] = body["previewHash"]
+            outcome = self.client.call(
+                "lifecycle/execute", request, expected=expected, **options
+            )
+        except AssertionError as error:
+            # A policy, profile or review may refuse before the execution; return that refusal.
+            marker = f"expected 200, got {expected}: "
+            if expected != 200 and marker in str(error):
+                return json.loads(str(error).split(marker, 1)[1])
+            raise
+        if expected == 200:
+            self.receipts[operation] = (deepcopy(body), deepcopy(request))
         return outcome

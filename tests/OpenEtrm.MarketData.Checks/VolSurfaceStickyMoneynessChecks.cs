@@ -41,7 +41,7 @@ internal static class VolSurfaceStickyMoneynessChecks
         Check("transport wing rule model_continuation_v1 continues smoothly and refuses non-positive continuation while refuse rejects out-of-range moves", WingRulesBehavior);
         Check("gap expiry refuses sticky_moneyness_model_v1 with vol_dynamics_unfitted even at base PV without falling back to sticky strike", GapExpiryAndMissingWingRuleRefusals);
         Check("RiskEngine.WithLayer re-resolves DeclaredPriceSteps under curve stress when sticky_moneyness_model_v1 is active", PriceStepsRefreshUnderCurveStress);
-        Check("P&L explain fixed-moneyness vega attributes pure smile-slide move cleanly without double-counting skew P&L", PnlExplainFixedMoneynessVsFixedStrike);
+        Check("P&L explain fixed-moneyness vega attributes pure smile-slide move cleanly without double-counting skew P&L, and names the opening scenario's volatility dynamics", PnlExplainFixedMoneynessVsFixedStrike);
         Console.WriteLine("Vol surface sticky moneyness checks passed.");
     }
 
@@ -421,16 +421,16 @@ internal static class VolSurfaceStickyMoneynessChecks
         var acctSS = TradingPnlAccounting.Compare(openPointSS, closePoint, TradingPnlAccounting.Version1);
 
         var priceMove = new PnlFactorMovement("price_0", PriceUnit, D("0.1"));
-        var reportSM = TradingPnlAttribution.Explain(acctSM, [runSM], [priceMove], [mvSMShifted], TradingPnlAttribution.OpeningGreeksWithVolatility);
-        var reportSMRel = TradingPnlAttribution.Explain(acctSMRel, [runSMRel], [priceMove], [mvSMShifted], TradingPnlAttribution.OpeningGreeksWithVolatility);
-        var reportSS = TradingPnlAttribution.Explain(acctSS, [runSS], [priceMove], [mvSSShifted], TradingPnlAttribution.OpeningGreeksWithVolatility);
+        var reportSM = TradingPnlAttribution.Explain(acctSM, [runSM], [priceMove], [mvSMShifted], TradingPnlAttribution.OpeningGreeksWithVolatility, VolSurfaceDynamics.StickyMoneynessModel);
+        var reportSMRel = TradingPnlAttribution.Explain(acctSMRel, [runSMRel], [priceMove], [mvSMShifted], TradingPnlAttribution.OpeningGreeksWithVolatility, VolSurfaceDynamics.StickyMoneynessModel);
+        var reportSS = TradingPnlAttribution.Explain(acctSS, [runSS], [priceMove], [mvSSShifted], TradingPnlAttribution.OpeningGreeksWithVolatility, VolSurfaceDynamics.StickyStrike);
 
         // Verify pure-smile-slide case produces exact 0 fixed-moneyness vega P&L and tiny residual!
         var pureSlideCloseChain = SyntheticChain.Create(FuturesOptionTerms.European, Black76, VolTransportWingRules.ModelContinuation,
             futuresPrice: "3.3", at: At, heldIndices: [4], overrideVol: (opt.Series.Key.Code, pureSlideSigmaClose));
         var pureSlideClosePoint = RiskEngine.CaptureAccounting(pureSlideCloseChain.Prepare(VolSurfaceDynamics.StickyMoneynessModel), CancellationToken.None) with { At = CloseAt };
         var pureSlideAcct = TradingPnlAccounting.Compare(openPointSM, pureSlideClosePoint, TradingPnlAccounting.Version1);
-        var pureSlideReport = TradingPnlAttribution.Explain(pureSlideAcct, [runSM], [priceMove], [mvSM], TradingPnlAttribution.OpeningGreeksWithVolatility);
+        var pureSlideReport = TradingPnlAttribution.Explain(pureSlideAcct, [runSM], [priceMove], [mvSM], TradingPnlAttribution.OpeningGreeksWithVolatility, VolSurfaceDynamics.StickyMoneynessModel);
         var pureSlideVega = TradingPnlAttribution.Effect(pureSlideReport.Positions, RiskEngine.CentralVega);
         Equal("0", pureSlideVega.Amount!.ToExactString(), "pure smile slide fixed-moneyness vega P&L is exactly zero");
         // Residual on pure smile slide should be tiny (< 1% of total value movement) because sticky-moneyness delta+gamma capture the skew slide!
@@ -455,6 +455,22 @@ internal static class VolSurfaceStickyMoneynessChecks
         Equal("fixed_moneyness_vega", reportSM.Positions.Single().Contributions.Single(c => c.Formula == RiskEngine.CentralVega).Measure!, "SM vega contribution measure");
         Equal("sticky_strike_delta", reportSS.Positions.Single().Contributions.Single(c => c.Formula == RiskEngine.CentralDelta).Measure!, "SS delta contribution measure");
         Equal("fixed_strike_vega", reportSS.Positions.Single().Contributions.Single(c => c.Formula == RiskEngine.CentralVega).Measure!, "SS vega contribution measure");
+
+        // A scenario that states no dynamics values as sticky strike: its price-only attribution names sticky strike or nothing,
+        // never sticky moneyness. Volatility attribution names its dynamics, and only the opening scenario's.
+        var openPrepNone = openingChain.Prepare(null);
+        var runNone = PnlGreekRun.Capture(openPrepNone, RiskEngine.CalculateFiniteDifferences(openPrepNone,
+            new ConnectedFiniteDifferenceRequest(ConnectedFiniteDifferenceRequest.HalfNominalDouble, [priceAxis], []),
+            RiskEngine.ExactNumericalPolicy, CancellationToken.None, RiskDetail.Holdings));
+        var acctNone = TradingPnlAccounting.Compare(runNone.OpeningPoint([], PnlAccountingCoverage.Complete), closePoint, TradingPnlAccounting.Version1);
+        var namedNone = TradingPnlAttribution.Explain(acctNone, [runNone], [priceMove], [], TradingPnlAttribution.OpeningGreeks, VolSurfaceDynamics.StickyStrike);
+        Equal("sticky_strike_delta", namedNone.Positions.Single().Contributions.Single(c => c.Formula == RiskEngine.CentralDelta).Measure!, "price-only sticky-strike delta contribution measure");
+        Equal("sticky_strike_gamma", namedNone.Positions.Single().Contributions.Single(c => c.Formula == RiskEngine.CentralGamma).Measure!, "price-only sticky-strike gamma contribution measure");
+        if (TradingPnlAttribution.Explain(acctNone, [runNone], [priceMove], [], TradingPnlAttribution.OpeningGreeks, null).Positions.Single().Contributions.Any(c => c.Measure is not null))
+            throw new Exception("A report that names no volatility dynamics names no Greek measure.");
+        Refused("pnl_greek_context", () => TradingPnlAttribution.Explain(acctNone, [runNone], [priceMove], [], TradingPnlAttribution.OpeningGreeks, VolSurfaceDynamics.StickyMoneynessModel));
+        Refused("pnl_greek_context", () => TradingPnlAttribution.Explain(acctSM, [runSM], [priceMove], [mvSMShifted], TradingPnlAttribution.OpeningGreeksWithVolatility, VolSurfaceDynamics.StickyStrike));
+        Refused("pnl_attribution_policy", () => TradingPnlAttribution.Explain(acctSS, [runSS], [priceMove], [mvSSShifted], TradingPnlAttribution.OpeningGreeksWithVolatility, null));
 
         // Relative-bump vega P&L agrees closely with absolute-bump vega P&L.
         WithinMoney(smRelVega, smVega, D("0.5"), "relative vs absolute bump vega P&L agreement");

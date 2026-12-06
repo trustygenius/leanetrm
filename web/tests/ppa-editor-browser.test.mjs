@@ -55,7 +55,7 @@ test('the PPA cards are separate: none is nested inside the market inputs card',
 
 test('a PPA refusal names each affected trade, by its exact identifier when no reference was sent',{skip:!browserAvailable,timeout:browserTestTimeout},async()=>{
  await fixture(async evaluate=>{
-  await evaluate("window.refusal={code:'ppa_definition_revision',message:'No valuation',affectedBindings:[{tradeId:'6abf2a03-43a5-416c-aa17-098fa45830a2',reason:'ppa_definition_revision'},{tradeId:'4045f650-79fe-4970-b8f8-1c705d02d1c0',tradeReference:'TR-000007',reason:'ppa_terms'}]};click('ppa-book-value')");
+  await evaluate("window.refusal={code:'ppa_definition_revision',message:'No valuation',affectedBindings:[{tradeId:'6abf2a03-43a5-416c-aa17-098fa45830a2',reason:'ppa_definition_revision'},{tradeId:'4045f650-79fe-4970-b8f8-1c705d02d1c0',tradeReference:'TR-000007',reason:'missing_curve_view'}]};click('ppa-book-value')");
   assert.deepEqual(await evaluate("[...document.querySelectorAll('#ppa-error tbody tr')].map(tr=>tr.cells[0].textContent)"),['6abf2a03-43a5-416c-aa17-098fa45830a2','TR-000007']);
  });
 });

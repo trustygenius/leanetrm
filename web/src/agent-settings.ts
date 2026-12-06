@@ -34,7 +34,7 @@ const rejections=['model_admin_input','model_admin_conflict','agent_retired','ag
   'model_unpriced','model_provider_disabled','model_provider_unqualified','parameter_required','model_limit_exceeded','grant_duration_exceeded','instructions_too_long',
   'admin_limit','definition_rejected','access_denied','request_format','request_too_large','request_token'];
 export const knownAgentRejection=(code:string|undefined)=>!!code&&rejections.includes(code);
-const paths=['create','save','save-operating-role','publish','retire'].map(path=>'settings/ai/agents/'+path);
+const paths=['create','save-operating-role','publish','retire'].map(path=>'settings/ai/agents/'+path);
 const roleAdvice='Allow only roles that use agents and hold every permission its tools need.';
 function toolName(code:string){if(!Object.hasOwn(toolNames,code))throw inconsistent();return toolNames[code];}
 
@@ -121,7 +121,7 @@ const agentMessages:Record<string,string>={
 // Create and Save send what the administrator typed. While the page and the server agree, only an entry outside its
 // range makes one of their requests the server cannot read or one larger than it accepts, so the ranges explain those
 // refusals; Publish and Retire keep the general message.
-const entryPaths=['create','save','save-operating-role'].map(path=>'settings/ai/agents/'+path);
+const entryPaths=['create','save-operating-role'].map(path=>'settings/ai/agents/'+path);
 export function agentMessage(code:string|undefined,path:string){
   if(entryPaths.includes(path)&&(code==='request_format'||code==='request_too_large'))return agentMessages.model_admin_input;
   return code&&Object.hasOwn(agentMessages,code)?agentMessages[code]:undefined;
@@ -251,7 +251,7 @@ export function setupAgentSettings(options:{api:Api;act:(work:()=>Promise<void>)
     get('ai-agent-stale').hidden=!stale(shown)||!!pending.command;
     const body=pending.command?.body,named=directory?.agents.find(a=>a.id===body?.agentId)?.name;
     const subject=pending.command?.path.endsWith('/create')?`A create of the agent “${String(body?.name)}”`
-      :`${{save:'A saved version of','save-operating-role':'A saved version of',publish:'A Publish of',retire:'A Retire of'}[pending.command?.path.split('/').at(-1) as 'save'|'save-operating-role'|'publish'|'retire']??'A change to'} ${named?`“${named}”`:'an agent these settings cannot list now'}`;
+      :`${{'save-operating-role':'A saved version of',publish:'A Publish of',retire:'A Retire of'}[pending.command?.path.split('/').at(-1) as 'save-operating-role'|'publish'|'retire']??'A change to'} ${named?`“${named}”`:'an agent these settings cannot list now'}`;
     get('ai-agents-pending-text').textContent=pending.command?publicText(`${subject} has no confirmed outcome. Retry sends the same request: it reads the stored outcome if the change was saved, and otherwise makes it once. Discarding the request leaves any saved change in place.`):'';
   }
   async function load(){
@@ -291,7 +291,7 @@ export function setupAgentSettings(options:{api:Api;act:(work:()=>Promise<void>)
     const action=command.path.split('/').at(-1);
     // A confirmed save refills the open card from its newest version at the next successful read, even if this reload
     // fails; Publish and Retire keep the form, and a created agent opens afresh.
-    if(action==='create')form('ai-agent-create-form').reset();else if(action==='save'||action==='save-operating-role')refill=true;
+    if(action==='create')form('ai-agent-create-form').reset();else if(action==='save-operating-role')refill=true;
     await load();
     if(action==='create')select(answer.id);
   }

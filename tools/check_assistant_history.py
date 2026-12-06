@@ -4,20 +4,43 @@ from uuid import uuid4
 
 
 def run_checks(ask, check, owner, trader, agent, query, stamp):
-    def search_preference(enabled):
-        saved = owner.call('settings/preferences')
-        current = saved['current']
-        preferences = current['preferences'] if current else dict(
-            version=1, timeZone='UTC', browseBy='commodity', market=None, marketType='all', tab='prices',
-            sidebarCollapsed=False, libraryCollapsed=False, assistantHidden=False, assistantMinimized=False,
-            collapsedMenus=[], collapsedCurveGroups=[])
-        command = {'operationId': str(uuid4()), 'ownerId': saved['ownerId'],
-                   'expectedVersion': current['version'] if current else 0,
-                   'preferences': {**preferences, 'assistantSearchHistory': enabled}}
-        result = owner.call('settings/preferences', command)
-        check('a saved history preference is owner-bound and retries return its first outcome',
-              result == owner.call('settings/preferences', command)
-              and result['preferences']['assistantSearchHistory'] is enabled)
+    def search_preference(enabled: bool) -> None:
+        saved = owner.call("settings/preferences")
+        current = saved["current"]
+        preferences = (
+            current["preferences"]
+            if current
+            else {
+                "version": 1,
+                "timeZone": "UTC",
+                "browseBy": "commodity",
+                "market": None,
+                "marketType": "all",
+                "tab": "prices",
+                "sidebarCollapsed": False,
+                "libraryCollapsed": False,
+                "assistantHidden": False,
+                "assistantMinimized": False,
+                "collapsedMenus": [],
+                "collapsedCurveGroups": [],
+                "contractDisplay": {
+                    "version": "curve_display_v1",
+                    "contracts": "eligible_contracts_v1",
+                },
+            }
+        )
+        command = {
+            "operationId": str(uuid4()),
+            "ownerId": saved["ownerId"],
+            "expectedVersion": current["version"] if current else 0,
+            "preferences": {**preferences, "assistantSearchHistory": enabled},
+        }
+        result = owner.call("settings/preferences", command)
+        check(
+            "a saved history preference is owner-bound and retries return its first outcome",
+            result == owner.call("settings/preferences", command)
+            and result["preferences"]["assistantSearchHistory"] is enabled,
+        )
 
     def replay(turn):
         operation = query(f"SELECT operation_id FROM assistant.turns WHERE id='{turn['id']}';")
@@ -51,18 +74,18 @@ def run_checks(ask, check, owner, trader, agent, query, stamp):
     retried = owner.call('assistant/turns/ask', replay(searched))['turn']
     check('an opted-in ask retry preserves its original choice after the preference is disabled',
           retried['id'] == searched['id'] and retried['searchHistory'] is True)
-    legacy = {**replay(searched), 'searchHistory': True}
-    check('a pre-upgrade ask payload can still reconcile its original opted-in outcome',
-          owner.call('assistant/turns/ask', legacy)['turn']['id'] == searched['id'])
-    check('a legacy retry cannot replace the pinned history choice',
-          owner.call('assistant/turns/ask', {**legacy, 'searchHistory': False}, expected=409)['code'] == 'turn_conflict')
-    unadmitted = str(uuid4())
-    check('a legacy history choice cannot admit a new question',
-          owner.call('assistant/turns/ask', {**legacy, 'operationId': unadmitted}, expected=422)['code'] == 'turn_input'
-          and query(f"SELECT count(*) FROM assistant.turns WHERE operation_id='{unadmitted}';") == '0')
-    foreign_operation = query(f"SELECT operation_id FROM assistant.turns WHERE id='{foreign['id']}';")
-    check('legacy reconciliation cannot use another person’s request identity',
-          owner.call('assistant/turns/ask', {**legacy, 'operationId': foreign_operation}, expected=422)['code'] == 'turn_input')
+    turns = query("SELECT count(*) FROM assistant.turns;")
+    bodies = [{**replay(searched), "searchHistory": choice} for choice in (True, False)]
+    bodies.append({**bodies[0], "operationId": str(uuid4())})
+    check(
+        "an ask naming its own history choice is refused as malformed, for a retry or a new question, and writes nothing",
+        all(
+            owner.call("assistant/turns/ask", body, expected=400)["code"]
+            == "request_format"
+            for body in bodies
+        )
+        and query("SELECT count(*) FROM assistant.turns;") == turns,
+    )
     disabled, _, calls = ask([])
     check('a saved opt-out prevents history search on the next question',
           disabled['searchHistory'] is False and 'search_chat_history' not in {t['name'] for t in calls[0]['tools']})
@@ -70,8 +93,6 @@ def run_checks(ask, check, owner, trader, agent, query, stamp):
     retried = owner.call('assistant/turns/ask', replay(disabled))['turn']
     check('an opted-out ask retry cannot gain search authority from a later preference',
           retried['id'] == disabled['id'] and retried['searchHistory'] is False)
-    check('a pre-upgrade opted-out retry also retains its original outcome',
-          owner.call('assistant/turns/ask', {**replay(disabled), 'searchHistory': False})['turn']['searchHistory'] is False)
     check('retries retain exactly one immutable search option per turn', query(
         f"SELECT count(*) FROM assistant.turn_history_options WHERE turn_id IN ('{searched['id']}','{disabled['id']}');") == '2')
 

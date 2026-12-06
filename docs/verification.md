@@ -20,6 +20,379 @@ unit tests, the pinned Ruff lint/format checks and the type check passed.
 CI, merge, attested release qualification and deployment remain separate evidence
 gates.
 
+## Removal of compatibility paths written before D541, continued (`claude/d541-removals-1-11-to-1-14`, PR branch)
+
+Each change is its own commit on this branch, from `master` `26bee07f` after
+PR #524 merged; migration numbers are this branch's. The entries record checks
+run on 6 December 2026: those before the last two ran on the branch of PR #524
+over `master` `b832d871`, before that PR merged; the last two record the upgrade
+from `master` and the checks run on this branch.
+
+- **Surface fits that name no volatility bump basis.** A surface fit's
+  sensitivity selection names its volatility bump basis: the API refuses one
+  that names none, or names it null, with `option_sensitivity_policy`, and
+  admission pins the basis of every fit. A fit pinned without a basis is still
+  planned under the absolute basis. Before the change, the option sensitivity
+  request check failed because a selection that named no basis was accepted,
+  and the volatility surface shock check failed because a fit that named none
+  was compared with a relative default shock as an absolute bump instead of
+  being refused. After it, those checks passed (6 and 4 checks), as did the
+  volatility surface definition check (4 checks), the options strategy request
+  check (8 checks) and the full API checks run (106 checks). The exchange
+  preview check, whose volatility surface check now also requires the refusal
+  of a fit that names no basis or names it null, passed with its browser
+  scenarios (618 checks, including 76 volatility surface browser checks).
+- **Refusal and label wording no release produces.** The page no longer
+  words the refusal codes `recipe_transform`, `custom_curve_coverage`,
+  `custom_curve_operator`, `custom_curve_limit`, `risk_engine_version`,
+  `risk_timeout` and `risk_input_timeout` or the PPA request refusal reason
+  `ppa_terms`, no longer labels the margin requirement source
+  `native_futures_execution_pnl`, and no longer reads a lifecycle outcome's
+  `acknowledgedVersion`. The repository history shows that none of them reaches
+  the page from a current API, database function or worker:
+  `recipe_transform` was last a refusal on 21 October 2026, the requirement
+  source was removed before any release carried it, the custom curve codes,
+  `ppa_terms` and `acknowledgedVersion` were never sent, and the three risk
+  codes are job failures, which the page reads from the failed job, never from
+  a refusal. The refusal, curve model, display label and request refusal unit
+  tests passed (44 tests), with the PPA refusal examples now using current
+  reasons. With this change and the next, the full web suite passed (2,838
+  tests).
+- **Preference saves in an earlier form.** Migration 0502 requires a new
+  preference save to state every member of the current form and lets it
+  collapse every current sidebar group. A save that names no `contractDisplay`
+  or `assistantSearchHistory`, or collapses a group the sidebar no longer has,
+  is refused with `user_preferences_input`. A save recorded in an earlier form
+  still replays its first outcome, and the validator of recorded versions
+  admits every form a release saved. The page reads a saved profile only in
+  the current form; it starts a profile saved in an earlier form from new
+  preferences and saves nothing until a time zone is chosen and saved. Before
+  the change, four preference unit tests failed: profiles without the history
+  search choice or the contract display were read with defaults, a profile
+  collapsing the earlier sidebar's settings menu was read without it, and a
+  profile in an earlier form was applied with its saved time zone. The
+  operating settings check failed because a save that named no contract
+  display was accepted, and the database refused a save that collapsed Risk,
+  Scheduling, Settlements, Reference Data or Administration. After it, those
+  unit tests passed (43 tests in their three files), as did the operating
+  settings check (35 checks, including migration 0502's refusal of a changed
+  helper, the refusal of each earlier form, a save that collapses every
+  current group and the replay of a save recorded in an earlier form). With
+  the two changes above, every restored project built, the check runner unit
+  tests passed (346 tests), as did the preview check (1,600 checks) and, with
+  its browser scenarios, the assistant workspace check (287 checks, including
+  the history search choice saved in the current form).
+- **Option volatility dynamics that a request does not state.** Where the risk
+  catalog offers the choice, a sensitivity or joint request that names none is
+  refused with `vol_dynamics`, and a choice stated elsewhere with
+  `vol_dynamics_policy`; the Risk page and the saved risk definition form start
+  at Sticky strike (v1), shown and changeable. Sticky strike is a fixed term of
+  the parametric, historical and Monte Carlo methods and of price-only trading
+  P&L, named on their results wherever the choice would apply, and migration
+  0503 records it on every saved risk definition version. Each check named here
+  failed before the code it covers: four saved definition unit tests, because
+  the form offered no choice and saved none; the Risk page browser test, because
+  a setup read again for other inputs named the untouched starting value as a
+  choice left out; the sticky moneyness API checks, with the name of sticky
+  strike removed from statistical results as the change's first version had it,
+  because a parametric result on a book with listed options priced from a bound
+  surface did not name it; the P&L page test, because a price-only report naming
+  sticky strike was headed as an option volatility attribution; the assistant's
+  P&L summary check, because the summary left out the vega measure; and the risk
+  results unit test, because the option valuation line named the dynamics by its
+  identifier. After the change they passed, as did the volatility surface sticky
+  moneyness checks (8 managed checks, including a price-only attribution that
+  names sticky strike for its price Greeks and refuses a name its opening
+  scenario does not carry) and the upgrade check (25 checks: migration 0503
+  gives every saved version sticky strike, keeps its other values, books, sizes
+  and save outcomes, and leaves risk jobs as they were, an unfinished one
+  included).
+- **The sticky moneyness API check.** The volatility surface valuation preview,
+  which runs this check and is not part of continuous integration, failed on
+  `master`: since 3 December the check has named a joint scenario convention
+  that no release accepts, and its trading P&L part, which that failure hid,
+  named the trader session's working snapshots in the risk session, which
+  refused them with `snapshot_missing`. Each fix is its own commit. With them
+  and the change above, the preview passed (136 checks), including price-only
+  trading P&L under surface-bound pricing, which names sticky strike on the
+  report and on each price Greek's contributions, and the refusal of a stated
+  choice there.
+- **Upgrade from `master`.** A local harness, not committed, ran `master`
+  `26bee07f` and this branch on one disposable database. The earlier release
+  saved three risk definition versions in its form (two definitions, one
+  revised) and ran each to completion; migrations 0502 and 0503 then applied
+  while a run it had queued was unfinished, and this branch's API and worker
+  took over. This branch read every earlier version as sticky strike with its
+  recorded terms, returned each earlier save's first outcome when it was
+  retried, refused a new save without the choice with `vol_dynamics` and saved
+  one that stated it, and left the queued run unclaimed until its owner
+  cancelled it. Each saved version, run again, gave the factor values the
+  earlier release computed (65 factors in five parts, and 5 in one part for each
+  of the others), naming no dynamics before or after (25 checks). Not covered: a
+  run retried across the restart, since a preview session does not survive the
+  API's restart, and a book where the choice applies, since no preview book run
+  under the definitions' held implied volatility pricing has a curve bound to a
+  surface's ATM volatility.
+- **This branch.** On its final tree every restored project built, and these
+  passed: the API checks (107), the sticky moneyness API checks (8), the
+  assistant workspace API checks (27), the market data checks (839 managed core
+  checks), the sticky moneyness and curve volatility term structure checks (8
+  and 7), the check runner unit tests (349), the database checks for migration
+  0503's upgrade (25), operating settings (35), risk jobs (18), sticky moneyness
+  (19) and curve volatility term structures (52), the standard preview (1,602
+  checks), the risk jobs preview with its browser scenarios (458), the
+  volatility surface valuation preview (136), the exchange preview with its
+  browser scenarios (618), the assistant workspace preview with its browser
+  scenarios (287) and the web suite (2,840 tests). The four projects not
+  restored locally were not built. The page benchmark did not run: it applies
+  the migrations without the database bootstrap, so migration 0185 refuses
+  before any page is seeded, and with the bootstrap added its fixture load is
+  refused with `read_inputs_required` as it records a contract-date version, on
+  `master` as here.
+
+## Removal of compatibility paths written before D541 (local)
+
+Each removal is its own local commit on `claude/laughing-gauss-4bbe79`. None is
+published. The entries record checks run on 5 and 6 December 2026 over `master`
+`7fe1c7ed`, and name each migration by its number after the branch was rebased
+onto `master` `805268d4` on 6 December 2026. The last entry records the checks
+run after the rebase.
+
+- **Gas physical source maps.** A retained gas Instrument requires its complete
+  physical source map; pooled geometry and the maps derived for direct callers
+  are removed. The new source-geometry check failed before the change, because a
+  missing map was accepted. After it, the full managed market-data suite (827
+  checks) passed, as did the managed gas ticket (239 checks), gas payment split
+  and curve mark editor API checks. After adversarial review, a physical
+  lifecycle check pins the refusal of a program that labels two delivery days
+  with one operating day; replacing that refusal with a skip makes the check
+  fail. The full market-data suite then passed again (827 checks).
+- **Direct futures-option event routes.** Exercise, assignment, instructions and
+  expiry are recorded only through Lifecycle. The four direct routes and their
+  request records are removed. Migration 0493 drops the two SQL producers, which
+  had no runtime grant, and the option status read now reports booking operations
+  only. The option Details no longer recovers requests sent to the removed routes,
+  and the trade window has no lifecycle mode. Before the change, the
+  lifecycle-actions check failed because the status read still reported Lifecycle
+  events. After it, that check passed (81 checks, including migration 0493's
+  refusal of a changed status helper). The preview check with the exchange
+  futures and options check, which now probes the removed routes, passed
+  (463 checks), as did the full web suite (2,840 tests). Migration 0493 then
+  took the schema epoch before the advisory lock, as request transactions do,
+  and the lifecycle-actions check passed again (81 checks).
+- **Direct swap settlement writes.** Determinations, payments and net settlements
+  are recorded only through Lifecycle. The three direct write routes, the store
+  methods behind them and the host-facing operations, which only refused, are
+  removed; no schema object goes with them. The trade page no longer restores,
+  checks or names a request kept for the removed routes. Before the change, the
+  scheduled-swap check failed because the removed routes still answered (405,
+  not 404). After it, the scheduled-swap check passed (156 checks, including
+  swap netting, dated-observation settlement and delegated agent settlement),
+  as did the factor swap (96 checks), close-out draft (157 checks) and
+  programmatic API (28 checks) checks and the full web suite (2,837 tests).
+- **Assistant ask history choice and the `turns_v22` runtime.** An ask that names
+  its own `searchHistory` choice is refused as malformed and writes nothing, and the
+  panel no longer restores such a kept ask. Migration 0494 drops the replay-only
+  `assistant.ask_turn` overload, narrows the five turn functions that accepted
+  `turns_v22` beside `turns_v23` to `turns_v23` alone, and refuses to apply while
+  a `turns_v22` turn is queued, running or cancelling.
+  Before the change, the assistant runtime check failed because a `turns_v22` ask
+  was still admitted, the workspace history check failed because an ask carrying
+  the choice was accepted, and the kept-ask unit test failed because the panel
+  restored one. After it, the assistant runtime check passed (362 checks,
+  including migration 0494's refusal of a changed helper and of each unfinished
+  `turns_v22` state), as did the assistant workspace check (112 integration
+  checks) and the full web suite (2,837 tests). After adversarial review, the
+  migration takes the schema epoch before the advisory lock, as request
+  transactions do, and its refusal names the remedy. Its check now also changes
+  each helper's body by one space, its owner and its security mode, covers
+  failed, cancelled and interrupted turns, and requires that afterwards one ask
+  entry point remains and no function names `turns_v22`. The assistant runtime
+  check then passed again (363 checks).
+- **Original agent-version save.** Every agent-version save names its operating
+  role. The `settings/ai/agents/save` route and its request record are removed,
+  the assistant catalog no longer offers that save as a proposal, and the Agents
+  tab no longer offers a request kept for it. Migration 0495 drops the original
+  `assistant.save_agent_version` signature, which recorded no operating role.
+  Before the change, the agent administration check failed because the removed
+  route still answered (405, not 404), the API workspace check failed because
+  the assistant catalog still offered an agent save, the agent settings unit
+  test failed because the page still treated the removed route as an entry form,
+  and the agent settings browser check failed because a request kept for the
+  removed route was still offered. After it, the agent settings unit tests (14
+  tests) and the API workspace check (26 checks) passed, as did the assistant
+  preview check (912 checks, including agent administration), the assistant
+  workspace check (233 checks), the assistant browser check (396 checks), the
+  agent operating-role settings check (67 checks) and the full web suite (2,837
+  tests). After adversarial review, the API workspace check also requires that
+  authorizing a proposal recorded for the removed save is refused as
+  unavailable; with the save restored to the catalog it failed. The agent
+  administration check also requires a first save to record no operating role,
+  and the database to refuse a save that names none or one the settings page
+  does not offer. The API workspace check then passed again (26 checks), as
+  did the assistant preview check (913 checks). Other preview checks that
+  create agents through the shared assistant fixture were not run.
+- **Futures commands without execution brokers.** A futures booking or
+  amendment, or a futures-option booking, that names no clearing broker is
+  refused by the API with `execution_brokers` before anything is written, a
+  retry included. Migration 0496 drops the three signatures that replayed
+  commands accepted before brokers were required, and their admission check.
+  Before the change, the execution broker submission check failed because a
+  booking naming no broker was still sent to a replay signature, and the
+  execution commissions preview check failed because those signatures
+  remained. After it, the execution broker submission check passed, as did the
+  execution commissions preview check (19 execution broker, 27 commission
+  schedule and 25 commission determination checks) and the exchange preview
+  check with its browser scenarios (13 exchange futures, 29 futures option, 37
+  option and 76 volatility surface browser checks). The check runner unit tests
+  passed except the migration chain test, which failed until migration 0490
+  was under this branch (it passed after the rebase). After adversarial review,
+  an amendment outside current working data is refused as such before its
+  brokers are read, as a booking is; the execution broker check failed on that
+  before the fix. The commission regression check now applies 0496 to a
+  database holding a booking, an amendment and an option booking accepted
+  before brokers were required: the old calls no longer exist, a retry naming
+  brokers conflicts without changing stored facts, each sender reads its first
+  outcome through the status reads, and a brokered command still replays. With
+  0496's drops removed, that check failed. After the fixes, the execution
+  broker submission check passed, as did the execution commissions preview
+  check (20 execution broker, 27 commission schedule and 25 commission
+  determination checks) and the commission regression check (all four cases).
+  The exchange preview was not run again after the amendment fix.
+- **Risk job list without a convention filter.** Migration 0497 drops the
+  one-argument `risk.list`; every job list names its convention filter, NULL
+  for all conventions. Before the change, the risk jobs preview check failed
+  because the one-argument list remained. After it, the risk jobs preview check
+  passed with its browser scenarios (457 checks, including 119 risk, 47 risk
+  results workspace, 11 risk at the closes of one date and 177 owned browser
+  checks).
+- **Worker claims that name no operations.** Migration 0498 drops the two
+  `automation.claim_next` signatures that named no operation list. Before the
+  change, the automation database check failed because they remained. After
+  it, the automation database check passed (10 checks), as did the close risk
+  preview check (121 checks) and the pilot close preview check with its browser
+  scenarios (129 checks, including 15 generated pilot close and 15 owned browser
+  checks). The PostgreSQL upgrade check, whose claim now names its list, was not
+  run: it needs a PostgreSQL 18.7 container image that is not present locally.
+- **Margin determination without a delivery continuation.** Migration 0499
+  drops the three-argument `settlement_data.determine_futures_margin`; every
+  determination names its delivery continuation, NULL for none. No released API
+  called it. Before the change, the futures margin journal check failed only
+  because it remained, after its other 38 checks passed through the
+  four-argument form. After it, the journal check passed (39 checks), as did the
+  margin projection-source check (40 checks) and the retained cash margin
+  receipt check (40 checks), which now installs the writer body that migration
+  0275 replaced under the current signature. The cash option value check passed
+  both plain and with its economic consumer and native exercised child (85
+  checks each), and the cash option application check passed with its browser
+  scenarios (91 checks, including 6 per-holding valuation browser checks).
+- **Tool steps recorded without the walkthrough check.** Migration 0500
+  revokes the application's right to call the nine-argument
+  `assistant.record_tool_step`; every tool step is recorded through the
+  ten-argument entry point, which checks a walkthrough's presentation plan
+  and runs the nine-argument recorder with its owner's rights. The agent turn
+  check now records its own tool steps through that entry point and requires
+  that only the recorder's owner may call it. Before the change, the
+  assistant runtime check failed on that requirement after 107 earlier checks
+  had passed. After it, the assistant preview check passed (914 checks,
+  including the runtime's permitted application operations and the check that
+  a stored walkthrough write still reaches the recorder through the entry
+  point).
+- **Permission rules the single-pass dispatch replaced.** Migration 0501
+  drops `security.has_permission_pre_vol_surface_sweeps`,
+  `security.has_permission_pre_lifecycle_jobs` and
+  `security.has_pre_pilot_permission`. Since migration 0475,
+  `security.has_permission` answers in one pass and calls none of them; they
+  called only one another, and only their owner could call them. Before the
+  change, the permission dispatch check failed because all three remained,
+  after its 11 upgrade guard checks passed. After it, the check passed (44
+  checks, including the generated pilot close, volatility surface sweep and
+  lifecycle contexts each dispatching through its own function), with no
+  function of those names left and no function body naming them. The preview
+  check passed with the migration applied (1,598 checks).
+- **Blotter reads that name no booking catalog.** The workspace read, its
+  stream, the asynchronous `trading.workspace.v1` read and the page assistant's
+  read refuse a request that names no booking catalog, or names it null, with
+  `blotter_view`. The asynchronous read refuses it when it is submitted, before
+  it captures anything, and the assistant's operation contract lists the catalog
+  as required with its two values. The preview checks that relied on the
+  omission name `priced_contracts`. Before the change, the preview check failed
+  after 442 checks had passed: a workspace read that named no catalog was
+  answered with the priced catalog. The assistant workspace check failed after
+  130 checks, on an operation contract that described the catalog as optional,
+  and the asynchronous workbench check after 122, on a submission that was
+  accepted. After it, the preview check passed (1,600 checks, including that
+  refusal, the unsupported catalog modes and the replayed trade reads), as did
+  the assistant workspace check (234 checks, including the operation contract),
+  the asynchronous workbench check (144 checks, including the refusal at
+  submission), the demo instruments check (140 checks, including the streamed
+  read's refusals), the desk fields check (208 checks) and the risk jobs check
+  (280 checks, including the connected curve scenarios). The web unit tests
+  passed (2,837).
+- **Process limits version 1.** The API accepts only version 2 process limits.
+  `bounded_process_limits_v1`, which named no recipe preview budget and applied
+  the recipe engine's maximum, is refused when the configuration is read, as
+  are version 2 limits that name no `previewRecipeSampleReferences`. Before the
+  change, the hosted configuration check failed before its first result:
+  version 1 process limits were accepted. After it, the hosted configuration
+  check passed (4 checks, including both refusals and the budget's range), as
+  did the custom-curve preview check (98 checks, with the runner's smaller
+  budget) and the hosted preview check (140 checks). The process limits digest
+  of the check's complete configuration was the same before and after the
+  change. Reading `ProcessLimits.cs` at each of the 340 local `deploy-*` tags
+  confirmed the release ranges the pilot guide names: 156 releases name no
+  process limits, the next 91 accept only version 1 and the 93 newest accept
+  version 2.
+- **Native gas performances without an original publication.** The gas
+  physical attachment store reads `original_publication_order` as a required
+  member of every native performance, which the database reader has supplied for
+  every performance since migration 0300. A performance that names none is
+  refused when the native result is materialized; before, it was read as
+  unpublished. The gas physical known check materializes the unchanged native
+  result, then requires that refusal once one performance's order is removed.
+  Before the change, the check failed after 99 checks had passed, on a
+  performance read that way. After it, the check passed (101 checks), as did the
+  quantity reconciliation check (109 checks), the physical projection check (37
+  checks, including the managed economic and native risk workers) and the market
+  data checks (827 managed core checks, including the physical lifecycle
+  projections, whose synthetic first-revision performances name their own
+  receipts as their original publications).
+- **Check-only fixing bridge.** `PricePublications.PrepareLegacyFixings`, which
+  prepared version 1 index fixings from a final publication release, is removed
+  with its two records. No application path called it: ingestion runs in the
+  database. The price publication checks now call `ValidateRelease`, which the
+  application uses, and passed, as did the market data checks (827 managed core
+  checks). The price publication harness now also requires the database's
+  refusals of a final from a source other than its fixing's and of one published
+  before that fixing, and passed. Every restored project built; the four
+  projects not restored locally name none of the removed types.
+- **After the rebase onto `805268d4`.** That master carries migrations 0490
+  (D542) and 0491 (D543) and the revised D541, so this branch's migrations moved
+  from 0491–0500 to 0493–0501 and its D541 citations no longer mark the revision
+  as pending. Master's trade ledger check read the Blotter without naming a
+  booking catalog; it now names `priced_contracts`, as the other checks that
+  relied on the omission do. Every restored project built; the four not restored
+  locally were not built. The check runner unit tests passed (346 tests,
+  including the migration chain test), as did the market data checks (839
+  managed core checks), the trade ledger check (29 checks), the commission
+  regression check (99 checks, including migration 0496's drops), the
+  lifecycle-actions check (81 checks, including migration 0493's helper guards),
+  the permission dispatch check (44 checks), the automation database check (10
+  checks), the price publication harness, the futures margin projection-source
+  check (40 checks), the gas physical known check (101 checks) and the full web
+  suite (2,837 tests). The preview check passed (1,600 checks), as did the
+  execution commissions preview check (186 checks) and the desk fields check
+  (208 checks). With their browser scenarios, the exchange preview check (618
+  checks), the assistant preview check (1,213 checks, including migration 0494's
+  turn upgrade cases), the assistant workspace check (287 checks), the
+  asynchronous workbench check (160 checks), the shared booking workflow check
+  (169 checks, including the trade ledger's Blotter read) and the scheduled-swap
+  check (258 checks) passed. An independent review of the rebase found no defect
+  in the code, the migrations or their renumbering; it found this section
+  presenting its results as obtained on the rebased branch, which the
+  introduction and the execution broker entry now correct. The other checks
+  named in this section were not run again after the rebase.
+
 ## Decision number uniqueness (local)
 
 Verified on 6 December 2026 over `master` `b832d871`, local and unpublished, with

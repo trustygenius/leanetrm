@@ -30,9 +30,6 @@ public sealed record PricePublicationRelease(Guid Id, PricePublicationKey Public
     PricePublicationOccurrence Occurrence, PublicationState Stage, DateTimeOffset PublishedAt, DateTimeOffset ReceivedAt,
     DateTimeOffset KnownAt, string VendorRevision, Guid? CorrectsId, UnitPrice Price);
 public sealed record PricePublicationContext(DateTimeOffset MarketCutoff, DateTimeOffset KnownAt);
-public sealed record PublicationFixingTarget(IndexFixing Fixing, ObservationKey Observation, MarketObservation? CorrectedObservation = null);
-public sealed record PreparedPublicationFixing(IndexFixing Fixing, MarketObservation Observation, Guid ReleaseId,
-    ObservationKey? CorrectsObservation = null);
 
 public abstract class PricePublicationBehavior
 {
@@ -129,46 +126,6 @@ public abstract class PricePublicationBehavior
             throw Error("publication_time", "A final release cannot precede the declared end of its assessment window.");
         if (release.PublishedAt > context.MarketCutoff || release.KnownAt > context.KnownAt)
             throw Error("publication_not_visible", "The release is not visible under both selected market and knowledge cutoffs.");
-    }
-
-    // This bridge prepares existing v1 actuals; it does not change their economic
-    // boundary or admit a publication-driven replacement for historical terms.
-    public ImmutableArray<PreparedPublicationFixing> PrepareLegacyFixings(PricePublicationFeed feed, PricePublicationRelease release,
-        PricePublicationContext context, ImmutableArray<PublicationFixingTarget> targets, PricePublicationRelease? corrected = null)
-    {
-        ValidateRelease(feed, release, context, corrected);
-        if (release.Stage != PublicationState.Final)
-            throw Error("publication_not_final", "A preliminary release cannot satisfy the existing final-fixing contract.");
-        var periods = CoveredPeriods(release.Occurrence);
-        if (targets.IsDefault || targets.Length != periods.Length || targets.Any(t => t is null || t.Fixing is null) ||
-            targets.Select(t => new PublicationPeriod(t.Fixing.From, t.Fixing.To)).Distinct().Count() != periods.Length ||
-            !targets.Select(t => new PublicationPeriod(t.Fixing.From, t.Fixing.To)).ToHashSet().SetEquals(periods) ||
-            targets.Select(t => t.Observation).Distinct().Count() != targets.Length ||
-            targets.Select(t => t.Fixing.Series).Distinct().Count() != targets.Length)
-            throw Error("publication_coverage", "The release requires exactly one distinct actual target for every covered period.");
-        var index = Definition.Indices.Single(i => i.Key == release.Index);
-        var result = ImmutableArray.CreateBuilder<PreparedPublicationFixing>(targets.Length);
-        foreach (var target in targets)
-        {
-            var fixing = target.Fixing;
-            if (fixing.Index != index.Key || fixing.Quote != index.Quote || fixing.Source != feed.Source ||
-                fixing.Implementation != IndexFixing.SupportedImplementation || fixing.Series.Id == Guid.Empty ||
-                fixing.Series.Revision.CatalogId != Definition.Key.CatalogId || fixing.Series.Revision.RevisionId == Guid.Empty ||
-                target.Observation.CatalogId != Definition.Key.CatalogId || target.Observation.Id == Guid.Empty)
-                throw Error("publication_target", "Each actual target must retain the exact selected index, quote, source and series identity.");
-            if (!TradingInstant.IsSupported(fixing.FixingAt) || release.PublishedAt < fixing.FixingAt)
-                throw Error("publication_legacy_boundary", "The existing v1 economic boundary remains explicit and cannot be replaced by expected release time.");
-            var prior = target.CorrectedObservation;
-            if (corrected is null ? prior is not null : prior is null || corrected.Stage != PublicationState.Final ||
-                prior.Key.CatalogId != target.Observation.CatalogId || prior.Key.Id == Guid.Empty || prior.Key == target.Observation ||
-                prior.Series != fixing.Series || prior.Source != release.Source || prior.Role != ObservationRole.IndexFixing ||
-                prior.State != PublicationState.Final || prior.Value != corrected.Price.Value || !TradingInstant.IsSupported(prior.ObservedAt) ||
-                prior.ObservedAt < fixing.FixingAt || prior.ObservedAt > corrected.PublishedAt)
-                throw Error("publication_correction", "A correction requires the exact prior final observation and retains its source-fact time.");
-            result.Add(new(fixing, new(target.Observation, fixing.Series, release.Source, ObservationRole.IndexFixing,
-                PublicationState.Final, prior?.ObservedAt ?? release.PublishedAt, release.Price.Value), release.Id, prior?.Key));
-        }
-        return result.ToImmutable();
     }
 
     static bool SameOccurrence(PricePublicationOccurrence a, PricePublicationOccurrence b) =>

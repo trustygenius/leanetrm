@@ -1,19 +1,49 @@
 """Explicit synthetic option enrolment for shared Lifecycle HTTP checks."""
-from copy import deepcopy
-from datetime import datetime,timedelta,timezone
 import json
+from collections.abc import Callable
+from copy import deepcopy
+from datetime import UTC, datetime, timedelta, timezone
+from typing import Any
 from uuid import uuid4
+
 from futures_delivery_fixture import configure
 
 
 class LifecycleOptionClient:
-    def __init__(self,client,query,manifest,*,issuer,context,as_of,business_date,from_at,until_at,mark_curve,carrying):
-        self.client,self.query,self.manifest=client,query,manifest
-        selected_at=datetime.fromisoformat(as_of.replace('Z','+00:00'))
-        if selected_at.tzinfo is None:raise AssertionError('Select an explicitly zoned fixture instant.')
-        self.context,self.as_of,self.business_date=context,selected_at.astimezone(timezone.utc).isoformat(timespec='microseconds').replace('+00:00','Z'),business_date
-        self.window=(from_at,until_at);self.mark_curve,self.carrying=mark_curve,carrying
-        self.issuer=issuer;self.policies={};self.margin={};self.targets={};self.receipts={};self.retired=set()
+    def __init__(
+        self,
+        client: Any,  # A preview client or a direct-SQL stand-in; other attributes are forwarded to it.
+        query: Callable[[str], str],
+        manifest: dict[str, Any],
+        *,
+        issuer: str,
+        context: dict[str, Any],
+        as_of: str,
+        business_date: str,
+        from_at: str,
+        until_at: str,
+        mark_curve: str,
+        carrying: str,
+    ) -> None:
+        """Wrap a client for one preview, its zoned fixture instant and policy window."""
+        self.client, self.query, self.manifest = client, query, manifest
+        selected_at = datetime.fromisoformat(as_of)
+        if selected_at.tzinfo is None:
+            raise AssertionError("Select an explicitly zoned fixture instant.")
+        self.context, self.as_of, self.business_date = (
+            context,
+            selected_at.astimezone(UTC)
+            .isoformat(timespec="microseconds")
+            .replace("+00:00", "Z"),
+            business_date,
+        )
+        self.window = (from_at, until_at)
+        self.mark_curve, self.carrying = mark_curve, carrying
+        self.issuer = issuer
+        self.policies = {}
+        self.margin = {}
+        self.targets = {}
+        self.receipts = {}
 
     def __getattr__(self,name):return getattr(self.client,name)
     @staticmethod
@@ -76,29 +106,46 @@ class LifecycleOptionClient:
     def acknowledge(self,original,operation):
         retained=deepcopy(self.receipts[original][1]);retained['operationId']=operation
         return self.client.call('lifecycle/execute',retained)
-    def call(self,path,body=None,expected=200,**options):
-        if path=='options/book':
-            result=self.client.call(path,body,expected=expected,**options)
-            if expected==200:self.enroll(result['tradeId'])
-            return result
-        action=path.removeprefix('options/')
-        if action not in ('exercise','assignment','expiry','instruction'):return self.client.call(path,body,expected=expected,**options)
-        operation=body['operationId']
+
+    def call(
+        self, path: str, body: object = None, expected: int = 200, **options: object
+    ) -> Any:
+        """Call the API, and enrol each option it books in Lifecycle."""
+        result = self.client.call(path, body, expected=expected, **options)
+        if path == "options/book" and expected == 200:
+            self.enroll(result["tradeId"])
+        return result
+
+    def act(
+        self, action: str, body: dict[str, Any], expected: int = 200, **options: object
+    ) -> Any:
+        """Review and execute an option exercise, assignment, expiry or instruction in Lifecycle.
+
+        A repeated operation sends the request first executed for it again; a changed
+        body sends its lots with an unreviewed hash.
+        """
+        operation = body["operationId"]
         if operation in self.receipts:
-            original,request=self.receipts[operation];request=deepcopy(request)
-            if original!=body:
-                request['selection']['lots']=body.get('lots');request['previewHash']='f'*64
-            return self.client.call('lifecycle/execute',request,expected=expected,**options)
-        if expected==200 and action not in self.retired:
-            assert self.client.call(path,body,expected=422)['code']=='lifecycle_configuration_required';self.retired.add(action)
+            original, request = self.receipts[operation]
+            request = deepcopy(request)
+            if original != body:
+                request["selection"]["lots"] = body.get("lots")
+                request["previewHash"] = "f" * 64
+            return self.client.call(
+                "lifecycle/execute", request, expected=expected, **options
+            )
         try:
-            request=self.request(action,body)
-            review=self.client.call('lifecycle/preview',request)
-            request['previewHash']=review['hash']
-            result=self.client.call('lifecycle/execute',request,expected=expected,**options)
+            request = self.request(action, body)
+            review = self.client.call("lifecycle/preview", request)
+            request["previewHash"] = review["hash"]
+            result = self.client.call(
+                "lifecycle/execute", request, expected=expected, **options
+            )
         except AssertionError as error:
-            marker=f'expected 200, got {expected}: '
-            if expected!=200 and marker in str(error):return json.loads(str(error).split(marker,1)[1])
+            marker = f"expected 200, got {expected}: "
+            if expected != 200 and marker in str(error):
+                return json.loads(str(error).split(marker, 1)[1])
             raise
-        if expected==200:self.receipts[operation]=(deepcopy(body),deepcopy(request))
+        if expected == 200:
+            self.receipts[operation] = (deepcopy(body), deepcopy(request))
         return result

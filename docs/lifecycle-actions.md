@@ -78,9 +78,9 @@ Swap profiles identify one exact trade revision, binding, membership and payment
 period. Several periods of one swap may be configured concurrently. Each has a
 stable profile ID and the native side-period occurrence ID. Native wrappers
 require the selected profile, action window and source admission before calling
-the existing settlement arithmetic and cash producer. Legacy public write
-adapters refuse with `lifecycle_configuration_required`; their native producers
-are not executable by the application runtime directly.
+the existing settlement arithmetic and cash producer. There is no direct write
+route, and the native producers are not executable by the application runtime
+directly.
 
 Observed swap cash trims surrounding U+0020 spaces from a stable reference within the trade, cash
 instant and explicit reversal relationship. Re-recording the same complete fact

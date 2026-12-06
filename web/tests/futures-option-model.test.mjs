@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {noOptionPick,optionChoices,pickOption,pickSeries,keepOffered,lifecycleWrites,optionTicketStatus,optionTermFacts,optionExerciseLabel} from '../dist/futures-option-model.js';
+import {noOptionPick,optionChoices,pickOption,pickSeries,keepOffered,optionTicketStatus,optionTermFacts,optionExerciseLabel} from '../dist/futures-option-model.js';
 
 // A synthetic catalog: two exchanges, two commodities on the first, the series in the backend's order.
 const named=(code,name)=>({code,name});
@@ -80,18 +80,6 @@ test('a catalog that lists two series for one pick, or a series whose underlying
  assert.throws(()=>optionChoices(undescribed,pick(['exchange','exchange_a'],['commodity','gas'])),/does not describe/);
 });
 
-test('lifecycle events are offered only from working data at current knowledge, to a person who may book, and not again once one is recorded',()=>{
- assert.deepEqual(lifecycleWrites({view:'working',canBook:true,reason:null,contextDirty:false,recorded:false}),{enabled:true,reason:null});
- for(const view of ['historical','live','read_only'])
-  assert.deepEqual(lifecycleWrites({view,canBook:true,reason:null,contextDirty:false,recorded:false}),{enabled:false,reason:'Lifecycle events are recorded from working data at current knowledge. Return to working data to record one.'});
- assert.deepEqual(lifecycleWrites({view:'working',canBook:false,reason:'Your current role does not have Book Trade permission.',contextDirty:false,recorded:false}),{enabled:false,reason:'Your current role does not have Book Trade permission.'});
- assert.equal(lifecycleWrites({view:'working',canBook:false,reason:null,contextDirty:false,recorded:false}).reason,'Booking is not available in this view, and the backend did not say why.');
- assert.deepEqual(lifecycleWrites({view:'working',canBook:true,reason:null,contextDirty:false,recorded:true}),{enabled:false,reason:'An event was recorded here. Open the trade again from the Blotter to read it at current knowledge.'});
-});
-
-test('lifecycle events are not offered while a changed historical context is unapplied, as booking is not',()=>{
- assert.deepEqual(lifecycleWrites({view:'working',canBook:true,reason:null,contextDirty:true,recorded:false}),{enabled:false,reason:'Apply the changed historical context first.'});
-});
 test('a catalog with no listed series says nothing can be booked at this close, rather than leaving every field disabled unexplained',()=>{
  assert.equal(optionTicketStatus({...catalog,options:[],underlyings:[],canBook:true}),'No options are listed at this close, so none can be booked. Choose another close or publish listed series.');
  assert.equal(optionTicketStatus({...catalog,canBook:true}),'Pick the listed series, then enter the execution.');

@@ -13,7 +13,8 @@ internal static class GasInstrumentScheduleChecks
         var original = f.Instrument; var physical = original.Members[0]; var payment = original.Members[1];
         RetainedGasMember Member(RetainedGasMember m, int? source = null, string? policy = null, QuantityPart? part = null) =>
             new(m.SideId, m.Direction, m.Ratio, m.Program, source, policy, part);
-        RetainedGasInstrument With(params RetainedGasMember[] members) => new(original.Id, [..members], original.Assignments);
+        RetainedGasInstrument With(params RetainedGasMember[] members) =>
+            new(original.Id, [..members], original.Assignments, [..members.Select(m => m.SourceSlot)]);
         var followed = With(Member(physical, 0, "delivery_schedule_v1"), Member(payment, 0));
         var band = QuantityPart.Band(new(0, 1), new(4, 5));
         var parted = With(followed.Members[0], Member(payment, 0, part: band));
@@ -141,7 +142,7 @@ internal static class GasInstrumentScheduleChecks
                 lifecycle: ScheduleLifecycleSelection.StartedPhysicalDelivery));
             Instrument = new(Guid.Parse("c01cb550-df60-4cd6-b601-524026b00003"),
                 [new(gas.Id, ExactDecimal.Parse("1"), ExactRatio.One, Book(gas)),
-                 new(cash.Id, ExactDecimal.Parse("-1"), ExactRatio.One, Book(cash))], assignments);
+                 new(cash.Id, ExactDecimal.Parse("-1"), ExactRatio.One, Book(cash))], assignments, [0, 0]);
         }
     }
 }

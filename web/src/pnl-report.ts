@@ -20,6 +20,9 @@ function coverage(values:Values){
  return prior||current?`incomplete: prior ${days(prior)}; current ${days(current)}`:'';
 }
 const reasons:Record<string,string>={finite_difference_unstable:'Estimate did not converge',closing_exact_price_unavailable:'No closing price',closing_volatility_unavailable:'No closing volatility'};
+// A report attributes option volatility when it names its vega measure. A price-only report under surface-bound pricing names
+// sticky strike, the fixed volatility dynamics of its price Greeks, and attributes no volatility.
+const attributesVolatility=(report:Report)=>!!report.vegaMeasure;
 const vegaHeading=(dynamics:string|null|undefined)=>dynamics==='sticky_moneyness_model_v1'?'Fixed-moneyness vega effect':dynamics==='sticky_strike_v1'?'Fixed-strike vega effect':'Vega effect';
 // Whose calendar clock one calendar day was counted on.
 const clockOwners:Record<string,(name:string|null)=>string>={prior_close_convention:name=>`of the prior date’s close convention, ${name}`,request:()=>'chosen for the prior date, a working snapshot'};
@@ -121,16 +124,16 @@ function factorsSection(report:Report,total:Total){
 function bridgeSection(report:Report,total:Total){
  const part=section('pnl-bridge','What drove the result');part.append(node('p',report.policies.coverage));
  if(total.greekCoverage==='partial'){
-  // Of this currency's own factors, how many have no closing price (and, when option vol attribution is active, no closing volatility).
+  // Of this currency's own factors, how many have no closing price (and, when it attributes option volatility, no closing volatility).
   const closed=new Set(report.factors.filter(f=>f.closing).map(f=>f.axis)),unpriced=total.factorEffects.filter(effect=>!closed.has(effect.axis)).length;
   const closedVol=new Set((report.volatilityFactors??[]).filter(f=>f.closing).map(f=>f.axis)),unpricedVol=(total.volatilityFactorEffects??[]).filter(effect=>!closedVol.has(effect.axis)).length;
-  const missing=[...(unpriced||!report.volatilityDynamics?[`${unpriced} ${unpriced===1?'factor':'factors'} without a closing price`]:[]),
+  const volatility=attributesVolatility(report),missing=[...(unpriced||!volatility?[`${unpriced} ${unpriced===1?'factor':'factors'} without a closing price`]:[]),
    ...(unpricedVol?[`${unpricedVol} option series without a closing volatility`]:[])];
-  part.append(node('p',`Partial ${report.volatilityDynamics?'price- and volatility-Greek':'price-Greek'} coverage · ${missing.join(' · ')}${missing.length?' · ':''}`+
+  part.append(node('p',`Partial ${volatility?'price- and volatility-Greek':'price-Greek'} coverage · ${missing.join(' · ')}${missing.length?' · ':''}`+
    `${estimates(total.values.unavailableEstimates)} unavailable. Their effects remain in Residual.`));
  }
  try{
-  const legend=node('p',report.volatilityDynamics?'Solid bars are opening price and volatility Greeks and cash. The hollow bar is the residual they do not explain. The last bar is the result.'
+  const legend=node('p',attributesVolatility(report)?'Solid bars are opening price and volatility Greeks and cash. The hollow bar is the residual they do not explain. The last bar is the result.'
    :'Solid bars are opening price Greeks and cash. The hollow bar is the residual they do not explain. The last bar is the result.');legend.className='pnl-legend';
   part.append(bridgeChart(total.bridge,total.values.economicPnl),legend);
  }catch{part.append(node('p','The bridge cannot be plotted at this scale. Exact values remain available below.'));}
@@ -173,7 +176,7 @@ function positionsSection(report:Report,all:Position[]){
  const factors=new Map([...report.factors.map(f=>[f.axis,f.label] as const),...(report.volatilityFactors??[]).map(f=>[f.axis,f.label] as const)]);
  const still=(p:Position)=>!p.values.incomplete&&[p.values.valueMovement,p.values.cash,p.values.economicPnl,...(p.values.commissions?[p.values.commissions]:[])].every(isZero),quiet=all.filter(still).length;
  // Commission payments sit only on a commission's own cash row, so their column shows when this currency has one (D496).
- const paid=all.some(p=>p.values.commissions&&!isZero(p.values.commissions)),shownColumns=columns(!!report.volatilityDynamics).filter(([,key])=>key!=='commissions'||paid);
+ const paid=all.some(p=>p.values.commissions&&!isZero(p.values.commissions)),shownColumns=columns(attributesVolatility(report)).filter(([,key])=>key!=='commissions'||paid);
  const name=(p:Position)=>p.tradeReference&&p.instrumentReference?`${p.tradeReference} · ${p.instrumentReference}`:'Ledger cash',identity=(p:Position)=>p.position.tradeId+'/'+p.position.bindingId;
  const pricedOn=(axes:string[],between:string)=>factorName(axes.map(axis=>factors.get(axis)??axis).join(between));
  let sort:{key:SortKey;descending:boolean}|undefined,quietShown=false,page=0;const open=new Set<string>();

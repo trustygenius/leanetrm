@@ -799,6 +799,12 @@ def main():
             if args.assistant_check and migration.name=='0128_agent_curve_drafts.sql':
                 from check_agent_turns import check_curve_drafts_upgrade
                 check_curve_drafts_upgrade(query,migration.read_text())
+            if (
+                args.assistant_check or args.assistant_runtime_check
+            ) and migration.name == "0494_current_turn_runtime.sql":
+                from check_agent_turns import check_current_runtime_upgrade
+
+                check_current_runtime_upgrade(query, migration.read_text())
             if args.check and migration.name=='0116_remove_unused_cash_rounding.sql':
                 from check_cash_rounding_retirement import run_checks as check_cash_retirement
                 check_cash_retirement(query,migration.read_text())

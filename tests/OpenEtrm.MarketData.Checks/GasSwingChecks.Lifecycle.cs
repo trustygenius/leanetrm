@@ -42,7 +42,7 @@ internal static partial class GasSwingChecks
                 source = Retain(gas, "1");
             }
             Instrument = new(f.Instrument.Id, [source, Payment(payment), Payment(fee)],
-                f.Instrument.Assignments, right, Pricing, marks: marks);
+                f.Instrument.Assignments, right, Pricing, [0, 0, 0], marks: marks);
         }
         internal ExactQuantity Quantity(string value) => ExactQuantity.FromQuantity(new(ExactDecimal.Parse(value), Market.Quote.Quantity));
         internal SwingElection Elect(int day, string value) => new(0, Terms.Days[day].Day, Quantity(value), ExerciseHolder.Us,

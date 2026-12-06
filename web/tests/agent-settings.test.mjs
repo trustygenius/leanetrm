@@ -137,7 +137,7 @@ test('an allowed role lacking a permission is named with the permission, from th
 });
 
 test("the codes agents share with the model commands are explained in the agents' terms",()=>{
-  const save='settings/ai/agents/save';
+  const save='settings/ai/agents/save-operating-role';
   assert.match(agentMessage('model_admin_input',save),/1 to 100 tool steps.*1 to 10,000,000 output tokens per call.*1 to 3,600 seconds per turn; 1 to 30 seconds per read, and no more than per turn; 0 to 10 retries per call; 0 to 1,000 earlier turns sent per turn; and a grant of at least one day/);
   assert.match(agentMessage('model_admin_conflict',save),/^This agent changed, its name is taken/);
   assert.match(agentMessage('model_unqualified',save),/^The model is not qualified/);
@@ -148,10 +148,11 @@ test("a request the server cannot read, or one larger than it accepts, wrote not
   for(const code of ['request_format','request_too_large']){
     assert.equal(knownAgentRejection(code),true,code);
     // A limit beyond its range, or instructions or a grant past the limit stated with them, can make such a request.
-    for(const path of ['settings/ai/agents/create','settings/ai/agents/save'])
+    for(const path of ['settings/ai/agents/create','settings/ai/agents/save-operating-role'])
       assert.match(agentMessage(code,path),/^Check the entries: .*instructions within the limit stated with them.*1 to 100 tool steps.*a grant of at least one day, within the limit stated with it\.$/,`${code} ${path}`);
     // Publish and Retire send no entries, so such a refusal can only mean the page and the server disagree, which a refresh resolves.
-    for(const path of ['settings/ai/agents/publish','settings/ai/agents/retire'])assert.equal(agentMessage(code,path),undefined,`${code} ${path}`);
+    // The page sends no request to the removed original save, which named no operating role.
+    for(const path of ['settings/ai/agents/publish','settings/ai/agents/retire','settings/ai/agents/save'])assert.equal(agentMessage(code,path),undefined,`${code} ${path}`);
   }
   // An answer that does not show the request was refused before any write keeps it.
   for(const code of [undefined,'request_failed','response_unknown','model_admin_outcome_unknown'])assert.equal(knownAgentRejection(code),false,String(code));

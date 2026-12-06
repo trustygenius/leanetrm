@@ -25,6 +25,17 @@ public sealed partial class TradingBlotter(PreviewDatabase database,FuturesStore
    .Select(stat=>new KeyValuePair<string,(string,PriceStatistic)>(field+stat.Item1,(field,stat.Item2)))).ToDictionary();
  internal static readonly JsonSerializerOptions Json=new(JsonSerializerDefaults.Web);
  internal static MarketDataException Invalid()=>new("blotter_view","Select supported dimensions/measures and exact authorized book/portfolio scopes.");
+ // The booking catalogs a workspace read names: the booking directory alone, or the priced booking contracts (D143).
+ internal const string DirectoryCatalog="directory",PricedCatalog="priced_contracts";
+ internal static readonly ImmutableArray<string> BookingCatalogs=[DirectoryCatalog,PricedCatalog];
+ // Whether a workspace read's booking catalog is the directory alone. Every read names one: an omitted, null or unknown
+ // catalog is refused.
+ internal static bool IsDirectoryCatalog(string? catalog)=>catalog switch
+ {
+  DirectoryCatalog=>true,
+  PricedCatalog=>false,
+  _=>throw new MarketDataException("blotter_view","Choose an available booking catalog projection.")
+ };
  internal static void ValidateView(FuturesBlotterView view)
  {
   if(view is null||view.Mode is not("trades" or "pivot")||view.GroupBy.IsDefault||view.Measures.IsDefault||

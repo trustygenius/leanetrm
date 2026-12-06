@@ -82,26 +82,37 @@ def run_checks(c, check, direct_reads):
                'knowledgeMode': 'current'}
     view = {'mode': 'trades', 'bookIds': [], 'portfolioIds': [], 'groupBy': [],
             'measures': [], 'pivotConvention': None}
-    combined = c.call('trading/workspace', {'context': context, 'view': view})
+    priced = {"bookingCatalog": "priced_contracts"}
+    combined = c.call("trading/workspace", {"context": context, "view": view, **priced})
     check('one workspace read binds its catalog and blotter to the same context and As of',
           combined['catalog']['context'] == combined['blotter']['context']
           and combined['catalog']['asOf'] == combined['blotter']['asOf'] == frame['at'])
     check('working workspace preserves current booking authority', combined['catalog']['canBook'])
     retained = {**context, 'knowledgeMode': 'retained',
                 'contextId': combined['catalog']['context']['contextId']}
-    repeated = c.call('trading/workspace', {'context': retained, 'view': view})
+    repeated = c.call(
+        "trading/workspace", {"context": retained, "view": view, **priced}
+    )
     old_catalog = c.call('futures/catalog', {**retained, 'convention': full['futuresConvention']})
     old_report = c.call('trading/blotter', {'context': retained, 'view': view})
     check('combined workspace preserves the exact retained catalog and report contracts, and states the summaries it was asked for: none',
           repeated == {'catalog': old_catalog, 'blotter': old_report, 'summaries': []})
     pivot = {**view, 'mode': 'pivot', 'groupBy': ['book', 'market', 'contract'],
              'measures': ['quantity'], 'pivotConvention': 'trading_blotter_totals_v1'}
-    pivoted = c.call('trading/workspace', {'context': retained, 'view': pivot})
+    pivoted = c.call(
+        "trading/workspace", {"context": retained, "view": pivot, **priced}
+    )
     check('combined workspace preserves explicit managed pivot scopes',
           pivoted['blotter'] == c.call('trading/blotter', {'context': retained, 'view': pivot}))
-    c.call('trading/workspace', {'context': {**context, 'convention': 'unknown'}, 'view': view}, expected=422)
+    c.call(
+        "trading/workspace",
+        {"context": {**context, "convention": "unknown"}, "view": view, **priced},
+        expected=422,
+    )
     c.call('profile', {'profile': 'viewer'})
-    c.call('trading/workspace', {'context': retained, 'view': view}, expected=403)
+    c.call(
+        "trading/workspace", {"context": retained, "view": view, **priced}, expected=403
+    )
     check('combined workspace rejects unsupported conventions and missing current trading authority')
     c.call('profile', {'profile': 'admin'})
     c.call('workspace/catalog', expected=403)

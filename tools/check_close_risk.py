@@ -128,9 +128,20 @@ def run_checks(url,query,manifest,dotnet,owned_root,app_environment,psql,environ
     def due(job):
         query(f"UPDATE automation.jobs SET next_due_at=clock_timestamp()-interval '1 second' WHERE id='{job['id']}';")
     due(created)
-    for signature in ('',',true',",ARRAY['worker_check','swarm_job']::text[]"):
-        assert query(f"SET SESSION AUTHORIZATION pilot_fixture_scheduler;SELECT automation.claim_next('{uuid4()}',120{signature}) IS NULL;")=='t'
-    print('PASS close risk: legacy and undeclared workers cannot claim existing-close risk',flush=True)
+    # A readiness-only worker, and one that also runs generated-v1 closes.
+    readiness = "ARRAY['worker_check','swarm_job']::text[]"
+    pilot = "ARRAY['worker_check','swarm_job','generated_pilot_close_v1']::text[]"
+    for operations in (readiness, pilot):
+        assert (
+            query(
+                f"SET SESSION AUTHORIZATION pilot_fixture_scheduler;SELECT automation.claim_next('{uuid4()}',120,{operations}) IS NULL;"
+            )
+            == "t"
+        )
+    print(
+        "PASS close risk: workers that do not declare existing-close risk cannot claim it",
+        flush=True,
+    )
     claim=json.loads(query(f"SET SESSION AUTHORIZATION pilot_fixture_scheduler;SELECT automation.claim_next('{uuid4()}',120,ARRAY['close_book_risk_v1']::text[])::text;"))
     assert claim['operation']=='close_book_risk_v1'
     from check_close_risk_authority import run_checks as check_close_risk_authority
@@ -248,16 +259,24 @@ def run_checks(url,query,manifest,dotnet,owned_root,app_environment,psql,environ
     legacy['definition']={'session':original_close['session'],'priorCloseId':original_close['id'],'bookIds':[book],'curveCodes':['local_power'],'sourceCode':'fixture','seed':17,
         'leafMoves':[{'curve':code,'maxTicks':7} for code in root_curve['leafCurves']],
         **{key:values[0]['value'] for key,values in choices['policies'].items()},'valuationPolicy':policy}
-    for signature in ('',',true',",ARRAY['generated_pilot_close_v1']::text[]"):
+    for operations in (readiness, pilot, "ARRAY['generated_pilot_close_v1']::text[]"):
         legacy['schedule']['requestId']=str(uuid4())
         old_job=owner.call('jobs/pilot-close/create',legacy);due(old_job)
-        assert query(f"SET SESSION AUTHORIZATION pilot_fixture_scheduler;SELECT automation.claim_next('{uuid4()}',120{signature}) IS NULL;")=='t'
+        assert (
+            query(
+                f"SET SESSION AUTHORIZATION pilot_fixture_scheduler;SELECT automation.claim_next('{uuid4()}',120,{operations}) IS NULL;"
+            )
+            == "t"
+        )
         state=json.loads(query(f"SELECT jsonb_build_object('operation',operation,'state',state)::text FROM automation.jobs WHERE id='{old_job['id']}';"))
-        # The readiness signature deliberately does not admit financial work.
-        if signature:
+        # A readiness-only claim deliberately does not admit financial work.
+        if operations != readiness:
             assert state=={'operation':'generated_pilot_close_v1','state':'blocked'},state
         else:
             assert state=={'operation':'generated_pilot_close_v1','state':'active'},state
             owner.call('jobs/control',dict(requestId=str(uuid4()),id=old_job['id'],action='cancel',expectedVersion=old_job['version']))
         assert query(f"SELECT count(*) FROM automation.runs WHERE job_id='{old_job['id']}';")=='0'
-    print('PASS close risk: legacy and declared generated-v1 workers refuse PPA books without relabelling historical operation identities',flush=True)
+    print(
+        "PASS close risk: generated-v1 workers refuse PPA books without relabelling historical operation identities",
+        flush=True,
+    )

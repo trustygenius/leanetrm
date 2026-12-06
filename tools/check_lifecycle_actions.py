@@ -1,11 +1,10 @@
 """Explicit action settings and option-to-future enrollment on owned PostgreSQL."""
 import json
 import os
+from collections.abc import Callable
 from pathlib import Path
 import subprocess
-import time
 from datetime import datetime, timedelta, timezone
-from concurrent.futures import ThreadPoolExecutor
 from uuid import uuid4
 from check_reference_editing import main
 from exchange_fixture import fixture as exchange
@@ -13,57 +12,137 @@ from preview_fixture import catalogue_fixture, trade_booking, fixture as baselin
 from check_futures_margin_adoption import successor_grants
 
 
-def upgrade_checks(query, migration):
+def upgrade_checks(query: Callable[[str], str], migration: Path) -> None:
+    """Check, before each guarded migration applies, that it refuses a changed helper it relies on."""
     from assistant_context import check_guard
-    if migration.name == '0262_option_lifecycle_actions.sql':
-        groups=[('lifecycle_option_status_upgrade','security.futures_option_operation_status(uuid,uuid)')]
-    elif migration.name == '0272_futures_delivery_profiles.sql':
-        groups=[('futures_delivery_admission_upgrade','security.gas_owned_admission(uuid,text,jsonb,boolean)'),
-                ('futures_delivery_hash_upgrade','settlement_data.futures_margin_policy_value(settlement_data.futures_margin_policies,jsonb)'),
-                ('futures_delivery_policy_upgrade','settlement_data.save_futures_margin_policy(uuid,jsonb)'),
-                ('futures_delivery_policy_upgrade','settlement_data.require_futures_margin_reference(settlement_data.futures_margin_policies)'),
-                ('futures_delivery_policy_upgrade','settlement_data.read_futures_margin_origin(uuid,uuid,uuid,uuid,timestamptz)'),
-                ('futures_delivery_policy_upgrade','settlement_data.read_futures_known_linked_history(uuid,uuid,uuid,uuid,timestamptz,uuid)'),
-                ('futures_delivery_policy_upgrade','lifecycle.read_option_known_history(uuid,uuid,uuid,integer,uuid,timestamptz,date)')]
-    elif migration.name == '0273_futures_delivery_obligations.sql':
-        groups=[('futures_delivery_writer_upgrade','settlement_data.determine_futures_margin(uuid,jsonb,jsonb)'),
-                ('futures_delivery_writer_upgrade','settlement_data.finish_futures_margin_run(uuid,uuid,jsonb,timestamptz)')]
-    elif migration.name == '0282_selected_physical_authority.sql':
-        groups=[('selected_physical_authority_upgrade',signature) for signature in (
-            'lifecycle.capture_action_authority(uuid,text,jsonb)','lifecycle.option_proposal(uuid,jsonb)',
-            'settlement_data.futures_margin_command_status(uuid,uuid,text,jsonb)','settlement_data.save_futures_margin_policy(uuid,jsonb)',
-            'settlement_data.adopt_futures_margin(uuid,jsonb)','settlement_data.finish_futures_margin_command(uuid,uuid,text,jsonb,timestamptz)',
-            'settlement_data.futures_delivery_profile_document(uuid,uuid,integer,uuid,timestamptz)',
-            'settlement_data.futures_margin_delivery_authority(uuid,uuid,uuid)',
-            'settlement_data.futures_margin_delivery_read_authority_pre_risk(uuid,uuid,uuid,uuid,timestamptz)',
-            'settlement_data.read_futures_delivery_obligation_pre_risk(uuid,uuid,uuid,uuid,timestamptz)',
-            'settlement_data.read_futures_delivery_position_pre_risk(uuid,uuid,uuid,timestamptz)',
-            'settlement_data.read_futures_delivery_settings(uuid,uuid,timestamptz)',
-            'settlement_data.read_futures_delivery_profile_pre_risk(uuid,uuid,integer,uuid,timestamptz)')]
-    elif migration.name == '0283_swap_net_lifecycle_actions.sql':
-        groups=[('swap_net_lifecycle_upgrade','lifecycle.finish_command(uuid,uuid,text,jsonb,text,timestamptz)'),
-                ('swap_net_lifecycle_upgrade','lifecycle.record_native_action(uuid,jsonb,jsonb,timestamptz)')]
-    elif migration.name == '0276_retained_swap_status.sql':
-        groups=[('retained_swap_status_upgrade','settlement_data.swap_operation_status(uuid,uuid)')]
-    else: return
-    for guard,signature in groups:
-        sql_function=signature.startswith('settlement_data.futures_margin_policy_value')
-        changes=[(change,signature) for change in (
-            f"ALTER FUNCTION {signature} SET work_mem='64kB';",
-            f"ALTER FUNCTION {signature} STRICT;",
-            f"ALTER FUNCTION {signature} LEAKPROOF;",
-            f"ALTER FUNCTION {signature} PARALLEL SAFE;",
-            f"ALTER FUNCTION {signature} {'VOLATILE' if sql_function else 'STABLE'};",
-            f"ALTER FUNCTION {signature} SECURITY {'DEFINER' if sql_function else 'INVOKER'};",
-            f"GRANT EXECUTE ON FUNCTION {signature} TO PUBLIC;",
-            f"GRANT EXECUTE ON FUNCTION {signature} TO openetrm_runtime WITH GRANT OPTION;",
-            f"ALTER FUNCTION {signature} OWNER TO CURRENT_USER;",
-            f"DO $$DECLARE d text=pg_get_functiondef('{signature}'::regprocedure);BEGIN EXECUTE replace(d,'AS $function$','AS $function$ /* synthetic drift */ ');END$$;")]
-        if migration.name in('0276_retained_swap_status.sql','0282_selected_physical_authority.sql','0283_swap_net_lifecycle_actions.sql'):
-            changes.extend((change,signature) for change in (
-                f"UPDATE pg_proc SET provariadic='uuid'::regtype WHERE oid='{signature}'::regprocedure;",
-                f"UPDATE pg_proc SET proargmodes=array_fill('i'::\"char\",ARRAY[{signature.count(',')+1}]) WHERE oid='{signature}'::regprocedure;"))
-        check_guard(query,migration.read_text(),migration.name[:4],guard,changes)
+
+    if migration.name == "0262_option_lifecycle_actions.sql":
+        groups = [
+            (
+                "lifecycle_option_status_upgrade",
+                "security.futures_option_operation_status(uuid,uuid)",
+            )
+        ]
+    elif migration.name == "0272_futures_delivery_profiles.sql":
+        groups = [
+            (
+                "futures_delivery_admission_upgrade",
+                "security.gas_owned_admission(uuid,text,jsonb,boolean)",
+            ),
+            (
+                "futures_delivery_hash_upgrade",
+                "settlement_data.futures_margin_policy_value(settlement_data.futures_margin_policies,jsonb)",
+            ),
+            (
+                "futures_delivery_policy_upgrade",
+                "settlement_data.save_futures_margin_policy(uuid,jsonb)",
+            ),
+            (
+                "futures_delivery_policy_upgrade",
+                "settlement_data.require_futures_margin_reference(settlement_data.futures_margin_policies)",
+            ),
+            (
+                "futures_delivery_policy_upgrade",
+                "settlement_data.read_futures_margin_origin(uuid,uuid,uuid,uuid,timestamptz)",
+            ),
+            (
+                "futures_delivery_policy_upgrade",
+                "settlement_data.read_futures_known_linked_history(uuid,uuid,uuid,uuid,timestamptz,uuid)",
+            ),
+            (
+                "futures_delivery_policy_upgrade",
+                "lifecycle.read_option_known_history(uuid,uuid,uuid,integer,uuid,timestamptz,date)",
+            ),
+        ]
+    elif migration.name == "0273_futures_delivery_obligations.sql":
+        groups = [
+            (
+                "futures_delivery_writer_upgrade",
+                "settlement_data.determine_futures_margin(uuid,jsonb,jsonb)",
+            ),
+            (
+                "futures_delivery_writer_upgrade",
+                "settlement_data.finish_futures_margin_run(uuid,uuid,jsonb,timestamptz)",
+            ),
+        ]
+    elif migration.name == "0282_selected_physical_authority.sql":
+        groups = [
+            ("selected_physical_authority_upgrade", signature)
+            for signature in (
+                "lifecycle.capture_action_authority(uuid,text,jsonb)",
+                "lifecycle.option_proposal(uuid,jsonb)",
+                "settlement_data.futures_margin_command_status(uuid,uuid,text,jsonb)",
+                "settlement_data.save_futures_margin_policy(uuid,jsonb)",
+                "settlement_data.adopt_futures_margin(uuid,jsonb)",
+                "settlement_data.finish_futures_margin_command(uuid,uuid,text,jsonb,timestamptz)",
+                "settlement_data.futures_delivery_profile_document(uuid,uuid,integer,uuid,timestamptz)",
+                "settlement_data.futures_margin_delivery_authority(uuid,uuid,uuid)",
+                "settlement_data.futures_margin_delivery_read_authority_pre_risk(uuid,uuid,uuid,uuid,timestamptz)",
+                "settlement_data.read_futures_delivery_obligation_pre_risk(uuid,uuid,uuid,uuid,timestamptz)",
+                "settlement_data.read_futures_delivery_position_pre_risk(uuid,uuid,uuid,timestamptz)",
+                "settlement_data.read_futures_delivery_settings(uuid,uuid,timestamptz)",
+                "settlement_data.read_futures_delivery_profile_pre_risk(uuid,uuid,integer,uuid,timestamptz)",
+            )
+        ]
+    elif migration.name == "0283_swap_net_lifecycle_actions.sql":
+        groups = [
+            (
+                "swap_net_lifecycle_upgrade",
+                "lifecycle.finish_command(uuid,uuid,text,jsonb,text,timestamptz)",
+            ),
+            (
+                "swap_net_lifecycle_upgrade",
+                "lifecycle.record_native_action(uuid,jsonb,jsonb,timestamptz)",
+            ),
+        ]
+    elif migration.name == "0276_retained_swap_status.sql":
+        groups = [
+            (
+                "retained_swap_status_upgrade",
+                "settlement_data.swap_operation_status(uuid,uuid)",
+            )
+        ]
+    elif migration.name == "0493_drop_direct_option_events.sql":
+        groups = [
+            (
+                "option_status_upgrade",
+                "security.futures_option_operation_status(uuid,uuid)",
+            )
+        ]
+    else:
+        return
+    for guard, signature in groups:
+        sql_function = signature.startswith(
+            "settlement_data.futures_margin_policy_value"
+        )
+        changes = [
+            (change, signature)
+            for change in (
+                f"ALTER FUNCTION {signature} SET work_mem='64kB';",
+                f"ALTER FUNCTION {signature} STRICT;",
+                f"ALTER FUNCTION {signature} LEAKPROOF;",
+                f"ALTER FUNCTION {signature} PARALLEL SAFE;",
+                f"ALTER FUNCTION {signature} {'VOLATILE' if sql_function else 'STABLE'};",
+                f"ALTER FUNCTION {signature} SECURITY {'DEFINER' if sql_function else 'INVOKER'};",
+                f"GRANT EXECUTE ON FUNCTION {signature} TO PUBLIC;",
+                f"GRANT EXECUTE ON FUNCTION {signature} TO openetrm_runtime WITH GRANT OPTION;",
+                f"ALTER FUNCTION {signature} OWNER TO CURRENT_USER;",
+                f"DO $$DECLARE d text=pg_get_functiondef('{signature}'::regprocedure);BEGIN EXECUTE replace(d,'AS $function$','AS $function$ /* synthetic drift */ ');END$$;",
+            )
+        ]
+        if migration.name in (
+            "0276_retained_swap_status.sql",
+            "0282_selected_physical_authority.sql",
+            "0283_swap_net_lifecycle_actions.sql",
+        ):
+            changes.extend(
+                (change, signature)
+                for change in (
+                    f"UPDATE pg_proc SET provariadic='uuid'::regtype WHERE oid='{signature}'::regprocedure;",
+                    f"UPDATE pg_proc SET proargmodes=array_fill('i'::\"char\",ARRAY[{signature.count(',') + 1}]) WHERE oid='{signature}'::regprocedure;",
+                )
+            )
+        check_guard(query, migration.read_text(), migration.name[:4], guard, changes)
 
 
 def fixture(root, *, rate_inputs=None):
@@ -168,16 +247,18 @@ def checks(query,manifest):
     before=query(f"SELECT count(*) FROM trading.futures_option_events WHERE catalog_id='{catalog}';")
     reject(f"SELECT lifecycle.execute_option_action('{catalog}',{lit({**request,'previewHash':'f'*64})});",'lifecycle_stale_review')
     assert query(f"SELECT count(*) FROM trading.futures_option_events WHERE catalog_id='{catalog}';")==before
-    with ThreadPoolExecutor(max_workers=1) as pending:
-        recorded=pending.submit(call,f"SET application_name='lifecycle_owned_option_pending';SELECT pg_advisory_xact_lock(730849102);SELECT pg_sleep(2);SELECT lifecycle.execute_option_action('{catalog}',{lit(request)})::text;")
-        limit=time.monotonic()+5
-        while query("SELECT count(*) FROM pg_locks l JOIN pg_stat_activity a USING(pid) WHERE a.application_name='lifecycle_owned_option_pending' AND l.locktype='advisory' AND l.classid=0 AND l.objid=730849102 AND l.granted;")!='1':
-            assert time.monotonic()<limit,'The owned pending event did not take its publication fence.'
-            time.sleep(0.02)
-        status=json.loads(call(f"SELECT security.futures_option_operation_status('{catalog}','{request['operationId']}')::text;"))
-        result=json.loads(recorded.result(timeout=10))
-    assert status['found'] and status['eventId']==result['eventId'] and status['operationId']==request['operationId']
-    assert json.loads(call(f"SELECT security.futures_option_operation_status('{catalog}','{request['operationId']}')::text;",'editor'))==dict(found=False)
+    result = json.loads(
+        call(
+            f"SELECT lifecycle.execute_option_action('{catalog}',{lit(request)})::text;"
+        )
+    )
+    assert json.loads(
+        call(
+            f"SELECT security.futures_option_operation_status('{catalog}','{request['operationId']}')::text;"
+        )
+    ) == {"found": False}, (
+        "The option status read reports bookings only; Lifecycle returns its own outcomes."
+    )
     historical=json.loads(call(f"SELECT lifecycle.option_proposal('{catalog}',{lit(request)})::text;"))
     assert historical['hash']==proposal['hash'],'A retained option proposal consumed a later accepted event.'
     assert json.loads(call(f"SELECT lifecycle.execute_option_action('{catalog}',{lit(request)})::text;"))==result
@@ -194,7 +275,12 @@ def checks(query,manifest):
     reject(f"SELECT lifecycle.execute_option_action('{catalog}',{lit({**refreshed,'operationId':str(uuid4()),'selection':{**refreshed['selection'],'expectedEventVersion':-1}})});",'lifecycle_input')
     future_trade=result['futuresTradeId']
     assert query(f"SELECT count(*) FROM settlement_data.futures_margin_adoptions a JOIN trading.futures_option_events e ON(e.catalog_id,e.futures_trade_id,e.publication_order)=(a.catalog_id,a.trade_id,a.publication_order) WHERE a.catalog_id='{catalog}' AND a.trade_id='{future_trade}';")=='1'
-    assert query(f"SELECT has_function_privilege('preview_runtime','security.record_futures_option_event(uuid,uuid,uuid,text,numeric,timestamptz)','EXECUTE');")=='f'
+    assert (
+        query(
+            "SELECT to_regprocedure('security.record_futures_option_event(uuid,uuid,uuid,text,numeric,timestamptz)') IS NULL AND to_regprocedure('security.process_futures_option_expiry(uuid,uuid,uuid,uuid,uuid[])') IS NULL;"
+        )
+        == "t"
+    )
     assert query("SELECT assistant.is_prompt_page('lifecycle');")=='t'
     managed={**request,'operationId':str(uuid4()),'context':dict(contextId=capture(),asOf=request['context']['asOf'],businessDate=request['context']['businessDate']),
              'selection':{**request['selection'],'evidenceId':str(uuid4()),'expectedEventVersion':1}}

@@ -136,7 +136,7 @@ internal static class AssistantOperations
         Add("jobs","ReadJobs",true,"","jobs/control jobs/update jobs/collection/update infrastructure/availability infrastructure/resolve");
         Add("users_access","ManageAccess|ManageIdentities",true,"!admin","admin/create admin/update");
         Add("settings_ai","ManageModelProviders",true,"!settings/ai/providers !settings/ai/models","settings/ai/providers/terms settings/ai/providers/attest settings/ai/providers/enable settings/ai/providers/disable settings/ai/providers/test settings/ai/models/add settings/ai/models/rename settings/ai/models/price settings/ai/models/withdraw settings/ai/models/edit settings/ai/models/enable settings/ai/models/disable");
-        Add("settings_ai","ManageAgents",true,"!settings/ai/agents","settings/ai/agents/create settings/ai/agents/save settings/ai/agents/publish settings/ai/agents/retire");
+        Add("settings_ai","ManageAgents",true,"!settings/ai/agents","settings/ai/agents/create settings/ai/agents/publish settings/ai/agents/retire");
         Add("settings_ai","ReadModelUsage",true,"!settings/ai/usage settings/ai/usage/report","settings/ai/usage/export");
         Add("settings_ai","ManageAssistantPrompts",true,"!settings/ai/page-prompts","settings/ai/page-prompts/save");
         // A person reports an issue from whatever page they are on, so these belong to no page of their own.
@@ -250,6 +250,11 @@ internal static class AssistantOperations
                     description["requiredWhen"]=type==typeof(PhysicalGasTerms)?"usageFee or usageTariffCode is present":"handlingFee is present";
                 if(type==typeof(SideCalendarPolicyInput)&&property.Name==nameof(SideCalendarPolicyInput.Implementation))
                     description["const"]=OpenEtrm.MarketData.Trading.SideCalendarPolicy.Implementation;
+                // A workspace read that names no booking catalog is refused, so the contract requires one of its catalogs.
+                if(type==typeof(TradingWorkspaceRequest)&&property.Name==nameof(TradingWorkspaceRequest.BookingCatalog))
+                {
+                    required.Add(name);description["values"]=JsonSerializer.SerializeToNode(TradingBlotter.BookingCatalogs);
+                }
                 if(!property.PropertyType.IsValueType&&new NullabilityInfoContext().Create(property).ReadState==NullabilityState.Nullable)
                     description["nullable"]=true;
                 properties[name]=description;

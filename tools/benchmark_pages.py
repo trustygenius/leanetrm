@@ -12,6 +12,7 @@ import socket
 import subprocess
 import tempfile
 import time
+from collections.abc import Callable
 from urllib.request import urlopen
 from urllib.parse import urlencode
 from uuid import uuid4
@@ -39,38 +40,122 @@ def artifact_hash(directory):
     return digest.hexdigest()
 
 
-def seed_dashboard(url, query, run_worker):
-    """The risk persona's saved dashboard: one Latest levels widget of up to twelve curves, one Price chart and one Positions widget whose
-    definition shocks every held contract, with one completed run at the newest close."""
+def seed_dashboard(
+    url: str, query: Callable[[str], str], run_worker: Callable[[], object]
+) -> dict[str, object]:
+    """Seed the risk persona's saved dashboard.
+
+    It holds one Latest levels widget of up to twelve curves, one Price chart and one Positions widget whose definition shocks
+    every held contract, with one completed run at the newest close.
+    """
     risk = PreviewClient(url)
     risk.bootstrap()
-    risk.call('profile', {'profile': 'risk'})
-    frame = initial_frame(risk.call('workspace'), '2020-12-18')
-    current = {'snapshotId': frame['id'], 'convention': 'trading_workspace_v1', 'knowledgeMode': 'current'}
-    catalog = risk.call('portfolio/risk/catalog', {'context': current, 'bookIds': [], 'portfolioIds': []})
-    retained = {**current, 'knowledgeMode': 'retained', 'contextId': catalog['context']['contextId']}
-    books = sorted(b['bookId'] for b in catalog['books'])
-    held = risk.call('portfolio/risk/catalog', {'context': retained, 'bookIds': books, 'portfolioIds': []})
-    targets = {t['id']: t for t in held['scenarioTargets']}
-    units = {json.dumps(targets[t]['priceUnit'], sort_keys=True): targets[t]['priceUnit'] for t in held['heldContractTargets']}
-    definition = risk.call('risk/definitions', dict(requestId=str(uuid4()), definitionId=None, expectedVersion=None, name='Synthetic benchmark delta',
-                                                    bookIds=books, preset='held_contracts', sizes=[dict(unit=unit, size='0.5') for unit in units.values()]))
-    queued = risk.call(f"risk/definitions/{definition['definitionId']}/run", dict(requestId=str(uuid4()), version=definition['version'], context=retained))
-    for _ in range(len(queued['jobs'])+5):
-        if query("SELECT count(*) FROM risk.jobs WHERE state IN('queued','running')") == '0':
+    risk.call("profile", {"profile": "risk"})
+    frame = initial_frame(risk.call("workspace"), "2020-12-18")
+    current = {
+        "snapshotId": frame["id"],
+        "convention": "trading_workspace_v1",
+        "knowledgeMode": "current",
+    }
+    catalog = risk.call(
+        "portfolio/risk/catalog",
+        {"context": current, "bookIds": [], "portfolioIds": []},
+    )
+    retained = {
+        **current,
+        "knowledgeMode": "retained",
+        "contextId": catalog["context"]["contextId"],
+    }
+    books = sorted(b["bookId"] for b in catalog["books"])
+    held = risk.call(
+        "portfolio/risk/catalog",
+        {"context": retained, "bookIds": books, "portfolioIds": []},
+    )
+    targets = {t["id"]: t for t in held["scenarioTargets"]}
+    units = {
+        json.dumps(targets[t]["priceUnit"], sort_keys=True): targets[t]["priceUnit"]
+        for t in held["heldContractTargets"]
+    }
+    definition = risk.call(
+        "risk/definitions",
+        {
+            "requestId": str(uuid4()),
+            "definitionId": None,
+            "expectedVersion": None,
+            "name": "Synthetic benchmark delta",
+            "bookIds": books,
+            "preset": "held_contracts",
+            "sizes": [{"unit": unit, "size": "0.5"} for unit in units.values()],
+            "volatilityDynamics": "sticky_strike_v1",
+        },
+    )
+    queued = risk.call(
+        f"risk/definitions/{definition['definitionId']}/run",
+        {
+            "requestId": str(uuid4()),
+            "version": definition["version"],
+            "context": retained,
+        },
+    )
+    for _ in range(len(queued["jobs"]) + 5):
+        if (
+            query("SELECT count(*) FROM risk.jobs WHERE state IN('queued','running')")
+            == "0"
+        ):
             break
         run_worker()
-    if query(f"SELECT count(*) FROM risk.definition_run_jobs p JOIN risk.jobs j ON j.id=p.job_id WHERE p.run_id='{queued['runId']}' AND j.state='completed'") != str(len(queued['jobs'])):
-        raise RuntimeError('The benchmark definition run did not complete.')
-    curves = [c['code'] for c in risk.call('workspace/navigation')['curves'] if c['marketType'] != 'rates'][:12]
-    chart = risk.call('market/curve-shapes', {'snapshotId': frame['id'], 'curves': ['local_power']})['curves'][0]
-    def widget(kind, config, y, h):
-        return dict(id=str(uuid4()), kind=kind, config=config, board=dict(x=0, y=y, w=12, h=h), morning=dict(section='prices_positions', order=y))
-    widgets = [widget('latest_levels', {'curves': curves}, 0, 4), widget('price_chart', {'curve': 'local_power', 'contractId': chart['front']['contractId']}, 4, 6),
-               widget('positions', {'definitionId': definition['definitionId']}, 10, 6)]
-    risk.call('dashboard/layout', dict(requestId=str(uuid4()), expectedVersion=None, layout=dict(version=1, arrangement='board', widgets=widgets)))
-    return {'widgets': {w['kind']: 1 for w in widgets}, 'levelCurves': len(curves), 'definitions': 1, 'definitionBooks': len(books),
-            'definitionPriceUnits': len(units), 'heldContractTargets': len(held['heldContractTargets']), 'completedRuns': 1, 'runParts': len(queued['jobs'])}
+    if query(
+        f"SELECT count(*) FROM risk.definition_run_jobs p JOIN risk.jobs j ON j.id=p.job_id WHERE p.run_id='{queued['runId']}' AND j.state='completed'"
+    ) != str(len(queued["jobs"])):
+        raise RuntimeError("The benchmark definition run did not complete.")
+    curves = [
+        c["code"]
+        for c in risk.call("workspace/navigation")["curves"]
+        if c["marketType"] != "rates"
+    ][:12]
+    chart = risk.call(
+        "market/curve-shapes", {"snapshotId": frame["id"], "curves": ["local_power"]}
+    )["curves"][0]
+
+    def widget(
+        kind: str, config: dict[str, object], y: int, h: int
+    ) -> dict[str, object]:
+        return {
+            "id": str(uuid4()),
+            "kind": kind,
+            "config": config,
+            "board": {"x": 0, "y": y, "w": 12, "h": h},
+            "morning": {"section": "prices_positions", "order": y},
+        }
+
+    widgets = [
+        widget("latest_levels", {"curves": curves}, 0, 4),
+        widget(
+            "price_chart",
+            {"curve": "local_power", "contractId": chart["front"]["contractId"]},
+            4,
+            6,
+        ),
+        widget("positions", {"definitionId": definition["definitionId"]}, 10, 6),
+    ]
+    risk.call(
+        "dashboard/layout",
+        {
+            "requestId": str(uuid4()),
+            "expectedVersion": None,
+            "layout": {"version": 1, "arrangement": "board", "widgets": widgets},
+        },
+    )
+    return {
+        "widgets": {w["kind"]: 1 for w in widgets},
+        "levelCurves": len(curves),
+        "definitions": 1,
+        "definitionBooks": len(books),
+        "definitionPriceUnits": len(units),
+        "heldContractTargets": len(held["heldContractTargets"]),
+        "completedRuns": 1,
+        "runParts": len(queued["jobs"]),
+    }
 
 
 def main():

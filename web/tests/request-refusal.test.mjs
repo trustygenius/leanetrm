@@ -34,8 +34,8 @@ test('an incomplete scope names each affected trade once, grouped by why it was 
 
 test('a PPA refusal retains an exact trade identifier when its readable reference is unavailable',()=>{
  assert.equal(requestRefusal({code:'pilot_close_inputs',message:'No partial report was admitted.',
-  affectedBindings:[{tradeId:'6abf2a03-43a5-416c-aa17-098fa45830a2',bindingId:'cbba4072-76e2-42ab-813a-239645d5f996',reason:'ppa_terms'}]}),
-  'No partial report was admitted.\n1 trade has PPA terms incompatible with the selected inputs: 6abf2a03-43a5-416c-aa17-098fa45830a2.\nReview the affected positions in the Blotter before choosing a different scope.');
+  affectedBindings:[{tradeId:'6abf2a03-43a5-416c-aa17-098fa45830a2',bindingId:'cbba4072-76e2-42ab-813a-239645d5f996',reason:'ppa_reference_revision'}]}),
+  'No partial report was admitted.\n1 trade uses a reference-data version different from the selected inputs: 6abf2a03-43a5-416c-aa17-098fa45830a2.\nReview the affected positions in the Blotter before choosing a different scope.');
 });
 
 test('a refusal retains all mismatches and identifies trades from supplied references',()=>{
@@ -48,10 +48,10 @@ test('a screen listing affected trades gets each trade once with every reason in
  assert.deepEqual(refusalParts({code:'ppa_definition_revision',message:'No valuation was performed.',scope:{scope:'books',selectedIds:['book']},affectedBindings:[null,
   {tradeId:'trade-a',tradeReference:'TR-000001',bindingId:'binding-1',reasons:['ppa_definition_revision','ppa_reference_revision']},
   {tradeId:'trade-a',tradeReference:'TR-000001',bindingId:'binding-2',reason:'ppa_definition_revision'},
-  {tradeId:'trade-b',bindingId:'binding-3',reason:'ppa_terms'}]}),
+  {tradeId:'trade-b',bindingId:'binding-3',reason:'missing_curve_view'}]}),
   {message:'The selected market data does not match every trade.',
    trades:[['TR-000001','Uses a market-data version different from the selected prices; uses a reference-data version different from the selected inputs'],
-    ['trade-b','Has PPA terms incompatible with the selected inputs']],
+    ['trade-b','Needs a curve the selected market data omits']],
    advice:'Review the affected positions in the Blotter before choosing a different scope.'});
  assert.deepEqual(refusalParts({code:'ppa_scope',message:'Refused'}),{message:'Refused',trades:[],advice:''});
 });

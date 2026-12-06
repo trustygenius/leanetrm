@@ -28,9 +28,10 @@ internal static class RetainedInstrumentContractChecks
         foreach(var m in members)values.Add(new JsonObject{["contract"]="retained_operating_member_v1",["Coefficient"]=m.Coefficient.ToString(),["ProgramDigest"]=m.ProgramDigest});
         return values;
     }
-    internal static void Gas(RetainedGasInstrument instrument)
+    // `sources` is the expected physical source map, written as it appears in the schedule identity.
+    internal static void Gas(RetainedGasInstrument instrument, string sources)
     {
-        Missing("gas_membership",()=>_=new RetainedGasInstrument(Guid.NewGuid(),instrument.Members,[]));
+        Missing("gas_membership",()=>_=new RetainedGasInstrument(Guid.NewGuid(),instrument.Members,[],instrument.PhysicalSources));
         Sides(instrument,[..instrument.Members.Select(m=>(m.SideId,m.Program,m.Direction,(OpenEtrm.Shared.Numerics.ExactRatio?)m.Ratio))]);
         var members = new JsonArray();
         foreach (var m in instrument.Members) members.Add(new JsonObject
@@ -41,7 +42,7 @@ internal static class RetainedInstrumentContractChecks
         var assignments = new JsonArray();
         foreach (var a in instrument.Assignments) assignments.Add(JsonNode.Parse(DefinitionIdentity.For(a).Canonical));
         Require(instrument, new JsonObject { ["contract"] = "retained_gas_instrument_v1", ["Assignments"] = assignments, ["Members"] = members },
-            string.Join('/', instrument.Members.Select(m => m.ProgramDigest)));
+            string.Join('/', instrument.Members.Select(m => m.ProgramDigest)) + "/physical_sources_v1/" + sources);
     }
     internal static void Crude(RetainedCrudeInstrument instrument)
     {

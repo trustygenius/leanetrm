@@ -12,7 +12,7 @@ using OpenEtrm.MarketData.Trading;
 
 // Increment 4 (D518) API-layer contract checks without a database:
 // - relative default volatility shock normalization and publish/record refusal bounds,
-// - D408 OptionSurfaceAnalytics volatilityBumpBasis pinning, mismatch refusal, and pre-0470 compatibility,
+// - D408 OptionSurfaceAnalytics volatilityBumpBasis pinning, mismatch and omission refusal, and planning of retained fits pinned without one,
 // - separate vega and relativeVega scaling/subtotalling in OptionPositionAnalytics and OptionStrategyRead,
 // - PortfolioRiskRequest wire contract (backward-compatible omission when unset, strict vol bump/stress shapes),
 // - PortfolioJointRisk multiplicative volatility shifts and statistical-method exclusions.
@@ -72,21 +72,28 @@ internal static class VolSurfaceShockApiChecks
             plannedRel.Stated.VolatilityBumpBasis != VolSurfaceShockDefault.Relative)
             throw new Exception($"Planned relative sensitivity unexpected: {plannedRel.Selection} / {plannedRel.Stated}.");
 
-        // Basis mismatch or omitted basis against relative active default must be refused explicitly.
-        var omittedBasis = new OptionSensitivityRequest(FuturesOptionSensitivities.Policy, Bump, "0.05", Utc);
-        Reject("vol_surface_shock_default_mismatch", () => OptionSurfaceAnalytics.Pin(omittedBasis, null, "0.05", VolSurfaceShockDefault.Relative));
+        // A selection that names no basis is refused whatever the active default; a mismatched basis is refused against it.
+        var unnamed = new OptionSensitivityRequest(FuturesOptionSensitivities.Policy, Bump, "0.05", Utc, null);
+        Reject("option_sensitivity_policy", () => OptionSurfaceAnalytics.Pin(unnamed, null, "0.05", VolSurfaceShockDefault.Relative));
+        Reject("option_sensitivity_policy", () => OptionSurfaceAnalytics.Pin(unnamed with { VolatilityBump = "0.01" }, null, "0.01", VolSurfaceShockDefault.Absolute));
+        Reject("option_sensitivity_policy", () => OptionSurfaceAnalytics.Pin(unnamed with { VolatilityBumpBasis = " " }, null, "0.05", VolSurfaceShockDefault.Relative));
         Reject("vol_surface_shock_default_mismatch", () => OptionSurfaceAnalytics.Pin(relReq with { VolatilityBumpBasis = VolSurfaceShockDefault.Absolute }, null, "0.05", VolSurfaceShockDefault.Relative));
         Reject("vol_surface_shock_default_mismatch", () => OptionSurfaceAnalytics.Pin(relReq, null, "0.05", VolSurfaceShockDefault.Absolute));
         Reject("option_sensitivity_policy", () => OptionSurfaceAnalytics.Pin(relReq with { VolatilityBump = "0.5" }, null, "0.5", VolSurfaceShockDefault.Relative));
         Reject("option_sensitivity_policy", () => OptionSurfaceAnalytics.Pin(relReq with { VolatilityBumpBasis = "trading_ticks" }, null));
 
-        // Legacy caller omitting volatilityBumpBasis against absolute default stays compatible.
-        var legacyAbs = new OptionSensitivityRequest(FuturesOptionSensitivities.Policy, Bump, "0.01", Utc);
-        var pinnedAbs = OptionSurfaceAnalytics.Pin(legacyAbs, null, "0.01", VolSurfaceShockDefault.Absolute);
-        var plannedAbs = OptionSurfaceAnalytics.Plan(pinnedAbs, At);
+        // An absolute selection pins its basis. A fit pinned before selections named one was computed under the absolute
+        // basis and is still planned so.
+        var absolute = unnamed with { VolatilityBump = "0.01", VolatilityBumpBasis = VolSurfaceShockDefault.Absolute };
+        var pinnedAbs = OptionSurfaceAnalytics.Pin(absolute, null, "0.01", VolSurfaceShockDefault.Absolute);
+        if (pinnedAbs["volatilityBumpBasis"]?.GetValue<string>() != VolSurfaceShockDefault.Absolute)
+            throw new Exception($"An absolute selection must pin its basis: {pinnedAbs}.");
+        var retained = pinnedAbs.DeepClone().AsObject();
+        retained.Remove("volatilityBumpBasis");
+        var plannedAbs = OptionSurfaceAnalytics.Plan(retained, At);
         if (plannedAbs.Selection.VolatilityBumpBasis != VolSurfaceShockDefault.Absolute || plannedAbs.Stated.VolatilityBumpBasis != VolSurfaceShockDefault.Absolute)
-            throw new Exception($"Legacy absolute sensitivity planning unexpected: {plannedAbs.Stated}.");
-        Console.WriteLine("PASS OptionSurfaceAnalytics pins and verifies volatilityBumpBasis while keeping legacy absolute compatible");
+            throw new Exception($"A fit pinned without a basis must be planned under the absolute basis: {plannedAbs.Stated}.");
+        Console.WriteLine("PASS OptionSurfaceAnalytics requires, pins and verifies volatilityBumpBasis and plans fits pinned without one as absolute");
     }
 
     private static void PositionAndStrategyRelativeVega()

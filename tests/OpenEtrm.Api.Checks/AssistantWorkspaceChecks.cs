@@ -53,13 +53,22 @@ static class AssistantWorkspaceChecks
             if(PageReports.Dispatch(report)?.Call is null)
                 throw new Exception($"The assistant cannot inspect {page}.");
         }
-        foreach(var operation in new[]{"swaps.book_v1","futures.amend_v1","admin.update_v1","jobs.control_v1","settings.ai.agents.save_v1"})
+        foreach(var operation in new[]{"swaps.book_v1","futures.amend_v1","admin.update_v1","jobs.control_v1","settings.ai.agents.publish_v1"})
         {
             var command=AssistantOperations.Find(operation);
             if(command is null||!command.RequiresApproval)throw new Exception($"{operation} must require human approval.");
             try{AssistantOperations.RequireRead(operation);throw new Exception("A command entered the read path.");}
             catch(ToolRefusal e) when(e.Code=="approval_required"){}
         }
+        // Every agent save names its operating role, and the assistant proposes no agent save.
+        if(AssistantOperations.Catalog.Any(o=>o.Path.StartsWith("settings/ai/agents/save",StringComparison.Ordinal)))
+            throw new Exception("The assistant must not propose an agent save.");
+        // A proposal recorded for the removed save before the upgrade is refused at approval as unavailable.
+        var removedSave=JsonSerializer.SerializeToElement(new{input=new{operation="settings.ai.agents.save_v1",
+            inputJson=JsonSerializer.Serialize(new{body=new{},parameters=new{}})},context=new{mode="current"}});
+        try{new AssistantWorkspace(null!,"api","/api",null!,()=>[],new HttpContextAccessor()).Review(removedSave,Guid.NewGuid(),1);
+            throw new Exception("A recorded proposal for the removed agent save was reviewed.");}
+        catch(ToolRefusal e) when(e.Code=="operation_unavailable"){}
         foreach(var id in new[]{"gas-setup.catalog_v1","crude-setup.catalog_v1","facilities.quantities.directory_v1","facilities.quantities.read_v1","gas.quantities.read_v1","gas.billing.read_v1","gas.billing.preview_v1"})
             if(AssistantOperations.RequireRead(id).CurrentOnly)throw new Exception("Physical reads must retain the question's exact context.");
         foreach(var id in new[]{"gas-setup.save_v1","gas-setup.publish_v1","crude-setup.save_v1","crude-setup.publish_v1","facilities.quantities.record_v1","gas.quantities.record_v1","gas.billing.determine_v1"})

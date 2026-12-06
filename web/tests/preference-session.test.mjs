@@ -63,3 +63,15 @@ test('a stored zone unavailable in this browser is explained and cannot be silen
  await assert.rejects(session.save({...shown,sidebarCollapsed:true}),/Choose and save/);assert.equal(sent.length,0);
  await session.save(shown,true);assert.equal(sent[0].preferences.timeZone,'America/Chicago');assert.equal(sent[0].expectedVersion,3);
 });
+
+test('a stored profile in an earlier format is not translated: the visit starts from new preferences until a time zone is saved',async()=>{
+ const current=newPreferences('Europe/London'),{assistantSearchHistory,...withoutChoice}=current;
+ for(const stored of [withoutChoice,{...current,collapsedMenus:['operations']}]){
+  const warnings=[],sent=[];
+  const session=preferenceSession(async(path,body)=>{if(!body)return owned(record(3,stored));sent.push(body);return record(4,body.preferences);},message=>warnings.push(message));
+  const shown=await session.load('human','America/Chicago');
+  assert.deepEqual(shown,newPreferences('America/Chicago'));assert.match(warnings[0],/earlier format/);
+  await assert.rejects(session.save({...shown,sidebarCollapsed:true}),/Choose and save/);assert.equal(sent.length,0);
+  await session.save(shown,true);assert.deepEqual(sent[0].preferences,shown);assert.equal(sent[0].expectedVersion,3);
+ }
+});

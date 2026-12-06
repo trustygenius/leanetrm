@@ -45,8 +45,11 @@ roll, proxy, resampling of separate factor columns, or lognormal transform.
 
 `frozen_portfolio_one_adjacent_session_v1` and
 `current_instrument_pv_frozen_nonfactor_inputs_v1` keep valuation time, quantities,
-contract state, known fixings, rates and current option calibration fixed. Stored
-fitted volatility surfaces remain view-only under D304. A path is a sibling of
+contract state, known fixings, rates and current option calibration fixed. Under
+`vol_surface_bound_v1` each listed option takes its volatility from its product's
+bound fitted surface, held at the option's strike on every path: sticky strike is
+a fixed term of this method, which its result names
+([D522](decisions.md#d522--sticky-moneyness-volatility-dynamics-transport-wing-rules-dynamics-named-greeks-and-pl-option-volatility-attribution), amended 2026-12-06). A path is a sibling of
 the same current base, never a child of the preceding path. Additive Gaussian
 moves can produce negative prices. A pricing-domain failure fails the entire
 run; paths are never clipped, discarded, replaced or recalibrated.

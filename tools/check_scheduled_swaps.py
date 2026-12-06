@@ -1,17 +1,32 @@
 """Synthetic end-to-end scheduled swap contracts; independent cash oracles."""
-from synthetic_side_calendars import all_dates_policy
 from copy import deepcopy
-from decimal import Decimal
-from uuid import uuid4
-from preview_client import PreviewClient
-from lifecycle_swap_client import LifecycleSwapClient,SYNTHETIC_SWAP_REVIEW
-from preview_fixture import trade_booking, CAT, R, REV, identity, installed_tzdb
 from datetime import datetime, timezone
-import json
+from decimal import Decimal
 from fractions import Fraction
+from typing import Any
+from uuid import uuid4
+
 from check_blotter_desk_fields import check_money_totals, exact, total, unvalued
-from check_blotter_valuation_status import BY_BOOK, blotter, book_key, excluded, key, risk_catalog, risk_request, unvalued_rows
-from check_swap_settlement import check_settlement_keeps_facts, check_stated_sides, held_row
+from check_blotter_valuation_status import (
+    BY_BOOK,
+    blotter,
+    book_key,
+    excluded,
+    key,
+    risk_catalog,
+    risk_request,
+    unvalued_rows,
+)
+from check_swap_settlement import (
+    check_lifecycle_only,
+    check_settlement_keeps_facts,
+    check_stated_sides,
+    held_row,
+)
+from lifecycle_swap_client import SYNTHETIC_SWAP_REVIEW, LifecycleSwapClient
+from preview_client import PreviewClient
+from preview_fixture import CAT, REV, R, identity, installed_tzdb, trade_booking
+from synthetic_side_calendars import all_dates_policy
 
 # A close after the January determinations whose pins leave out the February future, so that no swap still projecting February can be
 # valued there. The scheduled power markets are observed there as at every close.
@@ -109,8 +124,18 @@ def check_running_amendment(c,w,context,body,composed,currency,query):
     policies=dict(duePolicy='swap_due_nominal_v1',recognitionPolicy='swap_completed_period_trading_pnl_v1')
     january=dict(context=at,tradeId=trade,expectedRevision=1,membershipOrdinal=1,paymentOrdinal=0,currency=currency,decimalPlaces=2,
         roundingPolicy='currency_minor_units_to_even_v1')
-    settled=c.call('swaps/settlement/determine',dict(preview=january,operationId=str(uuid4()),expectedVersion=0,
-        previewHash=c.call('swaps/settlement/preview',january)['previewHash'],correctionPolicy='swap_explicit_correction_due_v1',correctionDueAt=None,**policies))
+    settled = c.act(
+        "swap.determine",
+        dict(
+            preview=january,
+            operationId=str(uuid4()),
+            expectedVersion=0,
+            previewHash=c.call("swaps/settlement/preview", january)["previewHash"],
+            correctionPolicy="swap_explicit_correction_due_v1",
+            correctionDueAt=None,
+            **policies,
+        ),
+    )
     fixed_january={**january,'membershipOrdinal':0}
     fixed_profile=c.configure(fixed_january,'swap.determine')
     # February's floating side stays as booked and its fixed side is repriced below; only the first keeps its run settings.
@@ -143,8 +168,20 @@ def check_running_amendment(c,w,context,body,composed,currency,query):
     behind=deepcopy(running);behind['operationId']=str(uuid4())
     behind_trade=c.call('swaps/book',behind)['tradeId']
     behind_january={**january,'tradeId':behind_trade}
-    c.call('swaps/settlement/determine',dict(preview=behind_january,operationId=str(uuid4()),expectedVersion=0,
-        previewHash=c.call('swaps/settlement/preview',behind_january)['previewHash'],correctionPolicy='swap_explicit_correction_due_v1',correctionDueAt=None,**policies))
+    c.act(
+        "swap.determine",
+        dict(
+            preview=behind_january,
+            operationId=str(uuid4()),
+            expectedVersion=0,
+            previewHash=c.call("swaps/settlement/preview", behind_january)[
+                "previewHash"
+            ],
+            correctionPolicy="swap_explicit_correction_due_v1",
+            correctionDueAt=None,
+            **policies,
+        ),
+    )
     booked_at=next(f['at'] for f in w['frames'] if f['id']==context['snapshotId'])
     backdated=deepcopy(running);backdated.update(operationId=str(uuid4()),tradeId=behind_trade,expectedRevision=1,effectiveAt=booked_at,reason='Synthetic back-dated repricing')
     backdated['scheduled']['first']['periods'][1]['fixed']['price']='3.75'
@@ -157,8 +194,20 @@ def check_running_amendment(c,w,context,body,composed,currency,query):
     single=deepcopy(composed);single['operationId']=str(uuid4())
     single_trade=c.call('swaps/book',single)['tradeId']
     single_january={**january,'tradeId':single_trade}
-    c.call('swaps/settlement/determine',dict(preview=single_january,operationId=str(uuid4()),expectedVersion=0,
-        previewHash=c.call('swaps/settlement/preview',single_january)['previewHash'],correctionPolicy='swap_explicit_correction_due_v1',correctionDueAt=None,**policies))
+    c.act(
+        "swap.determine",
+        dict(
+            preview=single_january,
+            operationId=str(uuid4()),
+            expectedVersion=0,
+            previewHash=c.call("swaps/settlement/preview", single_january)[
+                "previewHash"
+            ],
+            correctionPolicy="swap_explicit_correction_due_v1",
+            correctionDueAt=None,
+            **policies,
+        ),
+    )
     late=deepcopy(composed);late.update(operationId=str(uuid4()),tradeId=single_trade,expectedRevision=1,effectiveAt=booked_at,reason='Synthetic back-dated composed repricing')
     late['fixed']['price']='3.75'
     assert c.call('swaps/amend',late,expected=422)['code']=='swap_amendment_backdated'
@@ -249,8 +298,20 @@ def check_running_amendment(c,w,context,body,composed,currency,query):
     assert {(fixed_profile,1,1,1),(floating_february,1,1,1),(fixed_february,1,1,1)}<={(a['profileId'],a['selection']['profileRevision'],a['scheduleSettings']['swapProfileRevision'],a['scheduleSettings']['tradeRevision']) for a in earlier_determine},earlier_determine
     assert all((a['selection']['profileRevision'],a['scheduleSettings']['swapProfileRevision'],a['scheduleSettings']['tradeRevision'])==(1,1,1) for a in earlier_determine),earlier_determine
     fixed_january['expectedRevision']=2
-    paid=c.call('swaps/settlement/determine',dict(preview=fixed_january,operationId=str(uuid4()),expectedVersion=closing['settlement']['version'],
-        previewHash=c.call('swaps/settlement/preview',fixed_january)['previewHash'],correctionPolicy='swap_explicit_correction_due_v1',correctionDueAt=None,**policies))
+    paid = c.act(
+        "swap.determine",
+        dict(
+            preview=fixed_january,
+            operationId=str(uuid4()),
+            expectedVersion=closing["settlement"]["version"],
+            previewHash=c.call("swaps/settlement/preview", fixed_january)[
+                "previewHash"
+            ],
+            correctionPolicy="swap_explicit_correction_due_v1",
+            correctionDueAt=None,
+            **policies,
+        ),
+    )
     assert paid['total']=='-300'
     print('PASS the run settings of unchanged months carry to the amended revision, a repriced month keeps none, and January settles under the carried ones')
     bridge=c.call('swaps/settlement/pnl',dict(opening={**at,'knowledgeMode':'retained','contextId':opening['context']['contextId']},closing=at,
@@ -290,6 +351,7 @@ def check_running_amendment(c,w,context,body,composed,currency,query):
 def run_checks(url,query=None,manifest=None,*,run_worker):
     c=PreviewClient(url);c.bootstrap();c.call('profile',{'profile':'trader'})
     c=LifecycleSwapClient(c,**SYNTHETIC_SWAP_REVIEW)
+    check_lifecycle_only(c)
     w=c.call('workspace');f=next(f for f in w['frames'] if f['at'].startswith('2020-12-18'))
     context=dict(snapshotId=f['id'],knowledgeMode='current',convention='independent_side_financial_swap_v2')
     catalog=c.call('swaps/catalog',context)
@@ -526,8 +588,19 @@ def run_checks(url,query=None,manifest=None,*,run_worker):
     clocked_preview=c.call('swaps/settlement/preview',clocked_request)
     assert clocked_preview['calculation']['completion']['at'].startswith('2021-11-01T04:00:00')
     assert clocked_preview['calculation']['completion']['source']=='retained_contract_clock_v1'
-    c.call('swaps/settlement/determine',dict(preview=clocked_request,operationId=str(uuid4()),expectedVersion=0,previewHash=clocked_preview['previewHash'],
-        duePolicy='swap_due_nominal_v1',recognitionPolicy='swap_completed_period_trading_pnl_v1',correctionPolicy='swap_explicit_correction_due_v1',correctionDueAt=None))
+    c.act(
+        "swap.determine",
+        {
+            "preview": clocked_request,
+            "operationId": str(uuid4()),
+            "expectedVersion": 0,
+            "previewHash": clocked_preview["previewHash"],
+            "duePolicy": "swap_due_nominal_v1",
+            "recognitionPolicy": "swap_completed_period_trading_pnl_v1",
+            "correctionPolicy": "swap_explicit_correction_due_v1",
+            "correctionDueAt": None,
+        },
+    )
     if query:
         assert query(f"SELECT extract(hour FROM completion_at AT TIME ZONE 'UTC') FROM settlement_data.swap_occurrences WHERE trade_id='{clocked_saved['tradeId']}';").strip()=='4'
     print('PASS clocked financial settlement pins retained New York interval completion, independent of UTC date labels')
@@ -567,34 +640,63 @@ def run_checks(url,query=None,manifest=None,*,run_worker):
     inspect=dict(context=settlement_context,tradeId=thirds_saved['tradeId'],revision=None,duePolicy=determine['duePolicy'],recognitionPolicy=determine['recognitionPolicy'])
     initial_lifecycle=c.call('swaps/settlement/inspect',inspect)
     projected=held_row(c,settlement_context,thirds_saved['tradeId'])
-    accepted=c.call('swaps/settlement/determine',determine)
+    accepted = c.act("swap.determine", determine)
     assert accepted['total']=='58.33' and accepted['adjustment']=='58.33' and accepted['version']==1
-    assert c.call('swaps/settlement/determine',determine)==accepted
+    assert c.act("swap.determine", determine) == accepted
     historical={**settlement,'context':{**settlement_context,'knowledgeMode':'retained','contextId':determined['context']['contextId']}}
     assert c.call('swaps/settlement/preview',historical)['settlement']['version']==0
     current=c.call('swaps/settlement/preview',settlement)
     assert current['settlement']['version']==1 and len(current['settlement']['determinations'])==1
     assert current['previousTotal']=='58.33' and current['proposedContribution']=='0' and not current['inputsChanged']
-    acknowledged=c.call('swaps/settlement/determine',{**determine,'operationId':str(uuid4()),'expectedVersion':1,'previewHash':current['previewHash']})
+    acknowledged = c.act(
+        "swap.determine",
+        {
+            **determine,
+            "operationId": str(uuid4()),
+            "expectedVersion": 1,
+            "previewHash": current["previewHash"],
+        },
+    )
     assert acknowledged['determinationId']==accepted['determinationId'] and acknowledged['version']==1 and acknowledged['currentVersion']==1
-    c.call('swaps/settlement/determine',{**determine,'previewHash':'f'*64},expected=409)
+    c.act("swap.determine", {**determine, "previewHash": "f" * 64}, expected=409)
     if query:
         assert query(f"SELECT count(*) FROM settlement_data.swap_determinations WHERE trade_id='{thirds_saved['tradeId']}';").strip()=='1'
     print('PASS swap settlement determination: durable original, exact retry, immutable history and certified replay')
     payment=dict(context=settlement_context,tradeId=thirds_saved['tradeId'],operationId=str(uuid4()),expectedRevision=1,expectedVersion=1,
         determinationId=accepted['determinationId'],amount='40',currency=thirds_value['currency'],effectiveAt=partial['at'],reference='Synthetic partial cash receipt',reversesId=None)
-    paid=c.call('swaps/settlement/payment',payment)
+    paid = c.act("swap.payment", payment)
     assert paid['amount']=='40' and paid['version']==2
-    assert c.call('swaps/settlement/payment',payment)==paid
+    assert c.act("swap.payment", payment) == paid
     balance=c.call('swaps/settlement/preview',settlement)['settlement']
     assert balance['version']==2 and len(balance['payments'])==1
-    c.call('swaps/settlement/payment',{**payment,'operationId':str(uuid4()),'expectedVersion':2,'amount':'20','reference':'Synthetic refused over-allocation'},expected=422)
+    c.act(
+        "swap.payment",
+        {
+            **payment,
+            "operationId": str(uuid4()),
+            "expectedVersion": 2,
+            "amount": "20",
+            "reference": "Synthetic refused over-allocation",
+        },
+        expected=422,
+    )
     reversal={**payment,'operationId':str(uuid4()),'expectedVersion':2,'amount':'-40','reversesId':paid['paymentId'],'reference':'Synthetic reversal'}
-    reversed_payment=c.call('swaps/settlement/payment',reversal)
+    reversed_payment = c.act("swap.payment", reversal)
     assert reversed_payment['version']==3
-    acknowledged=c.call('swaps/settlement/payment',{**reversal,'operationId':str(uuid4()),'expectedVersion':3})
+    acknowledged = c.act(
+        "swap.payment", {**reversal, "operationId": str(uuid4()), "expectedVersion": 3}
+    )
     assert acknowledged['paymentId']==reversed_payment['paymentId'] and acknowledged['version']==3 and acknowledged['currentVersion']==3
-    completed=c.call('swaps/settlement/payment',{**payment,'operationId':str(uuid4()),'expectedVersion':3,'amount':'58.33','reference':'Synthetic full receipt'})
+    completed = c.act(
+        "swap.payment",
+        {
+            **payment,
+            "operationId": str(uuid4()),
+            "expectedVersion": 3,
+            "amount": "58.33",
+            "reference": "Synthetic full receipt",
+        },
+    )
     assert completed['version']==4
     lifecycle=c.call('swaps/settlement/inspect',inspect)
     from fractions import Fraction as F
@@ -616,7 +718,16 @@ def run_checks(url,query=None,manifest=None,*,run_worker):
     received=c.call('swaps/book',receive)
     receive_settlement={**settlement,'tradeId':received['tradeId']}
     receive_preview=c.call('swaps/settlement/preview',receive_settlement)
-    c.call('swaps/settlement/determine',{**determine,'preview':receive_settlement,'operationId':str(uuid4()),'expectedVersion':0,'previewHash':receive_preview['previewHash']})
+    c.act(
+        "swap.determine",
+        {
+            **determine,
+            "preview": receive_settlement,
+            "operationId": str(uuid4()),
+            "expectedVersion": 0,
+            "previewHash": receive_preview["previewHash"],
+        },
+    )
     check_stated_sides(c,settlement_context,received['tradeId'],[{'slot':0,'kind':'fixed','coefficient':'1'},{'slot':1,'kind':'floating','coefficient':'-1'}])
     print('PASS a scheduled swap whose settlement starts keeps its Blotter facts, and its read states its sides\' kinds and directions, pay or receive fixed')
     bridge=c.call('swaps/settlement/pnl',dict(opening={**settlement_context,'knowledgeMode':'retained','contextId':initial_lifecycle['context']['contextId']},
@@ -642,9 +753,24 @@ def run_checks(url,query=None,manifest=None,*,run_worker):
     assert len({p['occurrence_id'] for p in shared_periods})==1
     negative=c.call('swaps/settlement/preview',gross)
     assert negative['calculation']['amount']=='-525'
-    def accept_gross(request,calculation,version):
-        return c.call('swaps/settlement/determine',dict(preview=request,operationId=str(uuid4()),expectedVersion=version,previewHash=calculation['previewHash'],
-            duePolicy='swap_due_nominal_v1',recognitionPolicy='swap_completed_period_trading_pnl_v1',correctionPolicy='swap_explicit_correction_due_v1',correctionDueAt=None))
+
+    def accept_gross(
+        request: dict[str, Any], calculation: dict[str, Any], version: int
+    ) -> dict[str, Any]:
+        return c.act(
+            "swap.determine",
+            {
+                "preview": request,
+                "operationId": str(uuid4()),
+                "expectedVersion": version,
+                "previewHash": calculation["previewHash"],
+                "duePolicy": "swap_due_nominal_v1",
+                "recognitionPolicy": "swap_completed_period_trading_pnl_v1",
+                "correctionPolicy": "swap_explicit_correction_due_v1",
+                "correctionDueAt": None,
+            },
+        )
+
     accept_gross(gross,negative,0)
     gross={**gross,'membershipOrdinal':1};positive=c.call('swaps/settlement/preview',gross)
     assert positive['calculation']['amount']=='525' and positive['calculation']['sidePayment']==negative['calculation']['sidePayment']

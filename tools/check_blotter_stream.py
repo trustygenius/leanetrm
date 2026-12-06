@@ -227,10 +227,22 @@ def run_checks(c, context, view, workspace_rows, original_context, query, psql, 
     unknown = {**body(), 'unexpected': True}
     invalid = body({**view, 'mode': 'columns'})
     convention = {**body(), 'context': {**retained, 'convention': 'independent_side_financial_swap_v2'}}
-    for name, request, status in (('unknown member', unknown, 400), ('invalid view', invalid, 422), ('wrong convention', convention, 422)):
+    uncatalogued = {
+        key: value for key, value in body().items() if key != "bookingCatalog"
+    }
+    refusals = (
+        ("unknown member", unknown, 400),
+        ("invalid view", invalid, 422),
+        ("wrong convention", convention, 422),
+        ("no booking catalog", uncatalogued, 422),
+    )
+    for name, request, status in refusals:
         refused = c.call('trading/workspace', request, expected=status)
         assert c.call(STREAM, request, expected=status) == refused, name
-    print('PASS blotter stream refusals: an unknown member, an invalid view and a wrong convention are refused as trading/workspace refuses them, before any stream', flush=True)
+    print(
+        "PASS blotter stream refusals: an unknown member, an invalid view, a wrong convention and a missing booking catalog are refused as trading/workspace refuses them, before any stream",
+        flush=True,
+    )
 
     before = sum(r['instrumentType'] != 'ppa' for r in workspace_rows)
     assert 0 < before < len(workspace_rows)

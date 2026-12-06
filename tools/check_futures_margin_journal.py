@@ -83,7 +83,11 @@ def checks(query, manifest):
                    contextId=capture(),asOf='2020-12-20T16:00:00Z',throughOccurrence=occurrences[1]['id'],
                    implementation='native_futures_margin_journal_v1',correctionDue=[])
     request['previewHash'] = '0'*64  # Native-only operands below have an independent numerical oracle.
-    result = json.loads(call(f"SELECT settlement_data.determine_futures_margin('{catalog}',{literal(request)},{literal(steps)})::text;"))
+    result = json.loads(
+        call(
+            f"SELECT settlement_data.determine_futures_margin('{catalog}',{literal(request)},{literal(steps)},NULL)::text;"
+        )
+    )
     assert result['version'] == 2
     context = capture()
     state = json.loads(call(f"SELECT security.use_market_context('{catalog}','{context}');"
@@ -99,7 +103,10 @@ def checks(query, manifest):
     for field, value in [('expectedRevision', None), ('expectedMarginRevision', 'invalid')]:
         malformed = {**request,'operationId':str(uuid4()),field:value}
         try:
-            rejected(f"SELECT settlement_data.determine_futures_margin('{catalog}',{literal(malformed)},{literal(unchanged)});", 'futures_margin_input')
+            rejected(
+                f"SELECT settlement_data.determine_futures_margin('{catalog}',{literal(malformed)},{literal(unchanged)},NULL);",
+                "futures_margin_input",
+            )
         except AssertionError as error:
             failures.append(str(error)+' for '+field)
 
@@ -118,7 +125,9 @@ def checks(query, manifest):
     earlier_request = {**request,'operationId':str(uuid4()),'tradeId':earlier_booked['tradeId'],'bindingId':earlier_booked['bindingId'],
                        'contextId':capture(),'throughOccurrence':earlier_policy['occurrences'][0]['id']}
     earlier_steps = [{**steps[0],'adjustmentDue':occurrences[1]['dueAt']}]
-    call(f"SELECT settlement_data.determine_futures_margin('{catalog}',{literal(earlier_request)},{literal(earlier_steps)});")
+    call(
+        f"SELECT settlement_data.determine_futures_margin('{catalog}',{literal(earlier_request)},{literal(earlier_steps)},NULL);"
+    )
     early_context = capture('2020-12-18')
     visible_headers = call(f"SELECT security.use_market_context('{catalog}','{early_context}');"
                            f"SELECT security.use_trading_context('{catalog}','2020-12-18T18:00:00Z');"
@@ -160,10 +169,24 @@ def checks(query, manifest):
     corrected_request = {**request,'operationId':str(uuid4()),'contextId':capture(),'expectedMarginRevision':2,
                          'throughOccurrence':occurrences[0]['id'],
                          'correctionDue':[dict(occurrenceId=o['id'],dueAt='2020-12-20T15:45:00Z') for o in occurrences[:2]]}
-    rejected(f"SELECT settlement_data.determine_futures_margin('{catalog}',{literal(corrected_request)},{literal(changed_steps[:1])});",'futures_margin_coverage')
-    corrected = json.loads(call(f"SELECT settlement_data.determine_futures_margin('{catalog}',{literal(corrected_request)},{literal(changed_steps)})::text;"))
+    rejected(
+        f"SELECT settlement_data.determine_futures_margin('{catalog}',{literal(corrected_request)},{literal(changed_steps[:1])},NULL);",
+        "futures_margin_coverage",
+    )
+    corrected = json.loads(
+        call(
+            f"SELECT settlement_data.determine_futures_margin('{catalog}',{literal(corrected_request)},{literal(changed_steps)},NULL)::text;"
+        )
+    )
     assert corrected['version'] == 3 and corrected['changed'] == 2
-    assert json.loads(call(f"SELECT settlement_data.determine_futures_margin('{catalog}',{literal(corrected_request)},'[]')::text;")) == corrected
+    assert (
+        json.loads(
+            call(
+                f"SELECT settlement_data.determine_futures_margin('{catalog}',{literal(corrected_request)},'[]',NULL)::text;"
+            )
+        )
+        == corrected
+    )
     corrected_context = capture()
     corrected_state = read_state(corrected_context)
     assert len(corrected_state['obligations']) == 4
@@ -179,7 +202,11 @@ def checks(query, manifest):
                       for s,d in zip(changed_steps,corrected_state['determinations'])]
     restated_steps[0]['sourceObservationId'] = restated
     restated_request = {**corrected_request,'operationId':str(uuid4()),'contextId':capture(),'expectedMarginRevision':3,'correctionDue':[]}
-    same_price = json.loads(call(f"SELECT settlement_data.determine_futures_margin('{catalog}',{literal(restated_request)},{literal(restated_steps)})::text;"))
+    same_price = json.loads(
+        call(
+            f"SELECT settlement_data.determine_futures_margin('{catalog}',{literal(restated_request)},{literal(restated_steps)},NULL)::text;"
+        )
+    )
     assert same_price['version'] == 4 and same_price['changed'] == 2
     restated_context = capture()
     restated_state = read_state(restated_context)
@@ -191,7 +218,11 @@ def checks(query, manifest):
     # today's basis backwards, even after a different source was accepted.
     prior_fact = {**request,'operationId':str(uuid4())}
     before_fact = query(f"SELECT count(*) FROM trading.publications WHERE catalog_id='{catalog}';")
-    acknowledged = json.loads(call(f"SELECT settlement_data.determine_futures_margin('{catalog}',{literal(prior_fact)},{literal(steps)})::text;"))
+    acknowledged = json.loads(
+        call(
+            f"SELECT settlement_data.determine_futures_margin('{catalog}',{literal(prior_fact)},{literal(steps)},NULL)::text;"
+        )
+    )
     assert acknowledged['version'] == 2 and acknowledged['currentVersion'] == 4 and acknowledged['changed'] == 0
     assert query(f"SELECT count(*) FROM trading.publications WHERE catalog_id='{catalog}';") == before_fact
     print('PASS native correction closure: successors restate, original and adjustment cash survive, same-price source changes retain zero-cash causal evidence',flush=True)
@@ -205,7 +236,11 @@ def checks(query, manifest):
                             adjustmentDue=occurrences[2]['dueAt'],noChange=False))
     final_request = {**request,'operationId':str(uuid4()),'contextId':capture('2020-12-28'),'asOf':'2020-12-28T16:00:00Z',
                      'expectedMarginRevision':4,'throughOccurrence':occurrences[2]['id']}
-    final = json.loads(call(f"SELECT settlement_data.determine_futures_margin('{catalog}',{literal(final_request)},{literal(final_steps)})::text;"))
+    final = json.loads(
+        call(
+            f"SELECT settlement_data.determine_futures_margin('{catalog}',{literal(final_request)},{literal(final_steps)},NULL)::text;"
+        )
+    )
     assert final['version'] == 5 and final['changed'] == 1
     # A retrospective source knows committed future events without presenting
     # their cash or settlement basis as already effective at its opening.
@@ -262,7 +297,10 @@ def checks(query, manifest):
     early_total = str(size*Decimal('.6'))
     early_steps = [{**steps[0],'occurrenceId':amended_policy['occurrences'][0]['id'],'sourceObservationId':early_source,
                     'exactVariation':early_total,'roundedTotal':early_total,'adjustment':early_total,'adjustmentDue':occurrences[1]['dueAt']}]
-    rejected(f"SELECT settlement_data.determine_futures_margin('{catalog}',{literal(amended_request)},{literal(early_steps)});",'futures_margin_continuity')
+    rejected(
+        f"SELECT settlement_data.determine_futures_margin('{catalog}',{literal(amended_request)},{literal(early_steps)},NULL);",
+        "futures_margin_continuity",
+    )
     print('PASS amended-origin margin refuses required events before the held financial revision takes effect',flush=True)
     path.write_text(json.dumps(dict(manifest=manifest,host=host,command=dict(request=amended_request,expectContinuity=True))))
     result = subprocess.run([os.environ.get('DOTNET','dotnet'),'run','--no-build','--no-restore','--project','tests/OpenEtrm.Api.Checks',
@@ -333,7 +371,9 @@ def checks(query, manifest):
                       'roundedTotal':str(size*Decimal('.8')),'adjustment':str(size*Decimal('.8'))},
                      {**steps[1],'previousBasis':'3.8','exactVariation':str(size*Decimal('-.5')),
                       'roundedTotal':str(size*Decimal('-.5')),'adjustment':str(size*Decimal('-.5'))}]
-    call(f"SELECT settlement_data.determine_futures_margin('{catalog}',{literal(guarded_request)},{literal(guarded_steps)});")
+    call(
+        f"SELECT settlement_data.determine_futures_margin('{catalog}',{literal(guarded_request)},{literal(guarded_steps)},NULL);"
+    )
 
     def guarded_state(context):
         return json.loads(call(f"SELECT security.use_market_context('{catalog}','{context}');"
@@ -356,7 +396,9 @@ def checks(query, manifest):
             changed[1].update(adjustment=str(size*Decimal('.1')),adjustmentDue='2020-12-20T15:50:00Z')
         guarded_request.update(operationId=str(uuid4()),contextId=capture(),expectedMarginRevision=revision,
                                correctionDue=[dict(occurrenceId=occurrences[1]['id'],dueAt='2020-12-20T15:50:00Z')] if revision==2 else [])
-        call(f"SELECT settlement_data.determine_futures_margin('{catalog}',{literal(guarded_request)},{literal(changed)});")
+        call(
+            f"SELECT settlement_data.determine_futures_margin('{catalog}',{literal(guarded_request)},{literal(changed)},NULL);"
+        )
         actual = capture()
         from native_read_transport import captured_input
         inputs=captured_input(query,actual)
@@ -386,17 +428,34 @@ def checks(query, manifest):
             assert code in str(error),str(error)
         else:
             raise AssertionError('Expected '+code)
-    rejected(f"SELECT settlement_data.determine_futures_margin('{catalog}',{literal({**request,'expectedRevision':2})},'[]');",'futures_margin_command_conflict')
+    rejected(
+        f"SELECT settlement_data.determine_futures_margin('{catalog}',{literal({**request, 'expectedRevision': 2})},'[]',NULL);",
+        "futures_margin_command_conflict",
+    )
     trader = query("SELECT principal_id FROM security.identity_bindings WHERE issuer='https://preview.invalid' AND subject='trader';")
     risk = query("SELECT principal_id FROM security.identity_bindings WHERE issuer='https://preview.invalid' AND subject='risk';")
     grant = str(uuid4())
     query(f"INSERT INTO security.role_grants SELECT '{grant}','{risk}',role_id,tenant_id,workspace_id,granted_from,granted_to,revoked "
           f"FROM security.role_grants WHERE principal_id='{trader}';")
     try:
-        rejected(f"SELECT settlement_data.determine_futures_margin('{catalog}',{literal(request)},'[]');",'futures_margin_command_conflict','risk')
+        rejected(
+            f"SELECT settlement_data.determine_futures_margin('{catalog}',{literal(request)},'[]',NULL);",
+            "futures_margin_command_conflict",
+            "risk",
+        )
     finally:
         query(f"DELETE FROM security.role_grants WHERE id='{grant}';")
     print('PASS margin run sealing, complete membership and actor/payload receipt isolation',flush=True)
+    assert (
+        query(
+            "SELECT to_regprocedure('settlement_data.determine_futures_margin(uuid,jsonb,jsonb)') IS NULL;"
+        )
+        == "t"
+    ), "A margin determination that names no delivery continuation remains"
+    print(
+        "PASS every margin determination names its delivery continuation, or NULL for none",
+        flush=True,
+    )
 
 
 if __name__ == '__main__':

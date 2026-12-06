@@ -742,7 +742,8 @@ administrator role, and never runs under a delegated context:
   binding, so a refusal never blocks other requests.
 - **Versions** are immutable: an exact model version that is current, enabled,
   qualified and priced on an enabled, qualified provider, one of its efforts, an output
-  limit within its own, tools from the fixed set, limits and a grant duration. The API
+  limit within its own, tools from the fixed set, limits, a grant duration and an
+  operating role, None or the gas lifecycle operator. The API
   passes the runtime set's bounds on instructions and grant duration, which the database
   applies after a repeat's replay. Each allowed role must hold `UseAgents` and every
   permission the version's tools need, a rule the database applies to each allowed role

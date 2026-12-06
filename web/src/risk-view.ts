@@ -12,7 +12,7 @@ import {riskContextLabel} from './risk-time.js';
 import {pricerCallText,requirePricerCalls,riskWorkDetails,volatilityDynamicsLabel,type ExcludedPosition,type RiskReport} from './risk-report.js';
 import {PendingCommand} from './pending-command.js';
 import {publicText,timeLabels,friendly} from './market-view.js';
-import {scenarioShift,volSurfaceBump,volSurfaceShift,parseVolShockMode,volSurfaceShockConflict,knownRiskRejection,isCurveVolTarget,type ScenarioTarget,type ScenarioShift,type VolSurfaceShockTarget,type CurveVolShockTarget,type AnyVolShockTarget,type VolSurfaceBump,type VolSurfaceShift,type VolSurfaceShockBasis,type VolSurfaceBumpConventions,type VolSurfaceStressConventions,type VolDynamicsChoice,type VolSurfaceDynamics} from './risk-scenarios.js';
+import {scenarioShift,volSurfaceBump,volSurfaceShift,parseVolShockMode,volSurfaceShockConflict,knownRiskRejection,isCurveVolTarget,type ScenarioTarget,type ScenarioShift,type VolSurfaceShockTarget,type CurveVolShockTarget,type AnyVolShockTarget,type VolSurfaceBump,type VolSurfaceShift,type VolSurfaceShockBasis,type VolSurfaceBumpConventions,type VolSurfaceStressConventions,type VolDynamicsChoice,type VolSurfaceDynamics,initialVolDynamics} from './risk-scenarios.js';
 import {transportWingRuleLabel,volShockDefaultText} from './vol-surface-definitions-model.js';
 import {ownersWithoutDefault,presetGaps,presetRequest,presetSizing,presetTargets,runParts,sizesByUnit,splitBumps,riskLimits,type RiskLimits,type Preset} from './risk-presets.js';
 import {emptyGridLayout,renderDataGrid} from './data-grid.js';
@@ -183,7 +183,7 @@ export function setupRisk(options:{api:Api;act:(work:()=>Promise<void>)=>Promise
     select.replaceChildren(new Option('Choose a scenario target…',''));stressFactor.replaceChildren(new Option('Choose a scenario target…',''));
     bump.value='';stressSize.value='';get('risk-unit').textContent='';get('risk-stress-unit').textContent='';
     volSection.hidden=true;volStressSection.hidden=true;
-    volDynamicsBox.hidden=true;volDynamics.required=false;volDynamics.replaceChildren(new Option('Choose option volatility dynamics…',''));volDynamics.value='';volDynamicsHelp.textContent='';
+    volDynamicsBox.hidden=true;volDynamics.required=false;volDynamics.replaceChildren();volDynamicsHelp.textContent='';
     volTarget.replaceChildren(new Option('Choose a volatility surface or curve…',''));volStressTarget.replaceChildren(new Option('Choose a volatility surface or curve…',''));
     volSliceBox.hidden=true;volSlice.replaceChildren(new Option('Whole surface / curve',''));volSlice.value='';
     volStressSliceBox.hidden=true;volStressSlice.replaceChildren(new Option('Whole surface / curve',''));volStressSlice.value='';
@@ -407,7 +407,8 @@ export function setupRisk(options:{api:Api;act:(work:()=>Promise<void>)=>Promise
     const basisLabel=(control:HTMLSelectElement)=>control.value?(control.selectedOptions[0]?.textContent??control.value):undefined;
     return {choice:chosen(),useDefaults:useDefaults(),sizes:new Map(sizes),fields:Object.fromEntries(customFields.map(id=>[id,get<HTMLInputElement|HTMLSelectElement>(id).value])),
       stressOpen:get<HTMLDetailsElement>('risk-stress').open,targets:{risk:target('risk'),'risk-stress':target('risk-stress')},stress:[...stress],
-      volDynamics:!volDynamicsBox.hidden&&volDynamics.value?volDynamics.value:undefined,
+      // The starting value is not a choice the person made: offered again, the selector shows it anyway.
+      volDynamics:!volDynamicsBox.hidden&&volDynamics.value&&volDynamics.value!==initialVolDynamics?volDynamics.value:undefined,
       volBumps:[...volBumps],volTarget:vTarget(volTarget),volStressTarget:vTarget(volStressTarget),
       volSlice:vSlice(volTarget,volSlice),volStressSlice:vSlice(volStressTarget,volStressSlice),
       volBasisLabel:basisLabel(volBasis),volStressBasisLabel:basisLabel(volStressBasis),
@@ -426,7 +427,7 @@ export function setupRisk(options:{api:Api;act:(work:()=>Promise<void>)=>Promise
         :'No bound volatility surface in this scope.';
       volDynamicsHelp.textContent=publicText(`Smooth smile transport along log-moneyness on fitted expiries (gap expiries and missing wing rules are explicitly refused). Surface wing rules: ${wingInfo}.`);
     }else{
-      volDynamicsHelp.textContent='Holds each option’s bound surface volatility at its opening strike under futures shifts.';
+      volDynamicsHelp.textContent='Holds each option’s surface volatility at its opening strike under futures shifts. At-the-money volatilities drawn from a surface are the same under either choice.';
     }
   }
   function populateVolTargets(){
@@ -435,8 +436,8 @@ export function setupRisk(options:{api:Api;act:(work:()=>Promise<void>)=>Promise
     volSection.hidden=!hasVol;volStressSection.hidden=!hasVol;
     volDynamicsBox.hidden=!showDynamics;
     volDynamics.required=showDynamics;
-    volDynamics.replaceChildren(new Option('Choose option volatility dynamics…',''),...(showDynamics?dynamicsOffered.map(d=>new Option(publicText(d.label),d.id)):[]));
-    volDynamics.value='';
+    volDynamics.replaceChildren(...(showDynamics?dynamicsOffered.map(d=>new Option(publicText(d.label),d.id)):[]));
+    volDynamics.value=showDynamics?initialVolDynamics:'';
     for(const control of [volTarget,volStressTarget]){
       control.replaceChildren(new Option('Choose a volatility surface or curve…',''),...offered.map(t=>new Option(publicText(t.label),t.id)));
     }
@@ -590,7 +591,7 @@ export function setupRisk(options:{api:Api;act:(work:()=>Promise<void>)=>Promise
     const dynamicsOffered=volDynamicsChoices(),showDynamics=listedVolTargets().length>0&&dynamicsOffered.length>0;
     if(kept.volDynamics){
       if(showDynamics&&dynamicsOffered.some(d=>d.id===kept.volDynamics))volDynamics.value=kept.volDynamics;
-      else{volDynamics.value='';gone.push(`option volatility dynamics (${volatilityDynamicsLabel(kept.volDynamics)})`);}
+      else gone.push(`option volatility dynamics (${volatilityDynamicsLabel(kept.volDynamics)})`);
     }
     if(!volById.size){volTarget.value='';volSlice.value='';volBasis.value='';volSize.value='';volStressTarget.value='';volStressSlice.value='';volStressBasis.value='';volStressSize.value='';}
     const restoreVolForm=(

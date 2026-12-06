@@ -161,8 +161,6 @@ public sealed partial class SwapStore
         if(await SettlementOrderRefusal(connection,trade,at,ct) is {} refusal)throw Error("swap_amendment_backdated",refusal);
     }
 
-    public Task<object> DetermineSettlement(NpgsqlConnection connection, InputFrame frame, SwapSettlementDetermineRequest request, CancellationToken ct)
-        =>throw LifecycleRequired();
     internal async Task<object> DetermineSettlement(NpgsqlConnection connection,InputFrame frame,SwapSettlementDetermineRequest request,ScheduleContext source,SwapLifecycleInvocation invocation,CancellationToken ct)
     {
         if (request.Preview is not { Context.KnowledgeMode: "current", Context.ContextId: null } preview || request.OperationId == Guid.Empty ||
@@ -186,8 +184,6 @@ public sealed partial class SwapStore
         return JsonSerializer.Deserialize<JsonElement>((string)(await command.ExecuteScalarAsync(ct))!);
     }
 
-    public Task<object> RecordSwapCash(NpgsqlConnection connection, InputFrame frame, SwapCashRequest request, CancellationToken ct)
-        =>throw LifecycleRequired();
     internal async Task<object> RecordSwapCash(NpgsqlConnection connection,InputFrame frame,SwapCashRequest request,ScheduleContext source,SwapLifecycleInvocation invocation,CancellationToken ct)
     {
         if (request.Context is not { KnowledgeMode: "current", ContextId: null, Convention: Convention } || request.OperationId == Guid.Empty ||
@@ -207,7 +203,6 @@ public sealed partial class SwapStore
             invocation.Body.GetRawText(),invocation.AuthorityUntil);
         return JsonSerializer.Deserialize<JsonElement>((string)(await command.ExecuteScalarAsync(ct))!);
     }
-    internal static MarketDataException LifecycleRequired()=>new("lifecycle_configuration_required","Configure and review the exact swap lifecycle action before recording settlement or cash.");
 
     // Lifecycle review pins its source context explicitly. The owned write stays
     // current-authorized after restoring the read scope; native expected-head

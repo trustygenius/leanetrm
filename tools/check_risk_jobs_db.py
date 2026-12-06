@@ -326,7 +326,10 @@ def run_checks(query, manifest, psql=None, environment=None):
     reject(lambda: submit(payload={**run_request, 'context': {**run_request['context'], 'contextId': elsewhere}},
                           selected_frame={**part(2), 'contextId': elsewhere}, selected_context=elsewhere), 'risk_job_run')
     second_part = submit(payload=run_request, selected_frame=part(2))
-    listed = {row['jobId']: row['run'] for row in json.loads(user(f"SELECT risk.list('{catalog}')"))}
+    listed = {
+        row["jobId"]: row["run"]
+        for row in json.loads(user(f"SELECT risk.list('{catalog}',NULL)"))
+    }
     assert listed[first_part['jobId']]['part'] == 1 and listed[second_part['jobId']] == {'id': run_id, 'part': 2, 'parts': 2}, 'Job history lists each part with its run'
     assert json.loads(user(f"SELECT risk.read('{second_part['jobId']}')"))['run'] == second_part['run']
     assert json.loads(user(f"SELECT risk.read('{second_part['jobId']}')"))['scope'] == scope, 'A job read states the books and portfolios its run was asked for'
@@ -478,7 +481,10 @@ def run_checks(query, manifest, psql=None, environment=None):
     # live, so a final scenario-only check cannot satisfy this contract.
     extra = submit()
     user(f"SELECT risk.cancel('{extra['jobId']}')")
-    for operation_sql in (f"risk.read('{job['jobId']}')", f"risk.list('{catalog}')"):
+    for operation_sql in (
+        f"risk.read('{job['jobId']}')",
+        f"risk.list('{catalog}',NULL)",
+    ):
         remaining_role = str(uuid4())
         delayed = f"""BEGIN;
         INSERT INTO security.roles VALUES('{remaining_role}','synthetic_risk_read_expiry','Synthetic risk read expiry');
@@ -628,12 +634,19 @@ def run_checks(query, manifest, psql=None, environment=None):
          receipt=risk.submit('{catalog}',gen_random_uuid(),'{context}','{revision}','{at}',{literal(request)},{literal(frame)});
          PERFORM risk.cancel((receipt->>'jobId')::uuid);
         END LOOP;END$$""")
-    recent = json.loads(user(f"SELECT risk.list('{catalog}')"))
+    recent = json.loads(user(f"SELECT risk.list('{catalog}',NULL)"))
     generic_history = json.loads(user(f"SELECT risk.list('{catalog}','portfolio_instrument_repricing_v1')"))
     assert len(recent) == 50 and all(row['convention'] == request['convention'] for row in recent)
     assert recent == generic_history
     assert all(row['convention'] == generic_request['convention'] for row in generic_history)
     print('PASS risk history: the single connected operation retains a bounded recent-job list', flush=True)
+    assert query("SELECT to_regprocedure('risk.list(uuid)') IS NULL;") == "t", (
+        "A job list without a convention filter remains"
+    )
+    print(
+        "PASS risk history: every job list names its convention filter, or NULL for all",
+        flush=True,
+    )
 
 
 def main():

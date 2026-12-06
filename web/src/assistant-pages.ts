@@ -335,8 +335,7 @@ export function keptAsk(stored:string|null){
   try{
     const v=JSON.parse(stored??'null'),b=v?.body,k=b?.knowledge;
     if(!exact(v,['operationId','path','body'])||!isUuid(v.operationId)||v.path!=='assistant/turns/ask'
-      ||!exact(b,['conversationId','agentId','version','question','pageReport','knowledge',...(Object.hasOwn(b??{},'searchHistory')?['searchHistory']:[])])
-      ||Object.hasOwn(b,'searchHistory')&&typeof b.searchHistory!=='boolean'||b.conversationId!==null&&!isUuid(b.conversationId)
+      ||!exact(b,['conversationId','agentId','version','question','pageReport','knowledge'])||b.conversationId!==null&&!isUuid(b.conversationId)
       ||!isUuid(b.agentId)||!Number.isSafeInteger(b.version)||b.version<1||typeof b.question!=='string'||!b.question.trim()
       ||!exact(b.pageReport,['page','selection',...['layout','view','focus','businessDate'].filter(key=>Object.hasOwn(b.pageReport??{},key))])||!exact(k,['mode','contextId','frameId']))return undefined;
     return {operationId:v.operationId as string,path:v.path as string,body:b as Record<string,unknown>,uncertain:true};

@@ -41,5 +41,21 @@ static class RiskJobRunChecks
             "A definition's shocks are split in order into parts of at most a holdings request's shocks.");
         Require(Code(()=>RiskRunDefinitions.Parts(largest.Add(0)))=="risk_definition_targets","A definition shocking more than one run takes is refused.");
         Console.WriteLine("PASS risk job runs: a queued part states its run, its part and the run's part count, each checked before it is retained, and every job its books and portfolios; a definition's run is split into parts and refused over the part limit");
+        DefinitionSaveDigest();
+    }
+
+    // A save's request id keeps the digest of its terms (D238). A save sent before definitions stated their option volatility dynamics
+    // keeps the digest it was recorded with, so its retry is still recognised; a stated choice is part of the terms.
+    private static void DefinitionSaveDigest()
+    {
+        var book=Guid.Parse("8d2f1a06-4c1e-4b7a-9f3e-2a5b6c7d8e9f");
+        var unstated=new SaveRiskRunDefinition(Guid.NewGuid(),null,null,"Synthetic held shift",[book],"held_contracts",[]);
+        static byte[] Sha(string json)=>System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(json));
+        const string terms="""{"RequestId":"00000000-0000-0000-0000-000000000000","DefinitionId":null,"ExpectedVersion":null,"Name":"Synthetic held shift","BookIds":["8d2f1a06-4c1e-4b7a-9f3e-2a5b6c7d8e9f"],"Preset":"held_contracts","Sizes":[]""";
+        Require(RiskRunDefinitions.Digest(unstated).SequenceEqual(Sha(terms+"}")),
+            "A save that states no volatility dynamics keeps the digest earlier releases recorded.");
+        Require(RiskRunDefinitions.Digest(unstated with{VolatilityDynamics="sticky_strike_v1"}).SequenceEqual(Sha(terms+""","VolatilityDynamics":"sticky_strike_v1"}""")),
+            "A save's stated volatility dynamics are part of its digest.");
+        Console.WriteLine("PASS risk definition saves: a save without volatility dynamics keeps its recorded digest, and a stated choice is part of it");
     }
 }

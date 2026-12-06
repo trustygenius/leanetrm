@@ -19,7 +19,7 @@ test('booked facts and exact separate-window references admit the two registered
  for(const instrumentType of ['operating_right','rec_forward']){
   const position={tradeId:'trade',bindingId:'binding',revision:1,tradeReference:'Synthetic right',bookId:'book',book:'Synthetic book',instrumentType,marketLabel:null,deliveryFrom:null,deliveryTo:null,bookedQuantity:'1',bookedUnit:'right'};
   assert.equal(readPositionFacts({context,asOf:'2031-01-01T00:00:00Z',positions:[position],total:1,nextOffset:null},50).positions[0].instrumentType,instrumentType);
-  const selection={snapshotId:'20000000-0000-4000-8000-000000000002',context,asOf:'2031-01-01T00:00:00Z',tradeId:'30000000-0000-4000-8000-000000000003',bindingId:'40000000-0000-4000-8000-000000000004',revision:1,instrumentType,zone:'UTC',example:'baseline',lifecycle:'read_only'};
+  const selection={snapshotId:'20000000-0000-4000-8000-000000000002',context,asOf:'2031-01-01T00:00:00Z',tradeId:'30000000-0000-4000-8000-000000000003',bindingId:'40000000-0000-4000-8000-000000000004',revision:1,instrumentType,zone:'UTC',example:'baseline'};
   assert.deepEqual(readPositionWindowUrl(positionWindowUrl('https://example.invalid/',selection)),selection);
  }
 });

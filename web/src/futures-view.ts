@@ -9,7 +9,6 @@ import type {BlotterStreamRequest,BlotterStreamHandlers,BlotterStreamStart} from
 import {readLngView} from './lng-trade-view.js';
 import {readCrudeView} from './crude-trade-view.js';
 import {readOptionView} from './futures-option-view.js';
-import {lifecycleWrites} from './futures-option-model.js';
 import {readGasView} from './gas-trade-view.js';
 import {readParkLoanView} from './park-loan-trade-view.js';
 import {readTransportView} from './transport-trade-view.js';
@@ -27,7 +26,6 @@ import {setupTradeEditor,readTradeView} from './trade-editor.js';
 import {type FuturesContract as Contract} from './futures-contract.js';
 import {PendingCommand,restoreTradeRequest,type RequestCommand} from './pending-command.js';
 import {releasesRetained,retainedText,retryAllowed,isLifecycleCommand,isCrudeOperation,tradeStatusPath} from './trade-requests.js';
-import {isRetiredSwapRequest,retiredSwapRequest} from './retired-swap-request.js';
 import {setupRisk,riskDenied,type RunView} from './risk-view.js';
 import {setupRiskResults} from './risk-results-view.js';
 import {validateHistorical} from './historical-risk.js';
@@ -235,7 +233,6 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
   let pendingShapes=new Set<string>();
   let requestShape:((holding:Holding)=>void)|undefined;
   const pending=new PendingCommand();
-  let earlierSwap:ReturnType<typeof retiredSwapRequest>|undefined;
   // Price before booking draws the curve of each market the draft is for: from the desk's own read when it holds the curve, and otherwise
   // from one read of that curve, kept until the desk reads again.
   const drafts=draftShapes({
@@ -404,9 +401,6 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
   // A request whose outcome is not known is kept with its Check status and Retry in a card on the page, above the panes, whatever the details
   // show, so that nothing leaves the person with no way to find out what became of it.
   const retained=get('futures-pending');
-  earlierSwap=retiredSwapRequest(retained,{api,actor:options.profile,command:()=>pending.command,busy,act,
-    resolved:async command=>{pending.clear();uncertain=false;store();sync();await settled(command);},
-    dismissed:()=>{pending.clear();uncertain=false;store();options.notice('The earlier unrecorded settlement request was dismissed. Review new actions in Lifecycle.');sync();}});
   // A PPA or physical gas request whose outcome is not known offers its reconciliation beside the futures and swap request's card.
   const productPending=document.createElement('section');productPending.className='card';productPending.id='product-trade-pending';get('futures-retained').append(productPending);
   function syncProductPending(){
@@ -451,7 +445,7 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
       const stale=!holdings,context=readContext();
       const displayed=displayedContext();if(!displayed?.contextId)throw Error('Read the Blotter before inspecting its Side schedules.');
       const inspectionContext={...context,...retainedKnowledge(displayed)};
-      const read=await(h.instrumentType==='gas_storage'?readGasStorageView(api,inspectionContext,h,{recorded:()=>void act(load),working:context}):h.instrumentType==='heat_rate_call'?readHeatRateCallView(api,inspectionContext,h,!stale&&options.window.kind==='main'?(curve,id,definition)=>asked(()=>options.openCurve(curve,id,definition)):undefined):h.instrumentType==='futures_option'?readOptionView(api,context,h,{actor:options.profile,recorded:()=>void act(load),surface:options.volSurface,chain:!stale&&h.expiryAt&&holdings&&Date.parse(h.expiryAt)>Date.parse(holdings.asOf)?options.optionChain:undefined,lifecycle:options.lifecycle}):h.instrumentType==='physical_gas_transport'?readTransportView(api,inspectionContext,h,{actor:options.profile,lifecycle:options.window.kind==='main'?options.lifecycle:undefined}):(h.instrumentType==='physical_gas_park_loan'||h.instrumentType==='physical_gas_park_custody')?readParkLoanView(api,inspectionContext,h,{actor:options.profile,lifecycle:options.window.kind==='main'?options.lifecycle:undefined}):h.instrumentType==='physical_lng'?readLngView(api,context,h):h.instrumentType==='physical_crude'?readCrudeView(api,context,h):h.instrumentType==='physical_gas'?readGasView(api,context,h,{zone:options.zone,onDenied:clear,actor:options.profile,readOnly:stale,allowExercise:options.window.kind==='main',amend:options.window.kind==='main'?()=>void perform({kind:'amend',key:rowKey(h)}):undefined}):(h.instrumentType==='operating_right'||h.instrumentType==='rec_forward')?readRetainedSideTrade(api,inspectionContext,h):h.instrumentType==='ppa'?readPpaView(api,context,h,displayed.knownAt,()=>void manage('ppa',h.tradeId)):(h.instrumentType==='financial_swap'||h.instrumentType==='heat_rate')?readSwapView(api,context,h,formats,{busy,act,settle:()=>settle(h)}):h.instrumentType==='future'?readTradeView(api,context,h,formats):genericPositionView(h));
+      const read=await(h.instrumentType==='gas_storage'?readGasStorageView(api,inspectionContext,h,{recorded:()=>void act(load),working:context}):h.instrumentType==='heat_rate_call'?readHeatRateCallView(api,inspectionContext,h,!stale&&options.window.kind==='main'?(curve,id,definition)=>asked(()=>options.openCurve(curve,id,definition)):undefined):h.instrumentType==='futures_option'?readOptionView(api,context,h,{surface:options.volSurface,chain:!stale&&h.expiryAt&&holdings&&Date.parse(h.expiryAt)>Date.parse(holdings.asOf)?options.optionChain:undefined,lifecycle:options.lifecycle}):h.instrumentType==='physical_gas_transport'?readTransportView(api,inspectionContext,h,{actor:options.profile,lifecycle:options.window.kind==='main'?options.lifecycle:undefined}):(h.instrumentType==='physical_gas_park_loan'||h.instrumentType==='physical_gas_park_custody')?readParkLoanView(api,inspectionContext,h,{actor:options.profile,lifecycle:options.window.kind==='main'?options.lifecycle:undefined}):h.instrumentType==='physical_lng'?readLngView(api,context,h):h.instrumentType==='physical_crude'?readCrudeView(api,context,h):h.instrumentType==='physical_gas'?readGasView(api,context,h,{zone:options.zone,onDenied:clear,actor:options.profile,readOnly:stale,allowExercise:options.window.kind==='main',amend:options.window.kind==='main'?()=>void perform({kind:'amend',key:rowKey(h)}):undefined}):(h.instrumentType==='operating_right'||h.instrumentType==='rec_forward')?readRetainedSideTrade(api,inspectionContext,h):h.instrumentType==='ppa'?readPpaView(api,context,h,displayed.knownAt,()=>void manage('ppa',h.tradeId)):(h.instrumentType==='financial_swap'||h.instrumentType==='heat_rate')?readSwapView(api,context,h,formats,{busy,act,settle:()=>settle(h)}):h.instrumentType==='future'?readTradeView(api,context,h,formats):genericPositionView(h));
 
       // Details kept on screen while the Blotter is read again do not transition into a working settlement editor.
       const scheduled=withSideSchedules(read,api,inspectionContext,h,clear);
@@ -591,8 +585,6 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
   // A position opens, in the details or a window of its own, only from the read on screen: rows kept from the previous read, or drawn
   // while the read is under way, say so.
   const notOpened=()=>options.notice('Positions open once the Blotter has valued them.');
-  // Option lifecycle events are recorded from the Blotter of working data at current knowledge, by a person the backend lets book.
-  const optionWrites=()=>lifecycleWrites({view:holdings?options.knowledge():'read_only',canBook:!!catalog?.canBook,reason:catalog?.bookingUnavailableReason,contextDirty:options.contextDirty(),recorded:false});
   function popout(selected:Holding){
     if(busy())return;
     if(!holdings){notOpened();return;}
@@ -601,7 +593,7 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
     const example=options.window.example;if(!example){options.failed(refuse('this window does not know which example it reads, so it opens no trade window'));return;}
     const selection:PositionWindowSelection={snapshotId:snapshot,context:holdings.context,asOf:holdings.asOf,
       tradeId:selected.tradeId,bindingId:selected.bindingId,revision:Number(selected.revision),instrumentType:selected.instrumentType as PositionWindowSelection['instrumentType'],zone:options.zone(),
-      example,lifecycle:optionWrites().enabled?'working':'read_only'};
+      example};
     openPositionWindow(location.href,{...selection,viewId:window.openEtrmWorkspaceView},(url,target,features)=>window.open(url,target,features));
   }
   // A swap position's settlement and P&L view (D215) opens from its Terms in the panel's form part, as the form of its amendment does.
@@ -1180,7 +1172,7 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
     if(!busy())workspace.busy(false);
     const awaitingValues=!holdings&&loading!==undefined;get('blotter-workspace').querySelectorAll<HTMLElement>('.table-menu').forEach(menu=>{menu.inert=busy()||awaitingValues&&menu.id!=='blotter-scope';});field('blotter-saved').disabled=busy()||awaitingValues;get<HTMLButtonElement>('blotter-retry').disabled=busy();
     // Rows on screen while no valued read is, kept stale from the previous one, are not offered: opening them only says why.
-    const grid=get('desk-positions').querySelector('[role=grid]');if(holdings)grid?.removeAttribute('aria-disabled');else grid?.setAttribute('aria-disabled','true');syncLens();booking.sync();risk.sync();editor.sync();swapEditor.sync();options.tickets.sync();syncProductPending();position.sync();entry.sync();panel.place();syncRiskReport();if(busy())workspace.busy(true);syncNewTrade();retained.hidden=!pending.command;if(pending.command)text('futures-pending-text',retainedText(pending.command));get<HTMLButtonElement>('blotter-export').disabled=busy()||!holdings||!table?.ready();get('blotter-export').title=!holdings&&booked?'Export is offered once the positions are valued.':'';get<HTMLButtonElement>('futures-retry').disabled=busy()||!pending.command||!retryAllowed(pending.command.path,catalog);get<HTMLButtonElement>('futures-reconcile').disabled=busy();const retiredSettlement=!!pending.command&&isRetiredSwapRequest(pending.command.path);get('futures-retry').hidden=retiredSettlement;get('futures-reconcile').hidden=retiredSettlement;earlierSwap?.sync();if(view.mode==='pivot')get('blotter-column-choices').querySelectorAll<HTMLInputElement>('input').forEach(n=>{if(['instrumentType','unit','currency','priceUnit'].includes(n.value))n.disabled=true;});}
+    const grid=get('desk-positions').querySelector('[role=grid]');if(holdings)grid?.removeAttribute('aria-disabled');else grid?.setAttribute('aria-disabled','true');syncLens();booking.sync();risk.sync();editor.sync();swapEditor.sync();options.tickets.sync();syncProductPending();position.sync();entry.sync();panel.place();syncRiskReport();if(busy())workspace.busy(true);syncNewTrade();retained.hidden=!pending.command;if(pending.command)text('futures-pending-text',retainedText(pending.command));get<HTMLButtonElement>('blotter-export').disabled=busy()||!holdings||!table?.ready();get('blotter-export').title=!holdings&&booked?'Export is offered once the positions are valued.':'';get<HTMLButtonElement>('futures-retry').disabled=busy()||!pending.command||!retryAllowed(pending.command.path,catalog);get<HTMLButtonElement>('futures-reconcile').disabled=busy();if(view.mode==='pivot')get('blotter-column-choices').querySelectorAll<HTMLInputElement>('input').forEach(n=>{if(['instrumentType','unit','currency','priceUnit'].includes(n.value))n.disabled=true;});}
   function clearDesk(){get('desk').hidden=true;get('desk-charts').hidden=true;get('blotter-strip').replaceChildren();clearDeskCharts(get('desk-chart-pv'));clearDeskCharts(get('desk-chart-position'));for(const id of ['desk-chart-books','desk-chart-mix'])get(id).replaceChildren(get(id).querySelector('h3')!);}
   function cancelRead(){stopUpdates();stopUpdates=()=>{};stopShapeReads();requestShape=undefined;shapesRead=Promise.resolve();generation++;pricingController?.abort();pricingController=undefined;}
   function clear(){clearRead(false);}
@@ -1772,7 +1764,6 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
   // What the backend says of a trade request it has committed: the trade, and the binding the request left it with.
   type Receipt={tradeId?:string;bindingId?:string};
   async function send(command:RequestCommand){
-    if(isRetiredSwapRequest(command.path))throw Error('Check the earlier settlement request status. Review new actions in Lifecycle.');
     const retrying=uncertain;uncertain=true;store();
     let receipt:Receipt|undefined;
     try{receipt=await api<Receipt>(command.path,{...command.body,operationId:command.operationId});}
@@ -1836,7 +1827,6 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
   get('futures-retry').onclick=()=>retainedAction(async()=>{if(!pending.command)throw Error('No retained booking to retry.');await send(pending.command);});
   get('futures-reconcile').onclick=()=>retainedAction(async()=>{
     if(!pending.command)throw Error('No retained booking to reconcile.');
-    if(isRetiredSwapRequest(pending.command.path))return;
     try{
       const result=await api<Receipt>(tradeStatusPath(pending.command.path),{operationId:pending.command.operationId});
       if(!result.tradeId)throw Error('No committed outcome is visible yet. Retry the original request with the same identity.');

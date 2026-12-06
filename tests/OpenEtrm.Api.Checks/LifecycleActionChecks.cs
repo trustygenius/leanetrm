@@ -159,10 +159,6 @@ internal static class LifecycleActionChecks
         var review=await database.WithIdentity("trader",null,(c,t)=>operations.Preview(c,request,t),default);
         request=request with{PreviewHash=review.Hash};
         var first=await database.WithIdentity("trader",null,(c,t)=>operations.Execute(c,request,t),default);
-        var status=await database.WithIdentity("trader",null,(c,t)=>new FuturesOptionStore(database).Status(c,request.OperationId,t),default);
-        Require(status.GetProperty("found").GetBoolean()&&status.Id("eventId")==first.Outcome.Id("eventId"),"Owned status must recover the exact actor's accepted option event with final native admission.");
-        var other=await database.WithIdentity("editor",null,(c,t)=>new FuturesOptionStore(database).Status(c,request.OperationId,t),default);
-        Require(!other.GetProperty("found").GetBoolean(),"An authorized reader cannot recover another actor's command receipt.");
         var retry=await database.WithIdentity("trader",null,(c,t)=>operations.Execute(c,request,t),default);
         Require(JsonElement.DeepEquals(first.Outcome,retry.Outcome),"The shared owned adapter must preserve its first native outcome on retry.");
         var acknowledged=request with{OperationId=Guid.NewGuid()};

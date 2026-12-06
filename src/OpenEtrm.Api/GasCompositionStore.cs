@@ -158,8 +158,8 @@ internal sealed record GasCompositionExecution
     quantityTerms?sources[m.Slot]:null,m.QuantityPolicy,m.Part,m.Owned,m.Balance);
   })];
   var assignments=members.SelectMany(m=>m.Assignments).Distinct().ToImmutableArray();
-  return swingRights is [var right] ? new(id,retained,assignments,right,swingPricingBindings.Single(),lookups,rights,physicalSources:sources)
-   : new(id,retained,assignments,lookups,rights,physicalSources:sources);
+  return swingRights is [var right] ? new(id,retained,assignments,right,swingPricingBindings.Single(),sources,lookups,rights)
+   : new(id,retained,assignments,sources,lookups,rights);
  }
 
 }

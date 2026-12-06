@@ -99,9 +99,9 @@ internal sealed class CurveMarkStore(Guid catalog)
         var marks = new ExerciseMarks(volatilities, correlations, ExerciseMarks.HeldLogReturn);
         var bound = instrument.QuantityRight is { } swing
             ? new RetainedGasInstrument(instrument.Id, instrument.Members, instrument.Assignments, swing,
-                instrument.SwingPricingBindings.Single(), instrument.PriceLookups, instrument.Rights, marks, instrument.PhysicalSources)
-            : new RetainedGasInstrument(instrument.Id, instrument.Members, instrument.Assignments,
-                instrument.PriceLookups, rights: instrument.Rights, marks: marks, physicalSources: instrument.PhysicalSources);
+                instrument.SwingPricingBindings.Single(), instrument.PhysicalSources, instrument.PriceLookups, instrument.Rights, marks)
+            : new RetainedGasInstrument(instrument.Id, instrument.Members, instrument.Assignments, instrument.PhysicalSources,
+                instrument.PriceLookups, rights: instrument.Rights, marks: marks);
         return (bound, resolved.CurveVolBindings, resolved.VolSurfaceBindings, resolved.BoundVolSurfaces);
     }
 

@@ -59,14 +59,20 @@ internal sealed class TradingPnlReport(PreviewDatabase database)
     private const string Covered="Opening price delta and gamma for each held factor, and mixed gamma for factors one holding prices together.",
         Remaining="Unavailable estimates and time, volatility, discount, fixing, position and other effects remain in the explicit residual.",
         RemainingWithVolatility="Unavailable estimates and time, second-order volatility (vomma), discount, fixing, position and other effects remain in the explicit residual.";
-    private static (string Formula,string Label)[] GreekLabels(string? dynamics)=>dynamics switch
+    // The Greeks a report explains, labelled in the volatility dynamics it names. Vega is among them only when the report
+    // attributes option volatility, which states its dynamics.
+    private static (string Formula,string Label)[] GreekLabels(string? named,TradingPnlRequest request)
     {
-        VolSurfaceDynamics.StickyStrike=>[(RiskEngine.CentralDelta,"Sticky-strike delta"),(RiskEngine.CentralGamma,"Sticky-strike gamma"),
-            (RiskEngine.CentralMixedGamma,"Sticky-strike cross-gamma"),(RiskEngine.CentralVega,"Fixed-strike vega")],
-        VolSurfaceDynamics.StickyMoneynessModel=>[(RiskEngine.CentralDelta,"Sticky-moneyness delta"),(RiskEngine.CentralGamma,"Sticky-moneyness gamma"),
-            (RiskEngine.CentralMixedGamma,"Sticky-moneyness cross-gamma"),(RiskEngine.CentralVega,"Fixed-moneyness vega")],
-        _=>[(RiskEngine.CentralDelta,"Delta"),(RiskEngine.CentralGamma,"Gamma"),(RiskEngine.CentralMixedGamma,"Cross gamma")]
-    };
+        (string Formula,string Label)[] labels=named switch
+        {
+            VolSurfaceDynamics.StickyStrike=>[(RiskEngine.CentralDelta,"Sticky-strike delta"),(RiskEngine.CentralGamma,"Sticky-strike gamma"),
+                (RiskEngine.CentralMixedGamma,"Sticky-strike cross-gamma"),(RiskEngine.CentralVega,"Fixed-strike vega")],
+            VolSurfaceDynamics.StickyMoneynessModel=>[(RiskEngine.CentralDelta,"Sticky-moneyness delta"),(RiskEngine.CentralGamma,"Sticky-moneyness gamma"),
+                (RiskEngine.CentralMixedGamma,"Sticky-moneyness cross-gamma"),(RiskEngine.CentralVega,"Fixed-moneyness vega")],
+            _=>[(RiskEngine.CentralDelta,"Delta"),(RiskEngine.CentralGamma,"Gamma"),(RiskEngine.CentralMixedGamma,"Cross gamma")]
+        };
+        return request.VolatilityDynamics is null?[..labels.Where(g=>g.Formula!=RiskEngine.CentralVega)]:labels;
+    }
     internal const string OneDay="one_calendar_day_model_decay_v1",Roll="opening_to_closing_clock_v1";
     private static readonly object[] TimeModes=[new{id=OneDay,label="One-day model decay"},new{id=Roll,label="Opening-to-closing time roll"}];
     // The clocks a request may name for one calendar day from a working snapshot, which has no close convention.
@@ -106,20 +112,23 @@ internal sealed class TradingPnlReport(PreviewDatabase database)
         catch(MarketDataException e)when(e.Code is "numeric_format" or "numeric_range"){}
         throw Error("pnl_factor_bump","State the agreement of estimates as a nonnegative absolute tolerance and relative tolerances from 0 to 1.");
     }
-    // What a report explains, in the words the page shows, with the bump and the agreement it used.
-    internal static string Coverage(FactorSelection selection,string? volatilityDynamics=null)
+    // What a report explains, in the words the page shows, with the bump and the agreement it used: its price Greeks in the
+    // volatility dynamics it names, and vega when it attributes option volatility.
+    internal static string Coverage(FactorSelection selection,string? volatilityDynamics=null,bool volatility=false)
     {
         var ticks=selection.Bump.Ticks==1?"1 trading tick":selection.Bump.Ticks+" trading ticks";
         var bumped=selection.Bump.PriceSteps is {} steps?
             $"Each factor is bumped by {steps} price steps where a holding that prices it declares a price step, and otherwise by {ticks}.":
             $"Each factor is bumped by {ticks}.";
-        var covered=volatilityDynamics switch
+        var covered=(volatilityDynamics,volatility) switch
         {
-            VolSurfaceDynamics.StickyStrike=>"Opening sticky-strike price delta, gamma and mixed gamma, plus fixed-strike vega for surface-backed options.",
-            VolSurfaceDynamics.StickyMoneynessModel=>"Opening sticky-moneyness price delta, gamma and mixed gamma, plus fixed-moneyness vega (net of opening smile slide) for surface-backed options.",
-            _=>Covered
+            (null,false)=>Covered,
+            (VolSurfaceDynamics.StickyStrike,false)=>"Opening sticky-strike price delta and gamma for each held factor, and mixed gamma for factors one holding prices together.",
+            (VolSurfaceDynamics.StickyStrike,true)=>"Opening sticky-strike price delta, gamma and mixed gamma, plus fixed-strike vega for surface-backed options.",
+            (VolSurfaceDynamics.StickyMoneynessModel,true)=>"Opening sticky-moneyness price delta, gamma and mixed gamma, plus fixed-moneyness vega (net of opening smile slide) for surface-backed options.",
+            _=>throw new ArgumentException("A report attributes option volatility exactly when it states its dynamics, and names only sticky strike otherwise.",nameof(volatility))
         };
-        var remaining=volatilityDynamics is null?Remaining:RemainingWithVolatility;
+        var remaining=volatility?RemainingWithVolatility:Remaining;
         return $"{covered} {bumped} An estimate is used when its half, nominal and double steps agree within {selection.Delta.Absolute} plus {selection.Delta.Relative} of the nominal estimate for a delta and {selection.Gamma.Relative} for a gamma. {remaining}";
     }
     // The calendar clock one calendar day was counted on, and whose it is: the prior date's close convention's, or the one
@@ -172,11 +181,14 @@ internal sealed class TradingPnlReport(PreviewDatabase database)
         VolSurfaceDynamics.ValidateOptional(request.VolatilityDynamics);
         if(request.VolatilityDynamics is not null)
         {
-            if(Pricing(request).FuturesOptions?.ScenarioPolicy!=FuturesOptionPricing.SurfaceBoundScenarioPolicy)
-                throw Error("vol_dynamics_policy",VolSurfaceBindingStore.Refusal("vol_dynamics_policy"));
+            if(!SurfaceBound(request))throw Error("vol_dynamics_policy",VolSurfaceBindingStore.Refusal("vol_dynamics_policy"));
             if(request.AccountingPolicy!=TradingPnlAccounting.Version1||request.AttributionPolicy!=TradingPnlAttribution.OpeningGreeksWithVolatility||opening.At>=closing.At)
                 throw UnsupportedContext();
         }
+        // The option volatility attribution, which takes surface-bound pricing, states the dynamics. The price-only attribution
+        // takes none: under surface-bound pricing it values options under sticky strike, a fixed term of it (D522).
+        else if(request.AttributionPolicy==TradingPnlAttribution.OpeningGreeksWithVolatility&&SurfaceBound(request))
+            throw Error("vol_dynamics",VolSurfaceBindingStore.Refusal("vol_dynamics"));
         else if(request.AccountingPolicy!=TradingPnlAccounting.Version1||request.AttributionPolicy!=TradingPnlAttribution.OpeningGreeks||opening.At>=closing.At)
             throw UnsupportedContext();
         var selection=Select(request);
@@ -190,6 +202,12 @@ internal sealed class TradingPnlReport(PreviewDatabase database)
     }
     private static MarketDataException UnsupportedContext()=>
         Error("pnl_context","Select increasing closes, nondecreasing knowledge cutoffs and the explicit supported P&L policies.");
+    private static bool SurfaceBound(TradingPnlRequest request)=>
+        Pricing(request).FuturesOptions?.ScenarioPolicy==FuturesOptionPricing.SurfaceBoundScenarioPolicy;
+    // The option volatility dynamics a report names: the stated choice, or sticky strike where the price-only attribution's
+    // opening holdings are valued under it, by the rule that decides where a risk request takes the choice.
+    internal static string? NamedDynamics(TradingPnlRequest request,PortfolioValuation.Prepared? opening)=>
+        request.VolatilityDynamics??(opening is {} held&&PortfolioRiskPreview.VolatilityDynamicsApply(held)?VolSurfaceDynamics.StickyStrike:null);
     internal async Task<object> Run(NpgsqlConnection connection,TradingView opening,TradingView closing,TradingPnlRequest request,CancellationToken ct)
     {
         var (selection,time)=Admit(request,opening.Frame,closing.Frame);
@@ -257,7 +275,7 @@ internal sealed class TradingPnlReport(PreviewDatabase database)
                     if(!seenVolInputs.Add(volInput.Id))continue;
                     if(!openByInput.TryGetValue(volInput.Id,out var binding)||volInput.SurfaceId is not {} surfaceId||
                         !pinsBySurface.TryGetValue(surfaceId,out var pin))
-                        throw Error("vol_dynamics_policy",VolSurfaceBindingStore.Refusal("vol_dynamics_policy"));
+                        throw Error("vol_dynamics_policy","Option volatility attribution explains only listed options valued from a bound volatility surface. Choose the price-only attribution for these holdings.");
                     volEntries.Add((market,volInput,binding,pin));
                 }
             }
@@ -367,23 +385,24 @@ internal sealed class TradingPnlReport(PreviewDatabase database)
             reportingCurrency=FxReportingStore.Wire(FxReportingPnl.Compare(FxReportingStore.Point(openingPoint),FxReportingStore.Point(closingPoint),fx.Market),
                 fx.Diagnostics,FxCommissionPnl.Compare(commissions,fx.Market));
         }
-        var report=TradingPnlAttribution.Explain(accounting,evidence.ToImmutable(),movements.ToImmutable(),volMovements.ToImmutable(),request.AttributionPolicy);
+        var named=NamedDynamics(request,first.Prepared);
+        var greeks=GreekLabels(named,request);
+        var report=TradingPnlAttribution.Explain(accounting,evidence.ToImmutable(),movements.ToImmutable(),volMovements.ToImmutable(),request.AttributionPolicy,named);
         var identities=(first.Prepared?.Positions??[]).Concat(last.Prepared?.Positions??[]).GroupBy(p=>(p.TradeId,p.BindingId)).ToDictionary(g=>g.Key,g=>g.Last());
         // Holdings read by trade reference, then instrument reference. Ledger cash of a trade held at neither close has no reference and comes last.
         var listed=report.Positions.Select(p=>(Row:p,Held:identities.GetValueOrDefault((p.Accounting.Position.TradeId,p.Accounting.Position.BindingId))))
             .OrderBy(p=>p.Held is null).ThenBy(p=>p.Held?.TradeReference,StringComparer.Ordinal).ThenBy(p=>p.Held?.InstrumentReference,StringComparer.Ordinal).ToArray();
-        var greeks=GreekLabels(request.VolatilityDynamics);
         // The policies a report ran under, with the agreement of its deltas and of its gammas.
-        var policies=new{accounting=request.AccountingPolicy,attribution=request.AttributionPolicy,volatilityDynamics=request.VolatilityDynamics,
+        var policies=new{accounting=request.AccountingPolicy,attribution=request.AttributionPolicy,volatilityDynamics=named,
             factors=request.FactorPolicy,timeModes=TimeModes,clockPolicy=ClockChange.FrozenInputs,
             clocks=Clocks(),maxAxes=RiskEngine.MaxSensitivityAxes,absoluteTolerance=selection.Delta.Absolute.ToString(),deltaRelativeTolerance=selection.Delta.Relative.ToString(),
-            gammaRelativeTolerance=selection.Gamma.Relative.ToString(),coverage=Coverage(selection,request.VolatilityDynamics)};
+            gammaRelativeTolerance=selection.Gamma.Relative.ToString(),coverage=Coverage(selection,named,request.VolatilityDynamics is not null)};
         var currencyLabels=await ReferenceDisplay.Read(connection,[],ct,report.Positions.Select(p=>p.Accounting.Currency));
         var result=new{id=Guid.NewGuid(),version="trading_pnl_report_v2",engineVersion=RiskJobs.EngineVersion,valuationPolicy=Pricing(request),
-            volatilityDynamics=request.VolatilityDynamics,
-            deltaMeasure=request.VolatilityDynamics is null?null:VolSurfaceDynamics.DeltaMeasure(request.VolatilityDynamics),
-            gammaMeasure=request.VolatilityDynamics is null?null:VolSurfaceDynamics.GammaMeasure(request.VolatilityDynamics),
-            mixedGammaMeasure=request.VolatilityDynamics is null?null:VolSurfaceDynamics.MixedGammaMeasure(request.VolatilityDynamics),
+            volatilityDynamics=named,
+            deltaMeasure=named is null?null:VolSurfaceDynamics.DeltaMeasure(named),
+            gammaMeasure=named is null?null:VolSurfaceDynamics.GammaMeasure(named),
+            mixedGammaMeasure=named is null?null:VolSurfaceDynamics.MixedGammaMeasure(named),
             vegaMeasure=request.VolatilityDynamics is null?null:VolSurfaceDynamics.VegaMeasure(request.VolatilityDynamics),
             request,scope=new{books=first.BookDescriptions.Concat(last.BookDescriptions).DistinctBy(b=>b.Id("id")).ToArray(),tradeSelection=request.TradeIds is null?"All trades in the selected books":"Selected trades"},
             policies,reportingCurrency,commissions=CommissionPnlStore.Wire(commissions),opening=new{opening.Frame.Id,opening.Frame.Name,opening.Frame.At,opening.Context,close=Close(first)},
@@ -395,7 +414,7 @@ internal sealed class TradingPnlReport(PreviewDatabase database)
             totals=report.Positions.GroupBy(p=>p.Accounting.Currency).Select(g=>
             {
                 var rows=g.ToArray();
-                return new{currency=g.Key,currencyLabel=currencyLabels.Currency(g.Key),values=Values(rows),bridge=Bridge(rows,request.VolatilityDynamics),
+                return new{currency=g.Key,currencyLabel=currencyLabels.Currency(g.Key),values=Values(rows),bridge=Bridge(rows,greeks),
                     // What each factor these holdings price explains by itself.
                     factorEffects=movements.Select(m=>m.Axis).Where(axis=>rows.Any(r=>r.Contributions.Any(c=>c.Axes.Contains(axis)))).Select(axis=>new{axis,
                         delta=Greek(TradingPnlAttribution.Effect(rows,RiskEngine.CentralDelta,axis)),gamma=Greek(TradingPnlAttribution.Effect(rows,RiskEngine.CentralGamma,axis))}),
@@ -527,9 +546,8 @@ internal sealed class TradingPnlReport(PreviewDatabase database)
     // The steps from zero to one currency's economic P&L, each of a kind: an opening Greek, the residual, period cash
     // or an adjustment. A Greek effect with no available estimate has no amount and moves nothing here: whatever it
     // would explain stays in the residual.
-    private static object Bridge(PnlAttributionPosition[] rows,string? volatilityDynamics=null)
+    private static object Bridge(PnlAttributionPosition[] rows,(string Formula,string Label)[] greeks)
     {
-        var greeks=GreekLabels(volatilityDynamics);
         (string Label,string Kind,ExactMoney? Amount,int Unavailable)[] steps=[..greeks.Select(g=>
             {var effect=TradingPnlAttribution.Effect(rows,g.Formula);return(g.Label,"greek",effect.Amount,effect.Unavailable);}),
             ("Residual","residual",Sum(rows,r=>r.ResidualValueMovement),0),("Cash","cash",Sum(rows,r=>r.Accounting.PeriodCash),0),

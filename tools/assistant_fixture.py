@@ -1,5 +1,6 @@
 """A qualified, enabled provider, priced and enabled model identities and published agents, made through Settings ›
 AI as an administrator would, for the page-assistant checks; owned synthetic preview only."""
+from collections.abc import Sequence
 from uuid import uuid4
 from check_agent_administration import RATES
 from check_model_qualification import command as provider_command, terms
@@ -58,14 +59,44 @@ class Fixture:
     def create(self, name):
         return self.admin.call(f'{AGENTS}/create', {'operationId': str(uuid4()), 'name': f'Synthetic {name} {self.stamp}'})
 
-    def save(self, agent_state, model_id, tools=('read_current_page', 'read_market_data', 'read_trades'), days=28, roles=('trader', 'risk_analyst'),
-             **limits):
-        return self.admin.call(f'{AGENTS}/save', {
-            'operationId': str(uuid4()), 'agentId': agent_state['id'], 'expectedVersion': agent_state['version'],
-            'description': 'Answers questions about the page it is opened on.', 'instructions': 'Synthetic agent instructions.',
-            'modelId': model_id, 'modelVersion': self.version_of(model_id), 'reasoning': 'low', 'caching': False, 'tools': list(tools),
-            'allowedRoles': list(roles),
-            'limits': {'toolSteps': 8, 'inputTokens': 200000, 'outputTokens': 2048, 'elapsedSeconds': 120, 'readSeconds': 15, 'retries': 2, 'historyTurns': 20, **limits}, 'grantDays': days})
+    def save(
+        self,
+        agent_state: dict,
+        model_id: str,
+        tools: Sequence[str] = ("read_current_page", "read_market_data", "read_trades"),
+        days: int = 28,
+        roles: Sequence[str] = ("trader", "risk_analyst"),
+        **limits: int,
+    ) -> dict:
+        """Save the agent's next version, with no additional operating role, and return the agent."""
+        return self.admin.call(
+            f"{AGENTS}/save-operating-role",
+            {
+                "operationId": str(uuid4()),
+                "agentId": agent_state["id"],
+                "expectedVersion": agent_state["version"],
+                "description": "Answers questions about the page it is opened on.",
+                "instructions": "Synthetic agent instructions.",
+                "modelId": model_id,
+                "modelVersion": self.version_of(model_id),
+                "reasoning": "low",
+                "caching": False,
+                "tools": list(tools),
+                "allowedRoles": list(roles),
+                "limits": {
+                    "toolSteps": 8,
+                    "inputTokens": 200000,
+                    "outputTokens": 2048,
+                    "elapsedSeconds": 120,
+                    "readSeconds": 15,
+                    "retries": 2,
+                    "historyTurns": 20,
+                    **limits,
+                },
+                "grantDays": days,
+                "operatingRole": "none",
+            },
+        )
 
     def publish(self, agent_state):
         return self.admin.call(f'{AGENTS}/publish', {'operationId': str(uuid4()), 'agentId': agent_state['id'], 'expectedVersion': agent_state['version']})

@@ -3210,7 +3210,7 @@ api.MapPost("/trading/position-adjustment-draft",(HttpContext c,PositionAdjustme
 // result passes the final recheck under the session gate. The read runs outside the gate and authorizes every frame.
 api.MapPost("/trading/workspace/stream",async(HttpContext c,TradingWorkspaceStreamRequest body)=>
 {
- if(body.BookingCatalog is not(null or "directory" or "priced_contracts"))throw new MarketDataException("blotter_view","Choose an available booking catalog projection.");
+ var directory=TradingBlotter.IsDirectoryCatalog(body.BookingCatalog);
  var context=body.Context??throw new MarketDataException("blotter_view","Supply the selected context.");
  var writer=new BlotterStreamWriter(c.Response.Body,tradingJson);
  c.Items[typeof(BlotterStreamWriter)]=writer;
@@ -3226,7 +3226,7 @@ api.MapPost("/trading/workspace/stream",async(HttpContext c,TradingWorkspaceStre
    selection.RequireSession(session);
   }
   var view=await HydrateView(connection,await resolve(),ct);
-  var value=await tradeReads.WorkspaceRun(connection,view,body.View,body.Summaries.IsDefault?[]:body.Summaries,body.BookingCatalog=="directory",async run=>
+  var value=await tradeReads.WorkspaceRun(connection,view,body.View,body.Summaries.IsDefault?[]:body.Summaries,directory,async run=>
   {
    positions=run.Positions;
    var start=new System.Text.Json.Nodes.JsonObject{["positions"]=positions};
@@ -3266,32 +3266,8 @@ api.MapPost("/swaps/settlement/pnl",(HttpContext c,SwapPnlRequest body)=>Locked(
  var opening=await TradeView(connection,session,body.Opening,openingFrame,ct);var closing=await TradeView(connection,session,body.Closing,closingFrame,ct);
  return Results.Ok(await new SwapSettlementOperations(database).Reconcile(connection,opening,closing,body,ct));
 },c.RequestAborted)));
-api.MapPost("/swaps/settlement/determine",(HttpContext c,SwapSettlementDetermineRequest body)=>Locked(c,session=>database.WithIdentity(Profile(session),"AmendTrade",async(connection,ct)=>
-{
- if(session.MarketContext is not null)throw new MarketDataException("historical_read_only","Return to working data before determining cash.");
- if(body.Preview?.Context is not {} context||context.Convention!=SwapStore.Convention)throw new MarketDataException("settlement_context","Supply the supported swap calculation context.");
- c.Items["swap_attempted"]=true;
- await using(var gate=ScheduleStore.Command(connection,"SELECT pg_advisory_xact_lock(730849102)"))await gate.ExecuteNonQueryAsync(ct);
- return Results.Ok(await swapStore.DetermineSettlement(connection,await HydrateFrame(connection,session,context.SnapshotId,ct),body,ct));
-},c.RequestAborted)));
 api.MapPost("/swaps/settlement/net-preview",(HttpContext c,SwapNetPreviewRequest body)=>FuturesRead(c,body.Context??throw new MarketDataException("settlement_context","Supply the selected certified context."),
  (connection,data,frame,ct)=>swapStore.PreviewSwapNet(connection,data,frame,body,ct),expectedConvention:SwapStore.Convention));
-api.MapPost("/swaps/settlement/net",(HttpContext c,SwapNetRecordRequest body)=>Locked(c,session=>database.WithIdentity(Profile(session),"AmendTrade",async(connection,ct)=>
-{
- if(session.MarketContext is not null)throw new MarketDataException("historical_read_only","Return to working data before recording net settlement.");
- if(body.Preview?.Context is not {} context)throw new MarketDataException("settlement_context","Supply the selected recording context.");
- c.Items["swap_attempted"]=true;
- await using(var gate=ScheduleStore.Command(connection,"SELECT pg_advisory_xact_lock(730849102)"))await gate.ExecuteNonQueryAsync(ct);
- return Results.Ok(await swapStore.RecordSwapNet(connection,await HydrateFrame(connection,session,context.SnapshotId,ct),body,ct));
-},c.RequestAborted)));
-api.MapPost("/swaps/settlement/payment",(HttpContext c,SwapCashRequest body)=>Locked(c,session=>database.WithIdentity(Profile(session),"AmendTrade",async(connection,ct)=>
-{
- if(session.MarketContext is not null)throw new MarketDataException("historical_read_only","Return to working data before recording cash.");
- if(body.Context is null)throw new MarketDataException("settlement_context","Supply the selected recording context.");
- c.Items["swap_attempted"]=true;
- await using(var gate=ScheduleStore.Command(connection,"SELECT pg_advisory_xact_lock(730849102)"))await gate.ExecuteNonQueryAsync(ct);
- return Results.Ok(await swapStore.RecordSwapCash(connection,await HydrateFrame(connection,session,body.Context.SnapshotId,ct),body,ct));
-},c.RequestAborted)));
 api.MapPost("/swaps/settlement/status",(HttpContext c,FuturesStatusRequest body)=>Locked(c,session=>database.WithIdentity(Profile(session),"ReadTrades",async(connection,ct)=>
 {
  if(body.OperationId==Guid.Empty)throw new MarketDataException("settlement_input","Supply the retained operation identity.");
@@ -3520,10 +3496,11 @@ api.MapPost("/commissions/schedule/save",(HttpContext c,CommissionRowCommand bod
     return database.WithIdentity(Profile(session),"ManageAgreements",async(connection,ct)=>Results.Ok(await LifecycleNative.Read(connection,
         "SELECT security.save_execution_commission_row($1,$2,$3::jsonb)::text",ct,database.Manifest.CatalogId,body.OperationId,row)),c.RequestAborted);
 }));
-// Option bookings and lifecycle events, written by a human under the booking authority; no agent tool writes them.
+// Option bookings, written by a human under the booking authority; no agent tool writes them. Exercise, assignment and expiry are
+// Lifecycle actions.
 Task<IResult> OptionWrite(HttpContext c,Guid snapshot,Func<NpgsqlConnection,InputFrame,CancellationToken,Task<JsonElement>> write)=>Locked(c,async session=>
 {
-    if(session.MarketContext is not null)throw new MarketDataException("historical_read_only","Return to working data before booking or recording option events.");
+    if(session.MarketContext is not null)throw new MarketDataException("historical_read_only","Return to working data before booking an option trade.");
     c.Items["futures_attempted"]=true;
     return await database.WithIdentity(Profile(session),"BookTrade",async(connection,ct)=>
     {
@@ -3534,10 +3511,6 @@ Task<IResult> OptionWrite(HttpContext c,Guid snapshot,Func<NpgsqlConnection,Inpu
 api.MapPost("/options/book",(HttpContext c,FuturesOptionBookRequest body)=>OptionWrite(c,body.SnapshotId,(connection,frame,ct)=>optionStore.Book(connection,frame,body,ct)));
 api.MapPost("/options/status",(HttpContext c,FuturesOptionStatusRequest body)=>Locked(c,session=>database.WithIdentity(Profile(session),"ReadTrades",async(connection,ct)=>
     Results.Ok(await optionStore.Status(connection,body.OperationId,ct)),c.RequestAborted)));
-api.MapPost("/options/exercise",(HttpContext c,FuturesOptionEventRequest body)=>OptionWrite(c,body.SnapshotId,(connection,frame,ct)=>optionStore.Close(connection,frame,body,"exercise",ct)));
-api.MapPost("/options/assignment",(HttpContext c,FuturesOptionEventRequest body)=>OptionWrite(c,body.SnapshotId,(connection,frame,ct)=>optionStore.Close(connection,frame,body,"assignment",ct)));
-api.MapPost("/options/instruction",(HttpContext c,FuturesOptionInstructionRequest body)=>OptionWrite(c,body.SnapshotId,(connection,frame,ct)=>optionStore.Instruct(connection,frame,body,ct)));
-api.MapPost("/options/expiry",(HttpContext c,FuturesOptionExpiryRequest body)=>OptionWrite(c,body.SnapshotId,(connection,frame,ct)=>optionStore.Expire(connection,frame,body,ct)));
 api.MapPost("/options/holding",(HttpContext c,FuturesOptionHoldingRequest body)=>TradingRead(c,body.Context??throw new MarketDataException("option_context","Supply the selected context."),
     (connection,view,ct)=>tradeReads.ReadBound(connection,view,()=>optionStore.Holding(connection,body.TradeId,ct),ct),expectedConvention:FuturesOptionStore.Convention));
 // Booked option positions with their series' stored analytics, for those who read trades and market data. It prices nothing.
@@ -3713,7 +3686,6 @@ api.MapGet("/settings/ai/page-prompts",(Func<HttpContext,Task<IResult>>)(c=>Lock
 api.MapPost("/settings/ai/page-prompts/save",(HttpContext c,SavePagePromptRequest body)=>Locked(c,session=>
     database.WithIdentity(Profile(session),"ManageAssistantPrompts",async(connection,ct)=>Results.Ok(await AssistantPagePrompts.Save(connection,body,ct)),c.RequestAborted)));
 api.MapPost("/settings/ai/agents/create",(HttpContext c,CreateAgentRequest body)=>AgentCommand(c,(connection,ct)=>AgentAdministration.Create(connection,body,ct),control:true));
-api.MapPost("/settings/ai/agents/save",(HttpContext c,SaveAgentRequest body)=>AgentCommand(c,(connection,ct)=>AgentAdministration.Save(connection,body,ct)));
 api.MapPost("/settings/ai/agents/save-operating-role",(HttpContext c,SaveAgentOperatingRoleRequest body)=>AgentCommand(c,(connection,ct)=>AgentAdministration.SaveOperatingRole(connection,body,ct)));
 api.MapPost("/settings/ai/agents/publish",(HttpContext c,AgentCommandRequest body)=>AgentCommand(c,(connection,ct)=>AgentAdministration.Publish(connection,body,ct),control:true));
 api.MapPost("/settings/ai/agents/retire",(HttpContext c,AgentCommandRequest body)=>AgentCommand(c,(connection,ct)=>AgentAdministration.Retire(connection,body,ct),control:true));
@@ -3891,6 +3863,8 @@ ReadPlan Plan(PreviewSession session,ReadInput input)
         },ct));
         var scenario=input.Permissions.Contains("RunScenario");
         var combined=input.Body is TradingWorkspaceRequest;
+        // The booking catalog is resolved as the plan is made: a read that names none is refused before it captures anything.
+        var directory=input.Body is TradingWorkspaceRequest catalogued&&TradingBlotter.IsDirectoryCatalog(catalogued.BookingCatalog);
         var convention=input.Body is FuturesEditorRequest?null:input.Body is SwapEditorRequest?SwapStore.Convention:
             input.Body is OptionStrategyAnalyzeRequest?FuturesOptionStore.Convention:TradingBlotter.Convention;
         Guid? head=input.Body switch{FuturesEditorRequest body=>body.TradeId,SwapEditorRequest body=>body.TradeId,_=>null};
@@ -3898,9 +3872,8 @@ ReadPlan Plan(PreviewSession session,ReadInput input)
         {
             FuturesReadRequest=>tradeReads.Directory,
             TradingPositionsRequest body=>(connection,view,ct)=>tradeReads.Positions(connection,view,body.BookIds,body.PortfolioIds,body.Offset,body.Limit,ct),
-            TradingWorkspaceRequest body=>(connection,view,ct)=>body.BookingCatalog is null or "directory" or "priced_contracts"
-                ?tradeReads.Workspace(connection,view,body.View,body.Summaries.IsDefault?[]:body.Summaries,body.BookingCatalog=="directory",ct)
-                :throw new MarketDataException("blotter_view","Choose an available booking catalog projection."),
+            TradingWorkspaceRequest body=>(connection,view,ct)=>tradeReads.Workspace(connection,view,body.View,
+                body.Summaries.IsDefault?[]:body.Summaries,directory,ct),
             FuturesBlotterRequest body=>(connection,view,ct)=>tradeReads.Blotter(connection,view,body.View,ct),
             FuturesEditorRequest body=>(connection,view,ct)=>tradeReads.FuturesTrade(connection,view,body.TradeId,body.Revision,ct),
             SwapEditorRequest body=>(connection,view,ct)=>tradeReads.SwapTrade(connection,view,body.TradeId,body.Revision,ct),
@@ -3987,11 +3960,11 @@ api.MapPost("/trading/positions",(HttpContext c,TradingPositionsRequest body)=>S
 // The progressive form keeps its own gate release and recheck; the ordinary form is the registered read.
 api.MapPost("/trading/workspace",(HttpContext c,TradingWorkspaceRequest body)=>
 {
- if(body.BookingCatalog is not(null or "directory" or "priced_contracts"))throw new MarketDataException("blotter_view","Choose an available booking catalog projection.");
+ var directory=TradingBlotter.IsDirectoryCatalog(body.BookingCatalog);
  if(body.Context is null)throw new MarketDataException("blotter_view","Supply the selected context.");
  if(!body.Progressive)return ServeRead(c,"trading.workspace.v1",body);
  return TradingRead(c,body.Context,
-  (connection,view,ct)=>tradeReads.Workspace(connection,view,body.View,body.Summaries.IsDefault?[]:body.Summaries,body.BookingCatalog=="directory",ct),
+  (connection,view,ct)=>tradeReads.Workspace(connection,view,body.View,body.Summaries.IsDefault?[]:body.Summaries,directory,ct),
   expectedConvention:TradingBlotter.Convention,combinedWorkspace:true,concurrent:true);
 });
 api.MapPost("/trading/blotter",(HttpContext c,FuturesBlotterRequest body)=>ServeRead(c,"trading.blotter.v1",

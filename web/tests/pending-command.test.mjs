@@ -36,21 +36,22 @@ test('an undeclared rejection cannot establish that a dispatched command did not
 
 test('reload restores every trade mutation with the exact original identity and payload',async()=>{
   const {restoreTradeRequest}=await import('../dist/pending-command.js');
-  for(const path of ['futures/book','futures/amend','swaps/book','swaps/amend','swaps/settlement/determine','swaps/settlement/payment','swaps/settlement/net','tickets/book']){
+  for(const path of ['futures/book','futures/amend','swaps/book','swaps/amend','tickets/book']){
     const command={operationId:'00000000-0000-0000-0000-000000000001',path,body:{previewHash:'synthetic-hash',amount:'50.00',allocations:[{determinationId:'synthetic-contribution',amount:'-300.00'}]}};
     const saved=JSON.parse(JSON.stringify(command));
     assert.deepEqual(restoreTradeRequest(saved),command);
     const restored=restoreTradeRequest(saved);restored.body.allocations[0].amount='changed';
     assert.equal(saved.body.allocations[0].amount,'-300.00');
   }
+  // Settlement is recorded in Lifecycle: a request kept for a removed settlement route is not restored.
   for(const value of [null,'text',{},[],{path:'swaps/settlement/status',operationId:'request',body:{}},{path:'swaps/settlement/preview',operationId:'request',body:{}},{path:'admin/create',operationId:'request',body:{}},
-    {path:'swaps/settlement/net',operationId:'request',body:[]},{path:'swaps/book',operationId:7,body:{}},{path:'swaps/book',operationId:'request',body:null},{path:'swaps/book',operationId:'request',body:'text'}])
+    ...['determine','payment','net'].map(write=>({path:'swaps/settlement/'+write,operationId:'request',body:{}})),{path:'swaps/amend',operationId:'request',body:[]},{path:'swaps/book',operationId:7,body:{}},{path:'swaps/book',operationId:'request',body:null},{path:'swaps/book',operationId:'request',body:'text'}])
     assert.equal(restoreTradeRequest(value),undefined,JSON.stringify(value));
 });
 
 test('a restored request keeps the label that names it for the person, and only a label that is text',async()=>{
   const {restoreTradeRequest}=await import('../dist/pending-command.js');
-  const saved={operationId:'00000000-0000-0000-0000-000000000002',path:'swaps/settlement/net',body:{previewHash:'synthetic-hash'},uncertain:true,label:'Net settlement of TR-000001'};
+  const saved={operationId:'00000000-0000-0000-0000-000000000002',path:'swaps/amend',body:{tradeId:'synthetic-trade'},uncertain:true,label:'Swap amendment of TR-000001'};
   assert.deepEqual(restoreTradeRequest(JSON.parse(JSON.stringify(saved))),saved);
   assert.equal('label' in restoreTradeRequest({...saved,label:7}),false);
 });

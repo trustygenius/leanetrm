@@ -17,16 +17,10 @@ public sealed record FuturesOptionBookRequest(Guid OperationId,Guid SnapshotId,G
 [System.Text.Json.Serialization.JsonUnmappedMemberHandling(System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow)]
 public sealed record FuturesOptionStatusRequest(Guid OperationId);
 [System.Text.Json.Serialization.JsonUnmappedMemberHandling(System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow)]
-public sealed record FuturesOptionEventRequest(Guid OperationId,Guid SnapshotId,Guid TradeId,string? Lots,string? Convention,string? KnowledgeMode);
-[System.Text.Json.Serialization.JsonUnmappedMemberHandling(System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow)]
-public sealed record FuturesOptionInstructionRequest(Guid OperationId,Guid SnapshotId,Guid TradeId,string? Instruction,string? Convention,string? KnowledgeMode);
-[System.Text.Json.Serialization.JsonUnmappedMemberHandling(System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow)]
-public sealed record FuturesOptionExpiryRequest(Guid OperationId,Guid SnapshotId,Guid TradeId,string? Convention,string? KnowledgeMode);
-[System.Text.Json.Serialization.JsonUnmappedMemberHandling(System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow)]
 public sealed record FuturesOptionHoldingRequest(FuturesReadRequest Context,Guid TradeId);
 
 // Listed futures options with premium paid up front: the bookable series at a frame, and booking through the one
-// authorized operation, security.book_futures_option, which owns every booking rule.
+// authorized operation, security.book_futures_option_with_brokers, which owns every booking rule.
 public sealed partial class FuturesOptionStore(PreviewDatabase database)
 {
     private PreviewManifest manifest=>database.Manifest;
@@ -146,13 +140,12 @@ public sealed partial class FuturesOptionStore(PreviewDatabase database)
         TradeAnnotations.ValidateShape(null,null,body.Memo);
         var brokers=new ExecutionBrokerSubmission(body.ClearingBrokerId,body.ClearingBrokerRevision,body.ExecutingBrokerId,body.ExecutingBrokerRevision,body.PositionEffect);
         await using var command=brokers.Command(connection,
-            "SELECT security.book_futures_option($1,$2,$3,$4,$5,$6::numeric,$7::numeric,$8,$9,$10,$11,$12,$13,$14,$15,$16::jsonb)::text",
             "SELECT security.book_futures_option_with_brokers($1,$2,$3,$4,$5,$6::numeric,$7::numeric,$8,$9,$10,$11,$12,$13,$14,$15,$16::jsonb,$17::jsonb)::text",
             manifest.CatalogId,body.OperationId,body.BookId,(await MarketInputSelection.ReadTerms(database,connection,body.DefinitionRevisionId,ct)).DefinitionRevision.RevisionId,body.Series,lots.ToString(),ExactDecimal.Parse(body.Premium).ToString(),
             paymentDate,body.PremiumStyle,frame.At,DBNull.Value,Convention,DBNull.Value,DBNull.Value,body.Memo is {} memo?memo:DBNull.Value,
             TradeParties.Submitted(body.LegalEntityId,body.LegalEntityRevision,body.CounterpartyId,body.CounterpartyRevision));
         var outcome=JsonSerializer.Deserialize<JsonElement>((string)(await command.ExecuteScalarAsync(ct))!);
-        if(!brokers.IsAbsent)await CommissionDeterminations.Determine(connection,manifest.CatalogId,body.OperationId,outcome.Id("tradeId"),CommissionDeterminations.Booking,ct);
+        await CommissionDeterminations.Determine(connection,manifest.CatalogId,body.OperationId,outcome.Id("tradeId"),CommissionDeterminations.Booking,ct);
         return outcome;
     }
 
@@ -168,14 +161,6 @@ public sealed partial class FuturesOptionStore(PreviewDatabase database)
             database.RegisterCommitAdmission(connection,new FuturesOptionOriginAdmission(manifest.CatalogId,result.Id("tradeId"),result.GetProperty("revision").GetInt32(),until));
         return result;
     }
-
-    // Event writes require the explicit saved lifecycle policy, source and
-    // generated-future enrollment contract. Older UI callers receive a useful
-    // refusal instead of entering a primitive that no longer has runtime grants.
-    public Task<JsonElement> Close(NpgsqlConnection connection,InputFrame frame,FuturesOptionEventRequest body,string kind,CancellationToken ct)=>throw LifecycleRequired();
-    public Task<JsonElement> Instruct(NpgsqlConnection connection,InputFrame frame,FuturesOptionInstructionRequest body,CancellationToken ct)=>throw LifecycleRequired();
-    public Task<JsonElement> Expire(NpgsqlConnection connection,InputFrame frame,FuturesOptionExpiryRequest body,CancellationToken ct)=>throw LifecycleRequired();
-    private static MarketDataException LifecycleRequired()=>new("lifecycle_configuration_required","Configure and review the option action in Lifecycle before recording its event.");
 
     // One option holding at the read's knowledge: its booked and open lots, the events known by then and its revision's
     // commissions (D494).

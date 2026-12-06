@@ -9,7 +9,7 @@ state unpaid and paid commissions by exact currency; the trading P&L report
 states commission payments separately from economic P&L and still refuses futures
 holdings. Net P&L, commission totals by book or pivot, and exercise/assignment
 fees remain outside scope. The [commission contract](execution-commissions.md)
-records retry/upgrade compatibility and supported consumers. This does not
+records retry and upgrade behavior and supported consumers. This does not
 implement margined option premiums or establish hosted activation.
 
 Status: local implementation, verified as recorded in
@@ -111,7 +111,9 @@ margined premium is refused with `option_unsupported`, and a product whose own
 premium is margined with `option_product_margined`. Booking is idempotent under its
 request identity (D238) and needs a human booker with booking authority. A retry
 returns its first outcome only while the booker can still see the series, as an event
-retry does; otherwise it is refused as an unseen series.
+retry does; otherwise it is refused as an unseen series. A retry of a booking first
+sent before execution brokers were required is refused, and its booker reads that
+first outcome with `options/status`.
 
 ## Valuation
 
@@ -188,9 +190,13 @@ through `PricingInputs.Volatility`. Under
 and additive/multiplicative volatility stress layers (refused under
 `option_implied_volatility_held_v1` with `vol_surface_shock_policy`). On `master` (PR #466)
 ([D522](decisions.md#d522--sticky-moneyness-volatility-dynamics-transport-wing-rules-dynamics-named-greeks-and-pl-option-volatility-attribution),
-not yet deployed), `vol_surface_bound_v1` additionally admits an
+not yet deployed), `vol_surface_bound_v1` additionally takes an
 explicit `volatilityDynamics` choice (`sticky_strike_v1` or
-`sticky_moneyness_model_v1`). Under `sticky_moneyness_model_v1`,
+`sticky_moneyness_model_v1`), which a sensitivity or joint risk request states
+wherever it applies and trading P&L's option volatility attribution states; the
+parametric, historical and Monte Carlo methods and price-only P&L take none and
+value options under sticky strike, a fixed term of theirs that their results
+name (amended 2026-12-06; see [volatility surfaces](vol-surfaces.md)). Under `sticky_moneyness_model_v1`,
 `ConnectedScenario` transports each solved anchor volatility along the bound
 slice's smooth fitted model `σ̂` (`σ′ = σ_base + σ̂(k′) − σ̂(k)`, scaling to
 `(σ_base + σ̂(k′) − σ̂(k)) · (1 + h)` under a combined relative volatility shift)
@@ -402,28 +408,33 @@ strategies, which are qualified for American exercise only.
 
 ## Lifecycle
 
-Each event is one authorized operation with a request identity. A retry returns its
+Exercise, assignment, instructions and expiry are Lifecycle actions, reviewed and
+recorded in Trading → Lifecycle under a saved action policy and option profile
+([Lifecycle actions](lifecycle-actions.md)). There is no direct event route. Each
+event is one authorized operation with a request identity. A retry returns its
 first outcome; the same fact recorded again under a new request returns the existing
 record. Every write needs booking authority at current knowledge. An exercise,
 assignment or instruction dated after the moment it is recorded is refused with
 `option_event_future` (D290).
 
-- **`options/exercise`, `options/assignment`.** Close lots of a long or a short
-  holding on a business day of the underlying's trading calendar, from the trade's
-  execution through the expiry date. Each lot books one future of the underlying at
-  the strike, in the option's book, through the futures booking path and in the same
-  transaction: a call exercise or put assignment books a long future, a put exercise
-  or call assignment a short one.
-- **`options/instruction`.** Refused for ON and LO, as above. Where a product accepts
-  instructions, a new one needs open lots and a business time from the trade's
-  execution through the series' cutoff.
-- **`options/expiry`.** Recorded only once the recording time is at or after the
-  expiry instant (`option_expiry_not_reached`). The automatic rule evaluates the one
-  final daily settlement selected from the frame; the event records the snapshot and
-  that settlement. With none it raises `option_expiry_settlement_missing` and writes
-  nothing.
+- **Exercise and assignment (`option.exercise`, `option.assignment`).** Close lots
+  of a long or a short holding on a business day of the underlying's trading
+  calendar, from the trade's execution through the expiry date. Each lot books one
+  future of the underlying at the strike, in the option's book, through the futures
+  booking path and in the same transaction: a call exercise or put assignment books
+  a long future, a put exercise or call assignment a short one.
+- **Instructions (`option.exercise_instruction`, `option.abandon_instruction`).**
+  Refused for ON and LO, as above. Where a product accepts instructions, a new one
+  needs open lots and a business time from the trade's execution through the
+  series' cutoff.
+- **Expiry (`option.expiry`).** Recorded only once the recording time is at or after
+  the expiry instant (`option_expiry_not_reached`). The automatic rule evaluates the
+  one final daily settlement selected from the frame; the event records the snapshot
+  and that settlement. With none it raises `option_expiry_settlement_missing` and
+  writes nothing.
 - **`options/holding`.** Reads a holding's open lots and events at the read's
-  knowledge. `options/status` reads a booking operation's first outcome.
+  knowledge. `options/status` reads a booking operation's first outcome; it reports
+  no Lifecycle action, which returns its own first outcome on retry.
 - **European series.** Exercise and assignment are refused with
   `option_exercise_style`, in the lifecycle proposal and in the event primitive,
   ahead of their notice and exercise-window tests. The lifecycle list and a holding's

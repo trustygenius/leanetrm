@@ -277,13 +277,28 @@ def run_checks(url, query, manifest, *, run_worker):
     surf_cat = risk.call('portfolio/risk/catalog', {'context': retained, 'bookIds': [book_on], 'portfolioIds': [], 'pricingPolicy': surface_policy}, timeout=TIMEOUT)
     ng_factor = next(f for f in base_cat['factors'] if f['curves'] == ['nymex_ng'] and f['deliveryFrom'] == '2026-12-01')
 
-    def risk_req(pricing):
-        return {
-            'context': retained, 'bookIds': [book_on], 'portfolioIds': [],
-            'bumps': [{'factor': ng_factor['factor'], 'size': '0.50', 'convention': base_cat['bumpConvention']}],
-            'convention': base_cat['convention'], 'numericalPolicy': base_cat['numericalPolicy'],
-            'pricingPolicy': pricing, 'stress': [], 'detail': 'holdings',
+    def risk_req(pricing: dict) -> dict:
+        body = {
+            "context": retained,
+            "bookIds": [book_on],
+            "portfolioIds": [],
+            "bumps": [
+                {
+                    "factor": ng_factor["factor"],
+                    "size": "0.50",
+                    "convention": base_cat["bumpConvention"],
+                }
+            ],
+            "convention": base_cat["convention"],
+            "numericalPolicy": base_cat["numericalPolicy"],
+            "pricingPolicy": pricing,
+            "stress": [],
+            "detail": "holdings",
         }
+        # Surface-bound pricing values the options from their bound surface, so a request states the dynamics.
+        if pricing["futuresOptions"]["scenarioPolicy"] == "vol_surface_bound_v1":
+            body["volatilityDynamics"] = "sticky_strike_v1"
+        return body
 
     # Solver policy mismatch (Leisen-Reimer against CRR surface) fails vol_surface_solver_policy.
     lr_policy = {**surface_policy, 'futuresOptions': {**surface_policy['futuresOptions'], 'numericalPolicy': LEISEN_REIMER}}
@@ -391,10 +406,17 @@ def run_checks(url, query, manifest, *, run_worker):
           (refused_vol_policy, refused_stress_policy))
 
     vol_only_req = {
-        'context': retained, 'bookIds': [book_on], 'portfolioIds': [],
-        'bumps': [], 'volatilityBumps': vol_bumps,
-        'convention': surf_cat['convention'], 'numericalPolicy': surf_cat['numericalPolicy'],
-        'pricingPolicy': surface_policy, 'stress': [], 'detail': 'holdings',
+        "context": retained,
+        "bookIds": [book_on],
+        "portfolioIds": [],
+        "bumps": [],
+        "volatilityBumps": vol_bumps,
+        "convention": surf_cat["convention"],
+        "numericalPolicy": surf_cat["numericalPolicy"],
+        "pricingPolicy": surface_policy,
+        "volatilityDynamics": "sticky_strike_v1",
+        "stress": [],
+        "detail": "holdings",
     }
     vol_only = risk.call('portfolio/risk', vol_only_req, timeout=TIMEOUT)
     abs_vf = next(v for v in vol_only['volatilityFactors'] if v['basis'] == 'absolute')
@@ -415,12 +437,24 @@ def run_checks(url, query, manifest, *, run_worker):
           (abs_tot, rel_tot, vol_only['optionWork']))
 
     mixed_stressed_req = {
-        'context': retained, 'bookIds': [book_on], 'portfolioIds': [],
-        'bumps': [{'factor': ng_factor['factor'], 'size': '0.50', 'convention': surf_cat['bumpConvention']}],
-        'volatilityBumps': vol_bumps,
-        'volatilityStress': vol_stress,
-        'convention': surf_cat['convention'], 'numericalPolicy': surf_cat['numericalPolicy'],
-        'pricingPolicy': surface_policy, 'stress': [], 'detail': 'holdings',
+        "context": retained,
+        "bookIds": [book_on],
+        "portfolioIds": [],
+        "bumps": [
+            {
+                "factor": ng_factor["factor"],
+                "size": "0.50",
+                "convention": surf_cat["bumpConvention"],
+            }
+        ],
+        "volatilityBumps": vol_bumps,
+        "volatilityStress": vol_stress,
+        "convention": surf_cat["convention"],
+        "numericalPolicy": surf_cat["numericalPolicy"],
+        "pricingPolicy": surface_policy,
+        "volatilityDynamics": "sticky_strike_v1",
+        "stress": [],
+        "detail": "holdings",
     }
     mixed_stressed = risk.call('portfolio/risk', mixed_stressed_req, timeout=TIMEOUT)
     stressed_base = Decimal(mixed_stressed['volatilityFactors'][0]['totals'][0]['values']['display']['base'])
@@ -445,22 +479,53 @@ def run_checks(url, query, manifest, *, run_worker):
     # M4: Joint named scenario validates direct volatility shifts against parent volatilityStress-adjusted volatility.
     v_in = surf_cat['volatilityInputs'][0]
     base_sigma = Decimal(v_in['value']).quantize(Decimal('0.01'))
-    def joint_parent_req(parent_shift, child_shift):
+
+    def joint_parent_req(parent_shift: str, child_shift: str) -> dict:
         return {
-            'context': retained, 'bookIds': [book_on], 'portfolioIds': [], 'bumps': [], 'stress': [],
-            'volatilityStress': [{'target': vol_target, 'size': parent_shift, 'convention': surf_cat['volatilityStressConventions']['absolute']}],
-            'convention': surf_cat['convention'], 'numericalPolicy': surf_cat['numericalPolicy'],
-            'pricingPolicy': surface_policy, 'detail': 'books',
-            'joint': {
-                'convention': 'portfolio_joint_risk_v1',
-                'scenarios': {
-                    'id': 'parent_vol_check', 'version': 'v1', 'convention': 'independent_joint_absolute_curve_scenarios_v1',
-                    'scenarios': [{'id': 's1', 'label': 'Child shift under parent volStress', 'shifts': [],
-                                   'volatility': [{'inputId': v_in['id'], 'size': child_shift, 'convention': surf_cat['volatilityStressConventions']['absolute']}]}],
+            "context": retained,
+            "bookIds": [book_on],
+            "portfolioIds": [],
+            "bumps": [],
+            "stress": [],
+            "volatilityStress": [
+                {
+                    "target": vol_target,
+                    "size": parent_shift,
+                    "convention": surf_cat["volatilityStressConventions"]["absolute"],
+                }
+            ],
+            "convention": surf_cat["convention"],
+            "numericalPolicy": surf_cat["numericalPolicy"],
+            "pricingPolicy": surface_policy,
+            "volatilityDynamics": "sticky_strike_v1",
+            "detail": "books",
+            "joint": {
+                "convention": "portfolio_joint_risk_v1",
+                "scenarios": {
+                    "id": "parent_vol_check",
+                    "version": "v1",
+                    "convention": "independent_joint_absolute_curve_scenarios_v1",
+                    "scenarios": [
+                        {
+                            "id": "s1",
+                            "label": "Child shift under parent volStress",
+                            "shifts": [],
+                            "volatility": [
+                                {
+                                    "inputId": v_in["id"],
+                                    "size": child_shift,
+                                    "convention": surf_cat[
+                                        "volatilityStressConventions"
+                                    ]["absolute"],
+                                }
+                            ],
+                        }
+                    ],
                 },
-                'derivatives': None,
+                "derivatives": None,
             },
         }
+
     joint_ok = risk.call('portfolio/risk', joint_parent_req('0.20', str(-(base_sigma + Decimal('0.05')))), timeout=TIMEOUT)
     joint_bad = risk.call('portfolio/risk', joint_parent_req('-0.20', str(-(base_sigma - Decimal('0.10')))), expected=422, timeout=TIMEOUT)
     check('joint named scenario validates direct volatility shifts on top of parent volatilityStress',

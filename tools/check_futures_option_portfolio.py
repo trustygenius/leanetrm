@@ -93,9 +93,27 @@ def run_checks(url, query, manifest, *, run_worker):
     c.call('cash-payments/record',{'snapshotId':frame['id'],'knowledgeMode':'current','operationId':str(uuid4()),'allocationId':str(uuid4()),
            'tradeId':paid['tradeId'],'bindingId':paid['premiumInstrumentId'],'expectedRevision':0,'paidAt':SETTLED_DATE+'T00:00:00Z',
            'amount':format(-Decimal('1.25')*Decimal(lapsing['multiplier']),'f'),'policy':'explicit_paid_cash_nominal_due_v1'})
-    exercised = action_clients['nymex_on'].call('options/exercise', {'operationId': str(uuid4()), **booking, 'convention': OPTION, 'tradeId': held['on'][0]['tradeId'], 'lots': '1'})
+    exercised = action_clients["nymex_on"].act(
+        "exercise",
+        {
+            "operationId": str(uuid4()),
+            **booking,
+            "convention": OPTION,
+            "tradeId": held["on"][0]["tradeId"],
+            "lots": "1",
+        },
+    )
     # One lot of the short LO put is assigned at the last close: earlier closes still hold it open, without the future it booked.
-    assigned = action_clients['nymex_lo'].call('options/assignment', {'operationId': str(uuid4()), **current, 'convention': OPTION, 'tradeId': held['lo'][0]['tradeId'], 'lots': '1'})
+    assigned = action_clients["nymex_lo"].act(
+        "assignment",
+        {
+            "operationId": str(uuid4()),
+            **current,
+            "convention": OPTION,
+            "tradeId": held["lo"][0]["tradeId"],
+            "lots": "1",
+        },
+    )
     open_lots = {'on': 2, 'lo': -1, 'deep': 1}
     exercised_trade = held['on'][0]['tradeId']
     linked = c.call('options/holding', {'context': {**booking, 'convention': OPTION}, 'tradeId': exercised_trade})['events']
