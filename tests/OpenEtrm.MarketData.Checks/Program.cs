@@ -21,6 +21,7 @@ if(args is ["--crude-indexed-cash"]){CrudeIndexedCashChecks.Run();return;}
 if(args is ["--crude-assessment-side"]){CrudeAssessmentSideChecks.Run();return;}
 if(args is ["--petroleum-measurement"]){PetroleumMeasurementChecks.Run();return;}
 if(args is ["--crude-parcels"]){CrudeParcelChecks.Run();return;}
+if(args is ["--crude-parcel-cost"]){CrudeParcelCostChecks.Run();return;}
 if(args is ["--instrument-schedule"]){InstrumentScheduleChecks.Run();return;}
 if(args is ["--gas-composition-pricing"]){GasCompositionPricingChecks.Run();return;}
 if(args is ["--gas-instrument-schedule"]){GasInstrumentScheduleChecks.Run();return;}
@@ -255,6 +256,7 @@ StorageFacilityChecks.Run();
 CrudeInventorySalesChecks.Run();
 PetroleumMeasurementChecks.Run();
 CrudeParcelChecks.Run();
+CrudeParcelCostChecks.Run();
 PhysicalCrudeSideChecks.Run();
 LngCargoChecks.Run();
 LngCertifiedCashChecks.Run();

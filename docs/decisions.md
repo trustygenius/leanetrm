@@ -1,9 +1,9 @@
 # Decisions and unresolved choices
 
-## Parcel F0 review corrections — proposed implementation contract, 2026-12-06
+## Parcel F0 review corrections — merged via PR #514, 2026-12-06
 
 PR #511 integrated the F0 design from #499, whose five review findings remained
-in the merged text. This follow-up resolves those contracts before implementation:
+in the merged text. PR #514 resolved those contracts before implementation:
 
 - Policy/close/reopen independence requires both distinct authenticated actors
   and distinct enabled accountable humans, resolving the exact delegation.
@@ -28,19 +28,24 @@ in the merged text. This follow-up resolves those contracts before implementatio
   relaxed sale-line uniqueness, host timezone fallback or allocation framework.
 
 The synthetic F0 scope and 56 acceptance cases are retained with explicit edge
-cases. F1–F11 remain unimplemented; this design correction is pending merge and
-does not grant live financial authority or claim application qualification.
+cases. **F1 and F2 (including the accountable enabled human policy separation,
+immutable trade-book pinning and unique sale-reservation enforcement above) are
+implemented and locally qualified on branch `crude-parcel-cost-f1-f2` (migration
+`0492`, pending review/merge; not deployed); F3–F11 remain unimplemented.**
+Nothing here grants live financial authority or claims production qualification.
 The older F0 record below remains history where this correction supersedes it.
 
 ## Parcel and shared accounting F0 — selections approved, 2026-12-05
 
 The [F0 decision table](crude-parcel-plan.md#f0--finalize-the-contract-before-implementation)
-is complete for the first synthetic qualification consumer. It selects one exact
-entity/accounting/trading book, USD, a January–December year with monthly periods
-and America/Chicago fiscal boundaries, the January 1 2026 8m cash/equity opening,
-explicit account map and capabilities. F1–F2 may start; F1–F11 remain unimplemented.
-PR #492 integrated PR #493's prior design; that PR is closed. This follow-up changes
-selected design contracts, not installed policy, access, application or deployment.
+is complete for the first synthetic qualification consumer (merged via PR #511). It
+selects one exact entity/accounting/trading book, USD, a January–December year with
+monthly periods and America/Chicago fiscal boundaries, the January 1 2026 8m cash/equity
+opening, explicit account map and capabilities. **F1 and F2 are implemented and locally
+qualified on branch `crude-parcel-cost-f1-f2` (migration `0492`, pending review/merge;
+not deployed); F3–F11 remain unimplemented.** PR #492 integrated PR #493's prior design;
+that PR is closed. Migration `0492` adds zero automatic stock role grants and changes no
+live installation policy or deployment.
 
 Retain eligible identifiable owned inventory, whole unsplit fixed-price receipt
 before dispatch, control/title coincidence, unconditional receivables and the

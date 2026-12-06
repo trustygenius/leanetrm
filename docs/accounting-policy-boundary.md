@@ -18,10 +18,13 @@ The [next crude parcel consumer](crude-parcel-cost.md) now supplies the first
 qualification for [shared back office and financial close](accounting-close.md).
 The user accepted staged delivery through accruals, matching, AP/AR, journals,
 recognition, inventory measurement, reconciliation and close on 2026-12-05.
-It remains unimplemented. The [F0 gate](crude-parcel-plan.md#f0--finalize-the-contract-before-implementation)
-now records approved synthetic book/profile, mapping, period, control and
-exception selections, permitting F1–F2 to start. Executable qualification and
-production-book applicability/onboarding remain separate. Operational title
+The [F0 gate](crude-parcel-plan.md#f0--finalize-the-contract-before-implementation)
+records approved synthetic book/profile, mapping, period, control and exception
+selections (merged via PR #511, review corrections merged via PR #514); F1–F2
+are implemented on branch `crude-parcel-cost-f1-f2` (migration `0492`, pending
+review/merge; not deployed), while F3–F11 (cost adoption/statements, accruals,
+matching, AP/AR, journals, reconciliation and close) and production-book
+applicability/onboarding remain unimplemented and separate. Operational title
 dispatch is not sufficient accounting control;
 current cost allocation is not a prior-period journal population.
 
@@ -41,12 +44,14 @@ needed for crude/freight are work in F7/F8, not existing gas agreement/month API
 The owning [close contract](accounting-close.md) specifies vendor identity,
 receipt/dispatch document grain, unbilled/billed AR, selected whole-sale cash
 rounding, native structural visibility and permitted invoice void with explicit
-equal evidence repair and AP/accrual reconciliation. These remain to be implemented
-and qualified, not unresolved choices or automatic financial fallback policies.
-The #499 review follow-up makes accountable-human approval, coupled withdrawal
-rounding, direct-invoice/cash-reversal repair and fiscal equity rollover explicit.
-The prior F0 design was integrated by #511; these corrections are proposed until
-their follow-up PR is merged. No executable accounting capability is implied.
+equal evidence repair and AP/accrual reconciliation. F3–F11 remain to be
+implemented and qualified, not unresolved choices or automatic financial fallback
+policies. PR #514 merged the #499 review corrections making accountable-human
+approval, coupled withdrawal rounding, direct-invoice/cash-reversal repair and
+fiscal equity rollover explicit; F2 enforces the accountable-human policy
+separation, immutable trade-book pinning and unique sale-reservation guards on
+branch `crude-parcel-cost-f1-f2`. No live posting authority or production
+qualification is implied.
 
 ## Current gas accounting coverage
 

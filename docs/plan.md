@@ -72,16 +72,17 @@ The user-approved delivery extends the existing D533 parcel through landed costs
 late freight, accruals, invoice matching, AP/AR, accounting recognition, journals,
 reconciliation and bounded financial close. The [cost contract](crude-parcel-cost.md),
 [shared accounting design](accounting-close.md) and [detailed plan](crude-parcel-plan.md)
-own the boundaries. The physical baseline is merged; all added phases remain
-unimplemented. PR #511 merged #499's F0 design; this follow-up resolves its review
-gaps. PR #492 integrated the earlier #493 design. F0 selections are
-approved for the explicit synthetic book/profile, account map and roles; F1–F2
-can start. Runtime qualification and live-book activation remain separate gates.
+own the boundaries. The physical baseline is merged; PR #492 integrated the earlier
+PR #493 design, PR #511 merged F0 selections, and PR #514 merged its F0 review
+corrections. **F1–F2 are implemented and locally qualified on branch
+`crude-parcel-cost-f1-f2` (migration `0492`, pending review/merge; not deployed);
+F3–F11 remain unimplemented.** Live-book onboarding, runtime grants and production
+activation remain separate gates.
 
 | Gate | Required outcome |
 | --- | --- |
-| F0 | Completed design selection: named synthetic USD book, Jan–Dec/Chicago fiscal calendar, opening/account map, authority, visible structural constraints, permitted native void/equal evidence repair and explicit exception boundaries. No runtime or production approval implied. |
-| F1–F2 | Preserve D533/native baselines; pin explicit accounting/trading-book coverage, enroll the owned receipt and sequence each native dispatch ID without duplicate physical facts or added scheduler finance rights. |
+| F0 | Completed design selection (merged via PR #511, review corrections merged via PR #514): named synthetic USD book, Jan–Dec/Chicago fiscal calendar, opening/account map, authority, visible structural constraints, permitted native void/equal evidence repair and explicit exception boundaries. No runtime or production approval implied. |
+| F1–F2 | Implemented and locally qualified on branch `crude-parcel-cost-f1-f2` (migration `0492`, pending review/merge): managed numerical oracle (`CrudeParcelCostLedger`), shared accounting-book coverage, four-eyes policy publication, whole-receipt enrollment, native structural constraints and dispatch/void participation without duplicate physical facts, stock role grants or added scheduler finance rights. |
 | F3–F4 | Adopt incurred acquisition/freight, retain exact costs, qualify native void and equal acquisition evidence repair, and apply replacement freight adjustments against a complete current quantity manifest. |
 | F5–F6 | Deliver cost components in shared human workflows and qualify the cost phase through CP01–CP26. This alone is not back-office completion. |
 | F7 | Extend F2 book coverage with journals/accruals and fresh openings; deliver required P46 C/P47 shared typed adapter/read contracts and native source participation once. |

@@ -1,12 +1,17 @@
 # Crude parcel delivery through shared back office and financial close
 
-Status: F0 design selections approved on 2026-12-05; F1–F11 remain unimplemented.
-PR #511 merged the F0 design from PR #499; both #499 and the earlier #493 are
-closed as superseded. This follow-up resolves the five #499 review gaps.
-PR #492 integrated the design from #493; D533 physical identity, measurement and
-fulfillment were merged through PR #490 (migration 0485). PR #485 is superseded.
-F0 permits F1–F2 to start. This document does not qualify executable behavior,
-publish a runtime policy, grant access or approve a production accounting book.
+Status: F0 design selections approved on 2026-12-05 (merged via PR #511, with
+the five #499 review corrections merged via PR #514). **F1 and F2 are implemented
+and locally qualified on branch `crude-parcel-cost-f1-f2` (migration `0492`,
+pending review and merge; not deployed); F3–F11 remain unimplemented.**
+This follow-up is rebased on master `b4e5e4c` (which integrated PR #511 / F0,
+D542 migration `0490`, D543 migration `0491`, PR #514 F0 review corrections, and PR #519).
+PR #492 integrated the design from PR #493; both #499 and #493 are closed as
+superseded. D533 physical identity, measurement and fulfillment were merged
+through PR #490 (migration 0485); PR #485 is superseded. Live-book onboarding,
+production accounting-book activation, standards applicability review and runtime
+role grants remain separate gates; migration `0492` adds zero automatic grants
+to stock roles.
 The [cost contract](crude-parcel-cost.md) and
 [shared accounting-close contract](accounting-close.md) define the delivery.
 User-approved direction includes consolidated human workflows and shared backend
@@ -153,10 +158,12 @@ benchmarks are implementation gates, not missing financial policy choices. A
 finance budget cannot reject an otherwise valid native dispatch/void: its bounded
 source participation still commits and financial completeness stays pending.
 
-F0 is complete as a design selection. Remaining work starts at F1's independent
-behavior checks and F2's native scope/authority contracts, then follows F3–F11.
-Runtime qualification, production-book applicability/onboarding and activation
-remain mandatory and are not implied by this approval or a merged design PR.
+F0 is complete as a design selection (merged via PR #511). F1's independent
+behavior checks and F2's native scope/authority contracts are implemented on
+branch `crude-parcel-cost-f1-f2` (migration `0492`, pending review/merge);
+remaining implementation continues with F3–F11. Runtime qualification,
+production-book applicability/onboarding and activation remain mandatory and
+are not implied by this approval or an unmerged branch.
 
 ## Implementation sequence
 
@@ -182,6 +189,13 @@ same authorized native operations.
 
 Exit: the quantity/cost examples and rounding cases pass; no source is inferred
 from a mark, price average, payment amount or hidden current context.
+
+*Status on branch `crude-parcel-cost-f1-f2` (pending review/merge):* implemented in
+[`CrudeParcelCostLedger.cs`](../src/OpenEtrm.MarketData/Crude/CrudeParcelCostLedger.cs)
+(`crude_parcel_cost_v1` / `crude_parcel_cumulative_to_even_v1`) and independently
+verified by [`CrudeParcelCostChecks.cs`](../tests/OpenEtrm.MarketData.Checks/CrudeParcelCostChecks.cs)
+(`--crude-parcel-cost`: CP01–CP09, CP17, CP18, CP20, CP21, CP23, CP26 and adversarial
+hardening cases), preserving all D533 and native crude receipt/cash baselines.
 
 ### F2 — Attach a cost scope to an existing parcel and fulfillment
 
@@ -226,6 +240,28 @@ from a mark, price average, payment amount or hidden current context.
 
 Exit: native quantity conservation and title remain correct with and without
 cost enrollment. Existing physical parcel IDs, rows and command outcomes are unchanged.
+
+*Status on branch `crude-parcel-cost-f1-f2` (pending review/merge):* implemented in
+additive migration [`0492_crude_parcel_cost_enrollment.sql`](../db/migrations/0492_crude_parcel_cost_enrollment.sql)
+(preserving D542 `trading_ledger` boundaries and zero automatic grants to stock roles),
+[`CrudeParcelCostCommands.cs`](../src/OpenEtrm.Api/CrudeParcelCostCommands.cs),
+[`CrudeParcelCostStore.cs`](../src/OpenEtrm.Api/CrudeParcelCostStore.cs),
+[`CrudeParcelCommands.cs`](../src/OpenEtrm.Api/CrudeParcelCommands.cs),
+[`CrudeParcelStore.cs`](../src/OpenEtrm.Api/CrudeParcelStore.cs) and `Program.cs`
+routes under `/api/crude/parcel-costs/*`. Policy proposals pin `expectedCoverageRevision`
+inside the SHA-256 request digest, re-check the coverage head on publication, and
+enforce enabled human accountable-principal separation (rejecting direct/reverse
+self-approval, two agents of the same human, same-actor reuse, service accountable
+identities, revoked delegations and disabled preparers, while allowing independent
+delegated agents for distinct enabled humans); policy withdrawal is terminal;
+cross-actor D238 no-ops preserve actor-private `operationId`s; all finance endpoints
+fail closed without existence/state oracles on hidden trades or revoked reference
+catalogs. Verified by [`CrudeParcelCostApiChecks.cs`](../tests/OpenEtrm.Api.Checks/CrudeParcelCostApiChecks.cs)
+and [`tools/check_crude_parcel_cost.py`](../tools/check_crude_parcel_cost.py) (including
+populated pre-0492 D533 upgrade, 45 migration drift checks, PostgreSQL 18.7 journal
+compatibility, live HTTP four-eyes / full AC28 separation, CP14/CP16/CP19/CP22–CP25
+immutable trade-book and unique sale-reservation enforcement, AC21, and concurrent
+enrollment-vs-dispatch race). F3–F11 remain unimplemented.
 
 ### F3 — Adopt acquisition and freight and retain statements
 
@@ -477,9 +513,17 @@ implementation evidence gates, not claims of executed application checks.
 
 ## Existing verification and implementation touchpoints
 
-Use the existing test orchestration rather than inventing flags claimed to exist.
-The following are existing anchors, not claims that new cost checks have run:
+Use the existing test orchestration rather than inventing flags claimed to exist:
 
+- **F1–F2 implemented on branch `crude-parcel-cost-f1-f2` (pending review/merge):**
+  [parcel cost domain oracle](../src/OpenEtrm.MarketData/Crude/CrudeParcelCostLedger.cs),
+  [F1 numerical checks](../tests/OpenEtrm.MarketData.Checks/CrudeParcelCostChecks.cs) (`--crude-parcel-cost`),
+  [F2 API commands](../src/OpenEtrm.Api/CrudeParcelCostCommands.cs),
+  [F2 API store](../src/OpenEtrm.Api/CrudeParcelCostStore.cs),
+  [F2 API checks](../tests/OpenEtrm.Api.Checks/CrudeParcelCostApiChecks.cs) (`--crude-parcel-cost`),
+  [migration 0492](../db/migrations/0492_crude_parcel_cost_enrollment.sql),
+  [F2 PG19/HTTP qualifier](../tools/check_crude_parcel_cost.py) and
+  [CI check routing](../tools/check_all.py) (with `tests/test_check_all.py`).
 - [D533 parcel contract](crude-parcels-and-measurement.md),
   [parcel domain checks](../tests/OpenEtrm.MarketData.Checks/CrudeParcelChecks.cs),
   [parcel API checks](../tests/OpenEtrm.Api.Checks/CrudeParcelApiChecks.cs),

@@ -1,5 +1,35 @@
 # Local verification and continuous integration
 
+## Crude parcel landed-cost numerical oracle (F1) and cost-scope enrollment / shared accounting-book coverage (F2) (`crude-parcel-cost-f1-f2`, local branch)
+
+Verified on 6 December 2026 on local branch `crude-parcel-cost-f1-f2` (rebased
+onto `origin/master` `b4e5e4c` incorporating PR #514 F0 review corrections and
+doc-only PR #519, pending review and merge; not deployed; owning contracts
+[crude-parcel-cost.md](crude-parcel-cost.md),
+[crude-parcel-plan.md](crude-parcel-plan.md) and
+[accounting-close.md](accounting-close.md)), in a Linux x86-64 virtual machine
+using `.NET 10.0.402`, stock PostgreSQL 19 (`/usr/lib/postgresql/19/bin`),
+Docker `postgres:18.7-bookworm`, `/usr/bin/google-chrome`, and `uv`-locked
+`ruff`/`ty`. All checks below ran after resolving all 13 findings from an
+independent adversarial review plus the PostgreSQL 18 `spec.strict` guard fix
+and PR #514 AC28/CP22/CP23 hardening.
+
+| Check | Result |
+| --- | --- |
+| Debug builds (`OpenEtrm.Api`, `OpenEtrm.MarketData.Checks`, `OpenEtrm.Api.Checks`, `--no-restore`) | Passed, 0 warnings, 0 errors |
+| `OpenEtrm.MarketData.Checks --crude-parcel-cost` (and full 839-check default suite prior to the `b4e5e4c` SQL/doc rebase; F1 managed code unchanged) | Passed (`CrudeParcelCostChecks`: CP01–CP09, CP17, CP18, CP20, CP21, CP23, CP26 and adversarial hardening cases for invoice timestamp ordering, claim/revision limit counting, `PreviousRevisionId` / `ReceiptId` collision, rekeying/unrelated-claim guards, duplicate supplier document-line protection, and reservation-dispatch sale agreement) |
+| `OpenEtrm.Api.Checks` (`--crude-parcel-cost`, `--crude-parcels`) | Both suites passed (closed-schema command normalization, coverage-pinned SHA-256 request digest, trailing-newline/code validation, optional `expectedStructuralRevision`) |
+| `tools/check_crude_parcel_cost.py --pg-bin /usr/lib/postgresql/19/bin --dotnet "$HOME/.dotnet/dotnet" --no-build` | Passed (exit 0): populated pre-`0492` D533 parcel/receipt/allocation/dispatch/invoice upgrade proof (CP16), all 45 `0492` drift/owner/ACL/setting checks (`preserve_identity=True`) and search-path check, D542 `trading_ledger` structure checks, zero automatic grants on stock roles, live HTTP governance / full AC28 enabled accountable human separation (direct/reverse self-approval, two agents of the same human, same-actor reuse under another human's delegation, service principal and service-delegated agent refusal, revoked delegation refusal at context and command layers, disabled preparer refusal, and independent delegated U1/U2 approval), coverage-change invalidation of pending proposals, terminal policy withdrawal, D238 cross-actor semantic no-op `operationId` privacy, negative enrollment guards, CP24 structural visibility + `expectedStructuralRevision` + enrollment time fence, CP19/CP22 scope guards and immutable `trading_ledger.crude_trade_revisions` book enforcement, CP23 unique D533 sale-line / no second reservation before and after plan replacement, AC21 coverage lock & hidden finance isolation, CP23/CP25 scheduler separation / partial dispatches / earlier-effective dispatch / permitted native invoice void under withdrawn policy, revoked reference-catalog zero-oracle checks across all endpoints (CP14), historical cutoff (D375), RLS/immutability on all 11 new tables, and linearizable concurrent enrollment-vs-dispatch race |
+| Full migration journal `0001..0492` on Docker `postgres:18.7-bookworm` (`psql -v ON_ERROR_STOP=1`) | Passed (exit 0): confirms `0492` guard aliases (`spec.is_strict`) and all five pinned `pg_get_functiondef` SHA-256 digests apply cleanly on PostgreSQL 18.7 |
+| `tools/check_trade_ledger.py --pg-bin /usr/lib/postgresql/19/bin` | Passed (exit 0): full D542 official trade-ledger boundary holds cleanly with migration `0492` |
+| `tools/check_crude_parcels.py --pg-bin /usr/lib/postgresql/19/bin --dotnet "$HOME/.dotnet/dotnet" --browser /usr/bin/google-chrome --no-build` | Passed (exit 0) prior to the `b4e5e4c` doc/AC28-only adjustment (native D533 hooks in `0492` unchanged); re-verified in CI `physical` job |
+| `tools/check_standalone.py`, Python unit suites (`test_check_all`, `test_migration_identity`, `test_migration_spliced_conditions`, `test_public_routes`, `test_ci_impact`, `test_ci_dependencies`), and `uv run --locked` `ruff`/`ty` | Passed: standalone boundary clean; 145/145 Python unit tests OK; 0 `ruff`/`ty` findings on `tools/check_crude_parcel_cost.py` and all changed lines in `tools/check_all.py` and `tests/test_check_all.py` |
+
+Remaining unimplemented scope: F3–F11 (acquisition/freight adoption and retained
+cost statements, persisted freight revision bridges, shared Settlements/parcel-cost
+UI, accruals, invoice matching, AP/AR, journals, inventory measurement, controlled
+financial close), live-book onboarding, and runtime role grants.
+
 ## Phase 0 managed hot-path optimizations and P48C Slice 1A inverted CSR risk dispatch (`perf/phase0-quick-wins`, PR branch)
 
 Verified on 5 December 2026 on PR branch `perf/phase0-quick-wins` (merged with

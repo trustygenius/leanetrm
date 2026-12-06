@@ -1,12 +1,17 @@
 # Shared back office, accounting and financial close
 
-Status: F0 design selections approved on 2026-12-05; implementation qualification
-and production-book activation remain outstanding. PR #511 merged the #499 F0
-design; this follow-up resolves its review gaps. The first qualification is the
+Status: F0 design selections approved on 2026-12-05 (merged via PR #511, with
+F0 review corrections merged via PR #514). F2 introduces the shared
+accounting-book identity, versioned trading-book coverage, population-generation
+log and four-eyes cost-policy publication foundation on branch
+`crude-parcel-cost-f1-f2` (migration `0492`, pending review and merge; not
+deployed); F3–F11 (cost adoption/statements, accruals, matching, AP/AR, journals,
+reconciliation, close and shared UI) and production-book activation remain
+unimplemented. The first qualification is the
 [crude parcel increment](crude-parcel-plan.md). Shared contracts and presentation
 apply across asset classes and markets; supported product semantics remain
 explicit. The [accounting-policy boundary](accounting-policy-boundary.md) owns
-book policy and standards review. No numeric decision or migration is reserved.
+book policy and standards review.
 
 ## Delivery boundary and reuse
 

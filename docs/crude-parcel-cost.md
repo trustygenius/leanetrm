@@ -1,11 +1,16 @@
 # Crude parcel landed costs and late freight corrections
 
 Status: F0 design selections approved on 2026-12-05, extending merged D533 through
-shared back office and accounting close. No implementation, migration, live-book
-activation or production qualification is claimed. The
+shared back office and accounting close. **F1 (managed parcel-cost numerical oracle)
+and F2 (migration `0492`, shared accounting-book coverage, four-eyes policy publication,
+cost enrollment, native structural constraints and dispatch/void participation) are
+implemented and locally qualified on branch `crude-parcel-cost-f1-f2` (pending review
+and merge; not deployed).** F3–F11 (cost adoption/statements, freight revision
+persistence, shared UI and accounting close), live-book activation and production
+qualification remain unimplemented. The
 [implementation plan](crude-parcel-plan.md) records the selected synthetic profile
-and executable qualification gates. PR #511 merged the F0 design from #499; this
-follow-up resolves its review gaps. PR #492 integrated the earlier #493 draft.
+and executable qualification gates. PR #511 merged the F0 design from #499, and
+PR #514 merged its five review corrections. PR #492 integrated the earlier #493 draft.
 
 The requested next increment adds landed costs and late freight corrections to
 one existing crude parcel, allocating costs between dispatched sales and remaining

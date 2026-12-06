@@ -345,8 +345,14 @@ are included in the implemented inventory.
   once, under **Scheduling → Crude → Receipts & dispatches → Parcels &
   movements**; see [crude parcels and measurement](docs/crude-parcels-and-measurement.md).
   See [the contract](docs/physical-crude.md) and [operations](docs/physical-crude-operations.md).
-  Marine voyages/laytime/demurrage, pipeline apportionment/linefill, tank
-  blending, inventory costing, COGS and cost-based realised margins remain open.
+  The F1–F2 parcel-cost foundation adds the managed rational cumulative-rounding
+  cost oracle, shared accounting-book coverage, four-eyes policy publication,
+  whole-receipt cost enrollment, native structural constraints and atomic
+  dispatch/void participation ([cost contract](docs/crude-parcel-cost.md),
+  [delivery plan](docs/crude-parcel-plan.md)); cost adoption/statements, freight
+  revisions, shared cost UI, marine voyages/laytime/demurrage, pipeline
+  apportionment/linefill, tank blending, COGS, accounting close and cost-based
+  realised margins remain open.
 - **Physical LNG:** future cargo booking with separate loading/discharge terms,
   explicit discharge-energy quantity or retained mass-to-energy conversion,
   Incoterms and fixed consideration. Retained trading views and interactive/queued

@@ -284,6 +284,7 @@ public sealed class CrudeParcelStore(PreviewDatabase database)
             canWrite,
             stateVersion = facts.GetProperty("stateVersion").GetInt32(),
             hasFutureHeads = facts.GetProperty("hasFutureHeads").GetBoolean(),
+            structuralConstraints = facts.TryGetProperty("structuralConstraints", out var sc) ? sc : (JsonElement?)null,
             parcel = p,
             assessment = delivery,
             assessmentQuantityLabel = p.Text("unitSymbol") + " · standard volume at 60°F",

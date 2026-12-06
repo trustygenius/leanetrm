@@ -151,17 +151,34 @@ public static class CrudeParcelCommands
                 kindField.ValueKind != JsonValueKind.String)
                 throw Invalid();
             var kind = kindField.GetString()!;
-            return kind switch
+            int? expectedStructuralRevision = null;
+            var stripped = body;
+            if (body.TryGetProperty("expectedStructuralRevision", out _))
             {
-                "create" => NormalizeCreate(body),
-                "stage" => NormalizeStage(body),
-                "split" => NormalizeSplit(body),
-                "measure" => NormalizeMeasure(body),
-                "governing" => NormalizeGoverning(body),
-                "allocate" => NormalizeAllocate(body),
-                "release" => NormalizeRelease(body),
+                if (kind == "create") throw Invalid("Create commands do not take expectedStructuralRevision.");
+                expectedStructuralRevision = RequiredInt(body, "expectedStructuralRevision", 0, 1000000);
+                var obj = System.Text.Json.Nodes.JsonNode.Parse(body.GetRawText())!.AsObject();
+                obj.Remove("expectedStructuralRevision");
+                stripped = JsonSerializer.SerializeToElement(obj, GasOwnedOperations.Json);
+            }
+            var normalized = kind switch
+            {
+                "create" => NormalizeCreate(stripped),
+                "stage" => NormalizeStage(stripped),
+                "split" => NormalizeSplit(stripped),
+                "measure" => NormalizeMeasure(stripped),
+                "governing" => NormalizeGoverning(stripped),
+                "allocate" => NormalizeAllocate(stripped),
+                "release" => NormalizeRelease(stripped),
                 _ => throw Invalid("Choose a supported crude parcel command: create, stage, split, measure, governing, allocate, or release.")
             };
+            if (expectedStructuralRevision is { } rev)
+            {
+                var node = System.Text.Json.Nodes.JsonNode.Parse(normalized.Command.GetRawText())!.AsObject();
+                node["expectedStructuralRevision"] = rev;
+                normalized = normalized with { Command = JsonSerializer.SerializeToElement(node, GasOwnedOperations.Json) };
+            }
+            return normalized;
         }
         catch (MarketDataException error) when (error.Code is "numeric_range" or "numeric_format")
         {

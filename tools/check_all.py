@@ -40,6 +40,7 @@ CHECK_PROJECTS = (
     ('tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj', ('--gas-payment-split',)),
     ('tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj', ('--crude-indexed-commands',)),
     ("tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj", ("--crude-parcels",)),
+    ("tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj", ("--crude-parcel-cost",)),
     ('tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj', ('--lng-certified-commands',)),
     ('tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj', ('--curve-mark-editor',)),
     ('tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj', ('--historical-risk',)),
@@ -347,6 +348,19 @@ def run_checks(pg_bin, dotnet, browser, *, group='all', run=subprocess.run):
             str(dotnet),
             "--browser",
             str(browser),
+            "--no-build",
+        ],
+        suite="physical",
+    )
+    check(
+        "crude parcel cost enrollment, shared accounting-book coverage and native participation",
+        [
+            sys.executable,
+            "tools/check_crude_parcel_cost.py",
+            "--pg-bin",
+            str(pg_bin),
+            "--dotnet",
+            str(dotnet),
             "--no-build",
         ],
         suite="physical",
