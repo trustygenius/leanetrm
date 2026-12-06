@@ -1,4 +1,4 @@
--- D539: every existing trade table name now means official trades. The sixteen tables that carry trades move, unchanged
+-- D540: every existing trade table name now means official trades. The sixteen tables that carry trades move, unchanged
 -- in name, to the trading_ledger schema and gain an `official` record class; a view under each former name returns the
 -- official rows only. Every existing reader and writer therefore keeps reading and booking official trades without a
 -- change to its text. A record that is not an official trade (a saved draft or proposal) is refused until the operation

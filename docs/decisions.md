@@ -12710,7 +12710,7 @@ Consequences and limits.
   that rate it passes 32 MiB near migration 1,500, about a thousand migrations
   away, which `master` adds in four to five months at the paces above. Raising
   that limit changes `deploy_release.py`, which is installed by hand as the
-  reader is.
+  reader is. D539 replaces that bound.
 - The file bound is still a number in an installed reader, so the next raise
   needs the same hand install. The repository check fails only once a bound is
   exceeded and gives no earlier warning.
@@ -12725,9 +12725,7 @@ Consequences and limits.
   qualification (`tools/check_release_docker.py`), a published release or an
   installed host.
 
-
-
-## D539 — Existing trade table names mean official trades
+## D540 — Existing trade table names mean official trades
 
 Date: 2026-12-05. Status: implemented on branch
 `claude/trade-statuses-design-analysis-a11562` (pending review; not merged or
@@ -12864,3 +12862,108 @@ it validates the fifteen class references, one scan of each table. A tool that
 replays withheld older migrations must apply them before 0490, because they
 alter trade tables under their former names; the preview does so for the two
 flows that replay such a chain.
+## D539 — The installed updater reads the schema dump as a stream
+
+Date: 2026-12-05. Status: implemented with unit checks and a disposable
+database in the pinned PostgreSQL image; not exercised by a published release
+or on an installed host.
+
+Context. In every deployment and in `--recover`, the installed updater
+(`tools/deploy_release.py`) compares the fingerprint of the installed
+database's `pg_dump --schema-only` output with the operator's recorded
+`schemaSha256` (D135, D463). It read that output whole through its operator
+command helper, which refuses output above 32 MiB, and the refusal quarantines
+the head it tries. A release never replaces the updater, so that bound held on
+an installation until an operator replaced the file by hand, while the dump
+grows with every migration.
+
+Measured on 2026-12-05 with `db/bootstrap.sql` and migrations `0001` to `0489`
+applied to a disposable PostgreSQL 19.0 database: the dump is 11,158,763 bytes,
+and 11,158,791 from the pinned image, whose version lines are longer; the two
+fingerprints are equal. It grew by 22,907 bytes a migration over the last
+hundred migrations and by 26,034 over the last 189. At those rates it passes
+32 MiB near migration 1,470 or 1,350: 860 to 980 migrations away, fourteen to
+twenty weeks at the fifty to sixty a week of D538.
+
+Two designs were considered.
+- **Raise the bound for that one call.** Rejected. The helper held the whole
+  output and the fingerprint copied it: a 32 MiB dump took 67,238,939 traced
+  bytes under the deployment unit's `MemoryMax=768M`, and the bound was checked
+  only after everything had been read. A bound far enough away to stop
+  following the schema cannot be held under that cap, and a nearer one only
+  brings the next hand install closer.
+- **Read the dump as it arrives and never hold it.** Chosen.
+
+Decision.
+- The updater hashes the schema part by part as `docker exec` delivers it, by
+  D463's rule: the banner, the `\restrict` key, the two version lines and the
+  closing `\unrestrict` line with that key are left out only in those
+  positions, and any other form is refused. It holds at most the header and
+  the closing line. At the present dump the baseline's traced peak was
+  1,094,244 bytes, against 22,367,958 for the deployer it replaces.
+- Output above 1 GiB is refused and quarantines the head, as output above
+  32 MiB did. A dump that has not ended within 60 seconds is stopped and
+  retried after the backoff, as before. A failed dump command is retried after
+  the backoff whatever it wrote. The header must end within the dump's first
+  4,096 bytes; `pg_dump` writes 203 to 231.
+- 1 GiB because the updater holds no more for a larger dump. At D538's file
+  bound the dump is projected at 179 to 202 MiB; it would have to grow by more
+  than 138,000 bytes a migration to reach 1 GiB first.
+- 60 seconds is kept. The deployment unit's `TimeoutStartSec=10min` covers a
+  whole poll, which reads the dump twice, and that unit is installed by hand
+  too.
+- `pg_dump` waits at most 30 seconds, half the time bound, for its table locks
+  (`--lock-wait-timeout`), which does not change the dump. Stopping
+  `docker exec` did not stop the process it started (Docker 29.9.3), so
+  without the option a dump stopped while it waited stayed queued in the
+  database until the lock was released.
+- The operator's recording command, the release qualification and the
+  PostgreSQL upgrade check fingerprint the schema with the updater's code, from
+  the whole dump. The release qualification records the fingerprint that way
+  and checks it through the deployer's stream. The updater's other operator
+  commands keep the 32 MiB bound on their output.
+
+Differences from the deployer it replaces, besides the bound:
+- Reading stops at the byte bound, so such a dump is refused whatever its
+  command's exit status would have been.
+- A header above 4,096 bytes is refused. Otherwise, on fifteen real dumps and
+  200,000 generated ones, divided in several ways, the two give the same
+  fingerprint or both refuse.
+- The dump command's standard error is discarded unread.
+- A dump that cannot take its table locks within 30 seconds fails, and is
+  retried after the backoff, instead of being stopped at 60 seconds.
+
+Operator step.
+- On each installation, replace `deploy_release.py`, with `release_bundle.py`
+  from the same commit, before the poll that follows the schema window taking
+  the installation's dump past 32 MiB. The steps and the check are in
+  [pilot operations](hosted-pilot.md#automated-release-distribution).
+- The visit that installs the D538 reader can install both files once this
+  change is on `master`; D538's deadline comes first.
+- Installed deployers differ. One from D463 (2026-11-27) or later computes the
+  same fingerprint and reads the same settings, so the recorded `schemaSha256`
+  stands. An older one also needs the steps of the changes it skips: D463's new
+  recording, Hosted capacity (D458) and the `egressGuard` setting.
+- If the dump passes 32 MiB under an earlier deployer, each head the
+  installation tries is quarantined and `--recover` refuses until the D539
+  deployer is installed. A head quarantined meanwhile deploys only through a
+  newer head.
+
+Consequences and limits.
+- By the byte bound, 40,800 to 46,400 more migrations at the present growth.
+  The nearer limit is D538's file bound, 8,187 migrations: 7,698 beyond the
+  489 measured.
+- Time is the bound to watch. On the development machine the dump took about
+  half a second at 489 migrations and 7.7 seconds at 204,934,113 bytes, eighteen
+  copies of the schema and about the projected size at the file bound. Its
+  time grew roughly with its size, so 60 seconds comes before the file bound
+  only on a host where the present dump takes more than about three seconds.
+  A dump that runs out of time is retried, not quarantined: deployments stop
+  with `DEPLOYMENT_FAILED TimeoutExpired` until an operator acts, and the
+  installed bound changes only with another hand install.
+- A dump stopped at either bound once it holds its locks runs on to its end in
+  the container, with its output discarded, and holds its locks until then.
+- Verified with unit checks and, on the pinned image, with the D463 deployer
+  beside this one; see the verification record. Not run: the Docker release
+  qualification, the PostgreSQL upgrade check, a published release or an
+  installed host.

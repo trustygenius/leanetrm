@@ -11794,7 +11794,7 @@ Linux CI. These are branch checks. CI, merge and production deployment are
 separate gates.
 
 
-## Official trade ledger (D539, 5 December 2026, local)
+## Official trade ledger (D540, 5 December 2026, local)
 
 Migration 0490 moves the sixteen trade tables to `trading_ledger`, adds the
 `official` record class and leaves official-row views under the former
@@ -11827,8 +11827,82 @@ in the final run. Index-only scan behavior through the views and lock duration
 of a populated upgrade were not measured. Full Linux CI remains a merge gate.
 
 After merging master (which published D536–D538 and migrations 0488 and
-0489 first), this work was renumbered D539 and migration 0490. On the merged
+0489 first), this work was renumbered D540 and migration 0490. On the merged
 tree the database (41 steps, including the curve volatility upgrade check
 through 0490 and the trade ledger check), trading (22) and risk (15) groups
 passed, as did 310 Python unit tests. The other groups were not rerun after
 the merge.
+## Installed updater schema dump (5 December 2026)
+
+D539 makes the installed updater read the database's schema dump as a stream
+within 1 GiB and 60 seconds. Against the unchanged deployer, eleven of the
+fifteen new checks failed: a valid dump of 32 MiB + 1 byte stopped the
+end-to-end deployment check with `operator output limit exceeded`, 32 MiB of
+output was held in memory whether or not it was a dump (67,238,939 traced
+bytes for the valid dump, against the checks' 8,388,608), and the other eight
+failed on the names they use. The four that the earlier deployer also
+meets passed: a matching dump, a changed or unrecognized one, a failed dump
+command and long error output. With the change the release checks pass (62
+tests).
+
+Twenty-six single-change variants of the stream reader, the fingerprint and
+their bounds were each run against the release checks in a scratch copy, and
+each fails at least one check. In a first pass one variant, which stopped at
+the time bound only when nothing was waiting to be read, passed them; the check
+for a command whose output is always waiting was added for it. The unit checks
+do not run `pg_dump`, so its wait for table locks is checked only on the
+database below.
+
+The fingerprint was compared with the D463 deployer at `d369fc56`. Fifteen
+dumps of real databases, from 2,226,045 to 204,934,113 bytes, gave equal
+fingerprints whole and divided into parts of 1 MiB, 65,536 bytes, 4,093 bytes
+and random sizes. Of 200,000 generated dumps, each divided four ways, 86,889
+gave equal fingerprints and 113,111 were refused by both. The one difference
+is deliberate: a header of 4,097 bytes or more is refused, and headers of
+4,095 and 4,096 bytes give equal fingerprints.
+
+An isolated unmodified PostgreSQL 19.0 database in the image that
+`deploy/compose.yaml` pins, with no network and the Compose database settings,
+had `db/bootstrap.sql` and migrations `0001` to `0489` applied (2,446
+relations). Read through `docker exec` as on an installation, its dump was
+11,158,791 bytes. The streamed fingerprint, the D463 deployer's fingerprint of
+the whole dump and the documented recording command with either deployer
+installed gave the same value. The `baseline()` of both deployers admitted it;
+the traced peak was 1,094,244 bytes for this one and 22,367,958 for the D463
+deployer. With two further copies of the schema restored under renamed
+schemas, the dump was 33,890,291 bytes: the D463 deployer's baseline refused it
+with `operator output limit exceeded`, and this one admitted it against the
+fingerprint that the D463 recording command printed. The container and its
+volume were removed.
+
+A second such database checked the wait for table locks. The deployer's dump
+with `--lock-wait-timeout` gave the same fingerprint as the plain dump. While
+another session held a table in `ACCESS EXCLUSIVE` mode, the plain command
+under a 20-second bound was stopped after 20.0 seconds, and its `pg_dump` stayed
+in the database waiting for the lock. The deployer's dump under the same bound,
+which waits at most 10 seconds for locks, failed as an infrastructure failure
+after 10.1 seconds and left nothing behind. Once the lock was released, the
+waiting `pg_dump` ended and the deployer's dump was admitted. In a disposable
+container from the same image under Docker 29.9.3, processes whose
+`docker exec` client was killed were still running 12 seconds later: a writer,
+its output discarded, and a sleeping process.
+
+On a local PostgreSQL 19.0 server on a private socket (Apple M4 Pro, 14 cores,
+48 GiB), the dump after 100, 200, 300, 388, 400, 449, 488 and 489 migrations
+was 2,226,045, 4,090,757, 6,238,295, 8,868,060, 8,986,223, 9,920,808,
+11,056,845 and 11,158,763 bytes. At 489 migrations it took 0.43 to 0.48
+seconds. With the schema restored as further renamed copies, 2, 3, 5, 10 and
+18 copies dumped 22,524,513, 33,890,263, 56,621,763, 113,450,513 and
+204,934,113 bytes in a median of 0.95, 1.55, 2.93, 6.03 and 7.68 seconds (6.87
+to 8.80 for 18). Each database was removed.
+
+The `schema_lines` helper of the PostgreSQL upgrade check gave the same
+191,387 lines as the expression it replaces on the 489-migration dump. The
+unit discovery that the `repository` group runs passed (329 tests).
+The locked `ruff` and `ty` report nothing on the changed definitions.
+
+Not run: `tools/check_all.py`, the Docker release qualification
+(`tools/check_release_docker.py`), the PostgreSQL upgrade check
+(`tools/check_postgresql_upgrade.py`), a published release, an installed host
+and Linux CI. These are branch checks. CI, merge and production deployment are
+separate gates.

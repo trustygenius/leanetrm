@@ -33,7 +33,7 @@ Recent schema groups and their contracts:
   is not official is refused. A migration that alters a trade table, attaches a
   trigger or adds a foreign key names `trading_ledger.<name>`; the former name
   is a view. A function that sets the timing of a ledger table's deferred
-  constraint names `trading_ledger.<constraint>` (D539).
+  constraint names `trading_ledger.<constraint>` (D540).
 - [0486](migrations/0486_workspace_trade_ceiling.sql) raises the trade ceiling that the
   futures, futures-option, swap and PPA booking paths check from 256 to 100,000
   trades per workspace, changing only that bound (D534).

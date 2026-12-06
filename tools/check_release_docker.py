@@ -152,8 +152,28 @@ def main():
             baseline = {'phase': 'completed', 'database': {'systemIdentifier': psql('SELECT system_identifier FROM pg_control_system();')},
                         'migrations': [{'name': path.name, 'sha256': sha256(path)} for path in migrations]}
             baseline_path = root / 'initialization.json'; deploy.atomic_json(baseline_path, baseline)
-            dump = deploy.command(['docker', 'exec', values['DATABASE_CONTAINER'], 'sh', '-c',
-                'IFS= read -r PGPASSWORD < /run/secrets/database-owner; export PGPASSWORD; exec pg_dump -h 127.0.0.1 -U openetrm_owner -d openetrm --schema-only'])
+            # Recorded as the operator records it, from the whole dump without the
+            # deployer's bounds; the deployer checks it from the dump read as a
+            # stream (D539).
+            dump_script = (
+                "IFS= read -r PGPASSWORD < /run/secrets/database-owner; "
+                "export PGPASSWORD; exec pg_dump -h 127.0.0.1 -U openetrm_owner "
+                "-d openetrm --schema-only"
+            )
+            dump = subprocess.run(
+                [
+                    "docker",
+                    "exec",
+                    values["DATABASE_CONTAINER"],
+                    "sh",
+                    "-c",
+                    dump_script,
+                ],
+                env=deploy.PROCESS_ENV,
+                stdout=subprocess.PIPE,
+                check=True,
+                timeout=120,
+            ).stdout
             settings = {'repository': args.repository, 'branch': 'master', 'workflow': 'ci.yml', 'stateDirectory': str(operator),
                         'gh': args.gh, 'environmentFile': str(env), 'composeFile': str(compose_file), 'composeSha256': sha256(compose_file),
                         'initializationFile': str(baseline_path), 'schemaSha256': deploy.schema_fingerprint(dump),

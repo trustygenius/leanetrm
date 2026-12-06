@@ -2991,14 +2991,22 @@ that reader installed by hand before the poll that is to deploy a head with
 migration `0508` or later; see
 [pilot operations](hosted-pilot.md#automated-release-distribution). It is
 checked with synthetic bundles only, not with a published release or on an
-installed host. Three limits remain open. The installed updater refuses a schema
-dump above 32 MiB. The dump is 10.5 MiB at 488 migrations and, at the growth of
-the last hundred, passes that near migration 1,500, so the updater needs a
-changed bound and a hand install before an installation's schema reaches it.
+installed host. Two limits remain open.
 The packager does not read back the bundle it builds, so a bundle that every
 reader refuses, for example one whose expansion passes 2 GiB, can be published.
 The repository check on the present inventory fails only once a bound is
 exceeded.
+
+D539 replaces the installed updater's 32 MiB bound on the schema dump. The
+updater reads the dump as it arrives, within 1 GiB and 60 seconds, so the file
+bound above is the nearer limit on its size. The dump is 10.6 MiB at 489
+migrations; under an earlier deployer it stops deployments near migration 1,350
+to 1,470. Each installation needs the D539 deployer installed by hand before the
+poll that follows the schema window taking its dump past 32 MiB, and the visit
+that installs the D538 reader can install both files. On a host where the
+present dump takes more than about three seconds, the 60 seconds come before the
+file bound. It is checked with unit checks and a disposable database in the
+pinned image, not with a published release or on an installed host.
 
 The standard execution-policy extension (D158) separates real exchange definitions
 from generated price observations and installation seeding. Qualification covers
@@ -4059,7 +4067,7 @@ Each phase updates `README.md`, the
 and [assistant workspace](assistant-workspace.md), adds its contract to
 `docs/settlements.md`, and records only the checks actually run.
 
-### Trade statuses (D539)
+### Trade statuses (D540)
 
 Owner direction, 2026-12-05: a trade can be saved as a draft or as proposed, as
 a record on the trade ledger with the permissions of any other trade; credit
@@ -4070,14 +4078,14 @@ include one.
 
 | Step | Scope | Status |
 | --- | --- | --- |
-| 0 | Existing trade table names mean official trades: ledger schema, record class, official views, refusal of any other record, boundary check | Implemented on branch `claude/trade-statuses-design-analysis-a11562` (D539, migration 0490); pending review, not merged or deployed |
+| 0 | Existing trade table names mean official trades: ledger schema, record class, official views, refusal of any other record, boundary check | Implemented on branch `claude/trade-statuses-design-analysis-a11562` (D540, migration 0490); pending review, not merged or deployed |
 | 1 | Reviewed amendment and cancellation of an already-booked exchange execution stream | Not started |
 | 2 | Cancel event for booked futures and swaps, with its own effective and knowledge time; needs a decision on realised P&L, variation margin already exchanged and settlement already recorded | Not started |
 | 3 | Saving a ticket as a draft or as proposed, discarding one, and booking one as a new official trade that records the draft it came from | Not started; blocked on the two conditions below |
 | 4 | Status column, default filter and grouping in the Blotter | Not started |
 | 5 | Inclusion choice in position, P&L and risk reports; settlement, margin, confirmations and end-of-day stay official-only | Not started |
 
-Conditions on step 3, from D539: every trigger on a ledger table is classed as
+Conditions on step 3, from D540: every trigger on a ledger table is classed as
 applying to every record or to official trades only; every table that
 references a ledger table refuses a reference to a record that is not official;
 and every unique key on a ledger table, with the trade reference number, is

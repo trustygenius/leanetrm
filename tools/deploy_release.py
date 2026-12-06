@@ -8,12 +8,14 @@ import json
 import os
 from pathlib import Path
 import re
+import selectors
 import subprocess
 import tempfile
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections.abc import Callable
 
 from release_bundle import COMMIT, REPOSITORY, ReleaseError, inspect_image, require, require_baseline, sha256, unpack
 
@@ -46,17 +48,81 @@ def attestation_command(gh, artifact, attestation, repository, branch, workflow,
             '--deny-self-hosted-runners', '--format', 'json']
 
 
-# A complete pg_dump script. Its random restrict key and the header's server and pg_dump
-# versions are not schema; the same text inside the dumped schema is.
-SCHEMA_DUMP = re.compile(rb'\A--\n-- PostgreSQL database dump\n--\n\n\\restrict (?P<key>[^\n]+)\n\n'
-                         rb'-- Dumped from database version [^\n]+\n-- Dumped by pg_dump version [^\n]+\n'
-                         rb'(?P<schema>.*\n)\\unrestrict (?P=key)\n\n\Z', re.DOTALL)
+# The header of a pg_dump script. Its random restrict key and the lines that name the server and
+# pg_dump versions are not schema; the same text inside the dumped schema is (D463).
+SCHEMA_DUMP_HEADER = re.compile(
+    rb"--\n-- PostgreSQL database dump\n--\n\n\\restrict (?P<key>[^\n]+)\n\n"
+    rb"-- Dumped from database version [^\n]+\n-- Dumped by pg_dump version [^\n]+\n"
+)
+MAXIMUM_SCHEMA_HEADER = 4096
+# An installed deployer keeps its bounds on the database's schema dump until an operator replaces
+# it by hand (docs/hosted-pilot.md). The dump is read as a stream and never held, so the bound on
+# its bytes leaves room for years of migrations instead of following the present schema (D539).
+MAXIMUM_SCHEMA_DUMP = 1024**3
+SCHEMA_DUMP_SECONDS = 60
 
 
-def schema_fingerprint(data):
-    dump = SCHEMA_DUMP.match(data)
-    require(dump, 'unrecognized schema dump')
-    return hashlib.sha256(dump['schema']).hexdigest()
+class SchemaDump:
+    """A `pg_dump` script taken in consecutive parts and never held whole.
+
+    The script must have the form `pg_dump` writes (D463): a header of at most
+    `MAXIMUM_SCHEMA_HEADER` bytes, the schema, and the header's restrict key closing
+    the script. Only the schema is hashed.
+    """
+
+    def __init__(self) -> None:
+        """Start before the first part."""
+        self.schema = hashlib.sha256()
+        # The header until it is complete, then the bytes that may yet close the script.
+        self.pending = b""
+        # The newline that ends the schema and the lines after it, once the key is known.
+        self.closing = b""
+
+    def update(self, part: bytes) -> None:
+        """Take the next part of the script.
+
+        Args:
+            part: The bytes that follow those already taken.
+        """
+        self.pending += part
+        start = 0
+        if not self.closing:
+            header = SCHEMA_DUMP_HEADER.match(self.pending[:MAXIMUM_SCHEMA_HEADER])
+            if not header:
+                # Not yet the header, or never: no more than a header's bound is held.
+                self.pending = self.pending[:MAXIMUM_SCHEMA_HEADER]
+                return
+            start = header.end()
+            self.closing = b"\n\\unrestrict " + header["key"] + b"\n\n"
+        end = max(start, len(self.pending) - len(self.closing))
+        self.schema.update(memoryview(self.pending)[start:end])
+        self.pending = self.pending[end:]
+
+    def fingerprint(self) -> str:
+        """Return the SHA-256 of the schema, once the whole script has been taken.
+
+        Raises:
+            ReleaseError: The script does not have the form `pg_dump` writes.
+        """
+        closed = self.closing and self.pending == self.closing
+        require(closed, "unrecognized schema dump")
+        schema = self.schema.copy()
+        schema.update(b"\n")
+        return schema.hexdigest()
+
+
+def schema_fingerprint(data: bytes) -> str:
+    """Return the fingerprint (D463) of the schema in a whole `pg_dump` script.
+
+    Args:
+        data: The complete output of `pg_dump --schema-only`.
+
+    Raises:
+        ReleaseError: The script does not have the form `pg_dump` writes.
+    """
+    dump = SchemaDump()
+    dump.update(data)
+    return dump.fingerprint()
 
 
 def atomic_json(path, value):
@@ -86,6 +152,86 @@ def command(args, *, timeout=120):
         raise InfrastructureError('operator command failed: ' + Path(args[0]).name)
     require(len(result.stdout) <= 32 * 1024 * 1024, 'operator output limit exceeded')
     return result.stdout
+
+
+def stream_command(
+    args: list[str], receive: Callable[[bytes], object], *, timeout: float, maximum: int
+) -> None:
+    """Run an operator command and hand over its output in parts, never held whole.
+
+    The command is stopped once its output passes `maximum` bytes, once `timeout`
+    seconds have passed, or once `receive` raises.
+
+    Args:
+        args: The command and its arguments.
+        receive: Takes each part of the output, in order.
+        timeout: The seconds within which the command must end.
+        maximum: The most bytes of output that the command may write.
+
+    Raises:
+        ReleaseError: The output passes `maximum` bytes.
+        InfrastructureError: The command failed.
+        subprocess.TimeoutExpired: The command did not end within `timeout` seconds.
+    """
+    deadline = time.monotonic() + timeout
+    with subprocess.Popen(
+        args,
+        env=PROCESS_ENV,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        bufsize=0,
+    ) as process:
+        try:
+            output, size = process.stdout, 0
+            assert output is not None  # The pipe requested above.
+            with selectors.DefaultSelector() as readable:
+                readable.register(output, selectors.EVENT_READ)
+                while True:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0 or not readable.select(remaining):
+                        raise subprocess.TimeoutExpired(args, timeout)
+                    part = output.read(1024 * 1024)
+                    if not part:
+                        break
+                    size += len(part)
+                    require(size <= maximum, "operator output limit exceeded")
+                    receive(part)
+            status = process.wait(max(0, deadline - time.monotonic()))
+        finally:
+            process.kill()
+    if status:
+        raise InfrastructureError("operator command failed: " + Path(args[0]).name)
+
+
+def database_schema_fingerprint(container: str) -> str:
+    """Return the fingerprint (D463) of the schema that a database container dumps.
+
+    The dump is read as a stream, within `MAXIMUM_SCHEMA_DUMP` bytes and
+    `SCHEMA_DUMP_SECONDS` seconds. A stopped `docker exec` leaves its `pg_dump`
+    running, so `pg_dump` itself waits at most half that time for its table locks.
+
+    Args:
+        container: The installation's database container.
+
+    Raises:
+        ReleaseError: The dump passes its bound on bytes, or the dump command succeeded
+            and its output does not have the form `pg_dump` writes.
+        InfrastructureError: The dump command failed.
+        subprocess.TimeoutExpired: The dump did not end within its bound on time.
+    """
+    dump = SchemaDump()
+    script = (
+        "IFS= read -r PGPASSWORD < /run/secrets/database-owner; export PGPASSWORD; "
+        "exec pg_dump -h 127.0.0.1 -U openetrm_owner -d openetrm --schema-only "
+        f"--lock-wait-timeout={SCHEMA_DUMP_SECONDS // 2}s"
+    )
+    stream_command(
+        ["docker", "exec", container, "sh", "-c", script],
+        dump.update,
+        timeout=SCHEMA_DUMP_SECONDS,
+        maximum=MAXIMUM_SCHEMA_DUMP,
+    )
+    return dump.fingerprint()
 
 
 class InfrastructureError(RuntimeError):
@@ -289,29 +435,76 @@ class Deployment:
         self.state.update(values, phase=phase)
         atomic_json(self.state_path, self.state)
 
-    def baseline(self):
+    def baseline(self) -> dict:
+        """Return the installation's initialization record once it matches the baseline.
+
+        Raises:
+            ReleaseError: The installed files, fences, database identity or schema
+                differ from the operator's recorded baseline.
+        """
         s = self.settings
-        require(sha256(s['composeFile']) == s['composeSha256'], 'installed Compose changed; operator review required')
-        host_file = Path(s['privateRoot']) / 'application/host.json'
-        require(sha256(host_file) == s['hostConfigurationSha256'], 'host configuration changed; operator review required')
-        require(json.loads(host_file.read_text())['publicOrigin'] == s['publicOrigin'], 'host origin mismatch')
-        guard = s['ingressGuard']
+        require(
+            sha256(s["composeFile"]) == s["composeSha256"],
+            "installed Compose changed; operator review required",
+        )
+        host_file = Path(s["privateRoot"]) / "application/host.json"
+        require(
+            sha256(host_file) == s["hostConfigurationSha256"],
+            "host configuration changed; operator review required",
+        )
+        require(
+            json.loads(host_file.read_text())["publicOrigin"] == s["publicOrigin"],
+            "host origin mismatch",
+        )
+        guard = s["ingressGuard"]
         if guard is None:
-            require(ipaddress.ip_address(s['gatewayAddress']).is_loopback, 'non-loopback gateway requires an ingress fence')
+            require(
+                ipaddress.ip_address(s["gatewayAddress"]).is_loopback,
+                "non-loopback gateway requires an ingress fence",
+            )
         else:
-            require(sha256(guard['file']) == guard['sha256'], 'persistent ingress fence changed')
-            require(fence_rules('openetrm_ingress', 'public_ingress', 'type filter hook prerouting priority -200; policy accept;') == guard['rules'],
-                    'live ingress fence changed')
+            require(
+                sha256(guard["file"]) == guard["sha256"],
+                "persistent ingress fence changed",
+            )
+            require(
+                fence_rules(
+                    "openetrm_ingress",
+                    "public_ingress",
+                    "type filter hook prerouting priority -200; policy accept;",
+                )
+                == guard["rules"],
+                "live ingress fence changed",
+            )
         egress_fence(s)
-        baseline = json.loads(Path(s['initializationFile']).read_text())
-        require(baseline['phase'] == 'completed', 'initialization is incomplete')
-        sql = 'SELECT system_identifier FROM pg_control_system(); SHOW track_commit_timestamp; SHOW timezone;'
+        baseline = json.loads(Path(s["initializationFile"]).read_text())
+        require(baseline["phase"] == "completed", "initialization is incomplete")
+        sql = "SELECT system_identifier FROM pg_control_system(); SHOW track_commit_timestamp; SHOW timezone;"
         private_sql = 'IFS= read -r PGPASSWORD < /run/secrets/database-owner; export PGPASSWORD; exec psql -X -h 127.0.0.1 -U openetrm_owner -d openetrm -qAt -v ON_ERROR_STOP=1 -c "$1"'
-        info = command(['docker', 'exec', s['databaseContainer'], 'sh', '-c', private_sql, 'operator', sql]).decode().splitlines()
-        require(info == [baseline['database']['systemIdentifier'], 'on', 'UTC'], 'database identity or numerical context changed')
-        dump = command(['docker', 'exec', s['databaseContainer'], 'sh', '-c',
-                        'IFS= read -r PGPASSWORD < /run/secrets/database-owner; export PGPASSWORD; exec pg_dump -h 127.0.0.1 -U openetrm_owner -d openetrm --schema-only'], timeout=60)
-        require(schema_fingerprint(dump) == s['schemaSha256'], 'database schema drift requires operator review')
+        info = (
+            command(
+                [
+                    "docker",
+                    "exec",
+                    s["databaseContainer"],
+                    "sh",
+                    "-c",
+                    private_sql,
+                    "operator",
+                    sql,
+                ]
+            )
+            .decode()
+            .splitlines()
+        )
+        require(
+            info == [baseline["database"]["systemIdentifier"], "on", "UTC"],
+            "database identity or numerical context changed",
+        )
+        require(
+            database_schema_fingerprint(s["databaseContainer"]) == s["schemaSha256"],
+            "database schema drift requires operator review",
+        )
         return baseline
 
     def clean_candidate(self):
