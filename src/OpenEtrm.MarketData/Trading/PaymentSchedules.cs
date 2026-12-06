@@ -546,16 +546,32 @@ public sealed record SidePaymentSchedule : SideSchedule
         var selected=ResolveFactors(context,[..Payments.Select(p=>p.Key)]);
         return new(this, context, Payments.Select((p, n) => new ScheduleRowValue(p, resolved[n], selected[p.Key])).ToImmutableArray());
     }
-    private static ImmutableDictionary<SidePaymentKey,SidePaymentFactor> ResolveFactors(SideValuationContext context,ImmutableArray<SidePaymentKey> keys)
+    private static ImmutableDictionary<SidePaymentKey,SidePaymentFactor> ResolveFactors(SideValuationContext context,ImmutableArray<SidePaymentKey> keys)=>
+        ResolveFactors(context.Discounting,context.Snapshot,keys,requireCurrencyDefaultRateDefinition:false);
+
+    internal static ImmutableDictionary<SidePaymentKey,SidePaymentFactor> ResolveFactors(ISideDiscounting discounting,MarketSnapshot snapshot,
+        ImmutableArray<SidePaymentKey> keys,bool requireCurrencyDefaultRateDefinition=false)
     {
-        var factors=context.Discounting.Resolve(keys,context.Snapshot);
-        if (factors.IsDefault || factors.Length != keys.Length || factors.Any(f => f is null ||
-            f.DiscountFactor.CompareTo(default) <= 0 || !Enum.IsDefined(f.Source) || !f.HasValidPaymentDayTerms(context.Snapshot.ValuationAt) ||
-            f.Source == DiscountFactorSource.Undiscounted && f.DiscountFactor != One ||
-            !context.Snapshot.HasSameInputs(f.Snapshot)) || factors.Select(f => f.Payment).Distinct().Count() != factors.Length ||
-            !factors.Select(f => f.Payment).ToHashSet().SetEquals(keys))
+        var factors=discounting.Resolve(keys,snapshot);
+        if (factors.IsDefault || factors.Length != keys.Length)
             throw new MarketDataException("side_payment_factors", "Supply one positive factor for each exact side payment and complete context, without missing or extra rows.");
-        return factors.ToImmutableDictionary(f=>f.Payment);
+        var result=ImmutableDictionary.CreateBuilder<SidePaymentKey,SidePaymentFactor>();
+        var expected=keys.ToHashSet();
+        foreach (var f in factors)
+        {
+            if (f is null || f.DiscountFactor.CompareTo(default) <= 0 || !Enum.IsDefined(f.Source) ||
+                !f.HasValidPaymentDayTerms(snapshot.ValuationAt) ||
+                f.Source == DiscountFactorSource.Undiscounted && f.DiscountFactor != One ||
+                requireCurrencyDefaultRateDefinition && f.Source == DiscountFactorSource.CurrencyDefault && f.RateDefinition is null ||
+                !snapshot.HasSameInputs(f.Snapshot) ||
+                !expected.Contains(f.Payment) || !result.TryAdd(f.Payment, f))
+                throw new MarketDataException("side_payment_factors", "Supply one positive factor for each exact side payment and complete context, without missing or extra rows.");
+            if (requireCurrencyDefaultRateDefinition && f.RateDefinition is {} definition)
+                definition.Require(f, snapshot.ValuationAt);
+        }
+        if (result.Count != expected.Count)
+            throw new MarketDataException("side_payment_factors", "Supply one positive factor for each exact side payment and complete context, without missing or extra rows.");
+        return result.ToImmutable();
     }
     private PaymentSideValuation EvaluateRemaining(SideValuationContext context,PaymentSideState state)
     {

@@ -294,8 +294,15 @@ explicit. Planned delivery areas include:
   review and merge; not deployed or qualified), Phase 0 hot-path fixes and Slice 1A of
   P48C (2-level inverted CSR `curveNode -> scopes -> bookHoldings` dispatch,
   sparse `CurveModel.Materialize` and incremental child `RequireInputs`) are
-  implemented; P48A, P48B, remaining P48C items (Side-level CSR, FTR sides,
-  accelerators, low-rank MC) and P48D kernel extraction remain proposed.
+  implemented. On branch `perf/p48a-int128-binary64` (pending review and merge;
+  not deployed or qualified), the managed P48A numerical engine (`Int128`
+  zero-allocation exact fast paths in `ExactDecimal`/`SignedRatio`/`IntegerRounding`
+  and explicit opt-in `deterministic_binary64_v1` boundary conversions, pure-IEEE-754
+  transcendentals/option kernels, canonical pairwise tree reduction, cancellation
+  diagnostics, and `RiskEngine.CalculateBinary64`) is implemented. Persisted P48A
+  job-receipt storage/API wiring, P48B, remaining P48C items (Side-level CSR, FTR
+  sides, accelerators, low-rank MC), P48D kernel extraction, and arm64 cross-arch
+  CI remain proposed.
 
 These are requirements and proposed delivery boundaries, not implemented modules
 or committed completion dates. First contracts, markets, methods and accounting

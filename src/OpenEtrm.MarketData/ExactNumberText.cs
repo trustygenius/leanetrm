@@ -21,8 +21,13 @@ internal static class ExactNumberText
  // The text Parse reads: a plain decimal when the value is exact at the working scale and within its range, otherwise the reduced "n/d".
  internal static string Format(SignedRatio value)
  {
-  try{if(value.TryScaleToInteger(ExactDecimal.WorkingScale,out var scaled))return ExactDecimal.FromScaled(scaled).ToString();}
-  catch(MarketDataException e)when(e.Code=="numeric_range"){}
+  var status=value.TryScaleToInt128(ExactDecimal.WorkingScaleInt64,out var inline,out var overflow);
+  if(status==ScaleToInt128Status.Inline)return ExactDecimal.FromScaled(inline).ToString();
+  if(status==ScaleToInt128Status.Overflow)
+  {
+   try{return ExactDecimal.FromScaled(overflow).ToString();}
+   catch(MarketDataException e)when(e.Code=="numeric_range"){}
+  }
   return value.Numerator.ToString(CultureInfo.InvariantCulture)+"/"+value.Denominator.ToString(CultureInfo.InvariantCulture);
  }
 }

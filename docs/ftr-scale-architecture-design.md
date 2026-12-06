@@ -43,33 +43,66 @@ only as calculation intermediates under an explicit, versioned, persisted numeri
 a deterministic parallel reduction policy, and must never silently replace financial decimal
 arithmetic.
 
-### 2.1 Exact Contractual Mode (`exact_rational_v2`, proposed optimization of `exact_rational_half_even_18_v1`)
+> **Branch status:** The managed `Int128` exact fast path (§2.1) and opt-in
+> `deterministic_binary64_v1` risk/option primitives and `RiskEngine.CalculateBinary64`
+> entry point (§2.2) are **implemented on branch `perf/p48a-int128-binary64`** (pending
+> review and merge; not deployed or qualified). Persisted database/API job-receipt wiring for
+> `deterministic_binary64_v1`, first-class FTR `Side` definitions, binomial-tree `binary64`
+> solvers, and arm64 cross-architecture CI verification remain planned.
 
-- Keep exact decimal/rational semantics for contractual settlement, invoicing, payment rounding
-  and accelerator verification.
-- Replace heap-allocated `BigInteger` inside `ExactDecimal` (scale $10^{18}$) with a zero-allocation
-  `Int128` fixed-point fast path ($\pm 1.7 \times 10^{20}$ at 18 fractional digits), promoting to
-  reduced `SignedRatio` only when an intermediate exceeds `Int128` or becomes non-terminating.
-- Preserve exact wire serialization (canonical decimal/rational strings) and existing rounding
-  conventions (`CashRoundingConvention`).
+### 2.1 Exact Contractual Mode (`Int128` Fast Path inside `ExactDecimal` & `SignedRatio`)
+
+- Keeps exact decimal/rational semantics (`exact_rational_portfolio_repricing_v1` /
+  `exact_rational_half_even_18_v1`) as the default for contractual settlement, invoicing,
+  payment rounding and accelerator verification.
+- **Implemented on `perf/p48a-int128-binary64`:**
+  - `ExactDecimal` stores an inline `Int128` scaled integer (`|scaled| <= Int128.MaxValue`,
+    covering $\pm 1.7014 \times 10^{20}$ at 18 fractional digits with 0 bytes heap allocation)
+    plus `BigInteger? overflow` (null whenever inline), promoting transparently up to $10^{24}$
+    and demoting back canonically whenever results fit in `Int128`. Exact 256-bit `Mul256`
+    multiply-divide, GCD-cancelled `DivideExact` / `/`, `stackalloc char[64]` `TryFormat` /
+    `ToString`, zero-allocation `Parse` / `TryParse`, and canonical `Equals` / `GetHashCode`
+    preserve 100% bit-for-bit parity with `BigInteger`.
+  - `SignedRatio` and `IntegerRounding.RoundQuotient(Int128, ...)` adopt the same inline
+    `Int128` fast path (binary Stein GCD, `TryScaleToInt128`), wired cleanly through
+    `ExactMoney`, `ExactUnitPrice`, `ExactQuantity`, `ExactNumberText`,
+    `ExactDecimalJsonConverter` and `ConnectedCurveExport.DecimalConverter`.
+  - Preserves exact wire serialization (canonical decimal/rational strings) and existing
+    rounding conventions (`CashRoundingConvention`).
 
 ### 2.2 Explicit Risk & Option Mode (`deterministic_binary64_v1`, opt-in)
 
-- Must be explicitly requested and persisted on the valuation/risk job receipt alongside engine
-  version, rounding/reduction policy and bump conventions.
-- **Inputs & outputs:** Retained financial inputs and stored slabs remain exact scaled decimals
-  (`int64` / `ExactDecimal`). Conversion to IEEE-754 `binary64` occurs strictly at the calculation
-  kernel entry boundary.
-- **Cross-architecture transcendental determinism:** Elementary functions (`exp`, `log`, `sqrt`,
-  `erfc` / normal CDF) used in Bachelier, Kirk, Black-76 and binomial trees must use a
-  correctly-rounded (0.5 ULP) implementation (e.g., CORE-MATH algorithms) rather than
-  platform-varying `libm`, so x86_64 and arm64 workers produce bit-identical results.
-- **Deterministic parallel reduction:** Multi-threaded and multi-worker reductions use a fixed
-  canonical index order (tree reduction by sorted `(BookId, InstrumentIndex)` or sorted factor
-  index), independent of thread count or task completion order.
-- **Finite-difference cancellation guard:** Bump sizes are checked against working precision
-  and reported with explicit convergence/cancellation diagnostics; the generic exact-rational
-  path serves as the CI verification oracle within declared policy tolerances.
+- Must be explicitly requested (`DeterministicBinary64.PolicyId = "deterministic_binary64_v1"`)
+  and recorded on the run receipt (`DeterministicBinary64Receipt`) alongside reduction policy
+  (`canonical_pairwise_tree_v1`), transcendental policy (`ieee754_pure_chebyshev_laplace_v1`),
+  cancellation threshold and parallelism degree; never silently defaulted.
+- **Implemented on `perf/p48a-int128-binary64`:**
+  - **Exact boundary conversion:** `DeterministicBinary64.FromExact` and `FromRatio` perform
+    exact 0.5-ULP IEEE-754 conversion strictly at kernel entry, refusing `NaN`/`Infinity` and
+    out-of-range rationals with structured `MarketDataException("numeric_overflow", ...)`.
+  - **Pure IEEE-754 transcendentals & option kernels:** Clean-room `Exp` ($\le 1$ ULP),
+    `Log` ($\le 1$ ULP), split-exponent `NormalPdf` ($< 5 \times 10^{-16}$ rel) and
+    `NormalCdf` (exact-affine Chebyshev Clenshaw on $[0, 1]$, $[1, 2]$, $[2, 4]$ and $[4, 8]$
+    plus Laplace continued fraction on $[8, 38.5]$, $< 5 \times 10^{-16}$ max abs error and
+    strictly bit-adjacent monotone across all branch boundaries) use only IEEE-754 `+`, `-`,
+    `*`, `/`, `sqrt` with zero `libm`/`erfc` calls; `BachelierOptionPrice` (signed/negative
+    spreads, intrinsic limit, cancellation-free deep-OTM tails), `Black76Price`, and
+    `KirkSpreadCallPrice` are verified against 30-digit `LatticeDecimal` / exact-rational
+    oracles.
+  - **Deterministic parallel reduction:** `CanonicalSum` / `CanonicalSumParallel` implement
+    fixed canonical-index binary-counter tree reduction over power-of-2 blocks (1024),
+    guaranteed bit-for-bit identical across 1, 2, 4 and 8 threads and permuted input orderings.
+  - **Finite-difference cancellation guard & opt-in risk entry point:**
+    `FiniteDifferenceCheck` reports `FiniteDifferenceDiagnostic` (`Delta`, `Gamma`,
+    `DeltaDigitsLost`, `GammaDigitsLost`, `RelativeStepDigitsLost`, `CancellationWarning`,
+    `WarningReason`). `RiskEngine.CalculateBinary64` evaluates supported `FinancialSwapInstrument`
+    (fixed/floating and basis/FTR spread obligations), European closed-form `FuturesOptionInstrument`,
+    and `HeatRateCallInstrument` over the shared `ConnectedScenario` graph, and explicitly
+    refuses unsupported policies or instruments (e.g., American lattice options) with
+    `MarketDataException("unsupported_numerical_policy", ...)` — never silently falling back.
+- **Remaining P48A work (not yet implemented):** API/database persistence of
+  `DeterministicBinary64Receipt` on queued risk jobs, binomial-tree `deterministic_binary64_v1`
+  models, and cross-architecture arm64 CI verification.
 
 ---
 
@@ -199,7 +232,7 @@ Outputs (deterministic flat arrays, fixed canonical ordering):
 2. **Phase 1 (P48C inverted CSR → P48B storage → P48A numerical modes & FTR sides):**
    - **Slice 1A — P48C Inverted CSR Risk Dispatch (implemented on PR branch `perf/phase0-quick-wins`, pending review and merge; not deployed or qualified):** Exposed sparse affected graph nodes from `GraphSession`, compiled 2-level inverted CSR `curveNode → scopes → bookHoldings` (`PortfolioRiskIndex`, `PVSparseBooks`, sparse-indexed `Holdings` `PV`), sparse `CurveModel.Materialize`, and incremental `RequireChildInputs` in `.NET 10`, preserving 100% generic black-box repricing and exact rational outputs. See [`docs/risk-benchmark.md`](risk-benchmark.md) and [`docs/verification.md`](verification.md) for verified checks and measurements.
    - **Slice 1B — P48B PostgreSQL Storage & Hydration:** Ship `curve_grid_slabs` + partitioned/BRIN `power_data.prices` & `interval_series_values`, statement-level triggers, and typed binary reads.
-   - **Slice 1C — P48A Numerical Modes & FTR Sides:** Ship `Int128` exact fast path, explicit `deterministic_binary64_v1`, and first-class FTR Obligation / FTR Option sides.
+   - **Slice 1C — P48A Numerical Modes & FTR Sides:** Managed `Int128` exact fast path (`ExactDecimal`, `SignedRatio`, `IntegerRounding`, `ExactMoney`/`ExactUnitPrice`/`ExactQuantity`) and explicit opt-in `deterministic_binary64_v1` primitives + `RiskEngine.CalculateBinary64` are **implemented on branch `perf/p48a-int128-binary64`** (pending review and merge; not deployed or qualified). Persisted risk-job receipt wiring, first-class FTR Obligation / FTR Option `Side` definitions, and arm64 cross-arch CI verification remain planned.
 3. **Phase 2 (P48D + Distributed Scale-Out):** Complete `.NET 10` SoA compute kernel behind P48D (or drop in Rust Arrow workers if Phase 1 GC/CORE-MATH gates trigger), low-rank factor Monte Carlo, distributed single-run factor/path sharding, and server-side paged/searchable UI tables for 20k+ curves.
 4. **Phase 3 (Targeted Accelerators):** Reverse-mode AAD for heavy nonlinear books, optional GPU backend for 100k+ path MC / storage DP, and Polars/DuckDB edge pipelines if multi-year sub-hourly LMP backtesting requires it.
 

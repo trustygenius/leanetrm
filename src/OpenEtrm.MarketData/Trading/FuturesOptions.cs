@@ -154,6 +154,97 @@ public sealed partial record FuturesOptionInstrument : Instrument
         return binding;
     }
 
+    internal Func<PreparedValuationEnvironment, CancellationToken, double> CompileBinary64(
+        UnitPricingContract contract,
+        UnitValuationContext unitContext,
+        PreparedValuationEnvironment baseMarket)
+    {
+        contract.Time.Require(baseMarket.LifecycleAt, baseMarket.CalculationAt);
+        var binding = Binding(unitContext);
+        if (Series.Terms.ExerciseStyle != FuturesOptionTerms.European)
+            throw Error("unsupported_numerical_policy",
+                $"Policy '{DeterministicBinary64.PolicyId}' does not support {Series.Terms.ExerciseStyle} tree-priced option '{Series.Key.Code}'. Use '{RiskEngine.ExactNumericalPolicy}' for lattice valuation.");
+        if (binding.Policy.Lattice != OptionLattice.ClosedForm)
+            throw Error("unsupported_numerical_policy",
+                $"Policy '{DeterministicBinary64.PolicyId}' requires closed-form Black-76 European option policy; got '{binding.Policy.Id}'.");
+        if (binding.Policy.DayCount != OptionNumericalPolicies.ActualOver365FixedInstant)
+            throw Error("unsupported_numerical_policy",
+                $"Policy '{DeterministicBinary64.PolicyId}' requires day-count '{OptionNumericalPolicies.ActualOver365FixedInstant}'; got '{binding.Policy.DayCount}'.");
+        if (binding.SnapshotId != baseMarket.Snapshot.Id)
+            throw Error("option_context", $"Option series {Series.Key.Code} was calibrated on another snapshot.");
+        if (baseMarket.Authority is null)
+            throw Error("valuation_binding", "Futures-option pricing requires its exact qualified market definition authority.");
+        baseMarket.Authority.Model.RequireFuturesOptionDefinition(Series, binding.Underlying, binding.Settlement);
+        if (!contract.Dependencies.Contains(binding.Underlying))
+            throw Error("risk_dependency", "European option valuation requires its declared underlying futures dependency.");
+        var expectedPayment = new SidePaymentKey(Id, 0, Series.Terms.ExpiryAt, Currency) { Timing = ValueTimingKind.Instant };
+        if (contract.DiscountInputs.Length != 1 || contract.DiscountInputs[0].Payment != expectedPayment)
+            throw Error("risk_dependency", "European option valuation requires its single declared expiry discount input.");
+
+        var right = Series.Terms.Right;
+        var strike = DeterministicBinary64.FromExact(Series.Terms.Strike);
+        var multiplier = DeterministicBinary64.FromExact(Series.Multiplier);
+        var expiryAt = Series.Terms.ExpiryAt;
+        var discountInput = contract.DiscountInputs[0];
+        var volInput = contract.Volatility.Length == 1 ? contract.Volatility[0] : null;
+        var ticksPerYear = 365.0 * TimeSpan.TicksPerDay;
+
+        double fallbackResidual = 0.0;
+        bool isFallback;
+        switch (binding.Calibration)
+        {
+            case SolvedVolatility:
+            case SurfaceAnchorVolatility:
+                if (volInput is null)
+                    throw Error("risk_dependency", "Solved option pricing requires its declared volatility input.");
+                isFallback = false;
+                break;
+            case IntrinsicFallback fb:
+                fallbackResidual = DeterministicBinary64.RequireFinite(
+                    double.Parse(fb.Residual.ToString(), System.Globalization.CultureInfo.InvariantCulture),
+                    "option fallback residual");
+                isFallback = true;
+                break;
+            default:
+                throw Error("valuation_binding", "Unsupported calibration mode.");
+        }
+
+        return (market, ct) =>
+        {
+            contract.Time.Require(market.LifecycleAt, market.CalculationAt);
+            // Match exact-mode ToUnitPriceExact() so non-terminating rational curve values fail consistently with precision_loss.
+            var exactFutures = market.Price(binding.Underlying, ct).ToUnitPriceExact();
+            var futures = DeterministicBinary64.FromExact(exactFutures.Value);
+            var discountFactor = market.Discount(discountInput);
+            var exactLifecycle = market.IsLifecycleProjection && market.CalculationAt > market.Snapshot.ValuationAt && discountFactor.ClockRoll is null &&
+                discountFactor.Source == DiscountFactorSource.CurrencyDefault && discountFactor.RateDefinition is { CurveTerms: not null, Timing: { } timing } &&
+                timing.Implementation == RateDiscountTiming.Version && timing.CalculationAt == market.CalculationAt && timing.PaymentAt == expiryAt;
+            if (!exactLifecycle && LatticeDecimal.From(discountFactor.ClockRoll?.SourceFactor ?? discountFactor.DiscountFactor) != binding.DiscountToExpiry)
+                throw Error("option_context", "The discount provider must retain the calibration's exact source factor.");
+            var discount = DeterministicBinary64.FromExact(discountFactor.DiscountFactor);
+            if (futures <= 0.0 || discount <= 0.0)
+                throw Error("option_inputs", "European futures option pricing requires strictly positive futures price and discount factor.");
+
+            double unitPrice;
+            if (isFallback)
+            {
+                var intrinsic = right == OptionRight.Call ? Math.Max(futures - strike, 0.0) : Math.Max(strike - futures, 0.0);
+                unitPrice = Math.Max(discount * intrinsic + fallbackResidual, 0.0);
+            }
+            else
+            {
+                var vol = DeterministicBinary64.FromRatio(market.Volatility(volInput!));
+                if (vol <= 0.0)
+                    throw Error("scenario_volatility", "The shifted volatility must remain strictly positive.");
+                var years = (expiryAt - market.CalculationAt).Ticks / ticksPerYear;
+                if (years <= 0.0)
+                    throw Error("option_expired", "Option valuation requires time remaining to expiry.");
+                unitPrice = DeterministicBinary64.Black76Price(right, futures, strike, vol, years, discount);
+            }
+            return DeterministicBinary64.RequireFinite(unitPrice * multiplier, "European option unit PV");
+        };
+    }
+
     internal static MarketDataException Error(string code, string message) => new(code, message);
 }
 
