@@ -12100,3 +12100,28 @@ Not run: `tools/check_all.py`, the Docker release qualification
 (`tools/check_release_docker.py`), the publisher job, a publication, an
 installed host and Linux CI. These are branch checks. CI, merge and production
 deployment are separate gates.
+
+## Assistant settings and the surface and option pages (D543, D544, 6 December 2026, local)
+
+On branch `claude/peaceful-keller-9wnid5` from `master` at `b6a1565`. Passed: the .NET
+checks (`tests/OpenEtrm.Api.Checks`, all suites, and `--assistant-workspace`, which
+adds settings precedence and validation and a walkthrough refused on a closed page);
+the assistant workspace integration check (132 checks: settings saved, retried,
+refused when stale or malformed, a page, an operation and a tool denied on a real turn
+and pinned at their versions, cleared settings inherited again, Vol surfaces and
+Surface definitions read, Options' booking proposal offered and its retired event
+routes not, navigation to Options, option positions read at a retained context
+exactly as the page reads them, and a page's proposals closed while its reads stay);
+the provider administration check, whose inventory of assistant tables and definer
+functions covers the new ones; the assistant runtime check (359 checks over real turn
+starts); the browser check; the Python unit tests (346); and the assistant web tests.
+The full web suite has ten deal-ticket browser tests that fail identically on
+`master` at `b6a1565` without this change.
+
+Independent adversarial review found no blocking defect. Its five should-fix findings
+and two of its nits were corrected and the corrected change passed the .NET checks,
+the integration check, the runtime check and the web tests again; the browser check
+ran on the first version.
+
+Not run: `tools/check_all.py`, the Docker release qualification, Linux CI and a hosted
+deployment. The volatility film has not been recorded.
