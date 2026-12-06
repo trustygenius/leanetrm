@@ -1,5 +1,39 @@
 # Local verification and continuous integration
 
+## Curves, graph overlays and parallel multi-bump risk optimizations (`perf/curves-graph-opt`, PR branch)
+
+Verified on 6 December 2026 on PR branch `perf/curves-graph-opt` (branched from
+`origin/master` `805268d`, pending review and merge; not deployed or qualified;
+architecture proposal [P48](decisions.md#proposed-architecture-p-records) /
+[ftr-scale-architecture-design.md](ftr-scale-architecture-design.md)), in a
+Linux x86-64 virtual machine with 2 vCPUs and .NET 10.0.15 (host SDK `10.0.115`
+used via an external scratch `global.json`; repository `global.json` remains
+untouched at `10.0.402`). All checks below ran after resolving every finding
+from the independent adversarial code review (0 Critical, 0 High, 3 Medium,
+5 Low).
+
+| Check | Result |
+| --- | --- |
+| Release builds (`OpenEtrm.Shared.Checks`, `OpenEtrm.MarketData.Checks`, `OpenEtrm.Rates.Checks`, `OpenEtrm.Api`, `OpenEtrm.Api.Checks`) | Passed, 0 warnings, 0 errors |
+| `OpenEtrm.Shared.Checks` (including **24/24** `DependencyPlanChecks`: compact inline sparse overlay `<= 2,000 B` / single-node `WithOffset <= 600 B` on 1,000,000-node plan, 64-node multi-offset bit-0..63 `PopCount` indexing and 65-node multi-seed mid-BFS promotion, nested sparse-on-broad / broad-on-sparse layers and `O(k)` sparse-on-broad shift setup, concurrent cold reads and cancellation/validation rollback; plus 11 user time, 1 retained timezone, 1 connection budgets, 4 bitemporal, and 61 shared temporal checks) | Passed |
+| `OpenEtrm.MarketData.Checks` full default suite | Passed (**845/845** managed core checks, including 6/6 `CurvesAndGraphOptimizationChecks`, 6/6 `Phase0PerformanceChecks`, and 6/6 `InvertedCsrRiskDispatchChecks`) |
+| `OpenEtrm.MarketData.Checks` targeted suites (`--curves-graph-opt`, `--p48c-csr-dispatch`, `--phase0-performance`, `--connected-curves`, `--connected-scenarios`, `--connected-recipes`, `--connected-portfolios`, `--unit-reuse` 7/7, `--vol-surface-shocks` 8/8, `--vol-surface-sticky-moneyness` 8/8, `--vol-surface-model-slice-vegas` 8/8, `--curve-vol-term-structures` 6/6, `--joint-scenario-risk` 19/19, `--temporal-bindings` 10/10, `--curve-engine-cutover`, `--interval-parallel`) | All 16 suites passed (`--curves-graph-opt` verified byte-for-byte UTF-8 JSON and SHA-256 parity across all 8 `ManifestId` expression kinds including `ConnectedRecipeProjection` with `PointDate != null` and `ConnectedRecipeSchedulePin`, Unicode/apostrophe escaping, `ConnectedScenario.Id` across all shift/clock/vol modes, `CurveModel.Compile` `CurvePointKey`, `ConnectedIdentity.Digest`/`Id` independent serializer oracle, `StreamingSha256Json` re-entrancy/exception/buffer-discard cleanup, `ConnectedCurvePlan.TargetIndex` caching + `Prepare`/`EvaluateNode`/`ValidateNode` refusals, 100-node × 12-month multi-currency FTR spread oracle + `Books`/`Holdings` parity, single-shift multi-point `ParallelCurveTarget`, and 1-thread vs 4-thread `CalculateExactCore` bit-identity across FTRs, stressed depth-1 parent, sticky-moneyness options + curve/vol bumps, mid-run parallel cancellation, mismatched-token OCE propagation, and deterministic first-exception ordering across 8 trials) |
+| `OpenEtrm.Rates.Checks` | 94/94 passed |
+| `OpenEtrm.Api.Checks` (`--economic-risk-contract`, `--option-sensitivity-request`, `--currency-contracts`, `--instrument-side-presentation`, `--vol-surface-shocks`, `--vol-surface-sticky-moneyness`, `--vol-surface-model-slice-vegas`, `--curve-vol-term-structures`, `--option-position-analytics`) | All 9 suites passed |
+| Standalone boundary (`python3 tools/check_standalone.py`) | Passed (`13 managed projects; public database driver, pinned TypeScript/browser bundler and presentation components`) |
+| Uncontended Release benchmarks (`--risk-benchmark`, `--connected-graph-benchmark`, and external 250-node × 12m FTR scaling harness on 2-vCPU X64 `.NET 10.0.15`) | All 8 `--risk-benchmark` workloads passed with 100% identical `optimizedWork` counters (`distinct` 10,001-node graph `2,426.77 ms` / `551.84 MiB` vs `683.03 MiB` on `master`, −19.2% alloc; 24m basis `297.20 ms` / `75.28 MiB` vs `84.38 MiB`, −10.8% alloc); 1,000,001-node `--connected-graph-benchmark` reduced `sparse_overlay` `3,280 B -> 584 B` (5.6×), `sparse_evaluation` `2,160 B -> 32 B` (67.5×), and `nested_evaluation` `4,232 B -> 40 B` (105.8×); external 250-node × 12m (4,848-node, 2,497 unique FTR swaps, 2,000 real connected bumps = 4,001 scenarios) harness reduced `CurveModel.Compile` `161.8 ms / 16.6 MiB -> 92.2 ms / 5.6 MiB`, `ConnectedCurves.Compile` (SHA-256 manifest) `521.3 ms / 111.1 MiB -> 377.5 ms / 15.3 MiB` (7.26× less alloc), and 2,000-bump `CalculateExact` `2,433.4 ms (0.96 ms / 0.31 MiB/bump) -> 1,761.8 ms (0.59 ms / 0.15 MiB/bump)` |
+
+Independent adversarial code review findings resolved on this branch:
+
+- `M1` (`ConnectedCurves.cs`): added `Volatile.Read` acquire fences on lazy `TargetIndex` and `InputEvidence` publication in `ConnectedCurvePlan` for weak-memory-model (ARM64) safety.
+- `M2` (`ConnectedPortfolioRisk.cs`): replaced bare `throw;` with `cancellation.ThrowIfCancellationRequested();` in the `Parallel.For` `OperationCanceledException` handler so an inner OCE carrying `CancellationToken.None` or another token is never wrapped into `AggregateException`.
+- `M3` (`PaymentSchedules.cs`, `OpenEtrm.Api/PpaReads.cs`): documented the concurrent-read thread-safety contract on `ISideDiscounting` (`Resolve` / `ResolveForValuation` may be invoked concurrently across sibling risk bumps) and changed `PpaDiscounting.Inputs` to `ConcurrentDictionary` as defense-in-depth.
+- `L1` (`ConnectedScenarios.cs`): reused the `ResolveTarget` result when `shifts.Length == 1` resolves to multiple points (`ParallelCurveTarget` / `DeliveryBucketCurveTarget`) instead of resolving twice.
+- `L4` (`CurvesAndGraphOptimizationChecks.cs`): replaced placeholder `ConnectedIdentity.Digest` assertion with a full independent `JsonSerializer.SerializeToUtf8Bytes` oracle; upgraded parallel cancellation checks to trigger mid-run strictly inside `Parallel.For` (both normal cancellation and M2 mismatched-token OCE); added `StreamingSha256Json` re-entrancy, mid-write exception and `> 64 KiB` buffer-discard checks, Unicode/apostrophe escaping parity, and `ConnectedRecipeProjection` with `PointDate != null` and `ConnectedRecipeSchedulePin`.
+- `L5` (`docs/ftr-scale-architecture-design.md`, `docs/plan.md`, `docs/verification.md`): recorded PR branch scope, verification evidence, and uncontended Release benchmark numbers without overclaiming qualification.
+
+Remaining limits noted explicitly: database, live HTTP API, worker, browser, and pinned SDK `10.0.402` CI checks were not run on this branch; interval-backed portfolios (`prepared.IntervalBasis is not null`) remain sequential because `IntervalPriceResolver` shares mutable base caches.
+
 ## Decision number uniqueness (local)
 
 Verified on 6 December 2026 over `master` `b832d871`, local and unpublished, with

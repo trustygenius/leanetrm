@@ -7,9 +7,13 @@ namespace OpenEtrm.MarketData.Risk;
 public static partial class RiskEngine
 {
     private sealed record PortfolioRiskMeasurement(ImmutableArray<ExactRiskBookTotal> Totals,
-        ImmutableArray<ExactRiskPositionResult> Positions,int UpPricerCalls,int DownPricerCalls);
+        ImmutableArray<ExactRiskPositionResult> Positions,int UpPricerCalls,int DownPricerCalls,
+        int QuantityApplications=0,int SideCalculations=0,
+        IntervalValuationSession? UpInterval=null,IntervalValuationSession? DownInterval=null);
     private sealed record PortfolioVolatilityMeasurement(ImmutableArray<ExactVolatilityRiskBookTotal> Totals,
-        ImmutableArray<ExactVolatilityRiskPositionResult> Positions,int UpPricerCalls,int DownPricerCalls);
+        ImmutableArray<ExactVolatilityRiskPositionResult> Positions,int UpPricerCalls,int DownPricerCalls,
+        int QuantityApplications=0,int SideCalculations=0,
+        IntervalValuationSession? UpInterval=null,IntervalValuationSession? DownInterval=null);
 
     // One execution path values declared instruments, applies external quantities
     // and measures finite differences. Coordinate adapters supply immutable
@@ -59,30 +63,74 @@ public static partial class RiskEngine
                 }
             }
         }
+        internal ValuationPortfolio.ScopeFilterScratch?[] CreateScratches()
+        {
+            var result=new ValuationPortfolio.ScopeFilterScratch?[portfolios.Length];
+            for(var n=0;n<portfolios.Length;n++)
+                if(indices[n] is not null)result[n]=new(portfolios[n].Scopes.Length);
+            return result;
+        }
+        internal void Accumulate(PortfolioRiskMeasurement[] measured)
+        {
+            for(var group=0;group<measured.Length;group++)
+            {
+                var m=measured[group];
+                Calls[group]+=m.UpPricerCalls+m.DownPricerCalls;
+                Applications[group]+=m.QuantityApplications;
+                IntervalWork[group].Add(m.UpInterval);
+                IntervalWork[group].Add(m.DownInterval);
+                IntervalWork[group].Sides+=m.SideCalculations;
+            }
+        }
+        internal void Accumulate(PortfolioVolatilityMeasurement[] measured)
+        {
+            for(var group=0;group<measured.Length;group++)
+            {
+                var m=measured[group];
+                Calls[group]+=m.UpPricerCalls+m.DownPricerCalls;
+                Applications[group]+=m.QuantityApplications;
+                IntervalWork[group].Add(m.UpInterval);
+                IntervalWork[group].Add(m.DownInterval);
+                IntervalWork[group].Sides+=m.SideCalculations;
+            }
+        }
         internal PortfolioRiskMeasurement[] Measure(PreparedValuationEnvironment upMarket,PreparedValuationEnvironment downMarket,
             ExactDecimal size,PriceUnit unit,CancellationToken cancellation)
+        {
+            var measured=MeasureIsolated(upMarket,downMarket,size,unit,scratches,cancellation);
+            Accumulate(measured);
+            return measured;
+        }
+        internal PortfolioRiskMeasurement[] MeasureIsolated(PreparedValuationEnvironment upMarket,PreparedValuationEnvironment downMarket,
+            ExactDecimal size,PriceUnit unit,ValuationPortfolio.ScopeFilterScratch?[] workerScratches,CancellationToken cancellation)
         {
             var measured=new PortfolioRiskMeasurement[portfolios.Length];
             if(detail==RiskDetail.Books)
             {
-                var upBooks=EvaluateBooks(upMarket,cancellation);var downBooks=EvaluateBooks(downMarket,cancellation);
+                var upBooks=EvaluateBooksIsolated(upMarket,workerScratches,cancellation);
+                var downBooks=EvaluateBooksIsolated(downMarket,workerScratches,cancellation);
                 for(var group=0;group<portfolios.Length;group++)
                 {
                     cancellation.ThrowIfCancellationRequested();
                     var basis=Bases[group];var up=upBooks[group];var down=downBooks[group];
-                    measured[group]=new(MeasureBookTotals(basis.Totals,up.Totals,down.Totals,size,unit,cancellation),[],up.UnitValuations,down.UnitValuations);
+                    measured[group]=new(MeasureBookTotals(basis.Totals,up.Totals,down.Totals,size,unit,cancellation),[],
+                        up.UnitValuations,down.UnitValuations,up.QuantityApplications+down.QuantityApplications,
+                        up.SideCalculations+down.SideCalculations,up.IntervalSession,down.IntervalSession);
                 }
                 cancellation.ThrowIfCancellationRequested();
                 return measured;
             }
-            var upValues=Evaluate(upMarket,cancellation);var downValues=Evaluate(downMarket,cancellation);
+            var upValues=EvaluateIsolated(upMarket,workerScratches,cancellation);
+            var downValues=EvaluateIsolated(downMarket,workerScratches,cancellation);
             for(var group=0;group<portfolios.Length;group++)
             {
                 cancellation.ThrowIfCancellationRequested();
                 var portfolio=portfolios[group];var basis=Bases[group];
                 var up=upValues[group];var down=downValues[group];
                 var values=MeasurePortfolio(portfolio,basis,up,down,size,unit,detail,cancellation);
-                measured[group]=new(values.Totals,values.Positions,up.UnitValuations,down.UnitValuations);
+                measured[group]=new(values.Totals,values.Positions,up.UnitValuations,down.UnitValuations,
+                    up.QuantityApplications+down.QuantityApplications,up.SideCalculations+down.SideCalculations,
+                    up.IntervalSession,down.IntervalSession);
             }
             cancellation.ThrowIfCancellationRequested();
             return measured;
@@ -90,39 +138,53 @@ public static partial class RiskEngine
         internal PortfolioVolatilityMeasurement[] MeasureVolatility(PreparedValuationEnvironment upMarket,PreparedValuationEnvironment downMarket,
             ConnectedVolatilityBump bump,CancellationToken cancellation)
         {
+            var measured=MeasureVolatilityIsolated(upMarket,downMarket,bump,scratches,cancellation);
+            Accumulate(measured);
+            return measured;
+        }
+        internal PortfolioVolatilityMeasurement[] MeasureVolatilityIsolated(PreparedValuationEnvironment upMarket,PreparedValuationEnvironment downMarket,
+            ConnectedVolatilityBump bump,ValuationPortfolio.ScopeFilterScratch?[] workerScratches,CancellationToken cancellation)
+        {
             var measured=new PortfolioVolatilityMeasurement[portfolios.Length];
             if(detail==RiskDetail.Books)
             {
-                var upBooks=EvaluateBooks(upMarket,cancellation);var downBooks=EvaluateBooks(downMarket,cancellation);
+                var upBooks=EvaluateBooksIsolated(upMarket,workerScratches,cancellation);
+                var downBooks=EvaluateBooksIsolated(downMarket,workerScratches,cancellation);
                 for(var group=0;group<portfolios.Length;group++)
                 {
                     cancellation.ThrowIfCancellationRequested();
                     var basis=Bases[group];var up=upBooks[group];var down=downBooks[group];
-                    measured[group]=new(MeasureVolatilityBookTotals(basis.Totals,up.Totals,down.Totals,bump,cancellation),[],up.UnitValuations,down.UnitValuations);
+                    measured[group]=new(MeasureVolatilityBookTotals(basis.Totals,up.Totals,down.Totals,bump,cancellation),[],
+                        up.UnitValuations,down.UnitValuations,up.QuantityApplications+down.QuantityApplications,
+                        up.SideCalculations+down.SideCalculations,up.IntervalSession,down.IntervalSession);
                 }
                 cancellation.ThrowIfCancellationRequested();
                 return measured;
             }
-            var upValues=Evaluate(upMarket,cancellation);var downValues=Evaluate(downMarket,cancellation);
+            var upValues=EvaluateIsolated(upMarket,workerScratches,cancellation);
+            var downValues=EvaluateIsolated(downMarket,workerScratches,cancellation);
             for(var group=0;group<portfolios.Length;group++)
             {
                 cancellation.ThrowIfCancellationRequested();
                 var portfolio=portfolios[group];var basis=Bases[group];
                 var up=upValues[group];var down=downValues[group];
                 var values=MeasureVolatilityPortfolio(portfolio,basis,up,down,bump,detail,cancellation);
-                measured[group]=new(values.Totals,values.Positions,up.UnitValuations,down.UnitValuations);
+                measured[group]=new(values.Totals,values.Positions,up.UnitValuations,down.UnitValuations,
+                    up.QuantityApplications+down.QuantityApplications,up.SideCalculations+down.SideCalculations,
+                    up.IntervalSession,down.IntervalSession);
             }
             cancellation.ThrowIfCancellationRequested();
             return measured;
         }
-        internal ValuationPortfolio.SparseBookValuation[] EvaluateBooks(PreparedValuationEnvironment scenario,CancellationToken cancellation)
+        private ValuationPortfolio.SparseBookValuation[] EvaluateBooksIsolated(PreparedValuationEnvironment scenario,
+            ValuationPortfolio.ScopeFilterScratch?[] workerScratches,CancellationToken cancellation)
         {
             var values=new ValuationPortfolio.SparseBookValuation[portfolios.Length];
             for(var group=0;group<portfolios.Length;group++)
             {
                 cancellation.ThrowIfCancellationRequested();
                 ValuationPortfolio.SparseBookValuation value;
-                if(indices[group] is {} idx&&scratches[group] is {} scratch)
+                if(indices[group] is {} idx&&workerScratches[group] is {} scratch)
                     value=portfolios[group].PVSparseBooks(scenario,contracts[group],market,Bases[group],idx,scratch,cancellation);
                 else
                 {
@@ -130,23 +192,41 @@ public static partial class RiskEngine
                     value=new(full.Totals,full.UnitValuations,full.QuantityApplications,full.SideCalculations,full.IntervalSession);
                 }
                 values[group]=value;
-                IntervalWork[group].Add(value.IntervalSession);IntervalWork[group].Sides+=value.SideCalculations;
-                Calls[group]+=value.UnitValuations;Applications[group]+=value.QuantityApplications;
             }
             cancellation.ThrowIfCancellationRequested();return values;
         }
-        internal PortfolioValue[] Evaluate(PreparedValuationEnvironment scenario,CancellationToken cancellation)
+        internal ValuationPortfolio.SparseBookValuation[] EvaluateBooks(PreparedValuationEnvironment scenario,CancellationToken cancellation)
+        {
+            var values=EvaluateBooksIsolated(scenario,scratches,cancellation);
+            for(var group=0;group<values.Length;group++)
+            {
+                var value=values[group];
+                IntervalWork[group].Add(value.IntervalSession);IntervalWork[group].Sides+=value.SideCalculations;
+                Calls[group]+=value.UnitValuations;Applications[group]+=value.QuantityApplications;
+            }
+            return values;
+        }
+        private PortfolioValue[] EvaluateIsolated(PreparedValuationEnvironment scenario,
+            ValuationPortfolio.ScopeFilterScratch?[] workerScratches,CancellationToken cancellation)
         {
             var values=new PortfolioValue[portfolios.Length];
             for(var group=0;group<portfolios.Length;group++)
             {
                 cancellation.ThrowIfCancellationRequested();
-                var value=portfolios[group].PV(scenario,contracts[group],market,Bases[group],cancellation,detail,indices[group],scratches[group]);
-                values[group]=value;
+                values[group]=portfolios[group].PV(scenario,contracts[group],market,Bases[group],cancellation,detail,indices[group],workerScratches[group]);
+            }
+            cancellation.ThrowIfCancellationRequested();return values;
+        }
+        internal PortfolioValue[] Evaluate(PreparedValuationEnvironment scenario,CancellationToken cancellation)
+        {
+            var values=EvaluateIsolated(scenario,scratches,cancellation);
+            for(var group=0;group<values.Length;group++)
+            {
+                var value=values[group];
                 IntervalWork[group].Add(value.IntervalSession);IntervalWork[group].Sides+=value.SideCalculations;
                 Calls[group]+=value.UnitValuations;Applications[group]+=value.QuantityApplications;
             }
-            cancellation.ThrowIfCancellationRequested();return values;
+            return values;
         }
     }
     private static ImmutableArray<ExactRiskPositionValue> BasePositions(ValuationPortfolio portfolio,PortfolioValue value,RiskDetail detail)=>

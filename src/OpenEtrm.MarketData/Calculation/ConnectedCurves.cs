@@ -1,6 +1,5 @@
 using OpenEtrm.Shared.Calculation;
 using System.Collections.Immutable;
-using System.Security.Cryptography;
 using System.Text.Json;
 using OpenEtrm.MarketData.CustomCurves;
 using OpenEtrm.Shared.Temporal;
@@ -55,8 +54,14 @@ public static class ConnectedCurves
         CancellationToken cancellation=default)
     {
         cancellation.ThrowIfCancellationRequested();
-        if(definitions is null||context is null||resolver is null||roots.IsDefault||roots.Distinct().Count()!=roots.Length)
+        if(definitions is null||context is null||resolver is null||roots.IsDefault)
             throw Invalid("Supply explicit definitions, unique roots, one resolved context and a binding resolver.");
+        if(roots.Length>1)
+        {
+            var uniqueRoots=new HashSet<CurvePointKey>(roots.Length);
+            foreach(var root in roots)
+                if(!uniqueRoots.Add(root))throw Invalid("Supply explicit definitions, unique roots, one resolved context and a binding resolver.");
+        }
         var directory=new Dictionary<CurvePointKey,ConnectedCurvePoint>();var curveKeys=new HashSet<CurveKey>();
         foreach(var definition in definitions)
         {
@@ -219,7 +224,7 @@ public static class ConnectedCurves
             }
             // Different dated occurrences may deliberately consume the same
             // point; each occurrence contributes its own uniform weight.
-            if(point.Expression is not ConnectedScheduledMean&&operation.Dependencies.Distinct().Count()!=operation.Dependencies.Length)
+            if(point.Expression is not ConnectedScheduledMean&&HasDuplicateDependency(operation.Dependencies))
                 throw Invalid("Declare a referenced point once per operator; put its full explicit weight in that term.");
             operations.Add(key,operation);
             foreach(var dependency in operation.Dependencies)
@@ -244,12 +249,15 @@ public static class ConnectedCurves
             return new(null,terms.Select(t=>ResolvePoint(t.Point)).ToImmutableArray(),weights,divisor);
         }
 
-        var points=operations.Keys.OrderBy(k=>k.Curve.Revision.CatalogId).ThenBy(k=>k.Curve.Revision.RevisionId)
-            .ThenBy(k=>k.Curve.Code,StringComparer.Ordinal).ThenBy(k=>k.PointId).Select(k=>directory[k]).ToImmutableArray();
-        var indexes=new Dictionary<CurvePointKey,int>();var sources=new Dictionary<(InputKey,ObservationKey),(int,ConnectedSource,PriceUnit)>();
+        var sortedPoints=new ConnectedCurvePoint[operations.Count];
+        var ptIdx=0;
+        foreach(var key in operations.Keys)sortedPoints[ptIdx++]=directory[key];
+        if(sortedPoints.Length>1)Array.Sort(sortedPoints,static (a,b)=>ConnectedCurvePlan.ComparePointKey(a.Key,b.Key));
+        var points=System.Runtime.InteropServices.ImmutableCollectionsMarshal.AsImmutableArray(sortedPoints);
+        var indexes=new Dictionary<CurvePointKey,int>(points.Length);var sources=new Dictionary<(InputKey,ObservationKey),(int,ConnectedSource,PriceUnit)>();
         var variableSources=new Dictionary<InputKey,ObservationKey>();var observationEvidence=new Dictionary<ObservationKey,MarketObservation>();
         var quoteEvidence=new Dictionary<ReferenceKey,QuoteSpecification>();var seriesEvidence=new Dictionary<SeriesKey,MarketSeries>();
-        var nodeOperations=new List<Operation>();var primitives=ImmutableArray.CreateBuilder<ConnectedPrimitive>();
+        var nodeOperations=new List<(Operation Op,PriceUnit? QuoteUnit)>(points.Length);var primitives=ImmutableArray.CreateBuilder<ConnectedPrimitive>();
         foreach(var point in points)
         {
             cancellation.ThrowIfCancellationRequested();var operation=operations[point.Key];
@@ -280,7 +288,8 @@ public static class ConnectedCurves
                 sources.Add(identity,(nodeOperations.Count,source,point.Unit));
                 primitives.Add(new(nodeOperations.Count,source,point.Unit));
             }
-            indexes.Add(point.Key,nodeOperations.Count);nodeOperations.Add(operation);
+            indexes.Add(point.Key,nodeOperations.Count);
+            nodeOperations.Add((operation,operation.Source is not null||operation.Built is not null?point.Unit:null));
         }
         var numericSpecifications=new Dictionary<ReferenceKey,ValueSpecification>();
         var currentNumericSelections=new Dictionary<InputKey,ObservationKey>();
@@ -361,13 +370,56 @@ public static class ConnectedCurves
         }
         foreach(var declaration in points.Select(p=>p.Expression).OfType<ConnectedRecipeProjection>().Select(p=>p.Declaration).DistinctBy(d=>d.Identity))_=Depth(declaration);
         if(depths.Count!=recipeDeclarations.Count)throw Invalid("Metadata-only declarations must belong to the exact published-source closure.");
-        var nodes=nodeOperations.Select(op=>new ConnectedNode(op.Source,op.Dependencies.Select(p=>indexes[p]).ToImmutableArray(),op.Weights,op.Divisor,op.Built)).ToImmutableArray();
-        var edges=nodes.SelectMany((node,index)=>node.Dependencies.Distinct().Select(dependency=>new DependencyEdge(index,dependency)));
+        var nodeArray=new ConnectedNode[nodeOperations.Count];
+        var edgeList=new List<DependencyEdge>(nodeOperations.Count*2);
+        HashSet<int>? edgeDedup=null;
+        for(var i=0;i<nodeOperations.Count;i++)
+        {
+            var (op,quoteUnit)=nodeOperations[i];
+            ImmutableArray<int> depNodes;
+            if(op.Dependencies.IsEmpty)depNodes=[];
+            else
+            {
+                var depArr=new int[op.Dependencies.Length];
+                for(var d=0;d<depArr.Length;d++)depArr[d]=indexes[op.Dependencies[d]];
+                depNodes=System.Runtime.InteropServices.ImmutableCollectionsMarshal.AsImmutableArray(depArr);
+                if(depArr.Length==1)edgeList.Add(new(i,depArr[0]));
+                else if(depArr.Length==2)
+                {
+                    edgeList.Add(new(i,depArr[0]));
+                    if(depArr[1]!=depArr[0])edgeList.Add(new(i,depArr[1]));
+                }
+                else
+                {
+                    edgeDedup??=[];
+                    edgeDedup.Clear();
+                    for(var d=0;d<depArr.Length;d++)
+                        if(edgeDedup.Add(depArr[d]))edgeList.Add(new(i,depArr[d]));
+                }
+            }
+            nodeArray[i]=new ConnectedNode(op.Source,depNodes,op.Weights,op.Divisor,op.Built,quoteUnit);
+        }
+        var nodes=System.Runtime.InteropServices.ImmutableCollectionsMarshal.AsImmutableArray(nodeArray);
         DependencyPlan plan;
-        try{plan=DependencyPlan.Compile(nodes.Length,edges,cancellation);}
+        try{plan=DependencyPlan.Compile(nodes.Length,edgeList,cancellation);}
         catch(CalculationException error){throw new MarketDataException(error.Code,error.Message);}
-        return new(context,points.ToImmutableDictionary(p=>p.Key),indexes.ToImmutableDictionary(),primitives.ToImmutable(),nodes,plan,roots,
-            operations.ToImmutableDictionary(p=>p.Key,p=>p.Value.Dependencies));
+        var pointsDict=ImmutableDictionary.CreateBuilder<CurvePointKey,ConnectedCurvePoint>();
+        var resolvedDeps=new Dictionary<CurvePointKey,ImmutableArray<CurvePointKey>>(operations.Count);
+        foreach(var pt in points)
+        {
+            pointsDict.Add(pt.Key,pt);
+            resolvedDeps.Add(pt.Key,operations[pt.Key].Dependencies);
+        }
+        return new(context,pointsDict.ToImmutable(),points,indexes,primitives.ToImmutable(),nodes,plan,roots,resolvedDeps);
+    }
+
+    private static bool HasDuplicateDependency(ImmutableArray<CurvePointKey> deps)
+    {
+        if(deps.Length<=1)return false;
+        if(deps.Length==2)return deps[0]==deps[1];
+        var seen=new HashSet<CurvePointKey>(deps.Length);
+        foreach(var dep in deps)if(!seen.Add(dep))return true;
+        return false;
     }
 
     private sealed record Operation(ConnectedSource? Source,ImmutableArray<CurvePointKey> Dependencies,ImmutableArray<ExactDecimal> Weights,ExactDecimal Divisor,ConnectedBuiltCurve? Built=null);
@@ -437,71 +489,236 @@ public static class ConnectedCurves
 }
 
 public sealed record ConnectedPrimitive(int Node,ConnectedSource Source,PriceUnit Unit);
-internal sealed record ConnectedNode(ConnectedSource? Source,ImmutableArray<int> Dependencies,ImmutableArray<ExactDecimal> Weights,ExactDecimal Divisor,ConnectedBuiltCurve? Built);
+internal sealed record ConnectedNode(ConnectedSource? Source,ImmutableArray<int> Dependencies,ImmutableArray<ExactDecimal> Weights,ExactDecimal Divisor,ConnectedBuiltCurve? Built,PriceUnit? QuoteUnit=null);
 
 public sealed partial class ConnectedCurvePlan
 {
-    private readonly ImmutableDictionary<CurvePointKey,int> indexes;
+    private readonly Dictionary<CurvePointKey,int> indexes;
     private readonly ImmutableArray<ConnectedNode> nodes;
-    private readonly ImmutableDictionary<CurvePointKey,ImmutableArray<CurvePointKey>> resolvedPointDependencies;
+    private readonly Dictionary<CurvePointKey,ImmutableArray<CurvePointKey>> resolvedPointDependencies;
+    private ConnectedScenario.TargetIndex? targetIndex;
+    private ConnectedInputEvidence? inputEvidence;
+    internal ImmutableArray<ConnectedCurvePoint> OrderedPoints {get;}
+    internal ImmutableArray<ConnectedNode> Nodes => nodes;
+    internal ConnectedScenario.TargetIndex TargetIndex => Volatile.Read(ref targetIndex) ?? CreateTargetIndex();
+    internal ConnectedInputEvidence InputEvidence => Volatile.Read(ref inputEvidence) ?? CreateInputEvidence();
     public ResolvedCalculationContext Context {get;}
     public string NumericalPolicy=>ConnectedCurves.NumericalPolicy;
     public string ManifestId {get;}
     public ImmutableDictionary<CurvePointKey,ConnectedCurvePoint> Points {get;}
     public ImmutableArray<ConnectedPrimitive> Primitives {get;}
     public DependencyPlan DependencyPlan {get;}
+
+    private ConnectedScenario.TargetIndex CreateTargetIndex()
+    {
+        var created=new ConnectedScenario.TargetIndex(this);
+        return Interlocked.CompareExchange(ref targetIndex,created,null)??created;
+    }
+    private ConnectedInputEvidence CreateInputEvidence()
+    {
+        var created=new ConnectedInputEvidence(this);
+        return Interlocked.CompareExchange(ref inputEvidence,created,null)??created;
+    }
+
+    internal static int ComparePointKey(CurvePointKey a,CurvePointKey b)
+    {
+        var c=a.Curve.Revision.CatalogId.CompareTo(b.Curve.Revision.CatalogId);
+        if(c!=0)return c;
+        c=a.Curve.Revision.RevisionId.CompareTo(b.Curve.Revision.RevisionId);
+        if(c!=0)return c;
+        c=StringComparer.Ordinal.Compare(a.Curve.Code,b.Curve.Code);
+        if(c!=0)return c;
+        return a.PointId.CompareTo(b.PointId);
+    }
+
     internal ConnectedCurvePlan(ResolvedCalculationContext context,ImmutableDictionary<CurvePointKey,ConnectedCurvePoint> points,
-        ImmutableDictionary<CurvePointKey,int> indexes,ImmutableArray<ConnectedPrimitive> primitives,ImmutableArray<ConnectedNode> nodes,
-        DependencyPlan dependencyPlan,ImmutableArray<CurvePointKey> roots,ImmutableDictionary<CurvePointKey,ImmutableArray<CurvePointKey>> resolvedPointDependencies)
+        ImmutableArray<ConnectedCurvePoint> orderedPoints,Dictionary<CurvePointKey,int> indexes,ImmutableArray<ConnectedPrimitive> primitives,
+        ImmutableArray<ConnectedNode> nodes,DependencyPlan dependencyPlan,ImmutableArray<CurvePointKey> roots,
+        Dictionary<CurvePointKey,ImmutableArray<CurvePointKey>> resolvedPointDependencies)
     {
         this.resolvedPointDependencies=resolvedPointDependencies;
-        Context=context;Points=points;this.indexes=indexes;Primitives=primitives;this.nodes=nodes;DependencyPlan=dependencyPlan;
-        // Canonical resolved evidence, including exact scalar text. Dictionary
-        // iteration order and display rounding cannot change a plan's identity.
-        object Unit(PriceUnit unit)=>new{unit.Currency,unit.Quantity,Multiplier=unit.Multiplier.ToString()};
-        object Source(ConnectedSource source)=>new{source.Request,source.Input,source.Sample,SeriesDefinition=source.Series,source.Observation.Key,source.Observation.Series,
-            source.Observation.Source,source.Observation.Role,source.Observation.State,source.Observation.ObservedAt,
-            Value=source.Observation.Value.ToString(),Quote=new{source.Quote.Key,source.Quote.Kind,source.Quote.Currency,source.Quote.Quantity,
-                Multiplier=source.Quote.Multiplier.ToString(),TradingTick=source.Quote.TradingTick.ToString(),ClearingIncrement=source.Quote.ClearingIncrement.ToString(),
-                Minimum=source.Quote.Minimum.ToString(),Maximum=source.Quote.Maximum.ToString()}};
-        object Reference(ConnectedCurveReference reference)=>reference switch
-        {
-            ExactCurveReference exact=>new{Kind="exact",exact.Curve},
-            LogicalCurveReference logical=>new{Kind="logical",logical.Curve},
-            _=>throw new InvalidOperationException("An uncompiled curve reference entered a resolved plan.")
-        };
-        object PointReference(CurvePointReference point)=>new{Curve=Reference(point.Curve),point.PointId};
-        object Terms(ImmutableArray<ConnectedWeightedTerm> terms)=>terms.Select(t=>new{Point=PointReference(t.Point),Weight=t.Weight!.Value.ToString()}).ToArray();
-        object Expression(ConnectedCurveExpression expression)=>expression switch
-        {
-            ConnectedSource source=>Source(source),
-            ConnectedBuiltCurve built=>ConnectedIdentity.Evidence(built),
-            ConnectedRecipeProjection projection=>new{Value=PointReference(projection.Value),projection.Position,projection.Declaration.ManifestId,projection.Declaration.Identity,
-                Declaration=projection.Declaration.PlanEvidence},
-            ConnectedWeightedSum sum=>new{Terms=Terms(sum.Terms)},
-            ConnectedWeightedMean mean=>new{Terms=Terms(mean.Terms)},
-            ConnectedMean mean=>new{Points=mean.Points.Select(PointReference).ToArray(),mean.Convention},
-            ConnectedRollingMean rolling=>new{Source=Reference(rolling.Source),rolling.Universe,rolling.Mode,rolling.First,rolling.Count,rolling.DeliveryDate,rolling.Convention},
-            ConnectedScheduledMean scheduled=>new{Schedule=new{scheduled.Schedule.CatalogId,scheduled.Schedule.ScheduleId,scheduled.Schedule.Version,
-                scheduled.Schedule.Engine,scheduled.Schedule.KnownFrom,scheduled.Schedule.Context,
-                Dates=new{scheduled.Schedule.Dates.From,scheduled.Schedule.Dates.To,Values=scheduled.Schedule.Dates.Dates.ToArray()}},
-                Points=scheduled.Points.OrderBy(p=>p.Date).Select(p=>new{p.Date,Point=PointReference(p.Point)}).ToArray(),scheduled.Convention},
-            _=>throw new InvalidOperationException("An uncompiled curve expression entered a resolved plan.")
-        };
-        object PointEvidence(ConnectedCurvePoint p)
-        {
-            var original=new{p.Key,p.DeliveryFrom,p.DeliveryTo,Unit=Unit(p.Unit),p.Contract,Operator=p.Expression.GetType().Name,Declaration=Expression(p.Expression),Node=IndexOf(p.Key)};
-            if(p.PointDate is null)return original;
-            var node=JsonSerializer.SerializeToNode(original)!.AsObject();
-            if(p.PointDate is {} date)node["PointDate"]=JsonSerializer.SerializeToNode(date);
-            return node;
-        }
-        var evidence=new{NumericalPolicy,Context,Roots=roots.OrderBy(p=>p.Curve.Revision.CatalogId).ThenBy(p=>p.Curve.Revision.RevisionId).ThenBy(p=>p.Curve.Code,StringComparer.Ordinal).ThenBy(p=>p.PointId).ToArray(),
-            Points=points.Values.OrderBy(p=>p.Key.Curve.Revision.CatalogId).ThenBy(p=>p.Key.Curve.Revision.RevisionId).ThenBy(p=>p.Key.Curve.Code,StringComparer.Ordinal).ThenBy(p=>p.Key.PointId)
-                .Select(PointEvidence).ToArray(),
-            Nodes=nodes.Select(n=>new{Source=n.Source is {} source?Source(source):null,n.Dependencies,Weights=n.Weights.Select(w=>w.ToString()).ToArray(),Divisor=n.Divisor.ToString()}).ToArray()};
-        ManifestId=Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(evidence)));
+        Context=context;Points=points;OrderedPoints=orderedPoints;this.indexes=indexes;Primitives=primitives;this.nodes=nodes;DependencyPlan=dependencyPlan;
+        // Canonical resolved evidence streamed directly to SHA-256, byte-identical to
+        // System.Text.Json serialization without building intermediate object/JSON trees.
+        var sortedRoots=roots.Length<=1?roots:SortRoots(roots);
+        ManifestId=StreamingSha256Json.HashHex((Plan:this,Roots:sortedRoots),static (w,s)=>WriteManifest(w,s.Plan,s.Roots));
     }
+
+    internal static ImmutableArray<CurvePointKey> SortRoots(ImmutableArray<CurvePointKey> roots)
+    {
+        var arr=new CurvePointKey[roots.Length];
+        roots.CopyTo(arr);
+        Array.Sort(arr,ComparePointKey);
+        return System.Runtime.InteropServices.ImmutableCollectionsMarshal.AsImmutableArray(arr);
+    }
+
+    internal static void WriteManifest(Utf8JsonWriter w,ConnectedCurvePlan plan,ImmutableArray<CurvePointKey> sortedRoots)
+    {
+        w.WriteStartObject();
+        w.WriteString("NumericalPolicy"u8,plan.NumericalPolicy);
+        w.WritePropertyName("Context"u8);
+        StreamingSha256Json.WriteResolvedCalculationContext(w,plan.Context);
+        w.WritePropertyName("Roots"u8);
+        w.WriteStartArray();
+        foreach(var root in sortedRoots)StreamingSha256Json.WriteCurvePointKey(w,root);
+        w.WriteEndArray();
+        w.WritePropertyName("Points"u8);
+        w.WriteStartArray();
+        foreach(var p in plan.OrderedPoints)
+        {
+            var escapeDto=p.PointDate is not null;
+            w.WriteStartObject();
+            w.WritePropertyName("Key"u8);
+            StreamingSha256Json.WriteCurvePointKey(w,p.Key);
+            StreamingSha256Json.WriteDateOnly(w,"DeliveryFrom"u8,p.DeliveryFrom);
+            StreamingSha256Json.WriteDateOnly(w,"DeliveryTo"u8,p.DeliveryTo);
+            w.WritePropertyName("Unit"u8);
+            StreamingSha256Json.WritePriceUnit(w,p.Unit);
+            w.WritePropertyName("Contract"u8);
+            if(p.Contract is {} contract)StreamingSha256Json.WriteMarketContract(w,contract,escapeDto);
+            else w.WriteNullValue();
+            w.WriteString("Operator"u8,p.Expression.GetType().Name);
+            w.WritePropertyName("Declaration"u8);
+            WriteExpression(w,p.Expression,escapeDto);
+            w.WriteNumber("Node"u8,plan.indexes[p.Key]);
+            if(p.PointDate is {} pointDate)StreamingSha256Json.WriteDateOnly(w,"PointDate"u8,pointDate);
+            w.WriteEndObject();
+        }
+        w.WriteEndArray();
+        w.WritePropertyName("Nodes"u8);
+        w.WriteStartArray();
+        foreach(var n in plan.nodes)
+        {
+            w.WriteStartObject();
+            w.WritePropertyName("Source"u8);
+            if(n.Source is {} source)StreamingSha256Json.WriteConnectedSource(w,source);
+            else w.WriteNullValue();
+            w.WritePropertyName("Dependencies"u8);
+            w.WriteStartArray();
+            foreach(var dep in n.Dependencies)w.WriteNumberValue(dep);
+            w.WriteEndArray();
+            w.WritePropertyName("Weights"u8);
+            w.WriteStartArray();
+            foreach(var wt in n.Weights)w.WriteStringValue(wt.ToString());
+            w.WriteEndArray();
+            w.WriteString("Divisor"u8,n.Divisor.ToString());
+            w.WriteEndObject();
+        }
+        w.WriteEndArray();
+        w.WriteEndObject();
+    }
+
+    private static void WriteExpression(Utf8JsonWriter w,ConnectedCurveExpression expression,bool escapeDto)
+    {
+        switch(expression)
+        {
+            case ConnectedSource source:
+                StreamingSha256Json.WriteConnectedSource(w,source,escapeDto);
+                break;
+            case ConnectedBuiltCurve built:
+                StreamingSha256Json.WriteBuiltCurve(w,built);
+                break;
+            case ConnectedRecipeProjection projection:
+                w.WriteStartObject();
+                w.WritePropertyName("Value"u8);
+                StreamingSha256Json.WritePointReference(w,projection.Value);
+                w.WriteNumber("Position"u8,projection.Position);
+                w.WriteString("ManifestId"u8,projection.Declaration.ManifestId);
+                w.WritePropertyName("Identity"u8);
+                w.WriteStartObject();
+                w.WriteString("CatalogId"u8,projection.Declaration.Identity.CatalogId);
+                w.WriteString("CurveId"u8,projection.Declaration.Identity.CurveId);
+                w.WriteNumber("Version"u8,projection.Declaration.Identity.Version);
+                w.WriteString("EngineVersion"u8,projection.Declaration.Identity.EngineVersion);
+                w.WriteEndObject();
+                w.WritePropertyName("Declaration"u8);
+                projection.Declaration.PlanEvidence.WriteTo(w);
+                w.WriteEndObject();
+                break;
+            case ConnectedWeightedSum sum:
+                StreamingSha256Json.WriteWeightedTerms(w,sum.Terms);
+                break;
+            case ConnectedWeightedMean wmean:
+                StreamingSha256Json.WriteWeightedTerms(w,wmean.Terms);
+                break;
+            case ConnectedMean mean:
+                w.WriteStartObject();
+                w.WritePropertyName("Points"u8);
+                w.WriteStartArray();
+                foreach(var pt in mean.Points)StreamingSha256Json.WritePointReference(w,pt);
+                w.WriteEndArray();
+                w.WriteString("Convention"u8,mean.Convention);
+                w.WriteEndObject();
+                break;
+            case ConnectedRollingMean rolling:
+                w.WriteStartObject();
+                w.WritePropertyName("Source"u8);
+                StreamingSha256Json.WriteCurveReference(w,rolling.Source);
+                w.WritePropertyName("Universe"u8);
+                w.WriteStartArray();
+                foreach(var member in rolling.Universe)
+                {
+                    w.WriteStartObject();
+                    w.WritePropertyName("Contract"u8);
+                    w.WriteStartObject();
+                    w.WritePropertyName("Contract"u8);
+                    StreamingSha256Json.WriteMarketContract(w,member.Contract.Contract,escapeDto);
+                    StreamingSha256Json.WriteDateTimeOffset(w,"EligibleFrom"u8,member.Contract.EligibleFrom,escapeDto);
+                    w.WriteEndObject();
+                    w.WriteString("PointId"u8,member.PointId);
+                    w.WriteEndObject();
+                }
+                w.WriteEndArray();
+                w.WriteString("Mode"u8,rolling.Mode);
+                w.WriteNumber("First"u8,rolling.First);
+                w.WriteNumber("Count"u8,rolling.Count);
+                StreamingSha256Json.WriteDateOnly(w,"DeliveryDate"u8,rolling.DeliveryDate);
+                w.WriteString("Convention"u8,rolling.Convention);
+                w.WriteEndObject();
+                break;
+            case ConnectedScheduledMean scheduled:
+                w.WriteStartObject();
+                w.WritePropertyName("Schedule"u8);
+                w.WriteStartObject();
+                w.WriteString("CatalogId"u8,scheduled.Schedule.CatalogId);
+                w.WriteString("ScheduleId"u8,scheduled.Schedule.ScheduleId);
+                w.WriteNumber("Version"u8,scheduled.Schedule.Version);
+                w.WriteString("Engine"u8,scheduled.Schedule.Engine);
+                StreamingSha256Json.WriteDateTimeOffset(w,"KnownFrom"u8,scheduled.Schedule.KnownFrom,escapeDto);
+                w.WritePropertyName("Context"u8);
+                StreamingSha256Json.WriteResolvedCalculationContext(w,scheduled.Schedule.Context,escapeDto);
+                w.WritePropertyName("Dates"u8);
+                w.WriteStartObject();
+                StreamingSha256Json.WriteDateOnly(w,"From"u8,scheduled.Schedule.Dates.From);
+                StreamingSha256Json.WriteDateOnly(w,"To"u8,scheduled.Schedule.Dates.To);
+                w.WritePropertyName("Values"u8);
+                w.WriteStartArray();
+                foreach(var d in scheduled.Schedule.Dates.Dates)StreamingSha256Json.WriteDateOnlyValue(w,d);
+                w.WriteEndArray();
+                w.WriteEndObject();
+                w.WriteEndObject();
+                w.WritePropertyName("Points"u8);
+                w.WriteStartArray();
+                var schedPoints=new ConnectedScheduledPoint[scheduled.Points.Length];
+                scheduled.Points.CopyTo(schedPoints);
+                if(schedPoints.Length>1)Array.Sort(schedPoints,static (a,b)=>a.Date.CompareTo(b.Date));
+                foreach(var sp in schedPoints)
+                {
+                    w.WriteStartObject();
+                    StreamingSha256Json.WriteDateOnly(w,"Date"u8,sp.Date);
+                    w.WritePropertyName("Point"u8);
+                    StreamingSha256Json.WritePointReference(w,sp.Point);
+                    w.WriteEndObject();
+                }
+                w.WriteEndArray();
+                w.WriteString("Convention"u8,scheduled.Convention);
+                w.WriteEndObject();
+                break;
+            default:
+                throw new InvalidOperationException("An uncompiled curve expression entered a resolved plan.");
+        }
+    }
+
     public ConnectedCurvePoint GetPoint(CurvePointKey point)=>Points.TryGetValue(point,out var value)?value:throw new MarketDataException("connected_curve_point","The point does not belong to this compiled graph.");
     public int IndexOf(CurvePointKey point)=>indexes.TryGetValue(point,out var index)?index:throw new MarketDataException("connected_curve_point","The point does not belong to this compiled graph.");
     public GraphSession<ExactUnitPrice> CreateSession()=>new(DependencyPlan,EvaluateNode,(a,b)=>a.Add(b),ValidateNode);
@@ -512,13 +729,27 @@ public sealed partial class ConnectedCurvePlan
     internal ExactUnitPrice EvaluateNode<T>(int node,GraphInputs<T> inputs,Func<T,ExactUnitPrice> price,CancellationToken cancellation) where T:notnull
     {
         cancellation.ThrowIfCancellationRequested();var operation=nodes[node];
-        if(operation.Source is {} source)return ExactUnitPrice.FromPrice(new(source.Observation.Value,source.Quote));
+        if(operation.Source is {} source)return ExactUnitPrice.FromExactDecimal(source.Observation.Value,operation.QuoteUnit!);
         if(operation.Built is {} built)
         {
-            var value=price(inputs.Get(operation.Dependencies[0])).ToUnitPriceExact();
-            if(built.Multiplier is {} multiplier)value=value.Times(multiplier);
-            value=value.Add(price(inputs.Get(operation.Dependencies[1])).ToUnitPriceExact());
-            return ExactUnitPrice.FromPrice(value);
+            var basePrice=price(inputs.Get(operation.Dependencies[0]));
+            var baseVal=basePrice.ToExactDecimal();
+            var baseUnit=basePrice.Unit;
+            if(built.Multiplier is {} multiplier)
+            {
+                var spec=multiplier.Specification;
+                if(spec.Key.Revision!=baseUnit.Currency.Revision||
+                    spec.Kind==NumericKind.QuantityRatio&&spec.NumeratorQuantity!=baseUnit.Quantity)
+                    throw new MarketDataException("multiplier_type","Multiplier must cancel the exact price denominator in the selected reference revision.");
+                baseVal*=multiplier.Value;
+                if(spec.Kind!=NumericKind.Dimensionless)
+                    baseUnit=new PriceUnit(baseUnit.Currency,spec.DenominatorQuantity!.Value,baseUnit.Multiplier);
+            }
+            var spreadPrice=price(inputs.Get(operation.Dependencies[1]));
+            var spreadVal=spreadPrice.ToExactDecimal();
+            if(baseUnit!=spreadPrice.Unit)
+                throw new MarketDataException("unit_mismatch","Price arithmetic requires the exact same currency, quantity and quote multiplier.");
+            return ExactUnitPrice.FromExactDecimal(baseVal+spreadVal,baseUnit);
         }
         var sum=price(inputs.Get(operation.Dependencies[0])).Scale(operation.Weights[0]);
         for(var i=1;i<operation.Dependencies.Length;i++)
@@ -528,6 +759,6 @@ public sealed partial class ConnectedCurvePlan
     internal void ValidateNode(int node,ExactUnitPrice value)
     {
         var operation=nodes[node];var quote=operation.Source?.Quote??operation.Built?.Quote;
-        if(quote is not null)value.ToUnitPriceExact().RequireQuote(quote);
+        if(quote is not null)value.RequireQuoteExact(quote,operation.QuoteUnit!);
     }
 }

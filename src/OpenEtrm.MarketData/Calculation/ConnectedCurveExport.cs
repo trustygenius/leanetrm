@@ -1,5 +1,4 @@
 using System.Collections.Immutable;
-using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using OpenEtrm.MarketData.CustomCurves;
@@ -45,8 +44,20 @@ internal static class ConnectedIdentity
         result.Converters.Add(new DecimalConverter());result.Converters.Add(new ExpressionConverter());
         result.Converters.Add(new ReferenceConverter());result.Converters.Add(new DeclarationConverter());return result;
     }
-    internal static Guid Id(object value)=>new(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(value,Json)).AsSpan(0,16));
-    internal static string Digest(object value)=>Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(value,Json)));
+    internal static Guid Id(object value)=>StreamingSha256Json.HashGuid(value,static (w,v)=>JsonSerializer.Serialize(w,v,Json));
+    internal static string Digest(object value)=>StreamingSha256Json.HashHex(value,static (w,v)=>JsonSerializer.Serialize(w,v,Json));
+    internal static Guid BuildPointId(CurveRequest request,InputUse use,ConnectedSourceSample sample)=>
+        StreamingSha256Json.HashGuid((request,use,sample),static (w,s)=>
+        {
+            w.WriteStartObject();
+            w.WriteString("Version"u8,"connected_curve_build_v1"u8);
+            w.WritePropertyName("request"u8);
+            StreamingSha256Json.WriteCurveRequest(w,s.request);
+            w.WriteNumber("Use"u8,(int)s.use);
+            w.WritePropertyName("Sample"u8);
+            StreamingSha256Json.WriteSourceSample(w,s.sample);
+            w.WriteEndObject();
+        });
     internal static JsonElement Evidence(object value)=>JsonSerializer.SerializeToElement(value,Json);
     private sealed class DecimalConverter:JsonConverter<ExactDecimal>
     {

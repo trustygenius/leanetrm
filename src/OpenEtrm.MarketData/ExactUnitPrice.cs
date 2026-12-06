@@ -28,6 +28,7 @@ public sealed record ExactUnitPrice
     }
     public string ToExactString()=>ExactNumberText.Format(value);
     public static ExactUnitPrice FromPrice(UnitPrice price)=>new(price.Value.ScaledValue,ExactDecimal.WorkingScale,price.Unit);
+    internal static ExactUnitPrice FromExactDecimal(ExactDecimal value,PriceUnit unit)=>new(value.ScaledValue,ExactDecimal.WorkingScale,unit);
     internal static ExactUnitPrice FromFraction(BigInteger numerator,BigInteger denominator,PriceUnit unit)=>new(numerator,denominator,unit);
     internal ExactUnitPrice ScaleFraction(BigInteger factor,BigInteger divisor)
     {
@@ -60,11 +61,20 @@ public sealed record ExactUnitPrice
         return ExactMoney.FromFraction(numerator*quantity.Amount.ScaledValue*Unit.Multiplier.ScaledValue,
             denominator*ExactDecimal.WorkingScale*ExactDecimal.WorkingScale,Unit.Currency);
     }
-    public UnitPrice ToUnitPriceExact()
+    internal ExactDecimal ToExactDecimal()
     {
         if(!value.TryScaleToInteger(ExactDecimal.WorkingScale,out var coefficient))
             throw new MarketDataException("precision_loss","A rational curve price requires an explicit rounding policy before working-decimal projection.");
-        return new(ExactDecimal.FromScaled(coefficient),Unit);
+        return ExactDecimal.FromScaled(coefficient);
     }
+    internal void RequireQuoteExact(QuoteSpecification specification,PriceUnit quoteUnit)
+    {
+        var exact=ToExactDecimal();
+        if(Unit!=quoteUnit)
+            throw new MarketDataException("unit_mismatch","Calculated price must retain the exact selected quote unit.");
+        if(exact.CompareTo(specification.Minimum)<0||exact.CompareTo(specification.Maximum)>0)
+            throw new MarketDataException("price_domain","Calculated value lies outside the declared domain.");
+    }
+    public UnitPrice ToUnitPriceExact()=>new(ToExactDecimal(),Unit);
     public string Format(AmountFormat format)=>format.FormatFraction(numerator,denominator);
 }

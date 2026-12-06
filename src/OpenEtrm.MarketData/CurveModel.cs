@@ -212,10 +212,10 @@ public sealed partial class CurveModel
             reference.CatalogId == Guid.Empty || reference.RevisionId == Guid.Empty)
             Fail("missing_identity", "Definition and reference revision identities are required.");
         foreach (var q in quantities.Values)
-            foreach (var key in new[] { q.Key, q.Commodity, q.MeasurementBasis, q.Unit, q.Dimension }) Ref(key);
+        { Ref(q.Key); Ref(q.Commodity); Ref(q.MeasurementBasis); Ref(q.Unit); Ref(q.Dimension); }
         foreach (var q in quotes.Values)
         {
-            foreach (var key in new[] { q.Key, q.Currency, q.Quantity }) Ref(key);
+            Ref(q.Key); Ref(q.Currency); Ref(q.Quantity);
             EnumValue(q.Kind); Quantity(q);
             if (!Positive(q.Multiplier) || !Positive(q.TradingTick) || !Positive(q.ClearingIncrement) ||
                 q.Minimum.CompareTo(q.Maximum) > 0) Fail("quote_specification", "Invalid quote bounds or increments.");
@@ -223,8 +223,8 @@ public sealed partial class CurveModel
         foreach (var v in valueSpecs.Values)
         {
             Ref(v.Key); v.Validate();
-            foreach (var key in new[] { v.NumeratorQuantity, v.DenominatorQuantity }.OfType<ReferenceKey>())
-            { Ref(key); if (!quantities.ContainsKey(key)) Fail("missing_reference", "Ratio quantity specification is absent."); }
+            if (v.NumeratorQuantity is { } num) { Ref(num); if (!quantities.ContainsKey(num)) Fail("missing_reference", "Ratio quantity specification is absent."); }
+            if (v.DenominatorQuantity is { } den) { Ref(den); if (!quantities.ContainsKey(den)) Fail("missing_reference", "Ratio quantity specification is absent."); }
         }
         foreach (var v in series.Values)
         {
@@ -283,11 +283,12 @@ public sealed partial class CurveModel
                     Fail("futures_specification", "Dated contract conflicts with its authoritative futures specification.");
             }
         }
+        var mappedTargets = new HashSet<ContractKey>();
         foreach (var curve in curves.Values)
         {
             if (curve.Key.Revision != revision || string.IsNullOrWhiteSpace(curve.Key.Code))
                 Fail("definition_pin", "Curve must belong to the selected definition revision.");
-            foreach (var key in new[] { curve.Quote, curve.Location, curve.DeliveryProfile }) Ref(key);
+            Ref(curve.Quote); Ref(curve.Location); Ref(curve.DeliveryProfile);
             EnumValue(curve.Rule); EnumValue(curve.Settlement.Kind);
             EnumValue(curve.ConstituentExpiry);
             if(curve.ConstituentExpiry==ConstituentExpiryRule.FreezeFinalSettlement &&
@@ -298,18 +299,28 @@ public sealed partial class CurveModel
                 Fail("missing_members", "Explicit constituents and input collection are required.");
             if (curveMembers[curve.Key].Count != curve.Constituents.Length)
                 Fail("duplicate_member", "A constituent cannot appear twice in one curve.");
-            if (curve.Constituents.Where(contracts.ContainsKey).Select(k => contracts[k].Interval is null).Distinct().Count() > 1)
-                Fail("interval_contract", "A curve's constituents are all interval contracts or all date-only contracts.");
+            bool? firstIsDateOnly = null;
             foreach (var member in curve.Constituents)
             {
-                if (!contracts.ContainsKey(member)) Fail("missing_contract", "Curve constituent is absent.");
-                if (contracts[member].Kind == ContractKind.FutureOption &&
+                if (!contracts.TryGetValue(member, out var mc)) continue;
+                var isDateOnly = mc.Interval is null;
+                if (firstIsDateOnly is null) firstIsDateOnly = isDateOnly;
+                else if (firstIsDateOnly != isDateOnly) Fail("interval_contract", "A curve's constituents are all interval contracts or all date-only contracts.");
+            }
+            ContractKind? firstKind = null;
+            var allSameKind = true;
+            foreach (var member in curve.Constituents)
+            {
+                if (!contracts.TryGetValue(member, out var memberContract)) Fail("missing_contract", "Curve constituent is absent.");
+                if (firstKind is null) firstKind = memberContract.Kind;
+                else if (firstKind != memberContract.Kind) allSameKind = false;
+                if (memberContract.Kind == ContractKind.FutureOption &&
                     (curve.Rule != CurveRule.Direct || curve.DirectRole != ObservationRole.DailySettlement ||
                      curve.Settlement.Kind != SettlementKind.FutureSeries || output.Kind != QuoteKind.Outright))
                     Fail("futures_option_specification", "A futures-option curve is a direct outright curve on listed daily settlements.");
-                if (contracts[member].Kind == ContractKind.Future && contracts[member].FuturesSeries is { } series)
+                if (memberContract.Kind == ContractKind.Future && memberContract.FuturesSeries is { } seriesKey)
                 {
-                    var spec = futures[series];
+                    var spec = futures[seriesKey];
                     if (curve.Rule != CurveRule.Direct || curve.DirectRole is not (ObservationRole.DailySettlement or ObservationRole.TraderMark) ||
                         curve.Settlement.Kind != SettlementKind.FutureSeries || output.Kind != (spec.BasisSettlement is null?QuoteKind.Outright:QuoteKind.Basis) ||
                         output.Quantity != spec.QuoteQuantity || output.Currency != spec.Currency || output.Multiplier != spec.Multiplier ||
@@ -322,8 +333,7 @@ public sealed partial class CurveModel
             if (settlement.IndexB is { } b) Ref(b);
             if (settlement.Kind == SettlementKind.FutureSeries &&
                 (settlement.IndexA is not null || settlement.IndexB is not null ||
-                 curve.Constituents.Select(k => contracts[k].Kind).Distinct().Count() != 1 ||
-                 contracts[curve.Constituents[0]].Kind is not (ContractKind.Future or ContractKind.FutureOption)) ||
+                 !allSameKind || firstKind is not (ContractKind.Future or ContractKind.FutureOption)) ||
                 settlement.Kind == SettlementKind.Index && (settlement.IndexA is null || settlement.IndexB is not null) ||
                 settlement.Kind == SettlementKind.IndexDifference && (settlement.IndexA is null || settlement.IndexB is null || settlement.IndexA == settlement.IndexB))
                 Fail("settlement_target", "Settlement target does not match its declared kind.");
@@ -339,7 +349,7 @@ public sealed partial class CurveModel
             }
             else
             {
-                if (curve.Inputs.Length != 2 || curve.Inputs.Select(x => x.Slot).Distinct().Count() != 2 ||
+                if (curve.Inputs.Length != 2 || curve.Inputs[0].Slot == curve.Inputs[1].Slot ||
                     curve.DirectRole is not null || curve.DirectSource is not null)
                     Fail("rule_arity", "Composite curves require exactly base and spread inputs.");
                 if (output.Kind != QuoteKind.Outright) Fail("quote_kind", "Composite output must be outright.");
@@ -359,9 +369,12 @@ public sealed partial class CurveModel
                     Fail("base_type", "Base input must be an outright price.");
                 if (curve.Rule == CurveRule.Add && input.Slot == InputSlot.Base && !SamePriceUnit(output, sourceQuote))
                     Fail("unit_mismatch", "Addition requires the exact same price unit.");
-                if (input.Mappings.IsDefault || input.Mappings.Length != curve.Constituents.Length ||
-                    input.Mappings.Select(m => m.Target).Distinct().Count() != curve.Constituents.Length)
+                if (input.Mappings.IsDefault || input.Mappings.Length != curve.Constituents.Length)
                     Fail("mapping_coverage", "Every target requires exactly one explicit source mapping per slot.");
+                mappedTargets.Clear();
+                foreach (var map in input.Mappings)
+                    if (!mappedTargets.Add(map.Target))
+                        Fail("mapping_coverage", "Every target requires exactly one explicit source mapping per slot.");
                 foreach (var map in input.Mappings)
                 {
                     if (!curveMembers[curve.Key].Contains(map.Target) || !curveMembers[source.Key].Contains(map.Source))
@@ -379,7 +392,8 @@ public sealed partial class CurveModel
             {
                 var input = curve.Multiplier ?? throw new MarketDataException("missing_multiplier", "Explicit typed multiplier input is required.");
                 var spec = NumericSpecification(input);
-                var source = Quote(curves[curve.Inputs.Single(x => x.Slot == InputSlot.Base).Source]);
+                var baseSlot = curve.Inputs[0].Slot == InputSlot.Base ? curve.Inputs[0] : curve.Inputs[1];
+                var source = Quote(curves[baseSlot.Source]);
                 if (source.Currency != output.Currency || source.Multiplier != output.Multiplier ||
                     spec.Kind == NumericKind.QuantityRatio && (source.Quantity != spec.NumeratorQuantity || output.Quantity != spec.DenominatorQuantity) ||
                     spec.Kind == NumericKind.Dimensionless && source.Quantity != output.Quantity)
@@ -387,13 +401,20 @@ public sealed partial class CurveModel
             }
             else if (curve.Multiplier is not null) Fail("unexpected_multiplier", "Multiplier requires the scale-add rule.");
         }
-        foreach (var group in curves.Values.SelectMany(c => c.Constituents.Select(k => (Contract: k, Curve: c))).GroupBy(x => x.Contract))
+        var firstCurveByContract = new Dictionary<ContractKey, Curve>(contracts.Count);
+        foreach (var curve in curves.Values)
         {
-            var first = group.First().Curve;
-            foreach (var membership in group)
-                if (membership.Curve.Location != first.Location || membership.Curve.DeliveryProfile != first.DeliveryProfile ||
-                    !SamePriceUnit(Quote(membership.Curve), Quote(first)))
-                    Fail("incompatible_membership", "A dated contract cannot change quantity, currency, location or profile between curves.");
+            var curveQuote = Quote(curve);
+            foreach (var member in curve.Constituents)
+            {
+                if (firstCurveByContract.TryGetValue(member, out var firstCurve))
+                {
+                    if (curve.Location != firstCurve.Location || curve.DeliveryProfile != firstCurve.DeliveryProfile ||
+                        !SamePriceUnit(curveQuote, Quote(firstCurve)))
+                        Fail("incompatible_membership", "A dated contract cannot change quantity, currency, location or profile between curves.");
+                }
+                else firstCurveByContract.Add(member, curve);
+            }
         }
         var done = new HashSet<CurveKey>(); var visiting = new HashSet<CurveKey>();
         foreach (var key in curves.Keys) Visit(key);
@@ -450,9 +471,16 @@ public sealed partial class CurveModel
             snapshot.MarketCutoff > snapshot.ValuationAt || snapshot.ValuationAt >= End || snapshot.Selections.IsDefault)
             Fail("snapshot_context", "Explicit UTC valuation/cutoff context and selected inputs are required.");
         var inputs = Unique(snapshot.Selections, s => s.Input);
-        foreach (var group in inputs.Values.GroupBy(s => s.Observation.Key))
-            if (group.Select(s => s.Observation).Distinct().Count() != 1)
-                Fail("observation_conflict", "An observation identity cannot name different contents.");
+        var obsByKey = new Dictionary<ObservationKey, MarketObservation>(inputs.Count);
+        foreach (var selected in inputs.Values)
+        {
+            if (obsByKey.TryGetValue(selected.Observation.Key, out var priorObs))
+            {
+                if (!priorObs.Equals(selected.Observation))
+                    Fail("observation_conflict", "An observation identity cannot name different contents.");
+            }
+            else obsByKey.Add(selected.Observation.Key, selected.Observation);
+        }
         foreach (var selected in inputs.Values)
         {
             cancellation.ThrowIfCancellationRequested();

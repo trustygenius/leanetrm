@@ -270,11 +270,21 @@ public static partial class RiskEngine
         return new(valuation,environment,
             prepared.Portfolios,contracts,[],prepared.Bindings,prepared,prepared.IntervalBasis);
     }
+    private const int ParallelBumpThreshold=8;
+    private sealed record CurveBumpOutcome(PortfolioRiskMeasurement[] Measured,GraphWork UpGraph,GraphWork DownGraph,
+        ConnectedScenarioReceipt UpReceipt,ConnectedScenarioReceipt DownReceipt);
+    private sealed record VolBumpOutcome(PortfolioVolatilityMeasurement[] Measured,GraphWork UpGraph,GraphWork DownGraph,
+        ConnectedScenarioReceipt UpReceipt,ConnectedScenarioReceipt DownReceipt);
+
     public static ConnectedGroupedRiskRun CalculateExact(PreparedConnectedPortfolioRisk prepared,ImmutableArray<ConnectedRiskBump> bumps,
         string numericalPolicy,CancellationToken cancellation=default,RiskDetail detail=RiskDetail.Holdings)
-        =>CalculateExact(prepared,bumps,[],numericalPolicy,cancellation,detail);
+        =>CalculateExactCore(prepared,bumps,[],numericalPolicy,cancellation,detail,maxDegreeOfParallelism:null);
     public static ConnectedGroupedRiskRun CalculateExact(PreparedConnectedPortfolioRisk prepared,ImmutableArray<ConnectedRiskBump> bumps,
         ImmutableArray<ConnectedVolatilityBump> volatilityBumps,string numericalPolicy,CancellationToken cancellation=default,RiskDetail detail=RiskDetail.Holdings)
+        =>CalculateExactCore(prepared,bumps,volatilityBumps,numericalPolicy,cancellation,detail,maxDegreeOfParallelism:null);
+
+    internal static ConnectedGroupedRiskRun CalculateExactCore(PreparedConnectedPortfolioRisk prepared,ImmutableArray<ConnectedRiskBump> bumps,
+        ImmutableArray<ConnectedVolatilityBump> volatilityBumps,string numericalPolicy,CancellationToken cancellation,RiskDetail detail,int? maxDegreeOfParallelism)
     {
         cancellation.ThrowIfCancellationRequested();
         if(!Enum.IsDefined(detail))throw Error("risk_detail","Choose holding details or book totals explicitly.");
@@ -316,54 +326,152 @@ public static partial class RiskEngine
         var portfolios=prepared.Portfolios;var contracts=prepared.Contracts;
         var calculation=new PortfolioRiskCalculation(prepared.Market,portfolios,contracts,detail,cancellation);
         var bases=calculation.Bases;
-        var factors=portfolios.Select(_=>ImmutableArray.CreateBuilder<ConnectedBookRiskFactor>()).ToArray();
-        var volFactors=portfolios.Select(_=>ImmutableArray.CreateBuilder<ConnectedBookVolatilityRiskFactor>()).ToArray();
+        var factors=portfolios.Select(_=>ImmutableArray.CreateBuilder<ConnectedBookRiskFactor>(bumps.Length)).ToArray();
+        var volFactors=portfolios.Select(_=>ImmutableArray.CreateBuilder<ConnectedBookVolatilityRiskFactor>(volatilityBumps.Length)).ToArray();
         var graph=default(GraphWork);
-        foreach(var bump in bumps)
+        var totalBumps=bumps.Length+volatilityBumps.Length;
+        var validatedInputs=totalBumps>0?prepared.ValidatedInputs:null;
+        // Interval-backed portfolios share mutable resolver caches on baseValue.IntervalSession,
+        // so keep interval runs sequential; non-interval multi-bump runs execute sibling pairs in parallel.
+        var concurrency=prepared.IntervalBasis is not null||totalBumps<2?1:
+            maxDegreeOfParallelism is {} explicitDegree?Math.Max(1,explicitDegree):
+            totalBumps>=ParallelBumpThreshold&&Environment.ProcessorCount>1?Environment.ProcessorCount:1;
+
+        if(concurrency==1)
         {
-            cancellation.ThrowIfCancellationRequested();
-            var shift=new CurveShift(bump.Coordinate,bump.Target,bump.Unit,bump.Size,CurveShift.ParentAdditive);
-            var upScenario=prepared.Scenario.WithShifts([shift],cancellation);
-            var downScenario=prepared.Scenario.WithShifts([shift with{Size=default(ExactDecimal)-bump.Size}],cancellation);
-            var upMarket=ConnectedValuation.WithScenario(prepared.Market,prepared.Valuation.WithScenario(upScenario),prepared.IntervalBasis?.BindConnected(prepared.Valuation.WithScenario(upScenario),prepared.Bindings,cancellation));
-            var downMarket=ConnectedValuation.WithScenario(prepared.Market,prepared.Valuation.WithScenario(downScenario),prepared.IntervalBasis?.BindConnected(prepared.Valuation.WithScenario(downScenario),prepared.Bindings,cancellation));
-            upMarket.RequireChildInputs(prepared.Market,prepared.Contracts,prepared.ValidatedInputs);
-            downMarket.RequireChildInputs(prepared.Market,prepared.Contracts,prepared.ValidatedInputs);
-            var measurements=calculation.Measure(upMarket,downMarket,bump.Size,bump.Unit,cancellation);
-            var upGraph=upScenario.Work;var downGraph=downScenario.Work;
-            graph=AddGraphWork(graph,AddGraphWork(upGraph,downGraph));
-            var upReceipt=Receipt(upScenario);var downReceipt=Receipt(downScenario);
-            for(var group=0;group<portfolios.Length;group++)
+            foreach(var bump in bumps)
             {
-                cancellation.ThrowIfCancellationRequested();var measured=measurements[group];
-                factors[group].Add(new(bump,measured.Totals,upReceipt,downReceipt,
-                    new(upGraph,measured.UpPricerCalls,contracts[group].Length-measured.UpPricerCalls),
-                    new(downGraph,measured.DownPricerCalls,contracts[group].Length-measured.DownPricerCalls)){Positions=measured.Positions});
+                cancellation.ThrowIfCancellationRequested();
+                var shift=new CurveShift(bump.Coordinate,bump.Target,bump.Unit,bump.Size,CurveShift.ParentAdditive);
+                var upScenario=prepared.Scenario.WithShifts([shift],cancellation);
+                var downScenario=prepared.Scenario.WithShifts([shift with{Size=default(ExactDecimal)-bump.Size}],cancellation);
+                var upValuation=prepared.Valuation.WithScenario(upScenario);
+                var downValuation=prepared.Valuation.WithScenario(downScenario);
+                var upMarket=ConnectedValuation.WithScenario(prepared.Market,upValuation,prepared.IntervalBasis?.BindConnected(upValuation,prepared.Bindings,cancellation));
+                var downMarket=ConnectedValuation.WithScenario(prepared.Market,downValuation,prepared.IntervalBasis?.BindConnected(downValuation,prepared.Bindings,cancellation));
+                upMarket.RequireChildInputs(prepared.Market,prepared.Contracts,validatedInputs);
+                downMarket.RequireChildInputs(prepared.Market,prepared.Contracts,validatedInputs);
+                var measurements=calculation.Measure(upMarket,downMarket,bump.Size,bump.Unit,cancellation);
+                var upGraph=upScenario.Work;var downGraph=downScenario.Work;
+                graph=AddGraphWork(graph,AddGraphWork(upGraph,downGraph));
+                var upReceipt=Receipt(upScenario);var downReceipt=Receipt(downScenario);
+                for(var group=0;group<portfolios.Length;group++)
+                {
+                    cancellation.ThrowIfCancellationRequested();var measured=measurements[group];
+                    factors[group].Add(new(bump,measured.Totals,upReceipt,downReceipt,
+                        new(upGraph,measured.UpPricerCalls,contracts[group].Length-measured.UpPricerCalls),
+                        new(downGraph,measured.DownPricerCalls,contracts[group].Length-measured.DownPricerCalls)){Positions=measured.Positions});
+                }
+            }
+            foreach(var bump in volatilityBumps)
+            {
+                cancellation.ThrowIfCancellationRequested();
+                var upShift=new VolatilityShift(bump.SurfaceId,bump.Size,bump.ShiftConvention){ParallelSurface=true,Slice=bump.Slice,BucketMonth=bump.BucketMonth,ModelParameter=bump.ModelParameter};
+                var downShift=new VolatilityShift(bump.SurfaceId,default(ExactDecimal)-bump.Size,bump.ShiftConvention){ParallelSurface=true,Slice=bump.Slice,BucketMonth=bump.BucketMonth,ModelParameter=bump.ModelParameter};
+                var upScenario=prepared.Scenario.WithLayer([],null,[upShift],cancellation);
+                var downScenario=prepared.Scenario.WithLayer([],null,[downShift],cancellation);
+                var upValuation=prepared.Valuation.WithScenario(upScenario);
+                var downValuation=prepared.Valuation.WithScenario(downScenario);
+                var upMarket=ConnectedValuation.WithScenario(prepared.Market,upValuation,prepared.IntervalBasis?.BindConnected(upValuation,prepared.Bindings,cancellation));
+                var downMarket=ConnectedValuation.WithScenario(prepared.Market,downValuation,prepared.IntervalBasis?.BindConnected(downValuation,prepared.Bindings,cancellation));
+                upMarket.RequireChildInputs(prepared.Market,prepared.Contracts,validatedInputs);
+                downMarket.RequireChildInputs(prepared.Market,prepared.Contracts,validatedInputs);
+                var measurements=calculation.MeasureVolatility(upMarket,downMarket,bump,cancellation);
+                var upGraph=upScenario.Work;var downGraph=downScenario.Work;
+                graph=AddGraphWork(graph,AddGraphWork(upGraph,downGraph));
+                var upReceipt=Receipt(upScenario);var downReceipt=Receipt(downScenario);
+                for(var group=0;group<portfolios.Length;group++)
+                {
+                    cancellation.ThrowIfCancellationRequested();var measured=measurements[group];
+                    volFactors[group].Add(new(bump,measured.Totals,upReceipt,downReceipt,
+                        new(upGraph,measured.UpPricerCalls,contracts[group].Length-measured.UpPricerCalls),
+                        new(downGraph,measured.DownPricerCalls,contracts[group].Length-measured.DownPricerCalls)){Positions=measured.Positions});
+                }
             }
         }
-        foreach(var bump in volatilityBumps)
+        else
         {
+            var curveSlots=bumps.IsEmpty?[]:new CurveBumpOutcome?[bumps.Length];
+            var volSlots=volatilityBumps.IsEmpty?[]:new VolBumpOutcome?[volatilityBumps.Length];
+            var failures=new System.Runtime.ExceptionServices.ExceptionDispatchInfo?[totalBumps];
+            var lowestFailed=int.MaxValue;
+            Parallel.For(0,totalBumps,new ParallelOptions{MaxDegreeOfParallelism=concurrency,CancellationToken=cancellation},
+                calculation.CreateScratches,
+                (index,_,workerScratches)=>
+                {
+                    if(index>=Volatile.Read(ref lowestFailed))return workerScratches;
+                    try
+                    {
+                        cancellation.ThrowIfCancellationRequested();
+                        if(index<bumps.Length)
+                        {
+                            var bump=bumps[index];
+                            var shift=new CurveShift(bump.Coordinate,bump.Target,bump.Unit,bump.Size,CurveShift.ParentAdditive);
+                            var upScenario=prepared.Scenario.WithShifts([shift],cancellation);
+                            var downScenario=prepared.Scenario.WithShifts([shift with{Size=default(ExactDecimal)-bump.Size}],cancellation);
+                            var upMarket=ConnectedValuation.WithScenario(prepared.Market,prepared.Valuation.WithScenario(upScenario));
+                            var downMarket=ConnectedValuation.WithScenario(prepared.Market,prepared.Valuation.WithScenario(downScenario));
+                            upMarket.RequireChildInputs(prepared.Market,prepared.Contracts,validatedInputs);
+                            downMarket.RequireChildInputs(prepared.Market,prepared.Contracts,validatedInputs);
+                            var measured=calculation.MeasureIsolated(upMarket,downMarket,bump.Size,bump.Unit,workerScratches,cancellation);
+                            curveSlots[index]=new(measured,upScenario.Work,downScenario.Work,Receipt(upScenario),Receipt(downScenario));
+                        }
+                        else
+                        {
+                            var volIndex=index-bumps.Length;
+                            var bump=volatilityBumps[volIndex];
+                            var upShift=new VolatilityShift(bump.SurfaceId,bump.Size,bump.ShiftConvention){ParallelSurface=true,Slice=bump.Slice,BucketMonth=bump.BucketMonth,ModelParameter=bump.ModelParameter};
+                            var downShift=new VolatilityShift(bump.SurfaceId,default(ExactDecimal)-bump.Size,bump.ShiftConvention){ParallelSurface=true,Slice=bump.Slice,BucketMonth=bump.BucketMonth,ModelParameter=bump.ModelParameter};
+                            var upScenario=prepared.Scenario.WithLayer([],null,[upShift],cancellation);
+                            var downScenario=prepared.Scenario.WithLayer([],null,[downShift],cancellation);
+                            var upMarket=ConnectedValuation.WithScenario(prepared.Market,prepared.Valuation.WithScenario(upScenario));
+                            var downMarket=ConnectedValuation.WithScenario(prepared.Market,prepared.Valuation.WithScenario(downScenario));
+                            upMarket.RequireChildInputs(prepared.Market,prepared.Contracts,validatedInputs);
+                            downMarket.RequireChildInputs(prepared.Market,prepared.Contracts,validatedInputs);
+                            var measured=calculation.MeasureVolatilityIsolated(upMarket,downMarket,bump,workerScratches,cancellation);
+                            volSlots[volIndex]=new(measured,upScenario.Work,downScenario.Work,Receipt(upScenario),Receipt(downScenario));
+                        }
+                    }
+                    catch(OperationCanceledException) when(cancellation.IsCancellationRequested){cancellation.ThrowIfCancellationRequested();}
+                    catch(Exception error)
+                    {
+                        failures[index]=System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(error);
+                        int current;
+                        while(index<(current=Volatile.Read(ref lowestFailed)))
+                            if(Interlocked.CompareExchange(ref lowestFailed,index,current)==current)break;
+                    }
+                    return workerScratches;
+                },
+                static _=>{});
             cancellation.ThrowIfCancellationRequested();
-            var upShift=new VolatilityShift(bump.SurfaceId,bump.Size,bump.ShiftConvention){ParallelSurface=true,Slice=bump.Slice,BucketMonth=bump.BucketMonth,ModelParameter=bump.ModelParameter};
-            var downShift=new VolatilityShift(bump.SurfaceId,default(ExactDecimal)-bump.Size,bump.ShiftConvention){ParallelSurface=true,Slice=bump.Slice,BucketMonth=bump.BucketMonth,ModelParameter=bump.ModelParameter};
-            var upScenario=prepared.Scenario.WithLayer([],null,[upShift],cancellation);
-            var downScenario=prepared.Scenario.WithLayer([],null,[downShift],cancellation);
-            var upValuation=prepared.Valuation.WithScenario(upScenario);
-            var downValuation=prepared.Valuation.WithScenario(downScenario);
-            var upMarket=ConnectedValuation.WithScenario(prepared.Market,upValuation,prepared.IntervalBasis?.BindConnected(upValuation,prepared.Bindings,cancellation));
-            var downMarket=ConnectedValuation.WithScenario(prepared.Market,downValuation,prepared.IntervalBasis?.BindConnected(downValuation,prepared.Bindings,cancellation));
-            upMarket.RequireChildInputs(prepared.Market,prepared.Contracts,prepared.ValidatedInputs);
-            downMarket.RequireChildInputs(prepared.Market,prepared.Contracts,prepared.ValidatedInputs);
-            var measurements=calculation.MeasureVolatility(upMarket,downMarket,bump,cancellation);
-            var upGraph=upScenario.Work;var downGraph=downScenario.Work;
-            graph=AddGraphWork(graph,AddGraphWork(upGraph,downGraph));
-            var upReceipt=Receipt(upScenario);var downReceipt=Receipt(downScenario);
-            for(var group=0;group<portfolios.Length;group++)
+            for(var i=0;i<failures.Length;i++)failures[i]?.Throw();
+            for(var i=0;i<bumps.Length;i++)
             {
-                cancellation.ThrowIfCancellationRequested();var measured=measurements[group];
-                volFactors[group].Add(new(bump,measured.Totals,upReceipt,downReceipt,
-                    new(upGraph,measured.UpPricerCalls,contracts[group].Length-measured.UpPricerCalls),
-                    new(downGraph,measured.DownPricerCalls,contracts[group].Length-measured.DownPricerCalls)){Positions=measured.Positions});
+                var bump=bumps[i];
+                var slot=curveSlots[i]!;
+                calculation.Accumulate(slot.Measured);
+                graph=AddGraphWork(graph,AddGraphWork(slot.UpGraph,slot.DownGraph));
+                for(var group=0;group<portfolios.Length;group++)
+                {
+                    var measured=slot.Measured[group];
+                    factors[group].Add(new(bump,measured.Totals,slot.UpReceipt,slot.DownReceipt,
+                        new(slot.UpGraph,measured.UpPricerCalls,contracts[group].Length-measured.UpPricerCalls),
+                        new(slot.DownGraph,measured.DownPricerCalls,contracts[group].Length-measured.DownPricerCalls)){Positions=measured.Positions});
+                }
+            }
+            for(var i=0;i<volatilityBumps.Length;i++)
+            {
+                var bump=volatilityBumps[i];
+                var slot=volSlots[i]!;
+                calculation.Accumulate(slot.Measured);
+                graph=AddGraphWork(graph,AddGraphWork(slot.UpGraph,slot.DownGraph));
+                for(var group=0;group<portfolios.Length;group++)
+                {
+                    var measured=slot.Measured[group];
+                    volFactors[group].Add(new(bump,measured.Totals,slot.UpReceipt,slot.DownReceipt,
+                        new(slot.UpGraph,measured.UpPricerCalls,contracts[group].Length-measured.UpPricerCalls),
+                        new(slot.DownGraph,measured.DownPricerCalls,contracts[group].Length-measured.DownPricerCalls)){Positions=measured.Positions});
+                }
             }
         }
         var preparation=0;
@@ -371,8 +479,8 @@ public static partial class RiskEngine
         {graph=AddGraphWork(graph,current.Work);if(current.Parent is not null)preparation++;}
         var scenarioCount=1+2*(bumps.Length+volatilityBumps.Length);
         var groups=portfolios.Select((portfolio,n)=>new ConnectedBookRiskRun(prepared.Valuation.Snapshot.Id,numericalPolicy,contracts[n],bases[n].Totals,
-            factors[n].ToImmutable(),ConnectedWork(prepared,calculation,scenarioCount,preparation,[n]),prepared.Scenario)
-            {VolatilityFactors=volFactors[n].ToImmutable(),Detail=detail,BasePositions=BasePositions(portfolio,bases[n],detail),BaseMeasures=bases[n].BaseMeasures}).ToImmutableArray();
+            factors[n].MoveToImmutable(),ConnectedWork(prepared,calculation,scenarioCount,preparation,[n]),prepared.Scenario)
+            {VolatilityFactors=volFactors[n].MoveToImmutable(),Detail=detail,BasePositions=BasePositions(portfolio,bases[n],detail),BaseMeasures=bases[n].BaseMeasures}).ToImmutableArray();
         cancellation.ThrowIfCancellationRequested();
         return new(prepared.Valuation.Snapshot.Id,groups,
             ConnectedWork(prepared,calculation,scenarioCount,preparation,Enumerable.Range(0,portfolios.Length)),graph);

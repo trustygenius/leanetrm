@@ -2,9 +2,6 @@ using OpenEtrm.Shared.Calculation;
 using OpenEtrm.Shared.Numerics;
 using OpenEtrm.MarketData.Trading;
 using System.Collections.Immutable;
-using System.Security.Cryptography;
-using System.Text;
-using System.Text.Json;
 using System.Text.Json.Serialization;
 using OpenEtrm.MarketData.CustomCurves;
 
@@ -164,11 +161,19 @@ public sealed class ConnectedScenario
         cancellation.ThrowIfCancellationRequested();
         var dynamics=Options.VolSurfaceDynamics.ValidateOptional(volatilityDynamics);
         // Omit volatilityDynamics from the base digest when null or sticky_strike_v1 so pre-0473 scenario IDs stay byte-identical.
-        var id=Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(
-            dynamics==Options.VolSurfaceDynamics.StickyMoneynessModel
-                ?(object)new{version=IdentityVersion,plan=plan.ManifestId,context=plan.Context,policy=ConnectedCurves.NumericalPolicy,volatilityDynamics=dynamics}
-                :new{version=IdentityVersion,plan=plan.ManifestId,context=plan.Context,policy=ConnectedCurves.NumericalPolicy})));
-        try{return new(plan,cache?.Bind(plan,cancellation)??plan.CreateSession(),new(plan),id,null,[],[],volatilityDynamics:dynamics);}
+        var id=StreamingSha256Json.HashHex((plan,dynamics),static (w,s)=>
+        {
+            w.WriteStartObject();
+            w.WriteString("version"u8,IdentityVersion);
+            w.WriteString("plan"u8,s.plan.ManifestId);
+            w.WritePropertyName("context"u8);
+            StreamingSha256Json.WriteResolvedCalculationContext(w,s.plan.Context);
+            w.WriteString("policy"u8,ConnectedCurves.NumericalPolicy);
+            if(s.dynamics==Options.VolSurfaceDynamics.StickyMoneynessModel)
+                w.WriteString("volatilityDynamics"u8,s.dynamics);
+            w.WriteEndObject();
+        });
+        try{return new(plan,cache?.Bind(plan,cancellation)??plan.CreateSession(),plan.TargetIndex,id,null,[],[],volatilityDynamics:dynamics);}
         catch(CalculationException error){throw new MarketDataException(error.Code,error.Message);}
     }
 
@@ -255,37 +260,69 @@ public sealed class ConnectedScenario
             volatility.Select(v=>(v.ParallelSurface,v.InputId,v.Slice,v.BucketMonth,v.ModelParameter)).Distinct().Count()!=volatility.Length)
             throw Error("scenario_volatility","Supply distinct exact volatility inputs, surfaces, slices, bucket months or model parameters with explicit nonzero shifts.");
         var ordered=shifts.IsEmpty?[]:ResolveShifts(shifts,point=>Price(point,cancellation),cancellation);
-        var vol=volatility.OrderBy(v=>v.ParallelSurface).ThenBy(v=>v.InputId)
+        var vol=volatility.Length<=1?volatility:volatility.OrderBy(v=>v.ParallelSurface).ThenBy(v=>v.InputId)
             .ThenBy(v=>v.Slice?.ExpiryAt).ThenBy(v=>v.Slice?.UnderlyingCode,StringComparer.Ordinal)
             .ThenBy(v=>v.BucketMonth)
             .ThenBy(v=>v.ModelParameter,StringComparer.Ordinal).ToImmutableArray();
         var child=session;
         if(!ordered.IsEmpty)
         {
-            try{child=session.WithOffsets(ordered.ToDictionary(s=>s.Node,s=>ExactUnitPrice.FromPrice(new(s.Size,s.Unit))),cancellation);}
+            try
+            {
+                if(ordered.Length==1)
+                {
+                    var s=ordered[0];
+                    child=session.WithOffset(s.Node,ExactUnitPrice.FromExactDecimal(s.Size,s.Unit),cancellation);
+                }
+                else
+                {
+                    var map=new Dictionary<int,ExactUnitPrice>(ordered.Length);
+                    foreach(var s in ordered)map.Add(s.Node,ExactUnitPrice.FromExactDecimal(s.Size,s.Unit));
+                    child=session.WithOffsets(map,cancellation);
+                }
+            }
             catch(CalculationException error){throw new MarketDataException(error.Code,error.Message);}
         }
         // A price graph is one projection of this ancestry. Clock and volatility
         // edits share it unchanged; pricers consume all edits from this one child.
         // Emit parallelSurface/slice/bucketMonth/modelParameter only when present so pre-0470, pre-0479 and pre-0489 scenario hashes stay byte-identical.
-        static object DigestVol(VolatilityShift v)
+        var id=StreamingSha256Json.HashHex((ParentId:Id,Clock:clock,Vol:vol,Ordered:ordered),static (w,state)=>
         {
-            if(v.BucketMonth is {} bm)
-                return new{v.InputId,size=v.Size.ToString(),v.Convention,v.ParallelSurface,bucketMonth=bm.ToString("yyyy-MM",System.Globalization.CultureInfo.InvariantCulture)};
-            if(v.Slice is null&&v.ModelParameter is null)
-                return v.ParallelSurface
-                    ?new{v.InputId,size=v.Size.ToString(),v.Convention,v.ParallelSurface}
-                    :new{v.InputId,size=v.Size.ToString(),v.Convention};
-            var normSlice=v.Slice is null?null:new Options.SurfaceSliceKey(v.Slice.ExpiryAt.ToUniversalTime(),v.Slice.UnderlyingCode);
-            if(normSlice is not null&&v.ModelParameter is not null)
-                return new{v.InputId,size=v.Size.ToString(),v.Convention,v.ParallelSurface,slice=normSlice,modelParameter=v.ModelParameter};
-            if(normSlice is not null)
-                return new{v.InputId,size=v.Size.ToString(),v.Convention,v.ParallelSurface,slice=normSlice};
-            return new{v.InputId,size=v.Size.ToString(),v.Convention,v.ParallelSurface,modelParameter=v.ModelParameter};
-        }
-        var id=Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
-        {version=IdentityVersion,parent=Id,clock,volatility=vol.Select(DigestVol),
-            prices=ordered.Select(s=>new{s.Coordinate,s.Point,size=s.Size.ToString(),currency=s.Unit.Currency,quantity=s.Unit.Quantity,multiplier=s.Unit.Multiplier.ToString(),s.Input,s.Observation})})));
+            w.WriteStartObject();
+            w.WriteString("version"u8,IdentityVersion);
+            w.WriteString("parent"u8,state.ParentId);
+            w.WritePropertyName("clock"u8);
+            if(state.Clock is {} c)StreamingSha256Json.WriteClockChange(w,c);
+            else w.WriteNullValue();
+            w.WritePropertyName("volatility"u8);
+            w.WriteStartArray();
+            foreach(var v in state.Vol)StreamingSha256Json.WriteVolatilityShiftDigest(w,v);
+            w.WriteEndArray();
+            w.WritePropertyName("prices"u8);
+            w.WriteStartArray();
+            foreach(var s in state.Ordered)
+            {
+                w.WriteStartObject();
+                w.WriteNumber("Coordinate"u8,(int)s.Coordinate);
+                w.WritePropertyName("Point"u8);
+                StreamingSha256Json.WriteCurvePointKey(w,s.Point);
+                w.WriteString("size"u8,s.Size.ToString());
+                w.WritePropertyName("currency"u8);
+                StreamingSha256Json.WriteReferenceKey(w,s.Unit.Currency);
+                w.WritePropertyName("quantity"u8);
+                StreamingSha256Json.WriteReferenceKey(w,s.Unit.Quantity);
+                w.WriteString("multiplier"u8,s.Unit.Multiplier.ToString());
+                w.WritePropertyName("Input"u8);
+                if(s.Input is {} inp)StreamingSha256Json.WriteInputKey(w,inp);
+                else w.WriteNullValue();
+                w.WritePropertyName("Observation"u8);
+                if(s.Observation is {} obs)StreamingSha256Json.WriteObservationKey(w,obs);
+                else w.WriteNullValue();
+                w.WriteEndObject();
+            }
+            w.WriteEndArray();
+            w.WriteEndObject();
+        });
         return new(Plan,child,targets,id,this,ordered,Layers.Add(ordered),clock,vol,VolatilityDynamics);
     }
 
@@ -295,12 +332,38 @@ public sealed class ConnectedScenario
         ImmutableArray<CurveShift> shifts,Func<CurvePointKey,ExactUnitPrice> price,CancellationToken cancellation)
     {
         cancellation.ThrowIfCancellationRequested();
-        if(shifts.IsDefaultOrEmpty||shifts.Any(s=>s is null||s.Target is null||s.Unit is null||s.Size==default||s.Convention!=CurveShift.ParentAdditive))
+        if(shifts.IsDefaultOrEmpty)
             throw Error("scenario_shift","Supply nonzero signed absolute shifts with explicit targets, units and the parent-additive convention.");
-        var resolved=new Dictionary<int,ResolvedCurveShift>();
-        foreach(var shift in shifts)
+        foreach(var s in shifts)
+            if(s is null||s.Target is null||s.Unit is null||s.Size==default||s.Convention!=CurveShift.ParentAdditive)
+                throw Error("scenario_shift","Supply nonzero signed absolute shifts with explicit targets, units and the parent-additive convention.");
+        ImmutableArray<ConnectedCurvePoint>? firstSelected=null;
+        if(shifts.Length==1)
         {
-            var selected=ResolveTarget(targets,shift.Coordinate,shift.Target,cancellation);var aliases=new HashSet<int>();
+            var single=shifts[0];
+            var selected=ResolveTarget(targets,single.Coordinate,single.Target,cancellation);
+            if(selected.Length==1)
+            {
+                cancellation.ThrowIfCancellationRequested();
+                var point=selected[0];
+                var node=plan.IndexOf(point.Key);
+                if(point.Unit!=single.Unit)throw Error("unit_mismatch","A shift must retain its target's exact price unit and quote multiplier.");
+                var source=point.Expression as ConnectedSource;
+                if(single.Coordinate==CurveShockCoordinate.MarketQuote)
+                {
+                    var moved=price(point.Key).Add(ExactUnitPrice.FromExactDecimal(single.Size,single.Unit)).ToExactDecimal();
+                    if(moved.CompareTo(source!.Quote.Minimum)<0||moved.CompareTo(source!.Quote.Maximum)>0)
+                        throw Error("price_domain","The shifted quote is outside its explicitly selected domain.");
+                }
+                return [new(single.Coordinate,point.Key,node,single.Unit,single.Size,source?.Input,source?.Observation.Key)];
+            }
+            firstSelected=selected;
+        }
+        var resolved=new Dictionary<int,ResolvedCurveShift>();
+        for(var i=0;i<shifts.Length;i++)
+        {
+            var shift=shifts[i];
+            var selected=i==0&&firstSelected is {} cached?cached:ResolveTarget(targets,shift.Coordinate,shift.Target,cancellation);var aliases=new HashSet<int>();
             foreach(var point in selected)
             {
                 cancellation.ThrowIfCancellationRequested();var node=plan.IndexOf(point.Key);
@@ -310,14 +373,18 @@ public sealed class ConnectedScenario
                 var source=point.Expression as ConnectedSource;
                 if(shift.Coordinate==CurveShockCoordinate.MarketQuote)
                 {
-                    var moved=price(point.Key).Add(ExactUnitPrice.FromPrice(new(shift.Size,shift.Unit))).ToUnitPriceExact();
-                    if(moved.Value.CompareTo(source!.Quote.Minimum)<0||moved.Value.CompareTo(source!.Quote.Maximum)>0)
+                    var moved=price(point.Key).Add(ExactUnitPrice.FromExactDecimal(shift.Size,shift.Unit)).ToExactDecimal();
+                    if(moved.CompareTo(source!.Quote.Minimum)<0||moved.CompareTo(source!.Quote.Maximum)>0)
                         throw Error("price_domain","The shifted quote is outside its explicitly selected domain.");
                 }
                 resolved.Add(node,new(shift.Coordinate,point.Key,node,shift.Unit,shift.Size,source?.Input,source?.Observation.Key));
             }
         }
-        return resolved.Values.OrderBy(s=>s.Node).ToImmutableArray();
+        var result=new ResolvedCurveShift[resolved.Count];
+        var idx=0;
+        foreach(var item in resolved.Values)result[idx++]=item;
+        if(result.Length>1)Array.Sort(result,static (a,b)=>a.Node.CompareTo(b.Node));
+        return System.Runtime.InteropServices.ImmutableCollectionsMarshal.AsImmutableArray(result);
     }
 
     internal sealed class TargetIndex
@@ -327,18 +394,53 @@ public sealed class ConnectedScenario
             public ConnectedCurvePoint[] Ordered{get;}
             public int[] MaximumEnd{get;}
             public Dictionary<ContractKey,ConnectedCurvePoint[]> Contracts{get;}
-            public CurvePoints(IEnumerable<ConnectedCurvePoint> points)
+            public CurvePoints(ReadOnlySpan<ConnectedCurvePoint> slice)
             {
-                Ordered=points.OrderBy(p=>p.DeliveryFrom).ThenBy(p=>p.DeliveryTo).ThenBy(p=>p.Key.PointId).ToArray();
+                Ordered=slice.ToArray();
+                if(Ordered.Length>1)Array.Sort(Ordered,static (a,b)=>
+                {
+                    var c=a.DeliveryFrom.CompareTo(b.DeliveryFrom);
+                    if(c!=0)return c;
+                    c=a.DeliveryTo.CompareTo(b.DeliveryTo);
+                    return c!=0?c:a.Key.PointId.CompareTo(b.Key.PointId);
+                });
                 MaximumEnd=new int[Ordered.Length];var end=0;
-                for(var i=0;i<Ordered.Length;i++){end=Math.Max(end,Ordered[i].DeliveryTo.DayNumber);MaximumEnd[i]=end;}
-                Contracts=Ordered.Where(p=>p.Contract is not null).GroupBy(p=>p.Contract!.Key).ToDictionary(g=>g.Key,g=>g.ToArray());
+                Dictionary<ContractKey,List<ConnectedCurvePoint>>? multi=null;
+                Contracts=new Dictionary<ContractKey,ConnectedCurvePoint[]>(Ordered.Length);
+                for(var i=0;i<Ordered.Length;i++)
+                {
+                    var pt=Ordered[i];
+                    end=Math.Max(end,pt.DeliveryTo.DayNumber);MaximumEnd[i]=end;
+                    if(pt.Contract is not {} contract)continue;
+                    if(multi is not null&&multi.TryGetValue(contract.Key,out var list)){list.Add(pt);continue;}
+                    if(Contracts.TryGetValue(contract.Key,out var first))
+                    {
+                        multi??=[];
+                        multi.Add(contract.Key,[first[0],pt]);
+                    }
+                    else Contracts.Add(contract.Key,[pt]);
+                }
+                if(multi is not null)
+                    foreach(var (k,list) in multi)Contracts[k]=list.ToArray();
             }
         }
         private readonly ConnectedCurvePlan plan;
         private readonly Dictionary<CurveKey,CurvePoints> curves;
         public TargetIndex(ConnectedCurvePlan plan)
-        {this.plan=plan;curves=plan.Points.Values.GroupBy(p=>p.Key.Curve).ToDictionary(g=>g.Key,g=>new CurvePoints(g));}
+        {
+            this.plan=plan;
+            curves=new Dictionary<CurveKey,CurvePoints>();
+            var ordered=plan.OrderedPoints.AsSpan();
+            var start=0;
+            while(start<ordered.Length)
+            {
+                var curveKey=ordered[start].Key.Curve;
+                var end=start+1;
+                while(end<ordered.Length&&ordered[end].Key.Curve==curveKey)end++;
+                curves.Add(curveKey,new CurvePoints(ordered[start..end]));
+                start=end;
+            }
+        }
         public ImmutableArray<ConnectedCurvePoint> Resolve(CurveShockTarget target,CancellationToken cancellation)
         {
             if(!curves.TryGetValue(target.Curve,out var curve))throw Error("scenario_target","The exact target curve is outside this resolved calculation plan.");

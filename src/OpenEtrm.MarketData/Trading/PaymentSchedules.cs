@@ -76,6 +76,8 @@ public sealed record DiscountInput(SidePaymentKey Payment,[property:System.Text.
     internal int SourceHash()=>Source is null?0:HashCode.Combine(Source.Id,Source.Definitions,Source.ValuationAt,Source.MarketCutoff,Source.SelectionPolicy,Source.Knowledge);
 }
 
+// Implementations must be safe for concurrent reads: Resolve and ResolveForValuation
+// may be invoked concurrently across sibling risk bumps sharing a prepared portfolio.
 public interface ISideDiscounting
 {
     ImmutableArray<SidePaymentFactor> ResolveForValuation(ImmutableArray<SidePaymentKey> payments,MarketSnapshot source,
