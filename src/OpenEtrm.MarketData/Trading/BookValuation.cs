@@ -641,7 +641,7 @@ public sealed class ValuationPortfolio
     internal readonly record struct SparseBookValuation(ImmutableArray<BookCurrencyValue> Totals,int UnitValuations,int QuantityApplications,
         int SideCalculations,IntervalValuationSession? IntervalSession);
 
-    // Strictly owned by one sequential PortfolioRiskCalculation; never shared across threads or runs.
+    // Strictly owned by one sequential caller or worker thread at a time; never shared concurrently.
     internal sealed class ScopeFilterScratch(int scopeCount)
     {
         internal List<int> AffectedNodes { get; } = [];

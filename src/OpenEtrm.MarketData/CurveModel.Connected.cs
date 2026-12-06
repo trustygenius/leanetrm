@@ -39,11 +39,23 @@ public sealed partial class CurveModel
         if(context is null||freezeObservation&&(freezeHistorical||snapshot.ValuationAt!=context.ValuationAt)||snapshot.ValuationAt>context.ValuationAt||snapshot.MarketCutoff>context.MarketAsOf||
             freezeHistorical!=(snapshot.ValuationAt<context.ValuationAt)||!freezeHistorical&&snapshot.MarketCutoff!=context.MarketAsOf)
             throw new MarketDataException("connected_curve_source","Compile an exact source snapshot with explicit historical freezing under the selected resolved context.");
-        if(requests.IsDefault||requests.Distinct().Count()!=requests.Length)
+        if(requests.IsDefault)
             Fail("request","Supply distinct explicit output requests.");
-        var points=new Dictionary<(CurveRequest Request,InputUse Use),CurvePointKey>();
-        var declarations=new List<ConnectedCurvePoint>();
-        var pending=new Queue<(CurveRequest Request,InputUse Use)>();
+        if(requests.Length>1)
+        {
+            var seenRequests=new HashSet<CurveRequest>(requests.Length);
+            foreach(var req in requests)
+                if(!seenRequests.Add(req))Fail("request","Supply distinct explicit output requests.");
+        }
+        var points=new Dictionary<(CurveRequest Request,InputUse Use),CurvePointKey>(requests.Length);
+        var declarationsByCurve=new Dictionary<CurveKey,List<ConnectedCurvePoint>>();
+        var pending=new Queue<(CurveRequest Request,InputUse Use)>(requests.Length);
+        var quoteUnits=new Dictionary<ReferenceKey,PriceUnit>();
+        ConnectedSourceSample? variableSample=null;
+        ConnectedSourceSample? frozenSample=null;
+        ConnectedSourceSample SampleFor(InputUse use)=>use==InputUse.Variable
+            ?(variableSample??=new(snapshot.Id,snapshot.ValuationAt,snapshot.MarketCutoff,snapshot.SelectionPolicy,InputUse.Variable,freezeHistorical){FreezeObservation=freezeObservation})
+            :(frozenSample??=new(snapshot.Id,snapshot.ValuationAt,snapshot.MarketCutoff,snapshot.SelectionPolicy,InputUse.FrozenFact,freezeHistorical){FreezeObservation=freezeObservation});
         CurvePointKey Point(CurveRequest request,InputUse use)
         {
             if(use==InputUse.Variable && curves.TryGetValue(request.Curve,out var selected) &&
@@ -54,8 +66,8 @@ public sealed partial class CurveModel
                 return frozen;
             }
             if(points.TryGetValue((request,use),out var existing))return existing;
-            var sample=new ConnectedSourceSample(snapshot.Id,snapshot.ValuationAt,snapshot.MarketCutoff,snapshot.SelectionPolicy,use,freezeHistorical){FreezeObservation=freezeObservation};
-            var key=new CurvePointKey(request.Curve,ConnectedIdentity.Id(new{Version="connected_curve_build_v1",request,Use=use,Sample=sample}));
+            var sample=SampleFor(use);
+            var key=new CurvePointKey(request.Curve,ConnectedIdentity.BuildPointId(request,use,sample));
             points.Add((request,use),key);pending.Enqueue((request,use));return key;
         }
         foreach(var request in requests)Point(request,InputUse.Variable);
@@ -67,8 +79,11 @@ public sealed partial class CurveModel
             var contract=contracts[request.Contract];
             if(use==InputUse.Variable&&snapshot.ValuationAt>=contract.Expiry)
                 throw new MarketDataException("source_expired","A live constituent expired; an explicit supported transition is required.");
-            var sample=new ConnectedSourceSample(snapshot.Id,snapshot.ValuationAt,snapshot.MarketCutoff,snapshot.SelectionPolicy,use,freezeHistorical){FreezeObservation=freezeObservation};
-            var quote=Quote(curve);ConnectedCurveExpression expression;
+            var sample=SampleFor(use);
+            var quote=Quote(curve);
+            if(!quoteUnits.TryGetValue(quote.Key,out var unit))
+                quoteUnits.Add(quote.Key,unit=PriceUnit.FromQuote(quote));
+            ConnectedCurveExpression expression;
             if(curve.Rule==CurveRule.Direct)
             {
                 var key=new InputKey(priceSeries[(request.Contract,curve.Quote)],use);
@@ -88,7 +103,8 @@ public sealed partial class CurveModel
                 if(use!=InputUse.Variable)throw new MarketDataException("unsupported_expiry","Composite final settlements are not implemented.");
                 CurvePointReference Dependency(InputSlot slot)
                 {
-                    var input=curve.Inputs.Single(i=>i.Slot==slot);var sourceKey=MappedSource(request,slot);
+                    var input=curve.Inputs[0].Slot==slot?curve.Inputs[0]:curve.Inputs[1];
+                    var sourceKey=MappedSource(request,slot);
                     var source=contracts[sourceKey];
                     var sourceUse=snapshot.ValuationAt<source.Expiry?InputUse.Variable:
                         input.ExpiryRule==SourceExpiryRule.FreezeFinalFuture?InputUse.FrozenFact:
@@ -114,10 +130,23 @@ public sealed partial class CurveModel
                 }
                 expression=new ConnectedBuiltCurve(curve.Rule,Dependency(InputSlot.Base),Dependency(InputSlot.Spread),multiplier,numeric,quote,sample,NumericalPolicy);
             }
-            declarations.Add(new(points[item],contract.DeliveryFrom,contract.DeliveryTo,PriceUnit.FromQuote(quote),expression,contract));
+            var ptKey=points[item];
+            if(!declarationsByCurve.TryGetValue(ptKey.Curve,out var curveList))declarationsByCurve.Add(ptKey.Curve,curveList=[]);
+            curveList.Add(new(ptKey,contract.DeliveryFrom,contract.DeliveryTo,unit,expression,contract));
         }
-        return new(declarations.GroupBy(p=>p.Key.Curve).OrderBy(g=>g.Key.Code,StringComparer.Ordinal)
-            .Select(g=>new ConnectedCurveDefinition(g.Key,g.OrderBy(p=>p.Key.PointId).ToImmutableArray())).ToImmutableArray(),points.ToImmutableDictionary());
+        var curveOrder=new KeyValuePair<CurveKey,List<ConnectedCurvePoint>>[declarationsByCurve.Count];
+        var idx=0;
+        foreach(var entry in declarationsByCurve)curveOrder[idx++]=entry;
+        if(curveOrder.Length>1)Array.Sort(curveOrder,static (a,b)=>StringComparer.Ordinal.Compare(a.Key.Code,b.Key.Code));
+        var defs=new ConnectedCurveDefinition[curveOrder.Length];
+        for(var i=0;i<curveOrder.Length;i++)
+        {
+            var list=curveOrder[i].Value;
+            var arr=list.ToArray();
+            if(arr.Length>1)Array.Sort(arr,static (a,b)=>a.Key.PointId.CompareTo(b.Key.PointId));
+            defs[i]=new ConnectedCurveDefinition(curveOrder[i].Key,System.Runtime.InteropServices.ImmutableCollectionsMarshal.AsImmutableArray(arr));
+        }
+        return new(System.Runtime.InteropServices.ImmutableCollectionsMarshal.AsImmutableArray(defs),points.ToImmutableDictionary());
     }
 
     internal ImmutableDictionary<CurveRequest,MarketObservation> FrozenAnchors(MarketSnapshot snapshot,

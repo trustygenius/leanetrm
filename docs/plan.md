@@ -294,8 +294,18 @@ explicit. Planned delivery areas include:
   review and merge; not deployed or qualified), Phase 0 hot-path fixes and Slice 1A of
   P48C (2-level inverted CSR `curveNode -> scopes -> bookHoldings` dispatch,
   sparse `CurveModel.Materialize` and incremental child `RequireInputs`) are
-  implemented; P48A, P48B, remaining P48C items (Side-level CSR, FTR sides,
-  accelerators, low-rank MC) and P48D kernel extraction remain proposed.
+  implemented. On PR branch `perf/curves-graph-opt` (pending review and merge;
+  not deployed or qualified), Curves & Graph follow-on optimizations are
+  implemented: byte-identical streaming SHA-256 hashing (`ManifestId`,
+  `ConnectedScenario.Id`, `ConnectedIdentity`), compact inline sparse
+  `GraphSession<T>` overlays (`<= 64` affected nodes + `WithOffset` + inline
+  DFS stack), compile/prepare/evaluate allocation reductions (`TargetIndex` and
+  `ConnectedInputEvidence` caching on `ConnectedCurvePlan`, zero-allocation
+  exact quote validation, single-dictionary empty-`sourceSnapshots` prepare),
+  and deterministic parallel multi-bump execution in `RiskEngine.CalculateExact`
+  (non-interval portfolios with `>= 8` bumps). P48A, P48B, remaining P48C items
+  (Side-level CSR, FTR sides, accelerators, low-rank MC), P48D kernel
+  extraction, and uncontended post-merge benchmarks remain proposed/pending.
 
 These are requirements and proposed delivery boundaries, not implemented modules
 or committed completion dates. First contracts, markets, methods and accounting

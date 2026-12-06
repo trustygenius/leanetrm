@@ -44,10 +44,45 @@ public sealed class ConnectedValuation
             snapshot.Knowledge is {} knowledge&&(knowledge.ContextId!=scenario.Plan.Context.ContextId||knowledge.KnownAt!=scenario.Plan.Context.KnownAt))
             throw new MarketDataException("instrument_context","Supply one pinned graph scenario, compatible snapshot and exact instrument pricing bindings.");
         if(sourceSnapshots.IsDefault)throw new MarketDataException("instrument_context","Supply the exact admitted source snapshot list, including an explicit empty list when unused.");
+        if(sourceSnapshots.IsEmpty)
+        {
+            if(snapshot.MarketCutoff>snapshot.ValuationAt)
+                throw new MarketDataException("instrument_context","Every admitted source snapshot requires coherent exact inputs and dates within the retained calculation context.");
+            var currentOnly=new Dictionary<InputKey,MarketObservation>(snapshot.Selections.Length);
+            foreach(var selected in snapshot.Selections)
+            {
+                cancellation.ThrowIfCancellationRequested();
+                currentOnly.Add(selected.Input,selected.Observation);
+            }
+            void RequireSingle(InputKey input,MarketObservation observation,ConnectedSourceSample? sample)
+            {
+                cancellation.ThrowIfCancellationRequested();
+                if(sample is not null)
+                {
+                    if(sample.SnapshotId!=snapshot.Id||input.Series.Revision!=snapshot.Definitions||snapshot.ValuationAt!=sample.ValuationAt||
+                        snapshot.MarketCutoff!=sample.MarketCutoff||snapshot.SelectionPolicy!=sample.SelectionPolicy)
+                        throw new MarketDataException("instrument_context","A graph sample requires its independently admitted exact snapshot and coordinates.");
+                    if(!currentOnly.TryGetValue(input,out var selected)||selected!=observation)
+                        throw new MarketDataException("instrument_context","Every graph sample requires its exact admitted observation and original use.");
+                }
+                else if(!currentOnly.TryGetValue(input,out var current)||current!=observation)
+                    throw new MarketDataException("instrument_context","Every graph source requires its independently admitted exact observation and original use.");
+            }
+            foreach(var point in scenario.Plan.OrderedPoints)
+            {
+                cancellation.ThrowIfCancellationRequested();
+                if(point.Expression is ConnectedSource source)
+                    RequireSingle(source.Input with{Use=source.Sample?.OriginalUse??source.Input.Use},source.Observation,source.Sample);
+                else if(point.Expression is ConnectedBuiltCurve {MultiplierInput:{} numeric} built)
+                    RequireSingle(numeric.Input,numeric.Observation,built.Sample);
+            }
+            return new(scenario,snapshot,sourceSnapshots);
+        }
         var admitted=new Dictionary<(Guid,DefinitionRevision),(MarketSnapshot Metadata,Dictionary<InputKey,MarketObservation> Inputs)>();
         var selectedInputs=new HashSet<(InputKey,MarketObservation)>();
-        var currentInputs=snapshot.Selections.ToDictionary(selected=>selected.Input,selected=>selected.Observation);
-        var observed=new Dictionary<ObservationKey,MarketObservation>();
+        var currentInputs=new Dictionary<InputKey,MarketObservation>(snapshot.Selections.Length);
+        foreach(var selected in snapshot.Selections)currentInputs.Add(selected.Input,selected.Observation);
+        var observed=new Dictionary<ObservationKey,MarketObservation>(snapshot.Selections.Length);
         var visited=new HashSet<MarketSnapshot>(ReferenceEqualityComparer.Instance);
         foreach(var retained in sourceSnapshots.Prepend(snapshot))
         {
@@ -63,7 +98,7 @@ public sealed class ConnectedValuation
                 if(existing.Metadata.ValuationAt!=retained.ValuationAt||existing.Metadata.MarketCutoff!=retained.MarketCutoff||existing.Metadata.SelectionPolicy!=retained.SelectionPolicy||existing.Metadata.Knowledge!=retained.Knowledge)
                     throw new MarketDataException("instrument_context","Partial selections of one exact frame must retain identical temporal coordinates.");
             }
-            else admitted.Add(key,existing=(retained,new()));
+            else admitted.Add(key,existing=(retained,new Dictionary<InputKey,MarketObservation>(retained.Selections.Length)));
             foreach(var selected in retained.Selections)
             {
                 cancellation.ThrowIfCancellationRequested();
@@ -88,7 +123,7 @@ public sealed class ConnectedValuation
             else if(input.Use==InputUse.Variable?(!currentInputs.TryGetValue(input,out var current)||current!=observation):!selectedInputs.Contains((input,observation)))
                 throw new MarketDataException("instrument_context","Every graph source requires its independently admitted exact observation and original use.");
         }
-        foreach(var point in scenario.Plan.Points.Values)
+        foreach(var point in scenario.Plan.OrderedPoints)
         {
             cancellation.ThrowIfCancellationRequested();
             if(point.Expression is ConnectedSource source)
@@ -121,7 +156,6 @@ public sealed class ConnectedValuation
         private readonly CurveBuild? authority;
         private readonly CurveBuild? nativeScenario;
         private readonly CurveBuild? nativeProgramBasis;
-        private readonly ImmutableDictionary<int,CurvePointKey> primitivePoints;
         private readonly ConnectedInputEvidence evidence;
         private readonly ConcurrentDictionary<int,QuoteFactor> factors=new();
         internal ConnectedMarket(ConnectedValuation valuation,ImmutableDictionary<CurveRequest,CurvePointKey> bindings,CurveBuild? authority,CancellationToken cancellation,CurveBuild? nativeScenario)
@@ -134,21 +168,18 @@ public sealed class ConnectedValuation
             nativeProgramBasis=nativeScenario is null?null:nativeScenario.Graph.Depth==0?nativeScenario:
                 nativeScenario.BindConnected(valuation.WithScenario(ConnectedScenario.Base(valuation.Scenario.Plan,volatilityDynamics:valuation.Scenario.VolatilityDynamics)),bindings,cancellation);
             this.valuation=valuation;this.bindings=bindings;this.authority=authority;
-            evidence=new(valuation.Scenario.Plan);
-            var primitives=valuation.Scenario.Plan.Primitives.Select(p=>p.Node).ToHashSet();
-            primitivePoints=valuation.Scenario.Plan.Points.Keys.Select(point=>(Node:valuation.Scenario.Plan.IndexOf(point),Point:point))
-                .Where(p=>primitives.Contains(p.Node)).DistinctBy(p=>p.Node).ToImmutableDictionary(p=>p.Node,p=>p.Point);
+            var plan=valuation.Scenario.Plan;
+            evidence=plan.InputEvidence;
             var nodes=new Dictionary<CurveRequest,int>(bindings.Count);
             foreach(var (req,point) in bindings)
             {
                 cancellation.ThrowIfCancellationRequested();
-                valuation.Scenario.Plan.GetPoint(point);
-                nodes.Add(req,valuation.Scenario.Plan.IndexOf(point));
+                nodes.Add(req,plan.IndexOf(point));
             }
             requestNodes=nodes.ToFrozenDictionary();
         }
         private ConnectedMarket(ConnectedMarket parent,ConnectedValuation valuation,CurveBuild? nativeScenario)
-        {this.nativeScenario=nativeScenario;nativeProgramBasis=parent.nativeProgramBasis;this.valuation=valuation;bindings=parent.bindings;requestNodes=parent.requestNodes;authority=parent.authority;primitivePoints=parent.primitivePoints;evidence=parent.evidence;}
+        {this.nativeScenario=nativeScenario;nativeProgramBasis=parent.nativeProgramBasis;this.valuation=valuation;bindings=parent.bindings;requestNodes=parent.requestNodes;authority=parent.authority;evidence=parent.evidence;}
         internal ConnectedMarket WithScenario(ConnectedValuation child,CurveBuild? nativeScenario)
         {
             if(!ReferenceEquals(child.Scenario.Plan,valuation.Scenario.Plan)||!child.Snapshot.HasSameInputs(Snapshot))
@@ -248,9 +279,9 @@ public sealed class ConnectedValuation
         internal override ImmutableArray<QuoteFactor> Factors(ImmutableArray<CurveRequest> requests,CancellationToken cancellation)=>
             Sources(requests,cancellation).Primitives.Where(p=>p.Source.Input.Use==InputUse.Variable).Select(p=>factors.GetOrAdd(p.Node,_=>
             {
-                var source=p.Source;var price=valuation.Scenario.Price(primitivePoints[p.Node],cancellation).ToUnitPriceExact();
+                var source=p.Source;var price=valuation.Scenario.Price(p.Node,cancellation).ToExactDecimal();
                 return new(source.Input,source.Quote.Key,p.Unit,source.Request.Contract,source.Observation.Key,source.Observation.Source,
-                    source.Observation.Role,price.Value,[source.Request.Curve],source.Quote.TradingTick);
+                    source.Observation.Role,price,[source.Request.Curve],source.Quote.TradingTick);
             })).OrderBy(f=>f.Input.Series.Id).ToImmutableArray();
         internal override bool Compatible(PreparedValuationEnvironment prior)=>prior is ConnectedMarket connected&&
             ReferenceEquals(bindings,connected.bindings)&&ReferenceEquals(valuation.Scenario.Plan,connected.valuation.Scenario.Plan)&&

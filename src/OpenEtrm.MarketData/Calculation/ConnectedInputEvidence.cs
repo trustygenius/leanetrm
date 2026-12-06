@@ -14,9 +14,13 @@ public sealed class ConnectedInputEvidence
     public ConnectedInputEvidence(ConnectedCurvePlan plan)
     {
         this.plan=plan??throw new ArgumentNullException(nameof(plan));
-        primitives=plan.Primitives.ToDictionary(p=>p.Node);
-        numeric=plan.Points.Values.Where(p=>p.Expression is ConnectedBuiltCurve {MultiplierInput:not null})
-            .GroupBy(p=>plan.IndexOf(p.Key)).ToDictionary(g=>g.Key,g=>((ConnectedBuiltCurve)g.First().Expression).MultiplierInput!.Observation.Key);
+        primitives=new Dictionary<int,ConnectedPrimitive>(plan.Primitives.Length);
+        foreach(var primitive in plan.Primitives)primitives.Add(primitive.Node,primitive);
+        numeric=new Dictionary<int,ObservationKey>();
+        var nodes=plan.Nodes;
+        for(var i=0;i<nodes.Length;i++)
+            if(nodes[i].Built?.MultiplierInput is {} m)
+                numeric.Add(i,m.Observation.Key);
     }
     public ConnectedInputClosure Resolve(ImmutableArray<CurvePointKey> points,CancellationToken cancellation=default)
     {

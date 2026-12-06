@@ -306,7 +306,7 @@ internal sealed class PpaReads
             .Where(i=>i.Value.Enabled).Select(i=>new PortfolioDiscountEvidence(p.Key,i.Key,i.Value){Ppa=true}))];
     private sealed class PpaDiscounting(MarketSnapshot basis,bool enabled,CurrencyDiscountCurve? mapping):ISideDiscounting
     {
-        internal Dictionary<SidePaymentKey,PaymentDiscount> Inputs{get;}=[];
+        internal System.Collections.Concurrent.ConcurrentDictionary<SidePaymentKey,PaymentDiscount> Inputs{get;}=new();
         public ImmutableArray<SidePaymentFactor> Resolve(ImmutableArray<SidePaymentKey> keys,MarketSnapshot snapshot)
         {
             if(!basis.HasSameInputs(snapshot))throw PpaCompiler.Error("ppa_context","Discount resolution cannot cross immutable request contexts.");
