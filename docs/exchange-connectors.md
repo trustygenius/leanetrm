@@ -15,6 +15,10 @@ Status:
   (`db/migrations/0480_exchange_stp_intake.sql`, `ExchangeStpStore`,
   **Executions (STP)** and **Account mappings** tabs in `Markets → Exchange
   intake`) are **merged on master in PR #477** (D529).
+- Reviewed application of later exchange revisions to an already-booked trade
+  (`db/migrations/0491_exchange_execution_amendments.sql`, **Changes after
+  booking**) is **implemented on branch `claude/exchange-amendments-after-booking`,
+  pending review** (D543).
 - Hosted-safe retained-file / payload import (`OperatorRetainedFile` across
   settlements, clearing statements, CME FIXML, ICE FIX 4.4 and Broker JSON with
   4 MiB Kestrel/Nginx request body limits and drag-and-drop UI) and live
@@ -250,6 +254,49 @@ mappings and reviewed atomic booking into the native futures ledger:
   D238 replay runs before frame pinning so retries with identical
   whitespace-normalized memos succeed across rotated `snapshotId` values.
 
+## Later exchange revisions of a booked execution stream (D543, implemented on branch, pending review)
+
+An exchange may send a later revision of an execution after its stream was
+booked. `db/migrations/0491_exchange_execution_amendments.sql` reports such a
+revision and lets a person apply it to the booked trade:
+
+- **Changes after booking.** For readers of trades, the Executions read marks
+  the latest visible revision of a booked stream that is newer than the
+  revision booked or last applied: `followUp` is `Amendment` for a new or
+  amended revision and `Cancellation` for a cancelled or busted one. The
+  summary's `followUpCount` counts them, and the Executions tab lists them in a
+  **Changes after booking** table. The marks follow the selected knowledge
+  cutoff like the bookings they compare with.
+- **Applying an amendment.** `POST /api/exchange-intake/executions/amend` with
+  `AmendTrade` (working data only) takes the revision, an explicit account
+  mapping, the booked futures contract and a reason. `ExchangeStpStore.AmendExecution`
+  runs `prepare_exchange_execution_amendment`, the native `FuturesStore.Amend`
+  (with commission determination) and `complete_exchange_execution_amendment`
+  in one transaction, effective at the working As of instant. The trade keeps
+  its contract, execution instant and trade date; the exchange's transaction
+  time of the correction is not applied. The trade must still be the version
+  the booking or the latest receipt recorded (`409
+  exchange_amend_trade_changed`), so a manual amendment is never reverted.
+- **No change.** When the revision's lots, price, book, parties, brokers,
+  position effect, contract and any typed memo equal the trade's latest
+  version, no native amendment runs and the receipt records `unchanged` with
+  its own publication.
+- **Refusals.** A cancelled or busted revision (`422 exchange_stp_cancelled`;
+  cancelling a booked trade is trade statuses step 2), a revision that moves
+  the trade date or changes the instrument, product, contract or month (`422
+  exchange_stp_amend_unsupported`), a different target contract (`422
+  exchange_amend_contract`), an unbooked stream (`409
+  exchange_execution_not_booked`), the booked revision itself (`409
+  exchange_execution_already_booked`), a revision already applied (`409
+  exchange_execution_already_amended`), a superseded revision and every native
+  amendment refusal leave the trade and receipts unchanged and the revision
+  listed.
+- **Receipts.** `market_data.exchange_execution_amendments` is private and
+  immutable like the booking receipts. It references the trade revision and
+  the trade's record class (`official`, D542), so it can only name an official
+  trade. Retries replay the first outcome under D238; a request id reused with
+  different terms is refused (`409 exchange_request_conflict`).
+
 ## Hosted-safe retained-file import and live internal-book clearing reconciliation (D532)
 
 Unlike `/api/exchange-intake/synthetic/*` and `SyntheticMarginProxy` (which
@@ -316,6 +363,7 @@ normalize to the same ISO code; otherwise `margin_currency_reference` is raised.
 | `POST /api/exchange-intake/synthetic/executions` | `ImportObservations` (working, local preview only) | Import synthetic CME FIXML, ICE FIX 4.4 or Broker JSON drop-copy STP execution batches via the loopback proxy adapters (`403` in hosted mode) |
 | `POST /api/exchange-intake/account-mappings/save` | `BookTrade` (working) | Save/revise an explicit external account-to-book mapping with exact-version legal entity, counterparty and broker revisions (`expectedRevision` optimistic concurrency) |
 | `POST /api/exchange-intake/executions/book` | `BookTrade` (working) | Atomically book the latest active staged STP `Future` execution into native `trading.trades` / `trading.execution_brokers` via `FuturesStore.Book` |
+| `POST /api/exchange-intake/executions/amend` | `AmendTrade` (working) | Apply a later revision of a booked stream to its trade through `FuturesStore.Amend`, or record that it changes nothing (D543) |
 
 ## Integrating an additional exchange, broker or ISO
 
@@ -336,8 +384,9 @@ normalize to the same ISO code; otherwise `margin_currency_reference` is raised.
 ## Remaining work (not implemented by D519 / D527 / D529 / D532)
 
 - Reviewed STP booking workflows for `FuturesOption` and `ClearedSwap`
-  executions and explicit post-booking amendment workflows for later STP
-  revisions after an execution stream is already booked.
+  executions. Later revisions of a booked stream are applied by D543 except
+  cancellations and busts, which wait for a ledger cancel event (trade
+  statuses step 2), and revisions that move the trade date.
 - Persisted bilateral/cleared margin calls, collateral inventory/custody and
   scheduled connector polling jobs.
 - Persistent FIX session management (logon/heartbeat/sequence-gap resend) for

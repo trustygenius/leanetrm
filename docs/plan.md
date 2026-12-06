@@ -4079,7 +4079,7 @@ include one.
 | Step | Scope | Status |
 | --- | --- | --- |
 | 0 | Existing trade table names mean official trades: ledger schema, record class, official views, refusal of any other record, boundary check | Implemented on branch `claude/trade-statuses-design-analysis-a11562` (D542, migration 0490); pending review, not merged or deployed |
-| 1 | Reviewed amendment and cancellation of an already-booked exchange execution stream | Not started |
+| 1 | Reviewed amendment and cancellation of an already-booked exchange execution stream | Amendments, acknowledgement of unchanged revisions and the Changes after booking list implemented on branch `claude/exchange-amendments-after-booking` (D543, migration 0491); pending review. Cancellations and busts are reported and wait for step 2 |
 | 2 | Cancel event for booked futures and swaps, with its own effective and knowledge time; needs a decision on realised P&L, variation margin already exchanged and settlement already recorded | Not started |
 | 3 | Saving a ticket as a draft or as proposed, discarding one, and booking one as a new official trade that records the draft it came from | Not started; blocked on the two conditions below |
 | 4 | Status column, default filter and grouping in the Blotter | Not started |

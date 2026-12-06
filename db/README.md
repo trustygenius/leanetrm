@@ -26,6 +26,10 @@ application. See [current implementation](../docs/implementation.md) and
 
 Recent schema groups and their contracts:
 
+- [0491](migrations/0491_exchange_execution_amendments.sql) reports later
+  exchange revisions of a booked execution stream and records reviewed
+  amendments of the booked futures trade, or that a revision changed nothing,
+  in the private, immutable `market_data.exchange_execution_amendments` (D543).
 - [0490](migrations/0490_official_trade_ledger.sql) moves the sixteen tables that
   carry trades to the `trading_ledger` schema with an `official` record class and
   leaves a view of the official rows under each former `trading` name, so every

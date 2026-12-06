@@ -119,5 +119,19 @@ public static class ExchangeIntakeRoutes
                     var replayed = await new ExchangeIntakeStore(database, futuresStore, syntheticImportEnabled).ReplayExecutionBooking(connection, request, ct);
                     return replayed is { } hit ? Results.Ok(hit) : null;
                 }));
+
+        api.MapPost("/exchange-intake/executions/amend", (HttpContext context, AmendExchangeExecutionRequest request) =>
+            operation(context, "AmendTrade", request.SnapshotId,
+                async (connection, pin, ct) =>
+                {
+                    context.Items["exchange_intake_attempted"] = true;
+                    return Results.Ok(await new ExchangeIntakeStore(database, futuresStore, syntheticImportEnabled).AmendExecution(connection, pin, request, ct));
+                },
+                replay: async (connection, ct) =>
+                {
+                    context.Items["exchange_intake_attempted"] = true;
+                    var replayed = await new ExchangeIntakeStore(database, futuresStore, syntheticImportEnabled).ReplayExecutionAmendment(connection, request, ct);
+                    return replayed is { } hit ? Results.Ok(hit) : null;
+                }));
     }
 }

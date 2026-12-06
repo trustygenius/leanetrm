@@ -12968,3 +12968,81 @@ it validates the fifteen class references, one scan of each table. A tool that
 replays withheld older migrations must apply them before 0490, because they
 alter trade tables under their former names; the preview does so for the two
 flows that replay such a chain.
+
+
+## D543 — Reviewed application of later exchange revisions to a booked trade
+
+Date: 2026-12-05. Status: implemented on branch
+`claude/exchange-amendments-after-booking` (pending review; not merged or
+deployed). It is step 1 of the trade statuses work (D542).
+
+Context. D529 books the latest revision of a staged exchange execution into a
+native futures trade after review and then refuses every later revision of
+that stream (`exchange_execution_already_booked`). An exchange may still send
+an amended, cancelled or busted revision afterwards. Until now nothing showed
+that such a revision had arrived, and nothing applied it; the booked trade
+silently kept the earlier terms.
+
+Decision.
+- **Later revisions are reported.** For readers of trades, the Executions read
+  marks the latest visible revision of a booked stream that is newer than the
+  revision booked or last applied, as `Amendment` (a new or amended revision)
+  or `Cancellation` (a cancelled or busted one), and counts them. The mark is
+  computed from visible bookings and receipts only, so an earlier knowledge
+  cutoff shows what was known then.
+- **An amendment is applied after review, never automatically.** A person with
+  `AmendTrade`, the permission of a manual futures amendment, chooses the
+  account mapping explicitly and states a reason. The
+  revision is applied through the native futures amendment and its commission
+  determination in the same transaction as an immutable receipt
+  (`market_data.exchange_execution_amendments`,
+  `0491_exchange_execution_amendments.sql`). It is effective at the working As
+  of instant, as a manual amendment is.
+- **What an amendment carries.** Lots, side, price, book, parties, brokers
+  and position effect are taken from the revision and its mapping. The trade
+  keeps its contract, execution instant and trade date: the request must name
+  the booked contract (`exchange_amend_contract`), the native amendment does
+  not change the instant or date, and an exchange correction's transaction
+  time is treated as when the correction was sent. A revision that moves the
+  trade date or changes the instrument, product, contract code or month is
+  refused (`exchange_stp_amend_unsupported`) and stays reported.
+- **A trade changed by hand is not overwritten.** The trade's latest version
+  must be the one the booking or the stream's latest receipt recorded;
+  otherwise the command is refused (`exchange_amend_trade_changed`) so that a
+  manual amendment is never reverted under an exchange reason.
+- **A revision that changes nothing booked is acknowledged.** When those terms
+  equal the trade's latest version, no trade revision is written; the receipt
+  records `unchanged` under its own publication so the revision stops being
+  reported. A memo the person types that differs from the trade's counts as a
+  change and is applied.
+- **Cancellations and busts wait for step 2.** They are reported and refused
+  (`exchange_stp_cancelled`) until a booked trade can be cancelled by a ledger
+  event with its own effective and knowledge time.
+- **Receipts name official trades only.** The receipt references the trade
+  revision and, through `(trade_id, official)`, the trade's record class with
+  `official` fixed to true, so it satisfies D542's condition on referencing
+  tables from the start.
+- **The database decides; the API sequences.** `prepare_` and
+  `complete_exchange_execution_amendment` share one plan that repeats every
+  check. `complete` accepts a new trade revision only when this request wrote
+  it in this transaction, directly on the recorded version, with the
+  revision's terms, memo and reason, and accepts `unchanged` only when the
+  recorded version is still the latest, was not written in this transaction
+  and already has the terms. Retries
+  return the first outcome (D238); a request id reused with other terms, or
+  already used by a trade operation, is refused.
+
+Rejected. Applying later revisions automatically (D529 rejected automatic
+booking for the same reason); inferring a target contract or account mapping
+from the booked trade without the person choosing it; moving the execution
+instant or trade date to the exchange's transaction time; treating a
+cancellation as an amendment to zero lots.
+
+Remaining limitations. Cancellations and busts of a booked stream are reported
+but not applied (step 2). A revision that moves the trade date or month, or
+one that arrives after the trade was changed by hand or has settled, stays
+reported with no way to mark it reviewed. Not applying the exchange's
+transaction time is this decision's reading of a correction and awaits the
+owner's confirmation. An `unchanged` outcome writes no trade revision, so the
+native futures endpoints do not see its request id; reuse of that id there is
+not refused. Only futures executions are covered, as for booking.
