@@ -33,7 +33,7 @@ export async function runJointChecks({command,evaluate,wait,click,set,check,shot
  for(const id of ids){await set('#workspace-risk-joint-factor',id);await set('#workspace-risk-joint-bump','0.05');await click('#workspace-risk-joint-add-axis');await wait(idle);}
  const axes=await evaluate("[...document.querySelector('#workspace-risk-joint-first').options].filter(o=>o.value).map(o=>o.value)");
  await set('#workspace-risk-joint-first',axes[0]);await set('#workspace-risk-joint-second',axes[1]);await click('#workspace-risk-joint-add-pair');await wait(idle);
- await click('#workspace-risk-run');await wait("document.querySelector('#risk-workspace-results h3')?.textContent==='Selected Greeks and cross-gamma'&&document.querySelector('#risk-workspace-results canvas')&&"+idle,60000);
+ await click('#workspace-risk-run');await wait("document.querySelector('#risk-workspace-results h3')?.textContent==='Selected Greeks and cross-sensitivities'&&document.querySelector('#risk-workspace-results canvas')&&"+idle,60000);
  const greek=await evaluate("window.__workspaceRiskReads.findLast(r=>r.path==='/api/portfolio/risk').data");
  await check('selected Greek reports retain the requested pair and server half/nominal/double estimates and agreement',
   `(()=>{const r=${JSON.stringify(greek)},root=document.querySelector('#risk-workspace-results');return r.joint.derivatives.length===5&&r.joint.request.derivatives.mixed.length===1&&root.textContent.includes('Half step')&&root.textContent.includes('Double step')&&root.textContent.includes('Step agreement')&&r.joint.derivatives[0].totals.every(t=>root.textContent.includes(t.values.display.nominal));})()`);

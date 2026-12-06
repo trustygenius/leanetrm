@@ -135,6 +135,14 @@ economic hedge report.
 See [currency boundaries](currency-and-price-units.md) and
 [accounting-policy design](accounting-policy-boundary.md).
 
+The 2026-12-05 [delivery plan](crude-parcel-plan.md) now includes a first bounded
+crude book through [shared back office and financial close](accounting-close.md).
+Accruals, matching, AP/AR, recognition, journals, inventory measurement and close
+remain unimplemented acceptance gates. Common workspace/components and typed
+book/journal/close contracts apply across asset classes/markets. No commodity
+one-off or duplicate commercial ledger qualifies another product by association.
+A successful limited subledger close is not complete entity financial reporting.
+
 ## What counts as delivering a module
 
 A module records its supported contracts and unsupported cases, independent

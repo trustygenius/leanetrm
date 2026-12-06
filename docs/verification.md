@@ -1,5 +1,72 @@
 # Local verification and continuous integration
 
+## Curve volatility term structures, opt-in ATM surface bindings and joint volatility risk (D537)
+
+The original branch checks below used its then-unpublished 0488 migration. This
+integration renumbers it to 0489. Its earlier head-only duplicate behavior and
+retired spread-mark routes have been superseded by the corrections under review;
+the historical checks do not qualify the new migration sequence.
+
+On this integration branch, the isolated PostgreSQL 19 suite passed predecessor
+helper drift and missing-helper refusals, historical and same-time duplicate
+acknowledgements, publication and selected-head preservation, request replay,
+and worker-bound SQL checks for omitted, future and historical bindings. A
+populated 0488-to-0489 upgrade also retained synthetic heat-rate bookings,
+pair-specific marks, booking and mark receipts, and the original mark reader.
+A real worker refused a synthetic price-risk job whose retained binding was
+omitted; an ordinary legacy worker job reproduced the interactive factors.
+Managed policy checks passed legacy wire compatibility, explicit curve-source
+selection and malformed policy refusals. The standard synthetic HTTP/browser
+suite passed, including the joint-risk scenarios, as did the 39 affected web
+unit and browser tests after rebuilding assets. After integrating the merged
+practitioner UI, the combined build and 49 affected web tests passed, along with
+the managed curve-volatility API checks and the isolated structured-power HTTP
+and real worker rehearsal. After reconciling merged P&L assistant reads, the
+combined web build and 95 affected tests passed, as did the managed assistant
+and curve-volatility checks. Merge and deployment remain separate.
+
+Verified on 5 December 2026 on PR branch `vol-surface-curve-vol-term-structures`
+(originally verified over `928a899` as `0486` / `D534`, then rebased cleanly onto
+`master` `4314b4b` and renumbered to migration
+`0488_curve_volatility_term_structures.sql` and then-decision D536. The current
+integration uses [D537](decisions.md#d537--curve-volatility-term-structures-opt-in-atm-surface-bindings-hrco-unified-curve-marks-and-joint-volatility-risk-increment-8-slice-8a),
+with historical PG19 `0488` SQL checks, Release C# builds & `--curve-vol-term-structures`
+checks, web build & targeted unit tests, `test_migration_identity.py`
+(`0001..0488`), `test_check_all.py`, `check_standalone.py`, and `ruff`/`ty`
+re-verified after rebase; pending review, merge and deployment), in a Linux
+x86-64 virtual machine with 2 vCPUs, .NET SDK `10.0.402`, Node.js `22`, Python
+`3.12`, stock PostgreSQL `19.0`, and headless Google Chrome
+(`/usr/bin/google-chrome`). All database, API, worker, and browser checks ran
+against isolated disposable PostgreSQL clusters and synthetic fixtures.
+
+| Check | Result |
+| --- | --- |
+| Debug & Release builds (`dotnet build --no-restore` Debug and `-c Release` for `src/OpenEtrm.Api`, `src/OpenEtrm.Worker`, `tools/OpenEtrm.Seed`, `tests/OpenEtrm.MarketData.Checks`, `tests/OpenEtrm.Api.Checks`) | Passed, 0 warnings, 0 errors |
+| Release managed market-data checks (`OpenEtrm.MarketData.Checks -c Release --curve-vol-term-structures`, `--vol-surface-model-slice-vegas`, `--vol-surface-sticky-moneyness`, `--vol-surface-shocks`, `--vol-surface-valuation`, `--vol-surface-definitions`, `--gas-composition-pricing`, `--gas-charges`) | **All 8 suites passed (exit 0)**: `6/6` curve-vol term structure suites (monthly-bucket isolation, exact bucket-to-whole vega sum & Kirk oracle parity, ATM `k = 0` listed-surface net portfolio vega & zero `b`/`c` sensitivity, mixed-book `sticky_moneyness_model_v1` scoping & unbound listed-option refusal, gas exercise rights consuming curve-vol and ATM bindings through `PricingInputs.Volatility`, joint finite-difference Vanna/Volga convergence on curve-vol buckets & listed surfaces, `Scenario.Id` continuity, and `ModelParameterVolatilitySensitivityInput` double-step bound checks); plus all 7 regression suites (`8/8` model-slice vegas, `8/8` sticky-moneyness, `8/8` shocks, `7/7` valuation, definitions, gas composition & gas charges) |
+| Release managed API checks (`OpenEtrm.Api.Checks -c Release --curve-vol-term-structures`, `--vol-surface-model-slice-vegas`, `--vol-surface-sticky-moneyness`, `--vol-surface-shocks`, `--vol-surface-bindings`, `--vol-surface-definitions`) | **All 6 suites passed (exit 0)**: `5/5` curve-vol API suites (error mappings, pre-0488 wire byte identity & round-trip, `curve_vol` bucket-to-whole vega equality & `VolatilityShockResolver` refusals including `curve_vol_surface_bound_target` and mixed held-IV `vol_surface_shock_policy`, Joint Vanna/Volga/Cross-volga & `surfaceVolatility` scenarios with disjointness & positivity guards, `RiskJobs.RequireCurveVolSurfaceBindings` / `RequireVolSurfaceBindings` replay pinning, and required governance `Context` deserialization guards); plus all 5 vol-surface regression suites |
+| Native PostgreSQL 19 migration & SQL suite (`python3 tools/check_curve_vol_term_structures.py --pg-bin /usr/lib/postgresql/19/bin`) | **33/33 passed (exit 0)**: clean apply over `0001..0487` with exact SHA-256/owner/ACL/config upgrade guards on `risk.axis_commands_pre_economic_lifecycle(jsonb)`, `risk.retain_vol_surfaces()` and `risk.read_job_vol_surfaces(uuid, uuid)`; RLS/REVOKE isolation and `ReadMarketData`/`SealMarketDefinitions` authority without `ReadTrades` (non-sealer, agent & worker denied); D238 replay/conflict/status and D375 cutoff/effective-time/pagination for `curve_vol_shock_defaults` and `curve_vol_surface_bindings`; head-only idempotency refusing backdated/stale superseded revisions (`*_time` / `*_stale`); immutability against `UPDATE`/`DELETE`; direct `curve_vol` whole-curve & monthly-bucket admission and refusals; ATM-bound curve pinning in `risk.job_curve_vol_bindings` + `risk.job_vol_surfaces` with zero held listed options; `curve_vol_surface_bound_target` enforcement even when `curveVolSurfaceBindings` is omitted; case-insensitive UUID duplicate listed-surface shock refusal; mixed held-IV `vol_surface_shock_policy` guard; Joint Vanna/Volga & `surfaceVolatility` admission; post-submit unbinding worker-replay immutability & lease fencing |
+| Native PostgreSQL 19 SQL regressions (`check_vol_surface_model_slice_vegas.py`, `check_vol_surface_bindings.py`, `check_curve_marks.py`, `check_heat_rate_call_storage.py`, `check_reference_schema.py --market --security` on PG19) | **All 5 suites passed (exit 0)**, including **173/173** combined-schema checks |
+| Live HTTP + risk-worker structured power & HRCO suite (`python3 tools/run_preview.py --pg-bin /usr/lib/postgresql/19/bin --dotnet "$HOME/.dotnet/dotnet" --no-build --structured-power-check`) | **Passed (exit 0)**: full `0001..0488` migration & upgrade-guard matrix, unified HRCO curve marks (`volatility-marks/record`, `correlation-marks/record`, `curve-marks/read`), retired `/spread-marks/record` & `/spread-marks/read` (`400 request_token` POST / `404` GET), HRCO `curveVolTargets`, monthly-bucket vega equality, HRCO Joint Vanna, **queued unbound direct-mark HRCO async risk worker replay matching interactive results bit-for-bit**, cross-book unit reuse, REC, gas storage, and physical directory checks; disposable database removed |
+| Live Release HTTP + Release `--risk-worker once` Slice 8A suite (unmodified `tools/check_curve_vol_term_structures_api.py` over disposable PG19 `0001..0488` + synthetic `exchange` fixture using Release `OpenEtrm.Api.dll` and Release `--risk-worker once`) | **Passed (exit 0)**: single Release `vol_surface_fit_v1` of `nymex_on_default` v1; all 11/11 checks of `check_curve_vol_term_structures_api.py` covering `/api/curve-vol-shock-defaults/*` and `/api/curve-vol-surface-bindings/*` (`ReadMarketData` without `ReadTrades`, `SealMarketDefinitions` 403/200, D238 replay/409/status/history, human `productName` on `/setup` & `/read`, explicit unbinding back to `direct_curve_marks_v1`), Risk catalog `volatilityBumpConventions` / `volatilityStressConventions`, interactive Joint Vanna/Volga/Vega (`CalibrationTreePrices == 0`), interactive Joint Named Scenarios with `surfaceVolatility` (echoed wire fields + human `label`/`scopeLabel`/`unitLabel`), and queued Release worker Joint Vanna/Volga replay matching interactive results bit-for-bit; disposable database removed |
+| Frontend build, full Node unit tests & headless Google Chrome browser checks (`npm --prefix web run build`, `CHROME_BIN=/usr/bin/google-chrome node --test web/tests/risk-results-view-browser.test.mjs web/tests/vol-surface-definitions.test.mjs web/tests/curve-mark-workspace-browser.test.mjs`, `npm --prefix web test`) | Build passed (0 errors); **29/29** real headless Chrome browser tests passed (0 failed, 0 skipped); **1,916/1,916** full Node unit tests passed (0 failed) |
+| Python lint, type check, migration identity, gate wiring & standalone boundary (`uv run --locked ruff check`, `ruff format --check`, `ty check --output-format concise` on new/changed Python files; `python3 -m unittest tests/test_migration_identity.py tests/test_check_all.py`; `python3 tools/check_standalone.py`) | **0 ruff / 0 ty diagnostics** across `tools/check_curve_vol_term_structures.py`, `tools/check_curve_vol_term_structures_api.py`, and all modified lines in `tools/check_heat_rate_call_http.py`, `tools/check_structured_power.py`, `tools/check_vol_surface_valuation_api.py`, `tools/check_all.py`, `tools/run_preview.py`, and `tests/test_check_all.py`; **69/69** migration-identity (`0001..0488`) and gate-wiring tests passed; standalone boundary passed (13 managed projects, zero new dependencies) |
+
+Remaining limits noted explicitly:
+- Live HTTP + worker verification of `tools/check_curve_vol_term_structures_api.py`
+  ran against Release `OpenEtrm.Api.dll` and Release `--risk-worker once` with
+  a single `nymex_on_default` v1 fit because full 131-series American CRR
+  `vol_surface_fit_v1` in Debug mode exceeds `run_preview.py`'s 300 s timeout
+  on this 2-vCPU VM (same environment limit noted under D528).
+- Full `python3 -m unittest discover -s tests -p 'test_*.py'` (299/299) passed
+  before the later integration corrections; `test_migration_identity.py` and
+  `test_check_all.py` (69/69) plus `check_standalone.py` were re-verified after
+  the final edits.
+- Default booked-option valuation remains `option_implied_volatility_held_v1`,
+  and outright curves default explicitly to `direct_curve_marks_v1`. Increments
+  6–7 (SVI/arbitrage checks and OTC strike/time interpolation) and Increment 8
+  Slices 8B (extrinsic commercial gas storage) and 8C (extrinsic thermal power
+  tolling) remain planned work.
+
 ## Persisted trade-capture STP intake, external account mappings and reviewed atomic native futures booking (D529, local)
 
 Verified on 4 December 2026 on branch `exchange-stp-intake` (originally
@@ -11488,7 +11555,7 @@ cycle calendars/apportionment/linefill/tariffs, landed-cost/COGS accounting,
 and multi-grade blending) remain unimplemented.
 
 
-## PR #485 parcel integrity corrections (local, pending merge)
+## PR #485 parcel integrity corrections (historical branch checks; merged via PR #490)
 
 On 4 December 2026, checked the follow-up to `51f6045d` using disposable stock
 PostgreSQL 19.0 databases and synthetic data on macOS arm64, .NET SDK 10.0.402,
@@ -11659,3 +11726,145 @@ owned synthetic database and application processes were removed.
 All 66 check-routing and three migration-identity unit checks passed. The
 focused calendar result is recorded above. Full Linux CI remains a merge gate;
 these local checks do not establish production deployment or migration.
+
+
+## Trade ceiling and option ticket integration (5 December 2026)
+
+The workspace ceiling migration is 0486 (D534), the assistant option-ticket
+migration is 0487 (D535), and 0488 validates the published ceiling result. A native .NET run passed
+827 managed core checks, including the independently expected 100,000-position
+pivot boundary and rejection at 100,001. This is a correctness check, not a
+performance qualification. The published 0486 and 0487 files are retained byte-for-byte.
+An isolated PostgreSQL 19 upgrade check confirmed 0486’s seven reviewed functions
+change only the ceiling and retain identity and privileges. Validation-only 0488
+then refused definition, owner, ACL, security and configuration drift, missing or
+extra matching helpers, and an extra helper patched by 0486; successful validation
+preserved function identities and parsed dependencies. An audit failure does not
+undo a previously committed 0486.
+
+An isolated unmodified PostgreSQL 19 preview passed the 0487 helper definition,
+owner, grants, configuration and caller-search-path guard checks; 115 assistant
+workspace integration checks; and 48 owned browser checks. The option catalog
+read retained its exact historical frame and context and refused changed frame,
+context or knowledge mode. The browser regression first reproduced the missing
+leave-page warning, then passed after option edit notifications were connected.
+The option ticket and lifecycle browser checks also passed (5 tests). A populated synthetic
+exchange catalog with 261 series refused the full assistant result at its size
+limit; the separately enabled product-and-expiry reader returned the series in
+bounded results.
+
+These are branch checks. CI, merge and production deployment are separate gates.
+
+
+## Release envelope file bound (5 December 2026)
+
+D538 raises the release reader's file bound from 512 to 8,192. Against a
+512-file reader the three new file-bound checks failed: the release with
+migration `0508` (513 files) and the 8,192-file release were refused at the
+expansion limit, and the 8,193-file check found 512 files written. With the
+raised bound they pass, together with the deployer's quarantine of a release
+past the bound.
+
+The check on the present inventory packs every migration, 488 when these checks
+ran, under its own name and bytes. In a scratch copy it failed for a migration
+of 1 MiB + 1 byte and for three names outside the reader's pattern, and passed
+for a migration of exactly 1 MiB. Nineteen single-change variants of the
+reader's file and byte bounds were each run against the release checks in a
+scratch copy; every one failed at least one check. On 400 generated archives,
+valid and malformed, the 8,192-file reader and the reader at `d21031f9` gave
+the same result and left the same files, except where the earlier reader
+stopped at its 512th file.
+
+An isolated unmodified PostgreSQL 19.0 database on a private socket, with
+`db/bootstrap.sql` and migrations `0001` to `0488` applied in order, gave
+`pg_dump --schema-only` output of 11,056,845 bytes (8,868,060 after 388
+migrations) in a form the deployer's schema fingerprint accepts. The database
+was removed. This measures the output that the installed updater bounds at
+32 MiB; the updater itself was not run.
+
+The release and worker-release unit checks passed (49 tests), and so did the
+unit discovery that the `repository` group runs (305 tests). After `master` at
+`83d7fe02`, which adds migration `0489`, was merged into the branch, the unit
+discovery passed again (306 tests). The locked `ruff` and `ty` report nothing
+on the changed definitions.
+
+Not run: `tools/check_all.py`, the Docker release qualification
+(`tools/check_release_docker.py`), a published release, an installed host and
+Linux CI. These are branch checks. CI, merge and production deployment are
+separate gates.
+
+
+## Installed updater schema dump (5 December 2026)
+
+D539 makes the installed updater read the database's schema dump as a stream
+within 1 GiB and 60 seconds. Against the unchanged deployer, eleven of the
+fifteen new checks failed: a valid dump of 32 MiB + 1 byte stopped the
+end-to-end deployment check with `operator output limit exceeded`, 32 MiB of
+output was held in memory whether or not it was a dump (67,238,939 traced
+bytes for the valid dump, against the checks' 8,388,608), and the other eight
+failed on the names they use. The four that the earlier deployer also
+meets passed: a matching dump, a changed or unrecognized one, a failed dump
+command and long error output. With the change the release checks pass (62
+tests).
+
+Twenty-six single-change variants of the stream reader, the fingerprint and
+their bounds were each run against the release checks in a scratch copy, and
+each fails at least one check. In a first pass one variant, which stopped at
+the time bound only when nothing was waiting to be read, passed them; the check
+for a command whose output is always waiting was added for it. The unit checks
+do not run `pg_dump`, so its wait for table locks is checked only on the
+database below.
+
+The fingerprint was compared with the D463 deployer at `d369fc56`. Fifteen
+dumps of real databases, from 2,226,045 to 204,934,113 bytes, gave equal
+fingerprints whole and divided into parts of 1 MiB, 65,536 bytes, 4,093 bytes
+and random sizes. Of 200,000 generated dumps, each divided four ways, 86,889
+gave equal fingerprints and 113,111 were refused by both. The one difference
+is deliberate: a header of 4,097 bytes or more is refused, and headers of
+4,095 and 4,096 bytes give equal fingerprints.
+
+An isolated unmodified PostgreSQL 19.0 database in the image that
+`deploy/compose.yaml` pins, with no network and the Compose database settings,
+had `db/bootstrap.sql` and migrations `0001` to `0489` applied (2,446
+relations). Read through `docker exec` as on an installation, its dump was
+11,158,791 bytes. The streamed fingerprint, the D463 deployer's fingerprint of
+the whole dump and the documented recording command with either deployer
+installed gave the same value. The `baseline()` of both deployers admitted it;
+the traced peak was 1,094,244 bytes for this one and 22,367,958 for the D463
+deployer. With two further copies of the schema restored under renamed
+schemas, the dump was 33,890,291 bytes: the D463 deployer's baseline refused it
+with `operator output limit exceeded`, and this one admitted it against the
+fingerprint that the D463 recording command printed. The container and its
+volume were removed.
+
+A second such database checked the wait for table locks. The deployer's dump
+with `--lock-wait-timeout` gave the same fingerprint as the plain dump. While
+another session held a table in `ACCESS EXCLUSIVE` mode, the plain command
+under a 20-second bound was stopped after 20.0 seconds, and its `pg_dump` stayed
+in the database waiting for the lock. The deployer's dump under the same bound,
+which waits at most 10 seconds for locks, failed as an infrastructure failure
+after 10.1 seconds and left nothing behind. Once the lock was released, the
+waiting `pg_dump` ended and the deployer's dump was admitted. In a disposable
+container from the same image under Docker 29.9.3, processes whose
+`docker exec` client was killed were still running 12 seconds later: a writer,
+its output discarded, and a sleeping process.
+
+On a local PostgreSQL 19.0 server on a private socket (Apple M4 Pro, 14 cores,
+48 GiB), the dump after 100, 200, 300, 388, 400, 449, 488 and 489 migrations
+was 2,226,045, 4,090,757, 6,238,295, 8,868,060, 8,986,223, 9,920,808,
+11,056,845 and 11,158,763 bytes. At 489 migrations it took 0.43 to 0.48
+seconds. With the schema restored as further renamed copies, 2, 3, 5, 10 and
+18 copies dumped 22,524,513, 33,890,263, 56,621,763, 113,450,513 and
+204,934,113 bytes in a median of 0.95, 1.55, 2.93, 6.03 and 7.68 seconds (6.87
+to 8.80 for 18). Each database was removed.
+
+The `schema_lines` helper of the PostgreSQL upgrade check gave the same
+191,387 lines as the expression it replaces on the 489-migration dump. The
+unit discovery that the `repository` group runs passed (329 tests).
+The locked `ruff` and `ty` report nothing on the changed definitions.
+
+Not run: `tools/check_all.py`, the Docker release qualification
+(`tools/check_release_docker.py`), the PostgreSQL upgrade check
+(`tools/check_postgresql_upgrade.py`), a published release, an installed host
+and Linux CI. These are branch checks. CI, merge and production deployment are
+separate gates.

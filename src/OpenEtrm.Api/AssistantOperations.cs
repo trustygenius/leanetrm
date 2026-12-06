@@ -121,9 +121,10 @@ internal static class AssistantOperations
         Add("risk_jobs","RunScenario|ReadTrades|ReadMarketData",true,"!portfolio/risk/jobs !portfolio/risk/jobs/{id:guid}","portfolio/risk/jobs portfolio/risk/jobs/{id:guid}/cancel");
         // The page's full VaR catalog, history and report exceed a tool result; these bounded reads run the same calculation.
         Add("risk_jobs","RunScenario|ReadTrades|ReadMarketData",false,"portfolio/risk/statistical/setup portfolio/risk/parametric/summary portfolio/risk/historical/summary portfolio/risk/historical/sample");
-        // A saved P&L report is its owner's sealed result between two dates of its own: the page's directory and the page's read
-        // of one report, which is read in parts where it exceeds a tool result (D536). A run and a save stay the person's.
-        Add("risk_jobs","RunScenario|ReadTrades|ReadMarketData",true,"!portfolio/pnl/saved !portfolio/pnl/saved/{id:guid}");
+        // A saved P&L report is its owner's sealed result between two dates of its own: the directory, the page's full read
+        // (read in parts where it exceeds a tool result) and the bounded summary remain distinct reads (D536).
+        // A run and a save stay the person's.
+        Add("risk_jobs","RunScenario|ReadTrades|ReadMarketData",true,"!portfolio/pnl/saved !portfolio/pnl/saved/{id:guid} !portfolio/pnl/saved/{id:guid}/summary");
         Add("ppa","ReadTrades|ReadMarketData",true,"!ppa/frames ppa/catalog ppa/directory ppa/editor ppa/legs ppa/validate ppa/preview ppa/inspect ppa/break-even ppa/status");
         Add("ppa","ProposeSettlementDeterminations|ReadTrades|ReadMarketData",true,"settlement/payment-lineages/read settlement/ppa/preview","settlement/payment-lineages/plan");
         Add("ppa","BookTrade|ReadTrades|ReadMarketData",true,"","ppa/book");

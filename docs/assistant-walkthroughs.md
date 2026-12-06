@@ -325,7 +325,7 @@ was `turns_v20`. Later increments use the current runtime named above.
 
 ## Option ticket assistance (D535)
 
-Status: implemented and merged.
+Status: merged through PR #491 at `4314b4b8`; deployment qualification is separate.
 
 New futures option (`blotter_new_option`) is a page the assistant reads and a walkthrough
 can go to, like New futures trade and New swap. Its page read discovers one operation, the
@@ -367,7 +367,9 @@ and memo, and books through the ordinary Book option control. No fill field exis
 any of them.
 
 Migration `0487_assistant_option_ticket.sql` adds the page to the navigation-target check
-and the six fields to the stored-walkthrough check. Navigate's page list and the controls
+and the six fields to the stored-walkthrough check. The full workspace catalog refuses a result
+that exceeds the assistant result limit. For a larger catalog, a separately enabled and
+authorized `futures_option_catalog` tool reads one explicitly chosen product and expiry. Navigate's page list and the controls
 digest's entry pages gain the page. No tool is added and no event shape, grant or runtime
 contract changes, so the runtime set is unchanged: a stored plan with these steps is
 refused by a database that has not had the migration, and written by no earlier API.

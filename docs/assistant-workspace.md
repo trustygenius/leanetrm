@@ -198,7 +198,7 @@ before metadata work and between operations; the configured read bound is unchan
 | Reference/parties/schedules | Authorized catalogs, editors, conversion, date resolution, preview, save and publication |
 | Trading | Catalogs, positions, draft pricing/risk, booking, amendments and swap settlement reads; swap determinations, cash and net settlement are [Lifecycle actions](swap-settlement.md#recording-through-lifecycle-actions) |
 | Physical setup/operations | Gas/crude setup catalogs, validation and reviewed publication; facility quantities and explicit allocations; gas daily quantities, manual service/scheduling operations and daily cash determinations |
-| Risk | Interactive calculations, bounded statistical VaR setup, parametric and historical summaries and historical scenario drill-down, retained job directory/reports, submission and cancellation; the saved P&L report directory and a saved report (D536) |
+| Risk | Interactive calculations, bounded statistical VaR setup, parametric and historical summaries and historical scenario drill-down, retained job directory/reports, submission and cancellation; the saved P&L report directory, bounded report summary and full saved report through named parts (D536) |
 | Interval/delivery data | Source/series catalogs, selected windows, corrections and supported curve/quantity previews |
 | Jobs/infrastructure | Existing directory, job creation/update/control and typed node operations |
 | Administration/AI | Account, provider/model/agent configuration, usage and page guidance |
@@ -288,7 +288,10 @@ request in one turn are cut from one kept result and state when it was read.
 Nothing is sorted, selected on meaning or summarized. On P&L explain the
 assistant reads the saved report directory (`portfolio/pnl/saved`) and one
 saved report (`portfolio/pnl/saved/{id}`) this way; it does not run a P&L
-comparison.
+comparison. The separately cataloged `portfolio/pnl/saved/{id}/summary`
+projects one saved report to both dates, scope and bounded reconciliation and
+attribution rows. It remains an exact saved-report read under the same owner
+and permission checks, not a calculation or a second P&L run.
 Large retained reports, missing frames/sources and unsupported financial contracts
 remain explicit refusals. Credential replacement stays in the human-only form;
 keys never enter the assistant catalog. Technical audit/context/usage records

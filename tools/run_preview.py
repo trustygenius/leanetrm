@@ -574,6 +574,9 @@ def main():
                 from check_fact_anchor_upgrade import run_checks as check_observation_event_upgrade
                 check_observation_event_upgrade(query,migration,number='0238',guard='observation_event_upgrade',
                     signatures=('security.observation_visibility_scope(uuid,uuid,uuid[])',))
+            if migration.name=='0487_assistant_option_ticket.sql':
+                from check_assistant_presentation_upgrade import run_checks as check_option_ticket_upgrade
+                check_option_ticket_upgrade(query,migration,number='0487',guard='option_ticket_assistant_upgrade',expected_count=2)
             if migration.name=='0203_assistant_presentation_controls.sql':
                 from check_assistant_presentation_upgrade import run_checks as check_presentation_upgrade
                 check_presentation_upgrade(query,migration)
@@ -1346,7 +1349,7 @@ def main():
                 check_scheduler(url,query,manifests,lambda example:seed_eod(url,run_id,temporary,query,manifests[example],example))
             elif args.structured_power_check:
                 from check_structured_power import run_checks as check_structured_power
-                structured=check_structured_power(url,query,manifest,operating_predecessors=operating_predecessors)
+                structured=check_structured_power(url,query,manifest,operating_predecessors=operating_predecessors,run_worker=risk_worker_runner(manifest,'structured_power_worker',timeout=120))
                 if args.browser_check:
                     target=temporary/'browser-target.json'
                     target.write_text(json.dumps({'suite':'business_browser_v1','url':url,'runId':run_id,

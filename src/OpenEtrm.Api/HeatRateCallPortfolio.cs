@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Text.Json;
 using Npgsql;
 using OpenEtrm.MarketData;
+using OpenEtrm.MarketData.Options;
 using OpenEtrm.MarketData.Power;
 using OpenEtrm.MarketData.Power.Structured;
 using OpenEtrm.MarketData.Risk;
@@ -12,21 +13,34 @@ using OpenEtrm.Shared.Commands;
 namespace OpenEtrm.Api;
 
 internal sealed record HeatRateCallPortfolioInput(PreviewData Data,InputFrame Frame,MarketSnapshot Snapshot,
-    ValuationPortfolio Portfolio,ImmutableArray<PortfolioPositionEvidence> Evidence);
+    ValuationPortfolio Portfolio,ImmutableArray<PortfolioPositionEvidence> Evidence)
+{
+    internal ImmutableArray<RetainedCurveVolSurfaceBinding> CurveVolBindings{get;init;}=[];
+    internal ImmutableArray<RetainedVolSurfaceBinding> VolSurfaceBindings{get;init;}=[];
+    internal ImmutableDictionary<Guid,BoundVolSurface> BoundVolSurfaces{get;init;}=ImmutableDictionary<Guid,BoundVolSurface>.Empty;
+}
 
-// Booked options become HeatRateCallInstruments from their retained rows and the spread marks in force under
-// the selected context. A strip whose months are not all marked stays unbound, so its valuation refuses.
+// Booked options use the stated mark-source policy under their certified context. The published policy
+// without an extension retains its original pair-specific spread marks; curve marks require explicit selection.
+// A strip whose months are not all marked stays unbound, so its valuation refuses.
 internal static class HeatRateCallPortfolio
 {
-    internal static bool Unpriced(MarketDataException error)=>error.Code is "heat_rate_call_marks" or "heat_rate_call_exercise" or "spread_option_inputs";
+    internal static bool Unpriced(MarketDataException error)=>error.Code is "heat_rate_call_marks" or "heat_rate_call_exercise" or "spread_option_inputs"
+        or "vol_surface_binding_missing" or "vol_surface_missing" or "vol_surface_slice_missing" or "vol_surface_slice_ambiguous"
+        or "vol_surface_atm_unfitted" or "vol_surface_atm_nonpositive" or "vol_surface_stale";
     internal static async Task<ImmutableArray<HeatRateCallPortfolioInput>> Prepare(NpgsqlConnection connection,
         PreviewDatabase database,InputFrame frame,ImmutableArray<HeatRateCallPosition> positions,
-        ImmutableArray<(PreviewData Data,InputFrame Frame)> supplied,bool requirePinnedSources,CancellationToken ct)
+        ImmutableArray<(PreviewData Data,InputFrame Frame)> supplied,bool requirePinnedSources,CancellationToken ct,
+        FuturesOptionValuationPolicy? optionPolicy=null,
+        ImmutableDictionary<(Guid DefinitionRevisionId,VolSurfaceProductRef Product),WorkerBoundVolSurface>? workerVolSurfaces=null,
+        ImmutableDictionary<(Guid DefinitionRevisionId,string CurveCode),WorkerCurveVolBinding>? workerCurveVolBindings=null,
+        string markSource=HeatRateCallMarks.HeldLogReturn)
     {
         if(positions.IsDefault||supplied.IsDefault||frame.ContextId is not {} contextId)
             throw Invalid("Select exact option holdings and admitted sources under a certified context.");
         if(positions.IsEmpty)return [];
         var context=PinnedContext.Exact((await new KnowledgeResolver(database.Manifest.CatalogId).Read(connection,contextId,ct)).Context);
+        var businessDate=PublishedSchedules.ContextDate(context);
         var result=ImmutableArray.CreateBuilder<HeatRateCallPortfolioInput>();
         foreach(var group in positions.GroupBy(p=>p.Definition).OrderBy(g=>g.Key))
         {
@@ -35,8 +49,32 @@ internal static class HeatRateCallPortfolio
             MarketInputSelection.Require(source,frame,new(group.Key,references[0].CatalogId,references[0].RevisionId));
             var snapshot=MarketSnapshotBinding.Bind(source.Data.Snapshot(source.Frame),contextId,SchedulePreview.ParseAt(context.KnownAt));
             var marks=new Dictionary<(string Power,string Fuel),ImmutableDictionary<DateOnly,SpreadCallMark>>();
-            foreach(var pair in group.GroupBy(p=>(p.PowerCurve,p.FuelCurve)))
-                marks.Add(pair.Key,await Marks(connection,database.Manifest.CatalogId,group.Key,pair.Key.PowerCurve,pair.Key.FuelCurve,[..pair.SelectMany(p=>p.Months).Distinct().Order()],ct));
+            ResolvedPortfolioVolatilityMarket? resolved=null;
+            if(markSource==HeatRateCallMarks.HeldLogReturn)
+            {
+                foreach(var pair in group.GroupBy(p=>(p.PowerCurve,p.FuelCurve)))
+                    marks.Add(pair.Key,await Marks(connection,database.Manifest.CatalogId,group.Key,pair.Key.PowerCurve,pair.Key.FuelCurve,[..pair.SelectMany(p=>p.Months).Distinct().Order()],ct));
+            }
+            else if(markSource==HeatRateCallMarks.CurveMarksLogReturn)
+            {
+                var volRequests=group.SelectMany(p=>p.Months.SelectMany(m=>new[]{(p.PowerCurve,m),(p.FuelCurve,m)})).Distinct().ToImmutableArray();
+                resolved=await PortfolioVolatilityMarket.Resolve(connection,database.Manifest.CatalogId,source.Data,source.Frame,snapshot,businessDate,
+                    volRequests,includeCorrelations:true,optionPolicy,workerVolSurfaces,workerCurveVolBindings,ct);
+                foreach(var pair in group.GroupBy(p=>(p.PowerCurve,p.FuelCurve)))
+                {
+                    var (first,second)=PortfolioVolatilityMarket.CanonicalPair(pair.Key.PowerCurve,pair.Key.FuelCurve);
+                    var pairMarks=ImmutableDictionary.CreateBuilder<DateOnly,SpreadCallMark>();
+                    foreach(var month in pair.SelectMany(p=>p.Months).Distinct().Order())
+                    {
+                        if(resolved.Volatilities.TryGetValue((pair.Key.PowerCurve,month),out var powerVol)&&
+                           resolved.Volatilities.TryGetValue((pair.Key.FuelCurve,month),out var fuelVol)&&
+                           resolved.Correlations.TryGetValue((first,second,month),out var corr))
+                            pairMarks[month]=new SpreadCallMark(HeatRateCallSchedule.MonthBucket(month),powerVol,fuelVol,corr.Correlation);
+                    }
+                    marks.Add(pair.Key,pairMarks.ToImmutable());
+                }
+            }
+            else throw new MarketDataException("portfolio_policy","Select a supported heat-rate mark source explicitly.");
             var postUpgradeIdentities=new Dictionary<string,InstrumentIdentityMap>(StringComparer.Ordinal);
             var sideIdentities=new Dictionary<Guid,(DefinitionIdentity Economics,DefinitionIdentity? Binding,string? Schedule)>();
             var instruments=new Dictionary<Guid,HeatRateCallInstrument>();
@@ -45,7 +83,7 @@ internal static class HeatRateCallPortfolio
             {
                 if(!instruments.TryGetValue(position.InstrumentId,out var instrument))
                 {
-                    instrument=Instrument(source.Data,position,marks[(position.PowerCurve,position.FuelCurve)]);
+                    instrument=Instrument(source.Data,position,marks[(position.PowerCurve,position.FuelCurve)],markSource);
                     foreach(var side in instrument.Sides.Select(m=>m.Side))
                     {
                         var sideKey=(DefinitionIdentity.For(side),side.PricingBindingIdentity,side.RetainedSchedule?.Manifest);
@@ -74,11 +112,16 @@ internal static class HeatRateCallPortfolio
             // No discount binding is retained with the option yet: cash is valued undiscounted, stated here rather than assumed downstream.
             var portfolio=ValuationPortfolio.FromTrades(trades.ToImmutable(),new(ValuationMeasure.PresentValue,
                 ImmutableDictionary<Guid,FuturesMarketBinding>.Empty,new ExplicitDiscounting(ExactDecimal.Parse("1"),DiscountFactorSource.Undiscounted)));
-            result.Add(new(source.Data,source.Frame,snapshot,portfolio,evidence.ToImmutable()));
+            result.Add(new(source.Data,source.Frame,snapshot,portfolio,evidence.ToImmutable())
+            {
+                CurveVolBindings=resolved?.CurveVolBindings??[],
+                VolSurfaceBindings=resolved?.VolSurfaceBindings??[],
+                BoundVolSurfaces=resolved?.BoundVolSurfaces??ImmutableDictionary<Guid,BoundVolSurface>.Empty
+            });
         }
         return result.ToImmutable();
     }
-    internal static HeatRateCallInstrument Instrument(PreviewData data,HeatRateCallPosition position,ImmutableDictionary<DateOnly,SpreadCallMark> marks)
+    internal static HeatRateCallInstrument Instrument(PreviewData data,HeatRateCallPosition position,ImmutableDictionary<DateOnly,SpreadCallMark> marks,string markSource=HeatRateCallMarks.HeldLogReturn)
     {
         var terms=position.Terms;var revision=data.DefinitionRevision;
         QuoteSpecification Quote(string field)=>data.QuoteRows(terms.Text(field)).SingleOrDefault()??throw Invalid("A held option needs its exact power and fuel quotes.");
@@ -94,7 +137,7 @@ internal static class HeatRateCallPortfolio
             new QuantityFactor(ExactDecimal.Parse(terms.Text("heat_rate")),fuel.Quantity,power.Quantity,QuantityFactor.Implementation),
             new UnitPrice(ExactDecimal.Parse(terms.Text("strike")),PriceUnit.FromQuote(power)),terms.Text("exercise_style"),terms.Text("model"),terms.Text("day_count"),exercises);
         var months=position.Months;
-        return new(position.InstrumentId,retained,months.All(marks.ContainsKey)?new HeatRateCallMarks([..months.Select(m=>marks[m])],HeatRateCallMarks.HeldLogReturn):null);
+        return new(position.InstrumentId,retained,months.All(marks.ContainsKey)?new HeatRateCallMarks([..months.Select(m=>marks[m])],markSource):null);
     }
     private static string ScheduleRuleKey(JsonElement terms)=>string.Join("|",
         terms.Text("delivery_from"),terms.Text("delivery_to"),terms.Text("clock_code"),terms.GetProperty("interval_minutes").GetRawText(),
@@ -138,7 +181,35 @@ internal static class HeatRateCallPortfolio
     {
         var results=ImmutableDictionary.CreateBuilder<(Guid TradeId,Guid BindingId),(ExactMoney? Value,string? UnavailableReason)>();
         if(positions.IsEmpty)return results.ToImmutable();
-        var groups=await Prepare(connection,database,frame,positions,[],false,ct);
+        ImmutableArray<HeatRateCallPortfolioInput> groups;
+        try
+        {
+            groups=await Prepare(connection,database,frame,positions,[],false,ct);
+        }
+        catch(MarketDataException error)when(Unpriced(error))
+        {
+            var strips=positions.GroupBy(p=>p.InstrumentId).ToArray();
+            if(strips.Length==1)
+            {
+                foreach(var pos in positions)results.Add((pos.Trade,pos.Binding),(null,error.Code));
+                return results.ToImmutable();
+            }
+            // Isolate an unpriced strip so other strips can still be valued.
+            foreach(var strip in strips)
+            {
+                var slice=strip.ToImmutableArray();
+                try
+                {
+                    var single=await Values(connection,database,frame,slice,ct);
+                    foreach(var entry in single)results.Add(entry.Key,entry.Value);
+                }
+                catch(MarketDataException stripError)when(Unpriced(stripError))
+                {
+                    foreach(var pos in slice)results.Add((pos.Trade,pos.Binding),(null,stripError.Code));
+                }
+            }
+            return results.ToImmutable();
+        }
         var context=PinnedContext.Exact((await new KnowledgeResolver(database.Manifest.CatalogId).Read(connection,frame.ContextId!.Value,ct)).Context);
         foreach(var group in groups)
         {

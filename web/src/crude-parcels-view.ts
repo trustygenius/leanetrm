@@ -21,6 +21,8 @@ import {
   type ParcelDirectoryResponse,
   type ParcelPreviewResponse,
 } from './crude-parcels-model.js';
+import {clearChart} from './chart-view.js';
+import {discrepancyBasisLabel,discrepancyStateLabel,measurementMethodLabel,renderCrudeParcelVisuals,temperatureUnitLabel} from './crude-parcels-visuals.js';
 import {emptyGridLayout,renderDataGrid} from './data-grid.js';
 import type {DescribedOperationsOptions} from './described-operations-view.js';
 import {displayExactInstant,displayInstant} from './market-view.js';
@@ -119,6 +121,8 @@ export function setupCrudeParcels(root:HTMLElement,o:DescribedOperationsOptions)
  let reviewed:{body:Record<string,unknown>;preview:ParcelPreviewResponse;operationId:string}|undefined;
  let checkedAbsent:{command:RequestCommand;actor:string}|undefined;
  let buildActiveCommand:(()=>Promise<{effectiveAt:string;command:Record<string,unknown>}>)|undefined;
+ const chartHosts=new Set<HTMLElement>();
+ function clearAllCharts(){for(const h of chartHosts)clearChart(h);chartHosts.clear();}
 
  const stamp=()=>{try{return o.identity()+canonical(o.context());}catch{return '';}};
  const blocked=()=>o.busy()||reading||!!pending.command||!!o.pendingElsewhere?.();
@@ -219,6 +223,7 @@ export function setupCrudeParcels(root:HTMLElement,o:DescribedOperationsOptions)
  }
 
  function drawDetail(){
+  clearAllCharts();
   detailHost.replaceChildren();opActions.replaceChildren();opActions.hidden=true;
   if(!detail)return;
   const d=detail,p=d.parcel,b=d.balances,u=p.unitSymbol;
@@ -256,11 +261,16 @@ export function setupCrudeParcels(root:HTMLElement,o:DescribedOperationsOptions)
   kv('Commercial basis variance',`${b.commercialBasisVariance} ${u}`);
   header.append(meta);detailHost.append(header);
 
+  detailHost.append(renderCrudeParcelVisuals(d,{
+   onOpenParcel:id=>{if(!confirmDiscard())return;void o.act(()=>loadParcel(id));},
+   registerChart:host=>chartHosts.add(host),
+  }));
+
   const discCard=el('div');discCard.className='card';
   discCard.append(el('h4','Custody discrepancies & conservation constraints'));
   renderGrid(discCard,'crude-parcel-discrepancies',
    ['Comparison','Baseline','Comparison vol.','Delta ('+u+')','Delta %','State','Basis'],
-   d.discrepancies.map(x=>[x.label,x.baselineQuantity??'—',x.comparisonQuantity??'—',x.deltaVolume??'—',x.deltaPercent!==null?`${x.deltaPercent}%`:'—',x.state,x.basis]),
+   d.discrepancies.map(x=>[x.label,x.baselineQuantity??'—',x.comparisonQuantity??'—',x.deltaVolume??'—',x.deltaPercent!==null?`${x.deltaPercent}%`:'—',discrepancyStateLabel(x.state),discrepancyBasisLabel(x.basis)]),
    [1,2,3]);
   detailHost.append(discCard);
 
@@ -272,8 +282,8 @@ export function setupCrudeParcels(root:HTMLElement,o:DescribedOperationsOptions)
     ['Role','Ticket','Rev','Status','Method','Observed ('+o.zone()+')','GOV','Temp','PSIG','API 60°F','CTL','CPL','VCF','GSV','NSV','BS&W %','OBQ/ROB','Evidence'],
     d.measurements.map(m=>[
      labelOf(measurementRoles,m.role),m.ticketKey,String(m.revision),activeSet.has(m.id)?'Active':'Superseded',
-     m.method,displayExactInstant(m.observedAt,o.zone()),
-     m.grossObservedVolume??'—',m.observedTemperature!==null?`${m.observedTemperature} ${m.temperatureScale}`:'—',
+     measurementMethodLabel(m.method),displayExactInstant(m.observedAt,o.zone()),
+     m.grossObservedVolume??'—',m.observedTemperature!==null?`${m.observedTemperature} ${temperatureUnitLabel(m.temperatureScale)}`:'—',
      m.gaugePressurePsi??'—',m.api60??'—',m.ctl??'—',m.cpl??'—',m.vcf??'—',
      m.grossStandardVolume??'—',m.netStandardVolume,m.bswPercent??'—',m.obqRobVolume??'—',m.evidence,
     ]),[6,8,9,10,11,12,13,14,15,16]);
@@ -807,14 +817,14 @@ export function setupCrudeParcels(root:HTMLElement,o:DescribedOperationsOptions)
    await loadDirectory();
    const target=id??(selectedId&&directory?.parcels.some(p=>p.id===selectedId)?selectedId:'');
    if(target)await loadParcel(target);
-   else{detail=undefined;selectedId='';detailHost.replaceChildren();opActions.hidden=true;o.inspected?.(null);}
+   else{clearAllCharts();detail=undefined;selectedId='';detailHost.replaceChildren();opActions.hidden=true;o.inspected?.(null);}
    sync();
   },
   sync,
   edited:()=>dirty||!!pending.command,
   unconfirmed:()=>!!pending.command,
-  leave:()=>!pending.command&&confirmDiscard(),
+  leave(){const ok=!pending.command&&confirmDiscard();if(ok)clearAllCharts();return ok;},
   refresh(){drawDirectory();drawDetail();drawContext();sync();},
-  reset(){generation++;directory=undefined;detail=undefined;selectedId='';clearEditor();detailHost.replaceChildren();get('directory').replaceChildren();get('message').textContent='';sync();},
+  reset(){generation++;clearAllCharts();directory=undefined;detail=undefined;selectedId='';clearEditor();detailHost.replaceChildren();get('directory').replaceChildren();get('message').textContent='';sync();},
  };
 }

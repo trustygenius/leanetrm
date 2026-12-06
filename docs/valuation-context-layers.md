@@ -430,10 +430,9 @@ scaled by `(1 + h)` under combined relative volatility shifts) in exact
 `SignedRatio` while enforcing the definition's explicit `transport_wing_rule`
 (`model_continuation_v1` or `refuse`) and refusing unfitted slices, and
 `RiskEngine.WithLayer` refreshes declared `PriceSteps` under curve stress layers
-as well as volatility stress layers. On PR branch
-`vol-surface-model-slice-vegas`
-([D528](decisions.md#d528--model-parameter-and-per-slice-volatility-surface-vegas),
-Increment 5 of D512; pending review and merge; not yet deployed),
+as well as volatility stress layers. Under
+[D528](decisions.md#d528--model-parameter-and-per-slice-volatility-surface-vegas)
+(merged on `master`, Increment 5 of D512; not yet deployed),
 `ConnectedScenario` additionally supports optional UTC-canonicalized
 `SurfaceSliceKey` targeting and `ModelParameterAdditive` shifts
 (`model_parameter_volatility_parent_additive_v1`), moving each anchor by
@@ -442,9 +441,20 @@ Increment 5 of D512; pending review and merge; not yet deployed),
 `sticky_moneyness_model_v1`), advancing `runningParams.A` across parallel
 `ParentAdditive` layers, and exposing `ShiftedVolatilitySlices` so
 `BookValuation.PV` skips unaffected slices while keeping `Scenario.Id` hashes
-byte-identical for omitted slices/parameters. SVI / arbitrage checks, OTC
-coordinates and structured-extrinsic surface bindings remain planned increments
-in D512
+byte-identical for omitted slices/parameters. On the local integration under review
+([D537](decisions.md#d537--curve-volatility-term-structures-opt-in-atm-surface-bindings-hrco-unified-curve-marks-and-joint-volatility-risk-increment-8-slice-8a),
+Increment 8 Slice 8A of D512; pending review and merge), `ConnectedScenario`
+and `PreparedValuationEnvironment` additionally support exact `YYYY-MM`
+`BucketMonth` targeting (`ShiftedVolatilityBuckets`) for curve volatility term
+structures (`CurveVolatilityTermStructures.TargetId`), `SurfaceCoordinateKind.AtmForward`
+evaluation at exact `k = 0` (`SmileSlide == 0` under `sticky_moneyness_model_v1`
+while enforcing `transport_wing_rule = refuse` outside `[k_min, k_max]`), and
+per-source `volatilityDynamics` scoping so mixed portfolios combining
+sticky-moneyness listed options and direct curve-vol structured instruments
+evaluate cleanly in one scenario graph. SVI / arbitrage checks (Increment 6),
+OTC off-anchor strike/time interpolation (Increment 7), and extrinsic gas
+storage / thermal tolling `Side` pricers (Increment 8 Slices 8B–8C) remain
+planned increments in D512
 ([design](superpowers/specs/2026-12-01-vol-surface-market-objects-design.md)).
 Recalibration from shocked market quotes is another explicit
 dependency path with its own cost and failure policy; it must not silently replace

@@ -99,7 +99,7 @@ async function run(driver){
   if(!await evaluate(`document.querySelector('${picker} input[type=checkbox][value="${c.bookId}"]').checked`))await click(picker+' input[type=checkbox][value="'+c.bookId+'"]',60000);
   if(await evaluate(`document.querySelector('${picker}').open`))await click(picker+'>summary');
   await wait(`!!document.querySelector('#risk-workspace-pricing-policy')&&${idle}`,60000);
-  const policy=await evaluate("(()=>{const choices=calls.filter(call=>call.path==='/api/portfolio/risk/setup'&&call.status===200).at(-1)?.result.pricingPolicies.filter(choice=>choice.wholeBooksOnly);if(choices?.length!==1)throw Error('Expected an explicit installed whole-book ownership policy');return choices[0].id;})()");
+  const policy=await evaluate("(()=>{const choices=calls.filter(call=>call.path==='/api/portfolio/risk/setup'&&call.status===200).at(-1)?.result.pricingPolicies.filter(choice=>choice.id==='native-gas-v1'&&choice.wholeBooksOnly);if(choices?.length!==1)throw Error('Expected the explicit installed native-gas ownership policy');return choices[0].id;})()");
   await set('#risk-workspace-pricing-policy',policy);await wait(idle,60000);await click('#risk-jobs-new',60000);await wait(`document.querySelector('#workspace-risk-fields')?.disabled===false&&${idle}`,60000);
   const catalog=await evaluate(`calls.findLast(call=>call.path==='/api/portfolio/risk/catalog'&&call.status===200&&call.body.bookIds?.length===1&&call.body.bookIds[0]===${q(c.bookId)}&&call.body.pricingPolicy?.gasOwned)`);
   const target=catalog?.result.scenarioTargets.find(target=>target.kind==='contract'&&target.factor?.target?.curve?.code==='future'&&target.factor?.target?.contract?.id===f.contractId);

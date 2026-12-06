@@ -1,12 +1,19 @@
 """Synthetic release inputs; no Docker daemon, accounts or live deployment."""
+import contextlib
+import gzip
 import hashlib
 import io
 import json
+import os
 from pathlib import Path
+import subprocess
 import sys
 import tarfile
 import tempfile
+import time
+import tracemalloc
 import unittest
+from collections.abc import Generator
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
 import release_bundle as bundle
@@ -38,16 +45,58 @@ def archive(path, entries):
                 output.addfile(item)
 
 
-def release_entries(migration_count=1):
-    files = {'compose.yaml': b'name: synthetic\n', 'LICENSE': b'Synthetic fixture\n',
-             'image.tar': b'owned synthetic image', 'bootstrap.sql': b'SELECT 1;\n'}
-    files.update({f'migrations/{number:04d}_baseline.sql': b'BEGIN; COMMIT;\n'
-                  for number in range(1, migration_count + 1)})
-    manifest = {'version': 1, 'repository': REPOSITORY, 'commit': COMMIT, 'runId': 17,
-                'runAttempt': 1, 'imageTag': 'openetrm-release:' + COMMIT,
-                'imageConfigSha256': 'b' * 64,
-                'files': {name: digest(data) for name, data in files.items()}}
-    return [('release.json', json.dumps(manifest).encode()), *files.items()]
+def release_entries(
+    migration_count: int = 1, members: dict[str, bytes] | None = None
+) -> list[tuple[str, bytes]]:
+    """Build a synthetic release: its manifest, then every member it names.
+
+    Args:
+        migration_count: The number of synthetic migrations.
+        members: Members to add or replace, by archive name.
+    """
+    files = {
+        "compose.yaml": b"name: synthetic\n",
+        "LICENSE": b"Synthetic fixture\n",
+        "image.tar": b"owned synthetic image",
+        "bootstrap.sql": b"SELECT 1;\n",
+    }
+    for number in range(1, migration_count + 1):
+        files[f"migrations/{number:04d}_baseline.sql"] = b"BEGIN; COMMIT;\n"
+    files.update(members or {})
+    manifest = {
+        "version": 1,
+        "repository": REPOSITORY,
+        "commit": COMMIT,
+        "runId": 17,
+        "runAttempt": 1,
+        "imageTag": "openetrm-release:" + COMMIT,
+        "imageConfigSha256": "b" * 64,
+        "files": {name: digest(data) for name, data in files.items()},
+    }
+    return [("release.json", json.dumps(manifest).encode()), *files.items()]
+
+
+def schema_dump(
+    schema: bytes, key: bytes = b"alpha", version: bytes = b"19.0 (Synthetic 19.0-1)"
+) -> bytes:
+    """Build a synthetic `pg_dump` script around a schema.
+
+    Args:
+        schema: The dumped schema, which ends its own last line.
+        key: The dump's restrict key.
+        version: The server and `pg_dump` version that the header names.
+    """
+    return (
+        b"--\n-- PostgreSQL database dump\n--\n\n\\restrict " + key + b"\n\n"
+        b"-- Dumped from database version " + version + b"\n"
+        b"-- Dumped by pg_dump version "
+        + version
+        + b"\n"
+        + schema
+        + b"\\unrestrict "
+        + key
+        + b"\n\n"
+    )
 
 
 class BundleChecks(unittest.TestCase):
@@ -69,27 +118,47 @@ class BundleChecks(unittest.TestCase):
         self.assertEqual(manifest['commit'], COMMIT)
         self.assertEqual((self.destination / 'image.tar').read_bytes(), b'owned synthetic image')
 
-    def test_bundle_with_current_migration_inventory_is_admitted(self):
-        migrations = list((Path(__file__).resolve().parents[1] / 'db/migrations').glob('*.sql'))
-        entries = release_entries(migration_count=len(migrations))
+    def test_bundle_with_current_migration_inventory_is_admitted(self) -> None:
+        # Every migration under its own name and bytes, so that one a reader would
+        # refuse fails here before a release carries it.
+        inventory = Path(__file__).resolve().parents[1] / "db/migrations"
+        migrations = {
+            "migrations/" + path.name: path.read_bytes()
+            for path in inventory.glob("*.sql")
+        }
+        entries = release_entries(migration_count=0, members=migrations)
         manifest = self.unpack(entries)
-        self.assertEqual(len(manifest['files']), len(migrations) + 4)
+        self.assertEqual(len(manifest["files"]), len(migrations) + 4)
         for name, value in entries:
             self.assertEqual((self.destination / name).read_bytes(), value)
 
-    def test_512_regular_files_are_admitted(self):
-        entries = release_entries(migration_count=507)
-        self.assertEqual(len(entries), 512)
-        self.unpack(entries)
-        self.assertEqual(sum(path.is_file() for path in self.destination.rglob('*')), 512)
-
-    def test_513th_regular_file_is_refused_before_its_body_is_written(self):
+    def test_the_release_that_carries_migration_0508_is_admitted(self) -> None:
+        # Its 508 migrations and five other members are one file more than a reader
+        # bounded at 512 files admits.
         entries = release_entries(migration_count=508)
         self.assertEqual(len(entries), 513)
-        with self.assertRaisesRegex(bundle.ReleaseError, 'expansion limit'):
+        self.unpack(entries)
+        self.assertEqual(
+            sum(path.is_file() for path in self.destination.rglob("*")), 513
+        )
+
+    def test_8192_regular_files_are_admitted(self) -> None:
+        entries = release_entries(migration_count=8187)
+        self.assertEqual(len(entries), 8192)
+        self.unpack(entries)
+        self.assertEqual(
+            sum(path.is_file() for path in self.destination.rglob("*")), 8192
+        )
+
+    def test_8193rd_regular_file_is_refused_before_its_body_is_written(self) -> None:
+        entries = release_entries(migration_count=8188)
+        self.assertEqual(len(entries), 8193)
+        with self.assertRaisesRegex(bundle.ReleaseError, "expansion limit"):
             self.unpack(entries)
         self.assertFalse((self.destination / entries[-1][0]).exists())
-        self.assertEqual(sum(path.is_file() for path in self.destination.rglob('*')), 512)
+        self.assertEqual(
+            sum(path.is_file() for path in self.destination.rglob("*")), 8192
+        )
 
     def test_rejects_traversal_links_duplicates_and_unlisted_files(self):
         for extra in [('../escape', b'x'), ('/escape', b'x'), ('image.tar', b'x'),
@@ -131,6 +200,56 @@ class BundleChecks(unittest.TestCase):
         with self.assertRaisesRegex(bundle.ReleaseError, 'limit'):
             bundle.unpack(self.artifact, self.destination, REPOSITORY, COMMIT, 17, 1, maximum_bytes=1024)
         self.assertFalse((self.destination / 'image.tar').exists())
+
+    def test_members_within_their_own_bounds_are_refused_past_the_bound_on_their_total(
+        self,
+    ) -> None:
+        entries = release_entries(migration_count=3)
+        archive(self.artifact, entries)
+        expansion = sum(len(data) + 512 for _, data in entries)
+        source = REPOSITORY, COMMIT, 17, 1
+        bundle.unpack(
+            self.artifact, self.root / "within", *source, maximum_bytes=expansion
+        )
+        with self.assertRaisesRegex(bundle.ReleaseError, "expansion limit"):
+            bundle.unpack(
+                self.artifact, self.destination, *source, maximum_bytes=expansion - 1
+            )
+        self.assertFalse((self.destination / entries[-1][0]).exists())
+
+    def test_an_expansion_past_2_gib_is_refused_from_its_header(self) -> None:
+        # A header without its body: the reader decides before it reads one. At the
+        # bound it goes on to the missing body; one byte past it, it stops.
+        for size, refusal in [
+            (2 * 1024**3 - 512, "truncated"),
+            (2 * 1024**3 - 511, "expansion limit"),
+        ]:
+            with self.subTest(size=size), tempfile.TemporaryDirectory() as temp:
+                image = tarfile.TarInfo("image.tar")
+                image.size = size
+                artifact, out = Path(temp) / "input.tar.gz", Path(temp) / "out"
+                artifact.write_bytes(gzip.compress(image.tobuf(tarfile.USTAR_FORMAT)))
+                with self.assertRaisesRegex(bundle.ReleaseError, refusal):
+                    bundle.unpack(artifact, out, REPOSITORY, COMMIT, 17, 1)
+
+    def test_only_the_image_may_exceed_one_mebibyte(self) -> None:
+        oversized = b" " * (1024 * 1024 + 1)
+        self.unpack(release_entries(members={"image.tar": oversized}))
+        refused = {
+            name: release_entries(members={name: oversized})
+            for name in ["compose.yaml", "migrations/0001_baseline.sql"]
+        }
+        # Trailing spaces leave the manifest valid, so only its size is wrong.
+        (_, manifest), *members = release_entries()
+        padded = manifest.ljust(len(oversized))
+        refused["release.json"] = [("release.json", padded), *members]
+        for name, entries in refused.items():
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as temp:
+                artifact, out = Path(temp) / "input.tar.gz", Path(temp) / "out"
+                archive(artifact, entries)
+                with self.assertRaisesRegex(bundle.ReleaseError, "expansion limit"):
+                    bundle.unpack(artifact, out, REPOSITORY, COMMIT, 17, 1)
+                self.assertFalse((out / name).exists())
 
     def test_docker_archive_rejects_foreign_tags_and_privileged_runtime(self):
         config = {'architecture': 'amd64', 'os': 'linux', 'config': {
@@ -224,6 +343,86 @@ class AdmissionChecks(unittest.TestCase):
                 deploy.schema_fingerprint(data)
 
 
+class SchemaDumpChecks(unittest.TestCase):
+    """The schema fingerprint (D463) of a dump that arrives in parts (D539)."""
+
+    # After the header its lines are schema, and so are the closing lines before the end.
+    SCHEMA = (
+        b"\nCREATE TABLE t(id int);\n\\unrestrict alpha\n\n"
+        b"-- Dumped by pg_dump version 1\n"
+        b"\n--\n-- PostgreSQL database dump complete\n--\n\n"
+    )
+
+    @staticmethod
+    def fingerprint(dump: bytes, size: int) -> str:
+        """Fingerprint a dump handed over in parts of `size` bytes."""
+        reader = deploy.SchemaDump()
+        for start in range(0, len(dump), size):
+            reader.update(dump[start : start + size])
+        return reader.fingerprint()
+
+    def test_the_fingerprint_is_the_schemas_sha256_however_the_dump_is_divided(
+        self,
+    ) -> None:
+        for schema in [self.SCHEMA, b"\n"]:
+            dump = schema_dump(schema)
+            self.assertEqual(deploy.schema_fingerprint(dump), digest(schema))
+            for size in [1, 2, 3, 7, 16, 17, 18, 64, len(dump) - 1, len(dump)]:
+                with self.subTest(schema=schema, size=size):
+                    self.assertEqual(self.fingerprint(dump, size), digest(schema))
+            for split in range(1, len(dump)):
+                reader = deploy.SchemaDump()
+                reader.update(dump[:split])
+                reader.update(dump[split:])
+                self.assertEqual(reader.fingerprint(), digest(schema), split)
+
+    def test_a_dump_in_another_form_is_refused_however_it_is_divided(self) -> None:
+        valid = schema_dump(b"\nCREATE TABLE t(id int);\n")
+        closing = b"\\unrestrict alpha\n\n"
+        versions = [
+            b"-- Dumped from database version 19.0 (Synthetic 19.0-1)\n",
+            b"-- Dumped by pg_dump version 19.0 (Synthetic 19.0-1)\n",
+        ]
+        refused = {
+            "empty": b"",
+            "text before the header": b"\n" + valid,
+            "no server version": valid.replace(versions[0], b""),
+            "no pg_dump version": valid.replace(versions[1], b""),
+            "no restrict key": valid.replace(b"\\restrict alpha\n\n", b""),
+            "an empty restrict key": schema_dump(b"\n", key=b""),
+            "another closing key": valid.replace(closing, b"\\unrestrict beta\n\n"),
+            "text after the end": valid + b"CREATE TABLE u(id int);\n",
+            "carriage returns": valid.replace(b"\n", b"\r\n"),
+            "no closing lines": valid[: -len(closing)],
+            "the header alone": schema_dump(b"")[: -len(closing)],
+            "no schema": schema_dump(b""),
+            "a closing key that does not begin a line": schema_dump(b"\nSELECT 1;"),
+            "one blank line short at the end": valid[:-1],
+            "cut inside the header": valid[:40],
+        }
+        for name, dump in refused.items():
+            for size in [1, 5, max(len(dump), 1)]:
+                with (
+                    self.subTest(name, size=size),
+                    self.assertRaises(deploy.ReleaseError),
+                ):
+                    self.fingerprint(dump, size)
+
+    def test_a_header_past_4096_bytes_is_refused_however_the_dump_is_divided(
+        self,
+    ) -> None:
+        schema = b"\nCREATE TABLE t(id int);\n"
+        fixed = len(schema_dump(b"", key=b"")) - len(b"\\unrestrict \n\n")
+        within, past = (
+            schema_dump(schema, key=b"k" * (header - fixed)) for header in [4096, 4097]
+        )
+        for size in [1, 4096, 4097, len(past)]:
+            with self.subTest(size=size):
+                self.assertEqual(self.fingerprint(within, size), digest(schema))
+                with self.assertRaises(deploy.ReleaseError):
+                    self.fingerprint(past, size)
+
+
 class ApiResourceChecks(unittest.TestCase):
     complete = {'mem_limit': '2684354560', 'cpus': 2, 'pids_limit': 128}
 
@@ -259,6 +458,270 @@ class ApiResourceChecks(unittest.TestCase):
 from unittest.mock import patch
 import shutil
 import urllib.error
+
+# The deployer's own, for the checks that stub them elsewhere.
+COMMAND, BASELINE = deploy.command, deploy.Deployment.baseline
+
+
+def install_baseline(settings: dict, dump_script: str) -> str:
+    """Complete operator settings for the real `Deployment.baseline()`.
+
+    Writes the installation files that the baseline hashes, a synthetic `nft` that
+    prints the recorded ingress fence, and a synthetic `docker` that answers the
+    baseline's two reads of the database container.
+
+    Args:
+        settings: Operator settings that name `stateDirectory`, `composeFile`,
+            `privateRoot`, `publicOrigin` and `databaseContainer`.
+        dump_script: Shell that writes the schema dump and sets the dump's status.
+
+    Returns:
+        The PATH on which the operator finds the synthetic executables.
+    """
+    root = Path(settings["stateDirectory"])
+    Path(settings["composeFile"]).write_bytes(b"name: synthetic\n")
+    host = Path(settings["privateRoot"]) / "application/host.json"
+    host.parent.mkdir(parents=True, exist_ok=True)
+    origin = {"publicOrigin": settings["publicOrigin"]}
+    host.write_text(json.dumps({**origin, "trustedProxyNetwork": "192.0.2.1/32"}))
+    fence = root / "ingress.nft"
+    fence.write_text("synthetic persisted fence\n")
+    initialization = root / "initialization.json"
+    migration = {"name": "0001_baseline.sql", "sha256": digest(b"BEGIN; COMMIT;\n")}
+    identity = "7000000000000000001"
+    initialization.write_text(
+        json.dumps(
+            {
+                "phase": "completed",
+                "database": {"systemIdentifier": identity},
+                "migrations": [migration],
+            }
+        )
+    )
+    database = "exec " + settings["databaseContainer"] + " "
+    executables = {
+        "nft": "printf '%s\\n' 'table inet openetrm_ingress {' 'chain public_ingress {'"
+        " 'type filter hook prerouting priority -200; policy accept;'"
+        " 'tcp dport 443 counter packets 3 bytes 180 accept' '}' '}'\n",
+        "docker": 'case "$1 $2 $5" in\n'
+        f'"{database}"*pg_dump*) {dump_script} ;;\n'
+        f"\"{database}\"*psql*) printf '%s\\n' {identity} on UTC ;;\n"
+        "*) exit 64 ;;\n"
+        "esac\n",
+    }
+    binaries = root / "bin"
+    binaries.mkdir(exist_ok=True)
+    for name, script in executables.items():
+        (binaries / name).write_text("#!/bin/sh\n" + script)
+        (binaries / name).chmod(0o755)
+    settings.update(
+        composeSha256=digest(b"name: synthetic\n"),
+        hostConfigurationSha256=digest(host.read_bytes()),
+        initializationFile=str(initialization),
+        ingressGuard={
+            "file": str(fence),
+            "sha256": digest(fence.read_bytes()),
+            "rules": ["tcp dport 443 counter accept"],
+        },
+        egressGuard=None,
+    )
+    return f"{binaries}:/usr/bin:/bin"
+
+
+class SchemaDumpAdmissionChecks(unittest.TestCase):
+    """The baseline reads the database's schema dump as a stream within bounds (D539)."""
+
+    SCHEMA = b"\nCREATE TABLE t(id int);\n"
+
+    def setUp(self) -> None:
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.dump = self.root / "schema.sql"
+        self.pid = self.root / "dump.pid"
+        self.settings = {
+            "stateDirectory": str(self.root),
+            "environmentFile": "/unused",
+            "composeFile": str(self.root / "compose.yaml"),
+            "privateRoot": str(self.root / "private"),
+            "publicOrigin": "https://synthetic.invalid",
+            "databaseContainer": "synthetic-db",
+            "gatewayAddress": "192.0.2.2",
+            "ingressNetwork": "synthetic-ingress",
+        }
+
+    def install(self, schema: bytes, script: str = "", recorded: str = "") -> str:
+        """Install a synthetic database and return the operator's PATH for it.
+
+        Args:
+            schema: The schema in the dump file, which the database dumps by default.
+            script: Other shell to run as the dump command.
+            recorded: A recorded fingerprint other than the schema's own.
+        """
+        self.dump.write_bytes(schema_dump(schema))
+        self.settings["schemaSha256"] = recorded or digest(schema)
+        return install_baseline(self.settings, script or f"exec cat '{self.dump}'")
+
+    def baseline(self, script: str = "", recorded: str = "") -> dict:
+        """Take the real baseline of a synthetic database, by default one that passes.
+
+        Args:
+            script: Other shell to run as the dump command.
+            recorded: A recorded fingerprint other than the schema's own.
+        """
+        path = self.install(self.SCHEMA, script, recorded)
+        with patch.dict(deploy.PROCESS_ENV, PATH=path):
+            return deploy.Deployment(self.settings).baseline()
+
+    def endless(self) -> str:
+        """Return shell that writes the dump's header and then schema without end."""
+        header = len(schema_dump(b"")) - len(b"\\unrestrict alpha\n\n")
+        return f"head -c {header} '{self.dump}'; exec cat /dev/zero"
+
+    def assert_stopped(self) -> None:
+        """Require that the dump command which recorded its process has ended."""
+        with self.assertRaises(ProcessLookupError):
+            os.kill(int(self.pid.read_text()), 0)
+
+    def test_a_matching_schema_dump_returns_the_installations_baseline(self) -> None:
+        self.assertEqual(
+            [item["name"] for item in self.baseline()["migrations"]],
+            ["0001_baseline.sql"],
+        )
+
+    @contextlib.contextmanager
+    def holding_less_than(self, limit: int) -> Generator[None, None, None]:
+        """Require that the block holds less than `limit` traced bytes at once."""
+        if not tracemalloc.is_tracing():
+            tracemalloc.start()
+            self.addCleanup(tracemalloc.stop)
+        tracemalloc.reset_peak()
+        before, _ = tracemalloc.get_traced_memory()
+        yield
+        _, peak = tracemalloc.get_traced_memory()
+        self.assertLess(peak - before, limit)
+
+    def test_the_most_an_earlier_deployer_admitted_is_not_held_in_memory(self) -> None:
+        # 32 MiB, which the deployer that read the whole dump held twice over.
+        size = 32 * 1024**2
+        path = self.install(b"-" * (size - len(schema_dump(b"\n"))) + b"\n")
+        self.assertEqual(self.dump.stat().st_size, size)
+        with (
+            self.holding_less_than(size // 4),
+            patch.dict(deploy.PROCESS_ENV, PATH=path),
+        ):
+            deploy.Deployment(self.settings).baseline()
+
+    def test_output_that_is_not_a_dump_is_refused_without_being_held_in_memory(
+        self,
+    ) -> None:
+        size = 32 * 1024**2
+        with (
+            self.holding_less_than(size // 4),
+            self.assertRaisesRegex(deploy.ReleaseError, "unrecognized"),
+        ):
+            self.baseline(f"head -c {size} /dev/zero")
+
+    def test_errors_at_length_from_the_dump_command_do_not_stop_its_dump(self) -> None:
+        # More than a pipe holds: the deployer reads the dump alone.
+        self.baseline(f"head -c 1048576 /dev/zero >&2; exec cat '{self.dump}'")
+
+    def test_the_installed_bounds_are_one_gibibyte_and_sixty_seconds(self) -> None:
+        # The numbers an operator is told (docs/hosted-pilot.md); an installed deployer
+        # keeps them until it is replaced by hand.
+        self.assertEqual(deploy.MAXIMUM_SCHEMA_DUMP, 1024**3)
+        self.assertEqual(deploy.SCHEMA_DUMP_SECONDS, 60)
+
+    def test_a_schema_dump_is_admitted_at_its_bound_and_refused_one_byte_past_it(
+        self,
+    ) -> None:
+        size = len(schema_dump(self.SCHEMA))
+        with patch.object(deploy, "MAXIMUM_SCHEMA_DUMP", size):
+            self.baseline()
+        with (
+            patch.object(deploy, "MAXIMUM_SCHEMA_DUMP", size - 1),
+            self.assertRaisesRegex(deploy.ReleaseError, "output limit"),
+        ):
+            self.baseline()
+
+    def test_a_schema_dump_without_end_is_stopped_at_its_bound(self) -> None:
+        with (
+            patch.object(deploy, "MAXIMUM_SCHEMA_DUMP", 1024**2),
+            self.assertRaisesRegex(deploy.ReleaseError, "output limit"),
+        ):
+            self.baseline(f"echo $$ > '{self.pid}'; " + self.endless())
+        self.assert_stopped()
+
+    def test_a_schema_dump_past_its_time_bound_is_stopped(self) -> None:
+        # Each command ends, or passes 16 GiB, well after the time bound of one second,
+        # so a reader that misses the bound fails here instead of waiting without end.
+        scripts = {
+            "writes nothing": "exec sleep 10",
+            "writes now and then": (
+                "i=0; while [ $i -lt 200 ]; do printf x; sleep 0.05; i=$((i + 1)); done"
+            ),
+            "writes as fast as it is read": self.endless(),
+            "closes its output and stays": "exec >&-; exec sleep 10",
+        }
+        for name, script in scripts.items():
+            self.pid.unlink(missing_ok=True)
+            with (
+                self.subTest(name),
+                patch.object(deploy, "SCHEMA_DUMP_SECONDS", 1),
+                patch.object(deploy, "MAXIMUM_SCHEMA_DUMP", 2**34),
+            ):
+                started = time.monotonic()
+                with self.assertRaises(subprocess.TimeoutExpired):
+                    self.baseline(f"echo $$ > '{self.pid}'; " + script)
+                self.assertLess(time.monotonic() - started, 10)
+                self.assert_stopped()
+
+    def test_output_always_waiting_to_be_read_is_stopped_at_its_time_bound(
+        self,
+    ) -> None:
+        # A reader slower than the command finds output waiting at every read.
+        started = time.monotonic()
+
+        def receive(part: bytes) -> None:
+            time.sleep(0.01)
+            self.assertLess(time.monotonic() - started, 10, "still reading")
+
+        with self.assertRaises(subprocess.TimeoutExpired):
+            deploy.stream_command(
+                ["sh", "-c", f"echo $$ > '{self.pid}'; exec cat /dev/zero"],
+                receive,
+                timeout=1,
+                maximum=2**62,
+            )
+        self.assert_stopped()
+
+    def test_a_failed_schema_dump_is_an_infrastructure_failure_whatever_it_wrote(
+        self,
+    ) -> None:
+        # A failure is retried after a wait; only a refusal quarantines the head.
+        scripts = {
+            "nothing": "exit 1",
+            "a complete dump": f"cat '{self.dump}'; exit 1",
+            "part of a dump": f"head -c 120 '{self.dump}'; exit 1",
+            "text that is not a dump": "echo unrecognized; exit 1",
+            "more than a header of text that is not a dump": "head -c 8192 /dev/zero; exit 1",
+        }
+        for name, script in scripts.items():
+            with self.subTest(name), self.assertRaises(deploy.InfrastructureError):
+                self.baseline(script)
+
+    def test_a_changed_or_unrecognized_schema_dump_is_refused(self) -> None:
+        with self.assertRaisesRegex(deploy.ReleaseError, "schema drift"):
+            self.baseline(recorded=digest(b"\nCREATE TABLE t(id text);\n"))
+        scripts = {
+            "no output": "exit 0",
+            "a dump cut short": f"head -c 120 '{self.dump}'",
+            "more than a header of text that is not a dump": "head -c 8192 /dev/zero",
+        }
+        for name, script in scripts.items():
+            with (
+                self.subTest(name),
+                self.assertRaisesRegex(deploy.ReleaseError, "unrecognized"),
+            ):
+                self.baseline(script)
 
 
 class PowerLoss(BaseException):
@@ -493,6 +956,49 @@ class StateMachineChecks(unittest.TestCase):
         self.assertFalse(self.candidate_exists)
         deploy.Deployment(self.settings).run()
         self.assertEqual(self.created, 1)
+
+    def test_a_release_past_the_readers_file_bound_is_quarantined_and_not_retried(
+        self,
+    ) -> None:
+        archive(self.artifact, release_entries(migration_count=8188))
+        with self.assertRaisesRegex(deploy.ReleaseError, "expansion limit"):
+            deploy.Deployment(self.settings).run()
+        self.assertIn(COMMIT, self.state()["quarantined"])
+        self.assertEqual(self.state()["phase"], "idle")
+        self.assertEqual(deploy.environment(self.env), self.values)
+        deploy.Deployment(self.settings).run()
+        verify = ["/synthetic/gh", "attestation"]
+        self.assertEqual(sum(args[:2] == verify for args in self.commands), 1)
+        self.assertFalse(any(args[:2] == ["docker", "load"] for args in self.commands))
+        self.assertEqual((self.created, self.promotions), (0, 0))
+
+    def test_a_head_deploys_when_the_installed_schema_dump_is_one_byte_past_32_mib(
+        self,
+    ) -> None:
+        # A deployer that held the dump in memory refused it at this size, in every
+        # deployment, so that every head was quarantined on that installation.
+        schema = b"-" * (32 * 1024**2 - len(schema_dump(b""))) + b"\n"
+        dump = self.root / "schema.sql"
+        dump.write_bytes(schema_dump(schema))
+        self.assertEqual(dump.stat().st_size, 32 * 1024**2 + 1)
+        self.settings["schemaSha256"] = digest(schema)
+        path = install_baseline(self.settings, f"exec cat '{dump}'")
+        stubbed = deploy.command
+
+        def command(args: list, **options: object) -> bytes:
+            """Ask the installation's own `nft` and database; stub the rest."""
+            real = args[0] == "nft" or args[:2] == ["docker", "exec"]
+            return (COMMAND if real else stubbed)(args, **options)
+
+        with (
+            patch.dict(deploy.PROCESS_ENV, PATH=path),
+            patch.object(deploy, "command", command),
+            patch.object(deploy.Deployment, "baseline", BASELINE),
+        ):
+            deploy.Deployment(self.settings).run()
+        self.assertEqual(self.promotions, 1)
+        self.assertEqual(self.state()["activeCommit"], COMMIT)
+        self.assertNotIn(COMMIT, self.state().get("quarantined", []))
 
     def test_transient_fetch_failure_can_retry_same_commit(self):
         self.transient_download = True

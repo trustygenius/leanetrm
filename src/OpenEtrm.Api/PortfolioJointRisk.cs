@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using System.Text.Json.Serialization;
 using OpenEtrm.MarketData;
 using OpenEtrm.MarketData.Calculation;
+using OpenEtrm.MarketData.Options;
 using OpenEtrm.MarketData.Risk;
 
 namespace OpenEtrm.Api;
@@ -10,13 +11,17 @@ namespace OpenEtrm.Api;
 public sealed record PortfolioVolatilityShiftRequest(Guid InputId,string Size,string Convention);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record PortfolioScenarioRequest(string Id,string Label,ImmutableArray<CurveShiftRequest> Shifts,
-    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] ImmutableArray<PortfolioVolatilityShiftRequest> Volatility=default);
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] ImmutableArray<PortfolioVolatilityShiftRequest> Volatility=default,
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] ImmutableArray<VolSurfaceShiftRequest> SurfaceVolatility=default);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record PortfolioScenarioSetRequest(string Id,string Version,string Convention,ImmutableArray<PortfolioScenarioRequest> Scenarios);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record RiskToleranceRequest(string Absolute,string Relative);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed record PortfolioSensitivityAxisRequest(string Id,CurveBumpRequest Bump,RiskToleranceRequest DeltaTolerance,RiskToleranceRequest GammaTolerance);
+public sealed record PortfolioSensitivityAxisRequest(string Id,
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] CurveBumpRequest? Bump,
+    RiskToleranceRequest DeltaTolerance,RiskToleranceRequest GammaTolerance,
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] VolSurfaceBumpRequest? VolatilityBump=null);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record PortfolioMixedSensitivityRequest(string Id,string FirstAxis,string SecondAxis,RiskToleranceRequest Tolerance);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
@@ -30,6 +35,11 @@ public sealed record PortfolioJointRiskRequest(string Convention,PortfolioScenar
 internal static class PortfolioJointRisk
 {
     internal const int MaxScenarios=32,MaxShifts=16;
+    private static readonly ExactDecimal One=ExactDecimal.Parse("1");
+    private static readonly ExactDecimal Two=ExactDecimal.Parse("2");
+    private static readonly ExactDecimal Ten=ExactDecimal.Parse("10");
+    private static readonly ExactDecimal NegOne=ExactDecimal.Parse("-1");
+
     internal static ExactFiniteDifferenceEstimate SumEstimates(IEnumerable<ExactFiniteDifferenceEstimate> estimates,FiniteDifferenceTolerance tolerance)
     {
         var values=estimates.ToArray();
@@ -40,14 +50,22 @@ internal static class PortfolioJointRisk
     internal sealed record Sample(string Id,string Label,ImmutableArray<PortfolioCurveShift> Shifts)
     {
         internal ImmutableArray<VolatilityShift> Volatility{get;init;}=[];
+        internal ImmutableArray<PortfolioVolSurfaceShift> SurfaceVolatility{get;init;}=[];
     }
-    internal sealed record Axis(string Id,PortfolioCurveBump Bump,FiniteDifferenceTolerance DeltaTolerance,FiniteDifferenceTolerance GammaTolerance);
+    internal sealed record Axis(string Id,PortfolioCurveBump? Bump,FiniteDifferenceTolerance DeltaTolerance,FiniteDifferenceTolerance GammaTolerance)
+    {
+        internal PortfolioVolSurfaceBump? VolatilityBump{get;init;}
+        internal bool IsVolatility=>VolatilityBump is not null;
+    }
     internal sealed record Resolved(PortfolioJointRiskRequest Request,ImmutableArray<Sample> Samples,ImmutableArray<Axis> Axes,
         ImmutableArray<ConnectedMixedSensitivity> Mixed)
     {
         internal bool Scenarios=>Request.Scenarios is not null;
         internal int ChildCount=>Scenarios?Samples.Length:ConnectedFiniteDifferenceRequest.CountSamples(Axes.Length,Mixed.Length);
-        internal IEnumerable<PortfolioRiskAxis> Factors=>Samples.SelectMany(s=>s.Shifts).Select(s=>s.Axis).Concat(Axes.Select(a=>a.Bump.Axis));
+        internal IEnumerable<PortfolioRiskAxis> Factors=>Samples.SelectMany(s=>s.Shifts).Select(s=>s.Axis).Concat(Axes.Where(a=>a.Bump is not null).Select(a=>a.Bump!.Axis));
+        internal int VolatilityFactorCount=>Samples.SelectMany(s=>s.SurfaceVolatility).Select(s=>s.Target.Id)
+            .Concat(Axes.Where(a=>a.VolatilityBump is not null).Select(a=>a.VolatilityBump!.Id))
+            .Distinct(StringComparer.Ordinal).Count();
     }
     private static MarketDataException Invalid()=>new("risk_joint_contract","Choose one versioned named scenario set or selected derivative request with explicit bounded shifts, axes and nonnegative tolerances.");
     private static bool Name(string? value)=>!string.IsNullOrWhiteSpace(value)&&value.Length<=128;
@@ -70,12 +88,27 @@ internal static class PortfolioJointRisk
         {
             if(!Name(set.Id)||!Name(set.Version)||set.Convention!=ConnectedRiskScenarioSet.Independent||set.Scenarios.IsDefaultOrEmpty||
                 set.Scenarios.Length>MaxScenarios||set.Scenarios.Any(s=>s is null||!Name(s.Id)||string.IsNullOrWhiteSpace(s.Label)||s.Label.Length>160||
-                    s.Shifts.IsDefault||s.Shifts.Length+(s.Volatility.IsDefault?0:s.Volatility.Length) is <1 or >MaxShifts)||set.Scenarios.Select(s=>s.Id).Distinct(StringComparer.Ordinal).Count()!=set.Scenarios.Length)throw Invalid();
+                    s.Shifts.IsDefault||s.Shifts.Length+(s.Volatility.IsDefault?0:s.Volatility.Length)+(s.SurfaceVolatility.IsDefault?0:s.SurfaceVolatility.Length) is <1 or >MaxShifts)||
+                set.Scenarios.Select(s=>s.Id).Distinct(StringComparer.Ordinal).Count()!=set.Scenarios.Length)throw Invalid();
             foreach(var sample in set.Scenarios.Where(s=>!s.Volatility.IsDefault))
                 if(sample.Volatility.Any(v=>v is null||v.InputId==Guid.Empty||Number(v.Size)==default||
                     v.Convention is not(VolatilityShift.ParentAdditive or VolatilityShift.ParentMultiplicative)||
-                    v.Convention==VolatilityShift.ParentMultiplicative&&Number(v.Size).CompareTo(ExactDecimal.Parse("-1"))<=0)||
+                    v.Convention==VolatilityShift.ParentMultiplicative&&Number(v.Size).CompareTo(NegOne)<=0)||
                     sample.Volatility.DistinctBy(v=>v.InputId).Count()!=sample.Volatility.Length)throw Invalid();
+            foreach(var sample in set.Scenarios.Where(s=>!s.SurfaceVolatility.IsDefault))
+            {
+                if(sample.SurfaceVolatility.Length>MaxShifts)throw Invalid();
+                foreach(var sv in sample.SurfaceVolatility)
+                {
+                    if(sv?.Target is null||Number(sv.Size)==default)throw Invalid();
+                    if(sv.Convention==VolatilityShift.ModelParameterAdditive)
+                    {
+                        if(sv.Target.Kind==PortfolioVolSurfaceTarget.CurveVolKind||string.IsNullOrWhiteSpace(sv.Parameter))throw Invalid();
+                    }
+                    else if(sv.Parameter is not null||!(sv.Convention==VolatilityShift.ParentAdditive||
+                        sv.Convention==VolatilityShift.ParentMultiplicative&&Number(sv.Size).CompareTo(NegOne)>0))throw Invalid();
+                }
+            }
             foreach(var shift in set.Scenarios.SelectMany(s=>s.Shifts))
                 if(shift?.Factor?.Target is null||shift.Convention!=CurveShift.ParentAdditive||Number(shift.Size)==default)throw Invalid();
         }
@@ -84,18 +117,39 @@ internal static class PortfolioJointRisk
             var derivatives=request.Derivatives!;
             if(derivatives.Convention!=ConnectedFiniteDifferenceRequest.HalfNominalDouble||derivatives.Axes.IsDefaultOrEmpty||
                 derivatives.Axes.Length>RiskEngine.MaxSensitivityAxes||derivatives.Mixed.IsDefault||derivatives.Mixed.Length>RiskEngine.MaxMixedSensitivities||
-                derivatives.Axes.Any(a=>a is null||!Name(a.Id)||a.Bump?.Factor?.Target is null)||
+                derivatives.Axes.Any(a=>a is null||!Name(a.Id)||(a.Bump is null)==(a.VolatilityBump is null))||
                 derivatives.Axes.Select(a=>a.Id).Distinct(StringComparer.Ordinal).Count()!=derivatives.Axes.Length||
                 derivatives.Mixed.Any(p=>p is null||!Name(p.Id))||derivatives.Mixed.Select(p=>p.Id).Distinct(StringComparer.Ordinal).Count()!=derivatives.Mixed.Length)throw Invalid();
             foreach(var axis in derivatives.Axes)
             {
-                if(axis.Bump.Convention!=ConnectedRiskBump.Convention||Number(axis.Bump.Size).CompareTo(default)<=0)throw Invalid();
-                try
+                if(axis.Bump is {} bump)
                 {
-                    var step=Number(axis.Bump.Size);var two=ExactDecimal.Parse("2");
-                    _=step.DivideExact(two);_=step*two;
+                    if(bump.Factor?.Target is null||bump.Convention!=ConnectedRiskBump.Convention||Number(bump.Size).CompareTo(default)<=0)throw Invalid();
+                    try
+                    {
+                        var step=Number(bump.Size);
+                        _=step.DivideExact(Two);_=step*Two;
+                    }
+                    catch(MarketDataException){throw Invalid();}
                 }
-                catch(MarketDataException){throw Invalid();}
+                else
+                {
+                    var vb=axis.VolatilityBump!;
+                    if(vb.Target is null)throw Invalid();
+                    var step=Number(vb.Size);
+                    if(step.CompareTo(default)<=0)throw Invalid();
+                    ExactDecimal doubled;
+                    try{_=step.DivideExact(Two);doubled=step*Two;}
+                    catch(MarketDataException){throw Invalid();}
+                    if(vb.Basis==ConnectedVolatilityBump.ModelParameterBasis)
+                    {
+                        if(vb.Target.Kind==PortfolioVolSurfaceTarget.CurveVolKind||vb.Convention!=ConnectedVolatilityBump.ModelParameterConvention||
+                            string.IsNullOrWhiteSpace(vb.Parameter)||doubled.CompareTo(Ten)>=0)throw Invalid();
+                    }
+                    else if(vb.Parameter is not null||doubled.CompareTo(One)>=0||
+                        !(vb.Basis==VolSurfaceShockDefault.Absolute&&vb.Convention==ConnectedVolatilityBump.AbsoluteConvention||
+                          vb.Basis==VolSurfaceShockDefault.Relative&&vb.Convention==ConnectedVolatilityBump.RelativeConvention))throw Invalid();
+                }
                 _=Tolerance(axis.DeltaTolerance);_=Tolerance(axis.GammaTolerance);
             }
             var ids=derivatives.Axes.Select(a=>a.Id).ToHashSet(StringComparer.Ordinal);
@@ -109,6 +163,11 @@ internal static class PortfolioJointRisk
         }
     }
     internal static Resolved Resolve(PortfolioValuation.Prepared portfolio,PortfolioJointRiskRequest request,CancellationToken ct,
+        ImmutableArray<PortfolioCurveShift> stress=default,ImmutableArray<PortfolioVolSurfaceShift> volatilityStress=default)=>
+        Resolve(portfolio,request,new(portfolio.Markets.FirstOrDefault()?.Snapshot.Definitions.CatalogId??Guid.Empty,portfolio),ct,stress,volatilityStress);
+
+    internal static Resolved Resolve(PortfolioValuation.Prepared portfolio,PortfolioJointRiskRequest request,
+        PortfolioRiskPreview.VolatilityShockResolver volResolver,CancellationToken ct,
         ImmutableArray<PortfolioCurveShift> stress=default,ImmutableArray<PortfolioVolSurfaceShift> volatilityStress=default)
     {
         Validate(request);
@@ -118,8 +177,20 @@ internal static class PortfolioJointRisk
         if(request.Scenarios is {} set)
         {
             var inputs=portfolio.Markets.SelectMany(m=>m.Connected.UnitContracts.SelectMany(c=>c.Volatility.Select(v=>(Market:m,Input:v)))).ToLookup(x=>x.Input.Id);
-            var hasSticky=portfolio.Markets.Any(m=>m.Connected.Scenario.VolatilityDynamics==OpenEtrm.MarketData.Options.VolSurfaceDynamics.StickyMoneynessModel);
-            var parentMarkets=!hasSticky&&volatilityStress.IsDefaultOrEmpty?null:portfolio.Markets.ToDictionary(m=>m.Snapshot.Definitions,m=>
+            var samples=set.Scenarios.Select(s=>
+            {
+                var surfaceVols=s.SurfaceVolatility.IsDefault?ImmutableArray<PortfolioVolSurfaceShift>.Empty:
+                    [..s.SurfaceVolatility.Select(sv=>volResolver.ResolveShift(sv,"risk_joint_contract"))];
+                if(surfaceVols.Select(sv=>(sv.Target.Id,sv.Convention,sv.Parameter??"")).Distinct().Count()!=surfaceVols.Length)throw Invalid();
+                return new Sample(s.Id,s.Label,[..s.Shifts.Select(Shift)])
+                {
+                    Volatility=s.Volatility.IsDefault?[]:[..s.Volatility.Select(v=>new VolatilityShift(v.InputId,Number(v.Size),v.Convention))],
+                    SurfaceVolatility=surfaceVols
+                };
+            }).ToImmutableArray();
+            var hasSticky=portfolio.Markets.Any(m=>m.Connected.Scenario.VolatilityDynamics==VolSurfaceDynamics.StickyMoneynessModel);
+            var hasSurfaceVol=samples.Any(s=>!s.SurfaceVolatility.IsEmpty);
+            var parentMarkets=!hasSticky&&volatilityStress.IsDefaultOrEmpty&&!hasSurfaceVol?null:portfolio.Markets.ToDictionary(m=>m.Snapshot.Definitions,m=>
             {
                 var connected=m.Connected;
                 if(!stress.IsDefaultOrEmpty)
@@ -127,16 +198,11 @@ internal static class PortfolioJointRisk
                         if(CurveRiskAxes.InMarket(layer.Axis,m,ct) is {} axis)
                             connected=RiskEngine.WithShifts(connected,[new(axis.Coordinate,axis.Target,axis.Unit,layer.Size,CurveShift.ParentAdditive)],ct);
                 if(!volatilityStress.IsDefaultOrEmpty)
-                {
-                    var declared=connected.UnitContracts.SelectMany(c=>c.Volatility).Where(v=>v.SurfaceId is not null).Select(v=>v.SurfaceId!.Value).ToHashSet();
                     foreach(var layer in volatilityStress)
-                        if(layer.Target.DefinitionRevisionId==m.Snapshot.Definitions.RevisionId&&declared.Contains(layer.Target.SurfaceRevisionId))
+                        if(VolatilityApplies(connected,m.Snapshot.Definitions.RevisionId,layer.Target))
                             connected=RiskEngine.WithLayer(connected,[],null,[layer.ToShift()],ct);
-                }
                 return connected;
             });
-            var samples=set.Scenarios.Select(s=>new Sample(s.Id,s.Label,[..s.Shifts.Select(Shift)])
-                {Volatility=s.Volatility.IsDefault?[]:[..s.Volatility.Select(v=>new VolatilityShift(v.InputId,Number(v.Size),v.Convention))]}).ToImmutableArray();
             foreach(var sample in samples)RequireDisjoint(portfolio,sample.Shifts.Select(x=>x.Axis));
             foreach(var sample in samples)
             {
@@ -150,37 +216,83 @@ internal static class PortfolioJointRisk
                 }
                 foreach(var market in portfolio.Markets)
                 {
-                    var sticky=market.Connected.Scenario.VolatilityDynamics==OpenEtrm.MarketData.Options.VolSurfaceDynamics.StickyMoneynessModel;
+                    var sticky=market.Connected.Scenario.VolatilityDynamics==VolSurfaceDynamics.StickyMoneynessModel;
                     var localVols=volByMarket.TryGetValue(market.Snapshot.Definitions,out var list)?list:null;
-                    if(!sticky&&localVols is null)continue;
+                    var localSurfaceVols=sample.SurfaceVolatility
+                        .Where(sv=>VolatilityApplies(market.Connected,market.Snapshot.Definitions.RevisionId,sv.Target))
+                        .Select(sv=>sv.ToShift()).ToImmutableArray();
+                    if(!sticky&&localVols is null&&localSurfaceVols.IsEmpty)continue;
                     var localShifts=sample.Shifts.Select(x=>CurveRiskAxes.InMarket(x.Axis,market,ct) is {} axis
                         ?new CurveShift(axis.Coordinate,axis.Target,axis.Unit,x.Size,CurveShift.ParentAdditive):null).OfType<CurveShift>().ToImmutableArray();
-                    if(localShifts.IsEmpty&&localVols is null)continue;
+                    if(localShifts.IsEmpty&&localVols is null&&localSurfaceVols.IsEmpty)continue;
                     if(parentMarkets is not null)
                     {
                         var sampleParent=parentMarkets[market.Snapshot.Definitions];
-                        var volShifts=localVols is null?ImmutableArray<VolatilityShift>.Empty:[..localVols.Select(x=>x.Shift)];
-                        _=RiskEngine.WithLayer(sampleParent,localShifts,null,volShifts,ct);
+                        var volShifts=ImmutableArray.CreateBuilder<VolatilityShift>();
+                        if(localVols is not null)volShifts.AddRange(localVols.Select(x=>x.Shift));
+                        volShifts.AddRange(localSurfaceVols);
+                        _=RiskEngine.WithLayer(sampleParent,localShifts,null,volShifts.ToImmutable(),ct);
                     }
                     else if(localVols is not null)
                         foreach(var (volInput,shift) in localVols)volInput.RequireShift(shift.Size,shift.Convention);
                 }
             }
             var canonical=set with{Scenarios=[..samples.Select(s=>new PortfolioScenarioRequest(s.Id,s.Label,
-                [..s.Shifts.Select(x=>new CurveShiftRequest(x.Axis.Request,x.Size.ToString(),CurveShift.ParentAdditive))],s.Volatility.IsEmpty?default:[..s.Volatility.Select(v=>new PortfolioVolatilityShiftRequest(v.InputId,v.Size.ToString(),v.Convention))]))]};
+                [..s.Shifts.Select(x=>new CurveShiftRequest(x.Axis.Request,x.Size.ToString(),CurveShift.ParentAdditive))],
+                s.Volatility.IsEmpty?default:[..s.Volatility.Select(v=>new PortfolioVolatilityShiftRequest(v.InputId,v.Size.ToString(),v.Convention))],
+                s.SurfaceVolatility.IsEmpty?default:[..s.SurfaceVolatility.Select(sv=>new VolSurfaceShiftRequest(sv.Target.Request,sv.Size.ToString(),sv.Convention,sv.Parameter))]))]};
             return new(request with{Scenarios=canonical},samples,[],[]);
         }
         var input=request.Derivatives!;
-        var axes=input.Axes.Select(a=>new Axis(a.Id,Bump(a.Bump),Tolerance(a.DeltaTolerance),Tolerance(a.GammaTolerance))).ToImmutableArray();
+        var axes=input.Axes.Select(a=>a.Bump is not null
+            ?new Axis(a.Id,Bump(a.Bump),Tolerance(a.DeltaTolerance),Tolerance(a.GammaTolerance))
+            :new Axis(a.Id,null,Tolerance(a.DeltaTolerance),Tolerance(a.GammaTolerance))
+                {VolatilityBump=volResolver.ResolveBump(a.VolatilityBump!,requireHalfNominalDouble:true,invalidCode:"risk_joint_contract")})
+            .ToImmutableArray();
         var mixed=input.Mixed.Select(p=>new ConnectedMixedSensitivity(p.Id,p.FirstAxis,p.SecondAxis,Tolerance(p.Tolerance))).ToImmutableArray();
         var byId=axes.ToDictionary(a=>a.Id,StringComparer.Ordinal);
-        if(axes.Select(a=>a.Bump.Axis.Id).Distinct().Count()!=axes.Length)throw Invalid();
-        foreach(var pair in mixed)RequireDisjoint(portfolio,[byId[pair.FirstAxis].Bump.Axis,byId[pair.SecondAxis].Bump.Axis]);
-        var canonicalDerivatives=input with{Axes=[..axes.Select(a=>new PortfolioSensitivityAxisRequest(a.Id,
-            new(a.Bump.Axis.Request,a.Bump.Size.ToString(),ConnectedRiskBump.Convention),Wire(a.DeltaTolerance),Wire(a.GammaTolerance)))],
+        var priceAxes=axes.Where(a=>a.Bump is not null).ToArray();
+        var volAxes=axes.Where(a=>a.VolatilityBump is not null).ToArray();
+        if(priceAxes.Select(a=>a.Bump!.Axis.Id).Distinct().Count()!=priceAxes.Length)throw Invalid();
+        if(volAxes.Select(a=>a.VolatilityBump!.Id).Distinct(StringComparer.Ordinal).Count()!=volAxes.Length)throw Invalid();
+        PortfolioRiskPreview.VolatilityShockResolver.RequireNoCollinearity(volAxes.Select(a=>a.VolatilityBump!));
+        foreach(var pair in mixed)
+        {
+            var first=byId[pair.FirstAxis];var second=byId[pair.SecondAxis];
+            if(!first.IsVolatility&&!second.IsVolatility)
+                RequireDisjoint(portfolio,[first.Bump!.Axis,second.Bump!.Axis]);
+            else if(first.IsVolatility&&second.IsVolatility)
+                RequireVolatilityDisjoint(volResolver,first.VolatilityBump!.Target,second.VolatilityBump!.Target);
+        }
+        var canonicalDerivatives=input with{Axes=[..axes.Select(a=>a.Bump is {} cb
+            ?new PortfolioSensitivityAxisRequest(a.Id,new(cb.Axis.Request,cb.Size.ToString(),ConnectedRiskBump.Convention),Wire(a.DeltaTolerance),Wire(a.GammaTolerance))
+            :new PortfolioSensitivityAxisRequest(a.Id,null,Wire(a.DeltaTolerance),Wire(a.GammaTolerance),
+                new(a.VolatilityBump!.Target.Request,a.VolatilityBump.Basis,a.VolatilityBump.Size.ToString(),a.VolatilityBump.Convention,a.VolatilityBump.Parameter)))],
             Mixed=[..mixed.Select(p=>new PortfolioMixedSensitivityRequest(p.Id,p.FirstAxis,p.SecondAxis,Wire(p.Tolerance)))]};
         return new(request with{Derivatives=canonicalDerivatives},[],axes,mixed);
     }
+
+    internal static bool VolatilityApplies(PreparedConnectedPortfolioRisk connected,Guid definitionRevisionId,PortfolioVolSurfaceTarget target)
+    {
+        if(target.DefinitionRevisionId!=definitionRevisionId)return false;
+        var declared=connected.UnitContracts.SelectMany(c=>c.Volatility).Where(v=>v.SurfaceId==target.SurfaceRevisionId);
+        if(target.BucketMonth is {} bm)return declared.Any(v=>v.BucketMonth==bm);
+        if(target.Slice is {} sl)return declared.Any(v=>v.Transport?.Slice is {} vs&&
+            vs.ExpiryAt.ToUniversalTime()==sl.ExpiryAt.ToUniversalTime()&&vs.UnderlyingCode==sl.UnderlyingCode);
+        return declared.Any();
+    }
+
+    private static void RequireVolatilityDisjoint(PortfolioRiskPreview.VolatilityShockResolver resolver,PortfolioVolSurfaceTarget first,PortfolioVolSurfaceTarget second)
+    {
+        if(first.SurfaceRevisionId==second.SurfaceRevisionId&&
+            (first.Slice is null||second.Slice is null||first.Slice==second.Slice)&&
+            (first.BucketMonth is null||second.BucketMonth is null||first.BucketMonth==second.BucketMonth))
+            throw Invalid();
+        var a=resolver.TouchedInputIds(first);
+        var b=resolver.TouchedInputIds(second);
+        if(a.Overlaps(b))throw Invalid();
+    }
+
     private static void RequireDisjoint(PortfolioValuation.Prepared portfolio,IEnumerable<PortfolioRiskAxis> axes)
     {
         var used=new HashSet<(DefinitionRevision,int)>();

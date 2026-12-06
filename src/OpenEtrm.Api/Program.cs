@@ -137,7 +137,13 @@ const string malformed="The request is incomplete or malformed.";
     PostgresException p when VolSurfaceBindingStore.RefusalCode(p.MessageText)
         =>(p.SqlState=="42501"?403:p.MessageText is "vol_surface_binding_stale" or "vol_surface_binding_request_conflict"?409:422,
             p.MessageText,VolSurfaceBindingStore.Refusal(p.MessageText)),
-    MarketDataException m when m.Code is "curve_mark_request_conflict" or "curve_shock_default_request_conflict" or "vol_surface_shock_default_request_conflict" or "vol_surface_definition_conflict" or "vol_surface_binding_stale" or "vol_surface_binding_request_conflict" or "risk_job_conflict" => (409,m.Code,m.Message),
+    PostgresException p when p.MessageText.StartsWith("curve_vol_shock_default",StringComparison.Ordinal)||p.MessageText=="curve_vol_shock_owner"
+        =>(p.SqlState=="42501"?403:p.MessageText is "curve_vol_shock_default_stale" or "curve_vol_shock_default_request_conflict" or "curve_vol_shock_default_publication"?409:422,
+            p.MessageText,CurveVolShockDefaultStore.Refusal(p.MessageText)),
+    PostgresException p when CurveVolSurfaceBindingStore.RefusalCode(p.MessageText)
+        =>(p.SqlState=="42501"?403:p.MessageText is "curve_vol_surface_binding_stale" or "curve_vol_surface_binding_request_conflict"?409:422,
+            p.MessageText,CurveVolSurfaceBindingStore.Refusal(p.MessageText)),
+    MarketDataException m when m.Code is "curve_mark_request_conflict" or "curve_shock_default_request_conflict" or "vol_surface_shock_default_request_conflict" or "curve_vol_shock_default_request_conflict" or "vol_surface_definition_conflict" or "vol_surface_binding_stale" or "vol_surface_binding_request_conflict" or "curve_vol_surface_binding_stale" or "curve_vol_surface_binding_request_conflict" or "risk_job_conflict" => (409,m.Code,m.Message),
     MarketDataException m when m.Code=="curve_mark_receipt" => (503,m.Code,m.Message),
     PostgresException p when p.MessageText.StartsWith("curve_mark_",StringComparison.Ordinal)
         =>(p.SqlState=="42501"?403:p.MessageText is "curve_mark_stale" or "curve_mark_request_conflict"?409:422,
@@ -879,6 +885,8 @@ CurveShockDefaultStore.Map(api,database,Locked,Profile,HeaderFrame);
 VolSurfaceDefinitionStore.Map(api,database,Locked,Profile);
 VolSurfaceShockDefaultStore.Map(api,database,Locked,Profile,HeaderFrame);
 VolSurfaceBindingStore.Map(api,database,Locked,Profile,HeaderFrame);
+CurveVolShockDefaultStore.Map(api,database,Locked,Profile,HeaderFrame);
+CurveVolSurfaceBindingStore.Map(api,database,Locked,Profile,HeaderFrame);
 async Task<SessionFramePlan> DiscoverFrames(NpgsqlConnection connection,PreviewSession session,CancellationToken ct,bool reuseRecordedInputs=false,bool loadParts=true)
 {
     if(session.Live is not null)return new([],session.FrameCatalog);
@@ -2426,7 +2434,8 @@ Task<IResult> RecordCurveMarks(HttpContext c,FuturesReadRequest context,Func<Npg
     Locked(c,async session=>{
         if(context is null||Pin(session).Context is not null||context.KnowledgeMode!="current"||context.ContextId is not null)
             throw new MarketDataException("historical_read_only","Return to working data before marking.");
-        if(context.Convention!=PhysicalGasStore.Convention)throw new MarketDataException("curve_mark_input","Select the gas valuation context.");
+        if(context.Convention is not(PhysicalGasStore.Convention or HeatRateCallStore.Convention))
+            throw new MarketDataException("curve_mark_input","Select the curve-marks valuation context.");
         var frame=await FrameAsync(session,context.SnapshotId,c.RequestAborted);
         return Results.Ok(await database.WithIdentity(Profile(session),null,(connection,ct)=>write(connection,frame,ct),c.RequestAborted));
     });
@@ -2434,9 +2443,15 @@ api.MapPost("/volatility-marks/record",(HttpContext c,VolatilityMarksRecordReque
     (connection,frame,ct)=>curveMarks.RecordVolatility(connection,frame,body,ct)));
 api.MapPost("/correlation-marks/record",(HttpContext c,CorrelationMarksRecordRequest body)=>RecordCurveMarks(c,body.Context,
     (connection,frame,ct)=>curveMarks.RecordCorrelation(connection,frame,body,ct)));
-api.MapPost("/curve-marks/read",(HttpContext c,CurveMarksReadRequest body)=>TradingRead(c,body.Context??throw new MarketDataException("curve_mark_input","Select a financial context."),
-    (connection,view,ct)=>tradeReads.ReadBound(connection,view,async()=>await curveMarks.Read(connection,body,ct),ct),
-    expectedConvention:PhysicalGasStore.Convention));
+api.MapPost("/curve-marks/read",(HttpContext c,CurveMarksReadRequest body)=>
+{
+    var ctx=body.Context??throw new MarketDataException("curve_mark_input","Select a financial context.");
+    if(ctx.Convention is not(PhysicalGasStore.Convention or HeatRateCallStore.Convention))
+        throw new MarketDataException("curve_mark_input","Select the curve-marks valuation context.");
+    return TradingRead(c,ctx,
+        (connection,view,ct)=>tradeReads.ReadBound(connection,view,async()=>await curveMarks.Read(connection,body,ct),ct),
+        expectedConvention:ctx.Convention);
+});
 Task<IResult> HeatRateCallRead(HttpContext c,FuturesReadRequest context,Func<NpgsqlConnection,TradingView,CancellationToken,Task<object>> work,Func<NpgsqlConnection,TradingReadSelection,CancellationToken,Task>? initialAdmission=null)=>TradingRead(c,
     context??throw new MarketDataException("heat_rate_call_terms","Select the shared financial context."),async(connection,view,ct)=>
     {
@@ -3342,6 +3357,9 @@ api.MapGet("/portfolio/pnl/saved",(Func<HttpContext,Task<IResult>>)(c=>Locked(c,
     Results.Ok(await pnlArtifacts.List(connection,ct)),c.RequestAborted))));
 api.MapGet("/portfolio/pnl/saved/{id:guid}",(HttpContext c,Guid id)=>Locked(c,session=>database.WithIdentity(Profile(session),"RunScenario",async(connection,ct)=>
     Results.Ok(await pnlArtifacts.Read(connection,id,ct)),c.RequestAborted)));
+// The saved report, reauthorized as its full read is, projected to what one bounded read can hold.
+api.MapGet("/portfolio/pnl/saved/{id:guid}/summary",(HttpContext c,Guid id)=>Locked(c,session=>database.WithIdentity(Profile(session),"RunScenario",async(connection,ct)=>
+    Results.Ok(PnlReportSummary.Project(await pnlArtifacts.Read(connection,id,ct))),c.RequestAborted)));
 Task<IResult> PortfolioRead(HttpContext c,FuturesReadRequest body,Func<NpgsqlConnection,PreviewData,InputFrame,CancellationToken,Task<object>> read)=>
     TradingRead(c,body,(connection,view,ct)=>tradeReads.Read(connection,view,
         data=>read(connection,data,view.CalculationFrame,ct),ct,

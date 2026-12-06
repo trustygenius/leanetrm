@@ -1,4 +1,5 @@
 """Exact supplied-plan operating previews against an isolated synthetic server."""
+from collections.abc import Callable
 from copy import deepcopy
 from fractions import Fraction
 from uuid import uuid4
@@ -6,7 +7,7 @@ from exact_values import fraction
 from preview_client import PreviewClient, initial_frame
 
 
-def run_checks(url, query, manifest, *, operating_predecessors):
+def run_checks(url, query, manifest, *, operating_predecessors, run_worker: Callable[[], object] | None = None):
     client = PreviewClient(url)
     client.bootstrap()
     client.call('profile', {'profile': 'editor'})
@@ -163,7 +164,7 @@ def run_checks(url, query, manifest, *, operating_predecessors):
     from check_rec_http import run_checks as check_recs
     rec=check_recs(client,query,manifest)
     from check_heat_rate_call_http import run_checks as check_heat_rate_calls
-    check_heat_rate_calls(client,query,manifest)
+    check_heat_rate_calls(client,query,manifest,run_worker=run_worker)
     from check_gas_storage_http import run_checks as check_gas_storage
     check_gas_storage(client,query,manifest)
     from check_physical_operations import mixed_directory_checks

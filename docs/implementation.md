@@ -1073,7 +1073,7 @@ for it is dropped, so that it is previewed or prepared again. No live view can b
 form is held while corrections arrive: the browser checks assert that New trade is not offered in a
 live view, and that it says the view is live. The assistant's page report names the new trade by its
 product, or by none while none is chosen (`blotter_new_future`, `blotter_new_swap`,
-`blotter_new_trade`, three more pages of the closed set that the assistant did not read at the time; they and `blotter_new_option` are workspace pages since D284, D319 and D535, the last pending merge), and its
+`blotter_new_trade`, three more pages of the closed set that the assistant did not read at the time; they and `blotter_new_option` are workspace pages since D284, D319 and D535), and its
 Looking at says so. The browser checks assert the switch, the roles, the form and the focus in it
 for each product, that neither the kind dialog nor the inline booking card exists, Price before
 booking and its curve with its delivery marked, no curve read twice and a curve that cannot be drawn

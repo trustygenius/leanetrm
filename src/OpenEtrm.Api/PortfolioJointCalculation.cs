@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using OpenEtrm.MarketData;
 using OpenEtrm.MarketData.Calculation;
+using OpenEtrm.MarketData.Options;
 using OpenEtrm.MarketData.Risk;
 
 namespace OpenEtrm.Api;
@@ -10,7 +11,7 @@ internal sealed record JointPositionValue(string Measure,ScenarioPositionValue P
 internal sealed record JointSampleValue(string Id,string Label,ImmutableArray<JointBookValue> Totals,ImmutableArray<JointPositionValue> Positions);
 internal sealed record JointDerivativeBook(string Measure,Guid BookId,ExactFiniteDifferenceEstimate Estimate);
 internal sealed record JointDerivativePosition(string Measure,DerivativePositionValue Position);
-internal sealed record JointDerivativeDefinition(string Id,string Formula,ImmutableArray<string> Axes,ImmutableArray<PriceUnit> Units,FiniteDifferenceTolerance Tolerance);
+internal sealed record JointDerivativeDefinition(string Id,string Formula,ImmutableArray<string> Axes,ImmutableArray<ScenarioFactorUnit> Units,FiniteDifferenceTolerance Tolerance);
 internal sealed record JointDerivativeValue(JointDerivativeDefinition Definition,ImmutableArray<JointDerivativeBook> Totals,ImmutableArray<JointDerivativePosition> Positions);
 internal sealed record JointPartition(PortfolioValuation.MarketPartition Market,ConnectedScenarioRiskRun Run,ImmutableArray<ConnectedDerivativeResult> Derivatives,ImmutableArray<string> ApplicableAxes);
 internal sealed record PortfolioJointRun(ImmutableArray<JointPartition> Partitions,ImmutableArray<PortfolioTotal> BaseTotals,
@@ -21,8 +22,17 @@ internal static class PortfolioJointCalculation
     internal const long MaximumOptionTreeNodes=100_000_000;
     internal static void RequireWork(PortfolioValuation.Prepared portfolio,PortfolioJointRisk.Resolved joint,RiskDetail detail)
     {
-        RiskValuationAdmission.Require([RiskValuationAdmission.Work(portfolio,[..portfolio.Markets.Select(_=>1+joint.ChildCount)],detail)],joint.Factors.DistinctBy(a=>a.Id).Count());
+        RiskValuationAdmission.Require([RiskValuationAdmission.Work(portfolio,[..portfolio.Markets.Select(_=>1+joint.ChildCount)],detail)],
+            joint.Factors.DistinctBy(a=>a.Id).Count()+joint.VolatilityFactorCount);
     }
+    internal static ScenarioFactorUnit AxisUnit(PortfolioJointRisk.Axis axis)=>axis.VolatilityBump is {} vb
+        ?(vb.Basis==ConnectedVolatilityBump.ModelParameterBasis
+            ?vb.ParameterSpec!.FactorUnit
+            :vb.Basis==VolSurfaceShockDefault.Relative
+                ?ScenarioFactorUnit.RelativeVolatility
+                :ScenarioFactorUnit.AnnualizedVolatility)
+        :ScenarioFactorUnit.ForPrice(axis.Bump!.Axis.Unit);
+
     internal static PortfolioJointRun Calculate(PortfolioValuation.Prepared portfolio,PortfolioJointRisk.Resolved joint,
         ImmutableArray<PortfolioCurveShift> stress,RiskDetail detail,CancellationToken ct,string? statisticalMethod=null,
         ImmutableArray<PortfolioVolSurfaceShift> volStress=default)
@@ -37,12 +47,9 @@ internal static class PortfolioJointCalculation
                 if(CurveRiskAxes.InMarket(layer.Axis,market,ct) is {} axis)
                     parent=RiskEngine.WithShifts(parent,[new(axis.Coordinate,axis.Target,axis.Unit,layer.Size,CurveShift.ParentAdditive)],ct);
             if(!volStress.IsDefaultOrEmpty)
-            {
-                var declared=parent.UnitContracts.SelectMany(c=>c.Volatility).Where(v=>v.SurfaceId is not null).Select(v=>v.SurfaceId!.Value).ToHashSet();
                 foreach(var layer in volStress)
-                    if(layer.Target.DefinitionRevisionId==market.Snapshot.Definitions.RevisionId&&declared.Contains(layer.Target.SurfaceRevisionId))
+                    if(PortfolioJointRisk.VolatilityApplies(parent,market.Snapshot.Definitions.RevisionId,layer.Target))
                         parent=RiskEngine.WithLayer(parent,[],null,[layer.ToShift()],ct);
-            }
             if(joint.Scenarios)
             {
                 var volatilityIds=parent.UnitContracts.SelectMany(c=>c.Volatility).Select(v=>v.Id).ToHashSet();
@@ -50,8 +57,13 @@ internal static class PortfolioJointCalculation
                 {
                     var shifts=s.Shifts.Select(x=>CurveRiskAxes.InMarket(x.Axis,market,ct) is {} axis?
                         new CurveShift(axis.Coordinate,axis.Target,axis.Unit,x.Size,CurveShift.ParentAdditive):null).OfType<CurveShift>().ToImmutableArray();
-                    var volatility=s.Volatility.Where(v=>volatilityIds.Contains(v.InputId)).ToImmutableArray();
-                    return new ConnectedRiskScenario(s.Id,s.Label,shifts){Volatility=volatility,Unchanged=shifts.IsEmpty&&volatility.IsEmpty};
+                    var volatility=ImmutableArray.CreateBuilder<VolatilityShift>();
+                    volatility.AddRange(s.Volatility.Where(v=>volatilityIds.Contains(v.InputId)));
+                    foreach(var sv in s.SurfaceVolatility)
+                        if(PortfolioJointRisk.VolatilityApplies(parent,market.Snapshot.Definitions.RevisionId,sv.Target))
+                            volatility.Add(sv.ToShift());
+                    var volArray=volatility.ToImmutable();
+                    return new ConnectedRiskScenario(s.Id,s.Label,shifts){Volatility=volArray,Unchanged=shifts.IsEmpty&&volArray.IsEmpty};
                 }).ToImmutableArray();
                 var set=joint.Request.Scenarios!;
                 var scenarioSet=new ConnectedRiskScenarioSet(set.Id,set.Version,set.Convention,localSamples);
@@ -64,8 +76,23 @@ internal static class PortfolioJointCalculation
             }
             else
             {
-                var axes=joint.Axes.Select(a=>CurveRiskAxes.InMarket(a.Bump.Axis,market,ct) is {} axis?a with{Bump=a.Bump with{Axis=axis}}:null)
-                    .OfType<PortfolioJointRisk.Axis>().ToImmutableArray();
+                var localAxes=ImmutableArray.CreateBuilder<ConnectedSensitivityAxis>();
+                foreach(var a in joint.Axes)
+                {
+                    if(a.VolatilityBump is {} vb)
+                    {
+                        if(!PortfolioJointRisk.VolatilityApplies(parent,market.Snapshot.Definitions.RevisionId,vb.Target))continue;
+                        SensitivityInput input=vb.Basis==ConnectedVolatilityBump.ModelParameterBasis
+                            ?new ModelParameterVolatilitySensitivityInput(vb.Target.SurfaceRevisionId,vb.Target.Model,vb.Parameter!,vb.Size,ModelParameterVolatilitySensitivityInput.Convention){Slice=vb.Target.Slice}
+                            :new ParallelVolatilitySensitivityInput(vb.Target.SurfaceRevisionId,vb.Size,vb.Basis,ParallelVolatilitySensitivityInput.Convention){Slice=vb.Target.Slice,BucketMonth=vb.Target.BucketMonth};
+                        localAxes.Add(new(a.Id,input,a.DeltaTolerance,a.GammaTolerance));
+                    }
+                    else if(CurveRiskAxes.InMarket(a.Bump!.Axis,market,ct) is {} axis)
+                    {
+                        localAxes.Add(new(a.Id,new PriceSensitivityInput(new(axis.Coordinate,axis.Target,axis.Unit,a.Bump.Size,ConnectedRiskBump.Convention)),a.DeltaTolerance,a.GammaTolerance));
+                    }
+                }
+                var axes=localAxes.ToImmutable();
                 var ids=axes.Select(a=>a.Id).ToHashSet(StringComparer.Ordinal);
                 if(axes.IsEmpty)
                 {
@@ -75,8 +102,7 @@ internal static class PortfolioJointCalculation
                 }
                 else
                 {
-                    var request=new ConnectedFiniteDifferenceRequest(joint.Request.Derivatives!.Convention,
-                        [..axes.Select(a=>new ConnectedSensitivityAxis(a.Id,new PriceSensitivityInput(new(a.Bump.Axis.Coordinate,a.Bump.Axis.Target,a.Bump.Axis.Unit,a.Bump.Size,ConnectedRiskBump.Convention)),a.DeltaTolerance,a.GammaTolerance))],
+                    var request=new ConnectedFiniteDifferenceRequest(joint.Request.Derivatives!.Convention,axes,
                         [..joint.Mixed.Where(p=>ids.Contains(p.FirstAxis)&&ids.Contains(p.SecondAxis))]);
                     var run=RiskEngine.CalculateFiniteDifferences(parent,request,portfolio.Policy.RiskNumericalPolicy,ct,detail);
                     partitions.Add(new(market,run.Repricing,run.Derivatives,[..axes.Select(a=>a.Id)]));
@@ -96,12 +122,13 @@ internal static class PortfolioJointCalculation
         var definitions=ImmutableArray.CreateBuilder<JointDerivativeDefinition>();
         foreach(var axis in joint.Axes)
         {
-            definitions.Add(new(axis.Id,RiskEngine.CentralDelta,[axis.Id],[axis.Bump.Axis.Unit],axis.DeltaTolerance));
-            definitions.Add(new(axis.Id,RiskEngine.CentralGamma,[axis.Id],[axis.Bump.Axis.Unit,axis.Bump.Axis.Unit],axis.GammaTolerance));
+            var unit=AxisUnit(axis);
+            definitions.Add(new(axis.Id,RiskEngine.CentralDelta,[axis.Id],[unit],axis.DeltaTolerance));
+            definitions.Add(new(axis.Id,RiskEngine.CentralGamma,[axis.Id],[unit,unit],axis.GammaTolerance));
         }
         var byId=joint.Axes.ToDictionary(a=>a.Id,StringComparer.Ordinal);
         definitions.AddRange(joint.Mixed.Select(p=>new JointDerivativeDefinition(p.Id,RiskEngine.CentralMixedGamma,[p.FirstAxis,p.SecondAxis],
-            [byId[p.FirstAxis].Bump.Axis.Unit,byId[p.SecondAxis].Bump.Axis.Unit],p.Tolerance)));
+            [AxisUnit(byId[p.FirstAxis]),AxisUnit(byId[p.SecondAxis])],p.Tolerance)));
         var derivatives=definitions.Select(definition=>
         {
             var books=new List<JointDerivativeBook>();var positions=ImmutableArray.CreateBuilder<JointDerivativePosition>();

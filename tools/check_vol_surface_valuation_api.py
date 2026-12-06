@@ -537,6 +537,27 @@ def run_checks(url, query, manifest, *, run_worker):
         ng_factor=ng_factor_ms, retained=retained_ms,
     )
 
+    # 6d. D512 Increment 8A (D537): curve volatility shock defaults, curve-to-surface ATM bindings, Joint Vanna/Volga,
+    #     Joint surfaceVolatility scenarios, and worker replay.
+    import check_curve_vol_term_structures_api
+
+    check_curve_vol_term_structures_api.run_checks(
+        viewer=viewer,
+        editor=editor,
+        approver=approver,
+        risk=risk_ms,
+        refresh_risk_client=refresh_risk_client,
+        run_worker=run_worker,
+        manifest=manifest,
+        product_on=product_on,
+        book_on=book_on,
+        surface_policy=surface_policy,
+        val_frame=val_frame,
+        v_frame=v_frame,
+        e_frame=e_frame,
+        a_frame=a_frame,
+    )
+
     # 7. Observation revision -> vol_surface_stale refusal on interactive valuation.
     # Step 6b already restored nymex_on_default at val_frame['at']; verify D238 same-fact no-op and revise one of S1's pinned observations.
     a_now2 = approver.call('vol-surface-bindings/setup', {'snapshotId': a_frame['id'], 'products': [product_on]})

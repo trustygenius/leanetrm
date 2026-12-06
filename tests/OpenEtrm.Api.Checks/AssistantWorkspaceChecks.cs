@@ -101,7 +101,7 @@ static class AssistantWorkspaceChecks
                 throw new Exception($"{read} must be a pinned Risk-page read under the scenario, trade and market permissions.");
             AssistantOperations.RequireRead(read);
         }
-        foreach(var read in new[]{"portfolio.pnl.saved_v1","portfolio.pnl.saved.id_v1"})
+        foreach(var read in new[]{"portfolio.pnl.saved_v1","portfolio.pnl.saved.id_v1","portfolio.pnl.saved.id.summary_v1"})
         {
             var operation=AssistantOperations.Find(read);
             if(operation is not {Page:"risk_jobs",Method:"GET",RequiresApproval:false,CurrentOnly:true,NeedsFinancialContext:false}||
@@ -112,6 +112,7 @@ static class AssistantWorkspaceChecks
         foreach(var closed in new[]{"portfolio.pnl.run_v1","portfolio.pnl.save_v1","portfolio.pnl.save_command_v1"})
             if(AssistantOperations.Find(closed) is not null)throw new Exception($"{closed} must stay outside the model catalog: a run captures knowledge and a save is the person's.");
         ResultPartChecks.Run();
+        PnlSummaryChecks.Run();
         if(AssistantOperations.Find("settings.ai.providers.key_v1") is not null||AssistantOperations.Find("arbitrary.sql_v1") is not null)
             throw new Exception("Credentials and arbitrary operations must stay outside the model catalog.");
         if(AssistantOperations.Catalog.Any(o=>o.Id.Length>64)||AssistantOperations.Catalog.Select(o=>o.Id).Distinct().Count()!=AssistantOperations.Catalog.Count)

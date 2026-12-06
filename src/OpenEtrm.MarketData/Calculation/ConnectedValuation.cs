@@ -192,6 +192,17 @@ public sealed class ConnectedValuation
                 return slices.ToImmutable();
             }
         }
+        internal override ImmutableHashSet<(Guid SurfaceId,DateOnly BucketMonth)> ShiftedVolatilityBuckets
+        {
+            get
+            {
+                var buckets=ImmutableHashSet.CreateBuilder<(Guid,DateOnly)>();
+                for(var current=valuation.Scenario;current is not null;current=current.Parent)
+                    foreach(var shift in current.VolatilityShifts)
+                        if(shift.ParallelSurface&&shift.BucketMonth is {} month)buckets.Add((shift.InputId,month));
+                return buckets.ToImmutable();
+            }
+        }
         public override string NumericalPolicy=>ConnectedCurves.NumericalPolicy;
         internal override object Identity=>this;
         internal override CurveBuild? Authority=>authority;

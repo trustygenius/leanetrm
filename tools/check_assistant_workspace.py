@@ -389,6 +389,22 @@ def run_checks(url, query, manifest, fake, trap, psql, environment, tracker):
             knowledge={'mode': 'retained', 'contextId': retained_context, 'frameId': retained_frame['id']})
         check('a retained-context digest keeps the pre-correction server values',
               retained_digest[0]['result']['text'].split('Status:', 1)[1] == pinned_lines)
+        option_knowledge={'mode':'retained','contextId':retained_context,'frameId':retained_frame['id']}
+        option_body={'snapshotId':retained_frame['id'],'convention':'futures_option_premium_v1',
+                     'knowledgeMode':'retained','contextId':retained_context}
+        option_input=lambda body: {'operation':'options.catalog_v1','inputJson':json.dumps({'body':body,'parameters':{}})}
+        option_turn, historical_option, _ = ask([('read_page_operation',option_input(option_body))],
+                                               page='blotter_new_option',knowledge=option_knowledge)
+        direct_option=owner.call('options/catalog',option_body)
+        check('option catalog uses the exact retained frame and context with no historical booking',
+              historical_option[0].get('operation')=='options.catalog_v1' and historical_option[0]['knowledge']=='pinned'
+              and historical_option[0]['data']==direct_option and not direct_option['canBook']
+              and option_turn['context']['contextId']==retained_context)
+        for key,value in [('snapshotId',str(uuid4())),('contextId',str(uuid4())),('knowledgeMode','current')]:
+            _, wrong, _ = ask([('read_page_operation',option_input({**option_body,key:value}))],
+                              page='blotter_new_option',knowledge=option_knowledge)
+            check('option catalog refuses changed '+key+' instead of escaping the pinned context',
+                  wrong[0].get('code')=='operation_context_mismatch')
         _, refusal_digest, _ = ask([('read_page_digest', {'mode': 'overview'})], report={'page': 'jobs', 'selection': {'view': 'jobs', 'job': None, 'page': 0, 'before': None}},
             knowledge={'mode': 'retained', 'contextId': retained_context, 'frameId': None})
         check('digest retains the underlying current-only job refusal', refusal_digest[0]['code'] == 'jobs_current_only')
@@ -432,15 +448,16 @@ def run_checks(url, query, manifest, fake, trap, psql, environment, tracker):
         ('read_page_operation',part({'path':['synthetic-absent']})),('read_page_operation',part({'path':[*rows_at,0,'id'],'limit':1})),
         ('read_page_operation',part({'path':rows_at,'sort':'id'})),
         ('read_page_operation',{'operation':'portfolio.pnl.saved_v1','inputJson':json.dumps({'body':None,'parameters':{}})}),
-        ('read_page_operation',{'operation':'portfolio.pnl.saved.id_v1','inputJson':json.dumps({'body':None,'parameters':{'id':str(uuid4())}})})],
+        ('read_page_operation',{'operation':'portfolio.pnl.saved.id_v1','inputJson':json.dumps({'body':None,'parameters':{'id':str(uuid4())}})}),
+        ('read_page_operation',{'operation':'portfolio.pnl.saved.id.summary_v1','inputJson':json.dumps({'body':None,'parameters':{'id':str(uuid4())}})})],
         state=risk_agent,report={'page':'risk_jobs','selection':{'view':'pnl_explain'}},operational=True,timeout=90)
     check('a read returns the named window of a list and the named row exactly as the whole result holds them',
           part_results[0].get('data')==rows[1:2] and part_results[0].get('part')=={'path':rows_at,'offset':1,'rows':1,'count':len(rows)} and part_results[0].get('resultReadAt')
           and part_results[1].get('data')==rows[0] and part_results[1].get('part')=={'path':[*rows_at,0]})
     check('a path that leads nowhere, a window on a single value and a part member the read does not take are refused',
           all('data' not in result for result in part_results[2:5]))
-    check('the assistant lists saved P&L reports from P&L explain and is refused a report the person does not hold',
-          isinstance(part_results[5].get('data',{}).get('reports'),list) and 'data' not in part_results[6])
+    check('the assistant lists saved P&L reports from P&L explain and is refused a full report or summary the person does not hold',
+          isinstance(part_results[5].get('data',{}).get('reports'),list) and 'data' not in part_results[6] and 'data' not in part_results[7])
     # Under a smaller tool result limit the same read is answered by its outline, and its parts are then read one at a time.
     policy=next(p['current'] for p in owner.call('settings/operating-policies')['policies'] if p['kind']=='assistant')
     reduced=owner.call('settings/operating-policies',{'operationId':str(uuid4()),'kind':'assistant','expectedVersion':policy['version'],

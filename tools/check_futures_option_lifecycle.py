@@ -9,7 +9,7 @@ from datetime import date, datetime, timedelta
 from decimal import Decimal
 from concurrent.futures import ThreadPoolExecutor
 from uuid import uuid4
-from preview_client import PreviewClient
+from preview_client import PreviewClient, initial_frame
 from preview_fixture import futures_brokers_sql, futures_brokers
 
 CONVENTION = 'futures_option_premium_v1'
@@ -191,7 +191,7 @@ def check_agent_catalog(url, query, manifest, fake):
     fixture.qualify()
     model_name = f'model-option-catalog-{stamp}'
     agent = fixture.publish(fixture.save(fixture.create('option catalog'), fixture.model(model_name),
-                                         tools=('futures_option_catalog', 'read_reference_data'), toolSteps=16))
+                                         tools=('futures_option_catalog', 'read_reference_data', 'read_page_operation'), toolSteps=16))
     c.call('profile', {'profile': 'trader'})
     c.call('assistant/grants/grant', {'operationId': str(uuid4()), 'agentId': agent['id'], 'version': 1})
     # Each product's expiry dates with a series unexpired at the frame, selected here in SQL independently of the tool.
@@ -262,6 +262,31 @@ def check_agent_catalog(url, query, manifest, fake):
     refused = {call: json.loads(contents[call])['code'] for call in refusals}
     assert refused == {'toolu_missing': 'tool_arguments_invalid', 'toolu_unknown': 'option_definition', 'toolu_unlisted': 'option_definition'}, refused
     print('PASS the catalog refuses a missing input, an unknown product and an expiry date the product does not list, with no default', flush=True)
+    # The complete native page catalog is deliberately bounded as one tool result;
+    # the product-and-expiry tool above remains the usable read for this populated catalog.
+    c.call(f"assistant/turns/{turn['id']}/view",{'selection':'latest_correction'})
+    try:
+        pin=current['context']['contextId']
+        historical=initial_frame(c.call('workspace/navigation'),frame['at'][:10])
+        body={'snapshotId':historical['id'],'convention':CONVENTION,'knowledgeMode':'retained','contextId':pin}
+        operation={'operation':'options.catalog_v1','inputJson':json.dumps({'body':body,'parameters':{}})}
+        fake.respond(stream(tool_use(model_name,[('toolu_full_options','read_page_operation',operation)])),
+                     stream(recording(model_name,text='The full catalog is too large.')))
+        since=len(fake.received)
+        full=c.call('assistant/turns/ask',{'operationId':str(uuid4()),'conversationId':None,'agentId':agent['id'],'version':1,
+            'question':'Read the option page catalog.', 'pageReport':{'page':'blotter_new_option','selection':{}},
+            'knowledge':{'mode':'retained','contextId':pin,'frameId':historical['id']}})['turn']
+        deadline=time.monotonic()+60
+        while (finished:=next(t for t in c.call(f"assistant/conversations/{full['conversationId']}?after=0")['turns'] if t['id']==full['id']))['state'] not in ('completed','failed','cancelled','interrupted'):
+            assert time.monotonic()<deadline,finished
+            time.sleep(.05)
+        returned={b['tool_use_id']:json.loads(b['content']) for r in fake.received[since:] for m in json.loads(r['body'])['messages'] if m['role']=='user'
+                  for b in m['content'] if b['type']=='tool_result'}
+        assert finished['state']=='completed' and returned['toolu_full_options'].get('code')=='result_too_large',returned
+        print('PASS the complete populated workspace option catalog refuses its output bound; the separately enabled product-and-expiry reader succeeds',flush=True)
+    finally:
+        c.call('market/current',{})
+
 
 
 def run_lifecycle_checks(url, query, manifest):

@@ -81,6 +81,11 @@ choices. Update the decision record when a decision changes.
   primary columns and headings, and place raw UUIDs, SHA-256 digests and
   adapter/software versions inside a collapsible "Audit & technical details"
   disclosure (`<details>`).
+- This is a practitioner's platform (never call it a "system") and its UI
+  components in the public repository must be completely devoid of marketing
+  speak, slogans, promotional taglines, or decorative hero filler. Keep every
+  heading, subtitle, card header, button and status line strictly factual and
+  operational.
 
 - Use TDD for new behavior and bug fixes: write a meaningful failing behavior
   check first, implement the smallest correct change, then refactor with checks

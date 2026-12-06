@@ -1,5 +1,6 @@
 import {userTime} from './user-time-display.js';
 import {auditDetails} from './display-labels.js';
+import {referenceName} from './market-view.js';
 import {mountMarkTerm,termOptions} from './curve-mark-charts.js';
 import {cellPresentation,keyId,keyLabel,type DraftCell,type HistoryEntry,type LayoutCell,type Setup} from './curve-mark-model.js';
 
@@ -12,6 +13,8 @@ function node<K extends keyof HTMLElementTagNameMap>(tag:K,text?:string,css?:str
 export function markDetail(list:HTMLDListElement,label:string,value:string|HTMLElement){
  const term=node('dd');term.append(value);list.append(node('dt',label),term);
 }
+export type CurveVolMeta={sourceMode:string;productName?:string|null;productCode?:string|null;defaultShock?:string|null};
+export const curveVolMetaKey=(definitionRevisionId:string,curveCode:string)=>`${definitionRevisionId}|${curveCode}`;
 type InspectorOptions={zone:()=>string;reset:()=>void;edit:()=>void;strip:()=>void;next:()=>void;previous:()=>void;close:()=>void};
 export function setupMarkInspector(host:HTMLElement,o:InspectorOptions){
  host.innerHTML=`<div class="mark-inspector-top"><h3>Cell inspector</h3><button type="button" class="secondary mark-drawer-close">Close</button></div>
@@ -29,7 +32,7 @@ export function setupMarkInspector(host:HTMLElement,o:InspectorOptions){
   if(chartFrame!==undefined)cancelAnimationFrame(chartFrame);
   chartFrame=undefined;dispose?.();dispose=undefined;chartSection.hidden=true;
  }
- function update(selection:LayoutCell|undefined,setup:Setup|undefined,edits:ReadonlyMap<string,string>,canEdit:boolean){
+ function update(selection:LayoutCell|undefined,setup:Setup|undefined,edits:ReadonlyMap<string,string>,canEdit:boolean,curveVolMeta?:ReadonlyMap<string,CurveVolMeta>){
   releaseChart();detail.replaceChildren();
   if(!selection?.key||!setup?.draft||!setup.view){
    detail.append(node('p','Select a grid cell to inspect its exact values and revision history.','mark-muted'));
@@ -50,7 +53,16 @@ export function setupMarkInspector(host:HTMLElement,o:InspectorOptions){
    markDetail(facts,'Draft − selected',cell.isNewMark?'New mark':cell.difference??'—');
   }
   if(cell.state.writeHead)markDetail(facts,'Latest published',`Revision ${cell.state.writeHead.revision} · ${cell.state.writeHead.value}`);
+  const volMeta=setup.view.kind==='volatility'?curveVolMeta?.get(curveVolMetaKey(setup.source.definitionRevisionId,key.firstCurve)):undefined;
+  if(volMeta){
+   const boundProduct=volMeta.productName||volMeta.productCode?referenceName(volMeta.productName??undefined,volMeta.productCode??''):'';
+   markDetail(facts,'Volatility source',volMeta.sourceMode==='listed_surface_atm_v1'
+    ?`Listed option surface (ATM forward${boundProduct?` · ${boundProduct}`:''})`:'Direct curve marks');
+   markDetail(facts,'Default volatility shock',volMeta.defaultShock??'Not configured');
+  }
   if(cell.state.editBlock)detail.append(node('p',cell.state.editBlock.message,'mark-note'));
+  if(volMeta?.sourceMode==='listed_surface_atm_v1')
+   detail.append(node('p','Valuation and risk read volatility for this curve from its certified listed option surface (ATM forward) rather than direct marks.','mark-note'));
   if(presentation.state==='invalid'&&cell.error)detail.append(node('p',cell.error.message,'mark-warning'));
   detail.append(facts);
   const actions=node('div',undefined,'mark-action-row');

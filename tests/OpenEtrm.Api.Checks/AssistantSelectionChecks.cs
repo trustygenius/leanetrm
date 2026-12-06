@@ -39,6 +39,7 @@ static class AssistantSelectionChecks
             throw new Exception("A saved report shown in P&L explain was not the selected read.");
         foreach(var selection in new object[]{new{view="pnl_explain",operation="portfolio.risk.jobs.id_v1",inputJson=job},
             new{view="reports",operation="portfolio.pnl.saved.id_v1",inputJson=job},new{view="pnl_explain",operation="portfolio.pnl.saved_v1",inputJson=job},
+            new{view="pnl_explain",operation="portfolio.pnl.saved.id.summary_v1",inputJson=job},
             new{view="var_es",operation="portfolio.pnl.saved.id_v1",inputJson=job},new{view="pnl_explain",operation="portfolio.pnl.saved.id_v1"},
             new{view="pnl_explain",operation="portfolio.pnl.saved.id_v1",inputJson=JsonSerializer.Serialize(new{body=(object?)null,parameters=new{id="synthetic"}})},
             new{view="pnl_explain",operation="portfolio.pnl.saved.id_v1",inputJson=JsonSerializer.Serialize(new{body=(object?)null,parameters=new{id="71000000-0000-4000-8000-000000000009"},part=new{path=new[]{"report"}}})}})

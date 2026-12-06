@@ -12,6 +12,10 @@ import {
  volSurfaceProductKey,
  volSurfaceDefinitionChoiceLabel,
  parseSurfaceDefinitionValue,
+ curveVolSourceModeLabel,
+ curveVolOwnerKey,
+ curveVolShockDefaultRows,
+ curveVolSurfaceBindingRows,
 } from '../dist/vol-surface-definitions-model.js';
 
 const DEF_ID='11111111-1111-4111-8111-111111111111';
@@ -99,6 +103,48 @@ test('product binding table rows format bound and unbound option products withou
  assert.doesNotMatch(rows.flat().join(' '),/smile_quadratic_log_moneyness_v1|american_futures_option_crr_v1/);
 });
 
+test('curve volatility shock default and ATM binding rows map readable labels and refuse unknown source modes',()=>{
+ assert.equal(curveVolSourceModeLabel('direct_curve_marks_v1'),'Direct curve marks');
+ assert.equal(curveVolSourceModeLabel('listed_surface_atm_v1'),'Listed option surface (ATM forward)');
+ assert.throws(()=>curveVolSourceModeLabel('inferred_surface_v1'),/Unsupported curve volatility source mode/);
+ const catalogId='10000000-0000-4000-8000-000000000001';
+ const definitionRevisionId='20000000-0000-4000-8000-000000000002';
+ const ng={catalogId,definitionRevisionId,curveCode:'nymex_ng',curveName:'NYMEX Henry Hub Gas',currencyCode:'USD',commodityCode:'natural_gas'};
+ const pwr={catalogId,definitionRevisionId,curveCode:'local_power',curveName:'Local Power',currencyCode:'USD',commodityCode:'power'};
+ const shockStates=new Map([
+  [curveVolOwnerKey(ng),{
+   stated:ng,owner:ng,status:'configured',headRevision:2,
+   selected:{id:'s2',owner:ng,revision:2,previousId:'s1',default:{basis:'relative',amount:'0.05'},effectiveAt:'2026-10-16T16:00:00Z',knownAt:'2026-10-16T16:01:00Z',reason:'Desk update'},
+  }],
+  [curveVolOwnerKey(pwr),{stated:pwr,owner:pwr,status:'missing',headRevision:0,selected:null}],
+ ]);
+ const shockRows=curveVolShockDefaultRows([ng,pwr],shockStates,iso=>iso,true);
+ assert.deepEqual(shockRows,[
+  ['NYMEX Henry Hub Gas','nymex_ng','Natural Gas','USD','±0.05 (±5.00% relative)','2','2026-10-16T16:00:00Z'],
+  ['Local Power','local_power','Power','USD','Not configured','—','—'],
+ ]);
+ const onRef={referenceCatalogId:REF_CAT,referenceRevisionId:REF_REV,code:'nymex_on',name:'NYMEX Henry Hub Natural Gas Option'};
+ const bindStates=new Map([
+  [curveVolOwnerKey(ng),{
+   stated:ng,owner:ng,status:'bound',sourceMode:'listed_surface_atm_v1',headRevision:1,
+   selected:{
+    id:'b1',owner:ng,revision:1,previousId:null,sourceMode:'listed_surface_atm_v1',
+    product:onRef,
+    coordinateRule:'atm_forward_k0_v1',sliceMatchingRule:'exact_delivery_month_v1',
+    effectiveAt:null,knownAt:'2026-10-16T16:02:00Z',reason:'Opt into ATM surface',
+   },
+  }],
+  [curveVolOwnerKey(pwr),{stated:pwr,owner:pwr,status:'unbound',sourceMode:'direct_curve_marks_v1',headRevision:0,selected:null}],
+ ]);
+ const productNames=new Map([[volSurfaceProductKey(onRef),'NYMEX Henry Hub Natural Gas Option']]);
+ const bindRows=curveVolSurfaceBindingRows([ng,pwr],bindStates,productNames,iso=>iso,true);
+ assert.deepEqual(bindRows,[
+  ['NYMEX Henry Hub Gas','nymex_ng','USD','Listed option surface (ATM forward)','NYMEX Henry Hub Natural Gas Option','1','From the curve\'s start'],
+  ['Local Power','local_power','USD','Direct curve marks','—','—','—'],
+ ]);
+ assert.doesNotMatch(bindRows.flat().join(' '),/listed_surface_atm_v1|direct_curve_marks_v1|atm_forward_k0_v1/);
+});
+
 const page='<link rel="stylesheet" href="/app.css"><section id="vol-surface-definitions-page"></section>';
 test('Surface definitions renders definitions and product bindings in shared filterable tables, saves drafts, requires explicit publish shock, and records dated revisions without raw ids',{skip:!browserAvailable,timeout:browserTestTimeout},()=>withBrowserPage(page,async evaluate=>{
  const result=await evaluate(`(async()=>{
@@ -171,6 +217,14 @@ test('Surface definitions renders definitions and product bindings in shared fil
      effectiveAt:body.command.effectiveAt,knownAt:'2026-10-16T16:06:00Z',reason:body.command.reason};
     bindingRevisions.unshift(rev);
     return {requestId:body.command.requestId,id:rev.id,product:rev.product,revision:rev.revision,definition:rev.definition,effectiveAt:rev.effectiveAt,changed:true};
+   }
+   if(path==='curve-vol-shock-defaults/setup'){
+    return {context:{effectiveOn:'2026-10-16',knownThrough:10,knownAt:'2026-10-16T16:00:01Z',contextId:'ctx'},asOf:'2026-10-16T16:00:00Z',canEdit:canPublish,
+     bases:['absolute','relative'],curves:[],states:[]};
+   }
+   if(path==='curve-vol-surface-bindings/setup'){
+    return {context:{effectiveOn:'2026-10-16',knownThrough:10,knownAt:'2026-10-16T16:00:01Z',contextId:'ctx'},asOf:'2026-10-16T16:00:00Z',canEdit:canPublish,
+     curves:[],products:[],states:[],sourceModes:['direct_curve_marks_v1','listed_surface_atm_v1'],coordinateRule:'atm_forward_k0_v1',sliceMatchingRule:'exact_delivery_month_v1'};
    }
    if(path==='time/parse')return {instant:'2026-10-16T16:00:00Z'};
    throw Error('Unexpected '+path);
