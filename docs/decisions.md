@@ -13241,9 +13241,8 @@ are.
 
 ## D542 — Existing trade table names mean official trades
 
-Date: 2026-12-05. Status: implemented on branch
-`claude/trade-statuses-design-analysis-a11562` (pending review; not merged or
-deployed).
+Date: 2026-12-05. Status: implemented; merged in PR #511, which consolidated
+PR #506.
 
 Context. The owner has directed that a trade may be saved as a draft or as
 proposed, as a record on the trade ledger itself with the permissions of any
@@ -13380,9 +13379,8 @@ flows that replay such a chain.
 
 ## D543 — Reviewed application of later exchange revisions to a booked trade
 
-Date: 2026-12-05. Status: implemented on branch
-`claude/exchange-amendments-after-booking` (pending review; not merged or
-deployed). It is step 1 of the trade statuses work (D542).
+Date: 2026-12-05. Status: implemented; merged in PR #513. It is step 1 of the
+trade statuses work (D542).
 
 Context. D529 books the latest revision of a staged exchange execution into a
 native futures trade after review and then refuses every later revision of

@@ -17,8 +17,7 @@ Status:
   intake`) are **merged on master in PR #477** (D529).
 - Reviewed application of later exchange revisions to an already-booked trade
   (`db/migrations/0491_exchange_execution_amendments.sql`, **Changes after
-  booking**) is **implemented on branch `claude/exchange-amendments-after-booking`,
-  pending review** (D543).
+  booking**) is **merged on master in PR #513** (D543).
 - Hosted-safe retained-file / payload import (`OperatorRetainedFile` across
   settlements, clearing statements, CME FIXML, ICE FIX 4.4 and Broker JSON with
   4 MiB Kestrel/Nginx request body limits and drag-and-drop UI) and live
@@ -254,7 +253,7 @@ mappings and reviewed atomic booking into the native futures ledger:
   D238 replay runs before frame pinning so retries with identical
   whitespace-normalized memos succeed across rotated `snapshotId` values.
 
-## Later exchange revisions of a booked execution stream (D543, implemented on branch, pending review)
+## Later exchange revisions of a booked execution stream (D543)
 
 An exchange may send a later revision of an execution after its stream was
 booked. `db/migrations/0491_exchange_execution_amendments.sql` reports such a
