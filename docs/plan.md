@@ -1,5 +1,12 @@
 # Delivery plan and acceptance criteria
 
+On this branch, retained-risk polling receives its lease in an
+explicit transaction. Serving workers retry only uncommitted transient claims;
+an unconfirmed COMMIT exits without another claim or calculation. Disposable
+PostgreSQL checks cover timeouts, shutdown, refusal and lost commit replies.
+Hosted non-GSS connection guidance and release qualification state the transport
+selection explicitly. Publication, CI and production rollout remain separate gates.
+
 Hosted failed-bearer qualification uses a bounded short burst that tolerates
 weighted minute rollover, with controlled-clock checks preserving exact
 threshold and decay expectations. Repository CI, attested release publication
@@ -4139,8 +4146,8 @@ include one.
 
 | Step | Scope | Status |
 | --- | --- | --- |
-| 0 | Existing trade table names mean official trades: ledger schema, record class, official views, refusal of any other record, boundary check | Implemented on branch `claude/trade-statuses-design-analysis-a11562` (D542, migration 0490); pending review, not merged or deployed |
-| 1 | Reviewed amendment and cancellation of an already-booked exchange execution stream | Amendments, acknowledgement of unchanged revisions and the Changes after booking list implemented on branch `claude/exchange-amendments-after-booking` (D543, migration 0491); pending review. Cancellations and busts are reported and wait for step 2 |
+| 0 | Existing trade table names mean official trades: ledger schema, record class, official views, refusal of any other record, boundary check | Implemented and merged in PR #511 (D542, migration 0490) |
+| 1 | Reviewed amendment and cancellation of an already-booked exchange execution stream | Amendments, acknowledgement of unchanged revisions and the Changes after booking list implemented and merged in PR #513 (D543, migration 0491). Cancellations and busts are reported and wait for step 2 |
 | 2 | Cancel event for booked futures and swaps, with its own effective and knowledge time; needs a decision on realised P&L, variation margin already exchanged and settlement already recorded | Not started |
 | 3 | Saving a ticket as a draft or as proposed, discarding one, and booking one as a new official trade that records the draft it came from | Not started; blocked on the two conditions below |
 | 4 | Status column, default filter and grouping in the Blotter | Not started |

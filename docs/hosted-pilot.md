@@ -67,6 +67,17 @@ sessions; re-enabling an account does not restore its old cookies. Account creat
 and password-reset invitations are initially operator-provisioned; hosted persona
 switching and the preview account-create operation are disabled.
 
+For installations that do not use GSSAPI, state `GSS Encryption Mode=Disable`
+explicitly in each private Npgsql connection file. Keep its selected `SSL Mode`,
+certificate, login, credentials and connection budgets unchanged. Npgsql 10
+otherwise probes for GSSAPI by default and can print a missing
+`libgssapi_krb5.so.2` message before falling back. Its
+[documented configuration](https://www.npgsql.org/doc/security.html#gss-session-encryption-gss-api)
+avoids that probe without adding an unused Kerberos package. Do not overwrite an
+installation's explicit GSSAPI policy. Existing files need an operator change
+with their ownership, private permissions and rollback copy preserved; running
+data sources adopt the change on their next process start.
+
 Run owned synthetic HTTP/browser checks and the full verification runner before
 release. On the deployment host, run `python3 tools/check_deployment.py` to validate
 the rendered Compose mounts and network boundaries without starting containers. Review the rendered gateway configuration, exact private upstream, image
@@ -579,6 +590,15 @@ the polling timer. A workflow file alone does not prove an end-to-end release.
 
 
 ## Optional retained-risk workers
+
+For a coordinated cutover, fence public admissions and pause job producers,
+then drain admitted work and stop the scheduler, pool controller and all risk
+workers while the security epoch remains available. Acquire the exclusive epoch
+only for the final admission/write barrier after those consumers have stopped.
+Holding that epoch while awaiting worker shutdown can block a claim behind the
+operator until its command timeout. Do not address that ordering by increasing
+the worker's query budget. Preserve exact lease and retained-input fences when
+stopping or replacing a worker; see [claim recovery](risk-engine.md#worker-claim-recovery).
 
 The [risk-worker contract](risk-engine.md) and
 [Swarm template](../deploy/risk-workers.swarm.yaml) add independently replicated
