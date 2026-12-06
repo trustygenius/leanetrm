@@ -21,7 +21,7 @@ static class AssistantWalkthroughChecks
         }
         var valid="""[{"kind":"sort","page":"blotter","column":"presentValue","direction":"desc"},{"kind":"select","page":"blotter","focus":{"tradeIds":["71000000-0000-4000-8000-000000000001"],"pivotCell":null}},{"kind":"pause","page":"blotter"}]""";
         if(WalkthroughPlans.Validate(Json(valid),report,"",targets,pin).Count!=3)throw new Exception("The exact issued selection could not be presented.");
-        // D543: a page the installation closes is neither walked to nor shown, whatever targets were issued there.
+        // D544: a page the installation closes is neither walked to nor shown, whatever targets were issued there.
         using(var closed=JsonDocument.Parse("""{"pageSettings":{"blotter":{"page":"deny"}}}"""))
             foreach(var plan in new[]{valid,"""[{"kind":"go","target":"n1"}]"""})
             {

@@ -1,9 +1,10 @@
 # Crude parcel delivery through shared back office and financial close
 
 Status: F0 design selections approved on 2026-12-05; F1–F11 remain unimplemented.
-This follow-up starts from master `d21031f9`. PR #492 integrated the design from
-PR #493 and closed that draft; D533 physical identity, measurement and fulfillment
-were merged through PR #490 (migration 0485). PR #485 is superseded.
+PR #511 merged the F0 design from PR #499; both #499 and the earlier #493 are
+closed as superseded. This follow-up resolves the five #499 review gaps.
+PR #492 integrated the design from #493; D533 physical identity, measurement and
+fulfillment were merged through PR #490 (migration 0485). PR #485 is superseded.
 F0 permits F1–F2 to start. This document does not qualify executable behavior,
 publish a runtime policy, grant access or approve a production accounting book.
 The [cost contract](crude-parcel-cost.md) and
@@ -67,7 +68,7 @@ labels below never replace typed reference FKs. A missing or ambiguous pin refus
 | Financial profile / account map | `synthetic_physical_historical_cost_v1` / `synthetic_usd_accounts_v1`; proposed contract identities, not implemented API names |
 | Currency and quantity | Exact pinned USD revision with two minor-unit places; exact native 60°F standard-barrel specification, grade, location and USD/barrel quote with multiplier 1 |
 | Accounting start / fiscal zone | January 1, 2026 00:00:00 America/Chicago, equivalent to 2026-01-01T06:00:00Z; no pre-start native transaction or prior accounting consumption |
-| Periods | January–December fiscal year; half-open monthly periods from local midnight at month start to next month start; monthly bookkeeping closes; explicit quarterly interim and December annual reporting assessments. Operating cost dates keep their UTC-day policy; user display zone selects neither accounting period nor source cutoff. |
+| Periods | Exact published `ref_data.clock_captures` key and digest for America/Chicago, covering opening and every period boundary (0327); no host/session timezone fallback. January–December fiscal year; half-open monthly periods from local midnight at month start to next month start; monthly bookkeeping closes; explicit quarterly interim and December annual reporting assessments. Operating cost dates keep their UTC-day policy; user display zone selects neither accounting period nor source cutoff. |
 | Opening | Dr cash 8,000,000 USD / Cr opening equity 8,000,000 USD; all other opening balances zero with an explicitly empty pre-start source manifest |
 | Native acquisition/sales | 100,000 standard barrels at 70 USD/barrel; two sales of 40,000 at 80 and 35,000 at 82, native consideration only; the full financial oracle remains in the close contract |
 | Freight | One separately borne incurred inbound claim estimated at 100,000 USD, actualized at 120,000 USD; synthetic supplier exact counterparty revision with service-vendor role |
@@ -90,9 +91,14 @@ labels below never replace typed reference FKs. A missing or ambiguous pin refus
 
 Account numbers are fixture codes, not a universal chart. No suspense, generic
 freight variance or automatic write-off account is selected. Statements retain
-profit separately from opening equity; period close does not manufacture another
-cash or income-recognition journal. Account/policy revisions cannot repost an
-already consumed source purpose.
+profit separately from opening equity. Select report-time fiscal-year partitioning:
+prior-year accumulated profit and current-year YTD profit are separate equity
+components, derived once from the same posted income/expense journals at the
+selected cutoff. No retained-earnings account or year-end closing journal is
+introduced. Reopening an earlier year invalidates dependent current statements
+and closes; retained statements remain exact. See the
+[fiscal rollover contract](accounting-close.md#fiscal-year-profit-and-equity-rollover).
+Account/policy revisions cannot repost an already consumed source purpose.
 
 ### Authority, approvals and bounds
 
@@ -110,10 +116,25 @@ approval; assistants use the same principal and reviewed command boundary.
 | Treasury application | Existing authorized cash observation/application/reversal; no bank execution, automatic refund or remittance change |
 | Policy and close control | A different currently authorized principal approves policy publication and close/reopen from the request's preparer; approval is bound to exact scope, policy/source heads and request digest |
 
-A user holding multiple capabilities still cannot approve their own policy or
-close/reopen request. Scope/head changes invalidate approval; revocation is
-rechecked at approval, commit and recovery. Native command replay returns its
-original native outcome without consulting hidden financial approval state.
+For policy publication and close/reopen, retain both the authenticated actor and
+the accountable human for preparation and approval. Resolve the latter through
+the exact authenticated delegation (`coalesce(delegator_id, actor_id)`, as in
+0096), never a caller-supplied identity. Require currently enabled human
+accountable principals, distinct preparer/approver actor IDs **and** distinct
+accountable human IDs. A service principal, missing/invalid delegation or agent
+delegation chain cannot supply that human identity. This applies from F2/F3
+policy publication, not only F10 close.
+
+Delegated agents may prepare or approve through the same reviewed write boundary
+only with explicit permission/delegation for that operation and a qualifying
+independent human. U1 versus U1's agent, the reverse order, and two agents of U1
+all refuse self-approval. Distinct agents accountable to U1/U2 may pass; reusing
+one actor on both sides still refuses. A user holding both roles cannot bypass
+this separation. Revalidate actor, human, delegation and scope at approval and
+commit; current recovery authority may refuse disclosure without changing the
+first outcome. Scope/head changes invalidate approval. Native command replay
+returns its original native outcome without consulting hidden financial approval
+state; these controls grant no new native permission.
 
 The claim limit counts lifetime accepted distinct freight claim identities per
 parcel, including zero-valued claims. The revision limit counts all accepted
@@ -185,7 +206,14 @@ from a mark, price average, payment amount or hidden current context.
   hidden finance changes; no cost read is required for native eligibility.
 - Guard every native reservation/dispatch, plan mutation and receipt correction
   path for enrolled scope. Fence accounting coverage revisions and native trade-book
-  moves; unsupported invalidation refuses at the mutation, not a later report.
+  relationships; unsupported invalidation refuses at the mutation, not a later
+  report. Native crude revisions are immutable revision 1 (0151): pin exact
+  `(trade_id, revision, book_id)` and refuse incompatible coverage changes at the
+  database boundary. Do not add a trade-book-move mutation solely to test refusal.
+- Preserve D533's unique sale line and whole-event fulfillment (0485): one native
+  reservation per enrolled sale trade/revision/custody side. A second unlinked
+  reservation refuses; multiple partial dispatches of the linked reservation stay
+  supported. Plan replacement cannot erase fulfillment or reset that cardinality.
   Guard policy/book/source-scope changes, new parcel splits or invalidating
   governing quantities, plan replacement and unsupported freight-coverage changes
   as well. Retain D533's fulfilled-source restrictions; observations that are not
@@ -328,10 +356,13 @@ no independent accrual journal store. Recognition/correction cases continue in F
 - Match purchase and freight sources with stable duplicate guards. Clear/reclassify
   accruals on invoice recognition, including zero cost-difference actualization.
 - Reconcile F3 acquisition void/evidence repair with original posted purposes:
-  exact AP-A → goods received, not invoiced → AP-B transitions with no new goods
+  exact AP-A → goods received, not invoiced → AP-B transitions from either direct
+  invoice recognition or receipt-accrual matching, with no new goods
   cost, liability or cash. Retain explicit pending state until all applicable cost,
-  source-consumption and journal/period obligations are resolved. Qualify no-prior-
-  posting, repeated void/reissue and conflicting-source cases.
+  source-consumption and journal/period obligations are resolved. Qualify absent
+  prior AP posting, repeated void/reissue and conflicting-source cases. Resolve every
+  prior posted cash/application/reversal purpose before AP evidence repair; an
+  actual bank payment cannot disappear through a native entry reversal.
 - Reuse existing purchase/sale cash applications; qualify the supported freight
   obligation/document/payment consumer. Paid corrections retain original bank
   evidence and explicit credit balances; unsupported refund/netting refuses.
@@ -373,6 +404,11 @@ refusals pass. A balanced batch alone is not a complete accounting result.
 - Implement complete book/period discovery, opening/source/journal/control-account
   reconciliation, missing-source/unsupported-charge exceptions and issued-statement
   assessment. Enforce whole-population fences against source arrival and posting.
+- Qualify coupled gross/contra/COGS withdrawal rounding and per-layer recovery
+  caps with AC07's cent-level cases. Pin the exact 0327 clock capture for period
+  boundaries; qualify missing coverage and DST/year boundaries without host rules.
+- Derive prior-year accumulated profit and current-year YTD profit by fiscal-year
+  partition, without closing journals; qualify dependent rollover after reopen.
 - Retain immutable close manifests, controlled reopen/adjust/reclose and historical
   reporting. A filtered queue or one parcel cannot establish full-book completion.
 - Qualify the admitted synthetic book through AC14's balance-sheet oracle. State
@@ -429,8 +465,8 @@ are visible. No implementation is qualified by this planning review alone.
 | CP19 | Cost scope versus parcel changes | A split/multiple-receipt parcel or `onward_delivery` receipt refuses first-profile enrollment; onward delivery creates no owned stock. After enrollment, scope-invalidating splits, receipt/governing quantity changes and plan replacements refuse; compatible replacement preserves cost lineage and measured overages remain evidence. Unenrolled D533 workflows still work. |
 | CP20 | Native invoice representation to cost | SQL magnitude 7,000,000 × direction -1 yields signed I = -7,000,000 and C = +7,000,000; managed signed cash gives the same result without another sign multiplication. Direct SQL checks slot 1, exact receipt/trade linkage, purchase +1, consideration -1, positive price, unit quote multiplier exactly one and nonnegative magnitude. Valid positive-price rounded zero is known zero; missing evidence, zero-price terms, wrong slot/sale/direction or fabricated amount refuse. |
 | CP21 | Acquisition before invoice and incurred freight | Evidenced full receipt/native terms supplies 7m once; matching invoice confirms the same component, cost delta 0. Missing both sources stays incomplete. Unperformed freight estimate cannot become incurred cost. Acquisition mismatch remains an exception. |
-| CP22 | Same entity, different trading books | Native unenrolled same-entity book-A purchase/book-B sale keeps existing behavior. Cost enrollment with that reservation refuses; after valid enrollment a cross-book reservation, plan change or trade-book move refuses at its native mutation. Exact coverage and trade revisions are retained. Hold native inputs and disclosed structural constraints constant while varying hidden financial state; admission, status and replay must not disclose it. |
-| CP23 | Partial dispatch and scheduler separation | An `AmendTrade` scheduler without cost/matching/posting rights records two partial dispatches against one reservation. Distinct native dispatch IDs yield exactly two ordinals/pending occurrences, including after finance withdrawal. A native-valid Jan 5 dispatch after Jan 2 movement remains admissible despite a hidden Jan 10 cost head; prospective finance admission bridges the new participation without rewriting old statements. Retry adds neither ordinal nor generation; finance later allocates each once. Native results disclose no cost totals, financial heads or blockers. |
+| CP22 | Same entity, different trading books | Native unenrolled same-entity book-A purchase/book-B sale keeps existing behavior. Cost enrollment with that reservation refuses; after valid enrollment a cross-book reservation, incompatible plan or coverage revision refuses at its mutation. Existing crude trade revision/book is immutable; direct mutation refuses without adding a new move API. Exact coverage and trade revisions are retained. Hold native inputs and disclosed structural constraints constant while varying hidden financial state; admission, status and replay must not disclose it. |
+| CP23 | Partial dispatch and scheduler separation | An `AmendTrade` scheduler without cost/matching/posting rights records two partial dispatches against one reservation. Distinct native dispatch IDs yield exactly two ordinals/pending occurrences, including after finance withdrawal. A native-valid Jan 5 dispatch after Jan 2 movement remains admissible despite a hidden Jan 10 cost head; prospective finance admission bridges the new participation without rewriting old statements. Retry adds neither ordinal nor generation; finance later allocates each once. Native results disclose no cost totals, financial heads or blockers. A second reservation for that enrolled sale/revision/custody side refuses under the unique D533 line/fulfillment contract, including after plan replacement. |
 | CP24 | Structural visibility and revision | Native operators see only source-authorized enrollment/receipt/book constraints and reasons. Cost/adoption/approval/period changes leave the structural revision and native admission/status/replay unchanged; visible constraint changes advance it and invalidate stale structural proposals. No extra directory or finance right is required. |
 | CP25 | Equal acquisition evidence repair | Void adopted 7m invoice A under native rules; current affected cost becomes pending, old statements stay exact. Explicit valid equal B or receipt re-adoption repairs the same occurrence without another cost. Conflicting active invoice, source/amount/direction mismatch or hidden-source omission refuses finance repair. Void/adoption/reissue and replacement-void races serialize, including equal new invoices; replay never reactivates a subsequently voided source. Rounded-zero acquisition repair retains its evidence outcome without invented cost. |
 | CP26 | Claim/revision and complete-result budgets | Accept 100 lifetime claims and 10,000 total freight revisions (initial and unchanged actualization included); next accepted claim/revision refuses. Retry/no-op/rollback does not consume capacity. Financial manifest/work/byte limits refuse the whole result; otherwise-valid native dispatch/void still commits bounded pending participation. |

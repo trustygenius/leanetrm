@@ -4,7 +4,8 @@ Status: F0 design selections approved on 2026-12-05, extending merged D533 throu
 shared back office and accounting close. No implementation, migration, live-book
 activation or production qualification is claimed. The
 [implementation plan](crude-parcel-plan.md) records the selected synthetic profile
-and executable qualification gates. PR #492 integrated the earlier PR #493 draft.
+and executable qualification gates. PR #511 merged the F0 design from #499; this
+follow-up resolves its review gaps. PR #492 integrated the earlier #493 draft.
 
 The requested next increment adds landed costs and late freight corrections to
 one existing crude parcel, allocating costs between dispatched sales and remaining
@@ -120,8 +121,11 @@ purchase/sale `trading.crude_trade_revisions` with their exact `book_id` values.
 Validate every existing reservation and every subsequent reservation, dispatch
 and parcel-plan mutation against that coverage. Same legal entity alone is
 insufficient; do not describe these new guards as existing D533 behavior.
-Coverage changes and native trade-book moves that invalidate an enrollment refuse
-at the mutating operation until a qualified transition exists. Never infer a
+Coverage changes that invalidate an enrollment refuse at their mutating operation.
+Native crude trade revisions are already immutable revision 1 under 0151; F2
+pins exact `(trade_id, revision, book_id)` at the database boundary and preserves
+that refusal. It introduces no speculative trade-book-move operation. Any later
+supported move needs its own explicit coverage/history transition. Never infer a
 book from the parcel label or resolve a retained source through its latest trade.
 
 The selected structural view exposes only source-authorized enrollment identity,
@@ -145,6 +149,12 @@ reservations/dispatches consuming that receipt must retain the compatible parcel
 sale fulfillment, native sale capacity and cost-sequence relationship. Replacing
 a parcel allocation plan must preserve every historical fulfillment and the
 cost scope; a new plan ID does not create a new pool or erase costs.
+D533's unique `(plan, allocation_role, custody_side, trade_id, trade_revision)`
+sale line and one fulfillment per line (0485) admit one native reservation for
+each enrolled sale trade/revision/custody side. A second unlinked reservation is
+unsupported, including after compatible plan replacement. Multiple partial
+dispatches against the linked reservation remain supported; do not weaken native
+line uniqueness or invent a reservation-merging operation.
 
 New custody observations remain recordable facts. They do not change Q, acquisition
 coverage or retained cost. A new split, changed cost-bearing receipt, new supply
@@ -229,6 +239,10 @@ receipt on repair; it is not missing evidence or an excuse to omit its participa
 Successful cost evidence repair does not imply successful accounting repair.
 [AP/accrual reconciliation](accounting-close.md#acquisition-invoice-void-and-repair)
 is required before affected financial close; native physical dispatch continues.
+That reconciliation covers AP created by either direct invoice recognition or
+receipt-accrual matching. A native payment reversal followed by invoice void can
+be commercially valid; posted cash/reversal purposes must be resolved before AP
+evidence repair. Native entry reversal is not proof that actual bank cash reversed.
 
 ## Cost admission and allocation
 
@@ -309,6 +323,12 @@ with S_0 = 0, and round() the selected currency-minor-unit ties-to-even operatio
 - Sum dispatch costs and remaining cost separately for every component, then add
   compatible currency amounts. Never round a displayed unit cost and multiply
   it back into quantities.
+
+These gross component amounts remain authoritative when inventory has basis
+reductions. Accounting withdrawals couple net COGS and each contra layer to that
+same gross withdrawal under the [basis rounding contract](accounting-close.md#coupled-withdrawal-rounding).
+Independently rounding a contra layer and subtracting it from CP18 gross can
+produce negative COGS and an implicit write-up; it is not an admitted algorithm.
 
 Retain exact fractions until the named rounding boundary. This sequence is an
 explicit business allocation order, not a query's row/insertion order and not a

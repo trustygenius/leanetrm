@@ -4,7 +4,9 @@ The hosted mode serves the same business operations as the isolated local previe
 with authenticated human subjects instead of selectable preview personas. It is a
 bounded hosted installation with release-specific qualification. This does not
 qualify every workflow, installation or workload, or implement a complete
-futures lifecycle.
+futures lifecycle. During early development its data is disposable
+([D541](decisions.md#d541--one-current-implementation-explicit-upgrade-paths-and-preserved-business-meaning)):
+a release that declares its transition unsupported may reset and reseed it.
 
 ## Verified release baseline
 

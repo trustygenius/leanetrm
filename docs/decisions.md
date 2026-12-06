@@ -1,5 +1,37 @@
 # Decisions and unresolved choices
 
+## Parcel F0 review corrections — proposed implementation contract, 2026-12-06
+
+PR #511 integrated the F0 design from #499, whose five review findings remained
+in the merged text. This follow-up resolves those contracts before implementation:
+
+- Policy/close/reopen independence requires both distinct authenticated actors
+  and distinct enabled accountable humans, resolving the exact delegation.
+  Explicitly delegated agents may act for independent humans; service identities,
+  shared delegators and actor reuse cannot satisfy the separation.
+- Preserve operational per-component gross allocation. The selected
+  [coupled withdrawal rounding](accounting-close.md#coupled-withdrawal-rounding)
+  bounds net COGS by gross withdrawal capacity and retains each reduction layer's
+  quantity entitlement and remaining recovery cap, with exact deterministic ties.
+  This prevents a rounded contra withdrawal from creating negative withdrawal
+  COGS or writing up remaining inventory. Late credits retain separate treatment.
+- Invoice evidence repair reclassifies previously posted AP from either direct
+  invoice or receipt-accrual recognition. Reconcile all posted cash/reversal
+  purposes first; a native entry reversal cannot erase an actual bank payment.
+- Report prior-year accumulated profit separately from current-year YTD profit
+  using the same posted ledger and pinned fiscal periods. No closing journal or
+  retained-earnings account is introduced; earlier-year adjustments invalidate
+  dependent later closes without rewriting historical statements.
+- Reuse immutable crude trade/book revisions (0151), D533's one linked sale
+  reservation per trade/revision/custody side with partial dispatches (0485), and
+  published clock captures/boundaries (0327). Add no speculative move operation,
+  relaxed sale-line uniqueness, host timezone fallback or allocation framework.
+
+The synthetic F0 scope and 56 acceptance cases are retained with explicit edge
+cases. F1–F11 remain unimplemented; this design correction is pending merge and
+does not grant live financial authority or claim application qualification.
+The older F0 record below remains history where this correction supersedes it.
+
 ## Parcel and shared accounting F0 — selections approved, 2026-12-05
 
 The [F0 decision table](crude-parcel-plan.md#f0--finalize-the-contract-before-implementation)
@@ -362,7 +394,7 @@ remaining bounds are recorded with the executable consumers in the linked contra
 | D78 | Populate the standard local blotter with explicit weekday executions | Eight synthetic January futures trades use existing authorized commands and stable request identities. The four weekday market frames show cumulative holdings; no inferred roll, weekend sample or real-market calendar claim |
 | D79 | Standardize ordinary table workspaces and persist named blotter layouts per account | Open directly to trade rows with toolbar controls for columns, filters and managed pivots. Store bounded versioned presentation layouts under current human identity/workspace RLS; reject concurrent stale saves/deletes. Layouts contain no financial context, authority or results; production sign-in remains separate |
 | D80 | Use pinned public presentation components for shared grids and charts | Tabulator serves the trading grid; Apache ECharts serves curves, histories and position profiles. Self-host assets and preserve required licenses/notices. Exact decimal values and all financial aggregation remain managed inputs/results |
-| D81 | Save row/column pivot and grid/chart layouts as versioned account presentation state | Version 2 adds split dimensions, column order/widths/sorting and chart choices; D541 supersedes its retained version 1 compatibility. Exact typed partitions survive matrix reshaping, missing cells remain blank and draft revisions survive financial refresh/date changes |
+| D81 | Save row/column pivot and grid/chart layouts as versioned account presentation state | Version 2 adds split dimensions, column order/widths/sorting and chart choices; its version 1 compatibility has ended, as earlier layouts are not migrated (D251, D541). Exact typed partitions survive matrix reshaping, missing cells remain blank and draft revisions survive financial refresh/date changes |
 | D82 | Start shared risk with immutable absolute live-quote overlays and within-run affected reuse | Pin exact dated inputs; preserve observed facts, rebuild declared affected nodes once per scenario and invoke eligible black-box unit valuations. Reject unsupported shock/scaling conventions. Measure actual curve/pricer work against independent full repricing |
 | D83 | Qualify open futures sensitivity separately from settlement PV | The first blotter consumer retains Unprocessed settlement and execution bases; report base/up/down execution P&L, shock changes and exact position-scale delta/gamma with explicit units. RunScenario is separate from Trader authority; full futures PV and durable runs require further contracts |
 | D84 | Keep side families small and behavior-based | FixedSide, FloatingSide, PhysicalSide and OptionSide cover the general families; D110 supersedes the artificial FuturesSide requirement. Instrument classes specify supported side types and relationships. Commodity, receipt/payment direction and configurable financial terms do not create additional side subclasses. Preserve signed membership coefficients and trade-owned signed quantities without a second direction sign. This records design, not a completed generic hierarchy refactor |
@@ -565,7 +597,7 @@ remaining bounds are recorded with the executable consumers in the linked contra
 | D417 | Use explicit independent Sides for every non-exchange Instrument, including one-Side cash, holdings and service rights | Owner requirement, 2026-11-16. Futures and futures options are the only exceptions. Side owns valuation and schedule behavior; Instrument owns memberships and composition. UI booking, review and saved-trade inspection show those actual memberships. [Details](#d417--explicit-sides-for-every-non-exchange-instrument). Implementation and qualification remain separate. |
 
 | D418 | Publish ordinary final point TraderMarks independently of trade adoption | Exact source/point, business and knowledge coordinates, explicit signed values and predecessor controls. Genuine observations and native receipts implement D238; optional input reconstruction cannot prevent or undo publication. [Contract](point-trader-marks.md). The combined facility, certificate and financial Transport baseline passes native, managed, populated-upgrade and actual browser checks. Subsequent Side alignment and release remain open. |
-| D541 | No bloat and no legacy support: one current state for every installation | Owner requirement, 2026-12-05. The repository holds only the current state, and nothing in it supports an earlier release. Installers move to the latest head at their own pace, working with AI; the repository does not keep that baggage, and earlier releases get no backported fixes. A change removes what it replaces in the same change: its migration drops obsolete tables and columns, and superseded code is deleted. No compatibility wrappers, dual-format readers, fallbacks or deprecated endpoints. A migration need not convert earlier data; it refuses until the installer has migrated or cleared what stands in its way. Business history, receipts and applied migrations are kept. [Details](#d541--no-bloat-and-no-legacy-support-one-current-state-for-every-installation) |
+| D541 | One current implementation, explicit upgrade paths and preserved business meaning | Owner requirement, 2026-12-05. `master` keeps one current implementation: a change removes what it replaces, in the same change by default or in a release it names, and an earlier financial contract version or implementation stays only as a listed supported version; earlier versions that predate D541 stay on the plan's list until a change of their own deals with them. Each breaking change ships its transition, or its release declares the transition unsupported and says what an installation does instead. A migration or one-time upgrade tool converts stored data where the old contract establishes the answer, preserving terms, identities, effective times and knowledge history, and otherwise refuses with a path to resolve it. Evidence stays as recorded. Supported transitions that affect stored business data are checked on populated disposable databases. Only the latest release receives fixes today, and a tag preserves source, not maintenance. Retained results stay unchanged. [Details](#d541--one-current-implementation-explicit-upgrade-paths-and-preserved-business-meaning) |
 
 ### Nested custom-curve previews (D193 and D302)
 
@@ -714,7 +746,7 @@ and correction lifecycle; existing final-only fixing admission is unchanged.
 | O05 | Company/workspace/book/portfolio scope relationships | Capability matrix, delegation/elevation and current security classification after historical book transfers; decide before persistent business operations |
 | O06 | Approval thresholds and separation-of-duties defaults | Action classes, exact payloads, authority revalidation and atomic consumption; decide before enabling policy-controlled writes |
 | O07 | Date-to-knowledge resolution implementation | Mandatory baseline date selector; qualify publication/commit semantics, valid interval storage under timestamp ties/regressions, consistent cross-scope cuts, dependency closure, lag and recovery before exposure. D435 removes generic context storage and its reclaiming requirement. |
-| O08 | Historical engine retention and upgrade compatibility | D541 settles retention: earlier engines are not kept. Replay fixtures across a schema/model upgrade are still required before claiming exact historical replay |
+| O08 | Historical engine retention and upgrade compatibility | D541 settles retention: an earlier engine stays only as a listed supported version, and otherwise its release tag preserves it. Replay fixtures across a schema/model upgrade are still required before claiming exact historical replay |
 | O09 | Initial model providers and supported capabilities | Common adapter conformance plus task outcomes; product operations remain provider independent. P27 proposes three protocol adapters for five vendors; conformance against a fake provider does not close this item, which stays open until real-provider task outcomes are recorded |
 | O10 | Performance deployment envelope | The page target is less than one second (D142). Qualify supported data volume, network conditions, cold/warm behavior, concurrent clients and calculation workloads before broader performance acceptance. Page-assistant phase 1 performance acceptance waits on it (ai-assistant.md §13) |
 | O11 | Audit, market-data and conversation retention | Access, redaction, deletion/export obligations and retained replay needs; decide before real data. The hosted page assistant keeps conversations until an installation needs a retention policy (D192) |
@@ -1616,9 +1648,11 @@ denied read clears the detail rather than substituting current data.
   row aggregation, and a benchmark that names rows, nodes, scenarios and memory.
 - How existing trades move to the new definitions. The economic identities of the
   sides change, so stored swaps and PPAs are rebooked under new definition versions
-  (no migration shims, per the repository's no-backwards-compatibility rule, since
-  recorded as [D541](#d541--no-bloat-and-no-legacy-support-one-current-state-for-every-installation)). On the
+  (no migration shims, per the repository's no-backwards-compatibility rule). On the
   hosted pilot this is a reseed.
+  [D541](#d541--one-current-implementation-explicit-upgrade-paths-and-preserved-business-meaning)
+  records the current form of that rule; under it, this cutover is a transition
+  declared unsupported, with rebooking as what an installation does instead.
 - Futures are unchanged: `FuturesContract` stays a leaf instrument (D110), and
   `ForwardContract` composes the new sides.
 
@@ -1659,8 +1693,10 @@ schedule contracts directly. Remove compatibility wrappers, dual-format readers,
 old-definition fallbacks and legacy booking routes. Existing definitions are
 explicitly rebooked or retired; missing financial terms are not invented to keep
 an obsolete definition executable. Private one-time rebooking tools are not part
-of the application or public repository. Historical migrations remain the
-immutable schema record.
+of the application or public repository (superseded by
+[D541](#d541--one-current-implementation-explicit-upgrade-paths-and-preserved-business-meaning):
+a transition's upgrade tool ships with the change that needs it). Historical
+migrations remain the immutable schema record.
 
 An archive-and-rebook release preserves the original database and records a
 certified trading-history boundary in the replacement database. The boundary
@@ -13023,74 +13059,185 @@ Consequences and limits.
   a publication, the Docker release qualification
   (`tools/check_release_docker.py`), an installed host and Linux CI.
 
-## D541 — No bloat and no legacy support: one current state for every installation
+## D541 — One current implementation, explicit upgrade paths and preserved business meaning
 
-**Status:** owner requirement, 2026-12-05. It records the standing rule that
-D175, D176, D186, D253, migration 0212 and the
-[regional close cutover](regional-closes.md#existing-data) already apply.
+**Status:** owner requirement, 2026-12-05. D175, D176, D186, D253, migration 0212
+and the [regional close cutover](regional-closes.md#existing-data) already
+removed what they replaced. Their transitions reset, refused or rebooked earlier
+data rather than convert it. Under this decision a transition converts where the
+old contract establishes the answer, and a reset or rebooking of stored business
+data needs an explicit statement that the transition is unsupported; saved
+presentation state is reset by rule (below). Shipping each upgrade path is the
+project's responsibility.
 
-**Requirement.** The application carries no bloat and no legacy support. The
-repository holds one current state for every installation: one schema, one
-code path, one API and one stored format for each thing. Nothing in it supports
-an earlier release, schema, API shape, stored format or client. An installation
-that is behind moves to the current state at its installer's own pace, working
-with AI; the repository does not keep that baggage.
+**Requirement.** `master` stays clean and moves quickly while installations
+upgrade safely. The repository keeps one current application implementation,
+ships an explicit upgrade path with each change that needs one, and preserves the
+business meaning of what installations have recorded.
 
-**Decision.**
-- A change that replaces something removes what it replaced in the same change.
-  Its migration drops the obsolete tables, columns, functions and types, and the
-  superseded code is deleted.
-- No compatibility wrappers, dual-format readers, dual writes, aliases for old
-  names, fallbacks to old definitions, flags that keep earlier behavior,
-  deprecated endpoints or fields kept for old clients. Nothing is marked
-  deprecated and left in place.
-- A migration need not convert data written under an earlier release. Where
-  that data stands in its way, the migration refuses until the installer has
-  migrated, archived or cleared it, as migrations 0080, 0081 and 0212 do. Its
-  refusal names what stands in the way. Missing financial terms are never
-  invented to keep an old record usable (D31, D253).
-- Saved presentation state follows the current release. An earlier layout or
-  preference is reset or refused, not translated: D175 and D176 reset theirs,
-  and saved Blotter layouts accept only the current layout version.
+### One current implementation
+
+- A superseded implementation is removed when its replacement becomes the current
+  path, in the same change by default. A change that cannot remove it names the
+  release that removes it.
+- No permanent compatibility switches, aliases for old names, duplicate
+  workflows, fallbacks to old definitions or speculative support for old
+  interfaces. Nothing stays without a named end. The only temporary exceptions
+  are a superseded implementation whose removal release is named, a transition's
+  temporary dual path, and an earlier version that predates this decision while
+  it is on the plan's list (below).
+- Required historical evidence and explicitly supported versioned financial
+  contracts are functionality, not legacy. Every other earlier version is
+  superseded (see [supported earlier versions](#supported-earlier-versions)).
 - When the last consumer of a table, configuration value, dependency, endpoint
   or code path goes, it goes too. D49 keeps speculative additions out; this
-  removes what has stopped being used. Future breadth stays in the plan.
+  removes what has stopped being used. Future breadth stays in the plan. Facts,
+  revisions and versioned reference data are history and are never removed as
+  superseded.
 
-**What it keeps.**
-- Business history is data, not legacy. Bitemporal facts, revisions, audit
-  records, first-outcome receipts (D238) and retained calculation receipts keep
-  their meaning. A migration never silently discards facts an installation must
-  still answer for; it refuses until the installer has migrated or archived
-  them, for example through D253's archive-and-rebook boundary.
-- Applied migrations remain the immutable schema record (D253). A table is
-  removed by a new migration that drops it, never by editing or deleting an
-  applied migration. The chain is what lets an installation that is releases
-  behind move to the latest head when its installer is ready.
-- Earlier releases stay in history. Every published release keeps its
-  `deploy-<commit>` tag and GitHub release, so an installation can stay on the
-  release it runs until its installer moves it. Earlier releases are not
-  maintained: fixes, security fixes included, land only on the latest head, and
-  an installation receives them by moving to it.
-- A saved result keeps the implementation version that produced it. Exact replay
-  runs only while that version is current; afterwards the result stands as
-  recorded and replay reports that exact replay is unavailable. Earlier
-  implementations are not kept to replay old results.
+### Supported earlier versions
 
-**Supersedes.**
-- D81's retained version 1 compatibility for saved layouts.
-- Replay through a retained earlier implementation in the
+An earlier version of a versioned financial contract, or a retained earlier
+implementation, is supported only if it is listed here, has its own checks, and
+has either a consumer that can still choose it for new work or a retained result
+or recorded fact that needs it. Anything unlisted is superseded. A revision of
+business or reference data is history, not an earlier version.
+
+An entry names the version, the checks that cover it and the consumer, result or
+fact that needs it. No earlier version is listed yet. Earlier versions that
+predate this record stay on the plan's list until a change of their own deals
+with them (see [below](#earlier-versions-and-compatibility-paths-that-predate-d541)).
+
+### Each change ships its transition
+
+- A release is the `deploy-<commit>` tag published from a `master` push. A change
+  names a later release by the migration or decision that release first carries.
+- A breaking change, one that changes stored data or the meaning the application
+  gives to it, an interface that installations or integrations use, or
+  installation configuration, includes what an installation needs to adopt it:
+  the migration or one-time upgrade tool, its prerequisites, the interfaces it
+  affects, the starting releases it supports with any intermediate release an
+  installation must stop at, recovery requirements and the verification below.
+- The decisions record and the [pilot operations guide](hosted-pilot.md) record
+  each breaking change, its starting releases and required stops, and any
+  transition declared unsupported.
+- Conversion runs in a migration or a one-time upgrade tool, not in ordinary
+  application execution. If it must run beside the application, such as a long
+  background backfill, the dual path is temporary and the change that adds it
+  names the release that removes it.
+- Upgrade tooling names the starting releases it serves and is removed when they
+  leave support. A starting release leaves support only when a change says so;
+  that change removes the tooling and names the last release carrying it, which
+  becomes a required stop for installations further behind. This is separate
+  from which releases receive fixes.
+- Applied migrations are not upgrade tooling. They remain the immutable schema
+  record (D253), with the migration artifacts that supported upgrade paths and
+  reproducible installations need. A table is removed by a new migration that
+  drops it, never by editing or deleting an applied migration.
+- Every release ships its transition from the release before it. A release may
+  declare its transition unsupported only explicitly, stating why and what an
+  installation does instead, for example a reset and reseed.
+
+### Conversion preserves business meaning
+
+- A transition converts stored data when the old contract establishes the answer.
+  The conversion preserves existing economic terms, identities, effective times,
+  knowledge history and retained results. Repeatability alone does not justify
+  it: each converted value must follow from the old contract.
+- A conversion changes representation, not value. It keeps each record's business
+  identity and its effective and knowledge intervals, and adds no revision
+  (D238).
+- Where information is missing or ambiguous, the transition refuses with
+  actionable details: the records in the way and an explicit path to resolve
+  them. Missing terms are never invented (D31).
+- A storage-format change does not require a fictional trade amendment or a
+  cancel-and-rebook.
+- Records that are themselves evidence are never converted. Commands as received,
+  accepted business events, first-outcome receipts (D238), audit records and
+  retained results stay as recorded. A conversion writes the current terms, and
+  code stops deriving current terms from the earlier records. For example, the
+  [gas payment entry](deal-ticket.md#gas-payment-entry-d447)'s predecessor
+  command format survives only in retained commands: under this rule those stay
+  as received, and the deal ticket must stop reconstructing current terms from
+  them, which the plan lists as open work.
+- Saved presentation state, such as saved views, layouts and preferences, is
+  reset or refused, not translated: D175 and D176 reset theirs, and saved Blotter
+  layouts accept only the current layout version (earlier layouts are not
+  migrated, D251). An issued document is evidence, not presentation state, and
+  keeps its recorded layout.
+- Business history is data, not legacy. Bitemporal facts, revisions, versioned
+  reference data, audit records, first-outcome receipts and retained calculation
+  receipts keep their meaning. A transition never silently discards facts an
+  installation must still answer for.
+
+### Upgrades are checked on populated databases
+
+- Every supported transition that affects stored business data is tested on a
+  disposable database populated with synthetic existing trades and history, with
+  expectations established independently of the conversion.
+- The check reconciles the affected positions, cash and valuations under pinned
+  inputs, and identifies intentional model changes separately from
+  representation changes.
+- The change documents its recovery requirements. Checking out an earlier Git
+  tag does not reverse a database migration.
+
+### Release support at this stage
+
+- `master` advances while installations stay on tagged releases. Every published
+  release keeps its `deploy-<commit>` tag and GitHub release. A tag preserves the
+  source; it does not promise maintenance.
+- Today only the latest release receives fixes, security fixes included
+  ([security policy](../SECURITY.md#supported-versions)). D455 and D456 are
+  bounded, operator-only repairs of the hosted installation's installed image,
+  not maintained releases.
+- If an earlier release is to receive security fixes, they are maintained and
+  tested on an explicitly supported branch, and its obsolete implementation is
+  not carried into `master`. AI can help perform a backport; each backport is
+  still verified.
+- During early development a release may make a breaking change, recorded as
+  above, and may declare its transition unsupported, including a reset of a
+  disposable installation.
+- The hosted installation's data is disposable during early development: a
+  release that declares its transition unsupported may reset and reseed it.
+- Before the first release the project calls supported, or its first support
+  agreement, whichever comes first, the project sets support windows, security
+  maintenance, notice before integration changes and upgrade responsibilities.
+  It makes no long-term support promise today.
+
+### Original results and recalculation
+
+- Preserving an original calculation differs from recalculating it under a new
+  model. Retained results stay unchanged. A recalculation is a separately
+  identified result and never silently replaces historical evidence.
+- Historical replay either uses the required retained implementation or reports
+  that exact replay is unavailable.
+- An earlier engine stays in `master` only as a listed supported version.
+  Otherwise its release tag preserves it: if exact replay is ever needed, it runs
+  on that tag against the backup taken before the upgrade, where that backup was
+  kept, and the current release reports that exact replay is unavailable.
+
+### Supersedes
+
+- D253's keeping one-time rebooking tools out of the repository: a transition's
+  upgrade tool ships with the change that needs it.
+- Retaining earlier implementations for replay in the
   [architecture](architecture.md#7-persistence-revisions-and-historical-replay),
-  and the [lifecycle contract](lifecycle.md#7-persistence-and-concurrency)'s
-  option to keep earlier event schemas and handler/projection versions.
+  and earlier event schemas and handler/projection versions in the
+  [lifecycle contract](lifecycle.md#7-persistence-and-concurrency), except as
+  listed supported versions.
 - O08's question of retaining historical engines. Replay fixtures across a
   schema or model upgrade are still required before exact historical replay is
   claimed.
 
-**Existing paths.** Code written before this record may still hold compatibility
-paths. The [plan](plan.md#working-and-publication-discipline) names those the
-guides describe. Each is removed, or shown to be retained business history
-rather than legacy support, in a change of its own; until then the guides
-describe them as they are.
+### Earlier versions and compatibility paths that predate D541
+
+Code written before this record still holds earlier versions and compatibility
+paths. Being unlisted here does not by itself remove one: each stays on the
+[plan](plan.md#working-and-publication-discipline)'s list until a change of its
+own removes it with its transition, records it as retained history or lists it as
+a supported earlier version. The plan lists those found so far, and a change that
+finds another adds it to that list. Until then the guides describe them as they
+are.
 
 ## D542 — Existing trade table names mean official trades
 
@@ -13230,7 +13377,85 @@ replays withheld older migrations must apply them before 0490, because they
 alter trade tables under their former names; the preview does so for the two
 flows that replay such a chain.
 
-## D543 — The installation decides what the assistant may do, for all pages and page by page
+
+## D543 — Reviewed application of later exchange revisions to a booked trade
+
+Date: 2026-12-05. Status: implemented on branch
+`claude/exchange-amendments-after-booking` (pending review; not merged or
+deployed). It is step 1 of the trade statuses work (D542).
+
+Context. D529 books the latest revision of a staged exchange execution into a
+native futures trade after review and then refuses every later revision of
+that stream (`exchange_execution_already_booked`). An exchange may still send
+an amended, cancelled or busted revision afterwards. Until now nothing showed
+that such a revision had arrived, and nothing applied it; the booked trade
+silently kept the earlier terms.
+
+Decision.
+- **Later revisions are reported.** For readers of trades, the Executions read
+  marks the latest visible revision of a booked stream that is newer than the
+  revision booked or last applied, as `Amendment` (a new or amended revision)
+  or `Cancellation` (a cancelled or busted one), and counts them. The mark is
+  computed from visible bookings and receipts only, so an earlier knowledge
+  cutoff shows what was known then.
+- **An amendment is applied after review, never automatically.** A person with
+  `AmendTrade`, the permission of a manual futures amendment, chooses the
+  account mapping explicitly and states a reason. The
+  revision is applied through the native futures amendment and its commission
+  determination in the same transaction as an immutable receipt
+  (`market_data.exchange_execution_amendments`,
+  `0491_exchange_execution_amendments.sql`). It is effective at the working As
+  of instant, as a manual amendment is.
+- **What an amendment carries.** Lots, side, price, book, parties, brokers
+  and position effect are taken from the revision and its mapping. The trade
+  keeps its contract, execution instant and trade date: the request must name
+  the booked contract (`exchange_amend_contract`), the native amendment does
+  not change the instant or date, and an exchange correction's transaction
+  time is treated as when the correction was sent. A revision that moves the
+  trade date or changes the instrument, product, contract code or month is
+  refused (`exchange_stp_amend_unsupported`) and stays reported.
+- **A trade changed by hand is not overwritten.** The trade's latest version
+  must be the one the booking or the stream's latest receipt recorded;
+  otherwise the command is refused (`exchange_amend_trade_changed`) so that a
+  manual amendment is never reverted under an exchange reason.
+- **A revision that changes nothing booked is acknowledged.** When those terms
+  equal the trade's latest version, no trade revision is written; the receipt
+  records `unchanged` under its own publication so the revision stops being
+  reported. A memo the person types that differs from the trade's counts as a
+  change and is applied.
+- **Cancellations and busts wait for step 2.** They are reported and refused
+  (`exchange_stp_cancelled`) until a booked trade can be cancelled by a ledger
+  event with its own effective and knowledge time.
+- **Receipts name official trades only.** The receipt references the trade
+  revision and, through `(trade_id, official)`, the trade's record class with
+  `official` fixed to true, so it satisfies D542's condition on referencing
+  tables from the start.
+- **The database decides; the API sequences.** `prepare_` and
+  `complete_exchange_execution_amendment` share one plan that repeats every
+  check. `complete` accepts a new trade revision only when this request wrote
+  it in this transaction, directly on the recorded version, with the
+  revision's terms, memo and reason, and accepts `unchanged` only when the
+  recorded version is still the latest, was not written in this transaction
+  and already has the terms. Retries
+  return the first outcome (D238); a request id reused with other terms, or
+  already used by a trade operation, is refused.
+
+Rejected. Applying later revisions automatically (D529 rejected automatic
+booking for the same reason); inferring a target contract or account mapping
+from the booked trade without the person choosing it; moving the execution
+instant or trade date to the exchange's transaction time; treating a
+cancellation as an amendment to zero lots.
+
+Remaining limitations. Cancellations and busts of a booked stream are reported
+but not applied (step 2). A revision that moves the trade date or month, or
+one that arrives after the trade was changed by hand or has settled, stays
+reported with no way to mark it reviewed. Not applying the exchange's
+transaction time is this decision's reading of a correction and awaits the
+owner's confirmation. An `unchanged` outcome writes no trade revision, so the
+native futures endpoints do not see its request id; reuse of that id there is
+not refused. Only futures executions are covered, as for booking.
+
+## D544 — The installation decides what the assistant may do, for all pages and page by page
 
 Date: 2026-12-06. Status: implemented on branch `claude/peaceful-keller-9wnid5`
 (pending review; not merged or deployed).
@@ -13245,7 +13470,7 @@ it, or to keep one tool off one page, had no way to say so.
 
 Decision.
 - **Settings are versioned installation configuration.** Migration
-  `0491_assistant_page_settings.sql` stores settings for the scope `application`
+  `0492_assistant_page_settings.sql` stores settings for the scope `application`
   (shown as All pages) and for each page, as immutable versions saved with an
   expected version and an idempotent request id, exactly as page prompts are.
   Saving and reading them needs `ManageAssistantPrompts`.
@@ -13270,7 +13495,7 @@ Decision.
 - **Nothing is seeded.** With no settings an installation behaves exactly as
   before this decision.
 
-Consequences. Opening a page in code (D544) no longer forces it on every
+Consequences. Opening a page in code (D545) no longer forces it on every
 installation: each may close it, or any of its operations, without a code
 change. The private codebase search tool registers as an agent tool, so these
 settings govern it page by page with no wiring of its own.
@@ -13294,14 +13519,14 @@ authority. Read tools tied to one data source (`read_market_data`,
 `read_trades` and the like) are governed by their `tools` choice, not by the
 page they read. The runtime set version is unchanged.
 
-## D544 — Vol surfaces, Surface definitions and Options are open to the assistant
+## D545 — Vol surfaces, Surface definitions and Options are open to the assistant
 
 Date: 2026-12-06. Status: implemented on branch `claude/peaceful-keller-9wnid5`
 (pending review; not merged or deployed).
 
 Context. The three pages were identity-only: a question could be asked from
 them, but the assistant read nothing there, so the volatility film could not be
-led by the assistant. With D543 each installation may close what code opens.
+led by the assistant. With D544 each installation may close what code opens.
 
 Decision.
 - **Vol surfaces** reads its stored surface, axes and library at the turn's
@@ -13321,7 +13546,7 @@ Decision.
   booking is never proposed (D535). Exercise, assignment, instructions and expiry
   run through Lifecycle, whose actions are already proposals; the Options page's
   own event routes are retired and are not catalogued.
-- Migration `0492_assistant_surface_option_pages.sql` adds Vol surfaces and
+- Migration `0493_assistant_surface_option_pages.sql` adds Vol surfaces and
   Options to the navigation targets. No permission, grant or command is added:
   each operation keeps its handler's permissions, temporal checks and request
   identity.

@@ -998,7 +998,7 @@ CustomCurveOperation CurrentMarketOperation(string code,string message)=>(c,perm
     {
         // Accepted commands resolve under current authority before looking up an
         // ephemeral page snapshot; a retry never requires a new pricing context.
-        if(permission is "WriteMarketDefinitions" or "SealMarketDefinitions" or "ImportObservations" or "BookTrade" && Pin(session).Context is not null)
+        if(permission is "WriteMarketDefinitions" or "SealMarketDefinitions" or "ImportObservations" or "BookTrade" or "AmendTrade" && Pin(session).Context is not null)
             throw new MarketDataException(code,message);
         if(replay is not null&&await replay(connection,ct) is {} accepted)return accepted;
         var pin=Pin(session,snapshotId);
@@ -2083,7 +2083,7 @@ SessionFuturesOperation sessionFuturesOp=(c,snapshotId,run,requireScenario)=>Loc
 MarginTradingOperation marginTradingOp=(c,readReq,run,requireScenario)=>TradingRead(c,readReq,
     (connection,view,ct)=>tradeReads.Read(connection,view,data=>run(connection,data,view.CalculationFrame,view,ct),ct),
     scenario:requireScenario);
-api.MapExchangeIntake(database,futuresStore,CurrentMarketOperation("exchange_intake_historical","Return to working data to import exchange data, save mappings, promote observations or book STP executions."),sessionFuturesOp,hosted is null && database.Manifest.Mode=="local-synthetic-preview");
+api.MapExchangeIntake(database,futuresStore,CurrentMarketOperation("exchange_intake_historical","Return to working data to import exchange data, save mappings, promote observations, or book or amend STP executions."),sessionFuturesOp,hosted is null && database.Manifest.Mode=="local-synthetic-preview");
 api.MapMarginAnalytics(database,futuresStore,marginTradingOp);
 api.MapPost("/physical/power-trades/get",(HttpContext c,StructuredPowerTradeReadRequest body)=>
 {
@@ -3508,7 +3508,7 @@ api.MapPost("/commissions/schedule/save",(HttpContext c,CommissionRowCommand bod
         "SELECT security.save_execution_commission_row($1,$2,$3::jsonb)::text",ct,database.Manifest.CatalogId,body.OperationId,row)),c.RequestAborted);
 }));
 // Option bookings and lifecycle events, written by a human under the booking authority. The assistant may prepare a booking for the
-// person to approve, which then runs here under the person's own authority (D544).
+// person to approve, which then runs here under the person's own authority (D545).
 Task<IResult> OptionWrite(HttpContext c,Guid snapshot,Func<NpgsqlConnection,InputFrame,CancellationToken,Task<JsonElement>> write)=>Locked(c,async session=>
 {
     if(session.MarketContext is not null)throw new MarketDataException("historical_read_only","Return to working data before booking or recording option events.");
@@ -3538,7 +3538,7 @@ api.MapPost("/options/strategy/setup",(HttpContext c,OptionStrategySetupRequest 
     (connection,view,ct)=>tradeReads.ReadBound(connection,view,()=>OptionStrategyRead.Setup(connection,database,view,body,ct),ct),expectedConvention:FuturesOptionStore.Convention));
 // Volatility surfaces: a fit is a job on the retained risk queue, admitted over working data by those who may publish market data
 // and read trades; the read returns the stored revision fitted at the selected close and known at the selected context, and the
-// library lists the stored surfaces with the close each belongs to. The assistant may prepare a fit for the person to approve (D544).
+// library lists the stored surfaces with the close each belongs to. The assistant may prepare a fit for the person to approve (D545).
 api.MapPost("/vol-surfaces/fit",(HttpContext c,VolSurfaceFitRequest body)=>Locked(c,async session=>
 {
     if(session.MarketContext is not null)throw new MarketDataException("historical_read_only","Return to working data to fit a volatility surface.");

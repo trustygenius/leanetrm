@@ -33,11 +33,15 @@ These are best-effort targets, not guarantees.
 
 ## Supported versions
 
-LeanETRM has not yet published versioned releases. Fixes are made on the
-`master` branch and in the current [verified hosted release](docs/hosted-pilot.md#verified-release-baseline).
-Fixes are not backported to earlier releases. An installation receives a fix,
-security fixes included, by moving to the latest head
-([D541](docs/decisions.md#d541--no-bloat-and-no-legacy-support-one-current-state-for-every-installation)).
+LeanETRM is in early development and changes quickly. Fixes are made on the
+`master` branch, and only the latest release receives them, security fixes
+included. Each release ships the transition from the release before it, or states
+explicitly that its transition is unsupported, why, and what an installation
+does instead. Every release stays tagged; a tag preserves the source, not maintenance.
+Support windows, security maintenance, notice before integration changes and
+upgrade responsibilities will be set before the first release we call supported
+or the first support agreement, whichever comes first
+([D541](docs/decisions.md#d541--one-current-implementation-explicit-upgrade-paths-and-preserved-business-meaning)).
 
 ## Scope
 

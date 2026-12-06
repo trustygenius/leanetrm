@@ -930,7 +930,7 @@ The tool set is fixed; each tool is switched on per agent version.
 - Text from reads, providers and tool results is untrusted and cannot change the
   agent's tools, authority, provider, context or targets.
 
-- **Assistant settings (D543).** Administration → AI → Prompts also holds the
+- **Assistant settings (D544).** Administration → AI → Prompts also holds the
   installation's assistant settings, for all pages and for each page: whether the
   assistant opens the page, whether it reads and previews there, whether it prepares
   proposals there, and a choice for each agent tool and each operation the page owns.

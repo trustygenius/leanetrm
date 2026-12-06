@@ -43,6 +43,10 @@ receipt/dispatch document grain, unbilled/billed AR, selected whole-sale cash
 rounding, native structural visibility and permitted invoice void with explicit
 equal evidence repair and AP/accrual reconciliation. These remain to be implemented
 and qualified, not unresolved choices or automatic financial fallback policies.
+The #499 review follow-up makes accountable-human approval, coupled withdrawal
+rounding, direct-invoice/cash-reversal repair and fiscal equity rollover explicit.
+The prior F0 design was integrated by #511; these corrections are proposed until
+their follow-up PR is merged. No executable accounting capability is implied.
 
 ## Current gas accounting coverage
 

@@ -170,7 +170,7 @@ def run_checks(url, query, manifest, fake, trap, psql, environment, tracker):
           and pending_calls[1]['system'][0]['text'].startswith(application + '\n\n')
           and next(t['description'] for t in pending_calls[1]['tools'] if t['name'] == 'navigate') == '')
 
-    # Installation settings narrow the assistant globally and page by page; a turn keeps the settings it was asked under (D543).
+    # Installation settings narrow the assistant globally and page by page; a turn keeps the settings it was asked under (D544).
     settings_path = 'settings/ai/page-settings'
     trader.call(settings_path, expected=403)
     settings_directory = admin.call(settings_path)
@@ -217,7 +217,7 @@ def run_checks(url, query, manifest, fake, trap, psql, environment, tracker):
               and identity_results[0]['result']['pageStateSource'] == 'question'
               and identity_results[0]['result']['coverage'] == 'identity_and_selection'
               and identity_results[0]['result']['targets'] == [] and identity_results[1]['code'] == 'page_not_supported')
-    # Vol surfaces and Options are read and opened; Surface definitions is read where it is shown; their commands are proposals (D544).
+    # Vol surfaces and Options are read and opened; Surface definitions is read where it is shown; their commands are proposals (D545).
     _, surface_results, _ = ask([('read_workspace_page', {'page': 'vol_surfaces'}), ('read_workspace_page', {'page': 'vol_surface_definitions'}),
                                  ('discover_page_operations', {'page': 'options', 'operation': None}), ('navigate', {'page': 'options', 'target': None})],
                                 page='vol_surfaces')
@@ -460,7 +460,7 @@ def run_checks(url, query, manifest, fake, trap, psql, environment, tracker):
               historical_option[0].get('operation')=='options.catalog_v1' and historical_option[0]['knowledge']=='pinned'
               and historical_option[0]['data']==direct_option and not direct_option['canBook']
               and option_turn['context']['contextId']==retained_context)
-        # D544: the Options page's own positions read runs at the question's retained context, as the page reads it.
+        # D545: the Options page's own positions read runs at the question's retained context, as the page reads it.
         positions_body={'context':option_body,'model':'smile_quadratic_log_moneyness_v1'}
         _, held_options, _ = ask([('read_page_operation',{'operation':'options.positions_v1','inputJson':json.dumps({'body':positions_body,'parameters':{}})})],
                                  page='options',knowledge=option_knowledge)

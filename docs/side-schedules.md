@@ -253,26 +253,35 @@ One-period swaps use the same new side definitions with one explicit period.
 The shared definitions are `FixedSide_v4` and `FloatingSide_v8`;
 the PPA instrument is `ppa_instrument_v2`, and its index price term is
 `ppa_index_price_v2` with explicit period settlement selection. PPA-only payment side classes and
-monthly/scheduled child-side classes are removed. Existing authored PPAs and
-swaps must be rebooked through the authorized API in an isolated release window.
-A development trial must retain its previous database separately and rebook under
-the new definitions; an application image alone cannot upgrade existing trades.
-Production release and rebooking remain separate work.
+monthly/scheduled child-side classes are removed. This cutover declared its
+transition unsupported
+([D541](decisions.md#d541--one-current-implementation-explicit-upgrade-paths-and-preserved-business-meaning)):
+existing authored PPAs and swaps are rebooked through the authorized API in an
+isolated release window, and a development trial retains its previous database
+separately and rebooks under the new definitions; an application image alone
+cannot upgrade existing trades. The hosted installation has since moved to a
+fresh, reseeded database for the
+[migration 0376 transition](ephemeral-context-cutover.md#operator-reset-and-reseed).
 
 The cutover removes legacy implementation paths. There are no compatibility
 wrappers, dual-format loaders, old-definition fallbacks or legacy booking routes.
 Stored definitions are explicitly rebooked under the new contract or retired;
-missing contractual terms are never invented to make an old trade load. Private
-one-time rebooking tools stay outside the repository. Historical migration files
-remain the immutable schema record, and an operator's rollback backup does not
-enable an old format in the application.
+missing contractual terms are never invented to make an old trade load. This
+cutover's one-time rebooking tools stayed outside the repository; a later
+transition ships its upgrade tool with the change (D541).
+Historical migration files remain the immutable schema record, and an operator's
+rollback backup does not enable an old format in the application.
 
 Booked schedules are loaded through the visible instrument/trade revision. A
 missing artifact or unsupported schema/generator refuses direct valuation. Under
 D252's report-only policy, the Blotter lists the affected whole trade as **Needs
 rebooking**, prices healthy trades and leaves affected complete group totals
-unavailable. Corrupt rows, unsupported operations within a supported definition,
-missing typed bindings and manifest mismatches remain hard errors. It never
+unavailable. A supported transition converts retained schedules where their
+earlier representation establishes the current one and otherwise refuses, so it
+leaves no booked schedule unsupported; **Needs rebooking** remains for a missing
+artifact and for a transition declared unsupported. Corrupt rows, unsupported
+operations within a supported definition, missing typed bindings and manifest
+mismatches remain hard errors. It never
 regenerates a booked schedule. Transient drafts use
 the same generator and pricing contracts without storing a schedule.
 

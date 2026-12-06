@@ -95,12 +95,15 @@ cleanup welcome. Keep contracts explicit and pair changes with thorough behavior
 tests using independently derived expectations—the specification and verification
 suite are what make future refactoring and model-driven rewrites safe.
 
-There is no legacy support. The repository holds only the current state;
-installers migrate to it at their own pace, working with AI, and the repository
-does not keep that baggage. A change removes what it replaces in the same
-change: its migration drops obsolete tables and the superseded code is deleted.
-Do not add compatibility wrappers, fallbacks or deprecated endpoints
-([D541](docs/decisions.md#d541--no-bloat-and-no-legacy-support-one-current-state-for-every-installation)).
+The repository keeps one current implementation, and the project is responsible
+for shipping the upgrade path. A change removes what it replaces and ships the
+transition an installation needs: a migration or one-time upgrade tool that
+converts stored data where the old contract establishes the answer and otherwise
+refuses with a way to resolve it, checked on a disposable database populated with
+synthetic data. A release that does not support its transition says so
+explicitly. Do not add permanent compatibility switches, duplicate workflows or
+speculative support for old interfaces
+([D541](docs/decisions.md#d541--one-current-implementation-explicit-upgrade-paths-and-preserved-business-meaning)).
 
 Read the [project instructions](AGENTS.md), [architecture](docs/architecture.md)
 and [delivery plan](docs/plan.md). Start new behavior and bug fixes with a

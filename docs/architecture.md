@@ -82,7 +82,8 @@ allocation, back office and accounting close. The [cost contract](crude-parcel-c
 update implements costs, journals or close. F0 design selections are approved:
 the named synthetic book, account map, authority and exception boundaries permit
 F1–F2 to start. Runtime qualification and production-book applicability/onboarding
-remain separate. PR #492 integrated the earlier PR #493 design.
+remain separate. PR #511 merged the F0 design from #499; this follow-up resolves
+its review gaps. PR #492 integrated the earlier #493 design.
 
 Reuse parcel IDs, exact plans/fulfillments and native receipt/title/reservation/
 dispatch/invoice/cash facts. One unsplit full fixed-price receipt is the
@@ -119,7 +120,11 @@ capitalization policy, fiscal period and estimate/error/subsequent-event treatme
 A prior-period adjustment must not use later dispatch ratios. Gross costs,
 write-down layers, accounting carrying value and operational quantity remain
 separate reconcilable measures. Annual and interim measurement/recovery policies
-must be qualified independently.
+must be qualified independently. The selected accounting withdrawal contract
+couples gross component cents, net COGS and individual reduction layers, preserving
+nonnegative withdrawal COGS/carrying and exact recovery caps. Fiscal reporting
+partitions prior-year accumulated profit from current-year YTD without new
+closing journals; periods use exact published clock captures.
 
 Shared accounting books, mappings, periods, immutable journals, occurrence/purpose
 uniqueness, reconciliation and close form one cross-asset backend contract. Crude
@@ -138,6 +143,10 @@ establish complete financial close. Late evidence, adjustments and reopen/reclos
 retain both original and successor statements with exact knowledge cutoffs.
 D375, D238, current full-scope authorization, native arithmetic admission and
 shared physical/accounting publication fences apply through every entry path.
+Policy publication and close/reopen require distinct actors and distinct enabled
+accountable humans, resolving authenticated delegations so an agent cannot
+self-approve for its preparer. Invoice repair covers AP from either recognition
+path and requires posted cash/reversal reconciliation before AP reclassification.
 Internal subledger close, external GL acknowledgement and entity financial
 statements are separately evidenced outcomes.
 
@@ -3145,12 +3154,14 @@ recovery and coverage qualification remains bounded by the
 [context contract](context.md) and [upgrade contract](postgresql-upgrade.md).
 
 Saved calculations retain immutable input manifests, result schemas and operator
-versions. Historical replay runs only while the recorded implementation version
-is the current one; otherwise it reports that exact replay is unavailable.
-Earlier implementations are not kept for replay
-([D541](decisions.md#d541--no-bloat-and-no-legacy-support-one-current-state-for-every-installation)).
-Revaluation under a newer model is a separately identified result, never a
-rewrite of the old receipt.
+versions, and retained results stay unchanged. Historical replay either uses the
+required retained implementation or reports that exact replay is unavailable. An
+earlier implementation stays in the repository only as a
+[supported earlier version](decisions.md#supported-earlier-versions) (D541);
+otherwise its release tag preserves it, and if exact replay is ever needed it
+runs on that tag against the backup taken before the upgrade, where that backup
+was kept. Revaluation under a newer model is a separately identified result,
+never a rewrite of the old receipt.
 
 Historical data selection does not restore old permissions. Access is checked
 under current policy. Retention/deletion rules, including retained execution

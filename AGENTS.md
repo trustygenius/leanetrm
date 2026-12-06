@@ -120,19 +120,40 @@ choices. Update the decision record when a decision changes.
 - Add a table, configuration value or dependency only with a named current
   consumer or a concrete executable baseline use case. A seed row or viewer alone
   does not establish use. Keep future extensions in the plan until justified.
-- No bloat and no legacy support (D541). The repository holds one current
-  state for every installation and no backward support for an earlier release,
-  schema, API, stored format or client. Installers migrate to the current state
-  at their own pace, working with AI; the repository does not keep that
-  baggage. A change that replaces something removes it in the same change: drop
-  obsolete tables and columns in a migration and delete the superseded code.
-  Add no compatibility wrappers, dual-format readers, aliases, fallbacks to old
-  definitions or deprecated endpoints. A migration need not convert data from
-  an earlier release; where that data stands in its way, it refuses until the
-  installer has migrated or cleared it. Never silently discard facts or invent
-  missing terms. Remove a table, value, dependency or code path when its last
-  consumer goes. Business history is data, not legacy: facts, revisions,
-  receipts and audit keep their meaning, and applied migrations stay the schema
+- One current implementation, explicit upgrade paths and preserved business
+  meaning (D541). Keep one current application implementation. A change that
+  replaces something removes the superseded implementation, in the same change
+  by default or in a release it names. Add no permanent compatibility switches,
+  aliases, duplicate workflows or speculative support for old interfaces; a
+  transition's dual path is temporary and names the release that removes it. An
+  earlier version of a versioned financial contract, or a retained earlier
+  implementation, stays only when D541 lists it as a supported version, with its
+  own checks and a consumer, retained result or recorded fact that needs it.
+  Unlisted ones that predate D541 stay on the plan's list until a change of
+  their own removes, records or lists them; a change that finds another adds it
+  to that list. A breaking change, including one that changes what the
+  application makes of stored data, ships its transition: a migration or
+  one-time upgrade tool (not conversion in ordinary application execution), its
+  prerequisites, affected interfaces, supported starting releases with any
+  required intermediate stop, and recovery requirements, recorded in the
+  decisions record and the pilot operations guide. A transition that affects stored business data also gets an
+  upgrade check on a disposable database populated with synthetic trades and
+  history, reconciling positions, cash and valuations against independently
+  established expectations. A release that does not support its transition says
+  so explicitly, with why and what an installation does instead. Convert stored
+  data where the old contract establishes the answer, preserving economic terms,
+  identities, effective times, knowledge history and retained results; a
+  conversion changes representation, not value, and adds no revision. Otherwise
+  refuse, naming what is in the way and how to resolve it. Never invent terms,
+  and never require a fictional amendment or rebook for a storage-format change.
+  Commands as received, accepted business events, first-outcome receipts
+  (D238), audit records and retained results are evidence: they are never
+  converted, and once a conversion writes the current terms, code stops deriving
+  current terms from the earlier records. Saved presentation state is reset or
+  refused, not translated. Business history is data, not legacy: facts,
+  revisions and versioned reference data are never removed as superseded, and a
+  transition never silently discards facts. Remove a table, value, dependency or
+  code path when its last consumer goes. Applied migrations stay the schema
   record.
 - Keep the current units, day-count and compounding implementation small and
   project-owned. Add broader conventions only for a supported consumer with

@@ -68,7 +68,7 @@ public sealed record TurnReads(TurnPin Selection,AgentIdentity Agent,JsonElement
 {
     public string Question{get;init;}="";
     public bool SearchHistory{get;init;}
-    // The installation's assistant settings the turn pinned at ask (D543).
+    // The installation's assistant settings the turn pinned at ask (D544).
     internal PageSettings Settings{get;init;}=PageSettings.None;
     TurnPin? resolved;
     public TurnPin Pin=>resolved??Selection;
@@ -217,7 +217,7 @@ public sealed partial class AgentTools(PreviewDatabase database,MarketReads mark
 
     // What a started turn's reads run with (§7.1, §7.2), from start_turn's answer: its pin, rebuilt from its record for
     // this scope's catalog, the agent and grant it was asked under, its stored page report and its version's tools.
-    // The version's switched-on tools are offered less those the installation's settings deny on the page asked from (D543).
+    // The version's switched-on tools are offered less those the installation's settings deny on the page asked from (D544).
     public TurnReads Reads(JsonElement turn,JsonElement started,TurnPin? selection=null)
     {
         var settings=PageSettings.From(started);var page=turn.GetProperty("pageReport").GetProperty("page").GetString()!;
@@ -498,7 +498,7 @@ public sealed partial class AgentTools(PreviewDatabase database,MarketReads mark
                 throw new ToolRefusal("context_required");
             if(call.Arguments is SaveCurveArguments draft&&DraftRefusal(turn,draft) is {} refusal)throw new ToolRefusal(refusal);
             if(turn.Pin.BusinessDate is not null&&call.Arguments is NavigateArguments or WalkthroughArguments)throw new ToolRefusal("page_selection_unavailable");
-            // A page the installation's settings close is not read, whether as the page asked from or by name (D543).
+            // A page the installation's settings close is not read, whether as the page asked from or by name (D544).
             var current=turn.PageReport.GetProperty("page").GetString()!;
             if((request.Name is "read_current_page" or "read_page_digest"||dispatched is not null)&&!turn.Settings.Opens(current)||
                 call.Arguments is WorkspaceArguments{Page:{} named}&&PageReports.All.Contains(named)&&!turn.Settings.Opens(named))

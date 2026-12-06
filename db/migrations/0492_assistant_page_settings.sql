@@ -1,4 +1,4 @@
--- Installation-owned assistant settings, for the application and for each page (D543). They only narrow what the
+-- Installation-owned assistant settings, for the application and for each page (D544). They only narrow what the
 -- assistant may do: the agent version's tools, the person's permissions and the application's catalog of operations still
 -- bound every read and proposal. Nothing is seeded: an installation with no settings behaves as before.
 BEGIN;

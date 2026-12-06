@@ -267,7 +267,7 @@ internal sealed class AssistantWorkspace(PreviewDatabase database,string scope,s
         return result;
     }
 
-    // Only what the person may do and the installation's settings allow is offered (D543).
+    // Only what the person may do and the installation's settings allow is offered (D544).
     internal JsonArray DiscoverOperations(string page,string? id,string[] permissions,CancellationToken ct,RouteEndpoint[]? snapshot=null,PageSettings? settings=null)
     {
         ct.ThrowIfCancellationRequested();

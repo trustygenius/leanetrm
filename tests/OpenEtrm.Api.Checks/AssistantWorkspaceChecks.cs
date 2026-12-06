@@ -34,7 +34,7 @@ static class AssistantWorkspaceChecks
             PageReports.Require(JsonSerializer.SerializeToElement(new{page,selection=new{}}));
             if((page is "dashboard" or "facility_outlook" or "facility_trades" or "curve_definitions")&&(PageReports.Dispatch(JsonSerializer.SerializeToElement(new{page,selection=new{}})) is not null||PageReports.Opens(page)))
                 throw new Exception("An identity-only page gained a reader or navigation target.");
-            // D544: the surface and option pages are read; Surface definitions issues no target of its own.
+            // D545: the surface and option pages are read; Surface definitions issues no target of its own.
             if(page is "vol_surfaces" or "options" or "vol_surface_definitions"&&(PageReports.Dispatch(JsonSerializer.SerializeToElement(new{page,selection=new{}})) is null||PageReports.Opens(page)!=(page!="vol_surface_definitions")))
                 throw new Exception("A surface or option page lost its reader or changed its navigation.");
             foreach(var invalid in new[]{"{\"value\":\"918273\"}","{}"})
@@ -223,7 +223,7 @@ static class AssistantWorkspaceChecks
         Console.WriteLine("PASS assistant discovery: one route snapshot, fresh permissions/endpoints and cancellation before metadata work");
     }
 
-    // A page's own setting comes first, then the application's, then allow; an operation follows the page that owns it (D543).
+    // A page's own setting comes first, then the application's, then allow; an operation follows the page that owns it (D544).
     static void SettingsPrecedence()
     {
         static PageSettings Of(string json){using var started=JsonDocument.Parse("{\"pageSettings\":"+json+"}");return PageSettings.From(started.RootElement);}

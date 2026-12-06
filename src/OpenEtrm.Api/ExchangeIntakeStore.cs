@@ -134,7 +134,8 @@ public sealed record ExchangeIntakeSummary(
     int ClearingStatementCount,
     int ExecutionCount = 0,
     int BookedExecutionCount = 0,
-    int AccountMappingCount = 0);
+    int AccountMappingCount = 0,
+    int FollowUpCount = 0);
 
 public sealed record ExchangeSettlementPromotionView(
     Guid Id,
@@ -252,7 +253,8 @@ public sealed record ExchangeIntakeWorkspace(
     ImmutableArray<ExchangeAccountMappingView> AccountMappings,
     ImmutableArray<ExchangeStagedExecutionView> Executions,
     ExchangeBookingDirectoryView? BookingDirectory,
-    bool CanRunScenario = false);
+    bool CanRunScenario = false,
+    bool CanAmendTrades = false);
 
 public sealed record ExchangeMarginProxySummary(
     string AdapterId,
@@ -346,10 +348,17 @@ internal sealed partial class ExchangeIntakeStore(PreviewDatabase database, Futu
         "exchange_execution_predecessor" => "Import revision N-1 for this external execution before importing revision N.",
         "exchange_execution_missing" => "The selected staged execution revision is not visible in the current context.",
         "exchange_execution_superseded" => "A newer revision of this external execution is staged. Review and book the latest revision instead.",
-        "exchange_execution_already_booked" => "This external execution stream has already been booked into a native trade. Use explicit native trade amendment for later revisions.",
+        "exchange_execution_already_booked" => "This external execution stream has already been booked into a native trade. Review its later revisions under Changes after booking.",
+        "exchange_execution_not_booked" => "This external execution stream has not been booked. Book it before applying a later revision.",
+        "exchange_execution_already_amended" => "This revision, or a later one, has already been applied to the booked trade.",
+        "exchange_amend_input" => "Supply the staged revision, account mapping and a reason of up to 500 characters.",
+        "exchange_amend_trade" => "The booked trade's latest version is not available in the current context.",
+        "exchange_stp_amend_unsupported" => "This revision changes the trade date, instrument, product, contract or month, which an amendment cannot apply. Correct the trade directly.",
+        "exchange_amend_contract" => "An exchange amendment keeps the booked futures contract. Apply it to the contract the stream was booked into.",
+        "exchange_amend_trade_changed" => "The booked trade was changed after it was booked or last amended from the exchange. Review the trade before applying this revision.",
         "exchange_book_input" => "Supply exact request, staged execution, account mapping, native definition revision, curve code and futures contract identifiers.",
         "exchange_stp_unsupported_kind" => "Reviewed STP booking currently supports native Future executions only; options and cleared swaps require their own explicit booking workflow.",
-        "exchange_stp_cancelled" => "Cancelled or busted external executions cannot be booked into native trades.",
+        "exchange_stp_cancelled" => "Cancelled or busted external executions cannot be booked into, or applied to, native trades. Cancelling a booked trade is not supported yet.",
         "exchange_stp_lots" => "Native futures booking requires a whole number of lots between 1 and 100000.",
         "exchange_stp_target" => "Select a visible, directly observed native futures curve member in the current catalog.",
         "exchange_stp_currency" => "The staged execution currency must match the target native futures quote currency.",
@@ -430,6 +439,7 @@ internal sealed partial class ExchangeIntakeStore(PreviewDatabase database, Futu
         if ((raw.CanEdit || (stp.CanReadStp && !stp.CanReadTrades)) && !await PreviewDatabase.HasPermission(connection, "ImportObservations", ct))
             throw new PreviewDeniedException();
         var canRunScenario = stp.CanReadTrades && await PreviewDatabase.HasPermission(connection, "RunScenario", ct);
+        var canAmendTrades = stp.CanReadTrades && raw.Working && await PreviewDatabase.HasPermission(connection, "AmendTrade", ct);
         var builtSettlements = settlements.ToImmutable();
         var builtExecutions = executions.ToImmutable();
         var baseCounts = raw.Counts ?? new ExchangeIntakeSummary(
@@ -442,7 +452,8 @@ internal sealed partial class ExchangeIntakeStore(PreviewDatabase database, Futu
         {
             ExecutionCount = stp.Counts?.ExecutionCount ?? builtExecutions.Length,
             BookedExecutionCount = stp.Counts?.BookedExecutionCount ?? builtExecutions.Count(e => e.Booking is not null),
-            AccountMappingCount = stp.Counts?.AccountMappingCount ?? stp.AccountMappings.Length
+            AccountMappingCount = stp.Counts?.AccountMappingCount ?? stp.AccountMappings.Length,
+            FollowUpCount = stp.Counts?.FollowUpCount ?? 0
         };
 
         return new(
@@ -466,7 +477,8 @@ internal sealed partial class ExchangeIntakeStore(PreviewDatabase database, Futu
             stp.AccountMappings,
             builtExecutions,
             bookingDirectory,
-            canRunScenario);
+            canRunScenario,
+            canAmendTrades);
     }
 
     internal async Task<JsonElement> SaveMapping(NpgsqlConnection connection, ExchangeContractMappingSaveRequest request, CancellationToken ct)

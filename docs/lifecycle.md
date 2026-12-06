@@ -218,8 +218,9 @@ Preserve cashflow rounding boundaries and scope/access checks when doing so.
 
 Use an append-only business-event journal and corresponding versioned trade
 state, committed atomically. Trade state is a projection of accepted transitions,
-not a separately editable competing history. Other modules need not all use event
-sourcing merely because trades retain an event journal.
+or the state a transition wrote from them, not a separately editable competing
+history. Other modules need not all use event sourcing merely because trades
+retain an event journal.
 
 Serialize conflicting transitions or use expected-version checks with an
 equivalently tested transaction protocol. Two concurrent amendments cannot both
@@ -232,19 +233,24 @@ entries in one database transaction. Rollback publishes none of them. Lifecycle
 publication also observes the authorization/revocation fence described in the
 architecture.
 
-Committed event replay rebuilds projections; it does not reauthorize an already
-accepted historical event as if it were a new command, dispatch payments, send
-notifications or recalculate event facts using current models. Access to replayed
+Committed event replay rebuilds projections from events that the current handler
+version, or a listed supported earlier one, reads. It does not reauthorize an
+already accepted historical event as if it were a new command, dispatch payments,
+send notifications or recalculate event facts using current models. Access to replayed
 state/results still uses current permissions.
 
-A change to the event representation replaces the earlier one. Stored events are
-moved to the current representation before the release runs, by an explicit
-tested migration or by the installer. Earlier event schemas and
-handler/projection versions are not kept
-([D541](decisions.md#d541--no-bloat-and-no-legacy-support-one-current-state-for-every-installation)).
-Do not silently run historical events through incompatible current handlers. If
-no tested migration covers an event, report that reconstruction is unsupported
-rather than fabricate a state.
+A change to the event representation ships its transition
+([D541](decisions.md#d541--one-current-implementation-explicit-upgrade-paths-and-preserved-business-meaning)).
+Accepted business events are evidence: they stay as recorded with their schema
+version, as do commands as received and idempotency outcomes. The transition
+writes current trade state in the current representation, keeping its effective
+and knowledge times, and refuses, naming the trades and how to resolve them,
+where earlier state does not establish the current one. Reconstruction from
+earlier events uses an earlier handler/projection version only when it is a
+listed [supported earlier version](decisions.md#supported-earlier-versions);
+otherwise it reports that reconstruction is unsupported rather than fabricate a
+state. Do not silently run historical events through incompatible current
+handlers.
 
 ## 8. Due-event processing and downstream effects
 

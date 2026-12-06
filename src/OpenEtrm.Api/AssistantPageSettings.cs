@@ -10,7 +10,7 @@ namespace OpenEtrm.Api;
 public sealed record SavePageSettingRequest([property:JsonRequired]Guid OperationId,[property:JsonRequired]string Scope,
     [property:JsonRequired]int ExpectedVersion,[property:JsonRequired]JsonElement Settings);
 
-// An installation's assistant settings as a turn pinned them at ask (D543): "application" for every page, and one per page.
+// An installation's assistant settings as a turn pinned them at ask (D544): "application" for every page, and one per page.
 // They only narrow: what the agent version switches on, what the person may do and what the catalog offers still bound
 // the assistant. Each setting is allow, deny or absent; an absent one inherits, a page's own setting first, then the
 // application's, and with neither the assistant may.

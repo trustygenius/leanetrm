@@ -73,7 +73,8 @@ late freight, accruals, invoice matching, AP/AR, accounting recognition, journal
 reconciliation and bounded financial close. The [cost contract](crude-parcel-cost.md),
 [shared accounting design](accounting-close.md) and [detailed plan](crude-parcel-plan.md)
 own the boundaries. The physical baseline is merged; all added phases remain
-unimplemented. PR #492 integrated the earlier PR #493 design. F0 selections are
+unimplemented. PR #511 merged #499's F0 design; this follow-up resolves its review
+gaps. PR #492 integrated the earlier #493 design. F0 selections are
 approved for the explicit synthetic book/profile, account map and roles; F1–F2
 can start. Runtime qualification and live-book activation remain separate gates.
 
@@ -86,7 +87,7 @@ can start. Runtime qualification and live-book activation remain separate gates.
 | F7 | Extend F2 book coverage with journals/accruals and fresh openings; deliver required P46 C/P47 shared typed adapter/read contracts and native source participation once. |
 | F8 | Deliver shared P46 C/D/E open items, cash and matching; qualify service-vendor/native grain, accrual clearing and AP/accrual reconciliation for acquisition void/evidence repair. |
 | F9 | Extend common journals with control-based revenue/COGS, unbilled-to-billed AR including void/reissue and explicit fiscal corrections. Qualify whole-sale cash rounding separately from parcel costs. |
-| F10 | Annual/interim inventory measurement, complete book reconciliation, close fences and controlled reopen/reclose. |
+| F10 | Coupled gross/contra/COGS withdrawal rounding, annual/interim measurement, fiscal-year profit partition, pinned clock captures, complete book reconciliation and controlled reopen/reclose. |
 | F11 | Consolidated cross-asset workspace and equivalent assistant operations; CP01–CP26 and AC01–AC30, populated upgrades, browser/accessibility and independent adversarial review. |
 
 Synthetic acceptance: receive 100,000 standard barrels at 7,000,000 USD acquisition
@@ -2986,18 +2987,29 @@ target. Document what was run and what remains unverified.
 Architecture notes are living contracts. Update them when implementation evidence
 changes a proposal, and retain the compatibility consequences of the decision.
 
-There is no legacy support
-([D541](decisions.md#d541--no-bloat-and-no-legacy-support-one-current-state-for-every-installation)):
+The repository keeps one current implementation with explicit upgrade paths
+([D541](decisions.md#d541--one-current-implementation-explicit-upgrade-paths-and-preserved-business-meaning)):
 a change removes what it replaces, including obsolete tables and superseded
-code. Guides still describe compatibility paths written before D541: the deal
+code, and ships a tested transition for stored data or declares the transition
+unsupported. Guides still describe compatibility paths written before D541: the deal
 ticket's reconstruction of fields absent from a retained predecessor command
 format ([gas payment entry](deal-ticket.md#gas-payment-entry-d447)), pooled
 geometry as the compatibility path for direct calls without a source map
 ([instrument schedule](instrument-contracts.md#instrument-schedule-d446)) and
 pre-0465 volatility surface revisions read as legacy history
 ([surface definitions](vol-surfaces.md#surface-definitions-dated-default-shocks-and-product-bindings-d513--d514--d518--d522)).
-Remove each, or record why it is retained business history rather than legacy
-support, in a change of its own.
+The code also keeps earlier versions readable for retained data: `date_schedule_v1`
+inline calendars (D126,
+[date schedules](implementation.md#role-tailored-workbench-and-reference-driven-choices)),
+`cash_2dp_half_even_per_occurrence_v1` facts
+([payment rounding](currency-and-price-units.md#payment-rounding)), stored
+single-point gas trades ([physical gas](deal-ticket.md#physical-gas)), earlier
+booking versions ([D417](instrument-contracts.md#mandatory-composition-boundary-d417))
+and LNG bookings made before certified cargo terms, which keep forecast-only terms
+([certified LNG cash](lng-certified-cash.md#operating-screens-and-temporal-admission)).
+Each is removed with its transition, recorded as retained business history or
+listed as a supported earlier version, in a change of its own. A change that
+finds another adds it to this list.
 
 The bounded [exchange futures example](exchange-futures.md) extends executable
 booking, amendment, execution P&L and open shocks to explicitly resolved physical,
@@ -4121,7 +4133,7 @@ include one.
 | Step | Scope | Status |
 | --- | --- | --- |
 | 0 | Existing trade table names mean official trades: ledger schema, record class, official views, refusal of any other record, boundary check | Implemented on branch `claude/trade-statuses-design-analysis-a11562` (D542, migration 0490); pending review, not merged or deployed |
-| 1 | Reviewed amendment and cancellation of an already-booked exchange execution stream | Not started |
+| 1 | Reviewed amendment and cancellation of an already-booked exchange execution stream | Amendments, acknowledgement of unchanged revisions and the Changes after booking list implemented on branch `claude/exchange-amendments-after-booking` (D543, migration 0491); pending review. Cancellations and busts are reported and wait for step 2 |
 | 2 | Cancel event for booked futures and swaps, with its own effective and knowledge time; needs a decision on realised P&L, variation margin already exchanged and settlement already recorded | Not started |
 | 3 | Saving a ticket as a draft or as proposed, discarding one, and booking one as a new official trade that records the draft it came from | Not started; blocked on the two conditions below |
 | 4 | Status column, default filter and grouping in the Blotter | Not started |

@@ -1,6 +1,6 @@
--- D544: Vol surfaces and Options as navigation and walkthrough destinations. Surface definitions is read where it is shown and
+-- D545: Vol surfaces and Options as navigation and walkthrough destinations. Surface definitions is read where it is shown and
 -- is not a destination. No grant, permission or command is added here: the application's catalog names the operations, every
--- command remains a proposal the person approves, and an installation's assistant settings may close any of them (D543).
+-- command remains a proposal the person approves, and an installation's assistant settings may close any of them (D544).
 BEGIN;
 SET LOCAL lock_timeout='5s';
 SET LOCAL statement_timeout='15s';
