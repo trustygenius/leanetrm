@@ -78,7 +78,7 @@ internal static class CrudeReceiptCashChecks
         Reject("crude_invoice_chain", () => Value([receipt], [], [invoice with { ComponentOrdinal = 2 }], []));
         Reject("crude_inventory_title", () => Value([receipt], [inventory with { OwnerLegalEntityId = Guid.NewGuid() }], [], []));
         var scaledQuote = terms with { Consideration = new(new UnitPrice(D("7800"), new PriceUnit(R("usd"), quantity.Key, D("0.01"))), D("-1")) };
-        Reject("crude_receipt_terms", () => CrudeReceiptCash.Reconcile(scaledQuote, [], [], [], [], [], due));
+        Equal(CrudeReceiptCash.Reconcile(scaledQuote, [], [], [], [], [], due).Cash.Single(c => c.Component == CrudeCashComponent.Consideration).Original.Amount, "-78000");
         var cents = new UnitPrice(D("0.01"), new PriceUnit(R("usd"), quantity.Key, D("1")));
         var first = CrudeReceiptCash.AllocateInvoice(cents, D("-1"), Q("0"), Q("0.5"), terms.Rounding);
         var second = CrudeReceiptCash.AllocateInvoice(cents, D("-1"), first.CumulativeQuantity, Q("0.5"), terms.Rounding);

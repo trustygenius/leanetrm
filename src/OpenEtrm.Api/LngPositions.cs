@@ -21,6 +21,7 @@ internal sealed record LngPosition(JsonElement Head,JsonElement Book,JsonElement
  internal ReferenceRevision Reference=>new(Physical.Id("reference_catalog_id"),Physical.Id("reference_revision_id"));
  internal ReferenceKey Quantity=>new(Reference,Physical.Text("quantity_code"));
  internal ReferenceKey Currency=>new(Reference,Physical.Text("currency_code"));
+ internal ExactDecimal QuoteMultiplier=>ExactDecimal.Parse(Physical.Text("multiplier"));
  internal ExactDecimal TotalQuantity=>ExactDecimal.Parse(Head.Text("energy_quantity"));
  internal PhysicalLngWriteRequest Terms(Guid frame)=>Head.GetProperty("request").Deserialize<PhysicalLngWriteRequest>(new JsonSerializerOptions(JsonSerializerDefaults.Web))! with{SnapshotId=frame};
  internal TradePositionFact Fact()=>new(Trade,Binding,int.Parse(Head.Text("revision"),CultureInfo.InvariantCulture),TradingReference.Trade(Head),Book.Id("id"),Book.Text("name"),

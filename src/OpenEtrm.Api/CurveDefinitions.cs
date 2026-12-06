@@ -24,6 +24,7 @@ public sealed record CurveProfileTerms(string Clock,string TimeZone,int Interval
 public sealed record CurveTargetTerms(string Kind,string? Index,string? SecondIndex);
 public sealed record CurveIndexTerms(string Commodity,string Location,string Currency,string Unit,ExactDecimal Multiplier);
 public sealed record CurveFuturesProductTerms(string State,string? Commodity,string? Location,string? Currency,string? Unit,ExactDecimal? Multiplier);
+public sealed record CurveCurrencyTerms(string Code,string DisplayCode,string Name);
 // A series' known last-trading instant, when its milestone is known.
 // An interest-rate curve's own currency and conventions (D359).
 public sealed record CurveRateTerms(string Currency,RateConventionSet Conventions);
@@ -33,7 +34,8 @@ public sealed record CurveReferenceTerms(ImmutableArray<CurveCommodityLocation> 
     ImmutableDictionary<string,CurveProfileTerms> Profiles,ImmutableDictionary<string,CurveTargetTerms> Targets,ImmutableDictionary<string,CurveIndexTerms> Indices,
     ImmutableDictionary<string,CurveFuturesProductTerms> FuturesProducts,
     // Previews match series; the editor never lists them, and a product can have many.
-    [property:JsonIgnore] ImmutableArray<CurveSeriesTerms> Series,ImmutableArray<string> Sources,ImmutableArray<string> Currencies)
+    [property:JsonIgnore] ImmutableArray<CurveSeriesTerms> Series,ImmutableArray<string> Sources,ImmutableArray<string> Currencies,
+    ImmutableDictionary<string,CurveCurrencyTerms>? CurrencyDetails=null,ImmutableDictionary<string,string>? UnitSymbols=null)
 {
     public static CurveReferenceTerms From(IReadOnlyDictionary<string,ImmutableArray<JsonElement>> references)
     {
@@ -42,6 +44,8 @@ public sealed record CurveReferenceTerms(ImmutableArray<CurveCommodityLocation> 
         DateOnly? Date(JsonElement row,string field)=>row.OptionalText(field) is {} text?DateOnly.ParseExact(text,"yyyy-MM-dd",CultureInfo.InvariantCulture):null;
         ExactDecimal? Number(JsonElement row,string field)=>row.OptionalText(field) is {} text?ExactDecimal.Parse(text):null;
         var units=ByCode("quantity_specifications",r=>r.Text("unit_code"));
+        var unitSymbols=ByCode("units",r=>r.OptionalText("symbol")??r.Text("code"));
+        var currencyDetails=ByCode("currencies",r=>new CurveCurrencyTerms(r.Text("code"),r.OptionalText("display_code")??r.Text("code").ToUpperInvariant(),r.OptionalText("name")??r.Text("code")));
         var lastTrading=Rows("futures_milestones").Where(r=>r.Text("milestone")=="last_trading"&&r.Text("value_state")=="known")
             .ToImmutableDictionary(r=>r.Text("series_code"),r=>DateTimeOffset.Parse(r.Text("event_at"),CultureInfo.InvariantCulture),StringComparer.Ordinal);
         var clocks=ByCode("clock_rules",r=>ReferenceClockJson.Zone(ReferenceClockJson.Read(r)));
@@ -54,7 +58,9 @@ public sealed record CurveReferenceTerms(ImmutableArray<CurveCommodityLocation> 
                 r.OptionalText("quote_unit_code"),Number(r,"quote_multiplier"))),
             [..Rows("futures_series").Select(r=>new CurveSeriesTerms(r.Text("code"),r.Text("product_code"),Date(r,"delivery_from"),Date(r,"delivery_to"),lastTrading.GetValueOrDefault(r.Text("code"))))],
             [..Rows("sources").Select(r=>r.Text("code"))],
-            [..Rows("currencies").Select(r=>r.Text("code"))]);
+            [..Rows("currencies").Select(r=>r.Text("code"))],
+            currencyDetails,
+            unitSymbols);
     }
 }
 

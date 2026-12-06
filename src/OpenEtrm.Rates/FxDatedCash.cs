@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using OpenEtrm.MarketData;
 using OpenEtrm.MarketData.Fx;
 using OpenEtrm.MarketData.Trading;
@@ -7,7 +8,11 @@ namespace OpenEtrm.Rates;
 
 public sealed record FxDatedCashValue(AccountingPositionKey Position,DateTimeOffset DueAt,string State,
     ExactMoney NativeOutstanding,ExactMoney NativePresentValue,ExactMoney? FutureNominal,ExactMoney PresentValue,
-    FxForwardQuote? Quote,FxForwardQuote? ImmediateQuote,string Policy,string NumericalPolicy);
+    FxForwardQuote? Quote,FxForwardQuote? ImmediateQuote,string Policy,string NumericalPolicy)
+{
+    public ImmutableArray<FxTableQuote> TableForwardQuotes{get;init;}=[];
+    public ImmutableArray<FxTableQuote> TableImmediateQuotes{get;init;}=[];
+}
 
 // A reporting projection over an existing paid-state membership and its native
 // Instrument/Side PV. This consumer never replaces the native cash pricer.
@@ -55,5 +60,47 @@ public static class FxDatedCash
         return new(state.Position,instrument.PaymentAt,due?"due_unpaid":"future_unpaid",outstanding,native.RemainingValue,
             due?null:FxReportingNumerics.Translate(outstanding,target,forwardFactor,numericalPolicy),
             FxReportingNumerics.Translate(native.RemainingValue,target,spotFactor,numericalPolicy),future,immediate,policy,numericalPolicy);
+    }
+
+    public static FxDatedCashValue ProjectFromTable(CashPaymentInstrument instrument,RecordedCashValuation state,
+        MarketSnapshot source,PnlPositionValue native,ReferenceKey target,FxObservedTable? table,ImmutableArray<FxTableLeg> legs,
+        string policy,string numericalPolicy)
+    {
+        FxReportingNumerics.Select(numericalPolicy);
+        if(policy!=Policy||instrument is null||state is null||source?.Knowledge is not {} knowledge||native is null||
+            native.Position!=state.Position||native.RemainingValue.Currency!=instrument.Currency||native.UnassessedDays!=0||
+            state.InstrumentId!=instrument.Id||state.SourceContextId!=knowledge.ContextId||state.KnownThrough<knowledge.KnownAt)
+            throw new MarketDataException("fx_cash_context","Supply the exact recorded cash membership, complete native current PV and its captured context.");
+        var outstanding=state.Outstanding(source);var due=instrument.Due(source.ValuationAt);
+        var zero=ExactMoney.Parse("0",target);
+        if(outstanding.Numerator=="0")
+        {
+            if(native.RemainingValue.Numerator!="0")throw new MarketDataException("fx_cash_value","Fully paid cash must have no native remaining value.");
+            return new(state.Position,instrument.PaymentAt,"paid",outstanding,native.RemainingValue,null,zero,null,null,policy,numericalPolicy);
+        }
+        SignedRatio spotFactor=new(1,1),forwardFactor=new(1,1);
+        ImmutableArray<FxTableQuote> immediateQuotes=[],forwardQuotes=[];
+        if(instrument.Currency!=target)
+        {
+            if(table is null)throw new MarketDataException("fx_rate_missing","Unpaid foreign cash requires its explicitly selected FX table.");
+            if(table.KnownAt>knowledge.KnownAt)
+                throw new MarketDataException("fx_bundle_knowledge","The selected FX table revision is not known at the reporting knowledge cutoff.");
+            var valDate=DateOnly.FromDateTime(source.ValuationAt.UtcDateTime);
+            (spotFactor,immediateQuotes)=table.Rate(instrument.Currency,target,legs,valDate);
+            if(!due)
+            {
+                var payDate=DateOnly.FromDateTime(instrument.PaymentAt.UtcDateTime);
+                (forwardFactor,forwardQuotes)=table.Rate(instrument.Currency,target,legs,payDate);
+            }
+        }
+        if(due&&native.RemainingValue!=outstanding)
+            throw new MarketDataException("fx_cash_value","The selected due-unpaid cash contract retains its native outstanding nominal value.");
+        return new(state.Position,instrument.PaymentAt,due?"due_unpaid":"future_unpaid",outstanding,native.RemainingValue,
+            due?null:FxReportingNumerics.Translate(outstanding,target,forwardFactor,numericalPolicy),
+            FxReportingNumerics.Translate(native.RemainingValue,target,spotFactor,numericalPolicy),null,null,policy,numericalPolicy)
+        {
+            TableForwardQuotes=forwardQuotes,
+            TableImmediateQuotes=immediateQuotes,
+        };
     }
 }

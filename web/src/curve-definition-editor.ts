@@ -7,8 +7,10 @@ type Quote={commodity:string;currency:string;unit:string;multiplier:string};
 type Profile={clock:string;timeZone:string;intervalMinutes:number};
 type Target={kind:string;index:string|null;secondIndex:string|null};
 type Product={commodity:string|null;location:string|null;currency:string|null;unit:string|null;multiplier:string|null};
+type CurrencyDetail={code:string;displayCode:string;name:string};
 type References={commodityLocations:{commodity:string;location:string}[];quotes:Record<string,Quote>;profiles:Record<string,Profile>;
-  targets:Record<string,Target>;futuresProducts:Record<string,Product>;sources:string[];currencies:string[]};
+  targets:Record<string,Target>;futuresProducts:Record<string,Product>;sources:string[];currencies:string[];
+  currencyDetails?:Record<string,CurrencyDetail>;unitSymbols?:Record<string,string>};
 type Catalog={indexNames?:Record<string,string>;choices:Choice[];maximumContracts:number;references:References};
 type Row=Record<string,string>;
 type Mapping={id:string;version:number;generation:number;state:'draft'|'published';definition:{code:string;name:string;contracts:Row[]|null;dates?:Row[]|null}};
@@ -155,9 +157,9 @@ export function setupCurveDefinitionEditor(api:Api,run:(work:()=>Promise<void>)=
     options('kind',choices('contractKind'));
     options('location',r.commodityLocations.map(p=>({value:p.commodity+'|'+p.location,label:`${friendly(p.commodity)} at ${friendly(p.location)}`})));
     options('product',Object.entries(r.futuresProducts).map(([code,p])=>({value:code,label:`${friendly(code)} · ${p.commodity?friendly(p.commodity):'no commodity'} at ${p.location?friendly(p.location):'no location'}`})));
-    options('currency',r.currencies.map(code=>({value:code,label:friendly(code)})));options('unit',choices('rate.markUnit'));options('daycount',choices('rate.dayCount'));
+    options('currency',r.currencies.map(code=>{const detail=r.currencyDetails?.[code];return {value:code,label:detail?`${detail.displayCode} · ${displayName(detail.name)}`:friendly(code)};}));options('unit',choices('rate.markUnit'));options('daycount',choices('rate.dayCount'));
     options('compounding',choices('rate.compounding'));options('rate-interpolation',choices('rate.interpolation'));options('extrapolation',choices('rate.extrapolation'));
-    options('quote',Object.entries(r.quotes).map(([code,q])=>({value:code,label:`${friendly(code)} · ${q.currency.toUpperCase()} per ${q.multiplier==='1'?'':q.multiplier+' '}${friendly(q.unit)}`})));
+    options('quote',Object.entries(r.quotes).map(([code,q])=>{const ccy=r.currencyDetails?.[q.currency]?.displayCode??q.currency.toUpperCase();const unit=r.unitSymbols?.[q.unit]??friendly(q.unit);return {value:code,label:`${friendly(code)} · ${ccy}/${unit}${q.multiplier==='1'?'':` × ${q.multiplier}`}`};}));
     options('profile',Object.entries(r.profiles).map(([code,p])=>({value:code,label:`${friendly(code)} · ${p.timeZone}, ${p.intervalMinutes} min`})));
     // Targets are grouped by the served settlement case their kind selects; a case no target kind expresses is shown, disabled, so it stays visible.
     const settlements=catalog.choices.filter(c=>c.field==='settlement');

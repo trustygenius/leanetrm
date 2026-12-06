@@ -221,6 +221,11 @@ def main():
     parser.add_argument('--with-custom-curves',action='store_true',help='Load synthetic monthly and daily NG panels for the custom curve editor')
     parser.add_argument('--exchange-check',action='store_true',help='Qualify the independent exchange futures dataset')
     parser.add_argument('--exchange-intake-check',action='store_true',help='Qualify persisted exchange settlement intake, native observation promotion and clearing statement reconciliation')
+    parser.add_argument(
+        "--fx-workspace-check",
+        action="store_true",
+        help="Qualify FX Markets workspace HTTP endpoints, D238/D375, conversion, dated cash, blotter reportingFx and FX risk",
+    )
     parser.add_argument('--cash-pnl-check',action='store_true',help='Qualify currency cash and two-close P&L in an owned exchange fixture')
     parser.add_argument('--vol-surface-valuation-check',action='store_true',help='Qualify D512 Increment 2 product bindings, vol_surface_bound_v1 parity and worker pinning over HTTP')
     parser.add_argument('--with-exchange',action='store_true',help='Publish the independent exchange futures dataset in this newly owned database')
@@ -349,7 +354,7 @@ def main():
     if args.context_read_check:
         args.check=True
         if args.example!='standard':parser.error('--context-read-check requires the standard fixture')
-    if args.side_calendar_check or args.lifecycle_swap_browser_check or args.factor_swap_check or args.scheduled_swap_check or args.side_observation_check or args.ppa_bookings_check or args.ppa_check or args.live_calculation_check or args.connected_portfolio_check or args.risk_jobs_check or args.async_workbench_check or args.factor_history_check or args.parametric_risk_check or args.historical_risk_check or args.monte_carlo_risk_check or args.power_actual_check or args.interval_series_check or args.interval_curves_check or args.index_fixing_check or args.swap_risk_holdings_check or args.close_out_drafts_check or args.pilot_close_check or args.regional_closes_check or args.contract_dates_check or args.identity_check or args.unit_check or args.party_check or args.execution_commissions_check or args.exchange_check or args.exchange_intake_check or args.cash_pnl_check or args.vol_surface_valuation_check or args.booking_check or args.draft_check or args.hosted_check or args.jobs_check or args.issue_report_check or args.reference_check or args.execution_check or args.assistant_check or args.provider_adapters_check or args.custom_curves_check or args.contract_observation_curve_check or args.market_dates_check or args.market_read_check or args.reference_demo_check or args.valuation_status_check or args.desk_fields_check:
+    if args.side_calendar_check or args.lifecycle_swap_browser_check or args.factor_swap_check or args.scheduled_swap_check or args.side_observation_check or args.ppa_bookings_check or args.ppa_check or args.live_calculation_check or args.connected_portfolio_check or args.risk_jobs_check or args.async_workbench_check or args.factor_history_check or args.parametric_risk_check or args.historical_risk_check or args.monte_carlo_risk_check or args.power_actual_check or args.interval_series_check or args.interval_curves_check or args.index_fixing_check or args.swap_risk_holdings_check or args.close_out_drafts_check or args.pilot_close_check or args.regional_closes_check or args.contract_dates_check or args.identity_check or args.unit_check or args.party_check or args.execution_commissions_check or args.exchange_check or args.exchange_intake_check or args.fx_workspace_check or args.cash_pnl_check or args.vol_surface_valuation_check or args.booking_check or args.draft_check or args.hosted_check or args.jobs_check or args.issue_report_check or args.reference_check or args.execution_check or args.assistant_check or args.provider_adapters_check or args.custom_curves_check or args.contract_observation_curve_check or args.market_dates_check or args.market_read_check or args.reference_demo_check or args.valuation_status_check or args.desk_fields_check:
         args.check = True
         if args.example != 'standard' or args.identity_check and args.browser_check:
             parser.error('--identity-check requires the standard fixture without --browser-check')
@@ -357,6 +362,10 @@ def main():
             parser.error('--market-read-check has no browser scenarios; omit --browser-check')
         if args.desk_fields_check and args.browser_check:
             parser.error('--desk-fields-check has no browser scenarios; omit --browser-check')
+        if args.fx_workspace_check and args.browser_check:
+            parser.error(
+                "--fx-workspace-check has no browser scenarios; omit --browser-check"
+            )
     if not 0 <= args.port <= 65535:
         parser.error('Port must be between 0 and 65535')
     if args.browser_check and (not args.check or args.example!='standard' or args.browser is None or not args.browser.is_file()):
@@ -495,6 +504,10 @@ def main():
             if args.gas_in_term_check:
                 from gas_in_term_fixture import add_fixture as add_in_term_fixture
                 reference,market,security,manifest=add_in_term_fixture(reference,market,security,manifest)
+            if args.fx_workspace_check:
+                from check_fx_workspace import prepare as prepare_fx_workspace
+
+                market = prepare_fx_workspace(market, manifest)
         swing_chain=[]
         crude_indexed_chain=[]
         lng_cash_chain=[]
@@ -2198,6 +2211,10 @@ def main():
                     target.write_text(json.dumps({'suite':'business_browser_v1','url':url,'runId':run_id}))
                     browser_process=subprocess.Popen(['node',str(ROOT/'tests/browser/run.mjs'),str(target),str(args.browser.resolve()),'--exchange-intake'],cwd=ROOT,env=env,start_new_session=True)
                     if browser_process.wait(timeout=180):raise RuntimeError('Owned exchange intake browser checks failed')
+            elif args.fx_workspace_check:
+                from check_fx_workspace import run_checks as check_fx_workspace
+
+                check_fx_workspace(url, query, manifest)
             elif args.execution_commissions_check:
                 from check_execution_brokers import run_checks as check_execution_brokers
                 check_execution_brokers(url,query,manifest)

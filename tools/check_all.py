@@ -25,6 +25,14 @@ CHECK_PROJECTS = (
     ('tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj', ('--calendar-policy',)),
     ('tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj', ('--payment-date-policy',)),
     ('tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj', ('--schedule-pivot',)),
+    (
+        "tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj",
+        ("--fx-reporting",),
+    ),
+    (
+        "tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj",
+        ("--regional",),
+    ),
     ('tests/OpenEtrm.Rates.Checks/OpenEtrm.Rates.Checks.csproj', ()),
     ('tests/OpenEtrm.Shared.Checks/OpenEtrm.Shared.Checks.csproj', ()),
     ('tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj', ('--context-resolution',)),
@@ -215,6 +223,16 @@ def run_checks(pg_bin, dotnet, browser, *, group='all', run=subprocess.run):
     check('native Side calendar bindings',[sys.executable,'tools/check_side_calendar_policies.py','--pg-bin',str(pg_bin)], suite='database')
     check('recorded cash upgrade over existing option bookings',[sys.executable,'tools/check_recorded_cash_upgrade.py','--pg-bin',str(pg_bin)], suite='database')
     check('populated unit instrument reuse upgrade (0468 and 0469)',[sys.executable,'tools/check_unit_reuse_upgrade.py','--pg-bin',str(pg_bin)], suite='database')
+    check(
+        "populated FX tables and regional foundations upgrade (0493 and 0494)",
+        [
+            sys.executable,
+            "tools/check_fx_and_regional_upgrade.py",
+            "--pg-bin",
+            str(pg_bin),
+        ],
+        suite="database",
+    )
     # The projection-source qualifier also runs the complete native journal.
     for part in ('sources','adoption','projection_sources'):
         check('owned futures margin '+part,[sys.executable,f'tools/check_futures_margin_{part}.py','--pg-bin',str(pg_bin)],suite='lifecycle')
@@ -445,6 +463,11 @@ def run_checks(pg_bin, dotnet, browser, *, group='all', run=subprocess.run):
     preview_check('contract observation curves', [*preview, '--contract-observation-curve-check', '--browser-check', '--browser', str(browser)], suite='reference')
     preview_check('publication ingestion and contract pricing authoring', [*preview, '--price-authoring-check', '--browser-check', '--browser', str(browser)], suite='reference')
     preview_check('persisted exchange settlement intake, native observation promotion and clearing reconciliation', [*preview, '--exchange-intake-check', '--browser-check', '--browser', str(browser)], suite='portfolio')
+    preview_check(
+        "FX Markets workspace, conversion, dated cash, blotter reporting and FX risk",
+        [*preview, "--fx-workspace-check"],
+        suite="portfolio",
+    )
     preview_check('market close calendar', [*preview, '--market-dates-check', '--browser-check', '--browser', str(browser)], suite='reference')
     preview_check('market calendar read scaling and authority', [*preview, '--market-dates-reads-check'], suite='reference')
     preview_check('live outputs and frozen dependencies', [*preview, '--curve-eligibility-check'], suite='reference')

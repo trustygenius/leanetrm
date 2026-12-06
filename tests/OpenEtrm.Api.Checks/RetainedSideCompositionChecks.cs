@@ -51,11 +51,18 @@ internal static class RetainedSideCompositionChecks
                 roundingPolicy="currency_minor_units_to_even_v1",titleClause="discharge",riskClause="load",fees=new[]{new{role="freight",stage="discharge",basis="fixed_per_cargo",amount="20000",direction="receive",paymentAt="2040-03-01T00:00:00Z",calendarPolicy=(object?)null}}}});
         var lngHead=System.Text.Json.JsonSerializer.SerializeToElement(new{instrument_id=binding,energy_quantity="49000",direction="1",cash_direction="-1",request});
         var lngPhysical=System.Text.Json.JsonSerializer.SerializeToElement(new{reference_catalog_id=unit.Specification.Revision.CatalogId,reference_revision_id=unit.Specification.Revision.RevisionId,
-            quantity_code=unit.Specification.Code,currency_code=quote.Currency.Code});
+            quantity_code=unit.Specification.Code,currency_code=quote.Currency.Code,multiplier=quote.Multiplier.ToString()});
         var lngGroup=RetainedInstrumentSidePresentation.Lng(new(lngHead,default,lngPhysical),programs.Add(programs[0] with{Slot=2}));
         var freight=lngGroup.Sides[2].OverviewSections.Single(s=>s.Label=="Native membership");
         if(lngGroup.Sides.Length!=3||freight.Values.Single(v=>v.Label=="Coefficient").Value!="1"||freight.Values.Single(v=>v.Label=="Quantity ratio").Value!="1 / 49000")
             throw new Exception("Saved LNG fee metadata must preserve its independent direction and exact per-cargo normalization.");
+        var subUnitPhysical=System.Text.Json.JsonSerializer.SerializeToElement(new{reference_catalog_id=unit.Specification.Revision.CatalogId,reference_revision_id=unit.Specification.Revision.RevisionId,
+            quantity_code=unit.Specification.Code,currency_code=quote.Currency.Code,multiplier="0.01"});
+        var subUnitGroup=RetainedInstrumentSidePresentation.Lng(new(lngHead,default,subUnitPhysical),programs.Add(programs[0] with{Slot=2}));
+        var subUnitConsid=subUnitGroup.Sides[1].OverviewSections.Single(s=>s.Label=="Native membership");
+        var subUnitFreight=subUnitGroup.Sides[2].OverviewSections.Single(s=>s.Label=="Native membership");
+        if(subUnitConsid.Values.Any(v=>v.Label=="Quantity ratio")||subUnitFreight.Values.Single(v=>v.Label=="Quantity ratio").Value!="1 / 490")
+            throw new Exception("Sub-unit LNG quote multiplier must leave CertifiedEnergy unscaled and normalize FixedPerCargo freight by 1 / (forecast * multiplier).");
         var reused=programs.SetItem(1,programs[0] with{Slot=1});
         var repeated=RetainedInstrumentSidePresentation.Compose(binding,unit.Specification,quote.Currency,reused,memberships,labels,"Reused cash definition");
         if(repeated.Sides.Length!=2||repeated.Sides[0].SideId!=repeated.Sides[1].SideId||repeated.Sides[0].Slot==repeated.Sides[1].Slot)

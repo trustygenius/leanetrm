@@ -152,7 +152,8 @@ public static partial class StructuredPowerPreview
                 row.OperatingEvidence?.EvidenceId,row.OperatingEvidence?.KnownAt,row.Row.Key.Timing.ToString()){PriceUnitLabel=data.UnitLabel(row.PriceComponents[0].Price.Unit)}).ToImmutableArray();
             return new StructuredPowerSideResult(sideId,names[sideId],contribution.Coefficient.ToString(),quotes[sideId],evaluated.PresentValue,contribution.Contribution,rows);
         }).ToImmutableArray();
-        return new(new(RemainingValueMeasure,RightHolderPerspective,currency,unit,value.PresentValue,sides,value.NumericalPolicy),instrument,names.ToImmutableDictionary());
+        var currencyLabel=data.ReferenceRows("currencies","code",currency.Code).SingleOrDefault().OptionalText("display_code")??currency.Code.ToUpperInvariant();
+        return new(new(RemainingValueMeasure,RightHolderPerspective,currency,unit,value.PresentValue,sides,value.NumericalPolicy){CurrencyLabel=currencyLabel},instrument,names.ToImmutableDictionary());
     }
     internal static PaymentRule OperatingPayment(PpaPaymentInput input)
     {

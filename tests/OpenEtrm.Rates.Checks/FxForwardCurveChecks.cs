@@ -69,7 +69,7 @@ internal static class FxForwardCurveChecks
         Reject("fx_fixing_revision",()=>FxFixingSelection.Select(pair,profile,[original,corrected with{Fixing=corrected.Fixing with{KnownAt=fixing.KnownAt}}],payment,cutoff));
         Reject("fx_bundle_knowledge",()=>FxFixingSelection.Select(pair,profile,[Bundle(fixing,source,source)],payment,anchor.AddHours(11)));
         var carried=FxReportingRate.FromQuote(new FxForwardCurve(original).At(payment),false,cutoff);
-        if(carried.KnownAt!=cutoff||carried.Legs[0].Quote.Bundle!=original)
+        if(carried.KnownAt!=cutoff||carried.Legs[0].Quote?.Bundle!=original)
             throw new Exception("Report selection cutoff replaced the older retained bundle context.");
         Reject("fx_bundle_knowledge",()=>FxReportingRate.FromQuote(curve.At(anchor),false,anchor.AddHours(11)));
         Console.WriteLine("PASS FX curve: same-anchor currency curves, spot-date normalization, exact parity and retained curve/fixing evidence.");

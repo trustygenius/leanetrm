@@ -1,10 +1,12 @@
 # Exact currency and price units (D438)
 
-The [FX reporting design](fx-reporting-design.md) selects the next consumer:
-explicit synthetic zero-basis FX curves and reporting-currency P&L, retaining
-native totals, historical evidence and separate commission reconciliation.
-Bookable hedges and market-forward/basis calibration are later phases. This
-design does not change the implemented boundary below.
+The [FX reporting design](fx-reporting-design.md) and
+[D548](decisions.md#d548--first-class-user-supplied-fx-tables-connected-fx-conversion-symmetric-fx-risk-and-the-fx-markets-workspace)
+add user-supplied observed FX tables, explicit conversion calculators,
+connected `fx_convert` recipes, table-backed Blotter/P&L/risk reporting
+translation and symmetric base/up/down FX Delta/Gamma alongside the managed
+zero-basis CIP FX curves. Bookable FX hedges, basis calibration and
+cross-currency commodity settlement remain later phases.
 
 ## Implemented multi-currency scope and FX boundary
 
@@ -12,8 +14,25 @@ Supported currency-denominated trades select compatible forward/index inputs and
 an exact currency-specific discount curve. The [regional preset](regional-seed.md)
 adds GBP, EUR and CAD examples alongside USD. Yield/zero-rate definitions retain
 explicit day count, compounding, interpolation and extrapolation; payments consume
-their own curve's discount factors. This does not supply FX conversion or a single
-translated portfolio total.
+their own curve's discount factors.
+
+On branch `fx-native-and-regional-foundations` (D548–D549, pending review/merge):
+- **Explicit FX translation and risk:** Users can author immutable observed FX
+  spot/forward tables (JSON or backend-parsed CSV), convert money amounts and
+  unit prices across currencies, units and quote multipliers (such as AECO
+  `CAD/GJ ↔ USD/MMBtu` and UK NBP `GBP/therm × 0.01 ↔ EUR/MWh`) under explicit
+  paths, and opt into reporting-currency totals and base/up/down FX Delta/Gamma
+  on the Blotter, Trading P&L and Portfolio Risk previews without mutating
+  native totals or instrument PV.
+- **Regional commodity foundations:** Positive sub-unit quote multipliers (for
+  example UK NBP `GBP/therm × 0.01`) are admitted across heat-rate calls,
+  certified LNG cargo cash/composition, crude indexed/receipt cash, gas
+  storage, curve/vol marks and power settlement previews (exchange intake
+  retains `quote_multiplier = 1` until staged feeds carry explicit multiplier
+  metadata). Captured IANA DST gas-day clocks (`ref_data.clock_captures`,
+  23h/24h/25h operating days) are admitted for physical gas and gas storage
+  alongside fixed-offset clocks (`America/Edmonton`, `America/Chicago`,
+  `Europe/London`, `Europe/Amsterdam`).
 
 Cross-currency commodity settlement, quanto and compo products remain unsupported.
 A quanto fixes the contractual conversion into the payment currency. A composite
@@ -21,16 +40,15 @@ A quanto fixes the contractual conversion into the payment currency. A composite
 the payment currency. See [quanto lecture notes](https://www.columbia.edu/~mh2078/ContinuousFE/FX_Quanto.pdf)
 and [composite-option treatment](https://faculty.fordham.edu/rchen/afi.pdf).
 An index label plus a payment currency does not determine those terms; the exact
-FX fixing, payoff, units and model would need a supported contract.
-
-AECO is not an implemented product consumer of the CAD preset. Neither an
-AECO-in-USD payoff nor its reverse can be inferred from synthetic CAD pricing.
-The current preset does not claim a qualified Canadian market data/product setup.
+FX fixing, payoff, units, cross-currency correlation and model would need a
+supported contract. Dedicated market-data feed collectors for AECO, UK NBP, TTF
+or European power exchanges are also separate future consumers; the regional
+foundations do not claim a qualified live Canadian or European feed setup.
 
 Currency identity is the full reference catalogue, revision and code. Display
-codes, names and symbols never establish equality. Money aggregates only within
-one exact currency; no FX conversion or cross-revision denomination mapping is
-implied.
+codes, names and symbols never establish equality. Native money aggregates only
+within one exact currency; any translated reporting total requires an explicit
+FX table or CIP curve selection, path and numerical policy.
 
 ## Front-to-back currency workflows
 

@@ -42,6 +42,34 @@ test('saved curve definitions with equal display names remain distinguishable an
  for(const row of result){assert.match(row.label,/^Choice [12] · Shared Curve$/);assert.doesNotMatch(row.label,/_|definition-/);}
 }));
 
+test('curve definition editor shows currency names and non-inverted quote multipliers',{skip:!browserAvailable,timeout:browserTestTimeout},()=>withBrowserPage('<main id="host"></main>',async evaluate=>{
+ const result=await evaluate(`(async()=>{
+  const {setupCurveDefinitionEditor}=await import('/curve-definition-editor.js');
+  const catalog={choices:[],maximumContracts:120,references:{
+   commodityLocations:[],
+   quotes:{
+    usd_mmbtu:{commodity:'natural_gas',currency:'usd',unit:'mmbtu',multiplier:'1'},
+    gbp_pence_therm:{commodity:'natural_gas',currency:'gbp',unit:'therm',multiplier:'0.01'}
+   },
+   profiles:{},targets:{},futuresProducts:{},sources:[],
+   currencies:['usd','gbp'],
+   currencyDetails:{usd:{code:'usd',displayCode:'USD',name:'US Dollar'},gbp:{code:'gbp',displayCode:'GBP',name:'Pound Sterling'}},
+   unitSymbols:{mmbtu:'MMBtu',therm:'therm'}
+  }};
+  const api=async path=>path==='curve-definitions/catalog'?catalog:path==='date-schedules'?{contractDefinitions:[]}:{definitions:[],canEdit:false,canPublish:false};
+  const view=setupCurveDefinitionEditor(api,work=>work(),()=>'close',()=>'UTC',()=>false);
+  document.getElementById('host').append(view.element);await view.load();
+  const currencies=[...document.getElementById('curve-definition-currency').options].filter(o=>o.value).map(o=>({value:o.value,label:o.textContent}));
+  const quotes=[...document.getElementById('curve-definition-quote').options].filter(o=>o.value).map(o=>({value:o.value,label:o.textContent}));
+  return {currencies,quotes};
+ })()`);
+ assert.deepEqual(result.currencies,[{value:'usd',label:'USD · US Dollar'},{value:'gbp',label:'GBP · Pound Sterling'}]);
+ assert.deepEqual(result.quotes,[
+  {value:'usd_mmbtu',label:'USD MMBtu · USD/MMBtu'},
+  {value:'gbp_pence_therm',label:'GBP Pence Therm · GBP/therm × 0.01'}
+ ]);
+}));
+
 test('crude pricing sources keep exact keys and distinguish readable names',{skip:!browserAvailable,timeout:browserTestTimeout},()=>withBrowserPage('<main id="crude-setup-page"></main>',async evaluate=>{
  const rows=await evaluate(`(async()=>{
   const {setupCrudeConfiguration}=await import('/crude-setup-editor.js');

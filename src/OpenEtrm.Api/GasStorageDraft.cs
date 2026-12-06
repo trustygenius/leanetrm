@@ -34,8 +34,10 @@ internal static class GasStorageDraft
         var forwards=build.Values.ToDictionary(v=>v.Request,v=>v.Price);
         UnitPrice Forward(CurveRequest request)=>forwards.TryGetValue(request,out var price)&&price.Unit==PriceUnit.FromQuote(contract.Quote)?price:
             throw new MarketDataException("gas_storage_price","Every gas day needs its selected contract price in the storage quote.");
-        var prices=contract.Days.Select(d=>new GasStorageDayPrice(d.GasDay,Forward(d.Injection).Value+d.InjectionAdjustment+contract.Charges.Injection.Value,
-            Forward(d.Withdrawal).Value+d.WithdrawalAdjustment-contract.Charges.Withdrawal.Value)).ToImmutableArray();
+        var mult=contract.Quote.Multiplier;
+        var prices=contract.Days.Select(d=>new GasStorageDayPrice(d.GasDay,
+            (Forward(d.Injection).Value+d.InjectionAdjustment+contract.Charges.Injection.Value)*mult,
+            (Forward(d.Withdrawal).Value+d.WithdrawalAdjustment-contract.Charges.Withdrawal.Value)*mult)).ToImmutableArray();
         var proposal=GasStoragePlanProposals.Propose(contract.Entitlement,contract.Opening,contract.Terminal,prices,step,search.Implementation,ct);
         var instrument=GasStorageInstrument.Compose(id,contract.Entitlement,contract.Opening,contract.Terminal,contract.Quote,contract.Payment,contract.Charges,
             contract.Days,[..proposal.Plan.Days.Select(d=>d.Day)]);

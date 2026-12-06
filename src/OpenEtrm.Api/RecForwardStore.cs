@@ -93,7 +93,8 @@ public sealed partial class RecForwardStore(PreviewDatabase database)
    var v=(OperatingSideValuation)s.Value;var resultRows=v.Rows.Select(row=>new StructuredPowerSideRow(row.Interval!,row.ValueAt,row.Quantity.Scale(count),row.PriceComponents[0].Price,row.Amount.Scale(count),row.RequirePresentValue().Scale(count),VolumeState.Contractual,null,null,row.Row.Key.Timing.ToString()){PriceUnitLabel=data.UnitLabel(row.PriceComponents[0].Price.Unit)}).ToImmutableArray();
    return new StructuredPowerSideResult(s.SideId,index==0?"physical_delivery":"consideration",s.Coefficient.ToString(),index==0?mark.Key:quote.Key,v.PresentValue.Scale(count),s.Contribution.Scale(count),resultRows);
   }).ToImmutableArray();
-  var value=new StructuredPowerValuationResult("rec_contractual_present_value","trade_holder",mark.Currency,new(count,quantityKey),valuation.PresentValue.Scale(count),sides,valuation.NumericalPolicy);
+  var currencyLabel=data.ReferenceRows("currencies","code",mark.Currency.Code).SingleOrDefault().OptionalText("display_code")??mark.Currency.Code.ToUpperInvariant();
+  var value=new StructuredPowerValuationResult("rec_contractual_present_value","trade_holder",mark.Currency,new(count,quantityKey),valuation.PresentValue.Scale(count),sides,valuation.NumericalPolicy){CurrencyLabel=currencyLabel};
   return(instrument,new(frame.Id,frame.ContextId,knownAt,Convention,t.ProductCode,t.VintageFrom,t.VintageTo,from.ToString("O"),to.ToString("O"),ExactQuantity.FromQuantity(new(count,quantityKey)),value,
    ["Future contractual certificate delivery and consideration only; inventory allocation, manual transfer and retirement evidence are separate.","Explicitly undiscounted; started delivery and cash lifecycle are not yet admitted."]));
  }

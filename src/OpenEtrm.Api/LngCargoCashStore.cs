@@ -41,7 +41,8 @@ public sealed class LngCargoCashStore(PreviewDatabase database)
     private static Inputs Parse(JsonElement state)
     {
         var h=state.GetProperty("head");var revision=new ReferenceRevision(h.Id("reference_catalog_id"),h.Id("reference_revision_id"));
-        var unit=new PriceUnit(new(revision,h.Text("currency_code")),new(revision,h.Text("energy_quantity_code")),ExactDecimal.Parse("1"));
+        var mult=h.TryGetProperty("quote_multiplier",out var qm)&&qm.ValueKind!=JsonValueKind.Null?Number(h,"quote_multiplier"):ExactDecimal.Parse("1");
+        var unit=new PriceUnit(new(revision,h.Text("currency_code")),new(revision,h.Text("energy_quantity_code")),mult);
         var certificates=Rows(state,"certificates").Select(r=>
         {
             var qty=Quantity(r,r.GetProperty("input_spec"),r.GetProperty("energy_spec"),r.GetProperty("conversion"),"original_quantity");

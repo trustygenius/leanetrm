@@ -42,17 +42,27 @@ The Lifecycle workspace uses shared filterable tables with row details for
 agreements, obligations, settlements and their allocation history. Bilateral
 and cleared cross-margining remain separate proposed phases.
 
-## FX reporting consumer under implementation
+## FX tables, reporting translation and regional foundations (D548–D549)
 
 The [FX design](fx-reporting-design.md) extends the currency boundary with typed
 spot/forward inputs and a shared reporting valuation projection, preserving
-native Instrument/Side PV and scenario-based repricing. Its first consumer is
-[lifecycle P&L qualification](pnl-lifecycle-qualification.md), with explicitly
-synthetic zero basis, both knowledge views and separate commission balances.
-The local branch implements managed calculation consumers; authorized FX
-persistence and public reporting integration remain open. FX hedges, basis calibration and cross-currency
-commodity settlement are later consumers. Existing currency contracts remain
-unchanged until implementation and independent qualification.
+native Instrument/Side PV and scenario-based repricing. On local branch
+`fx-native-and-regional-foundations` (pending review; not merged or deployed),
+D548 adds persisted immutable user-supplied FX spot/forward tables and
+currency discount-default / fixing governance RPCs
+(`0493_fx_tables_and_discount_defaults.sql`), connected `fx_convert` recipes and
+`GraphSession<T>.WithOverlay(...)` / `FxShift` scenario layers, exact
+base/up/down reporting FX Delta and Gamma (`FxPortfolioRisk`), Blotter / P&L /
+Portfolio Risk `reportingFx` integration, and the presentation-only
+**Markets → FX markets** workspace. D549 (`0494_regional_multipliers_dst_and_power_currencies.sql`)
+lifts `multiplier = 1` restrictions to strictly positive quote multipliers across
+regional commodity modules (HRCO, certified LNG, crude, gas storage, curve/vol
+marks, power previews and exchange intake), admits captured IANA DST gas-day
+clocks (`ref_data.clock_captures`) for physical gas and gas storage, and
+standardizes backend-owned currency labels and regional reporting clocks.
+Cross-currency `SidedInstrument` legs, quanto/compo payoffs, cross-currency
+correlation marks / `CorrelationShift`, durable background `risk.jobs` FX
+overlays and FX hedges remain future consumers.
 
 ## Front-to-back product scope and proposed extensions
 

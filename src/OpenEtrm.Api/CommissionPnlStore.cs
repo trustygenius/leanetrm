@@ -42,11 +42,11 @@ internal static class CommissionPnlStore
         facts=point.Facts.Select(f=>new{f.Id,f.TradeId,f.BookId,f.Revision,f.Kind,f.EffectiveAt,f.KnownAt,amount=f.Amount.ToExactString(),f.Amount.Currency,f.Reverses,f.BindingId}),
         point.Assessments
     },RiskJobs.Json);
-    internal static object Wire(CommissionPnlReport report)=>new
+    internal static object Wire(CommissionPnlReport report,ReferenceDisplay? labels=null)=>new
     {
         report.Policy,report.OpeningComplete,report.ClosingComplete,
         openingAssessments=report.Opening.Assessments,closingAssessments=report.Closing.Assessments,
-        rows=report.Rows.Select(r=>new{r.BookId,r.Currency,openingUnpaid=Money(r.OpeningUnpaid),restatedOpeningUnpaid=Money(r.RestatedOpeningUnpaid),
+        rows=report.Rows.Select(r=>new{r.BookId,r.Currency,currencyLabel=labels?.Currency(r.Currency),openingUnpaid=Money(r.OpeningUnpaid),restatedOpeningUnpaid=Money(r.RestatedOpeningUnpaid),
             priorKnowledgeAdjustment=Money(r.PriorKnowledgeAdjustment),periodDeterminations=Money(r.PeriodDeterminations),periodReversals=Money(r.PeriodReversals),
             periodPayments=Money(r.PeriodPayments),closingUnpaid=Money(r.ClosingUnpaid),openingPaid=Money(r.OpeningPaid),restatedOpeningPaid=Money(r.RestatedOpeningPaid),closingPaid=Money(r.ClosingPaid)})
     };

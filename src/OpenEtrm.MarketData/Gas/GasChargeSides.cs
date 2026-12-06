@@ -17,9 +17,14 @@ public static class GasChargeSides
         var end = PaymentDatePolicy.Date(paymentAt);
         var paymentStart = PaymentDatePolicy.Start(end);
         // The next local date's boundary cannot reach this UTC midnight, even at UTC+14.
-        for (; end > DateOnly.MinValue; end = end.AddDays(-1))
-            if (clock.Boundary(end) <= paymentStart)
+        for (var step = 0; step <= 3 && end > DateOnly.MinValue; step++, end = end.AddDays(-1))
+        {
+            DateTimeOffset boundary;
+            try { boundary = clock.Boundary(end); }
+            catch (MarketDataException error) when (error.Code == "gas_day_boundary") { continue; }
+            if (boundary <= paymentStart)
                 return end.AddDays(-1);
+        }
         throw new MarketDataException("gas_composition_input", "The payment date must have a completed gas day within the supported date range.");
     }
 

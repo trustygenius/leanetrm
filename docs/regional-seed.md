@@ -4,8 +4,12 @@
 
 These examples demonstrate currency-specific prices, yield curves and discounted
 bookings, not FX translation. Quanto/compo payoffs and cross-currency settlement
-are unsupported; AECO is still a separate future product consumer. See the
-[currency capability boundary](currency-and-price-units.md#implemented-multi-currency-scope-and-fx-boundary).
+remain unsupported, and this December 2020 preset does not seed an AECO product
+or live Canadian/European feeds; see
+[D548–D549](decisions.md#d548--first-class-user-supplied-fx-tables-connected-fx-conversion-symmetric-fx-risk-and-the-fx-markets-workspace)
+and the [currency capability boundary](currency-and-price-units.md#implemented-multi-currency-scope-and-fx-boundary)
+for user-supplied FX tables, unit/multiplier conversion and captured IANA DST
+gas-day clock foundations.
 
 `regional_currency_examples_v1` is an explicitly selected, bounded synthetic
 preset. It extends the standard December 2020 example without replacing its USD

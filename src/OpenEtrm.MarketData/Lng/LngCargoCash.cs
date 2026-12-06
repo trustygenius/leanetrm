@@ -77,7 +77,7 @@ public static class LngCargoCash
         // This is full-cargo replacement, not a receipt allocation capped by
         // forecast quantity. A valid actual may exceed that unchanged forecast.
         var exact=ExactMoney.FromMoney(new(terms.Rate,terms.Unit.Currency)).Scale(terms.Direction);
-        if(terms.Basis==LngCargoCashBasis.CertifiedEnergy)exact=exact.Scale(certificate.Quantity.Energy.Amount);
+        if(terms.Basis==LngCargoCashBasis.CertifiedEnergy)exact=exact.Scale(terms.Unit.Multiplier).Scale(certificate.Quantity.Energy.Amount);
         var rounded=exact.ToMoney(new AmountFormat(terms.DecimalPlaces,CashTieRule.ToEven,false,false));
         return new(id,terms,certificate,effectiveAt,dueAt,(previous?.Ordinal??0)+1,previous?.Id,exact,rounded,
             new(rounded.Amount-(previous?.RoundedTotal.Amount??default),terms.Unit.Currency));
@@ -86,7 +86,7 @@ public static class LngCargoCash
     {
         if(terms is null||terms.TradeId==Guid.Empty||terms.InstrumentId==Guid.Empty||terms.Slot is <1 or >3||
             !Enum.IsDefined(terms.Stage)||!Enum.IsDefined(terms.Basis)||terms.Unit is null||
-            terms.Unit.Multiplier!=ExactDecimal.Parse("1")||terms.Unit.Currency.Revision!=terms.Unit.Quantity.Revision||
+            terms.Unit.Multiplier.CompareTo(default)<=0||terms.Unit.Currency.Revision!=terms.Unit.Quantity.Revision||
             terms.Direction!=ExactDecimal.Parse("1")&&terms.Direction!=ExactDecimal.Parse("-1")||terms.DecimalPlaces is <0 or >12)
             throw Error("lng_cash_terms","Retain the exact independently signed cash component, gross-energy unit and currency precision.");
         Money.RequireKey(terms.Unit.Currency);Money.RequireKey(terms.Unit.Quantity);RequireTime(terms.DueAt);

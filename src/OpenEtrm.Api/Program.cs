@@ -253,6 +253,15 @@ const string malformed="The request is incomplete or malformed.";
         => (409,p.MessageText.StartsWith("exchange_",StringComparison.Ordinal)?p.MessageText:"exchange_conflict",ExchangeIntakeStore.Refusal(p.MessageText)),
     PostgresException p when apiPath.StartsWithSegments("/api/exchange-intake") && p.SqlState is "22023" or "23514" or "23503" or "23502" or "22P02" or "22P05" or "22003" or "22007" or "22008" or "55000"
         => (422,p.MessageText.StartsWith("exchange_",StringComparison.Ordinal)?p.MessageText:"exchange_input",ExchangeIntakeStore.Refusal(p.MessageText)),
+    Exception when context.Items.ContainsKey("fx_write_attempted") && e is (NpgsqlException and not PostgresException) or OperationCanceledException
+        => (503,"fx_outcome_unknown","The FX operation outcome is unknown. Retry the unchanged original request identity or reload the workspace to reconcile."),
+    PostgresException p when apiPath.StartsWithSegments("/api/fx") && p.SqlState=="42501"
+        => (403,p.MessageText is "fx_denied" or "fx_fixing_source" or "currency_discount_source"?p.MessageText:"fx_denied",FxWorkspaceStore.Refusal(p.MessageText)),
+    PostgresException p when apiPath.StartsWithSegments("/api/fx") && (p.SqlState is "40001" or "23505"
+        || (p.SqlState=="P0001" && p.MessageText is "fx_table_request_conflict" or "fx_table_stale" or "fx_fixing_request_conflict" or "fx_fixing_conflict" or "currency_discount_request_conflict"))
+        => (409,p.MessageText.StartsWith("fx_",StringComparison.Ordinal)||p.MessageText.StartsWith("currency_discount_",StringComparison.Ordinal)?p.MessageText:"fx_conflict",FxWorkspaceStore.Refusal(p.MessageText)),
+    PostgresException p when apiPath.StartsWithSegments("/api/fx") && (p.SqlState is "P0001" or "22023" or "23514" or "23503" or "23502" or "22P02" or "22P05" or "22003" or "22007" or "22008" or "55000")
+        => (422,p.MessageText.StartsWith("fx_",StringComparison.Ordinal)||p.MessageText.StartsWith("currency_discount_",StringComparison.Ordinal)?p.MessageText:"fx_input",FxWorkspaceStore.Refusal(p.MessageText)),
     PostgresException p when p.SqlState=="P0001" && p.MessageText.StartsWith("side_schedule_",StringComparison.Ordinal) && p.MessageText.Contains("conflict",StringComparison.Ordinal)
         => (409,p.MessageText,"The request, retained content or trade revision changed. Reconcile the original operation or reload its current revision."),
     PostgresException p when p.SqlState=="P0001" && p.MessageText.StartsWith("side_schedule_",StringComparison.Ordinal)
@@ -891,6 +900,7 @@ VolSurfaceShockDefaultStore.Map(api,database,Locked,Profile,HeaderFrame);
 VolSurfaceBindingStore.Map(api,database,Locked,Profile,HeaderFrame);
 CurveVolShockDefaultStore.Map(api,database,Locked,Profile,HeaderFrame);
 CurveVolSurfaceBindingStore.Map(api,database,Locked,Profile,HeaderFrame);
+FxWorkspaceStore.Map(api,database,Locked,Profile,HeaderFrame);
 async Task<SessionFramePlan> DiscoverFrames(NpgsqlConnection connection,PreviewSession session,CancellationToken ct,bool reuseRecordedInputs=false,bool loadParts=true)
 {
     if(session.Live is not null)return new([],session.FrameCatalog);
@@ -3899,9 +3909,9 @@ ReadPlan Plan(PreviewSession session,ReadInput input)
             FuturesReadRequest=>tradeReads.Directory,
             TradingPositionsRequest body=>(connection,view,ct)=>tradeReads.Positions(connection,view,body.BookIds,body.PortfolioIds,body.Offset,body.Limit,ct),
             TradingWorkspaceRequest body=>(connection,view,ct)=>body.BookingCatalog is null or "directory" or "priced_contracts"
-                ?tradeReads.Workspace(connection,view,body.View,body.Summaries.IsDefault?[]:body.Summaries,body.BookingCatalog=="directory",ct)
+                ?tradeReads.Workspace(connection,view,body.View,body.Summaries.IsDefault?[]:body.Summaries,body.BookingCatalog=="directory",ct,body.ReportingFx)
                 :throw new MarketDataException("blotter_view","Choose an available booking catalog projection."),
-            FuturesBlotterRequest body=>(connection,view,ct)=>tradeReads.Blotter(connection,view,body.View,ct),
+            FuturesBlotterRequest body=>(connection,view,ct)=>tradeReads.Blotter(connection,view,body.View,ct,body.ReportingFx),
             FuturesEditorRequest body=>(connection,view,ct)=>tradeReads.FuturesTrade(connection,view,body.TradeId,body.Revision,ct),
             SwapEditorRequest body=>(connection,view,ct)=>tradeReads.SwapTrade(connection,view,body.TradeId,body.Revision,ct),
             RiskScopeRequest body=>(connection,view,ct)=>tradeReads.ReadBound(connection,view,()=>RiskTradeScope.Directory(connection,database.Manifest.CatalogId,view.CalculationFrame,body,ct),ct),
@@ -3991,7 +4001,7 @@ api.MapPost("/trading/workspace",(HttpContext c,TradingWorkspaceRequest body)=>
  if(body.Context is null)throw new MarketDataException("blotter_view","Supply the selected context.");
  if(!body.Progressive)return ServeRead(c,"trading.workspace.v1",body);
  return TradingRead(c,body.Context,
-  (connection,view,ct)=>tradeReads.Workspace(connection,view,body.View,body.Summaries.IsDefault?[]:body.Summaries,body.BookingCatalog=="directory",ct),
+  (connection,view,ct)=>tradeReads.Workspace(connection,view,body.View,body.Summaries.IsDefault?[]:body.Summaries,body.BookingCatalog=="directory",ct,body.ReportingFx),
   expectedConvention:TradingBlotter.Convention,combinedWorkspace:true,concurrent:true);
 });
 api.MapPost("/trading/blotter",(HttpContext c,FuturesBlotterRequest body)=>ServeRead(c,"trading.blotter.v1",

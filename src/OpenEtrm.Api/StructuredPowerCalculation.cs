@@ -22,7 +22,8 @@ public sealed record StructuredPowerSideRow(DeliveryInterval Interval,DateTimeOf
 public sealed record StructuredPowerSideResult(Guid Id,string Name,string Coefficient,ReferenceKey Quote,
     ExactMoney GrossValue,ExactMoney Contribution,ImmutableArray<StructuredPowerSideRow> Rows);
 public sealed record StructuredPowerValuationResult(string Measure,string Perspective,ReferenceKey Currency,
-    Quantity RightQuantity,ExactMoney Value,ImmutableArray<StructuredPowerSideResult> Sides,string NumericalPolicy);
+    Quantity RightQuantity,ExactMoney Value,ImmutableArray<StructuredPowerSideResult> Sides,string NumericalPolicy)
+{public string? CurrencyLabel{get;init;}}
 public sealed record StructuredPowerPreviewResult(Guid PreviewId,Guid SnapshotId,Guid? ContextId,Guid FacilityId,int FacilityVersion,
     string Kind,string Implementation,string ClockFingerprint,DateTimeOffset KnownAt,
     ImmutableArray<StructuredPowerIntervalResult> Intervals,StructuredPowerStateResult? ClosingState,

@@ -182,8 +182,9 @@ the `Markets → Exchange intake` workspace:
   concurrency (`expectedRevision`). Promoting a staged settlement requires an
   explicit non-future UTC cut instant within 1 day of `businessDate` (matching
   any provider-supplied `observedAtUtc`), verifies quote currency, quote
-  multiplier `= 1`, and quote unit compatibility (`422 exchange_promote_unit`
-  on mismatch), and writes atomically into native `market_data.observations`
+  multiplier `= 1` (retained until staged exchange feeds carry explicit
+  `quote_multiplier` metadata), and quote unit compatibility (`422 exchange_promote_unit`
+  on mismatch, including `gj`/`gigajoule`), and writes atomically into native `market_data.observations`
   (invoking native `guard_observation()` clearing-increment and bounds checks).
   Promoting revision `N > 1` requires revision `N - 1` to be promoted first and
   links `corrects_id` on the same series, source and observed UTC instant.
@@ -196,7 +197,8 @@ the `Markets → Exchange intake` workspace:
   `useStatementPositionsForMarginProxy: true` (surfacing
   `positionBasis: "StatementReportedPositionsOnly"` in both API and UI),
   enforces USD currency and bounded inputs, and binds the D375 margin cutoff to
-  `pin.Context.KnownAt` when pinned.
+  `pin.Context.KnownAt` when pinned. Clearing margin reconciliation charts
+  partition strictly by currency (D549).
 - **Shared-table workspace (`Markets → Exchange intake`):** uses the shared
   `renderDataGrid` component across **Settlements**, **Contract mappings**,
   role-gated **Executions (STP)** and **Account mappings** (D529), **Clearing

@@ -8,7 +8,7 @@ import {renderChart,clearChart} from './chart-view.js';
 import {signOf} from './desk-model.js';
 import {moved,movedTotals,movedVolTotals,optionValuation,reportPresentation,riskMetricLabelsFor,volFactorShockText,volMoved,volRiskMetricLabels,type RiskMetric,type VolRiskMetric} from './risk-results.js';
 import type {RunView} from './risk-view.js';
-import {volFactorKindLabel,volFactorMeasureLabel,volFactorScopeLabel,type RiskFactorResult,type RiskValues,type VolRiskFactorResult,type VolRiskValues} from './risk-report.js';
+import {renderReportingCurrencyRisk,volFactorKindLabel,volFactorMeasureLabel,volFactorScopeLabel,type RiskFactorResult,type RiskValues,type VolRiskFactorResult,type VolRiskValues} from './risk-report.js';
 import {publicText,displayInstant} from './market-view.js';
 import {amountText} from './amount-display.js';
 import {valuationReason} from './valuation-status.js';
@@ -150,6 +150,7 @@ export function setupRiskResults(host:HTMLElement,zone:()=>string,reportUrl:(id:
    const chosenVol=view.volatilityFactors.find(f=>f.id===selectedVol)??view.volatilityFactors[0];selectedVol=chosenVol.id;detailVol(selectedVolHost,chosenVol);
    host.append(section);
   }
+  if(view.reportingCurrencyRisk)host.append(renderReportingCurrencyRisk(view.reportingCurrencyRisk));
  }
  return {show(run:RunView|undefined){if(current?.key!==run?.key){factorPage=0;bookPage=0;volFactorPage=0;volBookPage=0;jointState=newJointView();parametricState=newParametricView();historicalState=newHistoricalView();monteCarloState=newMonteCarloView();}current=run;draw();},reset(){current=undefined;selected=undefined;selectedVol=undefined;factorPage=0;bookPage=0;volFactorPage=0;volBookPage=0;jointState=newJointView();parametricState=newParametricView();historicalState=newHistoricalView();monteCarloState=newMonteCarloView();clear();},refresh:draw};
 }

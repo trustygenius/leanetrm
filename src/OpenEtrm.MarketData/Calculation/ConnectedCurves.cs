@@ -36,6 +36,13 @@ public sealed record ResolvedCurveSchedule(Guid CatalogId,Guid ScheduleId,int Ve
 public sealed record ConnectedScheduledPoint(DateOnly Date,CurvePointReference Point);
 public sealed record ConnectedScheduledMean(ResolvedCurveSchedule Schedule,ImmutableArray<ConnectedScheduledPoint> Points,
     string Convention) : ConnectedCurveExpression;
+public sealed record ConnectedFxLeg(ReferenceKey BaseCurrency,ReferenceKey QuoteCurrency,
+    OpenEtrm.Shared.Numerics.SignedRatio BaseRate,bool Inverse,DateOnly? ValueDate=null,string? SourceCode=null);
+public sealed record ConnectedFxConvert(CurvePointReference Source,PriceUnit TargetUnit,
+    ImmutableArray<ConnectedFxLeg> Legs,OpenEtrm.Shared.Numerics.ExactRatio QuantityPriceScale,string ConversionPolicy) : ConnectedCurveExpression
+{
+    public const string Policy="fx_and_unit_exact_conversion_v1";
+}
 
 public sealed record ConnectedCurvePoint(CurvePointKey Key,DateOnly DeliveryFrom,DateOnly DeliveryTo,
     PriceUnit Unit,ConnectedCurveExpression Expression,MarketContract? Contract=null)
@@ -215,6 +222,13 @@ public static class ConnectedCurves
                     }
                     var datedPoints=scheduled.Points.ToDictionary(p=>p.Date);
                     operation=Uniform(schedule.Dates.Dates.Select(date=>ResolvePoint(datedPoints[date].Point)).ToImmutableArray());break;
+                case ConnectedFxConvert fx:
+                    if(fx.ConversionPolicy!=ConnectedFxConvert.Policy||fx.Source is null||fx.TargetUnit is null||
+                        fx.TargetUnit!=point.Unit||fx.QuantityPriceScale.Numerator<=0||fx.QuantityPriceScale.Denominator<=0||
+                        fx.Legs.IsDefault||fx.Legs.Length>2||fx.Legs.Any(l=>l is null||l.BaseRate.Numerator<=0||l.BaseRate.Denominator<=0||
+                            string.Equals(l.BaseCurrency.Code,l.QuoteCurrency.Code,StringComparison.OrdinalIgnoreCase)))
+                        throw Invalid("An FX conversion node requires an explicit source point, target unit, positive unit scale, supported conversion policy and at most two positive FX legs.");
+                    operation=new(null,[ResolvePoint(fx.Source)],[one],one,null,fx);break;
                 default:throw Invalid("The connected-curve expression is unsupported.");
             }
             // Different dated occurrences may deliberately consume the same
@@ -225,6 +239,32 @@ public static class ConnectedCurves
             foreach(var dependency in operation.Dependencies)
             {
                 if(!directory.TryGetValue(dependency,out var input))throw Missing("A required exact curve point is absent.");
+                if(operation.Fx is {} fxConvert)
+                {
+                    var current=input.Unit.Currency;
+                    if(current==point.Unit.Currency)
+                    {
+                        if(!fxConvert.Legs.IsEmpty)
+                            throw new MarketDataException("fx_path","Same-currency unit conversion takes no FX legs.");
+                    }
+                    else
+                    {
+                        if(fxConvert.Legs.IsEmpty)
+                            throw new MarketDataException("fx_path","Currency conversion requires explicit FX legs connecting source and target currencies.");
+                        foreach(var leg in fxConvert.Legs)
+                        {
+                            var legSource=leg.Inverse?leg.QuoteCurrency:leg.BaseCurrency;
+                            var legTarget=leg.Inverse?leg.BaseCurrency:leg.QuoteCurrency;
+                            if(legSource!=current)
+                                throw new MarketDataException("fx_path","FX legs must form an ordered chain from source currency to target currency.");
+                            current=legTarget;
+                        }
+                        if(current!=point.Unit.Currency)
+                            throw new MarketDataException("fx_path","FX legs must terminate in the declared target currency.");
+                    }
+                    pending.Enqueue(dependency);
+                    continue;
+                }
                 var expected=input.Unit;
                 if(operation.Built is {} built&&dependency==operation.Dependencies[0]&&built.Multiplier is {} multiplier)
                     expected=new UnitPrice(default,input.Unit).Times(multiplier).Unit;
@@ -361,7 +401,7 @@ public static class ConnectedCurves
         }
         foreach(var declaration in points.Select(p=>p.Expression).OfType<ConnectedRecipeProjection>().Select(p=>p.Declaration).DistinctBy(d=>d.Identity))_=Depth(declaration);
         if(depths.Count!=recipeDeclarations.Count)throw Invalid("Metadata-only declarations must belong to the exact published-source closure.");
-        var nodes=nodeOperations.Select(op=>new ConnectedNode(op.Source,op.Dependencies.Select(p=>indexes[p]).ToImmutableArray(),op.Weights,op.Divisor,op.Built)).ToImmutableArray();
+        var nodes=nodeOperations.Select(op=>new ConnectedNode(op.Source,op.Dependencies.Select(p=>indexes[p]).ToImmutableArray(),op.Weights,op.Divisor,op.Built,op.Fx)).ToImmutableArray();
         var edges=nodes.SelectMany((node,index)=>node.Dependencies.Distinct().Select(dependency=>new DependencyEdge(index,dependency)));
         DependencyPlan plan;
         try{plan=DependencyPlan.Compile(nodes.Length,edges,cancellation);}
@@ -370,7 +410,7 @@ public static class ConnectedCurves
             operations.ToImmutableDictionary(p=>p.Key,p=>p.Value.Dependencies));
     }
 
-    private sealed record Operation(ConnectedSource? Source,ImmutableArray<CurvePointKey> Dependencies,ImmutableArray<ExactDecimal> Weights,ExactDecimal Divisor,ConnectedBuiltCurve? Built=null);
+    private sealed record Operation(ConnectedSource? Source,ImmutableArray<CurvePointKey> Dependencies,ImmutableArray<ExactDecimal> Weights,ExactDecimal Divisor,ConnectedBuiltCurve? Built=null,ConnectedFxConvert? Fx=null);
     private static bool Valid(CurveKey curve)=>curve.Revision.CatalogId!=Guid.Empty&&curve.Revision.RevisionId!=Guid.Empty&&!string.IsNullOrWhiteSpace(curve.Code)&&curve.Code.Trim()==curve.Code;
     private static void RequireMean(string convention)
     {if(convention!=UniformMean)throw Invalid("Select the explicit uniform arithmetic mean convention.");}
@@ -437,13 +477,14 @@ public static class ConnectedCurves
 }
 
 public sealed record ConnectedPrimitive(int Node,ConnectedSource Source,PriceUnit Unit);
-internal sealed record ConnectedNode(ConnectedSource? Source,ImmutableArray<int> Dependencies,ImmutableArray<ExactDecimal> Weights,ExactDecimal Divisor,ConnectedBuiltCurve? Built);
+internal sealed record ConnectedNode(ConnectedSource? Source,ImmutableArray<int> Dependencies,ImmutableArray<ExactDecimal> Weights,ExactDecimal Divisor,ConnectedBuiltCurve? Built,ConnectedFxConvert? Fx=null);
 
 public sealed partial class ConnectedCurvePlan
 {
     private readonly ImmutableDictionary<CurvePointKey,int> indexes;
     private readonly ImmutableArray<ConnectedNode> nodes;
     private readonly ImmutableDictionary<CurvePointKey,ImmutableArray<CurvePointKey>> resolvedPointDependencies;
+    internal ImmutableArray<(int Node,ConnectedFxConvert Fx)> FxNodes {get;}
     public ResolvedCalculationContext Context {get;}
     public string NumericalPolicy=>ConnectedCurves.NumericalPolicy;
     public string ManifestId {get;}
@@ -456,6 +497,7 @@ public sealed partial class ConnectedCurvePlan
     {
         this.resolvedPointDependencies=resolvedPointDependencies;
         Context=context;Points=points;this.indexes=indexes;Primitives=primitives;this.nodes=nodes;DependencyPlan=dependencyPlan;
+        FxNodes=[..nodes.Select((n,i)=>(Node:i,n.Fx)).Where(x=>x.Fx is not null).Select(x=>(x.Node,x.Fx!))];
         // Canonical resolved evidence, including exact scalar text. Dictionary
         // iteration order and display rounding cannot change a plan's identity.
         object Unit(PriceUnit unit)=>new{unit.Currency,unit.Quantity,Multiplier=unit.Multiplier.ToString()};
@@ -486,6 +528,14 @@ public sealed partial class ConnectedCurvePlan
                 scheduled.Schedule.Engine,scheduled.Schedule.KnownFrom,scheduled.Schedule.Context,
                 Dates=new{scheduled.Schedule.Dates.From,scheduled.Schedule.Dates.To,Values=scheduled.Schedule.Dates.Dates.ToArray()}},
                 Points=scheduled.Points.OrderBy(p=>p.Date).Select(p=>new{p.Date,Point=PointReference(p.Point)}).ToArray(),scheduled.Convention},
+            ConnectedFxConvert fx=>new{Source=PointReference(fx.Source),TargetUnit=Unit(fx.TargetUnit),
+                QuantityPriceScale=new{Numerator=fx.QuantityPriceScale.Numerator.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    Denominator=fx.QuantityPriceScale.Denominator.ToString(System.Globalization.CultureInfo.InvariantCulture)},
+                Legs=fx.Legs.Select(l=>new{l.BaseCurrency,l.QuoteCurrency,
+                    Numerator=l.BaseRate.Numerator.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    Denominator=l.BaseRate.Denominator.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    l.Inverse,l.ValueDate,l.SourceCode}).ToArray(),
+                fx.ConversionPolicy},
             _=>throw new InvalidOperationException("An uncompiled curve expression entered a resolved plan.")
         };
         object PointEvidence(ConnectedCurvePoint p)
@@ -505,11 +555,36 @@ public sealed partial class ConnectedCurvePlan
     public ConnectedCurvePoint GetPoint(CurvePointKey point)=>Points.TryGetValue(point,out var value)?value:throw new MarketDataException("connected_curve_point","The point does not belong to this compiled graph.");
     public int IndexOf(CurvePointKey point)=>indexes.TryGetValue(point,out var index)?index:throw new MarketDataException("connected_curve_point","The point does not belong to this compiled graph.");
     public GraphSession<ExactUnitPrice> CreateSession()=>new(DependencyPlan,EvaluateNode,(a,b)=>a.Add(b),ValidateNode);
+    internal GraphEvaluator<ExactUnitPrice> CreateEvaluator(Func<ConnectedFxLeg,OpenEtrm.Shared.Numerics.SignedRatio> fxRateResolver)
+        =>(node,inputs,cancellation)=>EvaluateNode(node,inputs,static price=>price,cancellation,fxRateResolver);
+    internal List<int> AffectedFxNodes(ImmutableArray<FxShift> shifts)
+    {
+        var affected=new List<int>();
+        foreach(var (node,fx) in FxNodes)
+        {
+            var matched=false;
+            foreach(var leg in fx.Legs)
+            {
+                foreach(var shift in shifts)
+                {
+                    if(shift.SourceCode is not null&&!string.Equals(shift.SourceCode,leg.SourceCode,StringComparison.Ordinal))continue;
+                    if(shift.ValueDate is {} vd&&vd!=leg.ValueDate)continue;
+                    if((shift.BaseCurrency==leg.BaseCurrency&&shift.QuoteCurrency==leg.QuoteCurrency)||
+                       (shift.BaseCurrency==leg.QuoteCurrency&&shift.QuoteCurrency==leg.BaseCurrency))
+                    {matched=true;break;}
+                }
+                if(matched)break;
+            }
+            if(matched)affected.Add(node);
+        }
+        return affected;
+    }
     public ExactUnitPrice Evaluate(CurvePointKey point,CancellationToken cancellation=default)
         =>CreateSession().Get(IndexOf(point),cancellation);
     private ExactUnitPrice EvaluateNode(int node,GraphInputs<ExactUnitPrice> inputs,CancellationToken cancellation)
         =>EvaluateNode(node,inputs,static price=>price,cancellation);
-    internal ExactUnitPrice EvaluateNode<T>(int node,GraphInputs<T> inputs,Func<T,ExactUnitPrice> price,CancellationToken cancellation) where T:notnull
+    internal ExactUnitPrice EvaluateNode<T>(int node,GraphInputs<T> inputs,Func<T,ExactUnitPrice> price,CancellationToken cancellation,
+        Func<ConnectedFxLeg,OpenEtrm.Shared.Numerics.SignedRatio>? fxRateResolver=null) where T:notnull
     {
         cancellation.ThrowIfCancellationRequested();var operation=nodes[node];
         if(operation.Source is {} source)return ExactUnitPrice.FromPrice(new(source.Observation.Value,source.Quote));
@@ -519,6 +594,22 @@ public sealed partial class ConnectedCurvePlan
             if(built.Multiplier is {} multiplier)value=value.Times(multiplier);
             value=value.Add(price(inputs.Get(operation.Dependencies[1])).ToUnitPriceExact());
             return ExactUnitPrice.FromPrice(value);
+        }
+        if(operation.Fx is {} fx)
+        {
+            var sourcePrice=price(inputs.Get(operation.Dependencies[0]));
+            var factor=new OpenEtrm.Shared.Numerics.SignedRatio(fx.QuantityPriceScale.Numerator,fx.QuantityPriceScale.Denominator);
+            var multScale=Fx.FxReportingNumerics.Divide(
+                new(sourcePrice.Unit.Multiplier.ScaledValue,ExactDecimal.WorkingScale),
+                new(fx.TargetUnit.Multiplier.ScaledValue,ExactDecimal.WorkingScale));
+            factor=Fx.FxReportingNumerics.Multiply(factor,multScale);
+            foreach(var leg in fx.Legs)
+            {
+                var rawRate=fxRateResolver is not null?fxRateResolver(leg):leg.BaseRate;
+                var legFactor=leg.Inverse?Fx.FxReportingNumerics.Divide(new(1,1),rawRate):rawRate;
+                factor=Fx.FxReportingNumerics.Multiply(factor,legFactor);
+            }
+            return sourcePrice.ConvertUnit(factor,fx.TargetUnit);
         }
         var sum=price(inputs.Get(operation.Dependencies[0])).Scale(operation.Weights[0]);
         for(var i=1;i<operation.Dependencies.Length;i++)

@@ -13495,3 +13495,174 @@ See [the implementation contract](crude-parcel-cost.md#f1f2-implementation-bound
 for limits, API capabilities and remaining qualifications. The implementation
 preserves the financial choices in F0; it selects only these bounded engineering
 contracts and no live accounting policy.
+
+
+## D548 — First-class user-supplied FX tables, connected FX conversion, symmetric FX risk and the FX Markets workspace
+
+Date: 2026-12-06. Status: implemented on local branch
+`fx-native-and-regional-foundations` (pending review; not merged or deployed).
+
+Context. D509 and D511 established managed zero-basis covered-interest-parity
+(CIP) FX curves, dated-cash translation and reporting-currency P&L, but no
+persisted table storage, workspace authoring, scenario-level FX conversion or
+FX sensitivity reporting existed. Traders and risk managers need to supply an
+observed spot/forward FX table explicitly (typed entries or CSV), convert
+money amounts and commodity unit prices (including regional energy units and
+sub-unit quote multipliers such as AECO `CAD/GJ` and UK NBP `GBP/therm × 0.01`)
+under explicit path and interpolation/extrapolation contracts, apply FX shocks
+inside immutable scenarios without mutating trades or pre-FX digests, and
+govern currency discount defaults and FX fixing releases through authorized
+operations.
+
+Decision.
+- **Immutable user-supplied FX tables (`FxObservedTable`, migration
+  `0493_fx_tables_and_discount_defaults.sql`).** Six private tables owned by
+  `openetrm_security_owner` with forced row-level security, immutability
+  triggers, deferred commit-authority triggers and zero new `xid8` columns
+  (`trading.publications` / `trading.knowledge_receipts`) store table
+  identities, immutable revisions, typed positive rate rows and D238 command
+  receipts. Each revision pins an exact `(reference_catalog_id,
+  reference_revision_id)`, `spot_date`, explicit `interpolation_policy`
+  (`fx_table_linear_days_v1`, `fx_table_exact_pillar_only_v1`,
+  `fx_table_spot_only_v1`) and `extrapolation_policy` (`none`,
+  `flat_nearest_pillar_v1`). Contradictory direct and inverse pairs in the same
+  table, duplicate pillars, duplicate spot rows per pair, non-spot rows under
+  `fx_table_spot_only_v1` and unreferenced currencies are refused in both
+  managed validation and SQL.
+- **Explicit paths, never silent routing.** `FxObservedTable.SuggestPaths`
+  discovers direct, inverse and 2-leg triangulated paths; when more than one
+  path exists, the calculator returns `status: "path_selection_required"` with
+  exact candidate legs rather than guessing a route. Converting unit prices
+  combines exact FX ratios, exact `UnitConverter` ratios and exact
+  `PriceUnit.Multiplier` scaling (`ExactUnitPrice`).
+- **Connected graph FX conversion and immutable scenario overlays.**
+  `GraphSession<T>.WithOverlay(...)` constructs an isolated child session
+  without mutating parent caches or pre-FX curve digests. `ConnectedFxConvert`
+  and `fx_convert` custom-curve recipe nodes convert curves across currencies
+  and units; `FxShift` (`fx_bump_absolute_symmetric_v1`,
+  `fx_bump_relative_symmetric_v1`) shifts FX table rates inside scenarios.
+- **Reporting-currency Blotter, P&L and exact base/up/down FX risk.**
+  `FxReportingSelection` accepts either CIP curve paths or one pinned observed
+  FX table revision (`Table`). `FxReportingRate.FromTableQuote` and
+  `FxDatedCash.ProjectFromTable` feed `FxReportingMarket`, Blotter
+  `reportingFx` (`reportingTotals`), Trading P&L `fx`, and Portfolio Risk
+  `reportingFx` + `fxBumps` (`reportingCurrencyRisk`). `FxPortfolioRisk`
+  evaluates base, up (`+h`) and down (`-h`) reporting PV through repricing to
+  produce exact FX Delta and non-zero inverse-pair FX Gamma rather than
+  multiplying native risk by spot FX. Dated cash keeps future forward-converted
+  nominal cash strictly separate from spot-translated current value.
+- **Authorized governance RPCs and presentation-only FX Markets workspace.**
+  Six `SECURITY DEFINER` RPCs (`save_fx_table`, `read_fx_tables`,
+  `read_fx_curves`, `record_fx_fixing`, `read_currency_discount_defaults`,
+  `set_currency_discount_default`) enforce `ReadMarketData`,
+  `WriteMarketDefinitions`, `ImportObservations` and `SealMarketDefinitions`,
+  D238 command-receipt replay/conflict/head-only no-op (allowing genuine
+  reverts to earlier rates or curves to write a new revision), and D375
+  commit-certified historical cutoffs. `/api/fx/*` maps SQL errors to
+  `403`/`409`/`422` and transport failures on write paths to `503
+  fx_outcome_unknown`. `web/src/fx-workspace.ts` renders the four-tab
+  **Markets → FX markets** workspace using shared grids, `zonedField`,
+  `refreshUserTimes` and backend-owned CSV/math.
+- **Upgrade path (D541).** Migration `0493_fx_tables_and_discount_defaults.sql`
+  is purely additive from migration `0492`. It alters no existing trade, curve
+  or default rows and requires no data conversion or rebooking. Apply under the
+  standard write-admission/drain schema window with matching API/UI release;
+  verified on a populated disposable PostgreSQL 19 database via
+  `tools/check_fx_and_regional_upgrade.py`.
+
+Rejected. Inferring triangulation paths when multiple routes exist;
+extrapolating beyond table pillars by default; parsing CSV or computing FX
+rates in TypeScript; multiplying completed native risk sensitivities by base FX
+instead of repricing under `FxShift`; silently swallowing reverts under D238
+duplicate-fact matching; adding new `xid8` columns outside
+`trading.publications`.
+
+Remaining limitations. Cross-currency `SidedInstrument` legs, cross-currency
+correlation marks, `CorrelationShift`, and Black-76 quanto/compo/cross-currency
+heat-rate call options remain unimplemented future work. Durable background
+risk jobs (`risk.jobs`) do not yet carry `reportingFx` / `fxBumps` overlays
+(currently supported on live `POST /api/portfolio/risk` preview). Hosted
+deployment remains a separate gate.
+
+
+## D549 — Positive quote multipliers across regional commodity modules, captured IANA DST gas-day clocks and multi-currency display hygiene
+
+Date: 2026-12-06. Status: implemented on local branch
+`fx-native-and-regional-foundations` (pending review; not merged or deployed).
+
+Context. Several commodity modules previously required `quote.multiplier = 1`
+(blocking sub-unit regional quotes such as UK NBP pence/therm with
+`multiplier = 0.01`), physical gas and gas storage bookings admitted only
+`fixed_offset` gas-day clocks (blocking DST-following markets such as AECO
+`America/Edmonton`, NAESB `America/Chicago`, UK NBP `Europe/London` and TTF
+`Europe/Amsterdam`), and multiple UI editors and reports leaked raw lowercase
+currency codes, inverted multiplier display, combined multi-currency clearing
+margin charts, or lacked Calgary/European P&L reporting clocks.
+
+Decision.
+- **Positive quote multipliers across regional commodity consumers.**
+  `HeatRateCallOption` scales strike, power forward and fuel forward into major
+  currency via `ScaleByMultiplier` before `KirkSpreadCall` (bit-identical when
+  `multiplier = 1`). `LngCargoCash`, `CertifiedLngInstrument`,
+  `LngCertifiedBooking`, `LngCargoCashStore` and SQL `trading.lng_cash_candidate`
+  scale `CertifiedEnergy` legs by `quote.multiplier` while keeping
+  `FixedPerCargo` freight in major currency. Crude (`CrudeIndexedCash`,
+  `CrudeAssessmentSide`, `CrudePhysicalCashRules`, `CrudeReceiptFeeCash`,
+  `CrudeLifecycleStore`), `GasStorageStore`/`GasStorageDraft` (scaling
+  optimizer `GasStorageDayPrice` by `quote.multiplier`), `PowerPreview`
+  (requiring matching index/quote multipliers and scaling fixing prices into
+  major currency before `PowerSettlement.Calculate`), `HeatRateCallStore`,
+  `CurveVolShockDefaultStore` and the corresponding SQL admission functions in
+  migration `0494_regional_multipliers_dst_and_power_currencies.sql` lift
+  `multiplier = 1` to strictly positive multipliers (`> 0`).
+- **Intentional invariants preserved.** `GasTransportDirectRightsValuation`
+  keeps `multiplier = 1` because whole-rights package valuations are lump-sum
+  currency amounts rather than per-unit commodity quotes. `power_data.sources`
+  keeps its US PJM/ERCOT USD/`multiplier = 1` collector contract; European
+  power uses curves, swaps, futures, PPAs, HRCOs, interval series and
+  `PowerPreview`. `ExchangeIntakeStore` and its SQL settlement/STP admission
+  functions keep `quote_multiplier = 1` until staged exchange feeds carry
+  explicit `quote_multiplier` metadata (adding only the unambiguous
+  `gj`/`gigajoule` unit alias without conflating `therm_ec` and `therm_us`),
+  and keep `SyntheticMarginProxy` USD-only while directing non-USD clearing
+  statements to `ExplicitInputs`.
+- **Captured IANA DST gas-day clocks.** `GasDayClock` restores published
+  `captured_power_grid_clock_v1` JSON via `PowerClock.Restore` alongside
+  existing serialized `TimeZoneInfo`, computing exact 23-hour spring-forward,
+  24-hour standard and 25-hour fall-back gas-day boundaries without host TZDB
+  substitution. Migration `0494` installs `ref_data.gas_clock_rules`,
+  `ref_data.gas_day_boundary`, `ref_data.gas_day_boundary_if_covered` and
+  `ref_data.gas_lump_sum_end_day` backed by `ref_data.clock_captures`, updates
+  physical gas, gas setup, gas charges, facility profile/activity and gas
+  storage admission functions to admit both `fixed_offset` and captured `iana`
+  clocks, and patches gas program shape, cash payment and amendment cutoffs to
+  use actual DST-aware gas-day boundaries rather than fixed 24-hour arithmetic.
+- **Multi-currency UI, dropdown and clock hygiene.** Curve definition editors
+  present human currency dropdowns and non-inverted quote multiplier displays
+  (`CurveCurrencyTerms` / `CurrencyDetails` / `UnitSymbols`); trading, billing,
+  REC, crude, structured power and commission views consume backend
+  `currencyLabel`; clearing statement margin charts partition by currency;
+  `market-view.ts` recognizes ISO currency codes (`USD`, `EUR`, `GBP`, `CAD`,
+  `JPY`, `CHF`, `AUD`, `NOK`, `SEK`, `DKK`), `FX`, `GJ` and regional hubs
+  (`AECO`, `TTF`, `NBP`, `EUA`, `UKA`, `JKM`, `EEX`, `EPEX`); and
+  `TradingPnlReport.Clocks()` includes `UTC`, `America/New_York`,
+  `America/Chicago`, `America/Edmonton`, `Europe/London`, `Europe/Amsterdam`
+  and `Europe/Berlin`.
+- **Upgrade path (D541).** Migration
+  `0494_regional_multipliers_dst_and_power_currencies.sql` upgrades directly
+  from `0493` by installing four `ref_data` gas-clock helper functions and
+  patching existing function definitions deterministically via single-match
+  `pg_get_functiondef` replacements. Pre-existing `fixed_offset` trades and
+  `multiplier = 1` contracts require no conversion and remain bit-identical;
+  verified on a populated disposable PostgreSQL 19 database via
+  `tools/check_fx_and_regional_upgrade.py`.
+
+Rejected. Reading host OS TZDB inside SQL or managed gas-day boundary
+calculation; relaxing `GasTransportDirectRightsValuation` lump-sum package
+multipliers; loosening US PJM/ERCOT `power_data.sources` collector invariants;
+combining different currencies on one clearing margin chart axis.
+
+Remaining limitations. Dedicated market-data feed collectors for European power
+exchanges (EPEX/EEX) or Canadian/European gas hubs (AECO/NBP/TTF), cross-currency
+instrument payoffs (quanto/compo) and production holiday calendars remain
+separate future work.

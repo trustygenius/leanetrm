@@ -117,7 +117,7 @@ public static partial class CustomCurves
         if(!System.Text.RegularExpressions.Regex.IsMatch(definition.Code,@"\A[a-z][a-z0-9_]{0,31}\z")||definition.Name.Length>80||definition.Nodes.Length>32||definition.Nodes.Any(n=>!System.Text.RegularExpressions.Regex.IsMatch(n.Id,@"\A[a-z][a-z0-9_]{0,31}\z")))throw Invalid("Use stable lowercase codes, at most 32 nodes and an 80-character name.");
         foreach(var node in definition.Nodes)
         {
-            var allowed=node.Kind switch{"source"=>new[]{"curve"},"published_source"=>new[]{"selection"},"select" when node.Parameters["mode"]=="positions"=>new[]{"mode","binding","first","count"},"select"=>new[]{"mode","binding"},"mean"=>new[]{"axis"},"weighted_contracts"=>new[]{"aggregation"},"weighted_panels"=>new[]{"aggregation","alignment"},"splice"=>new[]{"from","cutover","to","implementation"},"lookup"=>new[]{"axis","method","maxGapDays","leftBoundary","rightBoundary","implementation","output"},RecipeEngine.PowerIntervals=>RecipeEngine.PowerIntervalParameters.ToArray(),RecipeEngine.ContractObservations=>RecipeEngine.ObservationParametersOf(node).ToArray(),"dates"=>node.Parameters.Keys.ToArray(),_=>Array.Empty<string>()};
+            var allowed=node.Kind switch{"source"=>new[]{"curve"},"published_source"=>new[]{"selection"},"select" when node.Parameters["mode"]=="positions"=>new[]{"mode","binding","first","count"},"select"=>new[]{"mode","binding"},"mean"=>new[]{"axis"},"weighted_contracts"=>new[]{"aggregation"},"weighted_panels"=>new[]{"aggregation","alignment"},"splice"=>new[]{"from","cutover","to","implementation"},"lookup"=>new[]{"axis","method","maxGapDays","leftBoundary","rightBoundary","implementation","output"},RecipeEngine.FxConvert=>new[]{"targetCurrency","targetQuantity","targetMultiplier","fxSource","fxDateBasis","conversionPolicy"},RecipeEngine.PowerIntervals=>RecipeEngine.PowerIntervalParameters.ToArray(),RecipeEngine.ContractObservations=>RecipeEngine.ObservationParametersOf(node).ToArray(),"dates"=>node.Parameters.Keys.ToArray(),_=>Array.Empty<string>()};
             if(node.Parameters.Keys.Any(key=>!allowed.Contains(key)))throw Invalid("A node contains unsupported settings for its selected operator.");
         }
         if(definition.Nodes.Any(n=>n.Kind==RecipeEngine.ContractObservations&&n.Parameters.GetValueOrDefault("days")==RecipeEngine.BusinessDays&&!n.Parameters.ContainsKey("calendar")))
@@ -212,6 +212,14 @@ public static partial class CustomCurves
                 Field("leftBoundary","Before coverage","select",[Option("reject","Reject")]),Field("rightBoundary","After coverage","select",[Option("reject","Reject")]),
                 Field("implementation","Lookup implementation","select",[Option("asset_curve_lookup_v1","Asset lookup v1")]),
                 Field("output","Output semantics","select",[Option("daily_delivery_v1","Daily delivery prices")])],Port("values","panel"),Port("dates","dates")),
+            Operator(RecipeEngine.FxConvert,"Convert currency & units","panel",[
+                Field("targetCurrency","Target currency","text"),
+                Field("targetQuantity","Target quantity specification","text"),
+                Field("targetMultiplier","Target quote multiplier","text"),
+                Field("fxSource","FX table (code@revision)","text"),
+                Field("fxDateBasis","FX value-date basis","select",[Option(RecipeEngine.FxDateDeliveryStart,"Delivery start"),Option(RecipeEngine.FxDateDeliveryEnd,"Delivery end"),Option(RecipeEngine.FxDateSpot,"FX table spot date")]),
+                Field("conversionPolicy","Conversion policy","select",[Option(ConnectedFxConvert.Policy,"Exact FX and unit conversion v1")])],
+                Port("values","panel")),
             Operator("mean","Arithmetic mean","panel",[Field("axis","Average over","select",[Option("dates","Historical dates · retain tenors"),Option("contracts","Delivery contracts · one index")])],Port("values","panel")),
             new{kind="weighted_contracts",label="Weighted contract mapping",outputType="selection",
                 fields=new[]{Field("aggregation","Aggregation","select",[Option(RecipeEngine.SignedSum,"Signed weighted sum"),Option(RecipeEngine.WeightedMean,"Normalized weighted mean")]),Field("contractWeights","Contract weights","contract_weights")},
@@ -285,7 +293,7 @@ public static partial class CustomCurves
         ImmutableDictionary<string,CalendarReference> calendarReferences,ImmutableDictionary<string,CurveScheduleReference> scheduleReferences,
         ScheduleContext? context,CancellationToken ct,ImmutableHashSet<RecipeDelivery>? deliveries=null,RecipeTopology? topology=null,bool topologyOnly=false,bool retainedObservations=false,
         Action<InputFrame,ImmutableArray<CurveRequest>,bool,IReadOnlyDictionary<CurveRequest,ContractPriceTermsBinding>>? collectObservations=null,InputFrame? sourceFrame=null,
-        Dictionary<CalendarReference,ReferenceCalendar>? calendarReads=null,PreviewHistory? history=null)
+        Dictionary<CalendarReference,ReferenceCalendar>? calendarReads=null,PreviewHistory? history=null,ImmutableArray<CustomCurveVersion> publishedVersions=default)
     {
         if(sourceReferences.Values.Any(source=>source.CatalogId!=data.DefinitionRevision.CatalogId||source.RevisionId!=data.DefinitionRevision.RevisionId))
             throw Invalid("Every native source must use the selected exact market revision.");
@@ -439,7 +447,80 @@ public static partial class CustomCurves
                 }
             }
         }
-        return new(new(day,frame.At,sources.ToImmutable(),dates.ToImmutable()){Windows=observed.Windows},connected.ToImmutable(),new(calendarPins.ToImmutable(),schedulePins.ToImmutable()),
+        var fxConversions=ImmutableDictionary.CreateBuilder<string,RecipeFxConversionBinding>();
+        var fxNodes=definition.Nodes.Where(n=>n.Kind==RecipeEngine.FxConvert).ToArray();
+        if(fxNodes.Length>0&&collectObservations is null)
+        {
+            var rawTables=context?.ContextId is {} fxCtxId
+                ?await FxWorkspaceStore.ReadRawTables(connection,database.Manifest.CatalogId,fxCtxId,ct)
+                :ImmutableArray<JsonElement>.Empty;
+            var parsedTables=rawTables.Select(t=>FxWorkspaceStore.ParseObservedTable(database.Manifest.CatalogId,t)).ToArray();
+            var converter=await UnitOperations.ReadConverter(connection,data.ReferenceRevision,ct);
+            var sourceMap=sources.ToImmutable();
+            PriceUnit ResolveUnit(RecipeDefinition def,IReadOnlyDictionary<string,PriceUnit> srcUnits,string nodeId,int depth)
+            {
+                if(depth>32)throw Invalid("Upstream price unit resolution exceeded maximum recipe depth.");
+                var map=def.Nodes.ToDictionary(n=>n.Id);
+                if(!map.TryGetValue(nodeId,out var cur))throw Invalid($"Upstream recipe node '{nodeId}' is missing.");
+                if(cur.Kind=="source")return srcUnits.TryGetValue(cur.Id,out var u)?u:throw Invalid($"Missing source unit for '{cur.Id}'.");
+                if(cur.Kind==RecipeEngine.FxConvert)return new(new(data.ReferenceRevision,cur.Parameters["targetCurrency"]),new(data.ReferenceRevision,cur.Parameters["targetQuantity"]),ExactDecimal.Parse(cur.Parameters["targetMultiplier"]));
+                if(cur.Kind=="published_source")
+                {
+                    var pub=cur.PublishedSource??throw Invalid("Published source node requires an explicit published version reference.");
+                    var ver=publishedVersions.IsDefault?null:publishedVersions.SingleOrDefault(v=>v.Id==pub.CurveId&&v.Version==pub.Version);
+                    if(ver is null)throw Invalid("Published source definition is unavailable for FX/unit resolution.");
+                    var pubSrcUnits=ver.Sources.ToDictionary(kv=>kv.Key,kv=>NativeSource(data,kv.Value).Unit);
+                    return ResolveUnit(ver.Definition,pubSrcUnits,pub.OutputNode,depth+1);
+                }
+                var nextPort=cur.Kind switch
+                {
+                    "select" or RecipeEngine.ContractObservations=>"source",
+                    "sample"=>"selection",
+                    "mean" or "lookup" or "output"=>"values",
+                    "splice"=>"before",
+                    _=>cur.Inputs.Keys.FirstOrDefault()??throw Invalid($"Cannot determine upstream price unit for node '{cur.Id}'.")
+                };
+                if(!cur.Inputs.TryGetValue(nextPort,out var up))throw Invalid($"Upstream input port '{nextPort}' is missing on node '{cur.Id}'.");
+                return ResolveUnit(def,srcUnits,up,depth+1);
+            }
+            var rootUnits=sourceMap.ToDictionary(kv=>kv.Key,kv=>kv.Value.Unit);
+            foreach(var fxNode in fxNodes)
+            {
+                var srcUnit=ResolveUnit(definition,rootUnits,fxNode.Inputs["values"],0);
+                var targetUnit=new PriceUnit(new(data.ReferenceRevision,fxNode.Parameters["targetCurrency"]),new(data.ReferenceRevision,fxNode.Parameters["targetQuantity"]),ExactDecimal.Parse(fxNode.Parameters["targetMultiplier"]));
+                OpenEtrm.Shared.Numerics.ExactRatio qtyScale;
+                if(srcUnit.Quantity==targetUnit.Quantity)qtyScale=new(1,1);
+                else
+                {
+                    var probe=converter.Convert(ExactQuantity.FromRatio(new(1,1),targetUnit.Quantity),srcUnit.Quantity);
+                    qtyScale=new(System.Numerics.BigInteger.Parse(probe.Numerator,CultureInfo.InvariantCulture),System.Numerics.BigInteger.Parse(probe.Denominator,CultureInfo.InvariantCulture));
+                }
+                var sourceSpec=fxNode.Parameters.GetValueOrDefault("fxSource","");
+                OpenEtrm.MarketData.Fx.FxObservedTable? table=null;
+                var legs=ImmutableArray<OpenEtrm.MarketData.Fx.FxTableLeg>.Empty;
+                if(srcUnit.Currency!=targetUnit.Currency)
+                {
+                    if(string.IsNullOrWhiteSpace(sourceSpec))
+                        throw Invalid("Cross-currency FX conversion node requires an explicit fxSource table code or code@revision.");
+                    var parts=sourceSpec.Split('@',2);
+                    if(parts.Length==2&&int.TryParse(parts[1],NumberStyles.None,CultureInfo.InvariantCulture,out var rev))
+                        table=parsedTables.SingleOrDefault(t=>t.Code==parts[0]&&t.Revision==rev);
+                    else
+                    {
+                        var matches=parsedTables.Where(t=>t.Code==sourceSpec).ToArray();
+                        table=matches.Length==1?matches[0]:null;
+                    }
+                    if(table is null)
+                        throw Invalid($"FX source '{sourceSpec}' could not be uniquely resolved; specify an exact visible FX table as code@revision.");
+                    var suggested=table.SuggestPaths(srcUnit.Currency,targetUnit.Currency);
+                    if(suggested.Length!=1)
+                        throw Invalid($"FX table '{table.Code}@{table.Revision}' does not provide a unique path from '{srcUnit.Currency.Code}' to '{targetUnit.Currency.Code}'.");
+                    legs=suggested[0].Legs;
+                }
+                fxConversions[fxNode.Id]=new(targetUnit,table,legs,qtyScale,fxNode.Parameters["fxDateBasis"]);
+            }
+        }
+        return new(new(day,frame.At,sources.ToImmutable(),dates.ToImmutable()){Windows=observed.Windows,FxConversions=fxConversions.ToImmutable()},connected.ToImmutable(),new(calendarPins.ToImmutable(),schedulePins.ToImmutable()),
             deliveries is null?null:new(deliveries,frames.ToImmutableDictionary(f=>f.Key,f=>f.Value.At)));
     }
     static RecipeSource NativeSource(PreviewData data,CurveSourceReference reference)

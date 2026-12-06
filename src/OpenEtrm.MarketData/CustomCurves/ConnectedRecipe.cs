@@ -356,10 +356,21 @@ public static partial class RecipeEngine
             var dependencies=formula.Inputs.Select(CompileFormula).ToImmutableArray();
             var key=new CurvePointKey(internalCurve,ConnectedIdentity.Id(new{Version="saved_recipe_cell_v2",identity,formula.Node,formula.Index}));
             var members=dependencies.Select(p=>directory[p]).ToArray();
-            var terms=dependencies.Select((point,i)=>(point,weight:formula.Weights[i])).GroupBy(t=>t.point)
-                .Select(g=>new ConnectedWeightedTerm(CurvePointReference.Exact(g.Key),g.Aggregate(default(ExactDecimal),(sum,t)=>sum+t.weight))).ToImmutableArray();
-            ConnectedCurveExpression expression=formula.Aggregation==WeightedMean?new ConnectedWeightedMean(terms):new ConnectedWeightedSum(terms);
-            var calculated=new ConnectedCurvePoint(key,members.Min(c=>c.DeliveryFrom),members.Max(c=>c.DeliveryTo),members[0].Unit,expression);
+            ConnectedCurveExpression expression;
+            PriceUnit outputUnit;
+            if(formula.Fx is {} fx)
+            {
+                expression=new ConnectedFxConvert(CurvePointReference.Exact(dependencies[0]),fx.TargetUnit,fx.Legs,fx.QuantityPriceScale,ConnectedFxConvert.Policy);
+                outputUnit=fx.TargetUnit;
+            }
+            else
+            {
+                var terms=dependencies.Select((point,i)=>(point,weight:formula.Weights[i])).GroupBy(t=>t.point)
+                    .Select(g=>new ConnectedWeightedTerm(CurvePointReference.Exact(g.Key),g.Aggregate(default(ExactDecimal),(sum,t)=>sum+t.weight))).ToImmutableArray();
+                expression=formula.Aggregation==WeightedMean?new ConnectedWeightedMean(terms):new ConnectedWeightedSum(terms);
+                outputUnit=members[0].Unit;
+            }
+            var calculated=new ConnectedCurvePoint(key,members.Min(c=>c.DeliveryFrom),members.Max(c=>c.DeliveryTo),outputUnit,expression);
             points.Add(calculated);directory.Add(key,calculated);
             created.Add((formula.Node,formula.Index),key);return key;
         }

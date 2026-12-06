@@ -1,6 +1,6 @@
 import {validateMonteCarlo,type MonteCarloView} from './monte-carlo-risk.js';
 import type {ChartSpec} from './chart-view.js';
-import {riskDeltaLabel,riskGammaLabel,sensitivityFactors,sensitivityVolatilityFactors,validateDynamicsMeasures,volFactorMeasureLabel,volFactorScopeLabel,type RiskFactorResult,type RiskSensitivityReport,type ExcludedPosition,type VolRiskFactorResult,type VolRiskValues} from './risk-report.js';
+import {riskDeltaLabel,riskGammaLabel,sensitivityFactors,sensitivityVolatilityFactors,validateDynamicsMeasures,volFactorMeasureLabel,volFactorScopeLabel,type RiskFactorResult,type RiskSensitivityReport,type ExcludedPosition,type VolRiskFactorResult,type VolRiskValues,type ReportingCurrencyRisk} from './risk-report.js';
 import type {RunView,RiskJob} from './risk-view.js';
 import {runExclusions,runGaps,type RunGap} from './risk-lens.js';
 import {sameRiskScope,sameTradeSelection,type RiskScope} from './risk-scope.js';
@@ -20,6 +20,7 @@ export type ReportPresentation={state:'complete'|'incomplete'|'running'|'unavail
  volatilityDynamics?:string|null;
  factors:RiskSensitivityReport['factors'];charts:{key:string;spec:ChartSpec}[];
  volatilityFactors:VolRiskFactorResult[];volatilityCharts:{key:string;spec:ChartSpec}[];
+ reportingCurrencyRisk?:ReportingCurrencyRisk|null;
  joint?:JointReport;parametric?:ParametricView;historical?:HistoricalView;monteCarlo?:MonteCarloView};
 const canonical=(value:unknown):string=>JSON.stringify(value,(_key,v)=>v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.entries(v).sort(([a],[b])=>a.localeCompare(b))):v);
 
@@ -137,7 +138,7 @@ export function reportPresentation(run:RunView,metric:RiskMetric,window?:{offset
   series:[...g.books].map(([id,b])=>({id,name:b.name,points:drawnVol.filter(f=>f.basis===g.basis&&f.measure===g.volMeasure&&(f.modelParameter??null)===g.modelParameter&&[...g.books.values()].some(book=>book.values.has(f.id))).map(f=>({
    x:f.id,label:f.slice?`${volFactorScopeLabel(f)} · ${f.productCode??''} · ${volFactorShockText(f)}`:f.kind==='curve_vol'&&f.bucketMonth?`${volFactorScopeLabel(f)} · ${f.curveName??f.curveCode??f.label} · ${volFactorShockText(f)}`:`${f.label} · ${volFactorShockText(f)}`,y:b.values.get(f.id)?.exact??null,text:b.values.get(f.id)?.text,
   }))}))} satisfies ChartSpec}));
- return {state:gaps.length||excluded.length||unassessedDays>0||!run.scope?'incomplete':'complete',unassessedDays,excluded,gaps,volatilityDynamics,factors,charts,volatilityFactors,volatilityCharts};
+ return {state:gaps.length||excluded.length||unassessedDays>0||!run.scope?'incomplete':'complete',unassessedDays,excluded,gaps,volatilityDynamics,factors,charts,volatilityFactors,volatilityCharts,reportingCurrencyRisk:(first as RiskSensitivityReport).reportingCurrencyRisk??null};
 }
 
 /**

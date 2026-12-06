@@ -45,9 +45,13 @@ public static class RiskJobs
     {
         if(body.RequestId==Guid.Empty||body.Request?.Context is not {KnowledgeMode:"retained",ContextId:{} contextId})
             throw new MarketDataException("risk_job_context","Queue an exact retained financial context with a stable request identity.");
+        if(body.Request.ReportingFx is not null||body.Request.FxBumps is {IsDefaultOrEmpty:false})
+            throw new MarketDataException("fx_risk_job_unsupported","Queued portfolio risk jobs do not yet support reporting-currency FX tables or FX bumps; run synchronous portfolio risk instead.");
         var run=body.Run is {} part?RunFrame(part):null;
         if((body.Request.Joint is not null||body.Request.Parametric is not null||body.Request.Historical is not null||body.Request.MonteCarlo is not null||body.Request.Economic is not null)&&run is not null)throw new MarketDataException("risk_job_run","A joint or statistical request is one complete job; independent sensitivity parts do not combine complete results.");
         var prepared=await calculator.Prepare(connection,data,frame,body.Request,ct,retainedReport:true);
+        if(PortfolioValuation.HasConnectedFxCurves(prepared.Portfolio))
+            throw new MarketDataException("fx_risk_job_unsupported","Queued portfolio risk jobs do not yet support portfolios referencing FX-converted custom curves; run synchronous portfolio risk instead.");
         CloseBookRiskJobs.RequirePowerWorkerEvidence(prepared.Portfolio);
         var request=prepared.Request with {BookIds=prepared.BookIds,PortfolioIds=[],
             Detail=prepared.Detail==OpenEtrm.MarketData.Risk.RiskDetail.Books?"books":"holdings",

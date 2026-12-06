@@ -135,9 +135,9 @@ public sealed class GraphSession<T> where T:notnull
         finally{Monitor.Exit(gate);}
         return result;
     }
-    private GraphSession(GraphSession<T> parent,Dictionary<int,T> offsets,MemoPage?[]?[] pages,int affectedCount,int[]? sparseAffected,long traversedEdges)
+    private GraphSession(GraphSession<T> parent,Dictionary<int,T> offsets,MemoPage?[]?[] pages,int affectedCount,int[]? sparseAffected,long traversedEdges,GraphEvaluator<T>? nextEvaluator=null)
     {
-        this.parent=parent;Plan=parent.Plan;evaluator=parent.evaluator;add=parent.add;validate=parent.validate;
+        this.parent=parent;Plan=parent.Plan;evaluator=nextEvaluator??parent.evaluator;add=parent.add;validate=parent.validate;
         this.offsets=offsets;this.pages=pages;this.affectedCount=affectedCount;this.sparseAffected=sparseAffected;this.traversedEdges=traversedEdges;
         workWeights=parent.workWeights;
         layers=new GraphSession<T>[parent.Depth+1];parent.layers.CopyTo(layers,0);layers[^1]=this;
@@ -150,16 +150,24 @@ public sealed class GraphSession<T> where T:notnull
         :this(plan,next,add,validate,workWeights){affectedCount=dirty.Count;traversedEdges=edges;}
     public GraphSession<T> WithOffsets(IReadOnlyDictionary<int,T> changes,CancellationToken cancellation=default)
     {
+        if(changes is null||changes.Count==0)throw new CalculationException("graph_offset","Supply explicit additive node offsets.");
+        return WithOverlay(changes,null,null,cancellation);
+    }
+    public GraphSession<T> WithOverlay(IReadOnlyDictionary<int,T>? changes,IReadOnlyCollection<int>? invalidated,GraphEvaluator<T>? nextEvaluator,CancellationToken cancellation=default)
+    {
         cancellation.ThrowIfCancellationRequested();
         if(Depth>=MaximumDepth)throw new CalculationException("graph_depth","A calculation supports at most 64 nested scenario layers.");
-        if(changes is null||changes.Count==0)throw new CalculationException("graph_offset","Supply explicit additive node offsets.");
+        var hasChanges=changes is {Count:>0};
+        var hasInvalidated=invalidated is {Count:>0};
+        if(!hasChanges&&!hasInvalidated)throw new CalculationException("graph_offset","Supply explicit additive node offsets or invalidated nodes.");
         var captured=new Dictionary<int,T>();
-        foreach(var (node,offset) in changes)
-        {
-            cancellation.ThrowIfCancellationRequested();Plan.RequireNode(node);
-            if(offset is null||!captured.TryAdd(node,offset))
-                throw new CalculationException("graph_offset","Each node requires one non-null typed offset.");
-        }
+        if(hasChanges)
+            foreach(var (node,offset) in changes!)
+            {
+                cancellation.ThrowIfCancellationRequested();Plan.RequireNode(node);
+                if(offset is null||!captured.TryAdd(node,offset))
+                    throw new CalculationException("graph_offset","Each node requires one non-null typed offset.");
+            }
         // Affected marks and changed values share lazily allocated pages, so a
         // scenario's storage follows the 256-node blocks it touches. Small
         // sparse overlays retain their exact node IDs without adding per-node
@@ -175,6 +183,16 @@ public sealed class GraphSession<T> where T:notnull
                 affected++;pending.Enqueue(node);
             }
         }
+        if(hasInvalidated)
+            foreach(var node in invalidated!)
+            {
+                cancellation.ThrowIfCancellationRequested();Plan.RequireNode(node);
+                if(Mark(marks,node))
+                {
+                    if(affected<SparseAffectedLimit)sparseBuf[affected]=node;
+                    affected++;pending.Enqueue(node);
+                }
+            }
         while(pending.TryDequeue(out var node))
             foreach(var dependent in Plan.Dependents(node))
             {
@@ -186,7 +204,7 @@ public sealed class GraphSession<T> where T:notnull
                 }
             }
         var sparse=affected<=SparseAffectedLimit?sparseBuf[..affected].ToArray():null;
-        return new(this,captured,marks,affected,sparse,edges);
+        return new(this,captured,marks,affected,sparse,edges,nextEvaluator);
     }
     // Appends every distinct node marked affected on any overlay layer between
     // ancestor (exclusive) and this session (inclusive) into destination (without

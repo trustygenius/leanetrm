@@ -1,5 +1,70 @@
 # Local verification and continuous integration
 
+## Native FX workspace, FX tables, reporting-currency translation and regional foundations (`fx-native-and-regional-foundations`, PR branch)
+
+Verified on 6 December 2026 on branch `fx-native-and-regional-foundations`
+(rebased cleanly onto `origin/master` `9ceaf52`, pending review and merge; not
+deployed; decisions
+[D548](decisions.md#d548--first-class-user-supplied-fx-tables-connected-fx-conversion-symmetric-fx-risk-and-the-fx-markets-workspace)
+and
+[D549](decisions.md#d549--positive-quote-multipliers-across-regional-commodity-modules-captured-iana-dst-gas-day-clocks-and-multi-currency-display-hygiene)),
+in a Linux x86-64 virtual machine with .NET SDK `10.0.402`, Node.js `v22.23.5`,
+Python `3.12.16`, PostgreSQL `19.0`, and headless Google Chrome `158.0.8127.36`.
+All database, live HTTP API, and browser checks ran against isolated disposable
+PostgreSQL 19 clusters and synthetic fixtures after resolving every finding from
+the independent adversarial review.
+
+| Check | Result |
+| --- | --- |
+| Locked restores & builds (`dotnet restore --locked-mode` across all 7 managed projects; `dotnet build` for `src/OpenEtrm.Api`, `src/OpenEtrm.Worker`, `tools/OpenEtrm.Seed`; `npm --prefix web run build` — re-verified after rebase onto `9ceaf52`) | Passed, 0 warnings, 0 errors |
+| Managed core & domain suites (`OpenEtrm.Shared.Checks`, `OpenEtrm.Rates.Checks`, `OpenEtrm.MarketData.Checks` default suite + `--fx-reporting` + `--regional` + `--spread-options` + `--unit-reuse`) | Passed: `OpenEtrm.Shared.Checks` (`61` checks); `OpenEtrm.Rates.Checks` (`98` checks including `FxTablePortfolioChecks` live `ConnectedScenario` `RepriceInScenario` and guard checks); `OpenEtrm.MarketData.Checks` full default suite + `7` FX table/scenario/recipe/SpotRate/overlap/canceling-leg checks + `3` FX reporting checks + `6` regional checks (including `GasChargeSides.LumpSumDay` parity with SQL `0494` across AECO/NAESB/NBP/TTF clocks) + `21` spread-option checks + `7` unit-reuse checks |
+| Managed API suites (`OpenEtrm.Api.Checks` `--schedules`, `--currency-contracts`, `--fx-reporting-selection`, `--pnl-time`, `--structured-power`, `--power-hedge`, `--instrument-side-presentation`, `--economic-risk-contract`, `--exchange-connectors`, `--lng-certified-commands`) | All 10 suites passed (including `239` gas ticket checks, `16` curve definition checks, `RetainedSideCompositionChecks` verifying LNG `multiplier = 0.01` `FixedPerCargo` cancellation, and explicit CIP/FX-table reporting selection checks) |
+| Live PostgreSQL 19 populated D541 upgrade check (`python3 tools/check_fx_and_regional_upgrade.py --pg-bin /usr/lib/postgresql/19/bin` — re-verified after renumbering over `0492` on `9ceaf52`) | Passed (exit 0): zero-drift `0492 -> 0493 -> 0494` populated upgrade; RLS storage refusal on all 6 new tables; FX table RBAC, immutability, D238 replay/conflict, and D375 cutoff visibility; currency discount defaults + sealed draft-revision refusals; captured IANA gas-day DST clocks (`gas_day_boundary`, `gas_lump_sum_end_day`, and 5 patched SQL functions including 16-arg `trading.require_gas_program_shape`); sub-unit `0.01` `uk_nbp_pence` refused pre-`0494` and accepted post-`0494`; disposable cluster removed |
+| Adjacent PostgreSQL 19 SQL regression suites (`check_heat_rate_call_storage.py`, `check_gas_storage_contract_storage.py`, `check_spread_mark_storage.py`, `check_curve_marks.py`, `check_gas_pricing.py`, `check_lng_certified_cash.py`, `check_indexed_crude.py`, `check_exchange_intake.py`, `check_reference_schema.py --market --security`) | All 9 suites passed (exit 0), including `173` combined reference/market/security schema checks |
+| Live HTTP API + PostgreSQL 19 FX workspace end-to-end check (`python3 tools/run_preview.py --pg-bin /usr/lib/postgresql/19/bin --dotnet /home/antigravity/.dotnet/dotnet --no-build --fx-workspace-check` — re-verified over `0001..0494` on `9ceaf52`) | Passed (exit 0): full `0001..0494` upgrade-guard matrix + all 7 live HTTP check groups (viewer 403 RBAC; JSON & CSV save, D238 replay/409 conflict/409 stale, 422 inverse guard, D375 cutoff isolation; exact money, forward `valueDate`, `/api/fx/tables/paths`, triangulation prompt + explicit legs, AECO `CAD/GJ -> USD/MMBtu`, UK NBP `p/therm -> EUR/MWh`; dated cash forward nominal `1220` vs spot `1250` + fail-closed missing path; currency discount defaults RBAC/D238/revert; Blotter pivot refusal + native `10 USD` execution P&L translated via FX table Rev 2 to `8 EUR`; Portfolio Risk `fx_risk_job_unsupported` refusal + `tableName='Synthetic desk FX table'` + exact central-diff EUR/USD Delta `-128008192524321557/20000000000000000` and Gamma `+1024065540194573/100000000000000`); disposable cluster removed |
+| Full frontend unit suite & targeted headless Google Chrome browser checks (`npm --prefix web test`; `CHROME_BIN=/usr/bin/google-chrome node --test ...`) | Passed: `1,916/1,916` full Node frontend unit tests (`0` failed); plus `252/252` real headless Chrome browser checks across all modified views (`156` across `fx-workspace-browser`, `pnl-view-browser`, `account-read-refresh`, `navigation-groups`, `readable-labels*`, `risk-report*`, `risk-results*`, `exchange-intake*`; `72` post-final-edit re-run across `gas-billing-browser`, `structured-power-browser`, `fx-workspace-browser`, `pnl-view-browser`; and `24` across `rec-forward-browser`, `gas-storage-view-browser`, `crude-indexed-browser`, `risk-results-view-browser` — `0` failed, `0` skipped) |
+| Full repository Python unit suite, decision-number uniqueness, settlement specs, deployment/standalone/browser-harness checks & pinned ruff/ty | Passed: `347/347` `tests/test_*.py` (`OK`), `specs/settlement`, `tools/check_standalone.py` (`13` managed projects), `tools/check_deployment.py`, `tests/browser/*.test.mjs` (`66` pass, `0` fail); post-rebase `test_decision_numbers`, `test_check_all`, `test_migration_identity`, `test_ci_impact`, `test_public_routes` (`OK`); and `0` `uv run --locked ruff check`, `ruff format --check`, and `ty check` findings on `tools/check_fx_and_regional_upgrade.py`, `tools/check_fx_workspace.py`, and modified blocks of `tools/check_all.py` and `tools/run_preview.py` |
+
+An independent adversarial review (`C1`–`C3`, `H1`–`H5`, `M1`–`M4`, `L1`) inspected
+all SQL migrations, managed domain/API/risk changes, TypeScript presentation, and
+documentation, and verified all 13 findings closed across two verification passes:
+
+- `C1` (`0494_regional_multipliers_dst_and_power_currencies.sql`): switched `0494`
+  from the 15-argument wrapper to the live 16-argument post-`0405`
+  `trading.require_gas_program_shape` overload and fixed the `gas_running_amendment_refusal`
+  clause so captured DST clocks govern schedule generation and amendments.
+- `C2` (`CustomCurves.Published.cs`, `CustomCurves.cs`): passed `publishedVersions`
+  on all four `Inputs(...)` call sites (`CollectObservations`, `ValidateRoot`,
+  `Topology`, `Definition`) and gated FX table loading on `collectObservations is null`.
+- `C3` (`FxWorkspaceStore.cs`, `TradeReads.cs`): hydrated `InputFrame` via
+  `MarketCloses.Hydrate` with `ContextId` bound before `MarketInputSelection.Root`,
+  replaced unsafe JSON/column lookups, and enforced `blotter_reporting_fx_pivot`
+  before `blotter.Read`.
+- `H1`–`H5`: guarded overlapping/canceling `FxShift` legs (`ConnectedScenarios.cs`,
+  `ConnectedCurves.cs`); reverted `ExchangeIntakeStore.cs` and SQL exchange-intake
+  multiplier policy to `q_multiplier IS DISTINCT FROM 1` with unambiguous `gj`/`gigajoule`
+  alias only; required explicit positive `quoteMultiplier` on `LngCertifiedCashContract.Ratio`
+  so `FixedPerCargo` cancels sub-unit multipliers without scaling `CertifiedEnergy`;
+  enforced sealed reference-revision guards (`0493`); and enforced direct D375 `cut`
+  visibility filters on FX table/fixing/discount-default reads (`0493`).
+- `M1`–`M4`, `L1`: permitted mixed T+1/T+2 spot dates under `fx_table_spot_only_v1`
+  while rejecting non-spot rows (`0493`, `FxObservedTable.cs`); separated `SpotRate`
+  and empty-`fxSource` same-currency unit-only `fx_convert` (`RecipeEngine.cs`);
+  aligned `GasChargeSides.LumpSumDay` with SQL `0494` `ref_data.gas_lump_sum_end_day`
+  at `coverage_to`; sent explicit `knowledgeMode: 'at'` on all `knownAt`-pinned UI
+  requests (`fx-workspace.ts`, `pnl-view.ts`) and rendered backend `displayCode` on
+  ambiguous-path errors; and hardened post-lock deadline and `source_event_id` checks
+  in `0493`.
+
+Not run locally / remaining scope: direct `tools/check_all.py` wrapper invocation
+across all 20 CI groups (local VM runs Node `v22.23.5` while `.node-version` pins
+`v24.22.0`; GitHub Actions CI executes the full 20-group matrix on PR), unrelated
+live preview/browser checks, hosted deployment, and deferred Phase 4 work
+(cross-currency `SidedInstrument` legs, cross-currency correlation marks and
+`CorrelationShift`, Black-76 quanto/compo/cross-currency HRCO, durable `risk.jobs`
+FX overlays, bookable FX hedges, and live Canadian/European market-data feed
+collectors).
+
 ## Decision number uniqueness (local)
 
 Verified on 6 December 2026 over `master` `b832d871`, local and unpublished, with

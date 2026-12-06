@@ -25,6 +25,16 @@ public sealed record VolatilityShift(Guid InputId,ExactDecimal Size,string Conve
     public string? ModelParameter{get;init;}
 }
 
+public sealed record FxShift(ReferenceKey BaseCurrency,ReferenceKey QuoteCurrency,ExactDecimal Size,string Convention)
+{
+    public const string ParentAdditive="absolute_fx_rate_parent_additive_v1";
+    public const string ParentMultiplicative="relative_fx_rate_parent_multiplicative_v1";
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    public DateOnly? ValueDate{get;init;}
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    public string? SourceCode{get;init;}
+}
+
 public enum CurveShockCoordinate { MarketQuote=1, ComputedOutput }
 public abstract record CurveShockTarget(CurveKey Curve);
 public sealed record ParallelCurveTarget(CurveKey Curve) : CurveShockTarget(Curve);
@@ -50,6 +60,7 @@ public sealed class ConnectedScenario
     private readonly GraphSession<ExactUnitPrice> session;
     private readonly TargetIndex targets;
     private readonly bool hasVolatilityShifts;
+    private readonly bool hasFxShifts;
     public ConnectedCurvePlan Plan{get;}
     public string Id{get;}
     public string? ParentId{get;}
@@ -57,8 +68,10 @@ public sealed class ConnectedScenario
     public int Depth=>Parent is null?0:Parent.Depth+1;
     public ClockChange? Clock {get;}
     public ImmutableArray<VolatilityShift> VolatilityShifts{get;}
+    public ImmutableArray<FxShift> FxShifts{get;}
     public string? VolatilityDynamics{get;}
     internal bool HasVolatilityShifts=>hasVolatilityShifts;
+    internal bool HasFxShifts=>hasFxShifts;
     public ExactDecimal VolatilityOffset(Guid id)
     {
         if(VolatilityDynamics==Options.VolSurfaceDynamics.StickyMoneynessModel)
@@ -67,6 +80,52 @@ public sealed class ConnectedScenario
             throw Error("scenario_volatility","Use ApplyVolatility when multiplicative, parallel-surface, slice, bucket or model-parameter volatility shifts are present.");
         return (Parent?.VolatilityOffset(id)??default)+
             VolatilityShifts.Where(v=>v.InputId==id).Aggregate(default(ExactDecimal),(sum,v)=>sum+v.Size);
+    }
+    // Applies all matching FX shifts sequentially from root to leaf in exact rational arithmetic.
+    // Shifts on an inverse pair (Quote/Base) invert before and after shifting so S_{B/A}' = 1 / S_{A/B}' remains arbitrage-free.
+    public SignedRatio ApplyFxRate(ReferenceKey baseCurrency,ReferenceKey quoteCurrency,SignedRatio baseRate,DateOnly? valueDate=null,string? sourceCode=null)
+    {
+        if(baseRate.Numerator<=0||baseRate.Denominator<=0)
+            throw Error("fx_factor","Base FX rate must be strictly positive.");
+        if(!hasFxShifts)return baseRate;
+        var chain=new List<ConnectedScenario>(Depth);
+        for(var current=this;current is not null&&current.hasFxShifts;current=current.Parent)
+            if(!current.FxShifts.IsEmpty)chain.Add(current);
+        return ApplyFxChain(chain,baseCurrency,quoteCurrency,baseRate,valueDate,sourceCode);
+    }
+    internal static SignedRatio ApplyFxChain(IReadOnlyList<ConnectedScenario> chain,ReferenceKey baseCurrency,ReferenceKey quoteCurrency,SignedRatio baseRate,DateOnly? valueDate,string? sourceCode)
+    {
+        var value=Fx.FxReportingNumerics.Require(baseRate);
+        for(var i=chain.Count-1;i>=0;i--)
+        {
+            FxShift? matched=null;
+            var inverseMatch=false;
+            foreach(var shift in chain[i].FxShifts)
+            {
+                if(shift.SourceCode is not null&&!string.Equals(shift.SourceCode,sourceCode,StringComparison.Ordinal))continue;
+                if(shift.ValueDate is {} vd&&vd!=valueDate)continue;
+                var direct=shift.BaseCurrency==baseCurrency&&shift.QuoteCurrency==quoteCurrency;
+                var inverse=shift.BaseCurrency==quoteCurrency&&shift.QuoteCurrency==baseCurrency;
+                if(!direct&&!inverse)continue;
+                if(matched is not null)
+                    throw Error("scenario_fx","A layer cannot shift the same FX currency pair twice; use an explicit nested layer.");
+                matched=shift;
+                inverseMatch=inverse;
+            }
+            if(matched is null)continue;
+            var working=inverseMatch?Fx.FxReportingNumerics.Divide(new(1,1),value):value;
+            var size=new SignedRatio(matched.Size.ScaledValue,ExactDecimal.WorkingScale);
+            working=matched.Convention switch
+            {
+                FxShift.ParentAdditive=>Fx.FxReportingNumerics.Require(working+size),
+                FxShift.ParentMultiplicative=>Fx.FxReportingNumerics.Multiply(working,new SignedRatio(1,1)+size),
+                _=>throw Error("scenario_fx","Unsupported FX shift convention.")
+            };
+            if(working.Numerator<=0)
+                throw Error("scenario_fx","A shifted FX rate must remain strictly positive.");
+            value=inverseMatch?Fx.FxReportingNumerics.Divide(new(1,1),working):working;
+        }
+        return value;
     }
     // Applies sticky-moneyness smooth smile transport (when selected, scoped to surface-backed listed/ATM sources)
     // followed by all matching direct, parallel-surface, per-slice, per-month bucket, and model-parameter volatility shifts
@@ -155,8 +214,8 @@ public sealed class ConnectedScenario
     internal TargetIndex Targets=>targets;
 
     private ConnectedScenario(ConnectedCurvePlan plan,GraphSession<ExactUnitPrice> session,TargetIndex targets,
-        string id,ConnectedScenario? parent,ImmutableArray<ResolvedCurveShift> shifts,ImmutableArray<ImmutableArray<ResolvedCurveShift>> layers,ClockChange? clock=null,ImmutableArray<VolatilityShift> volatility=default,string? volatilityDynamics=null)
-    {VolatilityShifts=volatility.IsDefault?[]:volatility;hasVolatilityShifts=!VolatilityShifts.IsEmpty||(parent?.hasVolatilityShifts??false);VolatilityDynamics=volatilityDynamics??parent?.VolatilityDynamics;Clock=clock;CalculationAt=clock?.At??parent?.CalculationAt??plan.Context.ValuationAt;Plan=plan;this.session=session;this.targets=targets;Id=id;Parent=parent;ParentId=parent?.Id;Shifts=shifts;Layers=layers;}
+        string id,ConnectedScenario? parent,ImmutableArray<ResolvedCurveShift> shifts,ImmutableArray<ImmutableArray<ResolvedCurveShift>> layers,ClockChange? clock=null,ImmutableArray<VolatilityShift> volatility=default,string? volatilityDynamics=null,ImmutableArray<FxShift> fxShifts=default)
+    {VolatilityShifts=volatility.IsDefault?[]:volatility;hasVolatilityShifts=!VolatilityShifts.IsEmpty||(parent?.hasVolatilityShifts??false);FxShifts=fxShifts.IsDefault?[]:fxShifts;hasFxShifts=!FxShifts.IsEmpty||(parent?.hasFxShifts??false);VolatilityDynamics=volatilityDynamics??parent?.VolatilityDynamics;Clock=clock;CalculationAt=clock?.At??parent?.CalculationAt??plan.Context.ValuationAt;Plan=plan;this.session=session;this.targets=targets;Id=id;Parent=parent;ParentId=parent?.Id;Shifts=shifts;Layers=layers;}
 
     public static ConnectedScenario Base(ConnectedCurvePlan plan,ConnectedCalculationCache? cache=null,CancellationToken cancellation=default,string? volatilityDynamics=null)
     {
@@ -235,14 +294,19 @@ public sealed class ConnectedScenario
         =>_=ResolveShifts(shifts,point=>Price(point,cancellation),cancellation);
 
     public ConnectedScenario WithShifts(ImmutableArray<CurveShift> shifts,CancellationToken cancellation=default)
-        =>WithLayer(shifts,null,[],cancellation);
+        =>WithLayer(shifts,null,[],default,cancellation);
     public ConnectedScenario WithClock(ClockChange clock,CancellationToken cancellation=default)
-        =>WithLayer([],clock,[],cancellation);
+        =>WithLayer([],clock,[],default,cancellation);
+    public ConnectedScenario WithFxShifts(ImmutableArray<FxShift> fxShifts,CancellationToken cancellation=default)
+        =>WithLayer([],null,[],fxShifts,cancellation);
     public ConnectedScenario WithLayer(ImmutableArray<CurveShift> shifts,ClockChange? clock,ImmutableArray<VolatilityShift> volatility,CancellationToken cancellation=default)
+        =>WithLayer(shifts,clock,volatility,default,cancellation);
+    public ConnectedScenario WithLayer(ImmutableArray<CurveShift> shifts,ClockChange? clock,ImmutableArray<VolatilityShift> volatility,ImmutableArray<FxShift> fxShifts,CancellationToken cancellation=default)
     {
         cancellation.ThrowIfCancellationRequested();
         if(Depth>=GraphSession<ExactUnitPrice>.MaximumDepth)throw Error("scenario_depth","The scenario layer depth exceeds the supported bound.");
-        if(shifts.IsDefault||volatility.IsDefault||shifts.IsEmpty&&clock is null&&volatility.IsEmpty)
+        var normalizedFx=fxShifts.IsDefault?ImmutableArray<FxShift>.Empty:fxShifts;
+        if(shifts.IsDefault||volatility.IsDefault||shifts.IsEmpty&&clock is null&&volatility.IsEmpty&&normalizedFx.IsEmpty)
             throw Error("scenario_shift","Supply an explicit nonempty typed scenario layer.");
         clock?.Require(Plan.Context.ValuationAt,CalculationAt);
         if(volatility.Any(v=>v is null||v.InputId==Guid.Empty||v.Size==default||
@@ -254,20 +318,42 @@ public sealed class ConnectedScenario
             v.ModelParameter is not null&&!v.ParallelSurface)||
             volatility.Select(v=>(v.ParallelSurface,v.InputId,v.Slice,v.BucketMonth,v.ModelParameter)).Distinct().Count()!=volatility.Length)
             throw Error("scenario_volatility","Supply distinct exact volatility inputs, surfaces, slices, bucket months or model parameters with explicit nonzero shifts.");
+        if(!normalizedFx.IsEmpty)
+        {
+            var fxByPair=new Dictionary<(ReferenceKey First,ReferenceKey Second),List<FxShift>>();
+            foreach(var fx in normalizedFx)
+            {
+                if(fx is null||fx.Size==default||
+                    fx.Convention is not(FxShift.ParentAdditive or FxShift.ParentMultiplicative)||
+                    fx.Convention==FxShift.ParentMultiplicative&&fx.Size.CompareTo(NegativeOne)<=0||
+                    fx.BaseCurrency.Revision!=fx.QuoteCurrency.Revision||
+                    string.Equals(fx.BaseCurrency.Code,fx.QuoteCurrency.Code,StringComparison.OrdinalIgnoreCase)||
+                    fx.SourceCode is not null&&(string.IsNullOrWhiteSpace(fx.SourceCode)||fx.SourceCode.Trim()!=fx.SourceCode))
+                    throw Error("scenario_fx","Supply distinct exact FX currency pairs with explicit nonzero shifts and supported conventions.");
+                Money.RequireKey(fx.BaseCurrency);Money.RequireKey(fx.QuoteCurrency);
+                var canonicalPair=string.CompareOrdinal(fx.BaseCurrency.Code,fx.QuoteCurrency.Code)<0
+                    ?(fx.BaseCurrency,fx.QuoteCurrency):(fx.QuoteCurrency,fx.BaseCurrency);
+                if(!fxByPair.TryGetValue(canonicalPair,out var existing))fxByPair.Add(canonicalPair,existing=[]);
+                if(existing.Any(other=>
+                    (other.ValueDate is null||fx.ValueDate is null||other.ValueDate==fx.ValueDate)&&
+                    (other.SourceCode is null||fx.SourceCode is null||string.Equals(other.SourceCode,fx.SourceCode,StringComparison.Ordinal))))
+                    throw Error("scenario_fx","A layer cannot contain overlapping FX shifts for the same currency pair (directly or inversely); use an explicit nested layer.");
+                existing.Add(fx);
+            }
+        }
         var ordered=shifts.IsEmpty?[]:ResolveShifts(shifts,point=>Price(point,cancellation),cancellation);
         var vol=volatility.OrderBy(v=>v.ParallelSurface).ThenBy(v=>v.InputId)
             .ThenBy(v=>v.Slice?.ExpiryAt).ThenBy(v=>v.Slice?.UnderlyingCode,StringComparer.Ordinal)
             .ThenBy(v=>v.BucketMonth)
             .ThenBy(v=>v.ModelParameter,StringComparer.Ordinal).ToImmutableArray();
-        var child=session;
-        if(!ordered.IsEmpty)
-        {
-            try{child=session.WithOffsets(ordered.ToDictionary(s=>s.Node,s=>ExactUnitPrice.FromPrice(new(s.Size,s.Unit))),cancellation);}
-            catch(CalculationException error){throw new MarketDataException(error.Code,error.Message);}
-        }
+        var orderedFx=normalizedFx.OrderBy(f=>f.BaseCurrency.Code,StringComparer.Ordinal)
+            .ThenBy(f=>f.QuoteCurrency.Code,StringComparer.Ordinal)
+            .ThenBy(f=>f.ValueDate)
+            .ThenBy(f=>f.SourceCode,StringComparer.Ordinal).ToImmutableArray();
         // A price graph is one projection of this ancestry. Clock and volatility
         // edits share it unchanged; pricers consume all edits from this one child.
         // Emit parallelSurface/slice/bucketMonth/modelParameter only when present so pre-0470, pre-0479 and pre-0489 scenario hashes stay byte-identical.
+        // Emit fx only when present so pre-FX scenario hashes stay byte-identical.
         static object DigestVol(VolatilityShift v)
         {
             if(v.BucketMonth is {} bm)
@@ -283,10 +369,33 @@ public sealed class ConnectedScenario
                 return new{v.InputId,size=v.Size.ToString(),v.Convention,v.ParallelSurface,slice=normSlice};
             return new{v.InputId,size=v.Size.ToString(),v.Convention,v.ParallelSurface,modelParameter=v.ModelParameter};
         }
-        var id=Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
-        {version=IdentityVersion,parent=Id,clock,volatility=vol.Select(DigestVol),
-            prices=ordered.Select(s=>new{s.Coordinate,s.Point,size=s.Size.ToString(),currency=s.Unit.Currency,quantity=s.Unit.Quantity,multiplier=s.Unit.Multiplier.ToString(),s.Input,s.Observation})})));
-        return new(Plan,child,targets,id,this,ordered,Layers.Add(ordered),clock,vol,VolatilityDynamics);
+        var pricesPayload=ordered.Select(s=>new{s.Coordinate,s.Point,size=s.Size.ToString(),currency=s.Unit.Currency,quantity=s.Unit.Quantity,multiplier=s.Unit.Multiplier.ToString(),s.Input,s.Observation});
+        var digestPayload=orderedFx.IsEmpty
+            ?(object)new{version=IdentityVersion,parent=Id,clock,volatility=vol.Select(DigestVol),prices=pricesPayload}
+            :new{version=IdentityVersion,parent=Id,clock,volatility=vol.Select(DigestVol),
+                fx=orderedFx.Select(f=>new{baseCurrency=f.BaseCurrency,quoteCurrency=f.QuoteCurrency,size=f.Size.ToString(),f.Convention,
+                    valueDate=f.ValueDate?.ToString("yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture),f.SourceCode}),
+                prices=pricesPayload};
+        var id=Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(digestPayload)));
+        var affectedFxNodes=orderedFx.IsEmpty||Plan.FxNodes.IsEmpty?[]:Plan.AffectedFxNodes(orderedFx);
+        var child=session;
+        if(!ordered.IsEmpty||affectedFxNodes.Count>0)
+        {
+            var offsets=ordered.IsEmpty?null:ordered.ToDictionary(s=>s.Node,s=>ExactUnitPrice.FromPrice(new(s.Size,s.Unit)));
+            GraphEvaluator<ExactUnitPrice>? nextEvaluator=null;
+            if(affectedFxNodes.Count>0)
+            {
+                // Build full FX ancestry chain (child -> ... -> root) once for deterministic node evaluation.
+                var chain=new List<ConnectedScenario>(Depth+1);
+                var placeholder=new ConnectedScenario(Plan,session,targets,id,this,ordered,Layers.Add(ordered),clock,vol,VolatilityDynamics,orderedFx);
+                for(var cur=placeholder;cur is not null&&cur.hasFxShifts;cur=cur.Parent)
+                    if(!cur.FxShifts.IsEmpty)chain.Add(cur);
+                nextEvaluator=Plan.CreateEvaluator(leg=>ApplyFxChain(chain,leg.BaseCurrency,leg.QuoteCurrency,leg.BaseRate,leg.ValueDate,leg.SourceCode));
+            }
+            try{child=session.WithOverlay(offsets,affectedFxNodes.Count>0?affectedFxNodes:null,nextEvaluator,cancellation);}
+            catch(CalculationException error){throw new MarketDataException(error.Code,error.Message);}
+        }
+        return new(Plan,child,targets,id,this,ordered,Layers.Add(ordered),clock,vol,VolatilityDynamics,orderedFx);
     }
 
     internal ImmutableArray<ResolvedCurveShift> ResolveShifts(ImmutableArray<CurveShift> shifts,Func<CurvePointKey,ExactUnitPrice> price,CancellationToken cancellation)

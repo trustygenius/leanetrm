@@ -144,17 +144,24 @@ public sealed class GasCashBillingStore(PreviewDatabase database)
                 contracts.AddRange(GasDailyQuantitySelection.ReadContract(program.Program, scale).Where(d => Covers(first, d.Day)).Select(d => (o.Id("id"), o.Text("code"), d)));
             }
         }
-        var claims = components.SelectMany(m => contracts.Where(d => d.ObligationId == m.Id("obligation_id") && InTerm(m, d.Contract.Day)).Select(d => new
+        var currencyKeys = components.Select(m => new ReferenceKey(new(m.Id("reference_catalog_id"), m.Id("reference_revision_id")), m.Text("currency_code"))).Distinct().ToArray();
+        var currencyLabels = await ReferenceDisplay.Read(c, [], ct, currencyKeys);
+        var claims = components.SelectMany(m => contracts.Where(d => d.ObligationId == m.Id("obligation_id") && InTerm(m, d.Contract.Day)).Select(d =>
         {
-            cashSlot = Int(m, "slot"), instrumentId = m.Id("instrument_id"), code = m.Text("code"), role = m.Text("role"), stage = m.Text("stage"),
-            sideCode = d.SideCode, day = d.Contract.Day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
-            d.Contract.Start, d.Contract.End, price = m.OptionalText("price"), currency = m.Text("currency_code"),
-            decimalPlaces = Int(m, "display_minor_units"), direction = Int(m, "direction"),
-            supported = Billable(m), completed = frame.At >= d.Contract.End,
-            refusal = RightDependent(m) ? "gas_billing_rights" : Billable(m) ? null : "gas_billing_profile",
-            profiles = Profiles(m), entryDescription = EntryDescription(m),
-            index = Indexed(m) ? new { code = m.OptionalText("index_code"), name = m.OptionalText("index_code") is null ? null : names[IndexKey(m)].Name,
-                convention = m.Text("observation_convention"), spread = m.Text("spread") } : null
+            var ccyKey = new ReferenceKey(new(m.Id("reference_catalog_id"), m.Id("reference_revision_id")), m.Text("currency_code"));
+            return new
+            {
+                cashSlot = Int(m, "slot"), instrumentId = m.Id("instrument_id"), code = m.Text("code"), role = m.Text("role"), stage = m.Text("stage"),
+                sideCode = d.SideCode, day = d.Contract.Day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                d.Contract.Start, d.Contract.End, price = m.OptionalText("price"), currency = m.Text("currency_code"),
+                currencyLabel = currencyLabels.Currency(ccyKey),
+                decimalPlaces = Int(m, "display_minor_units"), direction = Int(m, "direction"),
+                supported = Billable(m), completed = frame.At >= d.Contract.End,
+                refusal = RightDependent(m) ? "gas_billing_rights" : Billable(m) ? null : "gas_billing_profile",
+                profiles = Profiles(m), entryDescription = EntryDescription(m),
+                index = Indexed(m) ? new { code = m.OptionalText("index_code"), name = m.OptionalText("index_code") is null ? null : names[IndexKey(m)].Name,
+                    convention = m.Text("observation_convention"), spread = m.Text("spread") } : null
+            };
         })).ToArray();
         return new { body.TradeId, expectedRevision = Int(header, "revision"), claims,
             determinations = data.GetProperty("history"),
@@ -249,9 +256,11 @@ public sealed class GasCashBillingStore(PreviewDatabase database)
     {
         var p = await Prepare(c, frame, request, ct);
         var names = await IndexDisplayNames.Read(c, p.Indexed is {} indexed ? [indexed.Index] : [], ct);
+        var currencyLabels = await ReferenceDisplay.Read(c, [], ct, [p.Calculation.Amount.Currency]);
         return new { previewHash = p.Hash, previousId = p.PreviousId, sourceId = p.SourceId,
             amount = p.Calculation.Amount.Amount.ToString(), contribution = p.Calculation.Contribution.Amount.ToString(),
             exactAmount = p.Calculation.ExactAmount.ToExactString(), currency = p.Calculation.Amount.Currency.Code,
+            currencyLabel = currencyLabels.Currency(p.Calculation.Amount.Currency),
             contractualDueAt = p.DueAt, request.Profile, request.SelectionPolicy, request.RoundingPolicy,
             alreadyDetermined = p.AlreadyDetermined, reconciliation = ReconciliationView(p.Reconciliation), scope = "commercial_daily_cash_only",
             fixing = p.Indexed is not {} i ? null : new { observationId = i.Fixing.ObservationId, value = i.Fixing.Value.Value.ToString(), observedAt = i.Fixing.ObservedAt,

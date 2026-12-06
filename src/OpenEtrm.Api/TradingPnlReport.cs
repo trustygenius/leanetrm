@@ -70,7 +70,19 @@ internal sealed class TradingPnlReport(PreviewDatabase database)
     internal const string OneDay="one_calendar_day_model_decay_v1",Roll="opening_to_closing_clock_v1";
     private static readonly object[] TimeModes=[new{id=OneDay,label="One-day model decay"},new{id=Roll,label="Opening-to-closing time roll"}];
     // The clocks a request may name for one calendar day from a working snapshot, which has no close convention.
-    internal static ClockRule[] Clocks()=>[new("UTC","fixed_offset",0,null,null),new("New York","iana",null,"America/New_York",TimeZoneDatabase.Installed().Version())];
+    internal static ClockRule[] Clocks()
+    {
+        var tzdb=TimeZoneDatabase.Installed().Version();
+        return [
+            new("UTC","fixed_offset",0,null,null),
+            new("New York","iana",null,"America/New_York",tzdb),
+            new("Chicago","iana",null,"America/Chicago",tzdb),
+            new("Calgary","iana",null,"America/Edmonton",tzdb),
+            new("London","iana",null,"Europe/London",tzdb),
+            new("Amsterdam","iana",null,"Europe/Amsterdam",tzdb),
+            new("Berlin","iana",null,"Europe/Berlin",tzdb),
+        ];
+    }
     // What a request may select, with the bump the page offers and its bounds.
     internal static object Policies=>new{accounting=TradingPnlAccounting.Version1,attribution=TradingPnlAttribution.OpeningGreeks,
         attributions=new[]{TradingPnlAttribution.OpeningGreeks,TradingPnlAttribution.OpeningGreeksWithVolatility},
@@ -358,14 +370,14 @@ internal sealed class TradingPnlReport(PreviewDatabase database)
             throw Error("pnl_position","This scope has no holdings, accounting cash or commission facts at the endpoints.");
         var accounting=TradingPnlAccounting.Compare(openingPoint,closingPoint,request.AccountingPolicy);
         var commissions=CommissionPnl.Compare(first.Commissions,last.Commissions,CommissionPnl.Policy);
-        FxReportingPrepared? fx=null;object? reportingCurrency=null;
+        FxReportingPrepared? fx=null;FxPnlReport? fxReport=null;FxCommissionReport? fxCommissionBridge=null;
         if(request.Fx is {} conversion)
         {
             fx=await new FxReportingStore(database).Prepare(connection,conversion,
                 FxReportingStore.Queries(openingPoint).Concat(FxReportingStore.Queries(closingPoint))
                     .Concat(FxCommissionPnl.Queries(first.Commissions,last.Commissions)),ct);
-            reportingCurrency=FxReportingStore.Wire(FxReportingPnl.Compare(FxReportingStore.Point(openingPoint),FxReportingStore.Point(closingPoint),fx.Market),
-                fx.Diagnostics,FxCommissionPnl.Compare(commissions,fx.Market));
+            fxReport=FxReportingPnl.Compare(FxReportingStore.Point(openingPoint),FxReportingStore.Point(closingPoint),fx.Market);
+            fxCommissionBridge=FxCommissionPnl.Compare(commissions,fx.Market);
         }
         var report=TradingPnlAttribution.Explain(accounting,evidence.ToImmutable(),movements.ToImmutable(),volMovements.ToImmutable(),request.AttributionPolicy);
         var identities=(first.Prepared?.Positions??[]).Concat(last.Prepared?.Positions??[]).GroupBy(p=>(p.TradeId,p.BindingId)).ToDictionary(g=>g.Key,g=>g.Last());
@@ -378,7 +390,13 @@ internal sealed class TradingPnlReport(PreviewDatabase database)
             factors=request.FactorPolicy,timeModes=TimeModes,clockPolicy=ClockChange.FrozenInputs,
             clocks=Clocks(),maxAxes=RiskEngine.MaxSensitivityAxes,absoluteTolerance=selection.Delta.Absolute.ToString(),deltaRelativeTolerance=selection.Delta.Relative.ToString(),
             gammaRelativeTolerance=selection.Gamma.Relative.ToString(),coverage=Coverage(selection,request.VolatilityDynamics)};
-        var currencyLabels=await ReferenceDisplay.Read(connection,[],ct,report.Positions.Select(p=>p.Accounting.Currency));
+        var fxCurrencies=fxReport is null?Enumerable.Empty<ReferenceKey>():
+            new[]{fxReport.Currency}
+                .Concat(fxReport.Market.Rates.Keys.Select(k=>k.Currency))
+                .Concat(fxReport.Market.Rates.Values.SelectMany(r=>r.Legs).Where(l=>l.TableQuote is not null).SelectMany(l=>new[]{l.TableQuote!.BaseCurrency,l.TableQuote.QuoteCurrency}));
+        var currencyLabels=await ReferenceDisplay.Read(connection,[],ct,
+            report.Positions.Select(p=>p.Accounting.Currency).Concat(commissions.Rows.Select(r=>r.Currency)).Concat(fxCurrencies));
+        object? reportingCurrency=fxReport is null?null:FxReportingStore.Wire(fxReport,fx!.Diagnostics,fxCommissionBridge,currencyLabels);
         var result=new{id=Guid.NewGuid(),version="trading_pnl_report_v2",engineVersion=RiskJobs.EngineVersion,valuationPolicy=Pricing(request),
             volatilityDynamics=request.VolatilityDynamics,
             deltaMeasure=request.VolatilityDynamics is null?null:VolSurfaceDynamics.DeltaMeasure(request.VolatilityDynamics),
@@ -386,7 +404,7 @@ internal sealed class TradingPnlReport(PreviewDatabase database)
             mixedGammaMeasure=request.VolatilityDynamics is null?null:VolSurfaceDynamics.MixedGammaMeasure(request.VolatilityDynamics),
             vegaMeasure=request.VolatilityDynamics is null?null:VolSurfaceDynamics.VegaMeasure(request.VolatilityDynamics),
             request,scope=new{books=first.BookDescriptions.Concat(last.BookDescriptions).DistinctBy(b=>b.Id("id")).ToArray(),tradeSelection=request.TradeIds is null?"All trades in the selected books":"Selected trades"},
-            policies,reportingCurrency,commissions=CommissionPnlStore.Wire(commissions),opening=new{opening.Frame.Id,opening.Frame.Name,opening.Frame.At,opening.Context,close=Close(first)},
+            policies,reportingCurrency,commissions=CommissionPnlStore.Wire(commissions,currencyLabels),opening=new{opening.Frame.Id,opening.Frame.Name,opening.Frame.At,opening.Context,close=Close(first)},
             closing=new{closing.Frame.Id,closing.Frame.Name,closing.Frame.At,closing.Context,close=Close(last)},
             time=new{request.Time.Mode,status=missingTime?"unavailable":"complete",clock=time.Clock,
                 totals=missingTime?null:timeValues.GroupBy(v=>v.Currency).Select(g=>new{currency=g.Key,value=Money(g.Aggregate((a,b)=>a.Add(b)))}).ToArray(),partitions=timeDiagnostics},

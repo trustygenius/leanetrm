@@ -59,6 +59,11 @@ internal static class PnlTimeSelectionChecks
             throw new Exception("A fixed-offset convention clock states its offset and counts 24 hours.");
         // A convention whose calendar clock cannot be read has no clock: no other clock stands in for it.
         Reject("pnl_time_clock",()=>TradingPnlReport.ConventionTime(convention with{Clock=null},from));
+        // Working-snapshot clocks cover major North American and European energy trading zones explicitly.
+        var clocks=TradingPnlReport.Clocks();
+        var zones=clocks.Select(c=>c.Kind=="fixed_offset"?"UTC":c.IanaZone).ToHashSet(StringComparer.Ordinal);
+        foreach(var expected in new[]{"UTC","America/New_York","America/Chicago","America/Edmonton","Europe/London","Europe/Amsterdam","Europe/Berlin"})
+            if(!zones.Contains(expected))throw new Exception("Missing regional working-snapshot clock: "+expected);
         Console.WriteLine("PASS P&L time selection: a request's own clock and the roll are decided before any read; a recorded prior close brings its convention's calendar clock and the request names none; a missing, conflicting or unusable clock is refused.");
     }
 }

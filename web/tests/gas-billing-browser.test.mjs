@@ -31,9 +31,9 @@ test('an indexed claim names its index, reviews the fixing, spread and unit pric
   root.querySelector('[data-billing=confirm]').click();await tick();
   return {claim,profiles,review,fixing:sent.fixingObservationId,keys:Object.keys(sent).sort()};
  })()`);
- assert.match(result.claim,/Regional daily assessment, spread 0\.05 usd/);assert.doesNotMatch(result.claim,/null|unavailable/);
+ assert.match(result.claim,/Regional daily assessment, spread 0\.05 USD/);assert.doesNotMatch(result.claim,/null|unavailable/);
  assert.deepEqual(result.profiles,[['gas_final_daily_indexed_cash_v1','Final daily indexed cash · final published fixing plus spread']]);
- assert.match(result.review,/^Final fixing: 3\.3 on Regional daily assessment\nSpread: 0\.05\nUnit price: 3\.35\nRestated amount: -328\.3 usd/);
+ assert.match(result.review,/^Final fixing: 3\.3 on Regional daily assessment\nSpread: 0\.05\nUnit price: 3\.35\nRestated amount: -328\.3 USD/);
  assert.doesNotMatch(result.claim+result.review,/synthetic_daily|indexed_consideration/);
  assert.equal(result.fixing,'fixing');
  assert.deepEqual(result.keys,['correctionDueAt','evidence','expectedPreviousId','fixingObservationId','preview','previewHash','reason','sourceId']);

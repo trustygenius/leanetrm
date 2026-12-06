@@ -1096,18 +1096,20 @@ export function setupExchangeIntake(root:HTMLElement,o:{api:Api;snapshotId:()=>s
    host.append(chartsWrap);
    if(res.marginDifferences.length){
     const currencies=[...new Set(res.marginDifferences.map(m=>m.currencyCode))];
-    const unit=currencies.length===1?currencies[0]:'amount';
-    const chartHost=node('div',undefined,'exchange-chart-card');chartHost.dataset.exchange='reconcile-margin-chart';
-    chartsWrap.append(chartHost);chartHosts.add(chartHost);
-    renderChart(chartHost,{
-     title:'Stated vs Assessed Margin',
-     subtitle:`${res.clearingHouseCode} · ${res.accountCode} · ${res.businessDate}`,
-     axis:'category',categoryTitle:'Margin component',unit,kind:'bar',
-     series:[
-      {name:'Stated (clearing statement)',points:res.marginDifferences.map(m=>({x:`${marginComponentLabel(m.component)} (${m.currencyCode})`,y:m.statedAmount}))},
-      {name:'Assessed',points:res.marginDifferences.map(m=>({x:`${marginComponentLabel(m.component)} (${m.currencyCode})`,y:m.assessedAmount}))}
-     ]
-    });
+    for(const currency of currencies){
+     const rowsForCcy=res.marginDifferences.filter(m=>m.currencyCode===currency);
+     const chartHost=node('div',undefined,'exchange-chart-card');chartHost.dataset.exchange='reconcile-margin-chart';chartHost.dataset.currency=currency;
+     chartsWrap.append(chartHost);chartHosts.add(chartHost);
+     renderChart(chartHost,{
+      title:currencies.length===1?'Stated vs Assessed Margin':`Stated vs Assessed Margin (${currency})`,
+      subtitle:`${res.clearingHouseCode} · ${res.accountCode} · ${res.businessDate}`,
+      axis:'category',categoryTitle:'Margin component',unit:currency,kind:'bar',
+      series:[
+       {name:'Stated (clearing statement)',points:rowsForCcy.map(m=>({x:`${marginComponentLabel(m.component)} (${m.currencyCode})`,y:m.statedAmount}))},
+       {name:'Assessed',points:rowsForCcy.map(m=>({x:`${marginComponentLabel(m.component)} (${m.currencyCode})`,y:m.assessedAmount}))}
+      ]
+     });
+    }
    }
    if(res.positionDifferences.length){
     const posChartHost=node('div',undefined,'exchange-chart-card');posChartHost.dataset.exchange='reconcile-position-chart';

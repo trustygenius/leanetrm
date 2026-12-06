@@ -87,7 +87,9 @@ if(args is ["--option-strategy-workload",var strategyPoints,var strategyCurves])
 if(args is ["--valuation-environment"]){ValuationEnvironmentChecks.Run();return;}
 if(args is ["--pnl-attribution"]){TradingPnlAttributionChecks.Run();return;}
 if(args is ["--unpaid-cash"]){UnpaidCashChecks.Run();return;}
-if(args is ["--fx-reporting"]){FxReportingChecks.Run();FxFixingScheduleChecks.Run();FxSeriesChecks.Run();return;}
+if(args is ["--fx-reporting"]){FxReportingChecks.Run();FxFixingScheduleChecks.Run();FxSeriesChecks.Run();FxObservedTableAndScenarioChecks.Run();return;}
+if(args is ["--fx-tables"]){FxObservedTableAndScenarioChecks.Run();return;}
+if(args is ["--regional"]){RegionalFoundationsChecks.Run();return;}
 if(args is ["--option-lifecycle-currencies"]){foreach(var currency in new[]{"usd","eur","gbp","cad"}){OptionLifecycleProjectionChecks.Run(currency);Console.WriteLine("PASS option lifecycle currency: "+currency);}return;}
 if(args is ["--trading-pnl"]){TradingPnlChecks.Run();return;}
 if(args is ["--delivery-index"]){DeliveryIndexChecks.Run();return;}
@@ -781,6 +783,7 @@ passed += TemporalBindingChecks.Run();
 passed += BasisRiskChecks.Run();
 passed += Phase0PerformanceChecks.Run();
 passed += InvertedCsrRiskDispatchChecks.Run();
+RegionalFoundationsChecks.Run();passed++;
 Console.WriteLine($"{passed} managed core checks passed.");
 
 sealed class Fixture

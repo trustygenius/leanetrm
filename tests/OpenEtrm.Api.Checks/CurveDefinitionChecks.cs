@@ -137,6 +137,21 @@ internal static class CurveDefinitionChecks
             Reject("curve_definition",()=>CurveDefinitions.Preview(rates,terms,months));
             Reject("curve_definition",()=>CurveDefinitions.PreviewRates(forward,terms,usd,valuation));
         });
+        Check("CurveReferenceTerms.From populates currency display codes, names and unit symbols",()=>{
+            static System.Text.Json.JsonElement Row(object value)=>System.Text.Json.JsonSerializer.SerializeToElement(value);
+            var refs=new Dictionary<string,ImmutableArray<System.Text.Json.JsonElement>>
+            {
+                ["currencies"]=[Row(new{code="gbp",display_code="GBP",name="Pound Sterling"})],
+                ["units"]=[Row(new{code="therm",symbol="therm"})],
+                ["quantity_specifications"]=[Row(new{code="gas_therm",unit_code="therm"})],
+                ["quote_specifications"]=[Row(new{code="gbp_pence_therm",commodity_code="natural_gas",currency_code="gbp",quantity_code="gas_therm",multiplier="0.01"})],
+            };
+            var loaded=CurveReferenceTerms.From(refs);
+            if(loaded.CurrencyDetails is null||loaded.CurrencyDetails["gbp"] is not {DisplayCode:"GBP",Name:"Pound Sterling"})
+                throw new Exception("CurrencyDetails missing or wrong");
+            if(loaded.UnitSymbols is null||loaded.UnitSymbols["therm"]!="therm")
+                throw new Exception("UnitSymbols missing or wrong");
+        });
         Console.WriteLine($"PASS {passed} curve definition checks");
     }
 }

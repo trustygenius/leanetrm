@@ -44,7 +44,12 @@ test('calendar labels are readable while every exact reference and option value 
 });
 
 test('identifier labels retain conventional unit and currency spelling and exact time-zone names',()=>{
- for(const [value,label] of [['MWh','MWh'],['MMBtu','MMBtu'],['USD','USD'],['EUR','EUR'],['America/New_York','America/New_York'],['123','123']])assert.equal(friendly(value),label);
+ for(const [value,label] of [
+  ['MWh','MWh'],['MMBtu','MMBtu'],['USD','USD'],['EUR','EUR'],['America/New_York','America/New_York'],['123','123'],
+  ['usd','USD'],['eur','EUR'],['gbp','GBP'],['cad','CAD'],['jpy','JPY'],['chf','CHF'],['aud','AUD'],['nok','NOK'],['sek','SEK'],['dkk','DKK'],
+  ['fx_curves','FX Curves'],['cad_gj','CAD GJ'],['aeco_basis','AECO Basis'],['ttf_forward','TTF Forward'],['nbp_gas','NBP Gas'],
+  ['eua_spot','EUA Spot'],['uka_future','UKA Future'],['jkm_lng','JKM LNG'],['eex_power','EEX Power'],['epex_da','EPEX Da'],
+ ])assert.equal(friendly(value),label,value);
 });
 
 test('calendar labels use actual publication facts and keep otherwise identical choices distinct',async()=>{

@@ -1080,6 +1080,43 @@ public sealed class PortfolioValuation(PreviewDatabase database)
         var work=Work(run.Work,run.GraphWork);
         return new(market,groups,work,new(market.Snapshot.Definitions,scenario.Plan.ManifestId,scenario.Id,scenario.ParentId,scenario.Depth,run.GraphWork,market.Preparation),axes);
     }
+    internal static bool HasConnectedFxCurves(Prepared prepared)=>
+        prepared.Markets.Any(m=>m.Connected.Scenario.Plan.Points.Values.Any(p=>p.Expression is ConnectedFxConvert));
+    internal static ImmutableDictionary<(string Measure,Guid BookId,ReferenceKey Currency),ExactMoney> EvaluateInFxShift(
+        Prepared prepared,ImmutableArray<PortfolioCurveShift> stress,ImmutableArray<PortfolioVolSurfaceShift> volatilityStress,
+        FxShift fxShift,CancellationToken ct)
+    {
+        var totals=new Dictionary<(string Measure,Guid BookId,ReferenceKey Currency),ExactMoney>();
+        foreach(var market in prepared.Markets)
+        {
+            ct.ThrowIfCancellationRequested();
+            var connected=market.Connected;
+            foreach(var shift in stress)
+                if(CurveRiskAxes.InMarket(shift.Axis,market,ct) is {} axis)
+                    connected=RiskEngine.WithShifts(connected,[new(axis.Coordinate,axis.Target,axis.Unit,shift.Size,CurveShift.ParentAdditive)],ct);
+            var declaredVols=connected.UnitContracts.SelectMany(c=>c.Volatility).Where(v=>v.SurfaceId is not null).ToArray();
+            var declaredSurfaces=declaredVols.Select(v=>v.SurfaceId!.Value).ToHashSet();
+            var declaredBuckets=declaredVols.Where(v=>v.BucketMonth is not null).Select(v=>(v.SurfaceId!.Value,v.BucketMonth!.Value)).ToHashSet();
+            bool Applies(PortfolioVolSurfaceTarget target)=>target.DefinitionRevisionId==market.Snapshot.Definitions.RevisionId&&
+                (target.BucketMonth is { } bm?declaredBuckets.Contains((target.SurfaceRevisionId,bm)):declaredSurfaces.Contains(target.SurfaceRevisionId));
+            foreach(var shift in volatilityStress)
+                if(Applies(shift.Target))
+                    connected=RiskEngine.WithLayer(connected,[],null,[shift.ToShift()],ct);
+            if(connected.Scenario.Plan.Points.Values.Any(p=>p.Expression is ConnectedFxConvert))
+                connected=RiskEngine.WithFxShifts(connected,[fxShift],ct);
+            var run=RiskEngine.CalculateExact(connected,[],[],prepared.Policy.RiskNumericalPolicy,ct,RiskDetail.Books);
+            for(var n=0;n<run.Groups.Length;n++)
+            {
+                var measure=market.Measures[n];
+                foreach(var val in run.Groups[n].BaseValues)
+                {
+                    var key=(measure,val.BookId,val.Value.Currency);
+                    totals[key]=totals.TryGetValue(key,out var prior)?prior.Add(val.Value):val.Value;
+                }
+            }
+        }
+        return totals.ToImmutableDictionary();
+    }
     internal static RiskWork Work(ConnectedRiskWork w,GraphWork graph)
     {
         return new RiskWork(w.PositionCount,w.UniqueValuations,w.UniqueMarketContracts,w.ScenarioCount,w.UnitPricerCalls,0,0)

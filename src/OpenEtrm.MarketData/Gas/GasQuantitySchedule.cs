@@ -1,5 +1,8 @@
 using System.Collections.Immutable;
 using System.Runtime.Serialization;
+using System.Security.Cryptography;
+using System.Text;
+using OpenEtrm.MarketData.Power;
 using OpenEtrm.MarketData.Trading;
 using OpenEtrm.Shared.Temporal;
 
@@ -10,7 +13,8 @@ namespace OpenEtrm.MarketData.Gas;
 [EconomicDefinition("gas_day_clock_v1")]
 public sealed record GasDayClock
 {
-    private readonly TimeZoneInfo zone;
+    private readonly TimeZoneInfo? zone;
+    private readonly PowerClock? captured;
     [IdentityField] public ReferenceKey Key { get; }
     [IdentityField] public string Rules { get; }
     [IdentityField] public int StartMinute { get; }
@@ -20,10 +24,25 @@ public sealed record GasDayClock
         Money.RequireKey(key);
         if (string.IsNullOrWhiteSpace(rules) || rules.Length > 65_536 || startMinute is < 0 or >= 1440)
             throw new MarketDataException("gas_day_clock", "Supply captured clock rules and a gas-day start minute within the local day.");
-        try { zone = RetainedTimeZone.Restore(rules); }
-        catch (Exception error) when (error is SerializationException or ArgumentException)
+        if (rules.TrimStart().StartsWith('{'))
         {
-            throw new MarketDataException("gas_day_clock", "The captured gas-day clock rules are invalid.");
+            try
+            {
+                var digest = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(rules)));
+                captured = PowerClock.Restore(rules, digest);
+            }
+            catch (MarketDataException)
+            {
+                throw new MarketDataException("gas_day_clock", "The captured gas-day clock rules are invalid.");
+            }
+        }
+        else
+        {
+            try { zone = RetainedTimeZone.Restore(rules); }
+            catch (Exception error) when (error is SerializationException or ArgumentException)
+            {
+                throw new MarketDataException("gas_day_clock", "The captured gas-day clock rules are invalid.");
+            }
         }
         Key = key; Rules = rules; StartMinute = startMinute;
     }
@@ -36,8 +55,19 @@ public sealed record GasDayClock
 
     public DateTimeOffset Boundary(DateOnly operatingDay)
     {
+        if (captured is not null)
+        {
+            try
+            {
+                return captured.AtLocal(operatingDay, TimeOnly.FromTimeSpan(TimeSpan.FromMinutes(StartMinute))).ToUniversalTime();
+            }
+            catch (MarketDataException)
+            {
+                throw new MarketDataException("gas_day_boundary", "The selected gas-day boundary is missing, ambiguous or outside its captured clock coverage.");
+            }
+        }
         var local = operatingDay.ToDateTime(TimeOnly.MinValue, DateTimeKind.Unspecified).AddMinutes(StartMinute);
-        if (zone.IsInvalidTime(local) || zone.IsAmbiguousTime(local))
+        if (zone!.IsInvalidTime(local) || zone.IsAmbiguousTime(local))
             throw new MarketDataException("gas_day_boundary", "The selected gas-day boundary is missing or ambiguous under its captured rules.");
         try { return new DateTimeOffset(local, zone.GetUtcOffset(local)).ToUniversalTime(); }
         catch (ArgumentOutOfRangeException)

@@ -252,20 +252,26 @@ public static partial class RiskEngine
         return new(valuation,market,portfolios,resolved,factors,bindings,intervalBasis:intervalBasis);
     }
     public static PreparedConnectedPortfolioRisk WithShifts(PreparedConnectedPortfolioRisk prepared,ImmutableArray<CurveShift> shifts,CancellationToken cancellation=default)
-        =>WithLayer(prepared,shifts,null,[],cancellation);
+        =>WithLayer(prepared,shifts,null,[],default,cancellation);
     public static PreparedConnectedPortfolioRisk WithClock(PreparedConnectedPortfolioRisk prepared,ClockChange clock,CancellationToken cancellation=default)
-        =>WithLayer(prepared,[],clock,[],cancellation);
+        =>WithLayer(prepared,[],clock,[],default,cancellation);
+    public static PreparedConnectedPortfolioRisk WithFxShifts(PreparedConnectedPortfolioRisk prepared,ImmutableArray<FxShift> fxShifts,CancellationToken cancellation=default)
+        =>WithLayer(prepared,[],null,[],fxShifts,cancellation);
     public static PreparedConnectedPortfolioRisk WithLayer(PreparedConnectedPortfolioRisk prepared,ImmutableArray<CurveShift> shifts,ClockChange? clock,
         ImmutableArray<VolatilityShift> volatility,CancellationToken cancellation=default)
+        =>WithLayer(prepared,shifts,clock,volatility,default,cancellation);
+    public static PreparedConnectedPortfolioRisk WithLayer(PreparedConnectedPortfolioRisk prepared,ImmutableArray<CurveShift> shifts,ClockChange? clock,
+        ImmutableArray<VolatilityShift> volatility,ImmutableArray<FxShift> fxShifts,CancellationToken cancellation=default)
     {
         cancellation.ThrowIfCancellationRequested();
         if(prepared is null)throw Error("instrument_context","Supply the exact prepared connected parent.");
-        var scenario=prepared.Scenario.WithLayer(shifts,clock,volatility,cancellation);
+        var scenario=prepared.Scenario.WithLayer(shifts,clock,volatility,fxShifts,cancellation);
         var valuation=prepared.Valuation.WithScenario(scenario);
         var environment=ConnectedValuation.WithScenario(prepared.Market,valuation,prepared.IntervalBasis?.BindConnected(valuation,prepared.Bindings,cancellation));
         environment.RequireInputs(prepared.Contracts.SelectMany(g=>g));
+        var hasPriceChange=!shifts.IsEmpty||!fxShifts.IsDefaultOrEmpty;
         var contracts=environment.CalculationAt==prepared.Market.CalculationAt&&volatility.IsEmpty
-            &&!(scenario.VolatilityDynamics==VolSurfaceDynamics.StickyMoneynessModel&&!shifts.IsEmpty)?prepared.Contracts:
+            &&!(scenario.VolatilityDynamics==VolSurfaceDynamics.StickyMoneynessModel&&hasPriceChange)?prepared.Contracts:
             prepared.Portfolios.Select((p,n)=>p.ResolvePriceSteps(environment,prepared.Contracts[n],cancellation)).ToImmutableArray();
         return new(valuation,environment,
             prepared.Portfolios,contracts,[],prepared.Bindings,prepared,prepared.IntervalBasis);

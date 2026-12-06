@@ -82,7 +82,7 @@ internal static class RetainedInstrumentSidePresentation
         var contract=terms.Profile==PhysicalLngStore.Profile&&terms.CertifiedCash is null?null:PhysicalLngStore.CashContract(terms);
         if(programs.Length!=2+(contract?.Fees.Length??0))throw Invalid();
         var members=programs.Select(p=>new Membership(p.Slot,PhysicalLngStore.MemberDirection(terms,p.Slot),
-            contract?.Ratio(p.Slot,new(position.TotalQuantity,position.Quantity)))).ToImmutableArray();
+            contract?.Ratio(p.Slot,new(position.TotalQuantity,position.Quantity),position.QuoteMultiplier))).ToImmutableArray();
         var labels=programs.Select(program=>Label(program.Slot,program.Slot switch{0=>"LNG cargo",1=>"Fixed consideration",_=>terms.CertifiedCash!.Fees[program.Slot-2].Role},
             program.Slot==0?"Contractual cargo delivery":"Contractual cash "+(program.Slot==1?"consideration":terms.CertifiedCash!.Fees[program.Slot-2].Role),
             Sign(members[program.Slot].Coefficient.ToString()),program.Slot==0,position.Quantity,position.Currency)).ToImmutableArray();

@@ -32,11 +32,10 @@ public sealed record HeatRateCallTerms(
 
     internal HeatRateCallTerms Require()
     {
-        var one = ExactDecimal.Parse("1");
         if (PowerQuote is null || FuelQuote is null || HeatRate is null || Strike is null || Exercises.IsDefaultOrEmpty ||
             Exercises.Length > MaximumExercises || string.IsNullOrWhiteSpace(Capacity.Code) ||
             PowerQuote.Kind != QuoteKind.Outright || FuelQuote.Kind != QuoteKind.Outright ||
-            PowerQuote.Currency != FuelQuote.Currency || PowerQuote.Multiplier != one || FuelQuote.Multiplier != one ||
+            PowerQuote.Currency != FuelQuote.Currency || PowerQuote.Multiplier.CompareTo(default) <= 0 || FuelQuote.Multiplier.CompareTo(default) <= 0 ||
             HeatRate.NumeratorQuantity != FuelQuote.Quantity || HeatRate.DenominatorQuantity != PowerQuote.Quantity ||
             Strike.Unit != PriceUnit.FromQuote(PowerQuote) || Strike.Value.CompareTo(default) < 0 ||
             ExerciseStyle != DailyAutomaticCash || Model != KirkSpreadCall.Implementation || DayCount != ActualOver365 ||
@@ -91,6 +90,7 @@ public sealed record HeatRateCallMarks(ImmutableArray<SpreadCallMark> Buckets, [
 public sealed record HeatRateCallSide : ValueSide
 {
     public const string Role = "heat_rate_call_strip";
+    private static readonly ExactDecimal UnitMultiplier = ExactDecimal.Parse("1");
     private static readonly LatticeDecimal One = LatticeDecimal.Parse("1"),
         TicksPerYear = LatticeDecimal.Parse((365 * TimeSpan.TicksPerDay).ToString(System.Globalization.CultureInfo.InvariantCulture));
     [IdentityField] public HeatRateCallTerms CallTerms { get; }
@@ -145,7 +145,8 @@ public sealed record HeatRateCallSide : ValueSide
             throw new MarketDataException("settlement_scope", "The option strip has no external settlement-state interpretation.");
         var inputs = context.Inputs;
         var factors = inputs.Discounts([..CallTerms.Exercises.Select((_, n) => Payment(n))]);
-        var heatRate = LatticeDecimal.From(CallTerms.HeatRate.Value); var strike = LatticeDecimal.From(CallTerms.Strike.Value);
+        var heatRate = LatticeDecimal.From(CallTerms.HeatRate.Value);
+        var strike = ScaleByMultiplier(CallTerms.Strike.Value, CallTerms.PowerQuote.Multiplier);
         var values = ImmutableArray.CreateBuilder<ScheduleRowValue>(rows.Count);
         for (var n = 0; n < rows.Count; n++)
         {
@@ -164,12 +165,15 @@ public sealed record HeatRateCallSide : ValueSide
         return values.MoveToImmutable();
     }
 
+    private static LatticeDecimal ScaleByMultiplier(ExactDecimal value, ExactDecimal multiplier) =>
+        multiplier == UnitMultiplier ? LatticeDecimal.From(value) : LatticeDecimal.From(value) * LatticeDecimal.From(multiplier);
+
     private static LatticeDecimal Price(PricingInputs inputs, CurveRequest request, QuoteSpecification quote)
     {
         var price = inputs.ExactPrice(request).ToUnitPriceExact();
         if (price.Unit != PriceUnit.FromQuote(quote))
             throw new MarketDataException("heat_rate_call_terms", "A forward price must be in its contractual quote unit.");
-        return LatticeDecimal.From(price.Value);
+        return ScaleByMultiplier(price.Value, quote.Multiplier);
     }
     private static LatticeDecimal Volatility(PricingInputs inputs, VolatilityInput input) =>
         LatticeDecimal.Parse(inputs.Volatility(input.Id).Format(30, MidpointRounding.ToEven));

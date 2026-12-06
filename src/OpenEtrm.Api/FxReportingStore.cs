@@ -17,14 +17,32 @@ public sealed record FxReportingLegSelection(Guid DefinitionRevisionId,string Cu
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record FxReportingPath(ReferenceKey Currency,ImmutableArray<FxReportingLegSelection> Legs);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed record FxReportingSelection(ReferenceKey Currency,string NumericalPolicy,string ValuePolicy,ImmutableArray<FxReportingPath> Paths)
+public sealed record FxTableLegSelection(string BaseCurrency,string QuoteCurrency,bool Inverse);
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record FxTablePathSelection(ReferenceKey Currency,ImmutableArray<FxTableLegSelection> Legs);
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record FxTableSelection(Guid TableId,int Revision,ImmutableArray<FxTablePathSelection> Paths);
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record FxReportingSelection(ReferenceKey Currency,string NumericalPolicy,string ValuePolicy,ImmutableArray<FxReportingPath> Paths,
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] FxTableSelection? Table=null)
 {
     public const string CurrentPv="fx_declared_current_pv_v1";
     internal void Require()
     {
         if(ValuePolicy!=CurrentPv||NumericalPolicy!=FxReportingNumerics.Policy||Currency.Revision.CatalogId==Guid.Empty||
-            Currency.Revision.RevisionId==Guid.Empty||string.IsNullOrWhiteSpace(Currency.Code)||Paths.IsDefault||Paths.Length>32||
-            Paths.Any(p=>p is null||p.Currency==Currency||p.Currency.Revision!=Currency.Revision||string.IsNullOrWhiteSpace(p.Currency.Code)||
+            Currency.Revision.RevisionId==Guid.Empty||string.IsNullOrWhiteSpace(Currency.Code)||Paths.IsDefault||Paths.Length>32)
+            throw new MarketDataException("fx_reporting_selection","Select an exact reporting currency, distinct one- or two-leg paths, and the supported numerical and declared-current-PV policies.");
+        if(Table is not null)
+        {
+            if(!Paths.IsEmpty||Table.TableId==Guid.Empty||Table.Revision<1||Table.Paths.IsDefault||Table.Paths.Length>32||
+                Table.Paths.Any(p=>p is null||p.Currency==Currency||p.Currency.Revision!=Currency.Revision||string.IsNullOrWhiteSpace(p.Currency.Code)||
+                    p.Legs.IsDefaultOrEmpty||p.Legs.Length>2||p.Legs.Any(l=>l is null||string.IsNullOrWhiteSpace(l.BaseCurrency)||
+                        string.IsNullOrWhiteSpace(l.QuoteCurrency)||l.BaseCurrency==l.QuoteCurrency))||
+                Table.Paths.Select(p=>p.Currency).Distinct().Count()!=Table.Paths.Length)
+                throw new MarketDataException("fx_reporting_selection","Select either CIP curve paths or one exact FX table revision with distinct one- or two-leg currency paths.");
+            return;
+        }
+        if(Paths.Any(p=>p is null||p.Currency==Currency||p.Currency.Revision!=Currency.Revision||string.IsNullOrWhiteSpace(p.Currency.Code)||
                 p.Legs.IsDefaultOrEmpty||p.Legs.Length>2||p.Legs.Any(l=>l is null||l.DefinitionRevisionId==Guid.Empty||
                     string.IsNullOrWhiteSpace(l.Curve)||string.IsNullOrWhiteSpace(l.Session)||l.SessionVersion<1))||
             Paths.Select(p=>p.Currency).Distinct().Count()!=Paths.Length)
@@ -32,12 +50,13 @@ public sealed record FxReportingSelection(ReferenceKey Currency,string Numerical
     }
 }
 
-internal sealed record FxSourceReceipt(FxReportingLegSelection Selection,FxPnlRateQuery Query,ReadInputCoordinates ProfileInputs,
-    ReadInputCoordinates SourceInputs,Guid CloseId,JsonElement Evidence);
+internal sealed record FxSourceReceipt(FxReportingLegSelection? Selection,FxPnlRateQuery Query,ReadInputCoordinates ProfileInputs,
+    ReadInputCoordinates SourceInputs,Guid CloseId,JsonElement Evidence,FxTableSelection? TableSelection=null);
 internal sealed record FxReportingPrepared(FxReportingMarket Market,ImmutableArray<FxSourceReceipt> Receipts,ImmutableArray<object> Diagnostics);
 
 // Every conversion reads its own source-day context. Native close history owns
-// bundle revisions; native observation metadata owns the original release.
+// bundle revisions; native observation metadata owns the original release;
+// user-supplied FX tables own explicit spot/forward table revisions.
 internal sealed class FxReportingStore(PreviewDatabase database)
 {
     private sealed record CachedBundle(FxMarketBundle Bundle,FxFixingSchedule Schedule,PowerClock SourceClock,DateOnly Day,
@@ -49,6 +68,8 @@ internal sealed class FxReportingStore(PreviewDatabase database)
         selection.Require();
         var queries=requested.Where(q=>q.Currency!=selection.Currency).Distinct().ToArray();
         if(queries.Length>4096)throw new MarketDataException("fx_reporting_capacity","Select at most 4,096 distinct FX currency/instant/knowledge/purpose queries.");
+        if(selection.Table is {} tableSelection)
+            return await PrepareFromTable(connection,selection,tableSelection,queries,ct);
         var rates=new List<KeyValuePair<FxPnlRateQuery,FxReportingRate>>();
         var receipts=ImmutableArray.CreateBuilder<FxSourceReceipt>();var diagnostics=ImmutableArray.CreateBuilder<object>();
         var cache=new Dictionary<(FxReportingLegSelection,FxPnlRateQuery),(FxReportingRate Rate,FxSourceReceipt Receipt)>();
@@ -78,8 +99,81 @@ internal sealed class FxReportingStore(PreviewDatabase database)
         }
         return new(new(selection.Currency,selection.NumericalPolicy,rates),receipts.ToImmutable(),diagnostics.ToImmutable());
     }
+
+    private async Task<FxReportingPrepared> PrepareFromTable(NpgsqlConnection connection,FxReportingSelection selection,
+        FxTableSelection tableSelection,FxPnlRateQuery[] queries,CancellationToken ct)
+    {
+        var rates=new List<KeyValuePair<FxPnlRateQuery,FxReportingRate>>();
+        var receipts=ImmutableArray.CreateBuilder<FxSourceReceipt>();
+        var diagnostics=ImmutableArray.CreateBuilder<object>();
+        var tableCache=new Dictionary<(DateTimeOffset KnownAt,DateOnly Day),(FxObservedTable Table,ReadInputCoordinates Inputs,JsonElement Raw)>();
+        foreach(var query in queries)
+        {
+            ct.ThrowIfCancellationRequested();
+            try
+            {
+                var path=tableSelection.Paths.SingleOrDefault(p=>p.Currency==query.Currency)??
+                    throw new MarketDataException("fx_rate_missing","No exact currency path was selected for this amount.");
+                var valueDate=DateOnly.FromDateTime(query.At.UtcDateTime);
+                var cacheKey=(query.KnownAt,valueDate);
+                if(!tableCache.TryGetValue(cacheKey,out var loaded))
+                {
+                    loaded=await ReadTableAtCutoff(connection,tableSelection,query.At,query.KnownAt,ct);
+                    tableCache.Add(cacheKey,loaded);
+                }
+                var table=loaded.Table;
+                if(table.ReferenceRevision!=selection.Currency.Revision)
+                    throw new MarketDataException("fx_bundle","The selected FX table uses a different currency reference revision.");
+                var legs=path.Legs.Select(l=>new FxTableLeg(new(selection.Currency.Revision,l.BaseCurrency),new(selection.Currency.Revision,l.QuoteCurrency),l.Inverse)).ToImmutableArray();
+                var (factor,quotes)=table.Rate(query.Currency,selection.Currency,legs,valueDate);
+                FxReportingRate? rate=null;
+                for(var i=0;i<quotes.Length;i++)
+                {
+                    var legRate=FxReportingRate.FromTableQuote(quotes[i],legs[i].Inverse,query.At,query.KnownAt);
+                    rate=rate is null?legRate:rate.Then(legRate);
+                }
+                if(rate!.Source!=query.Currency||rate.Target!=selection.Currency)
+                    throw new MarketDataException("fx_path","The selected ordered FX table legs do not connect these exact source and reporting currencies.");
+                rates.Add(KeyValuePair.Create(query,rate));
+                var evidence=TableReceiptEvidence(loaded.Raw,selection.Currency.Code,valueDate,factor);
+                receipts.Add(new(null,query,loaded.Inputs,loaded.Inputs,table.TableId,evidence,tableSelection));
+            }
+            catch(MarketDataException error)when(Missing(error))
+            {diagnostics.Add(new{query,code=error.Code,detail=error.Message});}
+        }
+        return new(new(selection.Currency,selection.NumericalPolicy,rates),receipts.ToImmutable(),diagnostics.ToImmutable());
+    }
+
+    private static JsonElement TableReceiptEvidence(JsonElement rawTable,string reportingCurrencyCode,DateOnly valueDate,OpenEtrm.Shared.Numerics.SignedRatio factor)=>
+        JsonSerializer.SerializeToElement(new
+        {
+            table=rawTable,
+            reportingCurrency=reportingCurrencyCode,
+            valueDate=valueDate.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture),
+            numerator=factor.Numerator.ToString(CultureInfo.InvariantCulture),
+            denominator=factor.Denominator.ToString(CultureInfo.InvariantCulture)
+        },RiskJobs.Json);
+
+    private async Task<(FxObservedTable Table,ReadInputCoordinates Inputs,JsonElement Raw)> ReadTableAtCutoff(NpgsqlConnection connection,
+        FxTableSelection tableSelection,DateTimeOffset at,DateTimeOffset knownAt,CancellationToken ct,ReadInputCoordinates? retainedInputs=null)
+    {
+        var catalog=database.Manifest.CatalogId;
+        return await database.TemporaryView(connection,"fx_table_source",async()=>
+        {
+            var ctx=retainedInputs is null
+                ?(await new KnowledgeResolver(catalog).Source(connection,new(DateOnly.FromDateTime(at.UtcDateTime).ToString("yyyy-MM-dd",CultureInfo.InvariantCulture),knownAt.ToString("O"),"at"),ct)).Context
+                :await retainedInputs.Resolve(connection,catalog,ct);
+            await PinnedContext.BindExact(connection,catalog,ctx,ct);
+            var rows=await FxWorkspaceStore.ReadRawTables(connection,catalog,ctx.ContextId!.Value,ct);
+            var found=rows.FirstOrDefault(r=>r.Id("tableId")==tableSelection.TableId&&r.GetProperty("revision").GetInt32()==tableSelection.Revision);
+            if(found.ValueKind==JsonValueKind.Undefined)
+                throw new MarketDataException("fx_bundle_missing","The exact selected FX table revision is unavailable at this knowledge cutoff.");
+            return (FxWorkspaceStore.ParseObservedTable(catalog,found),ReadInputCoordinates.From(ctx),found);
+        },ct);
+    }
+
     private static bool Missing(MarketDataException e)=>e.Code is "fx_rate_missing" or "fx_fixing_missing" or "fx_bundle_missing" or
-        "fx_carry_age" or "fx_endpoint_anchor" or "rate_coverage" or "discount_coverage";
+        "fx_carry_age" or "fx_endpoint_anchor" or "rate_coverage" or "discount_coverage" or "fx_table_coverage";
 
     private async Task<(FxReportingRate Rate,FxSourceReceipt Receipt)> Read(NpgsqlConnection connection,FxReportingLegSelection selected,
         FxPnlRateQuery query,CancellationToken ct,FxSourceReceipt? retained=null,
@@ -188,7 +282,36 @@ internal sealed class FxReportingStore(PreviewDatabase database)
     }
     internal async Task Reauthorize(NpgsqlConnection connection,ImmutableArray<FxSourceReceipt> receipts,CancellationToken ct)
     {
-        foreach(var receipt in receipts)await Read(connection,receipt.Selection,receipt.Query,ct,receipt);
+        foreach(var receipt in receipts)
+        {
+            if(receipt.TableSelection is {} tableSelection)
+            {
+                if(receipt.Selection is not null)
+                    throw new MarketDataException("fx_receipt","FX source receipt cannot combine curve and table selections.");
+                var loaded=await ReadTableAtCutoff(connection,tableSelection,receipt.Query.At,receipt.Query.KnownAt,ct,receipt.ProfileInputs);
+                if(loaded.Table.TableId!=receipt.CloseId||receipt.Evidence.ValueKind!=JsonValueKind.Object||
+                    !receipt.Evidence.TryGetProperty("reportingCurrency",out var ccyProp)||ccyProp.ValueKind!=JsonValueKind.String||
+                    string.IsNullOrWhiteSpace(ccyProp.GetString()))
+                    throw new MarketDataException("fx_receipt","Retained FX table evidence differs at its original coordinates.");
+                var targetCurrency=new ReferenceKey(loaded.Table.ReferenceRevision,ccyProp.GetString()!);
+                var path=tableSelection.Paths.SingleOrDefault(p=>p.Currency==receipt.Query.Currency)??
+                    throw new MarketDataException("fx_receipt","Retained FX table path is missing.");
+                var valueDate=DateOnly.FromDateTime(receipt.Query.At.UtcDateTime);
+                var legs=path.Legs.Select(l=>new FxTableLeg(new(loaded.Table.ReferenceRevision,l.BaseCurrency),new(loaded.Table.ReferenceRevision,l.QuoteCurrency),l.Inverse)).ToImmutableArray();
+                var (factor,_)=loaded.Table.Rate(receipt.Query.Currency,targetCurrency,legs,valueDate);
+                var expected=TableReceiptEvidence(loaded.Raw,targetCurrency.Code,valueDate,factor);
+                if(!JsonElement.DeepEquals(receipt.Evidence,expected))
+                    throw new MarketDataException("fx_receipt","Retained FX table evidence differs at its original coordinates.");
+            }
+            else if(receipt.Selection is {} curveSelection)
+            {
+                await Read(connection,curveSelection,receipt.Query,ct,receipt);
+            }
+            else
+            {
+                throw new MarketDataException("fx_receipt","FX source receipt is missing its source selection.");
+            }
+        }
     }
     internal static IEnumerable<FxPnlRateQuery> Queries(PnlAccountingPoint point)=>
         point.Positions.Select(p=>new FxPnlRateQuery(p.RemainingValue.Currency,point.At,point.KnownAt,FxPnlRateUse.Endpoint))
@@ -196,25 +319,36 @@ internal sealed class FxReportingStore(PreviewDatabase database)
                 f.Kind==AccountingFlowKind.NonEarningTransfer?FxPnlRateUse.Transfer:FxPnlRateUse.Cash)));
     internal static FxPnlPoint Point(PnlAccountingPoint point)=>new(point,point.Positions.ToImmutableDictionary(p=>p.Position,
         p=>p.ValueBasis==ValuationValueBasis.CurrentPresentValue?FxPnlValueBasis.CurrentPresentValue:FxPnlValueBasis.Unsupported));
-    internal static object Wire(FxPnlReport result,ImmutableArray<object> diagnostics,FxCommissionReport? commissionBridge=null)=>new
+    internal static object Wire(FxPnlReport result,ImmutableArray<object> diagnostics,FxCommissionReport? commissionBridge=null,ReferenceDisplay? labels=null)
     {
-        result.Currency,result.NumericalPolicy,result.TotalError,total=result.Total is {} total?Amounts(total):null,
-        commissions=new{amount=result.Commissions.Amount is {} fees?Money(fees):null,result.Commissions.ErrorCode,result.Commissions.Detail},
-        commissionBridge=commissionBridge is null?null:new
+        string Label(ReferenceKey key)=>labels is not null?labels.Currency(key):key.Code.ToUpperInvariant();
+        return new
         {
-            commissionBridge.Policy,commissionBridge.Currency,commissionBridge.OpeningComplete,commissionBridge.ClosingComplete,
-            rows=commissionBridge.Rows.Select(r=>new{r.Native.BookId,nativeCurrency=r.Native.Currency,r.ErrorCode,r.Detail,
-                values=r.Values is not {} v?null:new{openingUnpaid=Money(v.OpeningUnpaid),restatedOpeningUnpaid=Money(v.RestatedOpeningUnpaid),
-                    priorKnowledgeAdjustment=Money(v.PriorKnowledgeAdjustment),periodDeterminations=Money(v.PeriodDeterminations),
-                    periodReversals=Money(v.PeriodReversals),periodPayments=Money(v.PeriodPayments),fxRemeasurement=Money(v.FxRemeasurement),
-                    closingUnpaid=Money(v.ClosingUnpaid),openingPaid=Money(v.OpeningPaid),restatedOpeningPaid=Money(v.RestatedOpeningPaid),closingPaid=Money(v.ClosingPaid)}})
-        },
-        positions=result.Positions.Select(p=>new{p.Native.Position,values=p.Values is {} values?Amounts(values):null,p.ErrorCode,p.Detail}),diagnostics,
-        rates=result.Market.Rates.Select(r=>new{query=r.Key,numerator=r.Value.Factor.Numerator.ToString(CultureInfo.InvariantCulture),
-            denominator=r.Value.Factor.Denominator.ToString(CultureInfo.InvariantCulture),legs=r.Value.Legs.Select(l=>new{l.Inverse,l.Quote.Fixing.Pair,
-                l.Quote.Fixing.BundleId,l.Quote.Fixing.Revision,l.Quote.Fixing.PublishedAt,l.Quote.Fixing.KnownAt,l.Quote.Fixing.SpotAt,
-                l.Quote.BaseSpot,l.Quote.QuoteSpot,l.Quote.BaseMaturity,l.Quote.QuoteMaturity})})
-    };
+            result.Currency,currencyLabel=Label(result.Currency),result.NumericalPolicy,result.TotalError,total=result.Total is {} total?Amounts(total):null,
+            commissions=new{amount=result.Commissions.Amount is {} fees?Money(fees):null,result.Commissions.ErrorCode,result.Commissions.Detail},
+            commissionBridge=commissionBridge is null?null:new
+            {
+                commissionBridge.Policy,commissionBridge.Currency,currencyLabel=Label(commissionBridge.Currency),commissionBridge.OpeningComplete,commissionBridge.ClosingComplete,
+                rows=commissionBridge.Rows.Select(r=>new{r.Native.BookId,nativeCurrency=r.Native.Currency,nativeCurrencyLabel=Label(r.Native.Currency),r.ErrorCode,r.Detail,
+                    values=r.Values is not {} v?null:new{openingUnpaid=Money(v.OpeningUnpaid),restatedOpeningUnpaid=Money(v.RestatedOpeningUnpaid),
+                        priorKnowledgeAdjustment=Money(v.PriorKnowledgeAdjustment),periodDeterminations=Money(v.PeriodDeterminations),
+                        periodReversals=Money(v.PeriodReversals),periodPayments=Money(v.PeriodPayments),fxRemeasurement=Money(v.FxRemeasurement),
+                        closingUnpaid=Money(v.ClosingUnpaid),openingPaid=Money(v.OpeningPaid),restatedOpeningPaid=Money(v.RestatedOpeningPaid),closingPaid=Money(v.ClosingPaid)}})
+            },
+            positions=result.Positions.Select(p=>new{p.Native.Position,values=p.Values is {} values?Amounts(values):null,p.ErrorCode,p.Detail}),diagnostics,
+            rates=result.Market.Rates.Select(r=>new{query=r.Key,queryCurrencyLabel=Label(r.Key.Currency),numerator=r.Value.Factor.Numerator.ToString(CultureInfo.InvariantCulture),
+                denominator=r.Value.Factor.Denominator.ToString(CultureInfo.InvariantCulture),legs=r.Value.Legs.Select(l=>l.Quote is {} q
+                    ?(object)new{kind="fx_curve",l.Inverse,q.Fixing.Pair,q.Fixing.BundleId,q.Fixing.Revision,q.Fixing.PublishedAt,q.Fixing.KnownAt,q.Fixing.SpotAt,
+                        q.BaseSpot,q.QuoteSpot,q.BaseMaturity,q.QuoteMaturity}
+                    :(object)new{kind="fx_table",l.Inverse,tableId=l.TableQuote!.TableId,revision=l.TableQuote.Revision,
+                        baseCurrency=l.TableQuote.BaseCurrency,baseCurrencyLabel=Label(l.TableQuote.BaseCurrency),
+                        quoteCurrency=l.TableQuote.QuoteCurrency,quoteCurrencyLabel=Label(l.TableQuote.QuoteCurrency),
+                        valueDate=l.TableQuote.ValueDate.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture),
+                        rateNumerator=l.TableQuote.Rate.Numerator.ToString(CultureInfo.InvariantCulture),
+                        rateDenominator=l.TableQuote.Rate.Denominator.ToString(CultureInfo.InvariantCulture),
+                        l.TableQuote.InterpolationPolicy,l.TableQuote.ExtrapolationPolicy,l.TableQuote.KnownAt})})
+        };
+    }
     private static object Amounts(FxPnlAmounts a)=>new{openingValue=Money(a.OpeningValue),closingValue=Money(a.ClosingValue),valueMovement=Money(a.ValueMovement),
         cash=Money(a.PeriodCash),priorCash=Money(a.PriorCashKnowledgeAdjustment),transfers=Money(a.NonEarningTransfers),economicPnl=Money(a.EconomicPnl)};
     private static object Money(ExactMoney m)=>new{amount=m.ToExactString(),m.Currency};

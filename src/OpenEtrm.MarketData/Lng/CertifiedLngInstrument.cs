@@ -42,8 +42,15 @@ public sealed record LngCertifiedCashContract
         BillableStage=billableStage;QuantityPolicy=quantityPolicy;DuePolicy=duePolicy;CorrectionDuePolicy=correctionDuePolicy;
         RoundingPolicy=roundingPolicy;TitleClause=titleClause;RiskClause=riskClause;Fees=fees;
     }
-    public ExactRatio? Ratio(int slot,Quantity forecast)=>slot>=2&&Fees[slot-2].Basis==LngCargoCashBasis.FixedPerCargo
-        ?new(ExactDecimal.WorkingScale,forecast.Amount.ScaledValue):null;
+    public ExactRatio? Ratio(int slot,Quantity forecast,ExactDecimal quoteMultiplier)
+    {
+        if(quoteMultiplier.CompareTo(default)<=0)throw new MarketDataException("lng_cash_contract","Retain a strictly positive quote multiplier.");
+        if(slot<2||Fees[slot-2].Basis!=LngCargoCashBasis.FixedPerCargo)return null;
+        var scale=ExactDecimal.WorkingScale;
+        if(quoteMultiplier==ExactDecimal.Parse("1"))
+            return new(scale,forecast.Amount.ScaledValue);
+        return new(scale*scale,forecast.Amount.ScaledValue*quoteMultiplier.ScaledValue);
+    }
 }
 
 // The new contract owns a fixed freight amount through an exact normalization
@@ -72,8 +79,8 @@ public sealed record CertifiedLngInstrument : SidedInstrument
     {
         var main=PhysicalLngInstrument.Compose(cargo,consideration,physicalDirection,cashDirection);
         if(contract is null||forecast is null||forecast.Specification!=cargo.UnitQuantity.Specification||forecast.Amount.CompareTo(default)<=0||
-            cargo.Assignment.Quote.Multiplier!=ExactDecimal.Parse("1")||fees.IsDefault||fees.Length!=contract.Fees.Length)
-            throw new MarketDataException("lng_cash_contract","Retain a positive exact forecast, unit quote multiplier and each selected fee Side.");
+            cargo.Assignment.Quote.Multiplier.CompareTo(default)<=0||fees.IsDefault||fees.Length!=contract.Fees.Length)
+            throw new MarketDataException("lng_cash_contract","Retain a positive exact forecast, positive quote multiplier and each selected fee Side.");
         var result=main.ToBuilder();
         for(var n=0;n<fees.Length;n++)
         {
@@ -81,7 +88,7 @@ public sealed record CertifiedLngInstrument : SidedInstrument
             if(fee is null||fee.Side is not FixedSide cash||fee.QuantityRatio is not null)
                 throw new MarketDataException("lng_cash_contract","Each independent freight or handling obligation owns a fixed-price Side.");
             _=PhysicalLngInstrument.Compose(cargo,cash,physicalDirection,fee.Coefficient);
-            result.Add(new(cash,fee.Coefficient,contract.Ratio(n+2,forecast)));
+            result.Add(new(cash,fee.Coefficient,contract.Ratio(n+2,forecast,cargo.Assignment.Quote.Multiplier)));
         }
         return result.ToImmutable();
     }
@@ -128,12 +135,12 @@ public sealed record RetainedCertifiedLngInstrument : RetainedProgramInstrument<
         :base(id,members,new(ExactDecimal.Parse("1"),Required(assignment).Energy.Key),Required(assignment).Quote.Currency)
     {
         if(contract is null||forecast is null||forecast.Amount.CompareTo(default)<=0||forecast.Specification!=assignment.Energy.Key||
-            assignment.Quote.Multiplier!=ExactDecimal.Parse("1")||members.IsDefault||members.Length!=2+contract.Fees.Length)
+            assignment.Quote.Multiplier.CompareTo(default)<=0||members.IsDefault||members.Length!=2+contract.Fees.Length)
             throw new MarketDataException("lng_membership","Retain the entire certified cargo contract and its independent cash Side programs.");
         _=new RetainedLngInstrument(id,assignment,incoterms,[members[0].Member,members[1].Member]);
         for(var slot=0;slot<members.Length;slot++)
         {
-            if(members[slot].Ratio!=contract.Ratio(slot,forecast))throw new MarketDataException("lng_membership","Fixed freight retains its exact booked normalization ratio.");
+            if(members[slot].Ratio!=contract.Ratio(slot,forecast,assignment.Quote.Multiplier))throw new MarketDataException("lng_membership","Fixed freight retains its exact booked normalization ratio.");
             if(slot>=2)LngProgramContract.RequireCash(members[slot].Program.Document,assignment,members[0].Program.Document.Grids[0]);
         }
         Assignment=assignment;Incoterms=incoterms;CashContract=contract;Forecast=forecast;Members=members;

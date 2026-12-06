@@ -8,7 +8,7 @@ namespace OpenEtrm.Rates;
 
 public enum FxPnlRateUse { Endpoint=1,Cash,Transfer }
 public sealed record FxPnlRateQuery(ReferenceKey Currency,DateTimeOffset At,DateTimeOffset KnownAt,FxPnlRateUse Use);
-public sealed record FxReportingLeg(FxForwardQuote Quote,bool Inverse);
+public sealed record FxReportingLeg(FxForwardQuote? Quote,bool Inverse,FxTableQuote? TableQuote=null);
 public sealed class FxReportingRate
 {
     public ReferenceKey Source{get;}
@@ -30,6 +30,15 @@ public sealed class FxReportingRate
         var pair=quote.Fixing.Pair;
         return new(inverse?pair.QuoteCurrency:pair.BaseCurrency,inverse?pair.BaseCurrency:pair.QuoteCurrency,
             quote.At,knownAt,inverse?FxReportingNumerics.Divide(new(1,1),quote.Factor):quote.Factor,[new(quote,inverse)]);
+    }
+    public static FxReportingRate FromTableQuote(FxTableQuote quote,bool inverse,DateTimeOffset at,DateTimeOffset knownAt)
+    {
+        if(quote is null||quote.Rate.Numerator<=0||!TradingInstant.IsSupported(at)||!TradingInstant.IsSupported(knownAt))
+            throw new MarketDataException("fx_rate_context","Supply a positive retained FX table quote and valid UTC timestamps.");
+        if(quote.KnownAt>knownAt)
+            throw new MarketDataException("fx_bundle_knowledge","Select the reporting cutoff explicitly; the FX table revision must be known by it.");
+        return new(inverse?quote.QuoteCurrency:quote.BaseCurrency,inverse?quote.BaseCurrency:quote.QuoteCurrency,
+            at,knownAt,inverse?FxReportingNumerics.Divide(new(1,1),quote.Rate):quote.Rate,[new(null,inverse,quote)]);
     }
     public FxReportingRate Then(FxReportingRate next)
     {

@@ -36,6 +36,14 @@ public sealed record ExactUnitPrice
         RequireFractionRange(result.numerator,result.denominator);
         return result;
     }
+    public ExactUnitPrice ConvertUnit(SignedRatio factor,PriceUnit targetUnit)
+    {
+        if(targetUnit is null||factor.Numerator<=0||factor.Denominator<=0)
+            throw new MarketDataException("fx_factor","Price unit conversion requires an explicit target unit and a strictly positive rational factor.");
+        var result=new ExactUnitPrice(value*factor,targetUnit);
+        RequireFractionRange(result.numerator,result.denominator);
+        return result;
+    }
     internal static void RequireFractionRange(BigInteger numerator,BigInteger denominator)
     {if(numerator.GetBitLength()>4096||denominator.GetBitLength()>4096)throw new MarketDataException("numeric_range","The compounded exact price exceeds the supported 4096-bit bound.");}
     public ExactUnitPrice Add(ExactUnitPrice other)

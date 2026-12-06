@@ -549,6 +549,26 @@ migration requires a newer verified release rather than an edited deployment
 receipt. Existing retained jobs keep their admitted engine fingerprints and
 must not be rewritten to match a new binary.
 
+### FX tables and regional foundations schema release (0493–0494, D548–D549)
+
+Migrations `0493_fx_tables_and_discount_defaults.sql` and
+`0494_regional_multipliers_dst_and_power_currencies.sql` upgrade directly from
+migration `0492` with no intermediate stop and no stored business-data
+conversion. Migration `0493` adds six private `openetrm_security_owner` tables
+(forced RLS, immutability triggers, zero new `xid8` columns) and six `SECURITY
+DEFINER` FX/discount-default RPCs. Migration `0494` installs four `ref_data`
+gas-clock helpers backed by `ref_data.clock_captures` and deterministically
+updates existing admission functions to admit captured IANA DST gas-day clocks
+and positive (`> 0`) quote multipliers. Existing booked trades, `fixed_offset`
+schedules, `multiplier = 1` curves, currency discount defaults and retained
+results remain untouched and bit-identical. Rehearse against an isolated
+restored backup (or verify via `tools/check_fx_and_regional_upgrade.py`), stop
+the updater, drain and stop API/workers, retain a verified final backup, apply
+`0493` and `0494`, promote the matching API/UI release image and schema
+fingerprint together, and reopen writes. If an installation must revert before
+accepting post-upgrade writes, restore the pre-upgrade backup rather than
+editing schema rows in place.
+
 Before promotion, a disposable candidate uses the same private configuration and
 database with a separate explicit loopback proxy admission. Anonymous sign-in and
 protected-API checks perform no booking or account claim. A failed candidate leaves

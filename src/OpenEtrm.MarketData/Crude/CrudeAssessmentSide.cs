@@ -36,7 +36,7 @@ public sealed record CrudeAssessmentSide : Side
         UnitPrice provisionalPrice, DateTimeOffset provisionalDueAt, DateTimeOffset finalDueAt, SideCalendarPolicy calendarPolicy) : base(id, calendarPolicy)
     {
         CalendarPolicy.RequirePurposes(true, true, true);
-        if(quote is null || quote.Kind != QuoteKind.Outright || quote.Multiplier != ExactDecimal.Parse("1") || pricingMonth.Day != 1 ||
+        if(quote is null || quote.Kind != QuoteKind.Outright || quote.Multiplier.CompareTo(default) <= 0 || pricingMonth.Day != 1 ||
             publication is null || publication.Clock.Revision != quote.Key.Revision || observations.IsDefaultOrEmpty || observations.Length > 31 ||
             observations.Any(o => o is null) || differential?.Unit != PriceUnit.FromQuote(quote) || provisionalPrice?.Unit != PriceUnit.FromQuote(quote)) throw Invalid();
         var window = new CrudeDeliveryWindow(deliveryFrom, deliveryTo);

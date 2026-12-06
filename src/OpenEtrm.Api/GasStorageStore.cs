@@ -125,7 +125,7 @@ public sealed class GasStorageStore(PreviewDatabase database)
         }
         var charges=new GasStorageCharges(Charge(t.InjectionCharge),Charge(t.WithdrawalCharge),Charge(t.MonthlyCapacityCharge));
         var payment=StructuredPowerPreview.OperatingPayment(t.PaymentRule);
-        var clock=new GasDayClock(new(data.ReferenceRevision,t.Clock),PpaQuantitiesStore.FixedClockRules(data,t.Clock),t.DayStartMinute);
+        var clock=new GasDayClock(new(data.ReferenceRevision,t.Clock),PpaQuantitiesStore.GasClockRules(data,t.Clock),t.DayStartMinute);
         ImmutableArray<MarketContract> Contracts(string curve)=>
             [..data.Requests(frame,curve).Select(r=>data.ContractRows(r.Contract.Id).ToArray() is [var contract]?contract:throw Invalid("Every curve contract needs one exact definition."))];
         var injection=Contracts(t.InjectionCurve);var withdrawal=Contracts(t.WithdrawalCurve);
@@ -222,8 +222,10 @@ public sealed class GasStorageStore(PreviewDatabase database)
         var forwards=build.Values.ToDictionary(v=>v.Request,v=>v.Price);
         UnitPrice Forward(CurveRequest request)=>forwards.TryGetValue(request,out var price)&&price.Unit==PriceUnit.FromQuote(contract.Quote)?price:
             throw new MarketDataException("gas_storage_price","Every gas day needs its forward price in the contract's quote at this snapshot.");
-        var prices=contract.Days.Select(day=>new GasStorageDayPrice(day.GasDay,Forward(day.Injection).Value+day.InjectionAdjustment+contract.Charges.Injection.Value,
-            Forward(day.Withdrawal).Value+day.WithdrawalAdjustment-contract.Charges.Withdrawal.Value)).ToImmutableArray();
+        var mult=contract.Quote.Multiplier;
+        var prices=contract.Days.Select(day=>new GasStorageDayPrice(day.GasDay,
+            (Forward(day.Injection).Value+day.InjectionAdjustment+contract.Charges.Injection.Value)*mult,
+            (Forward(day.Withdrawal).Value+day.WithdrawalAdjustment-contract.Charges.Withdrawal.Value)*mult)).ToImmutableArray();
         var step=new Quantity(Number(request.InventoryStep),contract.Entitlement.Quantity);
         var proposal=GasStoragePlanProposals.Propose(contract.Entitlement,contract.Opening,contract.Terminal,prices,step,GasStoragePlanProposals.Implementation,ct);
         return new{tradeId=request.TradeId,implementation=proposal.Implementation,inventoryStep=step.Amount.ToString(),
@@ -264,9 +266,9 @@ public sealed class GasStorageStore(PreviewDatabase database)
     // What the entry ticket chooses from: every listed value is one the booking accepts as stated, and none is chosen for the person.
     public async Task<object> Choices(NpgsqlConnection c,PreviewData data,InputFrame frame,CancellationToken ct)
     {
-        var directory=await FuturesStore.ReadBookingDirectory(c,Catalog,ct);var one=ExactDecimal.Parse("1");
+        var directory=await FuturesStore.ReadBookingDirectory(c,Catalog,ct);
         var curves=data.Definitions["curves"].Where(curve=>frame.CurveContracts.ContainsKey(curve.Text("code"))).SelectMany(curve=>
-            data.QuoteRows(curve.Text("quote_code")).ToArray() is [{Kind:QuoteKind.Outright} quote]&&quote.Multiplier==one
+            data.QuoteRows(curve.Text("quote_code")).ToArray() is [{Kind:QuoteKind.Outright} quote]&&quote.Multiplier.CompareTo(default)>0
                 ?new[]{new{code=curve.Text("code"),name=curve.Text("name"),quote=quote.Key.Code,quantity=quote.Quantity.Code,
                     commodity=data.References["quote_specifications"].Single(q=>q.Text("code")==quote.Key.Code).Text("commodity_code"),
                     currency=quote.Currency.Code,priceUnit=data.PriceUnit(curve.Text("code")),quantityUnit=data.QuantityUnit(quote.Quantity.Code),
@@ -275,7 +277,7 @@ public sealed class GasStorageStore(PreviewDatabase database)
         var facilityProfiles=await LifecycleNative.Read(c,"SELECT desk.profiles($1,$2)::text",ct,Catalog,data.DefinitionRevision.RevisionId);
         return new{kind="gas_storage",facilityProfiles,convention=Convention,planConvention=PlanConvention,directory.Books,directory.BookingActor,directory.LegalEntities,directory.Counterparties,
             definitionRevisionId=data.DefinitionRevision.RevisionId,referenceCatalogId=data.ReferenceRevision.CatalogId,referenceRevisionId=data.ReferenceRevision.RevisionId,curves,
-            clocks=data.References["clock_rules"].Where(r=>r.Text("kind")=="fixed_offset").Select(r=>r.Text("code")).Order(StringComparer.Ordinal).ToArray(),
+            clocks=data.References["clock_rules"].Where(r=>r.Text("kind")=="fixed_offset"||(r.Text("kind")=="iana"&&data.References.GetValueOrDefault("clock_captures",[]).Any(cap=>cap.Text("clock_code")==r.Text("code")))).Select(r=>r.Text("code")).Order(StringComparer.Ordinal).ToArray(),
             maximumRatchets=GasStoragePlans.MaximumRatchets,maximumDays=GasStoragePlans.MaximumDays,
             payment=new{frequency="monthly",rule="days_after_period_end",dayBasis="calendar_days",adjustment="unadjusted",implementation=PaymentRule.Implementation,maximumDays=366},
             policies=new{ratchetBases=new[]{GasStorageEntitlement.OpeningInventoryBand},flowPolicies=new[]{GasStorageEntitlement.SingleDirection},fuelBases=new[]{GasStorageEntitlement.InKindAtPoint},

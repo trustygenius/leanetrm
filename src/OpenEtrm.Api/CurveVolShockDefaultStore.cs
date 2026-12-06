@@ -123,7 +123,7 @@ internal sealed class CurveVolShockDefaultStore(PreviewDatabase database)
               JOIN ref_data.quote_specifications q
                 ON (q.catalog_id, q.revision_id, q.code) = (c.reference_catalog_id, c.reference_revision_id, c.quote_code)
               WHERE c.catalog_id = $1 AND c.revision_id = $2
-                AND q.kind = 'outright' AND q.multiplier = 1
+                AND q.kind = 'outright' AND q.multiplier > 0
               ORDER BY c.code
             ) t
             """,

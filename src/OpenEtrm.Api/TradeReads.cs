@@ -25,17 +25,18 @@ public sealed partial class TradeReads
 
     // The Blotter with the booking catalog, or with only the catalog's directory of books and parties, and the groupings
     // the caller asks for of the Blotter's own valuation.
-    public Task<object> Workspace(NpgsqlConnection connection,TradingView view,FuturesBlotterView report,ImmutableArray<FuturesBlotterView> summaries,bool directory,CancellationToken ct)
-        =>WorkspaceRun(connection,view,report,summaries,directory,null,ct);
+    public Task<object> Workspace(NpgsqlConnection connection,TradingView view,FuturesBlotterView report,ImmutableArray<FuturesBlotterView> summaries,bool directory,CancellationToken ct,FxReportingSelection? reportingFx=null)
+        =>WorkspaceRun(connection,view,report,summaries,directory,null,ct,reportingFx);
     // The Workspace with its Blotter's one valuation run, which stream consumes inside the bound read, so the read's
     // transaction stays open while it streams. Without stream, the run is collected.
     internal Task<object> WorkspaceRun(NpgsqlConnection connection,TradingView view,FuturesBlotterView report,ImmutableArray<FuturesBlotterView> summaries,
-        bool directory,Func<BlotterRun,Task<TradingBlotter.BlotterRead>>? stream,CancellationToken ct)
+        bool directory,Func<BlotterRun,Task<TradingBlotter.BlotterRead>>? stream,CancellationToken ct,FxReportingSelection? reportingFx=null)
     {
-        async Task<object> Complete(object catalog,BlotterRun run)
+        async Task<object> Complete(object catalog,BlotterRun run,PreviewData? data)
         {
             var read=stream is null?await run.Collect(ct):await stream(run);
-            return new{catalog,blotter=read.Blotter,summaries=read.Summaries};
+            var blotterResult=await AttachReportingFx(connection,data,view,read.Blotter,reportingFx,ct);
+            return new{catalog,blotter=blotterResult,summaries=read.Summaries};
         }
         // Without any visible trade revision, the directory's empty Blotter needs no valuation (D160).
         async Task<object?> EmptyDirectory()
@@ -43,20 +44,35 @@ public sealed partial class TradeReads
             if(await blotter.ReadEmptyDirectory(connection,view.CalculationFrame,report,summaries,ct) is not {} empty)return null;
             var catalog=await futures.Directory(connection,ct);
             await MarketBundle.RequireReferenceVisibility(connection,database.Manifest,ct);
-            return await Complete(catalog,empty);
+            return await Complete(catalog,empty,null);
         }
         return Read(connection,view,async data=>
         {
             // The catalog and every product of the Blotter list the same book directory of this bound read.
             using var books=BookScope.Share(connection);
             var catalog=directory?await futures.Directory(connection,ct):await futures.Catalog(connection,data,view.CalculationFrame,ReferenceReadScope.TradeValuation,ct);
-            return await Complete(catalog,await blotter.Begin(connection,data,view.CalculationFrame,report,summaries,ct));
+            return await Complete(catalog,await blotter.Begin(connection,data,view.CalculationFrame,report,summaries,ct),data);
         },ct,directory?EmptyDirectory:null,
             referenceScope:ReferenceReadScope.TradeValuation,
             observationScope:ObservationReadScope.ExactPins);
     }
-    public Task<object> Blotter(NpgsqlConnection connection,TradingView view,FuturesBlotterView report,CancellationToken ct)=>
-        Read(connection,view,async data=>(await blotter.Read(connection,data,view.CalculationFrame,report,[],ct)).Blotter,ct);
+    public Task<object> Blotter(NpgsqlConnection connection,TradingView view,FuturesBlotterView report,CancellationToken ct,FxReportingSelection? reportingFx=null)
+    {
+        if(reportingFx is not null&&string.Equals(report.Mode,"pivot",StringComparison.OrdinalIgnoreCase))
+            throw new MarketDataException("blotter_reporting_fx_pivot","Reporting-currency translation on the blotter is supported in Trades view; switch out of Pivot view or clear the reporting currency.");
+        return Read(connection,view,async data=>await AttachReportingFx(connection,data,view,(await blotter.Read(connection,data,view.CalculationFrame,report,[],ct)).Blotter,reportingFx,ct),ct);
+    }
+    private async Task<object> AttachReportingFx(NpgsqlConnection connection,PreviewData? data,TradingView view,object blotterObj,FxReportingSelection? reportingFx,CancellationToken ct)
+    {
+        if(reportingFx is null||data is null)return blotterObj;
+        var node=JsonSerializer.SerializeToNode(blotterObj,TradingBlotter.Json)!.AsObject();
+        if(string.Equals(node["mode"]?.GetValue<string>(),"pivot",StringComparison.OrdinalIgnoreCase))
+            throw new MarketDataException("blotter_reporting_fx_pivot","Reporting-currency translation on the blotter is supported in Trades view; switch out of Pivot view or clear the reporting currency.");
+        var holdings=node["holdings"]?.AsArray()?.Select(h=>h!.AsObject()).ToList()??[];
+        var totals=await new FxWorkspaceStore(database).ConvertBlotterRows(connection,data,view.CalculationFrame,view.Context,holdings,reportingFx,ct);
+        node["reportingTotals"]=JsonSerializer.SerializeToNode(totals,TradingBlotter.Json);
+        return node;
+    }
     // Booking and scope choices do not depend on observations or held-position valuation.
     public Task<object> Directory(NpgsqlConnection connection,TradingView view,CancellationToken ct)=>
         ReadBound(connection,view,async()=>

@@ -242,9 +242,10 @@ payment, gas day, policy versions, currency precision and processing clock.
 processing business date. The target gas day may be older. A market close is
 neither required nor accepted as a substitute. Source-only jobs never choose a
 correction's cause or cash due instant.
-The current booking profile admits fixed-offset delivery clocks. Discovery uses
-their retained native boundaries; this increment does not qualify daylight-saving
-delivery clocks or a general business-calendar scheduler.
+The booking profile originally admitted fixed-offset delivery clocks and, under
+migration 0494 (D549), also admits published captured IANA DST gas-day clocks
+(`ref_data.clock_captures`). Discovery uses each trade's retained native day
+boundaries; a general business-calendar scheduler remains separate work.
 
 **Jobs → Daily gas processing** requires explicit books, a fixed delivery window,
 saved action policy and mode, source/rounding policies, readiness delay and

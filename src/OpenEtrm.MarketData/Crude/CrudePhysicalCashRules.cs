@@ -35,7 +35,7 @@ internal static class CrudePhysicalCashRules
         }
         RequireRounding(terms.Rounding);
         foreach (var rate in terms.HandlingFee is null ? new[] { terms.Consideration } : new[] { terms.Consideration, terms.HandlingFee })
-            if (rate.Price is null || rate.Price.Value.CompareTo(default) < 0 || !Sign(rate.Direction) || rate.Price.Unit.Quantity != terms.Quantity.Key || rate.Price.Unit.Multiplier != ExactDecimal.Parse("1") ||
+            if (rate.Price is null || rate.Price.Value.CompareTo(default) < 0 || !Sign(rate.Direction) || rate.Price.Unit.Quantity != terms.Quantity.Key || rate.Price.Unit.Multiplier.CompareTo(default) <= 0 ||
                 rate.Price.Unit.Currency != terms.Consideration.Price.Unit.Currency)
                 throw Error("crude_receipt_terms", "Cash components require their independent explicit signs and exact native units/currency.");
     }

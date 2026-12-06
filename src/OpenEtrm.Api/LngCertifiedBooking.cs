@@ -44,6 +44,6 @@ public sealed partial class PhysicalLngStore
         var contract=CashContract(body);
         if(programs.Length!=2+contract.Fees.Length)throw Invalid("Retain the cargo, consideration and each explicitly selected fee.");
         return new RetainedCertifiedLngInstrument(id,assignment,incoterms,contract,quantity,[..programs.OrderBy(p=>p.Slot).Select(p=>
-            new RetainedCertifiedLngMember(p.SideId,MemberDirection(body,p.Slot),p.Program,contract.Ratio(p.Slot,quantity)))]);
+            new RetainedCertifiedLngMember(p.SideId,MemberDirection(body,p.Slot),p.Program,contract.Ratio(p.Slot,quantity,assignment.Quote.Multiplier)))]);
     }
 }

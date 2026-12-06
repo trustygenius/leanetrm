@@ -579,3 +579,35 @@ test('D532 hosted mode keeps synthetic bar hidden while exposing exchange file i
  assert.doesNotMatch(await evaluate("document.querySelector('[data-exchange-table=\"reconcile-margins\"]').textContent"),/InitialMargin/);
  assert.deepEqual(await evaluate('pageErrors'),[]);
 }));
+
+test('multi-currency clearing statement margin reconciliation renders one chart per currency without collapsing units',{skip:!browserAvailable,timeout:browserTestTimeout},()=>withBrowserPage(page,async evaluate=>{
+ const multiCcyReconcile={
+  ...reconcileFixture,
+  clearingHouseCode:'ICE_CLEAR_EUROPE',accountCode:'ACCT-EU',status:'Matched',
+  positionBasis:'InternalFuturesBooks',positionDifferences:[],
+  marginDifferences:[
+   {component:'InitialMargin',currencyCode:'EUR',statedAmount:'12500.00',assessedAmount:'12500.00',variance:'0.00',matched:true,coverageComplete:true},
+   {component:'VariationMargin',currencyCode:'EUR',statedAmount:'800.00',assessedAmount:'800.00',variance:'0.00',matched:true,coverageComplete:true},
+   {component:'InitialMargin',currencyCode:'GBP',statedAmount:'9400.00',assessedAmount:'9400.00',variance:'0.00',matched:true,coverageComplete:true},
+  ],
+  marginProxySummary:null,
+ };
+ await evaluate(`(async()=>{
+  const {setupExchangeIntake}=await import('/exchange-intake.js');
+  window.pageErrors=[];window.addEventListener('error',e=>{if(!/ResizeObserver loop/.test(e.message))pageErrors.push(e.message);});
+  const ws=structuredClone(${JSON.stringify(workspaceFixture({canEdit:true,canReadStp:false,canReadTrades:false,canBookTrades:false,syntheticImportEnabled:true}))});
+  const api=async path=>path.startsWith('exchange-intake?')?ws:path==='exchange-intake/clearing-statements/reconcile'?structuredClone(${JSON.stringify(multiCcyReconcile)}):ws;
+  window.view=setupExchangeIntake(document.querySelector('#host'),{api,snapshotId:()=>'snap-1',zone:()=>'UTC',busy:()=>false});
+  await window.view.load();
+ })()`);
+ await waitFor(evaluate,"document.querySelectorAll('[data-exchange-table=\"settlements\"] .tabulator-row[data-row-key]').length===2");
+ await evaluate("document.querySelector('[data-exchange-tab=\"statements\"]').click()");
+ await waitFor(evaluate,"document.querySelectorAll('[data-exchange-table=\"statements\"] .tabulator-row[data-row-key]').length===1");
+ await evaluate("document.querySelector('[data-exchange=\"reconcile-vm\"]').value='800.00';document.querySelector('[data-exchange=\"reconcile-synthetic\"]').click()");
+ await waitFor(evaluate,"document.querySelectorAll('[data-exchange=\"reconcile-margin-chart\"] canvas').length===2");
+ const charts=await evaluate(`[...document.querySelectorAll('[data-exchange="reconcile-margin-chart"]')].map(n=>({currency:n.dataset.currency??null,hasCanvas:!!n.querySelector('canvas'),text:n.textContent}))`);
+ assert.equal(charts.length,2,'EUR and GBP margins must render in separate charts');
+ assert.deepEqual(charts.map(c=>c.currency),['EUR','GBP']);
+ assert.equal(charts.every(c=>c.hasCanvas),true);
+ assert.deepEqual(await evaluate('pageErrors'),[]);
+}));

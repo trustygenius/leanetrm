@@ -108,7 +108,7 @@ public static partial class CrudeIndexedCash
     {
         if (terms is null || terms.TradeId == Guid.Empty || terms.InstrumentId == Guid.Empty || terms.Component < 0 ||
             terms.ContractQuantity is null || terms.ContractQuantity.Amount.CompareTo(default) <= 0 || terms.Unit is null ||
-            terms.ContractQuantity.Specification != terms.Unit.Quantity || terms.Unit.Multiplier != ExactDecimal.Parse("1") ||
+            terms.ContractQuantity.Specification != terms.Unit.Quantity || terms.Unit.Multiplier.CompareTo(default) <= 0 ||
             terms.Direction != ExactDecimal.Parse("-1") || terms.DecimalPlaces is < 0 or > 12 ||
             terms.ProvisionalPrice is null || terms.ProvisionalPrice.Unit != terms.Unit)
             throw Error("crude_indexed_terms", "Retain an explicit purchase consideration membership, native quantity and currency precision.");

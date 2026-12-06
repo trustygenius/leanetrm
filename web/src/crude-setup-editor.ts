@@ -130,8 +130,8 @@ export function setupCrudeConfiguration(o:{api:<T>(path:string,body?:unknown)=>P
   const version=previewEpoch,calendarPolicy=calendar.read();
   const deliveryFrom=await fromTime.instant(),deliveryTo=await toTime.instant();
   if(e!==epoch||version!==previewEpoch||actor!==o.actor()||selected?.id!==id)return;
-  const result=await o.api<{presentValue:string;currency:{code:string};curve:string}>('crude-setup/preview',{...o.source(),setupId:id,knowledgeMode:'context',deliveryFrom,deliveryTo,quantity,calendarPolicy});
-  if(e===epoch&&version===previewEpoch&&actor===o.actor()&&selected?.id===id)get('cs-value').textContent=`Delivery value: ${result.presentValue} ${result.currency.code} · ${friendly(result.curve)}`;
+  const result=await o.api<{presentValue:string;currency:{code:string};currencyLabel?:string;curve:string}>('crude-setup/preview',{...o.source(),setupId:id,knowledgeMode:'context',deliveryFrom,deliveryTo,quantity,calendarPolicy});
+  if(e===epoch&&version===previewEpoch&&actor===o.actor()&&selected?.id===id)get('cs-value').textContent=`Delivery value: ${result.presentValue} ${result.currencyLabel??friendly(result.currency.code)} · ${friendly(result.curve)}`;
  });
  for(const id of ['cs-preview-from','cs-preview-to','cs-quantity'])get(id).oninput=()=>{clearPreview();};
  const dialog=document.createElement('dialog');dialog.id='cs-leave';dialog.innerHTML='<p>Discard unsaved crude setup changes?</p><div class="schedule-actions"><button type="button" id="cs-keep">Keep editing</button><button type="button" id="cs-discard">Discard changes</button></div>';root.append(dialog);

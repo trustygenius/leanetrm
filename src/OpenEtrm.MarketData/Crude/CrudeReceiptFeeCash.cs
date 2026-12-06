@@ -13,7 +13,7 @@ public static class CrudeReceiptFeeCash
     public static CrudeReceiptFeeState Reconcile(CrudeReceiptFeeTerms terms,ImmutableArray<CrudeAcceptedReceipt> receipts,
         ImmutableArray<CrudeCashInvoice> invoices,ImmutableArray<CrudeCashPayment> payments,DateTimeOffset asOf)
     {
-        if(terms?.Rate?.Price is null||terms.ContractQuantity is null||terms.Rate.Price.Unit.Multiplier!=ExactDecimal.Parse("1")||
+        if(terms?.Rate?.Price is null||terms.ContractQuantity is null||terms.Rate.Price.Unit.Multiplier.CompareTo(default)<=0||
             terms.Rate.Price.Value.CompareTo(default)<0||!Sign(terms.Rate.Direction))throw Error("crude_invoice_terms","Retain the exact fixed fee membership, direction and due date.");
         RequireQuantity(terms.ContractQuantity,terms.Rate.Price.Unit.Quantity,"crude_invoice_terms");
         RequireTime(terms.DueAt,"crude_invoice_terms");RequireTime(asOf,"crude_context");RequireRounding(terms.Rounding);

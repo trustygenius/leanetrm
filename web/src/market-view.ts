@@ -52,7 +52,7 @@ const businessLabels:Readonly<Record<string,string>>={
  american_futures_option_leisen_reimer_v1:'Leisen–Reimer tree · Version 1',
  european_futures_option_black76_v1:'Black 76 · Version 1',
 };
-const abbreviations:Readonly<Record<string,string>>={openai:'OpenAI',xai:'xAI',ai:'AI',api:'API',id:'ID',ids:'IDs',ppa:'PPA',pv:'PV',pnl:'P&L',rec:'REC',lng:'LNG',ngl:'NGL',tou:'TOU',utc:'UTC',iso:'ISO',mw:'MW',mwh:'MWh',mmbtu:'MMBtu'};
+const abbreviations:Readonly<Record<string,string>>={openai:'OpenAI',xai:'xAI',ai:'AI',api:'API',id:'ID',ids:'IDs',ppa:'PPA',pv:'PV',pnl:'P&L',rec:'REC',lng:'LNG',ngl:'NGL',tou:'TOU',utc:'UTC',iso:'ISO',mw:'MW',mwh:'MWh',mmbtu:'MMBtu',gj:'GJ',fx:'FX',usd:'USD',eur:'EUR',gbp:'GBP',cad:'CAD',jpy:'JPY',chf:'CHF',aud:'AUD',nok:'NOK',sek:'SEK',dkk:'DKK',aeco:'AECO',ttf:'TTF',nbp:'NBP',eua:'EUA',uka:'UKA',jkm:'JKM',eex:'EEX',epex:'EPEX'};
 // Format identifier-valued labels only. Exact symbols, formulas, URLs, free text
 // and command values use their own display contracts, never this formatter.
 export function friendly(code:unknown):string{
@@ -130,7 +130,7 @@ export function presentedReferences(workspace:Workspace){
 }
 export function commodityName(code:string,workspace:Workspace){const row=exactRow(presentedReferences(workspace).commodities,'code',code);const name=displayName(val(row,'name').replace(/^Synthetic /,''));return name.charAt(0).toUpperCase()+name.slice(1);}
 export type MarketType='futures'|'forwards'|'mixed'|'rates';
-export const allCurves=(workspace:Workspace)=>[...workspace.definitions.curves,...(workspace.definitions.rate_curves??[])];
+export const allCurves=(workspace:Workspace)=>[...workspace.definitions.curves,...(workspace.definitions.rate_curves??[]),...(workspace.definitions.fx_curves??[])];
 // Display names are stored with each curve definition and served as a directory for
 // the catalog. A missing or conflicting name is an error, never a code-derived guess.
 const curveNames=new Map<string,string|null>();

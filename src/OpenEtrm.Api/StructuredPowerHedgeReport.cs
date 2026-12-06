@@ -21,10 +21,10 @@ public sealed record StructuredPowerHedgeRequest(
     [property:JsonRequired] PortfolioValuationPolicy PricingPolicy,
     [property:JsonRequired] string AggregationPolicy);
 
-public sealed record PowerHedgeBaseValue(string Role,string Measure,ReferenceKey Currency,string Value);
+public sealed record PowerHedgeBaseValue(string Role,string Measure,ReferenceKey Currency,string Value,string? CurrencyLabel=null);
 public sealed record PowerHedgeChanges(string UpPnl,string DownPnl,string Delta,string Gamma);
 public sealed record PowerHedgeFactor(string Factor,ReferenceKey Currency,DerivativeUnit DeltaUnit,DerivativeUnit GammaUnit,
-    PowerHedgeChanges Operating,PowerHedgeChanges Hedges,PowerHedgeChanges Net);
+    PowerHedgeChanges Operating,PowerHedgeChanges Hedges,PowerHedgeChanges Net,string? CurrencyLabel=null);
 public sealed record PowerHedgeResult(string Convention,string AggregationPolicy,Guid OperatingTradeId,
     ImmutableArray<Guid> HedgeTradeIds,ImmutableArray<PowerHedgeBaseValue> BaseValues,
     ImmutableArray<PowerHedgeFactor> PriceChanges,PortfolioValuationResult Valuation);
@@ -133,7 +133,13 @@ internal sealed class StructuredPowerHedgeService(PreviewDatabase database)
             return new PortfolioCurveBump(CurveRiskAxes.Resolve(prepared,b.Factor,ct),size);
         }).ToImmutableArray();
         PortfolioRiskPreview.RequireTwoPriceSteps(prepared,bumps,[],ct);
-        return StructuredPowerHedgeReport.Project(PortfolioValuation.Calculate(prepared,bumps,[],RiskDetail.Holdings,ct),
+        var projected=StructuredPowerHedgeReport.Project(PortfolioValuation.Calculate(prepared,bumps,[],RiskDetail.Holdings,ct),
             body.OperatingTradeId,body.HedgeTradeIds,body.AggregationPolicy);
+        var labels=await ReferenceDisplay.Read(connection,[],ct,projected.BaseValues.Select(b=>b.Currency).Concat(projected.PriceChanges.Select(p=>p.Currency)));
+        return projected with
+        {
+            BaseValues=[..projected.BaseValues.Select(b=>b with{CurrencyLabel=labels.Currency(b.Currency)})],
+            PriceChanges=[..projected.PriceChanges.Select(p=>p with{CurrencyLabel=labels.Currency(p.Currency)})],
+        };
     }
 }

@@ -134,16 +134,16 @@ public static class PowerPreview
         if(curve.ValueKind==JsonValueKind.Undefined)throw new MarketDataException("missing_curve","Choose an available curve.");
         var quote=data.References["quote_specifications"].Single(q=>q.Text("code")==curve.Text("quote_code"));
         var energy=data.References["quantity_specifications"].Single(q=>q.Text("code")==quote.Text("quantity_code"));
-        if(!PerMwhOutright(data,curve) || quote.Number("multiplier")!=ExactDecimal.Parse("1"))
-            throw new MarketDataException("power_units","This calculation requires an outright price per MWh with multiplier one.");
+        if(!PerMwhOutright(data,curve) || quote.Number("multiplier").CompareTo(default)<=0)
+            throw new MarketDataException("power_units","This calculation requires an outright price per MWh with a positive quote multiplier.");
         if(!frame.CurveContracts.TryGetValue(curveCode,out var members)||!members.Contains(contractId)||!data.HasCurveMember(curveCode,contractId))
             throw new MarketDataException("power_contract","Choose a contract in the selected curve and market view.");
         var contract=data.Contracts.SingleOrDefault(k=>k.Key.Id==contractId)??throw new MarketDataException("power_contract","Choose a contract in the selected curve and market view.");
         var indexCode=IndexCode(data,curve,contract)??throw new MarketDataException("power_index","The calculation requires one explicitly bound settlement index.");
         var index=Index(data,indexCode);
         if(index.Text("commodity_code")!=curve.Text("commodity_code") || index.Text("currency_code")!=quote.Text("currency_code") ||
-            index.Text("quote_unit_code")!=energy.Text("unit_code") || index.Number("quote_multiplier")!=ExactDecimal.Parse("1"))
-            throw new MarketDataException("power_index","Index commodity, currency and unit must match the selected power quote exactly.");
+            index.Text("quote_unit_code")!=energy.Text("unit_code") || index.Number("quote_multiplier")!=quote.Number("multiplier"))
+            throw new MarketDataException("power_index","Index commodity, currency, unit and quote multiplier must match the selected power quote exactly.");
         return new(curve,quote,energy,contract,index,Calendar(data,index));
     }
     internal static Product SelectProduct(ProductSet set,string code,int version)
@@ -191,7 +191,9 @@ public static class PowerPreview
         var index=new PowerIndex(new(references,indexCode),new(references,quote.Text("currency_code")),new(references,"megawatt_hour"),new(references,quantity.Text("code")),body.PriceType,body.Timing);
         // All-in values have no invented LMP decomposition. Component-aware
         // settlement is independently checked in the domain tests.
-        var fixings=periods.Select(p=>new PowerFixing(p.Start,p.End,index,value.Price.Value,null)).ToArray();
+        var quoteMultiplier=quote.Number("multiplier");
+        var majorPrice=quoteMultiplier==ExactDecimal.Parse("1")?value.Price.Value:value.Price.Value*quoteMultiplier;
+        var fixings=periods.Select(p=>new PowerFixing(p.Start,p.End,index,majorPrice,null)).ToArray();
         var settled=PowerSettlement.Calculate(schedule,fixings,index,PowerSettlementPolicy.Preview);
         var currencyLabel=new AmountLabel(index.Currency,currency.Text("display_code"));
         var energyLabel=new AmountLabel(schedule.EnergyDefinition.Key,data.QuantityUnit(schedule.EnergyDefinition.Key.Code));

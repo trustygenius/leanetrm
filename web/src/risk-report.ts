@@ -1,3 +1,4 @@
+import {friendly} from './market-view.js';
 import type {SwingRiskSample} from './risk-report-elements.js';
 import type {MonteCarloView} from './monte-carlo-risk.js';
 import type {ProjectionPolicyReceipt} from './projection-policy.js';
@@ -118,8 +119,49 @@ export function volFactorMeasureLabel(f:Pick<VolRiskFactorResult,'basis'|'measur
  if(f.basis==='absolute')return 'Vega';
  return f.measure;
 }
-export type RiskSensitivityReport=ReportBase&{monteCarlo?:undefined;joint?:undefined;parametric?:undefined;historical?:undefined;factors:RiskFactorResult[];volatilityFactors?:VolRiskFactorResult[]};
-export type RiskReport=RiskSensitivityReport|(ReportBase&{monteCarlo?:undefined;joint:JointReport;parametric?:undefined;historical?:undefined;factors?:never;volatilityFactors?:never})|(ReportBase&{monteCarlo?:undefined;parametric:ParametricView;joint?:undefined;historical?:undefined;factors?:never;volatilityFactors?:never})|(ReportBase&{monteCarlo?:undefined;historical:HistoricalView;parametric?:undefined;joint?:undefined;factors?:never;volatilityFactors?:never})|(ReportBase&{monteCarlo:MonteCarloView;historical?:undefined;parametric?:undefined;joint?:undefined;factors?:never;volatilityFactors?:never});
+export type ReportingCurrencyFxSensValues={base:string;up:string;down:string;upPnl:string;downPnl:string;delta:string;gamma:string;
+ display:{base:string;up:string;down:string;upPnl:string;downPnl:string;delta:string;gamma:string}};
+export type ReportingCurrencyRisk={
+ currency:{code:string;revision:{catalogId:string;revisionId:string}};
+ currencyLabel:string;tableId:string;tableRevision:number;tableCode:string;tableName?:string;numericalPolicy:string;
+ measures:{measure:string;measureLabel:string;portfolioTotal:string|null;portfolioTotalDisplay:string|null;portfolioUnavailableReason:string|null;
+  books:{bookId:string;book:string;total:string|null;display:string|null;unavailableReason:string|null}[];
+  fxSensitivities:{baseCurrency:string;quoteCurrency:string;pair:string;bump:string;convention:string;
+   portfolio:ReportingCurrencyFxSensValues|null;
+   books:{bookId:string;book:string;values:ReportingCurrencyFxSensValues|null;unavailableReason:string|null}[];
+   unavailableReason:string|null}[];
+ }[];
+};
+export type RiskSensitivityReport=ReportBase&{monteCarlo?:undefined;joint?:undefined;parametric?:undefined;historical?:undefined;factors:RiskFactorResult[];volatilityFactors?:VolRiskFactorResult[];reportingCurrencyRisk?:ReportingCurrencyRisk|null};
+export type RiskReport=RiskSensitivityReport|(ReportBase&{monteCarlo?:undefined;joint:JointReport;parametric?:undefined;historical?:undefined;factors?:never;volatilityFactors?:never;reportingCurrencyRisk?:never})|(ReportBase&{monteCarlo?:undefined;parametric:ParametricView;joint?:undefined;historical?:undefined;factors?:never;volatilityFactors?:never;reportingCurrencyRisk?:never})|(ReportBase&{monteCarlo?:undefined;historical:HistoricalView;parametric?:undefined;joint?:undefined;factors?:never;volatilityFactors?:never;reportingCurrencyRisk?:never})|(ReportBase&{monteCarlo:MonteCarloView;historical?:undefined;parametric?:undefined;joint?:undefined;factors?:never;volatilityFactors?:never;reportingCurrencyRisk?:never});
+export function renderReportingCurrencyRisk(fx:ReportingCurrencyRisk){
+ const mk=<K extends keyof HTMLElementTagNameMap>(tag:K,text?:string,cls?:string)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;};
+ const makeTable=(headers:string[],rows:string[][])=>{
+  const t=mk('table'),thead=mk('thead'),hr=mk('tr'),tbody=mk('tbody');
+  for(const h of headers)hr.append(mk('th',h));thead.append(hr);
+  for(const row of rows){const tr=mk('tr');for(const cell of row)tr.append(mk('td',cell));tbody.append(tr);}
+  t.append(thead,tbody);return t;
+ };
+ const section=mk('section',undefined,'risk-reporting-fx card');
+ const tableLabel=fx.tableName??friendly(fx.tableCode);
+ section.append(mk('h3',`Reporting currency risk (${fx.currencyLabel})`),
+  mk('p',`FX table ${tableLabel} (revision ${fx.tableRevision}). FX Delta and FX Gamma come from symmetric up/down scenario repricing.`));
+ for(const m of fx.measures){
+  section.append(mk('h4',m.measureLabel),
+   mk('p',m.portfolioTotalDisplay!==null?`Portfolio total: ${m.portfolioTotalDisplay} ${fx.currencyLabel}`:`Portfolio total unavailable: ${m.portfolioUnavailableReason??'Missing FX coverage'}`));
+  if(m.books.length){
+   section.append(makeTable(['Book',`Total (${fx.currencyLabel})`,'Status'],
+    m.books.map(b=>[b.book,b.display??'Unavailable',b.unavailableReason??'Translated'])));
+  }
+  if(m.fxSensitivities.length){
+   section.append(makeTable(['FX pair','Bump',`Up P&L (${fx.currencyLabel})`,`Down P&L (${fx.currencyLabel})`,'FX Delta','FX Gamma','Status'],
+    m.fxSensitivities.map(s=>s.portfolio
+     ?[s.pair,`±${s.bump}`,s.portfolio.display.upPnl,s.portfolio.display.downPnl,s.portfolio.display.delta,s.portfolio.display.gamma,'Calculated']
+     :[s.pair,`±${s.bump}`,'Unavailable','Unavailable','Unavailable','Unavailable',s.unavailableReason??'Unavailable'])));
+  }
+ }
+ return section;
+}
 export function sensitivityFactors(report:{factors?:RiskFactorResult[];joint?:unknown;parametric?:unknown;historical?:unknown;monteCarlo?:unknown}):RiskFactorResult[]{
  if(report.monteCarlo||report.joint||report.parametric||report.historical||!Array.isArray(report.factors))throw Error('This report is not an independent sensitivity report. Open its complete scenario, Greek or statistical report.');
  return report.factors;

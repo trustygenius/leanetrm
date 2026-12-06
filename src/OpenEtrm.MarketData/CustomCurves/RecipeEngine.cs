@@ -13,6 +13,10 @@ public static partial class RecipeEngine
     public const string SignedSum="signed_sum_v1";
     public const string WeightedMean="normalized_weighted_mean_v1";
     public const string ExactDeliveryAlignment="exact_delivery_intervals_v1";
+    public const string FxConvert="fx_convert";
+    public const string FxDateDeliveryStart="delivery_start";
+    public const string FxDateDeliveryEnd="delivery_end";
+    public const string FxDateSpot="spot";
     private static MarketDataException Invalid(string message)=>new("recipe_definition",message);
     private static MarketDataException Missing(string message)=>new("recipe_input",message);
     private static readonly ImmutableDictionary<string,ImmutableDictionary<string,string>> Ports=new Dictionary<string,ImmutableDictionary<string,string>>
@@ -26,6 +30,7 @@ public static partial class RecipeEngine
         ["splice"]=new Dictionary<string,string>{{"before","panel"},{"after","panel"}}.ToImmutableDictionary(),
         [PowerIntervals]=new Dictionary<string,string>{{"peak","source"},{"offPeak","source"}}.ToImmutableDictionary(),
         [ContractObservations]=new Dictionary<string,string>{{"source","source"}}.ToImmutableDictionary(),
+        [FxConvert]=new Dictionary<string,string>{{"values","panel"}}.ToImmutableDictionary(),
         ["mean"]=new Dictionary<string,string>{{"values","panel"}}.ToImmutableDictionary(),
         ["output"]=new Dictionary<string,string>{{"values","panel"}}.ToImmutableDictionary()
     }.ToImmutableDictionary();
@@ -57,10 +62,10 @@ public static partial class RecipeEngine
             foreach(var (port,id) in node.Inputs)
             {
                 if(!nodes.TryGetValue(id,out var upstream))throw Invalid($"Node {node.Id} refers to a missing input.");
-                var type=upstream.Kind switch{"sample" or "mean" or "published_source" or "weighted_panels" or "lookup" or "splice" or ContractObservations=>"panel","select" or "weighted_contracts"=>"selection",_=>upstream.Kind};
+                var type=upstream.Kind switch{"sample" or "mean" or "published_source" or "weighted_panels" or "lookup" or "splice" or ContractObservations or FxConvert=>"panel","select" or "weighted_contracts"=>"selection",_=>upstream.Kind};
                 if(type!=ports[port])throw Invalid($"Port {port} on {node.Id} requires {ports[port]}.");
-                if(upstream.Kind==ContractObservations&&node.Kind is not ("weighted_panels" or "output"))
-                    throw Invalid("Contract observation cells feed only a curve combination or the output.");
+                if(upstream.Kind==ContractObservations&&node.Kind is not ("weighted_panels" or "output" or FxConvert))
+                    throw Invalid("Contract observation cells feed only a curve combination, FX/unit conversion or the output.");
             }
             switch(node.Kind)
             {
@@ -80,6 +85,18 @@ public static partial class RecipeEngine
                 case "splice":_=SpliceRange(node);break;
                 case PowerIntervals:_=PowerIntervalSettings(node);break;
                 case ContractObservations:_=ObservationSettings(node);break;
+                case FxConvert:
+                    _=Required(node,"targetCurrency");
+                    _=Required(node,"targetQuantity");
+                    if(Weight(Required(node,"targetMultiplier")).CompareTo(default)<=0)
+                        throw Invalid("FX/unit conversion requires a strictly positive target quote multiplier.");
+                    if(node.Parameters.TryGetValue("fxSource",out var fxSrc)&&!string.IsNullOrEmpty(fxSrc)&&!ValidFxSource(fxSrc))
+                        throw Invalid("FX source must be empty (same-currency unit conversion) or an exact table code or code@revision.");
+                    if(Required(node,"fxDateBasis") is not (FxDateDeliveryStart or FxDateDeliveryEnd or FxDateSpot))
+                        throw Invalid("Choose an explicit FX value-date basis (delivery_start, delivery_end or spot).");
+                    if(Required(node,"conversionPolicy")!=ConnectedFxConvert.Policy)
+                        throw Invalid("Select the explicit exact FX and unit conversion policy.");
+                    break;
                 case "mean":if(Required(node,"axis") is not ("dates" or "contracts"))throw Invalid("Choose the averaging axis explicitly.");break;
                 case "weighted_panels":
                     if(Required(node,"alignment")!=ExactDeliveryAlignment||Required(node,"aggregation") is not(SignedSum or WeightedMean)||
@@ -116,6 +133,7 @@ public static partial class RecipeEngine
                 "lookup"=>["axis","method","maxGapDays","leftBoundary","rightBoundary","implementation","output"],
                 "splice"=>["from","cutover","to","implementation"],
                 PowerIntervals=>PowerIntervalParameters.ToArray(),ContractObservations=>ObservationParametersOf(node).ToArray(),
+                FxConvert=>["targetCurrency","targetQuantity","targetMultiplier","fxSource","fxDateBasis","conversionPolicy"],
                 "mean"=>["axis"],"weighted_contracts"=>["aggregation"],"weighted_panels"=>["alignment","aggregation"],"published_source"=>["selection"],_=>[]
             };
             if(node.Parameters.Keys.Any(key=>!parameters.Contains(key,StringComparer.Ordinal)))throw Invalid($"Node {node.Id} contains an unsupported or conflicting parameter.");
@@ -157,7 +175,8 @@ public static partial class RecipeEngine
     private static int Number(RecipeNode node,string key,int min,int max)=>int.TryParse(Required(node,key),NumberStyles.None,CultureInfo.InvariantCulture,out var value)&&value>=min&&value<=max?value:throw Invalid($"Node {node.Id} requires {key} between {min} and {max}.");
     private static bool Identity(string? value)=>value is {Length:>0 and <=32}&&value[0] is >= 'a' and <= 'z'&&value.All(c=>c is >= 'a' and <= 'z' or >= '0' and <= '9' or '_');
     internal sealed record SampleKey(CurveKey Source,DateOnly Date,ContractKey Contract,bool FreezeObservation=false);
-    internal sealed record CellFormula(string Node,int Index,SampleKey? Sample,ImmutableArray<CellFormula> Inputs,ImmutableArray<ExactDecimal> Weights,string Aggregation,CurvePointKey? PublishedPoint=null);
+    internal sealed record CellFxConversion(PriceUnit TargetUnit,ImmutableArray<ConnectedFxLeg> Legs,OpenEtrm.Shared.Numerics.ExactRatio QuantityPriceScale);
+    internal sealed record CellFormula(string Node,int Index,SampleKey? Sample,ImmutableArray<CellFormula> Inputs,ImmutableArray<ExactDecimal> Weights,string Aggregation,CurvePointKey? PublishedPoint=null,CellFxConversion? Fx=null);
     internal sealed record Cell(int Position,ImmutableArray<DateOnly> Dates,DateOnly ObservationDate,PriceUnit Unit,ImmutableArray<SampleKey> Inputs,CellFormula Formula,
         DateOnly DeliveryFrom,DateOnly DeliveryTo);
     internal sealed record Panel(ImmutableArray<Cell> Cells);
@@ -169,8 +188,9 @@ public static partial class RecipeEngine
         if(inputs.ValuationAt.Offset!=TimeSpan.Zero||inputs.ContextDate!=DateOnly.FromDateTime(inputs.ValuationAt.UtcDateTime)||
             !definition.Nodes.Where(n=>n.Kind=="source").Select(n=>n.Id).ToHashSet().SetEquals(inputs.Sources.Keys)||
             !definition.Nodes.Where(n=>n.Kind=="dates").Select(n=>n.Id).ToHashSet().SetEquals(inputs.Dates.Keys)||
-            inputs.Windows is null||!definition.Nodes.Where(n=>n.Kind==ContractObservations).Select(n=>n.Id).ToHashSet().SetEquals(inputs.Windows.Keys))
-            throw Missing("Supply exact source/date/observation-window bindings and a coherent UTC valuation context.");
+            inputs.Windows is null||!definition.Nodes.Where(n=>n.Kind==ContractObservations).Select(n=>n.Id).ToHashSet().SetEquals(inputs.Windows.Keys)||
+            inputs.FxConversions is null||!definition.Nodes.Where(n=>n.Kind==FxConvert).Select(n=>n.Id).ToHashSet().SetEquals(inputs.FxConversions.Keys))
+            throw Missing("Supply exact source/date/observation-window/FX-conversion bindings and a coherent UTC valuation context.");
         var nodes=definition.Nodes.ToDictionary(n=>n.Id);var cache=new Dictionary<string,object>();
         var available=samples.ToDictionary(s=>new SampleKey(s.Source,s.Date,s.Contract,s.FreezeObservation));var budget=new PreparationBudget(inputs.SampleReferenceLimit);
         foreach(var node in definition.Nodes.Where(n=>n.Kind=="source"))ValidateSource(node,inputs.Sources[node.Id]);
@@ -267,12 +287,68 @@ public static partial class RecipeEngine
                 case "splice":
                     result=SplicePanels(node,(Panel)Node(node.Inputs["before"]),(Panel)Node(node.Inputs["after"]),cancellation);break;
                 case ContractObservations:result=ObservationPanel(node,inputs,Leaf,At);break;
+                case FxConvert:
+                    var fxPanel=(Panel)Node(node.Inputs["values"]);
+                    var fxBinding=inputs.FxConversions[id];
+                    if(fxBinding is null||fxBinding.TargetUnit is null||fxBinding.QuantityPriceScale.Numerator<=0||fxBinding.QuantityPriceScale.Denominator<=0||
+                        fxBinding.TargetUnit.Currency.Code!=node.Parameters["targetCurrency"]||
+                        fxBinding.TargetUnit.Quantity.Code!=node.Parameters["targetQuantity"]||
+                        fxBinding.TargetUnit.Multiplier!=Weight(node.Parameters["targetMultiplier"])||
+                        fxBinding.DateBasis!=node.Parameters["fxDateBasis"])
+                        throw Missing("FX/unit conversion binding must match the declared target currency, quantity, multiplier and value-date basis.");
+                    node.Parameters.TryGetValue("fxSource",out var declaredFxSource);
+                    var converted=ImmutableArray.CreateBuilder<Cell>(fxPanel.Cells.Length);
+                    var oneWeight=ExactDecimal.Parse("1");
+                    foreach(var cell in fxPanel.Cells)
+                    {
+                        cancellation.ThrowIfCancellationRequested();
+                        ImmutableArray<ConnectedFxLeg> fxLegs;
+                        if(cell.Unit.Currency==fxBinding.TargetUnit.Currency)
+                        {
+                            if(!fxBinding.Legs.IsDefaultOrEmpty)
+                                throw Missing("Same-currency unit conversion takes no FX legs.");
+                            fxLegs=[];
+                        }
+                        else
+                        {
+                            if(fxBinding.Table is null||!MatchesFxSource(fxBinding.Table,declaredFxSource))
+                                throw Missing("Cross-currency curve conversion requires its declared FX table.");
+                            var (_,quotes)=fxBinding.DateBasis switch
+                            {
+                                FxDateDeliveryStart=>fxBinding.Table.Rate(cell.Unit.Currency,fxBinding.TargetUnit.Currency,fxBinding.Legs,cell.DeliveryFrom),
+                                FxDateDeliveryEnd=>fxBinding.Table.Rate(cell.Unit.Currency,fxBinding.TargetUnit.Currency,fxBinding.Legs,cell.DeliveryTo),
+                                FxDateSpot=>fxBinding.Table.SpotRate(cell.Unit.Currency,fxBinding.TargetUnit.Currency,fxBinding.Legs),
+                                _=>throw Missing("Unsupported FX value-date basis.")
+                            };
+                            fxLegs=[..fxBinding.Legs.Zip(quotes,(leg,q)=>new ConnectedFxLeg(leg.BaseCurrency,leg.QuoteCurrency,q.Rate,leg.Inverse,q.ValueDate,q.Code))];
+                        }
+                        var spec=new CellFxConversion(fxBinding.TargetUnit,fxLegs,fxBinding.QuantityPriceScale);
+                        converted.Add(new(cell.Position,cell.Dates,cell.ObservationDate,fxBinding.TargetUnit,cell.Inputs,
+                            new(id,converted.Count,null,[cell.Formula],[oneWeight],SignedSum,null,spec),cell.DeliveryFrom,cell.DeliveryTo));
+                    }
+                    result=new Panel(converted.ToImmutable());break;
                 case "output":result=Node(node.Inputs["values"]);break;
                 default:throw Invalid("Unsupported node.");
             }
             cache.Add(id,result);return result;
         }
         return(Panel)Node(definition.Output);
+    }
+    private static bool ValidFxSource(string value)
+    {
+        if(string.IsNullOrWhiteSpace(value)||value.Trim()!=value)return false;
+        var at=value.IndexOf('@');
+        if(at<0)return value.Length<=64;
+        if(at==0||at==value.Length-1||at>64)return false;
+        return int.TryParse(value[(at+1)..],NumberStyles.None,CultureInfo.InvariantCulture,out var rev)&&rev>0;
+    }
+    private static bool MatchesFxSource(Fx.FxObservedTable table,string? declared)
+    {
+        if(string.IsNullOrWhiteSpace(declared))return false;
+        var at=declared.IndexOf('@');
+        if(at<0)return string.Equals(table.Code,declared,StringComparison.Ordinal);
+        return int.TryParse(declared[(at+1)..],NumberStyles.None,CultureInfo.InvariantCulture,out var rev)&&rev>0&&
+            string.Equals(table.Code,declared[..at],StringComparison.Ordinal)&&table.Revision==rev;
     }
     public static ImmutableArray<RecipeContract> ResolveContracts(ImmutableArray<RecipeContract> contracts,string mode,int first,int count,DateTimeOffset at,DateOnly date,bool requireLive=true)
     {

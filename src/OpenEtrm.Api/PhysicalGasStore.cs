@@ -135,7 +135,7 @@ public sealed class PhysicalGasStore(PreviewDatabase database)
   }).ToArray();
   var books=await Books(c,ct);
   return new{sideCalendars=await SideCalendarPolicies.Catalog(c,ct),gasSetupId=setup,gasSetupPublication=publication,physicalReferences=referencePaths.Select(ReferencePath).ToArray(),locations,pricingIndices=GasNamedIndexCash.Choices(data,await IndexDisplayNames.Read(c,IndexDisplayNames.Keys(data),ct)).ToArray(),tariffs=(await Tariffs(c,data,setup,ct)).Select(t=>new{code=t.Text("code"),name=t.OptionalText("logical_code")??t.Text("code"),pipeline=t.Text("pipeline_code"),product=t.Text("product_code"),quote=t.Text("quote_code"),rate=t.Text("rate"),validFrom=t.Text("valid_from"),validTo=t.Text("valid_to"),basis="contractual_delivery_quantity"}),books,legalEntities=await TradeParties.Catalog(c,Catalog,true,ct),counterparties=await TradeParties.Catalog(c,Catalog,false,ct),
-   scope="Future physical gas delivery with fixed contractual quantities, separate fixed consideration and optional usage fee. This profile admits up to 1200 operating days with exact monthly index coverage, fixed-offset gas days and no discounting. Actuals and settlement remain unavailable."};
+   scope="Future physical gas delivery with fixed contractual quantities, separate fixed consideration and optional usage fee. This profile admits up to 1200 operating days with exact monthly index coverage, fixed-offset or published captured IANA DST gas days, and no discounting. Actuals and settlement remain unavailable."};
  }
  internal async Task<(ImmutableArray<GasValuationAssignment> Assignments,GasDayClock Clock,JsonElement Mapping)> Metadata(NpgsqlConnection c,PreviewData data,PhysicalGasTerms body,CancellationToken ct,bool swingSource=false,string? bookingSide=null,GasCompositionReads? reads=null,InputFrame? frame=null)
  {
@@ -165,8 +165,7 @@ public sealed class PhysicalGasStore(PreviewDatabase database)
     new(new(new(data.DefinitionRevision,row.Text("curve_code")),contract.Key),contract),fixing,new(ExactDecimal.Parse(row.Text("adjustment")),quote)));
   }
   var clockCode=row.Text("clock_code");
-  if(One(data.References["clock_rules"].Where(x=>x.Text("code")==clockCode)).Text("kind")!="fixed_offset")throw Invalid("This booking profile requires a fixed-offset delivery clock.");
-  var clock=new GasDayClock(R(clockCode),PpaQuantitiesStore.FixedClockRules(data,clockCode),int.Parse(row.Text("day_start_minute"),CultureInfo.InvariantCulture));
+  var clock=new GasDayClock(R(clockCode),PpaQuantitiesStore.GasClockRules(data,clockCode),int.Parse(row.Text("day_start_minute"),CultureInfo.InvariantCulture));
   return(assignments.ToImmutable(),clock,row);
  }
  // A swing day consumes exactly one native daily or calendar-month point. Other gas profiles retain monthly pricing.

@@ -23,11 +23,20 @@ same retained business facts and explicit capability boundaries.
 For a worked PPA example, follow the [PPA tester guide](docs/experimental-ppa-testing.md)
 for synthetic booking, graphical break-even pricing and settlement previews.
 
-Local implementation in progress: [P&L](docs/trading-pnl.md) supports original
-endpoint knowledge and common-cutoff restatement; the [FX baseline](docs/fx-reporting-design.md)
-has managed curve, cash and reporting consumers. FX report integration and full
-[lifecycle/population qualification](docs/pnl-lifecycle-qualification.md) remain
-open. This branch is not a deployed capability statement.
+Local implementation on branch `fx-native-and-regional-foundations` (pending
+review; not merged or deployed): [P&L](docs/trading-pnl.md) supports original
+endpoint knowledge, common-cutoff restatement, table-backed FX reporting and
+North American/European reporting clocks; [D548](docs/decisions.md#d548--first-class-user-supplied-fx-tables-connected-fx-conversion-symmetric-fx-risk-and-the-fx-markets-workspace)
+adds persisted user-supplied FX spot/forward tables (`0493`), explicit
+money/unit-price conversion, connected `fx_convert` curves, base/up/down FX
+Delta and Gamma, Blotter/P&L/Portfolio Risk reporting translation and the
+**Markets → FX markets** workspace; and [D549](docs/decisions.md#d549--positive-quote-multipliers-across-regional-commodity-modules-captured-iana-dst-gas-day-clocks-and-multi-currency-display-hygiene)
+admits positive sub-unit quote multipliers (such as UK NBP pence/therm) and
+captured IANA DST gas-day clocks (`0494`) across regional commodity modules.
+Cross-currency settlement, quanto/compo payoffs, durable `risk.jobs` FX
+overlays, full [lifecycle/population qualification](docs/pnl-lifecycle-qualification.md)
+and hosted deployment remain open. This branch is not a deployed capability
+statement.
 
 The mandatory [instrument contract](docs/instrument-contracts.md) requires every
 financial product to derive from `Instrument`. Futures and exchange-traded options

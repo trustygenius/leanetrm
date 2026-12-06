@@ -216,8 +216,9 @@ public sealed class CrudeSetupEditor(PreviewDatabase database)
   var result=side.PV(SideValuationContext.ForPhysicalCrude(market,market,new ExplicitDiscounting(ExactDecimal.Parse("1"),DiscountFactorSource.Undiscounted),[assignment]));
   await using(var authority=ScheduleStore.Command(c,"SELECT security.crude_setup_visible($1,$2)",Catalog,body.SetupId))
    if(!Equals(await authority.ExecuteScalarAsync(ct),true))throw new PreviewDeniedException();
+  var currencyLabel=data.ReferenceRows("currencies","code",assignment.Quote.Currency.Code).SingleOrDefault().OptionalText("display_code")??assignment.Quote.Currency.Code.ToUpperInvariant();
   return new{setupId=body.SetupId,presentValue=result.PresentValue.Scale(quantity).ToExactString(),quantity=quantity.ToString(),
-   currency=assignment.Quote.Currency,pricingQuantity=assignment.Quantity.Key,deliveryQuantity=assignment.QuantityEquivalence!.Delivery.Key,
+   currency=assignment.Quote.Currency,currencyLabel,pricingQuantity=assignment.Quantity.Key,deliveryQuantity=assignment.QuantityEquivalence!.Delivery.Key,
    curve=assignment.Projection.Market.Curve.Code,definitionRevisionId=data.DefinitionRevision.RevisionId,contextId,sourceContract=assignment.Projection.Contract.Key,
    scope="Undiscounted physical delivery mark before delivery; cash consideration and fees are separate obligations."};
  }

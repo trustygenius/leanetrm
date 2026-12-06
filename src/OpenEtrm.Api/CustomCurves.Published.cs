@@ -72,7 +72,7 @@ public static partial class CustomCurves
                     var version=versions.Single(version=>version.Id==reference.CurveId&&version.Version==reference.Version);
                     await Collect(version.Definition,version.Sources,version.Calendars,version.Schedules);
                 }
-                _=await Inputs(connection,database,selected,data,frame,native,calendar,schedule,context,ct,collectObservations:collect,calendarReads:calendarReads);
+                _=await Inputs(connection,database,selected,data,frame,native,calendar,schedule,context,ct,collectObservations:collect,calendarReads:calendarReads,publishedVersions:versions);
             }
         }
 
@@ -81,7 +81,7 @@ public static partial class CustomCurves
             if(RecipeEngine.PowerIntervalOutput(version.Definition) is not null)return; // Its dedicated typed publication guard validates the native grid.
             var parents=new Dictionary<string,RecipeTopology>();
             foreach(var node in version.Definition.Nodes.Where(n=>n.Kind=="published_source"))parents.Add(node.Id,await Topology(node.PublishedSource!,ct));
-            var metadata=await Inputs(connection,database,version.Definition,data,frame,version.Sources,version.Calendars,version.Schedules,context,ct,topologyOnly:true,calendarReads:calendarReads);
+            var metadata=await Inputs(connection,database,version.Definition,data,frame,version.Sources,version.Calendars,version.Schedules,context,ct,topologyOnly:true,calendarReads:calendarReads,publishedVersions:versions);
             var instants=metadata.Values.Dates.Values.SelectMany(d=>d).Concat(metadata.Values.Windows.Values.SelectMany(w=>w).SelectMany(w=>w.Days))
                 .Append(metadata.Values.ContextDate).Distinct().ToImmutableDictionary(d=>d,d=>new DateTimeOffset(d.ToDateTime(TimeOnly.FromDateTime(frame.At.UtcDateTime),DateTimeKind.Utc)));
             _=RecipeEngine.Topology(version.Definition,InputsForPreparation(metadata.Values),parents,instants,ct);
@@ -101,7 +101,7 @@ public static partial class CustomCurves
                 await new CustomCurvesStore(database).RequirePublishedSource(connection,reference,data.DefinitionRevision.RevisionId,ct);
                 var parents=new Dictionary<string,RecipeTopology>();
                 foreach(var node in version.Definition.Nodes.Where(n=>n.Kind=="published_source"))parents.Add(node.Id,await Topology(node.PublishedSource!,ct));
-                var metadata=await Inputs(connection,database,version.Definition,data,frame,version.Sources,version.Calendars,version.Schedules,context,ct,topologyOnly:true,calendarReads:calendarReads);
+                var metadata=await Inputs(connection,database,version.Definition,data,frame,version.Sources,version.Calendars,version.Schedules,context,ct,topologyOnly:true,calendarReads:calendarReads,publishedVersions:versions);
                 var instants=metadata.Values.Dates.Values.SelectMany(d=>d).Concat(metadata.Values.Windows.Values.SelectMany(w=>w).SelectMany(w=>w.Days))
                     .Append(metadata.Values.ContextDate).Distinct()
                     .ToImmutableDictionary(d=>d,d=>new DateTimeOffset(d.ToDateTime(TimeOnly.FromDateTime(frame.At.UtcDateTime),DateTimeKind.Utc)));
@@ -145,7 +145,7 @@ public static partial class CustomCurves
             foreach(var node in definition.Nodes.Where(n=>n.Kind=="published_source"))
                 published.Add(node.Id,await Published(node.PublishedSource!,ct));
             var topology=deliveries is null?null:await Topology(new(identity.CatalogId,identity.CurveId,identity.Version,definition.Output),ct);
-            var materialized=await Inputs(connection,database,definition,data,frame,sources,calendars,schedules,context,ct,deliveries,topology,retainedObservations:retainedObservations,sourceFrame:sourceFrame,calendarReads:calendarReads,history:history);
+            var materialized=await Inputs(connection,database,definition,data,frame,sources,calendars,schedules,context,ct,deliveries,topology,retainedObservations:retainedObservations,sourceFrame:sourceFrame,calendarReads:calendarReads,history:history,publishedVersions:versions);
             var graph=RecipeEngine.Connect(definition,InputsForPreparation(materialized.Values),identity,materialized.Samples,resolved,ct,materialized.References,published,materialized.Demand);
             samples.AddRange(materialized.Samples);
             SourceCompilations+=graph.SourceCompilations;DeclaredSourceNodes+=graph.DeclaredSourceNodes;

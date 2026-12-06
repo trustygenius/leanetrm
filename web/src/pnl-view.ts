@@ -43,14 +43,18 @@ export function setupPnlView(host:HTMLElement,o:Options){
  controls.append(run);
  // The price bump is an advanced setting: closed until opened, filled with what the backend offers, and sent as selected.
  const advanced=node('details'),selection=node('summary'),bumpFields=node('div'),basis=node('select'),steps=node('select'),ticks=node('input'),absolute=node('input'),deltaAgreement=node('input'),gammaAgreement=node('input'),
-  agreements=[absolute,deltaAgreement,gammaAgreement],ticksName=node('label','Trading ticks'),volDynamics=node('select'),volDynamicsField=node('label','Option volatility attribution'),offer=node('button','Restore offered values');
+  agreements=[absolute,deltaAgreement,gammaAgreement],ticksName=node('label','Trading ticks'),volDynamics=node('select'),volDynamicsField=node('label','Option volatility attribution'),
+  fxCurrency=node('select'),fxCurrencyField=node('label','Reporting currency'),fxTable=node('select'),fxTableField=node('label','FX table'),
+  offer=node('button','Restore offered values');
  advanced.className='pnl-advanced';bumpFields.className='pnl-controls';offer.type='button';offer.className='secondary';
  basis.append(new Option('Price steps the pricing models declare','steps'),new Option('Trading ticks','ticks'));
  ticks.type='number';ticks.step='1';
  volDynamics.append(new Option('Price Greeks only (held IV)',''));volDynamicsField.hidden=true;
+ fxCurrency.dataset.pnlFx='currency';fxCurrency.append(new Option('Native currencies only',''));fxCurrencyField.hidden=true;
+ fxTable.dataset.pnlFx='table';fxTable.append(new Option('Choose an FX table…',''));fxTableField.hidden=true;
  for(const agreement of agreements)agreement.inputMode='decimal';
  for(const [label,input] of [['Price bump',basis],['Price steps',steps],[ticksName,ticks],['Agreement · absolute tolerance',absolute],
-  ['Delta agreement · relative tolerance',deltaAgreement],['Gamma agreement · relative tolerance',gammaAgreement],[volDynamicsField,volDynamics]] as const){
+  ['Delta agreement · relative tolerance',deltaAgreement],['Gamma agreement · relative tolerance',gammaAgreement],[volDynamicsField,volDynamics],[fxCurrencyField,fxCurrency],[fxTableField,fxTable]] as const){
   const field=typeof label==='string'?node('label',label):label;field.append(input);bumpFields.append(field);
  }
  bumpFields.append(offer);
@@ -61,6 +65,7 @@ export function setupPnlView(host:HTMLElement,o:Options){
  const result=node('div'),library=node('details'),libraryBody=node('div');library.append(node('summary','Saved P&L reports'),libraryBody);library.className='pnl-library';
  host.classList.add('pnl-view');host.replaceChildren(title,controls,advanced,note,result,library);
  let epoch=0,owner=o.identity(),current:Shown|undefined,currency=0,policies:Policies|undefined,chosen=false,bumpChosen=false,listed:Frame[]=[];
+ let fxCatalog:{referenceRevision:{catalogId:string;revisionId:string};context?:{effectiveOn:string;knownAt:string;knowledgeMode?:string};currencies:{code:string;displayCode:string;name:string}[];fxTables:{tableId:string;revision:number;name:string;referenceCatalogId:string;referenceRevisionId:string;spotDate:string;entries:{baseCurrency:string;quoteCurrency:string}[]}[];policies:{numerical:string;currentPv:string}}|undefined;
  const pending=new PendingCommand(refused);
  const transport=actorTransport<RequestCommand>(()=>'openetrm-pnl-save:'+o.identity(),()=>sessionStorage);
  function restore(){
@@ -73,7 +78,7 @@ export function setupPnlView(host:HTMLElement,o:Options){
  // The amounts the page shows are shown as the shared amount display formats them; the evidence a report carries is not sent
  // for display. A report whose display cannot be prepared is still drawn, with its exact amounts: formatting never hides a result.
  const prepared=async(report:Report)=>{
-  const shown={totals:report.totals,positions:report.positions,factors:report.factors,volatilityFactors:report.volatilityFactors,time:{totals:report.time.totals},commissions:report.commissions?.rows};
+  const shown={totals:report.totals,positions:report.positions,factors:report.factors,volatilityFactors:report.volatilityFactors,time:{totals:report.time.totals},commissions:report.commissions?.rows,reportingCurrency:report.reportingCurrency};
   await prepareAmountDisplay(shown,request=>o.api<string[]>('amounts/display',request)).catch(()=>undefined);return report;
  };
  const action=(text:string,work:()=>void,secondary=false)=>{const control=node('button',text);control.type='button';control.disabled=o.busy();if(secondary)control.className='secondary';control.onclick=work;return control;};
@@ -183,7 +188,56 @@ export function setupPnlView(host:HTMLElement,o:Options){
   volDynamicsField.hidden=!volChoices.length;
   volDynamics.replaceChildren(new Option('Price Greeks only (held IV)',''),...volChoices.map(d=>new Option(d.label,d.id)));
   volDynamics.value=volChoices.some(d=>d.id===selectedDynamics)?selectedDynamics:'';
+  await loadFxCatalog(version);
   describeBump();
+ }
+ async function loadFxCatalog(version:number,cutoffOverride?:string){
+  try{
+   const params=new URLSearchParams();
+   const snap=closing.value||o.selected();
+   if(snap)params.set('snapshotId',snap);
+   const cutoff=cutoffOverride||o.knownAt();
+   if(cutoff){params.set('knowledgeMode','at');params.set('knownAt',cutoff);}
+   const qs=params.toString();
+   const ws=await o.api<NonNullable<typeof fxCatalog>>(`fx/workspace${qs?`?${qs}`:''}`);
+   if(!guarded(version)||!ws?.currencies?.length||!ws?.fxTables?.length){fxCatalog=undefined;fxCurrencyField.hidden=true;fxTableField.hidden=true;return;}
+   fxCatalog=ws;
+   const prevCcy=fxCurrency.value,prevTbl=fxTable.value;
+   fxCurrency.replaceChildren(new Option('Native currencies only',''),...ws.currencies.map(c=>new Option(`${c.displayCode} · ${c.name}`,c.code)));
+   fxCurrency.value=ws.currencies.some(c=>c.code===prevCcy)?prevCcy:'';
+   fxTable.replaceChildren(new Option('Choose an FX table…',''),...ws.fxTables.map(t=>new Option(`${t.name} (Rev ${t.revision})`,`${t.tableId}:${t.revision}`)));
+   fxTable.value=ws.fxTables.some(t=>`${t.tableId}:${t.revision}`===prevTbl)?prevTbl:'';
+   fxCurrencyField.hidden=false;
+   fxTableField.hidden=!fxCurrency.value;
+  }catch{
+   if(!guarded(version))return;
+   fxCatalog=undefined;fxCurrencyField.hidden=true;fxTableField.hidden=true;
+  }
+ }
+ async function buildFxSelection(version:number,cutoff:string){
+  if(!fxCurrency.value||!fxCatalog)return null;
+  if(!fxTable.value)throw Error('Choose an FX table for reporting-currency consolidation.');
+  const [tableId,revText]=fxTable.value.split(':');
+  const table=fxCatalog.fxTables.find(t=>t.tableId===tableId&&t.revision===Number(revText));
+  if(!table)throw Error('The selected FX table is no longer available.');
+  const target=fxCurrency.value;
+  const rev={catalogId:table.referenceCatalogId||fxCatalog.referenceRevision.catalogId,revisionId:table.referenceRevisionId||fxCatalog.referenceRevision.revisionId};
+  const suggested=await o.api<{pathsByCurrency:{currencyCode:string;suggestedPaths:{legs:{baseCurrency:string;quoteCurrency:string;inverse:boolean}[]}[]}[]}>('fx/tables/paths',{
+   tableId,revision:Number(revText),reportingCurrency:target,
+   effectiveOn:fxCatalog.context?.effectiveOn,knownAt:cutoff,knowledgeMode:'at',
+  });
+  if(!guarded(version))return null;
+  const paths:{currency:{code:string;revision:typeof rev};legs:{baseCurrency:string;quoteCurrency:string;inverse:boolean}[]}[]=[];
+  const ambiguous:string[]=[];
+  for(const entry of suggested.pathsByCurrency??[]){
+   if(entry.suggestedPaths.length===1)paths.push({currency:{code:entry.currencyCode,revision:rev},legs:entry.suggestedPaths[0].legs});
+   else if(entry.suggestedPaths.length>1)ambiguous.push(entry.currencyCode);
+  }
+  if(ambiguous.length){
+   const labels=ambiguous.map(code=>fxCatalog!.currencies.find(c=>c.code===code)?.displayCode??code.toUpperCase());
+   throw Error(`The selected FX table has multiple triangulation paths for ${labels.join(', ')}; choose a table with unambiguous paths or use the FX Markets workspace.`);
+  }
+  return{currency:{code:target,revision:rev},numericalPolicy:fxCatalog.policies.numerical,valuePolicy:fxCatalog.policies.currentPv,paths:[],table:{tableId,revision:Number(revText),paths}};
  }
  async function readLibrary(){
   const version=epoch,listed=await o.api<{reports:SavedEntry[];more:boolean}>('portfolio/pnl/saved');if(!guarded(version))return;
@@ -217,6 +271,7 @@ export function setupPnlView(host:HTMLElement,o:Options){
    if(clockNeeded()&&!calendar)throw Error('Choose the calendar clock. A working snapshot has no close convention to take it from.');
    const factorBump=selectedBump();
    const cutoff=await knownAt.instant();if(!guarded(version))return;
+   const fxSelection=await buildFxSelection(version,cutoff);if(!guarded(version))return;
    if(knowledgeMode.value===originalKnowledge&&!priorKnown.value)throw Error('Choose the prior endpoint knowledge cutoff.');
    const openingCutoff=knowledgeMode.value===originalKnowledge?await priorKnownAt.instant():cutoff;if(!guarded(version))return;
    const endpoint=(id:string)=>({snapshotId:id,convention:'trading_workspace_v1',knowledgeMode:'at'});
@@ -226,6 +281,7 @@ export function setupPnlView(host:HTMLElement,o:Options){
     attributionPolicy:chosenDynamics?policies!.volatilityAttribution!:policies!.attribution,factorPolicy:policies!.factors,factorBump,
     pricingPolicy:chosenDynamics?policies!.surfaceBoundPricingPolicy!:policies!.pricingPolicy,
     ...(chosenDynamics?{volatilityDynamics:chosenDynamics}:{}),
+    ...(fxSelection?{fx:fxSelection}:{}),
     time:{mode:timeMode.value,policy:policies!.clockPolicy,clock:calendar}});
    if(!guarded(version))return;
    // The result is presented whether or not the backend could keep it for a later Save.
@@ -243,11 +299,14 @@ export function setupPnlView(host:HTMLElement,o:Options){
  knowledgeMode.onchange=()=>{priorKnownField.hidden=knowledgeMode.value!==originalKnowledge;inputsChanged();};
  for(const field of [basis,steps,ticks,...agreements])field.onchange=()=>{bumpChosen=true;describeBump();inputsChanged();};
  volDynamics.onchange=()=>{describeBump();inputsChanged();};
+ fxCurrency.onchange=()=>{fxTableField.hidden=!fxCurrency.value;describeBump();inputsChanged();};
+ fxTable.onchange=()=>{describeBump();inputsChanged();};
  // A selection is one person's: it is dropped for what the backend offers when they ask, and when another person takes over.
  function forgetBump(){bumpChosen=false;if(policies)offerBump();}
  // So is the clock a person chose for a working snapshot: another person is asked again.
- function forgetSelections(){forgetBump();clock.value='';volDynamics.value='';knowledgeMode.value=restatedKnowledge;priorKnownField.hidden=true;priorKnownAt.clear();describeBump();}
- offer.onclick=()=>{forgetBump();volDynamics.value='';describeBump();inputsChanged();};
+ function forgetSelections(){forgetBump();clock.value='';volDynamics.value='';fxCurrency.value='';fxTable.value='';fxTableField.hidden=true;knowledgeMode.value=restatedKnowledge;priorKnownField.hidden=true;priorKnownAt.clear();describeBump();}
+ function clearFxCatalog(){fxCatalog=undefined;fxCurrency.value='';fxTable.value='';fxCurrencyField.hidden=true;fxTableField.hidden=true;}
+ offer.onclick=()=>{forgetBump();volDynamics.value='';fxCurrency.value='';fxTable.value='';fxTableField.hidden=true;describeBump();inputsChanged();};
  describeBump();askClock();
  function refreshFrames(){
   const named=o.convention(),stated=named??'None chosen',before=[opening.value,closing.value];listed=o.frames().slice().sort((a,b)=>a.at.localeCompare(b.at));
@@ -278,13 +337,13 @@ export function setupPnlView(host:HTMLElement,o:Options){
  return{
   async load(){refreshFrames();draw();await Promise.all([loadPolicies(),readLibrary()]);},
   sync(available:boolean){
-   if(owner!==o.identity()){owner=o.identity();epoch++;current=undefined;pending.clear();restore();knownAt.clear();chosen=false;forgetSelections();draw();}
+   if(owner!==o.identity()){owner=o.identity();epoch++;current=undefined;pending.clear();restore();knownAt.clear();chosen=false;clearFxCatalog();forgetSelections();draw();}
    knownField.firstChild!.textContent=knownName();knownAt.refresh();if(available)followKnowledge();
    priorKnownField.firstChild!.textContent=priorKnownName();priorKnownAt.refresh();
-   run.disabled=o.busy()||!o.canRun()||!available;for(const field of [opening,closing,known,priorKnown,knowledgeMode,timeMode,clock,basis,steps,ticks,...agreements,volDynamics,offer])field.disabled=o.busy();
+   run.disabled=o.busy()||!o.canRun()||!available;for(const field of [opening,closing,known,priorKnown,knowledgeMode,timeMode,clock,basis,steps,ticks,...agreements,volDynamics,fxCurrency,fxTable,offer])field.disabled=o.busy();
   },
   // A change of scope or market context. The dates a person chose stay chosen; ones they did not follow the header again.
-  reset(){epoch++;current=undefined;knownAt.clear();priorKnownAt.clear();setNote('');if(owner!==o.identity()){owner=o.identity();pending.clear();restore();chosen=false;forgetSelections();}draw();},
+  reset(){epoch++;current=undefined;clearFxCatalog();knownAt.clear();priorKnownAt.clear();setNote('');if(owner!==o.identity()){owner=o.identity();pending.clear();restore();chosen=false;forgetSelections();}draw();},
   // The display precision changed: the report on screen is formatted again.
   async refresh(){const version=epoch,shown=current;if(!shown)return;await prepared(shown.report);if(guarded(version)&&current===shown)draw();},
   unconfirmed:()=>!!pending.command,

@@ -338,8 +338,23 @@ financial-accounting postings remain open. The
 records their different quantity, cash and valuation boundaries.
 
 Currency-specific yield curves and discounted USD/GBP/EUR/CAD synthetic examples
-are implemented. FX translation, cross-currency settlement, quanto/compo products
-and an AECO consumer remain open. Volatility smiles, option calibration/Greeks,
+are implemented. On local branch `fx-native-and-regional-foundations` (pending
+review; not merged or deployed), [D548](decisions.md#d548--first-class-user-supplied-fx-tables-connected-fx-conversion-symmetric-fx-risk-and-the-fx-markets-workspace)
+implements persisted user-supplied FX spot/forward tables (`0493`), managed CSV
+parsing, explicit triangulation/unit-price conversion, connected `fx_convert`
+recipes, `FxShift` scenario overlays, Blotter/P&L/Portfolio Risk reporting
+translation, exact base/up/down FX Delta/Gamma and the **Markets → FX markets**
+workspace; and [D549](decisions.md#d549--positive-quote-multipliers-across-regional-commodity-modules-captured-iana-dst-gas-day-clocks-and-multi-currency-display-hygiene)
+lifts `multiplier = 1` limits to positive quote multipliers across HRCO,
+certified LNG, crude, gas storage, curve/vol marks and power preview (exchange
+intake keeps `multiplier = 1` until staged feeds carry explicit multiplier
+metadata), admits captured IANA DST gas-day clocks (`0494`, supporting AECO,
+NAESB, UK NBP and TTF gas-day boundaries), and standardizes multi-currency UI
+labels, margin chart partitions and Calgary/European P&L clocks. Remaining open:
+cross-currency `SidedInstrument` legs, cross-currency correlation marks and
+`CorrelationShift`, Black-76 quanto/compo and cross-currency HRCO payoffs,
+durable `risk.jobs` FX overlays, bookable FX hedges and live Canadian/European
+market-data collectors. Volatility smiles, option calibration/Greeks,
 monthly vol/correlation marking, historical covariance and PCA are implemented
 within their separate contracts; governed volatility surface definitions with
 dated default shocks driving D408 option analytics

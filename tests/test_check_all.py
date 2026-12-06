@@ -751,21 +751,100 @@ class CheckAllTests(unittest.TestCase):
                 self.assertEqual(selected, [['/sdk', 'run', '--no-restore', '--project', project, '--', flag]]
                                  if group in ('all', 'managed') else [], (group, flag))
 
-    def test_futures_option_checks_run_in_the_gate(self):
+    def test_futures_option_checks_run_in_the_gate(self) -> None:
         commands = []
-        run_checks(Path('/stock postgres/bin'), Path('/managed sdk/dotnet'), Path('/browser executable'),
-                   run=lambda command, **options: commands.append(command))
-        market = 'tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj'
-        runs = [c for c in commands if '--project' in c and c[c.index('--project') + 1] == market]
-        self.assertEqual([c[c.index('--project') + 2:] for c in runs],
-                         [[], ['--', '--futures-options'], ['--', '--spread-options'], ['--', '--unit-reuse'], ['--', '--exercise-rights'],
-                          ['--', '--gas-swing'], ['--', '--vol-surface'], ['--', '--curve-shock-defaults'], ['--', '--vol-surface-definitions'], ['--', '--vol-surface-valuation'], ['--', '--vol-surface-shocks'], ['--', '--vol-surface-sticky-moneyness'], ['--', '--vol-surface-model-slice-vegas'], ['--', '--curve-vol-term-structures'], ['--', '--calendar-policy'], ['--', '--payment-date-policy'],
-                          ['--', '--schedule-pivot'], ['--', '--hybrid-monte-carlo-risk'], ['--', '--execution-commissions'],
-                          ['--', '--exchange-connectors'], ['--', '--margin-adapters'],
-                          *[['--', flag] for flag in ('--power-flat', '--power-atc', '--power-product-averages',
-                                                      '--power-interval-quantities', '--ppa-sides')]])
-        restores = [c for c in commands if 'restore' in c and c[c.index('restore') + 1] == market]
+        run_checks(
+            Path("/stock postgres/bin"),
+            Path("/managed sdk/dotnet"),
+            Path("/browser executable"),
+            run=lambda command, **options: commands.append(command),
+        )
+        market = "tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj"
+        runs = [
+            c
+            for c in commands
+            if "--project" in c and c[c.index("--project") + 1] == market
+        ]
+        self.assertEqual(
+            [c[c.index("--project") + 2 :] for c in runs],
+            [
+                [],
+                ["--", "--futures-options"],
+                ["--", "--spread-options"],
+                ["--", "--unit-reuse"],
+                ["--", "--exercise-rights"],
+                ["--", "--gas-swing"],
+                ["--", "--vol-surface"],
+                ["--", "--curve-shock-defaults"],
+                ["--", "--vol-surface-definitions"],
+                ["--", "--vol-surface-valuation"],
+                ["--", "--vol-surface-shocks"],
+                ["--", "--vol-surface-sticky-moneyness"],
+                ["--", "--vol-surface-model-slice-vegas"],
+                ["--", "--curve-vol-term-structures"],
+                ["--", "--calendar-policy"],
+                ["--", "--payment-date-policy"],
+                ["--", "--schedule-pivot"],
+                ["--", "--fx-reporting"],
+                ["--", "--regional"],
+                ["--", "--hybrid-monte-carlo-risk"],
+                ["--", "--execution-commissions"],
+                ["--", "--exchange-connectors"],
+                ["--", "--margin-adapters"],
+                *[
+                    ["--", flag]
+                    for flag in (
+                        "--power-flat",
+                        "--power-atc",
+                        "--power-product-averages",
+                        "--power-interval-quantities",
+                        "--ppa-sides",
+                    )
+                ],
+            ],
+        )
+        restores = [
+            c
+            for c in commands
+            if "restore" in c and c[c.index("restore") + 1] == market
+        ]
         self.assertEqual(len(restores), 1)
+
+    def test_fx_and_regional_checks_run_in_gate(self) -> None:
+        """Verify FX and regional managed, upgrade and HTTP preview checks run in their CI groups."""
+        for group in ("all", *ALL_GROUPS):
+            commands: list[list[str]] = []
+            with redirect_stdout(io.StringIO()):
+                run_checks(
+                    Path("/pg"),
+                    Path("/sdk"),
+                    Path("/browser"),
+                    group=group,
+                    run=lambda command, **options: commands.append(command),
+                )
+            upgrade = [
+                c for c in commands if "tools/check_fx_and_regional_upgrade.py" in c
+            ]
+            self.assertEqual(
+                upgrade,
+                [
+                    [
+                        sys.executable,
+                        "tools/check_fx_and_regional_upgrade.py",
+                        "--pg-bin",
+                        "/pg",
+                    ]
+                ]
+                if group in ("all", "database")
+                else [],
+                group,
+            )
+            http_fx = [c for c in commands if "--fx-workspace-check" in c]
+            self.assertEqual(
+                len(http_fx),
+                1 if group in ("all", "portfolio") else 0,
+                group,
+            )
 
     def test_exchange_connectors_and_margin_adapters_run_once_in_managed(self):
         expected = [

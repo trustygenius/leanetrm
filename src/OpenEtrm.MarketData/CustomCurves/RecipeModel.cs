@@ -51,11 +51,18 @@ public sealed record RecipeContract(MarketContract Contract,DateTimeOffset Eligi
 public sealed record RecipeSample(DateOnly Date,DateTimeOffset At,ContractKey Contract,UnitPrice Price,
     ImmutableArray<ObservationKey> Observations,ImmutableArray<QuoteFactor> Factors,bool Fixed);
 public sealed record RecipeSource(CurveKey Key,PriceUnit Unit,ImmutableArray<RecipeContract> Contracts);
+public sealed record RecipeFxConversionBinding(
+    PriceUnit TargetUnit,
+    Fx.FxObservedTable? Table,
+    ImmutableArray<Fx.FxTableLeg> Legs,
+    OpenEtrm.Shared.Numerics.ExactRatio QuantityPriceScale,
+    string DateBasis);
 public sealed record RecipeInputs(DateOnly ContextDate,DateTimeOffset ValuationAt,
     ImmutableDictionary<string,RecipeSource> Sources,ImmutableDictionary<string,ImmutableArray<DateOnly>> Dates)
 {
     [JsonIgnore] public int SampleReferenceLimit{get;init;}=RecipeEngine.MaximumSampleReferences;
     public ImmutableDictionary<string,ImmutableArray<RecipeObservationWindow>> Windows{get;init;}=ImmutableDictionary<string,ImmutableArray<RecipeObservationWindow>>.Empty;
+    public ImmutableDictionary<string,RecipeFxConversionBinding> FxConversions{get;init;}=ImmutableDictionary<string,RecipeFxConversionBinding>.Empty;
 }
 // Explicit output intervals from a consumer or a downstream recipe. Sampling instants are supplied even
 // for unconsumed cells; missing price samples never acquire substitute values.

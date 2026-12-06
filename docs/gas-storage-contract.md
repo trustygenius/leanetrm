@@ -175,7 +175,7 @@ operation's, applied before a plan is recorded and again whenever it is valued.
 
 | Route | Authority | Behavior |
 | --- | --- | --- |
-| `POST /gas-storage/catalog` | `ReadTrades` | What the ticket chooses from: outright curves with quote, quantity and units, fixed-offset gas-day clocks, the supported payment rule and policy versions, and the booking directory. |
+| `POST /gas-storage/catalog` | `ReadTrades` | What the ticket chooses from: outright curves with positive-multiplier quote, quantity and units, fixed-offset and captured IANA DST gas-day clocks (D549), the supported payment rule and policy versions, and the booking directory. |
 | `POST /gas-storage/book` | `BookTrade` | Validates the entitlement, quote, charges and payment rule, expands the gas days on the gas-day clock with their payment instants and delivering contracts, and calls the native booking. |
 | `POST /gas-storage/plan` | `BookTrade` | Admits the plan through the contract's entitlement, then records it. A plan the ratchets refuse records nothing. |
 | `POST /gas-storage/propose` | `ReadTrades` | Runs the lattice search at the selected snapshot's forwards: injection cost is the forward plus the injection charge, withdrawal value the forward less the withdrawal charge, undiscounted. Returns the plan's path and objective. It records nothing. |

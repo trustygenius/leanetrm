@@ -172,11 +172,15 @@ public sealed class PpaQuantitiesStore(MarketReads reads,TouProductStore product
         return new(new(r,code),new(r,q.Text("commodity_code")),new(r,q.Text("basis_code")),new(r,q.Text("unit_code")),new(r,q.Text("dimension_code")));
     }
     internal static PowerClock Clock(PreviewData data,string code)=>PublishedClocks.Resolve(data,code);
-    internal static string FixedClockRules(PreviewData data,string code)
+    internal static string GasClockRules(PreviewData data,string code)
     {
         var rule=ReferenceClockJson.Read(One(data.References["clock_rules"],code));
-        if(rule.Kind!="fixed_offset")throw new MarketDataException("gas_day_clock","Select the gas profile's exact fixed-offset clock.");
-        return PowerClock.FromRule(rule,TimeZoneDatabase.Installed()).Rules;
+        return rule.Kind switch
+        {
+            "fixed_offset" => PowerClock.FromRule(rule,TimeZoneDatabase.Installed()).Rules,
+            "iana" => PublishedClocks.Resolve(data,code).Rules,
+            _ => throw new MarketDataException("gas_day_clock","Select a fixed-offset or published captured IANA gas-day clock.")
+        };
     }
     private static PowerInterval[] Window(PowerClock clock,int minutes,DateTimeOffset from,DateTimeOffset to)
     {

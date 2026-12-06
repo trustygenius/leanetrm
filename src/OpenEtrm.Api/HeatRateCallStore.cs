@@ -138,9 +138,9 @@ public sealed class HeatRateCallStore(PreviewDatabase database,TouProductStore p
     // What the entry ticket chooses from: every listed value is one the booking accepts as stated, and none is chosen for the person.
     public async Task<object> Choices(NpgsqlConnection c,PreviewData data,InputFrame frame,CancellationToken ct,ImmutableArray<TouProductVersion>? preloadedProducts=null)
     {
-        var directory=await FuturesStore.ReadBookingDirectory(c,Catalog,ct);var one=ExactDecimal.Parse("1");
+        var directory=await FuturesStore.ReadBookingDirectory(c,Catalog,ct);
         var curves=data.Definitions["curves"].Where(curve=>frame.CurveContracts.ContainsKey(curve.Text("code"))).SelectMany(curve=>
-            data.QuoteRows(curve.Text("quote_code")).ToArray() is [{Kind:QuoteKind.Outright} quote]&&quote.Multiplier==one
+            data.QuoteRows(curve.Text("quote_code")).ToArray() is [{Kind:QuoteKind.Outright} quote]&&quote.Multiplier.CompareTo(default)>0
                 ?new[]{new{code=curve.Text("code"),name=curve.Text("name"),commodity=data.References["quote_specifications"].Single(q=>q.Text("code")==quote.Key.Code).Text("commodity_code"),
                     currency=quote.Currency.Code,priceUnit=data.PriceUnit(curve.Text("code")),quantityUnit=data.QuantityUnit(quote.Quantity.Code)}}:[]).OrderBy(curve=>curve.name,StringComparer.Ordinal).ToArray();
         var capacities=data.References["quantity_specifications"].Where(q=>q.Text("dimension_code")=="power")

@@ -668,7 +668,7 @@ profile's lifecycle and explicit no-discounting policy are unchanged.
 - Current gas limits: a started delivery is refused at booking (an in-term
   trade is loaded by an administrator and shows its delivered days in the
   schedule), up to 1200 operating days with exact monthly source coverage, and
-  fixed-offset gas-day clocks.
+  fixed-offset or captured IANA DST gas-day clocks (D549).
 - The preview and the booked read (`trade`) return `schedule`, `summaries`,
   `scheduleRefusal` and `quantityUnit` at the top level. The composition
   editor read (`gas/composition/editor`) nests them under `valuation`, beside
