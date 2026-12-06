@@ -525,6 +525,23 @@ current public readiness, so restart the timer only once the current application
 serving again; its next poll then admits that head. A head quarantined before its
 schema upgrade can deploy only through a newer head with the same migrations.
 
+### Deterministic relation grants (0493)
+
+Migration 0493 reissues the existing plain grants on the sixteen official trade
+views and `market_data.fx_curves` in role-name order. Ownership and privileges remain
+identical; non-owner grant options, non-owner grantors, PUBLIC grants or column
+ACLs in that scope raise `relation_grant_order_unsupported` before the correction.
+Resolve such an installation explicitly before its schema window.
+
+Run `tools/check_relation_grant_order.py` on disposable PostgreSQL to verify
+unchanged relation/column permissions, atomic refusal and identical complete
+schema fingerprints across synthetic role identities. Rehearse the whole pending
+migration inventory and retain the migrated schema dump before comparing its
+fingerprint. A mismatch leaves new writers stopped and triggers recovery using
+the verified final backup. A retry after reopening writes needs a new backup of
+the current database and distinct evidence paths. Retain the prior failed attempt
+and verify capacity for another copy; preserve the established free-space reserve.
+
 ### Retained gas risk schema release
 
 Migration 0165 enrolls the fixed contractual gas profiles in the common portfolio

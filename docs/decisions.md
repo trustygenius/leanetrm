@@ -8519,6 +8519,17 @@ can be part of an object's definition. The earlier function removed every line
 that began with `\restrict` or `\unrestrict`, so such a line in a function body
 could change without changing the fingerprint; it no longer can.
 
+Migration `0493_deterministic_relation_grants.sql` preserves this fingerprint
+contract. PostgreSQL dumps ACL entries in grant order. The unordered role
+aggregate in migration 0490
+and the existing grants on `market_data.fx_curves` can therefore yield different
+fingerprints for identical permissions under different role OIDs. The corrective
+migration retains each owner ACL entry and reissues plain owner-issued grants
+to other roles in role-name order under the C collation. It covers the sixteen
+official trade views and that FX table, verifies unchanged privilege semantics,
+and refuses non-owner grant options, non-owner grantors, PUBLIC grants or column
+ACLs in this correction scope. Prior published migrations retain their exact bytes.
+
 A dump in any other form is refused with a release error: an empty or
 truncated dump, text before the header or after the closing key, a missing
 line, or another key at the end. This applies when the fingerprint is recorded

@@ -1,5 +1,25 @@
 # Local verification and continuous integration
 
+## Deterministic relation grants (0493, branch verification)
+
+Verified on 6 December 2026 on macOS with unmodified PostgreSQL 19.0. The new
+`tools/check_relation_grant_order.py` first failed on the existing unordered
+`market_data.fx_curves` grants. With migration 0493, two independently created
+clusters whose role identities differ produce identical complete schema
+fingerprints. Across the correction, every application relation retains its
+owner, privilege/grantor/grant-option set, row-security settings and exact column
+ACLs. Repeating the migration produces the same schema dump. Non-owner grant
+options, PUBLIC grants and column ACLs refuse atomically, including retention of
+a preceding relation's deliberately different grant order.
+
+`tools/check_trade_ledger.py` also passed: booked futures and their official
+views retain the same rows, owners and privileges; unofficial copies remain
+excluded, and a subsequent booking takes the next reference. Both checks used
+owned disposable clusters which the harness removed. All 348 repository Python
+unit tests, the pinned Ruff lint/format checks and the type check passed.
+CI, merge, attested release qualification and deployment remain separate evidence
+gates.
+
 ## Decision number uniqueness (local)
 
 Verified on 6 December 2026 over `master` `b832d871`, local and unpublished, with

@@ -183,6 +183,11 @@ def run_checks(pg_bin, dotnet, browser, *, group='all', run=subprocess.run):
         suite="database",
     )
     check(
+        "deterministic relation grants with preserved permissions (0493)",
+        [sys.executable, "tools/check_relation_grant_order.py", "--pg-bin", str(pg_bin)],
+        suite="database",
+    )
+    check(
         "scoped observation-window reads (0481)",
         [
             sys.executable,

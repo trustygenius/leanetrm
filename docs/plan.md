@@ -1,5 +1,12 @@
 # Delivery plan and acceptance criteria
 
+Migration 0493 is implemented in this revision to give the sixteen official trade
+views and `market_data.fx_curves` deterministic grant ordering while preserving
+owners and exact permissions. Independent synthetic catalog identities must yield
+identical complete schema fingerprints. Unsupported grant shapes refuse
+atomically. Repository CI, release qualification and production rollout retain
+separate evidence gates.
+
 Merged in PR #516, retained-risk polling receives its lease in an
 explicit transaction. Serving workers retry only uncommitted transient claims;
 an unconfirmed COMMIT exits without another claim or calculation. Disposable

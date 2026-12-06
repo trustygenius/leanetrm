@@ -3205,7 +3205,10 @@ Every name a reader or writer uses, `trading.trades`,
 rows with the table's original columns. Positions, valuation, risk, P&L,
 margin, settlement and every booking path therefore work on official trades
 by construction, under the calling role's row-level security. The runtime and
-risk worker roles are not granted the ledger schema.
+risk worker roles are not granted the ledger schema. Migration 0493 orders the
+existing plain grants on the sixteen official views by role name, preserving
+owners and permissions so independent installations produce the same dumped
+ACL order. The release schema fingerprint still covers the complete schema.
 
 A record that is not an official trade, such as a saved draft, is refused
 until its operation is built. When it is, a read that must show such records
