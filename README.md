@@ -570,16 +570,26 @@ statement reconciliation and financial-accounting work for each.
   smooth-model smile transport, curve-stress `PriceSteps` refresh and
   dynamics-named Delta/Gamma/Cross-gamma measures, and Trading P&L offers
   explicit opt-in fixed-strike versus fixed-moneyness option volatility
-  attribution (`opening_central_greeks_with_volatility_v1`). On PR branch
-  `vol-surface-model-slice-vegas`
-  ([D528](docs/decisions.md#d528--model-parameter-and-per-slice-volatility-surface-vegas),
-  Increment 5, migration `0479_vol_surface_slice_and_model_shocks.sql`; pending
-  review and merge; not yet deployed), opt-in `vol_surface_bound_v1` portfolio
-  Risk adds per-expiry-slice parallel shocks (`target.slice`) and model-declared
+  attribution (`opening_central_greeks_with_volatility_v1`). Under
+  [D528](docs/decisions.md#d528--model-parameter-and-per-slice-volatility-surface-vegas)
+  (merged on `master`, Increment 5, migration `0479_vol_surface_slice_and_model_shocks.sql`;
+  not yet deployed), opt-in `vol_surface_bound_v1` portfolio Risk adds
+  per-expiry-slice parallel shocks (`target.slice`) and model-declared
   smile-parameter vegas and stress layers (`a` level, `b` slope/skew, `c`
   curvature) with collinearity refusal (`vol_surface_shock_collinear`),
   gap-expiry refusal (`vol_model_param_unfitted`), worker replay parity and
-  progressive-disclosure Workbench controls. The option strategy
+  progressive-disclosure Workbench controls. On the local integration under review
+  ([D537](docs/decisions.md#d537--curve-volatility-term-structures-opt-in-atm-surface-bindings-hrco-unified-curve-marks-and-joint-volatility-risk-increment-8-slice-8a),
+  Increment 8 Slice 8A, migration `0489_curve_volatility_term_structures.sql`;
+  pending review, merge and deployment), monthly curve volatility marks become
+  first-class curve volatility term structures with dated shock defaults and
+  whole-curve/monthly-bucket vegas, outright curves gain explicit opt-in ATM
+  (`k = 0`) listed-surface bindings (`listed_surface_atm_v1`), heat-rate call
+  Risk can explicitly select unified heat-rate curve marks while retaining the
+  published pair-mark policy,
+  `PortfolioVolatilityMarket` pins surface and curve-vol bindings across worker
+  replay, and Joint Risk admits volatility derivative axes (Vega, Volga, Vanna,
+  Cross-volga) and named `surfaceVolatility` scenarios. The option strategy
   view combines legs on one expiry/underlying and accepts an explicit volatility
   shift. See [volatility surfaces](docs/vol-surfaces.md) and
   [listed options](docs/futures-options.md).
@@ -662,8 +672,8 @@ statement reconciliation and financial-accounting work for each.
   supported native controls and stop at unsaved edits. They can fill an unsaved
   futures, swap or futures option ticket from terms you state (option tickets:
   D535, merged through PR #491); booking stays with you. On P&L explain they
-  can list your saved reports and read one by a bounded summary (D536, pending
-  merge). See
+  can list your saved reports and read one by a bounded summary (D536, merged
+  through PR #498). See
   [workspace operations](docs/assistant-workspace.md) and
   [walkthrough limits](docs/assistant-walkthroughs.md)
 - **Agent curve drafts:** authorized agents can read curve ingredients, prepare a
@@ -787,14 +797,18 @@ explicit opt-in first-order fixed-strike / fixed-moneyness option volatility P&L
 attribution (Increment 3) are merged on `master` via PR #466
 ([D522](docs/decisions.md#d522--sticky-moneyness-volatility-dynamics-transport-wing-rules-dynamics-named-greeks-and-pl-option-volatility-attribution),
 not yet deployed), and per-slice parallel shocks plus model-parameter (`a`, `b`,
-`c`) vegas and stress layers (Increment 5) are implemented on PR branch
-`vol-surface-model-slice-vegas`
+`c`) vegas and stress layers (Increment 5) are **merged on `master`**
 ([D528](docs/decisions.md#d528--model-parameter-and-per-slice-volatility-surface-vegas),
-pending review and merge; not yet deployed). SVI/arbitrage checks, OTC
-coordinates, first-class curve volatility / structured-extrinsic bindings
-(power tolling, gas storage, HRCO, gas rights), and fuller vomma, skew-slope,
-correlation and rate effects in P&L explain remain planned increments in
-[D512](docs/decisions.md#d512--volatility-surfaces-as-priced-market-objects).
+not yet deployed). First-class curve volatility term structures, opt-in ATM
+(`k = 0`) curve-to-surface bindings, HRCO unified curve marks, lifted
+portfolio-wide pinning, and Joint Risk volatility axes / `surfaceVolatility`
+scenarios (Increment 8 Slice 8A) are implemented on the local integration under review
+([D537](docs/decisions.md#d537--curve-volatility-term-structures-opt-in-atm-surface-bindings-hrco-unified-curve-marks-and-joint-volatility-risk-increment-8-slice-8a),
+pending review, merge and deployment). SVI/arbitrage checks (Increment 6), OTC
+off-anchor strike/time interpolation (Increment 7), extrinsic gas storage and
+thermal tolling `Side` pricers (Increment 8 Slices 8B–8C), and fuller vomma,
+skew-slope, correlation and rate effects in P&L explain remain planned
+increments in [D512](docs/decisions.md#d512--volatility-surfaces-as-priced-market-objects).
 See [currency scope](docs/currency-and-price-units.md),
 [volatility surfaces](docs/vol-surfaces.md) and
 [P&L scope](docs/trading-pnl.md#current-explain-and-volatility-policy).

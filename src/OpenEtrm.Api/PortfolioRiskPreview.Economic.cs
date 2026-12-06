@@ -192,7 +192,7 @@ public sealed partial class PortfolioRiskPreview
         // Opening PV and the economic branch union have different graph roots.
         // Only the completed union is checked against a retained worker graph.
         var (opening,bookIds,books)=await PreparePortfolio(connection,data,frame,outer.BookIds,outer.PortfolioIds,outer.PricingPolicy,
-            ct,supplemental,tradeIds:outer.TradeIds);
+            ct,supplemental,retained:retained is {} prev?new(null,[],prev.WorkerVolSurfaces,prev.WorkerCurveVolBindings):null,tradeIds:outer.TradeIds);
         var economic=await LifecyclePortfolioProjection.Prepare(connection,database,opening,request.Projection,retained?.Graphs,ct);
         var portfolio=economic.HistoryPortfolio;
         AlignedFactorHistory? history=null;

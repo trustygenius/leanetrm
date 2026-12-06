@@ -1,5 +1,10 @@
 # Delivery plan and acceptance criteria
 
+Hosted failed-bearer qualification uses a bounded short burst that tolerates
+weighted minute rollover, with controlled-clock checks preserving exact
+threshold and decay expectations. Repository CI, attested release publication
+and hosted deployment retain their separate evidence gates.
+
 D534 merged the supported workspace booking ceiling of 100,000 trades and the futures Blotter pivot bound of 100,000 position rows. PR #492 merged a validation-only audit of the published migration result; performance above 256 trades or positions remains unqualified.
 
 
@@ -12,11 +17,11 @@ calculation admission and its exact transient transaction classification in
 major-version upgrade preparation. Its CI passed; production deployment remains
 a separate evidence gate.
 
-This branch adds the `Users & access` Programmatic API token and OpenAPI 3.1
+PR #496 merged the `Users & access` Programmatic API token and OpenAPI 3.1
 console, the crude parcels visual custody desk, the Vol surfaces fit-coverage and
 on-demand close-sweep inspector, linked Exchange intake and `Risk → Margin`
-clearing comparison, and practitioner UI copy rules. CI, merge and production
-deployment have separate evidence gates.
+clearing comparison, and practitioner UI copy rules at `43d733f6`. Production
+deployment remains a separate evidence gate.
 Native settlement-day VM reconstruction remains open.
 
 The signed preview integration selects its explicit source frame or chosen-session
@@ -1105,8 +1110,8 @@ remain the person's, and no option booking or lifecycle command is discoverable.
 Remaining: fills for dynamic book, party and broker choices on any ticket, and
 verification of model adherence against a real provider.
 
-D536 adds a bounded assistant read of the person's saved P&L report on this
-integration branch, pending merge and deployment. Running comparisons through
+D536 adds a bounded assistant read of the person's saved P&L report, merged
+through PR #498 at `d21031f9`; deployment qualification is separate. Running comparisons through
 the assistant, reading unsaved results and P&L walkthrough targets remain open.
 
 D343 adds the [common physical delivery view](physical-delivery-view.md): explicit
@@ -2982,6 +2987,29 @@ attestation admission, bounded data-only packaging, isolated candidate checks an
 interruption/retention controls. Automatic database upgrades and rollback of
 financial state remain outside that contract. See [pilot operations](hosted-pilot.md) for release gates and limits.
 
+D538 raises the release envelope's file bound from 512 to 8,192, which leaves
+7,699 migrations beyond the 488 measured on 2026-12-05. Each installation needs
+that reader installed by hand before the poll that is to deploy a head with
+migration `0508` or later; see
+[pilot operations](hosted-pilot.md#automated-release-distribution). It is
+checked with synthetic bundles only, not with a published release or on an
+installed host. Two limits remain open.
+The packager does not read back the bundle it builds, so a bundle that every
+reader refuses, for example one whose expansion passes 2 GiB, can be published.
+The repository check on the present inventory fails only once a bound is
+exceeded.
+
+D539 replaces the installed updater's 32 MiB bound on the schema dump. The
+updater reads the dump as it arrives, within 1 GiB and 60 seconds, so the file
+bound above is the nearer limit on its size. The dump is 10.6 MiB at 489
+migrations; under an earlier deployer it stops deployments near migration 1,350
+to 1,470. Each installation needs the D539 deployer installed by hand before the
+poll that follows the schema window taking its dump past 32 MiB, and the visit
+that installs the D538 reader can install both files. On a host where the
+present dump takes more than about three seconds, the 60 seconds come before the
+file bound. It is checked with unit checks and a disposable database in the
+pinned image, not with a published release or on an installed host.
+
 The standard execution-policy extension (D158) separates real exchange definitions
 from generated price observations and installation seeding. Qualification covers
 explicit execution eligibility, date-only source preservation, source/role matching,
@@ -3505,13 +3533,13 @@ curves that have none. Remaining, each its own increment with its own checks:
      (`opening_central_greeks_with_volatility_v1`) with saved-report
      bound-surface reauthorization, and Workbench controls on Surface
      definitions, Risk and Trading P&L.
-   - **Increment 5 (implemented on PR branch `vol-surface-model-slice-vegas`,
+   - **Increment 5 (merged on `master`,
      [D528](decisions.md#d528--model-parameter-and-per-slice-volatility-surface-vegas),
-     migration `0479_vol_surface_slice_and_model_shocks.sql`; not yet merged or
-     deployed):** explicit per-slice (`SurfaceSliceKey`) parallel absolute and
-     relative volatility shocks (`vega` / `relativeVega`) and model-declared
-     parameter shocks (`a`, `b`, `c` on `smile_quadratic_log_moneyness_v1`,
-     emitting `vegaLevel` / `vegaSlope` / `vegaCurvature` with distinct
+     migration `0479_vol_surface_slice_and_model_shocks.sql`; not yet deployed):**
+     explicit per-slice (`SurfaceSliceKey`) parallel absolute and relative
+     volatility shocks (`vega` / `relativeVega`) and model-declared parameter
+     shocks (`a`, `b`, `c` on `smile_quadratic_log_moneyness_v1`, emitting
+     `vegaLevel` / `vegaSlope` / `vegaCurvature` with distinct
      `ScenarioFactorUnit` dimensions) across `ConnectedScenario`, interactive
      and queued `POST /api/portfolio/risk*`, `PortfolioJointRisk` parent
      stresses, worker replay (`risk.retain_vol_surfaces` /
@@ -3520,15 +3548,33 @@ curves that have none. Remaining, each its own increment with its own checks:
      same-scope `absolute` vs level-parameter collinearity refusal
      (`vol_surface_shock_collinear`), and `FuturesOptionInstrument` remaining
      surface-unaware.
-   - **Increments 6–8 (planned):** SVI with discrete and continuous butterfly
-     checks and same-underlying calendar checks (Increment 6); over-the-counter
-     coordinates with ATM (`k = 0`) and same-underlying time interpolation
-     (Increment 7); and first-class curve volatility term structures plus
-     explicit structured-transaction extrinsic bindings (gas exercise/swing,
-     heat-rate calls, power tolling and gas storage extrinsic `Side` pricers
-     with separate explicit correlation and mean-reversion/Samuelson inputs)
-     sharing `PricingInputs.Volatility` so structured extrinsic positions and
-     listed-option hedges reprice together under one surface shock (Increment 8).
+   - **Increment 8, Slice 8A (implemented on the local integration under review,
+     [D537](decisions.md#d537--curve-volatility-term-structures-opt-in-atm-surface-bindings-hrco-unified-curve-marks-and-joint-volatility-risk-increment-8-slice-8a),
+     migration `0489_curve_volatility_term_structures.sql`; pending review,
+     merge and deployment):** first-class curve volatility term structures with
+     dated shock defaults (`market_data.curve_vol_shock_defaults`),
+     whole-curve and exact `YYYY-MM` monthly-bucket vegas and stresses, explicit
+     opt-in curve-to-surface ATM (`k = 0`) bindings
+     (`market_data.curve_vol_surface_bindings`, `listed_surface_atm_v1`),
+     explicit HRCO curve-mark selection while retaining the published pair-mark
+     policy and `/spread-marks/*` routes, lifted portfolio-wide
+     surface & curve-vol binding pinning (`PortfolioVolatilityMarket`,
+     `risk.job_curve_vol_bindings`, `risk.read_job_curve_vol_bindings`), Joint
+     Risk volatility derivative axes (`Vega`, `Volga`, `Vanna`, `Cross-volga`)
+     and named `surfaceVolatility` scenarios, and presentation-only Workbench UI.
+   - **Increments 6–7 & Increment 8 Slices 8B–8C (planned):**
+     - **Increment 6:** SVI with discrete and continuous butterfly checks and
+       same-underlying calendar checks.
+     - **Increment 7:** over-the-counter off-anchor strike interpolation and
+       same-underlying time interpolation.
+     - **Increment 8, Slice 8B — Extrinsic commercial gas storage (deferred
+       until Slice 8A review):** three explicit versioned stochastic models
+       selectable with zero silent default: `gas_storage_1f_trinomial_dp_v1`,
+       `gas_storage_2f_lsmc_v1`, and `gas_storage_rolling_intrinsic_cso_v1`.
+     - **Increment 8, Slice 8C — Extrinsic thermal power tolling (deferred
+       until Slice 8A review):** three explicit versioned stochastic models
+       selectable with zero silent default: `thermal_toll_2f_lattice_dp_v1`,
+       `thermal_toll_2f_lsmc_v1`, and `thermal_toll_1f_spark_lattice_dp_v1`.
    Parallel rate risk remains a separate increment.
 3. **Other consumers.** Saved risk run definitions, the trading P&L report's
    opening Greeks and the joint-risk editor's derivative axes keep request-level

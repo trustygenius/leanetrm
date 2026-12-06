@@ -57,9 +57,9 @@ internal static class VolSurfaceBindingApiChecks
             surfacePricing.FuturesOptions?.ScenarioPolicy != FuturesOptionPricing.SurfaceBoundScenarioPolicy)
             throw new Exception("RiskPricingPolicies.Base must remain option_implied_volatility_held_v1 and SurfaceBound must opt into vol_surface_bound_v1.");
         var allChoices = RiskPricingPolicies.Choices(true, true);
-        if (!allChoices.Select(c => c.Id).SequenceEqual(["base", "surface-bound-v1", "native-gas-v1"]) ||
-            allChoices.Count(c => c.WholeBooksOnly) != 1 ||
-            !RiskPricingPolicies.Choices(false, false).Select(c => c.Id).SequenceEqual(["base", "surface-bound-v1"]))
+        if (!allChoices.Select(c => c.Id).SequenceEqual(["base", "surface-bound-v1", "curve-heat-rate-v1", "surface-curve-heat-rate-v1", "native-gas-v1", "native-gas-curve-heat-rate-v1"]) ||
+            allChoices.Count(c => c.WholeBooksOnly) != 2 ||
+            !RiskPricingPolicies.Choices(false, false).Select(c => c.Id).SequenceEqual(["base", "surface-bound-v1", "curve-heat-rate-v1", "surface-curve-heat-rate-v1"]))
             throw new Exception($"Unexpected RiskPricingPolicies choices: {string.Join(',', allChoices.Select(c => c.Id))}");
         if (!RiskPricingPolicies.Same(RiskPricingPolicies.Resolve(null, false, null), basePolicy) ||
             !RiskPricingPolicies.Same(RiskPricingPolicies.Resolve(surfacePricing, false, [Guid.NewGuid()]), surfacePricing))

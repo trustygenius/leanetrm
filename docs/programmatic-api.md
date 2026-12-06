@@ -128,3 +128,13 @@ The live, machine-readable OpenAPI 3.1.0 contract (including `x-required-permiss
 - **Audit consolidation:** `security.api_token_audit` is exposed through `GET /api/admin/tokens` and is not yet unioned into the `security.access_audit` CSV export (D504).
 - **External IdP / workload federation:** OIDC/OAuth client-credentials exchange, mTLS client certificates, per-token IP allowlists and automated token rotation remain future work.
 - **Scope:** `/api/v1/*` and `/api/admin/tokens*` are mounted on the primary baseline/hosted workspace (`/api`), not on the `/examples/exchange/api` demonstration prefix (where the admin token card hides cleanly on `404`).
+
+## 8. Rate-limit verification
+
+Controlled-clock managed checks pin the failed-bearer threshold and the decay
+of the previous minute's bucket. The hosted HTTPS check sends a bounded short
+burst of invalid tokens and requires an actual `429 rate_limited`, with every
+unthrottled request still refused as `401 api_token_invalid`. It does not count
+an earlier cookie-isolation probe as a full failure after minute rollover.
+The burst must finish before half the time needed to decay one failure; an
+absent limiter, an accepted token or a burst too slow to qualify is a failure.

@@ -200,11 +200,10 @@ enforcing the definition's explicit `transport_wing_rule`
 (`vol_dynamics_unfitted`), missing wing rules (`vol_dynamics_wing_rule_missing`),
 wing breaches (`vol_dynamics_wing_refused`) and non-positive continuation
 (`vol_dynamics_nonpositive`); `FuturesOptionInstrument` remains unaware of smile
-transport and continues to price solely from `PricingInputs.Volatility`. On PR
-branch `vol-surface-model-slice-vegas`
-([D528](decisions.md#d528--model-parameter-and-per-slice-volatility-surface-vegas),
-Increment 5, migration `0479_vol_surface_slice_and_model_shocks.sql`; pending
-review and merge; not yet deployed), `vol_surface_bound_v1` also admits
+transport and continues to price solely from `PricingInputs.Volatility`. Under
+[D528](decisions.md#d528--model-parameter-and-per-slice-volatility-surface-vegas)
+(merged on `master`, Increment 5, migration `0479_vol_surface_slice_and_model_shocks.sql`;
+not yet deployed), `vol_surface_bound_v1` also admits
 per-expiry-slice parallel shocks (`target.slice`) and model-declared
 smile-parameter bumps and stress layers (`a` level, `b` slope/skew, `c`
 curvature) evaluated via `Δσ̂(k_eval)` in exact `SignedRatio` while refusing
@@ -228,8 +227,8 @@ step on its underlying futures dependency, at its base futures price and active
 scenario volatility (under D518 merged on `master`, applying volatility stress
 layers refreshes `DeclaredPriceSteps`, under D522 merged on `master`, curve
 stress layers under `sticky_moneyness_model_v1` also re-resolve
-`DeclaredPriceSteps` at the transported volatility, and under D528 on PR branch
-`vol-surface-model-slice-vegas`, per-slice and model-parameter volatility stress
+`DeclaredPriceSteps` at the transported volatility, and under D528 merged on
+`master`, per-slice and model-parameter volatility stress
 layers refresh `DeclaredPriceSteps` before downstream two-step bump validation).
 An option valued at intrinsic has no lattice and declares none. A
 second difference of the value is meaningful only across whole steps. The
@@ -603,10 +602,16 @@ The sensitivities are the option model's own; Risk reports keep theirs.
   parallel shocks and model-parameter (`a`, `b`, `c`) vegas and stress layers
   (Increment 5,
   [D528](decisions.md#d528--model-parameter-and-per-slice-volatility-surface-vegas))
-  are implemented on PR branch `vol-surface-model-slice-vegas` (pending review
-  and merge; not yet deployed). SVI/arbitrage checks, interpolated values for
-  unsettled/OTC series and curve-vol / structured-extrinsic surface bindings
-  remain planned increments in
+  are merged on `master` (not yet deployed). Curve volatility term structures,
+  opt-in ATM (`k = 0`) curve-to-surface bindings, HRCO unified curve marks,
+  lifted portfolio-wide pinning, and Joint Risk volatility axes /
+  `surfaceVolatility` scenarios (Increment 8 Slice 8A,
+  [D537](decisions.md#d537--curve-volatility-term-structures-opt-in-atm-surface-bindings-hrco-unified-curve-marks-and-joint-volatility-risk-increment-8-slice-8a))
+  are implemented on the local integration under review
+  (pending review and merge; not yet deployed). SVI/arbitrage checks
+  (Increment 6), interpolated values for unsettled/OTC series (Increment 7), and
+  extrinsic gas storage / thermal tolling `Side` pricers (Increment 8 Slices
+  8B–8C) remain planned increments in
   [D512](decisions.md#d512--volatility-surfaces-as-priced-market-objects)
   ([design](superpowers/specs/2026-12-01-vol-surface-market-objects-design.md)).
   Strategies on one expiry and their
@@ -615,7 +620,8 @@ The sensitivities are the option model's own; Risk reports keep theirs.
   supports held calibrated-series IV, opt-in bound surface anchor IV (D514),
   parallel additive/multiplicative surface shocks (D518, merged on `master`),
   smooth-model sticky-moneyness transport (D522, merged on `master`), per-slice
-  and model-parameter shifts (D528, on PR branch) and
+  and model-parameter shifts (D528, merged on `master`), curve-vol monthly
+  buckets and ATM (`k = 0`) coordinates (D537, on local branch), and
   weighted-node shocks with explicit annualized-volatility units. See
   [valuation layers](valuation-context-layers.md).
 - **Tick-sized risk bumps.** Parametric VaR and the PCA hybrid bump futures by

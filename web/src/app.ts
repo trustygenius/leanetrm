@@ -1482,6 +1482,7 @@ const pointTraderMark=setupPointTraderMark($('point-trader-mark'),{api,act,busy:
  identity:()=>administrationScope+':'+exampleId+':'+currentProfile,permission:can,historical:()=>contextDirty||!!historicalContext()||!!navigation?.live,
  selection:pointValueSelection,changed:()=>{if(initialWorkspaceReady){syncUnloadQuestion();assistant.sync();}},applyFrame:applyPointInputs});
 const curveMarks=setupCurveMarks($('curve-marks-page'),{api,zone:()=>prefs.timeZone,actor:preferenceIdentity,permission:can,busy:()=>busy,active:()=>page==='curve-marks',
+ catalogId:()=>navigation?.definitionRevision.catalogId,
  clock:()=>{
   const selected=select('snapshot').value,retained=historicalContext();
   return {stamp:JSON.stringify([selected,retained,contextDirty,navigation?.live?.id,closeSession]),

@@ -11842,10 +11842,9 @@ hosted mode.
 
 ## D528 — Model-parameter and per-slice volatility surface vegas
 
-Status: implemented on branch `vol-surface-model-slice-vegas` (2026-12-04,
+Status: merged through PR #478 at `144db4a4` (2026-12-04,
 Increment 5 of [D512](#d512--volatility-surfaces-as-priced-market-objects),
-migration `0479_vol_surface_slice_and_model_shocks.sql`; pending review and
-merge; not yet deployed).
+migration `0479_vol_surface_slice_and_model_shocks.sql`; not yet deployed).
 
 Extends opt-in `vol_surface_bound_v1` portfolio Risk (interactive and queued,
 sensitivity and stress layers) and the Volatility surfaces / Risk workbench to
@@ -12464,7 +12463,7 @@ ticket and so takes no option fill.
 
 ## D536 — Assistant reads a saved P&L report by a bounded summary
 
-Date: 2026-12-05. Status: implemented on this integration branch; not merged or deployed.
+Date: 2026-12-05. Status: merged through PR #498 at `d21031f9`; deployment qualification is separate.
 
 Context. P&L explain is a Risk view the assistant is asked from but could not
 read: no `portfolio/pnl/*` request was in its operation catalog. A person who
@@ -12535,3 +12534,347 @@ Consequences and limits.
   The runtime set is not changed.
 - Verified with the scripted model and the preview's own requests, not against
   a model provider.
+
+## D537 — Curve volatility term structures, opt-in ATM surface bindings, HRCO unified curve marks and joint volatility risk (Increment 8, Slice 8A)
+
+Status: under review on the integration branch
+(pending qualification, merge, and deployment; Slice 8A of
+[D512](decisions.md#d512--volatility-surfaces-as-priced-market-objects)
+Increment 8). Increment 5 (`D528`) is merged on `master` (not yet deployed).
+
+Context. Promoting monthly curve volatility marks into first-class risk-engine
+market objects—and allowing structured energy books to opt into certified listed
+option surfaces at ATM forward (`k = 0`)—is a prerequisite for valuing and
+hedging structured extrinsic books (heat-rate calls, gas rights/swing, and
+planned extrinsic gas storage and thermal tolling) alongside listed options in
+one shared scenario graph. To keep delivery reviewable and verifiable, Increment
+8 is staged into three slices: Slice 8A (curve volatility term structures and
+the shared volatility risk layer, delivered here), Slice 8B (extrinsic
+commercial gas storage, deferred), and Slice 8C (extrinsic thermal power
+tolling, deferred).
+
+Decision (Slice 8A):
+
+- **First-class curve volatility term structures and dated shock defaults.**
+  Migration `0489_curve_volatility_term_structures.sql` adds
+  `market_data.curve_vol_shock_defaults` under `openetrm_security_owner`
+  with `FORCE ROW LEVEL SECURITY` (`internal_content` only), `guard_knowledge_receipt()`
+  immutability, and deferred commit validation (`guard_curve_vol_shock_default_commit()`).
+  Reads require `ReadMarketData` (without `ReadTrades`); writes require
+  `SealMarketDefinitions` (agents and workers denied), enforcing outright
+  unit-multiplier curves, positive bounded `absolute` `(0, 1)` or `relative`
+  `(0, 0.5)` half-step-exact shocks, D238 idempotent replay/conflict (`409`),
+  D375 commit-certified effective-time visibility, and zero `xid8` columns.
+  Repeating an earlier fact returns its original revision without changing the
+  current head or publishing a new fact, including at the same effective time.
+  `CurveVolatilityTermStructures.TargetId(catalogId, defRevId, curveCode)`
+  identifies each curve's volatility term structure across whole-curve parallel
+  shocks (`absolute` / `relative`), exact `YYYY-MM` monthly-bucket shocks
+  (`BucketMonth`), and parent-additive / parent-multiplicative stress layers.
+- **Explicit opt-in curve-to-surface ATM (`k = 0`) bindings.**
+  Migration `0489` adds `market_data.curve_vol_surface_bindings` under
+  the same RLS, authority, D238, and D375 contract. Every outright curve defaults
+  to `direct_curve_marks_v1`; switching to `listed_surface_atm_v1` explicitly
+  pins one exact option product reference in the same quote currency with
+  `atm_forward_k0_v1` coordinate resolution and `exact_delivery_month_v1` slice
+  matching (explicitly reversible back to `direct_curve_marks_v1`). Missing
+  bindings, unfitted slices, missing or ambiguous delivery-month slices,
+  non-positive ATM evaluations, or stale surfaces fail closed
+  (`vol_surface_binding_missing`, `vol_surface_missing`,
+  `vol_surface_slice_missing`, `vol_surface_slice_ambiguous`,
+  `vol_surface_atm_unfitted`, `vol_surface_atm_nonpositive`, `vol_surface_stale`)
+  with zero silent fallback to direct marks. An ATM-bound curve's volatility is
+  owned by its bound listed surface: direct `curve_vol` shocks on an ATM-bound
+  curve refuse with `curve_vol_surface_bound_target`, while shocks on the bound
+  listed surface (whole-surface, per-slice, or model-parameter `a`/`b`/`c`)
+  simultaneously reprice listed options and ATM-bound structured instruments
+  inside one `ConnectedScenario`. `SurfaceCoordinateKind.AtmForward` evaluates at
+  exact `k = 0` (`SmileSlide == 0` under `sticky_moneyness_model_v1`, enforcing
+  `transport_wing_rule = refuse` if `0 ∉ [k_min, k_max]`; base valuation and
+  `sticky_strike_v1` evaluate the fitted slice model at `k = 0`), preserving D512
+  Principle 1 (`Instrument` and `Side` read only `PricingInputs.Volatility`).
+- **Explicit heat-rate mark-source policy.** The published portfolio policy
+  without a heat-rate extension retains `spread_marks_log_return_held_v1` and
+  the existing pair-specific mark readers, identities and `/spread-marks/*`
+  routes. A new `heat_rate_call_mark_source_v1` policy can explicitly select
+  `curve_marks_log_return_held_v1`: it resolves each curve's volatility from
+  unified marks or its explicitly bound listed surface, and correlation from
+  the unified pair mark. No source is selected from data availability, and a
+  missing selected source never falls back to the other. Existing Blotter and
+  single-trade views retain the published policy. Old jobs remain fenced to
+  their original engine; they must run with that engine rather than being
+  reinterpreted. No automatic conversion or merge of pair marks is selected.
+- **Lifted portfolio-wide volatility market and worker replay fencing.**
+  `PortfolioVolatilityMarket` lifts bound listed-surface and curve-vol binding
+  resolution out of `FuturesOptionMarkets` so portfolios without listed options
+  still resolve certified ATM surface bindings and retain them atomically in
+  `risk.job_vol_surfaces` and `risk.job_curve_vol_bindings` via
+  `risk.retain_vol_surfaces()`. Workers read retained bindings exclusively
+  through `SECURITY DEFINER` RPCs `risk.read_job_curve_vol_bindings` and
+  `risk.read_job_vol_surfaces` (`openetrm_risk_worker`), isolating replay from
+  post-submission unbinding, rebinding, or surface refits. Before reading direct
+  marks for an unpinned required curve, the worker checks the job's original
+  certified cut and refuses an omitted in-force binding.
+- **Joint Risk volatility axes and named `surfaceVolatility` scenarios.**
+  `PortfolioJointRisk` and `PortfolioJointCalculation` accept explicit
+  `volatilityBump` derivative axes (listed surface, expiry slice, model
+  parameter, whole curve volatility, or monthly curve-vol bucket) with disjoint
+  coordinate and collinearity enforcement, computing exact central
+  half/nominal/double finite differences with native units: `Vega` /
+  `Relative vega` / model-parameter vegas, `Volga` / `Relative volga`,
+  `Vanna` (Price × Volatility), and `Cross-volga` (Volatility × Volatility).
+  Named joint scenarios accept `surfaceVolatility` shifts alongside or instead of
+  curve shifts (including pure-volatility runs with zero curve bumps).
+- **Presentation-only Workbench UI.**
+  **Reference Data → Curves → Surface definitions** adds shared filterable grids,
+  revision histories, `<details>` audit disclosures, and `zonedField` dated
+  record forms for Curve volatility shock defaults and Curve-to-surface ATM
+  bindings; **Markets → Volatility & correlation** Cell Inspector surfaces each
+  curve's active volatility source and default volatility shock; **Risk** offers
+  whole-curve and monthly-bucket curve-vol shocks, volatility child stresses, and
+  Joint Risk Vanna/Volga/Cross-volga and `surfaceVolatility` scenarios with plain
+  human domain labels and zero client business math.
+
+Deferred roadmap (Slices 8B & 8C — recorded for planning only; not implemented
+on this branch):
+
+- **Slice 8B — Extrinsic Commercial Gas Storage (`GasStorageInstrument`):**
+  three explicit versioned stochastic models selectable per contract/valuation
+  policy with zero silent default:
+  1. `gas_storage_1f_trinomial_dp_v1` (one-factor mean-reverting trinomial
+     lattice DP over inventory and spot with commercial ratchets/fuel),
+  2. `gas_storage_2f_lsmc_v1` (two-factor short/long-term least-squares Monte
+     Carlo with explicit seed, paths, regression basis, and mean-reversion /
+     correlation inputs),
+  3. `gas_storage_rolling_intrinsic_cso_v1` (rolling intrinsic plus calendar
+     spread option overlay over explicit monthly curve volatilities and
+     inter-month correlation).
+- **Slice 8C — Extrinsic Thermal Power Tolling (`ThermalToll`):**
+  three explicit versioned stochastic models selectable per contract/valuation
+  policy with zero silent default:
+  1. `thermal_toll_2f_lattice_dp_v1` (two-factor power/fuel lattice DP with
+     plant thermal states, ramp/min-up/min-down/start-cost constraints, and
+     explicit power/fuel volatilities and cross-commodity correlation),
+  2. `thermal_toll_2f_lsmc_v1` (two-factor least-squares Monte Carlo for
+     multi-state thermal dispatch with explicit seed, paths, and basis),
+  3. `thermal_toll_1f_spark_lattice_dp_v1` (one-factor spark-spread lattice DP
+     with explicit operational constraints).
+
+Rejected. Silently falling back from `listed_surface_atm_v1` to
+`direct_curve_marks_v1` when a surface or expiry slice is missing, unfitted, or
+ambiguous; allowing simultaneous `curve_vol` and listed-surface shocks on the
+same ATM-bound curve; inferring listed option chains from curve codes or
+correlation from single-expiry smiles; denying an explicit curve-source option
+while preserving the published pair-mark contract; or bundling Slices 8B/8C into Slice 8A without separate
+review and numerical qualification.
+
+## D538 — The release envelope admits 8,192 files
+
+Date: 2026-12-05. Status: implemented with unit checks; not exercised by a
+published release or on an installed host.
+
+Context. The strict release reader (`tools/release_bundle.py`, D135) bounds the
+regular files in a release envelope. The envelope holds five fixed members (the
+manifest, image, Compose file, bootstrap SQL and license) and one file for each
+migration, so the bound has followed the migration inventory. It started at 128
+on 2026-10-18 and was raised five times: to 131, 132 and 133 on 2026-10-29, to
+256 the next day and to 512 on 2026-11-13. A release never replaces the
+installed updater, so each raise also needed the reader installed by hand on
+every installation.
+
+Measured at `d21031f9` on 2026-12-05: 488 migrations, numbered `0001` to `0488`
+without a gap, so 493 files. `master` gained 86 migrations since the end of
+2026-11-25 and 100 since the end of 2026-11-21. The release that carries
+migration `0508` is the first above 512 files: twenty migrations away, two to
+three days at that pace and sooner in a burst such as the 25 added over
+2026-11-29 and 2026-11-30.
+
+What the 513th file stops, in order:
+- **The repository's own check, first.** `tests/test_release_deployment.py`
+  packs as many migrations as `db/migrations` holds and reads them back with the
+  reader. It runs in the `repository` verification group, which every pull
+  request and push selects, so the pull request whose merged result holds 508
+  migrations fails it. If two passing pull requests merge into 508, the `master`
+  push fails it instead.
+- **Publication, by consequence.** The publisher job needs the aggregate check
+  job, so a failing check on `master` skips it: no release for that head or a
+  later one. The packager checks none of the envelope's bounds.
+- **Installed readers, only once the repository's bound is raised.** From the
+  first release above 512 files, a reader from before the raise refuses the
+  release and its updater quarantines that head.
+
+Two designs were considered.
+- **Carry the migrations as one inventory member**, with each migration's hash
+  in the manifest, so that the file count stops growing. Rejected. A ceiling
+  remains: the manifest still names every migration within its 1 MiB, about
+  9,160 migrations at present name lengths, and an explicit bound on inventory
+  entries would again be a number in an installed reader. It changes the
+  envelope's names and manifest, which every installed reader refuses at once:
+  the first release after the merge would be quarantined on every installation,
+  where a raised bound keeps earlier readers working up to 512 files. It adds a
+  second archive parser at the trust boundary and changes how the release
+  qualification and an operator obtain the exact migration files. What it saves
+  is small files in a private temporary directory.
+- **Raise the bound far enough that it stops following the inventory.** Chosen.
+
+Decision.
+- `MAXIMUM_FILES` is 8,192: the five fixed members and up to 8,187 migrations.
+- Nothing else in the envelope changes: its names, its manifest, the 2 GiB bound
+  on the whole expansion, the 1 MiB bound on every member but the image and the
+  type, path and hash checks. The reader stays data-only: it writes regular
+  files under fixed names and executes nothing. Its change is that one number
+  and a comment, so against the 512-file reader the file an operator installs
+  differs in nothing else.
+- The manifest names every migration within its 1 MiB. At 488 migrations it is
+  56,468 bytes, 114.4 bytes a migration at an average filename of 31.4
+  characters. At that average it reaches 1 MiB near 9,160 migrations, after the
+  file bound. The file bound is the first reached while filenames average under
+  45 characters.
+
+Operator step.
+- On each installation, install the D538 reader by hand before the poll that is
+  to deploy a head with migration `0508` or later, at the end of the operator
+  window that brings its baseline there. Only `release_bundle.py` is replaced.
+  The steps and the check are in
+  [pilot operations](hosted-pilot.md#automated-release-distribution).
+- Publication of that release is not a deadline for an installation. A head
+  whose migrations differ from an installation's baseline is quarantined under
+  either reader, so a running timer loses it either way.
+- If that poll runs with a 512-file reader, the head is quarantined after the
+  schema upgrade. The earlier image then serves on the upgraded schema until a
+  newer head with the same migrations is published.
+- This change must be on `master` before the 508th migration is. Otherwise the
+  repository check fails as above and publication stops.
+
+Consequences and limits.
+- By the file bound, 7,699 migrations of room beyond the 488 measured: about
+  three years at fifty a week, two and a half at sixty.
+- The installed updater reaches another limit much sooner, and this decision
+  does not change it. `tools/deploy_release.py` reads the installed database's
+  `pg_dump --schema-only` output in every deployment and refuses output above
+  32 MiB, which quarantines the head. On a disposable PostgreSQL 19.0 database
+  with `db/bootstrap.sql` and those 488 migrations applied, that output is
+  11,056,845 bytes, and the last hundred migrations added 2,188,785 of them. At
+  that rate it passes 32 MiB near migration 1,500, about a thousand migrations
+  away, which `master` adds in four to five months at the paces above. Raising
+  that limit changes `deploy_release.py`, which is installed by hand as the
+  reader is. D539 replaces that bound.
+- The file bound is still a number in an installed reader, so the next raise
+  needs the same hand install. The repository check fails only once a bound is
+  exceeded and gives no earlier warning.
+- The repository check packs every migration under its own name and bytes, so a
+  migration above 1 MiB or under a name the reader refuses fails before a
+  release carries it. The packager still does not read back the bundle it
+  builds. The published bundle's image, its manifest as written, its expansion
+  as a whole and its size against the updater's 768 MiB download bound are
+  first read on an installation.
+- Verified with synthetic bundles in the unit checks, including the deployer's
+  quarantine of a release past the bound. Not run: the Docker release
+  qualification (`tools/check_release_docker.py`), a published release or an
+  installed host.
+
+## D539 — The installed updater reads the schema dump as a stream
+
+Date: 2026-12-05. Status: implemented with unit checks and a disposable
+database in the pinned PostgreSQL image; not exercised by a published release
+or on an installed host.
+
+Context. In every deployment and in `--recover`, the installed updater
+(`tools/deploy_release.py`) compares the fingerprint of the installed
+database's `pg_dump --schema-only` output with the operator's recorded
+`schemaSha256` (D135, D463). It read that output whole through its operator
+command helper, which refuses output above 32 MiB, and the refusal quarantines
+the head it tries. A release never replaces the updater, so that bound held on
+an installation until an operator replaced the file by hand, while the dump
+grows with every migration.
+
+Measured on 2026-12-05 with `db/bootstrap.sql` and migrations `0001` to `0489`
+applied to a disposable PostgreSQL 19.0 database: the dump is 11,158,763 bytes,
+and 11,158,791 from the pinned image, whose version lines are longer; the two
+fingerprints are equal. It grew by 22,907 bytes a migration over the last
+hundred migrations and by 26,034 over the last 189. At those rates it passes
+32 MiB near migration 1,470 or 1,350: 860 to 980 migrations away, fourteen to
+twenty weeks at the fifty to sixty a week of D538.
+
+Two designs were considered.
+- **Raise the bound for that one call.** Rejected. The helper held the whole
+  output and the fingerprint copied it: a 32 MiB dump took 67,238,939 traced
+  bytes under the deployment unit's `MemoryMax=768M`, and the bound was checked
+  only after everything had been read. A bound far enough away to stop
+  following the schema cannot be held under that cap, and a nearer one only
+  brings the next hand install closer.
+- **Read the dump as it arrives and never hold it.** Chosen.
+
+Decision.
+- The updater hashes the schema part by part as `docker exec` delivers it, by
+  D463's rule: the banner, the `\restrict` key, the two version lines and the
+  closing `\unrestrict` line with that key are left out only in those
+  positions, and any other form is refused. It holds at most the header and
+  the closing line. At the present dump the baseline's traced peak was
+  1,094,244 bytes, against 22,367,958 for the deployer it replaces.
+- Output above 1 GiB is refused and quarantines the head, as output above
+  32 MiB did. A dump that has not ended within 60 seconds is stopped and
+  retried after the backoff, as before. A failed dump command is retried after
+  the backoff whatever it wrote. The header must end within the dump's first
+  4,096 bytes; `pg_dump` writes 203 to 231.
+- 1 GiB because the updater holds no more for a larger dump. At D538's file
+  bound the dump is projected at 179 to 202 MiB; it would have to grow by more
+  than 138,000 bytes a migration to reach 1 GiB first.
+- 60 seconds is kept. The deployment unit's `TimeoutStartSec=10min` covers a
+  whole poll, which reads the dump twice, and that unit is installed by hand
+  too.
+- `pg_dump` waits at most 30 seconds, half the time bound, for its table locks
+  (`--lock-wait-timeout`), which does not change the dump. Stopping
+  `docker exec` did not stop the process it started (Docker 29.9.3), so
+  without the option a dump stopped while it waited stayed queued in the
+  database until the lock was released.
+- The operator's recording command, the release qualification and the
+  PostgreSQL upgrade check fingerprint the schema with the updater's code, from
+  the whole dump. The release qualification records the fingerprint that way
+  and checks it through the deployer's stream. The updater's other operator
+  commands keep the 32 MiB bound on their output.
+
+Differences from the deployer it replaces, besides the bound:
+- Reading stops at the byte bound, so such a dump is refused whatever its
+  command's exit status would have been.
+- A header above 4,096 bytes is refused. Otherwise, on fifteen real dumps and
+  200,000 generated ones, divided in several ways, the two give the same
+  fingerprint or both refuse.
+- The dump command's standard error is discarded unread.
+- A dump that cannot take its table locks within 30 seconds fails, and is
+  retried after the backoff, instead of being stopped at 60 seconds.
+
+Operator step.
+- On each installation, replace `deploy_release.py`, with `release_bundle.py`
+  from the same commit, before the poll that follows the schema window taking
+  the installation's dump past 32 MiB. The steps and the check are in
+  [pilot operations](hosted-pilot.md#automated-release-distribution).
+- The visit that installs the D538 reader can install both files once this
+  change is on `master`; D538's deadline comes first.
+- Installed deployers differ. One from D463 (2026-11-27) or later computes the
+  same fingerprint and reads the same settings, so the recorded `schemaSha256`
+  stands. An older one also needs the steps of the changes it skips: D463's new
+  recording, Hosted capacity (D458) and the `egressGuard` setting.
+- If the dump passes 32 MiB under an earlier deployer, each head the
+  installation tries is quarantined and `--recover` refuses until the D539
+  deployer is installed. A head quarantined meanwhile deploys only through a
+  newer head.
+
+Consequences and limits.
+- By the byte bound, 40,800 to 46,400 more migrations at the present growth.
+  The nearer limit is D538's file bound, 8,187 migrations: 7,698 beyond the
+  489 measured.
+- Time is the bound to watch. On the development machine the dump took about
+  half a second at 489 migrations and 7.7 seconds at 204,934,113 bytes, eighteen
+  copies of the schema and about the projected size at the file bound. Its
+  time grew roughly with its size, so 60 seconds comes before the file bound
+  only on a host where the present dump takes more than about three seconds.
+  A dump that runs out of time is retried, not quarantined: deployments stop
+  with `DEPLOYMENT_FAILED TimeoutExpired` until an operator acts, and the
+  installed bound changes only with another hand install.
+- A dump stopped at either bound once it holds its locks runs on to its end in
+  the container, with its output discarded, and holds its locks until then.
+- Verified with unit checks and, on the pinned image, with the D463 deployer
+  beside this one; see the verification record. Not run: the Docker release
+  qualification, the PostgreSQL upgrade check, a published release or an
+  installed host.

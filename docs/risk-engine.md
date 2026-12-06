@@ -118,31 +118,31 @@ surface definition's explicit `transport_wing_rule` (`model_continuation_v1` or
 refreshing declared `PriceSteps` under curve stress layers as well as volatility
 stress layers, and reporting dynamics-named `deltaMeasure`, `gammaMeasure` and
 `mixedGammaMeasure` (`sticky_strike_*` versus `sticky_moneyness_*`) whenever
-options are valued under `vol_surface_bound_v1`. On PR branch
-`vol-surface-model-slice-vegas`
-([D528](decisions.md#d528--model-parameter-and-per-slice-volatility-surface-vegas),
-Increment 5 of [D512](decisions.md#d512--volatility-surfaces-as-priced-market-objects),
-migration `0479_vol_surface_slice_and_model_shocks.sql`; pending review and
-merge; not yet deployed), `vol_surface_bound_v1` portfolio Risk additionally
-admits optional per-expiry-slice targets (`target.slice`) and model-declared
-smile-parameter bumps and stress layers (`a` level `vegaLevel`, `b` slope/skew
-`vegaSlope`, `c` curvature `vegaCurvature`), enforcing model-aware collinearity
+options are valued under `vol_surface_bound_v1`. Under
+[D528](decisions.md#d528--model-parameter-and-per-slice-volatility-surface-vegas)
+(merged on `master`, Increment 5 of
+[D512](decisions.md#d512--volatility-surfaces-as-priced-market-objects),
+migration `0479_vol_surface_slice_and_model_shocks.sql`; not yet deployed),
+`vol_surface_bound_v1` portfolio Risk additionally admits optional
+per-expiry-slice targets (`target.slice`) and model-declared smile-parameter
+bumps and stress layers (`a` level `vegaLevel`, `b` slope/skew `vegaSlope`, `c`
+curvature `vegaCurvature`), enforcing model-aware collinearity
 (`vol_surface_shock_collinear`), parameter validation (`vol_model_param`) and
 fitted-slice requirements (`vol_model_param_unfitted`) at both admission and
-worker replay while isolating unit repricing per slice. Correlation shocks and
-SVI / OTC / curve-vol / structured-extrinsic bindings remain planned increments
-in [D512](decisions.md#d512--volatility-surfaces-as-priced-market-objects)
-([design](superpowers/specs/2026-12-01-vol-surface-market-objects-design.md);
-Increment 1 surface definitions and dated default shocks are merged on `master`
-under
-[D513](decisions.md#d513--volatility-surface-definitions-and-dated-absolute-default-shocks),
-Increment 2 bindings and opt-in `vol_surface_bound_v1` valuation are merged on
-`master` under
-[D514](decisions.md#d514--certified-per-product-volatility-surface-bindings-and-opt-in-surface-backed-option-valuation),
-Increment 4 is merged on `master` under D518, Phase B scheduled close-triggered
-fitting (D521) and Increment 3 sticky moneyness (D522) are merged on `master`
-via PR #462 / PR #466, Increment 5 is implemented on PR branch
-`vol-surface-model-slice-vegas` under D528, and Increments 6–8 remain planned).
+worker replay while isolating unit repricing per slice. On the local integration under review
+([D537](decisions.md#d537--curve-volatility-term-structures-opt-in-atm-surface-bindings-hrco-unified-curve-marks-and-joint-volatility-risk-increment-8-slice-8a),
+Increment 8 Slice 8A, migration `0489_curve_volatility_term_structures.sql`;
+pending review, merge and deployment), portfolio Risk additionally exposes
+first-class `curveVolTargets` (whole-curve parallel and `YYYY-MM` monthly-bucket
+vegas and stresses with dated shock defaults), opt-in ATM (`k = 0`) listed-surface
+bindings (`listed_surface_atm_v1`) pinned across worker replay via
+`PortfolioVolatilityMarket` and `risk.job_curve_vol_bindings`, unified curve
+marks for HRCOs, and Joint Risk volatility derivative axes (`Vega`, `Volga`,
+`Vanna`, `Cross-volga`) plus named `surfaceVolatility` scenarios. Correlation
+shocks, SVI / arbitrage checks (Increment 6), OTC off-anchor interpolation
+(Increment 7), and extrinsic gas storage / thermal tolling `Side` pricers
+(Increment 8 Slices 8B–8C) remain planned work in D512
+([design](superpowers/specs/2026-12-01-vol-surface-market-objects-design.md)).
 A future valuation regime needs a typed, versioned contract and a
 consuming model. Date rolls need explicit lifecycle semantics; they cannot be
 implemented as an arbitrary date property override.
@@ -369,15 +369,21 @@ parallel `absolute` (`vega`, `CCY / vol pt`) and `relative` (`relativeVega`,
 Increment 3, not yet deployed), `portfolio/risk` and queued `risk.jobs`
 also admit explicit `volatilityDynamics` (`sticky_strike_v1` or
 `sticky_moneyness_model_v1`) with curve-stress `PriceSteps` refresh and
-dynamics-named Delta/Gamma/Cross-gamma measures. On PR branch
-`vol-surface-model-slice-vegas`
-([D528](decisions.md#d528--model-parameter-and-per-slice-volatility-surface-vegas),
-Increment 5; not yet deployed), the Risk catalog also exposes active surface
-`slices`, model-declared `modelParameters` (`a`, `b`, `c`) and `modelParameter`
-conventions, and `portfolio/risk` plus queued `risk.jobs` admit per-slice
-parallel shocks and whole-surface/per-slice model-parameter bumps and stress
-layers while refusing same-scope collinear parallel-absolute + level `a`
-(`vol_surface_shock_collinear`) and unfitted expiries (`vol_model_param_unfitted`).
+dynamics-named Delta/Gamma/Cross-gamma measures. Under
+[D528](decisions.md#d528--model-parameter-and-per-slice-volatility-surface-vegas)
+(merged on `master`, Increment 5; not yet deployed), the Risk catalog also
+exposes active surface `slices`, model-declared `modelParameters` (`a`, `b`,
+`c`) and `modelParameter` conventions, and `portfolio/risk` plus queued
+`risk.jobs` admit per-slice parallel shocks and whole-surface/per-slice
+model-parameter bumps and stress layers while refusing same-scope collinear
+parallel-absolute + level `a` (`vol_surface_shock_collinear`) and unfitted
+expiries (`vol_model_param_unfitted`). On the local integration under review
+([D537](decisions.md#d537--curve-volatility-term-structures-opt-in-atm-surface-bindings-hrco-unified-curve-marks-and-joint-volatility-risk-increment-8-slice-8a),
+Increment 8 Slice 8A; pending review and merge), the Risk catalog additionally
+exposes `curveVolTargets` (whole-curve and `YYYY-MM` monthly buckets with dated
+shock defaults) and joint volatility conventions, while `risk.jobs` pins active
+curve-to-surface ATM bindings in `risk.job_curve_vol_bindings` alongside
+`risk.job_vol_surfaces` for worker replay fencing.
 Moving the remaining curve consumers is later work
 ([plan](plan.md#curve-owned-shock-defaults-d502)).
 
