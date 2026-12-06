@@ -444,6 +444,30 @@ crashed worker with an unconfirmed cancellation remains cancellation-requested;
 this first version has no cluster process-death confirmation workflow. Results
 and terminal state publish atomically.
 
+### Worker claim recovery
+
+Both standalone and managed workers receive and validate a claim inside an
+explicit transaction, then commit and release that connection before executing
+the job. A transient connection or command failure before COMMIT rolls that
+transaction back. A serving worker retries after its configured polling interval;
+a one-shot worker still reports failure. Permission and input errors are not
+retried. Cancellation before COMMIT stops the poll without starting calculation.
+
+Once COMMIT is attempted, a lost acknowledgement, cancellation or connection
+cleanup failure terminates the worker with a nonzero status and
+`RISK_CLAIM_COMMIT_UNCERTAIN`. It does not claim again or publish a result.
+This distinction matters for managed tasks: the server may already have attached
+the job to that exact task. Existing task replacement and finite-lease recovery
+handle it; another poll must not strand that task behind its own unseen claim.
+A stop observed after a confirmed commit also starts no calculation or new poll.
+Calculation, heartbeat, authority and result-publication fences are unchanged.
+
+`tools/check_risk_worker_recovery.py` exercises real PostgreSQL lock timeouts,
+managed and standalone recovery, shutdown, one-shot and permission failures, and
+a single-connection handoff to an explicit engine-version refusal. A proxy
+withholds a committed claim's reply, including cancellation during
+COMMIT. It uses an isolated synthetic queue and no production resources.
+
 Heartbeat and cancellation remain available while an input-loading transaction
 holds its attempt-context foreign key to the job. Migration 0137 uses
 `FOR NO KEY UPDATE` for attempt-control and cancellation locks: these serialize
