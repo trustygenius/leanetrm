@@ -253,6 +253,18 @@ const string malformed="The request is incomplete or malformed.";
         => (409,p.MessageText.StartsWith("exchange_",StringComparison.Ordinal)?p.MessageText:"exchange_conflict",ExchangeIntakeStore.Refusal(p.MessageText)),
     PostgresException p when apiPath.StartsWithSegments("/api/exchange-intake") && p.SqlState is "22023" or "23514" or "23503" or "23502" or "22P02" or "22P05" or "22003" or "22007" or "22008" or "55000"
         => (422,p.MessageText.StartsWith("exchange_",StringComparison.Ordinal)?p.MessageText:"exchange_input",ExchangeIntakeStore.Refusal(p.MessageText)),
+    Exception when context.Items.ContainsKey("iso_write_attempted") && e is (NpgsqlException and not PostgresException) or OperationCanceledException
+        => (503,"iso_outcome_unknown","The ISO market data operation outcome is unknown. Retry the unchanged original request ID or reload the workspace to reconcile."),
+    MarketDataException m when m.Code.StartsWith("iso_",StringComparison.Ordinal)
+        => (m.Code=="iso_denied"?403:m.Code is "iso_source_missing" or "iso_auction_missing" or "iso_market_missing" or "iso_node_missing"?404:m.Code.Contains("conflict",StringComparison.Ordinal)?409:422,m.Code,m.Message),
+    PostgresException p when apiPath.StartsWithSegments("/api/iso") && p.SqlState=="42501"
+        => (403,p.MessageText.StartsWith("iso_",StringComparison.Ordinal)?p.MessageText:"iso_denied",IsoTopologyStore.Refusal("iso_denied")),
+    PostgresException p when apiPath.StartsWithSegments("/api/iso") && p.SqlState=="P0002"
+        => (404,p.MessageText.StartsWith("iso_",StringComparison.Ordinal)?p.MessageText:"iso_missing",IsoTopologyStore.Refusal(p.MessageText)),
+    PostgresException p when apiPath.StartsWithSegments("/api/iso") && p.SqlState is "40001" or "23505"
+        => (409,p.MessageText.StartsWith("iso_",StringComparison.Ordinal)?p.MessageText:"iso_conflict",IsoTopologyStore.Refusal(p.MessageText)),
+    PostgresException p when apiPath.StartsWithSegments("/api/iso") && p.SqlState is "22023" or "23514" or "23503" or "23502" or "22P02" or "22P05" or "22003" or "22007" or "22008" or "55000"
+        => (422,p.MessageText.StartsWith("iso_",StringComparison.Ordinal)?p.MessageText:"iso_input",IsoTopologyStore.Refusal(p.MessageText)),
     PostgresException p when p.SqlState=="P0001" && p.MessageText.StartsWith("side_schedule_",StringComparison.Ordinal) && p.MessageText.Contains("conflict",StringComparison.Ordinal)
         => (409,p.MessageText,"The request, retained content or trade revision changed. Reconcile the original operation or reload its current revision."),
     PostgresException p when p.SqlState=="P0001" && p.MessageText.StartsWith("side_schedule_",StringComparison.Ordinal)
@@ -625,7 +637,13 @@ app.Use((context,next)=>
         path.Equals("/api/exchange-intake/import/executions",StringComparison.Ordinal)||
         path.Equals("/examples/exchange/api/exchange-intake/import/settlements",StringComparison.Ordinal)||
         path.Equals("/examples/exchange/api/exchange-intake/import/clearing-statements",StringComparison.Ordinal)||
-        path.Equals("/examples/exchange/api/exchange-intake/import/executions",StringComparison.Ordinal)))
+        path.Equals("/examples/exchange/api/exchange-intake/import/executions",StringComparison.Ordinal)||
+        path.Equals("/api/iso/lmp/import",StringComparison.Ordinal)||
+        path.Equals("/api/iso/auctions/clearing-prices/import",StringComparison.Ordinal)||
+        path.Equals("/api/iso/nodes/save",StringComparison.Ordinal)||
+        path.Equals("/examples/exchange/api/iso/lmp/import",StringComparison.Ordinal)||
+        path.Equals("/examples/exchange/api/iso/auctions/clearing-prices/import",StringComparison.Ordinal)||
+        path.Equals("/examples/exchange/api/iso/nodes/save",StringComparison.Ordinal)))
         size.MaxRequestBodySize=4*1024*1024;
     return next(context);
 });
@@ -2082,6 +2100,7 @@ MarginTradingOperation marginTradingOp=(c,readReq,run,requireScenario)=>TradingR
     (connection,view,ct)=>tradeReads.Read(connection,view,data=>run(connection,data,view.CalculationFrame,view,ct),ct),
     scenario:requireScenario);
 api.MapExchangeIntake(database,futuresStore,CurrentMarketOperation("exchange_intake_historical","Return to working data to import exchange data, save mappings, promote observations, or book or amend STP executions."),sessionFuturesOp,hosted is null && database.Manifest.Mode=="local-synthetic-preview");
+api.MapIsoTopology(database,CurrentMarketOperation("iso_historical","Return to working data to record ISO market topology, pricing nodes, remaps, multi-component LMPs, or auction clearing marks."));
 api.MapMarginAnalytics(database,futuresStore,marginTradingOp);
 api.MapPost("/physical/power-trades/get",(HttpContext c,StructuredPowerTradeReadRequest body)=>
 {

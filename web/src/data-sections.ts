@@ -37,7 +37,8 @@ export const referenceGroups:readonly {readonly name:string;readonly sections:re
   {name:'Locations & delivery',sections:[
     {value:'locations',name:'Locations',consumer:'Used by exact curve, futures-product and settlement-index location references.'},
     {value:'location_types',name:'Location types',consumer:'Used to validate each location’s explicit business type.'},
-    {value:'delivery_profiles',name:'Delivery patterns',consumer:'Used by declared constituent and delivery mappings in composed curves.'}
+    {value:'delivery_profiles',name:'Delivery patterns',consumer:'Used by declared constituent and delivery mappings in composed curves.'},
+    {value:'iso_markets',name:'ISO markets',consumer:'Used by ISO topology, pricing-node remaps, multi-component LMP validation and auction clearing normalization.',within:'iso-markets'}
   ]}
 ];
 export function dataSections(available:string[]){return referenceGroups.map(group=>({...group,sections:group.sections.filter(section=>available.includes(section.value))})).filter(group=>group.sections.length);}

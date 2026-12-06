@@ -2,7 +2,7 @@
 
 Date: 2026-12-05
 
-Status: **Proposed architectural design (pending owner review and approval before implementation).** Decision records (`D537+`) and sequential SQL migrations (`0489+`) will be assigned slice by slice on implementation. This document records agreed design choices and proposed contracts; it is not evidence of implemented or qualified capability.
+Status: **Design approved and merged in PR #500.** Slice 1 (**D544**, migration `0492_iso_topology_and_lmp_components.sql`) is implemented on local branch `iso-slice-1-topology-lmp` (pending review, merge and deployment; see [docs/iso-topology-and-lmp.md](../../iso-topology-and-lmp.md)). Slices 2–7 remain proposed and unimplemented. This document does not claim qualification for unimplemented slices.
 
 ## 1. Purpose, Scope, and Relationship to Existing Foundations
 
@@ -10,7 +10,7 @@ OpenETRM already provides core power-market building blocks: DST-safe native hal
 
 As recorded in [power-curve-composition.md](../../power-curve-composition.md#iso-product-boundary), [front-to-back-coverage.md](../../front-to-back-coverage.md), and [iso-settlement-charges.md](../../iso-settlement-charges.md), organized ISO/RTO trading products remain outside implemented power scope today. This specification defines an end-to-end, seven-slice architecture covering all seven North American ISO/RTO product families across all seven major North American ISOs (**PJM, ERCOT, MISO, CAISO, NYISO, ISO-NE, SPP**), anchored first by executable **PJM** and **ERCOT** acceptance suites:
 
-1. **ISO Market Topology, Versioned Pnode Registry, and Multi-Component LMPs / Auction Clearing Prices** (Slice 1)
+1. **ISO Market Topology, Versioned Pnode Registry, and Multi-Component LMPs / Auction Clearing Prices** (Slice 1 — **implemented on branch `iso-slice-1-topology-lmp`, D544, migration `0492`, pending review/merge**)
 2. **FTRs / CRRs / TCRs / TCCs — Obligations** (Slice 2)
 3. **FTR / CRR Options, Auction Revenue Rights (ARRs), Bid Staging, and ISO Credit Assessment** (Slice 3)
 4. **Virtuals and Convergence Bids (INCs, DECs, PJM Up-to-Congestion, ERCOT DAM PTP)** (Slice 4)

@@ -3,12 +3,18 @@
 ## ISO product boundary
 
 The implemented power curves and LMP captures below are inputs to supported
-physical/PPA valuation. They do not implement a complete FTR product. FTR
-booking, valuation, risk and settlement are not qualified by these checks;
-performance is not established as the only missing gate. INC/DEC bids, ISO
-virtual supply/demand and point-to-point transmission/congestion products also
-remain unsupported. Virtual PPAs are a different, supported contract.
-Transmission scheduling and dispatch remain in the [Scheduling roadmap](scheduling-roadmap.md).
+physical/PPA valuation. Slice 1 ISO market contracts, versioned pricing nodes,
+exact-rational node remaps, multi-component LMP validation/spreads and
+unit-basis-aware auction clearing marks are implemented separately on branch
+`iso-slice-1-topology-lmp` (D544, pending review and merge; see
+[ISO market topology and LMPs](iso-topology-and-lmp.md)), leaving existing
+`power_data.prices` and PPA settlement unchanged. Neither those inputs nor
+Slice 1 implement a complete FTR product: FTR booking, valuation, risk and
+settlement (Slices 2–3), INC/DEC bids, ISO virtual supply/demand (Slice 4),
+capacity/ancillary services (Slice 6) and DA/RT physical schedules/IBTs
+(Slice 7) remain unimplemented. Virtual PPAs are a different, supported
+contract. Transmission scheduling and dispatch remain in the
+[Scheduling roadmap](scheduling-roadmap.md).
 
 ISO/RTO charge codes, billing determinants, shadow estimates, resettlements,
 disputes and statement/payment reconciliation are planned front-to-back scope

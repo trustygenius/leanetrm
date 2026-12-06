@@ -34,7 +34,7 @@ export function assistantPageCases(){
     ['crude_parcels',{page:'facilities',facilitySection:'crude-parcels'}],
     ['rec_inventory',{page:'rec-inventory'}],
     ['options',{page:'options'}],
-    ...[['physical-operations','physical_operations'],['facilities','facility_quantities'],['dashboard','dashboard'],['crude-setup','crude_setup'],['gas-setup','gas_setup'],['gas','physical_gas'],['crude','physical_crude'],['delivery','delivery_prices'],['interval-series','interval_series'],['interval-curves','interval_curves'],['vol-surfaces','vol_surfaces'],['admin','users_access'],['ai','settings_ai']]
+    ...[['physical-operations','physical_operations'],['facilities','facility_quantities'],['dashboard','dashboard'],['crude-setup','crude_setup'],['gas-setup','gas_setup'],['iso-markets','iso_markets'],['iso-auctions','iso_auctions'],['gas','physical_gas'],['crude','physical_crude'],['delivery','delivery_prices'],['interval-series','interval_series'],['interval-curves','interval_curves'],['vol-surfaces','vol_surfaces'],['admin','users_access'],['ai','settings_ai']]
       .map(([page,report])=>[report,{page}])
   ];
 }

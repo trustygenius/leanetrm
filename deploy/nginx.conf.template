@@ -164,6 +164,11 @@ server {
         error_page 413 = @exchange_import_too_large;
         proxy_pass http://$openetrm_backend;
     }
+    location ~ ^/(?:examples/exchange/)?api/iso/(?:lmp/import|auctions/clearing-prices/import|nodes/save)$ {
+        client_max_body_size 4m;
+        error_page 413 = @exchange_import_too_large;
+        proxy_pass http://$openetrm_backend;
+    }
     location @exchange_import_too_large {
         types { }
         default_type "application/json; charset=utf-8";

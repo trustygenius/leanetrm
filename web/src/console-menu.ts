@@ -15,7 +15,7 @@ const layout:readonly {id:string;name:string;before?:readonly PageEntry[];after?
  {id:'products',name:'Exchanges & conventions'},
  {id:'time',name:'Calendars',after:[view('schedules','Date schedules','schedules','exchange'),view('date-rules','Date rules','schedules','contracts'),page('power','Power TOUs')]},
  {id:'units',name:'Commodities & units'},
- {id:'physical',name:'Locations & delivery',after:[{id:'delivery-setup',name:'Delivery setup',page:'gas-setup',alsoPages:['crude-setup']}]},
+ {id:'physical',name:'Locations & delivery',after:[{id:'delivery-setup',name:'Delivery setup',page:'gas-setup',alsoPages:['crude-setup']},page('iso-markets','ISO markets & nodes')]},
  {id:'entities',name:'Legal entities',after:[page('parties','Entities & counterparties')]},
 ];
 // The menu's areas by name, as the sidebar lists them.

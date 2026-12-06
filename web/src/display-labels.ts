@@ -184,3 +184,127 @@ export function auditDetails(summaryText:string,rows:readonly (readonly [string,
  details.append(summary,list);
  return details;
 }
+
+const isoLmpStructureLabels:Record<string,string>={
+ energy_congestion_loss:'Energy, congestion & loss',
+ single_spp:'Single settlement point price',
+};
+const isoVirtualRtBasisLabels:Record<string,string>={
+ hourly_integrated_rt_lmp:'Hourly integrated real-time LMP',
+ hourly_mean_15m_spp:'Hourly mean of 15-minute SPP',
+ hourly_mean_15m_fmm_lmp:'Hourly mean of 15-minute FMM LMP',
+};
+const isoFtrMeasureLabels:Record<string,string>={
+ congestion_component:'Congestion component',
+ settlement_point_price:'Settlement point price',
+};
+const isoFtrBillingLabels:Record<string,string>={
+ pro_rata_monthly:'Pro-rata monthly',
+ pro_rata_daily:'Pro-rata daily',
+ upfront_invoice:'Upfront invoice',
+ bpm_invoice:'BPM invoice',
+ upfront_or_multi_year:'Upfront or multi-year',
+ upfront_seasonal:'Upfront seasonal',
+};
+const isoCapacityMarketLabels:Record<string,string>={
+ rpm:'Reliability Pricing Model (RPM)',
+ not_applicable:'Energy-only (no capacity market)',
+ pra:'Planning Resource Auction (PRA)',
+ resource_adequacy:'Resource Adequacy',
+ icap:'Installed Capacity (ICAP)',
+ fcm:'Forward Capacity Market (FCM)',
+ bilateral_seasonal_ra:'Bilateral seasonal resource adequacy',
+};
+const isoNodeKindLabels:Record<string,string>={
+ hub:'Hub',
+ zone:'Zone',
+ interface:'Interface',
+ aggregate:'Aggregate',
+ generator:'Generator',
+ load:'Load',
+ bus:'Bus',
+ resource_node:'Resource node',
+ trading_hub:'Trading hub',
+};
+const isoErcotSpTypeLabels:Record<string,string>={
+ HU:'Hub',
+ SH:'ERCOT Hub',
+ AH:'Ancillary hub',
+ LZ:'Load zone',
+ LZ_DC:'DC tie load zone',
+ RN:'Resource node',
+ PCCRN:'Private-use combined-cycle resource node',
+ LCCRN:'Logical combined-cycle resource node',
+ PUN:'Private-use network',
+};
+const isoTouSelectionLabels:Record<string,string>={
+ all_hours:'All hours (24H)',
+ on_peak:'On-peak',
+ off_peak:'Off-peak',
+ weekend_on_peak:'Weekend & holiday peak',
+ night_off_peak:'Overnight off-peak',
+};
+const isoSeriesRoleLabels:Record<string,string>={
+ da_hourly_lmp:'Day-ahead hourly LMP',
+ rt_physical_interval_lmp:'Real-time physical interval LMP',
+ rt_virtual_hourly_lmp:'Real-time virtual hourly LMP',
+ rt_fmm_lmp:'Fifteen-minute market (FMM) LMP',
+};
+const isoPriceMeasureLabels:Record<string,string>={
+ total_lmp:'Total LMP',
+ energy_component:'Energy component',
+ congestion_component:'Congestion component',
+ loss_component:'Marginal loss component',
+ settlement_point_price:'Settlement point price',
+ ancillary_clearing_price:'Ancillary clearing price',
+};
+const isoAuctionKindLabels:Record<string,string>={
+ annual:'Annual',
+ monthly:'Monthly',
+ balance_of_planning_period:'Balance of planning period',
+ long_term:'Long-term',
+ seasonal:'Seasonal',
+ capacity_bra:'Capacity base residual auction',
+ capacity_incremental:'Capacity incremental auction',
+ capacity_strip:'Capacity strip',
+ capacity_monthly:'Capacity monthly',
+ capacity_spot:'Capacity spot',
+};
+const isoRightTypeLabels:Record<string,string>={
+ obligation:'Obligation',
+ option:'Option',
+};
+const isoPriceUnitBasisLabels:Record<string,string>={
+ per_mw_hour:'Per MW-hour',
+ per_mw_period:'Per MW-period',
+ per_mw_calendar_day:'Per MW-calendar day',
+ mixed:'Mixed unit bases',
+};
+const isoAuctionStatusLabels:Record<string,string>={
+ scheduled:'Scheduled',
+ cleared:'Cleared',
+ finalized:'Finalized',
+ cancelled:'Cancelled',
+};
+const isoProvenanceLabels:Record<string,string>={
+ OfficialIsoApi:'Official ISO API',
+ OperatorRetainedFile:'Operator-retained file',
+ SyntheticFixture:'Synthetic test fixture',
+};
+
+export const isoLmpStructureLabel=(code:string|null|undefined)=>lookup(isoLmpStructureLabels,code);
+export const isoVirtualRtBasisLabel=(code:string|null|undefined)=>lookup(isoVirtualRtBasisLabels,code);
+export const isoFtrMeasureLabel=(code:string|null|undefined)=>lookup(isoFtrMeasureLabels,code);
+export const isoFtrBillingLabel=(code:string|null|undefined)=>lookup(isoFtrBillingLabels,code);
+export const isoCapacityMarketLabel=(code:string|null|undefined)=>lookup(isoCapacityMarketLabels,code);
+export const isoNodeKindLabel=(code:string|null|undefined)=>lookup(isoNodeKindLabels,code);
+export const isoErcotSpTypeLabel=(code:string|null|undefined)=>lookup(isoErcotSpTypeLabels,code);
+export const isoTouSelectionLabel=(code:string|null|undefined)=>lookup(isoTouSelectionLabels,code);
+export const isoSeriesRoleLabel=(code:string|null|undefined)=>lookup(isoSeriesRoleLabels,code);
+export const isoPriceMeasureLabel=(code:string|null|undefined)=>lookup(isoPriceMeasureLabels,code);
+export const isoAuctionKindLabel=(code:string|null|undefined)=>lookup(isoAuctionKindLabels,code);
+export const isoRightTypeLabel=(code:string|null|undefined)=>lookup(isoRightTypeLabels,code);
+export const isoPriceUnitBasisLabel=(code:string|null|undefined)=>lookup(isoPriceUnitBasisLabels,code);
+export const isoAuctionStatusLabel=(code:string|null|undefined)=>lookup(isoAuctionStatusLabels,code);
+export const isoProvenanceLabel=(code:string|null|undefined)=>lookup(isoProvenanceLabels,code);
+

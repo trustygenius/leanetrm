@@ -202,6 +202,7 @@ def main():
     parser.add_argument('--regional-seed-check',action='store_true',help='Qualify regional closes and independent synthetic GBP, EUR and CAD pricing')
     parser.add_argument('--regional-seed-startup-check',action='store_true',help='Qualify the complete interactive regional/date seed and exit')
     parser.add_argument('--reference-check',action='store_true',help='Qualify reference metadata authoring and reviewed display activation')
+    parser.add_argument('--iso-topology-check',action='store_true',help='Qualify Slice 1 ISO market topology, versioned pnodes, multi-component LMPs and auction clearing marks')
     parser.add_argument('--booking-check',action='store_true',help='Qualify backend-owned immutable trade booking facts')
     parser.add_argument('--unit-check', action='store_true', help='Run amount/unit integration checks in the owned standard fixture')
     parser.add_argument('--execution-check',action='store_true',help='Qualify standard futures execution policies in an owned synthetic fixture')
@@ -349,7 +350,7 @@ def main():
     if args.context_read_check:
         args.check=True
         if args.example!='standard':parser.error('--context-read-check requires the standard fixture')
-    if args.side_calendar_check or args.lifecycle_swap_browser_check or args.factor_swap_check or args.scheduled_swap_check or args.side_observation_check or args.ppa_bookings_check or args.ppa_check or args.live_calculation_check or args.connected_portfolio_check or args.risk_jobs_check or args.async_workbench_check or args.factor_history_check or args.parametric_risk_check or args.historical_risk_check or args.monte_carlo_risk_check or args.power_actual_check or args.interval_series_check or args.interval_curves_check or args.index_fixing_check or args.swap_risk_holdings_check or args.close_out_drafts_check or args.pilot_close_check or args.regional_closes_check or args.contract_dates_check or args.identity_check or args.unit_check or args.party_check or args.execution_commissions_check or args.exchange_check or args.exchange_intake_check or args.cash_pnl_check or args.vol_surface_valuation_check or args.booking_check or args.draft_check or args.hosted_check or args.jobs_check or args.issue_report_check or args.reference_check or args.execution_check or args.assistant_check or args.provider_adapters_check or args.custom_curves_check or args.contract_observation_curve_check or args.market_dates_check or args.market_read_check or args.reference_demo_check or args.valuation_status_check or args.desk_fields_check:
+    if args.side_calendar_check or args.lifecycle_swap_browser_check or args.factor_swap_check or args.scheduled_swap_check or args.side_observation_check or args.ppa_bookings_check or args.ppa_check or args.live_calculation_check or args.connected_portfolio_check or args.risk_jobs_check or args.async_workbench_check or args.factor_history_check or args.parametric_risk_check or args.historical_risk_check or args.monte_carlo_risk_check or args.power_actual_check or args.interval_series_check or args.interval_curves_check or args.index_fixing_check or args.swap_risk_holdings_check or args.close_out_drafts_check or args.pilot_close_check or args.regional_closes_check or args.contract_dates_check or args.identity_check or args.unit_check or args.party_check or args.execution_commissions_check or args.exchange_check or args.exchange_intake_check or args.cash_pnl_check or args.vol_surface_valuation_check or args.booking_check or args.draft_check or args.hosted_check or args.jobs_check or args.issue_report_check or args.reference_check or args.iso_topology_check or args.execution_check or args.assistant_check or args.provider_adapters_check or args.custom_curves_check or args.contract_observation_curve_check or args.market_dates_check or args.market_read_check or args.reference_demo_check or args.valuation_status_check or args.desk_fields_check:
         args.check = True
         if args.example != 'standard' or args.identity_check and args.browser_check:
             parser.error('--identity-check requires the standard fixture without --browser-check')
@@ -357,6 +358,8 @@ def main():
             parser.error('--market-read-check has no browser scenarios; omit --browser-check')
         if args.desk_fields_check and args.browser_check:
             parser.error('--desk-fields-check has no browser scenarios; omit --browser-check')
+        if args.iso_topology_check and args.browser_check:
+            parser.error('--iso-topology-check has no browser scenarios; omit --browser-check')
     if not 0 <= args.port <= 65535:
         parser.error('Port must be between 0 and 65535')
     if args.browser_check and (not args.check or args.example!='standard' or args.browser is None or not args.browser.is_file()):
@@ -2228,6 +2231,10 @@ def main():
             elif args.index_fixing_check:
                 from check_index_fixings import run_checks as check_index_fixings
                 check_index_fixings(url,query,manifest)
+            elif args.iso_topology_check:
+                from check_iso_topology import run_checks as check_iso_topology
+
+                check_iso_topology(url, query, manifest)
             elif args.market_read_check:
                 from check_market_read_authority import run_checks as check_market_authority
                 check_market_authority(query,manifest)

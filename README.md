@@ -470,6 +470,22 @@ statement reconciliation and financial-accounting work for each.
   persisted margin calls/collateral and live exchange/clearing qualification
   remain planned. See [exchange connectors](docs/exchange-connectors.md) and
   [margin adapters](docs/margin-adapters.md).
+- **ISO market topology, pricing nodes, multi-component LMPs and auction clearing marks (D544, local branch `iso-slice-1-topology-lmp`, migration `0492_iso_topology_and_lmp_components.sql`, pending review and merge):**
+  sealed 7-ISO market contracts (`ref_data.iso_markets` covering PJM, ERCOT,
+  MISO, CAISO, NYISO, ISO-NE and SPP with explicit clocks including MISO
+  non-DST fixed EST, 5m/15m/60m cadences, NYISO `-1` congestion sign and SI
+  energy/power dimension guards), five-mode ISO TOU class bindings (including
+  ERCOT's three-way `PeakWD`/`PeakWE`/`OffPeak` split), bitemporal versioned
+  network models and server-paged pricing nodes, exact-rational acyclic node
+  remaps ($\sum w_i = 1$), multi-component LMP interval storage parallel to
+  untouched `power_data.prices` with atomic four-component identity checks and
+  signed path-spread / subhourly-to-hourly aggregation, hosted-safe CSV/JSON
+  retained-file import, unit-basis-aware auction clearing normalization
+  (`per_mw_hour`, `per_mw_period`, `per_mw_calendar_day`), and two
+  presentation-only workspaces (**Reference Data → ISO markets & nodes** and
+  **Markets → ISO LMPs & auctions**). FTR/CRR/TCR/TCC trading, virtuals, ISO
+  charge-code statements, capacity/ancillary products and DA/RT physical
+  schedules remain Slices 2–7. See [ISO market topology and LMPs](docs/iso-topology-and-lmp.md).
 
 ### P&L, scenarios and portfolio risk
 
@@ -750,14 +766,18 @@ implemented inventory above and do not establish deployed capabilities.
 
 ## What's not built yet
 
-**ISO power products:** FTR trading is not implemented as a complete product.
-Current LMP components, market calendars and power curves do not establish FTR
-booking, valuation, risk or settlement support. INC/DEC bids, ISO virtual
-supply/demand trades and point-to-point (P2P) transmission/congestion products
-also remain outside current product coverage. Virtual PPAs are a separate,
-supported contract type. Transmission scheduling is explicitly TBD in the
-[Scheduling roadmap](docs/scheduling-roadmap.md). The implementation records do
-not establish performance as the sole remaining FTR blocker.
+**ISO power products:** Slice 1 ISO market topology, versioned pricing nodes,
+exact-rational node remaps, multi-component LMP validation/spreads and
+unit-basis-aware auction clearing marks are implemented on local branch
+`iso-slice-1-topology-lmp` (D544, pending review and merge; see
+[ISO market topology and LMPs](docs/iso-topology-and-lmp.md)). FTR/CRR/TCR/TCC
+booking, valuation, risk and settlement (Slices 2–3), INC/DEC bids and ISO
+virtual supply/demand trades (Slice 4), capacity/ancillary products (Slice 6)
+and DA/RT physical schedules/IBTs (Slice 7) remain outside current product
+coverage. Virtual PPAs are a separate, supported contract type. Transmission
+scheduling is explicitly TBD in the [Scheduling roadmap](docs/scheduling-roadmap.md).
+The implementation records do not establish performance as the sole remaining
+FTR blocker.
 
 **ISO settlement charges are planned front-to-back scope.** Energy/deviation,
 ancillary-service, uplift/make-whole, transmission/congestion, capacity/performance
@@ -933,6 +953,7 @@ automatically enrolled or ready to net.
 
 - [Front-to-back workflow and commodity coverage](docs/front-to-back-coverage.md)
 - [Crude parcel, LNG cargo and NGL accounting](docs/parcel-cargo-accounting.md)
+- [ISO market topology, pricing nodes, multi-component LMPs and auction clearing marks](docs/iso-topology-and-lmp.md)
 - [ISO/RTO settlement charges and reconciliation](docs/iso-settlement-charges.md)
 - [Accounting coverage and policy boundary](docs/accounting-policy-boundary.md)
 - [Netting, margin methodologies and collateral design](docs/cross-trade-netting-margin-design.md)

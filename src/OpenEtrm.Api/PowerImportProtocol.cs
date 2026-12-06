@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using OpenEtrm.MarketData;
+using OpenEtrm.MarketData.Iso;
 using OpenEtrm.MarketData.Power;
 
 namespace OpenEtrm.Api;
@@ -95,6 +96,61 @@ public static class PowerImportProtocol
         return result.ToArray();
     });
 
+    public static IsoLmpIntervalComponents PjmComponents(
+        JsonElement row,
+        IsoMarketContract contract,
+        string market,
+        string point,
+        int minutes,
+        PriceUnit unit) => Parse(() =>
+    {
+        if (market is not ("DA" or "RT"))
+            throw Invalid("PJM multi-component LMPs require DA or RT market.");
+        if ((market == "DA" && minutes != 60) || (market == "RT" && minutes is not (5 or 60)))
+            throw Invalid("PJM multi-component LMPs support 60-minute DA and 5-minute or 60-minute RT intervals.");
+        if (Text(row.GetProperty("pnode_id")) != point)
+            throw Invalid("PJM row does not match the selected pricing node.");
+        var text = Text(row.GetProperty("datetime_beginning_utc"));
+        if (!DateTime.TryParseExact(text, ["yyyy-MM-dd'T'HH:mm:ss", "yyyy-MM-dd'T'HH:mm:ss'Z'", "yyyy-MM-dd HH:mm:ss"],
+            CultureInfo.InvariantCulture, DateTimeStyles.None, out var utc) || utc.Second != 0 || utc.Minute % minutes != 0)
+            throw Invalid($"PJM row requires an exact {minutes}-minute UTC interval boundary.");
+        var start = new DateTimeOffset(DateTime.SpecifyKind(utc, DateTimeKind.Utc));
+        var suffix = market.ToLowerInvariant();
+        var total = new UnitPrice(Number(row.GetProperty("total_lmp_" + suffix)), unit);
+        var energy = new UnitPrice(Number(row.GetProperty("system_energy_price_" + suffix)), unit);
+        var congestion = new UnitPrice(Number(row.GetProperty("congestion_price_" + suffix)), unit);
+        var loss = new UnitPrice(Number(row.GetProperty("marginal_loss_price_" + suffix)), unit);
+        var revision = row.GetProperty("version_nbr").GetInt32();
+        if (revision < 1) throw Invalid("PJM revision must be positive.");
+        var components = new IsoLmpIntervalComponents(start, start.AddMinutes(minutes), total, energy, congestion, loss, null, revision);
+        IsoLmpValidator.ValidateInterval(contract, components, minutes);
+        return components;
+    });
+
+    public static IsoLmpIntervalComponents[] ErcotSppComponents(
+        JsonElement report,
+        IsoMarketContract contract,
+        string market,
+        string point,
+        PowerInterval[] window,
+        PriceUnit unit,
+        int providerRevision)
+    {
+        if (providerRevision < 1)
+            throw Invalid("ERCOT settlement point capture requires an explicit positive provider revision.");
+        var parsed = Ercot(report, market, point, window, unit);
+        var expectedMinutes = market == "DA" ? 60 : 15;
+        var results = new IsoLmpIntervalComponents[parsed.Length];
+        for (var i = 0; i < parsed.Length; i++)
+        {
+            var item = parsed[i];
+            var components = new IsoLmpIntervalComponents(item.Start, item.End, null, null, null, null, item.Price, providerRevision);
+            IsoLmpValidator.ValidateInterval(contract, components, expectedMinutes);
+            results[i] = components;
+        }
+        return results;
+    }
+
     static string Text(JsonElement value)=>value.ValueKind switch
     {
         JsonValueKind.String=>value.GetString()!,JsonValueKind.Number=>value.GetRawText(),
@@ -104,6 +160,7 @@ public static class PowerImportProtocol
     static T Parse<T>(Func<T> parse)
     {
         try{return parse();}
+        catch(MarketDataException){throw;}
         catch(Exception e) when(e is JsonException or KeyNotFoundException or InvalidOperationException or FormatException or ArgumentException)
         {throw Invalid("The provider response does not match the selected feed contract.");}
     }

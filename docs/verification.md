@@ -1,5 +1,59 @@
 # Local verification and continuous integration
 
+## Slice 1 ISO market topology, versioned pricing nodes, multi-component LMPs and auction clearing prices (D544, local branch)
+
+Verified on 6 December 2026 on local branch `iso-slice-1-topology-lmp` (rebased
+onto `origin/master` `b832d87`, migration `0492_iso_topology_and_lmp_components.sql`,
+pending review, merge and deployment; see
+[docs/iso-topology-and-lmp.md](iso-topology-and-lmp.md)), in a Linux x86-64
+virtual machine with .NET SDK `10.0.402`, PostgreSQL `19.0`, Node `v24.22.0`,
+and Google Chrome `158`. All database and browser checks used isolated
+disposable PostgreSQL 19 clusters and synthetic data, and ran after resolving
+every finding from independent adversarial code review.
+
+| Check | Result |
+| --- | --- |
+| Managed builds (`OpenEtrm.Shared`, `OpenEtrm.MarketData`, `OpenEtrm.Api`, `OpenEtrm.MarketData.Checks`, `OpenEtrm.Api.Checks`) | Passed, 0 warnings, 0 errors |
+| `OpenEtrm.MarketData.Checks --iso-topology`, `--power-flat`, `--power-interval-quantities`, `--calendar-policy`, `--unit-reuse` and `OpenEtrm.Shared.Checks` | Passed: 7-ISO contract invariants, multi-year >400-holiday chunked TOU counting, DST 23h/25h + lone 2nd fall-back hour aggregation, 5m/15m cadence alignment, memoized $O(V + E)$ 32-layer diamond DAG & depth-33 remap checks, NYISO `-1` congestion sign, unit multiplier `1` gate, canonical wire enums, 61/61 shared checks, and related power/calendar/unit-reuse regressions |
+| `OpenEtrm.Api.Checks --iso-topology`, `--assistant-prompts`, `--read-references`, `--preview-data` | Passed: `PjmComponents` (`60m` DA, `5m`/`60m` RT), `ErcotSppComponents` (explicit `providerRevision`), 1 MB UTF-8 CSV/JSON parsers with closed column/key allowlists, duplicate-key/extra-root/offset-less/misaligned-cell/ambiguous-node refusals, `PageReports` classification, assistant prompts, read references, and 46/46 preview data checks |
+| PostgreSQL 19 `0491 -> 0492` upgrade (`tools/check_iso_topology.py --pg-bin /usr/lib/postgresql/19/bin`) | Passed: `security.reference_display_tables()` inclusion (`iso_markets` after `incoterms_rules`, display-editor fields `[]`), `ref_data.iso_markets` ownership + `openetrm_risk_worker` `SELECT` grant + mirrored `clock_rules` `SELECT` RLS policies (`risk_worker_service` included), 11 `private_storage` + `immutable_record` operational tables, 12 runtime-callable + 1 owner-only (`iso_topology_visible`) `SECURITY DEFINER` functions with `search_path=pg_catalog` & `TimeZone=UTC`, 7 sealed North American ISO contracts + published `ref_data.clock_captures`, and SI dimension trigger refusal |
+| Live PostgreSQL 19 + HTTP API (`tools/run_preview.py --no-build --iso-topology-check`) | Passed all 8 groups: sealed 7-ISO contracts & draft isolation, RBAC (`403` for viewer writes) & closed GET query allowlists (`422` on unknown params), TOU bindings & cross-clock refusal, paged nodes & parent-window check, GCD-reduced remap deduplication (`2/6 + 4/6` = `1/3 + 2/3`), cycle/weight refusals & node-existence resolution (`404` on missing/cross-ISO node), multi-component LMP imports (`PJM +1`, `NYISO -1`, `ERCOT 4x15m` hourly mean via `PublishedClocks.Read`), cross-role spread refusal, upfront D238 conflict (`409`) & duplicate-batch provenance validation, scheduled/duplicate-row/NYISO-option/ambiguous-node-code auction refusals + `networkModelId` disambiguation, exact rational PJM `per_mw_period` (`30000/11`) & ERCOT `per_mw_hour` MTA normalization, 11-table `private_storage` RLS & append-only immutability, and D375 commit-certified historical cutoff isolation (`12.5` pre-cutoff vs `10.5` post-cutoff, historical writes refused with `iso_historical`) |
+| Reference editing & browser regression (`tools/check_reference_editing.py`, `tools/run_preview.py --no-build --reference-check --browser-check`) | Passed: reference integrity across 10 editable types, 2,000-contract display rename, and 44/44 Chrome browser checks |
+| Web build & tests (`npm run build --prefix web && npm test --prefix web`) | Passed: 1,919 passed, 0 failed (including `web/tests/iso-markets.test.mjs`, console menu, reference sections, navigation groups, and account read refresh) |
+| Python repository, standalone & lint/type checks (`unittest` across 8 test modules including `test_check_all`, `test_ci_impact`, `test_migration_identity`, `test_public_routes`, `test_public_site`; `tools/check_standalone.py`; `uv run --locked ruff` & `ty`) | Passed: 140/140 unit tests, standalone boundary check, full `ruff check`/`ruff format --check`/`ty check` on `tools/check_iso_topology.py`, and zero findings on touched blocks in `tools/check_all.py`, `tools/run_preview.py`, and `tests/test_check_all.py` |
+
+Independent adversarial review inspected the SQL migration, managed domain,
+HTTP API, nginx template, web UI, test harness, and documentation. All findings
+were resolved and regression-tested above:
+
+- Replaced `ContextVersions.CatalogueSnapshot` on all three ISO `GET` routes
+  with `ContextVersions.SnapshotId` plus explicit per-route query-parameter
+  allowlists (fixing `422 catalogue_query` on filtered reads).
+- Added `openetrm_risk_worker` `SELECT` admission and mirrored `clock_rules`
+  `SELECT` RLS policies on `ref_data.iso_markets`; enforced `rv.state = 'sealed'`
+  and `security.reference_access` / `security.reference_version_visible` across
+  every reader; made `market_data.iso_topology_visible` owner-only.
+- Scoped `power_data.component_batches` `request_id` uniqueness per actor,
+  moved `iso_topology_requests` conflict detection ahead of target lookups,
+  validated provenance/SHA-256 upfront, reduced remap fractions by exact GCD,
+  and enforced combined DAG depth `<= 32` in SQL and memoized $O(V + E)$ C#.
+- Switched runtime clock loading in `IsoTopologyStore` to `PublishedClocks.Read`
+  (with `ref_data.clock_captures` published in fixtures), eliminated silent
+  5,000-row / 500-row truncation in spread and MTA endpoints, required explicit
+  `providerRevision` / `mwQuantity` / UTC offsets / closed CSV & JSON schemas,
+  added `networkModelId` disambiguation for shared node codes, synchronized
+  4 MB body limits across `Program.cs` (including `/examples/exchange/api/iso/`)
+  and `deploy/nginx.conf.template`, and hardened the web UI (pending `requestId`
+  retry recovery, 1 MB pre-read file guard, `clockLabel` / `publicText` domain
+  formatting, option hiding on obligation-only ISOs, and in-place timezone
+  refresh without wiping active forms).
+
+Remaining limits: full `tools/check_all.py` across all 20 CI partitions and
+hosted deployment were not run locally; Slices 2–7 (FTR/CRR/TCR/TCC booking,
+valuation, risk, options/ARRs, virtuals, ISO charge-code statements, capacity/
+ancillary products, DA/RT physical schedules/IBTs) and AI assistant tools for
+the two ISO pages remain future work.
+
 ## Phase 0 managed hot-path optimizations and P48C Slice 1A inverted CSR risk dispatch (`perf/phase0-quick-wins`, PR branch)
 
 Verified on 5 December 2026 on PR branch `perf/phase0-quick-wins` (merged with

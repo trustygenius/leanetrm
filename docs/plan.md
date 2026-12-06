@@ -4157,3 +4157,21 @@ views are restored only if a measured workload needs them.
 A shared, backend-evaluated trade selection (books or portfolios or explicit
 trades, statuses and typed criteria) for the Blotter, risk and P&L runs, the
 assistant and the programmatic API is proposed and has no decision record yet.
+
+### North American ISO/RTO products and FTRs (D544)
+
+Owner-approved seven-slice architecture (PR #500, merged on `master`;
+[design specification](superpowers/specs/2026-12-05-ftr-and-iso-products-design.md))
+spanning PJM, ERCOT, MISO, CAISO, NYISO, ISO-NE and SPP, anchored first by
+executable PJM and ERCOT acceptance suites:
+
+| Slice | Scope | Status |
+| --- | --- | --- |
+| 1 | Sealed 7-ISO market contracts (`ref_data.iso_markets`), TOU class bindings (5 modes incl. ERCOT 3-way split), versioned pnode registry, exact-rational acyclic node remaps, multi-component LMP storage/spreads/subhourly aggregation, unit-basis-aware auction clearing normalization, and presentation screens (`ISO markets & nodes`, `ISO LMPs & auctions`) | Implemented on local branch `iso-slice-1-topology-lmp` (D544, migration `0492_iso_topology_and_lmp_components.sql`; [contract](iso-topology-and-lmp.md)); pending review, merge and deployment |
+| 2 | FTR / CRR / TCR / TCC Obligations (`IsoTransmissionRightInstrument` + reusable `IsoNodeCongestionSide` / `IsoPathCongestionSide`, nodal/MTA/path-spread valuation, generic scenario risk) | Not started |
+| 3 | FTR / CRR Options (deterministic Bachelier spread-option model, ERCOT RN derating), ARRs, bid staging and ISO credit assessment | Not started |
+| 4 | Virtuals and convergence bids (INCs, DECs, PJM UTC, ERCOT DAM PTP) | Not started |
+| 5 | ISO settlement statements, charge-code reconciliation, resettlements and disputes ([iso-settlement-charges.md](iso-settlement-charges.md)) | Not started |
+| 6 | ISO capacity (RPM, ICAP, FCM, PRA, RA; ERCOT energy-only refusal) and ancillary services | Not started |
+| 7 | DA/RT physical energy schedules, internal bilateral transactions (IBTs) and real-time imbalance | Not started |
+

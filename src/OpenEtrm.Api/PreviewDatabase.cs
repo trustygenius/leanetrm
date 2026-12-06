@@ -169,7 +169,8 @@ public sealed partial class PreviewDatabase : IAsyncDisposable
         ("futures_products","code"), ("futures_series","code"),
         ("futures_execution_policies","series_code,implementation"), ("futures_milestones","series_code,milestone"),
         ("futures_lot_resolutions","series_code"), ("futures_product_terms","product_code"), ("futures_basis_settlements","series_code"),
-        ("futures_option_rules","code"), ("futures_option_products","code"), ("trading_close_times","code"), ("futures_option_series","code")];
+        ("futures_option_rules","code"), ("futures_option_products","code"), ("trading_close_times","code"), ("futures_option_series","code"),
+        ("iso_markets","code")];
     public static readonly string[] ReferenceTables = [..ReferenceKeys.Select(r=>r.Table)];
     private static readonly (string Table,string Key)[] DefinitionTables = [("revisions","id"), ("contracts","id"), ("curves","code"), ("series","id"),
         ("curve_members","curve_code,contract_id"), ("curve_inputs","curve_code,slot"), ("constituent_mappings","curve_code,slot,target_contract_id"),
@@ -850,8 +851,8 @@ public sealed partial class PreviewDatabase : IAsyncDisposable
         ("locations",["location_code","pipeline_code","zone_code","point_code"]),("location_types",["type_code"]),
         ("exchanges",["exchange_code"]),("clearing_houses",["clearing_house_code"]),
         ("sources",["source_code","qualification_source_code"]),("futures_products",["product_code"]),("futures_series",["series_code"]),
-        ("clock_rules",["clock_code","market_clock_code"]),("calendars",["calendar_code","trading_calendar_code","delivery_calendar_code","settlement_calendar_code"]),
-        ("quantity_specifications",["quantity_code","numerator_quantity_code","denominator_quantity_code"]),
+        ("clock_rules",["clock_code","market_clock_code"]),("calendars",["calendar_code","trading_calendar_code","delivery_calendar_code","settlement_calendar_code","holiday_calendar_code"]),
+        ("quantity_specifications",["quantity_code","numerator_quantity_code","denominator_quantity_code","energy_quantity_code","power_quantity_code"]),
         ("measurement_bases",["basis_code"]),("price_index_definitions",["index_a_code","index_b_code","index_code"])
     ];
 

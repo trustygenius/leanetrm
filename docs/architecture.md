@@ -42,6 +42,20 @@ The Lifecycle workspace uses shared filterable tables with row details for
 agreements, obligations, settlements and their allocation history. Bilateral
 and cleared cross-margining remain separate proposed phases.
 
+D544, implemented on local branch `iso-slice-1-topology-lmp` (migration
+`0492_iso_topology_and_lmp_components.sql`, pending review, merge and
+deployment), implements Slice 1 of the seven-slice
+[FTR and ISO products design](superpowers/specs/2026-12-05-ftr-and-iso-products-design.md):
+sealed 7-ISO market reference contracts (`ref_data.iso_markets`), bitemporal
+versioned network models and pricing nodes, exact-rational acyclic node remaps,
+multi-component LMP storage alongside untouched `power_data.prices` (with
+atomic 4-component identity validation including NYISO `-1` congestion sign and
+ERCOT single SPP), unit-basis-aware auction clearing normalization, and two
+presentation-only screens (**ISO markets & nodes** and **ISO LMPs & auctions**).
+FTR/CRR/TCR/TCC booking, valuation, risk, virtuals, charge-code settlements,
+capacity/ancillary services and DA/RT physical schedules remain Slices 2–7; see
+[ISO market topology and LMPs](iso-topology-and-lmp.md).
+
 ## FX reporting consumer under implementation
 
 The [FX design](fx-reporting-design.md) extends the currency boundary with typed

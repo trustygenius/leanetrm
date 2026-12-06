@@ -13452,3 +13452,93 @@ transaction time is this decision's reading of a correction and awaits the
 owner's confirmation. An `unchanged` outcome writes no trade revision, so the
 native futures endpoints do not see its request id; reuse of that id there is
 not refused. Only futures executions are covered, as for booking.
+
+## D544 — ISO market topology, versioned pricing nodes, multi-component LMPs and auction clearing prices
+
+Implemented on local branch `iso-slice-1-topology-lmp` (migration
+`0492_iso_topology_and_lmp_components.sql`, pending review, merge and
+deployment). Realizes Slice 1 of the owner-approved seven-slice
+[FTR and ISO products design](superpowers/specs/2026-12-05-ftr-and-iso-products-design.md)
+(PR #500, merged on `master`). Owning contract:
+[ISO market topology and LMPs](iso-topology-and-lmp.md).
+
+Context. North American ISO/RTO markets differ in clock rules (including MISO's
+non-DST fixed EST `-18000` clock), DA/RT settlement cadences (`60m`, `15m`,
+`5m`), LMP decomposition (`energy + sign * congestion + loss` with NYISO
+`congestion_payoff_sign = -1` vs. ERCOT single nodal/hub/LZ SPP), TOU
+partitions (including ERCOT's three-way disjoint `PeakWD`/`PeakWE`/`OffPeak`
+split and CAISO's WECC 6x16 peak), option eligibility, and auction clearing
+price unit bases (`per_mw_hour` in ERCOT vs. `per_mw_period` /
+`per_mw_calendar_day`). Existing `power_data.prices` stores one scalar price per
+interval for PPA settlement and stays untouched.
+
+Decided.
+
+- **Hybrid reference + bitemporal topology registry.** Stable market-level
+  contracts live in sealed `ref_data.iso_markets` with exact-version foreign
+  keys to clocks, currencies, SI energy/power quantity specifications (verified
+  by `ref_data.require_iso_market_dimensions`) and holiday calendars, participate
+  in `security.reference_display_tables()` while keeping reference
+  display-editor fields closed (`[]`), grant `SELECT` to `openetrm_runtime` and
+  `openetrm_risk_worker`, and mirror `ref_data.clock_rules` `SELECT` RLS
+  policies so durable risk workers read sealed references cleanly. Versioned ISO
+  network models, pricing nodes, exact-rational node remaps, optional location
+  links, ISO TOU class bindings, and auction definitions/clearing prices live in
+  immutable, RLS-enforced operational tables (`market_data.iso_*`) decoupled
+  from global `ref_data` revision seals.
+- **Exact-rational acyclic node remaps.** Predecessor-to-successor remap groups
+  store GCD-reduced positive integer `weight_numerator / weight_denominator`
+  ratios and require exact conservation ($\sum w_i = 1$), DAG acyclicity, and
+  maximum chain depth `32` in both the PostgreSQL write boundary
+  (`market_data.iso_record_node_remap_group`) and the memoized $O(V + E)$
+  managed resolver (`IsoNodeRemapResolver`).
+- **Explicit multi-component LMP storage alongside `power_data.prices`.**
+  `power_data.component_sources`, `component_batches` and `component_prices`
+  record explicit typed measures (`total_lmp`, `energy_component`,
+  `congestion_component`, `loss_component`, `settlement_point_price`,
+  `ancillary_clearing_price`) with explicit `provider_revision` (never
+  defaulted), UTC offset and native-cadence alignment validation against the
+  sealed ISO contract, and atomic four-component identity validation within
+  `lmp_sum_tolerance` under the ISO's declared `congestion_payoff_sign`.
+- **Unit-basis-aware auction clearing normalization.** Every auction clearing
+  record retains an explicit `price_unit_basis` (`per_mw_hour`,
+  `per_mw_period`, `per_mw_calendar_day`) and `currency_code`, admits clearing
+  imports only on `cleared` or `finalized` auctions, refuses options when
+  `ftr_supports_options = false` (MISO, CAISO, NYISO, ISO-NE, SPP), and
+  normalizes to exact hourly rates (`USD/MWh`) and remaining-period values in
+  the managed backend using published clock captures (`PublishedClocks.Read`)
+  and sealed holiday calendars.
+- **Security, D375 temporal cutoffs and D238 idempotency.** All 11 operational
+  tables enable and force RLS with `private_storage` deny-direct-read policies
+  and `immutable_record` append-only triggers; the 12 public reader/writer
+  `SECURITY DEFINER` functions pin `search_path = pg_catalog`,
+  `TimeZone = 'UTC'`, `openetrm_security_owner` ownership, and
+  `openetrm_runtime`-only `EXECUTE`, while the internal visibility helper
+  `market_data.iso_topology_visible` is owner-only (`EXECUTE` revoked from
+  `PUBLIC` and `openetrm_runtime`); reads enforce `ReadMarketData`,
+  `security.reference_access`, `security.reference_version_visible`, sealed
+  `ref_data.iso_markets` state, and commit-certified knowledge cutoffs;
+  definition writes require `WriteMarketDefinitions` and mark imports require
+  `ImportObservations`, both refusing historical contexts (`iso_historical`)
+  and enforcing upfront first-outcome `request_id` idempotency
+  (`market_data.iso_topology_requests`).
+- **Presentation-only UI.** **Reference Data → Locations & delivery → ISO
+  markets & nodes** (`iso-markets`) and **Markets → ISO LMPs & auctions**
+  (`iso-auctions`) expose shared filterable tables, user-timezone timestamps,
+  plain domain labels, pending `requestId` retry recovery, 1 MB pre-read file
+  bounds, and collapsible audit disclosures with zero browser math. Both pages
+  remain classified as unsupported by the AI assistant.
+
+Rejected. Storing tens of thousands of monthly-changing ISO pricing nodes in
+`ref_data.locations` (which would force global reference catalog seals on every
+ISO network model update); modifying existing `power_data.prices` for existing
+PPA consumers; inferring congestion from total LMP or defaulting
+`provider_revision`, `currency_code`, `price_unit_basis`, or `congestion_payoff_sign`.
+
+Remaining limitations. Slice 1 does not implement FTR/CRR/TCR/TCC booking,
+valuation, risk or funding proration (Slices 2–3), virtual/convergence bids
+(Slice 4), ISO settlement statements/charge codes/disputes (Slice 5), capacity
+or ancillary-service products (Slice 6), DA/RT physical energy schedules/IBTs
+(Slice 7), live hosted ISO portal scraping, or AI assistant tools for the two
+new screens.
+
