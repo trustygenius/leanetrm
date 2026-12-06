@@ -353,4 +353,133 @@ public sealed record FinancialSwapInstrument : SidedInstrument
             valuationPolicy == Undiscounted ? DiscountFactorSource.Undiscounted : DiscountFactorSource.Explicit));
         return PV(context).PresentValue.Scale(quantity.Amount).ToMoney();
     }
+
+    private readonly record struct Binary64SwapTerm(
+        CurveRequest? Projection,
+        PriceUnit? ExpectedUnit,
+        double ConstantPrice,
+        double SpreadAdder,
+        double WeightFactor);
+
+    internal Func<PreparedValuationEnvironment, CancellationToken, double> CompileBinary64(
+        UnitPricingContract contract,
+        UnitValuationContext unitContext,
+        PreparedValuationEnvironment baseMarket)
+    {
+        contract.Time.Require(baseMarket.LifecycleAt, baseMarket.CalculationAt);
+        var discounting = unitContext.PaymentDiscounting(Id);
+        var snapshot = baseMarket.Snapshot;
+        var authority = baseMarket.Authority;
+        var declaredDeps = contract.Dependencies.ToHashSet();
+        var terms = new List<Binary64SwapTerm>();
+
+        foreach (var membership in Sides)
+        {
+            if (membership.Side is not (FixedSide or FloatingSide) ||
+                membership.Side.RetainedSchedule is not null ||
+                membership.Side.GenerateSchedule() is not SidePaymentSchedule schedule)
+                throw new MarketDataException("unsupported_numerical_policy",
+                    $"Swap '{Id}' uses a retained or non-payment schedule unsupported under '{DeterministicBinary64.PolicyId}'.");
+
+            schedule.RequireUndue(snapshot);
+            var coeff = DeterministicBinary64.FromExact(membership.Coefficient);
+            if (membership.QuantityRatio is { } qr)
+                coeff *= DeterministicBinary64.FromRatio(new OpenEtrm.Shared.Numerics.SignedRatio(qr.Numerator, qr.Denominator));
+
+            var keys = schedule.Payments.Select(p => p.Key).ToImmutableArray();
+            var factorByKey = SidePaymentSchedule.ResolveFactors(discounting, snapshot, keys, requireCurrencyDefaultRateDefinition: true);
+            foreach (var f in factorByKey.Values)
+            {
+                if (Discounting == (f.Source == DiscountFactorSource.Undiscounted))
+                    throw new MarketDataException("swap_valuation", "Payment discounting must match the immutable instrument definition.");
+            }
+
+            foreach (var row in schedule.Payments)
+            {
+                var totalWeight = 0.0;
+                foreach (var p in row.Prices)
+                {
+                    if (p.ContractObservation is not null || p.Assessment is not null)
+                        throw new MarketDataException("unsupported_numerical_policy",
+                            $"Swap '{Id}' uses contract-observation or assessment pricing unsupported under '{DeterministicBinary64.PolicyId}'.");
+                    totalWeight += DeterministicBinary64.FromExact(p.Weight);
+                }
+                var rowDiscount = DeterministicBinary64.FromExact(factorByKey[row.Key].DiscountFactor);
+                var rowQty = DeterministicBinary64.FromExact(row.UnitQuantity.Amount) *
+                             DeterministicBinary64.FromRatio(row.AllocatedQuantity.Ratio);
+
+                var resolvedSpecs = new (CurveRequest? Req, PriceUnit? ExpectedUnit, double ConstPrice, double Spread, double Mult)[row.Prices.Length];
+                for (var i = 0; i < row.Prices.Length; i++)
+                {
+                    var term = row.Prices[i];
+                    if (term.FixedPrice is { } fixedPrice)
+                    {
+                        var fp = fixedPrice.At(term.FixedPriceDate ?? (fixedPrice is FlatPrice ? DateOnly.MinValue
+                            : throw new MarketDataException("schedule_price", "A dated fixed price term requires its operating date.")));
+                        if (fp.Unit.Currency != row.Currency || fp.Unit.Quantity != row.UnitQuantity.Specification)
+                            throw new MarketDataException("unit_mismatch", "Scheduled cash requires the exact payment currency and quantity basis.");
+                        resolvedSpecs[i] = (null, null, DeterministicBinary64.FromRatio(fp.Ratio), 0.0, DeterministicBinary64.FromExact(fp.Unit.Multiplier));
+                    }
+                    else
+                    {
+                        if (authority is null)
+                            throw new MarketDataException("side_market_inputs", "This side requires its declared built commodity market inputs.");
+                        var lookup = term.Lookup!;
+                        var expectedUnit = PriceUnit.FromQuote(lookup.Quote);
+                        if (expectedUnit.Currency != row.Currency || expectedUnit.Quantity != row.UnitQuantity.Specification)
+                            throw new MarketDataException("unit_mismatch", "Scheduled cash requires the exact payment currency and quantity basis.");
+                        var spread = term.Spread is { } sp ? DeterministicBinary64.FromExact(sp.Value) : 0.0;
+                        var mult = DeterministicBinary64.FromExact(expectedUnit.Multiplier);
+                        var admitted = PeriodPriceSelector.Admit(authority, lookup);
+                        if (admitted.Projection is not { } projReq)
+                        {
+                            resolvedSpecs[i] = (null, null, DeterministicBinary64.FromRatio(admitted.FixingPrice!.Ratio), spread, mult);
+                        }
+                        else
+                        {
+                            if (!declaredDeps.Contains(projReq))
+                                throw new MarketDataException("risk_dependency", "The selected swap projection must belong to this instrument's declared dependencies.");
+                            resolvedSpecs[i] = (projReq, expectedUnit, 0.0, spread, mult);
+                        }
+                    }
+                }
+
+                foreach (var app in row.Applications)
+                {
+                    var spec = resolvedSpecs[app.PriceOrdinal];
+                    var appShare = DeterministicBinary64.FromExact(app.Weight) / totalWeight;
+                    var combinedFactor = DeterministicBinary64.RequireFinite(
+                        coeff * appShare * spec.Mult * rowQty * rowDiscount, "swap term factor");
+                    terms.Add(new(spec.Req, spec.ExpectedUnit, spec.ConstPrice, spec.Spread, combinedFactor));
+                }
+            }
+        }
+
+        var compiledTerms = terms.ToArray();
+        return (market, ct) =>
+        {
+            contract.Time.Require(market.LifecycleAt, market.CalculationAt);
+            Span<double> contribs = compiledTerms.Length <= 64
+                ? stackalloc double[compiledTerms.Length]
+                : new double[compiledTerms.Length];
+            for (var i = 0; i < compiledTerms.Length; i++)
+            {
+                var t = compiledTerms[i];
+                double price;
+                if (t.Projection is { } req)
+                {
+                    var p = market.Price(req, ct);
+                    if (t.ExpectedUnit is { } eu && p.Unit != eu)
+                        throw new MarketDataException("custom_projection", "The selected projection must retain the contractual quote unit.");
+                    price = DeterministicBinary64.FromRatio(p.Ratio) + t.SpreadAdder;
+                }
+                else
+                {
+                    price = t.ConstantPrice + t.SpreadAdder;
+                }
+                contribs[i] = DeterministicBinary64.RequireFinite(price * t.WeightFactor, "swap term contribution");
+            }
+            return DeterministicBinary64.CanonicalSum(contribs);
+        };
+    }
 }

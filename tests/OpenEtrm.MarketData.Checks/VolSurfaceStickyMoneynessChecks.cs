@@ -32,6 +32,12 @@ internal static class VolSurfaceStickyMoneynessChecks
     private static readonly ReferenceKey Quote = new(References, "usd_mmbtu");
     private static readonly PriceUnit PriceUnit = new(Usd, Mmbtu, D("1"));
 
+    internal static (PreparedConnectedPortfolioRisk Prepared, ConnectedRiskBump FuturesBump, Guid SurfaceId) CreateEuropeanStickyMoneynessScenario()
+    {
+        var eu = SyntheticChain.Create(FuturesOptionTerms.European, Black76, VolTransportWingRules.ModelContinuation);
+        return (eu.Prepare(VolSurfaceDynamics.StickyMoneynessModel), eu.FuturesBump(D("0.1")), eu.Bindings.Values.First().Surface!.SurfaceRevisionId);
+    }
+
     internal static void Run()
     {
         Check("definition draft validates optional transport wing rule without silent defaults", WingRuleAndDynamicsValidation);

@@ -62,7 +62,12 @@ internal static class ConnectedIdentity
     private sealed class DecimalConverter:JsonConverter<ExactDecimal>
     {
         public override ExactDecimal Read(ref Utf8JsonReader reader,Type type,JsonSerializerOptions options)=>throw new NotSupportedException();
-        public override void Write(Utf8JsonWriter writer,ExactDecimal value,JsonSerializerOptions options)=>writer.WriteStringValue(value.ToString());
+        public override void Write(Utf8JsonWriter writer,ExactDecimal value,JsonSerializerOptions options)
+        {
+            Span<char> buffer=stackalloc char[64];
+            if(value.TryFormat(buffer,out var written))writer.WriteStringValue(buffer[..written]);
+            else writer.WriteStringValue(value.ToString());
+        }
     }
     private sealed class ExpressionConverter:JsonConverter<ConnectedCurveExpression>
     {

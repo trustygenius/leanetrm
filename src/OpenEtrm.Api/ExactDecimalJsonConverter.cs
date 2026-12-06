@@ -12,5 +12,10 @@ public sealed class ExactDecimalJsonConverter : JsonConverter<ExactDecimal>
   if(reader.TokenType!=JsonTokenType.String)throw new JsonException("An exact decimal must use canonical decimal text.");
   return ExactDecimal.Parse(reader.GetString()!);
  }
- public override void Write(Utf8JsonWriter writer,ExactDecimal value,JsonSerializerOptions options)=>writer.WriteStringValue(value.ToString());
+ public override void Write(Utf8JsonWriter writer,ExactDecimal value,JsonSerializerOptions options)
+ {
+  Span<char> buffer=stackalloc char[64];
+  if(value.TryFormat(buffer,out var written))writer.WriteStringValue(buffer[..written]);
+  else writer.WriteStringValue(value.ToString());
+ }
 }

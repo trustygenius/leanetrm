@@ -173,6 +173,88 @@ public sealed record HeatRateCallSide : ValueSide
     }
     private static LatticeDecimal Volatility(PricingInputs inputs, VolatilityInput input) =>
         LatticeDecimal.Parse(inputs.Volatility(input.Id).Format(30, MidpointRounding.ToEven));
+
+    private readonly record struct Binary64ExerciseSpec(
+        DateTimeOffset ExerciseAt,
+        double EnergyPerUnit,
+        CurveRequest Power,
+        CurveRequest Fuel,
+        VolatilityInput PowerVol,
+        VolatilityInput FuelVol,
+        double Correlation,
+        DiscountInput DiscountInput);
+
+    internal Func<PreparedValuationEnvironment, CancellationToken, double> CompileBinary64(
+        UnitPricingContract contract,
+        PreparedValuationEnvironment baseMarket)
+    {
+        contract.Time.Require(baseMarket.LifecycleAt, baseMarket.CalculationAt);
+        var selected = RequireLive(baseMarket.CalculationAt, baseMarket.IsLifecycleProjection);
+        var declaredDeps = contract.Dependencies.ToHashSet();
+        if (contract.DiscountInputs.Length != CallTerms.Exercises.Length)
+            throw new MarketDataException("side_payment_factors", "Every exercise needs its exact declared payment factor.");
+
+        var powerUnit = PriceUnit.FromQuote(CallTerms.PowerQuote);
+        var fuelUnit = PriceUnit.FromQuote(CallTerms.FuelQuote);
+        var heatRate = DeterministicBinary64.FromExact(CallTerms.HeatRate.Value);
+        var strike = DeterministicBinary64.FromExact(CallTerms.Strike.Value);
+        var ticksPerYear = 365.0 * TimeSpan.TicksPerDay;
+
+        var exercises = new Binary64ExerciseSpec[CallTerms.Exercises.Length];
+        for (var n = 0; n < exercises.Length; n++)
+        {
+            var ex = CallTerms.Exercises[n];
+            if (!declaredDeps.Contains(ex.Power) || !declaredDeps.Contains(ex.Fuel))
+                throw new MarketDataException("risk_dependency", "Heat-rate call exercises require declared power and fuel curve dependencies.");
+            var expectedPayment = Payment(n);
+            if (contract.DiscountInputs[n].Payment != expectedPayment)
+                throw new MarketDataException("side_payment_factors", "Every exercise needs its exact declared payment factor.");
+            var mark = selected[ex.MarkBucket];
+            var corr = DeterministicBinary64.RequireFinite(
+                double.Parse(mark.Correlation, System.Globalization.CultureInfo.InvariantCulture), "HRCO correlation");
+            exercises[n] = new(
+                ex.ExerciseAt,
+                DeterministicBinary64.FromExact(ex.EnergyPerUnit),
+                ex.Power,
+                ex.Fuel,
+                mark.PowerVolatility,
+                mark.FuelVolatility,
+                corr,
+                contract.DiscountInputs[n]);
+        }
+
+        return (market, ct) =>
+        {
+            contract.Time.Require(market.LifecycleAt, market.CalculationAt);
+            _ = RequireLive(market.CalculationAt, market.IsLifecycleProjection);
+            var rowValues = new double[exercises.Length];
+            for (var n = 0; n < exercises.Length; n++)
+            {
+                ct.ThrowIfCancellationRequested();
+                var ex = exercises[n];
+                // Match exact-mode ToUnitPriceExact() so non-terminating rational curve values fail consistently with precision_loss.
+                var pPrice = market.Price(ex.Power, ct).ToUnitPriceExact();
+                var fPrice = market.Price(ex.Fuel, ct).ToUnitPriceExact();
+                if (pPrice.Unit != powerUnit || fPrice.Unit != fuelUnit)
+                    throw new MarketDataException("heat_rate_call_terms", "A forward price must be in its contractual quote unit.");
+                var years = (ex.ExerciseAt - market.CalculationAt).Ticks / ticksPerYear;
+                var pVol = DeterministicBinary64.FromRatio(market.Volatility(ex.PowerVol));
+                var fVol = DeterministicBinary64.FromRatio(market.Volatility(ex.FuelVol));
+                var discount = DeterministicBinary64.FromExact(market.Discount(ex.DiscountInput).DiscountFactor);
+                var prem = DeterministicBinary64.KirkSpreadCallPrice(
+                    DeterministicBinary64.FromExact(pPrice.Value),
+                    DeterministicBinary64.FromExact(fPrice.Value) * heatRate,
+                    strike,
+                    pVol,
+                    fVol,
+                    ex.Correlation,
+                    years,
+                    1.0);
+                rowValues[n] = DeterministicBinary64.RequireFinite(prem * ex.EnergyPerUnit * discount, "HRCO exercise PV");
+            }
+            return DeterministicBinary64.CanonicalSum(rowValues);
+        };
+    }
 }
 
 [EconomicDefinition("heat_rate_call_instrument_v1")]
@@ -201,4 +283,7 @@ public sealed record HeatRateCallInstrument : SidedInstrument
             throw new MarketDataException("settlement_scope", "The option strip has no external settlement-state interpretation.");
     }
     internal override UnitPricingContract DeclareScope(UnitValuationContext context, bool lifecycle) => Declare(context);
+    internal Func<PreparedValuationEnvironment, CancellationToken, double> CompileBinary64(
+        UnitPricingContract contract,
+        PreparedValuationEnvironment baseMarket) => CallSide.CompileBinary64(contract, baseMarket);
 }

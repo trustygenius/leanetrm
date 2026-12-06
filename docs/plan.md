@@ -303,18 +303,19 @@ explicit. Planned delivery areas include:
   review and merge; not deployed or qualified), Phase 0 hot-path fixes and Slice 1A of
   P48C (2-level inverted CSR `curveNode -> scopes -> bookHoldings` dispatch,
   sparse `CurveModel.Materialize` and incremental child `RequireInputs`) are
-  implemented. On PR branch `perf/curves-graph-opt` (pending review and merge;
-  not deployed or qualified), Curves & Graph follow-on optimizations are
-  implemented: byte-identical streaming SHA-256 hashing (`ManifestId`,
-  `ConnectedScenario.Id`, `ConnectedIdentity`), compact inline sparse
-  `GraphSession<T>` overlays (`<= 64` affected nodes + `WithOffset` + inline
-  DFS stack), compile/prepare/evaluate allocation reductions (`TargetIndex` and
-  `ConnectedInputEvidence` caching on `ConnectedCurvePlan`, zero-allocation
-  exact quote validation, single-dictionary empty-`sourceSnapshots` prepare),
-  and deterministic parallel multi-bump execution in `RiskEngine.CalculateExact`
-  (non-interval portfolios with `>= 8` bumps). P48A, P48B, remaining P48C items
-  (Side-level CSR, FTR sides, accelerators, low-rank MC), P48D kernel
-  extraction, and uncontended post-merge benchmarks remain proposed/pending.
+  implemented. On the consolidated performance branch (`consolidate/perf-520-521`,
+  pending merge; not deployed or qualified), both the Curves & Graph follow-on
+  optimizations (byte-identical streaming SHA-256 hashing, compact inline sparse
+  `GraphSession<T>` overlays, compile/prepare/evaluate allocation reductions, and
+  deterministic parallel multi-bump execution in `RiskEngine.CalculateExact`) and
+  the managed P48A numerical engine (`Int128` zero-allocation exact fast paths in
+  `ExactDecimal`/`SignedRatio`/`IntegerRounding` and explicit opt-in
+  `deterministic_binary64_v1` boundary conversions, pure-IEEE-754
+  transcendentals/option kernels, canonical pairwise tree reduction, cancellation
+  diagnostics, and `RiskEngine.CalculateBinary64`) are implemented. Persisted
+  P48A job-receipt storage/API wiring, P48B, remaining P48C items (Side-level
+  CSR, FTR sides, accelerators, low-rank MC), P48D kernel extraction, arm64
+  cross-arch CI, and uncontended post-merge benchmarks remain proposed/pending.
 
 These are requirements and proposed delivery boundaries, not implemented modules
 or committed completion dates. First contracts, markets, methods and accounting

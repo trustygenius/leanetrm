@@ -1,5 +1,81 @@
 # Local verification and continuous integration
 
+## Proposal P48A — `Int128` exact fast path and opt-in `deterministic_binary64_v1` mode (`perf/p48a-int128-binary64`, local branch)
+
+Verified on 6 December 2026 on branch `perf/p48a-int128-binary64` (branched from
+`origin/master` `805268d`, pending review and merge; not deployed or qualified;
+architecture proposal [P48A](ftr-scale-architecture-design.md#2-proposal-p48a--versioned-numerical-modes-int128-exact-path--deterministic_binary64_v1)),
+in a Linux x86-64 virtual machine with 2 vCPUs and .NET 10.0.15 (host SDK
+`10.0.115` used via an external scratch `global.json`; repository `global.json`
+remains untouched at `10.0.402`). All checks below ran after resolving every
+finding from the independent adversarial code review (`0 Critical`, `4 High`,
+`3 Medium`, `4 Low`).
+
+| Check | Result |
+| --- | --- |
+| Release builds (`OpenEtrm.Shared.Checks`, `OpenEtrm.MarketData.Checks`, `OpenEtrm.Rates.Checks`, `OpenEtrm.Api.Checks`, including `OpenEtrm.Shared`, `OpenEtrm.Security`, `OpenEtrm.MarketData`, `OpenEtrm.Rates`, `OpenEtrm.Automation`, `OpenEtrm.Api`) | Passed, 0 warnings, 0 errors |
+| `OpenEtrm.Shared.Checks` (including expanded `IntegerRoundingChecks` `Int128` parity across `Int128.MinValue`/`Int128.MaxValue` and `SignedRatioChecks` `Int128` boundary promotion/demotion, canonical `Equals`/`GetHashCode`, `TryScaleToInt128`, and 0-byte allocation assertion) | 61/61 passed |
+| `OpenEtrm.MarketData.Checks --p48a-numerics` (`ExactDecimalInt128Checks` 5/5 + `DeterministicBinary64Checks` 9/9) | 14/14 passed: exhaustive 25×25 `BigInteger` oracle parity across `0`, `±1e-18`, `±Int128.MaxValue`, `Int128.MinValue`, promotion to `10^24 - 1e-18` and canonical demotion, `Parse`/`TryParse`/`ToString`/`TryFormat`, `ExactMoney`/`ExactUnitPrice`/`ExactQuantity` interop (`ExactMoney.FromRatio(default)` refusal), 0-byte heap allocation (`GC.GetAllocatedBytesForCurrentThread() == 0`); 0.5-ULP `FromExact`/`FromRatio` boundary conversions & overflow refusals, pure-IEEE-754 `Exp`/`Log`/`NormalPdf`/`NormalCdf` (`< 1e-15` abs error across 461 points in `[-11.5, +11.5]` vs 30-digit `LatticeDecimal` oracle, strict `BitDecrement`/`BitIncrement` monotonicity across all 13 branch boundaries), Bachelier spread options (negative, zero/ATM, positive, deep-ITM/OTM, intrinsic limit, put-call parity, overflow refusals), Black-76 and Kirk kernel & portfolio oracles (including extreme `LogRatio` fallback, `IntrinsicFallback`, `StickyMoneynessModel` + `WithLayer`), multilevel Hub→Zone→PNode basis swap portfolio oracle (`bin.GraphWork == exact.GraphWork`), bit-for-bit identical parallel (`1, 2, 4, 8` threads) and 5× position-permutation reductions, explicit `unsupported_numerical_policy` / `side_market_inputs` / `side_payment_factors` / `option_inputs` / `option_context` refusals, `CancellationToken` threading + multi-fault lowest-index exception determinism, and overflow-free finite-difference cancellation diagnostics including affected-book total cancellation |
+| `OpenEtrm.MarketData.Checks` full default suite + targeted regression suites (`--p48c-csr-dispatch`, `--phase0-performance`, `--unit-reuse`, `--vol-surface-shocks`, `--vol-surface-sticky-moneyness`, `--vol-surface-model-slice-vegas`, `--curve-vol-term-structures`) | **853/853** default managed core checks passed; all 7 targeted regression suites passed |
+| `OpenEtrm.Rates.Checks` | 94/94 passed |
+| `OpenEtrm.Api.Checks` (`--economic-risk-contract`, `--option-sensitivity-request`, `--currency-contracts`, `--instrument-side-presentation`, `--vol-surface-shocks`, `--vol-surface-sticky-moneyness`, `--vol-surface-model-slice-vegas`, `--curve-vol-term-structures`, `--option-position-analytics`) | All 9 suites passed |
+| `python3 tools/check_standalone.py` | Passed (13 managed projects; dependency boundary intact) |
+| Uncontended Release benchmarks (`--risk-benchmark` and external 250-node × 12m FTR / option harness on 2-vCPU X64 `.NET 10.0.15`) | All 8 `--risk-benchmark` workloads passed with 100% identical `optimizedWork` counters (e.g., `multi_strike_shared_floating_swaps` `20.39 MiB` vs `22.45 MiB`, `24m basis` `80.63 MiB` vs `84.38 MiB`); `ExactDecimal` inline `Int128` addition measured `16.79 ns/op, 0 B/op` (vs `178.24 ns/op, 40 B/op` on `master`, 10.6× faster); on 250 nodes × 12m (2,497 unique FTR swaps, 2,000 real connected bumps = 4,001 scenarios), `RiskEngine.CalculateBinary64` completed in `506.8 ms` (1 thread, `0.253 ms / 0.122 MiB` per bump) and `400.9 ms` (2 threads, `0.200 ms/bump`), bit-identical `1T == 2T`, max delta difference vs `CalculateExact` `1.182e-11`, exact `GraphWork` parity (`EvaluatedNodes = 12,848`); pure IEEE-754 `DeterministicBinary64.BachelierOptionPrice` `0.292 µs/eval` and `KirkSpreadCallPrice` `0.240 µs/eval` (`0 B` over 1M evals, ~520× faster than `LatticeDecimal` Kirk) |
+
+Independent adversarial review inspected all modified and new files and surfaced
+`0 Critical`, `4 High` (`H1`–`H4`), `3 Medium` (`M1`–`M3`) and `4 Low`
+(`L1`–`L4`) findings (verifying `ExactDecimal`, `SignedRatio`,
+`IntegerRounding`, `FromExact`/`FromRatio`, `CanonicalSum`, `Exp`, `Log` and
+`NormalPdf` solid), all resolved and regression-tested above:
+
+- `H1` (`DeterministicBinary64Risk.cs`): sampled `upScenario.Work` and
+  `downScenario.Work` after evaluating all portfolio groups on
+  `upMarket`/`downMarket` so `GraphWork` and per-factor `UpWork.Graph` /
+  `DownWork.Graph` match `CalculateExact` identically.
+- `H2` (`FinancialSwaps.cs`, `PaymentSchedules.cs`): refused `authority is null`
+  on floating swap terms with `side_market_inputs` (never bypassing
+  `PeriodPriceSelector.Admit`), shared full `SidePaymentSchedule.ResolveFactors`
+  validation (duplicate/missing keys, enum/payment-day checks, `Undiscounted`
+  unit factor, `CurrencyDefault` `RateDefinition`), and enforced
+  `contract.Dependencies.Contains` + `contract.Time.Require`.
+- `H3` (`FuturesOptions.cs`): reused `Binding(unitContext)` (`Series` and
+  `DiscountToExpiry` parity), enforced explicit `DayCount == ActualOver365FixedInstant`,
+  enforced `futures > 0 && discount > 0` across all calibration modes including
+  `IntrinsicFallback`, wrapped residual parsing in `RequireFinite`, enforced
+  runtime `DiscountToExpiry` parity, and switched exhaustively over
+  `binding.Calibration`.
+- `H4` (`DeterministicBinary64.cs`): guarded intermediates (`signedMoneyness`,
+  `stdDev`, `floor`, `shortShare`, `offset`, `variance`, `deviation`) with
+  `RequireFinite`, and added overflow/underflow-safe `LogRatio(a, b)` fallback
+  (`Log(a) - Log(b)`) in `Black76Price` and `KirkSpreadCallPrice`.
+- `M1` (`FinancialSwaps.cs`, `FuturesOptions.cs`, `HeatRateCallOption.cs`,
+  `DeterministicBinary64Risk.cs`): delegated `CompileBinary64` onto owning
+  instrument/side types, verified declaration length/ID/discount-key alignment,
+  and reconciled `.ToUnitPriceExact()` on option and HRCO underlyings.
+- `M2` (`DeterministicBinary64.cs`, `DeterministicBinary64Risk.cs`): threaded
+  `CancellationToken` through `CanonicalSumParallel`, `ReduceBooks` and
+  `CollectAffectedScopes`, and added `RunParallelDeterministic` so multi-fault
+  parallel runs deterministically rethrow the lowest-index exception matching
+  sequential execution.
+- `M3` (`DeterministicBinary64.cs`, `DeterministicBinary64Risk.cs`): computed
+  `DeltaDigitsLost`/`GammaDigitsLost` via overflow-free
+  `(Log(magnitude) - Log(absDiff)) * InvLn10` and passed per-book
+  `inputsChanged` to surface affected-book total cancellation (`>= 16` digits)
+  while keeping unaffected books warning-free.
+- `L1`–`L4` (`DeterministicBinary64.cs`, `ExactMoney.cs`,
+  `ExactDecimalInt128Checks.cs`, `DeterministicBinary64Checks.cs`): replaced
+  `NormalCdf` central/tail split with clean-room `[0,1]`/`[1,2]`/`[2,4]`/`[4,8]`
+  exact-affine Chebyshev intervals (strictly bit-adjacent monotone across all 13
+  boundaries), guarded `ExactMoney.FromRatio` against non-positive denominators,
+  cleaned minor test comments/dead variables, and added full regression tests.
+
+Remaining limits noted explicitly: uncontended `--risk-benchmark` runs were
+deferred to sequential coordinator measurement; database, live HTTP API, worker,
+browser, pinned SDK `10.0.402` CI, and cross-architecture arm64 hardware checks
+were not run locally for this managed-numerics branch; persisted job-receipt
+wiring for `deterministic_binary64_v1` and first-class FTR `Side` definitions
+remain planned work.
+
 ## Curves, graph overlays and parallel multi-bump risk optimizations (`perf/curves-graph-opt`, PR branch)
 
 Verified on 6 December 2026 on PR branch `perf/curves-graph-opt` (branched from

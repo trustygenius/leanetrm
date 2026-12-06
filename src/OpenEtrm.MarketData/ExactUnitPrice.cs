@@ -26,15 +26,19 @@ public sealed record ExactUnitPrice
     {
         var (n,d)=ExactNumberText.Parse(value);return new(n,d,unit);
     }
+    internal SignedRatio Ratio=>value;
     public string ToExactString()=>ExactNumberText.Format(value);
-    public static ExactUnitPrice FromPrice(UnitPrice price)=>new(price.Value.ScaledValue,ExactDecimal.WorkingScale,price.Unit);
-    internal static ExactUnitPrice FromExactDecimal(ExactDecimal value,PriceUnit unit)=>new(value.ScaledValue,ExactDecimal.WorkingScale,unit);
+    public static ExactUnitPrice FromPrice(UnitPrice price)=>FromExactDecimal(price.Value,price.Unit);
+    internal static ExactUnitPrice FromExactDecimal(ExactDecimal value,PriceUnit unit)=>
+        value.TryGetScaledInt128(out var fast)
+            ? new(new SignedRatio(fast,ExactDecimal.WorkingScaleInt64),unit)
+            : new(value.ScaledValue,ExactDecimal.WorkingScale,unit);
     internal static ExactUnitPrice FromFraction(BigInteger numerator,BigInteger denominator,PriceUnit unit)=>new(numerator,denominator,unit);
     internal ExactUnitPrice ScaleFraction(BigInteger factor,BigInteger divisor)
     {
         if(divisor<=0)throw new MarketDataException("numeric_division","A quoted rational amount needs a positive divisor.");
         var result=new ExactUnitPrice(value * new SignedRatio(factor,divisor),Unit);
-        RequireFractionRange(result.numerator,result.denominator);
+        if(!result.value.IsInline)RequireFractionRange(result.numerator,result.denominator);
         return result;
     }
     internal static void RequireFractionRange(BigInteger numerator,BigInteger denominator)
@@ -49,24 +53,40 @@ public sealed record ExactUnitPrice
         if(Unit!=other.Unit)throw new MarketDataException("unit_mismatch","Price arithmetic requires identical price units.");
         return new(value-other.value,Unit);
     }
-    public ExactUnitPrice Divide(int count)=>count>0?new(value / count,Unit):throw new MarketDataException("numeric_division","An average requires observations.");
-    public ExactUnitPrice Scale(ExactDecimal weight)=>new(value * new SignedRatio(weight.ScaledValue,ExactDecimal.WorkingScale),Unit);
-    public ExactUnitPrice Divide(ExactDecimal divisor)=>divisor.CompareTo(default)>0?
-        new(value * new SignedRatio(ExactDecimal.WorkingScale,divisor.ScaledValue),Unit):
-        throw new MarketDataException("numeric_division","A curve average requires a positive divisor.");
+    public ExactUnitPrice Divide(int count)=>count>0?new(value / (Int128)count,Unit):throw new MarketDataException("numeric_division","An average requires observations.");
+    public ExactUnitPrice Scale(ExactDecimal weight)
+    {
+        if(weight.IsZero||value.IsZero)return new(SignedRatio.Zero,Unit);
+        if(weight.TryGetScaledInt128(out var fast))
+            return fast==ExactDecimal.WorkingScaleInt64?this:new(value * new SignedRatio(fast,ExactDecimal.WorkingScaleInt64),Unit);
+        return new(value * new SignedRatio(weight.ScaledValue,ExactDecimal.WorkingScale),Unit);
+    }
+    public ExactUnitPrice Divide(ExactDecimal divisor)
+    {
+        if(divisor.Sign<=0)throw new MarketDataException("numeric_division","A curve average requires a positive divisor.");
+        if(divisor.TryGetScaledInt128(out var fast))
+            return fast==ExactDecimal.WorkingScaleInt64?this:new(value * new SignedRatio(ExactDecimal.WorkingScaleInt64,fast),Unit);
+        return new(value * new SignedRatio(ExactDecimal.WorkingScale,divisor.ScaledValue),Unit);
+    }
     public ExactMoney ExactTimes(Quantity quantity)
     {
         if(quantity.Specification!=Unit.Quantity)
             throw new MarketDataException("quantity_mismatch","A curve price requires its exact quantity basis.");
-        return ExactMoney.FromFraction(numerator*quantity.Amount.ScaledValue*Unit.Multiplier.ScaledValue,
-            denominator*ExactDecimal.WorkingScale*ExactDecimal.WorkingScale,Unit.Currency);
+        var qtyRatio=quantity.Amount.TryGetScaledInt128(out var qFast)
+            ?new SignedRatio(qFast,ExactDecimal.WorkingScaleInt64)
+            :new SignedRatio(quantity.Amount.ScaledValue,ExactDecimal.WorkingScale);
+        var multRatio=Unit.Multiplier.TryGetScaledInt128(out var mFast)
+            ?new SignedRatio(mFast,ExactDecimal.WorkingScaleInt64)
+            :new SignedRatio(Unit.Multiplier.ScaledValue,ExactDecimal.WorkingScale);
+        return ExactMoney.FromRatio(value*qtyRatio*multRatio,Unit.Currency);
     }
-    internal ExactDecimal ToExactDecimal()
-    {
-        if(!value.TryScaleToInteger(ExactDecimal.WorkingScale,out var coefficient))
-            throw new MarketDataException("precision_loss","A rational curve price requires an explicit rounding policy before working-decimal projection.");
-        return ExactDecimal.FromScaled(coefficient);
-    }
+    internal ExactDecimal ToExactDecimal()=>
+        value.TryScaleToInt128(ExactDecimal.WorkingScaleInt64,out var inlineValue,out var overflowValue) switch
+        {
+            ScaleToInt128Status.Inline => ExactDecimal.FromScaled(inlineValue),
+            ScaleToInt128Status.Overflow => ExactDecimal.FromScaled(overflowValue),
+            _ => throw new MarketDataException("precision_loss","A rational curve price requires an explicit rounding policy before working-decimal projection.")
+        };
     internal void RequireQuoteExact(QuoteSpecification specification,PriceUnit quoteUnit)
     {
         var exact=ToExactDecimal();
