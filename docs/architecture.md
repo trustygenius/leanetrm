@@ -3154,7 +3154,7 @@ committed facts, preserve amendments as retained transitions and serialize
 automated lifecycle processing with manual commands. Lifecycle inputs and state
 versions are part of schedules, valuation manifests and result identities.
 
-### 7.2 The trade ledger and official trades (D540)
+### 7.2 The trade ledger and official trades (D542)
 
 The sixteen tables that carry trades are stored in the `trading_ledger`
 schema. Each row carries an `official` record class, fixed for the life of its
@@ -3174,7 +3174,7 @@ names the ledger deliberately and is listed in the ledger check
 (`tools/check_trade_ledger.py`); leaving a status out of a read never means
 "everything". Migrations that alter a trade table, attach a trigger or add a
 foreign key name `trading_ledger.<name>`. See
-[D540](decisions.md#d540--existing-trade-table-names-mean-official-trades) for
+[D542](decisions.md#d542--existing-trade-table-names-mean-official-trades) for
 the conditions that must hold before the refusal is lifted.
 
 ## 8. Performance and result reuse

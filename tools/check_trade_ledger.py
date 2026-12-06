@@ -1,4 +1,4 @@
-"""Every existing trade table name returns official trades only (D540).
+"""Every existing trade table name returns official trades only (D542).
 
 Run alone, this books synthetic futures in an owned PostgreSQL cluster before
 migration 0490_official_trade_ledger.sql, applies it over them and checks the

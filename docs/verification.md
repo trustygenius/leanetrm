@@ -11794,7 +11794,7 @@ Linux CI. These are branch checks. CI, merge and production deployment are
 separate gates.
 
 
-## Official trade ledger (D540, 5 December 2026, local)
+## Official trade ledger (D542, 5 December 2026, local)
 
 Migration 0490 moves the sixteen trade tables to `trading_ledger`, adds the
 `official` record class and leaves official-row views under the former
@@ -11827,11 +11827,12 @@ in the final run. Index-only scan behavior through the views and lock duration
 of a populated upgrade were not measured. Full Linux CI remains a merge gate.
 
 After merging master (which published D536–D538 and migrations 0488 and
-0489 first), this work was renumbered D540 and migration 0490. On the merged
+0489 first), this work took migration 0490; its decision is now D542. On the merged
 tree the database (41 steps, including the curve volatility upgrade check
 through 0490 and the trade ledger check), trading (22) and risk (15) groups
 passed, as did 310 Python unit tests. The other groups were not rerun after
 the merge.
+
 ## Installed updater schema dump (5 December 2026)
 
 D539 makes the installed updater read the database's schema dump as a stream

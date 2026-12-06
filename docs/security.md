@@ -235,7 +235,7 @@ The migration creates three isolated PostgreSQL roles:
   has narrowly granted market/reference access with RLS bypass for those routines.
   It is never granted to runtime or authenticator roles.
 
-The trade tables are stored in the `trading_ledger` schema (D540). The runtime
+The trade tables are stored in the `trading_ledger` schema (D542). The runtime
 and risk worker roles are not granted that schema and read trades only through
 the views of official rows under the `trading` names, where the ledger tables'
 row-level security still applies to the calling role. The security owner is

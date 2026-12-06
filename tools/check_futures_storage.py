@@ -33,7 +33,7 @@ def run_checks(query, manifest, psql, environment):
     for table in ['publications', 'knowledge_receipts', 'portfolios', 'books', 'futures_sides', 'instruments', 'instrument_sides', 'trades', 'trade_instruments', 'trade_revisions', 'trade_references', 'instrument_references','futures_contract_references','futures_revision_markets']:
         query(runtime(reject(f'INSERT INTO trading.{table} SELECT * FROM trading.{table} WHERE false;', '42501')))
         check('runtime has no direct write path to '+table)
-        # The three trade tables are stored in the ledger; their trading names are views of its official rows (D540).
+        # The three trade tables are stored in the ledger; their trading names are views of its official rows (D542).
         storage = (
             "trading_ledger."
             if table in ("trades", "trade_instruments", "trade_revisions")
