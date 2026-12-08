@@ -1499,10 +1499,13 @@ class CheckAllTests(unittest.TestCase):
                      '--valuation-status-check', '--desk-fields-check', '--exchange-intake-check'):
             self.assertEqual(group_of(flag), 'portfolio', flag)
 
-    def test_branch_pushes_rely_on_their_pull_request_run(self):
-        workflow = (ROOT / '.github/workflows/ci.yml').read_text()
-        triggers = workflow.split('\non:\n', 1)[1].split('\n\n', 1)[0]
-        self.assertEqual(triggers, '  push:\n    branches: [master]\n  pull_request:\n  workflow_dispatch:')
+    def test_branch_pushes_rely_on_their_pull_request_run(self) -> None:
+        workflow = (ROOT / ".github/workflows/ci.yml").read_text()
+        triggers = workflow.split("\non:\n", 1)[1].split("\n\n", 1)[0]
+        self.assertEqual(
+            triggers,
+            "  push:\n    branches: [master]\n  pull_request:\n  merge_group:\n  workflow_dispatch:",
+        )
 
     def test_failed_or_interrupted_group_never_claims_completion(self):
         for group in GROUPS:
