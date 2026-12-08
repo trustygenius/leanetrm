@@ -1,5 +1,34 @@
 # Local verification and continuous integration
 
+## Versioned releases, frozen migrations and in-place upgrade reconciliation (`feat/versioned-releases-upgrade-path`, PR #555 branch)
+
+Verified on 8 December 2026 on PR branch `feat/versioned-releases-upgrade-path`
+(merged with `origin/master` `5afc6b2acb3f`, 534 migrations; pending review,
+decision-number assignment for placeholder `DXXX`, merge, and tagging `v0.1.0`;
+not deployed or qualified for production), in a Linux x86-64 virtual machine
+with 2 vCPUs, stock PostgreSQL `19.0` (`/usr/lib/postgresql/19/bin` installed
+via `tools/ci_dependencies.py`), pinned .NET SDK `10.0.402` (matching untouched
+`global.json`), Python `3.12`, and `uv`-locked `ruff 0.17.6` and `ty 1.0.0`.
+All checks below ran against isolated disposable PostgreSQL 19 clusters and
+detached Git worktrees with synthetic data after resolving every finding from
+independent adversarial review (16 code/workflow findings covering commodity
+curve `value` extraction, exact Blotter price fields, `(previous_ref,
+candidate_ref]` release-window scoping for `intended-changes.json`, policy and
+non-key economic metadata checks without self-granted tolerances, strict
+`D<number>` + non-structural per-category scopes, D375 `knownAt` historical
+replay + live current-knowledge stability check, symlink/empty/shallow-clone
+hardening in `check_frozen_migrations.py`, detached candidate worktree, and
+`SIGTERM`/cleanup hardening).
+
+| Check | Result |
+| --- | --- |
+| Live 70-migration in-place trial upgrade (`tools/check_upgrade_reconciliation.py --previous-ref deploy-eb769d923c479b19ca310c4cf7dbfc6c8faf5c5a --candidate-ref origin/master --intended-changes docs/releases/intended-changes.json`) | **PASS (exit 0)**: built `deploy-eb769d923c47` (`OpenEtrm.Api` + `OpenEtrm.Seed`, 0 warnings/errors) and `origin/master` `5afc6b2acb3f` (`OpenEtrm.Api`, 0 warnings/errors); applied 464 baseline migrations + standard synthetic seed + `regional_currency_examples_v1` (**35 trades**, **35 positions**, **3 books**, **19 distinct curves** / 20 curve objects); applied **70** new migrations in place (`0465_vol_surface_definitions.sql` .. `0534_assistant_issue_reports.sql`, never re-seeding); replayed exact pre-upgrade `knownAt` cutoff (D375) + verified live post-upgrade current-knowledge parity; compared **40,734** values (`curve`: 114, `position`: 70, `valuation`: 200, `pnl`: 170, `risk`: 20,090, `risk_display`: 20,090) → **Intended: 0, Rounding: 0, Unexplained: 0**. (An earlier trial from `deploy-486fe5584398bc46bbc60ab1481417e6e0042fc4` at 458 migrations passed curves and Blotter valuations before stopping on `portfolio/pnl/run` HTTP 422 `pnl_accounting_coverage` because swap `AccountingFacts` was added in commit `ff4d0db`.) |
+| Frozen released migrations unit tests (`python3 -m unittest tests/test_frozen_migrations.py`) | **13/13** passed: SemVer ordering, `-rc.N`/`deploy-*` exclusion, contiguous `0001..N` checks, modification/deletion/rename/symlink rejection, empty-dir and directory-symlink rejection (tree and `--worktree`), shallow-clone refusal unless `--allow-shallow`, branch-shadowing-tag resistance, flag-injection refusal, workflow trigger & `< 2 min` budget checks |
+| Upgrade reconciliation unit tests (`python3 -m unittest tests/test_upgrade_reconcile.py`) | **14/14** passed: exact `Fraction` equality, zero tolerance on exact-rational valuations/positions/P&L/risk, documented `1e-18` rate discount and `1e-12` display rounding tolerances, `(prev, cand]` release-window scoping preventing stale/future waivers, policy-switch refusal without self-granted tolerance, non-key metadata mutation refusal, empty-category coverage failure, `ZeroDivisionError` safety, strict `intended-changes.json` schema (`D<number>`, per-category non-structural scopes), pre-`0.1.0` `deploy-*` fallback and SemVer ref selection, nightly/RC-only workflow triggers (never PRs) |
+| Repository lint, type, workflow YAML, decision, migration, module-boundary, and standalone checks | `uv run --locked ruff check`, `ruff format --check`, and `ty check --output-format concise` passed with **0 diagnostics** across all 5 new Python files; Ruby `YAML.load_file` passed on both workflows; `tools/check_frozen_migrations.py --allow-shallow` verified **534** contiguous migrations (`deploy-eb769d92` 464 migrations unchanged); `test_decision_numbers.py`, `test_migration_identity.py`, `test_ci_impact.py`, `test_module_boundaries.py`, and `tools/check_standalone.py` passed |
+
+Remaining limits noted explicitly: the seeded trial book is small (35 trades across futures, monthly/daily swaps, heat-rate swaps, and GBP/EUR/CAD discounted swaps) and does not yet cover listed options, PPAs, physical gas/crude/LNG, FX trades, ISO FTRs, or large-book scale; `README.md` is intentionally unchanged until `v0.1.0` is actually tagged; adding `Frozen released migrations` to the `master` branch ruleset and assigning the `DXXX` decision number happen on/after merge.
+
 ## Concurrent verification lanes (D571, PR #474 branch)
 
 Verified on 3 December 2026 on local branch `test-cleanup`, for decision

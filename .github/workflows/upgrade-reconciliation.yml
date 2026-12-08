@@ -1,0 +1,105 @@
+name: Upgrade reconciliation
+
+on:
+  schedule:
+    # Nightly against master at 05:00 UTC.
+    - cron: '0 5 * * *'
+  push:
+    tags:
+      - 'v*-rc.*'
+  workflow_dispatch:
+    inputs:
+      previous_ref:
+        description: 'Previous release tag or commit (blank selects latest vX.Y.Z, or pre-0.1.0 deploy fallback)'
+        required: false
+        default: ''
+      candidate_ref:
+        description: 'Candidate ref to test (default: HEAD)'
+        required: false
+        default: 'HEAD'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: upgrade-reconciliation-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  upgrade-reconciliation:
+    name: In-place upgrade reconciliation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_NOLOGO: '1'
+    steps:
+      - name: Check out complete history and tags
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+      - name: Set up the pinned SDK
+        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          global-json-file: global.json
+          cache: true
+          cache-dependency-path: |
+            global.json
+            src/**/packages.lock.json
+            tools/**/packages.lock.json
+      - name: Restore PostgreSQL dependency packages
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: ${{ runner.temp }}/postgresql-dependencies
+          key: ${{ runner.os }}-${{ runner.arch }}-postgresql-v1-${{ hashFiles('tools/ci/postgresql.lock.json') }}
+      - name: Verify and install PostgreSQL 19
+        shell: bash
+        env:
+          POSTGRESQL_BUNDLE_URL: ${{ vars.POSTGRESQL_BUNDLE_URL }}
+        run: |
+          bundle_args=()
+          if [ -n "$POSTGRESQL_BUNDLE_URL" ]; then
+            bundle_args=(--bundle-url "$POSTGRESQL_BUNDLE_URL")
+          fi
+          python3 tools/ci_dependencies.py --cache "$RUNNER_TEMP/postgresql-dependencies" "${bundle_args[@]}"
+      - name: Check upgrade reconciliation unit tests
+        run: python3 -m unittest discover -s tests -p test_upgrade_reconcile.py
+      - name: Run in-place upgrade reconciliation
+        id: reconcile
+        shell: bash
+        env:
+          PREVIOUS_REF: ${{ github.event.inputs.previous_ref || '' }}
+          CANDIDATE_REF: ${{ github.event.inputs.candidate_ref || 'HEAD' }}
+        run: |
+          extra_args=()
+          if [ -n "$PREVIOUS_REF" ]; then
+            extra_args+=(--previous-ref "$PREVIOUS_REF")
+          fi
+          python3 tools/check_upgrade_reconciliation.py \
+            --pg-bin /usr/lib/postgresql/19/bin \
+            --dotnet "$(command -v dotnet)" \
+            --candidate-ref "$CANDIDATE_REF" \
+            --markdown-output "$RUNNER_TEMP/upgrade-report.md" \
+            --json-output "$RUNNER_TEMP/upgrade-report.json" \
+            "${extra_args[@]}"
+      - name: Publish report to job summary
+        if: always()
+        shell: bash
+        run: |
+          if [ -f "$RUNNER_TEMP/upgrade-report.md" ]; then
+            cat "$RUNNER_TEMP/upgrade-report.md" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Upgrade reconciliation did not produce a report; check the job log." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Upload upgrade reconciliation artifacts
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: upgrade-reconciliation-${{ github.sha }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/upgrade-report.md
+            ${{ runner.temp }}/upgrade-report.json
+          if-no-files-found: ignore
+          retention-days: 90

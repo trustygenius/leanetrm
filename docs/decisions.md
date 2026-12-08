@@ -15243,3 +15243,58 @@ Rejected:
   of that tree.
 - More matrix jobs. Each needs its own runner, and jobs of a full run already
   start late when several runs overlap.
+
+## DXXX — Versioned releases, frozen released migrations and upgrade reconciliation
+
+Status: proposed on PR branch (2026-12-08); decision number placeholder (`DXXX`)
+left for maintainer assignment.
+
+### Relationship to D541
+
+[D541](#d541--one-current-implementation-explicit-upgrade-paths-and-preserved-business-meaning)
+remains in force and continuous hosted deployment on `master` is unchanged:
+every verified push to `master` continues to publish its `deploy-<commit>` tag
+and attested bundle through `.github/workflows/ci.yml`, and installed
+`deploy_release.py` operators continue to read only
+`releases/tags/deploy-<commit>`.
+
+### The decision
+
+- **Monthly semantic releases.** In addition to `deploy-<commit>` tags, the
+  project cuts monthly semantic versions (`MAJOR.MINOR.PATCH`, starting at
+  `0.1.0`) from `master` using annotated tags `vX.Y.Z` (release candidates
+  `vX.Y.Z-rc.N`) and GitHub Releases paired with practitioner-oriented notes in
+  `docs/releases/X.Y.Z.md`. See [RELEASING.md](../RELEASING.md).
+- **Frozen released migrations.** Once a migration under `db/migrations/` is
+  included in a final `vX.Y.Z` release tag, it must never be modified, renamed,
+  or deleted. A fast standalone workflow
+  (`.github/workflows/frozen-migrations.yml`, `tools/check_frozen_migrations.py`,
+  `< 2 min` budget) runs on pull requests and `master` pushes and is the only
+  new required pull-request check. Release candidate tags (`-rc.N`) do not
+  freeze migrations.
+- **In-place upgrade reconciliation.** `tools/check_upgrade_reconciliation.py`
+  and `tools/upgrade_reconcile.py` start a throwaway PostgreSQL 19 cluster at
+  the previous release seeded with the standard synthetic dataset plus
+  `regional_currency_examples_v1`, capture curves, positions, valuations, P&L
+  and exact-rational portfolio risk at fixed closes, upgrade the same database
+  in place with new migrations only (never re-seeding), replay the exact
+  pre-upgrade `knownAt` cutoff (D375) plus a live current-knowledge check on
+  the upgraded candidate, verify policies and non-key economic metadata have
+  not drifted, and sort every difference into three lists:
+  1. **Intended:** matched by an explicit, decision-named (`D<number>`),
+     release-window-bounded declaration in `docs/releases/intended-changes.json`
+     (no wildcards, empty scopes, or structural-only catch-all scopes).
+  2. **Rounding:** within a calculation's documented numerical tolerance when
+     both sides declare the same documented policy (`1e-18` for
+     `rate_curve_lattice30_to_even_18_v1` discount factors and `1e-12` for
+     `risk_decimal_display_v1` display strings; `0` exact for all exact-rational
+     positions, valuations, curve marks, P&L and
+     `exact_rational_portfolio_repricing_v1` risk values).
+  3. **Unexplained:** every remaining difference (including any empty category
+     coverage); any unexplained difference fails the check.
+- **Scheduling.** `.github/workflows/upgrade-reconciliation.yml` runs nightly
+  against `master` and on every `v*-rc.*` tag (plus manual `workflow_dispatch`),
+  posting the three-list report to the job summary and artifacts. It never runs
+  on ordinary pull requests.
+- **README update timing.** Adding a "Releases and upgrades" section to
+  `README.md` waits until `v0.1.0` is actually tagged.

@@ -1,5 +1,24 @@
 # Delivery plan and acceptance criteria
 
+Versioned releases and tested upgrades (implemented on PR branch
+`feat/versioned-releases-upgrade-path`, pending review, merge, decision-number
+assignment for placeholder `DXXX`, and tagging `v0.1.0`): adds monthly SemVer
+release procedures ([RELEASING.md](../RELEASING.md)), initial release notes
+([docs/releases/0.1.0.md](releases/0.1.0.md)), the advance-declared intentional
+calculation change registry (`docs/releases/intended-changes.json`), the fast
+`< 2 min` `Frozen released migrations` pull-request check
+(`.github/workflows/frozen-migrations.yml`, `tools/check_frozen_migrations.py`),
+and the nightly (`master`) + release-candidate (`v*-rc.*`) in-place upgrade
+reconciliation harness (`.github/workflows/upgrade-reconciliation.yml`,
+`tools/check_upgrade_reconciliation.py`, `tools/upgrade_reconcile.py`).
+Continuous `deploy-<commit>` publication and hosted deployment remain unchanged.
+Remaining follow-up work: assign the `DXXX` decision number, add `Frozen
+released migrations` to the `master` branch ruleset, tag and publish `v0.1.0`,
+add the short "Releases and upgrades" section to `README.md` only after `v0.1.0`
+is tagged, and optionally add a deterministic larger synthetic book generator
+(`--book-profile large`) covering listed options, PPAs, physical gas/crude/LNG,
+and multi-hundred-trade scale for nightly upgrade runs.
+
 D570 (**Stage 0 merged on `master` in PR #543 / #554; Stage 1 Power pilot
 implemented on PR branch `feat/core-product-modules-stage1-power`; Stages 2–6
 remain pending**) approves

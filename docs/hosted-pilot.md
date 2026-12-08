@@ -724,6 +724,14 @@ Docker save archive, exact migration hashes and Compose evidence. The complete
 bundle has a GitHub build-provenance attestation; private configuration, credentials,
 account keys, installation SQL and observations never enter it.
 
+Monthly semantic version releases (`vX.Y.Z`, starting at `0.1.0`; see
+[RELEASING.md](../RELEASING.md)) are separate milestones cut from `master` with
+user-facing release notes under `docs/releases/` and nightly/RC in-place upgrade
+reconciliation. They do not change how `master` deploys: installed
+`deploy_release.py` operators read only `releases/tags/deploy-<commit>`. Once a
+migration under `db/migrations/` ships in a final `vX.Y.Z` tag, it is frozen and
+guarded on pull requests by `tools/check_frozen_migrations.py`.
+
 When its timer is enabled, the installed root-owned operator polls public GitHub
 endpoints every five minutes.
 It needs no GitHub token, inbound webhook or Actions runner on the application host.
