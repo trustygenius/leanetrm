@@ -37,7 +37,7 @@ internal static class MarketBundle
     internal static async Task RequireObservationPins(NpgsqlConnection connection,PreviewManifest manifest,ImmutableArray<Guid> pins,CancellationToken ct)
     {
         var expected=pins.ToHashSet();
-        await using var command=ScheduleStore.Command(connection,"SELECT id FROM market_data.observations WHERE catalog_id=$1 AND definition_revision_id=$2 AND id=ANY($3::uuid[])",manifest.CatalogId,manifest.RevisionId,expected.ToArray());
+        await using var command=ScheduleStore.Command(connection,"SELECT id FROM security.read_observation_pins($1,$2,$3::uuid[])",manifest.CatalogId,manifest.RevisionId,expected.ToArray());
         await using var reader=await command.ExecuteReaderAsync(ct);
         while(await reader.ReadAsync(ct))expected.Remove(reader.GetGuid(0));
         if(expected.Count!=0)throw Missing();

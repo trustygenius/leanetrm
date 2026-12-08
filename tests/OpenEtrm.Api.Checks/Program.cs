@@ -13,6 +13,7 @@ if(args is ["--p48b-slab-store"]){CurveGridSlabStoreChecks.Run();return;}
 if(args is ["--p48b-slab-store-live",var p48bFixture]){await CurveGridSlabStoreChecks.RunLive(p48bFixture);return;}
 if(args is ["--p48ab-api"]){P48AbApiChecks.Run();return;}
 if(args is ["--p48ab-cache-live",var p48abCacheFixture]){await P48AbApiChecks.RunLiveCache(p48abCacheFixture);return;}
+if(args is ["--curves-load-perf"]){CurvesLoadPerformanceChecks.Run();return;}
 if(args is ["--lng-certified-commands"]){LngCashCommandChecks.Run();return;}
 if(args is ["--exchange-connectors"]){await ExchangeConnectorAdapterChecks.Run();return;}
 if(args is ["--margin-proxies"]){await MarginProxyAdapterChecks.Run();return;}

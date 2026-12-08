@@ -24,7 +24,15 @@ about what an individual migration lacks describe that checkpoint, not the whole
 application. See [current implementation](../docs/implementation.md) and
 [verification](../docs/verification.md) for consumers and qualification.
 
-Recent schema groups and their contracts (540 contiguous migrations `0001`–`0540` on `master`):
+Recent schema groups and their contracts (541 contiguous migrations `0001`–`0541` on `master`):
+
+- [0541](migrations/0541_curves_load_performance.sql) speeds up curves-load
+  reads without bypassing RLS: set-based `security.certify_market_publications`,
+  a pure-read fast path in `security.finish_operation_read`, deduplicated
+  current-mode catalogue batches and bounded set-based market-close summary
+  readers, behind the D560 pre-upgrade tamper-attestation guard (D577,
+  `-- module: core`).
+Recent schema groups and their contracts (541 contiguous migrations `0001`–`0541` on `master`):
 
 - [0540](migrations/0540_gas_storage_extrinsic_valuation.sql) adds immutable,
   revisable per-contract extrinsic gas storage valuation policies with D238

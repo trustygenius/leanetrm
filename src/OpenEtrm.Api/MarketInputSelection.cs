@@ -101,17 +101,18 @@ internal static class MarketInputSelection
     {
         CatalogueSource own;
         PreviewData? root=null;
+        ImmutableArray<JsonElement>? ownPins=null;
         if(scoped)
         {
             own=await RootSource(database,connection,frame,ct);
             var manifest=own.Apply(database.Manifest);
             await MarketBundle.Require(connection,manifest,ct);
             // Admit the original root pins before resolving the selected curve.
-            _=await PreviewDatabase.ReadObservationPins(connection,manifest,frame.ObservationIds,ct);
+            ownPins=await PreviewDatabase.ReadObservationPins(connection,manifest,frame.ObservationIds,ct);
         }
         else
         {
-            root=await Root(database,connection,frame,ct);
+            root=await Root(database,connection,frame,ct,includeCalendarDays:false);
             own=CatalogueSource.From(root);
         }
         var catalogue=await new CatalogueStore(database.Manifest.CatalogId).ReadBound(connection,ct,frame.Time.Date);
@@ -119,9 +120,9 @@ internal static class MarketInputSelection
         var source=SelectedCurve(frame,curve,catalogue,rates);
         if(scoped&&source==own)
             root=await database.Read(connection,ct,ppaBundle:own,observationIds:frame.ObservationIds,
-                observationScope:ObservationReadScope.ExactPins,dependencyCurve:curve);
+                includeCalendarDays:false,observationScope:ObservationReadScope.ExactPins,dependencyCurve:curve,prefetchedExactPins:ownPins);
         ImmutableArray<(PreviewData Data,InputFrame Frame)> supplied=root is null?[]:[(root,frame with{Source=own})];
-        var selected=await Resolve(database,connection,frame,source,supplied,false,ct,dependencyCurve:scoped?curve:null);
+        var selected=await Resolve(database,connection,frame,source,supplied,false,ct,dependencyCurve:scoped?curve:null,includeCalendarDays:false);
         return (selected.Data,selected.Frame,own);
     }
 
@@ -241,7 +242,7 @@ internal static class MarketInputSelection
 
     internal static async Task<(PreviewData Data,InputFrame Frame)> Resolve(PreviewDatabase database,NpgsqlConnection connection,
         InputFrame frame,CatalogueSource exact,ImmutableArray<(PreviewData Data,InputFrame Frame)> supplied,bool requirePinned,CancellationToken ct,MarketInputReadScope? reads=null,
-        ReferenceReadScope referenceScope=ReferenceReadScope.DefinitionClosure,string? dependencyCurve=null)
+        ReferenceReadScope referenceScope=ReferenceReadScope.DefinitionClosure,string? dependencyCurve=null,bool includeCalendarDays=true,PreviewData? sharedReferences=null)
     {
         if(supplied.IsDefault)throw Invalid("Supply explicit input sources.");
         MarketSourceInputs? recorded=null;
@@ -259,8 +260,8 @@ internal static class MarketInputSelection
         {
             if(retained.Source!=exact)throw Invalid("The recorded input source has different exact references.");
             var projection=retained.Project(frame);
-            var data=reads is null?await database.Read(connection,ct,ppaBundle:exact,observationIds:projection.ObservationIds,referenceScope:referenceScope,observationScope:ObservationReadScope.ExactPins,dependencyCurve:dependencyCurve):
-                await reads.Read(projection,exact,projection.ObservationIds,referenceScope,ObservationReadScope.ExactPins,true,ct);
+            var data=reads is null?await database.Read(connection,ct,ppaBundle:exact,sharedReferences:sharedReferences,observationIds:projection.ObservationIds,referenceScope:referenceScope,includeCalendarDays:includeCalendarDays,observationScope:ObservationReadScope.ExactPins,dependencyCurve:dependencyCurve):
+                await reads.Read(projection,exact,projection.ObservationIds,referenceScope,ObservationReadScope.ExactPins,includeCalendarDays,ct);
             found=[(data,projection)];
         }
         if(found.Length==0&&!requirePinned&&frame.OriginCloseId is null)

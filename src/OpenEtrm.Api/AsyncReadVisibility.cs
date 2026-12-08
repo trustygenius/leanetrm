@@ -132,8 +132,11 @@ internal sealed class AsyncReadVisibility:IDisposable
             }
             foreach(var(key,pins)in observationPins.Where(p=>p.Key.Context==context))
             {
-                var visible=await PreviewDatabase.Rows(connection,"SELECT json_build_object('id',id)::text FROM security.read_observation_pins($1,$2,$3::uuid[])",[key.Catalog,key.Revision,pins.ToArray()],ct);
-                if(!pins.SetEquals(visible.Select(row=>row.Id("id"))))throw new PreviewDeniedException();
+                await using var check=ScheduleStore.Command(connection,"SELECT id FROM security.read_observation_pins($1,$2,$3::uuid[])",key.Catalog,key.Revision,pins.ToArray());
+                await using var reader=await check.ExecuteReaderAsync(ct);
+                var visible=new HashSet<Guid>();
+                while(await reader.ReadAsync(ct))visible.Add(reader.GetGuid(0));
+                if(!pins.SetEquals(visible))throw new PreviewDeniedException();
             }
         }
     }

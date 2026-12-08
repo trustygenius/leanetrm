@@ -3,7 +3,10 @@ using System.Text.RegularExpressions;
 namespace OpenEtrm.MarketData.Power;
 
 // The installed zoneinfo data that .NET's Unix TimeZoneInfo reads, as seen by a clock rule.
-public sealed record TimeZoneSource(Func<string> Version,Func<string,bool> HasZoneFile);
+public sealed record TimeZoneSource(Func<string> Version,Func<string,bool> HasZoneFile)
+{
+    internal string? InstalledDirectory { get; init; }
+}
 
 // Identifies the tzdb release that .NET reads ($TZDIR or the system zoneinfo
 // directory). An unknown or non-standard release is an error, never a guess.
@@ -14,7 +17,7 @@ public static class TimeZoneDatabase
         if(!OperatingSystem.IsLinux() && !OperatingSystem.IsMacOS())
             throw new MarketDataException("clock_tzdb","The installed time-zone database release cannot be verified on this platform.");
         var directory=Directory(Environment.GetEnvironmentVariable("TZDIR"));
-        return new(()=>Version(directory),zone=>File.Exists(Path.Combine(directory,zone)));
+        return new(()=>Version(directory),zone=>File.Exists(Path.Combine(directory,zone))){InstalledDirectory=directory};
     }
     // .NET treats a set-but-empty TZDIR as a directory, so it is rejected rather than reinterpreted.
     public static string Directory(string? tzdir) => tzdir switch

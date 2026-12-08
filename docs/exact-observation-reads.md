@@ -147,3 +147,51 @@ discovery and batch visibility scaling on multi-month catalogs:
   `MarketInputSelection.RootSource` fail closed on unhydrated frames). Full
   `/workspace`, `/workspace/catalog` and calendar reads continue to materialize
   close parts as before.
+
+## Curves-load batching, certification and operation finalization (D577)
+
+Migration `0541_curves_load_performance.sql` (`-- module: core`, implemented
+and locally verified on branch `perf/curves-load-optimization`; merge and
+deployment qualification remain separate) extends the bounded read paths above
+without altering any RLS policy, D375 knowledge cutoff, D238 idempotency rule
+or D426 limited-calendar denial boundary:
+
+- **Set-based publication certification.**
+  `security.certify_market_publications(uuid)` groups distinct pending
+  `publication_xid`s once, validates `checked_commit_time` monotonicity in
+  earliest `event_order` sequence (handling both non-interleaved and interleaved
+  transactions), and writes `market_data.market_knowledge_receipts` in one
+  primary-key-ordered bulk `INSERT`.
+- **Pure-read finalization.**
+  `security.finish_operation_read()` (`SET jit=off`) checks transaction-scoped
+  `pg_locks` for `pg_backend_pid()` and the `security.request_contexts`
+  `pg_constraint` allowlist. When no advisory lock and no non-`request_contexts`
+  deferrable-constraint relation lock stronger than `AccessShareLock` (or
+  `RowShareLock` on a table with no `condeferrable` constraints) is held, it
+  enforces `cross_net_commit_authority` and `swing_replay_authority`, clears
+  `operation_read_sources` if present, and sets `read_sources_released` without
+  invoking `SET CONSTRAINTS ALL IMMEDIATE`. Write transactions and any drifted
+  `check_operation_seals()` digest fall back to the full seal path (clearing
+  read sources after `check_operation_seals()`).
+- **Deduplicated current-mode catalogue batches.**
+  Owner-only `security.read_current_catalogues_batch(uuid, date[])` and
+  `security.read_request_catalogues(uuid, date[])` deduplicate
+  `require_catalogue_sources` and `catalogue_json` across dates resolving to
+  the same winning publication in current mode, falling back to scalar
+  `security.read_request_catalogue` on exact SHA-256 helper drift.
+- **Bounded close summary readers.**
+  `security.read_market_close_replaced_counts(uuid, text)` and
+  `security.read_market_close_header_checks(uuid, uuid[])` reuse 0482's
+  `market_close_batch_visible`, `market_close_batch_authority` and
+  `exact_market_closes_policy()`, preserving exact RLS behavior (including
+  unlisted close sessions) and exact SHA-256 scalar-drift fallback.
+- **Additional exact-reader consumers.**
+  `PreviewDatabase.ReadFrameObservations(FactHistory)` routes through
+  `security.read_observation_pins` and `security.read_observation_facts` under
+  an explicit initial `authority_until` deadline guard, and
+  `MarketBundle.RequireObservationPins` routes through
+  `security.read_observation_pins`, removing the remaining curves-load full
+  `market_data.observations` enumerations.
+
+See [D577](decisions.md#d577--curves-load-sql-and-api-latency-optimizations-branch-perfcurves-load-optimization)
+and [verification](verification.md#curves-load-performance-optimizations-d577-perfcurves-load-optimization-branch).

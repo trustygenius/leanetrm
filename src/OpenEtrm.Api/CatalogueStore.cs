@@ -58,8 +58,34 @@ internal sealed class CatalogueStore(Guid catalog)
         if(requested.Length==0)return result;
         await using var command=ScheduleStore.Command(connection,"SELECT effective_on,publication::text,error,denied FROM security.read_request_catalogues($1,$2::date[])",catalog,requested);
         await using var reader=await command.ExecuteReaderAsync(ct);
-        while(await reader.ReadAsync(ct))result.Add(reader.GetFieldValue<DateOnly>(0),
-            new(reader.IsDBNull(1)?null:Parse(reader.GetString(1)),reader.IsDBNull(2)?null:reader.GetString(2),reader.GetBoolean(3)));
+        string? lastJson=null;
+        CataloguePublication? lastPublication=null;
+        Dictionary<string,CataloguePublication>? parsed=null;
+        while(await reader.ReadAsync(ct))
+        {
+            CataloguePublication? publication=null;
+            if(!reader.IsDBNull(1))
+            {
+                var json=reader.GetString(1);
+                if(json==lastJson)publication=lastPublication;
+                else if(parsed is not null&&parsed.TryGetValue(json,out var existing))
+                {
+                    publication=existing;lastJson=json;lastPublication=existing;
+                }
+                else
+                {
+                    publication=Parse(json);
+                    if(lastJson is not null)
+                    {
+                        parsed??=new(StringComparer.Ordinal){[lastJson]=lastPublication!};
+                        parsed[json]=publication;
+                    }
+                    lastJson=json;lastPublication=publication;
+                }
+            }
+            result.Add(reader.GetFieldValue<DateOnly>(0),
+                new(publication,reader.IsDBNull(2)?null:reader.GetString(2),reader.GetBoolean(3)));
+        }
         return result;
     }
     internal async Task<CataloguePublication> Publish(NpgsqlConnection connection,CataloguePublishRequest request,CancellationToken ct)

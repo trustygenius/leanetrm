@@ -69,10 +69,12 @@ public sealed partial class PreviewDatabase
         await using var reader=await command.ExecuteReaderAsync(CommandBehavior.SequentialAccess,ct);
         var rows=ImmutableArray.CreateBuilder<JsonElement>();
         var buffer=new ArrayBufferWriter<byte>(512);
+        using var writer=new Utf8JsonWriter(buffer);
         while(await reader.ReadAsync(ct))
         {
             buffer.ResetWrittenCount();
-            rows.Add(WriteObservationRowJson(buffer,
+            writer.Reset(buffer);
+            rows.Add(WriteObservationRowJson(buffer,writer,
                 reader.GetGuid(0),reader.GetGuid(1),reader.GetGuid(2),reader.GetGuid(3),
                 reader.GetGuid(4),reader.GetGuid(5),reader.GetString(6),reader.GetString(7),
                 reader.GetString(8),reader.GetString(9),reader.GetString(10),
@@ -86,40 +88,42 @@ public sealed partial class PreviewDatabase
         Guid catalogId,Guid id,Guid definitionRevisionId,Guid seriesId,
         Guid referenceCatalogId,Guid referenceRevisionId,string sourceCode,string sourceEventId,
         string sourceRevisionId,string role,string publicationState,
-        DateTimeOffset observedAt,DateTimeOffset receivedAt,string valueText,Guid? correctsId)=>
-        WriteObservationRowJson(new ArrayBufferWriter<byte>(512),
+        DateTimeOffset observedAt,DateTimeOffset receivedAt,string valueText,Guid? correctsId)
+    {
+        var buffer=new ArrayBufferWriter<byte>(512);
+        using var writer=new Utf8JsonWriter(buffer);
+        return WriteObservationRowJson(buffer,writer,
             catalogId,id,definitionRevisionId,seriesId,referenceCatalogId,referenceRevisionId,
             sourceCode,sourceEventId,sourceRevisionId,role,publicationState,
             observedAt,receivedAt,valueText,correctsId);
+    }
 
     private static JsonElement WriteObservationRowJson(
-        ArrayBufferWriter<byte> buffer,
+        ArrayBufferWriter<byte> buffer,Utf8JsonWriter writer,
         Guid catalogId,Guid id,Guid definitionRevisionId,Guid seriesId,
         Guid referenceCatalogId,Guid referenceRevisionId,string sourceCode,string sourceEventId,
         string sourceRevisionId,string role,string publicationState,
         DateTimeOffset observedAt,DateTimeOffset receivedAt,string valueText,Guid? correctsId)
     {
-        using(var writer=new Utf8JsonWriter(buffer))
-        {
-            writer.WriteStartObject();
-            writer.WriteString("catalog_id",catalogId);
-            writer.WriteString("id",id);
-            writer.WriteString("definition_revision_id",definitionRevisionId);
-            writer.WriteString("series_id",seriesId);
-            writer.WriteString("reference_catalog_id",referenceCatalogId);
-            writer.WriteString("reference_revision_id",referenceRevisionId);
-            writer.WriteString("source_code",sourceCode);
-            writer.WriteString("source_event_id",sourceEventId);
-            writer.WriteString("source_revision_id",sourceRevisionId);
-            writer.WriteString("role",role);
-            writer.WriteString("publication_state",publicationState);
-            writer.WriteString("observed_at",FormatPgUtcInstant(observedAt));
-            writer.WriteString("received_at",FormatPgUtcInstant(receivedAt));
-            writer.WriteString("value",valueText);
-            if(correctsId is {} prior)writer.WriteString("corrects_id",prior);
-            else writer.WriteNull("corrects_id");
-            writer.WriteEndObject();
-        }
+        writer.WriteStartObject();
+        writer.WriteString("catalog_id",catalogId);
+        writer.WriteString("id",id);
+        writer.WriteString("definition_revision_id",definitionRevisionId);
+        writer.WriteString("series_id",seriesId);
+        writer.WriteString("reference_catalog_id",referenceCatalogId);
+        writer.WriteString("reference_revision_id",referenceRevisionId);
+        writer.WriteString("source_code",sourceCode);
+        writer.WriteString("source_event_id",sourceEventId);
+        writer.WriteString("source_revision_id",sourceRevisionId);
+        writer.WriteString("role",role);
+        writer.WriteString("publication_state",publicationState);
+        writer.WriteString("observed_at",FormatPgUtcInstant(observedAt));
+        writer.WriteString("received_at",FormatPgUtcInstant(receivedAt));
+        writer.WriteString("value",valueText);
+        if(correctsId is {} prior)writer.WriteString("corrects_id",prior);
+        else writer.WriteNull("corrects_id");
+        writer.WriteEndObject();
+        writer.Flush();
         using var document=JsonDocument.Parse(buffer.WrittenMemory);
         return document.RootElement.Clone();
     }
@@ -140,13 +144,21 @@ public sealed partial class PreviewDatabase
         var sql=scope==ObservationReadScope.FactHistory?"""
             WITH requested AS MATERIALIZED(SELECT * FROM jsonb_to_recordset($3::jsonb)r(ordinal integer,pins jsonb)),
             requested_pins AS MATERIALIZED(SELECT r.ordinal,jsonb_array_elements_text(r.pins)::uuid AS id FROM requested r),
+            all_pins AS MATERIALIZED(SELECT ARRAY(SELECT DISTINCT id FROM requested_pins) AS ids),
+            authorized_pins AS MATERIALIZED(
+                SELECT o.id,o.series_id,o.source_code,o.source_event_id,o.observed_at,o.role
+                FROM all_pins a CROSS JOIN LATERAL security.read_observation_pins($1,$2,a.ids) o
+            ),
             visible_pins AS MATERIALIZED(
                 SELECT p.ordinal,o.id,o.series_id,o.source_code,o.source_event_id,o.observed_at,o.role FROM requested_pins p
-                JOIN market_data.observations o ON o.catalog_id=$1 AND o.definition_revision_id=$2 AND o.id=p.id
+                JOIN authorized_pins o ON o.id=p.id
             ),
             completeness AS MATERIALIZED(SELECT ordinal,count(*) AS visible FROM visible_pins GROUP BY ordinal),
+            demand_pins AS MATERIALIZED(
+                SELECT ARRAY(SELECT DISTINCT id FROM visible_pins WHERE series_id=ANY($4::uuid[])) AS ids
+            ),
             versions AS MATERIALIZED(
-                SELECT * FROM market_data.observations WHERE catalog_id=$1 AND definition_revision_id=$2 AND series_id=ANY($4::uuid[])
+                SELECT o.* FROM demand_pins d CROSS JOIN LATERAL security.read_observation_facts($1,$2,d.ids) o
             ),
             samples AS(
                 SELECT p.ordinal,jsonb_agg(to_jsonb(o) ORDER BY o.observed_at,o.received_at,o.id) AS rows
@@ -196,28 +208,25 @@ public sealed partial class PreviewDatabase
             [metadata.DefinitionRevision.CatalogId,metadata.DefinitionRevision.RevisionId,requests,seriesIds!.Value.ToArray()]:
             [metadata.DefinitionRevision.CatalogId,metadata.DefinitionRevision.RevisionId,requests];
         var payloadColumns=scope==ObservationReadScope.FactHistory?3:2;
-        if(scope==ObservationReadScope.ExactPins)
+        DateTimeOffset until;
+        await using(var authority=ScheduleStore.Command(connection,"SELECT security.authority_until('ReadMarketData')"))
+        await using(var clock=await authority.ExecuteReaderAsync(ct))
         {
-            DateTimeOffset until;
-            await using(var authority=ScheduleStore.Command(connection,"SELECT security.authority_until('ReadMarketData')"))
-            await using(var clock=await authority.ExecuteReaderAsync(ct))
-            {
-                if(!await clock.ReadAsync(ct)||clock.IsDBNull(0))throw new PreviewDeniedException();
-                until=clock.GetFieldValue<DateTimeOffset>(0);
-            }
-            // Point calls recheck current access, but a later-starting grant
-            // must not extend this batch. The barrier evaluates each payload
-            // before its DB-clock check, without buffering all frame payloads.
-            var deadline=seriesIds is null?"$4":"$5";
-            sql=$"SELECT batch.*,clock_timestamp()<{deadline}::timestamptz FROM({sql} OFFSET 0)batch ORDER BY batch.ordinal";
-            parameters=[..parameters,until];
+            if(!await clock.ReadAsync(ct)||clock.IsDBNull(0))throw new PreviewDeniedException();
+            until=clock.GetFieldValue<DateTimeOffset>(0);
         }
+        // Point calls recheck current access, but a later-starting grant
+        // must not extend this batch. The barrier evaluates each payload
+        // before its DB-clock check, without buffering all frame payloads.
+        var deadline=seriesIds is null?"$4":"$5";
+        sql=$"SELECT batch.*,clock_timestamp()<{deadline}::timestamptz FROM({sql} OFFSET 0)batch ORDER BY batch.ordinal";
+        parameters=[..parameters,until];
         await using var command=ScheduleStore.Command(connection,sql,parameters);
         await using var reader=await command.ExecuteReaderAsync(ct);
         while(await reader.ReadAsync(ct))
         {
             ct.ThrowIfCancellationRequested();
-            if(scope==ObservationReadScope.ExactPins&&!reader.GetBoolean(payloadColumns))throw new PreviewDeniedException();
+            if(!reader.GetBoolean(payloadColumns))throw new PreviewDeniedException();
             using var json=JsonDocument.Parse(reader.GetString(1));
             var payload=json.RootElement;
             var complete=payloadColumns<3||reader.GetBoolean(2);
