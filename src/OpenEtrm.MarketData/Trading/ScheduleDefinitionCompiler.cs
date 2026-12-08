@@ -145,7 +145,7 @@ public static partial class ScheduleDefinitionCompiler
             var terms=native?null:Digest(new{plan.DeliveryWindow,plan.Currency,Quantity=Closure(quantity:cash)});
             var guard=Row(key+"/value","root","output_guard","money",plan,currency:plan.Currency,
                 parameters:P(("measure",native?"value_excluding_overdue_v1":"present_value_v1"),
-                    ("lifecycle",native?side switch {PhysicalGasSide=>selection==ScheduleLifecycleSelection.StartedPhysicalDelivery?ScheduleLifecycles.WholeGasDayDelivery:"future_gas_delivery_v1",PhysicalCrudeSide=>"future_crude_delivery_v1",PhysicalLngCargoSide=>"future_lng_cargo_v1",CertificateDeliverySide=>"certificate_holding_v1",FixedSide or FloatingSide=>"interval_payment_v1",_=>"interval_delivery_v1"}:selection==ScheduleLifecycleSelection.StartedPhysicalDelivery?ScheduleLifecycles.AccruedPayment:"undue_payment_v1"),
+                    ("lifecycle",native?side switch {PhysicalGasSide=>selection==ScheduleLifecycleSelection.StartedPhysicalDelivery?ScheduleLifecycles.WholeGasDayDelivery:"future_gas_delivery_v1",PhysicalCrudeSide=>"future_crude_delivery_v1",PhysicalLngCargoSide=>"future_lng_cargo_v1",_=>side.NativeScheduleLifecycle(selection)}:selection==ScheduleLifecycleSelection.StartedPhysicalDelivery?ScheduleLifecycles.AccruedPayment:"undue_payment_v1"),
                     ("pricePolicy","selected_context_v1"),
                     ("averaging",native?"none":plan.Averaging?.ToString()??"none"),
                     ("firstFixingAt",native?"none":plan.FirstFixingAt?.ToString("O",System.Globalization.CultureInfo.InvariantCulture)??"none"),
@@ -331,7 +331,7 @@ public static partial class ScheduleDefinitionCompiler
                     var grid=ScheduleDefinitionGrid.Capture(grids.Count,"delivery/"+ordinal,terms.Delivery.Clock,month.Month,ordinal,intervals);
                     grids.Add(grid);activeGrid=grid.Ordinal;
                     var plan=schedule.Rows[ordinal];var key="block/"+grid.Ordinal;var quantities=new List<int>();var amounts=new List<int>();
-                    if(side is CertificateDeliverySide && terms.Quantity is VolumeQuantity volume)
+                    if(side.UsesSourcePerComponentLookup && terms.Quantity is VolumeQuantity volume)
                     {
                         foreach(var source in volume.Sources)
                         {
@@ -341,7 +341,7 @@ public static partial class ScheduleDefinitionCompiler
                             amounts.Add(Money(component+"/amount",q,p,plan));
                         }
                     }
-                    else if(side is CapacityDeliverySide && terms.Quantity is AccreditedQuantity accredited)
+                    else if(side.AllowsAccreditedCapacity && terms.Quantity is AccreditedQuantity accredited)
                     {
                         foreach(var asset in accredited.Assets)
                         {
@@ -385,7 +385,7 @@ public static partial class ScheduleDefinitionCompiler
             }
             else if(source is {} selectedSource)Binding(price,"location","quantity_source",definitions:selectedSource.Revision,code:selectedSource.Code,coordinate:attribute);
             else if(asset is {} selectedAsset)Binding(price,"location","asset",definitions:selectedAsset.Revision,code:selectedAsset.Code,coordinate:attribute);
-            else if(side is PowerPhysicalSide physical)Binding(price,"location","location",reference:physical.Location,coordinate:attribute);
+            else if(side.PhysicalLocation is {} physicalLocation)Binding(price,"location","location",reference:physicalLocation,coordinate:attribute);
             else throw ScheduleDefinition.Error("A physical price lookup requires one explicit source, asset or location binding.");
             if(side is FloatingSide indexed)
             {
@@ -439,7 +439,7 @@ public static partial class ScheduleDefinitionCompiler
                     Edge(quantity,"input",entitlement);break;
                 default:throw ScheduleDefinition.Error("The selected Side has no explicit supported quantity expression.");
             }
-            if(side is CertificateDeliverySide certificate)quantity=Transform(key+"/certificates",quantity,certificate.CertificateQuantity,plan,certificate.Conversion,"certificate_per_energy_v1");
+            if(side.NativeQuantityTransform is {} transform)quantity=Transform(key+"/certificates",quantity,transform.OutputQuantity,plan,transform.Conversion,transform.Implementation);
             return quantity;
         }
         private int Normalize(string key,int quantity,ReferenceKey unit,ScheduleRow plan)
@@ -461,7 +461,7 @@ public static partial class ScheduleDefinitionCompiler
             var sum=Row("side/pv","root","sum","money",null,currency:currency);
             for(var n=0;n<contributions.Count;n++)Edge(sum,"input",contributions[n],n);
             roots.Add(new("pv",sum,"pv"));
-            return new(side.Id,side switch {FixedSide{OperatingDefinition:not null} or FloatingSide{OperatingDefinition:not null}=>"operating",PhysicalGasSide=>"gas",PhysicalCrudeSide=>"crude",CrudeAssessmentSide=>"crude_assessment",PhysicalLngCargoSide=>"lng",FixedSide=>"fixed",FloatingSide=>"floating",PowerPhysicalSide=>"power",CertificateDeliverySide=>"certificate",CapacityDeliverySide=>"capacity",_=>throw ScheduleDefinition.Error("Unknown Side family.")},
+            return new(side.Id,side switch {PhysicalGasSide=>"gas",PhysicalCrudeSide=>"crude",CrudeAssessmentSide=>"crude_assessment",PhysicalLngCargoSide=>"lng",_=>side.ScheduleFamily},
                 DefinitionIdentity.For(side).Canonical,side.PricingBindingIdentity?.Canonical??"",ScheduleDefinition.CurrentSchema,ScheduleDefinition.CurrentGenerator,
                 rows,edges,bindings,roots,ports,grids);
         }

@@ -16,10 +16,12 @@ internal sealed record AssistantOperation(string Id,string Page,string Method,st
 {
     internal bool ReviewedOperatingCash=>!Path.EndsWith("/status",StringComparison.Ordinal)&&(Path.StartsWith("crude/indexed/",StringComparison.Ordinal)||Path.StartsWith("lng/cash/",StringComparison.Ordinal));
     // Current-only is an execution restriction, not a declaration that financial inputs are unnecessary.
-    public bool NeedsFinancialContext=>!CurrentOnly||Page is "lifecycle" or "facility_quantities" or "gas_setup" or "crude_setup" or "blotter" or "blotter_new_future" or "blotter_new_swap" or "blotter_new_option"||
+    public bool NeedsFinancialContext=>
+        OpenEtrm.Api.Modules.HostProductModules.Default.AssistantOperations.Select(c=>c.NeedsFinancialContext(this)).FirstOrDefault(v=>v.HasValue) is { } moduleDecision
+        ? moduleDecision
+        : !CurrentOnly||Page is "lifecycle" or "facility_quantities" or "gas_setup" or "crude_setup" or "blotter" or "blotter_new_future" or "blotter_new_swap" or "blotter_new_option"||
         Page=="interval_curves"||Path=="portfolio/risk/jobs"&&RequiresApproval||
-        Path is "market/closes/register" or "power/catalog" or "power/preview" or "power/settlement"||
-        Page=="ppa"&&Path is not ("ppa/frames" or "ppa/status")||
+        Path is "market/closes/register"||
         Path is "custom-curves/save" or "custom-curves/publish" or "custom-curves/activation"||ReviewedOperatingCash||
         // A fit and every option booking or event hydrate the frame they name (D550).
         Path=="vol-surfaces/fit"||Page=="options"&&RequiresApproval;
@@ -100,14 +102,10 @@ internal static class AssistantOperations
         Add("schedules","ReadMarketData",false,"!schedules !date-schedules date-schedules/preview date-schedules/resolve date-schedules/catalog date-schedules/contracts/preview date-schedules/contracts/resolve schedules/observation-contracts schedules/preview schedules/dates/preview schedules/expression schedules/contracts/preview");
         Add("schedules","WriteMarketDefinitions",true,"","date-schedules/save date-schedules/contracts/save");
         Add("schedules","SealMarketDefinitions",true,"","date-schedules/publish date-schedules/contracts/publish");
-        Add("power_tous","ReadMarketData",true,"!tou-products power/catalog power/preview power/settlement");
-        Add("power_tous","WriteMarketDefinitions",true,"","tou-products/save");
-        Add("power_tous","SealMarketDefinitions",true,"","tou-products/publish");
-        Add("delivery_prices","ReadMarketData",true,"!power-imports power-imports/period power-imports/history");
         Add("interval_series","ReadMarketData",true,"!interval-series interval-series/latest interval-series/values interval-series/changes");
         Add("interval_series","WriteMarketDefinitions",true,"","interval-series/define");
         Add("interval_series","ImportObservations",true,"","interval-series/revise");
-        Add("interval_curves","ReadMarketData",true,"interval-curves/catalog interval-curves/values period-curves/values ppa/quantities ppa/capacity ppa/profile");
+        Add("interval_curves","ReadMarketData",true,"interval-curves/catalog interval-curves/values period-curves/values");
         Add("blotter","ReadTrades|ReadMarketData",false,"trading/directory trading/workspace trading/blotter trading/positions trading/position futures/catalog futures/editor futures/blotter futures/holdings swaps/catalog swaps/editor swaps/quantity-schedule swaps/scheduled-periods swaps/contract-observation-preview swaps/observation-options trade-formats/read");
         Add("blotter_new_future","ReadTrades|ReadMarketData",false,"futures/price");
         Add("blotter_new_swap","ReadTrades|ReadMarketData",false,"swaps/price ");
@@ -140,10 +138,9 @@ internal static class AssistantOperations
         Add("options","ReadTrades|ReadMarketData",false,"options/listings options/positions options/holding options/strategy/setup options/strategy/analyze");
         // Exercise, assignment, instructions and expiry are Lifecycle actions (lifecycle/execute), not these retired routes.
         Add("options","BookTrade|ReadTrades|ReadMarketData",true,"options/status","options/book");
-        Add("ppa","ReadTrades|ReadMarketData",true,"!ppa/frames ppa/catalog ppa/directory ppa/editor ppa/legs ppa/validate ppa/preview ppa/inspect ppa/break-even ppa/status");
-        Add("ppa","ProposeSettlementDeterminations|ReadTrades|ReadMarketData",true,"settlement/payment-lineages/read settlement/ppa/preview","settlement/payment-lineages/plan");
-        Add("ppa","BookTrade|ReadTrades|ReadMarketData",true,"","ppa/book");
-        Add("ppa","AmendTrade|ReadTrades|ReadMarketData",true,"","ppa/amend ppa/terminate");
+        foreach(var contribution in OpenEtrm.Api.Modules.HostProductModules.Default.AssistantOperations)
+            foreach(var spec in contribution.Operations)
+                Add(spec.Page,spec.Permissions,spec.CurrentOnly,spec.Reads,spec.Writes);
         Add("jobs","ReadJobs",true,"!jobs !jobs/pilot-close/catalog !jobs/pilot-close/definition !jobs/pilot-close/results !jobs/lifecycle/{id:guid}");
         Add("jobs","RunJobs",true,"","jobs/create jobs/close-book-risk/create jobs/pilot-close/create jobs/lifecycle/create");
         // Own-job control and infrastructure operations also enforce ownership, exact versions and their distinct
@@ -258,8 +255,9 @@ internal static class AssistantOperations
             {
                 var name=JsonNamingPolicy.CamelCase.ConvertName(property.Name);
                 var inheritedPolicy=property.PropertyType==typeof(SideCalendarPolicyInput)&&path.Contains(typeof(SwapScheduledPeriodInput));
-                var inheritedCalendar=property.Name=="Calendar"&&(type==typeof(SwapPaymentInput)||type==typeof(SwapObservationScheduleInput)||
-                    type==typeof(SwapPowerScheduleInput)||type==typeof(PpaHoursInput)||type==typeof(PpaPaymentInput));
+                var inheritedCalendar=property.IsDefined(typeof(OpenEtrm.Api.Modules.InheritedSideCalendarAttribute))||
+                    property.Name=="Calendar"&&(type==typeof(SwapPaymentInput)||type==typeof(SwapObservationScheduleInput)||
+                    type==typeof(SwapPowerScheduleInput)||type==typeof(PpaPaymentInput));
                 var description=inheritedPolicy||inheritedCalendar
                     ?new JsonObject{["type"]="null",["description"]="Uses the owning Side calendar policy."}
                     :Describe(property.PropertyType,path.Add(type));

@@ -1,3 +1,4 @@
+import {hostProductModules} from './host-modules.js';
 import {attachReadReferences,readReferenceHeaders,retainedKnowledge} from './read-references.js';
 import {hydrateRiskReport} from './risk-report-artifact.js';
 import {workspaceView} from './workspace-view.js';
@@ -132,8 +133,8 @@ async function readNavigation(context:BlotterContext){
 // The selection and the navigation read for it are applied together, once both are known to agree.
 function apply(context:BlotterContext,next:MarketNavigation){applied=context;navigation=next;setCurveNames(next.curveNames);}
 
-// PPA and physical gas trades are entered and inspected in the main window, whose editors this window does not host.
-const mainWindowTickets:ProductTickets={async open(product){throw Error(`${product==='fx'?'FX forward / swap':product==='rec'?'REC forward':product==='ppa'?'PPA':'Physical product'} trades are entered and inspected in the main window.`);},
+// Product tickets are entered and inspected in the main window, whose editors this window does not host.
+const mainWindowTickets:ProductTickets={async open(product){throw Error(`${product==='fx'?'FX forward / swap':hostProductModules.newTradeProductsByKey.get(product)?.popoutLabel??'Physical product'} trades are entered and inspected in the main window.`);},
   detach:()=>undefined,active:()=>undefined,trade:()=>undefined,unsaved:()=>false,pending:()=>[],sync:()=>undefined};
 const mainWindowFills=():never=>{throw Error('Option trades are entered in the main window.');};
 const futures=setupFutures({optionFills:{presentationField:mainWindowFills,presentationFill:mainWindowFills,presentationRevision:()=>0},volSurface:null,riskReportUrl:id=>{if(!tied)throw Error('This window has no verified workspace for a report link.');return riskReportAddress(id,{hosted,example:tied.example});},window:{kind:'popout',close:()=>bringBack(),example:tied?.example},api,stream:async(body,handlers,signal)=>{await streamBlotter(responseFor,body,handlers,signal);if(!busy)checkAccount();},act,busy:()=>busy,updatesBlocked:()=>false,zone:()=>prefs.timeZone,profile:()=>scope,knowledge,

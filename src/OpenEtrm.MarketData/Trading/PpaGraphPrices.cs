@@ -81,8 +81,7 @@ internal sealed class PpaPriceGraphCompiler(IntervalValuationInputs inputs, Curv
         var result = new PpaGraphPrices(graph.Gather(grid, [..links]), resolutions);
         months.Add((key, month, frozen,selection), result); return result;
     }
-    internal static ExactUnitPrice Required(IntervalPriceResolution value) => value.Price ?? value.Estimate
-        ?? throw PpaErrors.Error("interval_estimate_unavailable", "price", "The bound resolver supplies no eligible price or estimate.");
+    internal static ExactUnitPrice Required(IntervalPriceResolution value) => value.RequiredPrice();
     internal static int Find(UtcGrid grid, DateTimeOffset from, DateTimeOffset to)
     {
         var lo = 0; var hi = grid.Count - 1;

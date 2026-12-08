@@ -1572,24 +1572,7 @@ body.assistant-open.assistant-overlay main{margin-right:0}
 }
 .swap-sides>#swap-first-editor{display:contents}.swap-sides>[hidden]{display:none!important}
 
-/* PPA forms and exact inspection stay within the page; wide native tables scroll locally. */
-#ppa-page{min-width:0}:where(#ppa-page) fieldset{min-width:0;border:0;padding:0;margin:16px 0}#ppa-page legend{font-weight:650;margin-bottom:14px}#ppa-page .schedule-fields label{min-width:0}#ppa-page input:not([type=checkbox]),#ppa-page select,#ppa-page textarea{max-width:100%;width:100%;min-width:0}#ppa-page select[multiple]{min-height:100px}.ppa-evidence{white-space:pre-wrap;overflow-wrap:anywhere;max-height:320px;overflow:auto;font-size:12px;background:var(--surface-2);padding:12px;border-radius:8px}.ppa-components{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:12px}.ppa-component{margin:0!important;min-width:0}#ppa-page .table-wrap{max-width:100%;overflow:auto}#ppa-page td,#ppa-page th{padding:9px 12px;vertical-align:top;text-align:left}#ppa-page td button{margin:2px;white-space:nowrap}#ppa-page .schedule-actions{flex-wrap:wrap}#ppa-page label:has(input[type=checkbox]){display:flex;align-items:flex-start;gap:8px}#ppa-pins,#ppa-trade-title{overflow-wrap:anywhere}@media(max-width:600px){#ppa-page .schedule-fields{grid-template-columns:minmax(0,1fr)}#ppa-page .card{padding:16px}#ppa-page .schedule-actions button{max-width:100%}}
-#ppa-measures table{width:100%;min-width:0;table-layout:fixed}#ppa-measures th,#ppa-measures td{white-space:normal;overflow-wrap:anywhere;width:50%}#ppa-measures td:nth-child(2){font-variant-numeric:tabular-nums}
-
-.ppa-plots { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,32rem),1fr)); gap:1rem; }
-.ppa-plot { min-width:0; border:1px solid var(--border); border-radius:.5rem; padding:.75rem; }
-.ppa-plot svg { display:block; width:100%; height:auto; }
-.ppa-plot text { fill:var(--text-3); }
-.ppa-plot-axis { fill:none; stroke:var(--border-hover); }
-.ppa-plot-zero { stroke:var(--border-strong); stroke-dasharray:4 4; }
-.ppa-plot h4 { margin:.25rem 0; }
-.ppa-root-marker { font-weight:600; overflow-wrap:anywhere; }
-#ppa-pricing { min-width:0; overflow-wrap:anywhere; }
-#ppa-pricing .table-wrap { max-height:30rem; }
-
-#ppa-pricing .ppa-pricing-summary { max-height:none; }
-.ppa-pricing-summary table { width:100%; min-width:0; table-layout:fixed; }
-#ppa-page .ppa-pricing-summary th,#ppa-page .ppa-pricing-summary td { white-space:normal; overflow-wrap:anywhere; width:50%; }
+.ppa-evidence{white-space:pre-wrap;overflow-wrap:anywhere;max-height:320px;overflow:auto;font-size:12px;background:var(--surface-2);padding:12px;border-radius:8px}
 
 /* Trade → instrument → side hierarchy. */
 .instrument-choices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin:18px 0 22px}.instrument-choices button{display:flex;flex-direction:column;align-items:flex-start;gap:9px;padding:20px;text-align:left;border:1px solid var(--border-strong);border-radius:12px;background:var(--surface);color:var(--text);box-shadow:0 2px 5px var(--shade)}.instrument-choices button>span:last-child{font-size:12px;line-height:1.6;font-weight:400;color:var(--text-3)}.instrument-choices button:hover{background:var(--surface-3);border-color:var(--border-hover)}.instrument-choices button[aria-pressed=true]{border:2px solid var(--accent);padding:19px;background:var(--accent-soft);box-shadow:0 0 0 3px var(--accent-soft)}.instrument-choices button:focus-visible{outline:3px solid var(--focus);outline-offset:3px}.choice-symbol{font-size:28px;color:var(--accent-text)}.choice-diagram{display:flex;align-items:center;gap:10px;margin-bottom:7px;width:100%}.choice-diagram b{background:var(--surface-3);padding:7px 12px;border:1px solid var(--border);border-radius:5px;font-size:11px;font-weight:500}.entry-section-heading{display:flex;align-items:center;gap:12px;margin:24px 0 10px}.entry-section-heading h3{margin:3px 0;font-size:18px}.swap-sides .swap-commodity{margin:0}.swap-sides .swap-commodity select{min-width:0}.swap-sides .swap-commodity p{font-size:11px;min-height:0;margin-top:8px}#swap-template-note{padding:12px 15px;background:var(--surface-2);border-radius:7px}.fixed-side-description .eyebrow{color:var(--text-3)}
@@ -2282,7 +2265,7 @@ main:has(>section:not([hidden]) .floating-context){--dock-band:140px}
 /* The same product form lives in the shared trade panel. */
 .embedded-trade{min-width:0}
 .embedded-trade > .card{margin:0 0 1rem}
-.embedded-trade #lng-book-directory,.embedded-trade #crude-book-directory,.embedded-trade #ppa-book-directory{display:none}
+.embedded-trade #lng-book-directory,.embedded-trade #crude-book-directory{display:none}
 #side-panel .embedded-trade .schedule-fields{grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr))}
 
 #crude-operations table{width:100%;table-layout:fixed}
@@ -2466,10 +2449,6 @@ body.assistant-open.assistant-overlay main .floating-context{display:none}
 .entry-side-row>label:has(input,select,textarea){display:flex;flex-direction:column;gap:6px}
 .entry-side-row :is(input,select,textarea){min-width:0;max-width:100%}
 .side-comparison>.entry-side-deck>.ticket-add{grid-row:13;grid-column:1 / -1;margin-top:16px}
-.ppa-component.entry-side-card>h4{font-size:13px}
-#ppa-ticket>.schedule-actions{position:static}
-#ppa-ticket .entry-section{margin:0 0 22px;padding:0;border:0;min-width:0}
-#ppa-ticket .entry-section>legend{font-size:15px;font-weight:600;margin:12px 0}
 /* Every ticket offers its side kinds the same way: a titled row of compact buttons. */
 :is(.entry-side-deck>.ticket-add,.swap-side-adder,.scheduled-side-adder){display:flex;flex-direction:row;flex-wrap:wrap;align-items:center;justify-content:flex-start;grid-row:auto;min-width:0}
 :is(.swap-side-adder,.scheduled-side-adder){margin:14px 0}
@@ -2492,9 +2471,7 @@ body.assistant-open.assistant-overlay main .floating-context{display:none}
 @media(max-width:639px){.swap-side-adder,.scheduled-side-adder{flex-direction:column;align-items:stretch}}
 
 /* The trade panel supplies the outer frame; native tickets keep only side cards. */
-#ppa-page.embedded-trade>.card:first-child,#ppa-page.embedded-trade>#ppa-ticket,
 #crude-page.embedded-trade>.card:first-child{border:0;box-shadow:none;background:transparent;padding:0}
-#ppa-page.embedded-trade>.card:first-child>h2,#ppa-page.embedded-trade>#ppa-ticket>h2{display:none}
 
 /* Risk graphics keep native measures separate and exact evidence beside each plot. */
 .risk-workspace-heading .card-heading{align-items:flex-start;gap:20px}
@@ -3900,3 +3877,5 @@ body[data-startup-state=failed] .startup-progress-fill{background:var(--danger)}
   .startup-progress-fill{transition:none}
   .startup-progress-track[data-mode=indeterminate] .startup-progress-fill{animation:none;width:100%;opacity:.55}
 }
+
+/* module-styles */

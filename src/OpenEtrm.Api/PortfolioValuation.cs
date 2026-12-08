@@ -1,12 +1,12 @@
 using OpenEtrm.Shared.Calculation;
 using System.Collections.Immutable;
 using Npgsql;
+using OpenEtrm.Api.Modules;
 using OpenEtrm.MarketData;
 using OpenEtrm.MarketData.Options;
 using OpenEtrm.MarketData.Risk;
 using OpenEtrm.MarketData.Calculation;
 using OpenEtrm.MarketData.Power;
-using OpenEtrm.MarketData.Power.Structured;
 using OpenEtrm.MarketData.Trading;
 using OpenEtrm.Rates;
 using System.Globalization;
@@ -35,10 +35,12 @@ public sealed record PortfolioValuationPolicy(string CurveNumericalPolicy,string
 public sealed record HeatRateCallValuationPolicy([property:JsonRequired]string Version,[property:JsonRequired]string Source)
 {
     public const string Implementation="heat_rate_call_mark_source_v1";
-    public static HeatRateCallValuationPolicy CurveMarks=>new(Implementation,HeatRateCallMarks.CurveMarksLogReturn);
+    public const string HeldLogReturnSource="held_log_return_v1";
+    public const string CurveMarksLogReturnSource="curve_marks_log_return_v1";
+    public static HeatRateCallValuationPolicy CurveMarks=>new(Implementation,CurveMarksLogReturnSource);
     public void Validate()
     {
-        if(Version!=Implementation||Source is not (HeatRateCallMarks.HeldLogReturn or HeatRateCallMarks.CurveMarksLogReturn))
+        if(Version!=Implementation||Source is not (HeldLogReturnSource or CurveMarksLogReturnSource))
             throw new MarketDataException("portfolio_policy","Select a supported heat-rate mark source and version explicitly.");
     }
 }
@@ -168,7 +170,7 @@ public sealed record PortfolioValuationResult(Guid SnapshotId,ScheduleContext Co
 
     public ImmutableArray<PortfolioDiscountEvidence> DiscountInputs{get;init;}=[];
     public ImmutableArray<PortfolioInstantDiscountEvidence> InstantDiscountInputs{get;init;}=[];
-    public ImmutableArray<ValuationReceipt> PpaReceipts{get;init;}=[];
+    public ImmutableArray<IntervalValuationReceiptSummary> PpaReceipts{get;init;}=[];
     public ImmutableArray<BookValueMeasures> PpaMeasures{get;init;}=[];
     public ImmutableArray<PortfolioConnectedScenario> ConnectedScenarios{get;init;}=[];
     public ImmutableArray<PortfolioHoldingValue> BasePositions{get;init;}=[];
@@ -204,8 +206,12 @@ public sealed class PortfolioValuation(PreviewDatabase database)
         internal ImmutableArray<PortfolioInputMarket> InputMarkets{get;init;}=[];
         internal GasOwnedPortfolioRead? OwnedGas{get;init;}
         internal PortfolioOpeningScope? OpeningScope{get;init;}
-        internal ImmutableArray<PpaPortfolioInput> Ppas{get;init;}=[];
-        internal long PpaRows=>Ppas.Sum(p=>p.Rows);
+        internal ImmutableArray<IntervalValuationReceiptSummary> IntervalReceipts{get;init;}=[];
+        internal ImmutableArray<PortfolioDiscountEvidence> IntervalDiscountInputs{get;init;}=[];
+        internal long IntervalWorkRows{get;init;}
+        internal ImmutableHashSet<Guid> IntervalValuationIds{get;init;}=ImmutableHashSet<Guid>.Empty;
+        internal ImmutableArray<Guid> IntervalReadContexts{get;init;}=[];
+        internal long PpaRows=>IntervalWorkRows;
         // The option inputs this preparation calibrated, the work it took, and the calibration mode of each valued option binding.
         internal FuturesOptionMarkets? Options{get;init;}
         public FuturesOptionWork? OptionWork{get;init;}
@@ -248,16 +254,10 @@ public sealed class PortfolioValuation(PreviewDatabase database)
                 "Select the supported exact valuation policies and one to 100 symmetric trading ticks explicitly.");
         policy.FuturesOptions?.Validate();
         policy.GasOwned?.Validate();
-        ValidateHeatRateSource(policy);
+        foreach(var valuation in HostProductModules.Default.ValuationContributions)valuation.ValidatePolicy(policy);
         if(FuturesMarginValuationPolicy.IsNative(policy.FuturesConvention))
             (policy.NativeFutures??throw new MarketDataException("portfolio_policy","Native futures valuation requires explicit cash-discount and timing policies.")).Validate(policy.FuturesConvention);
         else if(policy.NativeFutures is not null)throw new MarketDataException("portfolio_policy","The selected futures valuation convention conflicts with native margin inputs.");
-    }
-    internal static void ValidateHeatRateSource(PortfolioValuationPolicy policy)
-    {
-        if(policy.HeatRateCallsSpecified&&policy.HeatRateCalls is null)
-            throw new MarketDataException("portfolio_policy","Select a heat-rate mark source explicitly.");
-        policy.HeatRateCalls?.Validate();
     }
     public async Task<PortfolioValuationResult> Calculate(NpgsqlConnection connection,PreviewData data,InputFrame frame,
         ScheduleContext context,ImmutableArray<Guid> bookIds,PortfolioValuationPolicy policy,CancellationToken ct,bool requireNativeEvidence=false,JsonElement? pinnedSettings=null)
@@ -450,15 +450,14 @@ public sealed class PortfolioValuation(PreviewDatabase database)
             throw new MarketDataException("portfolio_context","Every selected observation and use must match the exact authorized snapshot inputs.");
         if(closePolicy is not null&&(selection is not null||!excluded.IsEmpty||!supplemental.IsEmpty||closePolicy.ValuationPolicy!=policy||!closePolicy.BookIds.SequenceEqual(bookIds)))
             throw new MarketDataException("pilot_close_inputs","A close calculation requires its complete exact scope without excluded positions or supplemental markets.");
-        var ppas=ImmutableArray.CreateBuilder<(PpaPortfolioInput Prepared,PreviewData Data,InputFrame Frame)>();
-        var ppaScope=await PpaPortfolio.Scope(connection,database.Manifest.CatalogId,frame,context,bookIds,ct,selection?.For("ppa"));
-        foreach(var source in await PpaPortfolio.Inputs(connection,database,frame,ppaScope,MarketInputSelection.WithRoot(data,frame,supplemental),retainedGraphs is not null||closePolicy is not null,ct))
+        var modulePreparations=ImmutableArray.CreateBuilder<ProductPortfolioPreparation>();
+        var prepareContext=new PortfolioPrepareContext(database,connection,data,frame,context,exact,known,bookIds,policy,closePolicy,selection,supplemental,retainedGraphs is not null,workerVolSurfaces,workerCurveVolBindings);
+        foreach(var valuation in HostProductModules.Default.ValuationContributions)
         {
-            var preparedPpa=await PpaPortfolio.Prepare(connection,source.Data,source.Frame,context,source.Scope,
-                closePolicy?.PendingActuals??policy.PpaPendingActuals,closePolicy is null?SchedulePreview.ParseAt(exact.KnownAt):frame.At,
-                closePolicy is null?IntervalKnowledgePolicy.ResolvedCutoff:IntervalKnowledgePolicy.ValuationInstant,ct);
-            if(preparedPpa is not null)ppas.Add((preparedPpa,source.Data,source.Frame));
+            if(await valuation.PrepareAsync(prepareContext,ct) is {} preparedModule)
+                modulePreparations.Add(preparedModule with { AfterSwaps = valuation.AfterSwaps });
         }
+        var preparedModules=modulePreparations.ToImmutable();
         var futuresStore=new FuturesStore(database);
         var books=await futuresStore.Books(connection,ct);
         var futures=await futuresStore.ReadTrades(connection,data,books,bookIds,[],ct,trades:selection?.Ids);
@@ -551,30 +550,10 @@ public sealed class PortfolioValuation(PreviewDatabase database)
             materialized.Add(new(market.Data,market.Frame,market.Snapshot,market.Portfolio,LngPositions.Measure));
             evidence.AddRange(market.Evidence);
         }
-        var operating=await OperatingPortfolio.Prepare(connection,database,frame,
-            await OperatingPositions.Read(connection,database.Manifest,bookIds,[],ct,trades:selection?.Ids),
-            MarketInputSelection.WithRoot(data,frame,supplemental),retainedGraphs is not null,ct);
-        foreach(var market in operating)
+        foreach(var preparedModule in preparedModules.Where(m=>!m.AfterSwaps))
         {
-            materialized.Add(new(market.Data,market.Frame,market.Snapshot,market.Portfolio,OperatingPositions.Measure));
-            evidence.AddRange(market.Evidence);
-        }
-        var recs=await RecPortfolio.Prepare(connection,database,frame,
-            await RecPositions.Read(connection,database.Manifest,bookIds,[],ct,trades:selection?.Ids),
-            MarketInputSelection.WithRoot(data,frame,supplemental),retainedGraphs is not null,ct);
-        foreach(var market in recs)
-        {
-            materialized.Add(new(market.Data,market.Frame,market.Snapshot,market.Portfolio,RecPositions.Measure));
-            evidence.AddRange(market.Evidence);
-        }
-        var heatRateCalls=await HeatRateCallPortfolio.Prepare(connection,database,frame,
-            await HeatRateCallPositions.Read(connection,database.Manifest,bookIds,[],ct,trades:selection?.Ids),
-            MarketInputSelection.WithRoot(data,frame,supplemental),retainedGraphs is not null,ct,
-            policy.FuturesOptions,workerVolSurfaces,workerCurveVolBindings,policy.HeatRateCalls?.Source??HeatRateCallMarks.HeldLogReturn);
-        foreach(var market in heatRateCalls)
-        {
-            materialized.Add(new(market.Data,market.Frame,market.Snapshot,market.Portfolio,HeatRateCallPositions.Measure));
-            evidence.AddRange(market.Evidence);
+            materialized.AddRange(preparedModule.Sources);
+            evidence.AddRange(preparedModule.Evidence);
         }
         var gasStorage=await GasStoragePortfolio.Prepare(connection,database,frame,
             await GasStoragePositions.Read(connection,database.Manifest,bookIds,[],ct,trades:selection?.Ids),
@@ -582,30 +561,6 @@ public sealed class PortfolioValuation(PreviewDatabase database)
         foreach(var market in gasStorage)
         {
             materialized.Add(new(market.Data,market.Frame,market.Snapshot,market.Portfolio,GasStoragePositions.Measure));
-            evidence.AddRange(market.Evidence);
-        }
-        var isoFtr=await IsoFtrPortfolio.Prepare(connection,database,frame,
-            await IsoFtrPositions.Read(connection,database.Manifest,bookIds,[],ct,trades:selection?.Ids),
-            MarketInputSelection.WithRoot(data,frame,supplemental),retainedGraphs is not null,ct);
-        foreach(var market in isoFtr)
-        {
-            materialized.Add(new(market.Data,market.Frame,market.Snapshot,market.Portfolio,IsoFtrPositions.Measure));
-            evidence.AddRange(market.Evidence);
-        }
-        var isoFtrOptions=await IsoFtrSlice3Portfolio.PrepareOptions(connection,database,frame,
-            await IsoFtrOptionPositions.Read(connection,database.Manifest,bookIds,[],ct,trades:selection?.Ids),
-            MarketInputSelection.WithRoot(data,frame,supplemental),retainedGraphs is not null,ct);
-        foreach(var market in isoFtrOptions)
-        {
-            materialized.Add(new(market.Data,market.Frame,market.Snapshot,market.Portfolio,IsoFtrOptionPositions.Measure));
-            evidence.AddRange(market.Evidence);
-        }
-        var isoArrs=await IsoFtrSlice3Portfolio.PrepareArrs(connection,database,frame,
-            await IsoArrPositions.Read(connection,database.Manifest,bookIds,[],ct,trades:selection?.Ids),
-            MarketInputSelection.WithRoot(data,frame,supplemental),retainedGraphs is not null,ct);
-        foreach(var market in isoArrs)
-        {
-            materialized.Add(new(market.Data,market.Frame,market.Snapshot,market.Portfolio,IsoArrPositions.Measure));
             evidence.AddRange(market.Evidence);
         }
         var crude=await CrudePortfolio.Prepare(connection,database,frame,
@@ -691,10 +646,10 @@ public sealed class PortfolioValuation(PreviewDatabase database)
             foreach(var position in portfolio.Positions)
                 evidence.Add(Evidence(rows[position.TradeId],position,SwapMeasure,"publication_order",marketHoldings.Single(h=>h.Row.Id("trade_id")==position.TradeId).Instrument is CrossCommodityScheduledSwap?"heat_rate":SwapType));
         }
-        foreach(var ppa in ppas)
+        foreach(var preparedModule in preparedModules.Where(m=>m.AfterSwaps))
         {
-            var selected=MarketSnapshotBinding.Bind(ppa.Data.Snapshot(ppa.Frame),exact.ContextId!.Value,known);
-            materialized.Add(new(ppa.Data,ppa.Frame,selected,ppa.Prepared.Portfolio,PpaMeasure));evidence.AddRange(ppa.Prepared.Evidence);
+            materialized.AddRange(preparedModule.Sources);
+            evidence.AddRange(preparedModule.Evidence);
         }
         var optionPositions=await FuturesOptionPositions.Read(connection,database.Manifest,bookIds,[],ct,trades:selection?.Ids);
         var optionMarkets=ImmutableArray.CreateBuilder<FuturesOptionMarket>();
@@ -822,7 +777,7 @@ public sealed class PortfolioValuation(PreviewDatabase database)
         if(retainedGraphs is not null&&retainedGraphs.Value.Length!=markets.Count)
             throw new MarketDataException("risk_graph_manifest","The admitted graph set differs from the held projection set.");
         var mergedCurveBindings=new Dictionary<(Guid,string),RetainedCurveVolSurfaceBinding>();
-        foreach(var cb in gas.SelectMany(g=>g.CurveVolBindings).Concat(heatRateCalls.SelectMany(h=>h.CurveVolBindings)))
+        foreach(var cb in gas.SelectMany(g=>g.CurveVolBindings).Concat(preparedModules.SelectMany(m=>m.CurveVolBindings)))
         {
             var key=(cb.DefinitionRevisionId,cb.CurveCode);
             if(mergedCurveBindings.TryGetValue(key,out var prior)&&prior!=cb)
@@ -848,7 +803,7 @@ public sealed class PortfolioValuation(PreviewDatabase database)
             MergeSurfaces(optWrapper.VolSurfaceBindings,optWrapper.BoundSurfaces);
         }
         foreach(var g in gas)MergeSurfaces(g.VolSurfaceBindings,g.BoundVolSurfaces);
-        foreach(var h in heatRateCalls)MergeSurfaces(h.VolSurfaceBindings,h.BoundVolSurfaces);
+        foreach(var m in preparedModules)MergeSurfaces(m.VolSurfaceBindings,m.BoundVolSurfaces);
         var hasAtmCurveBindings=mergedCurveBindings.Values.Any(b=>b.SourceMode==CurveVolatilityTermStructures.ListedSurfaceAtmMode);
         if(volatilityDynamics is not null&&policy.FuturesOptions?.ScenarioPolicy!=FuturesOptionPricing.SurfaceBoundScenarioPolicy&&
             (!hasAtmCurveBindings||optionMarkets.Count>0))
@@ -864,7 +819,12 @@ public sealed class PortfolioValuation(PreviewDatabase database)
             .OrderBy(p=>p.Purpose,StringComparer.Ordinal).ThenBy(p=>p.Code,StringComparer.Ordinal).ThenBy(p=>p.Revision).ThenBy(p=>p.TableId)
             .ToImmutableArray();
         return new(snapshot.Id,exact,policy,markets.ToImmutable(),evidence.ToImmutable(),discountInputs,excluded)
-            {MaterializationWork=materializationWork,MaterializationScenarioCount=materializationScenarios,Ppas=[..ppas.Select(p=>p.Prepared)],
+            {MaterializationWork=materializationWork,MaterializationScenarioCount=materializationScenarios,
+             IntervalReceipts=[..preparedModules.SelectMany(m=>m.IntervalReceipts)],
+             IntervalDiscountInputs=[..preparedModules.SelectMany(m=>m.DiscountInputs)],
+             IntervalWorkRows=preparedModules.Sum(m=>m.IntervalWorkRows),
+             IntervalValuationIds=preparedModules.SelectMany(m=>m.IntervalValuationIds).ToImmutableHashSet(),
+             IntervalReadContexts=[..preparedModules.SelectMany(m=>m.IntervalReadContexts)],
              Options=optionMarkets.Count==0?null:new(optionMarkets.ToImmutable()),OptionWork=optionMarkets.Count==0?null:optionWork,OptionModes=optionModes,
              VolSurfaceBindings=[..mergedSurfaceBindings.Values.OrderBy(b=>b.DefinitionRevisionId).ThenBy(b=>b.Product.Code,StringComparer.Ordinal)],
              BoundVolSurfaces=mergedBoundSurfaces.ToImmutableDictionary(),
@@ -1062,8 +1022,8 @@ public sealed class PortfolioValuation(PreviewDatabase database)
         return new(prepared.SnapshotId,prepared.Context,prepared.Policy,ModelContracts(groups.SelectMany(g=>g.Group.Contracts)),prepared.Positions,
             bumps.Select(b=>new PortfolioFactor(runs.Single(r=>r.Market.Snapshot.Definitions==b.Axis.Market).Axes[b.Axis.Id],b.Size)).ToImmutableArray(),totals,totalsRisk.ToImmutable(),combined)
         {
-            DiscountInputs=prepared.DiscountInputs.AddRange(prepared.Ppas.SelectMany(ppa=>PpaReads.DiscountInputs(ppa.Portfolio.Setup.InstrumentDiscounting))),InstantDiscountInputs=prepared.InstantDiscountInputs,Detail=detail,
-            PpaReceipts=[..prepared.Ppas.Select(p=>p.Receipt)],PpaMeasures=[..groups.Where(g=>g.Measure==PpaMeasure).SelectMany(g=>g.Group.Measures)],
+            DiscountInputs=prepared.DiscountInputs.AddRange(prepared.IntervalDiscountInputs),InstantDiscountInputs=prepared.InstantDiscountInputs,Detail=detail,
+            PpaReceipts=prepared.IntervalReceipts,PpaMeasures=[..groups.Where(g=>g.Measure==PpaMeasure).SelectMany(g=>g.Group.Measures)],
             ConnectedScenarios=runs.Select(r=>r.Connected).ToImmutableArray(),
             BasePositions=groups.SelectMany(g=>g.Group.BasePositions.Select(p=>new PortfolioHoldingValue(g.Measure,p))).ToImmutableArray(),HoldingRisk=holdingRisk.ToImmutable(),
             VolatilityFactors=volatilityBumps,VolatilityRisk=volTotalsRisk.ToImmutable(),VolatilityHoldingRisk=volHoldingRisk.ToImmutable()
@@ -1088,12 +1048,12 @@ public sealed class PortfolioValuation(PreviewDatabase database)
     internal static void RequireWork(Prepared prepared,ImmutableArray<PortfolioCurveBump> bumps,ImmutableArray<PortfolioVolSurfaceBump> volatilityBumps)
     {
         if(bumps.Any(bump=>bump is null||bump.Axis is null))throw new MarketDataException("risk_bump","Supply explicit scenario axes.");
-        if(prepared.Ppas.IsEmpty)return;
+        if(prepared.IntervalReceipts.IsEmpty)return;
         var totalBumps=bumps.Length+(volatilityBumps.IsDefault?0:volatilityBumps.Length);
-        var ppaIds=prepared.Ppas.SelectMany(p=>p.Portfolio.Positions.Select(pos=>pos.ValuationId)).ToHashSet();
-        var ppasAffectedByVol=!volatilityBumps.IsDefaultOrEmpty&&prepared.Markets.SelectMany(m=>m.Connected.UnitContracts)
-            .Any(c=>ppaIds.Contains(c.Id)&&!c.Volatility.IsEmpty);
-        if(!ppasAffectedByVol&&CanCountNativeWork(bumps))
+        var intervalIds=prepared.IntervalValuationIds;
+        var intervalAffectedByVol=!volatilityBumps.IsDefaultOrEmpty&&prepared.Markets.SelectMany(m=>m.Connected.UnitContracts)
+            .Any(c=>intervalIds.Contains(c.Id)&&!c.Volatility.IsEmpty);
+        if(!intervalAffectedByVol&&CanCountNativeWork(bumps))
         {
             var work=prepared.Markets.Select(market=>NativeWork(market.Connected,
                 [..bumps.Where(bump=>CurveRiskAxes.InMarket(bump.Axis,market,default) is not null).Select(bump=>bump.Axis.Quote!.Input)]));
@@ -1108,7 +1068,7 @@ public sealed class PortfolioValuation(PreviewDatabase database)
         RiskEngine.IntervalWork(market,[..selected.Where(input=>market.Factors.Any(factor=>factor.Input==input))]);
     internal static void RequireWork(Prepared prepared,int bumps)
     {
-        if(!prepared.Ppas.IsEmpty)CloseRiskAdmission.RequireRowScenarios(checked(prepared.PpaRows*(1+2L*bumps)),bumps);
+        if(!prepared.IntervalReceipts.IsEmpty)CloseRiskAdmission.RequireRowScenarios(checked(prepared.IntervalWorkRows*(1+2L*bumps)),bumps);
     }
     internal static ImmutableArray<UnitPricingContract> ModelContracts(IEnumerable<UnitPricingContract> contracts) =>
         contracts.GroupBy(c=>c.Id).Select(g=>

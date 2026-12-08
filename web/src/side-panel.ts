@@ -1,3 +1,4 @@
+import {hostProductModules} from './host-modules.js';
 // The side panel (markets-desk.md): one place beside a curve on Curves & prices that holds one of its contracts. This shell owns what
 // every mode shares: showing and hiding, docked or overlay placement, focus, Escape, the tab strip and asking before unsaved edits are left.
 // A mode draws its own content into the parts the shell hands out. The Blotter shows its modes, a position, a new trade or a risk report,
@@ -10,7 +11,7 @@
  */
 export type PanelMode=
   |{kind:'position';tradeId:string;bindingId:string;revision:number}
-  |{kind:'new';product:'futures'|'options'|'swaps'|'fx'|'ppa'|'gas'|'gas-locations'|'transport'|'park-loan'|'crude'|'lng'|'rec'|'ftr'|'toll'|'storage'|null}
+  |{kind:'new';product:string|null}
   |{kind:'risk'}
   |{kind:'contract';factorId:string}
   |{kind:'curve-contract';curve:string;contract:string}
@@ -32,11 +33,13 @@ export function sameMode(a:PanelMode,b:PanelMode):boolean{
   return true;
 }
 
+const coreNewModeLabels:Readonly<Record<string,string>>={futures:'New future',options:'New futures option',swaps:'New swap',fx:'New FX forward / swap','gas-locations':'New two-location gas trade',gas:'New physical gas trade',transport:'New Transport agreement','park-loan':'New Park and loan',crude:'New physical crude trade',lng:'New physical LNG cargo',storage:'New gas storage contract'};
+
 /** What a mode is called, for the person and for assistive technology: a new trade names its product once it has one. */
 export function modeLabel(mode:NonNullable<PanelMode>):string{
   switch(mode.kind){
     case 'position':return 'Position';
-    case 'new':return mode.product===null?'New trade':({rec:'New REC forward',ftr:'New ISO FTR/CRR obligation',futures:'New future',options:'New futures option',swaps:'New swap',fx:'New FX forward / swap',ppa:'New PPA','gas-locations':'New two-location gas trade',gas:'New physical gas trade',transport:'New Transport agreement','park-loan':'New Park and loan',crude:'New physical crude trade',lng:'New physical LNG cargo',toll:'New heat-rate call option',storage:'New gas storage contract'} as const)[mode.product];
+    case 'new':return mode.product===null?'New trade':(coreNewModeLabels[mode.product]??hostProductModules.newTradeProductsByKey.get(mode.product)?.modeLabel??'New trade');
     case 'risk':return 'Risk report';
     case 'contract':return 'Contract';
     case 'curve-contract':return 'Contract';

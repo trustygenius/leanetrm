@@ -89,10 +89,9 @@ public sealed record SteppedPrice:FixedPriceTerm
 [EconomicDefinition("ppa_index_price_v2")]
 public sealed record IndexPrice([property:IdentityField]CurveKey Curve,[property:IdentityField]ExactDecimal Multiplier,[property:IdentityField]UnitPrice Adder,
     [property:IdentityField]PriceSettlementSelection? Settlement);
-[EconomicDefinition("ppa_member_v1")]
-public sealed record PpaMembership([property:IdentityField]SideSlot Slot,[property:IdentityField]Side Side,[property:IdentityField]ExactDecimal Coefficient);
 internal static class PpaErrors
 {
-    internal static MarketDataException Error(string code,string term,string message)=>new(code,$"{PpaCapabilities.Version}: {term}: {message}");
+    internal const string CapabilitiesVersion="ppa_capabilities_v1";
+    internal static MarketDataException Error(string code,string term,string message)=>new(code,$"{CapabilitiesVersion}: {term}: {message}");
     internal static readonly ExactDecimal One=ExactDecimal.Parse("1");
 }

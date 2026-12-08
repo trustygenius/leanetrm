@@ -1195,7 +1195,7 @@ public sealed partial class PortfolioRiskPreview(PreviewDatabase database)
             optionCalibrations=prepared.Portfolio.OptionCalibrations,optionWork,
             fallbackPositions=prepared.Portfolio.OptionModes.Values.Count(OpenEtrm.MarketData.Options.ImpliedVolatility.IsFallback),
             projectionPolicies=ProjectionPolicyReceipts.For(run.ModelContracts),
-            ppaMeasures=run.PpaMeasures,inputs=new{pricingPolicy=run.Policy,ppaReceipts=run.PpaReceipts.Select(PpaPortfolio.Receipt),markets=prepared.Portfolio.Markets.Select(m=>new{definitions=m.Snapshot.Definitions,
+            ppaMeasures=run.PpaMeasures,inputs=new{pricingPolicy=run.Policy,ppaReceipts=run.PpaReceipts.Select(r=>r.ApiProjection),markets=prepared.Portfolio.Markets.Select(m=>new{definitions=m.Snapshot.Definitions,
                 snapshotId=m.Snapshot.Id,m.Snapshot.ValuationAt,m.Snapshot.MarketCutoff,curveNumericalPolicy=CurveModel.NumericalPolicy,
                 selectionPolicy=m.Snapshot.SelectionPolicy.ToString(),observations=m.Snapshot.Selections.Select(s=>new{s.Input,s.Observation.Key,
                     s.Observation.Series,s.Observation.Source,role=s.Observation.Role.ToString(),state=s.Observation.State.ToString(),
@@ -1294,23 +1294,23 @@ public sealed partial class PortfolioRiskPreview(PreviewDatabase database)
     }
 
     private static string Displayed(ExactMoney value)=>value.Format(Display);
-    private static string MeasureLabel(string measure)=>measure switch{
-        PortfolioValuation.FuturesMeasure=>"Futures execution P&L",PortfolioValuation.SwapMeasure=>"Present value",PortfolioValuation.PpaMeasure=>"Value excluding overdue cash",
-        FuturesMarginPortfolio.Measure=>"Futures remaining value",
-        CrudePositions.Measure=>"Crude contractual PV",LngPositions.Measure=>"LNG contractual PV",FuturesOptionPositions.Measure=>FuturesOptionPositions.MeasureLabel,
-        OperatingPositions.Measure=>"Supplied operating-right PV",
-        RecPositions.Measure=>"Certificate contractual PV",HeatRateCallPositions.Measure=>HeatRateCallPositions.MeasureLabel,GasStoragePositions.Measure=>GasStoragePositions.MeasureLabel,
-        IsoFtrPositions.Measure=>IsoFtrPositions.MeasureLabel,
-        IsoFtrOptionPositions.Measure=>IsoFtrOptionPositions.MeasureLabel,
-        IsoArrPositions.Measure=>IsoArrPositions.MeasureLabel,
-        GasPositions.Measure=>"Gas contractual PV",GasPositions.LifecycleMeasure=>"Gas "+GasPositions.LifecycleLabel.ToLowerInvariant(),
-        GasParkLoanTicket.Measure=>"Remaining scheduled plan PV",GasOwnedPortfolio.Measure=>"Independent gas holdings and cash PV",
-        GasParkCustodyTicket.Measure=>GasParkCustodyTicketStore.MeasureLabel,
-        GasTransportFinancialTicket.Measure=>GasTransportFinancialTicketStore.MeasureLabel,
-        GasOwnedPortfolio.ProfileMeasure=>"Independent gas holdings and saved principal cash PV",
-        FxTradePositions.ForwardMeasure=>"FX forward PV",
-        FxTradePositions.SwapMeasure=>"FX swap PV",
-        _=>throw new MarketDataException("valuation_measure","The report requires an explicit valuation measure label.")};
+    private static string MeasureLabel(string measure)
+    {
+        if(OpenEtrm.Api.Modules.HostProductModules.Default.TryGetMeasureLabel(measure,out var moduleLabel))return moduleLabel;
+        return measure switch{
+            PortfolioValuation.FuturesMeasure=>"Futures execution P&L",PortfolioValuation.SwapMeasure=>"Present value",
+            FuturesMarginPortfolio.Measure=>"Futures remaining value",
+            CrudePositions.Measure=>"Crude contractual PV",LngPositions.Measure=>"LNG contractual PV",FuturesOptionPositions.Measure=>FuturesOptionPositions.MeasureLabel,
+            GasStoragePositions.Measure=>GasStoragePositions.MeasureLabel,
+            GasPositions.Measure=>"Gas contractual PV",GasPositions.LifecycleMeasure=>"Gas "+GasPositions.LifecycleLabel.ToLowerInvariant(),
+            GasParkLoanTicket.Measure=>"Remaining scheduled plan PV",GasOwnedPortfolio.Measure=>"Independent gas holdings and cash PV",
+            GasParkCustodyTicket.Measure=>GasParkCustodyTicketStore.MeasureLabel,
+            GasTransportFinancialTicket.Measure=>GasTransportFinancialTicketStore.MeasureLabel,
+            GasOwnedPortfolio.ProfileMeasure=>"Independent gas holdings and saved principal cash PV",
+            FxTradePositions.ForwardMeasure=>"FX forward PV",
+            FxTradePositions.SwapMeasure=>"FX swap PV",
+            _=>throw new MarketDataException("valuation_measure","The report requires an explicit valuation measure label.")};
+    }
     private static string Currency(ImmutableArray<PreviewData> markets,ReferenceKey key)=>Reference(markets,"currencies",key).Text("display_code");
     private static string RequireCurrency(ImmutableArray<PreviewData> markets,ReferenceKey key,string code,string message)
     {

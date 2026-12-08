@@ -22,15 +22,15 @@ internal static class CurrencyContractChecks
         foreach(var increment in new[]{"0.05","0.001","0.000000000000000001"})
         {
             var terms=new PaymentRoundingTerms(currency,ExactDecimal.Parse(increment),"to_even","payment_total");
-            var json=JsonSerializer.Serialize(terms,SettlementPreview.JsonOptions);
+            var json=JsonSerializer.Serialize(terms,PpaSettlementPreview.JsonOptions);
             using var document=JsonDocument.Parse(json);
             if(document.RootElement.GetProperty("increment").ValueKind!=JsonValueKind.String||
-                JsonSerializer.Deserialize<PaymentRoundingTerms>(json,SettlementPreview.JsonOptions)!=terms)
+                JsonSerializer.Deserialize<PaymentRoundingTerms>(json,PpaSettlementPreview.JsonOptions)!=terms)
                 throw new Exception("Exact rounding terms must round trip as decimal text, with their full currency reference.");
         }
         var old=JsonSerializer.SerializeToElement(new{reference_catalog_id=currency.Revision.CatalogId,reference_revision_id=currency.Revision.RevisionId,currency_code=currency.Code,
             rounding="cash_2dp_half_even_per_occurrence_v1"});
-        var convention=SettlementPreview.Rounding(old);
+        var convention=PpaSettlementPreview.Rounding(old);
         foreach(var (input,expected) in new[]{("1.005","1"),("-1.015","-1.02"),("10000000000000000000000000/1","10000000000000000000000000/1")})
             if(ExactMoney.Parse(input,currency).RoundExact(convention,CashRoundingStage.PaymentTotal).ToExactString()!=expected)
                 throw new Exception("Retained two-decimal policy must preserve its exact declared behavior and range.");

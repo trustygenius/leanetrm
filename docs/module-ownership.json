@@ -5,6 +5,16 @@
   "sharedLayerDirectories": [
     "src/OpenEtrm.Shared"
   ],
+  "hostBackendFiles": [
+    "src/OpenEtrm.Api/Modules/HostProductModules.cs",
+    "src/OpenEtrm.MarketData/HostMarketDataModules.cs"
+  ],
+  "hostWebFiles": [
+    "web/src/host-app-modules.ts",
+    "web/src/host-modules.ts",
+    "web/src/host-position-modules.ts",
+    "web/src/host-publication-modules.ts"
+  ],
   "coreCommodityReferenceCodes": [
     "crude",
     "crude_oil",
@@ -259,8 +269,12 @@
       "displayName": "Power",
       "productFamilies": [
         "heat_rate_call",
+        "iso_arr",
+        "iso_ftr_obligation",
+        "iso_ftr_option",
         "iso_markets",
         "operating_right",
+        "power_infrastructure",
         "ppa",
         "rec_forward"
       ],
@@ -268,16 +282,21 @@
         "blotter_iso_ftr",
         "blotter_new_ftr",
         "blotter_new_heat_rate_call",
-        "blotter_new_operating_right",
         "blotter_new_ppa",
-        "blotter_new_rec_forward",
+        "blotter_new_rec",
+        "blotter_operating_right",
+        "blotter_rec_forward",
         "heat_rate_call",
         "iso_arr",
+        "iso_auctions",
         "iso_ftr_obligation",
         "iso_ftr_option",
+        "iso_markets",
         "operating_right",
+        "physical_power",
         "ppa",
-        "rec_forward"
+        "rec_forward",
+        "rec_inventory"
       ],
       "routePrefixes": [
         "heat-rate-calls/",
@@ -289,15 +308,18 @@
       "webDomMarkers": [
         "#ppa-book-directory",
         "#ppa-page",
+        "id=\"ftr-obligation-page\"",
         "id=\"iso-markets-page\"",
         "id=\"ppa-page\"",
         "id=\"rec-inventory-page\""
       ],
       "backendDirectories": [
+        "src/OpenEtrm.Api/Power",
         "src/OpenEtrm.MarketData/Iso",
         "src/OpenEtrm.MarketData/Power/Structured"
       ],
       "backendFiles": [
+        "src/OpenEtrm.Api/Connectors/IsoPowerIntervalConnector.cs",
         "src/OpenEtrm.Api/CustomCurves.PowerIntervals.cs",
         "src/OpenEtrm.Api/HeatRateCallBlotter.cs",
         "src/OpenEtrm.Api/HeatRateCallPortfolio.cs",
@@ -335,9 +357,11 @@
         "src/OpenEtrm.Api/PowerLocationGraphs.cs",
         "src/OpenEtrm.Api/PowerPreview.cs",
         "src/OpenEtrm.Api/PowerPriceClient.cs",
+        "src/OpenEtrm.Api/PowerSidePresentation.cs",
         "src/OpenEtrm.Api/PpaBlotter.cs",
         "src/OpenEtrm.Api/PpaBlotterAdmission.cs",
         "src/OpenEtrm.Api/PpaBreakEvenStore.cs",
+        "src/OpenEtrm.Api/PpaCloseRisk.cs",
         "src/OpenEtrm.Api/PpaCompiler.cs",
         "src/OpenEtrm.Api/PpaContractChange.cs",
         "src/OpenEtrm.Api/PpaContracts.cs",
@@ -362,7 +386,6 @@
         "src/OpenEtrm.Api/RecPositions.cs",
         "src/OpenEtrm.Api/RecScheduleSource.cs",
         "src/OpenEtrm.Api/RetainedPpaPrograms.cs",
-        "src/OpenEtrm.Api/ScheduledPowerParameters.cs",
         "src/OpenEtrm.Api/SettlementPreview.cs",
         "src/OpenEtrm.Api/StructuredPowerBookingContracts.cs",
         "src/OpenEtrm.Api/StructuredPowerBookingStore.cs",
@@ -375,19 +398,16 @@
         "src/OpenEtrm.Api/StructuredPowerTradeCatalog.cs",
         "src/OpenEtrm.Api/StructuredPowerTradeRequests.cs",
         "src/OpenEtrm.Api/StructuredPowerValuation.cs",
-        "src/OpenEtrm.Api/TouProductStore.cs",
         "src/OpenEtrm.MarketData/CustomCurves/RecipePowerIntervals.cs",
-        "src/OpenEtrm.MarketData/Power/CapacityNormalization.cs",
-        "src/OpenEtrm.MarketData/Power/ContractFactors.cs",
-        "src/OpenEtrm.MarketData/Power/LocationValuation.cs",
         "src/OpenEtrm.MarketData/Power/PowerIntervalQuantities.cs",
-        "src/OpenEtrm.MarketData/Power/PowerQuantitySchedule.cs",
         "src/OpenEtrm.MarketData/Power/PowerSettlement.cs",
         "src/OpenEtrm.MarketData/Power/PpaContractualChange.cs",
-        "src/OpenEtrm.MarketData/Power/PublishedTouBinding.cs",
-        "src/OpenEtrm.MarketData/Power/QuantitySeriesIndexes.cs",
-        "src/OpenEtrm.MarketData/Power/TimeOfUse.cs",
-        "src/OpenEtrm.MarketData/Publications/HourlyPowerPublication.cs",
+        "src/OpenEtrm.MarketData/Settlement/GrossIndexedPrices.cs",
+        "src/OpenEtrm.MarketData/Settlement/MonthlyGrossPreview.cs",
+        "src/OpenEtrm.MarketData/Trading/IntervalSideValuation.cs",
+        "src/OpenEtrm.MarketData/Trading/IntervalValuationBatch.cs",
+        "src/OpenEtrm.MarketData/Trading/IntervalValuationInputs.cs",
+        "src/OpenEtrm.MarketData/Trading/IntervalValuationSession.cs",
         "src/OpenEtrm.MarketData/Trading/PpaBreakEven.cs",
         "src/OpenEtrm.MarketData/Trading/PpaGraphPrices.cs",
         "src/OpenEtrm.MarketData/Trading/PpaGraphQuantities.cs",
@@ -396,12 +416,12 @@
         "src/OpenEtrm.MarketData/Trading/PpaQuantityPreparation.cs",
         "src/OpenEtrm.MarketData/Trading/PpaScheduleGraph.cs",
         "src/OpenEtrm.MarketData/Trading/PpaSides.cs",
-        "src/OpenEtrm.MarketData/Trading/PpaTerms.cs",
         "src/OpenEtrm.MarketData/Trading/RecForwardInstrument.cs",
-        "src/OpenEtrm.MarketData/Trading/RetainedOperatingInstrument.cs",
-        "src/OpenEtrm.MarketData/Trading/ScheduledPowerQuantityParameters.cs"
+        "src/OpenEtrm.MarketData/Trading/RetainedOperatingInstrument.cs"
       ],
-      "webDirectories": [],
+      "webDirectories": [
+        "web/src/modules/power"
+      ],
       "webFiles": [
         "web/src/ftr-obligation-view.ts",
         "web/src/heat-rate-call-ticket-model.ts",
@@ -438,7 +458,6 @@
         "web/src/tou-products.ts"
       ],
       "migrations": [
-        "0027_tou_products.sql",
         "0033_power_collection.sql",
         "0055_collection_job_controls.sql",
         "0063_power_curve_settlement_sources.sql",
@@ -1181,6 +1200,7 @@
     "accounting.book_source_participation": "core",
     "accounting.books": "core",
     "market_data.curve_physical_price_sources": "core",
+    "market_data.frozen_observation_knowledge": "core",
     "ref_data.incoterms_editions": "core",
     "ref_data.incoterms_rules": "core",
     "risk.require_worker_attempt": "core",
@@ -1253,102 +1273,7 @@
         "src/OpenEtrm.MarketData/Trading/ScheduleProgramDemand.cs",
         "src/OpenEtrm.MarketData/Trading/ScheduleTopology.cs"
       ],
-      "power": [
-        "src/OpenEtrm.Api/AgentTools.cs",
-        "src/OpenEtrm.Api/AssistantOperations.cs",
-        "src/OpenEtrm.Api/BlotterRun.cs",
-        "src/OpenEtrm.Api/BookedSchedulePivot.cs",
-        "src/OpenEtrm.Api/BookedScheduleReader.cs",
-        "src/OpenEtrm.Api/BookedScheduleSources.cs",
-        "src/OpenEtrm.Api/CloseBookRiskJobs.cs",
-        "src/OpenEtrm.Api/CloseRiskAdmission.cs",
-        "src/OpenEtrm.Api/CollectionJobs.cs",
-        "src/OpenEtrm.Api/Connectors/ExchangeSettlementConnectors.cs",
-        "src/OpenEtrm.Api/ContractPriceTerms.cs",
-        "src/OpenEtrm.Api/ContractPriceTermsStore.cs",
-        "src/OpenEtrm.Api/CurveGridSlabRoutes.cs",
-        "src/OpenEtrm.Api/CustomCurves.Projections.cs",
-        "src/OpenEtrm.Api/CustomCurves.Published.cs",
-        "src/OpenEtrm.Api/CustomCurves.Reads.cs",
-        "src/OpenEtrm.Api/CustomCurves.cs",
-        "src/OpenEtrm.Api/CustomCurvesStore.cs",
-        "src/OpenEtrm.Api/DashboardLayouts.cs",
-        "src/OpenEtrm.Api/IntervalCurveDefinitions.cs",
-        "src/OpenEtrm.Api/IntervalCurvesStore.cs",
-        "src/OpenEtrm.Api/MarginAnalyticsStore.cs",
-        "src/OpenEtrm.Api/OptionPositionAnalytics.cs",
-        "src/OpenEtrm.Api/PageReports.cs",
-        "src/OpenEtrm.Api/PortfolioRiskPreview.History.cs",
-        "src/OpenEtrm.Api/PortfolioRiskPreview.Joint.cs",
-        "src/OpenEtrm.Api/PortfolioRiskPreview.cs",
-        "src/OpenEtrm.Api/PortfolioValuation.cs",
-        "src/OpenEtrm.Api/PreviewDatabase.cs",
-        "src/OpenEtrm.Api/PricePublicationStore.cs",
-        "src/OpenEtrm.Api/PricePublications.cs",
-        "src/OpenEtrm.Api/PriceSettlementInputs.cs",
-        "src/OpenEtrm.Api/Program.cs",
-        "src/OpenEtrm.Api/RetainedInstrumentSidePresentation.cs",
-        "src/OpenEtrm.Api/RetainedScheduleLimits.cs",
-        "src/OpenEtrm.Api/RetainedScheduleStore.cs",
-        "src/OpenEtrm.Api/RiskTradeScope.cs",
-        "src/OpenEtrm.Api/ScheduleReads.cs",
-        "src/OpenEtrm.Api/SideCalendarPolicies.cs",
-        "src/OpenEtrm.Api/SideScheduleReads.cs",
-        "src/OpenEtrm.Api/SwapDraft.cs",
-        "src/OpenEtrm.Api/SwapLifecycleActions.cs",
-        "src/OpenEtrm.Api/SwapObservationOptions.cs",
-        "src/OpenEtrm.Api/SwapScheduled.cs",
-        "src/OpenEtrm.Api/SwapScheduledAssembly.cs",
-        "src/OpenEtrm.Api/SwapSettlement.cs",
-        "src/OpenEtrm.Api/SwapSettlementOperations.cs",
-        "src/OpenEtrm.Api/SwapStore.cs",
-        "src/OpenEtrm.Api/ToolResults.cs",
-        "src/OpenEtrm.Api/TradePositionFacts.cs",
-        "src/OpenEtrm.Api/TradeReads.cs",
-        "src/OpenEtrm.Api/TradingBlotter.Position.cs",
-        "src/OpenEtrm.Api/TradingBlotter.cs",
-        "src/OpenEtrm.MarketData/CustomCurves/RecipeEngine.cs",
-        "src/OpenEtrm.MarketData/CustomCurves/RecipeTopology.cs",
-        "src/OpenEtrm.MarketData/Power/AssetVolumes.cs",
-        "src/OpenEtrm.MarketData/Power/BlockShaping.cs",
-        "src/OpenEtrm.MarketData/Power/IntervalBlocks.cs",
-        "src/OpenEtrm.MarketData/Power/IntervalContracts.cs",
-        "src/OpenEtrm.MarketData/Power/IntervalPriceResolver.cs",
-        "src/OpenEtrm.MarketData/Power/IntervalQuantities.cs",
-        "src/OpenEtrm.MarketData/Power/PowerHours.cs",
-        "src/OpenEtrm.MarketData/Publications/PricePublications.cs",
-        "src/OpenEtrm.MarketData/Risk/DeterministicBinary64Risk.cs",
-        "src/OpenEtrm.MarketData/Settlement/MonthlyGrossPreview.cs",
-        "src/OpenEtrm.MarketData/Trading/BookValuation.cs",
-        "src/OpenEtrm.MarketData/Trading/ContractObservationSide.cs",
-        "src/OpenEtrm.MarketData/Trading/DefinitionIdentity.cs",
-        "src/OpenEtrm.MarketData/Trading/FinancialSwaps.cs",
-        "src/OpenEtrm.MarketData/Trading/FuturesOptions.cs",
-        "src/OpenEtrm.MarketData/Trading/InstrumentScheduleExecution.cs",
-        "src/OpenEtrm.MarketData/Trading/Instruments.cs",
-        "src/OpenEtrm.MarketData/Trading/IntervalPaymentSides.cs",
-        "src/OpenEtrm.MarketData/Trading/IntervalScheduleParameters.cs",
-        "src/OpenEtrm.MarketData/Trading/IntervalValuationBatch.cs",
-        "src/OpenEtrm.MarketData/Trading/IntervalValuationInputs.cs",
-        "src/OpenEtrm.MarketData/Trading/IntervalValuationSession.cs",
-        "src/OpenEtrm.MarketData/Trading/OperatingSides.cs",
-        "src/OpenEtrm.MarketData/Trading/PaymentSchedules.cs",
-        "src/OpenEtrm.MarketData/Trading/RetainedNativeBlocks.cs",
-        "src/OpenEtrm.MarketData/Trading/RetainedScheduleAdmission.cs",
-        "src/OpenEtrm.MarketData/Trading/RetainedSideSchedules.cs",
-        "src/OpenEtrm.MarketData/Trading/ScheduleDefinition.cs",
-        "src/OpenEtrm.MarketData/Trading/ScheduleDefinitionCompiler.cs",
-        "src/OpenEtrm.MarketData/Trading/ScheduleMarketPrices.cs",
-        "src/OpenEtrm.MarketData/Trading/ScheduleMarketSources.cs",
-        "src/OpenEtrm.MarketData/Trading/ScheduleReferences.cs",
-        "src/OpenEtrm.MarketData/Trading/ScheduleRow.cs",
-        "src/OpenEtrm.MarketData/Trading/ScheduleRows.cs",
-        "src/OpenEtrm.MarketData/Trading/ScheduleSourceReceipt.cs",
-        "src/OpenEtrm.MarketData/Trading/SideCalendarPolicy.cs",
-        "src/OpenEtrm.MarketData/Trading/SwapQuantitySchedule.cs",
-        "src/OpenEtrm.MarketData/Trading/SwapSettlement.cs",
-        "src/OpenEtrm.MarketData/Trading/SwapSidePeriods.cs"
-      ],
+      "power": [],
       "gas": [
         "src/OpenEtrm.Api/AgentTools.Workspace.cs",
         "src/OpenEtrm.Api/AgentTools.cs",
@@ -1469,28 +1394,7 @@
         "web/src/trading-instrument-types.ts",
         "web/src/valuation-status.ts"
       ],
-      "power": [
-        "web/src/api-refusal.ts",
-        "web/src/app.css",
-        "web/src/app.ts",
-        "web/src/assistant-pages.ts",
-        "web/src/blotter-window.ts",
-        "web/src/dashboard-catalog.ts",
-        "web/src/desk-model.ts",
-        "web/src/futures-view.ts",
-        "web/src/index.html",
-        "web/src/navigation-groups.ts",
-        "web/src/new-trade.ts",
-        "web/src/pending-command.ts",
-        "web/src/position-panel.ts",
-        "web/src/position-window.ts",
-        "web/src/price-publications-view.ts",
-        "web/src/product-tickets.ts",
-        "web/src/request-deadline.ts",
-        "web/src/retained-side-trade-view.ts",
-        "web/src/side-panel.ts",
-        "web/src/trading-instrument-types.ts"
-      ],
+      "power": [],
       "gas": [
         "web/src/app.css",
         "web/src/app.ts",
@@ -1525,63 +1429,11 @@
       "crude": {
         "src/OpenEtrm.Api/CrudeParcelCommands.cs": [
           "gas"
-        ],
-        "src/OpenEtrm.Api/PhysicalCrudeStore.cs": [
-          "power"
-        ],
-        "src/OpenEtrm.MarketData/Crude/IndexedCrudePurchaseInstrument.cs": [
-          "power"
-        ],
-        "src/OpenEtrm.MarketData/Crude/PhysicalCrudeSide.cs": [
-          "power"
-        ],
-        "src/OpenEtrm.MarketData/Crude/RetainedCrudeInstrument.cs": [
-          "gas"
-        ]
-      },
-      "gas": {
-        "src/OpenEtrm.Api/GasCompositionStore.cs": [
-          "power"
-        ],
-        "src/OpenEtrm.Api/GasStoragePortfolio.cs": [
-          "power"
-        ],
-        "src/OpenEtrm.Api/GasStorageStore.cs": [
-          "power"
-        ],
-        "src/OpenEtrm.Api/GasTicketStartingValues.cs": [
-          "power"
-        ],
-        "src/OpenEtrm.Api/PhysicalGasStore.cs": [
-          "power"
-        ],
-        "src/OpenEtrm.MarketData/Gas/GasChargeSides.cs": [
-          "power"
-        ],
-        "src/OpenEtrm.MarketData/Gas/GasStorageInstrument.cs": [
-          "power"
         ]
       },
       "lng": {
         "src/OpenEtrm.Api/LngCargoCashStore.cs": [
           "crude"
-        ],
-        "src/OpenEtrm.Api/PhysicalLngStore.cs": [
-          "power"
-        ],
-        "src/OpenEtrm.MarketData/Lng/CertifiedLngInstrument.cs": [
-          "gas"
-        ],
-        "src/OpenEtrm.MarketData/Lng/PhysicalLngCargoSide.cs": [
-          "power"
-        ],
-        "src/OpenEtrm.MarketData/Lng/RetainedLngInstrument.cs": [
-          "gas"
-        ]
-      },
-      "power": {
-        "src/OpenEtrm.MarketData/Trading/RetainedOperatingInstrument.cs": [
-          "gas"
         ]
       }
     },
@@ -1711,12 +1563,6 @@
         "kind": "column",
         "table": "market_data.curve_blocks",
         "detail": "tou_version",
-        "module": "power"
-      },
-      {
-        "kind": "fk",
-        "table": "market_data.curve_blocks",
-        "detail": "market_data.tou_product_versions",
         "module": "power"
       },
       {

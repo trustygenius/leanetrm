@@ -35,32 +35,36 @@ static partial class PageReports
 {
     // A page/panel kind: the tool that reads it, the operations behind the views it shows and, for a kind the assistant reads,
     // the name navigation targets label it with and whether Navigate opens it (D250).
-    sealed record Page(string? Tool,ImmutableHashSet<string> Operations,string? Name,bool Navigable=true);
+    sealed record Page(string? Tool,ImmutableHashSet<string> Operations,string? Name,bool Navigable=true,Func<ToolCall,bool>? ShowsFilter=null);
 
-    static readonly ImmutableDictionary<string,Page> Pages=new Dictionary<string,Page>
+    static readonly ImmutableDictionary<string,Page> Pages=BuildPages();
+    static ImmutableDictionary<string,Page> BuildPages()
     {
-        ["curves"]=new("read_market_data",["market_data.curves_v1","market_data.curve_v1","market_data.observations_v1"],"Curves & prices"),
-        ["contract_definitions"]=new("read_market_data",["market_data.contract_definitions_v1"],"Contract definitions"),
-        ["schedules"]=new("read_schedules",["schedules.library_v1"],"Schedules"),
-        ["power_tous"]=new("read_schedules",["schedules.tou_products_v1","schedules.power_hours_v1"],"Power TOUs"),
-        ["reference_data"]=new("read_reference_data",["reference_data.table_v1"],"Reference data"),
-        ["parties"]=new("read_trade_parties",["trade_parties.versions_v1"],"Entities & counterparties"),
-        ["blotter"]=new("read_trades",["trades.blotter_v1","trades.trade_v1","trades.futures_option_catalog_v2"],"Blotter"),
-        ["custom_curves"]=new("read_custom_curves",["custom_curves.catalog_v1","custom_curves.prepare_v1","custom_curves.save_draft_v1"],"Curve builder"),
-        ["jobs"]=new("read_jobs",["jobs.list_v1","jobs.history_v1"],"Jobs"),
-        // The inspected PPA is the Blotter's trade view of it; its target opens it in the Blotter.
-        ["ppa"]=new("read_trades",["trades.trade_v1","trades.ppa_book_v1"],"PPA bookings",false),
-        ["blotter_risk"]=Workspace("Blotter risk"),["blotter_risk_lens"]=Workspace("Blotter risk lens"),["blotter_new_trade"]=Workspace("New trade"),["blotter_new_future"]=Workspace("New futures trade"),["blotter_new_swap"]=Workspace("New swap"),["blotter_new_ppa"]=Unsupported("New PPA"),["blotter_new_gas"]=Unsupported("New physical gas trade"),["blotter_new_park_loan"]=Unsupported("New Park and Loan agreement"),["blotter_new_crude"]=Unsupported("New physical crude trade"),["blotter_new_lng"]=Unsupported("New physical LNG cargo"),["blotter_new_heat_rate_call"]=Unsupported("New heat-rate call option"),["blotter_new_gas_storage"]=Unsupported("New gas storage contract"),["blotter_new_ftr"]=Unsupported("New ISO FTR/CRR obligation"),["blotter_iso_ftr"]=Unsupported("Saved ISO FTR/CRR obligation"),["blotter_new_option"]=Workspace("New futures option trade"),
-        ["physical_power"]=Unsupported("Operating facilities"),["rec_inventory"]=Unsupported("REC inventory"),["blotter_new_rec"]=Unsupported("New REC forward"),["blotter_new_fx"]=Unsupported("New FX hedge"),["blotter_fx_trade"]=Unsupported("Saved FX hedge"),["blotter_operating_right"]=Unsupported("Saved operating right"),["blotter_rec_forward"]=Unsupported("Saved REC forward"),["dashboard"]=Workspace("Dashboard"),["vol_surfaces"]=Workspace("Vol surfaces"),["options"]=Workspace("Options"),
-        ["blotter_new_transport"]=Unsupported("New Transport agreement"),
-        ["facility_definitions"]=Unsupported("Facility definitions"),["facility_activity"]=Unsupported("Physical facility activity"),["transport_capacity"]=Unsupported("Transport capacity"),["transport_route_plans"]=Unsupported("Transport route plans"),
-        ["delivery_workbench_gas"]=Unsupported("Gas delivery workbench"),["delivery_workbench_crude"]=Unsupported("Crude delivery workbench"),["crude_parcels"]=Unsupported("Crude parcels and movements"),
-        ["iso_markets"]=Unsupported("ISO markets & nodes"),["iso_auctions"]=Unsupported("ISO LMPs & auctions"),
-        ["facility_outlook"]=Unsupported("Gas day position"),["facility_trades"]=Unsupported("Trades and volumes"),["curve_definitions"]=Unsupported("Curve definitions"),// Surface definitions is read where it is shown; its target opens Vol surfaces, from which a person opens it (D550).
-        ["vol_surface_definitions"]=new("read_workspace_page",["workspace.page_v1"],"Surface definitions",false),
-        ["lifecycle"]=Workspace("Lifecycle"),["physical_operations"]=Workspace("Physical operations"),["facility_quantities"]=new("read_workspace_page",["workspace.page_v1"],"Facilities",false),["gas_setup"]=Workspace("Gas delivery setup"),["crude_setup"]=Workspace("Crude delivery setup"),["physical_gas"]=Unsupported("Physical gas bookings"),["physical_crude"]=Unsupported("Physical crude bookings"),["risk_jobs"]=Workspace("Risk"),["delivery_prices"]=Workspace("Delivery prices"),["interval_series"]=Workspace("Interval data"),
-        ["interval_curves"]=Workspace("Hourly / sub-hourly curves"),["users_access"]=Workspace("Users & access"),["settings_ai"]=Workspace("AI settings")
-    }.ToImmutableDictionary(StringComparer.Ordinal);
+        var pages=new Dictionary<string,Page>(StringComparer.Ordinal)
+        {
+            ["curves"]=new("read_market_data",["market_data.curves_v1","market_data.curve_v1","market_data.observations_v1"],"Curves & prices"),
+            ["contract_definitions"]=new("read_market_data",["market_data.contract_definitions_v1"],"Contract definitions"),
+            ["schedules"]=new("read_schedules",["schedules.library_v1"],"Schedules"),
+            ["power_tous"]=new("read_schedules",["schedules.tou_products_v1","schedules.power_hours_v1"],"Power TOUs"),
+            ["reference_data"]=new("read_reference_data",["reference_data.table_v1"],"Reference data"),
+            ["parties"]=new("read_trade_parties",["trade_parties.versions_v1"],"Entities & counterparties"),
+            ["blotter"]=new("read_trades",["trades.blotter_v1","trades.trade_v1","trades.futures_option_catalog_v2"],"Blotter"),
+            ["custom_curves"]=new("read_custom_curves",["custom_curves.catalog_v1","custom_curves.prepare_v1","custom_curves.save_draft_v1"],"Curve builder"),
+            ["jobs"]=new("read_jobs",["jobs.list_v1","jobs.history_v1"],"Jobs"),
+            ["blotter_risk"]=Workspace("Blotter risk"),["blotter_risk_lens"]=Workspace("Blotter risk lens"),["blotter_new_trade"]=Workspace("New trade"),["blotter_new_future"]=Workspace("New futures trade"),["blotter_new_swap"]=Workspace("New swap"),["blotter_new_gas"]=Unsupported("New physical gas trade"),["blotter_new_park_loan"]=Unsupported("New Park and Loan agreement"),["blotter_new_crude"]=Unsupported("New physical crude trade"),["blotter_new_lng"]=Unsupported("New physical LNG cargo"),["blotter_new_gas_storage"]=Unsupported("New gas storage contract"),["blotter_new_option"]=Workspace("New futures option trade"),
+            ["blotter_new_fx"]=Unsupported("New FX hedge"),["blotter_fx_trade"]=Unsupported("Saved FX hedge"),["dashboard"]=Workspace("Dashboard"),["vol_surfaces"]=Workspace("Vol surfaces"),["options"]=Workspace("Options"),
+            ["blotter_new_transport"]=Unsupported("New Transport agreement"),
+            ["facility_definitions"]=Unsupported("Facility definitions"),["facility_activity"]=Unsupported("Physical facility activity"),["transport_capacity"]=Unsupported("Transport capacity"),["transport_route_plans"]=Unsupported("Transport route plans"),
+            ["delivery_workbench_gas"]=Unsupported("Gas delivery workbench"),["delivery_workbench_crude"]=Unsupported("Crude delivery workbench"),["crude_parcels"]=Unsupported("Crude parcels and movements"),
+            ["facility_outlook"]=Unsupported("Gas day position"),["facility_trades"]=Unsupported("Trades and volumes"),["curve_definitions"]=Unsupported("Curve definitions"),// Surface definitions is read where it is shown; its target opens Vol surfaces, from which a person opens it (D550).
+            ["vol_surface_definitions"]=new("read_workspace_page",["workspace.page_v1"],"Surface definitions",false),
+            ["lifecycle"]=Workspace("Lifecycle"),["physical_operations"]=Workspace("Physical operations"),["facility_quantities"]=new("read_workspace_page",["workspace.page_v1"],"Facilities",false),["gas_setup"]=Workspace("Gas delivery setup"),["crude_setup"]=Workspace("Crude delivery setup"),["physical_gas"]=Unsupported("Physical gas bookings"),["physical_crude"]=Unsupported("Physical crude bookings"),["risk_jobs"]=Workspace("Risk"),["delivery_prices"]=Workspace("Delivery prices"),["interval_series"]=Workspace("Interval data"),
+            ["interval_curves"]=Workspace("Hourly / sub-hourly curves"),["users_access"]=Workspace("Users & access"),["settings_ai"]=Workspace("AI settings")
+        };
+        foreach(var page in OpenEtrm.Api.Modules.HostProductModules.Default.PageReports)
+            pages.Add(page.PageId,new(page.Tool,page.Operations,page.Name,page.Navigable,page.ShowsFilter));
+        return pages.ToImmutableDictionary(StringComparer.Ordinal);
+    }
 
     [GeneratedRegex(@"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}\z")] internal static partial Regex PanelIdPattern();
 
@@ -71,7 +75,9 @@ static partial class PageReports
     internal static bool Operational(JsonElement report)=>ParseComposite(report) is {} composite&&composite.Panels.All(p=>Operational(p.Kind));
 
     // The pages the Blotter reports, which alone may state its layout.
-    static readonly ImmutableHashSet<string> BlotterPages=["blotter_new_transport","blotter_new_rec","blotter_new_fx","blotter_fx_trade","blotter_operating_right","blotter_rec_forward","blotter","blotter_risk","blotter_risk_lens","blotter_new_trade","blotter_new_future","blotter_new_swap","blotter_new_ppa","blotter_new_gas","blotter_new_park_loan","blotter_new_option","blotter_new_crude","blotter_new_lng","blotter_new_heat_rate_call","blotter_new_gas_storage","blotter_new_ftr","blotter_iso_ftr"];
+    static readonly ImmutableHashSet<string> BlotterPages=[
+        "blotter_new_transport","blotter_new_fx","blotter_fx_trade","blotter","blotter_risk","blotter_risk_lens","blotter_new_trade","blotter_new_future","blotter_new_swap","blotter_new_gas","blotter_new_park_loan","blotter_new_option","blotter_new_crude","blotter_new_lng","blotter_new_gas_storage",
+        ..OpenEtrm.Api.Modules.HostProductModules.Default.PageReports.Where(p=>p.IsBlotterPage).Select(p=>p.PageId)];
 
     // The pages the assistant reads, those Navigate opens, and those it does not read.
     internal static IEnumerable<string> Supported=>Pages.Where(p=>p.Value.Tool is not null).Select(p=>p.Key);
@@ -375,6 +381,5 @@ static partial class PageReports
         ParseComposite(report) is {} composite&&composite.Panels.Any(p=>p.Kind=="custom_curves"&&p.Call is not null
             &&OpenCurve(p.Selection) is {Unsaved:true} open&&open.Curve==curve);
 
-    // PPA bookings shows only PPAs, each at the revision it inspected.
-    static bool Shows(string page,ToolCall call)=>page!="ppa"||call.Arguments is not TradeArguments{InstrumentType:not "ppa"} and not TradeArguments{Revision:null};
+    static bool Shows(string page,ToolCall call)=>Pages[page].ShowsFilter is not {} filter||filter(call);
 }

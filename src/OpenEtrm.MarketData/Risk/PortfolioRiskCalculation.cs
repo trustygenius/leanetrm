@@ -9,13 +9,13 @@ public static partial class RiskEngine
     private sealed record PortfolioRiskMeasurement(ImmutableArray<ExactRiskBookTotal> Totals,
         ImmutableArray<ExactRiskPositionResult> Positions,int UpPricerCalls,int DownPricerCalls,
         int QuantityApplications=0,int SideCalculations=0,
-        IntervalValuationSession? UpInterval=null,IntervalValuationSession? DownInterval=null,
+        IIntervalValuationSession? UpInterval=null,IIntervalValuationSession? DownInterval=null,
         int UpSkippedCancellations=0,int DownSkippedCancellations=0,
         int UpIndexedSideHits=0,int DownIndexedSideHits=0);
     private sealed record PortfolioVolatilityMeasurement(ImmutableArray<ExactVolatilityRiskBookTotal> Totals,
         ImmutableArray<ExactVolatilityRiskPositionResult> Positions,int UpPricerCalls,int DownPricerCalls,
         int QuantityApplications=0,int SideCalculations=0,
-        IntervalValuationSession? UpInterval=null,IntervalValuationSession? DownInterval=null,
+        IIntervalValuationSession? UpInterval=null,IIntervalValuationSession? DownInterval=null,
         int UpSkippedCancellations=0,int DownSkippedCancellations=0,
         int UpIndexedSideHits=0,int DownIndexedSideHits=0);
 
@@ -41,13 +41,13 @@ public static partial class RiskEngine
         {
             internal int Sides,Resolved,Reused,Calibrated,ReusedBlocks;
             internal long Rows,GraphNodes,GraphReused;
-            internal void Add(IntervalValuationSession? session)
+            internal void Add(IIntervalValuationSession? session)
             {
                 if(session is null)return;
                 Sides+=session.UniqueSideCalculations;Rows+=session.RowEvaluations;
                 GraphNodes+=session.GraphEvaluatedNodes;GraphReused+=session.GraphReusedReads;
-                Resolved+=session.Resolver.Resolved;Reused+=session.Resolver.ReusedMonths;
-                Calibrated+=session.Resolver.CalibratedBlocks;ReusedBlocks+=session.Resolver.ReusedBlocks;
+                Resolved+=session.ResolvedPrices;Reused+=session.ReusedPriceMonths;
+                Calibrated+=session.CalibratedPriceBlocks;ReusedBlocks+=session.ReusedPriceBlocks;
             }
         }
         internal PortfolioRiskCalculation(PreparedValuationEnvironment market,ImmutableArray<ValuationPortfolio> portfolios,

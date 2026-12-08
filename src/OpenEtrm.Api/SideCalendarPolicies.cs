@@ -111,30 +111,6 @@ internal static class SideCalendarPolicies
         CalendarBindingInput Input(CalendarBinding binding)=>new(binding.Applicable,binding.Calendar?.Key);
         return new(SideCalendarPolicy.Implementation,Input(retained.Delivery),Input(retained.Observation),Input(retained.Payment)){Retained=retained};
     }
-    internal static PpaTermsInput Retain(PpaTermsInput input,Func<SideSlot,string> identity)
-    {
-        var members=input.Memberships.Select(member=>
-        {
-            var captured=identity(new(PpaCompiler.Role(member.Role),member.Ordinal));
-            return member with{Side=member.Side with{CalendarPolicy=FromRetained(captured,member.Side.CalendarPolicy)}};
-        }).ToArray();
-        var clocks=input.Memberships.Select(member=>
-        {
-            try
-            {
-                using var document=JsonDocument.Parse(identity(new(PpaCompiler.Role(member.Role),member.Ordinal)));
-                var root=document.RootElement;
-                var terms=root.TryGetProperty("IntervalDefinition",out var interval)?interval:root.GetProperty("Terms");
-                var schedule=terms.GetProperty("Schedule");
-                return OpenEtrm.MarketData.Power.PowerClock.Restore(schedule.Text("ClockRules"),schedule.Text("ClockFingerprint"));
-            }
-            catch(Exception error)when(error is JsonException or KeyNotFoundException or InvalidOperationException or FormatException)
-            {throw new MarketDataException("clock_rule","Every retained instrument member requires complete captured clock evidence.");}
-        }).ToArray();
-        if(clocks.Length==0||clocks.Any(clock=>clock.Rules!=clocks[0].Rules))
-            throw new MarketDataException("clock_rule","Every retained instrument member must agree on its captured delivery clock.");
-        return input with{Memberships=members,RetainedClock=clocks[0]};
-    }
     internal static SwapWriteRequest Retain(SwapWriteRequest input,Func<int,string> identity)
     {
         if(input.Scheduled is {} scheduled)return input with{Scheduled=scheduled with

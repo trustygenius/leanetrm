@@ -1,3 +1,4 @@
+import {hostProductModules} from './host-modules.js';
 import {incompleteText} from './lifecycle-text.js';
 // What the Blotter desk shows: which backend groups and rows each tile, chart, group header and position row
 // presents, and in which words. It selects, orders and labels exact server values; it never adds, nets, converts
@@ -27,7 +28,7 @@ export type Holding={unassessedDays?:number;incomplete?:boolean;priceUnitReferen
   lots:string|null;quantity:string|null;unit:string;quantitySpecification:Reference;executedAt:string;executionPrice:string|null;fixedPrice:string|null;mark:string|null;markMinusPrice:string|null;
   executionPnl:string|null;presentValue:string|null;currency:string;currencyReference:Reference;settlement:string;direction:'pay_fixed'|'receive_fixed'|'multi_side'|'receive'|'deliver'|'buy'|'sell'|null;unavailableReason:ValuationReason|null;
   /** A swap's instrument kind: a scheduled one (D214) holds its quantities and prices by period. Futures state none. */
-  contractIdentityKind?:'swap_instrument'|'scheduled_swap_instrument'|'ppa_instrument'|'gas_instrument'|'gas_transport_agreement'|'gas_park_loan_agreement'|'gas_park_custody_agreement'|'crude_instrument'|'lng_instrument'|'futures_option'|'cash_payment'|'heat_rate_call'|'gas_storage'|'iso_ftr_obligation'|'iso_ftr_option'|'iso_arr';
+  contractIdentityKind?:string;
   measure?:string;measureLabel?:string;discounting?:string;completePv?:string|null;overdueKnown?:string|null;overdueEstimated?:string|null;pendingActuals?:string;coverage?:{from:string;to:string};
   /** For a scheduled swap whose periods project from several curves: the markets together, as the backend keys and names them. */
   marketKey?:string|null;marketLabel?:string|null;projectionCurves?:string[]|null;
@@ -86,13 +87,8 @@ const commodityOf=(group:PivotGroup)=>{const named=group.commodity as {code?:unk
 const byText=(a:string,b:string)=>a<b?-1:a>b?1:0;
 
 // The measure, labels and pill of each instrument type the Blotter holds.
-const instruments:Readonly<Record<string,{measure:'presentValue'|'executionPnl';label:DeskRow['measure'];pill:DeskRow['pill'];plural:string;price:'executionPrice'|'fixedPrice'|'premium';priceLabel:DeskRow['priceLabel']}>>={
-  operating_right:{measure:'presentValue',label:'PV',pill:'RIGHT',plural:'Operating rights',price:'fixedPrice',priceLabel:'Side'},
-  rec_forward:{measure:'presentValue',label:'PV',pill:'REC',plural:'REC forwards',price:'fixedPrice',priceLabel:'Side'},
-  iso_ftr_obligation:{measure:'presentValue',label:'PV',pill:'FTR',plural:'ISO FTR/CRR obligations',price:'fixedPrice',priceLabel:'Fixed'},
-  iso_ftr_option:{measure:'presentValue',label:'PV',pill:'FTR OPT',plural:'ISO FTR/CRR options',price:'fixedPrice',priceLabel:'Fixed'},
-  iso_arr:{measure:'presentValue',label:'PV',pill:'ARR',plural:'ISO ARRs',price:'fixedPrice',priceLabel:'Side'},
-  heat_rate_call:{measure:'presentValue',label:'PV',pill:'TOLL',plural:'Heat-rate call options',price:'fixedPrice',priceLabel:'Strike'},
+type InstrumentDescriptor={measure:'presentValue'|'executionPnl';label:DeskRow['measure'];pill:DeskRow['pill'];plural:string;price:'executionPrice'|'fixedPrice'|'premium';priceLabel:DeskRow['priceLabel']};
+const instruments:Readonly<Record<string,InstrumentDescriptor>>={
   gas_storage:{measure:'presentValue',label:'PV',pill:'STOR',plural:'Gas storage contracts',price:'fixedPrice',priceLabel:'Fee'},
   future:{measure:'executionPnl',label:'P&L',pill:'FUT',plural:'Futures',price:'executionPrice',priceLabel:'Executed'},
   heat_rate:{measure:'presentValue',label:'PV',pill:'HEAT',plural:'Heat-rate swaps',price:'fixedPrice',priceLabel:'Fixed'},
@@ -102,11 +98,11 @@ const instruments:Readonly<Record<string,{measure:'presentValue'|'executionPnl';
   physical_gas_transport:{measure:'presentValue',label:'Remaining Transport rights and fee PV',pill:'GAS',plural:'Transport',price:'fixedPrice',priceLabel:'Fee'},
   physical_gas_park_custody:{measure:'presentValue',label:'Remaining custody service PV',pill:'GAS',plural:'Park custody',price:'fixedPrice',priceLabel:'Fee'},
   physical_gas_park_loan:{measure:'presentValue',label:'Remaining scheduled plan PV',pill:'GAS',plural:'Park and loan',price:'fixedPrice',priceLabel:'Side'},
-  ppa:{measure:'presentValue',label:'Value excl. overdue',pill:'PPA',plural:'PPAs',price:'fixedPrice',priceLabel:'Side'},
   financial_swap:{measure:'presentValue',label:'PV',pill:'SWAP',plural:'Swaps',price:'fixedPrice',priceLabel:'Fixed'},
   futures_option:{measure:'presentValue',label:'PV',pill:'OPT',plural:'Futures options',price:'premium',priceLabel:'Premium'},
   fx_forward:{measure:'presentValue',label:'PV',pill:'FX',plural:'FX forwards',price:'fixedPrice',priceLabel:'Rate'},
   fx_swap:{measure:'presentValue',label:'PV',pill:'FX',plural:'FX swaps',price:'fixedPrice',priceLabel:'Rate'},
+  ...Object.fromEntries(hostProductModules.instrumentTypes.map(spec=>[spec.code,{measure:spec.measure,label:spec.label,pill:spec.pill,plural:spec.plural,price:spec.price,priceLabel:spec.priceLabel}])),
 };
 /** The pill and value label a position of an instrument type is shown with. */
 export const instrumentWords=(instrumentType:string)=>{const {pill,label}=instrument(instrumentType);return {pill,label};};
@@ -173,14 +169,33 @@ function statedTotal(group:PivotGroup,measure:string){
 
 export type TileRow={currencyKey:string;currency:string;total:string|null;trades:number;excluded:number;note:string|null;byBook:{bookId:string;book:string;value:string|null;excluded:number}[]};
 /** A money tile: one row per exact currency, never added across currencies. `note` is the tile's own when it has one row. */
-export type Tile={key:'swapPv'|'futuresPnl'|'heatRatePv'|'ppaValue'|'gasPv'|'gasLifecycleValue'|'transportPv'|'parkLoanPv'|'custodyPv'|'crudePv'|'lngPv'|'optionPv'|'operatingPv'|'recPv'|'isoFtrPv'|'isoFtrOptionPv'|'isoArrPv'|'heatRateCallPv'|'gasStoragePv';rows:TileRow[];note:string|null};
+export type Tile={key:string;rows:TileRow[];note:string|null};
+type ExtraTileSpec={key:string;instrumentType:string;order:number;matches:(g:PivotGroup)=>boolean};
+const rawExtraTileSpecs:ExtraTileSpec[]=[
+  {key:'gasStoragePv',instrumentType:'gas_storage',order:40,matches:g=>g.instrumentType==='gas_storage'},
+  {key:'heatRatePv',instrumentType:'heat_rate',order:50,matches:g=>g.instrumentType==='heat_rate'},
+  {key:'gasPv',instrumentType:'physical_gas',order:70,matches:g=>g.instrumentType==='physical_gas'&&!lifecycleOf(g)},
+  {key:'gasLifecycleValue',instrumentType:'physical_gas',order:80,matches:lifecycleOf},
+  {key:'transportPv',instrumentType:'physical_gas_transport',order:90,matches:g=>g.instrumentType==='physical_gas_transport'},
+  {key:'parkLoanPv',instrumentType:'physical_gas_park_loan',order:100,matches:g=>g.instrumentType==='physical_gas_park_loan'},
+  {key:'custodyPv',instrumentType:'physical_gas_park_custody',order:110,matches:g=>g.instrumentType==='physical_gas_park_custody'},
+  {key:'crudePv',instrumentType:'physical_crude',order:120,matches:g=>g.instrumentType==='physical_crude'},
+  {key:'lngPv',instrumentType:'physical_lng',order:130,matches:g=>g.instrumentType==='physical_lng'},
+  {key:'optionPv',instrumentType:'futures_option',order:140,matches:g=>g.instrumentType==='futures_option'},
+  ...hostProductModules.instrumentTypes.map(spec=>({key:spec.tileKey,instrumentType:spec.code,order:spec.tileOrder,matches:(g:PivotGroup)=>g.instrumentType===spec.code})),
+];
+const extraTileSpecs:readonly ExtraTileSpec[]=[...rawExtraTileSpecs].sort((a,b)=>a.order-b.order||byText(a.key,b.key));
+const tileInstrumentType:Readonly<Record<string,string>>={
+  swapPv:'financial_swap',futuresPnl:'future',
+  ...Object.fromEntries(extraTileSpecs.map(s=>[s.key,s.instrumentType])),
+};
 /** Swap PV and futures execution P&L, each per currency and split by book, from the money totals (D223). */
 export function summaryTiles(summaries:readonly Summary[]):Tile[]{
   const types=groupsOf(summaries,byType),books=groupsOf(summaries,byBook);
   const labels=currencyLabels([...types,...books]);
-  const extra:Exclude<Tile['key'],'swapPv'|'futuresPnl'>[]=[];if(types.some(g=>g.instrumentType==='operating_right'))extra.push('operatingPv');if(types.some(g=>g.instrumentType==='rec_forward'))extra.push('recPv');if(types.some(g=>g.instrumentType==='iso_ftr_obligation'))extra.push('isoFtrPv');if(types.some(g=>g.instrumentType==='iso_ftr_option'))extra.push('isoFtrOptionPv');if(types.some(g=>g.instrumentType==='iso_arr'))extra.push('isoArrPv');if(types.some(g=>g.instrumentType==='heat_rate_call'))extra.push('heatRateCallPv');if(types.some(g=>g.instrumentType==='gas_storage'))extra.push('gasStoragePv');if(types.some(g=>g.instrumentType==='heat_rate'))extra.push('heatRatePv');if(types.some(g=>g.instrumentType==='ppa'))extra.push('ppaValue');if(types.some(g=>g.instrumentType==='physical_gas'&&!lifecycleOf(g)))extra.push('gasPv');if(types.some(lifecycleOf))extra.push('gasLifecycleValue');if(types.some(g=>g.instrumentType==='physical_gas_transport'))extra.push('transportPv');if(types.some(g=>g.instrumentType==='physical_gas_park_loan'))extra.push('parkLoanPv');if(types.some(g=>g.instrumentType==='physical_gas_park_custody'))extra.push('custodyPv');if(types.some(g=>g.instrumentType==='physical_crude'))extra.push('crudePv');if(types.some(g=>g.instrumentType==='physical_lng'))extra.push('lngPv');if(types.some(g=>g.instrumentType==='futures_option'))extra.push('optionPv');
-  return (['swapPv','futuresPnl',...extra] as const).map(key=>{
-    const type=({swapPv:'financial_swap',futuresPnl:'future',heatRatePv:'heat_rate',ppaValue:'ppa',gasPv:'physical_gas',gasLifecycleValue:'physical_gas',transportPv:'physical_gas_transport',parkLoanPv:'physical_gas_park_loan',custodyPv:'physical_gas_park_custody',crudePv:'physical_crude',lngPv:'physical_lng',optionPv:'futures_option',operatingPv:'operating_right',recPv:'rec_forward',isoFtrPv:'iso_ftr_obligation',isoFtrOptionPv:'iso_ftr_option',isoArrPv:'iso_arr',heatRateCallPv:'heat_rate_call',gasStoragePv:'gas_storage'} as const)[key],{measure,plural}=instrument(type);
+  const extra=extraTileSpecs.filter(spec=>types.some(spec.matches)).map(spec=>spec.key);
+  return ['swapPv','futuresPnl',...extra].map(key=>{
+    const type=tileInstrumentType[key],{measure,plural}=instrument(type);
     const ofTile=(g:PivotGroup)=>instrument(g.instrumentType)===instrument(type)&&lifecycleOf(g)===(key==='gasLifecycleValue');
     const own=types.filter(ofTile);
     const rows=own.map(group=>{
@@ -210,7 +225,24 @@ export type StripPositions={count:number;unvalued:number|null};
 export type StripRisk={state:'none';reason:string}|{state:'pending'|'unavailable';value:string;reason:string}
   |{state:'results';label:string;moves:readonly {currency:string;text:string;exact:string;sign:'positive'|'negative'|'zero';hint:string}[];empty:string|null;note:string|null};
 /** What each money total is called, on the strip and over its split by book. */
-export const tileLabels:Readonly<Record<Tile['key'],string>>={swapPv:'Swap PV',futuresPnl:'Futures execution P&L',heatRatePv:'Heat-rate PV',ppaValue:'PPA value excluding overdue cash',gasPv:'Gas contractual PV',gasLifecycleValue:'Gas unrealized + realized unsettled',transportPv:'Remaining Transport rights and fee PV',parkLoanPv:'Park and loan remaining scheduled plan PV',custodyPv:'Remaining custody service PV',crudePv:'Crude contractual PV',lngPv:'LNG contractual PV',optionPv:'Option value excluding settled premium',operatingPv:'Operating-right PV',recPv:'REC forward PV',isoFtrPv:'ISO FTR/CRR PV',isoFtrOptionPv:'ISO FTR/CRR option PV',isoArrPv:'ISO ARR PV',heatRateCallPv:'Heat-rate call option PV',gasStoragePv:'Storage plan PV'};
+const orderedTileLabels:[string,string,number][]=[
+  ['swapPv','Swap PV',10],
+  ['futuresPnl','Futures execution P&L',20],
+  ['heatRatePv','Heat-rate PV',30],
+  ['gasPv','Gas contractual PV',50],
+  ['gasLifecycleValue','Gas unrealized + realized unsettled',60],
+  ['transportPv','Remaining Transport rights and fee PV',70],
+  ['parkLoanPv','Park and loan remaining scheduled plan PV',80],
+  ['custodyPv','Remaining custody service PV',90],
+  ['crudePv','Crude contractual PV',100],
+  ['lngPv','LNG contractual PV',110],
+  ['optionPv','Option value excluding settled premium',120],
+  ['gasStoragePv','Storage plan PV',160],
+  ...hostProductModules.instrumentTypes.map(spec=>[spec.tileKey,spec.tileLabel,spec.stripOrder??spec.tileOrder] as [string,string,number]),
+];
+export const tileLabels:Readonly<Record<string,string>>=Object.fromEntries(
+  orderedTileLabels.sort((a,b)=>a[2]-b[2]||byText(a[0],b[0])).map(([key,label])=>[key,label]),
+);
 export const stripSign={positive:'pos',negative:'neg',zero:'zero'} as const;
 const reasons=(...parts:(string|null|undefined)[])=>{const text=parts.filter(Boolean).join(' · ');return text?{reason:text}:{};};
 /**
@@ -329,7 +361,11 @@ export const minus=(text:string)=>text.replace(/^-/,'−');
  * marked with its commodity's color. The panel is captioned by its currency and says what it leaves out with that currency's
  * own backend count. Distinct native-quantity partitions remain separate bars, named by their units when they share a market.
  */
-export function pvChartPanels(summaries:readonly Summary[],colors:ReadonlyMap<string,string>,format:(value:string)=>string):ChartSpec[]{return ['financial_swap','heat_rate','ppa','physical_crude','physical_lng','operating_right','rec_forward','heat_rate_call','gas_storage'].flatMap(type=>pvPanelsFor(summaries,colors,format,type));}
+const pvChartTypes:readonly string[]=[
+  {code:'financial_swap',order:10},{code:'heat_rate',order:20},{code:'physical_crude',order:40},{code:'physical_lng',order:50},{code:'gas_storage',order:90},
+  ...hostProductModules.instrumentTypes.filter(spec=>spec.pvChartOrder!==undefined).map(spec=>({code:spec.code,order:spec.pvChartOrder!})),
+].sort((a,b)=>a.order-b.order||byText(a.code,b.code)).map(item=>item.code);
+export function pvChartPanels(summaries:readonly Summary[],colors:ReadonlyMap<string,string>,format:(value:string)=>string):ChartSpec[]{return pvChartTypes.flatMap(type=>pvPanelsFor(summaries,colors,format,type));}
 function pvPanelsFor(summaries:readonly Summary[],colors:ReadonlyMap<string,string>,format:(value:string)=>string,type:string):ChartSpec[]{
   const markets=groupsOf(summaries,byMarket),totals=groupsOf(summaries,byType),labels=marketLabels(markets);
   const swaps=markets.filter(g=>instrument(g.instrumentType)===instruments[type]);
@@ -432,7 +468,7 @@ export function commodityColors(codes:Iterable<string>):Map<string,string>{
 
 /** A position the close values states its value; one it cannot value states why, and has no value. */
 type Valuation={value:string;unavailable:null}|{value:null;unavailable:string};
-export type DeskRow={tradeId:string;revision:string;instrumentType:string;pill:'FUT'|'SWAP'|'HEAT'|'PPA'|'GAS'|'CRUDE'|'LNG'|'OPT'|'RIGHT'|'REC'|'FTR'|'FTR OPT'|'ARR'|'TOLL'|'STOR'|'FX';reference:string;
+export type DeskRow={tradeId:string;revision:string;instrumentType:string;pill:string;reference:string;
   market:string;commodity:string;commodityName:string;curve:string;delivery:string;deliveryFrom:string;deliveryTo:string;
   quantity:string|null;unit:string;quantityKey:string;side:string;exposure:'long'|'short'|'flat'|null;
   price:string|null;priceLabel:'Executed'|'Fixed'|'Side'|'Fee'|'Premium'|'Strike'|'Rate';priceUnit:string|null;mark:string|null;measure:string;currency:string;
@@ -463,16 +499,13 @@ const notes:Readonly<Record<string,string>>={
   'Rights and fee terms':'Inspect the agreement’s retained whole-rights value and independent fee terms.',
   'Saved account mark':'Principal valuation uses the selected account’s exact mark. Inspect its retained contract terms.',
   'Independent side schedules':'The instrument values its independent delivery and payment schedules rather than one market mark.',
-  'Congestion & acquisition sides':'Valued from its nodal or path congestion sides and acquisition cash schedule: no single curve price is its mark.',
-  'Option & acquisition sides':'Valued from its non-negative congestion option side (Bachelier, MTA, or ERCOT §7.9.1.2 derated) and acquisition cash schedule.',
-  'Linked auction clearing':'Valued from the linked ISO FTR auction clearing price applied to remaining unconverted cash ARR MW.',
   'Several marks':'No single curve price for this position at this close.',
   'Settlement lifecycle':'Valued by its settlement lifecycle, which states no single curve price.',
   'Premium cash':'The premium paid up front is cash in its currency, with no market price of its own.',
-  'Model value':'Valued by its option model from both forward curves and its volatility and correlation marks: no one market price is its mark.',
   'Plan value':'Valued on its injection and withdrawal plan at each gas day\'s forward price, net of charges: no one market price is its mark.',
   'No open lots':'Every lot of this option was exercised, assigned or expired, so it holds no lots to mark.',
   'FX table':'Valued from the selected observed FX table under the instrument’s explicit valuation policy.',
+  ...Object.fromEntries(hostProductModules.markNoteDescriptions),
 };
 /** Whether a position projects from several curves together, as a scheduled swap can (D214): it then has no one curve of its own. */
 export const projectsFromSeveralCurves=(h:Pick<Holding,'projectionCurves'>)=>(h.projectionCurves?.length??0)>1;
@@ -501,8 +534,13 @@ export const rowKey=(position:{tradeId:string;bindingId:string})=>position.trade
 export function positionRows(holdings:readonly Holding[],zone='UTC'):DeskRow[]{
   return holdings.map(h=>{
     const type=instrument(h.instrumentType),value=h[type.measure];
+    const modType=hostProductModules.instrumentTypesByCode.get(h.instrumentType);
     let side:string,exposure:DeskRow['exposure'],scheduledSwap=false,mark=h.mark;
-    if(type===instruments.futures_option){
+    let modDesc:ReturnType<NonNullable<typeof modType>['describeHolding']>|undefined;
+    if(modType){
+      modDesc=modType.describeHolding(h);
+      side=modDesc.side;exposure=modDesc.exposure;if(modDesc.mark!==undefined)mark=modDesc.mark;
+    }else if(type===instruments.futures_option){
       const option=h.component==='option';
       if(!['option','premium'].includes(h.component??'')||h.contractIdentityKind!==(option?'futures_option':'cash_payment')||h.measure!=='futures_option_value_excluding_settled_cash'||h.quantity===null||
         typeof h.openLots!=='string'||!/^-?\d+$/.test(h.openLots)||typeof h.right!=='string'||typeof h.strike!=='string'||(!option&&!isCashStatus(h.cashState)))
@@ -540,33 +578,15 @@ export function positionRows(holdings:readonly Holding[],zone='UTC'):DeskRow[]{
       // Started-delivery trades report their own versioned measure (D360); older programs keep contractual PV.
       if(h.measure!=='gas_contractual_present_value'&&h.measure!=='gas_lifecycle_value_v1')throw Error('The gas position must name its value measure.');
       side='By physical side';exposure=null;
-    }else if(type===instruments.heat_rate_call){
-      if(h.contractIdentityKind!=='heat_rate_call'||h.measure!=='heat_rate_call_present_value'||h.quantity===null||!['buy','sell'].includes(h.direction??''))throw Error('The heat-rate call option must retain its capacity, side and value measure.');
-      side=h.direction==='buy'?'Bought call':'Written call';exposure=h.direction==='buy'?'long':'short';
     }else if(type===instruments.gas_storage){
       if(h.contractIdentityKind!=='gas_storage'||h.measure!=='gas_storage_plan_present_value'||h.quantity===null)throw Error('The storage contract must retain its capacity and value measure.');
       side='Held capacity';exposure=null;
-    }else if(type===instruments.iso_ftr_obligation){
-      if(h.contractIdentityKind!=='iso_ftr_obligation'||h.measure!=='iso_ftr_contractual_present_value'||h.quantity===null)throw Error('The ISO FTR/CRR obligation must retain its MW quantity and value measure.');
-      side=h.direction==='sell'?'Sold obligation':'Long obligation';exposure=h.direction==='sell'?'short':'long';
     }else if(type===instruments.fx_forward||type===instruments.fx_swap){
       const expectedMeasure=type===instruments.fx_swap?'fx_swap_present_value':'fx_forward_present_value';
       if(h.contractIdentityKind!==h.instrumentType||h.measure!==expectedMeasure||h.quantity===null||!['buy','sell'].includes(h.direction??''))
         throw Error('The FX hedge position must retain its notional, direction and valuation measure.');
       side=h.direction==='buy'?(type===instruments.fx_swap?'Buy/Sell base':'Buy base'):(type===instruments.fx_swap?'Sell/Buy base':'Sell base');
       exposure=h.direction==='buy'?'long':'short';
-    }else if(type===instruments.iso_ftr_option){
-      if(h.contractIdentityKind!=='iso_ftr_option'||h.measure!=='iso_ftr_option_contractual_present_value'||h.quantity===null)throw Error('The ISO FTR/CRR option must retain its MW quantity and value measure.');
-      side=h.direction==='sell'?'Sold option':'Long option';exposure=h.direction==='sell'?'short':'long';
-    }else if(type===instruments.iso_arr){
-      if(h.contractIdentityKind!=='iso_arr'||h.measure!=='iso_arr_contractual_present_value'||h.quantity===null)throw Error('The ISO ARR position must retain its remaining cash ARR MW and value measure.');
-      side=signOf(h.quantity)==='zero'?'Converted ARR':'Cash ARR';exposure=signOf(h.quantity)==='zero'?'flat':'long';
-    }else if(type===instruments.operating_right||type===instruments.rec_forward){
-      if(!h.sideSchedules)throw Error('The booked product requires its registered independent Side schedules.');
-      side='Independent sides';exposure=null;
-    }else if(type===instruments.ppa){
-      if(h.contractIdentityKind!=='ppa_instrument'||h.measure!=='ppa_value_excluding_overdue')throw Error('The Blotter returned a PPA without its valuation measure.');
-      side='Multi-side';exposure=null;
     }else{
       if(typeof h.direction!=='string'||!Object.hasOwn(sides,h.direction))throw Error('The Blotter returned a swap without its direction.');
       if(!swapKinds.includes(h.contractIdentityKind))throw Error('The Blotter returned a swap without its instrument kind.');
@@ -585,12 +605,12 @@ export function positionRows(holdings:readonly Holding[],zone='UTC'):DeskRow[]{
       valuation={value,unavailable:null};
     }
     // Price denominations are independent of the holding's external lot or capacity quantity.
-    const sidedRight=type===instruments.operating_right||type===instruments.rec_forward;
     const isFx=type===instruments.fx_forward||type===instruments.fx_swap;
-    const price=h[type.price]??null,unitOfPrice=(h.priceNavigation===false||sidedRight||isFx||type===instruments.iso_arr||((type===instruments.futures_option||type===instruments.heat_rate_call)&&!h.priceUnitLabel)||type===instruments.gas_storage||type===instruments.ppa||type===instruments.physical_gas||type===instruments.physical_gas_park_loan)?null:priceUnit(h),delivery=deliveryLabel(h.deliveryFrom,h.deliveryTo,zone);
+    const price=h[type.price]??null,unitOfPrice=(h.priceNavigation===false||modDesc?.suppressPriceUnit||isFx||(type===instruments.futures_option&&!h.priceUnitLabel)||type===instruments.gas_storage||type===instruments.physical_gas||type===instruments.physical_gas_park_loan)?null:priceUnit(h),delivery=deliveryLabel(h.deliveryFrom,h.deliveryTo,zone);
     // A scheduled swap states a fixed price only where every fixed period shares it; two floating sides have none at all.
-    const quantityNote=h.quantity===null?(type===instruments.physical_gas?'By physical side':sidedRight?'By side':byPeriod):null,priceNote=(type===instruments.physical_gas_park_loan||type===instruments.physical_gas_park_custody||isFx)?'By contract':(sidedRight||type===instruments.ppa||type===instruments.physical_gas)?'By side':scheduledSwap&&price===null&&h.direction!=='multi_side'?byPeriod:null;
-    const markNote=valuation.unavailable!==null||mark!==null?null:type===instruments.iso_ftr_obligation?'Congestion & acquisition sides':isFx?'FX table':type===instruments.iso_ftr_option?'Option & acquisition sides':type===instruments.iso_arr?'Linked auction clearing':type===instruments.heat_rate_call?'Model value':type===instruments.gas_storage?'Plan value':type===instruments.physical_gas_transport?'Rights and fee terms':type===instruments.physical_gas_park_custody?'Fee terms':type===instruments.physical_gas_park_loan?'Saved account mark':type===instruments.futures_option?(h.component==='premium'?'Premium cash':'No open lots'):(sidedRight||type===instruments.ppa||type===instruments.physical_gas||type===instruments.physical_crude||type===instruments.physical_lng)?'Independent side schedules':h.settlement==='Active'?'Settlement lifecycle':scheduledSwap?byPeriod:'Several marks';
+    const quantityNote=modDesc?(modDesc.quantityNote??null):h.quantity===null?(type===instruments.physical_gas?'By physical side':byPeriod):null;
+    const priceNote=modDesc?(modDesc.priceNote??null):(type===instruments.physical_gas_park_loan||type===instruments.physical_gas_park_custody||isFx)?'By contract':type===instruments.physical_gas?'By side':scheduledSwap&&price===null&&h.direction!=='multi_side'?byPeriod:null;
+    const markNote=valuation.unavailable!==null||mark!==null?null:modDesc?(modDesc.markNote??null):isFx?'FX table':type===instruments.gas_storage?'Plan value':type===instruments.physical_gas_transport?'Rights and fee terms':type===instruments.physical_gas_park_custody?'Fee terms':type===instruments.physical_gas_park_loan?'Saved account mark':type===instruments.futures_option?(h.component==='premium'?'Premium cash':'No open lots'):(type===instruments.physical_gas||type===instruments.physical_crude||type===instruments.physical_lng)?'Independent side schedules':h.settlement==='Active'?'Settlement lifecycle':scheduledSwap?byPeriod:'Several marks';
     return {tradeId:h.tradeId,revision:h.revision,instrumentType:h.instrumentType,pill:type.pill,reference:h.tradeReference,
       market:h.marketLabel??curveName(h.curve),commodity:h.commodity.code,commodityName:h.commodity.name,curve:h.curve,delivery,deliveryFrom:h.deliveryFrom,deliveryTo:h.deliveryTo,
       quantity:h.quantity,unit:h.unit,quantityKey:referenceKey(h.quantitySpecification),side,exposure,price,priceLabel:type.priceLabel,priceUnit:unitOfPrice,mark,measure:[valueLabel(h),incompleteText(h.unassessedDays??0)].filter(Boolean).join(' · '),currency:h.currency,...valuation,

@@ -1,3 +1,4 @@
+import {hostPublicationModules} from './host-publication-modules.js';
 import {evidenceView} from './evidence-display.js';
 import {zonedField} from './user-time.js';
 import {userTime} from './user-time-display.js';
@@ -5,7 +6,6 @@ import {authoringLabel,latestPublications,publicationVersion,utcMicrosecondText}
 import {authoringSession,button,choices,element,field,group,help,input,resultTable,rules,select,type PriceAuthoringOptions} from './price-authoring-ui.js';
 import {renderDataGrid,emptyGridLayout} from './data-grid.js';
 import {formatReferenceAddress} from './reference-address.js';
-import {setupPowerPublicationPreview} from './power-publication-preview.js';
 import {referenceName,displayName} from './market-view.js';
 
 type Revision={catalogId:string;revisionId:string};
@@ -61,10 +61,15 @@ export function setupPricePublications(host:HTMLElement,o:PriceAuthoringOptions)
  const occurrenceTimes=[assessmentFrom,assessmentTo,release].map(input=>zonedField(input,o.zone,o.api));
  const resolved=element('div');resolved.id='price-publications-preview-result';resolved.setAttribute('role','status');host.append(resolved);
  const releases=element('div');releases.id='price-publications-releases';host.append(element('h3','Received prices'),help('Recent releases visible in the selected market and knowledge context. Each correction retains its original observation history.'),releases);
- const capturedHost=element('section');capturedHost.id='price-publications-power';host.append(capturedHost);
+ const modulePreviews=hostPublicationModules.modules.map(mod=>{
+  const section=element('section');section.id=mod.hostId;host.append(section);
+  return mod.mount(section,o,()=>!session.unsaved()&&!session.blocked()?selected:undefined,key=>referenceName(catalog?.indices.find(i=>i.key.code===key.code&&i.key.revision.catalogId===key.revision.catalogId&&i.key.revision.revisionId===key.revision.revisionId)?.name,key.code));
+ });
  const unpublished=element('section'),unpublishedRows=element('div');unpublished.id='price-publications-unpublished';unpublished.hidden=true;
  unpublished.append(element('h3','Reference indexes no publication publishes'),help('These indexes are in the reference catalogue and are not yet in a saved publication. Add one to the publication that publishes it, above.'),unpublishedRows);host.append(unpublished);
- const captured=setupPowerPublicationPreview(capturedHost,o,()=>!session.unsaved()&&!session.blocked()?selected:undefined,key=>referenceName(catalog?.indices.find(i=>i.key.code===key.code&&i.key.revision.catalogId===key.revision.catalogId&&i.key.revision.revisionId===key.revision.revisionId)?.name,key.code));
+ const captured={sync(){for(const m of modulePreviews)m.sync();},reset(){for(const m of modulePreviews)m.reset();},
+  hidesOccurrencePreview:(impl:string)=>modulePreviews.some(m=>m.hidesOccurrencePreview?.(impl)===true),
+  implementationNote:(impl:string)=>modulePreviews.map(m=>m.implementationNote?.(impl)).find(n=>typeof n==='string')??null};
  form.onsubmit=event=>{event.preventDefault();void o.act(savePublication);};
  form.addEventListener('input',()=>{session.mark();resolved.replaceChildren();});form.addEventListener('change',()=>{session.mark();resolved.replaceChildren();});
  previewSection.addEventListener('input',()=>{occurrenceSession.mark();resolved.replaceChildren();});previewSection.addEventListener('change',()=>{occurrenceSession.mark();resolved.replaceChildren();});
@@ -241,8 +246,8 @@ export function setupPricePublications(host:HTMLElement,o:PriceAuthoringOptions)
   for(const control of previewSection.querySelectorAll<HTMLInputElement|HTMLSelectElement>('input,select'))control.disabled=o.busy()||occurrenceSession.blocked();
   for(const control of periods.querySelectorAll<HTMLButtonElement>('button'))control.disabled=o.busy()||occurrenceSession.blocked();
   addPeriod.disabled=o.busy()||occurrenceSession.blocked();
-  const hourly=implementation.value==='power_captured_hourly_v1';previewSection.hidden=hourly;
-  newPublisher.hidden=publisher.value!=='new';methodNote.textContent=hourly?'Uses captured hourly LMPs and corrections under the curve’s saved policy. Captured prices carry no official final-release assertion. Inspect the hourly capture below.':implementation.value.includes('placeholder')?'Placeholder only. You can retain the publication and its indices, but it cannot resolve dates or ingest prices until its methodology is implemented.':'The publisher calendar supplies explicit assessment windows, covered periods and expected releases. Actual receipt and corrections are recorded separately.';
+  const customPreview=captured.hidesOccurrencePreview(implementation.value);previewSection.hidden=customPreview;
+  newPublisher.hidden=publisher.value!=='new';methodNote.textContent=captured.implementationNote(implementation.value)??(implementation.value.includes('placeholder')?'Placeholder only. You can retain the publication and its indices, but it cannot resolve dates or ingest prices until its methodology is implemented.':'The publisher calendar supplies explicit assessment windows, covered periods and expected releases. Actual receipt and corrections are recorded separately.');
  }
  function stable(value:unknown):unknown{return Array.isArray(value)?value.map(stable):value!==null&&typeof value==='object'?Object.fromEntries(Object.entries(value).sort(([a],[b])=>a.localeCompare(b)).map(([k,v])=>[k,stable(v)])):value;}
  function same(a:unknown,b:unknown){return JSON.stringify(stable(a))===JSON.stringify(stable(b));}

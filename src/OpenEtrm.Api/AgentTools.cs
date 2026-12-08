@@ -175,14 +175,14 @@ public sealed partial class AgentTools(PreviewDatabase database,MarketReads mark
             """,MarketData),
         Tool("read_trades",
             $$$"""
-            {"type":"object","properties":{"view":{"type":"string","enum":["blotter","trade","ppa_book"]},
+            {"type":"object","properties":{"view":{"type":"string","enum":[{{{string.Join(",",new[]{"blotter","trade"}.Concat(OpenEtrm.Api.Modules.HostProductModules.Default.BookReadsByViewName.Keys.Order(StringComparer.Ordinal)).Select(v=>JsonSerializer.Serialize(v)))}}}]},
              "mode":{"type":["string","null"],"enum":["trades","pivot",null]},
              "bookIds":{"type":["array","null"],"items":{"type":"string","pattern":"{{{Uuid}}}"},"maxItems":64,"uniqueItems":true},
              "portfolioIds":{"type":["array","null"],"items":{"type":"string","pattern":"{{{Uuid}}}"},"maxItems":64,"uniqueItems":true},
              "groupBy":{"type":["array","null"],"items":{"type":"string","enum":["portfolio","book","market","contract","instrumentType","commodity"]},"uniqueItems":true},
              "measures":{"type":["array","null"],"items":{"type":"string","enum":["tradeCount","lots","quantity","executionPnl","presentValue"]},"uniqueItems":true},
              "tradeId":{"type":["string","null"],"pattern":"{{{Uuid}}}"},
-             "instrumentType":{"type":["string","null"],"enum":["future","financial_swap","heat_rate","ppa","physical_gas","physical_crude","physical_lng",null]},
+             "instrumentType":{"type":["string","null"],"enum":[{{{string.Join(",",new[]{"future","financial_swap","heat_rate"}.Concat(OpenEtrm.Api.Modules.HostProductModules.Default.TradeReads.Select(t=>t.InstrumentType)).Concat(["physical_gas","physical_crude","physical_lng"]).Select(v=>JsonSerializer.Serialize(v)))}}},null]},
              "revision":{"type":["integer","null"],"minimum":1}},
              "required":["view","mode","bookIds","portfolioIds","groupBy","measures","tradeId","instrumentType","revision"],"additionalProperties":false}
             """,["ReadMarketData","ReadTrades"]),
@@ -247,15 +247,14 @@ public sealed partial class AgentTools(PreviewDatabase database,MarketReads mark
         return [..Tools.Where(t=>on.Contains(t.Name)).Select(t=>t.Definition with{Description=guidance.ValueKind==JsonValueKind.Object&&guidance.TryGetProperty(t.Name,out var text)?text.GetString()!:""})];
     }
 
-    static readonly ImmutableDictionary<string,ToolOperation> Operations=new ToolOperation[]
-    {
+    static readonly ImmutableDictionary<string,ToolOperation> Operations=((ToolOperation[])[
         new("market_data.curves_v1","read_market_data",ToolNeeds.View,MarketAccess,[]),
         new("market_data.curve_v1","read_market_data",ToolNeeds.Frame,MarketAccess,["missing_curve","curve_not_selected","catalogue_curve"]),
         new("market_data.observations_v1","read_market_data",ToolNeeds.Frame,MarketAccess,["missing_curve","curve_not_selected","catalogue_curve"]),
         new("market_data.contract_definitions_v1","read_market_data",ToolNeeds.View,MarketAccess,[]),
         new("trades.blotter_v1","read_trades",ToolNeeds.Frame,TradeAccess,["blotter_view"]),
-        new("trades.trade_v1","read_trades",ToolNeeds.Frame,TradeAccess,["futures_trade","swap_trade","ppa_trade","ppa_revision"]),
-        new("trades.ppa_book_v1","read_trades",ToolNeeds.Frame,TradeAccess,["ppa_scope"]),
+        new("trades.trade_v1","read_trades",ToolNeeds.Frame,TradeAccess,["futures_trade","swap_trade",..OpenEtrm.Api.Modules.HostProductModules.Default.TradeReads.SelectMany(t=>t.TradeErrorCodes)]),
+        ..OpenEtrm.Api.Modules.HostProductModules.Default.BookReadsByOperationId.Values.Select(b=>new ToolOperation(b.BookOperationId!,"read_trades",ToolNeeds.Frame,TradeAccess,[..b.BookErrorCodes])),
         new("trades.futures_option_catalog_v2","futures_option_catalog",ToolNeeds.Frame,TradeAccess,[]),
         new("trade_parties.versions_v1","read_trade_parties",ToolNeeds.Frame,PartyAccess,[]),
         new("schedules.library_v1","read_schedules",ToolNeeds.View,MarketAccess,[]),
@@ -269,7 +268,7 @@ public sealed partial class AgentTools(PreviewDatabase database,MarketReads mark
         new("jobs.history_v1","read_jobs",ToolNeeds.Operational,JobAccess,["job_not_found"]),
         new("issue_reports.submit_v1","submit_issue_report",ToolNeeds.IssueReport,IssueReportAccess,[]),
         new("assistant.history_search_v1","search_chat_history",ToolNeeds.InteractionHistory,_=>[],[])
-    }.Concat(WorkspaceOperations).ToImmutableDictionary(o=>o.Id);
+    ]).Concat(WorkspaceOperations).ToImmutableDictionary(o=>o.Id);
     internal static ToolOperation Operation(string id)=>Operations[id];
     // Navigate reads no page: the accesses its check runs under are those of its target's page.
     static readonly ToolOperation Navigation=new(NavigationTargets.Operation,"navigate",ToolNeeds.View,_=>[],[]);
@@ -319,16 +318,17 @@ public sealed partial class AgentTools(PreviewDatabase database,MarketReads mark
                 return new(Operations[$"market_data.{market}_v1"],new NoArguments());
             case "read_trades":
                 members.Exactly("view","mode","bookIds","portfolioIds","groupBy","measures","tradeId","instrumentType","revision");
-                var view=members.Choice("view","blotter","trade","ppa_book");
-                if(view=="ppa_book")
+                var view=members.Choice("view",[..new[]{"blotter","trade"}.Concat(OpenEtrm.Api.Modules.HostProductModules.Default.BookReadsByViewName.Keys.Order(StringComparer.Ordinal))]);
+                if(OpenEtrm.Api.Modules.HostProductModules.Default.TryGetBookReadByView(view,out var bookReader))
                 {
                     members.Null("mode","portfolioIds","groupBy","measures","tradeId","instrumentType","revision");
-                    return members.Ids("bookIds") is [var book]?new(Operations["trades.ppa_book_v1"],new PpaBookArguments(book)):throw ToolInput.Invalid();
+                    return members.Ids("bookIds") is [var book]?new(Operations[bookReader.BookOperationId!],new PpaBookArguments(book)):throw ToolInput.Invalid();
                 }
                 if(view=="trade")
                 {
                     members.Null("mode","bookIds","portfolioIds","groupBy","measures");
-                    return new(Operations["trades.trade_v1"],new TradeArguments(members.Id("tradeId"),members.Choice("instrumentType","future","financial_swap","heat_rate","ppa","physical_gas","physical_crude","physical_lng"),
+                    ImmutableArray<string> allowedTypes=[..new[]{"future","financial_swap","heat_rate"}.Concat(OpenEtrm.Api.Modules.HostProductModules.Default.TradeReads.Select(t=>t.InstrumentType)).Concat(["physical_gas","physical_crude","physical_lng"])];
+                    return new(Operations["trades.trade_v1"],new TradeArguments(members.Id("tradeId"),members.Choice("instrumentType",allowedTypes),
                         members.Revision("revision")));
                 }
                 members.Null("tradeId","instrumentType","revision");
@@ -772,7 +772,9 @@ public sealed partial class AgentTools(PreviewDatabase database,MarketReads mark
                 ToolResults.Parties(await parties.Catalog(connection,pin.Trading(await Context()),party.Kind,ct),party.Kind),
             {Operation.Id:"trades.blotter_v1",Arguments:BlotterArguments blotter}=>ToolResults.Blotter(await trades.Blotter(connection,pin.Trading(await Context()),blotter.View,ct)),
             {Operation.Id:"trades.trade_v1",Arguments:TradeArguments trade}=>await Trade(connection,pin.Trading(await Context()),trade,ct),
-            {Operation.Id:"trades.ppa_book_v1",Arguments:PpaBookArguments book}=>ToolResults.PpaBook(await trades.PpaBook(connection,pin.Trading(await Context()),book.Book,ct)),
+            {Operation.Id:var opId,Arguments:PpaBookArguments book} when OpenEtrm.Api.Modules.HostProductModules.Default.TryGetBookReadByOperation(opId,out var bookReader)=>
+                bookReader.FormatBookResult(await trades.ModuleBook(connection,pin.Trading(await Context()),opId,book.Book,ct))
+                ??throw new InvalidOperationException("The module book reader has no result formatter."),
             {Operation.Id:"trades.futures_option_catalog_v2",Arguments:OptionCatalogArguments catalog}=>await OptionCatalog(connection,pin.Trading(await Context()),catalog,ct),
             {Arguments:JobListArguments list}=>await Jobs(connection,list,ct),
             {Arguments:JobHistoryArguments job}=>await JobHistory(connection,job,ct),
@@ -793,7 +795,7 @@ public sealed partial class AgentTools(PreviewDatabase database,MarketReads mark
             :trade.InstrumentType=="physical_lng"?await trades.LngTrade(connection,view,trade.TradeId,trade.Revision,ct)
             :trade.InstrumentType=="physical_crude"?await trades.CrudeTrade(connection,view,trade.TradeId,trade.Revision,ct)
             :trade.InstrumentType=="physical_gas"?await trades.GasTrade(connection,view,trade.TradeId,trade.Revision,ct)
-            :trade.InstrumentType=="ppa"?await trades.PpaTrade(connection,view,trade.TradeId,trade.Revision,ct)
+            :OpenEtrm.Api.Modules.HostProductModules.Default.TryGetTradeRead(trade.InstrumentType,out _)?await trades.ModuleTrade(connection,view,trade.InstrumentType,trade.TradeId,trade.Revision,ct)
             :await trades.SwapTrade(connection,view,trade.TradeId,trade.Revision,ct);
         var formats=(await DealAmountFormats.All(connection,database.Manifest.CatalogId,ct)).GetValueOrDefault(trade.TradeId);
         return ToolResults.Trade(editor,trade.InstrumentType,formats);

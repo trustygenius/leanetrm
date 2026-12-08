@@ -482,26 +482,35 @@ On approval:
   migrations stay in one ordered chain with explicit ownership recorded in
   `docs/module-ownership.json` and `-- module:` headers on migrations after
   `0534`.
-- **Order (2026-12-07, D570).** Stage 0 guard -> Stage 1 LNG pilot -> Stage 2
-  Crude (before remaining F4–F11 landed-cost work; F1–F3 already landed in
-  migrations `0492` and `0522`) -> Stage 3 Activation -> Stage 4 Power ->
-  Stage 5 Gas -> Stage 6 separate projects only when an outside-repo module is
-  needed.
-- **ISO topology, LMPs and auctions (2026-12-07, D570).** Owned by the Power
-  module (matching Desk Perspectives' `Power & ISO` grouping and `0505`).
+- **Order (updated 2026-12-07, D570).** Owner directed pivoting Stage 1 from
+  LNG to **Power** first so the registry and Power module boundaries are in
+  place ahead of remaining ISO slices: Stage 0 guard (merged on `master` in
+  PR #543 / #554) -> Stage 1 Power pilot (implemented on branch
+  `feat/core-product-modules-stage1-power`, covering all 9 Power families
+  including ISO FTR obligations/options/ARRs) -> Stage 2 LNG -> Stage 3 Crude
+  (before remaining F5–F11 landed-cost work; F1–F4 already landed in migrations
+  `0492`, `0522` and `0532`) -> Stage 4 Activation -> Stage 5 Gas -> Stage 6
+  separate projects only when an outside-repo module is needed.
+- **ISO topology, LMPs, auctions and FTR/ARR (2026-12-07, D570).** Owned by the Power
+  module (matching Desk Perspectives' `Power & ISO` grouping and `0505`/`0527`/`0533`).
 
 ## Choices made on the owner's behalf
 
 The words "module" and "product family"; four modules matching the four desks;
-composition at build time; no code loaded at run time; one version; LNG as the
-pilot; wire formats kept through the carve-out; existing product columns and
-function branches left in place.
+composition at build time; no code loaded at run time; one version; wire formats
+kept through the carve-out; existing product columns and function branches left
+in place.
 
 ## Left to the builder
 
 The names of the interfaces, the registry and the folders; how a family's
 existing static readers are adapted to the interfaces; how an inactive module's
 routes are refused; the installation setting's key and launcher option, shared
-with the product scope design. (The Stage 0 ownership map and check are
-implemented in `docs/module-ownership.json`, `tools/check_module_boundaries.py`
-and `tests/test_module_boundaries.py`.)
+with the product scope design. (The Stage 0 ownership map and check are merged
+in `docs/module-ownership.json`, `tools/check_module_boundaries.py` and
+`tests/test_module_boundaries.py`; the Stage 1 Core registries and Power module
+extraction are implemented on branch `feat/core-product-modules-stage1-power`
+in `src/OpenEtrm.Api/Modules/`, `src/OpenEtrm.Api/Power/`,
+`src/OpenEtrm.MarketData/HostMarketDataModules.cs`,
+`web/src/product-modules.ts`, `web/src/host-*.ts`, and
+`web/src/modules/power/`.)

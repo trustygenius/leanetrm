@@ -39,10 +39,11 @@ internal static class CloseRiskChecks
         var market=fixture.Market(fixture.From.AddDays(-1));var inputs=fixture.Prepare(market,[agreement]);
         var balances=ValueMeasures.From(inputs.Session(market.Build).Value(agreement,new(fixture.From,fixture.From.AddHours(1)),
             new ExplicitDiscounting(ExactDecimal.Parse("1"),DiscountFactorSource.Undiscounted)));
+        var summary=OpenEtrm.Api.Power.PpaValuationContribution.SummarizeReceipt(inputs.Receipt);
         var report=new PortfolioValuationResult(market.Snapshot.Id,new("2031-10-31",null),PilotCloseJobs.QualifiedPolicy,[],[],[],[],[],new(0,0,0,1,0,0,0))
-            {PpaMeasures=[new(Guid.NewGuid(),agreement.Currency,balances,[])],PpaReceipts=[inputs.Receipt]};
+            {PpaMeasures=[new(Guid.NewGuid(),agreement.Currency,balances,[])],PpaReceipts=[summary]};
         var adapted=PilotCloseReports.Adapt(report);
-        if(!adapted.PpaMeasures.SequenceEqual(report.PpaMeasures)||adapted.PpaReceipt!=inputs.Receipt)
+        if(!adapted.PpaMeasures.SequenceEqual(report.PpaMeasures)||adapted.PpaReceipt!=summary.CloseReport)
             throw new Exception("Shared close report conversion dropped retained PPA receipt or book measures.");
 
         var factor=market.Model.QuoteFactors(market.Snapshot).First();var curve=factor.Curves.First();
@@ -56,22 +57,11 @@ internal static class CloseRiskChecks
             throw new Exception("Distinct curve target scenarios sharing one quote must retain their separate workload bound.");
         var native=new ConnectedMarketEvidence(Guid.NewGuid(),new string('a',64),FuturesRisk.Implementation,[],[]);
         CloseBookRiskJobs.RequireNativeEvidence([native]);
-        var position=new RiskPosition(Guid.NewGuid(),Guid.NewGuid(),Guid.NewGuid(),agreement.Id,agreement.UnitQuantity,
-            new(new Money(default,agreement.Currency),agreement.UnitQuantity.Specification),new(default,agreement.Currency))
-            {Coverage=new(fixture.From,fixture.From.AddHours(1))};
-        var portfolio=new ValuationPortfolio([agreement],[position],new(ValuationMeasure.PresentValue,
-            System.Collections.Immutable.ImmutableDictionary<Guid,FuturesMarketBinding>.Empty,
-            new ExplicitDiscounting(ExactDecimal.Parse("1"),DiscountFactorSource.Undiscounted)){Interval=inputs});
-        var ppaInput=new PpaPortfolioInput(portfolio,[],inputs.Receipt,0,[],
-            System.Collections.Immutable.ImmutableDictionary<Guid,System.Text.Json.JsonElement>.Empty,market.Build,[]);
-        var worker=new PortfolioValuation.Prepared(market.Snapshot.Id,new("2031-10-31",null),PilotCloseJobs.QualifiedPolicy,[],[],[],[]){Ppas=[ppaInput]};
+        var worker=new PortfolioValuation.Prepared(market.Snapshot.Id,new("2031-10-31",null),PilotCloseJobs.QualifiedPolicy,[],[],[],[]){IntervalReceipts=[summary]};
         CloseBookRiskJobs.RequirePowerWorkerEvidence(worker);
-        var graph=new PowerLocationEvidence(1,"synthetic_location","DA","follow_location_activation_v1",fixture.From,fixture.To,
-            new(Guid.NewGuid(),1,CurveActivations.Policy,"Synthetic worker guard",[]),
-            new(fixture.Definitions.CatalogId,Guid.NewGuid(),1,"result"),null);
         try
         {
-            CloseBookRiskJobs.RequirePowerWorkerEvidence(worker with{Ppas=[ppaInput with{PowerLocations=[graph]}]});
+            CloseBookRiskJobs.RequirePowerWorkerEvidence(worker with{IntervalReceipts=[summary with{HasLocationEvidence=true}]});
             throw new Exception("Zero evaluated rows must not bypass the power worker evidence gate.");
         }
         catch(MarketDataException error)when(error.Code=="power_location_worker_unsupported"){}

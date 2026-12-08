@@ -108,7 +108,7 @@ internal static class PpaPortfolio
             {
                 var programs=batch?.Programs(id)??await retained.LoadPrograms(connection,id,context.ContextId,frame.At,ct,recoverMissing:admission is not null);
                 var sideIds=envelope.GetProperty("sideIds").EnumerateArray().ToDictionary(s=>new SideSlot(PpaCompiler.Role(s.Text("role")),s.GetProperty("ordinal").GetInt32()),s=>s.Id("sideId"));
-                terms[id]=SideCalendarPolicies.Retain(terms[id],slot=>programs.Single(p=>p.SideId==sideIds[slot]).Identity.EconomicIdentity);
+                terms[id]=PpaCompiler.RetainCalendarPolicies(terms[id],slot=>programs.Single(p=>p.SideId==sideIds[slot]).Identity.EconomicIdentity);
                 var schedules=batch is not null?await batch.Schedules(connection,id,ct):await retained.Load(connection,id,context.ContextId,frame.At,ct,recoverMissing:admission is not null);
                 // Report exclusions do not waive an admitted instrument's own bound.
                 if(admission is not null)RequirePreparationWork(rows.Where(r=>r.Id("instrument_id")==id),terms);

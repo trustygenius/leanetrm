@@ -607,7 +607,7 @@ remaining bounds are recorded with the executable consumers in the linked contra
 
 | D418 | Publish ordinary final point TraderMarks independently of trade adoption | Exact source/point, business and knowledge coordinates, explicit signed values and predecessor controls. Genuine observations and native receipts implement D238; optional input reconstruction cannot prevent or undo publication. [Contract](point-trader-marks.md). The combined facility, certificate and financial Transport baseline passes native, managed, populated-upgrade and actual browser checks. Subsequent Side alignment and release remain open. |
 | D541 | One current implementation, explicit upgrade paths and preserved business meaning | Owner requirement, 2026-12-05. `master` keeps one current implementation: a change removes what it replaces, in the same change by default or in a release it names, and an earlier financial contract version or implementation stays only as a listed supported version; earlier versions that predate D541 stay on the plan's list until a change of their own deals with them. Each breaking change ships its transition, or its release declares the transition unsupported and says what an installation does instead. A migration or one-time upgrade tool converts stored data where the old contract establishes the answer, preserving terms, identities, effective times and knowledge history, and otherwise refuses with a path to resolve it. Evidence stays as recorded. Supported transitions that affect stored business data are checked on populated disposable databases. Only the latest release receives fixes today, and a tag preserves source, not maintenance. Retained results stay unchanged. [Details](#d541--one-current-implementation-explicit-upgrade-paths-and-preserved-business-meaning) |
-| D570 | Structure products as compile-time modules behind one core contract, one schema and one release; enforce Stage 0 boundary guards | Owner direction, 2026-12-07; Stage 0 implemented on branch `feat/core-product-modules-stage0` (Stages 1–6 remain pending). Adopts Approach B of [core and product modules](superpowers/specs/2026-12-05-core-and-product-modules-design.md): four compile-time modules (`lng`, `crude`, `power` including RECs and ISO topology/LMP/auctions, `gas`) built into one host, one version, one schema and one release; two activation states only (an inactive module registers no readers and refuses startup if it holds booked trades); delivery order Stage 0 guard -> LNG pilot -> Crude (before F4–F11) -> Activation -> Power -> Gas -> Stage 6 project split only when an outside-repo module is needed. Stage 0 checks in `docs/module-ownership.json`, `tools/check_module_boundaries.py` and `tests/test_module_boundaries.py` enforce `OpenEtrm.Shared` isolation, migration `-- module:` headers (`> 0523`), SQL direction rules, and non-rising coupling baselines. [Details](#d570--core-and-product-modules-one-host-contract-one-schema-and-stage-0-boundary-guards) |
+| D570 | Structure products as compile-time modules behind one core contract, one schema and one release; enforce Stage 0 boundary guards and Stage 1 Power module extraction | Owner direction, 2026-12-07; Stage 0 merged on `master` in PR #543 / #554, Stage 1 Power pilot implemented on branch `feat/core-product-modules-stage1-power` (Stages 2–6 remain pending). Adopts Approach B of [core and product modules](superpowers/specs/2026-12-05-core-and-product-modules-design.md): four compile-time modules (`lng`, `crude`, `power` including RECs and ISO topology/LMP/auctions/FTR/ARR, `gas`) built into one host, one version, one schema and one release; two activation states only (an inactive module registers no readers and refuses startup if it holds booked trades); delivery order updated by owner on 2026-12-07 to Stage 0 guard -> Stage 1 Power pilot (ahead of remaining ISO slices) -> Stage 2 LNG -> Stage 3 Crude (before F5–F11) -> Stage 4 Activation -> Stage 5 Gas -> Stage 6 project split only when an outside-repo module is needed. Stage 0 checks in `docs/module-ownership.json`, `tools/check_module_boundaries.py` and `tests/test_module_boundaries.py` enforce `OpenEtrm.Shared` isolation, host composition boundaries, migration `-- module:` headers (`> 0534`), SQL direction rules, and non-rising coupling baselines; Stage 1 extracts all 9 Power families behind the Core backend and web `ProductModuleRegistry` contracts with `power` baselines ratcheted to `0 / 0 / 0 / 0`. [Details](#d570--core-and-product-modules-one-host-contract-one-schema-and-stage-0-boundary-guards) |
 
 ### Nested custom-curve previews (D193 and D302)
 
@@ -15093,9 +15093,10 @@ custom renderers and headline collection remain future work. See
 
 ## D570 — Core and product modules: one host contract, one schema and Stage 0 boundary guards
 
-Status: owner direction, 2026-12-07; Stage 0 implemented on branch
-`feat/core-product-modules-stage0`; Stages 1–6 remain pending and unimplemented.
-Supersedes the non-goal of separate assemblies at Stage 6 in
+Status: owner direction, 2026-12-07; Stage 0 merged on `master` in PR #543 /
+#554, Stage 1 Power pilot implemented on branch
+`feat/core-product-modules-stage1-power`; Stages 2–6 remain pending and
+unimplemented. Supersedes the non-goal of separate assemblies at Stage 6 in
 [product scope and desks](superpowers/specs/2026-11-27-product-scope-and-desks-design.md).
 
 ### Why
@@ -15116,14 +15117,14 @@ Adopts Approach B of
 [core and product modules](superpowers/specs/2026-12-05-core-and-product-modules-design.md):
 
 - **Compile-time modules in one release.** Four first-party product modules
-  (`lng`, `crude`, `power` — including RECs and ISO topology/LMP/auctions from
-  migration `0505` — and `gas`) sit on top of a common core and shared physical
-  layer (`OpenEtrm.Shared` -> Core -> Module -> Host). Financial instruments
-  (futures, futures options, swaps) on any commodity curve remain Core. Modules
-  are compiled into the host with one repository, one version and one release
-  artifact; runtime plugin loading and separate commodity services remain
-  rejected.
-- **Two activation states and the with-trades rule (delivered at Stage 3).** An
+  (`lng`, `crude`, `power` — including RECs and ISO topology/LMP/auctions/FTR/ARR
+  from migrations `0505`, `0527` and `0533` — and `gas`) sit on top of a common
+  core and shared physical layer (`OpenEtrm.Shared` -> Core -> Module -> Host).
+  Financial instruments (futures, futures options, swaps, FX hedges) on any
+  commodity curve remain Core. Modules are compiled into the host with one
+  repository, one version and one release artifact; runtime plugin loading and
+  separate commodity services remain rejected.
+- **Two activation states and the with-trades rule (delivered at Stage 4).** An
   installation names the active modules explicitly (no silent default). An
   inactive module registers no routes, readers, screens or assistant tools, and
   refuses startup if the database holds booked trades for that module. There is
@@ -15139,34 +15140,52 @@ Adopts Approach B of
   foreign keys from shared tables to module tables, and no new product branches
   in shared SQL functions, may be added; existing pre-Stage-0 exceptions remain
   frozen in `docs/module-ownership.json`.
-- **Delivery order.** Stage 0 (Record and guard, implemented on this branch) ->
-  Stage 1 (`lng` pilot) -> Stage 2 (`crude`, ahead of remaining F4–F11
-  landed-cost work; F1–F3 already landed in migrations `0492` and `0522`) ->
-  Stage 3 (Installation activation) -> Stage 4 (`power`, moving shared interval
-  and operating mechanisms to the shared physical layer as encountered) ->
-  Stage 5 (`gas`) -> Stage 6 (separate `.csproj` assemblies and outside-repo
-  module support only when an external consumer needs one, amending D405).
+- **Delivery order (updated by owner on 2026-12-07).** Stage 0 (Record and
+  guard, merged on `master` in PR #543 / #554) -> Stage 1 (`power` pilot, moved
+  first ahead of remaining ISO slices; implemented on branch
+  `feat/core-product-modules-stage1-power`) -> Stage 2 (`lng`) -> Stage 3
+  (`crude`, ahead of remaining F5–F11 landed-cost work; F1–F4 already landed in
+  migrations `0492`, `0522` and `0532`) -> Stage 4 (Installation activation and
+  with-trades startup enforcement) -> Stage 5 (`gas`) -> Stage 6 (separate
+  `.csproj` assemblies and outside-repo module support only when an external
+  consumer needs one, amending D405).
 
-### Stage 0 implementation boundary
+### Stage 0 and Stage 1 implementation boundary
 
 Stage 0 checks in `docs/module-ownership.json`,
 `tools/check_module_boundaries.py` and `tests/test_module_boundaries.py`
-(discovered automatically by the `repository` CI group). It verifies:
+(discovered automatically by the `repository` CI group) verify:
 
 - `OpenEtrm.Shared` references no application namespace or module (0 violations).
 - Shared backend `.cs` files and shared web files (`web/src/`) add no new
   references to any module's types, partial-core members, product codes, route
   prefixes, SQL objects, imports or static DOM markers; core commodity
   reference codes used for market/reference data are explicitly listed under
-  `coreCommodityReferenceCodes` and excluded.
+  `coreCommodityReferenceCodes` and excluded; explicit host composition roots
+  (`hostBackendFiles`, `hostWebFiles`) are permitted to compose modules into
+  the Core registries.
 - Modules add no new cross-module backend or web references.
 - New migrations (`> 0534`) carry valid `-- module:` headers and obey SQL
   ownership and reference direction, including inside `pg_temp.*` helpers; no
   new shared-table product columns/FKs or shared SQL function module branches
   are admitted.
 
-Stage 0 changes no runtime behavior, database schema, calculation or UI.
-Stages 1–6 remain unimplemented.
+Stage 1 (`feat/core-product-modules-stage1-power`) introduces the Core backend
+registry (`src/OpenEtrm.Api/Modules/`, `src/OpenEtrm.MarketData/HostMarketDataModules.cs`)
+and Core web registries (`web/src/product-modules.ts`, `web/src/host-*.ts`)
+with deterministic ordinal ordering and duplicate refusal, extracts all 9 Power
+families (`src/OpenEtrm.Api/Power/`, `web/src/modules/power/`, including ISO
+FTR obligations/options/ARRs, dashboard `power_tools`, and ISO FTR credit
+margin methodologies) with unchanged wire JSON, HTTP routes, error codes,
+`[EconomicDefinition]`/`[IdentityField]` tags, DOM IDs and financial
+calculations, and ratchets Power's baselines in `docs/module-ownership.json` to
+`0` shared backend / `0` shared web / `0` cross-module backend / `0`
+cross-module web (`--require-zero power`). Stage 4 (installation activation)
+will gate inactive modules across both backend composition (routes, readers,
+assistant operations, with-trades startup check) and the remaining static web
+shell/navigation/desk entries (`web/src/index.html`,
+`web/src/navigation-groups.ts`, `web/build.mjs` module filtering). Stages 2–6
+remain unimplemented.
 
 ## D571 — Concurrent verification lanes inside a job (PR #474 branch)
 

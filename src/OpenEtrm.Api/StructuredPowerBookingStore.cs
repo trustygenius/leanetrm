@@ -144,7 +144,7 @@ public sealed partial class StructuredPowerBookingStore
             p.Head.Id("facility_id"),int.Parse(p.Head.Text("facility_version"),CultureInfo.InvariantCulture),p.Head.Text("effective_at"),
             TradingReference.Trade(p.Head),p.Physical.Text("kind"),p.Physical.Text("facility_code"),p.Physical.Text("facility_name"),p.Book.Text("name"),
             p.Head.GetProperty("request").Deserialize<StructuredPowerBookRequest>(Json)!,sides)
-            {SideGroups=[RetainedInstrumentSidePresentation.Operating(p,programs)]};
+            {SideGroups=[PowerSidePresentation.Operating(p,programs)]};
     }
     public async Task<StructuredPowerPreviewResult> Value(NpgsqlConnection connection,InputFrame frame,Guid trade,CancellationToken ct)
     {

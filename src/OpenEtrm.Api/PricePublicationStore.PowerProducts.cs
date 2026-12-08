@@ -10,7 +10,7 @@ internal sealed partial class PricePublicationStore
     internal async Task<object> PowerProducts(NpgsqlConnection connection, PinnedContext pin, CancellationToken ct)
     {
         ScheduleReads.RequireCurrent(pin);
-        var products = await new ScheduleReads(database).PublishedProducts(connection, pin, ct);
+        var products = (PowerPreview.ProductSet)await new ScheduleReads(database).PublishedProducts(connection, pin, ct);
         return new
         {
             products = products.Available.Select(p => new { p.Code, p.Name, p.Version }),
@@ -27,7 +27,7 @@ internal sealed partial class PricePublicationStore
             request.Averaging != IntervalPricing.AggregatePolicy)
             throw new MarketDataException("power_price_average", "Select an exact published TOU product, membership and supported diagnostic averaging policy.");
         var read = await ReadPowerCapture(connection, pin, request.Capture, ct, calendarDays: true);
-        var products = await new ScheduleReads(database).PublishedProducts(connection, pin, ct);
+        var products = (PowerPreview.ProductSet)await new ScheduleReads(database).PublishedProducts(connection, pin, ct);
         var product = PowerPreview.SelectProduct(products, request.Product, request.ProductVersion);
         if (product.Clock != read.Metadata.Clock)
             throw new MarketDataException("power_source_clock", "The product and captured source must use the same exact market clock.");

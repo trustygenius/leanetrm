@@ -103,7 +103,7 @@ internal sealed partial class PpaStore(PreviewDatabase database,TouProductStore 
         return new{implementation=PpaCapabilities.Version,definitions=data.DefinitionRevision,reference=data.ReferenceRevision,knownAt,sideCalendars=await SideCalendarPolicies.Catalog(connection,ct),
             authoringContext=new{knowledgeContext=knowledge,knownAt,effectiveAt=frame.At},
             references=PpaUiCatalog.References(data,physicalLocations,await IndexDisplayNames.Read(connection,IndexDisplayNames.Keys(data),ct)),definitionsMetadata=PpaUiCatalog.Definitions(data),compositionTemplates=PpaUiCatalog.Compositions,authoringPolicies=PpaUiCatalog.Policies,
-            unsupportedFeatures=PpaUiCatalog.UnsupportedFeatures,settlementPreview=SettlementPreview.Capabilities,breakEven=PpaBreakEvenStore.Capabilities,
+            unsupportedFeatures=PpaUiCatalog.UnsupportedFeatures,settlementPreview=PpaSettlementPreview.Capabilities,breakEven=PpaBreakEvenStore.Capabilities,
             touVersions,contextTouVersions=ContextVersions.Latest(await PpaReads.Tou(connection,data,frame,knowledge,[],ct),v=>v.Id,v=>v.Version),
             limits=new{members=PpaCompiler.MaximumMembers,slotOrdinalMax=PpaCapabilities.MaximumSlotOrdinal,assets=PpaCompiler.MaximumAssets,bindings=PpaCompiler.MaximumBindings,requestRows=PpaCompiler.MaximumRequestRows,preparationCells=PpaCompiler.MaximumPreparationCells,detailRows=PpaCompiler.MaximumDetailRows,responseBytes=PpaCompiler.MaximumResponseBytes,retainedScheduleEntities=RetainedScheduleLimits.MaximumEntities,hourlyMonths=360,quarterHourMonths=120,deadlineSeconds=20},
             compositions=new[]{"fixed_physical","indexed_physical","virtual_fixed_for_floating","basis_cash","capacity_agreement"},
@@ -135,7 +135,7 @@ internal sealed partial class PpaStore(PreviewDatabase database,TouProductStore 
         var selected=await SelectInputs(connection,frame,input.DefinitionRevisionId,ct);frame=selected.Frame;var data=selected.Data;
         data=await PhysicalReferences(connection,frame,data,input,ct);
         data=await SideCalendarPolicies.Prepare(connection,data,input.Memberships.Select(m=>m.Side.CalendarPolicy),ct);
-        RetainedScheduleLimits.RequireFullPreparation(input,PpaQuantitiesStore.Clock(data,input.Delivery.Clock));
+        PpaCompiler.RequireFullPreparation(input,PpaQuantitiesStore.Clock(data,input.Delivery.Clock));
         var instrument=PpaCompiler.Compile(data,input,await products.Read(connection,ct),await PpaCompiler.ReadQuantityTypes(connection,data,input,ct));
         await PpaCompiler.ValidateDefinitions(connection,data,instrument,ct);
         var clock=PpaQuantitiesStore.Clock(data,instrument.Delivery.Clock.Code);
@@ -192,7 +192,7 @@ internal sealed partial class PpaStore(PreviewDatabase database,TouProductStore 
             "SELECT * FROM security.read_ppa_publication_identities($1,$2,$3)",Catalog,operation,instrument))
         await using(var reader=await command.ExecuteReaderAsync(ct))
             while(await reader.ReadAsync(ct))programs.Add(new(reader.GetInt32(0),reader.GetGuid(1),reader.GetString(2),reader.GetString(3)));
-        input=SideCalendarPolicies.Retain(input,slot=>programs.Single(p=>p.SideId==ids[slot]).EconomicIdentity);
+        input=PpaCompiler.RetainCalendarPolicies(input,slot=>programs.Single(p=>p.SideId==ids[slot]).EconomicIdentity);
         var actual=PpaCompiler.Compile(data,input,await products.Read(connection,ct),
             await PpaCompiler.ReadQuantityTypes(connection,data,input,ct),instrument,ids);
         RetainedSchedulePublication.Require(actual.Sides.Select(member=>member.Side).ToArray(),programs);
@@ -380,7 +380,7 @@ internal sealed partial class PpaStore(PreviewDatabase database,TouProductStore 
                     var envelope=envelopes[id];var input=envelope.GetProperty("terms").Deserialize<PpaTermsInput>(Json)!;
                     var sides=envelope.GetProperty("sideIds").EnumerateArray().ToDictionary(s=>new SideSlot(PpaCompiler.Role(s.Text("role")),s.GetProperty("ordinal").GetInt32()),s=>s.Id("sideId"));
                     var programs=await retained.LoadPrograms(connection,id,knowledge,frame.At,ct);
-                    input=SideCalendarPolicies.Retain(input,slot=>programs.Single(p=>p.SideId==sides[slot]).Identity.EconomicIdentity);
+                    input=PpaCompiler.RetainCalendarPolicies(input,slot=>programs.Single(p=>p.SideId==sides[slot]).Identity.EconomicIdentity);
                     i=PpaCompiler.Compile(data,input,tou,await PpaCompiler.ReadQuantityTypes(connection,data,input,ct),id,sides);
                     i=RetainedSideSchedules.Attach(i,await retained.Load(connection,id,knowledge,frame.At,ct));
                     instruments.Add(id,i);

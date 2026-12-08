@@ -16,7 +16,7 @@ public sealed record PpaSlotInput([property:JsonRequired]string Role,
 public sealed record PpaHoursInput([property:JsonRequired]string Membership,
     [property:JsonRequired]Guid? TouProduct,
     [property:JsonRequired]int? TouVersion,
-    [property:JsonRequired]string? Calendar);
+    [property:JsonRequired,OpenEtrm.Api.Modules.InheritedSideCalendar]string? Calendar);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record PpaQuantityInput([property:JsonRequired]string Kind,
     [property:JsonRequired]string[] Sources,
@@ -30,16 +30,6 @@ public sealed record PpaQuantityInput([property:JsonRequired]string Kind,
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)]
     public JsonElement HourlyProfile {get;init;}
 }
-[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed record PpaPaymentInput([property:JsonRequired]string Frequency,
-    [property:JsonRequired]string Rule,
-    [property:JsonRequired]int? Days,
-    [property:JsonRequired]int? DayOfMonth,
-    [property:JsonRequired]string? DayBasis,
-    [property:JsonRequired]string? ShortMonth,
-    [property:JsonRequired]string Adjustment,
-    [property:JsonRequired]string? Calendar,
-    [property:JsonRequired]string Implementation);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record PpaStepInput([property:JsonRequired]string From,
     [property:JsonRequired]string Price);
@@ -59,9 +49,6 @@ public sealed record PpaIndexInput([property:JsonRequired]string Curve,
     [property:JsonRequired]string IndexMultiplier,
     [property:JsonRequired]string Adder,
     [property:JsonRequired]PriceSettlementInput? Settlement);
-[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed record PriceSettlementInput([property:JsonRequired]string Mode,
-    [property:JsonRequired]string? Index,[property:JsonRequired]string? ProjectionPolicy);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record PpaAttributeInput([property:JsonRequired]string Quantity,
     [property:JsonRequired]string? Conversion,

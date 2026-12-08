@@ -12,7 +12,12 @@ public sealed partial class TradingBlotter
  internal async Task<JsonObject> Position(NpgsqlConnection connection,PreviewData data,InputFrame frame,TradePositionSelection selected,CancellationToken ct)
  {
   JsonObject[] rows;
-  switch(selected.InstrumentType)
+  if(OpenEtrm.Api.Modules.HostProductModules.Default.TryGetBlotter(selected.InstrumentType,out var moduleBlotter))
+  {
+   var blotterContext=new OpenEtrm.Api.Modules.BlotterRunContext(database,connection,data,frame,[],[]);
+   rows=[..await moduleBlotter.ReadPositionAsync(blotterContext,selected,ct)];
+  }
+  else switch(selected.InstrumentType)
   {
    case "future":
     var read=JsonSerializer.SerializeToNode(await futures.Position(connection,data,frame,selected,ct),Json)!.AsObject();
@@ -20,9 +25,6 @@ public sealed partial class TradingBlotter
     break;
    case "financial_swap" or "heat_rate":
     rows=[..(await swaps.Holdings(connection,data,frame,[],[],ct,selected)).Rows];
-    break;
-   case "ppa":
-    rows=(await PpaBlotter.Read(connection,database,data,frame,[],[],ct,selected)).ToArray();
     break;
    case GasParkLoanTicket.Product:
     var parkLoan=await GasParkLoanBlotter.Run(connection,database,frame,[],[],ct,selected);
@@ -59,45 +61,15 @@ public sealed partial class TradingBlotter
     var optionRows=new List<JsonObject>();await foreach(var unit in options.Units(ct))optionRows.AddRange(unit);
     rows=[..optionRows];
     break;
-   case OperatingPositions.Type:
-    var operating=await OperatingBlotter.Run(connection,database,frame,[],[],ct,selected);
-    var operatingRows=new List<JsonObject>();await foreach(var unit in operating.Units(ct))operatingRows.AddRange(unit);
-    rows=[..operatingRows];
-    break;
-   case RecPositions.Type:
-    var rec=await RecBlotter.Run(connection,database,frame,[],[],ct,selected);
-    var recRows=new List<JsonObject>();await foreach(var unit in rec.Units(ct))recRows.AddRange(unit);
-    rows=[..recRows];
-    break;
-   case HeatRateCallPositions.Type:
-    var heatRateCall=await HeatRateCallBlotter.Run(connection,database,frame,[],[],ct,selected);
-    var heatRateCallRows=new List<JsonObject>();await foreach(var unit in heatRateCall.Units(ct))heatRateCallRows.AddRange(unit);
-    rows=[..heatRateCallRows];
-    break;
    case GasStoragePositions.Type:
     var gasStorage=await GasStorageBlotter.Run(connection,database,frame,[],[],ct,selected);
     var gasStorageRows=new List<JsonObject>();await foreach(var unit in gasStorage.Units(ct))gasStorageRows.AddRange(unit);
     rows=[..gasStorageRows];
     break;
-   case IsoFtrPositions.Type:
-    var isoFtr=await IsoFtrBlotter.Run(connection,database,frame,[],[],ct,selected);
-    var isoFtrRows=new List<JsonObject>();await foreach(var unit in isoFtr.Units(ct))isoFtrRows.AddRange(unit);
-    rows=[..isoFtrRows];
-    break;
    case FxTradePositions.ForwardType or FxTradePositions.SwapType:
     var fx=await FxTradeBlotter.Run(connection,database,data,frame,[],[],null,ct,selected);
     var fxRows=new List<JsonObject>();await foreach(var unit in fx.Units(ct))fxRows.AddRange(unit);
     rows=[..fxRows];
-    break;
-   case IsoFtrOptionPositions.Type:
-    var isoOpt=await IsoFtrOptionBlotter.Run(connection,database,frame,[],[],ct,selected);
-    var isoOptRows=new List<JsonObject>();await foreach(var unit in isoOpt.Units(ct))isoOptRows.AddRange(unit);
-    rows=[..isoOptRows];
-    break;
-   case IsoArrPositions.Type:
-    var isoArr=await IsoArrBlotter.Run(connection,database,frame,[],[],ct,selected);
-    var isoArrRows=new List<JsonObject>();await foreach(var unit in isoArr.Units(ct))isoArrRows.AddRange(unit);
-    rows=[..isoArrRows];
     break;
    default:throw TradePositionSelection.Unavailable();
   }

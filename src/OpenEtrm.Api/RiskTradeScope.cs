@@ -52,13 +52,6 @@ internal static class RiskTradeScope
              LEFT JOIN trading.trade_references t ON(t.catalog_id,t.trade_id)=($1,h.trade_id)
              WHERE h.book_id=ANY($2::uuid[]) AND($3::uuid[] IS NULL OR h.trade_id=ANY($3::uuid[])) ORDER BY t.reference_number,h.trade_id)r
             """,[catalog,books.ToArray(),(object?)ids?.ToArray()??DBNull.Value],ct);
-        // PPA heads are available to the worker only through a lease-fenced
-        // identity projection, not direct access to its retained booking ledger.
-        var ppas=await PreviewDatabase.Rows(connection,"""
-            SELECT (h.value||jsonb_build_object('product','ppa','trade_reference',t.reference_number))::text
-            FROM security.risk_ppa_trade_heads($1,$2::uuid[],$3::uuid[]) h(value)
-            LEFT JOIN trading.trade_references t ON(t.catalog_id,t.trade_id)=($1,(h.value->>'trade_id')::uuid)
-            """,[catalog,books.ToArray(),(object?)ids?.ToArray()??DBNull.Value],ct);
         var services=await PreviewDatabase.Rows(connection,"""
             SELECT(h.value||jsonb_build_object('product','physical_gas_park_loan','trade_reference',t.reference_number))::text
             FROM security.risk_gas_park_loan_trade_heads($1,$2::uuid[],$3::uuid[]) h(value)
@@ -77,40 +70,22 @@ internal static class RiskTradeScope
             LEFT JOIN trading.trade_references t ON(t.catalog_id,t.trade_id)=($1,(h.value->>'trade_id')::uuid)
             """,[catalog,books.ToArray(),(object?)ids?.ToArray()??DBNull.Value],ct);
         rows=rows.AddRange(transport);
-        var complete=!ppas.Any(r=>r.TryGetProperty("__unavailable_ppa_identity",out _));
-        var operating=await PreviewDatabase.Rows(connection,"""
-            SELECT (value||jsonb_build_object('product','operating_right'))::text FROM jsonb_array_elements(
-             security.operating_position_scope($1,$2::uuid[],ARRAY[]::uuid[],$3::uuid[]))
-            """,[catalog,books.ToArray(),(object?)ids?.ToArray()??DBNull.Value],ct);
-        var recs=await PreviewDatabase.Rows(connection,"""
-            SELECT (value||jsonb_build_object('product','rec_forward'))::text FROM jsonb_array_elements(
-             security.rec_forward_position_scope($1,$2::uuid[],ARRAY[]::uuid[],$3::uuid[]))
-            """,[catalog,books.ToArray(),(object?)ids?.ToArray()??DBNull.Value],ct);
-        var heatRateCalls=await PreviewDatabase.Rows(connection,"""
-            SELECT (value||jsonb_build_object('product','heat_rate_call'))::text FROM jsonb_array_elements(
-             security.heat_rate_call_position_scope($1,$2::uuid[],ARRAY[]::uuid[],$3::uuid[]))
-            """,[catalog,books.ToArray(),(object?)ids?.ToArray()??DBNull.Value],ct);
+        var complete=true;
+        foreach(var contribution in OpenEtrm.Api.Modules.HostProductModules.Default.PositionContributions)
+        {
+            var moduleChoices=await contribution.ReadRiskTradeChoicesAsync(connection,catalog,books,ids,ct);
+            rows=rows.AddRange(moduleChoices.Rows);
+            complete&=moduleChoices.AllAvailable;
+        }
         var gasStorage=await PreviewDatabase.Rows(connection,"""
             SELECT (value||jsonb_build_object('product','gas_storage'))::text FROM jsonb_array_elements(
              security.gas_storage_position_scope($1,$2::uuid[],ARRAY[]::uuid[],$3::uuid[]))
-            """,[catalog,books.ToArray(),(object?)ids?.ToArray()??DBNull.Value],ct);
-        var isoFtr=await PreviewDatabase.Rows(connection,"""
-            SELECT (value||jsonb_build_object('product','iso_ftr_obligation'))::text FROM jsonb_array_elements(
-             security.iso_ftr_position_scope($1,$2::uuid[],ARRAY[]::uuid[],$3::uuid[]))
             """,[catalog,books.ToArray(),(object?)ids?.ToArray()??DBNull.Value],ct);
         var fxTrades=await PreviewDatabase.Rows(connection,"""
             SELECT (value||jsonb_build_object('product',value->>'instrument_kind'))::text FROM jsonb_array_elements(
              security.fx_trade_position_scope($1,$2::uuid[],ARRAY[]::uuid[],$3::uuid[]))
             """,[catalog,books.ToArray(),(object?)ids?.ToArray()??DBNull.Value],ct);
-        var isoFtrOptions=await PreviewDatabase.Rows(connection,"""
-            SELECT (value||jsonb_build_object('product','iso_ftr_option'))::text FROM jsonb_array_elements(
-             security.iso_ftr_option_position_scope($1,$2::uuid[],ARRAY[]::uuid[],$3::uuid[]))
-            """,[catalog,books.ToArray(),(object?)ids?.ToArray()??DBNull.Value],ct);
-        var isoArrs=await PreviewDatabase.Rows(connection,"""
-            SELECT (value||jsonb_build_object('product','iso_arr'))::text FROM jsonb_array_elements(
-             security.iso_arr_position_scope($1,$2::uuid[],ARRAY[]::uuid[],$3::uuid[]))
-            """,[catalog,books.ToArray(),(object?)ids?.ToArray()??DBNull.Value],ct);
-        rows=rows.AddRange(operating).AddRange(recs).AddRange(heatRateCalls).AddRange(gasStorage).AddRange(isoFtr).AddRange(fxTrades).AddRange(isoFtrOptions).AddRange(isoArrs).AddRange(ppas.Where(r=>r.TryGetProperty("trade_id",out _))).OrderBy(r=>r.GetProperty("trade_reference").ValueKind==JsonValueKind.Null?int.MaxValue:int.Parse(r.Text("trade_reference"),CultureInfo.InvariantCulture))
+        rows=rows.AddRange(gasStorage).AddRange(fxTrades).OrderBy(r=>r.GetProperty("trade_reference").ValueKind==JsonValueKind.Null?int.MaxValue:int.Parse(r.Text("trade_reference"),CultureInfo.InvariantCulture))
             .ThenBy(r=>r.Id("trade_id")).ToImmutableArray();
         if(rows.Select(r=>r.Id("trade_id")).Distinct().Count()!=rows.Length)
             throw new MarketDataException("risk_trade_scope","Every available trade requires one exact visible booking identity.");

@@ -11,7 +11,7 @@ namespace OpenEtrm.MarketData.Trading;
 // is the economic identity; the observation role, calibration and discounting
 // belong to the pricing binding.
 [EconomicDefinition("FuturesOptionInstrument_v1")]
-public sealed partial record FuturesOptionInstrument : Instrument
+public sealed partial record FuturesOptionInstrument : Instrument, IBinary64CompilableInstrument
 {
     public const string PremiumPaidUpFront = "premium_paid_up_front";
     public override bool SupportsQuantityScaling => true;
@@ -153,6 +153,11 @@ public sealed partial record FuturesOptionInstrument : Instrument
             throw Error("valuation_binding", "The selected binding must retain the exact option terms.");
         return binding;
     }
+
+    Func<PreparedValuationEnvironment, CancellationToken, double> IBinary64CompilableInstrument.CompileBinary64(
+        UnitPricingContract contract,
+        UnitValuationContext unitContext,
+        PreparedValuationEnvironment baseMarket) => CompileBinary64(contract, unitContext, baseMarket);
 
     internal Func<PreparedValuationEnvironment, CancellationToken, double> CompileBinary64(
         UnitPricingContract contract,

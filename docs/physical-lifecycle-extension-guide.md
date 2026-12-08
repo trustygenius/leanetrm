@@ -21,28 +21,37 @@ The [implemented facility contract](facility-quantity-ledger.md) uses relational
 write functions and constraint triggers. Reuse those boundaries; proposed domain
 object names do not justify a parallel persistence or event framework.
 
-## Product-module boundaries and Stage 0 guard (D570)
+## Product-module boundaries, Stage 0 guard and Stage 1 registry (D570)
 
 Under [D570](decisions.md#d570--core-and-product-modules-one-host-contract-one-schema-and-stage-0-boundary-guards)
 and [core and product modules](superpowers/specs/2026-12-05-core-and-product-modules-design.md),
 commodity products belong to one of four compile-time modules (`lng`, `crude`,
-`power` including RECs and ISO topology/LMP/auctions, and `gas`) on top of the
-shared core and shared physical layer (`OpenEtrm.Shared` -> Core -> Module ->
-Host). Extending a product family will supply explicit contributions through
-the core contract (Operations, Blotter rows, Positions, Valuation loading,
-Retained schedules, Lifecycle, Delivery, Settlement sources, Setup, Assistant
-and Example data) rather than adding switches to shared files.
+`power` including RECs and ISO topology/LMP/auctions/FTR/ARR, and `gas`) on top
+of the shared core and shared physical layer (`OpenEtrm.Shared` -> Core ->
+Module -> Host). Extending a product family supplies explicit contributions
+through the core contract (Operations, Blotter rows, Positions, Valuation
+loading, Retained schedules, Lifecycle, Delivery, Settlement sources, Setup,
+Dashboard widgets, Margin methodologies, Assistant and Example data) rather
+than adding switches to shared files.
 
-Stage 0 (implemented on branch `feat/core-product-modules-stage0`; Stages 1–6
-remain pending) enforces non-regression bounds through
-`docs/module-ownership.json`, `tools/check_module_boundaries.py` and
-`tests/test_module_boundaries.py`:
+Stage 0 (merged on `master` in PR #543 / #554) and Stage 1 Power pilot
+(implemented on branch `feat/core-product-modules-stage1-power`; Stages 2–6
+remain pending) enforce boundaries through `docs/module-ownership.json`,
+`tools/check_module_boundaries.py` and `tests/test_module_boundaries.py` and
+provide the Core registries in `src/OpenEtrm.Api/Modules/`,
+`src/OpenEtrm.MarketData/HostMarketDataModules.cs`, and
+`web/src/product-modules.ts` (composed in `HostProductModules.cs` and
+`web/src/host-*.ts`):
 
 - Do not add new references from `OpenEtrm.Shared` to application layers or
   modules, from shared backend/web files to a module's types, partial-core
   members, product codes, routes, SQL objects or static DOM markers, or from
-  one module to another.
-- Every new migration after `0523` must declare
+  one module to another. Power (including ISO topology/LMP/auctions/FTR/ARR,
+  RECs, operating facilities, heat-rate call options and PPAs) is ratcheted to
+  zero shared backend/web mentions (`--require-zero power`); add new Power/ISO
+  work inside `src/OpenEtrm.Api/Power/` and `web/src/modules/power/` via the
+  core contribution interfaces.
+- Every new migration after `0534` must declare
   `-- module: <core|gas|power|crude|lng>` in its leading header comments. A
   module migration creates and alters only its own objects and references only
   `core` and itself; a `core` migration references no module object. Do not add

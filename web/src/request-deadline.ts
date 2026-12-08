@@ -1,3 +1,5 @@
+import {hostProductModules} from './host-modules.js';
+
 type Deadlines={normalMilliseconds:number;extendedMilliseconds:number;blotterStreamMilliseconds:number};
 
 /** How long bootstrap and the example directory wait, since they precede the server's process metadata: the longest
@@ -23,7 +25,7 @@ export function requestDeadlines(){
     throw Error('Load the server request deadline metadata before reading workspace values.');
    }
    if(route==='trading/workspace/stream')return current.blotterStreamMilliseconds;
-   return route==='ppa'||route.startsWith('ppa/')||route==='trading/position'?current.extendedMilliseconds:current.normalMilliseconds;
+   return hostProductModules.isExtendedDeadlineRoute(route)||route==='trading/position'?current.extendedMilliseconds:current.normalMilliseconds;
   }
  };
 }

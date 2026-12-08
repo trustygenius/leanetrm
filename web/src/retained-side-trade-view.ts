@@ -1,3 +1,4 @@
+import {hostProductModules} from './host-modules.js';
 import type {Holding} from './desk-model.js';
 import type {DetailRead} from './position-panel.js';
 import {requireBoundInstrumentSides,renderInstrumentSides,type InstrumentSideGroup} from './instrument-sides.js';
@@ -9,13 +10,13 @@ type Saved={tradeId:string;bindingId?:string;instrumentId:string;revision:number
  context:{contextId:string;effectiveOn:string;knownAt:string};asOf:string};
 
 export async function readRetainedSideTrade(api:Api,context:Record<string,unknown>,holding:Holding):Promise<DetailRead>{
- const operating=holding.instrumentType==='operating_right';
- if(!operating&&holding.instrumentType!=='rec_forward')throw Error('Select an exact supported retained Side contract.');
- const requested={...context,convention:operating?'trading_workspace_v1':'rec_forward_v1'},revision=Number(holding.revision);
- const result=await api<Saved>(operating?'physical/power-trades/get':'rec/trades/get',{
-  context:requested,tradeId:holding.tradeId,revision,...operating?{snapshotId:context.snapshotId,bindingId:holding.bindingId}:{}});
+ const spec=hostProductModules.retainedSideTradesByType.get(holding.instrumentType);
+ if(!spec)throw Error('Select an exact supported retained Side contract.');
+ const requested={...context,convention:spec.convention},revision=Number(holding.revision);
+ const result=await api<Saved>(spec.path,{
+  context:requested,tradeId:holding.tradeId,revision,...spec.includeSnapshotAndBinding?{snapshotId:context.snapshotId,bindingId:holding.bindingId}:{}});
  const source=result.retainedSource;
- const expectedInstrument=operating?holding.bindingId:(holding.instrumentId??holding.contractId??holding.bindingId);
+ const expectedInstrument=spec.expectBindingAsInstrument?holding.bindingId:(holding.instrumentId??holding.contractId??holding.bindingId);
  const responseBinding=result.bindingId??result.instrumentId;
  if(result.tradeId!==holding.tradeId||result.instrumentId!==expectedInstrument||responseBinding!==holding.bindingId||result.revision!==revision||
   !source||source.snapshotId!==context.snapshotId||typeof source.contextId!=='string'||!source.contextId||source.contextId!==result.context?.contextId||
@@ -24,11 +25,11 @@ export async function readRetainedSideTrade(api:Api,context:Record<string,unknow
   throw Error('The retained Side response does not match its exact source, trade, binding and revision. Refresh the selected view.');
  const groups=requireBoundInstrumentSides(result.sideGroups,holding.bindingId);
  return{amend:{allowed:false,reason:'This retained contract is read-only. Use its supported workspace for changes.'},view:zone=>({
-  termsLabel:'Retained contract Sides',terms:[{title:operating?'Operating-right contract':'REC forward contract',rows:[
+  termsLabel:'Retained contract Sides',terms:[{title:spec.termsTitle,rows:[
    ['Trade',holding.tradeReference],['Instrument',holding.instrumentReference],['Book',holding.book],
    ['Business date',source.businessDate],['As of',displayExactInstant(source.asOf,zone)],['Knowledge cutoff',displayExactInstant(source.knownAt,zone)],
    ...holding.unavailableReason?[['Value unavailable',String(holding.unavailableReason)] as const]:[]]}],
-  termsContent:host=>{const content=document.createElement('div');if(operating)content.dataset.operatingSideComposition='';else content.dataset.recSideComposition='';host.append(content);
+  termsContent:host=>{const content=document.createElement('div');content.dataset[spec.datasetKey]='';host.append(content);
    const remove=renderInstrumentSides(content,groups,{zone,retained:true});return()=>{remove();content.remove();};},
   history:[{title:`Revision ${holding.revision}`,rows:[['Booked',displayExactInstant(holding.executedAt,zone)],['Booker',holding.trader??''],['Trade date',holding.booking.tradeDate??'Unavailable']]}],
  })};

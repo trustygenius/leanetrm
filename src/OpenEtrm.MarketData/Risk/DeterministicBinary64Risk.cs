@@ -1,7 +1,6 @@
 using System.Collections.Immutable;
 using OpenEtrm.MarketData.Calculation;
 using OpenEtrm.MarketData.Options;
-using OpenEtrm.MarketData.Power.Structured;
 using OpenEtrm.MarketData.Trading;
 using OpenEtrm.Shared.Calculation;
 
@@ -310,14 +309,10 @@ public static partial class RiskEngine
                         $"Policy '{DeterministicBinary64.PolicyId}' does not support scoped coverage or binding state on instrument '{scope.Instrument.Id}'.");
 
                 var scopedContext = unitContext.For(contract);
-                evaluators[s] = scope.Instrument switch
-                {
-                    FinancialSwapInstrument swap => swap.CompileBinary64(contract, scopedContext, baseMarket),
-                    FuturesOptionInstrument option => option.CompileBinary64(contract, scopedContext, baseMarket),
-                    HeatRateCallInstrument hrco => hrco.CompileBinary64(contract, baseMarket),
-                    _ => throw Error("unsupported_numerical_policy",
-                        $"Instrument '{scope.Instrument.GetType().Name}' ({scope.Instrument.Id}) is not supported under '{DeterministicBinary64.PolicyId}'. No silent fallback to exact rational valuation is permitted.")
-                };
+                evaluators[s] = scope.Instrument is IBinary64CompilableInstrument compilable
+                    ? compilable.CompileBinary64(contract, scopedContext, baseMarket)
+                    : throw Error("unsupported_numerical_policy",
+                        $"Instrument '{scope.Instrument.GetType().Name}' ({scope.Instrument.Id}) is not supported under '{DeterministicBinary64.PolicyId}'. No silent fallback to exact rational valuation is permitted.");
             }
 
             // Build canonical BookTarget arrays in ValuationPortfolio's deterministic position order

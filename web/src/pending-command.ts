@@ -1,3 +1,4 @@
+import {hostProductModules} from './host-modules.js';
 import {attachReadReferences,cloneRead,readReferences} from './read-references.js';
 import {isCrudeOperation,isLngCash} from './trade-requests.js';
 /** A request the page sends, kept exactly as it was first sent. Its `label` says what it is, for the person, and is never sent. */
@@ -35,7 +36,7 @@ export class PendingCommand {
 export function restoreTradeRequest(value:unknown):RequestCommand|undefined{
   if(!value||typeof value!=='object'||Array.isArray(value))return;
   const saved=value as Record<string,unknown>;
-  if(typeof saved.path!=='string'||(!isCrudeOperation(saved.path)&&!isLngCash(saved.path)&&!['crude/parcels/record','gas/operations/record','gas/operations/configure','gas/quantities/record','gas/billing/determine','gas/bills/issue','gas/payments/record','facilities/quantities/record','facilities/operations/record','gas/transport/capacity/record','gas/transport/routes/record','delivery/workbench/gas-transport/record','delivery/workbench/gas-transport/nominations/record','futures/book','futures/amend','swaps/book','swaps/amend','swaps/netting/record','tickets/book','tickets/amend','tickets/gas-locations/book','options/book','heat-rate-calls/book','gas-storage/book','iso/ftr/book','iso/ftr/options/book'].includes(saved.path))||
+  if(typeof saved.path!=='string'||(!isCrudeOperation(saved.path)&&!isLngCash(saved.path)&&!hostProductModules.pendingCommandPaths.has(saved.path)&&!['crude/parcels/record','gas/operations/record','gas/operations/configure','gas/quantities/record','gas/billing/determine','gas/bills/issue','gas/payments/record','facilities/quantities/record','facilities/operations/record','gas/transport/capacity/record','gas/transport/routes/record','delivery/workbench/gas-transport/record','delivery/workbench/gas-transport/nominations/record','futures/book','futures/amend','swaps/book','swaps/amend','swaps/netting/record','tickets/book','tickets/amend','tickets/gas-locations/book','options/book','gas-storage/book'].includes(saved.path))||
 
     typeof saved.operationId!=='string'||!saved.operationId||!saved.body||typeof saved.body!=='object'||Array.isArray(saved.body))return;
   return{path:saved.path,operationId:saved.operationId,body:cloneRead(saved.body as Record<string,unknown>),...(saved.uncertain===true?{uncertain:true}:{}),...(typeof saved.label==='string'?{label:saved.label}:{})};

@@ -93,7 +93,7 @@ internal static class OperatingCompositionChecks
         var physical=JsonSerializer.SerializeToElement(new{kind="battery",facility_code=prepared.Resolved.CanonicalTerms.FacilityCode,reference_catalog_id=instrument.Currency.Revision.CatalogId,
             reference_revision_id=instrument.Currency.Revision.RevisionId,quantity_code=instrument.UnitQuantity.Specification.Code,currency_code=instrument.Currency.Code});
         OperatingPosition Position(JsonObject value)=>new(JsonSerializer.SerializeToElement(value),JsonSerializer.SerializeToElement(new{}),physical);
-        var group=RetainedInstrumentSidePresentation.Operating(Position(head),programs);
+        var group=PowerSidePresentation.Operating(Position(head),programs);
         if(group.BindingId!=instrument.Id||group.Sides.Length!=declarations.Count||!group.Sides.Select(side=>side.SideId).SequenceEqual(programs.Select(program=>program.SideId)))
             throw new Exception("The saved v2 operating view must retain every exact ordered program and native binding.");
         for(var slot=0;slot<declarations.Count;slot++)
@@ -113,7 +113,7 @@ internal static class OperatingCompositionChecks
         var equivalent=head.DeepClone().AsObject();var original=declarations[0]!["price"]!["fixedPrice"]!.GetValue<string>();
         equivalent["request"]!["plan"]!["composition"]!["sides"]![0]!["price"]!["fixedPrice"]=original.Contains('.')?original+"0":original+".0000";
         _=prepare(equivalent["request"]!["plan"]!.AsObject());
-        _=RetainedInstrumentSidePresentation.Operating(Position(equivalent),programs);
+        _=PowerSidePresentation.Operating(Position(equivalent),programs);
         if(profileChecks)
         {
             var legacy=request.DeepClone().AsObject();legacy.Remove("composition");
@@ -129,7 +129,7 @@ internal static class OperatingCompositionChecks
             oldHead["request"]!["plan"]=legacy.DeepClone();
             oldHead["members"]=JsonSerializer.SerializeToNode(oldPrograms.Select(program=>new{slot=program.Slot,sideId=program.SideId,
                 name=old.SideNames[program.SideId],coefficient=old.Instrument.Sides[program.Slot].Coefficient.ToString()}),options);
-            var oldGroup=RetainedInstrumentSidePresentation.Operating(Position(oldHead),oldPrograms);
+            var oldGroup=PowerSidePresentation.Operating(Position(oldHead),oldPrograms);
             if(oldGroup.Sides.Length!=2||oldGroup.Sides[0].RoleLabel!="Operating-right discharging energy")
                 throw new Exception("A real v1 request with explicit financial valuation must preserve its retained Side mapping.");
             var admitted=new List<string>();
@@ -145,7 +145,7 @@ internal static class OperatingCompositionChecks
                 ("missing request",value=>value.Remove("request"))})
             {
                 var invalid=head.DeepClone().AsObject();mutate(invalid);
-                try{RetainedInstrumentSidePresentation.Operating(Position(invalid),programs);}
+                try{PowerSidePresentation.Operating(Position(invalid),programs);}
                 catch(MarketDataException error)when(error.Code=="instrument_side_presentation"){continue;}
                 admitted.Add(label);
             }
@@ -165,7 +165,7 @@ internal static class OperatingCompositionChecks
             }})
         {
             var invalid=head.DeepClone().AsObject();mutate(invalid);
-            try{RetainedInstrumentSidePresentation.Operating(Position(invalid),programs);}
+            try{PowerSidePresentation.Operating(Position(invalid),programs);}
             catch(MarketDataException error)when(error.Code=="instrument_side_presentation"){continue;}
             throw new Exception("A v2 Side summary cannot relabel a mismatched native member, sign or retained delivery/payment program.");
         }
@@ -179,7 +179,7 @@ internal static class OperatingCompositionChecks
         {
             var invalid=head.DeepClone().AsObject();var plan=invalid["request"]!["plan"]!.AsObject();mutate(plan);
             _=prepare(plan); // Each changed declaration is itself a valid supported v2 contract.
-            try{RetainedInstrumentSidePresentation.Operating(Position(invalid),programs);}
+            try{PowerSidePresentation.Operating(Position(invalid),programs);}
             catch(MarketDataException error)when(error.Code=="instrument_side_presentation"){continue;}
             unproved.Add(label);
         }
