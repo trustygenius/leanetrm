@@ -503,8 +503,11 @@ form>.form-section:first-child{border-top:0;padding-top:0;margin-top:6px}
 .admin-role p{overflow-wrap:anywhere;margin:6px 0 0}
 #admin-name{width:100%}
 #admin-enabled-field{display:flex;align-items:center;gap:8px;margin-top:14px}
-#admin-pending button,#profile-grants-pending button{margin:6px 8px 0 0}
-.profile-grants{border-top:1px solid var(--border);margin-top:20px}.profile-grants h3{font-size:14px;margin:14px 0 4px}
+#admin-pending button,#profile-grants-pending button,#profile-password-pending button,#profile-recovery-retry-box button{margin:6px 8px 0 0}
+.profile-security,.profile-grants{border-top:1px solid var(--border);margin-top:20px}.profile-security h3,.profile-grants h3{font-size:14px;margin:14px 0 4px}
+.profile-security-group{margin-top:14px;padding-top:12px;border-top:1px solid var(--border)}.profile-security-group h4{font-size:13px;font-weight:600;margin:0 0 6px;color:var(--text)}
+.profile-security-group input{width:100%}.profile-security-actions{margin-top:10px}
+#profile-security-error{color:var(--danger);font-size:13px;margin:8px 0}
 .grant-list{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:8px}
 .grant-list li{display:grid;gap:2px;border:1px solid var(--border);border-radius:8px;padding:10px 12px;font-size:13px;color:var(--text-2);overflow-wrap:anywhere}
 .grant-list li strong{color:var(--text)}.grant-list li button{justify-self:start;margin-top:6px}

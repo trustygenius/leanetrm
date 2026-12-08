@@ -145,7 +145,8 @@ credentials. Principal identity/kind cannot be edited in place.
 
 The authentication adapter must verify signature/credentials, issuer, audience,
 expiry and permitted login flow before supplying verified claims. Invited human
-login and password-reset flows are implemented in the private pilot.
+login, authenticated password change, verified recovery email and password-only
+reset flows are implemented in the private pilot (D572, pending merge).
 Admin-issued scoped programmatic API bearer tokens for enabled `human` and
 `service` principals are merged on master in PR #484 (D531,
 deployment qualification is separate). External OIDC/OAuth workload federation,
@@ -155,6 +156,60 @@ There are no seeded users, passwords, grants or universal administrator accounts
 in the migrations. The owned disposable preview fixture separately provisions
 seven clearly labeled synthetic test identities and scoped grants; these never
 establish a production login boundary.
+
+### Hosted password change, recovery email and self-service reset (D572)
+
+Migration [0535_hosted_account_recovery.sql](../db/migrations/0535_hosted_account_recovery.sql)
+extends hosted local accounts under the same `openetrm_security_owner` /
+`openetrm_authenticator` isolation boundary (`openetrm_runtime` has zero table
+or function access to hosted credential, invitation, verification or account
+command tables):
+
+- **Authenticated password change (`POST /api/account/password`).** Available
+  only to signed-in human browser sessions (`AssistantInvocation` is refused)
+  with Origin and CSRF checks, inside the `local-auth` rate limit. Requires
+  current password verification (auditing failures and locking out / revoking
+  active sessions at workspace `failedAttempts`), enforces workspace
+  `passwordMinimum`, advances `credential_version`, keeps the caller's session
+  valid, revokes all sibling sessions, pending reset tokens and open
+  recovery-email verifications, cancels revoked sessions' active assistant
+  turns/streams, and enforces D238 replay/conflict via HMAC-SHA256 digests in
+  append-only `security.hosted_account_commands`.
+- **Verified recovery email (`GET /api/account/security`,
+  `POST /api/account/recovery-email`, `POST /api/account/recovery-email/remove`,
+  `POST /auth/verify-email`).** Addresses are non-unique across workspace
+  accounts to prevent member enumeration. Verification tokens are stored only
+  as SHA-256 hex digests, expire after 30 minutes, are single-use, and require
+  a CSRF-protected `POST` (a `GET /auth#verify-email=<token>` renders the
+  confirmation form without consuming the token). Any non-revoked, unexpired
+  token remains visible and cancellable in Profile, and open verifications are
+  revoked automatically on password change, password reset or account
+  disablement. Per-account cooldowns (60 seconds per address, 3 requests per
+  hour; persisted as refused audit rows) and D238 replay guards prevent mail
+  amplification; uncertain `'sending'` replays return `503` rather than
+  falsely confirming delivery.
+- **Self-service and operator password-only reset (`/auth#reset=<token>`,
+  `POST /auth/forgot`, `POST /auth/reset`).** Self-service reset tokens use
+  `channel = 'self_service'` (30-minute TTL) and are rejected by `/auth/claim`
+  in both PostgreSQL and HTTP so `display_name` and `login_handle` cannot be
+  overwritten. `/auth/forgot` requires outbound mail configuration (otherwise
+  `404`), enqueues matched sends onto a bounded background channel so it always
+  redirects identically to `/auth?forgot=1` without outbound-network timing or
+  503 oracles, and enforces per-account cooldowns (2 minutes / 3 per hour) and
+  a cap of 5 matched enabled accounts per request. Completing `/auth/reset`
+  revokes all active sessions and open verifications and cancels their
+  assistant turns.
+- **Access log visibility.** `password_change`, `recovery_email_requested`,
+  `recovery_email_verified`, `recovery_email_removed` and
+  `password_reset_requested` (recorded with `actor = NULL` since the requester
+  is unauthenticated) appear in `security.access_audit` and the Access log UI.
+- **Outbound HTTPS mail boundary.** Optional `mail` configuration in
+  `host.json` supports only HTTPS endpoints (`aws_ses_v2` SigV4 and
+  `http_relay` Bearer JSON) with `0600` non-symlink secret files outside
+  `webDirectory`, zeroed on disposal, refusing HTTP redirects and ignoring
+  proxy environment variables. `OPENETRM_MAIL_CHECK_ENDPOINT` is permitted only
+  in owned local checks and refused by `tools/deploy_release.py` on serving API
+  containers.
 
 ### Programmatic API tokens (D531)
 

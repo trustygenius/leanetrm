@@ -58,10 +58,25 @@ See [feature evidence and remote follow-up](feature-evidence.md).
 
 This revision builds on consolidation PR #531 and Desk Perspectives Phase 1
 PR #532 with Desk Perspectives Phase 2A (D562, PR branch) and contiguous
-migrations through `0528_assistant_panel_scopes.sql`. Deployment qualification
+migrations through `0535_hosted_account_recovery.sql`. Deployment qualification
 remains separate. Built-in desk presets include `iso-auctions` in `Power & ISO`
 and `fx-markets` in `Risk & Settlements`, and personal perspectives continue to
 include both under their existing market-data permission.
+
+D572 (implemented on branch `feat/hosted-account-recovery`, pending merge;
+hosted deployment qualification remains separate): hosted local-account
+**password change** (`POST /api/account/password`, works with or without
+outbound email), non-unique **verified recovery email**
+(`GET /api/account/security`, `POST /api/account/recovery-email`,
+`POST /api/account/recovery-email/remove`, `POST /auth/verify-email`),
+**password-only reset** (`/auth#reset=<token>`, `POST /auth/forgot`,
+`POST /auth/reset`, preserving `display_name` and `login_handle`), Profile →
+Account security UI, Access log event labels, migration
+`0535_hosted_account_recovery.sql`, and an optional HTTPS outbound mail adapter
+in `host.json` (`aws_ses_v2` SigV4 and `http_relay` Bearer JSON, compatible
+with TCP 443-only egress). See
+[security](security.md#hosted-password-change-recovery-email-and-self-service-reset-d572)
+and [hosted pilot](hosted-pilot.md#hosted-account-security-and-optional-outbound-mail-d572).
 
 D560 (implemented and locally verified on PR branch
 `fix/bounded-trading-visibility-lifecycle-auth`; merge, updated full CI and

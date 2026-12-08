@@ -1173,6 +1173,7 @@ class CheckAllTests(unittest.TestCase):
                     "--iso-topology",
                     "--perspectives",
                     "--iso-ftr",
+                    "--hosted-mail",
                     "--close-risk",
                     "--automation",
                     "--live-calculation",

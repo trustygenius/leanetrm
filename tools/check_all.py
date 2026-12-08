@@ -100,6 +100,10 @@ CHECK_PROJECTS = (
         ("--iso-ftr-slice3",),
     ),
     ("tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj", ("--iso-ftr",)),
+    (
+        "tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj",
+        ("--hosted-mail",),
+    ),
 )
 
 

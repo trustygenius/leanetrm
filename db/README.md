@@ -2114,3 +2114,21 @@ Migration 0488 validates the seven reviewed resulting booking definitions,
 owners and grants and refuses missing, altered or extra matching helpers. It
 does not undo 0486; an audit failure requires reconciliation before admitting
 writers.
+
+## Migration 0535 — hosted account recovery and password change (D572)
+
+Adds nullable `recovery_email` and `recovery_email_verified_at` columns to
+`security.hosted_accounts` (non-unique across workspace accounts), `created_at`
+and `channel` (`'operator'` | `'self_service'`, default `'operator'`) to
+`security.hosted_invitations`, and two private tables
+`security.hosted_email_verifications` and `security.hosted_account_commands`
+owned by `openetrm_security_owner` with forced RLS and zero direct table
+privileges for `openetrm_runtime`, `openetrm_authenticator` or `PUBLIC`.
+Extends `security.hosted_auth_audit` and `security.access_audit` with
+`password_change`, `recovery_email_requested`, `recovery_email_verified`,
+`recovery_email_removed` and `password_reset_requested` (`actor = NULL`),
+blocks `'self_service'` invitations in `security.claim_hosted_invitation`, and
+grants ten narrow `SECURITY DEFINER` helpers solely to
+`openetrm_authenticator` under a strict `security.epoch` → `hosted_accounts` →
+child lock order. See
+[security](../docs/security.md#hosted-password-change-recovery-email-and-self-service-reset-d572).

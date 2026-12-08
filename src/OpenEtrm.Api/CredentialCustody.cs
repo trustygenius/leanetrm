@@ -57,6 +57,14 @@ public sealed class CredentialCustody(string? encryptionKeyFile,string? retryKey
         finally{CryptographicOperations.ZeroMemory(retry);CryptographicOperations.ZeroMemory(message);}
     }
 
+    // Bound to one principal's retried account-security command, so passwords or recovery addresses are never persisted in clear for replay matching.
+    public string AccountCommandDigest(Guid tenant,Guid workspace,Guid principal,Guid operation,string action,string payload)
+    {
+        var (retry,message)=(Read(retryKeyFile),Encoding.UTF8.GetBytes($"openetrm-account-command-v1\n{tenant:D}\n{workspace:D}\n{principal:D}\n{operation:D}\n{action}\n{payload}"));
+        try{return Convert.ToHexStringLower(HMACSHA256.HashData(retry,message));}
+        finally{CryptographicOperations.ZeroMemory(retry);CryptographicOperations.ZeroMemory(message);}
+    }
+
     const int KeyBytes=32,NonceBytes=12,TagBytes=16;
     static byte[] AssociatedData(Guid provider,string vendor,int version)=>Encoding.UTF8.GetBytes($"openetrm-credential-v1\n{provider:D}\n{vendor}\n{version}");
 

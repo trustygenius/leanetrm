@@ -64,8 +64,73 @@ live outside web assets and source control. Mount private files read-only; the A
 may write only its retained state directory. Preserve installation identity and
 protection keys across releases. User disablement and credential changes revoke
 sessions; re-enabling an account does not restore its old cookies. Account creation
-and password-reset invitations are initially operator-provisioned; hosted persona
-switching and the preview account-create operation are disabled.
+invitations remain operator-provisioned; signed-in members can rotate their own
+passwords in **Profile → Account security**, and password-only reset links
+(`/auth#reset=<token>`) preserve `display_name` and `login_handle` for both
+operator-issued resets and optional email-backed self-service recovery (D572).
+Hosted persona switching and the preview account-create operation are disabled.
+
+### Hosted account security and optional outbound mail (D572)
+
+Implemented on branch `feat/hosted-account-recovery` (pending merge; production
+deployment qualification remains separate).
+
+- **Works without outbound email.** Omitting `"mail"` (or setting `"mail": null`)
+  in `host.json` leaves outbound mail disabled. Signed-in hosted users still
+  change their own passwords in **Profile → Account security**, and operators
+  can issue single-use reset tokens and hand out
+  `https://<origin>/auth#reset=<token>` (password-only, preserving
+  `display_name` and `login_handle`). The sign-in page omits "Forgot password?"
+  and `POST /auth/forgot` returns `404`.
+- **Optional HTTPS outbound mail (`host.json`).** To enable verified recovery
+  emails and unauthenticated "Forgot password?", add a `"mail"` object to the
+  private `host.json` using either AWS SES v2 over HTTPS (SigV4 signed, no SDK
+  dependency) or a Bearer-authenticated HTTPS JSON relay. Both use outbound
+  TCP 443 + DNS only and require **no** change to the `openetrm_egress`
+  firewall or nginx gateway template. Store secret files under the read-only
+  private mount outside `webDirectory`, mode `0600`, owned by `1654:1654`:
+
+  ```json
+  "mail": {
+    "provider": "aws_ses_v2",
+    "fromAddress": "no-reply@workspace.synthetic.invalid",
+    "fromDisplayName": "Synthetic Workspace",
+    "region": "us-east-1",
+    "accessKeyIdFile": "/run/private/ses-access-key-id",
+    "secretAccessKeyFile": "/run/private/ses-secret-access-key",
+    "connectSeconds": 5,
+    "responseSeconds": 10,
+    "maximumResponseBytes": 65536
+  }
+  ```
+
+  Or with an external HTTPS relay:
+
+  ```json
+  "mail": {
+    "provider": "http_relay",
+    "fromAddress": "no-reply@workspace.synthetic.invalid",
+    "fromDisplayName": "Synthetic Workspace",
+    "relayUrl": "https://mail-relay.synthetic.invalid/api/mail/send",
+    "relayTokenFile": "/run/private/mail-relay-token",
+    "connectSeconds": 5,
+    "responseSeconds": 10,
+    "maximumResponseBytes": 65536
+  }
+  ```
+
+- **DNS and deliverability prerequisites (AWS SES v2).** Verify the sending
+  domain in SES, publish SPF, DKIM and DMARC (`p=quarantine` or `p=reject`) DNS
+  records, exit SES sandbox for external recipients, and scope the IAM user
+  strictly to `ses:SendEmail` on the verified identity ARN.
+- **Check-only endpoint refusal.** `OPENETRM_MAIL_CHECK_ENDPOINT` is only for
+  owned loopback checks (`tools/check_hosted_recovery.py`) and is refused by
+  `tools/deploy_release.py` on any serving API container.
+- **Upgrade and rollback (D541).** Migration `0535_hosted_account_recovery.sql`
+  is purely additive: existing hosted accounts, active sessions and operator
+  invitations continue unchanged with `recovery_email = NULL` and
+  `channel = 'operator'`. Removing `"mail"` from `host.json` disables outbound
+  mail cleanly while retaining password change and recovery-email removal.
 
 For installations that do not use GSSAPI, state `GSS Encryption Mode=Disable`
 explicitly in each private Npgsql connection file. Keep its selected `SSL Mode`,

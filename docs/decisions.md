@@ -15224,3 +15224,74 @@ Rejected:
   of that tree.
 - More matrix jobs. Each needs its own runner, and jobs of a full run already
   start late when several runs overlap.
+
+## D572 — Hosted account password change, verified recovery email, password-only reset and optional HTTPS outbound mail
+
+Status: implemented on branch `feat/hosted-account-recovery` (pending merge;
+hosted deployment qualification remains separate).
+
+### Why
+
+Hosted local accounts previously relied solely on operator-issued reset
+invitations (`/auth#invite=`), which also allowed rewriting `display_name` and
+offered no authenticated password rotation or self-service recovery. Hosted
+deployments also restrict API container egress to TCP 443 and DNS only, ruling
+out outbound SMTP ports (25/465/587).
+
+### The decision
+
+- **Authenticated password change (`POST /api/account/password`, Profile →
+  Account security).** Works in hosted mode whether or not outbound email is
+  configured. Verifies the current password under the bounded PBKDF2 work gate
+  (auditing failed current-password attempts and enforcing workspace lockout
+  with session revocation at `failedAttempts`), enforces workspace policy
+  `passwordMinimum`, bumps `credential_version`, revokes all sibling sessions,
+  pending reset invitations and pending recovery-email verifications while
+  keeping the caller's active session, fires `SignedOut` callbacks to cancel
+  revoked sessions' assistant turns and streams, and enforces D238 idempotency
+  by `(principal_id, operation_id)` with HMAC-SHA256 request digests.
+- **Authenticated verified recovery email (`GET /api/account/security`,
+  `POST /api/account/recovery-email`, `POST /api/account/recovery-email/remove`,
+  `POST /auth/verify-email`).** Addresses are strictly validated ASCII emails
+  and are intentionally **non-unique** across accounts in a workspace so
+  claiming or verifying an email never enumerates other members. Tokens are
+  stored only as SHA-256 hex digests, expire after 30 minutes, are single-use,
+  and require a CSRF-protected `POST` (never consumed on `GET`). Pending
+  verifications remain visible and cancellable until consumed, expired or
+  revoked, and are revoked automatically on password change, password reset or
+  account disablement. Per-account cooldowns (60 s for the same address, 3 per
+  hour) bound outbound traffic and persist refused audit rows.
+- **Password-only reset (`/auth#reset=<token>`, `POST /auth/forgot`,
+  `POST /auth/reset`).** Self-service reset tokens carry
+  `channel = 'self_service'`, expire after 30 minutes, and are rejected by
+  `/auth/claim` in both SQL and HTTP so `display_name` and `login_handle`
+  remain immutable. Operator-issued `'reset'` tokens (`channel = 'operator'`)
+  also work on `/auth/reset`. `/auth/forgot` dispatches reset emails through a
+  bounded asynchronous background channel so it always returns a constant
+  neutral redirect (`/auth?forgot=1`) without outbound-network timing or 503
+  oracles, sending one reset link per matched enabled account with a verified
+  recovery email (capped at 5 accounts per request, 2-minute cooldown / 3 per
+  hour per account).
+- **Optional HTTPS outbound mail adapter (`host.json` `mail` block).** Disabled
+  (`null`) by default; when absent, `/auth/forgot` returns `404`, the "Forgot
+  password?" link is omitted, and `/api/account/recovery-email` returns
+  `503 mail_not_configured`. When configured, supports two explicit HTTPS-only
+  transports compatible with the TCP 443 egress fence: `aws_ses_v2` (signed
+  with zero-dependency AWS SigV4 `AWS4-HMAC-SHA256`) and `http_relay` (Bearer
+  HTTPS JSON relay). Credential files are checked outside `webDirectory` with
+  non-symlink `0600` ownership/mode enforcement and zeroed on disposal;
+  outbound requests refuse redirects and ignore environment proxies.
+  `OPENETRM_MAIL_CHECK_ENDPOINT` is check-only and refused by
+  `tools/deploy_release.py` on any serving API container.
+- **SQL security and transition (D541).** Migration
+  [0535_hosted_account_recovery.sql](../db/migrations/0535_hosted_account_recovery.sql)
+  adds nullable recovery-email columns on `security.hosted_accounts`,
+  `created_at`/`channel` defaults on `security.hosted_invitations`, private
+  tables `security.hosted_email_verifications` and
+  `security.hosted_account_commands` (owned by `openetrm_security_owner`,
+  forced RLS, zero `openetrm_runtime` privileges), and narrow
+  `SECURITY DEFINER` helpers granted solely to `openetrm_authenticator` with a
+  strict `security.epoch` → `hosted_accounts` → child lock order. Existing
+  accounts, sessions, and operator invitations remain valid without data
+  conversion or rebooking. See [security](security.md#hosted-password-change-recovery-email-and-self-service-reset-d572)
+  and [hosted pilot](hosted-pilot.md#hosted-account-security-and-optional-outbound-mail-d572).

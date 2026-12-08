@@ -253,6 +253,20 @@ def run_checks(root, manifest, query, dotnet, dll, environment, browser=None, co
             api.terminate();api.wait(timeout=10);api=start()
         check_access_log(Client,query,restart,'admin_human','second_human',password)
         check_access_review(Client,query,'admin_human','second_human',password)
+        from check_hosted_recovery import run_http_checks as check_hosted_recovery_http
+
+        check_hosted_recovery_http(
+            Client,
+            provision,
+            query,
+            restart,
+            config,
+            configuration,
+            app_environment,
+            directory,
+            trap,
+            password,
+        )
         client.bootstrap()
         # An empty installation publishes an empty catalogue. Existing native
         # close visibility is independent of the deployment's definition revision.

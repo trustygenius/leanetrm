@@ -16,6 +16,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import Callable
+from typing import Any
 
 from release_bundle import COMMIT, REPOSITORY, ReleaseError, inspect_image, require, require_baseline, sha256, unpack
 
@@ -363,17 +364,62 @@ def failure_line(error):
     return line + ': ' + str(error) if isinstance(error, HostResourceMismatch) else line
 
 
-def require_actual(actual, settings, image):
-    # Only owned checks name a check endpoint (docs/ai-assistant.md §5.2, docs/issue-reports.md); a serving API never does.
-    require(not any(value.startswith(('OPENETRM_PROVIDER_CHECK_ENDPOINT=', 'OPENETRM_ISSUE_TRACKER_CHECK_ENDPOINT='))
-                    for value in actual['Config'].get('Env') or []), 'the serving API names a check endpoint')
-    require(actual['Image'] == image and actual['State']['Running'] and actual['Config']['User'] == '1654:1654'
-            and actual['HostConfig']['ReadonlyRootfs'], 'serving image/process mismatch')
-    require(actual['HostConfig']['PortBindings'] == {'8080/tcp': [{'HostIp': settings['gatewayAddress'], 'HostPort': str(settings['gatewayPort'])}]}
-            and set(actual['NetworkSettings']['Networks']) == {settings['databaseNetwork'], settings['ingressNetwork']}, 'serving network/binding mismatch')
-    mounts = {(item['Source'], item['Destination'], item['RW']) for item in actual['Mounts'] if item['Type'] == 'bind'}
-    require(mounts == {(settings['privateRoot'] + '/application', '/run/private', False),
-                       (settings['applicationStateRoot'] + '/application', '/var/lib/openetrm', True)}, 'serving private mounts mismatch')
+def require_actual(
+    actual: dict[str, Any], settings: dict[str, Any], image: str
+) -> None:
+    """Verify the inspected serving API container matches the release contract."""
+    # Only owned checks name a check endpoint (docs/ai-assistant.md §5.2, docs/issue-reports.md, docs/hosted-pilot.md); a serving API never does.
+    require(
+        not any(
+            value.startswith(
+                (
+                    "OPENETRM_PROVIDER_CHECK_ENDPOINT=",
+                    "OPENETRM_ISSUE_TRACKER_CHECK_ENDPOINT=",
+                    "OPENETRM_MAIL_CHECK_ENDPOINT=",
+                )
+            )
+            for value in actual["Config"].get("Env") or []
+        ),
+        "the serving API names a check endpoint",
+    )
+    require(
+        actual["Image"] == image
+        and actual["State"]["Running"]
+        and actual["Config"]["User"] == "1654:1654"
+        and actual["HostConfig"]["ReadonlyRootfs"],
+        "serving image/process mismatch",
+    )
+    require(
+        actual["HostConfig"]["PortBindings"]
+        == {
+            "8080/tcp": [
+                {
+                    "HostIp": settings["gatewayAddress"],
+                    "HostPort": str(settings["gatewayPort"]),
+                }
+            ]
+        }
+        and set(actual["NetworkSettings"]["Networks"])
+        == {settings["databaseNetwork"], settings["ingressNetwork"]},
+        "serving network/binding mismatch",
+    )
+    mounts = {
+        (item["Source"], item["Destination"], item["RW"])
+        for item in actual["Mounts"]
+        if item["Type"] == "bind"
+    }
+    require(
+        mounts
+        == {
+            (settings["privateRoot"] + "/application", "/run/private", False),
+            (
+                settings["applicationStateRoot"] + "/application",
+                "/var/lib/openetrm",
+                True,
+            ),
+        },
+        "serving private mounts mismatch",
+    )
 
 
 def fence_rules(table, chain, hook):

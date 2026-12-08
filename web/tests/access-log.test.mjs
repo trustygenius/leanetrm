@@ -9,6 +9,11 @@ test('sign-in events are named',()=>{
   assert.equal(accessLogEvent(signIn('logout')),'Signed out');
   assert.equal(accessLogEvent(signIn('reset')),'Password reset');
   assert.equal(accessLogEvent(signIn('disabled')),'Access suspended and sessions ended');
+  assert.equal(accessLogEvent(signIn('password_change')),'Password changed');
+  assert.equal(accessLogEvent(signIn('recovery_email_requested')),'Recovery email verification requested');
+  assert.equal(accessLogEvent(signIn('recovery_email_verified')),'Recovery email verified');
+  assert.equal(accessLogEvent(signIn('recovery_email_removed')),'Recovery email removed');
+  assert.equal(accessLogEvent(signIn('password_reset_requested')),'Password reset requested');
   // A code the page does not know is shown as sent, not guessed.
   assert.equal(accessLogEvent(signIn('unforeseen_event')),'unforeseen_event');
 });

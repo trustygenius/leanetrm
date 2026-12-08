@@ -34,7 +34,11 @@ var port=hosted?.ListenPort ?? int.Parse(Environment.GetEnvironmentVariable("OPE
 var webRoot=Path.GetFullPath(hosted?.WebDirectory ?? Environment.GetEnvironmentVariable("OPENETRM_PREVIEW_WEB") ?? throw new InvalidOperationException("Explicit built web root is required."));
 var processLimits=hosted?.Limits??ProcessLimits.Read(Path.Combine(root,"process-limits.json"));
 Console.WriteLine("PROCESS_LIMITS "+processLimits.Digest);
-await using var hostedAuthentication=hosted is null?null:new HostedAuthentication(hosted);
+// Provider keys and hosted account-command retry digests use the installation's key files when hosted, else the preview runner's (§5.2, §11).
+var custody=hosted is null?CredentialCustody.FromEnvironment():new CredentialCustody(hosted.CredentialKeyFile,hosted.CredentialRetryKeyFile);
+using var hostedMail=hosted?.Mail is {} mailSettings
+    ?HostedMailSender.Open(mailSettings,ModelTransport.CheckEndpoint(Environment.GetEnvironmentVariable("OPENETRM_MAIL_CHECK_ENDPOINT"))):null;
+await using var hostedAuthentication=hosted is null?null:new HostedAuthentication(hosted,custody,hostedMail);
 var builder=WebApplication.CreateBuilder(args);
 builder.Services.AddHttpContextAccessor();
 builder.Logging.ClearProviders(); builder.Logging.AddSimpleConsole(o=>o.SingleLine=true); builder.Logging.SetMinimumLevel(LogLevel.Warning);
@@ -61,8 +65,6 @@ if(hostedAuthentication is not null){hostedAuthentication.Tenant=database.Manife
 var checkEndpoint=ModelTransport.CheckEndpoint(Environment.GetEnvironmentVariable("OPENETRM_PROVIDER_CHECK_ENDPOINT"));
 var (workerHolder,workerWrites)=PreviewDatabase.WorkerSources(root,hosted);
 await using var agentWorker=new AgentWorker(workerHolder,workerWrites,app.Logger);
-// Provider keys are sealed under the installation's key files when hosted, else the preview runner's (§5.2, §11).
-var custody=hosted is null?CredentialCustody.FromEnvironment():new CredentialCustody(hosted.CredentialKeyFile,hosted.CredentialRetryKeyFile);
 var adapter=new ModelAdapters(ModelTransport.Handler(checkEndpoint,TimeSpan.FromSeconds(processLimits.ProviderConnectSeconds)),new(TimeSpan.FromSeconds(processLimits.ProviderIdleSeconds),processLimits.ProviderResponseBytes));
 var providerTests=new ProviderTests(custody,agentWorker,adapter,app.Logger);
 // The installation's issue tracker connection, absent unless its private file is named (docs/issue-reports.md). Only
@@ -757,6 +759,14 @@ if(hostedAuthentication is not null)
         await next(c);
     });
     hostedAuthentication.Map(app);
+}
+else
+{
+    app.MapGet("/api/account/security",()=>Results.Ok(new{hosted=false,mailConfigured=false})).WithMetadata(new PreviewScope("baseline"));
+    static IResult HostedOnly()=>Results.Json(new{code="hosted_only",message="Password and recovery email settings are only available in hosted workspaces."},statusCode:403);
+    app.MapPost("/api/account/password",HostedOnly).WithMetadata(new PreviewScope("baseline"));
+    app.MapPost("/api/account/recovery-email",HostedOnly).WithMetadata(new PreviewScope("baseline"));
+    app.MapPost("/api/account/recovery-email/remove",HostedOnly).WithMetadata(new PreviewScope("baseline"));
 }
 
 app.Use(async(c,next)=>

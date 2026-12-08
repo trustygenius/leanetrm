@@ -21,7 +21,12 @@ export function accessChange(before:Member|null,after:Member):string{
   return changes.join(' · ')||'Details saved';
 }
 const signIns:Record<string,string>={claim:'Invitation claimed',reset:'Password reset',login:'Signed in with password',logout:'Signed out',
-  disabled:'Access suspended and sessions ended'};
+  disabled:'Access suspended and sessions ended',
+  password_change:'Password changed',
+  recovery_email_requested:'Recovery email verification requested',
+  recovery_email_verified:'Recovery email verified',
+  recovery_email_removed:'Recovery email removed',
+  password_reset_requested:'Password reset requested'};
 // An event the page does not know is named by its code rather than guessed.
 export function accessLogEvent(entry:AccessLogEntry):string{
   if(entry.source==='access_change')return entry.after?accessChange(entry.before,entry.after):entry.action;

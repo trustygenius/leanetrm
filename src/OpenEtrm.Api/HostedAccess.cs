@@ -14,11 +14,41 @@ public static partial class HostedAccess
     private static partial Regex LoginPattern();
     [GeneratedRegex("^[0-9a-f]{64}$", RegexOptions.CultureInvariant)]
     private static partial Regex TokenPattern();
+    [GeneratedRegex("^[a-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}$", RegexOptions.CultureInvariant)]
+    private static partial Regex EmailLocalPattern();
+    [GeneratedRegex("^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$", RegexOptions.CultureInvariant)]
+    private static partial Regex EmailDomainLabelPattern();
+    [GeneratedRegex("^[a-z]{2,63}$", RegexOptions.CultureInvariant)]
+    private static partial Regex EmailTldPattern();
     public static string Login(string value)
     {
         var login = value.Trim().ToLowerInvariant();
         if (!LoginPattern().IsMatch(login)) throw new ArgumentException("Use 1–48 lowercase ASCII letters, numbers or underscores, starting with a letter.");
         return login;
+    }
+    public static string Email(string value)
+    {
+        if (value is null || value.Any(c => c < ' ' || c >= '\u007f'))
+            throw new ArgumentException("Enter a valid email address.");
+        var email = value.Trim(' ').ToLowerInvariant();
+        if (email.Length is < 3 or > 254)
+            throw new ArgumentException("Enter a valid email address.");
+        var at = email.IndexOf('@');
+        if (at <= 0 || at != email.LastIndexOf('@'))
+            throw new ArgumentException("Enter a valid email address.");
+        var local = email[..at];
+        var domain = email[(at + 1)..];
+        if (!EmailLocalPattern().IsMatch(local) || local.StartsWith('.') || local.EndsWith('.') || local.Contains("..", StringComparison.Ordinal))
+            throw new ArgumentException("Enter a valid email address.");
+        if (domain.Length is < 3 or > 253)
+            throw new ArgumentException("Enter a valid email address.");
+        var labels = domain.Split('.');
+        if (labels.Length < 2 || !EmailTldPattern().IsMatch(labels[^1]))
+            throw new ArgumentException("Enter a valid email address.");
+        foreach (var label in labels)
+            if (!EmailDomainLabelPattern().IsMatch(label))
+                throw new ArgumentException("Enter a valid email address.");
+        return email;
     }
     public static void Password(string value,int minimum)
     {
