@@ -2,7 +2,7 @@
 import json
 import time
 import threading
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from uuid import uuid4
 from assistant_context import Contexts, holding, waiting
@@ -91,27 +91,78 @@ def run_checks(url, query, manifest, fake, trap, psql, environment, tracker):
     check('a text-only question neither copies market inputs nor captures a financial context',
           query(f"SELECT state='completed' AND pins IS NULL AND context_id IS NULL AND recorded_at IS NULL FROM assistant.turns WHERE id='{conceptual['id']}';") == 't')
 
-    def ask(requests, page='users_access', session=None, state=None, frame_id=None, operational=False, report=None, knowledge=None, question=None, answer='Synthetic reviewed result.', timeout=20):
+    def ask(
+        requests: Sequence[tuple[str, Mapping[str, object]]],
+        page: str = "users_access",
+        session: PreviewClient | None = None,
+        state: Mapping[str, object] | None = None,
+        frame_id: str | None = None,
+        operational: bool = False,
+        report: Mapping[str, object] | None = None,
+        knowledge: Mapping[str, object] | None = None,
+        question: str | None = None,
+        answer: str = "Synthetic reviewed result.",
+        timeout: float = 20,
+        conversation_id: str | None = None,
+        version: int = 1,
+    ) -> tuple[dict, list, list]:
         session = session or owner
         state = state or agent
         before = len(fake.received)
         if requests:
-            fake.respond(stream(tool_use(identifier, [(str(n), tool, data) for n, (tool, data) in enumerate(requests)])))
+            fake.respond(
+                stream(
+                    tool_use(
+                        identifier,
+                        [
+                            (str(n), tool, data)
+                            for n, (tool, data) in enumerate(requests)
+                        ],
+                    )
+                )
+            )
         fake.respond(stream(recording(identifier, text=answer)))
-        turn = session.call('assistant/turns/ask', {'operationId': str(uuid4()), 'conversationId': None, 'agentId': state['id'], 'version': 1,
-                         'question': question or 'Inspect the selected page and prepare only the explicitly requested synthetic change.',
-                         'pageReport': report or panel(page), 'knowledge': knowledge or {'mode': 'current', 'contextId': None, 'frameId': None if operational else frame_id or frame['id']}})['turn']
+        turn = session.call(
+            "assistant/turns/ask",
+            {
+                "operationId": str(uuid4()),
+                "conversationId": conversation_id,
+                "agentId": state["id"],
+                "version": version,
+                "question": question
+                or "Inspect the selected page and prepare only the explicitly requested synthetic change.",
+                "pageReport": report or panel(page),
+                "knowledge": knowledge
+                or {
+                    "mode": "current",
+                    "contextId": None,
+                    "frameId": None if operational else frame_id or frame["id"],
+                },
+            },
+        )["turn"]
         deadline = time.monotonic() + timeout
         while True:
-            conversation = session.call(f"assistant/conversations/{turn['conversationId']}?after=0")
-            current = conversation['turns'][0]
-            if current['state'] in ('completed', 'failed', 'cancelled', 'interrupted'):
+            conversation = session.call(
+                f"assistant/conversations/{turn['conversationId']}?after=0"
+            )
+            current = next(
+                listed for listed in conversation["turns"] if listed["id"] == turn["id"]
+            )
+            if current["state"] in ("completed", "failed", "cancelled", "interrupted"):
                 break
             assert time.monotonic() < deadline, current
-            time.sleep(.05)
-        assert current['state'] == 'completed', (current, conversation)
-        calls = [json.loads(r['body']) for r in fake.received[before:]]
-        results = [json.loads(part['content']) for part in calls[-1]['messages'][-1]['content'] if part['type'] == 'tool_result'] if requests else []
+            time.sleep(0.05)
+        assert current["state"] == "completed", (current, conversation)
+        calls = [json.loads(r["body"]) for r in fake.received[before:]]
+        results = (
+            [
+                json.loads(part["content"])
+                for part in calls[-1]["messages"][-1]["content"]
+                if part["type"] == "tool_result"
+            ]
+            if requests
+            else []
+        )
         return current, results, calls
 
     park_report = panel(
@@ -394,6 +445,127 @@ def run_checks(url, query, manifest, fake, trap, psql, environment, tracker):
           and swap_operations['swaps.book_v1']['effect'] == 'requires_user_approval'
           and not {'futures.book_v1', 'swaps.amend_v1', 'admin.update_v1'} & swap_operations.keys())
     check('an authorized workspace page read issues its own page handle', entry_results[0].get('target') == 'n1')
+
+    # Earlier turns (§7.6): a workspace read's sources are its owner's own access, which the agent reaches only through
+    # UseAssistantWorkspace. A follow-up keeps such a turn while the owner keeps that access and the follow-up's grant
+    # lists UseAssistantWorkspace, and withholds it otherwise.
+    def included(turn: Mapping[str, object]) -> str:
+        return query(
+            f"SELECT array_to_string(included_turns,',') FROM assistant.turns WHERE id='{turn['id']}';"
+        )
+
+    def withheld(turn: Mapping[str, object]) -> str:
+        return query(
+            "SELECT coalesce(string_agg(payload->>'withheld',',' ORDER BY sequence),'') FROM assistant.turn_events "
+            f"WHERE turn_id='{turn['id']}' AND kind='step' AND payload ? 'withheld';"
+        )
+
+    reader_login = "synthetic_history_reader_" + stamp
+    reader = client("admin")
+    reader_account = reader.call(
+        "admin/create",
+        {
+            "operationId": str(uuid4()),
+            "login": reader_login,
+            "name": "Synthetic history reader",
+            "kind": "human",
+            "roles": ["trader", "market_data_editor"],
+        },
+    )
+    reader.call("profile", {"profile": reader_login})
+    historian = fixture.publish(
+        fixture.save(
+            fixture.create("workspace history"),
+            model,
+            tools=["read_workspace_page"],
+            roles=["trader"],
+        )
+    )
+    reader.call(
+        "assistant/grants/grant",
+        {"operationId": str(uuid4()), "agentId": historian["id"], "version": 1},
+    )
+
+    def read_then_follow_up(answer: str) -> tuple[dict, dict, list]:
+        first, _, _ = ask(
+            [("read_workspace_page", {"page": "blotter_new_swap"})],
+            page="blotter_new_swap",
+            session=reader,
+            state=historian,
+            answer=answer,
+        )
+        follow_up, _, calls = ask(
+            [],
+            page="blotter_new_swap",
+            session=reader,
+            state=historian,
+            conversation_id=first["conversationId"],
+        )
+        return first, follow_up, calls
+
+    first, follow_up, follow_up_calls = read_then_follow_up("Synthetic first answer.")
+    check(
+        "a follow-up keeps an earlier turn that read the workspace with permissions the agent's grant does not list",
+        included(follow_up) == first["id"]
+        and withheld(follow_up) == ""
+        and "Synthetic first answer." in json.dumps(follow_up_calls[0]),
+    )
+    admin.call(
+        "admin/update",
+        {
+            "operationId": str(uuid4()),
+            "id": reader_account["id"],
+            "expectedVersion": reader_account["version"],
+            "name": "Synthetic history reader",
+            "enabled": True,
+            "roles": ["trader"],
+        },
+    )
+    revoked, _, _ = ask(
+        [],
+        page="blotter_new_swap",
+        session=reader,
+        state=historian,
+        conversation_id=first["conversationId"],
+    )
+    hidden = {
+        listed["id"]: listed.get("hidden")
+        for listed in reader.call(
+            f"assistant/conversations/{first['conversationId']}?after=0"
+        )["turns"]
+    }
+    check(
+        "once its owner loses a permission that read recorded, the turn is withheld and hidden, as is the follow-up that included it",
+        included(revoked) == ""
+        and withheld(revoked) == "1,2"
+        and hidden[first["id"]] == hidden[follow_up["id"]] == "access_changed",
+    )
+    second, _, _ = read_then_follow_up("Synthetic second answer.")
+    narrowed = fixture.publish(
+        fixture.save(
+            historian,
+            model,
+            tools=["read_current_page", "read_market_data"],
+            roles=["trader"],
+        )
+    )
+    reader.call(
+        "assistant/grants/grant",
+        {"operationId": str(uuid4()), "agentId": narrowed["id"], "version": 2},
+    )
+    later, _, _ = ask(
+        [],
+        page="blotter_new_swap",
+        session=reader,
+        state=narrowed,
+        version=2,
+        conversation_id=second["conversationId"],
+    )
+    check(
+        "under a grant without UseAssistantWorkspace such turns are withheld while their owner keeps the access they read",
+        included(later) == "" and withheld(later) == "1,2",
+    )
+
     _, empty_results, _ = ask([('read_workspace_page', {'page': 'blotter_risk_lens'}), ('read_workspace_page', {'page': 'blotter_new_swap'})], page='blotter_new_swap')
     check('a page without available operations issues no handle and consumes no numbering', 'target' not in empty_results[0] and empty_results[1].get('target') == 'n1')
     _, entry_plan_results, _ = ask([('read_workspace_page', {'page': 'blotter_new_swap'}),

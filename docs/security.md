@@ -1016,7 +1016,8 @@ runs them ([ai-assistant.md](ai-assistant.md) §7.2, §7.4, §8):
   An ask whose record failed answers its turn's ending as the worker wrote it, which
   says nothing of the recheck: that turn never started, so it has neither answer nor
   text. An ask includes an earlier turn only when it passes, and when the covering grant
-  lists every permission its sources used; each withheld turn is named by a step, and
+  lists every permission its sources used (`UseAssistantWorkspace` for a workspace
+  source, which records the owner's own access); each withheld turn is named by a step, and
   the included turns' sources must pass in the agent's authority before admission
   (`access_changed`).
 - **Cancellation:** Stop is the owner's alone, in its scope; another person's turn is

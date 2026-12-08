@@ -175,6 +175,9 @@ tools require explicit `UseAssistantWorkspace` consent: the agent may inspect
 the person's authorized pages, run previews and prepare changes requiring
 separate user approval. Existing versions and grants are not silently widened;
 an administrator saves/publishes the tool set and users grant that exact version.
+A turn that used these tools stays in a follow-up's history while the follow-up's
+grant lists `UseAssistantWorkspace` and the person still has the access the read
+recorded; otherwise the follow-up withholds it (`docs/ai-assistant.md` §7.6).
 
 Administrative and financial permissions remain separate. Administrators can
 ask about administrative/operational pages without a market frame. Those turns

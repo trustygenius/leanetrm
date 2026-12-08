@@ -986,8 +986,11 @@ The tool set is fixed; each tool is switched on per agent version.
   cards are not re-sent, and earlier answers are never quoted as current values.
 - An earlier turn is included only if it passes the replay recheck and the current
   grant lists every permission its sources used; otherwise a step line says it was
-  withheld. Inclusion is recorded at ask, and included turns' sources join the source
-  set and every recheck.
+  withheld. A workspace source records the owner's own access (a permission, catalog
+  scope or installation capability), which the agent reaches only through
+  `UseAssistantWorkspace`; for it the grant must list `UseAssistantWorkspace`, and the
+  replay recheck still requires the owner to hold the recorded access. Inclusion is
+  recorded at ask, and included turns' sources join the source set and every recheck.
 - The asked version's history window (`historyTurns`, 0 to 1,000) bounds the earlier
   turns sent, whichever versions answered them: an ask considers only the latest that many earlier turns of the conversation by
   ordinal, includes or withholds each of those as above, and records the included ones.
@@ -1258,8 +1261,8 @@ one **common notebook** per workspace that every agent can search and write. Sha
 must not widen authority, so a note is governed like an earlier turn (§7.6): it keeps
 its turn's source set and pinned-context record; reading it adds its sources to the
 reading turn's source set, so later notes inherit them; it reaches a model only when
-it passes the replay and source-access checks and the turn's grant lists every
-permission those sources used (Search notes otherwise omits it); it reaches a panel or
+it passes the replay and source-access checks and the turn's grant covers those
+sources as it must an earlier turn's (Search notes otherwise omits it); it reaches a panel or
 the Notes view only for a user who passes the replay recheck on all of them; and it
 always appears labeled with its context, never as current values. Text a user typed is
 not a source, so a note reaches anyone but its author only after the author confirms
