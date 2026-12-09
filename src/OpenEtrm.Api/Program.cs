@@ -116,6 +116,15 @@ const string malformed="The request is incomplete or malformed.";
     PostgresException p when p.MessageText.StartsWith("gas_storage_",StringComparison.Ordinal)
         =>(p.SqlState=="42501"?403:p.MessageText.Contains("conflict",StringComparison.Ordinal)||p.MessageText.Contains("stale",StringComparison.Ordinal)?409:422,
             p.MessageText,GasStorageStore.Refusal(p.MessageText)),
+    PostgresException p when p.MessageText.StartsWith("thermal_toll_",StringComparison.Ordinal)
+        =>(p.SqlState=="42501"?403:p.MessageText.Contains("conflict",StringComparison.Ordinal)||p.MessageText.Contains("stale",StringComparison.Ordinal)?409:422,
+            p.MessageText,ThermalTollExtrinsicStore.Refusal(p.MessageText)),
+    PostgresException p when p.SqlState=="P0001" && p.MessageText=="operating_delivery_lifecycle" && apiPath.StartsWithSegments("/api/physical/power-trades/valuation-policy")
+        =>(422,p.MessageText,ThermalTollExtrinsicStore.Refusal("operating_delivery_lifecycle")),
+    PostgresException p when p.SqlState=="42501" && p.MessageText=="operating_position_unavailable"
+        =>(403,p.MessageText,ThermalTollExtrinsicStore.Refusal("operating_position_unavailable")),
+    MarketDataException m when m.Code=="operating_position_unavailable"
+        =>(403,m.Code,m.Message),
     TicketFieldException {Code:"swing_payload"} => (413,"swing_payload","The election command exceeds 4 MiB."),
     PostgresException p when p.MessageText=="swing_booking_frame" => (422,p.MessageText,"Select the owned booking frame and its exact valuation instant."),
     PostgresException p when p.MessageText=="swing_election_conflict" => (409,p.MessageText,"Reload the trade and the current revision for every swing day."),
@@ -574,6 +583,8 @@ const string malformed="The request is incomplete or malformed.";
     NpgsqlException when context.Items.ContainsKey("risk_job_attempted") => (503,"risk_job_outcome_unknown","Job admission could not be confirmed. Reconcile or retry the exact retained request identity."),
     Exception when context.Items.ContainsKey("gas_storage_attempted") && e is (NpgsqlException and not PostgresException) or OperationCanceledException
         => (503,"gas_storage_outcome_unknown","The storage write outcome could not be confirmed. Check status or retry the exact retained request identity."),
+    Exception when context.Items.ContainsKey("thermal_toll_attempted") && e is (NpgsqlException and not PostgresException) or OperationCanceledException
+        => (503,"thermal_toll_outcome_unknown","The thermal toll valuation policy outcome could not be confirmed. Check status or retry the exact retained request identity."),
     OperationCanceledException => (503,"request_cancelled","The request was cancelled or exceeded its time limit."),
     BadHttpRequestException or JsonException => (400,"request_format",malformed),
     _ => (500,"preview_error","The preview could not complete the operation.")
@@ -2595,7 +2606,7 @@ Task<IResult> RecordCurveMarks(HttpContext c,FuturesReadRequest context,Func<Npg
     Locked(c,async session=>{
         if(context is null||Pin(session).Context is not null||context.KnowledgeMode!="current"||context.ContextId is not null)
             throw new MarketDataException("historical_read_only","Return to working data before marking.");
-        if(context.Convention is not(PhysicalGasStore.Convention or HeatRateCallStore.Convention or GasStorageStore.Convention))
+        if(context.Convention is not(PhysicalGasStore.Convention or HeatRateCallStore.Convention or GasStorageStore.Convention or TradingBlotter.Convention))
             throw new MarketDataException("curve_mark_input","Select the curve-marks valuation context.");
         var frame=await FrameAsync(session,context.SnapshotId,c.RequestAborted);
         return Results.Ok(await database.WithIdentity(Profile(session),null,(connection,ct)=>write(connection,frame,ct),c.RequestAborted));
@@ -2607,7 +2618,7 @@ api.MapPost("/correlation-marks/record",(HttpContext c,CorrelationMarksRecordReq
 api.MapPost("/curve-marks/read",(HttpContext c,CurveMarksReadRequest body)=>
 {
     var ctx=body.Context??throw new MarketDataException("curve_mark_input","Select a financial context.");
-    if(ctx.Convention is not(PhysicalGasStore.Convention or HeatRateCallStore.Convention or GasStorageStore.Convention))
+    if(ctx.Convention is not(PhysicalGasStore.Convention or HeatRateCallStore.Convention or GasStorageStore.Convention or TradingBlotter.Convention))
         throw new MarketDataException("curve_mark_input","Select the curve-marks valuation context.");
     return TradingRead(c,ctx,
         (connection,view,ct)=>tradeReads.ReadBound(connection,view,async()=>await curveMarks.Read(connection,body,ct),ct),
@@ -2681,6 +2692,45 @@ api.MapPost("/gas-storage/status",(HttpContext c,GasStorageStatusRequest body)=>
     {
         if(Pin(session).Context is not null)throw new MarketDataException("historical_read_only","Recover request outcomes from current working data.");
         return Results.Ok(await gasStorage.Status(connection,body,ct));
+    },c.RequestAborted)));
+
+var thermalTollExtrinsic=new ThermalTollExtrinsicStore(database);
+Task<IResult> ThermalTollRead(HttpContext c,FuturesReadRequest context,Func<NpgsqlConnection,PreviewData,InputFrame,CancellationToken,Task<object>> work)=>TradingRead(c,
+    context??throw new MarketDataException("thermal_toll_input","Select the shared trading workspace context."),async(connection,view,ct)=>
+    {
+        using var visibility=new AsyncReadVisibility();var frame=view.CalculationFrame;
+        var result=await tradeReads.ReadBound(connection,view,async()=>
+            await work(connection,await MarketInputSelection.Root(database,connection,frame,ct,referenceScope:ReferenceReadScope.AllVisible),frame,ct),ct);
+        await visibility.Seal().Require(connection,ct);return result;
+    },expectedConvention:TradingBlotter.Convention,sourceAdmission:(connection,ct)=>OperatingSideReadAdmission.Capture(connection,database,ct));
+api.MapPost("/physical/power-trades/extrinsic",(HttpContext c,ThermalTollExtrinsicRequest body)=>ThermalTollRead(c,body.Context,
+    (connection,data,frame,ct)=>thermalTollExtrinsic.EvaluateExtrinsic(connection,data,frame,body,ct)));
+api.MapPost("/physical/power-trades/valuation-policy",(HttpContext c,ThermalTollValuationPolicyRecordRequest body)=>Locked(c,async session=>Results.Ok(
+    await HeatRateCallWrite(c,session,body.Context,"BookTrade",
+        async(connection,data,frame,ct)=>{
+            await RequireOperatingTradeAuthority(connection,ct);
+            var replayed=await thermalTollExtrinsic.PreparePolicy(connection,data,frame,body,ct);
+            await RequireOperatingTradeAuthority(connection,ct);
+            return replayed;
+        },
+        async(connection,frame,replayed,ct)=>{
+            await RequireOperatingTradeAuthority(connection,ct);
+            c.Items["thermal_toll_attempted"]=true;
+            var outcome=replayed??await thermalTollExtrinsic.SavePolicy(connection,frame,body,ct);
+            await RequireOperatingTradeAuthority(connection,ct);
+            return outcome;
+        },
+        beforeBind:RequireOperatingTradeAuthority))));
+api.MapPost("/physical/power-trades/valuation-policy/history",(HttpContext c,ThermalTollValuationPolicyHistoryRequest body)=>ThermalTollRead(c,body.Context,
+    async(connection,_,_,ct)=>await thermalTollExtrinsic.PolicyHistory(connection,body,ct)));
+api.MapPost("/physical/power-trades/valuation-policy/status",(HttpContext c,ThermalTollValuationPolicyStatusRequest body)=>Locked(c,session=>
+    database.WithIdentity(Profile(session),"ReadTrades",async(connection,ct)=>
+    {
+        if(Pin(session).Context is not null)throw new MarketDataException("historical_read_only","Recover request outcomes from current working data.");
+        await RequireOperatingTradeAuthority(connection,ct);
+        var result=await thermalTollExtrinsic.PolicyStatus(connection,body,ct);
+        await RequireOperatingTradeAuthority(connection,ct);
+        return Results.Ok(result);
     },c.RequestAborted)));
 
 api.MapPost("/futures/catalog",(HttpContext c,FuturesReadRequest body)=>FuturesRead(c,body,futuresStore.Catalog));

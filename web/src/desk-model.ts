@@ -117,9 +117,11 @@ function instrument(type:unknown){if(typeof type!=='string'||!Object.hasOwn(inst
 // Started-delivery gas reports its own value measure (D360): labelled, and totalled by the backend, apart from contractual PV.
 const gasContractualMeasure='gas_contractual_present_value',gasLifecycleMeasure='gas_lifecycle_value_v1';
 const gasStoragePlanMeasure='gas_storage_plan_present_value',gasStorageExtrinsicMeasure='gas_storage_extrinsic_present_value';
+const operatingContractualMeasure='operating_contractual_present_value',thermalTollExtrinsicMeasure='thermal_toll_extrinsic_present_value';
 const lifecycleOf=(g:{instrumentType?:unknown;measure?:unknown})=>g.instrumentType==='physical_gas'&&g.measure===gasLifecycleMeasure;
 const extrinsicStorageOf=(g:{instrumentType?:unknown;measure?:unknown})=>g.instrumentType==='gas_storage'&&g.measure===gasStorageExtrinsicMeasure;
-const valueLabel=(g:{instrumentType?:unknown;measure?:unknown})=>lifecycleOf(g)?'Unrealized + realized unsettled' as const:extrinsicStorageOf(g)?'Extrinsic PV' as const:instrument(g.instrumentType).label;
+const extrinsicOperatingOf=(g:{instrumentType?:unknown;measure?:unknown})=>g.instrumentType==='operating_right'&&g.measure===thermalTollExtrinsicMeasure;
+const valueLabel=(g:{instrumentType?:unknown;measure?:unknown})=>lifecycleOf(g)?'Unrealized + realized unsettled' as const:(extrinsicStorageOf(g)||extrinsicOperatingOf(g))?'Extrinsic PV' as const:instrument(g.instrumentType).label;
 
 /** The start of each id, at least eight characters and never cut at a separator, that no other id of the set starts with. */
 function shortIds(ids:Iterable<string>):Map<string,string>{
@@ -176,15 +178,15 @@ function statedTotal(group:PivotGroup,measure:string){
 
 export type TileRow={currencyKey:string;currency:string;total:string|null;trades:number;excluded:number;note:string|null;byBook:{bookId:string;book:string;value:string|null;excluded:number}[]};
 /** A money tile: one row per exact currency, never added across currencies. `note` is the tile's own when it has one row. */
-export type Tile={key:'swapPv'|'futuresPnl'|'heatRatePv'|'ppaValue'|'gasPv'|'gasLifecycleValue'|'transportPv'|'parkLoanPv'|'custodyPv'|'crudePv'|'lngPv'|'optionPv'|'operatingPv'|'recPv'|'isoFtrPv'|'isoFtrOptionPv'|'isoArrPv'|'isoVirtualPv'|'heatRateCallPv'|'gasStoragePv'|'gasStorageExtrinsicPv';rows:TileRow[];note:string|null};
+export type Tile={key:'swapPv'|'futuresPnl'|'heatRatePv'|'ppaValue'|'gasPv'|'gasLifecycleValue'|'transportPv'|'parkLoanPv'|'custodyPv'|'crudePv'|'lngPv'|'optionPv'|'operatingPv'|'operatingExtrinsicPv'|'recPv'|'isoFtrPv'|'isoFtrOptionPv'|'isoArrPv'|'isoVirtualPv'|'heatRateCallPv'|'gasStoragePv'|'gasStorageExtrinsicPv';rows:TileRow[];note:string|null};
 /** Swap PV and futures execution P&L, each per currency and split by book, from the money totals (D223). */
 export function summaryTiles(summaries:readonly Summary[]):Tile[]{
   const types=groupsOf(summaries,byType),books=groupsOf(summaries,byBook);
   const labels=currencyLabels([...types,...books]);
-  const extra:Exclude<Tile['key'],'swapPv'|'futuresPnl'>[]=[];if(types.some(g=>g.instrumentType==='operating_right'))extra.push('operatingPv');if(types.some(g=>g.instrumentType==='rec_forward'))extra.push('recPv');if(types.some(g=>g.instrumentType==='iso_ftr_obligation'))extra.push('isoFtrPv');if(types.some(g=>g.instrumentType==='iso_ftr_option'))extra.push('isoFtrOptionPv');if(types.some(g=>g.instrumentType==='iso_arr'))extra.push('isoArrPv');if(types.some(g=>g.instrumentType==='iso_virtual'))extra.push('isoVirtualPv');if(types.some(g=>g.instrumentType==='heat_rate_call'))extra.push('heatRateCallPv');if(types.some(g=>g.instrumentType==='gas_storage'&&!extrinsicStorageOf(g)))extra.push('gasStoragePv');if(types.some(extrinsicStorageOf))extra.push('gasStorageExtrinsicPv');if(types.some(g=>g.instrumentType==='heat_rate'))extra.push('heatRatePv');if(types.some(g=>g.instrumentType==='ppa'))extra.push('ppaValue');if(types.some(g=>g.instrumentType==='physical_gas'&&!lifecycleOf(g)))extra.push('gasPv');if(types.some(lifecycleOf))extra.push('gasLifecycleValue');if(types.some(g=>g.instrumentType==='physical_gas_transport'))extra.push('transportPv');if(types.some(g=>g.instrumentType==='physical_gas_park_loan'))extra.push('parkLoanPv');if(types.some(g=>g.instrumentType==='physical_gas_park_custody'))extra.push('custodyPv');if(types.some(g=>g.instrumentType==='physical_crude'))extra.push('crudePv');if(types.some(g=>g.instrumentType==='physical_lng'))extra.push('lngPv');if(types.some(g=>g.instrumentType==='futures_option'))extra.push('optionPv');
+  const extra:Exclude<Tile['key'],'swapPv'|'futuresPnl'>[]=[];if(types.some(g=>g.instrumentType==='operating_right'&&!extrinsicOperatingOf(g)))extra.push('operatingPv');if(types.some(extrinsicOperatingOf))extra.push('operatingExtrinsicPv');if(types.some(g=>g.instrumentType==='rec_forward'))extra.push('recPv');if(types.some(g=>g.instrumentType==='iso_ftr_obligation'))extra.push('isoFtrPv');if(types.some(g=>g.instrumentType==='iso_ftr_option'))extra.push('isoFtrOptionPv');if(types.some(g=>g.instrumentType==='iso_arr'))extra.push('isoArrPv');if(types.some(g=>g.instrumentType==='iso_virtual'))extra.push('isoVirtualPv');if(types.some(g=>g.instrumentType==='heat_rate_call'))extra.push('heatRateCallPv');if(types.some(g=>g.instrumentType==='gas_storage'&&!extrinsicStorageOf(g)))extra.push('gasStoragePv');if(types.some(extrinsicStorageOf))extra.push('gasStorageExtrinsicPv');if(types.some(g=>g.instrumentType==='heat_rate'))extra.push('heatRatePv');if(types.some(g=>g.instrumentType==='ppa'))extra.push('ppaValue');if(types.some(g=>g.instrumentType==='physical_gas'&&!lifecycleOf(g)))extra.push('gasPv');if(types.some(lifecycleOf))extra.push('gasLifecycleValue');if(types.some(g=>g.instrumentType==='physical_gas_transport'))extra.push('transportPv');if(types.some(g=>g.instrumentType==='physical_gas_park_loan'))extra.push('parkLoanPv');if(types.some(g=>g.instrumentType==='physical_gas_park_custody'))extra.push('custodyPv');if(types.some(g=>g.instrumentType==='physical_crude'))extra.push('crudePv');if(types.some(g=>g.instrumentType==='physical_lng'))extra.push('lngPv');if(types.some(g=>g.instrumentType==='futures_option'))extra.push('optionPv');
   return (['swapPv','futuresPnl',...extra] as const).map(key=>{
-    const type=({swapPv:'financial_swap',futuresPnl:'future',heatRatePv:'heat_rate',ppaValue:'ppa',gasPv:'physical_gas',gasLifecycleValue:'physical_gas',transportPv:'physical_gas_transport',parkLoanPv:'physical_gas_park_loan',custodyPv:'physical_gas_park_custody',crudePv:'physical_crude',lngPv:'physical_lng',optionPv:'futures_option',operatingPv:'operating_right',recPv:'rec_forward',isoFtrPv:'iso_ftr_obligation',isoFtrOptionPv:'iso_ftr_option',isoArrPv:'iso_arr',isoVirtualPv:'iso_virtual',heatRateCallPv:'heat_rate_call',gasStoragePv:'gas_storage',gasStorageExtrinsicPv:'gas_storage'} as const)[key],{measure,plural}=instrument(type);
-    const ofTile=(g:PivotGroup)=>instrument(g.instrumentType)===instrument(type)&&lifecycleOf(g)===(key==='gasLifecycleValue')&&extrinsicStorageOf(g)===(key==='gasStorageExtrinsicPv');
+    const type=({swapPv:'financial_swap',futuresPnl:'future',heatRatePv:'heat_rate',ppaValue:'ppa',gasPv:'physical_gas',gasLifecycleValue:'physical_gas',transportPv:'physical_gas_transport',parkLoanPv:'physical_gas_park_loan',custodyPv:'physical_gas_park_custody',crudePv:'physical_crude',lngPv:'physical_lng',optionPv:'futures_option',operatingPv:'operating_right',operatingExtrinsicPv:'operating_right',recPv:'rec_forward',isoFtrPv:'iso_ftr_obligation',isoFtrOptionPv:'iso_ftr_option',isoArrPv:'iso_arr',isoVirtualPv:'iso_virtual',heatRateCallPv:'heat_rate_call',gasStoragePv:'gas_storage',gasStorageExtrinsicPv:'gas_storage'} as const)[key],{measure,plural}=instrument(type);
+    const ofTile=(g:PivotGroup)=>instrument(g.instrumentType)===instrument(type)&&lifecycleOf(g)===(key==='gasLifecycleValue')&&extrinsicStorageOf(g)===(key==='gasStorageExtrinsicPv')&&extrinsicOperatingOf(g)===(key==='operatingExtrinsicPv');
     const own=types.filter(ofTile);
     const rows=own.map(group=>{
       const currencyKey=referenceKey(group.currencyReference),{value:total,excluded,note}=statedTotal(group,measure);
@@ -213,7 +215,7 @@ export type StripPositions={count:number;unvalued:number|null};
 export type StripRisk={state:'none';reason:string}|{state:'pending'|'unavailable';value:string;reason:string}
   |{state:'results';label:string;moves:readonly {currency:string;text:string;exact:string;sign:'positive'|'negative'|'zero';hint:string}[];empty:string|null;note:string|null};
 /** What each money total is called, on the strip and over its split by book. */
-export const tileLabels:Readonly<Record<Tile['key'],string>>={swapPv:'Swap PV',futuresPnl:'Futures execution P&L',heatRatePv:'Heat-rate PV',ppaValue:'PPA value excluding overdue cash',gasPv:'Gas contractual PV',gasLifecycleValue:'Gas unrealized + realized unsettled',transportPv:'Remaining Transport rights and fee PV',parkLoanPv:'Park and loan remaining scheduled plan PV',custodyPv:'Remaining custody service PV',crudePv:'Crude contractual PV',lngPv:'LNG contractual PV',optionPv:'Option value excluding settled premium',operatingPv:'Operating-right PV',recPv:'REC forward PV',isoFtrPv:'ISO FTR/CRR PV',isoFtrOptionPv:'ISO FTR/CRR option PV',isoArrPv:'ISO ARR PV',isoVirtualPv:'ISO virtual DART P&L',heatRateCallPv:'Heat-rate call option PV',gasStoragePv:'Storage plan PV',gasStorageExtrinsicPv:'Storage extrinsic PV'};
+export const tileLabels:Readonly<Record<Tile['key'],string>>={swapPv:'Swap PV',futuresPnl:'Futures execution P&L',heatRatePv:'Heat-rate PV',ppaValue:'PPA value excluding overdue cash',gasPv:'Gas contractual PV',gasLifecycleValue:'Gas unrealized + realized unsettled',transportPv:'Remaining Transport rights and fee PV',parkLoanPv:'Park and loan remaining scheduled plan PV',custodyPv:'Remaining custody service PV',crudePv:'Crude contractual PV',lngPv:'LNG contractual PV',optionPv:'Option value excluding settled premium',operatingPv:'Operating-right PV',operatingExtrinsicPv:'Thermal toll extrinsic PV',recPv:'REC forward PV',isoFtrPv:'ISO FTR/CRR PV',isoFtrOptionPv:'ISO FTR/CRR option PV',isoArrPv:'ISO ARR PV',isoVirtualPv:'ISO virtual DART P&L',heatRateCallPv:'Heat-rate call option PV',gasStoragePv:'Storage plan PV',gasStorageExtrinsicPv:'Storage extrinsic PV'};
 export const stripSign={positive:'pos',negative:'neg',zero:'zero'} as const;
 const reasons=(...parts:(string|null|undefined)[])=>{const text=parts.filter(Boolean).join(' · ');return text?{reason:text}:{};};
 /**
@@ -334,7 +336,9 @@ export const minus=(text:string)=>text.replace(/^-/,'−');
  */
 export function pvChartPanels(summaries:readonly Summary[],colors:ReadonlyMap<string,string>,format:(value:string)=>string):ChartSpec[]{
   return [
-    ...['financial_swap','heat_rate','ppa','physical_crude','physical_lng','operating_right','rec_forward','heat_rate_call'].flatMap(type=>pvPanelsFor(summaries,colors,format,type)),
+    ...['financial_swap','heat_rate','ppa','physical_crude','physical_lng','rec_forward','heat_rate_call'].flatMap(type=>pvPanelsFor(summaries,colors,format,type)),
+    ...pvPanelsFor(summaries,colors,format,'operating_right',g=>!extrinsicOperatingOf(g),'Operating-right PV'),
+    ...pvPanelsFor(summaries,colors,format,'operating_right',extrinsicOperatingOf,'Thermal toll extrinsic PV'),
     ...pvPanelsFor(summaries,colors,format,'gas_storage',g=>!extrinsicStorageOf(g),'Storage plan PV'),
     ...pvPanelsFor(summaries,colors,format,'gas_storage',extrinsicStorageOf,'Storage extrinsic PV'),
   ];
@@ -384,7 +388,12 @@ export function positionChartPanels(summaries:readonly Summary[],holdings:readon
     if(measure!==gasStoragePlanMeasure&&measure!==gasStorageExtrinsicMeasure)throw Error(inconsistent);
     return measure;
   };
-  const gasMeasures=new Map<string,Set<string>>(),storageMeasures=new Map<string,Set<string>>();
+  const operatingMeasure=(group:PivotGroup)=>{
+    const measure=group.measure;
+    if(measure!==operatingContractualMeasure&&measure!==thermalTollExtrinsicMeasure)throw Error(inconsistent);
+    return measure;
+  };
+  const gasMeasures=new Map<string,Set<string>>(),storageMeasures=new Map<string,Set<string>>(),operatingMeasures=new Map<string,Set<string>>();
   for(const group of markets){
     if(group.instrumentType==='physical_gas'){
       const market=marketKey(text(group,'market'),text(group,'definitionRevisionId')),unit=referenceKey(group.quantitySpecification);
@@ -394,6 +403,10 @@ export function positionChartPanels(summaries:readonly Summary[],holdings:readon
       const market=marketKey(text(group,'market'),text(group,'definitionRevisionId')),unit=referenceKey(group.quantitySpecification);
       const key=JSON.stringify([market,unit]),measures=storageMeasures.get(key)??new Set<string>();
       measures.add(storageMeasure(group));storageMeasures.set(key,measures);
+    }else if(group.instrumentType==='operating_right'){
+      const market=marketKey(text(group,'market'),text(group,'definitionRevisionId')),unit=referenceKey(group.quantitySpecification);
+      const key=JSON.stringify([market,unit]),measures=operatingMeasures.get(key)??new Set<string>();
+      measures.add(operatingMeasure(group));operatingMeasures.set(key,measures);
     }
   }
   // The directions the swaps of each market, unit and currency state, and which of them hold a swap without a single quantity, from one
@@ -409,9 +422,10 @@ export function positionChartPanels(summaries:readonly Summary[],holdings:readon
   for(const group of markets){
     const market=marketKey(text(group,'market'),text(group,'definitionRevisionId')),type=instrument(group.instrumentType),unit=referenceKey(group.quantitySpecification),currency=referenceKey(group.currencyReference);
     const quantity=amount(group,'quantity');
-    // Products can share the GAS badge, and physical gas / gas storage can have separate measure groups.
-    const measure=type===instruments.physical_gas?gasMeasure(group):type===instruments.gas_storage?storageMeasure(group):null;
-    const split=measure!==null&&((type===instruments.physical_gas?gasMeasures:storageMeasures).get(JSON.stringify([market,unit]))?.size??0)>1;
+    // Products can share badges, and physical gas / gas storage / operating rights can have separate measure groups.
+    const measure=type===instruments.physical_gas?gasMeasure(group):type===instruments.gas_storage?storageMeasure(group):type===instruments.operating_right?operatingMeasure(group):null;
+    const measureMap=type===instruments.physical_gas?gasMeasures:type===instruments.gas_storage?storageMeasures:operatingMeasures;
+    const split=measure!==null&&((measureMap.get(JSON.stringify([market,unit]))?.size??0)>1);
     const point:ChartPoint={x:[market,text(group,'instrumentType'),...(measure?[measure]:[])].join('|'),
       label:`${labels.get(market)} · ${type.plural}${split?` · ${valueLabel(group)}`:''}`,y:quantity,color:colors.get(commodityOf(group).code)};
     // A market's swaps have no single quantity where one of them is scheduled by period, which a held swap without one shows; a future
@@ -614,7 +628,7 @@ export function positionRows(holdings:readonly Holding[],zone='UTC'):DeskRow[]{
     const price=h[type.price]??null,unitOfPrice=(h.priceNavigation===false||sidedRight||isFx||type===instruments.iso_arr||type===instruments.iso_virtual||((type===instruments.futures_option||type===instruments.heat_rate_call)&&!h.priceUnitLabel)||type===instruments.gas_storage||type===instruments.ppa||type===instruments.physical_gas||type===instruments.physical_gas_park_loan)?null:priceUnit(h),delivery=deliveryLabel(h.deliveryFrom,h.deliveryTo,zone);
     // A scheduled swap states a fixed price only where every fixed period shares it; two floating sides have none at all.
     const quantityNote=h.quantity===null?(type===instruments.physical_gas?'By physical side':sidedRight?'By side':byPeriod):null,priceNote=(type===instruments.physical_gas_park_loan||type===instruments.physical_gas_park_custody||isFx)?'By contract':(sidedRight||type===instruments.ppa||type===instruments.physical_gas||type===instruments.iso_virtual)?'By side':scheduledSwap&&price===null&&h.direction!=='multi_side'?byPeriod:null;
-    const markNote=valuation.unavailable!==null||mark!==null?null:type===instruments.iso_ftr_obligation?'Congestion & acquisition sides':isFx?'FX table':type===instruments.iso_ftr_option?'Option & acquisition sides':type===instruments.iso_arr?'Linked auction clearing':type===instruments.iso_virtual?'DA cleared & RT floating':type===instruments.heat_rate_call?'Model value':type===instruments.gas_storage?(extrinsicStorageOf(h)?'Extrinsic model':'Plan value'):type===instruments.physical_gas_transport?'Rights and fee terms':type===instruments.physical_gas_park_custody?'Fee terms':type===instruments.physical_gas_park_loan?'Saved account mark':type===instruments.futures_option?(h.component==='premium'?'Premium cash':'No open lots'):(sidedRight||type===instruments.ppa||type===instruments.physical_gas||type===instruments.physical_crude||type===instruments.physical_lng)?'Independent side schedules':h.settlement==='Active'?'Settlement lifecycle':scheduledSwap?byPeriod:'Several marks';
+    const markNote=valuation.unavailable!==null||mark!==null?null:type===instruments.iso_ftr_obligation?'Congestion & acquisition sides':isFx?'FX table':type===instruments.iso_ftr_option?'Option & acquisition sides':type===instruments.iso_arr?'Linked auction clearing':type===instruments.iso_virtual?'DA cleared & RT floating':type===instruments.heat_rate_call?'Model value':type===instruments.gas_storage?(extrinsicStorageOf(h)?'Extrinsic model':'Plan value'):type===instruments.operating_right?(extrinsicOperatingOf(h)?'Extrinsic model':'Independent side schedules'):type===instruments.physical_gas_transport?'Rights and fee terms':type===instruments.physical_gas_park_custody?'Fee terms':type===instruments.physical_gas_park_loan?'Saved account mark':type===instruments.futures_option?(h.component==='premium'?'Premium cash':'No open lots'):(sidedRight||type===instruments.ppa||type===instruments.physical_gas||type===instruments.physical_crude||type===instruments.physical_lng)?'Independent side schedules':h.settlement==='Active'?'Settlement lifecycle':scheduledSwap?byPeriod:'Several marks';
     return {tradeId:h.tradeId,revision:h.revision,instrumentType:h.instrumentType,pill:type.pill,reference:h.tradeReference,
       market:h.marketLabel??curveName(h.curve),commodity:h.commodity.code,commodityName:h.commodity.name,curve:h.curve,delivery,deliveryFrom:h.deliveryFrom,deliveryTo:h.deliveryTo,
       quantity:h.quantity,unit:h.unit,quantityKey:referenceKey(h.quantitySpecification),side,exposure,price,priceLabel:type.priceLabel,priceUnit:unitOfPrice,mark,measure:[valueLabel(h),incompleteText(h.unassessedDays??0)].filter(Boolean).join(' · '),currency:h.currency,...valuation,

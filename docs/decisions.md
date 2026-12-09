@@ -15723,8 +15723,174 @@ running 1F trinomial DP silently with imperfect cross-curve correlation ($\rho <
 allowing cross-revision D238 no-ops to block `A -> B -> A` policy reversion;
 evaluating pricing or Greeks in TypeScript.
 
-Remaining limitations: Increment 8 Slice 8C (extrinsic thermal power tolling
-`Side` pricers), started in-term commercial storage lifecycle with measured
-inventory/flows, correlation-matrix shock axes in `RiskEngine`, facility-level
-physical allocation/settlement reconciliation, and hosted production deployment
-remain separate work.
+Remaining limitations: Started in-term commercial storage lifecycle with
+measured inventory/flows, correlation-matrix shock axes in `RiskEngine`,
+facility-level physical allocation/settlement reconciliation, and hosted
+production deployment remain separate work. Increment 8 Slice 8C (extrinsic
+thermal power tolling) is recorded in
+[D577](#d577--extrinsic-thermal-power-tolling-valuation-and-policy-governance-increment-8-slice-8c).
+
+## D577 — Extrinsic thermal power tolling valuation and policy governance (Increment 8, Slice 8C)
+
+Date: 2026-12-08
+Status: Decided and implemented on branch `power-tolling-extrinsic-8c` (pending review, merge and deployment).
+Context: D412 and D417 established versioned thermal generation operating
+facilities (minimum/maximum output, ramp up/down rates, startup/shutdown output
+caps, minimum up/down times, startup lead notice, start budgets, guaranteed vs.
+modeled fuel consumption, and non-double-counting `SidedInstrument` assembly)
+and booked supplied-plan valuation (`operating_contractual_present_value`). D512
+Increment 8 Slice 8A (D537) delivered the shared volatility market layer
+(`PortfolioVolatilityMarket`, monthly curve volatility term structures
+`trading.volatility_marks`, cross-curve correlations
+`trading.correlation_marks`, opt-in ATM $k=0$ listed-option surface bindings
+`trading.curve_vol_surface_bindings`, and Joint Risk volatility axes), and Slice
+8B (D576) established opt-in per-contract extrinsic valuation governance for
+commercial gas storage. Practitioners valuing constrained thermal power tolling
+contracts need explicit, auditable stochastic valuation models that optimize
+intertemporal unit commitment and dispatch over power and fuel curves —
+including all facility ramp, minimum up/down, startup/shutdown, start-budget,
+and guaranteed-versus-modeled fuel rules — with zero silent model or parameter
+defaults and full participation in the shared D417 / `ConnectedScenario` /
+`RiskEngine` / `RiskWorker` risk boundary.
+
+Decision: Deliver all three stochastic thermal power tolling valuation models
+openly alongside explicit supplied-plan reversion on top of D412/D417 and Slice
+8A (D537):
+
+- **Three explicit versioned stochastic models plus explicit supplied-plan
+  reversion (zero silent default).** No stochastic model, mean-reversion rate,
+  dispatch-level count, path count, RNG seed, or basis order is ever inferred or
+  defaulted. Existing and newly booked thermal tolling trades carry zero
+  backfilled policy rows and continue valuing under
+  `operating_contractual_present_value` until an authorized actor records an
+  explicit valuation policy:
+  1. `thermal_toll_2f_lattice_dp_v1` (`thermal_toll_2f_lattice_dp_exact_v1`):
+     2-factor correlated power and fuel recombining mean-reverting lattice DP
+     with exact Fréchet–Hoeffding $3\times 3$ marginal coupling, discrete
+     martingale calibration to power and fuel forwards, symmetric Gaussian
+     midpoint lead quadrature over $[0, T_0]$ (unattenuated cross-factor
+     correlation on the lead window, OU decay applied strictly within delivery
+     steps $t > 0$; deterministically parallelized with
+     `DeterministicBinary64.CanonicalSum`), and dynamic programming over the
+     complete discrete thermal commitment, elapsed up/down time, anchored output
+     level (`dispatchLevels` in `2..9`, always preserving `StartupMaximumOutput`,
+     `ShutdownMaximumOutput`, interval availability, and opening `PreviousOutput`),
+     and remaining start-budget state graph. Explicit parameters:
+     `powerMeanReversionRate` ($\alpha_P \in [0, 50]$),
+     `fuelMeanReversionRate` ($\alpha_F \in [0, 50]$), and `dispatchLevels`
+     (`2..9`).
+  2. `thermal_toll_2f_lsmc_v1` (`thermal_toll_2f_lsmc_antithetic_v1`):
+     2-factor correlated power and fuel deterministic-seed antithetic
+     Least-Squares Monte Carlo (even `pathCount` in `64..16384`, JS-safe integer
+     `seed` within `±9,007,199,254,740,991`, `basisOrder` `1 | 2`), Marsaglia
+     polar normals on `DeterministicBinary64.Exp`/`Log`, ridge-stabilized
+     Cholesky OLS regression per commitment/level/starts state, and an
+     independent out-of-sample antithetic Pass 2 forward policy rollout
+     (`evalSeed = seed ^ 0x517CC1B727220A95`) eliminating in-sample foresight
+     bias while preserving common-random-numbers (CRN) determinism across price
+     and volatility bumps.
+  3. `thermal_toll_1f_spark_lattice_dp_v1`
+     (`thermal_toll_1f_spark_lattice_dp_exact_v1`): 1-factor forward-calibrated
+     arithmetic Ornstein–Uhlenbeck (Hull–White) spark-spread trinomial lattice
+     DP over the exact commitment/output/starts state graph. Handles negative
+     spark spreads ($S = F_P - H \cdot F_F < 0$) natively on an arithmetic
+     spread state while requiring strictly positive power and fuel forwards
+     ($F_P > 0, F_F > 0$, refusing non-positive forwards with
+     `thermal_toll_extrinsic_price`) because the volatility input marks are
+     relative log-return volatilities (`curve_marks_log_return_held_v1`).
+     Explicit parameters: `meanReversionRate` ($\alpha \in [0, 50]$) and
+     `dispatchLevels` (`2..9`).
+  4. `thermal_toll_supplied_plan_v1`: explicit reversion back to deterministic
+     supplied-plan valuation (`parameters: null`).
+- **D417 SidedInstrument & PricingInputs boundary (`ThermalTollExtrinsicInstrument`,
+  `ThermalTollExtrinsicSide`, `ThermalTollAccessFeeSide`).** Composes concrete
+  `ValueSide`s (`+1` `ThermalTollExtrinsicSide` owning stochastic thermal
+  operating cash flows net of variable O&M/delivery charges and fuel, plus an
+  optional `+1` `ThermalTollAccessFeeSide` owning whole-horizon fixed access
+  fees under `ValueTimingKind.UtcPaymentDay` and `PricingInputs.Discounts`).
+  Supports both legacy `v1` and explicit `operating_side_composition_v2` thermal
+  toll bookings (validating variable O&M side kind and payment-rule alignment
+  with the power side, and preserving distinct guaranteed vs. modeled fuel
+  basis). Consumes forwards via `PricingInputs.Prices`, monthly curve or
+  certified ATM $k=0$ listed-surface volatilities via `PricingInputs.Volatility`,
+  and payment discount factors via `PricingInputs.Discounts` — zero
+  commodity-specific branches in `RiskEngine`. Economic terms carry
+  `[EconomicDefinition]` / `[IdentityField]` (including `FeeCurrency` on
+  `ThermalTollAccessFeeSide` and `SuppliedDispatchIdentities` on
+  `ThermalTollExtrinsicSide`), volatility and correlation bindings sit in
+  `PricingBindingIdentity`, and `ValuationTimeDependency.To` bounds the earliest
+  of delivery start, payment slots, and upfront fixed-fee overdue boundaries.
+  Started delivery terms or elapsed fee dates refuse with
+  `operating_delivery_lifecycle`.
+- **Append-only PostgreSQL 19 policy persistence & worker facility bridge
+  (`0541_thermal_tolling_extrinsic_valuation.sql`, `-- module: power`).** Adds
+  closed RLS-enforced tables `trading.thermal_toll_valuation_policies` and
+  `trading.thermal_toll_valuation_policy_requests` (storing canonical
+  `effective_at` for D238 conflict checks) owned by `openetrm_security_owner`
+  with immutability triggers blocking `UPDATE`/`DELETE`, zero backfilled rows,
+  shared scope guard `trading.thermal_toll_require_scope` enforcing
+  `security.operating_booking_scope` and `ReadPhysical` on every entry and exit,
+  and six `SECURITY DEFINER` (`search_path=pg_catalog`) functions:
+  `record_thermal_toll_valuation_policy` (`BookTrade` + `ReadPhysical`,
+  `expectedRevision` optimistic concurrency, head-only D238 same-fact
+  idempotency permitting `A -> B -> A` reversion, monotonic `effective_at`,
+  JS-safe integer seed checks, started-term guard),
+  `thermal_toll_valuation_policy_replay`,
+  `thermal_toll_valuation_policy_status`,
+  `thermal_toll_valuation_policy_history`,
+  `read_thermal_toll_valuation_policies` (granted to `openetrm_runtime` and
+  `openetrm_risk_worker`), and `read_thermal_toll_facility` (granted to
+  `openetrm_runtime` and `openetrm_risk_worker` so `TradeValuation`-scoped
+  Portfolio Risk and queued `RiskWorker` jobs materialize thermal facility
+  terms and DB-certified location clock codes cleanly without raw `physical`
+  schema ACLs or `ref_data.locations` visibility gaps).
+- **Distinct valuation measure, API routes & shared risk.** Thermal tolling
+  trades governed by an active stochastic valuation policy report distinct
+  measure `thermal_toll_extrinsic_present_value` (`Thermal toll extrinsic PV`)
+  across Blotter rows, KPI tiles, charts, `/trading/position`,
+  `/physical/power-trades/get`, and Portfolio Risk, never commingled with
+  `operating_contractual_present_value` (`Supplied operating-right PV`). Adds
+  `POST /api/physical/power-trades/extrinsic` (side-by-side interactive
+  evaluation across all three models with deterministic repricing Power & Fuel
+  Delta/Gamma, whole-curve and monthly-bucket Vegas, expected dispatch profile,
+  and solver work counters), `POST /api/physical/power-trades/valuation-policy`
+  (with `503 thermal_toll_outcome_unknown` recovery tagging),
+  `POST /api/physical/power-trades/valuation-policy/history`, and
+  `POST /api/physical/power-trades/valuation-policy/status` (each enforcing
+  `OperatingSideReadAdmission` and `RequireOperatingTradeAuthority`). Integrates
+  directly into `PortfolioVolatilityMarket`, `PortfolioRiskPreview` (including
+  upstream native curve factors when fuel curves are derived from basis spreads,
+  `curveVolTargets` monthly buckets, ATM listed-surface targets, and Joint
+  Vanna/Volga), and `RiskWorker` queued replay with pinned
+  `curveVolSurfaceBindings`.
+- **Presentation-only Workbench UI.** Extends booked thermal toll details
+  (`web/src/thermal-toll-extrinsic.ts`, `web/src/thermal-toll-extrinsic-model.ts`,
+  `web/src/retained-side-trade-view.ts`, `web/src/position-window.ts`) with the
+  **Extrinsic valuation and stochastic models** panel (zero silent default,
+  dynamic model inputs for all three models, decomposition KPIs, Volatility &
+  correlation sources table, Power/Fuel Delta, Gamma & monthly vega ladder,
+  expected hourly dispatch SVG chart & schedule table, hoisted `PendingCommand`
+  recovery across remounts, paginated Valuation policy history with live
+  display-timezone refresh, and collapsible **Audit & technical details**
+  preserving verbatim UUIDs and exact rationals).
+- **Upgrade path (D541).** Migration
+  `0541_thermal_tolling_extrinsic_valuation.sql` is purely additive on top of
+  `0540`, backfills zero rows, touches zero existing tables or functions, and
+  preserves all pre-0541 booked thermal tolling, battery, and solar trades,
+  retained Side programs, valuations, and risk jobs unchanged.
+
+Rejected: Holding back any of the three stochastic tolling models behind a
+private or freemium tier; silently defaulting existing or newly booked thermal
+tolls to a stochastic model or inventing default mean-reversion/level/path/seed
+inputs; commingling `Thermal toll extrinsic PV` with `Supplied operating-right
+PV` in totals or charts; allowing non-positive power or fuel forwards under
+relative log-return volatility marks; evaluating LSMC continuation and value on
+the same in-sample paths (foresight bias); attenuating lead-window $[0, T_0]$
+correlation with within-delivery OU decay; granting raw `physical` schema access
+to `openetrm_risk_worker`; computing pricing or Greeks in TypeScript.
+
+Remaining limitations: Started in-term thermal toll lifecycle with metered
+dispatch and fuel actuals, battery stochastic dispatch optimization /
+degradation / ancillary co-optimization, explicit correlation-shock axes in
+`RiskEngine`, multi-curve / smile-surface non-ATM tolling dynamics, and hosted
+production deployment remain separate work.

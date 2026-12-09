@@ -640,11 +640,14 @@ The sensitivities are the option model's own; Risk reports keep theirs.
   shocks (Increment 8 Slice 8B,
   [D576](decisions.md#d576--extrinsic-commercial-gas-storage-valuation-and-policy-governance-increment-8-slice-8b))
   is implemented on branch `gas-storage-extrinsic-8b` (pending review, merge and
-  deployment). Extrinsic thermal tolling `Side` pricers (Increment 8 Slice 8C)
-  remain planned in
-  [D512](decisions.md#d512--volatility-surfaces-as-priced-market-objects)
-  ([design](superpowers/specs/2026-12-01-vol-surface-market-objects-design.md)).
-  Strategies on one expiry and their
+  deployment). Extrinsic thermal power tolling `Side` pricing with explicit
+  per-contract stochastic policy selection (`thermal_toll_2f_lattice_dp_v1`,
+  `thermal_toll_2f_lsmc_v1`, `thermal_toll_1f_spark_lattice_dp_v1`) consuming
+  Slice 8A curve-volatility term structures under shared `ConnectedScenario`
+  shocks (Increment 8 Slice 8C,
+  [D577](decisions.md#d577--extrinsic-thermal-power-tolling-valuation-and-policy-governance-increment-8-slice-8c))
+  is implemented on branch `power-tolling-extrinsic-8c` (pending review, merge
+  and deployment). Strategies on one expiry and their
   payoff are analysed and drawn (D409); strategies across expiries, futures
   legs, saved strategies and booking a strategy in one action remain. The shared valuation layer
   supports held calibrated-series IV, opt-in bound surface anchor IV (D514),
@@ -657,7 +660,9 @@ The sensitivities are the option model's own; Risk reports keep theirs.
   (`SurfaceCoordinateKind.OffAnchor`, D575, on branch
   `vol-surface-otc-coordinates`), extrinsic commercial gas storage curve-vol
   consumption (`gas_storage_extrinsic_present_value`, D576, on branch
-  `gas-storage-extrinsic-8b`), and
+  `gas-storage-extrinsic-8b`), extrinsic thermal power tolling curve-vol
+  consumption (`thermal_toll_extrinsic_present_value`, D577, on branch
+  `power-tolling-extrinsic-8c`), and
   weighted-node shocks with explicit annualized-volatility units. See
   [valuation layers](valuation-context-layers.md).
 - **Tick-sized risk bumps.** Parametric VaR and the PCA hybrid bump futures by
