@@ -1,5 +1,92 @@
 # Local verification and continuous integration
 
+## Curves-load performance optimizations (D577, `perf/curves-load-optimization` branch)
+
+Verified on 8 December 2026 on branch `perf/curves-load-optimization` (rebased
+onto `master` `4b56b9f0`, adding migration `0541_curves_load_performance.sql`;
+pending PR review, merge, full multi-group CI and deployment qualification; not
+deployed or qualified for production), in a Linux x86-64 virtual machine
+(`Linux-6.18.65-x86_64-with-glibc2.39`, 2 vCPUs), stock PostgreSQL `19.0
+(Ubuntu 19.0-2.pgdg24.04+1)` (`work_mem=4MB`, `shared_buffers=128MB`,
+`track_commit_timestamp=on`), `.NET 10.0.115` Release build (`Maximum Pool
+Size=4`; `global.json` untouched), Python `3.12`, and `uv`-locked `ruff` and
+`ty`. Every database check and benchmark ran against isolated disposable
+PostgreSQL 19 clusters with synthetic data after resolving all 9 findings from
+independent adversarial review (mid-transaction `0405` commit-deferred trigger
+preservation, unlisted close-session RLS parity in batch close readers,
+`MarketDateInputs.Qualified` lazy snapshot isolation inside `try/catch` and
+`QualifyCurve` failure ordering, `finish_operation_read` fallback
+`has_sources` cleanup, `PowerHours`/`TimeZoneDatabase` lock-protected cache
+invalidation and `volatile` lazy fields, `RateCurveResolver.LoadMany` upfront
+`RateDateList` validation and single `Retained` binding, bounded `<= 64 KiB`
+`ReferenceJson` `[ThreadStatic]` buffer, positive-only `HasFxCurves`/
+`HasIsoMarkets` cache + `ExactPins` guard on `prefetchedExactPins`, and
+migration header comments).
+
+### Apples-to-apples BEFORE vs AFTER API benchmarks (median of 3 runs, live `OpenEtrm.Api` + disposable PG19)
+
+| Workload & endpoint | BEFORE median (ms) | AFTER median (ms) | Speedup | SQL statements |
+| --- | --- | --- | --- | --- |
+| **Standard fixture** (`12` curves, `2` rate curves, `92` unique contracts, `111` series, `420` obs, `4` closes, `420` pins, `240` members; API `VmRSS=VmHWM=244,764 kB`) | | | | |
+| `GET workspace/navigation` | 70.1 | 60.2 | 1.16x | 20 -> 20 |
+| `GET close-sessions/choice` | 38.1 | 33.0 | 1.15x | 10 -> 10 |
+| `POST market/dates (max=1)` | 397.7 | 216.8 | 1.83x | 128 -> 52 |
+| `POST market/curve-shapes (10 curves)` | 255.9 | 168.9 (warm 153.6) | 1.52x | 101 -> 39 |
+| `POST market/last-closes` | 375.0 | 309.2 | 1.21x | 128 -> 66 |
+| `GET workspace/catalog (base_forward)` | 189.8 | 143.0 | 1.33x | 98 -> 32 |
+| `POST evaluate (scoped, base_forward)` | 195.2 | 162.8 | 1.20x | 54 -> 45 |
+| `POST market/dates (full calendar)` | 598.9 | 251.7 | 2.38x | 128 -> 52 |
+| `POST history (base_forward)` | 191.3 | 152.7 | 1.25x | 103 -> 43 |
+| `POST evaluate (2nd curve, bridge_basis)` | 191.2 | 178.7 | 1.07x | 54 -> 45 |
+| **Exchange fixture** (`27` curves, `3` rate curves, `420` unique contracts, `441` series, `1,740` obs, `9` closes, `2,068` pins, `1,880` members; API `VmRSS=VmHWM=279,912 kB`) | | | | |
+| `POST market/dates (max=1)` | 827.3 | 399.1 (warm 271.1) | 2.07x | 128 -> 52 |
+| `POST market/curve-shapes (13 curves)` | 419.3 | 355.8 (warm 243.8) | 1.18x | 101 -> 39 |
+| `POST market/last-closes` | 640.5 | 457.5 | 1.40x | 128 -> 66 |
+| `GET workspace/catalog (ice_cfb)` | 283.8 | 253.5 (warm 233.4) | 1.12x | 98 -> 32 |
+| `POST evaluate (scoped, ice_cfb)` | 421.2 | 249.0 | 1.69x | 54 -> 45 |
+| `POST market/dates (curve strip max=10, ice_cfb)` | 558.4 | 486.4 | 1.15x | 117 -> 55 |
+| `POST market/dates (full calendar)` | 1,430.9 | 386.3 | 3.70x | 128 -> 52 |
+| `POST history (ice_cfb)` | 226.8 | 206.4 | 1.10x | 103 -> 43 |
+| **Scaled catalog** (`4,000` extra locations, `2,000` extra futures series, `25,420` obs, `64` closes, `2,820` close pins, `3,840` close members; API `VmRSS=VmHWM=276,388 kB`) | | | | |
+| `POST market/dates (max=1)` | 2,440.2 | 1,026.0 (warm 907.4) | 2.38x | 131 -> 69 |
+| `POST market/curve-shapes (10 curves)` | 230.5 | 161.2 (warm 145.2) | 1.43x | 101 -> 39 |
+| `POST market/last-closes` | 1,886.2 | 948.2 | 1.99x | 131 -> 69 |
+| `POST evaluate (scoped, base_forward)` | 194.2 | 167.5 | 1.16x | 54 -> 45 |
+| `POST evaluate (2nd curve, bridge_basis)` | 201.0 | 134.0 | 1.50x | 54 -> 45 |
+| `POST market/dates (curve strip max=10)` | 486.4 | 437.0 | 1.11x | 117 -> 55 |
+| `POST market/dates (full calendar)` | 1,959.2 | 856.3 (warm 805.1) | 2.29x | 128 -> 66 |
+| `POST history (base_forward)` | 259.6 | 147.8 | 1.76x | 103 -> 43 |
+
+Notable sub-phase improvements on the same runs: on the Exchange full calendar,
+managed work dropped from `1,115.4 ms` to `193.7 ms` (`5.76x`); on the Scaled
+catalog, `resolve_read_cut` dropped from `1,266.7 ms` to `276.2 ms` (`4.59x`,
+`market/dates max=1`), `1,249.2 ms` to `263.6 ms` (`4.74x`, `last-closes`), and
+`1,219.0 ms` to `292.9 ms` (`4.16x`, full calendar), and the `history`
+observation CTE dropped from `76.8 ms` to `10.2 ms` (`7.53x`). Historical
+context reads on the same Scaled catalog (`effectiveOn=2020-12-18`, `25,420`
+obs, `64` closes) measured: `POST market/dates (bench_60d_close)` `543.2 ms`
+(`51` SQL), `POST market/dates (demo_close_1600)` `477.4 ms` (`55` SQL),
+`POST market/curve-shapes (10 curves)` `263.9 ms` (`41` SQL), `POST evaluate
+(scoped)` `260.2 ms` (`47` SQL), and `POST history` `285.1 ms` (`46` SQL).
+
+### Correctness, scale and repository checks
+
+| Check | Result |
+| --- | --- |
+| Release builds (`OpenEtrm.Api`, `OpenEtrm.Api.Checks`, `OpenEtrm.MarketData.Checks`) | **PASS**: 0 warnings, 0 errors |
+| `OpenEtrm.Api.Checks` (`--curves-load-perf`, `--p48ab-api`, `--async-reads`, `--read-references`, `--published-clock`, `--shared-native-markets`, `--curve-risk-axes`, `--currency-contracts`, `--large-catalog-http` 20k contracts/obs) | **PASS**: `--curves-load-perf` 4/4, `--p48ab-api` 9/9, all remaining suites passed |
+| `OpenEtrm.MarketData.Checks` | **888/888 PASS** |
+| `tools/check_curves_load_performance.py --pg-bin /usr/lib/postgresql/19/bin` | **52/52 PASS**: `certify_market_publications` 10,000 events in `197.7 ms`, `finish_operation_read` pure-read fast path `0.562 ms/call`, 10 pooled transactions `7.47 ms/tx`, mid-tx `0405` commit-deferred trigger preservation, fallback read-source cleanup, unlisted close-session RLS parity, all 29 D560 tamper-attestation guards, module boundaries, frozen migrations |
+| Live HTTP + PG19 market integration checks (`check_market_navigation`, `check_market_dates_reads` with `verify=True`, `check_market_dates`) | **PASS**: `check_market_navigation` 11/11; `check_market_dates_reads` 7/7 exact SHA-256 hashes vs unchanged `cb582382` (`CALENDAR_SCALING={24: 46, 48: 46, 96: 46}`, `CALENDAR_GATE=released`, `96` closes / `6,978` pins / `281` unique / `95` contracts, `VmRSS=VmHWM=298,616 kB`, mixed-source and limited-calendar D426 denial isolation); `check_market_dates` 5/5 |
+| `tools/check_close_visibility_scale.py --pg-bin /usr/lib/postgresql/19/bin` | **60/60 PASS** (121+ closes / 121k pins + 150k unrelated history, zero sequential scans) |
+| Repository hygiene, migration, lint and type checks | **PASS**: `test_frozen_migrations.py`, `test_module_boundaries.py` (34/34), `test_migration_identity.py`, `test_decision_numbers.py`, `test_migration_spliced_conditions.py`, `test_native_read_transport.py`, `test_check_all.py`, `test_calendar_upgrade.py` (97/97), `test_ci_impact.py`, `test_ci_dependencies.py`, `test_public_routes.py`, `test_preview_fixture_frames.py` (72/72), `tools/check_standalone.py`, and `uv run --locked ruff check` / `ruff format --check` / `ty check --output-format concise` on `tools/check_curves_load_performance.py` (0 diagnostics) |
+
+Remaining limits noted explicitly: full 20-group `tools/check_all.py`, hosted
+GitHub Actions CI, and deployment qualification were not run locally; browser/UI
+feature recording is not applicable because `web/src/` is untouched; and local
+single-client synthetic benchmarks do not establish multi-user hosted latency
+SLAs.
+
 ## Versioned releases, frozen migrations and in-place upgrade reconciliation (D572, PR #555)
 
 Verified on 8 December 2026 on PR branch `feat/versioned-releases-upgrade-path`

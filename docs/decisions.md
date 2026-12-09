@@ -15728,3 +15728,143 @@ Remaining limitations: Increment 8 Slice 8C (extrinsic thermal power tolling
 inventory/flows, correlation-matrix shock axes in `RiskEngine`, facility-level
 physical allocation/settlement reconciliation, and hosted production deployment
 remain separate work.
+
+## D577 — Curves-load SQL and API latency optimizations (branch `perf/curves-load-optimization`)
+
+Status: implemented and locally verified on branch
+`perf/curves-load-optimization` (migration
+`0541_curves_load_performance.sql`); PR review, merge, full multi-group CI and
+deployment qualification remain separate gates.
+
+End-to-end curves-load requests (`/api/market/dates`, `/api/market/last-closes`,
+`/api/market/curve-shapes`, `/api/workspace/catalog`, `/api/market/evaluate`
+and `/api/market/history`) exhibited high latency on standard, exchange and
+scaled synthetic catalogs due to compounding SQL round trips, per-event
+certification loops, unconditional full-database constraint checking on pure
+reads, redundant catalogue/close queries and uncached zone-file/JSON work in
+the API process:
+
+1. `security.certify_market_publications(uuid)` looped row-by-row in PL/pgSQL
+   over pending `market_data.knowledge_events`, calling `checked_commit_time`
+   and executing individual `INSERT`s per event (over 1.2 s on a 25k-observation
+   catalog).
+2. `security.finish_operation_read()` executed `SET CONSTRAINTS ALL IMMEDIATE`
+   unconditionally even on pure-read transactions that modified no rows outside
+   `security.request_contexts`, forcing PostgreSQL to inspect every deferrable
+   constraint trigger queue on every request.
+3. `security.read_request_catalogues(uuid, date[])` re-ran
+   `require_catalogue_sources` and rebuilt `catalogue_json` for every date in a
+   calendar strip even when consecutive dates resolved to the same winning
+   publication, and `CatalogueStore.ReadDates` re-parsed identical JSON
+   payloads per date.
+4. `MarketDateInputs` and `MarketDates` executed per-close replaced-count and
+   close-header checks through direct queries on `market_data.market_closes`
+   and repeated full observation-pin and rate-date-list reads, while
+   `PreviewDatabase` issued 21 separate definition queries, ~44 reference
+   queries and 6 unit-catalog queries per request.
+5. `PreviewDatabase.ReadFrameObservations(FactHistory)` and
+   `MarketBundle.RequireObservationPins` queried `market_data.observations`
+   under full RLS enumeration rather than the bounded exact readers (`D336`/
+   `D354`).
+6. `CurveDisplay.Shape` shaped each curve with fresh `calendar_days` reads and
+   per-call `JsonSerializerOptions`; `RateCurveResolver` resolved rate dates
+   individually; `PowerHours`/`TimeZoneDatabase` re-read IANA tzif files from
+   disk per evaluation; and `ReferenceJson` allocated fresh JSON buffers and
+   re-parsed JSON strings redundantly.
+
+Migration `0541_curves_load_performance.sql` (`-- module: core`, compliant with
+D570) locks `security.epoch FOR UPDATE` and `pg_advisory_xact_lock(730849102)`,
+and fails closed unless all 14 replaced or depended helpers match their exact
+reviewed SHA-256 `pg_get_functiondef` digests, `openetrm_security_owner`
+ownership, `SECURITY DEFINER` flag, `NOT STRICT`, `NOT LEAKPROOF`, volatility,
+`PARALLEL UNSAFE`, `proconfig`, absence of overloads and exact ACLs, and unless
+`security.exact_market_closes_policy()` returns `TRUE`. It then applies:
+
+- **Set-based market publication certification.**
+  `security.certify_market_publications(uuid)` groups distinct pending
+  `publication_xid`s once, evaluates `checked_commit_time` in earliest
+  `event_order` sequence (checking contiguity in $O(\text{distinct xids})$ and
+  interleaved monotonicity via `lag()`), and streams one primary-key-ordered
+  bulk `INSERT` into `market_data.market_knowledge_receipts`.
+- **Unified pure-read fast path in `security.finish_operation_read()`.**
+  Pinned with `SET jit=off`. Inspects transaction-scoped `pg_locks` for
+  `pg_backend_pid()` (never pooled-connection `pg_stat_get_xact_tuples_updated`
+  counters, which carry over across consecutive transactions until stats flush
+  in PostgreSQL 19) to confirm no advisory locks, no relation locks stronger
+  than `AccessShareLock` outside `security.request_contexts` (and its TOAST/
+  indexes) except `RowShareLock` on tables that have zero `condeferrable`
+  constraints in `pg_constraint`, and verifies the exact `pg_constraint`
+  allowlist on `security.request_contexts`. On a proven pure read, checks
+  `cross_net_commit_authority` and `swing_replay_authority`, clears
+  `operation_read_sources` when present, and marks `read_sources_released`
+  without executing `SET CONSTRAINTS ALL IMMEDIATE` (preserving `0405`'s
+  commit-deferred triggers for any subsequent statement in the same
+  transaction). Write transactions and any drifted `check_operation_seals()`
+  hash fall back to the full seal check, clearing read sources after
+  `check_operation_seals()`.
+- **Deduplicated current-mode catalogue batch reader.**
+  Adds owner-only `security.read_current_catalogues_batch(uuid, date[])` and
+  updates `security.read_request_catalogues(uuid, date[])` to deduplicate
+  `require_catalogue_sources` and `catalogue_json` per distinct winning
+  publication (single-slot last-publication cache plus `jsonb` fallback map),
+  falling back to scalar `security.read_request_catalogue` on exact SHA-256
+  helper drift.
+- **Bounded set-based close summary readers.**
+  Adds `security.read_market_close_replaced_counts(uuid, text)` and
+  `security.read_market_close_header_checks(uuid, uuid[])`, reusing 0482's
+  `market_close_batch_visible`, `market_close_batch_authority` and
+  `exact_market_closes_policy()` with identical unlisted-session RLS parity
+  and exact SHA-256 scalar-drift fallback.
+
+Managed `.NET 10` changes (`OpenEtrm.Api` and `OpenEtrm.MarketData`), preserving
+D282 (no cross-transaction database row caching), D375 temporal cutoffs, D238
+idempotency and D426 limited-calendar denial isolation:
+
+- **Batched SQL reads within a single admitted transaction.**
+  `PreviewDatabase.ReadDefinitions` (21 -> 1 statement), `ReadReferences`
+  (~44 -> 5), `ReadUnitCatalog` (6 -> 1), `CurveDisplay.ShapeBatch` (with
+  per-curve fallback, hoisted `static readonly` `JsonSerializerOptions`, shared
+  references and `includeCalendarDays: false`), and `RateCurveResolver.LoadMany`
+  (pre-validating `RateDateList` up front, sharing one `SAVEPOINT` and one
+  `KnowledgeResolver.Source`/`Retained` + `ReadCut.Bind`).
+- **Bounded observation and close reads.**
+  `PreviewDatabase.ReadFrameObservations(FactHistory)` uses
+  `security.read_observation_pins` + `security.read_observation_facts` with an
+  initial `authority_until` deadline guard; `MarketBundle.RequireObservationPins`
+  uses `security.read_observation_pins`; `AsyncReadVisibility` reads native
+  `Guid` directly; `SelectedClose` skips redundant `market_close_visible` when
+  `f.id = s.id`; `MarketInputSelection` drops duplicate `ReadObservationPins`
+  when `source == own`; `MarketDates`/`MarketDateInputs` skip `calendar_days`,
+  wire `read_market_close_replaced_counts` and `read_market_close_header_checks`,
+  check commodity curves before rate date lists on workspace `anyOnly`, and
+  materialize shared `MarketSnapshot` lazily per `(frame, source)` inside the
+  per-curve `try/catch` boundary; `PreviewDatabase` caches positive-only
+  `HasFxCurves`/`HasIsoMarkets` flags per request, guards `prefetchedExactPins`
+  to `ExactPins` scope, and uses an $O(1)$ `ILookup` in `OptionSeries`.
+- **Managed serialization and immutable clock caching.**
+  `CatalogueStore.ReadDates` deduplicates parsing of identical publication JSON
+  within a single call; `PreviewDatabase.Observations` reuses one
+  `Utf8JsonWriter` across rows; `ReferenceJson` uses a single-pass
+  `JsonDocument.Parse` fast path and a bounded (<= 64 KiB retained)
+  `[ThreadStatic]` `ArrayBufferWriter<byte>`/`Utf8JsonWriter`; and
+  `PowerHours`/`TimeZoneDatabase`/`CapturedPowerClock` cache installed IANA
+  tzif parses keyed by `(Directory, Version)` with per-file
+  `(LastWriteTimeUtc, Length)` validation under a lock (bypassing cache for
+  custom `TimeZoneSource` instances, with `volatile` lazy `Rules`/`Fingerprint`).
+
+Rejected: bypassing PostgreSQL RLS or caching `market_data.*`/`ref_data.*` rows
+across transactions (D282); relying on `pg_stat_get_xact_tuples_updated` for
+pure-read detection (pooled-connection carryover in PostgreSQL 19); running
+`SET CONSTRAINTS ALL IMMEDIATE` unconditionally on pure reads or changing
+`0405`'s commit-deferred trigger behavior mid-transaction; filtering out
+unlisted close sessions inside close batch readers (diverges from
+`market_data.market_closes` RLS); and silently altering UI or numerical policy
+contracts (`web/src/` is untouched).
+
+Remaining limitations: full 20-group `tools/check_all.py`, PR review/merge and
+hosted deployment qualification remain separate gates. Local disposable
+PostgreSQL 19.0 benchmarks establish synthetic single-user API latency and SQL
+round-trip reductions rather than a general production latency SLA. See
+[exact observation reads](exact-observation-reads.md#curves-load-batching-certification-and-operation-finalization-d577),
+[historical context](context.md#curves-load-batching-and-pure-read-finalization-d577)
+and [verification](verification.md#curves-load-performance-optimizations-d577-perfcurves-load-optimization-branch).

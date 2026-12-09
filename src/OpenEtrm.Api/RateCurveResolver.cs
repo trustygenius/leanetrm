@@ -47,6 +47,84 @@ public static class RateCurveResolver
         }
     }
 
+    // Share one bound read cut when a single frame loads several rate curves from the same source.
+    internal static async Task<Dictionary<string,RateTenorSource?>> LoadMany(NpgsqlConnection connection,PreviewData data,InputFrame frame,IReadOnlyList<string> codes,CancellationToken ct)
+    {
+        var loaded=new Dictionary<string,RateTenorSource?>(StringComparer.Ordinal);
+        if(codes.Count==0)return loaded;
+        if(codes.Count==1)
+        {
+            try{loaded[codes[0]]=await Load(connection,data,frame,codes[0],ct);}
+            catch(Exception refusal)when(refusal is MarketDataException or TemporalException){loaded[codes[0]]=null;}
+            return loaded;
+        }
+        var lists=new List<(string Code,Guid Mapping,int Version)>(codes.Count);
+        foreach(var code in codes)
+        {
+            try
+            {
+                var list=data.RateDateList(code);
+                lists.Add((code,list.Mapping,list.Version));
+            }
+            catch(Exception refusal)when(refusal is MarketDataException or TemporalException){loaded[code]=null;}
+        }
+        if(lists.Count==0)return loaded;
+        var catalog=data.DefinitionRevision.CatalogId;
+        var dates=new ContractDateStore(catalog,new ScheduleStore(catalog,data.ReferenceRevision.CatalogId,data.ReferenceRevision.RevisionId));
+        await using(var bound=ScheduleStore.Command(connection,"SELECT NOT security.current_write_context()"))
+            if(Equals(await bound.ExecuteScalarAsync(ct),true))
+            {
+                foreach(var(code,mapping,version)in lists)
+                {
+                    try
+                    {
+                        var (body,versions,pinned)=await dates.PinnedDateListInView(connection,mapping,version,ct);
+                        loaded[code]=new(body,versions,pinned,versions.Where(v=>v.State=="published").Max(v=>v.PublicationOrder)??0);
+                    }
+                    catch(Exception refusal)when(refusal is MarketDataException or TemporalException){loaded[code]=null;}
+                }
+                return loaded;
+            }
+        await using(var save=ScheduleStore.Command(connection,"SAVEPOINT rate_curve_tenors"))await save.ExecuteNonQueryAsync(ct);
+        try
+        {
+            ScheduleContext retained;
+            try
+            {
+                var resolver=new KnowledgeResolver(catalog);
+                var context=(await resolver.Source(connection,
+                    new(PreviewSession.BusinessDay(frame).ToString("yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture),null,"current"),ct)).Context;
+                retained=await resolver.Retained(connection,context,ct);
+                await retained.ReadCut!.Bind(connection,catalog,retained,ct);
+            }
+            catch(Exception refusal)when(refusal is MarketDataException or TemporalException)
+            {
+                foreach(var(code,_,_)in lists)loaded[code]=null;
+                return loaded;
+            }
+            if(retained.KnownThrough is not {} knownThrough)
+            {
+                foreach(var(code,_,_)in lists)loaded[code]=null;
+                return loaded;
+            }
+            foreach(var(code,mapping,version)in lists)
+            {
+                try
+                {
+                    var (body,versions,pinned)=await dates.PinnedDateListInView(connection,mapping,version,ct);
+                    loaded[code]=new(body,versions,pinned,knownThrough);
+                }
+                catch(Exception refusal)when(refusal is MarketDataException or TemporalException){loaded[code]=null;}
+            }
+            return loaded;
+        }
+        finally
+        {
+            await using var restore=ScheduleStore.Command(connection,"ROLLBACK TO SAVEPOINT rate_curve_tenors;RELEASE SAVEPOINT rate_curve_tenors");
+            await restore.ExecuteNonQueryAsync(CancellationToken.None);
+        }
+    }
+
     // The curve at one close, in memory.
     public static RateCurveDefinition At(PreviewData data,InputFrame frame,string code,RateTenorSource source)
     {

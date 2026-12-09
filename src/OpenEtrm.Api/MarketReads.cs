@@ -252,7 +252,7 @@ public sealed class MarketReads(PreviewDatabase database)
         await pin.Bind(connection,database.Manifest.CatalogId,ct);
         pin=await MarketCloses.Hydrate(connection,database.Manifest.CatalogId,pin,ct);
         frame=pin.RequireFrame();
-        var root=await MarketInputSelection.Root(database,connection,frame,ct);
+        var root=await MarketInputSelection.Root(database,connection,frame,ct,includeCalendarDays:false);
         var catalogue=await new CatalogueStore(database.Manifest.CatalogId).ReadBound(connection,ct,frame.Time.Date);
         var rates=await MarketInputSelection.SelectedRates(database,connection,frame,catalogue,ct);
         var resolved=new List<(string Curve,CatalogueSource Source)>();var result=new Dictionary<string,CurveShape>(StringComparer.Ordinal);
@@ -279,7 +279,7 @@ public sealed class MarketReads(PreviewDatabase database)
         var frame=pin.RequireFrame();await pin.Bind(connection,database.Manifest.CatalogId,ct);
         pin=await MarketCloses.Hydrate(connection,database.Manifest.CatalogId,pin,ct);
         frame=pin.RequireFrame();
-        var root=await MarketInputSelection.Root(database,connection,frame,ct);
+        var root=await MarketInputSelection.Root(database,connection,frame,ct,includeCalendarDays:false);
         var resolved=new List<(string Curve,CatalogueSource Source)>();
         foreach(var group in curves.GroupBy(c=>c.DefinitionRevisionId))
         {
@@ -299,7 +299,7 @@ public sealed class MarketReads(PreviewDatabase database)
         foreach(var group in curves.GroupBy(c=>c.Source))
         {
             (PreviewData Data,InputFrame Frame) inputs;
-            try{inputs=await MarketInputSelection.Resolve(database,connection,frame,group.Key,[(root,frame)],false,ct);}
+            try{inputs=await MarketInputSelection.Resolve(database,connection,frame,group.Key,[(root,frame)],false,ct,includeCalendarDays:false,sharedReferences:root);}
             catch(MarketDataException error)when(error.Code=="market_inputs_missing")
             {
                 foreach(var curve in group)result.Add(new(curve.Curve,group.Key.DefinitionRevisionId),
@@ -307,7 +307,16 @@ public sealed class MarketReads(PreviewDatabase database)
                 continue;
             }
             var snapshot=inputs.Data.Snapshot(inputs.Frame);
-            foreach(var curve in group)result.Add(new(curve.Curve,group.Key.DefinitionRevisionId),Shape(inputs.Data,snapshot,inputs.Frame,curve.Curve,display));
+            var names=group.Select(c=>c.Curve).ToArray();
+            if(display is not null)
+            {
+                var shaped=CurveDisplay.ShapeBatch(inputs.Data,snapshot,inputs.Frame,names,display);
+                for(var i=0;i<names.Length;i++)result.Add(new(names[i],group.Key.DefinitionRevisionId),shaped[i]);
+            }
+            else
+            {
+                foreach(var curve in names)result.Add(new(curve,group.Key.DefinitionRevisionId),Shape(inputs.Data,snapshot,inputs.Frame,curve,display));
+            }
         }
         return result;
     }

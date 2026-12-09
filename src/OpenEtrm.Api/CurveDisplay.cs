@@ -49,21 +49,43 @@ public static class CurveDisplay
         return [..resolved.Where(w=>selection.Contracts==All||w.State==EligibilityState.Eligible).Select(w=>w.Window)];
     }
 
+    private static readonly JsonSerializerOptions WebJson=new(JsonSerializerDefaults.Web);
+
     private sealed record Prepared(ImmutableArray<CurveRequest> Requests,CurveBuild? Build,CurveDisplayInfo Info);
-    private static Prepared Prepare(PreviewData data,MarketSnapshot snapshot,InputFrame frame,string curve,CurveDisplaySelection selection,bool allowUnvalued)
+    private sealed record CurveScope(ImmutableArray<CurveRequest> Captured,Dictionary<Guid,MarketContract> Contracts,
+        Dictionary<Guid,ContractOperationWindow> Windows,Dictionary<Guid,EligibilityState> States,ImmutableArray<CurveRequest> Requests);
+    private static bool CurvesOwn(MarketDataException error)=>error.Code is not("curve_display_policy" or "curve_display_context");
+    private static CurveScope SelectScope(PreviewData data,InputFrame frame,string curve)
     {
-        Require(selection);
-        if(snapshot.Id!=frame.Id||snapshot.ValuationAt!=frame.At||snapshot.Definitions!=data.DefinitionRevision)
-            throw new MarketDataException("curve_display_context","The view requires the exact captured frame and source definitions.");
         var captured=data.Requests(frame,curve);
         var contracts=captured.ToDictionary(r=>r.Contract.Id,r=>data.ContractRows(r.Contract.Id).Single());
         var windows=contracts.ToDictionary(k=>k.Key,k=>Window(k.Value));
         var scope=data.Model.SelectLiveOutputs(frame.At,captured,CurveModel.LiveOutputsPolicy);
         var states=scope.Selected.ToDictionary(r=>r.Contract.Id,_=>EligibilityState.Eligible);
         foreach(var excluded in scope.Excluded)states.Add(excluded.Request.Contract.Id,excluded.State);
+        return new(captured,contracts,windows,states,scope.Selected);
+    }
+    private static CurveDisplayInfo BuildDisplayInfo(CurveScope scope,InputFrame frame,CurveDisplaySelection selection,
+        ImmutableDictionary<CurveRequest,string> unvalued)
+    {
+        var display=scope.Captured.Where(r=>selection.Contracts==All||scope.States[r.Contract.Id]==EligibilityState.Eligible).Select(request=>
+        {
+            var contract=scope.Contracts[request.Contract.Id];var state=scope.States[request.Contract.Id];
+            return new CurveContractDisplay(contract.Key.Id,Day(contract.DeliveryFrom),Day(contract.DeliveryTo),contract.Expiry.ToString("O"),Expired(contract,frame.At),
+                Status(state),state==EligibilityState.Eligible?unvalued.GetValueOrDefault(request):state==EligibilityState.NotYetEligible?"eligibility_not_started":"eligibility_ended")
+                {Window=scope.Windows[request.Contract.Id],Eligibility=state};
+        }).ToImmutableArray();
+        return new(selection,scope.Captured.Length,scope.Requests.Length,display);
+    }
+    private static Prepared Prepare(PreviewData data,MarketSnapshot snapshot,InputFrame frame,string curve,CurveDisplaySelection selection,bool allowUnvalued)
+    {
+        Require(selection);
+        if(snapshot.Id!=frame.Id||snapshot.ValuationAt!=frame.At||snapshot.Definitions!=data.DefinitionRevision)
+            throw new MarketDataException("curve_display_context","The view requires the exact captured frame and source definitions.");
+        var scope=SelectScope(data,frame,curve);
         // Rendering preferences never decide financial eligibility. Inactive rows
         // are metadata; the same eligible output set is priced in either view.
-        var requests=scope.Selected;
+        var requests=scope.Requests;
         CurveBuild? build=null;ImmutableDictionary<CurveRequest,string> unvalued=ImmutableDictionary<CurveRequest,string>.Empty;
         if(!requests.IsEmpty)
         {
@@ -72,24 +94,17 @@ public static class CurveDisplay
             if(allowUnvalued)(build,unvalued)=ValuationStatus.BuildValued(set=>data.Model.Build(snapshot,set),requests);
             else build=data.Model.Build(snapshot,requests);
         }
-        var display=captured.Where(r=>selection.Contracts==All||states[r.Contract.Id]==EligibilityState.Eligible).Select(request=>
-        {
-            var contract=contracts[request.Contract.Id];var state=states[request.Contract.Id];
-            return new CurveContractDisplay(contract.Key.Id,Day(contract.DeliveryFrom),Day(contract.DeliveryTo),contract.Expiry.ToString("O"),Expired(contract,frame.At),
-                Status(state),state==EligibilityState.Eligible?unvalued.GetValueOrDefault(request):state==EligibilityState.NotYetEligible?"eligibility_not_started":"eligibility_ended")
-                {Window=windows[request.Contract.Id],Eligibility=state};
-        }).ToImmutableArray();
-        return new(requests,build,new(selection,captured.Length,requests.Length,display));
+        return new(requests,build,BuildDisplayInfo(scope,frame,selection,unvalued));
     }
     public static object Result(PreviewData data,InputFrame frame,string curve,CurveDisplaySelection selection)
     {
         var prepared=Prepare(data,data.Snapshot(frame),frame,curve,selection,allowUnvalued:false);
         var value=prepared.Build is {} build?data.Result(frame,curve,viewBuild:build):data.EmptyContractResult(frame,curve);
-        var json=JsonSerializer.SerializeToNode(value,new JsonSerializerOptions(JsonSerializerDefaults.Web))!.AsObject();
-        json["contractDisplay"]=JsonSerializer.SerializeToNode(prepared.Info,new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        var json=JsonSerializer.SerializeToNode(value,WebJson)!.AsObject();
+        json["contractDisplay"]=JsonSerializer.SerializeToNode(prepared.Info,WebJson);
         var front=Front(prepared);
         json["summary"]=JsonSerializer.SerializeToNode(new{kind="contracts",contractCount=prepared.Requests.Length,front,
-            availability=Availability(prepared,front)},new JsonSerializerOptions(JsonSerializerDefaults.Web));
+            availability=Availability(prepared,front)},WebJson);
         if(prepared.Build is null)json["availability"]=Availability(prepared,front);
         return json;
     }
@@ -98,7 +113,6 @@ public static class CurveDisplay
     // is not the curve's own failure, and fails the read.
     public static CurveShape Shape(PreviewData data,MarketSnapshot snapshot,InputFrame frame,string curve,CurveDisplaySelection selection)
     {
-        static bool CurvesOwn(MarketDataException error)=>error.Code is not("curve_display_policy" or "curve_display_context");
         Prepared prepared;
         try{prepared=Prepare(data,snapshot,frame,curve,selection,allowUnvalued:true);}
         catch(MarketDataException error)when(CurvesOwn(error))
@@ -108,22 +122,86 @@ public static class CurveDisplay
             {return new(curve,null,null,whole.Code,null,null,null){DefinitionRevisionId=data.DefinitionRevision.RevisionId};}
             throw;
         }
-        var values=(prepared.Build?.Values??[]).ToDictionary(v=>v.Request.Contract.Id,v=>v.Price.Value.ToString());
-        var points=prepared.Info.Contracts.Select(c=>new CurveShapePoint(c.ContractId,c.DeliveryFrom,c.DeliveryTo,values.GetValueOrDefault(c.ContractId),c.UnavailableReason)).ToImmutableArray();
-        var front=Front(prepared);
-        return new(curve,data.PriceUnit(curve),points,null,points.Length,front,Availability(prepared,front))
-            {DefinitionRevisionId=data.DefinitionRevision.RevisionId,ContractDisplay=prepared.Info};
+        return ToShape(data,curve,prepared);
     }
-    static CurveFront? Front(Prepared prepared)
+    // Shapes several curves from one source snapshot in one combined CurveModel.Build when all eligible
+    // requests price cleanly, falling back per curve when any curve fails so every curve's exact code matches Shape.
+    public static ImmutableArray<CurveShape> ShapeBatch(PreviewData data,MarketSnapshot snapshot,InputFrame frame,
+        IReadOnlyList<string> curves,CurveDisplaySelection selection)
     {
-        var unexpired=prepared.Info.Contracts.Where(c=>c.Eligibility==EligibilityState.Eligible).ToDictionary(c=>c.ContractId);
-        return CurveFront.First((prepared.Build?.Values??[]).Where(v=>unexpired.ContainsKey(v.Request.Contract.Id)).Select(v=>
+        Require(selection);
+        if(snapshot.Id!=frame.Id||snapshot.ValuationAt!=frame.At||snapshot.Definitions!=data.DefinitionRevision)
+            throw new MarketDataException("curve_display_context","The view requires the exact captured frame and source definitions.");
+        if(curves.Count==0)return [];
+        if(curves.Count==1)return [Shape(data,snapshot,frame,curves[0],selection)];
+
+        var scopes=new CurveScope?[curves.Count];
+        var directShapes=new CurveShape?[curves.Count];
+        var combined=ImmutableArray.CreateBuilder<CurveRequest>();
+        for(var i=0;i<curves.Count;i++)
+        {
+            try
+            {
+                var scope=SelectScope(data,frame,curves[i]);
+                scopes[i]=scope;
+                combined.AddRange(scope.Requests);
+            }
+            catch(MarketDataException error)when(CurvesOwn(error))
+            {
+                directShapes[i]=new(curves[i],null,null,error.Code,null,null,null){DefinitionRevisionId=data.DefinitionRevision.RevisionId};
+            }
+        }
+        CurveBuild? combinedBuild=null;
+        var batchBuilt=true;
+        if(combined.Count>0)
+        {
+            try{combinedBuild=data.Model.Build(snapshot,combined.ToImmutable());}
+            catch(MarketDataException error)when(CurvesOwn(error)){batchBuilt=false;}
+        }
+        if(!batchBuilt)
+        {
+            var fallback=ImmutableArray.CreateBuilder<CurveShape>(curves.Count);
+            for(var i=0;i<curves.Count;i++)
+                fallback.Add(directShapes[i]??Shape(data,snapshot,frame,curves[i],selection));
+            return fallback.MoveToImmutable();
+        }
+        var byCurve=combinedBuild is null
+            ?null
+            :combinedBuild.Values.ToLookup(v=>v.Request.Curve.Code,StringComparer.Ordinal);
+        var result=ImmutableArray.CreateBuilder<CurveShape>(curves.Count);
+        for(var i=0;i<curves.Count;i++)
+        {
+            if(directShapes[i] is {} failed){result.Add(failed);continue;}
+            var scope=scopes[i]!;
+            var values=byCurve is null?[]:byCurve[curves[i]].ToImmutableArray();
+            var info=BuildDisplayInfo(scope,frame,selection,ImmutableDictionary<CurveRequest,string>.Empty);
+            result.Add(ToShape(data,curves[i],scope.Requests,values,info));
+        }
+        return result.MoveToImmutable();
+    }
+    private static CurveShape ToShape(PreviewData data,string curve,Prepared prepared)=>
+        ToShape(data,curve,prepared.Requests,prepared.Build?.Values??[],prepared.Info);
+    private static CurveShape ToShape(PreviewData data,string curve,ImmutableArray<CurveRequest> requests,
+        ImmutableArray<BuiltValue> builtValues,CurveDisplayInfo info)
+    {
+        var values=builtValues.ToDictionary(v=>v.Request.Contract.Id,v=>v.Price.Value.ToString());
+        var points=info.Contracts.Select(c=>new CurveShapePoint(c.ContractId,c.DeliveryFrom,c.DeliveryTo,values.GetValueOrDefault(c.ContractId),c.UnavailableReason)).ToImmutableArray();
+        var front=Front(info,builtValues);
+        return new(curve,data.PriceUnit(curve),points,null,points.Length,front,Availability(info,front))
+            {DefinitionRevisionId=data.DefinitionRevision.RevisionId,ContractDisplay=info};
+    }
+    static CurveFront? Front(Prepared prepared)=>Front(prepared.Info,prepared.Build?.Values??[]);
+    static CurveFront? Front(CurveDisplayInfo info,ImmutableArray<BuiltValue> builtValues)
+    {
+        var unexpired=info.Contracts.Where(c=>c.Eligibility==EligibilityState.Eligible).ToDictionary(c=>c.ContractId);
+        return CurveFront.First(builtValues.Where(v=>unexpired.ContainsKey(v.Request.Contract.Id)).Select(v=>
         {
             var contract=unexpired[v.Request.Contract.Id];
             return new CurveShapePoint(v.Request.Contract.Id,contract.DeliveryFrom,contract.DeliveryTo,v.Price.Value.ToString(),null);
         }));
     }
-    static string? Availability(Prepared prepared,CurveFront? front)=>front is not null?null:
-        prepared.Info.EligibleCount==0?CurveSummary.NoRemainingContracts:CurveSummary.NoPricedContract;
+    static string? Availability(Prepared prepared,CurveFront? front)=>Availability(prepared.Info,front);
+    static string? Availability(CurveDisplayInfo info,CurveFront? front)=>front is not null?null:
+        info.EligibleCount==0?CurveSummary.NoRemainingContracts:CurveSummary.NoPricedContract;
     static string Day(DateOnly value)=>value.ToString("yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture);
 }

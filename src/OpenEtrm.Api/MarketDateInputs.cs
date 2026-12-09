@@ -85,7 +85,7 @@ internal sealed class MarketDateInputs(PreviewDatabase database,NpgsqlConnection
         if(metadataErrors.TryGetValue(source,out var prior))ExceptionDispatchInfo.Capture(prior).Throw();
         if(!metadata.TryGetValue(source,out var data))
         {
-            try{data=await database.Read(connection,ct,ppaBundle:source,observationIds:[],includeCalendarDays:true);}
+            try{data=await database.Read(connection,ct,ppaBundle:source,observationIds:[],includeCalendarDays:false);}
             catch(Exception error)when(error is MarketDataException or TemporalException){metadataErrors.Add(source,error);throw;}
             metadata.Add(source,data);
             rateReads.Seed(data);
@@ -180,7 +180,7 @@ internal sealed class MarketDateInputs(PreviewDatabase database,NpgsqlConnection
         AsyncReadVisibility.Observations(batch.Data.DefinitionRevision.CatalogId,source.DefinitionRevisionId,
             [..frame.SourceInputs![source.DefinitionRevisionId].ObservationIds.Where(batch.Data.HasObservation).Select(batch.Data.Observation)]);
     }
-    internal async Task<ImmutableArray<string>> Qualified(InputFrame frame,IEnumerable<string>? requested,CancellationToken ct)
+    internal async Task<ImmutableArray<string>> Qualified(InputFrame frame,IEnumerable<string>? requested,CancellationToken ct,bool anyOnly=false)
     {
         var candidate=await Plan(frame,requested,ct);
         if(candidate.Error is {} error)ExceptionDispatchInfo.Capture(error).Throw();
@@ -195,28 +195,66 @@ internal sealed class MarketDateInputs(PreviewDatabase database,NpgsqlConnection
                 else await ReadRemainingPins(frame,source,requested,ct);
             }
         }
-        var qualified=ImmutableArray.CreateBuilder<string>();
-        foreach(var group in candidate.Selected.GroupBy(item=>item.Source))
-        {
-            var data=inputs[(frame.Id,group.Key)];
-            var projected=frame.SourceInputs![group.Key.DefinitionRevisionId].Project(frame);
-            MarketInputSelection.Require((data,projected),frame,group.Key);
-            var selectedRates=new Dictionary<string,RateTenorSource>(StringComparer.Ordinal);
-            foreach(var code in group.Select(item=>item.Code).Where(data.IsRateCurve))
+        var groups=candidate.Selected.GroupBy(item=>item.Source)
+            .Select(group=>
             {
-                var key=(group.Key,code);
-                if(!rates.TryGetValue(key,out var rate))
-                {
-                    try{rate=await RateCurveResolver.Load(connection,data,projected,code,ct);}
-                    catch(Exception refusal)when(refusal is MarketDataException or TemporalException){rate=null;}
-                    rates.Add(key,rate);
-                }
-                if(rate is not null)selectedRates.Add(code,rate);
-            }
-            foreach(var item in group)
+                var data=inputs[(frame.Id,group.Key)];
+                var projected=frame.SourceInputs![group.Key.DefinitionRevisionId].Project(frame);
+                MarketInputSelection.Require((data,projected),frame,group.Key);
+                return (Source:group.Key,Data:data,Projected:projected,Codes:group.Select(item=>item.Code).ToArray());
+            }).ToArray();
+
+        var qualified=ImmutableArray.CreateBuilder<string>();
+        var emptyRates=new Dictionary<string,RateTenorSource>(StringComparer.Ordinal);
+        // Evaluate commodity curves first with one shared MarketSnapshot per source so
+        // CurveModel snapshot validation runs once and workspace checks can stop without
+        // resolving rate date lists once any commodity curve qualifies.
+        foreach(var group in groups)
+        {
+            var commodityCodes=group.Codes.Where(code=>!group.Data.IsRateCurve(code)).ToArray();
+            if(commodityCodes.Length==0)continue;
+            MarketSnapshot? snapshot=null;
+            foreach(var code in commodityCodes)
             {
                 ct.ThrowIfCancellationRequested();
-                try{MarketDates.QualifyCurve(data,projected,item.Code,selectedRates);qualified.Add(item.Code);}
+                try
+                {
+                    if(CurveDisplay.LiveRequests(group.Data,group.Projected,code).IsEmpty)continue;
+                    if(snapshot is null)
+                    {
+                        try{snapshot=group.Data.Snapshot(group.Projected);}
+                        catch(Exception refusal)when(refusal is MarketDataException or TemporalException){break;}
+                    }
+                    MarketDates.QualifyCurve(group.Data,snapshot,group.Projected,code,emptyRates);
+                    qualified.Add(code);
+                    if(anyOnly)return qualified.ToImmutable();
+                }
+                catch(Exception refusal)when(refusal is MarketDataException or TemporalException){}
+            }
+        }
+        foreach(var group in groups)
+        {
+            var rateCodes=group.Codes.Where(group.Data.IsRateCurve).ToArray();
+            if(rateCodes.Length==0)continue;
+            var missing=rateCodes.Where(code=>!rates.ContainsKey((group.Source,code))).ToArray();
+            if(missing.Length>0)
+            {
+                foreach(var(code,rate)in await RateCurveResolver.LoadMany(connection,group.Data,group.Projected,missing,ct))
+                    rates[(group.Source,code)]=rate;
+            }
+            var selectedRates=new Dictionary<string,RateTenorSource>(StringComparer.Ordinal);
+            foreach(var code in rateCodes)
+                if(rates.TryGetValue((group.Source,code),out var rate)&&rate is not null)
+                    selectedRates.Add(code,rate);
+            foreach(var code in rateCodes)
+            {
+                ct.ThrowIfCancellationRequested();
+                try
+                {
+                    MarketDates.QualifyCurve(group.Data,group.Projected,code,selectedRates);
+                    qualified.Add(code);
+                    if(anyOnly)return qualified.ToImmutable();
+                }
                 catch(Exception refusal)when(refusal is MarketDataException or TemporalException){}
             }
         }

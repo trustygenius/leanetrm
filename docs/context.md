@@ -575,4 +575,36 @@ knowledge-cutoff or current-authority rule:
 See [D560](decisions.md#d560--bounded-trading-and-reference-visibility-single-pass-lifecycle-authorization-and-per-trade-futures-margin-discovery)
 and [verification](verification.md#bounded-trading-visibility-and-lifecycle-authorization-d560).
 
+## Curves-load batching and pure-read finalization (D577)
 
+Migration `0541_curves_load_performance.sql` (implemented and locally verified
+on branch `perf/curves-load-optimization`; merge and deployment qualification
+remain separate) removes curves-load certification, operation-finalization,
+catalogue and close-summary bottlenecks while keeping every RLS predicate, D282
+no-cross-transaction row-caching rule, D375 knowledge cutoff, D238 idempotency
+guarantee and D426 limited-calendar denial boundary unchanged:
+
+- `security.certify_market_publications(uuid)` certifies pending market
+  `knowledge_events` set-based per distinct `publication_xid` and inserts
+  `market_data.market_knowledge_receipts` in one primary-key-ordered statement.
+- `security.finish_operation_read()` takes a transaction-scoped `pg_locks`
+  pure-read fast path when only `security.request_contexts` (plus read locks
+  and non-deferrable `RowShareLock`s) was touched, preserving
+  `cross_net_commit_authority`, `swing_replay_authority`, read-source cleanup
+  and `0405`'s commit-deferred trigger behavior while falling back to full
+  `check_operation_seals()` on writes or helper drift.
+- `security.read_request_catalogues(uuid, date[])` (via owner-only
+  `security.read_current_catalogues_batch`) deduplicates catalogue source
+  checks and JSON assembly per distinct winning publication in current mode,
+  and `security.read_market_close_replaced_counts` /
+  `security.read_market_close_header_checks` batch close-summary visibility
+  with exact RLS parity (including unlisted sessions) and SHA-256 scalar-drift
+  fallback.
+- `OpenEtrm.Api` batches single-transaction definition/reference/unit/curve-shape/
+  rate-date reads and routes `ReadFrameObservations(FactHistory)` and
+  `MarketBundle.RequireObservationPins` through the bounded exact observation
+  readers (`D336`/`D354`).
+
+See [D577](decisions.md#d577--curves-load-sql-and-api-latency-optimizations-branch-perfcurves-load-optimization),
+[exact observation reads](exact-observation-reads.md#curves-load-batching-certification-and-operation-finalization-d577)
+and [verification](verification.md#curves-load-performance-optimizations-d577-perfcurves-load-optimization-branch).

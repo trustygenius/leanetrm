@@ -7,22 +7,24 @@ namespace OpenEtrm.Api;
 
 public sealed partial class PreviewDatabase
 {
-    private static async Task<Dictionary<string,ImmutableArray<JsonElement>>> ReadDefinitions(
+    private async Task<bool> HasFxCurves(NpgsqlConnection connection,CancellationToken ct)
+    {
+        if(hasFxCurves==1)return true;
+        await using var exists=ScheduleStore.Command(connection,"SELECT to_regclass('market_data.fx_curves') IS NOT NULL");
+        var present=Equals(await exists.ExecuteScalarAsync(ct),true);
+        if(present)hasFxCurves=1;
+        return present;
+    }
+
+    private async Task<Dictionary<string,ImmutableArray<JsonElement>>> ReadDefinitions(
         NpgsqlConnection connection,PreviewManifest manifest,CancellationToken ct)
     {
-        var definitions=new Dictionary<string,ImmutableArray<JsonElement>>();
-        foreach(var (table,key) in DefinitionTables)
-        {
-            if(table=="fx_curves")
-            {
-                await using var exists=ScheduleStore.Command(connection,"SELECT to_regclass('market_data.fx_curves') IS NOT NULL");
-                if(!Equals(await exists.ExecuteScalarAsync(ct),true)){definitions[table]=[];continue;}
-            }
-            var revisionColumn=table=="revisions"?"id":"revision_id";
-            definitions[table]=await Rows(connection,
-                $"SELECT row_to_json(t)::text FROM (SELECT * FROM market_data.{table} WHERE catalog_id=$1 AND {revisionColumn}=$2 ORDER BY {key}) t",
-                [manifest.CatalogId,manifest.RevisionId],ct);
-        }
+        var fxPresent=await HasFxCurves(connection,ct);
+        var statements=DefinitionTables
+            .Where(t=>fxPresent||t.Table!="fx_curves")
+            .Select(t=>(t.Table,t.Key,$"SELECT * FROM market_data.{t.Table} WHERE catalog_id=$1 AND {(t.Table=="revisions"?"id":"revision_id")}=$2"));
+        var definitions=await ReadDefinitionGroups(connection,"",statements,[manifest.CatalogId,manifest.RevisionId],ct);
+        if(!fxPresent)definitions["fx_curves"]=[];
         return definitions;
     }
 
@@ -114,6 +116,7 @@ public sealed partial class PreviewDatabase
         object[] parameters,CancellationToken ct)
     {
         var selected=groups.ToArray();
+        if(selected.Length==0)return [];
         var rows=selected.ToDictionary(g=>g.Table,_=>ImmutableArray.CreateBuilder<JsonElement>());
         var sql=prefix+" "+string.Join(" UNION ALL ",selected.Select(g=>
             $"(SELECT '{g.Table}' AS group_name,row_to_json(t)::text FROM ({g.Query} ORDER BY {g.Key}) t)"));
