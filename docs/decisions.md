@@ -5342,7 +5342,8 @@ unchanged.
   tree price takes 1.3 to 1.4 times the rebuilt tree's, and the live check's
   report took 2.1 to 2.2 s against 1.6 to 1.9 s on the rebuilt tree.
 - **Reading a run.** A report that values options states in its heading the
-  option valuation policy its run selected, in the backend's identifiers. A
+  option valuation policy its run selected, in plain labels since 2026-12-09
+  (D522; until then in the backend's identifiers). A
   full read of a job says whether its run was valued under the pricing policy
   the catalog states now. The Risk page opens a retained run as a scope's
   current report only then; any other run is opened from Reports and runs. The
@@ -11717,6 +11718,18 @@ choice (D266, migration 0503); every version saved before records sticky strike,
 which is how its runs were valued. This breaking change adds no required stop;
 its prerequisite and interval behaviour are in the
 [pilot operations guide](hosted-pilot.md#removed-compatibility-entry-points).
+
+Amended 2026-12-09 to complete that amendment. A measure is named only after
+dynamics that are stated and supported: the measure names refuse a missing or
+unsupported dynamics with `vol_dynamics`, so nothing stands in for an omitted
+choice. The assistant's parametric and historical summaries and its historical
+scenario read state `volatilityDynamics` by the same rule as the statistical
+results, which also name the measures; the assistant reads Monte Carlo from a
+queued job's result, which already names both. The option valuation policy in a
+risk report's heading (D396) is given in plain labels, pricing method,
+volatility source, calibration fallback and option prices, with the dynamics
+where the report states them, instead of the backend's identifiers. Values and
+stored data are unchanged.
 
 ## D523 — Counterparty document series, billing details and issued documents
 

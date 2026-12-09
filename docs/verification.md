@@ -1,5 +1,25 @@
 # Local verification and continuous integration
 
+## Volatility dynamics follow-ups (`claude/vol-dynamics-followups`, local)
+
+Verified on 9 December 2026 on local branch `claude/vol-dynamics-followups`
+(based on `master` at `ac0313fa`; not pushed, merged or deployed), on macOS 27.2.1
+(arm64) with stock PostgreSQL `19.0`, .NET SDK `10.0.402`, Node `24.22.3`,
+Python `3.13.18` and the `uv`-locked `ruff 0.17.6` and `ty 1.0.0`, against
+isolated disposable PostgreSQL 19 clusters and synthetic data.
+
+| Check | Result |
+|---|---|
+| Managed market-data checks (`OpenEtrm.MarketData.Checks -c Release --vol-surface-sticky-moneyness`) | Passed, including the new check that the four measure names refuse a missing or unsupported dynamics with `vol_dynamics`. |
+| Managed API checks (`OpenEtrm.Api.Checks -c Release --vol-surface-sticky-moneyness`) | Passed. |
+| Bound-surface HTTP and risk-worker suite (`tools/run_preview.py --check --vol-surface-valuation-check`, Debug API) | 142 checks passed. New: parametric, historical and Monte Carlo evaluate a book of listed options priced from a bound surface at the catalog's defaults, over the fixture's four daily settlements, and their results name `sticky_strike_v1` and the sticky-strike measures; the assistant's parametric and historical summaries, its historical scenario read and a queued Monte Carlo result name `sticky_strike_v1`, and the summaries and scenario read name nothing at held implied volatilities; a statistical member stating a dynamics on the shared risk request is refused with `vol_dynamics_policy`. With the summary change set aside, the summary check failed: the summaries and the scenario read named nothing, while the queued Monte Carlo result already named sticky strike. |
+| Web suite (`npm test`) | Under Chrome for Testing 158, 2,923 of 2,933 passed. The ten failures are the deal ticket's typed day quantity tests, which also fail under Chrome for Testing on untouched `master`; under the installed Google Chrome the deal ticket and risk-results files passed (54 of 54). The risk-results unit and browser files failed on the "Pricing method" wording first and then passed (27 of 27). |
+| Python lint and types | `ruff check`, ranged `ruff format` and `ty check` clean on the changed definitions and module docstring of `tools/check_vol_surface_sticky_moneyness_api.py`. |
+
+Not covered: an omitted choice to `/api/v1/risk/calculate` and
+`/api/v1/risk/jobs`, and a saved risk definition run, over books where the
+choice applies. No preview holds such books (see the [plan](plan.md)).
+
 ## Versioned releases, frozen migrations and in-place upgrade reconciliation (D572, PR #555)
 
 Verified on 8 December 2026 on PR branch `feat/versioned-releases-upgrade-path`

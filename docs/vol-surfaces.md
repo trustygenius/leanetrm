@@ -112,9 +112,12 @@ only surface use is ATM-bound curves, where the choice changes no value.
 Elsewhere a stated choice is refused with `vol_dynamics_policy`, and a
 sensitivity or joint result states no `volatilityDynamics` or dynamics-named
 measures. The parametric, historical and Monte Carlo methods take no choice and
-refuse a stated one with `vol_dynamics_policy`: sticky strike is a fixed term of
+refuse a stated one, with `vol_dynamics_policy` on the shared risk request and
+as an unknown member on their own requests: sticky strike is a fixed term of
 theirs, and their results name `sticky_strike_v1` and the sticky-strike measures
-wherever the choice would apply to the books. The economic method takes none and
+wherever the choice would apply to the books. The assistant's parametric and
+historical summaries and its historical scenario read name `sticky_strike_v1`
+there too. The economic method takes none and
 refuses `vol_surface_bound_v1`. Where a book's only surface use is ATM-bound
 curves, both choices give the same values, because an ATM-forward volatility
 keeps its value under either; sticky moneyness also requires the bound

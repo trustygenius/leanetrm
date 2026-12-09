@@ -3873,7 +3873,18 @@ curves that have none. Related increments and remaining scope:
      historical and Monte Carlo methods and price-only P&L keep sticky strike as
      a fixed term their results name, the Risk and saved risk definition forms
      start the selector at sticky strike, and saved risk definitions record the
-     choice.
+     choice. On branch `claude/vol-dynamics-followups` (not yet merged), the
+     measure names refuse a missing dynamics, the assistant's parametric and
+     historical summaries name sticky strike, and the Risk page's option
+     valuation line uses plain labels. Two HTTP checks remain: an omitted choice
+     to `/api/v1/risk/calculate` and `/api/v1/risk/jobs` over books where the
+     choice applies, and a saved risk definition run over such books. No preview
+     holds those books yet: the programmatic API serves only the baseline
+     database, which has no bound surfaces, and definition runs price listed
+     options at held volatilities, so there the choice applies only to books
+     whose surface use is ATM-bound curves. The bound-surface HTTP checks
+     (`run_preview.py --vol-surface-valuation-check`) run outside `check_all.py`
+     and CI.
    - **Increment 5 (merged on `master`,
      [D528](decisions.md#d528--model-parameter-and-per-slice-volatility-surface-vegas),
      migration `0479_vol_surface_slice_and_model_shocks.sql`; not yet deployed):**

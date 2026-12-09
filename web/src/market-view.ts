@@ -51,6 +51,8 @@ const businessLabels:Readonly<Record<string,string>>={
  american_futures_option_crr_v1:'Cox–Ross–Rubinstein tree · Version 1',
  american_futures_option_leisen_reimer_v1:'Leisen–Reimer tree · Version 1',
  european_futures_option_black76_v1:'Black 76 · Version 1',
+ option_implied_volatility_held_v1:'Held implied volatilities · Version 1',
+ vol_surface_bound_v1:'Bound volatility surfaces · Version 1',
 };
 const abbreviations:Readonly<Record<string,string>>={openai:'OpenAI',xai:'xAI',ai:'AI',api:'API',id:'ID',ids:'IDs',ppa:'PPA',pv:'PV',pnl:'P&L',rec:'REC',lng:'LNG',ngl:'NGL',tou:'TOU',utc:'UTC',iso:'ISO',mw:'MW',mwh:'MWh',mmbtu:'MMBtu',gj:'GJ',fx:'FX',usd:'USD',eur:'EUR',gbp:'GBP',cad:'CAD',jpy:'JPY',chf:'CHF',aud:'AUD',nok:'NOK',sek:'SEK',dkk:'DKK',aeco:'AECO',ttf:'TTF',nbp:'NBP',eua:'EUA',uka:'UKA',jkm:'JKM',eex:'EEX',epex:'EPEX'};
 // Format identifier-valued labels only. Exact symbols, formulas, URLs, free text

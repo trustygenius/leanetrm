@@ -143,8 +143,9 @@ refreshing declared `PriceSteps` under curve stress layers as well as volatility
 stress layers, and reporting dynamics-named `deltaMeasure`, `gammaMeasure` and
 `mixedGammaMeasure` (`sticky_strike_*` versus `sticky_moneyness_*`) wherever
 the choice applies. The parametric, historical and Monte Carlo methods take no
-choice: sticky strike is a fixed term of theirs, and their results name it
-wherever the choice would apply to the books. Under
+choice: sticky strike is a fixed term of theirs, and their results and the
+assistant's parametric and historical summaries name it wherever the choice
+would apply to the books. Under
 [D528](decisions.md#d528--model-parameter-and-per-slice-volatility-surface-vegas)
 (merged on `master`, Increment 5 of
 [D512](decisions.md#d512--volatility-surfaces-as-priced-market-objects),
