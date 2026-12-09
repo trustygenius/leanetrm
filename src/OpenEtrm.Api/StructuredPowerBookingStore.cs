@@ -163,6 +163,26 @@ public sealed partial class StructuredPowerBookingStore
                 }
             }
         }
+        else if(kind=="battery")
+        {
+            extrinsicModels=BatteryExtrinsicStore.ModelDescriptors();
+            var policies=await BatteryExtrinsicStore.ReadActivePolicies(connection,Catalog,[p.Binding],ct);
+            if(policies.TryGetValue(p.Binding,out var active))
+            {
+                valuationPolicy=active.ToView();
+                if(includeExtrinsic&&active.IsExtrinsic)
+                {
+                    try
+                    {
+                        extrinsicValuation=await new BatteryExtrinsicStore(database).TryReadActiveExtrinsicView(connection,frame,p,active,ct);
+                    }
+                    catch(MarketDataException ex)when(OperatingPortfolio.Unpriced(ex))
+                    {
+                        extrinsicRefusal=ex.Code;
+                    }
+                }
+            }
+        }
         return new(p.Trade,int.Parse(p.Head.Text("revision"),CultureInfo.InvariantCulture),p.Binding,p.Binding,p.Book.Id("id"),
             p.Head.Id("facility_id"),int.Parse(p.Head.Text("facility_version"),CultureInfo.InvariantCulture),p.Head.Text("effective_at"),
             TradingReference.Trade(p.Head),kind,p.Physical.Text("facility_code"),p.Physical.Text("facility_name"),p.Book.Text("name"),

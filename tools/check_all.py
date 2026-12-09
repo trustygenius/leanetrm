@@ -86,6 +86,10 @@ CHECK_PROJECTS = (
     ),
     (
         "tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj",
+        ("--battery-extrinsic",),
+    ),
+    (
+        "tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj",
         ("--calendar-policy",),
     ),
     (
@@ -194,6 +198,10 @@ CHECK_PROJECTS = (
     (
         "tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj",
         ("--thermal-toll-extrinsic",),
+    ),
+    (
+        "tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj",
+        ("--battery-extrinsic",),
     ),
     ("tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj", ("--programmatic-api",)),
     (
@@ -581,6 +589,16 @@ def run_checks(
         ],
         suite="database",
     )
+    check(
+        "native extrinsic battery valuation policies (0542)",
+        [
+            sys.executable,
+            "tools/check_battery_extrinsic.py",
+            "--pg-bin",
+            str(pg_bin),
+        ],
+        suite="database",
+    )
     check('single-pass permission dispatch (0475)',[sys.executable,'tools/check_permission_dispatch.py','--pg-bin',str(pg_bin)], suite='database')
     check(
         "official trade ledger boundary over booked futures (0490)",
@@ -935,6 +953,11 @@ def run_checks(
     preview_check(
         "extrinsic thermal power tolling models, valuation policies and shared volatility risk",
         [*preview, "--thermal-toll-extrinsic-check"],
+        suite="physical",
+    )
+    preview_check(
+        "extrinsic battery storage models, degradation policies and shared volatility risk",
+        [*preview, "--battery-extrinsic-check"],
         suite="physical",
     )
     preview_check('installed role access to REC inventory and owned gas',[*preview,'--inventory-access-check'],suite='physical')

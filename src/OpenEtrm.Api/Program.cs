@@ -119,8 +119,15 @@ const string malformed="The request is incomplete or malformed.";
     PostgresException p when p.MessageText.StartsWith("thermal_toll_",StringComparison.Ordinal)
         =>(p.SqlState=="42501"?403:p.MessageText.Contains("conflict",StringComparison.Ordinal)||p.MessageText.Contains("stale",StringComparison.Ordinal)?409:422,
             p.MessageText,ThermalTollExtrinsicStore.Refusal(p.MessageText)),
+    PostgresException p when p.MessageText.StartsWith("battery_",StringComparison.Ordinal)
+        =>(p.SqlState=="42501"?403:p.MessageText.Contains("conflict",StringComparison.Ordinal)||p.MessageText.Contains("stale",StringComparison.Ordinal)?409:422,
+            p.MessageText,BatteryExtrinsicStore.Refusal(p.MessageText)),
     PostgresException p when p.SqlState=="P0001" && p.MessageText=="operating_delivery_lifecycle" && apiPath.StartsWithSegments("/api/physical/power-trades/valuation-policy")
         =>(422,p.MessageText,ThermalTollExtrinsicStore.Refusal("operating_delivery_lifecycle")),
+    PostgresException p when p.SqlState=="P0001" && p.MessageText=="operating_delivery_lifecycle" && apiPath.StartsWithSegments("/api/physical/power-trades/battery/valuation-policy")
+        =>(422,p.MessageText,BatteryExtrinsicStore.Refusal("operating_delivery_lifecycle")),
+    PostgresException p when p.SqlState=="42501" && p.MessageText=="operating_position_unavailable" && apiPath.StartsWithSegments("/api/physical/power-trades/battery")
+        =>(403,p.MessageText,BatteryExtrinsicStore.Refusal("operating_position_unavailable")),
     PostgresException p when p.SqlState=="42501" && p.MessageText=="operating_position_unavailable"
         =>(403,p.MessageText,ThermalTollExtrinsicStore.Refusal("operating_position_unavailable")),
     MarketDataException m when m.Code=="operating_position_unavailable"
@@ -585,6 +592,8 @@ const string malformed="The request is incomplete or malformed.";
         => (503,"gas_storage_outcome_unknown","The storage write outcome could not be confirmed. Check status or retry the exact retained request identity."),
     Exception when context.Items.ContainsKey("thermal_toll_attempted") && e is (NpgsqlException and not PostgresException) or OperationCanceledException
         => (503,"thermal_toll_outcome_unknown","The thermal toll valuation policy outcome could not be confirmed. Check status or retry the exact retained request identity."),
+    Exception when context.Items.ContainsKey("battery_attempted") && e is (NpgsqlException and not PostgresException) or OperationCanceledException
+        => (503,"battery_outcome_unknown","The battery valuation policy outcome could not be confirmed. Check status or retry the exact retained request identity."),
     OperationCanceledException => (503,"request_cancelled","The request was cancelled or exceeded its time limit."),
     BadHttpRequestException or JsonException => (400,"request_format",malformed),
     _ => (500,"preview_error","The preview could not complete the operation.")
@@ -2729,6 +2738,45 @@ api.MapPost("/physical/power-trades/valuation-policy/status",(HttpContext c,Ther
         if(Pin(session).Context is not null)throw new MarketDataException("historical_read_only","Recover request outcomes from current working data.");
         await RequireOperatingTradeAuthority(connection,ct);
         var result=await thermalTollExtrinsic.PolicyStatus(connection,body,ct);
+        await RequireOperatingTradeAuthority(connection,ct);
+        return Results.Ok(result);
+    },c.RequestAborted)));
+
+var batteryExtrinsic=new BatteryExtrinsicStore(database);
+Task<IResult> BatteryRead(HttpContext c,FuturesReadRequest context,Func<NpgsqlConnection,PreviewData,InputFrame,CancellationToken,Task<object>> work)=>TradingRead(c,
+    context??throw new MarketDataException("battery_extrinsic_input","Select the shared trading workspace context."),async(connection,view,ct)=>
+    {
+        using var visibility=new AsyncReadVisibility();var frame=view.CalculationFrame;
+        var result=await tradeReads.ReadBound(connection,view,async()=>
+            await work(connection,await MarketInputSelection.Root(database,connection,frame,ct,referenceScope:ReferenceReadScope.AllVisible),frame,ct),ct);
+        await visibility.Seal().Require(connection,ct);return result;
+    },expectedConvention:TradingBlotter.Convention,sourceAdmission:(connection,ct)=>OperatingSideReadAdmission.Capture(connection,database,ct));
+api.MapPost("/physical/power-trades/battery/extrinsic",(HttpContext c,BatteryExtrinsicRequest body)=>BatteryRead(c,body.Context,
+    (connection,data,frame,ct)=>batteryExtrinsic.EvaluateExtrinsic(connection,data,frame,body,ct)));
+api.MapPost("/physical/power-trades/battery/valuation-policy",(HttpContext c,BatteryValuationPolicyRecordRequest body)=>Locked(c,async session=>Results.Ok(
+    await HeatRateCallWrite(c,session,body.Context,"BookTrade",
+        async(connection,data,frame,ct)=>{
+            await RequireOperatingTradeAuthority(connection,ct);
+            var replayed=await batteryExtrinsic.PreparePolicy(connection,data,frame,body,ct);
+            await RequireOperatingTradeAuthority(connection,ct);
+            return replayed;
+        },
+        async(connection,frame,replayed,ct)=>{
+            await RequireOperatingTradeAuthority(connection,ct);
+            c.Items["battery_attempted"]=true;
+            var outcome=replayed??await batteryExtrinsic.SavePolicy(connection,frame,body,ct);
+            await RequireOperatingTradeAuthority(connection,ct);
+            return outcome;
+        },
+        beforeBind:RequireOperatingTradeAuthority))));
+api.MapPost("/physical/power-trades/battery/valuation-policy/history",(HttpContext c,BatteryValuationPolicyHistoryRequest body)=>BatteryRead(c,body.Context,
+    async(connection,_,_,ct)=>await batteryExtrinsic.PolicyHistory(connection,body,ct)));
+api.MapPost("/physical/power-trades/battery/valuation-policy/status",(HttpContext c,BatteryValuationPolicyStatusRequest body)=>Locked(c,session=>
+    database.WithIdentity(Profile(session),"ReadTrades",async(connection,ct)=>
+    {
+        if(Pin(session).Context is not null)throw new MarketDataException("historical_read_only","Recover request outcomes from current working data.");
+        await RequireOperatingTradeAuthority(connection,ct);
+        var result=await batteryExtrinsic.PolicyStatus(connection,body,ct);
         await RequireOperatingTradeAuthority(connection,ct);
         return Results.Ok(result);
     },c.RequestAborted)));

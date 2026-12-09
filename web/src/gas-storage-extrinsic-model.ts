@@ -277,3 +277,19 @@ export function buildPolicyPayload(
  }
  return {ok:false,message:'Choose a supported valuation model.'};
 }
+
+export function summarizeStorageParameters(model:string,params:Record<string,unknown>|null):string{
+ if(!params||model==='gas_storage_plan_v1')return 'Deterministic plan in force';
+ const parts:string[]=[];
+ if(model==='gas_storage_1f_trinomial_dp_v1'){
+  parts.push(`Step ${String(params.inventoryStep??'—')}`,`α=${String(params.meanReversionRate??'—')}/yr`);
+ }else if(model==='gas_storage_2f_lsmc_v1'){
+  parts.push(`Step ${String(params.inventoryStep??'—')}`,`α=${String(params.meanReversionRate??'—')}/yr`,`${String(params.pathCount??'—')} paths`);
+ }else if(model==='gas_storage_rolling_intrinsic_cso_v1'){
+  const sm=spreadOptionModelNames[String(params.spreadOptionModel??'')]??String(params.spreadOptionModel??'');
+  parts.push(`Step ${String(params.inventoryStep??'—')}`,sm);
+  if(params.correlationPolicy==='exponential_decay_v1')parts.push(`λ=${String(params.correlationDecayRate??'—')}/yr`);
+  else if(params.correlationPolicy==='explicit_matrix_v1')parts.push('Explicit matrix');
+ }
+ return parts.join(' · ');
+}

@@ -9,10 +9,14 @@ monthly curve marks and opt-in ATM listed-option surface bindings under D537).
 Separately, constrained intertemporal thermal power tolling extrinsic valuation
 (Increment 8 Slice 8C,
 [D577](decisions.md#d577--extrinsic-thermal-power-tolling-valuation-and-policy-governance-increment-8-slice-8c))
-is implemented on branch `power-tolling-extrinsic-8c` (pending review, merge
-and deployment) with three explicit stochastic dispatch models enforcing ramps,
-minimum up/down times, startup/shutdown limits and start budgets; see
-[extrinsic thermal tolling](structured-power-trading.md#extrinsic-thermal-tolling-valuation-d577).
+is implemented on branch `power-tolling-extrinsic-8c` and constrained extrinsic
+battery storage optimization (Increment 8 Slice 8D,
+[D579](decisions.md#d579--extrinsic-battery-storage-optimization-cycling-degradation-and-policy-governance-increment-8-slice-8d))
+is implemented on branch `battery-storage-extrinsic-8d` (both pending review,
+merge and deployment); see
+[extrinsic thermal tolling](structured-power-trading.md#extrinsic-thermal-tolling-valuation-d577)
+and
+[extrinsic battery storage](structured-power-trading.md#extrinsic-battery-storage-optimization-d579).
 
 Open **New trade → Structured → Heat-rate call option** to book the daily strip.
 Record pair-specific spread marks through the API (or unified monthly curve

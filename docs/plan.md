@@ -588,12 +588,14 @@ and Gatheral Raw SVI with explicit static-arbitrage enforcement
 are all **merged on `master`**. Increment 7 (OTC off-anchor interpolation,
 [D575](decisions.md#d575--off-anchor--otc-volatility-surface-coordinates-increment-7)),
 Increment 8 Slice 8B (extrinsic gas storage,
-[D576](decisions.md#d576--extrinsic-commercial-gas-storage-valuation-and-policy-governance-increment-8-slice-8b))
-and Increment 8 Slice 8C (extrinsic thermal power tolling,
+[D576](decisions.md#d576--extrinsic-commercial-gas-storage-valuation-and-policy-governance-increment-8-slice-8b)),
+Increment 8 Slice 8C (extrinsic thermal power tolling,
 [D577](decisions.md#d577--extrinsic-thermal-power-tolling-valuation-and-policy-governance-increment-8-slice-8c))
+and Increment 8 Slice 8D (extrinsic battery storage optimization,
+[D579](decisions.md#d579--extrinsic-battery-storage-optimization-cycling-degradation-and-policy-governance-increment-8-slice-8d))
 are implemented on feature branches pending review, merge and deployment;
-battery stochastic dispatch optimization and fuller vomma/skew-slope/correlation
-P&L explain remain planned work in
+ISO ancillary reserve co-optimization for batteries and fuller
+vomma/skew-slope/correlation P&L explain remain planned work in
 [D512](decisions.md#d512--volatility-surfaces-as-priced-market-objects)
 ([design](superpowers/specs/2026-12-01-vol-surface-market-objects-design.md)).
 See [currency scope](currency-and-price-units.md),
@@ -3957,8 +3959,29 @@ curves that have none. Related increments and remaining scope:
      `thermal_toll_extrinsic_present_value` (`Thermal toll extrinsic PV`)
      measure, append-only RLS-enforced valuation-policy governance and worker
      facility bridge (`security.read_thermal_toll_facility`), and
-     presentation-only Workbench UI. Battery stochastic dispatch optimization
-     remains planned work.
+     presentation-only Workbench UI.
+   - **Increment 8, Slice 8D — Extrinsic battery storage optimization
+     (implemented on branch `battery-storage-extrinsic-8d`,
+     [D579](decisions.md#d579--extrinsic-battery-storage-optimization-cycling-degradation-and-policy-governance-increment-8-slice-8d),
+     migration `0542_battery_extrinsic_valuation.sql`; pending review, merge
+     and deployment):** three explicit versioned stochastic models selectable
+     with zero silent default (`battery_1f_ou_lattice_dp_v1`,
+     `battery_2f_lsmc_v1`, `battery_rolling_intrinsic_spread_v1`) plus explicit
+     reversion to `battery_supplied_plan_v1`, explicit cycling degradation
+     policy (`none_v1` | `linear_throughput_v1` in `deduct_from_pv` or
+     `dispatch_hurdle_only` mode), D417 `BatteryExtrinsicInstrument`
+     (`BatteryExtrinsicSide` + optional `BatteryAccessFeeSide`), Slice 8A
+     `PortfolioVolatilityMarket` and shared `ConnectedScenario` / `RiskEngine`
+     / `RiskWorker` Power charge/discharge Delta/Gamma, monthly-bucket Vega &
+     Joint Vanna/Volga integration, distinct `battery_extrinsic_present_value`
+     (`Battery extrinsic PV`) measure, append-only RLS-enforced
+     valuation-policy governance and worker facility bridge
+     (`security.read_battery_facility`), and upgraded dynamic presentation-only
+     Workbench UI (facility constraint ribbon, additive PV waterfall, click-
+     and keyboard-accessible crosshair HUD, and session model comparison board)
+     across Battery, Thermal Tolling, Gas Storage, and Operating Facilities.
+     ISO ancillary reserve co-optimization (coupled to ISO Slice 6) and
+     started-term metered battery dispatch lifecycle remain planned work.
    Risk/Blotter IR delta and curve-owned rate defaults remain a separate,
    parallel-only increment; P&L parallel rho is merged on `master` under D551.
 3. **Other consumers (implemented and qualified locally under D551).** New saved

@@ -5,7 +5,8 @@ export type ValuationReason='discount_coverage'|'discount_curve'|'option_settlem
  'vol_surface_binding_missing'|'vol_surface_missing'|'vol_surface_slice_missing'|'vol_surface_slice_ambiguous'|'vol_surface_atm_unfitted'|'vol_surface_atm_nonpositive'|'vol_surface_stale'|'vol_surface_arbitrage_refused'|
  'fx_table_not_selected'|'fx_delivery_due'|'fx_table_coverage'|'fx_path'|'fx_bundle'|
  'iso_virtual_actual_missing'|'iso_virtual_rt_source_conflict'|'iso_virtual_rt_source_ambiguous'|'iso_lmp_incomplete_hour'|'iso_lmp_data_invalid'|
- 'operating_delivery_lifecycle'|'thermal_toll_extrinsic_marks'|'thermal_toll_extrinsic_price'|'thermal_toll_extrinsic_policy'|'thermal_toll_extrinsic_terms'|'thermal_toll_extrinsic_kind'|'thermal_toll_extrinsic_infeasible'|'thermal_toll_extrinsic_numeric'|'thermal_toll_extrinsic_work';
+ 'operating_delivery_lifecycle'|'thermal_toll_extrinsic_marks'|'thermal_toll_extrinsic_price'|'thermal_toll_extrinsic_policy'|'thermal_toll_extrinsic_terms'|'thermal_toll_extrinsic_kind'|'thermal_toll_extrinsic_infeasible'|'thermal_toll_extrinsic_numeric'|'thermal_toll_extrinsic_work'|
+ 'battery_extrinsic_marks'|'battery_extrinsic_price'|'battery_extrinsic_policy'|'battery_extrinsic_terms'|'battery_extrinsic_kind'|'battery_extrinsic_infeasible'|'battery_extrinsic_numeric'|'battery_extrinsic_work'|'battery_extrinsic_correlation';
 const fxReasons:Readonly<Partial<Record<ValuationReason,string>>>={
  fx_table_not_selected:'No FX valuation table selected',
  fx_delivery_due:'Value date is earlier than the valuation date; explicit FX settlement lifecycle is required',
@@ -67,6 +68,15 @@ const reasons:Readonly<Record<string,Readonly<Partial<Record<ValuationReason,str
    thermal_toll_extrinsic_infeasible:'No physically admissible schedule on the dispatch ladder satisfies facility constraints and terminal rules',
    thermal_toll_extrinsic_numeric:'The stochastic thermal tolling solver exceeded its finite numerical range for the selected inputs',
    thermal_toll_extrinsic_work:'The selected dispatch ladder, path count or horizon exceeds the thermal tolling valuation work budget',
+   battery_extrinsic_marks:'Monthly power volatility marks (or certified ATM surface bindings) and cross-curve correlation marks (when charge and discharge curves differ) are unavailable for part of the term',
+   battery_extrinsic_price:'A forward power price is non-positive under the selected lognormal spread option model; use the Bachelier normal spread model or lattice/LSMC models for negative power prices',
+   battery_extrinsic_policy:'The active stochastic battery storage valuation policy or cycling degradation policy is incomplete or unsupported',
+   battery_extrinsic_terms:'Booked operating terms are outside the floating power battery storage extrinsic contract shape',
+   battery_extrinsic_kind:'Extrinsic battery storage valuation applies only to battery operating rights',
+   battery_extrinsic_infeasible:'No physically admissible state-of-charge and throughput trajectory satisfies power, efficiency, outage and terminal bounds',
+   battery_extrinsic_numeric:'The stochastic battery storage solver exceeded its finite numerical range for the selected inputs',
+   battery_extrinsic_work:'The selected SoC/throughput grid, path count or horizon exceeds the battery valuation work budget',
+   battery_extrinsic_correlation:'The selected 1-factor battery model requires single-curve or perfectly correlated curves (ρ = 1); select 2-factor LSMC or Rolling Intrinsic for imperfect cross-curve correlation',
    source_expired:'Past marking cutoff',missing_observation:'Missing curve price at this close'},
   ppa:{other_definition_versions:'Booked market inputs are unavailable at this close',unpriced_delivery:'No price for part of its delivery at this close',needs_rebooking:'Needs rebooking'},
   fx_forward:fxReasons,

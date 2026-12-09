@@ -1298,7 +1298,7 @@ public sealed partial class PortfolioRiskPreview(PreviewDatabase database)
         PortfolioValuation.FuturesMeasure=>"Futures execution P&L",PortfolioValuation.SwapMeasure=>"Present value",PortfolioValuation.PpaMeasure=>"Value excluding overdue cash",
         FuturesMarginPortfolio.Measure=>"Futures remaining value",
         CrudePositions.Measure=>"Crude contractual PV",LngPositions.Measure=>"LNG contractual PV",FuturesOptionPositions.Measure=>FuturesOptionPositions.MeasureLabel,
-        OperatingPositions.Measure=>OperatingPositions.MeasureLabel,OperatingPositions.ExtrinsicMeasure=>OperatingPositions.ExtrinsicMeasureLabel,
+        OperatingPositions.Measure=>OperatingPositions.MeasureLabel,OperatingPositions.ExtrinsicMeasure=>OperatingPositions.ExtrinsicMeasureLabel,OperatingPositions.BatteryExtrinsicMeasure=>OperatingPositions.BatteryExtrinsicMeasureLabel,
         RecPositions.Measure=>"Certificate contractual PV",HeatRateCallPositions.Measure=>HeatRateCallPositions.MeasureLabel,
         GasStoragePositions.Measure=>GasStoragePositions.MeasureLabel,GasStoragePositions.ExtrinsicMeasure=>GasStoragePositions.ExtrinsicMeasureLabel,
         IsoFtrPositions.Measure=>IsoFtrPositions.MeasureLabel,

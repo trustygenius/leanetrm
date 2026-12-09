@@ -25,6 +25,10 @@ internal static class OperatingPortfolio
         or "thermal_toll_extrinsic_marks" or "thermal_toll_extrinsic_price" or "thermal_toll_extrinsic_policy"
         or "thermal_toll_extrinsic_terms" or "thermal_toll_extrinsic_kind" or "thermal_toll_extrinsic_infeasible"
         or "thermal_toll_extrinsic_numeric" or "thermal_toll_extrinsic_work"
+        or "battery_extrinsic_marks" or "battery_extrinsic_price" or "battery_extrinsic_policy"
+        or "battery_extrinsic_correlation"
+        or "battery_extrinsic_terms" or "battery_extrinsic_kind" or "battery_extrinsic_infeasible"
+        or "battery_extrinsic_numeric" or "battery_extrinsic_work"
         or "vol_surface_binding_missing" or "vol_surface_missing" or "vol_surface_slice_missing" or "vol_surface_slice_ambiguous"
         or "vol_surface_atm_unfitted" or "vol_surface_atm_nonpositive" or "vol_surface_stale" or "vol_surface_arbitrage_refused";
 
@@ -34,7 +38,8 @@ internal static class OperatingPortfolio
         FuturesOptionValuationPolicy? optionPolicy=null,
         ImmutableDictionary<(Guid DefinitionRevisionId,VolSurfaceProductRef Product),WorkerBoundVolSurface>? workerVolSurfaces=null,
         ImmutableDictionary<(Guid DefinitionRevisionId,string CurveCode),WorkerCurveVolBinding>? workerCurveVolBindings=null,
-        ImmutableDictionary<Guid,RetainedThermalTollValuationPolicy>? activePolicies=null)
+        ImmutableDictionary<Guid,RetainedThermalTollValuationPolicy>? activePolicies=null,
+        ImmutableDictionary<Guid,RetainedBatteryValuationPolicy>? activeBatteryPolicies=null)
     {
         if(positions.IsDefault||supplied.IsDefault||frame.ContextId is not {} contextId)
             throw Invalid("Select exact operating holdings and admitted sources under a certified context.");
@@ -45,6 +50,10 @@ internal static class OperatingPortfolio
         var policies=activePolicies??(thermalIds.Length==0
             ? ImmutableDictionary<Guid,RetainedThermalTollValuationPolicy>.Empty
             : await ThermalTollExtrinsicStore.ReadActivePolicies(connection,database.Manifest.CatalogId,thermalIds,ct));
+        var batteryIds=positions.Where(p=>p.Physical.Text("kind")=="battery").Select(p=>p.Binding).ToArray();
+        var batteryPolicies=activeBatteryPolicies??(batteryIds.Length==0
+            ? ImmutableDictionary<Guid,RetainedBatteryValuationPolicy>.Empty
+            : await BatteryExtrinsicStore.ReadActivePolicies(connection,database.Manifest.CatalogId,batteryIds,ct));
 
         var result=ImmutableArray.CreateBuilder<OperatingPortfolioInput>();var retained=new RetainedScheduleStore(database);
         foreach(var group in positions.GroupBy(p=>p.Definition).OrderBy(g=>g.Key))
@@ -56,10 +65,14 @@ internal static class OperatingPortfolio
 
             var suppliedPositions=new List<OperatingPosition>();
             var extrinsicPositions=new List<(OperatingPosition Position,RetainedThermalTollValuationPolicy Policy)>();
+            var batteryExtrinsicPositions=new List<(OperatingPosition Position,RetainedBatteryValuationPolicy Policy)>();
             foreach(var position in group)
             {
-                if(position.Physical.Text("kind")=="thermal"&&policies.TryGetValue(position.Binding,out var pol)&&pol.IsExtrinsic)
+                var kind=position.Physical.Text("kind");
+                if(kind=="thermal"&&policies.TryGetValue(position.Binding,out var pol)&&pol.IsExtrinsic)
                     extrinsicPositions.Add((position,pol));
+                else if(kind=="battery"&&batteryPolicies.TryGetValue(position.Binding,out var bPol)&&bPol.IsExtrinsic)
+                    batteryExtrinsicPositions.Add((position,bPol));
                 else
                     suppliedPositions.Add(position);
             }
@@ -148,6 +161,68 @@ internal static class OperatingPortfolio
                     BoundVolSurfaces=resolved.BoundVolSurfaces
                 });
             }
+
+            if(batteryExtrinsicPositions.Count>0)
+            {
+                var compiled=new List<(OperatingPosition Position,RetainedBatteryValuationPolicy Policy,ResolvedBatteryContract Contract)>(batteryExtrinsicPositions.Count);
+                foreach(var (pos,pol) in batteryExtrinsicPositions)
+                {
+                    var contract=await BatteryExtrinsicStore.ResolveContract(connection,database.Manifest.CatalogId,source.Data,source.Frame,pos,ct);
+                    compiled.Add((pos,pol,contract));
+                }
+                var volRequests=compiled
+                    .SelectMany(x=>x.Contract.Intervals.SelectMany(r=>
+                    {
+                        var month=new DateOnly(r.Interval.OperatingDate.Year,r.Interval.OperatingDate.Month,1);
+                        var list=new List<(string Curve,DateOnly Month)>(2);
+                        if(r.DischargeCurve is {} dc)list.Add((dc.Curve.Code,month));
+                        if(r.ChargeCurve is {} cc)list.Add((cc.Curve.Code,month));
+                        return list;
+                    }))
+                    .Distinct()
+                    .ToImmutableArray();
+                var needsCorr=compiled.Any(x=>x.Contract.Intervals
+                    .SelectMany(r=>new[]{r.DischargeCurve?.Curve.Code,r.ChargeCurve?.Curve.Code})
+                    .Where(c=>c is not null)
+                    .Distinct(StringComparer.Ordinal).Skip(1).Any());
+                var resolved=await PortfolioVolatilityMarket.Resolve(connection,database.Manifest.CatalogId,source.Data,source.Frame,snapshot,businessDate,
+                    volRequests,includeCorrelations:needsCorr,optionPolicy,workerVolSurfaces,workerCurveVolBindings,ct);
+
+                var trades=ImmutableArray.CreateBuilder<Trade>();var evidence=ImmutableArray.CreateBuilder<PortfolioPositionEvidence>();
+                foreach(var (position,activePolicy,contract) in compiled)
+                {
+                    var parsedPolicy=BatteryExtrinsicStore.ParseExtrinsicPolicy(activePolicy.Model,activePolicy.Parameters);
+                    var marks=BatteryExtrinsicStore.BuildExtrinsicMarks(source.Data.DefinitionRevision,contract,resolved);
+                    var instrument=BatteryExtrinsicInstrument.Compose(
+                        position.Binding,
+                        contract.Resource,
+                        contract.OpeningState,
+                        contract.Terminal,
+                        contract.Throughput,
+                        contract.SuppliedDispatch,
+                        contract.RightQuantity,
+                        contract.DischargeQuote,
+                        contract.ChargeQuote,
+                        contract.VariableCostPerMwh,
+                        contract.Intervals,
+                        contract.FixedFees,
+                        parsedPolicy,
+                        marks);
+                    var quantity=instrument.UnitQuantity;var book=position.Book.Id("id");
+                    trades.Add(new(position.Trade,book,[new(position.Binding,instrument,quantity)]));
+                    evidence.Add(new(position.Trade,int.Parse(position.Head.Text("revision"),CultureInfo.InvariantCulture),position.Binding,position.Binding,position.Binding,book,
+                        OperatingPositions.BatteryExtrinsicMeasure,group.Key,int.Parse(position.Head.Text("publication_order"),CultureInfo.InvariantCulture),quantity)
+                        {TradeReference=TradingReference.Trade(position.Head),InstrumentReference=TradingReference.Instrument(position.Head),InstrumentType=OperatingPositions.Type});
+                }
+                var portfolio=ValuationPortfolio.FromTrades(trades.ToImmutable(),new(ValuationMeasure.PresentValue,
+                    ImmutableDictionary<Guid,FuturesMarketBinding>.Empty,new ExplicitDiscounting(ExactDecimal.Parse("1"),DiscountFactorSource.Undiscounted)));
+                result.Add(new(source.Data,source.Frame,snapshot,portfolio,evidence.ToImmutable(),OperatingPositions.BatteryExtrinsicMeasure)
+                {
+                    CurveVolBindings=resolved.CurveVolBindings,
+                    VolSurfaceBindings=resolved.VolSurfaceBindings,
+                    BoundVolSurfaces=resolved.BoundVolSurfaces
+                });
+            }
         }
         return result.ToImmutable();
     }
@@ -199,9 +274,10 @@ internal static class OperatingPortfolio
     }
     internal static async Task<ImmutableDictionary<Guid,ExactMoney>> Values(NpgsqlConnection connection,PreviewDatabase database,
         InputFrame frame,ImmutableArray<OperatingPosition> positions,CancellationToken ct,
-        ImmutableDictionary<Guid,RetainedThermalTollValuationPolicy>? activePolicies=null)
+        ImmutableDictionary<Guid,RetainedThermalTollValuationPolicy>? activePolicies=null,
+        ImmutableDictionary<Guid,RetainedBatteryValuationPolicy>? activeBatteryPolicies=null)
     {
-        var groups=await Prepare(connection,database,frame,positions,[],false,ct,activePolicies:activePolicies);var values=ImmutableDictionary.CreateBuilder<Guid,ExactMoney>();
+        var groups=await Prepare(connection,database,frame,positions,[],false,ct,activePolicies:activePolicies,activeBatteryPolicies:activeBatteryPolicies);var values=ImmutableDictionary.CreateBuilder<Guid,ExactMoney>();
         if(groups.IsEmpty)return values.ToImmutable();
         var context=PinnedContext.Exact((await new KnowledgeResolver(database.Manifest.CatalogId).Read(connection,frame.ContextId!.Value,ct)).Context);
         foreach(var group in groups)
@@ -214,12 +290,15 @@ internal static class OperatingPortfolio
         return values.ToImmutable();
     }
     internal static async Task<ExactMoney> Value(NpgsqlConnection connection,PreviewDatabase database,InputFrame frame,OperatingPosition position,CancellationToken ct,
-        RetainedThermalTollValuationPolicy? activePolicy=null)
+        RetainedThermalTollValuationPolicy? activePolicy=null,RetainedBatteryValuationPolicy? activeBatteryPolicy=null)
     {
         var overridePolicies=activePolicy is null
             ? (ImmutableDictionary<Guid,RetainedThermalTollValuationPolicy>?)null
             : ImmutableDictionary<Guid,RetainedThermalTollValuationPolicy>.Empty.Add(position.Binding,activePolicy);
-        var group=(await Prepare(connection,database,frame,[position],[],false,ct,activePolicies:overridePolicies)).Single();
+        var overrideBattery=activeBatteryPolicy is null
+            ? (ImmutableDictionary<Guid,RetainedBatteryValuationPolicy>?)null
+            : ImmutableDictionary<Guid,RetainedBatteryValuationPolicy>.Empty.Add(position.Binding,activeBatteryPolicy);
+        var group=(await Prepare(connection,database,frame,[position],[],false,ct,activePolicies:overridePolicies,activeBatteryPolicies:overrideBattery)).Single();
         var context=PinnedContext.Exact((await new KnowledgeResolver(database.Manifest.CatalogId).Read(connection,frame.ContextId!.Value,ct)).Context);
         var market=await PrepareMarket(connection,database,group,context,ct);
         var prepared=RiskEngine.PrepareConnected(market.Valuation,market.Bindings,[group.Portfolio],market.Authority,ct);

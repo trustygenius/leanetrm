@@ -618,8 +618,9 @@ with PR #448 integrated; not yet deployed):
   [§ Raw SVI](#raw-svi-smile-model-and-static-arbitrage-policy-boundary-d559)).
 Default booked-option valuation remains `option_implied_volatility_held_v1`;
 Increment 7 (off-anchor / OTC coordinates, D575), Increment 8 Slice 8B
-(extrinsic commercial gas storage, D576), and Increment 8 Slice 8C (extrinsic
-thermal power tolling, D577) are implemented on feature branches pending
+(extrinsic commercial gas storage, D576), Increment 8 Slice 8C (extrinsic
+thermal power tolling, D577), and Increment 8 Slice 8D (extrinsic battery
+storage optimization, D579) are implemented on feature branches pending
 review, merge and deployment. See
 [D512](decisions.md#d512--volatility-surfaces-as-priced-market-objects),
 [volatility surfaces](vol-surfaces.md) and
@@ -4302,3 +4303,36 @@ runtime and worker scopes through `security.read_thermal_toll_facility`, and
 participate natively in `ConnectedScenario` repricing, `RiskEngine` Power and
 upstream Fuel Delta/Gamma, whole-curve and monthly-bucket Vegas, Joint
 Vanna/Volga, and `RiskWorker` queued replay.
+
+### Extrinsic battery storage optimization (D579)
+
+Implemented on branch `battery-storage-extrinsic-8d` (builds on
+`power-tolling-extrinsic-8c` / D577; pending review, merge and deployment),
+[extrinsic battery storage](structured-power-trading.md#extrinsic-battery-storage-optimization-d579)
+adds opt-in per-contract stochastic energy-arbitrage optimization and explicit
+cycling degradation governance backed by append-only
+`trading.battery_valuation_policies` (migration
+`0542_battery_extrinsic_valuation.sql`, `-- module: power`, zero backfilled
+rows, zero silent model, parameter, or degradation defaults).
+`BatteryExtrinsicInstrument` composes `BatteryExtrinsicSide` (`+1`) and
+optional `BatteryAccessFeeSide` (`+1`, `ValueTimingKind.UtcPaymentDay`) within
+the D417 `SidedInstrument` and `PricingInputs` boundary, supporting three
+explicit versioned stochastic models (`battery_1f_ou_lattice_dp_v1`,
+`battery_2f_lsmc_v1`, `battery_rolling_intrinsic_spread_v1`) plus explicit
+reversion to `battery_supplied_plan_v1`, and explicit cycling degradation
+(`none_v1` | `linear_throughput_v1` in `deduct_from_pv` or
+`dispatch_hurdle_only` mode). Active extrinsic batteries report distinct
+measure `battery_extrinsic_present_value` (`Battery extrinsic PV`), consume
+monthly curve volatility marks (or certified ATM $k=0$ listed-option surfaces)
+and optional distinct charge/discharge curve correlations via
+`PortfolioVolatilityMarket`, materialize facility terms cleanly for both
+runtime and worker scopes through `security.read_battery_facility`, and
+participate natively in `ConnectedScenario` repricing, `RiskEngine` Power
+charge/discharge Delta/Gamma, whole-curve and monthly-bucket Vegas, Joint
+Vanna/Volga, and `RiskWorker` queued replay. Presentation-only dynamic UI
+controls (`web/src/extrinsic-visuals.ts`, `web/src/battery-extrinsic.ts`,
+`web/src/thermal-toll-extrinsic.ts`, `web/src/gas-storage-extrinsic.ts`, and
+`web/src/structured-power-trades-view.ts`) add facility spec ribbons, additive
+PV waterfalls, click- and keyboard-accessible crosshair inspection HUDs, and
+side-by-side session model comparison boards across Blotter, detached position
+windows, and **Trading → Operating facilities**.
