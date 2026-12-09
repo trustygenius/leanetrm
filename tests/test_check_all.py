@@ -940,6 +940,7 @@ class CheckAllTests(unittest.TestCase):
                 ["--", "--curve-vol-term-structures"],
                 ["--", "--gas-storage-extrinsic"],
                 ["--", "--thermal-toll-extrinsic"],
+                ["--", "--battery-extrinsic"],
                 ["--", "--calendar-policy"],
                 ["--", "--payment-date-policy"],
                 ["--", "--schedule-pivot"],
@@ -1175,6 +1176,7 @@ class CheckAllTests(unittest.TestCase):
                     "--curve-vol-term-structures",
                     "--gas-storage-extrinsic",
                     "--thermal-toll-extrinsic",
+                    "--battery-extrinsic",
                     "--programmatic-api",
                     "--p48b-slab-store",
                     "--p48ab-api",
@@ -2400,6 +2402,89 @@ class CheckAllTests(unittest.TestCase):
                         "--no-build",
                         "--check",
                         "--thermal-toll-extrinsic-check",
+                    ]
+                ]
+                if group in ("all", "physical")
+                else [],
+                group,
+            )
+
+    def test_battery_extrinsic_checks_run_in_gate(self) -> None:
+        for group in ("all", *ALL_GROUPS):
+            commands: list[list[str]] = []
+            run_checks(
+                Path("/pg"),
+                Path("/sdk"),
+                Path("/browser"),
+                group=group,
+                run=lambda command, **options: commands.append(command),
+            )
+            managed = [
+                command for command in commands if "--battery-extrinsic" in command
+            ]
+            self.assertEqual(
+                managed,
+                [
+                    [
+                        "/sdk",
+                        "run",
+                        "--no-restore",
+                        "--project",
+                        "tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj",
+                        "--",
+                        "--battery-extrinsic",
+                    ],
+                    [
+                        "/sdk",
+                        "run",
+                        "--no-restore",
+                        "--project",
+                        "tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj",
+                        "--",
+                        "--battery-extrinsic",
+                    ],
+                ]
+                if group in ("all", "managed")
+                else [],
+                group,
+            )
+            native = [
+                command
+                for command in commands
+                if "tools/check_battery_extrinsic.py" in command
+            ]
+            self.assertEqual(
+                native,
+                [
+                    [
+                        sys.executable,
+                        "tools/check_battery_extrinsic.py",
+                        "--pg-bin",
+                        "/pg",
+                    ]
+                ]
+                if group in ("all", "database")
+                else [],
+                group,
+            )
+            http = [
+                command
+                for command in commands
+                if "--battery-extrinsic-check" in command
+            ]
+            self.assertEqual(
+                http,
+                [
+                    [
+                        sys.executable,
+                        "tools/run_preview.py",
+                        "--pg-bin",
+                        "/pg",
+                        "--dotnet",
+                        "/sdk",
+                        "--no-build",
+                        "--check",
+                        "--battery-extrinsic-check",
                     ]
                 ]
                 if group in ("all", "physical")

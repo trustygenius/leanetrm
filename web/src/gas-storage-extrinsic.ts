@@ -1,4 +1,13 @@
 import {emptyGridLayout,renderDataGrid} from './data-grid.js';
+import {
+ attachSvgCrosshair,
+ createModelComparisonBoard,
+ formatRefusalTarget,
+ parseVisualNumber,
+ renderFacilitySpecRibbon,
+ renderValueWaterfall,
+ type CrosshairDatum,
+} from './extrinsic-visuals.js';
 import {drawPath} from './gas-storage-charts.js';
 import {
  basketPairingNames,
@@ -10,6 +19,7 @@ import {
  orderedMonthPairs,
  spreadOptionModelNames,
  storageModelLabel,
+ summarizeStorageParameters,
  volatilitySourceKindNames,
  volatilitySourceModeNames,
  type ActiveValuationPolicy,
@@ -21,7 +31,7 @@ import {PendingCommand} from './pending-command.js';
 import {userTime,userZone} from './user-time-display.js';
 import {valuationReason,type ValuationReason} from './valuation-status.js';
 
-export {storageModelLabel};
+export {storageModelLabel,summarizeStorageParameters};
 export type {ActiveValuationPolicy,ExtrinsicModelDescriptor,ExtrinsicValuationView};
 
 type Api=<T>(path:string,body?:unknown,signal?:AbortSignal)=>Promise<T>;
@@ -103,10 +113,13 @@ export function mountGasStorageExtrinsic(host:HTMLElement,opts:MountExtrinsicOpt
    document.createTextNode(`${storageModelLabel(opts.activePolicy.model)} · Revision ${opts.activePolicy.revision} · Effective `),
    userTime(opts.activePolicy.effectiveAt,currentZone),
   );
+  const activeSummary=summarizeStorageParameters(opts.activePolicy.model,opts.activePolicy.parameters);
+  if(activeSummary)activeBox.append(activeLine,el('p','field-help',`Active policy settings: ${activeSummary}`));
+  else activeBox.append(activeLine);
  }else{
   activeLine.textContent='Active valuation policy: Deterministic plan in force (no stochastic policy recorded).';
+  activeBox.append(activeLine);
  }
- activeBox.append(activeLine);
  if(opts.activeRefusal){
   activeBox.append(el('p','field-help storage-extrinsic-refusal',`Extrinsic valuation unavailable: ${valuationReason(opts.activeRefusal,'gas_storage')}`));
  }
@@ -120,14 +133,85 @@ export function mountGasStorageExtrinsic(host:HTMLElement,opts:MountExtrinsicOpt
  const historyDisposers:(()=>void)[]=[];
 
  // Result area (reused for active valuation on initial read and interactive runs).
+ const compareHost=el('div','extrinsic-compare-host');
  const resultHost=el('div','storage-extrinsic-results');
- const renderResult=(view:ExtrinsicValuationView,isPreview:boolean)=>{
+
+ const comparisonBoard=createModelComparisonBoard<{view:ExtrinsicValuationView;isPreview:boolean}>(compareHost,{
+  title:'Session model comparison',
+  onSelect:entry=>renderResult(entry.view.view,entry.view.isPreview,false),
+ });
+
+ const renderResult=(view:ExtrinsicValuationView,isPreview:boolean,recordComparison=true,paramSummaryOverride?:string)=>{
+  if(recordComparison){
+   const summaryText=paramSummaryOverride??(
+    !isPreview&&opts.activePolicy
+     ? summarizeStorageParameters(opts.activePolicy.model,opts.activePolicy.parameters)
+     : `${view.work.inventoryLevels} inventory levels · ${view.work.gasDays} days`
+   );
+   const key=`${view.model}|${summaryText}|${view.totalPresentValueExact}`;
+   comparisonBoard.record({
+    key,
+    modelLabel:storageModelLabel(view.model),
+    parameterSummary:summaryText,
+    totalDisplay:view.totalPresentValue,
+    intrinsicDisplay:view.intrinsicPresentValue,
+    extrinsicDisplay:view.extrinsicValue,
+    currency:view.currency,
+    extraMetricLabel:'Evaluated horizon',
+    extraMetricValue:`${view.work.gasDays} days`,
+    activeRecorded:!isPreview,
+    view:{view,isPreview},
+   });
+  }
+
   clearDisposers(resultDisposers);
   resultHost.replaceChildren();
   resultHost.append(
    el('p','field-help storage-extrinsic-banner',
     `${isPreview?'Interactive evaluation (not yet recorded)':'Active recorded valuation'} · ${storageModelLabel(view.model)}`),
   );
+
+  // 0. Facility capacity ribbon and value decomposition waterfall.
+  const specHost=el('div','extrinsic-spec-host');
+  renderFacilitySpecRibbon(specHost,[
+   {label:'Working gas range',value:`${opts.drawing.minimum}–${opts.drawing.maximum} ${view.unit}`},
+   {label:'Ratchet breakpoints',value:`${opts.drawing.edges.length} edge${opts.drawing.edges.length===1?'':'s'}`},
+   {label:'Horizon',value:`${view.work.gasDays} gas days · ${view.work.inventoryLevels} grid levels`},
+   {label:'Currency',value:view.currency},
+  ]);
+  resultHost.append(specHost);
+
+  const waterfallHost=el('div','extrinsic-waterfall-host');
+  renderValueWaterfall(waterfallHost,{
+   title:'Gas storage PV decomposition',
+   totalLabel:'Total storage PV',
+   totalDisplayValue:view.totalPresentValue,
+   currency:view.currency,
+   segments:[
+    {
+     id:'intrinsic',
+     label:'Intrinsic operating PV',
+     displayValue:view.intrinsicOperatingPresentValue,
+     numericValue:parseVisualNumber(view.intrinsicOperatingPresentValue),
+     tone:'intrinsic',
+    },
+    {
+     id:'extrinsic',
+     label:'Extrinsic option value',
+     displayValue:view.extrinsicValue,
+     numericValue:parseVisualNumber(view.extrinsicValue),
+     tone:'extrinsic',
+    },
+    {
+     id:'capacity',
+     label:'Monthly capacity charge',
+     displayValue:view.capacityChargePresentValue,
+     numericValue:parseVisualNumber(view.capacityChargePresentValue),
+     tone:'fee',
+    },
+   ],
+  });
+  resultHost.append(waterfallHost);
 
   // 1. Value decomposition summary cards.
   const kpis=el('div','storage-extrinsic-kpis');
@@ -236,7 +320,7 @@ export function mountGasStorageExtrinsic(host:HTMLElement,opts:MountExtrinsicOpt
      `storage-extrinsic-greek-refusals-${opts.tradeId}`,
      'storage-extrinsic-greek-refusals',
      ['Target','Sensitivity','Reason'],
-     g.refusals.map(r=>[curveLabel(r.target),friendly(r.kind),publicText(r.message)]),
+     g.refusals.map(r=>[formatRefusalTarget(r.target,curveLabel),friendly(r.kind),publicText(r.message)]),
      [],
      ()=>false,
      {keys:['target','kind','reason'],layout:rLayout,onLayout:v=>rLayout=v,pageSize:10},
@@ -274,13 +358,42 @@ export function mountGasStorageExtrinsic(host:HTMLElement,opts:MountExtrinsicOpt
   if(view.expectedDays.length){
    const pathBox=el('div','storage-extrinsic-block');
    pathBox.append(el('h4','storage-extrinsic-subhead','Expected inventory and daily flow profile'));
+   const chartWrap=el('div','thermal-dispatch-chart storage-extrinsic-chart');
+   const hudHost=el('div','extrinsic-hud-host');
    const chartHost=el('div');
-   pathBox.append(chartHost);
+   chartWrap.append(hudHost,chartHost);
+   pathBox.append(chartWrap);
    drawPath(chartHost,{
     ...opts.drawing,
+    interactive:false,
     title:'Expected inventory and daily flows',
     steps:view.expectedDays.map(d=>({label:d.gasDay,opening:d.opening,closing:d.closing,injection:d.injection,withdrawal:d.withdrawal,band:null})),
    });
+   const pathSvg=chartHost.querySelector('svg');
+   if(pathSvg&&view.expectedDays.length){
+    const W=640,left=64,right=92,top=30,flowBottom=296;
+    const step=(W-left-right)/view.expectedDays.length;
+    const hudData:CrosshairDatum[]=view.expectedDays.map((d,i)=>({
+     index:i,
+     xCenter:left+(i+0.5)*step,
+     xLeft:left+i*step,
+     width:step,
+     title:`Gas day ${d.gasDay}`,
+     metrics:[
+      {label:'Inventory (open → close)',value:`${d.opening} → ${d.closing} ${view.unit}`,tone:'soc'},
+      {label:'Expected injection',value:`${d.injection} ${view.unit}`,tone:'charge'},
+      {label:'Expected withdrawal',value:`${d.withdrawal} ${view.unit}`,tone:'discharge'},
+      {label:'Inj. / Wdr. fwd',value:`${d.forwardInjectionPrice} / ${d.forwardWithdrawalPrice}`},
+      {label:'Inj. / Wdr. vol',value:`${d.injectionVolatility} / ${d.withdrawalVolatility}`},
+     ],
+    }));
+    attachSvgCrosshair(pathSvg,hudHost,{
+     plotTop:top,
+     plotBottom:flowBottom,
+     emptyHint:'Hover, focus or click any gas day on the trajectory chart to inspect expected inventory, flows, forward prices and volatility',
+     data:hudData,
+    });
+   }
    const tableHost=el('div');
    pathBox.append(tableHost);
    let dayLayout=emptyGridLayout();
@@ -447,7 +560,7 @@ export function mountGasStorageExtrinsic(host:HTMLElement,opts:MountExtrinsicOpt
   form.append(el('p','field-help','Record or change valuation policies from the Blotter in the main working window.'));
  }
  form.append(actions,statusLine);
- root.append(form,resultHost);
+ root.append(form,compareHost,resultHost);
 
  // Policy revision history section.
  const historyBox=el('div','storage-extrinsic-block');
@@ -561,12 +674,14 @@ export function mountGasStorageExtrinsic(host:HTMLElement,opts:MountExtrinsicOpt
    },abort.signal);
    if(!alive)return;
    statusLine.textContent='';
-   renderResult(result,true);
+   renderResult(result,true,true,summarizeStorageParameters(built.model,built.parameters));
   }catch(error){
    if(alive)statusLine.textContent=`Extrinsic valuation refused: ${reasonText(error)}`;
   }finally{
-   state.evaluating=false;
-   state.syncMounted?.();
+   if(alive){
+    state.evaluating=false;
+    state.syncMounted?.();
+   }
   }
  })();
 

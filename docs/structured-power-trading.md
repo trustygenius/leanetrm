@@ -262,14 +262,115 @@ D238 same-fact idempotency permitting `A -> B -> A` reversion.
 | `POST /api/physical/power-trades/valuation-policy/status` | `ReadTrades` + `ReadPhysical` | Returns the recorded first outcome for a policy `operationId`. |
 
 In the Workbench, opening any booked thermal toll in the Blotter (or detached
-position window) displays the presentation-only **Extrinsic valuation and
-stochastic models** panel with zero silent default, dynamic model parameters,
-decomposition KPIs, expected hourly dispatch SVG chart and table, Power/Fuel
-sensitivities & monthly vega ladder, hoisted `PendingCommand` recovery,
-paginated Valuation policy history with live display-timezone refresh, and
-collapsible **Audit & technical details**. Battery stochastic dispatch
-optimization, started in-term metered dispatch lifecycle, and explicit
-correlation-shock axes in `RiskEngine` remain separate work.
+position window, or **Trading → Operating facilities** saved-trade inspector)
+displays the presentation-only **Extrinsic valuation and stochastic models**
+panel with zero silent default, dynamic model parameters, facility constraint
+ribbon, interactive additive PV waterfall, expected hourly dispatch SVG chart
+with click- and keyboard-accessible crosshair inspection HUD, side-by-side
+session model comparison board, Power/Fuel sensitivities & monthly vega ladder,
+hoisted `PendingCommand` recovery, paginated Valuation policy history with live
+display-timezone refresh, and collapsible **Audit & technical details**. Started
+in-term metered dispatch lifecycle and explicit correlation-shock axes in
+`RiskEngine` remain separate work.
+
+## Extrinsic battery storage optimization (D579)
+
+Implemented on branch `battery-storage-extrinsic-8d` (builds on
+`power-tolling-extrinsic-8c` / D577; pending review, merge and deployment),
+booked battery operating rights (`resourceKind == "battery"`) support opt-in
+stochastic energy-arbitrage optimization and explicit cycling degradation
+governance with **zero silent model, parameter, or degradation default**.
+Existing and newly booked battery rights carry zero backfilled valuation-policy
+rows and remain valued under their supplied feasible operating plan
+(`operating_contractual_present_value`, `Supplied operating-right PV`) until an
+authorized actor records an explicit stochastic valuation policy.
+
+### Selectable versioned models and cycling degradation policy
+
+| Model identifier | Numerical policy | Required explicit parameters |
+| --- | --- | --- |
+| `battery_1f_ou_lattice_dp_v1` | `battery_1f_ou_lattice_dp_exact_v1` | `meanReversionRate` ($\alpha \in [0, 50]$), `socLevels` (`5..65`), `throughputLevels` (`1` if uncapped, else `2..17`), and explicit `degradation`. 1-factor forward-calibrated arithmetic Ornstein–Uhlenbeck (Hull–White) trinomial lattice DP over `(SoC, cumulativeThroughput)`. Models negative realized lattice power prices natively while requiring strictly positive forward curve marks ($F_t > 0$, refusing non-positive forwards with `battery_extrinsic_price`) under `curve_marks_log_return_held_v1`; refuses distinct charge/discharge curves with $\rho \ne 1$ (`battery_extrinsic_correlation`). |
+| `battery_2f_lsmc_v1` | `battery_2f_lsmc_antithetic_v1` | `shortMeanReversionRate` ($\alpha_S \in [0, 50]$), `longMeanReversionRate` ($\alpha_L \in [0, 50]$, $\alpha_S \ge \alpha_L$), `shortFactorWeight` ($w_S \ge 0$), `longFactorWeight` ($w_L \ge 0$, $w_S + w_L > 0$), `shortLongCorrelation` ($\rho_{SL} \in [-1, 1]$, rejecting cancelling $\alpha_S = \alpha_L \land w_S = w_L \land \rho_{SL} = -1$), `socLevels`, `throughputLevels`, even `pathCount` (`64..16384`), JS-safe integer `seed` (`±9,007,199,254,740,991`), `basisOrder` (`1 \| 2`), and explicit `degradation`. 2-factor short/long mean-reverting deterministic-seed antithetic LSMC supporting distinct charge/discharge curves via `trading.correlation_marks`, hoisted per-interval Cholesky OLS regression, and an independent out-of-sample antithetic Pass 2 forward policy rollout (`evalSeed = seed ^ 0x517CC1B727220A95`). |
+| `battery_rolling_intrinsic_spread_v1` | `battery_rolling_intrinsic_spread_exact_v1` | `socLevels`, `throughputLevels`, `spreadOptionModel` (`bachelier_normal_v1 \| kirk_lognormal_v1`), `correlationDecayRate` ($\lambda \ge 0$ per hour under `exponential_decay_v1`), `pairingPolicy` (`intraday_greedy_envelope_v1`), and explicit `degradation`. Exact deterministic intrinsic DP baseline plus a physically capacity-conserving two-phase spread option replicating basket (Phase A matched intrinsic unwind options + Phase B residual cycles strictly within remaining power, SoC headroom, efficiency $\eta_c, \eta_d$, terminal bounds, and remaining grid-throughput capacity). |
+| `battery_supplied_plan_v1` | — (`parameters: null`) | Explicit reversion back to static supplied-plan valuation. |
+
+Every stochastic battery policy requires an explicit `degradation` block:
+- `none_v1`: zero marginal cycling wear beyond any booked `grid_throughput`
+  variable fee Side (`costPerMwh`, `basis`, and `valuationMode` all null).
+- `linear_throughput_v1`: explicit nonnegative `costPerMwh`, explicit `basis`
+  (`grid_charge_plus_discharge` | `discharged_energy` |
+  `full_cycle_equivalent`), and explicit `valuationMode`:
+  - `deduct_from_pv`: cycling wear governs optimal dispatch and is deducted
+    from total PV (discounted on the variable-fee payment timing), with
+    `expectedDegradationCost` reported separately.
+  - `dispatch_hurdle_only`: cycling wear acts strictly as an operational hurdle
+    preventing uneconomic micro-cycling while reported PV equals pure
+    contractual cash flows and `expectedDegradationCost` is shown as an
+    informational wear figure.
+
+### Instrument composition, volatility market and risk integration
+
+`BatteryExtrinsicInstrument` composes concrete `ValueSide`s under D417:
+
+- `+1` `BatteryExtrinsicSide`: stochastic optimal charge and discharge cash
+  flows across both legacy `v1` and explicit `operating_side_composition_v2`
+  battery bookings, enforcing `BatteryResource`, `BatteryState`,
+  `BatteryTerminalConstraint`, and `BatteryThroughputConstraint` pathwise
+  (asymmetric $\eta_c, \eta_d$, per-interval `AvailableFraction`, prohibited
+  simultaneous charge/discharge, anchored SoC and throughput grids, and
+  explicit cycling degradation).
+- Optional `+1` `BatteryAccessFeeSide`: whole-horizon fixed access fee(s) under
+  `ValueTimingKind.UtcPaymentDay` and `PricingInputs.Discounts`.
+
+Monthly power curve volatilities (`direct_curve_marks_v1` in
+`trading.volatility_marks` or certified `listed_surface_atm_v1` ATM $k=0$
+surface bindings in `trading.curve_vol_surface_bindings`) and optional distinct
+charge/discharge curve correlations (`trading.correlation_marks`) resolve
+exclusively through Slice 8A `PortfolioVolatilityMarket` and enter strictly via
+`PricingInputs.Volatility`. Active extrinsic batteries report distinct measure
+`battery_extrinsic_present_value` (`Battery extrinsic PV`) across Blotter rows,
+KPI tiles, charts, `/trading/position`, `/physical/power-trades/get`, and
+Portfolio Risk — never commingled with `Supplied operating-right PV` or
+`Thermal toll extrinsic PV` — and participate natively in `RiskEngine` charge
+and discharge Power Delta/Gamma, whole-curve and monthly-bucket Vegas, Joint
+Vanna/Volga, and `RiskWorker` queued replay with pinned
+`curveVolSurfaceBindings`.
+
+### Valuation-policy persistence and endpoints (`0542_battery_extrinsic_valuation.sql`)
+
+Migration `0542_battery_extrinsic_valuation.sql` (`-- module: power`) creates
+closed, RLS-enforced, owner-immutable append-only tables
+`trading.battery_valuation_policies` and
+`trading.battery_valuation_policy_requests` (including `effective_at` for D238
+conflict checks and shared `pg_advisory_xact_lock(730849102)`), scope guard
+`trading.battery_require_scope`, and six `SECURITY DEFINER`
+(`search_path=pg_catalog`) functions: `record_battery_valuation_policy`,
+`battery_valuation_policy_replay`, `battery_valuation_policy_status`,
+`battery_valuation_policy_history`, `read_battery_valuation_policies`, and
+`read_battery_facility` (the latter two granted to both `openetrm_runtime` and
+`openetrm_risk_worker`).
+
+| Route | Authority | Behavior |
+| --- | --- | --- |
+| `POST /api/physical/power-trades/battery/extrinsic` | `ReadTrades` + `ReadPhysical` | Evaluates any of the three stochastic battery models side-by-side without mutating state, returning value decomposition (`intrinsic`, `extrinsic`, `total`, `suppliedPlan`, `accessFee`, `expectedDegradationCost`), volatility & correlation sources, optional deterministic repricing Power Delta/Gamma & monthly vega ladder, expected interval SoC/charge/discharge/wear profile, spread option replicating basket (when applicable), and solver work counters. |
+| `POST /api/physical/power-trades/battery/valuation-policy` | `BookTrade` + `ReadPhysical` | Persists an explicit valuation-policy revision (stochastic model + degradation policy or `battery_supplied_plan_v1` reversion) with D238 idempotency and `503 battery_outcome_unknown` recovery tagging. |
+| `POST /api/physical/power-trades/battery/valuation-policy/history` | `ReadTrades` + `ReadPhysical` | Returns paged D375-visible valuation-policy revisions (`offset`, `limit`, `hasMore`). |
+| `POST /api/physical/power-trades/battery/valuation-policy/status` | `ReadTrades` + `ReadPhysical` | Returns the recorded first outcome for a policy `operationId`. |
+
+In the Workbench, opening any booked battery storage right in the Blotter (or
+detached position window, or **Trading → Operating facilities** saved-trade
+inspector) displays the presentation-only **Extrinsic valuation and stochastic
+models** panel with zero silent default, explicit degradation controls,
+facility spec ribbon, additive PV waterfall with cycling wear footnote,
+dual-track SoC/power-price/charge-discharge SVG chart with click- and
+keyboard-accessible crosshair inspection HUD, side-by-side session model
+comparison board, replicating spread basket, Power sensitivities & monthly vega
+ladder, hoisted `PendingCommand` recovery, paginated Valuation policy history
+with live display-timezone refresh, and collapsible **Audit & technical
+details**. ISO ancillary services reserve co-optimization (coupled to ISO Slice
+6), started in-term metered battery dispatch lifecycle, non-linear cycle-life
+degradation, and explicit correlation-shock axes in `RiskEngine` remain
+separate work.
 
 ## Standalone REC forwards
 

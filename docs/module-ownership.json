@@ -305,6 +305,7 @@
         "src/OpenEtrm.MarketData/Power/Structured"
       ],
       "backendFiles": [
+        "src/OpenEtrm.Api/BatteryExtrinsicStore.cs",
         "src/OpenEtrm.Api/CustomCurves.PowerIntervals.cs",
         "src/OpenEtrm.Api/HeatRateCallBlotter.cs",
         "src/OpenEtrm.Api/HeatRateCallPortfolio.cs",
@@ -417,6 +418,8 @@
       ],
       "webDirectories": [],
       "webFiles": [
+        "web/src/battery-extrinsic-model.ts",
+        "web/src/battery-extrinsic.ts",
         "web/src/ftr-obligation-view.ts",
         "web/src/heat-rate-call-ticket-model.ts",
         "web/src/heat-rate-call-ticket.ts",
@@ -498,7 +501,8 @@
         "0527_iso_ftr_obligations.sql",
         "0533_iso_ftr_options_arrs_bids_credit.sql",
         "0538_iso_virtuals_and_utc.sql",
-        "0541_thermal_tolling_extrinsic_valuation.sql"
+        "0541_thermal_tolling_extrinsic_valuation.sql",
+        "0542_battery_extrinsic_valuation.sql"
       ],
       "sqlObjectOverrides": {
         "power_data.prices": "power",
@@ -510,6 +514,8 @@
       },
       "checkScripts": [
         "tools/benchmark_ppa_http.py",
+        "tools/check_battery_extrinsic.py",
+        "tools/check_battery_extrinsic_api.py",
         "tools/check_dated_power_admission.py",
         "tools/check_heat_rate_call_http.py",
         "tools/check_heat_rate_call_storage.py",
@@ -566,6 +572,7 @@
         "tools/seed_preview_ppa.py"
       ],
       "browserScenarios": [
+        "tests/browser/battery-extrinsic-flow.mjs",
         "tests/browser/iso-ftr-slice3.mjs",
         "tests/browser/iso-ftr.mjs",
         "tests/browser/iso-virtuals.mjs",
@@ -577,6 +584,7 @@
         "tests/browser/ppa-release.mjs",
         "tests/browser/ppa-ticket.mjs",
         "tests/browser/ppa.mjs",
+        "tests/browser/record-battery-extrinsic.mjs",
         "tests/browser/record-thermal-toll-extrinsic.mjs",
         "tests/browser/structured-power.mjs",
         "tests/browser/thermal-toll-extrinsic-flow.mjs"

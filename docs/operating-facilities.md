@@ -4,15 +4,24 @@
 
 Commercial gas storage extrinsic valuation (Increment 8 Slice 8B,
 [D576](decisions.md#d576--extrinsic-commercial-gas-storage-valuation-and-policy-governance-increment-8-slice-8b))
-is implemented on branch `gas-storage-extrinsic-8b`, and extrinsic thermal power
+is implemented on branch `gas-storage-extrinsic-8b`, extrinsic thermal power
 tolling valuation (Increment 8 Slice 8C,
 [D577](decisions.md#d577--extrinsic-thermal-power-tolling-valuation-and-policy-governance-increment-8-slice-8c))
-is implemented on branch `power-tolling-extrinsic-8c` (both pending review,
-merge and deployment). The implemented operating-facility constraints and
-supplied-plan valuations below remain their separate physical/operating building
-blocks; stochastic dispatch optimization for batteries remains planned work. See
+is implemented on branch `power-tolling-extrinsic-8c`, and extrinsic battery
+storage optimization with explicit cycling degradation (Increment 8 Slice 8D,
+[D579](decisions.md#d579--extrinsic-battery-storage-optimization-cycling-degradation-and-policy-governance-increment-8-slice-8d))
+is implemented on branch `battery-storage-extrinsic-8d` (all pending review,
+merge and deployment). Opening any saved thermal tolling or battery operating
+right in **Trading → Operating facilities** or the Blotter now exposes the
+presentation-only extrinsic valuation, interactive PV waterfall, crosshair
+inspection HUD, and session model comparison workspace. The implemented
+operating-facility constraints and supplied-plan valuations below remain their
+separate physical/operating building blocks; ISO ancillary reserve
+co-optimization (coupled to ISO Slice 6) and started-term metered dispatch
+lifecycle remain planned work. See
 [storage](gas-storage-contract.md#extrinsic-valuation-d576),
 [extrinsic thermal tolling](structured-power-trading.md#extrinsic-thermal-tolling-valuation-d577),
+[extrinsic battery storage](structured-power-trading.md#extrinsic-battery-storage-optimization-d579),
 and [heat-rate call options](heat-rate-call-option.md#extrinsic-modeling-scope).
 
 ## Facility browser
@@ -196,14 +205,19 @@ settlement remains outside that profile.
 
 ## Disabled future fields and REC boundary
 
-The UI displays planned fields as disabled **Coming soon** controls. They add no
-inert persisted parameters: battery degradation/cycle models, nonzero auxiliary
-or self-discharge losses and renewable charging attribution; thermal continuous
-startup/ramp trajectories, alternative fuel selection and start-count fee quotes;
-solar balancing valuation, admitted metered/deemed evidence, meter-evidence
-deadlines and automatic certificate issuance. Shared rights, hybrid
-solar-plus-storage/interconnection constraints, ancillary services, intrinsic
-optimization and stochastic option value also remain future work.
+The facility setup editor displays planned physical setup fields as disabled
+**Coming soon** controls. They add no inert persisted facility parameters:
+non-linear cycle-life/state-of-health fade models, nonzero auxiliary or
+self-discharge losses and renewable charging attribution; thermal continuous
+startup/ramp trajectories, alternative fuel selection and start-count fee
+quotes; solar balancing valuation, admitted metered/deemed evidence,
+meter-evidence deadlines and automatic certificate issuance. Shared rights,
+hybrid solar-plus-storage/interconnection constraints, and ISO ancillary
+services co-optimization also remain future work (per-contract stochastic
+dispatch optimization and explicit linear cycling wear policies are configured
+separately on booked trades under
+[D577](structured-power-trading.md#extrinsic-thermal-tolling-valuation-d577) and
+[D579](structured-power-trading.md#extrinsic-battery-storage-optimization-d579)).
 
 [RecInventory](../src/OpenEtrm.MarketData/Power/Structured/RecInventory.cs) is a pure
 immutable ledger for supplied evidence-backed certificate ranges: receipt,

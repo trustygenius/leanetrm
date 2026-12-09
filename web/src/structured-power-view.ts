@@ -13,7 +13,7 @@ import {mountFieldGroupLayout,type FieldGroupLayout} from './field-group-layout.
 
 import {StructuredPowerPendingStore,comingSoonFields,facilityTerms,operatingParameterFields,structuredPreviewRequest,type OperatingField,type OperatingPriceContract,type StructuredPowerKind,type StructuredPowerPins,type StructuredPowerVersion} from './structured-power-model.js';
 
-type Api=<T>(path:string,body?:unknown)=>Promise<T>;
+type Api=<T>(path:string,body?:unknown,signal?:AbortSignal)=>Promise<T>;
 type Choice={code:string;label:string};
 type LocationChoice=Choice&{clockCode?:string|null};
 type QuantityChoice=Choice&{commodityCode:string;unitCode:string;dimensionCode:string};
@@ -27,7 +27,7 @@ type Preview={previewId:string;kind:string;clockFingerprint:string;knownAt:strin
  closingState:{at:string;commitment:string|null;elapsedMinutes:number|null;startsUsed:number|null;quantities:{name:string;quantity:Quantity}[]}|null;
  valuation:{measure:string;perspective:string;currency:{code:string};currencyLabel?:string;value:Money;sides:{id:string;name:string;coefficient:string;quote:{code:string};grossValue:Money;contribution:Money;rows:{interval:Interval;paymentAt:string;valueTiming:'Instant'|'UtcPaymentDay';quantity:Quantity;price:Fraction&{unit:unknown};priceUnitLabel:string;amount:Money;presentValue:Money;state:number;evidenceId:string|null;knownAt:string|null}[]}[]}|null;limitations:string[]};
 type Receipt={requestId:string;changed:boolean;facility:StructuredPowerVersion};
-type Options={api:Api;busy:()=>boolean;act:(work:()=>Promise<void>)=>Promise<void>;source:()=>{snapshotId:string;contextKey:string};identity:()=>string;zone:()=>string;facilityActivity?:FacilityActivity;trading?:{available?:()=>boolean;canHedge?:()=>boolean;openTrade:(tradeId:string,revision:number)=>Promise<void>}};
+type Options={api:Api;busy:()=>boolean;act:(work:()=>Promise<void>)=>Promise<void>;source:()=>{snapshotId:string;contextKey:string};identity:()=>string;zone:()=>string;facilityActivity?:FacilityActivity;trading?:{available?:()=>boolean;canHedge?:()=>boolean;extrinsicContext?:()=>{readContext:Record<string,unknown>;workingContext:Record<string,unknown>|null};openTrade:(tradeId:string,revision:number)=>Promise<void>}};
 const prefix='physical/power-facilities/';
 const fraction=(value:Fraction)=>value.denominator==='1'?value.numerator:`${value.numerator}/${value.denominator}`;
 const label=(value:string)=>value.replace(/_/g,' ');
@@ -269,6 +269,6 @@ export function setupStructuredPower(host:HTMLElement,o:Options){
   for(const control of [location,kind,clock,minutes,power,energy,fuel,right,currency])control.replaceChildren();
   for(const control of host.querySelectorAll<HTMLInputElement|HTMLTextAreaElement>('input,textarea'))control.value='';
   sideCards.reset();priceEnabled.value='';showPricing();sync();status.textContent='Load operating facilities under the selected context.';}
- if(o.trading){const target=card('Saved operating-right trades');tradeWorkspace=setupStructuredPowerTrades(target,{api:o.api,act:o.act,busy:o.busy,source:o.source,identity:o.identity,zone:o.zone,plan:planRequest,facility:()=>dirty?undefined:saved,profileHost,profileChanged:()=>{sideCards.refresh();showFacility();clearResult();},changed:()=>sync(),available:o.trading.available,canHedge:o.trading.canHedge,admission:()=>({available:!!saved&&!dirty&&!!catalog?.operatingBookingClockCodes?.includes(saved.terms.clockCode),reason:!saved||dirty?'Select an exact saved facility for operating-right booking.':'Saved operating-right booking for this clock · Coming soon.'}),committed:()=>{previewDirty=false;},openTrade:o.trading.openTrade});}
+ if(o.trading){const target=card('Saved operating-right trades');tradeWorkspace=setupStructuredPowerTrades(target,{api:o.api,act:o.act,busy:o.busy,source:o.source,extrinsicContext:o.trading.extrinsicContext,identity:o.identity,zone:o.zone,plan:planRequest,facility:()=>dirty?undefined:saved,profileHost,profileChanged:()=>{sideCards.refresh();showFacility();clearResult();},changed:()=>sync(),available:o.trading.available,canHedge:o.trading.canHedge,admission:()=>({available:!!saved&&!dirty&&!!catalog?.operatingBookingClockCodes?.includes(saved.terms.clockCode),reason:!saved||dirty?'Select an exact saved facility for operating-right booking.':'Saved operating-right booking for this clock · Coming soon.'}),committed:()=>{previewDirty=false;},openTrade:o.trading.openTrade});}
  showPricing();sync();return {load,sync,selectedTrade:()=>tradeWorkspace?.selected(),plan:planRequest,reset:contextChanged,contextChanged,unconfirmed:()=>{bindIdentity();return !!pending.command||!!tradeWorkspace?.unconfirmed();},unsaved:()=>{bindIdentity();return !!pending.command||dirty||previewDirty||!!tradeWorkspace?.unsaved();},open:async(locationCode?:string)=>{await load();if(locationCode)location.value=locationCode;host.scrollIntoView({block:'start'});}};
 }

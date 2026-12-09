@@ -290,6 +290,12 @@ refusal (`gas_storage_started`), and head-only D238 same-fact idempotency so
 | `POST /gas-storage/valuation-policy/history` | `ReadTrades` | Returns paged D375-visible valuation-policy revisions (`offset`, `limit`, `hasMore`). |
 | `POST /gas-storage/valuation-policy/status` | `ReadTrades` | Returns the recorded first outcome for a policy `operationId`. |
 
+In the Workbench, opening any booked commercial gas storage contract displays
+the presentation-only **Extrinsic valuation and stochastic models** panel
+(upgraded under D579 with the shared facility constraint ribbon, additive PV
+waterfall, click- and keyboard-accessible crosshair inspection HUD on the
+expected inventory/flow chart, and side-by-side session model comparison board).
+
 ## Verification
 
 `dotnet run --project tests/OpenEtrm.MarketData.Checks -- --gas-storage` runs
