@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from collections import Counter
 from pathlib import Path
@@ -28,6 +29,23 @@ STATUS_BADGE_TEXT = {
     "active": "In Flight",
     "planned": "Upcoming",
     "unknown": "Known Unknown",
+}
+UPCOMING_FUNNEL_LABELS = {
+    "g-acc-1": "WACOG",
+    "c-set-3": "IM",
+    "c-prc-5": "OTC Vol",
+    "p-set-2": "ISO Charges",
+    "g-phy-3": "EDI",
+    "c-prc-9": "Yield Curves",
+    "p-cap-5": "ISO Capacity",
+    "p-phy-2": "ISO Sched",
+    "r-phy-3": "Shipping",
+    "l-phy-2": "LNG Ops",
+    "c-acc-2": "FX Acct",
+    "c-prc-6": "Dashboard",
+    "c-prc-11": "Data Feeds",
+    "p-acc-1": "REC Cost",
+    "l-acc-1": "LNG Cost",
 }
 
 
@@ -127,6 +145,106 @@ def _truncate(text: str, limit: int) -> str:
     if len(text) <= limit:
         return text
     return text[: limit - 1].rstrip() + "…"
+
+
+def _upcoming_item_label(
+    item: dict[str, Any],
+    assets_by_id: dict[str, dict[str, Any]],
+    all_planned_assets: set[str],
+) -> str:
+    """Derive a concise funnel label for a single upcoming (`planned`) item.
+
+    Args:
+        item: Capability dictionary with `status == "planned"`.
+        assets_by_id: Asset metadata keyed by asset ID.
+        all_planned_assets: Asset IDs whose capabilities are all `planned`.
+
+    Returns:
+        Short display tag suitable for the discovery pipeline box.
+    """
+    asset_id = item.get("asset", "")
+    if asset_id in all_planned_assets and asset_id in assets_by_id:
+        return str(assets_by_id[asset_id].get("short", asset_id))
+    item_id = item.get("id", "")
+    if item_id in UPCOMING_FUNNEL_LABELS:
+        return UPCOMING_FUNNEL_LABELS[item_id]
+    title = str(item.get("title", "")).strip()
+    lead = re.split(r"[,:&(—/]|\s+from\s+", title, maxsplit=1)[0].strip()
+    words = lead.split()
+    if (
+        len(words) >= 2
+        and words[0].isupper()
+        and len(words[0]) >= 3
+        and words[0] not in {"ISO", "OTC", "LNG", "REC"}
+    ):
+        return words[0]
+    if len(words) >= 2 and len(f"{words[0]} {words[1]}") <= 14:
+        return f"{words[0]} {words[1]}"
+    return _truncate(lead or title, 14)
+
+
+def _upcoming_funnel_caption(data: dict[str, Any], limit: int = 26) -> str:
+    """Build the Upcoming Roadmap funnel subtitle strictly from `planned` items.
+
+    Args:
+        data: Parsed roadmap catalog dictionary.
+        limit: Maximum character length for the fixed-width SVG funnel box.
+
+    Returns:
+        Comma-separated summary of currently upcoming capabilities, or
+        `"0 upcoming areas"` when none are `planned`.
+    """
+    capabilities = data.get("capabilities", [])
+    planned = [item for item in capabilities if item.get("status") == "planned"]
+    if not planned:
+        return "0 upcoming areas"
+
+    assets_by_id = {asset["id"]: asset for asset in data.get("assets", [])}
+    upcoming_only_assets: set[str] = set()
+    for asset_id in assets_by_id:
+        asset_caps = [item for item in capabilities if item.get("asset") == asset_id]
+        if any(item.get("status") == "planned" for item in asset_caps) and not any(
+            item.get("status") in {"built", "active"} for item in asset_caps
+        ):
+            upcoming_only_assets.add(asset_id)
+
+    planned_by_id = {item["id"]: item for item in planned}
+    ordered_items: list[dict[str, Any]] = []
+    seen_ids: set[str] = set()
+    for preferred_id in UPCOMING_FUNNEL_LABELS:
+        if preferred_id in planned_by_id:
+            ordered_items.append(planned_by_id[preferred_id])
+            seen_ids.add(preferred_id)
+            if len(ordered_items) == 1:
+                for asset_id in assets_by_id:
+                    if asset_id in upcoming_only_assets:
+                        for item in planned:
+                            if (
+                                item.get("asset") == asset_id
+                                and item["id"] not in seen_ids
+                            ):
+                                ordered_items.append(item)
+                                seen_ids.add(item["id"])
+                                break
+    for item in planned:
+        if item["id"] not in seen_ids:
+            ordered_items.append(item)
+            seen_ids.add(item["id"])
+
+    labels: list[str] = []
+    for item in ordered_items:
+        label = _upcoming_item_label(item, assets_by_id, upcoming_only_assets)
+        if label and label not in labels:
+            labels.append(label)
+
+    chosen: list[str] = []
+    for label in labels:
+        candidate = ", ".join([*chosen, label])
+        if len(candidate) <= limit:
+            chosen.append(label)
+    if chosen:
+        return ", ".join(chosen)
+    return _truncate(labels[0], limit)
 
 
 def _counts(items: list[dict[str, Any]]) -> dict[str, int]:
@@ -419,7 +537,7 @@ def render_svg(data: dict[str, Any]) -> str:
         ),
         (
             "Upcoming Roadmap",
-            "FTRs, WACOG, NGLs, IM",
+            _upcoming_funnel_caption(data),
             "Written contract & oracle",
             "#7eb2ff",
             "#11223e",
