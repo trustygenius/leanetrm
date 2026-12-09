@@ -15471,3 +15471,72 @@ Rejected:
 - Hardcoding 24-hour operating days in TypeScript or omitting fixed-EST MISO
   handling; all operating-day slot compilation comes from the managed backend
   `IsoMarketContract.CompileDayAheadIntervals`.
+
+## D578 — Documentation statement check for application pull requests
+
+Implemented on this pull request's branch; not yet merged or a required check.
+The "Documentation in every pull request" rule in `AGENTS.md` was reviewed by
+hand only, and application changes merged without their documentation, which
+then needed a separate reconcile pull request. A fast Documentation workflow
+(`.github/workflows/documentation.yml`, `tools/check_documentation.py`) now
+checks the description of each open pull request that changes `src/`, `db/`,
+`web/src/`, `deploy/` or `tools/`, or whose diff cannot be read:
+
+- The description has a `Documentation` heading. Under it the author lists the
+  repository paths of the Markdown files the pull request updates, each of
+  which must be in the pull request's diff, or starts a line with
+  `Not applicable:` and the reason. With an unreadable diff only the stated
+  reason passes.
+- A `Remaining work` (or `Remaining limitations`) section states the remaining
+  limitations, or says none.
+
+Changes only to documentation, tests or workflows are exempt. The check is
+deterministic: it reads the description and the changed paths, calls no model
+and does not judge whether the documentation is right; reviewers still do. It
+shares the description reading of the Feature evidence check (D558), now in
+`tools/pr_description.py`, so headings, comments, fenced code and the
+`Not applicable:` forms are read the same way.
+
+Pull requests numbered below the one that introduced the check are not checked
+(`FIRST_CHECKED` in the tool). That covers the pull requests open when it was
+written, including #560, #563, #564 and #565, whose documentation is
+reconciled separately. The workflow also runs on `merge_group` events so the
+check reports on queued merges. A merge group has no description to read, so
+that run passes on the strength of the check each queued pull request passed;
+its concurrency group falls back to the ref, so queued groups do not cancel
+each other. The check becomes a required status check only when a maintainer
+adds it to branch protection.
+
+## D580 — Operational telemetry boundary, practitioner desk jargon and complementary ecosystem naming
+
+Status: proposed on `docs/coverage-telemetry-jargon` (2026-12-09) at the product
+owner's request, extending D556 and D557.
+
+- Expand [front-to-back-coverage.md](front-to-back-coverage.md) and
+  [roadmap-data.json](roadmap-data.json) with practitioner operational telemetry
+  and desk terminology across commodities and functions: SCADA/EMS, plant
+  time-series historians (such as AVEVA PI System / OSIsoft PI and OPC UA),
+  MDMS/VEE/SQMD, check-vs-revenue meter tie-out, field custody feeds (EFM, gas
+  chromatographs, LACT meters, run tickets, ATG, CTMS), everyday physical/trading
+  workflows (such as standalone "yesterday's gas" / prior-day trades, bidweek/FOM
+  vs Gas Daily, OFOs, capacity release, AMAs, take-or-pay, linepack, book and
+  in-tank transfers, circle-outs, flash title, laycan/NOR/SOF/demurrage, BOG/heel,
+  frac spreads, keep-whole/POP/ethane rejection, block trades, EFP/EFS/TAS/MOC),
+  environmental/carbon and renewable-fuel markets, and regulatory reporting.
+- State the operational telemetry boundary explicitly: LeanETRM **consumes**
+  audited interval, daily or custody-ticket facts with explicit quality, finality
+  and effective/knowledge timestamps; it does not replace a real-time SCADA/EMS
+  control system or high-frequency plant historian.
+- Extend D556 to permit neutral descriptive references to a minimal set of
+  non-competing complementary operational, confirmation, scheduling and ERP
+  systems (AVEVA PI System / OSIsoft PI, ICE eConfirm, OATI webTag, and SAP /
+  Oracle ERP) alongside permitted public exchanges/market operators and D556
+  market-data vendors. Customer names and competing ETRM/business-product names
+  or comparisons remain excluded. Never use logos or imply affiliation,
+  certification or endorsement; ship no proprietary SDKs, schemas, parameter
+  files, copyrighted standards text or licensed data; and include explicit
+  trademark, copyright, non-affiliation and installation-licensing disclaimers in
+  [front-to-back-coverage.md](front-to-back-coverage.md#third-party-trademarks-copyrights-and-disclaimers)
+  and [README.md](../README.md#license).
+- This decision documents planned scope and naming boundaries only; it implements
+  no connector, historian feed, registry integration or compliance engine.

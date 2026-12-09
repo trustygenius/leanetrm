@@ -1273,3 +1273,14 @@ The local frontend uses pinned public presentation dependencies for its trading
 grid and analytical charts. The build serves their assets locally and includes
 required license notices under `web/dist/vendor`. Business calculations remain
 in the managed backend; see [implemented capabilities](docs/implementation.md).
+
+All third-party company, product, exchange, clearinghouse, market-data vendor,
+market-operator, standards-body, protocol and methodology names referenced in
+this repository are trademarks, registered trademarks or copyrights of their
+respective owners and are used strictly for descriptive identification of public
+markets, open standards and planned interoperability scope (D556, D580).
+LeanETRM is not affiliated with, sponsored by, certified by or endorsed by any
+of those organizations, ships no third-party software, logos, copyrighted
+standards text or licensed data, and live integration requires the
+installation's own agreements, licenses and credentials. See
+[third-party disclaimers](docs/front-to-back-coverage.md#third-party-trademarks-copyrights-and-disclaimers).

@@ -76,6 +76,13 @@ existing workflows that no change touches remains planned; do not build
 duplicate commodity screens or a second demo suite.
 See [feature evidence and remote follow-up](feature-evidence.md).
 
+Documentation check (D578, implemented on its pull request branch, not yet
+merged): pull requests that change `src/`, `db/`, `web/src/`, `deploy/` or
+`tools/` list the Markdown files they update, each confirmed in the diff, or
+state `Not applicable:` with a reason, and state remaining limitations. Pull
+requests opened before the check are not checked. Making it a required status
+check is the maintainer's choice.
+
 `master` includes Desk Perspectives Phase 1 (PR #532, D545) and Phase 2A (D562)
 with contiguous migrations through `0535_assistant_workspace_history.sql`.
 Deployment qualification remains separate. Built-in desk presets include
