@@ -388,6 +388,7 @@
         "src/OpenEtrm.Api/StructuredPowerTradeCatalog.cs",
         "src/OpenEtrm.Api/StructuredPowerTradeRequests.cs",
         "src/OpenEtrm.Api/StructuredPowerValuation.cs",
+        "src/OpenEtrm.Api/ThermalTollExtrinsicStore.cs",
         "src/OpenEtrm.Api/TouProductStore.cs",
         "src/OpenEtrm.MarketData/CustomCurves/RecipePowerIntervals.cs",
         "src/OpenEtrm.MarketData/Power/CapacityNormalization.cs",
@@ -449,6 +450,8 @@
         "web/src/structured-power-trades-model.ts",
         "web/src/structured-power-trades-view.ts",
         "web/src/structured-power-view.ts",
+        "web/src/thermal-toll-extrinsic-model.ts",
+        "web/src/thermal-toll-extrinsic.ts",
         "web/src/tou-products.ts"
       ],
       "migrations": [
@@ -494,7 +497,8 @@
         "0505_iso_topology_and_lmp_components.sql",
         "0527_iso_ftr_obligations.sql",
         "0533_iso_ftr_options_arrs_bids_credit.sql",
-        "0538_iso_virtuals_and_utc.sql"
+        "0538_iso_virtuals_and_utc.sql",
+        "0541_thermal_tolling_extrinsic_valuation.sql"
       ],
       "sqlObjectOverrides": {
         "power_data.prices": "power",
@@ -549,6 +553,8 @@
         "tools/check_rec_inventory.py",
         "tools/check_settlement_preview.py",
         "tools/check_structured_power.py",
+        "tools/check_thermal_toll_extrinsic.py",
+        "tools/check_thermal_toll_extrinsic_api.py",
         "tools/check_tou_products.py",
         "tools/power_collection_fixture.py",
         "tools/ppa_bookings_fixture.py",
@@ -571,7 +577,9 @@
         "tests/browser/ppa-release.mjs",
         "tests/browser/ppa-ticket.mjs",
         "tests/browser/ppa.mjs",
-        "tests/browser/structured-power.mjs"
+        "tests/browser/record-thermal-toll-extrinsic.mjs",
+        "tests/browser/structured-power.mjs",
+        "tests/browser/thermal-toll-extrinsic-flow.mjs"
       ],
       "documents": [
         "docs/experimental-ppa-testing.md",

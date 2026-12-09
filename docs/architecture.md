@@ -617,10 +617,10 @@ with PR #448 integrated; not yet deployed):
   migration `0525_vol_surface_svi_and_arbitrage.sql`; see
   [§ Raw SVI](#raw-svi-smile-model-and-static-arbitrage-policy-boundary-d559)).
 Default booked-option valuation remains `option_implied_volatility_held_v1`;
-Increment 7 (off-anchor / OTC coordinates, D575) and Increment 8 Slice 8B
-(extrinsic commercial gas storage, D576) are implemented on feature branches
-pending review, merge and deployment, and Increment 8 Slice 8C (extrinsic
-thermal power tolling) remains planned work. See
+Increment 7 (off-anchor / OTC coordinates, D575), Increment 8 Slice 8B
+(extrinsic commercial gas storage, D576), and Increment 8 Slice 8C (extrinsic
+thermal power tolling, D577) are implemented on feature branches pending
+review, merge and deployment. See
 [D512](decisions.md#d512--volatility-surfaces-as-priced-market-objects),
 [volatility surfaces](vol-surfaces.md) and
 [automation](automation.md#close-triggered-volatility-surface-sweeps-d521).
@@ -4279,3 +4279,26 @@ curve volatility marks or certified ATM $k=0$ listed-option surfaces via
 `PortfolioVolatilityMarket`, and participate natively in `ConnectedScenario`
 repricing, `RiskEngine` curve Delta/Gamma, whole-curve and monthly-bucket Vegas,
 Joint Vanna/Volga, and `RiskWorker` queued replay.
+
+### Extrinsic thermal power tolling (D577)
+
+Implemented on branch `power-tolling-extrinsic-8c` (pending review, merge and
+deployment), [extrinsic thermal tolling](structured-power-trading.md#extrinsic-thermal-tolling-valuation-d577)
+adds opt-in per-contract stochastic extrinsic valuation governed by append-only
+`trading.thermal_toll_valuation_policies` (migration
+`0541_thermal_tolling_extrinsic_valuation.sql`, `-- module: power`, zero
+backfilled rows, zero silent model or parameter defaults).
+`ThermalTollExtrinsicInstrument` composes `ThermalTollExtrinsicSide` (`+1`) and
+optional `ThermalTollAccessFeeSide` (`+1`, `ValueTimingKind.UtcPaymentDay`)
+within the D417 `SidedInstrument` and `PricingInputs` boundary, supporting
+three explicit versioned stochastic models (`thermal_toll_2f_lattice_dp_v1`,
+`thermal_toll_2f_lsmc_v1`, `thermal_toll_1f_spark_lattice_dp_v1`) plus explicit
+reversion to `thermal_toll_supplied_plan_v1`. Active extrinsic thermal tolls
+report distinct measure `thermal_toll_extrinsic_present_value`
+(`Thermal toll extrinsic PV`), consume monthly curve volatility marks (or
+certified ATM $k=0$ listed-option surfaces) and power/fuel correlations via
+`PortfolioVolatilityMarket`, materialize facility terms cleanly for both
+runtime and worker scopes through `security.read_thermal_toll_facility`, and
+participate natively in `ConnectedScenario` repricing, `RiskEngine` Power and
+upstream Fuel Delta/Gamma, whole-curve and monthly-bucket Vegas, Joint
+Vanna/Volga, and `RiskWorker` queued replay.

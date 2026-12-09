@@ -4,13 +4,16 @@
 
 Commercial gas storage extrinsic valuation (Increment 8 Slice 8B,
 [D576](decisions.md#d576--extrinsic-commercial-gas-storage-valuation-and-policy-governance-increment-8-slice-8b))
-is implemented on branch `gas-storage-extrinsic-8b` (pending review, merge and
-deployment); thermal heat-rate/toll extrinsic modeling (Slice 8C) remains in
-progress. The implemented operating-facility constraints and supplied-plan
-valuations below remain their separate physical/operating building blocks and do
-not establish stochastic optimal dispatch for power plants or batteries. See
-[storage](gas-storage-contract.md#extrinsic-valuation-d576) and
-[heat-rate/toll scope](heat-rate-call-option.md#extrinsic-modeling-in-progress).
+is implemented on branch `gas-storage-extrinsic-8b`, and extrinsic thermal power
+tolling valuation (Increment 8 Slice 8C,
+[D577](decisions.md#d577--extrinsic-thermal-power-tolling-valuation-and-policy-governance-increment-8-slice-8c))
+is implemented on branch `power-tolling-extrinsic-8c` (both pending review,
+merge and deployment). The implemented operating-facility constraints and
+supplied-plan valuations below remain their separate physical/operating building
+blocks; stochastic dispatch optimization for batteries remains planned work. See
+[storage](gas-storage-contract.md#extrinsic-valuation-d576),
+[extrinsic thermal tolling](structured-power-trading.md#extrinsic-thermal-tolling-valuation-d577),
+and [heat-rate call options](heat-rate-call-option.md#extrinsic-modeling-scope).
 
 ## Facility browser
 

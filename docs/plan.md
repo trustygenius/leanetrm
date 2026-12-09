@@ -585,9 +585,15 @@ curve volatility term structures, ATM surface bindings and joint volatility risk
 ([D537](decisions.md#d537--curve-volatility-term-structures-opt-in-atm-surface-bindings-hrco-unified-curve-marks-and-joint-volatility-risk-increment-8-slice-8a)),
 and Gatheral Raw SVI with explicit static-arbitrage enforcement
 ([D559](decisions.md#d559--raw-svi-volatility-smile-model-and-explicit-static-arbitrage-check-policies-increment-6))
-are all **merged on `master`**. Increment 7 (OTC off-anchor interpolation),
-Increment 8 Slices 8B–8C (extrinsic gas storage and thermal tolling) and fuller
-vomma/skew-slope/correlation P&L explain remain planned work in
+are all **merged on `master`**. Increment 7 (OTC off-anchor interpolation,
+[D575](decisions.md#d575--off-anchor--otc-volatility-surface-coordinates-increment-7)),
+Increment 8 Slice 8B (extrinsic gas storage,
+[D576](decisions.md#d576--extrinsic-commercial-gas-storage-valuation-and-policy-governance-increment-8-slice-8b))
+and Increment 8 Slice 8C (extrinsic thermal power tolling,
+[D577](decisions.md#d577--extrinsic-thermal-power-tolling-valuation-and-policy-governance-increment-8-slice-8c))
+are implemented on feature branches pending review, merge and deployment;
+battery stochastic dispatch optimization and fuller vomma/skew-slope/correlation
+P&L explain remain planned work in
 [D512](decisions.md#d512--volatility-surfaces-as-priced-market-objects)
 ([design](superpowers/specs/2026-12-01-vol-surface-market-objects-design.md)).
 See [currency scope](currency-and-price-units.md),
@@ -3936,10 +3942,23 @@ curves that have none. Related increments and remaining scope:
      `gas_storage_extrinsic_present_value` (`Storage extrinsic PV`) measure,
      append-only RLS-enforced valuation-policy governance, and presentation-only
      Workbench UI.
-   - **Increment 8, Slice 8C — Extrinsic thermal power tolling (planned):**
-     three explicit versioned stochastic models selectable with zero silent
-     default: `thermal_toll_2f_lattice_dp_v1`, `thermal_toll_2f_lsmc_v1`, and
-     `thermal_toll_1f_spark_lattice_dp_v1`.
+   - **Increment 8, Slice 8C — Extrinsic thermal power tolling (implemented on
+     branch `power-tolling-extrinsic-8c`,
+     [D577](decisions.md#d577--extrinsic-thermal-power-tolling-valuation-and-policy-governance-increment-8-slice-8c),
+     migration `0541_thermal_tolling_extrinsic_valuation.sql`; pending review,
+     merge and deployment):** three explicit versioned stochastic models
+     selectable with zero silent default (`thermal_toll_2f_lattice_dp_v1`,
+     `thermal_toll_2f_lsmc_v1`, `thermal_toll_1f_spark_lattice_dp_v1`) plus
+     explicit reversion to `thermal_toll_supplied_plan_v1`, D417
+     `ThermalTollExtrinsicInstrument` (`ThermalTollExtrinsicSide` + optional
+     `ThermalTollAccessFeeSide`), Slice 8A `PortfolioVolatilityMarket` and
+     shared `ConnectedScenario` / `RiskEngine` / `RiskWorker` Power/Fuel
+     Delta/Gamma, monthly-bucket Vega & Joint Vanna/Volga integration, distinct
+     `thermal_toll_extrinsic_present_value` (`Thermal toll extrinsic PV`)
+     measure, append-only RLS-enforced valuation-policy governance and worker
+     facility bridge (`security.read_thermal_toll_facility`), and
+     presentation-only Workbench UI. Battery stochastic dispatch optimization
+     remains planned work.
    Risk/Blotter IR delta and curve-owned rate defaults remain a separate,
    parallel-only increment; P&L parallel rho is merged on `master` under D551.
 3. **Other consumers (implemented and qualified locally under D551).** New saved

@@ -82,6 +82,10 @@ CHECK_PROJECTS = (
     ),
     (
         "tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj",
+        ("--thermal-toll-extrinsic",),
+    ),
+    (
+        "tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj",
         ("--calendar-policy",),
     ),
     (
@@ -186,6 +190,10 @@ CHECK_PROJECTS = (
     (
         "tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj",
         ("--gas-storage-extrinsic",),
+    ),
+    (
+        "tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj",
+        ("--thermal-toll-extrinsic",),
     ),
     ("tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj", ("--programmatic-api",)),
     (
@@ -563,6 +571,16 @@ def run_checks(
         ],
         suite="database",
     )
+    check(
+        "native extrinsic thermal tolling valuation policies (0541)",
+        [
+            sys.executable,
+            "tools/check_thermal_toll_extrinsic.py",
+            "--pg-bin",
+            str(pg_bin),
+        ],
+        suite="database",
+    )
     check('single-pass permission dispatch (0475)',[sys.executable,'tools/check_permission_dispatch.py','--pg-bin',str(pg_bin)], suite='database')
     check(
         "official trade ledger boundary over booked futures (0490)",
@@ -914,6 +932,11 @@ def run_checks(
         check(label, command, suite=suite)
 
     preview_check('structured power facilities, trading, REC inventory and browser',[*preview,'--structured-power-check','--browser-check','--browser',str(browser)],suite='physical')
+    preview_check(
+        "extrinsic thermal power tolling models, valuation policies and shared volatility risk",
+        [*preview, "--thermal-toll-extrinsic-check"],
+        suite="physical",
+    )
     preview_check('installed role access to REC inventory and owned gas',[*preview,'--inventory-access-check'],suite='physical')
     preview_check('integrated live calculation and browser',[*preview,'--live-calculation-check','--browser-check','--browser',str(browser)])
     preview_check('private inactive reference intake',[*preview,'--reference-import-check'], suite='reference')

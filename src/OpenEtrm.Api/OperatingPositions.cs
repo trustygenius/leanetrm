@@ -37,13 +37,14 @@ internal sealed record OperatingPosition(JsonElement Head,JsonElement Book,JsonE
         currency=Physical.Text("currency"),currencyReference=Currency,quoteMultiplier="1",direction="receive",
         executedAt=Head.Text("executed_at"),bookingFacts=new{implementation=Head.Text("booking_implementation"),labelCapturedAt=Head.Text("label_captured_at")},
         executionPrice=(string?)null,fixedPrice=(string?)null,mark=(string?)null,markMinusPrice=(string?)null,executionPnl=(string?)null,
-        settlement="unprocessed",measure=OperatingPositions.Measure,measureLabel="Supplied operating-right PV",quantityPolicy="complete_exclusive_right_v1",presentValue=(string?)null,unavailableReason=(string?)null
+        settlement="unprocessed",measure=OperatingPositions.Measure,measureLabel=OperatingPositions.MeasureLabel,quantityPolicy="complete_exclusive_right_v1",presentValue=(string?)null,unavailableReason=(string?)null
     },TradingBlotter.Json)!.AsObject();
 }
 
 internal static class OperatingPositions
 {
-    internal const string Type="operating_right",Measure="operating_contractual_present_value";
+    internal const string Type="operating_right",Measure="operating_contractual_present_value",MeasureLabel="Supplied operating-right PV",
+        ExtrinsicMeasure="thermal_toll_extrinsic_present_value",ExtrinsicMeasureLabel="Thermal toll extrinsic PV";
     private static MarketDataException Missing()=>new("position_facts","Every operating position needs complete exact facility, party, booking and retained source metadata.");
     internal static async Task<ImmutableArray<OperatingPosition>> Read(NpgsqlConnection connection,PreviewManifest manifest,
         ImmutableArray<Guid> bookIds,ImmutableArray<Guid> portfolioIds,CancellationToken ct,TradePositionSelection? position=null,Guid? trade=null,ImmutableHashSet<Guid>? trades=null)

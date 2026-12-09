@@ -14524,5 +14524,121 @@ Workbench UI; all 38 were fixed and verified with regression checks.
 
 Not run: full `tools/check_all.py`, Docker release qualification, hosted Linux
 CI (including pinned Node `24.22.0` `Feature video` workflow) and production
-deployment. Increment 8 Slice 8C (Extrinsic Power Tolling) and production
-activation remain future work.
+deployment. Increment 8 Slice 8C (Extrinsic Power Tolling) is recorded below;
+production activation remains future work.
+
+### Extrinsic thermal power tolling (D577)
+
+- **Managed build & domain/API checks (`dotnet build` 0 warnings / 0 errors across
+  `OpenEtrm.Api`, `OpenEtrm.Worker`, `OpenEtrm.MarketData`,
+  `OpenEtrm.MarketData.Checks` and `OpenEtrm.Api.Checks`):**
+  - `OpenEtrm.MarketData.Checks --thermal-toll-extrinsic`: 7/7 passed — explicit
+    stochastic model selection (`thermal_toll_2f_lattice_dp_v1`,
+    `thermal_toll_2f_lsmc_v1`, `thermal_toll_1f_spark_lattice_dp_v1`) & strict
+    parameter validation with zero silent defaults, `ThermalTollExtrinsicInstrument`
+    (`ThermalTollExtrinsicSide` + optional `ThermalTollAccessFeeSide`) D417
+    composition & `InstrumentIdentityMap.Retain` deduplication (including
+    `FeeCurrency`, `SuppliedDispatchIdentities`, and upfront access-fee
+    `ValuationTimeDependency.To` boundary), unconstrained single-hour Margrabe
+    analytical parity including high mean-reversion asymmetry ($\alpha_P=20$,
+    $\alpha_F=1$, $\rho=0.80$, $<0.5\%$) and ATM Power Gamma parity ($<8\%$ at
+    `$0.50` and `$0.10` bumps), exact constrained parity (`MinimumOutput ==
+    MaximumOutput > ShutdownMaximumOutput` forced-online `-12,000` check and
+    anchored dispatch ladder levels), negative spark spread handling with
+    strictly positive forwards and `thermal_toll_extrinsic_price` refusal on
+    non-positive forwards across all three models, independent out-of-sample
+    antithetic LSMC repeatability, and shared `ConnectedScenario` + `RiskEngine`
+    Power/Fuel Delta, Gamma, Euler-additive monthly bucket Vegas, ATM listed
+    surface parity, and Joint Vanna/Volga.
+  - Regression: `OpenEtrm.MarketData.Checks --gas-storage-extrinsic` (8/8 passed).
+  - `OpenEtrm.Api.Checks --thermal-toll-extrinsic`: 4/4 passed (and
+    `--gas-storage-extrinsic` regression: 4/4 passed) — closed policy/evaluation
+    request validation, canonical D238 serialization,
+    `thermal_toll_extrinsic_present_value` measure metadata, and plain-language
+    refusal mapping.
+- **Native PostgreSQL 19 migration & SQL checks:**
+  - `tools/check_thermal_toll_extrinsic.py --pg-bin /usr/lib/postgresql/19/bin`:
+    5/5 passed — `0541_thermal_tolling_extrinsic_valuation.sql` closed tables,
+    RLS, `openetrm_security_owner` ownership, `trading.thermal_toll_require_scope`
+    (`ReadPhysical` + operating scope) on every entry/exit,
+    `security.read_thermal_toll_facility` runtime/battery/worker-lease boundary,
+    zero fabricated defaults on existing thermal tolls, invalid/started/viewer
+    refusals, all 4 policy modes with D238 same-head no-op, `effective_at`
+    conflict check, `A->B->A` reversion, stale optimistic locking, D375
+    historical knowledge cutoffs, paged history, and immutability triggers.
+- **Live HTTP + PostgreSQL 19 + risk worker qualification:**
+  - `tools/run_preview.py --pg-bin /usr/lib/postgresql/19/bin --no-build --check --thermal-toll-extrinsic-check`:
+    19/19 passed — 4 extrinsic model descriptors & static supplied-plan baseline
+    without fabricated policy, `422 thermal_toll_extrinsic_marks` refusal when
+    curve volatility/correlation marks are absent, editor recording of monthly
+    `local_power_all_in` / `local_gas` volatilities and power–fuel correlation,
+    all 3 stochastic models (`thermal_toll_2f_lattice_dp_v1`,
+    `thermal_toll_2f_lsmc_v1`, `thermal_toll_1f_spark_lattice_dp_v1`) with
+    decomposition, 24 expected hourly intervals, Power/Fuel Delta/Gamma &
+    monthly Vegas, `POST /physical/power-trades/valuation-policy` rev 1 with
+    viewer 403 / D238 replay / status / conflict / stale 409,
+    `/physical/power-trades/get` + `/trading/position` + `/trading/blotter` +
+    retained-context `/physical/power-trades/extrinsic` (`includeGreeks: true`)
+    parity on `thermal_toll_extrinsic_present_value` (`Thermal toll extrinsic
+    PV`), `approver` explicit `direct_curve_marks_v1` bindings, `risk`
+    `portfolio/risk/catalog` & `portfolio/risk` Power + upstream `gas_basis`
+    Delta/Gamma + monthly Vegas + Joint Vanna/Volga, queued `RiskWorker`
+    bit-for-bit parity across sensitivity and Joint jobs, and 5-revision
+    lifecycle ending in explicit `thermal_toll_supplied_plan_v1` reversion.
+  - Regression: `tools/run_preview.py --pg-bin /usr/lib/postgresql/19/bin --no-build --check --gas-storage-extrinsic-check`
+    (14/14 passed, including full migration/upgrade checks and queued
+    `RiskWorker` replay).
+- **Workbench UI & feature video flow (`npm --prefix web run build`, unit &
+  headless Chrome browser tests, and
+  `tests/browser/record-thermal-toll-extrinsic.mjs`):**
+  - 92/92 passed across `web/tests/thermal-toll-extrinsic.test.mjs`,
+    `web/tests/thermal-toll-extrinsic-browser.test.mjs`,
+    `web/tests/gas-storage-extrinsic.test.mjs`,
+    `web/tests/gas-storage-extrinsic-browser.test.mjs`, and
+    `web/tests/desk-model.test.mjs`, verifying zero silent defaults, plain
+    practitioner labels (`act_365_fixed_instant_v1` → `Actual/365 Fixed`),
+    preserved `X-OpenETRM-Read-References` symbols on retained-context calls,
+    horizontal grid containment inside `#position-details-view`, expected hourly
+    dispatch SVG chart, Power/Fuel Greeks & monthly vega ladder, hoisted
+    `PendingCommand` remount recovery, paginated policy history with live
+    display-timezone refresh, verbatim audit UUIDs, and Blotter `Extrinsic PV`
+    separation.
+  - Full-stack browser acceptance & feature video flow
+    (`tests/browser/thermal-toll-extrinsic-flow.mjs` +
+    `tests/browser/record-thermal-toll-extrinsic.mjs` against disposable
+    PostgreSQL 19 + `OpenEtrm.Api` + headless Chrome `1440×1000`, encoded via
+    `record_feature_video.encode()`): 7/7 assertions passed, producing a 66.8s
+    H.264 + `mov_text` recording verified frame-by-frame across all 10 narrated
+    steps (run locally on VM Node `v22.23.5`; GitHub Actions `Feature video`
+    runs pinned Node `24.22.0` from `.node-version`).
+- **Repository Python checks, Stage 0 boundaries (D570) & static hygiene:**
+  `python3 -m unittest discover -s tests` (467/467 passed, including
+  `test_roadmap.py`, `test_check_all.py`, `test_migration_identity.py`,
+  `test_module_boundaries.py`, `test_feature_video.py`, and
+  `test_feature_evidence.py`), `tools/check_standalone.py`,
+  `tools/check_deployment.py`, `tools/check_module_boundaries.py --summary` (0
+  violations), and `git diff --check`; pinned `uv run --locked ruff check`,
+  `ruff format --check`, and `ty check --output-format concise` passed with zero
+  diagnostics on all new Python files and all changed lines/ranges in modified
+  Python files.
+
+Two independent adversarial reviews (Numerics/Risk and SQL/API/UI) plus live
+full-stack browser video qualification identified 23 findings across lead-window
+correlation attenuation and quadrature Gamma accuracy, out-of-sample LSMC
+evaluation, positive-forward enforcement under relative log-return marks,
+`MinimumOutput == MaximumOutput > ShutdownMaximumOutput` forced-online parity,
+anchored dispatch levels, `DeterministicBinary64` / Marsaglia polar /
+`CanonicalSum` numerics, upfront fee `ValuationTimeDependency.To`, `FeeCurrency`
+and `SuppliedDispatchIdentities` identity fields, `openetrm_risk_worker`
+facility materialization (`security.read_thermal_toll_facility`), `ReadPhysical`
+scope fencing, D238 `effective_at` conflict detection, `position-window.ts`
+operation allowlist, `retained-side-trade-view.ts` read-reference proof
+forwarding, `#position-details-view` horizontal grid containment, and
+`act_365_fixed_instant_v1` display labeling; all 23 were fixed and verified with
+regression checks.
+
+Not run: full `tools/check_all.py`, Docker release qualification, hosted Linux
+CI (including pinned Node `24.22.0` `Feature video` workflow) and production
+deployment. Battery stochastic dispatch optimization, started-term metered
+thermal dispatch lifecycle, correlation-shock axes in `RiskEngine`, and
+production activation remain future work.

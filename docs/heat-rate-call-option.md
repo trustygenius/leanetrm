@@ -1,13 +1,18 @@
 # Heat-rate call option (D431)
 
-## Extrinsic modeling in progress
+## Extrinsic modeling scope
 
-Broader heat-rate/toll extrinsic modeling is in progress as of 2026-11-30.
-The current daily European spread-call strip already prices option time value
-using power/fuel volatility and correlation. The separately booked thermal toll
-values a supplied feasible operating plan. Neither establishes a stochastic
-optimized toll with intertemporal dispatch/start constraints. New model scope,
-calibration and qualification remain to be documented with its implementation.
+The daily European spread-call strip below (`HeatRateCallInstrument`,
+`spread_call_kirk_lognormal_v1`) already prices independent daily option time
+value from power/fuel volatility and correlation marks (including unified
+monthly curve marks and opt-in ATM listed-option surface bindings under D537).
+Separately, constrained intertemporal thermal power tolling extrinsic valuation
+(Increment 8 Slice 8C,
+[D577](decisions.md#d577--extrinsic-thermal-power-tolling-valuation-and-policy-governance-increment-8-slice-8c))
+is implemented on branch `power-tolling-extrinsic-8c` (pending review, merge
+and deployment) with three explicit stochastic dispatch models enforcing ramps,
+minimum up/down times, startup/shutdown limits and start budgets; see
+[extrinsic thermal tolling](structured-power-trading.md#extrinsic-thermal-tolling-valuation-d577).
 
 Open **New trade → Structured → Heat-rate call option** to book the daily strip.
 Record pair-specific spread marks through the API (or unified monthly curve

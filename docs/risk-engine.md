@@ -190,8 +190,16 @@ pending review, merge and deployment), `GasStorageExtrinsicInstrument`
 `gas_storage_extrinsic_present_value`) participates directly in shared
 `ConnectedScenario` curve Delta/Gamma, whole-curve and monthly-bucket Vegas,
 ATM listed-surface vegas, Joint Vanna/Volga, and `RiskWorker` queued replay.
-Correlation shocks and extrinsic thermal tolling `Side` pricers (Increment 8
-Slice 8C) remain planned work in D512
+On branch `power-tolling-extrinsic-8c`
+([D577](decisions.md#d577--extrinsic-thermal-power-tolling-valuation-and-policy-governance-increment-8-slice-8c),
+Increment 8 Slice 8C, migration `0541_thermal_tolling_extrinsic_valuation.sql`;
+pending review, merge and deployment), `ThermalTollExtrinsicInstrument`
+(`ThermalTollExtrinsicSide` + optional `ThermalTollAccessFeeSide`, distinct
+measure `thermal_toll_extrinsic_present_value`) likewise participates directly
+in shared `ConnectedScenario` Power and upstream Fuel Delta/Gamma, whole-curve
+and monthly-bucket Vegas, ATM listed-surface vegas, Joint Vanna/Volga, and
+`RiskWorker` queued replay. Correlation shocks and battery stochastic dispatch
+optimization remain planned work in D512
 ([design](superpowers/specs/2026-12-01-vol-surface-market-objects-design.md)).
 A future valuation regime needs a typed, versioned contract and a
 consuming model. Date rolls need explicit lifecycle semantics; they cannot be
