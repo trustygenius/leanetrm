@@ -906,7 +906,8 @@ def _check_freight_history_budget(
         doc_rev_expr = "repeat('V',120)" if oversized_reason else "'1'"
         line_expr = "repeat('L',120)" if oversized_reason else "'1'"
         # 120 s guards a hang. The probe takes 5-27 s on CI and timed out at 25 s
-        # whenever the runner's second lane was busy.
+        # whenever the runner's second lane was busy. The psql process gets a
+        # longer limit than the statement so the server timeout fires first.
         sql = f"""
             BEGIN;SET LOCAL statement_timeout='120s';SELECT pg_advisory_xact_lock(730849102);
             CREATE TEMP TABLE f4_hist_base ON COMMIT DROP AS
@@ -1060,7 +1061,7 @@ def _check_freight_history_budget(
             ROLLBACK;
             """
         started = monotonic()
-        query(sql)
+        query(sql, timeout=150)
         assert _counts(query) == before, "Freight history probe escaped rollback"
         label = (
             "oversized >16 MiB statement refused atomically before commit"
