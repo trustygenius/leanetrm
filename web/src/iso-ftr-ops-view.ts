@@ -17,6 +17,8 @@ import {
  formatCurrencyAmount,
  formatDateRange,
  marketName,
+ replaceChoices,
+ rowsForMarket,
  type IsoTopologyResponse,
 } from './iso-markets-model.js';
 import {displayExactInstant,displayName,publicText} from './market-view.js';
@@ -589,8 +591,16 @@ export function createIsoFtrOpsTabs(host:IsoFtrOpsHost){
    const aucSel=el('select');
    for(const a of clearedAuctions)
     aucSel.append(new Option(`${marketName(topology.markets,a.isoMarketCode)} · ${a.auctionCode} (R${a.roundNumber})`,a.id));
-   const nmSel=el('select');nmSel.append(new Option('All models (unique node codes)',''));
-   for(const nm of topology.networkModels)nmSel.append(new Option(`${marketName(topology.markets,nm.isoMarketCode)} · ${nm.modelCode}`,nm.id));
+   const nmSel=el('select');
+   const fillAwardModels=()=>{
+    const iso=clearedAuctions.find(a=>a.id===aucSel.value)?.isoMarketCode??'';
+    replaceChoices(nmSel,
+     rowsForMarket(topology.networkModels,iso).map(nm=>[`${nm.modelCode} (${formatDateRange(nm.effectiveFrom,nm.effectiveTo)})`,nm.id] as const),
+     'All models (unique node codes)',['All models (unique node codes)','']);
+    nmSel.disabled=false; // "All models" stays a valid choice when the market has none.
+   };
+   fillAwardModels();
+   aucSel.onchange=fillAwardModels;
    const fmtSel=el('select');fmtSel.append(new Option('CSV','csv'),new Option('JSON','json'));
    const provSel=el('select');
    for(const p of ['OperatorRetainedFile','OfficialIsoApi','SyntheticFixture'])provSel.append(new Option(isoProvenanceLabel(p),p));
@@ -1117,18 +1127,16 @@ export function createIsoFtrOpsTabs(host:IsoFtrOpsHost){
     const iso=isoSel.value;
     const market=topology.markets.find(m=>m.code===iso);
     const supportsOpt=market?.ftrSupportsOptions===true;
-    acctSel.replaceChildren(...catalog!.accounts.filter(a=>a.isoMarketCode===iso).map(a=>new Option(`${a.externalAccountId} · ${a.displayName}`,a.id)));
-    aucSel.replaceChildren(...topology.auctions.filter(a=>a.isoMarketCode===iso).map(a=>new Option(`${a.auctionCode} · R${a.roundNumber} (${a.deliveryFrom}–${a.deliveryTo})`,a.id)));
-    const nodes=topology.nodesPage.rows.filter(n=>n.isoMarketCode===iso);
-    const tous=topology.touClasses.filter(t=>t.isoMarketCode===iso);
+    const name=marketName(topology.markets,iso);
+    replaceChoices(acctSel,rowsForMarket(catalog!.accounts,iso).map(a=>[`${a.externalAccountId} · ${a.displayName}`,a.id] as const),`No ISO accounts are registered for ${name}`);
+    replaceChoices(aucSel,rowsForMarket(topology.auctions,iso).map(a=>[`${a.auctionCode} · R${a.roundNumber} (${a.deliveryFrom}–${a.deliveryTo})`,a.id] as const),`No auctions are registered for ${name}`);
+    const nodes=rowsForMarket(topology.nodesPage.rows,iso).map(n=>[`${n.nodeCode} · ${n.displayName}`,n.id] as const);
+    const tous=rowsForMarket(topology.touClasses,iso).map(t=>[displayName(t.displayName),t.id] as const);
     for(const b of blockUis){
-     const ps=b.src.value,pk=b.sink.value,pt=b.tou.value,pr=b.right.value;
-     b.src.replaceChildren(new Option('Choose source node…',''),...nodes.map(n=>new Option(`${n.nodeCode} · ${n.displayName}`,n.id)));
-     b.sink.replaceChildren(new Option('Choose sink node…',''),...nodes.map(n=>new Option(`${n.nodeCode} · ${n.displayName}`,n.id)));
-     if(nodes.some(n=>n.id===ps))b.src.value=ps;
-     if(nodes.some(n=>n.id===pk))b.sink.value=pk;
-     b.tou.replaceChildren(...tous.map(t=>new Option(displayName(t.displayName),t.id)));
-     if(tous.some(t=>t.id===pt))b.tou.value=pt;
+     const pr=b.right.value;
+     replaceChoices(b.src,nodes,`No pricing nodes for ${name}`,['Choose source node…','']);
+     replaceChoices(b.sink,nodes,`No pricing nodes for ${name}`,['Choose sink node…','']);
+     replaceChoices(b.tou,tous,`No TOU classes are bound for ${name}`);
      b.right.replaceChildren(new Option(isoRightTypeLabel('obligation'),'obligation'));
      if(supportsOpt)b.right.append(new Option(isoRightTypeLabel('option'),'option'));
      if(pr==='option'&&supportsOpt)b.right.value='option';
@@ -1175,6 +1183,9 @@ export function createIsoFtrOpsTabs(host:IsoFtrOpsHost){
     ev.preventDefault();if(host.isDisabled())return;
     if(!acctSel.value||!aucSel.value||!codeIn.value.trim()||!blockUis.length){
      host.setMessage('Select ISO account and auction, enter portfolio code, and add at least one bid block.');return;
+    }
+    if(blockUis.some(b=>!b.src.value||!b.sink.value||!b.tou.value)){
+     host.setMessage('Choose a source node, sink node and TOU class for every bid block.');return;
     }
     host.setBusy(true);host.setMessage('');
     try{
@@ -1310,13 +1321,13 @@ export function createIsoFtrOpsTabs(host:IsoFtrOpsHost){
    const memoIn=el('input');memoIn.id='arr-memo';memoIn.placeholder='Optional allocation note';
 
    const refillArrIso=()=>{
-    const iso=isoSel.value;
-    acctSel.replaceChildren(...catalog!.accounts.filter(a=>a.isoMarketCode===iso).map(a=>new Option(`${a.externalAccountId} · ${a.displayName}`,a.id)));
-    const nodes=topology.nodesPage.rows.filter(n=>n.isoMarketCode===iso);
-    srcSel.replaceChildren(new Option('Choose source node…',''),...nodes.map(n=>new Option(`${n.nodeCode} · ${n.displayName}`,n.id)));
-    sinkSel.replaceChildren(new Option('Choose sink node…',''),...nodes.map(n=>new Option(`${n.nodeCode} · ${n.displayName}`,n.id)));
-    touSel.replaceChildren(...topology.touClasses.filter(t=>t.isoMarketCode===iso).map(t=>new Option(displayName(t.displayName),t.id)));
-    aucSel.replaceChildren(...topology.auctions.filter(a=>a.isoMarketCode===iso).map(a=>new Option(`${a.auctionCode} · R${a.roundNumber} (${a.deliveryFrom}–${a.deliveryTo})`,a.id)));
+    const iso=isoSel.value,name=marketName(topology.markets,iso);
+    replaceChoices(acctSel,rowsForMarket(catalog!.accounts,iso).map(a=>[`${a.externalAccountId} · ${a.displayName}`,a.id] as const),`No ISO accounts are registered for ${name}`);
+    const nodes=rowsForMarket(topology.nodesPage.rows,iso).map(n=>[`${n.nodeCode} · ${n.displayName}`,n.id] as const);
+    replaceChoices(srcSel,nodes,`No pricing nodes for ${name}`,['Choose source node…','']);
+    replaceChoices(sinkSel,nodes,`No pricing nodes for ${name}`,['Choose sink node…','']);
+    replaceChoices(touSel,rowsForMarket(topology.touClasses,iso).map(t=>[displayName(t.displayName),t.id] as const),`No TOU classes are bound for ${name}`);
+    replaceChoices(aucSel,rowsForMarket(topology.auctions,iso).map(a=>[`${a.auctionCode} · R${a.roundNumber} (${a.deliveryFrom}–${a.deliveryTo})`,a.id] as const),`No auctions are registered for ${name}`);
    };
    refillArrIso();
    isoSel.onchange=refillArrIso;
