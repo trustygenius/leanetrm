@@ -12,89 +12,14 @@ from typing import Any
 
 # One opener for GitHub API calls with a token: it never follows a redirect.
 from ci_impact import _open, changed_paths
+from pr_description import REASON, sections
 
 GUI = "web/src/"
 WORKFLOW = ".github/workflows/feature-video.yml"
-# Markdown as GitHub renders it: fences and headings may be indented by up to
-# three spaces; four make an indented code block.
-FENCE = re.compile(r" {0,3}(`{3,}|~{3,})(.*)")
-HEADING = re.compile(r" {0,3}(#{1,6})(?:[ \t]+(.*))?")
-CLOSING_HASHES = re.compile(r"(?:^|[ \t]+)#+[ \t]*$")
-COMMENT = re.compile(r"<!--.*?-->")
-REASON = re.compile(
-    r"^[ \t]*(?:>[ \t]*)*"  # block quotes
-    r"(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)?"  # a list item
-    r"(?:\[[ xX]\][ \t]+)?"  # a task list box
-    r"(?:Not applicable:|(?P<bold>\*\*|__|\*|_)Not applicable(?:(?P=bold):|:(?P=bold)))"
-    r"[ \t]*\S",
-    re.IGNORECASE | re.MULTILINE,
-)
 
 
 class RunLookupError(Exception):
     """GitHub could not say whether a linked run recorded the pull request."""
-
-
-def rendered_lines(body: str) -> list[str]:
-    """Return the body's lines with comments and fenced code blanked out.
-
-    Neither is a statement in the rendered description: GitHub hides comments,
-    an unclosed comment hides the rest of the body, and fenced code is shown as
-    code until its closing fence or the end of the body.
-    """
-    lines: list[str] = []
-    fence: tuple[str, int] | None = None
-    in_comment = False
-    for line in body.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
-        if fence is not None:
-            closing = FENCE.fullmatch(line)
-            if (
-                closing
-                and closing[1][0] == fence[0]
-                and len(closing[1]) >= fence[1]
-                and not closing[2].strip()
-            ):
-                fence = None
-            lines.append("")
-            continue
-        if in_comment:
-            end = line.find("-->")
-            if end < 0:
-                lines.append("")
-                continue
-            line, in_comment = line[end + 3 :], False
-        elif (opening := FENCE.fullmatch(line)) and (
-            # A backtick fence's info string cannot contain a backtick.
-            opening[1][0] == "~" or "`" not in opening[2]
-        ):
-            fence = (opening[1][0], len(opening[1]))
-            lines.append("")
-            continue
-        line = COMMENT.sub("", line)
-        if (start := line.find("<!--")) >= 0:
-            line, in_comment = line[:start], True
-        lines.append(line)
-    return lines
-
-
-def evidence_sections(body: str) -> list[str]:
-    """Return the rendered text under each Feature evidence heading of the body."""
-    lines = rendered_lines(body)
-    headings = [
-        (index, len(heading[1]), CLOSING_HASHES.sub("", heading[2] or "").strip())
-        for index, line in enumerate(lines)
-        if (heading := HEADING.fullmatch(line))
-    ]
-    sections = []
-    for position, (start, level, title) in enumerate(headings):
-        if title.casefold() != "feature evidence":
-            continue
-        end = next(
-            (index for index, later, _ in headings[position + 1 :] if later <= level),
-            len(lines),
-        )
-        sections.append("\n".join(lines[start + 1 : end]))
-    return sections
 
 
 def missing_evidence(
@@ -113,15 +38,15 @@ def missing_evidence(
     """
     if paths is not None and not any(path.startswith(GUI) for path in paths):
         return None
-    sections = evidence_sections(body)
-    if any(REASON.search(section) for section in sections):
+    evidence = sections(body, "Feature evidence")
+    if any(REASON.search(section) for section in evidence):
         return None
     link = re.compile(
         rf"https://github\.com/{re.escape(repository)}/actions/runs/([0-9]+)",
         re.IGNORECASE,
     )
     runs = list(
-        dict.fromkeys(run for section in sections for run in link.findall(section))
+        dict.fromkeys(run for section in evidence for run in link.findall(section))
     )
     if any(confirmed(run) for run in runs):
         return None

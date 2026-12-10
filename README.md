@@ -6,7 +6,7 @@ The product scope spans **power, gas, crude, LNG and NGLs, in multiple currencie
 trade capture, physical operations, valuation and risk, settlements, inventory
 costing and financial accounting. Current implementation covers bounded parts
 of that workflow. NGL operations, full parcel/cargo accounting, ISO charge
-reconciliation and official margin conformance remain planned, alongside
+reconciliation remain planned, alongside
 the accounting gaps below. See the [practitioner coverage map](docs/front-to-back-coverage.md).
 
 LeanETRM runs on a standard, unmodified PostgreSQL database. Exact quantity and
@@ -293,7 +293,16 @@ linked guide defines the supported contract and limits.
 - **Gas storage.** Book capacity with inventory limits, daily injection and
   withdrawal ratchets, fuel and charges. Value a recorded plan before the term
   starts, or compare it with a plan proposed from daily forward prices. Recording
-  the proposal makes it available for valuation. See the [gas storage contract](docs/gas-storage-contract.md).
+  the proposal makes it available for valuation. On branch
+  `gas-storage-extrinsic-8b` ([D576](docs/decisions.md#d576--extrinsic-commercial-gas-storage-valuation-and-policy-governance-increment-8-slice-8b),
+  pending review, merge and deployment), contracts can also adopt an explicit
+  versioned stochastic valuation policy (1-factor mean-reverting trinomial
+  lattice, 2-factor Least-Squares Monte Carlo, or rolling intrinsic plus
+  calendar spread option basket) consuming Slice 8A curve-volatility term
+  structures through shared `ConnectedScenario` Delta, Gamma, Vega and Joint
+  Risk while retaining the separate `gas_storage_extrinsic_present_value`
+  measure and an explicit revert back to deterministic plan valuation. See the
+  [gas storage contract](docs/gas-storage-contract.md).
 - **Storage asset operations:** versioned physical inventory bounds and ratchets,
   opening inventory evidence, chosen activities, complete-window actuals and
   explicit allocations. Assess inventory paths and rate breaches without clipping
@@ -901,10 +910,15 @@ implemented inventory above and do not establish deployed capabilities.
   separate from the existing page reads, typed navigation and reviewed business
   proposals. Execution boundaries and qualification remain in the
   [assistant tools design](docs/assistant-tools-design.md).
-- **Storage extrinsic modeling (Slice 8B):** stochastic flexibility beyond
-  supplied-plan value and the implemented deterministic intrinsic plan search is
-  in progress. See
-  [storage model scope](docs/gas-storage-contract.md#extrinsic-modeling-in-progress).
+- **Storage extrinsic modeling (Slice 8B):** Slice 8B commercial gas storage extrinsic
+  valuation (`gas_storage_1f_trinomial_dp_v1`, `gas_storage_2f_lsmc_v1`, and
+  `gas_storage_rolling_intrinsic_cso_v1` consuming Slice 8A curve-volatility
+  term structures through shared `ConnectedScenario` Delta, Gamma, Vega and
+  Joint Risk) is implemented on branch `gas-storage-extrinsic-8b`
+  ([D576](docs/decisions.md#d576--extrinsic-commercial-gas-storage-valuation-and-policy-governance-increment-8-slice-8b),
+  pending review, merge and deployment); multi-curve/smile-surface storage
+  extensions and in-term dynamic re-optimization remain open. See
+  [storage model scope](docs/gas-storage-contract.md#extrinsic-valuation-d576).
 - **Heat-rate/toll extrinsic modeling (Slice 8C):** broader stochastic operating
   flexibility is in progress. Existing daily heat-rate calls already have option
   time value from their spread-call model; this is distinct from an optimized
@@ -1011,9 +1025,20 @@ and Gatheral Raw SVI smiles (`smile_svi_raw_v1`) with explicit `report` | `refus
 static-arbitrage checks (Increment 6,
 [D559](docs/decisions.md#d559--raw-svi-volatility-smile-model-and-explicit-static-arbitrage-check-policies-increment-6))
 are merged on `master` (hosted deployment qualification remains separate).
-OTC off-anchor strike/time interpolation
-(Increment 7), extrinsic gas storage and thermal tolling `Side` pricers
-(Increment 8 Slices 8B–8C), and fuller vomma, skew-slope, correlation and
+Off-anchor / OTC volatility surface coordinates (explicit
+strike interpolation, strike extrapolation, strictly same-underlying time
+interpolation, shared time-bracketed scenario risk and
+`POST /api/vol-surfaces/coordinate` inspection/pricing) (Increment 7) are
+implemented on branch `vol-surface-otc-coordinates`
+([D575](docs/decisions.md#d575--off-anchor--otc-volatility-surface-coordinates-increment-7),
+pending review, merge and deployment). Extrinsic commercial gas storage
+valuation (`gas_storage_1f_trinomial_dp_v1`, `gas_storage_2f_lsmc_v1`,
+`gas_storage_rolling_intrinsic_cso_v1`, shared `ConnectedScenario` risk and
+`gas_storage_extrinsic_present_value` measure) (Increment 8 Slice 8B) is
+implemented on branch `gas-storage-extrinsic-8b`
+([D576](docs/decisions.md#d576--extrinsic-commercial-gas-storage-valuation-and-policy-governance-increment-8-slice-8b),
+pending review, merge and deployment). Extrinsic thermal tolling `Side` pricers
+(Increment 8 Slice 8C), and fuller vomma, skew-slope, correlation and
 non-parallel rate effects in P&L explain remain planned increments in
 [D512](docs/decisions.md#d512--volatility-surfaces-as-priced-market-objects).
 See [currency scope](docs/currency-and-price-units.md),
@@ -1028,8 +1053,7 @@ call or collateral account. Clean-room `MarginAssessment` adapters, synthetic
 loopback proxies and the live **`Risk → Margin`** workbench (`NativeScenarioScan`,
 `LocalSpanRiskArray`, `BcbsIoscoSchedule`, `IsoPjmFtrCredit`, `IsoErcotCrrCredit`)
 produce explicitly labelled `InternalEstimate` results alongside clearing-statement
-reconciliation (D519, D527, D532, D567). Certified official CME SPAN 2, ICE IRM
-and ISDA SIMM conformance, persisted bilateral CSA agreements, thresholds/MTAs,
+reconciliation (D519, D527, D532, D567). Persisted bilateral CSA agreements, thresholds/MTAs,
 broker add-ons, operational margin calls, cash/security collateral custody and
 collateral reconciliation are not implemented. See the
 [design](docs/cross-trade-netting-margin-design.md),
@@ -1269,7 +1293,26 @@ Copyright (c) 2026 Trusty Genius LLC.
 
 Licensed under the [Apache License, Version 2.0](LICENSE).
 
+LeanETRM is software, not trading, financial, legal or accounting advice. As
+sections 7 and 8 of the license state, it is provided "as is", without
+warranties, and the copyright holder and contributors are not liable for how it
+is used. You remain responsible for your own trading decisions, valuations,
+reports, and anything you submit to an exchange, ISO, regulator or
+counterparty, including drafts an assistant prepares for your approval. Paid
+services are governed by their own written agreement.
+
 The local frontend uses pinned public presentation dependencies for its trading
 grid and analytical charts. The build serves their assets locally and includes
 required license notices under `web/dist/vendor`. Business calculations remain
 in the managed backend; see [implemented capabilities](docs/implementation.md).
+
+All third-party company, product, exchange, clearinghouse, market-data vendor,
+market-operator, standards-body, protocol and methodology names referenced in
+this repository are trademarks, registered trademarks or copyrights of their
+respective owners and are used strictly for descriptive identification of public
+markets, open standards and planned interoperability scope (D556, D580).
+LeanETRM is not affiliated with, sponsored by, certified by or endorsed by any
+of those organizations, ships no third-party software, logos, copyrighted
+standards text or licensed data, and live integration requires the
+installation's own agreements, licenses and credentials. See
+[third-party disclaimers](docs/front-to-back-coverage.md#third-party-trademarks-copyrights-and-disclaimers).
