@@ -1,9 +1,9 @@
 # Local verification and continuous integration
 
-## Volatility dynamics follow-ups (`claude/vol-dynamics-followups`, local)
+## Volatility dynamics follow-ups (`claude/vol-dynamics-followups`, PR branch)
 
-Verified on 9 December 2026 on local branch `claude/vol-dynamics-followups`
-(based on `master` at `ac0313fa`; not pushed, merged or deployed), on macOS 27.2.1
+Verified on 9 December 2026 on branch `claude/vol-dynamics-followups` (based
+on `master` at `ac0313fa`; pending review and merge, not deployed), on macOS 27.2.1
 (arm64) with stock PostgreSQL `19.0`, .NET SDK `10.0.402`, Node `24.22.3`,
 Python `3.13.18` and the `uv`-locked `ruff 0.17.6` and `ty 1.0.0`, against
 isolated disposable PostgreSQL 19 clusters and synthetic data.
@@ -16,9 +16,23 @@ isolated disposable PostgreSQL 19 clusters and synthetic data.
 | Web suite (`npm test`) | Under Chrome for Testing 158, 2,923 of 2,933 passed. The ten failures are the deal ticket's typed day quantity tests, which also fail under Chrome for Testing on untouched `master`; under the installed Google Chrome the deal ticket and risk-results files passed (54 of 54). The risk-results unit and browser files failed on the "Pricing method" wording first and then passed (27 of 27). |
 | Python lint and types | `ruff check`, ranged `ruff format` and `ty check` clean on the changed definitions and module docstring of `tools/check_vol_surface_sticky_moneyness_api.py`. |
 
-Not covered: an omitted choice to `/api/v1/risk/calculate` and
-`/api/v1/risk/jobs`, and a saved risk definition run, over books where the
-choice applies. No preview holds such books (see the [plan](plan.md)).
+### The choice on `/api/v1` and saved risk definition runs
+
+Verified on 9 December 2026 on the same branch (pending review and merge, not
+deployed), on macOS 27.2.1 (arm64) with Homebrew PostgreSQL `18.7`, .NET SDK
+`10.0.402`, Node `24.22.3`, Python `3.13.18` and the `uv`-locked `ruff 0.17.6`
+and `ty 1.0.0`, against isolated disposable PostgreSQL 18 clusters and
+synthetic data. PostgreSQL 19 was not available on the machine for these runs.
+
+| Check | Result |
+|---|---|
+| Dynamics HTTP checks (`tools/run_preview.py --check --vol-dynamics-http-check`, Debug API) | 100 checks passed, 7 of them new. Synthetic European gas options on the baseline February gas future fit a surface at the 18 December 2020 close. A gas exercise right at a location whose volatility is bound to that surface's at-the-money volatility is valued with nothing excluded, and its risk catalog offers both choices. Over the right, `/api/v1/risk/calculate` and `/api/v1/risk/jobs` refuse an omitted choice with `422 vol_dynamics`; a calculation stating sticky moneyness and a completed job stating sticky strike each name the choice stated. A saved risk definition stating sticky moneyness, run over the right's book, queues parts whose requests each state it, and every part completes naming it. The checks test behaviour that predates this change, so none failed first. |
+| Bound-surface HTTP and risk-worker suite (`tools/run_preview.py --check --vol-surface-valuation-check`, Debug API) | 142 checks passed, as on PostgreSQL 19 above. |
+| Verification entry point tests (`python3 -m unittest tests/test_check_all.py tests/test_ci_impact.py tests/test_documentation_check.py`) | 156 passed. The two new tests require both previews once in `check_all.py`'s risk group and nowhere else, and require `--vol-dynamics-http-check` to refuse another check suite, an explicit `--physical-gas-check` included, or another example fixture. Their first cases all failed against the previous commit's tools; the fixture refusal and the `--physical-gas-check` case, added later, each failed against this change before its fix. |
+| Python lint and types | `ruff check`, `ruff format --check` and `ty check` clean on the new `tools/gas_option_surface_fixture.py` and `tools/check_vol_dynamics_http.py`; `ruff check`, ranged `ruff format` and `ty check` clean on the added lines of `tools/run_preview.py`, `tools/check_all.py` and `tests/test_check_all.py`. |
+
+`tools/check_all.py` itself was not run: it refuses to start on this machine,
+whose Node `24.22.3` differs from the `24.22.0` that `.node-version` pins.
 
 ## Versioned releases, frozen migrations and in-place upgrade reconciliation (D572, PR #555)
 
