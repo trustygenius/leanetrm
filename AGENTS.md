@@ -13,6 +13,38 @@ Read `docs/architecture.md` and `docs/plan.md` before changing the application.
 The architecture distinguishes agreed requirements from proposed implementation
 choices. Update the decision record when a decision changes.
 
+## Open-core boundary (read before any commit or push)
+
+This repository is the public, Apache-2.0 core (D583). Anything pushed here is
+published at once and for good: branches, pull requests, closed pull requests
+and deleted branches included, because GitHub keeps every pull request's
+commits. Design ownership above does not include deciding what is commercial;
+the repository owner decides that.
+
+- Commercial add-ons and private staging material live only in their own private
+  repositories: paid performance packs and native compute kernels, premium
+  assistant features, paid seed and data packs, and every file of a private
+  staging forge. Never copy, cherry-pick, port, re-type or summarise their code,
+  patches, migrations, documentation, benchmarks or commit messages into this
+  repository, any of its branches or any public fork.
+- New work in those reserved categories needs the owner's explicit approval, for
+  that change, before it is written here. When unsure which side a change
+  belongs to, stop and ask before committing.
+- Changes flow from this repository to private ones, never back, unless the
+  owner approves a specific change for the core.
+- A checkout that has had a private overlay or patch applied is private from then
+  on. Do not commit or push from it; start from a fresh clone.
+- Never push a branch whose history came from a private forge to a GitHub remote.
+- Files in private repositories carry the marker
+  `SPDX-License-Identifier: LicenseRef-LeanETRM-Commercial` or
+  `LEANETRM-PRIVATE-DO-NOT-PUBLISH`. Never remove or reword the marker.
+- Before the first push from a clone, install the hook:
+  `git config core.hooksPath tools/git-hooks`. Before every push, run
+  `python3 tools/check_public_boundary.py --outgoing`. Never bypass it with
+  `--no-verify`. The Public boundary workflow checks every push and pull request
+  as well; if it fails, delete the branch or force-push a cleaned one at once and
+  tell the owner. See [the public boundary](docs/public-boundary.md).
+
 ## Public repository
 
 - Write original implementation and use neutral, explicitly synthetic examples.

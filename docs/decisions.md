@@ -15817,3 +15817,24 @@ under these conditions: fork code never reaches them, no job state persists
 between jobs, and the VMs cannot reach private networks. Setup, sizing and
 remaining risks are in [Self-hosted CI runners](ci-runners.md).
 
+
+## D583 — Public boundary for the open core
+
+Status: proposed on a pull request branch; not yet merged.
+
+This repository is the public Apache-2.0 core. Commercial add-ons and private
+staging-forge files are kept in separate private repositories, and the line
+between them is the owner's call, not an implementing agent's. Until now
+nothing in this repository said where that line was, and nothing checked it.
+
+D583 adds an "Open-core boundary" section to `AGENTS.md` (also loaded through
+`CLAUDE.md` and `.github/copilot-instructions.md`) and a check,
+`tools/check_public_boundary.py`, run by a pre-push hook in
+`tools/git-hooks/` and by the Public boundary workflow on every push, pull
+request and queued merge. The check refuses private staging-forge paths,
+top-level commercial trees, the commercial marker
+(`LicenseRef-LeanETRM-Commercial`, `LEANETRM-PRIVATE-DO-NOT-PUBLISH`) and
+owner-listed private patterns supplied from outside the repository, reported by
+number only. It scans every published commit rather than the final tree,
+because a pushed commit stays public after a later revert. Details and owner
+setup are in [Public boundary](public-boundary.md).

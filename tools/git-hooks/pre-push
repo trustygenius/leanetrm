@@ -1,0 +1,6 @@
+#!/bin/sh
+# Refuse a push to GitHub that would publish private or commercial material (D583).
+# Install once per clone:  git config core.hooksPath tools/git-hooks
+# See docs/public-boundary.md.
+root=$(git rev-parse --show-toplevel) || exit 1
+exec python3 "$root/tools/check_public_boundary.py" --pre-push "$1" "$2"

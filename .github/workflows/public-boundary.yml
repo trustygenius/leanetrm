@@ -1,0 +1,40 @@
+name: Public boundary
+
+# Fails within minutes of any push, pull request or queued merge that would
+# publish private staging files, commercially marked files or owner-listed
+# private identifiers (D583). A pushed branch is already public, so a failure
+# here means: delete or rewrite that branch now, then tell the owner.
+on:
+  push:
+    branches: ['**']
+  pull_request:
+    types: [opened, synchronize, reopened]
+  merge_group:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: public-boundary-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  boundary:
+    name: Public boundary
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out complete comparison history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check the boundary rules
+        run: python3 -m unittest discover -s tests -p test_public_boundary.py
+      - name: Refuse private or commercial material in the published commits
+        env:
+          # Owner-maintained private patterns, one regular expression per line.
+          # Matches are reported by number only. Empty on forks, where the
+          # built-in rules still apply.
+          PUBLIC_BOUNDARY_DENY: ${{ secrets.PUBLIC_BOUNDARY_DENY }}
+        run: python3 tools/check_public_boundary.py --github-event
