@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Installed operator: admit attested master releases; never execute downloaded scripts."""
+"""Installed operator: admit verified releases from GitHub or a staged delivery; never execute downloaded scripts."""
 import argparse
 import fcntl
 import hashlib
@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import re
 import selectors
+import stat
 import subprocess
 import tempfile
 import time
@@ -16,12 +17,15 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import Callable
+from typing import Any
 
-from release_bundle import COMMIT, REPOSITORY, ReleaseError, inspect_image, require, require_baseline, sha256, unpack
+from release_bundle import COMMIT, REPOSITORY, SHA256, ReleaseError, inspect_image, require, require_baseline, sha256, unpack
 
 PROCESS_ENV = {'PATH': '/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin', 'LANG': 'C.UTF-8', 'XDG_CACHE_HOME': '/var/cache/openetrm-deploy'}
 BUNDLE_NAME = 'openetrm-release.tar.gz'
 ATTESTATION_NAME = BUNDLE_NAME + '.sigstore.json'
+# The record the staged delivery account writes last (tools/receive_staged_release.py).
+STAGED_HEAD = 'head.json'
 # The most bytes of a compressed bundle that the updater downloads; the packager
 # imports it and refuses a larger bundle. An installation keeps the bound it was
 # installed with, so a raise must be installed everywhere before a larger bundle
@@ -249,6 +253,76 @@ class HostResourceMismatch(InfrastructureError):
 
 class DeferredDeployment(ReleaseError):
     pass
+
+
+def require_source(settings: dict[str, Any]) -> None:
+    """Refuse settings that do not state a supported release source (D581)."""
+    source = settings.get("source")
+    require(
+        source in {"github", "staged"}
+        and isinstance(settings.get("repository"), str)
+        and REPOSITORY.fullmatch(settings["repository"]),
+        "unsupported release source",
+    )
+    if source == "github":
+        require(
+            settings["branch"] == "master" and settings["workflow"] == "ci.yml",
+            "unsupported release source",
+        )
+        require(
+            sha256(settings["gh"]) == settings["ghSha256"],
+            "installed attestation verifier changed",
+        )
+    else:
+        info = os.lstat(settings["stagedInbox"])
+        require(
+            stat.S_ISDIR(info.st_mode) and not info.st_mode & 0o022,
+            "staged inbox must be a directory only its delivery account writes",
+        )
+
+
+def staged_delivery(inbox: str | Path) -> dict[str, str] | None:
+    """The newest staged delivery record, or None while nothing has been delivered."""
+    try:
+        descriptor = os.open(Path(inbox) / STAGED_HEAD, os.O_RDONLY | os.O_NOFOLLOW)
+    except FileNotFoundError:
+        return None
+    with os.fdopen(descriptor, "rb") as source:
+        raw = source.read(4097)
+    try:
+        record = json.loads(raw) if len(raw) <= 4096 else None
+    except (ValueError, UnicodeError):
+        record = None
+    require(
+        isinstance(record, dict)
+        and set(record) == {"commit", "sha256"}
+        and isinstance(record["commit"], str)
+        and COMMIT.fullmatch(record["commit"])
+        and isinstance(record["sha256"], str)
+        and SHA256.fullmatch(record["sha256"]),
+        "invalid staged delivery record",
+    )
+    return record
+
+
+def copy_staged(source: Path, target: Path, expected: str) -> None:
+    """Copy a delivered bundle, bounded, and require the digest its delivery recorded."""
+    try:
+        descriptor = os.open(source, os.O_RDONLY | os.O_NOFOLLOW)
+    except FileNotFoundError as error:
+        raise DeferredDeployment("staged delivery replaced") from error
+    digest, total = hashlib.sha256(), 0
+    with os.fdopen(descriptor, "rb") as bundle, Path(target).open("xb") as output:
+        require(
+            stat.S_ISREG(os.fstat(bundle.fileno()).st_mode),
+            "staged bundle is not a regular file",
+        )
+        while part := bundle.read(1024 * 1024):
+            total += len(part)
+            require(total <= MAXIMUM_BUNDLE_BYTES, "download size limit exceeded")
+            digest.update(part)
+            output.write(part)
+    require(digest.hexdigest() == expected, 'staged bundle digest mismatch')
 
 
 class SafeRedirect(urllib.request.HTTPRedirectHandler):
@@ -577,7 +651,160 @@ class Deployment:
             command(['docker', 'image', 'rm', '--no-prune', item['image']])
         self.save(self.state.get('phase', 'idle'), ownedImages=remaining)
 
-    def run(self):
+    def source_head(self) -> str | None:
+        """The commit the release source offers now, or None while it offers none."""
+        s = self.settings
+        if s["source"] == "staged":
+            record = staged_delivery(s["stagedInbox"])
+            return record["commit"] if record else None
+        commit = api(s["repository"], "commits/" + s["branch"])["sha"]
+        require(COMMIT.fullmatch(commit), "invalid branch head")
+        return commit
+
+    def github_release(self, commit: str) -> dict[str, Any] | None:
+        """The commit's release assets once its master push run succeeded, or None while waiting."""
+        s = self.settings
+        try:
+            release = api(s["repository"], "releases/tags/deploy-" + commit)
+        except urllib.error.HTTPError as error:
+            if error.code == 404:
+                print("DEPLOYMENT_WAITING_FOR_RELEASE")
+                return None
+            raise
+        require(
+            not release["draft"]
+            and not release["prerelease"]
+            and release["tag_name"] == "deploy-" + commit,
+            "release is not deployable",
+        )
+        runs = api(
+            s["repository"],
+            "actions/workflows/"
+            + s["workflow"]
+            + "/runs?"
+            + urllib.parse.urlencode(
+                {
+                    "branch": s["branch"],
+                    "event": "push",
+                    "head_sha": commit,
+                    "status": "completed",
+                    "per_page": 20,
+                }
+            ),
+        )["workflow_runs"]
+        runs = [
+            run
+            for run in runs
+            if admitted_run(run, s["repository"], s["branch"], s["workflow"], commit)
+        ]
+        if not runs:
+            print("DEPLOYMENT_WAITING_FOR_SUCCESSFUL_CI")
+            return None
+        assets = {asset["name"]: asset for asset in release["assets"]}
+        require(
+            len(assets) == len(release["assets"])
+            and set(assets) == {BUNDLE_NAME, ATTESTATION_NAME},
+            "release assets mismatch",
+        )
+        run = max(runs, key=lambda value: (value["id"], value["run_attempt"]))
+        self.save(
+            "preparing",
+            targetCommit=commit,
+            runId=run["id"],
+            runAttempt=run["run_attempt"],
+        )
+        return assets
+
+    def github_bundle(
+        self, commit: str, assets: dict[str, Any], directory: Path, extracted: Path
+    ) -> tuple[dict[str, Any], dict[str, Any]]:
+        """Download the release, verify its attestation and successful run, and unpack it."""
+        s = self.settings
+        for name, maximum in [
+            (BUNDLE_NAME, MAXIMUM_BUNDLE_BYTES),
+            (ATTESTATION_NAME, 4 * 1024**2),
+        ]:
+            asset = assets[name]
+            url = asset["browser_download_url"]
+            require(
+                url
+                == "https://github.com/"
+                + s["repository"]
+                + "/releases/download/deploy-"
+                + commit
+                + "/"
+                + name
+                and 0 < asset["size"] <= maximum,
+                "unexpected release asset",
+            )
+            download(url, directory / name, maximum)
+        verified = json.loads(
+            command(
+                attestation_command(
+                    s["gh"],
+                    directory / BUNDLE_NAME,
+                    directory / ATTESTATION_NAME,
+                    s["repository"],
+                    s["branch"],
+                    s["workflow"],
+                    commit,
+                ),
+                timeout=180,
+            )
+        )
+        manifest = unpack(
+            directory / BUNDLE_NAME, extracted, s["repository"], commit, None, None
+        )
+        run = api(
+            s["repository"],
+            "actions/runs/"
+            + str(manifest["runId"])
+            + "/attempts/"
+            + str(manifest["runAttempt"]),
+        )
+        require(
+            admitted_run(run, s["repository"], s["branch"], s["workflow"], commit)
+            and run["id"] == manifest["runId"]
+            and run["run_attempt"] == manifest["runAttempt"],
+            "release CI attempt is not successful",
+        )
+        expected_invocation = (
+            "https://github.com/"
+            + s["repository"]
+            + "/actions/runs/"
+            + str(run["id"])
+            + "/attempts/"
+            + str(run["run_attempt"])
+        )
+        require(
+            any(
+                item["verificationResult"]["statement"]["predicate"]["runDetails"][
+                    "metadata"
+                ]["invocationId"]
+                == expected_invocation
+                for item in verified
+            ),
+            "attestation invocation mismatch",
+        )
+        return manifest, run
+
+    def staged_bundle(
+        self, commit: str, directory: Path, extracted: Path
+    ) -> dict[str, Any]:
+        """Copy the delivered bundle, require its recorded digest and unpack it."""
+        s = self.settings
+        record = staged_delivery(s["stagedInbox"])
+        if record is None or record["commit"] != commit:
+            raise DeferredDeployment("staged delivery replaced")
+        copy_staged(
+            Path(s["stagedInbox"]) / (commit + ".tar.gz"),
+            directory / BUNDLE_NAME,
+            record["sha256"],
+        )
+        return unpack(directory / BUNDLE_NAME, extracted, s['repository'], commit, None, None)
+
+    def run(self) -> None:
+        """Deploy the source's newest release once it passes every release check."""
         s = self.settings
         # An interrupted preflight cannot have changed the serving image. Its owned candidate is disposable.
         if self.state.get('phase') in {'preparing', 'preflight'}:
@@ -587,53 +814,31 @@ class Deployment:
                 self.candidate_id = owned[0]
                 self.clean_candidate()
             self.candidate_file.unlink(missing_ok=True)
-        require(COMMIT.fullmatch((commit := api(s['repository'], 'commits/' + s['branch'])['sha'])), 'invalid branch head')
+        commit = self.source_head()
+        if commit is None:
+            print('DEPLOYMENT_WAITING_FOR_RELEASE')
+            return
         action = next_action(self.state, commit)
         if self.state.get('targetCommit') == commit and time.time() < self.state.get('retryAfter', 0):
             print('DEPLOYMENT_BACKOFF'); return
         if action != 'discover':
             print('DEPLOYMENT_' + action.upper())
             return
-        try:
-            release = api(s['repository'], 'releases/tags/deploy-' + commit)
-        except urllib.error.HTTPError as error:
-            if error.code == 404:
-                print('DEPLOYMENT_WAITING_FOR_RELEASE')
+        if s['source'] == 'github':
+            assets = self.github_release(commit)
+            if assets is None:
                 return
-            raise
-        require(not release['draft'] and not release['prerelease'] and release['tag_name'] == 'deploy-' + commit, 'release is not deployable')
-        runs = api(s['repository'], 'actions/workflows/' + s['workflow'] + '/runs?' + urllib.parse.urlencode(
-            {'branch': s['branch'], 'event': 'push', 'head_sha': commit, 'status': 'completed', 'per_page': 20}))['workflow_runs']
-        runs = [run for run in runs if admitted_run(run, s['repository'], s['branch'], s['workflow'], commit)]
-        if not runs:
-            print('DEPLOYMENT_WAITING_FOR_SUCCESSFUL_CI')
-            return
-        assets = {asset['name']: asset for asset in release['assets']}
-        require(len(assets) == len(release['assets']) and set(assets) == {BUNDLE_NAME, ATTESTATION_NAME}, 'release assets mismatch')
-        run = max(runs, key=lambda value: (value['id'], value['run_attempt']))
-        self.save('preparing', targetCommit=commit, runId=run['id'], runAttempt=run['run_attempt'])
+        else:
+            self.save('preparing', targetCommit=commit)
         try:
             with tempfile.TemporaryDirectory(prefix='candidate-', dir=self.state_root) as temporary:
                 directory = Path(temporary)
-                for name, maximum in [
-                    (BUNDLE_NAME, MAXIMUM_BUNDLE_BYTES),
-                    (ATTESTATION_NAME, 4 * 1024**2),
-                ]:
-                    asset = assets[name]
-                    url = asset['browser_download_url']
-                    require(url == 'https://github.com/' + s['repository'] + '/releases/download/deploy-' + commit + '/' + name
-                            and 0 < asset['size'] <= maximum, 'unexpected release asset')
-                    download(url, directory / name, maximum)
-                verified = json.loads(command(attestation_command(s['gh'], directory / BUNDLE_NAME, directory / ATTESTATION_NAME,
-                                                                  s['repository'], s['branch'], s['workflow'], commit), timeout=180))
                 extracted = directory / 'release'
-                manifest = unpack(directory / BUNDLE_NAME, extracted, s['repository'], commit, None, None)
-                run = api(s['repository'], 'actions/runs/' + str(manifest['runId']) + '/attempts/' + str(manifest['runAttempt']))
-                require(admitted_run(run, s['repository'], s['branch'], s['workflow'], commit)
-                        and run['id'] == manifest['runId'] and run['run_attempt'] == manifest['runAttempt'], 'release CI attempt is not successful')
-                expected_invocation = 'https://github.com/' + s['repository'] + '/actions/runs/' + str(run['id']) + '/attempts/' + str(run['run_attempt'])
-                require(any(item['verificationResult']['statement']['predicate']['runDetails']['metadata']['invocationId'] == expected_invocation
-                            for item in verified), 'attestation invocation mismatch')
+                if s['source'] == 'github':
+                    manifest, run = self.github_bundle(commit, assets, directory, extracted)
+                else:
+                    manifest = self.staged_bundle(commit, directory, extracted)
+                    run = {'id': manifest['runId'], 'run_attempt': manifest['runAttempt']}
                 self.save('preparing', runId=run['id'], runAttempt=run['run_attempt'])
                 baseline = self.baseline()
                 require_baseline(manifest, baseline['migrations'], s['composeSha256'])
@@ -665,7 +870,7 @@ class Deployment:
                 owned = [item for item in self.state.get('ownedImages', []) if item['image'] != image]
                 self.save('preparing', ownedImages=[*owned, {'commit': commit, 'image': image}])
                 self.candidate(image, values, s['publicOrigin'], resources)
-                if api(s['repository'], 'commits/' + s['branch'])['sha'] != commit:
+                if self.source_head() != commit:
                     self.save('idle'); self.clean_candidate(); print('DEPLOYMENT_SUPERSEDED'); return
                 self.baseline()
                 self.save('switching', previousImage=values['API_IMAGE'], previousImageId=before[s['apiContainer']]['Image'], previousCommit=self.state.get('activeCommit'), targetImage=image)
@@ -687,7 +892,7 @@ class Deployment:
                         time.sleep(2)
                 after = inspect_container(s['databaseContainer']); previous = before[s['databaseContainer']]
                 require(after['Id'] == previous['Id'] and after['State']['StartedAt'] == previous['State']['StartedAt'], 'database restarted unexpectedly')
-                self.save('idle', activeCommit=commit, activeImage=image, activeRunId=run['id'], candidateId=None, retryAfter=0, failureCount=0)
+                self.save('idle', activeCommit=commit, activeImage=image, activeRunId=run['id'], activeSource=s['source'], candidateId=None, retryAfter=0, failureCount=0)
                 try:
                     self.prune_images()
                 except (ReleaseError, InfrastructureError):
@@ -741,8 +946,7 @@ def main():
     args = parser.parse_args()
     require(os.geteuid() == 0, 'installed deployment requires the operator account')
     settings = json.loads(args.config.read_text())
-    require(REPOSITORY.fullmatch(settings['repository']) and settings['branch'] == 'master' and settings['workflow'] == 'ci.yml', 'unsupported release source')
-    require(sha256(settings['gh']) == settings['ghSha256'], 'installed attestation verifier changed')
+    require_source(settings)
     require(args.config.stat().st_uid == 0 and args.config.stat().st_mode & 0o077 == 0, 'operator settings must be root-private')
     root = Path(settings['stateDirectory'])
     require(root.is_dir() and root.stat().st_uid == 0 and root.stat().st_mode & 0o077 == 0, 'operator state must be root-private')

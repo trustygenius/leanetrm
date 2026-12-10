@@ -18,6 +18,7 @@ from collections.abc import Generator
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
 import release_bundle as bundle
 import deploy_release as deploy
+import receive_staged_release
 
 COMMIT = 'a' * 40
 REPOSITORY = 'sample/pilot'
@@ -284,6 +285,24 @@ class AdmissionChecks(unittest.TestCase):
                            ('conclusion', 'failure'), ('status', 'in_progress'), ('path', '.github/workflows/other.yml')]:
             with self.subTest(key=key):
                 self.assertFalse(deploy.admitted_run({**run, key: value}, REPOSITORY, 'master', 'ci.yml', COMMIT))
+
+    def test_the_release_source_is_stated_and_a_staged_inbox_is_its_accounts_alone(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            inbox = Path(temporary) / 'inbox'
+            inbox.mkdir(mode=0o750)
+            deploy.require_source({'source': 'staged', 'repository': REPOSITORY, 'stagedInbox': str(inbox)})
+            for settings in ({'repository': REPOSITORY}, {'source': 'gitea', 'repository': REPOSITORY},
+                             {'source': 'staged', 'repository': 'not a repository', 'stagedInbox': str(inbox)}):
+                with self.subTest(settings), self.assertRaisesRegex(deploy.ReleaseError, 'unsupported release source'):
+                    deploy.require_source(settings)
+            inbox.chmod(0o770)
+            with self.assertRaisesRegex(deploy.ReleaseError, 'staged inbox'):
+                deploy.require_source({'source': 'staged', 'repository': REPOSITORY, 'stagedInbox': str(inbox)})
+            link = Path(temporary) / 'link'
+            inbox.chmod(0o750)
+            link.symlink_to(inbox)
+            with self.assertRaisesRegex(deploy.ReleaseError, 'staged inbox'):
+                deploy.require_source({'source': 'staged', 'repository': REPOSITORY, 'stagedInbox': str(link)})
 
     def test_failed_candidate_is_quarantined_and_interrupted_switch_blocks(self):
         self.assertEqual(deploy.next_action({'activeCommit': COMMIT}, COMMIT), 'current')
@@ -801,7 +820,7 @@ class StateMachineChecks(unittest.TestCase):
                        'DATABASE_CONTAINER': 'synthetic-db', 'API_CONTAINER': 'synthetic-api'}
         deploy.write_environment(self.env, self.values)
         self.settings = {'stateDirectory': str(self.root), 'environmentFile': str(self.env), 'composeFile': str(self.root / 'compose.yaml'),
-                         'repository': REPOSITORY, 'branch': 'master', 'workflow': 'ci.yml', 'gh': '/synthetic/gh',
+                         'source': 'github', 'repository': REPOSITORY, 'branch': 'master', 'workflow': 'ci.yml', 'gh': '/synthetic/gh',
                          'composeSha256': digest(b'name: synthetic\n'), 'applicationStateRoot': self.values['STATE_ROOT'],
                          'privateRoot': str(self.private), 'apiContainer': 'synthetic-api', 'databaseContainer': 'synthetic-db',
                          'publicOrigin': 'https://synthetic.invalid', 'ingressNetwork': 'synthetic-ingress',
@@ -818,6 +837,7 @@ class StateMachineChecks(unittest.TestCase):
         self.api_resources = {'mem_limit': '2147483648', 'cpus': 1.5, 'pids_limit': 96}
         self.candidate_drift = {}; self.serving_drift = {}
         self.commands = []
+        self.github_refused = False; self.delivery_during_preflight = None
         for name, replacement in [('command', self.command), ('api', self.api), ('download', self.download),
                                   ('http_checks', self.http), ('inspect_image', lambda *a: None)]:
             self.enterContext(patch.object(deploy, name, replacement))
@@ -838,6 +858,7 @@ class StateMachineChecks(unittest.TestCase):
             shutil.copyfile(self.artifact, target)
 
     def api(self, repository, suffix):
+        self.assertFalse(self.github_refused, 'the staged source read GitHub: ' + suffix)
         self.assertEqual(repository, REPOSITORY)
         if suffix.startswith('commits/'):
             self.head_reads += 1
@@ -859,6 +880,21 @@ class StateMachineChecks(unittest.TestCase):
             self.assertEqual(deploy.environment(self.env)['API_IMAGE'], self.old_image)
             if self.fail_candidate:
                 raise deploy.ReleaseError('synthetic candidate readiness failure')
+            if self.delivery_during_preflight:
+                self.deliver(*self.delivery_during_preflight)
+
+    def stage(self):
+        """Take releases from a staged delivery inbox instead of GitHub."""
+        self.inbox = self.root / 'inbox'
+        self.inbox.mkdir(mode=0o755)
+        github = ('branch', 'workflow', 'gh')
+        self.settings = {**{key: value for key, value in self.settings.items() if key not in github},
+                         'source': 'staged', 'stagedInbox': str(self.inbox)}
+        self.github_refused = True
+
+    def deliver(self, commit=COMMIT, data=None):
+        data = self.artifact.read_bytes() if data is None else data
+        receive_staged_release.receive(self.inbox, f'deliver {commit} {digest(data)}', io.BytesIO(data))
 
     def command(self, args, **kwargs):
         self.commands.append(args)
@@ -999,6 +1035,51 @@ class StateMachineChecks(unittest.TestCase):
         self.assertEqual(self.promotions, 1)
         self.assertEqual(self.state()["activeCommit"], COMMIT)
         self.assertNotIn(COMMIT, self.state().get("quarantined", []))
+
+    def test_a_staged_delivery_deploys_under_the_release_checks_without_github(self):
+        self.stage()
+        self.deliver()
+        deploy.Deployment(self.settings).run()
+        self.assertEqual(self.promotions, 1)
+        state = self.state()
+        self.assertEqual((state['activeCommit'], state['activeRunId'], state['activeSource']), (COMMIT, 17, 'staged'))
+        self.assertFalse([args for args in self.commands if 'attestation' in args])
+
+    def test_without_a_staged_delivery_the_updater_waits(self):
+        self.stage()
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            deploy.Deployment(self.settings).run()
+        self.assertEqual(output.getvalue(), 'DEPLOYMENT_WAITING_FOR_RELEASE\n')
+        self.assertEqual(self.promotions, 0)
+
+    def test_a_staged_bundle_changed_after_delivery_is_quarantined(self):
+        self.stage()
+        self.deliver()
+        (self.inbox / (COMMIT + '.tar.gz')).write_bytes(b'changed after delivery')
+        with self.assertRaisesRegex(deploy.ReleaseError, 'staged bundle digest mismatch'):
+            deploy.Deployment(self.settings).run()
+        self.assertIn(COMMIT, self.state()['quarantined'])
+        self.assertEqual(self.promotions, 0)
+
+    def test_a_staged_delivery_named_for_another_commit_than_its_bundle_is_quarantined(self):
+        self.stage()
+        self.deliver('e' * 40)
+        with self.assertRaisesRegex(deploy.ReleaseError, 'release source or run mismatch'):
+            deploy.Deployment(self.settings).run()
+        self.assertIn('e' * 40, self.state()['quarantined'])
+        self.assertEqual(self.promotions, 0)
+
+    def test_a_newer_staged_delivery_supersedes_the_candidate_before_the_switch(self):
+        self.stage()
+        self.deliver()
+        self.delivery_during_preflight = ('e' * 40, b'a later bundle')
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            deploy.Deployment(self.settings).run()
+        self.assertIn('DEPLOYMENT_SUPERSEDED', output.getvalue())
+        self.assertEqual(self.promotions, 0)
+        self.assertEqual(self.state()['activeCommit'], 'd' * 40)
 
     def test_transient_fetch_failure_can_retry_same_commit(self):
         self.transient_download = True

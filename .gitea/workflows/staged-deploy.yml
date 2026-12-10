@@ -1,0 +1,74 @@
+# Staged deployment (D581). A push to the staging master builds the release
+# bundle and delivers it to the deployment host's staged inbox. The installed
+# updater admits it there under its own release checks. Pull requests reach
+# master only through the "Staged release checks" required check.
+# See docs/staged-release.md.
+name: Staged deployment
+
+on:
+  push:
+    branches: [master]
+
+permissions:
+  contents: read
+
+# Only the newest master head is worth delivering.
+concurrency:
+  group: staged-deployment
+  cancel-in-progress: true
+
+jobs:
+  deliver:
+    name: Build and deliver the release bundle
+    runs-on: openetrm-staged
+    # The deployment image adds the Docker CLI and an SSH client to the staged
+    # toolchain (.gitea/staged-deploy.Dockerfile). It builds the release image
+    # with the host's Docker daemon, so it runs as root.
+    container:
+      image: openetrm-staged-deploy:20261210
+      options: --user root
+      volumes:
+        - /var/run/docker.sock:/var/run/docker.sock
+    timeout-minutes: 30
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_NOLOGO: '1'
+    steps:
+      - name: Check out the pushed head
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Build the API, worker and web outputs the release packages
+        run: |
+          dotnet restore src/OpenEtrm.Api/OpenEtrm.Api.csproj --locked-mode
+          dotnet publish src/OpenEtrm.Api/OpenEtrm.Api.csproj --no-restore --no-self-contained --configuration Release --output "$RUNNER_TEMP/api"
+          dotnet restore src/OpenEtrm.Worker/OpenEtrm.Worker.csproj --locked-mode
+          dotnet publish src/OpenEtrm.Worker/OpenEtrm.Worker.csproj --no-restore --no-self-contained --configuration Release --output "$RUNNER_TEMP/worker"
+          npm ci --prefix web --ignore-scripts
+          npm run build --prefix web
+      - name: Package the release bundle
+        env:
+          # The repository the installed updater names; stated, never defaulted.
+          RELEASE_REPOSITORY: ${{ vars.STAGED_RELEASE_REPOSITORY }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          mkdir "$RUNNER_TEMP/release"
+          python3 tools/package_release.py --api "$RUNNER_TEMP/api" --worker "$RUNNER_TEMP/worker" --web web/dist \
+            --output "$RUNNER_TEMP/release/openetrm-release.tar.gz" \
+            --repository "$RELEASE_REPOSITORY" --commit "$GITHUB_SHA" \
+            --run-id "$GITHUB_RUN_ID" --run-attempt "$RUN_ATTEMPT"
+      - name: Deliver the bundle to the deployment host
+        env:
+          DELIVERY_KEY: ${{ secrets.STAGED_DELIVERY_KEY }}
+          DELIVERY_KNOWN_HOSTS: ${{ secrets.STAGED_DELIVERY_KNOWN_HOSTS }}
+          DELIVERY_TARGET: ${{ vars.STAGED_DELIVERY_TARGET }}
+        run: |
+          umask 077
+          printf '%s\n' "$DELIVERY_KEY" > "$RUNNER_TEMP/delivery-key"
+          printf '%s\n' "$DELIVERY_KNOWN_HOSTS" > "$RUNNER_TEMP/known_hosts"
+          bundle="$RUNNER_TEMP/release/openetrm-release.tar.gz"
+          digest="$(sha256sum "$bundle" | cut -d ' ' -f 1)"
+          ssh -F /dev/null -i "$RUNNER_TEMP/delivery-key" -o IdentitiesOnly=yes -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/known_hosts" \
+            "$DELIVERY_TARGET" deliver "$GITHUB_SHA" "$digest" < "$bundle"

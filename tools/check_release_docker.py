@@ -180,7 +180,7 @@ def main():
                 check=True,
                 timeout=120,
             ).stdout
-            settings = {'repository': args.repository, 'branch': 'master', 'workflow': 'ci.yml', 'stateDirectory': str(operator),
+            settings = {'source': 'github', 'repository': args.repository, 'branch': 'master', 'workflow': 'ci.yml', 'stateDirectory': str(operator),
                         'gh': args.gh, 'environmentFile': str(env), 'composeFile': str(compose_file), 'composeSha256': sha256(compose_file),
                         'initializationFile': str(baseline_path), 'schemaSha256': deploy.schema_fingerprint(dump),
                         'hostConfigurationSha256': sha256(application / 'host.json'), 'ingressGuard': None, 'egressGuard': None,
