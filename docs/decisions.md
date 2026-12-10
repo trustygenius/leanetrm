@@ -4119,6 +4119,17 @@ calendars or exchange execution eligibility. Those consumers require their own
 explicit contracts and checks. Private operational seed data is not part of this
 repository.
 
+Amended 2026-12-10: a gas composition's location forecast is qualified, for
+coverage and unit, only for the days whose prices a valuation still reads from
+it, not for every day of its term. A forecast curve that selects contract
+positions under the context rolls forward as contracts expire. An ended gas day
+whose payment no longer needs a forecast reads none, so a curve that has rolled
+past that day, or has no live contract left, remains the trade's binding. Before
+this, a gas Blotter read failed for the whole workspace with `custom_projection`
+as soon as one held trade's earliest month left its curve. Undelivered days,
+fixed or not (D360), and payment days whose fixing is not yet due still need
+coverage; booking without a valuation still qualifies every day.
+
 ## D367 — Sidebar groups are named for the desks that use them
 
 The **Operations** sidebar group is now **Scheduling** and **Infrastructure** is

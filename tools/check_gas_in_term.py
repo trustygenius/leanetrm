@@ -1,4 +1,5 @@
 """In-term gas admission, recorded payments and the administrator load, against the synthetic in-term demo."""
+from collections.abc import Callable
 from copy import deepcopy
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
@@ -11,7 +12,7 @@ from preview_client import PreviewClient, initial_frame
 from preview_fixture import trade_booking
 from synthetic_side_calendars import side_calendar_policy
 from check_booked_side_programs import runtime_query, capture_context
-from gas_in_term_fixture import ADMINISTRATOR, BOOK_ONLY_ADMINISTRATOR, CLOSE, DISABLED_ADMINISTRATOR, EXPIRED, POINT, TERM, custom_curves, fixing, marks, premium_curve, published_at, trade
+from gas_in_term_fixture import ADMINISTRATOR, BOOK_ONLY_ADMINISTRATOR, CLOSE, DISABLED_ADMINISTRATOR, EXPIRED, POINT, ROLLING, TERM, custom_curves, fixing, marks, premium_curve, published_at, trade
 
 def select_captured_inputs(client,query,identifier):
     from native_read_transport import captured_input
@@ -197,6 +198,7 @@ def run_checks(url, query, manifest, run_worker, admin_load, browse=None):
     print('PASS the administrator in-term load retains the selected quantity policy and labelled contract fallback on replay',flush=True)
     delivery_mark_checks(c, frame, context, body, publish, sources)
     expired_mark_checks(c, context, body, other)
+    ended_forecast_checks(c, body, publish)
     payment_revision_checks(c, query, manifest, frame, context, body, load)
     refusal_checks(c, query, manifest, frame, body, trade_id, loaded['instrumentId'], other, revision['paymentId'], load)
     from check_gas_running_amendment import valuation_checks as running_amendment_value
@@ -422,6 +424,113 @@ def expired_mark_checks(c, context, body, forward):
     assert [(e['tradeId'], e['reason']) for e in catalog['excludedPositions']] == [(booked['tradeId'], 'delivery_mark_final_settlement')], catalog['excludedPositions']
     c.call('profile', {'profile': 'trader'})
     print('PASS an undelivered day whose contract expired without its final settlement refuses on its own row, inspector and risk exclusion; other trades value', flush=True)
+
+
+def ended_forecast_checks(
+    c: PreviewClient, body: dict, publish: Callable[[dict], dict]
+) -> None:
+    """A forecast curve prices days still to be delivered. Once every gas day has ended, its front position may roll past them or run out."""
+    sampled = {
+        "mode": "context",
+        "sampling": "context_utc_time",
+        "corrections": "exact_context_frame_history_latest_visible",
+    }
+    front = publish(
+        {
+            "code": "synthetic_hub_front_forecast",
+            "name": "Synthetic hub front forecast",
+            "output": "output",
+            "nodes": [
+                {
+                    "id": "hub",
+                    "kind": "source",
+                    "parameters": {"curve": ROLLING},
+                    "inputs": {},
+                },
+                {
+                    "id": "front",
+                    "kind": "select",
+                    "parameters": {
+                        "mode": "positions",
+                        "first": "1",
+                        "count": "1",
+                        "binding": "context",
+                    },
+                    "inputs": {"source": "hub"},
+                },
+                {"id": "dates", "kind": "dates", "parameters": sampled, "inputs": {}},
+                {
+                    "id": "sample",
+                    "kind": "sample",
+                    "parameters": {},
+                    "inputs": {"selection": "front", "dates": "dates"},
+                },
+                {
+                    "id": "output",
+                    "kind": "output",
+                    "parameters": {},
+                    "inputs": {"values": "sample"},
+                },
+            ],
+        }
+    )
+    calendar = body["physicalSides"][0]["calendarPolicy"]["delivery"]["calendar"]
+    ended = deepcopy(body)
+    ended.update(operationId=str(uuid4()), profile="fixed_gas_composition_v1")
+    forecast = {
+        **body["physicalSides"][0]["forecastCurve"],
+        "curveId": front["id"],
+        "version": front["version"],
+    }
+    ended["physicalSides"][0].update(
+        deliveryFrom="2026-11-21", deliveryTo="2026-11-24", forecastCurve=forecast
+    )
+    ended["cashSides"] = [
+        {
+            "code": "payment",
+            "role": "consideration",
+            "share": "1",
+            "direction": "pay",
+            "source": "gas",
+            "stage": "delivery",
+            "price": "3.1",
+            "tariffCode": None,
+            "paymentAt": "2026-12-10T00:00:00Z",
+            "calendarPolicy": side_calendar_policy(
+                calendar, delivery=True, observation=False, payment=True
+            ),
+        }
+    ]
+    c.call("profile", {"profile": "trader"})
+    booked = c.call("gas/composition/book", ended)
+    # At the later frame the three November gas days have been delivered and the curve has no live contract left.
+    later = initial_frame(c.call("workspace"), EXPIRED[:10])
+    working = {
+        "snapshotId": later["id"],
+        "convention": "trading_workspace_v1",
+        "knowledgeMode": "current",
+    }
+    view = {
+        "mode": "trades",
+        "bookIds": [],
+        "portfolioIds": [],
+        "groupBy": [],
+        "measures": [],
+        "pivotConvention": None,
+    }
+    holdings = c.call("trading/blotter", {"context": working, "view": view})["holdings"]
+    held = next(h for h in holdings if h["tradeId"] == booked["tradeId"])
+    # 300 MMBtu received and delivered, 930 owed at 3.10 on 10 December: nothing remains to forecast.
+    assert (
+        held["unavailableReason"],
+        held["presentValue"],
+        held["unrealized"],
+        held["realizedUnsettled"],
+    ) == (None, "-930", "0", "-930"), held
+    print(
+        "PASS a gas trade whose days have all been delivered reads on the Blotter after its forecast curve rolls past them",
+        flush=True,
+    )
 
 
 def final_determination(c, query, manifest, frame, context, body, load):

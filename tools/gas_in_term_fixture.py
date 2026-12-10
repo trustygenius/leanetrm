@@ -11,6 +11,10 @@ from synthetic_side_calendars import side_calendar_policy
 POINT = 'synthetic_gas_point_hub'
 LOCATION = 'synthetic_hub_location'
 SOURCES = ('synthetic_hub_daily', 'synthetic_hub_daily_basis', 'synthetic_hub_monthly', 'synthetic_hub_monthly_basis')
+# A hub with one strip that expires when its delivery ends, so a curve over its front position has no live contract
+# once those gas days are over. The strip avoids the days the in-term risk check probes.
+ROLLING = 'synthetic_hub_rolling'
+ROLLING_MARKS = ((date(2026, 11, 21), date(2026, 11, 24), Decimal('3.30')),)
 CLOSE = '2026-11-06T21:00:00Z'
 # A later frame with the close's prices, after the November location contract expires at month end and before the
 # Nov 30 gas day ends at 15:00 UTC: an undelivered Nov 30 then has no live mark and no recorded final settlement.
@@ -108,6 +112,9 @@ def add_fixture(reference, market, security, manifest):
     for source, start, end, hub, basis in marks():
         for offset, value in ((0, hub), (1, basis)):
             sid = contract(SOURCES[source + offset], start, end, n); observe(n, sid, 'trader_mark', CLOSE, value); n += 1
+    definitions.append(curve(ROLLING, 'Synthetic rolling hub'))
+    for start, end, value in ROLLING_MARKS:
+        sid = contract(ROLLING, start, end, n); observe(n, sid, 'trader_mark', CLOSE, value); n += 1
     # Upgrade probes load this fixture before physical setup tables exist.
     guarded = lambda table, sql: f"DO $fixture$ BEGIN IF to_regclass('{table}') IS NOT NULL THEN {sql} END IF;END$fixture$;"
     refs[3:] = [guarded(t, s) for t, s in zip(('ref_data.pipeline_delivery_points', 'ref_data.gas_delivery_conventions'), refs[3:])]
