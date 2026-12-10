@@ -24,8 +24,13 @@ about what an individual migration lacks describe that checkpoint, not the whole
 application. See [current implementation](../docs/implementation.md) and
 [verification](../docs/verification.md) for consumers and qualification.
 
-Recent schema groups and their contracts (543 contiguous migrations on this branch):
+Recent schema groups and their contracts (544 contiguous migrations on this branch):
 
+- [0544](migrations/0544_iso_component_collection.sql) lets the fenced power
+  collector record PJM total/energy/congestion/loss components and ERCOT
+  settlement point prices for operator-linked ISO component sources, through
+  collector-only `power_data.component_source_config` and
+  `power_data.record_component_attempt` (D581, `-- module: power`).
 - [0543](migrations/0543_battery_extrinsic_valuation.sql) adds versioned
   battery valuation and cycling policies. Existing trades keep their supplied
   dispatch plan until an explicit policy change (D579).

@@ -71,6 +71,57 @@ All request payloads disallow unmapped JSON members (`JsonUnmappedMemberHandling
 
 Opt-in managed feed protocols `PowerImportProtocol.PjmComponents` (`60m` DA, `60m` RT, `5m` RT) and `PowerImportProtocol.ErcotSppComponents` (`60m` DA, `15m` RT SPP, requiring an explicit positive `providerRevision`) are available in `OpenEtrm.Api` without altering existing single-price `Pjm` or `Ercot` import methods.
 
+## 4a. Scheduled component collection (D581)
+
+Status: implemented on branch `claude/iso-component-collection` (migration
+`0544_iso_component_collection.sql`); pending review, merge and deployment.
+
+The managed `--collect-power` collector ([hosted-pilot.md](hosted-pilot.md#delivery-prices-and-scheduling))
+also fills `power_data.component_prices` for component sources that an operator
+links to one of its jobs in `power_data.component_job_sources`. A linked source
+shares the job's attempt, trailing operating-day window, provider credentials and
+request pacing, and its intervals publish in the same transaction as the job's
+delivery prices, so either both are recorded or neither is.
+
+- **Feeds.** PJM `da_hrl_lmps` / `rt_hrl_lmps` at 60 minutes request
+  `total_lmp`, `system_energy_price`, `congestion_price` and `marginal_loss_price`
+  with `version_nbr` for the source node's `external_node_id` (the PJM pnode id).
+  ERCOT `np4-190-cd/dam_stlmnt_pnt_prices` at 60 minutes and
+  `np6-905-cd/spp_node_zone_hub` at 15 minutes give settlement point prices only:
+  ERCOT publishes no energy/congestion/loss decomposition, and its CRRs settle on
+  settlement point prices (`single_spp`). Any other provider, dataset, market or
+  cadence is refused when the source is read.
+- **Contract.** Each source carries its sealed `ref_data.iso_markets` row and the
+  published clock capture of its clock. PJM rows must satisfy the contract's
+  component identity within `lmp_sum_tolerance` before anything is sent, and the
+  database checks it again. Every operating-day interval of the attempt window is
+  required (`collection_coverage`).
+- **Revisions (D238).** A PJM measure whose `version_nbr` is already recorded at
+  the same value is skipped; the same `version_nbr` with another value is refused
+  (`iso_lmp_revision_conflict`). ERCOT carries no provider revision: an unchanged
+  settlement point price is skipped and a changed one is recorded as the next
+  revision for that interval. A batch exists only when something changed, with
+  provenance `OfficialIsoApi`, the collector's service principal as actor and the
+  SHA-256 digest of the rows it was sent.
+- **Authority.** `power_data.component_source_config(uuid)` and
+  `power_data.record_component_attempt(uuid,jsonb)` are `SECURITY DEFINER` and
+  executable only by `openetrm_collector`. They admit only the worker's own
+  running attempt (job generation, security epoch and backend fences), require
+  `ReadMarketData` and `ImportObservations` for the collector principal and
+  reference scope over the source's ISO reference catalog, and re-check the job's
+  delivery-price sources before returning.
+
+Linking a source is an operator step, done as the security owner after the
+source exists (it is registered through `POST /api/iso/lmp/sources/save`):
+
+```sql
+INSERT INTO power_data.component_job_sources(job_id,catalog_id,component_source_id)
+VALUES('<job id>','<catalog id>','<component source id>');
+```
+
+The job must keep at least one delivery-price source of the same provider; a job
+of component sources alone is not supported.
+
 ## 5. Presentation UI
 
 Two presentation-only screens expose Slice 1 through shared filterable tables (`web/src/data-grid.ts`), plain domain labels (`web/src/display-labels.ts`), user-timezone timestamp rendering (`web/src/user-time-display.ts`, `web/src/user-time.ts`, live-refreshed in place without clearing open forms), D238 pending `requestId` retry recovery, 1 MB pre-read file-size guards, and collapsible `Audit & technical details` disclosures for UUIDs, technical codes, and SHA-256 hashes:
@@ -86,5 +137,5 @@ Both pages are classified as unsupported by the AI assistant (`PageReports.NotSu
 
 - Slice 1 establishes topology, node remaps, multi-component LMPs, signed path spreads, and MTA clearing-price normalization (D548, PR #531). Slice 2 FTR/CRR/TCR/TCC obligation booking, valuation, risk, award intake, and participant-account funding (D561, migration `0527_iso_ftr_obligations.sql`, see [iso-ftr-obligations.md](iso-ftr-obligations.md)) and Slice 3 FTR/CRR options (Bachelier model, option MTA, ERCOT Hub/LZ vs. §7.9.1.2 RN derating), LSE ARRs with atomic self-schedule conversion, bid staging and ISO credit (D567, migration `0533_iso_ftr_options_arrs_bids_credit.sql`, see [iso-ftr-options-arrs-credit.md](iso-ftr-options-arrs-credit.md)) are merged on `master` (PR #554; deployment qualification remains separate). Daily operating-day virtual and convergence bids (INC/DEC, PJM UTC, ERCOT DAM PTP) are implemented locally in Slice 4 on branch `iso-slice-4-virtuals-and-utc` (D574, migration `0538_iso_virtuals_and_utc.sql`; see [iso-virtuals-and-utc.md](iso-virtuals-and-utc.md)). ISO settlement statements/charge codes/disputes (Slice 5), capacity or ancillary-service trading (Slice 6), and DA/RT physical energy scheduling and IBTs (Slice 7) remain unimplemented.
 - Authoring forms for TOU class binding, batch pricing node registration, node remap recording, location linking, and component LMP source registration are currently exposed via the authenticated HTTP API endpoints and remain follow-up UI work.
-- External live HTTP scraping against ISO portals is not enabled in hosted mode; operators import retained files (`OperatorRetainedFile`) or use the opt-in protocol parsers under explicit feed authority.
+- Component LMPs are collected on schedule only for PJM and ERCOT feeds linked to a collection job (section 4a); other ISOs and auction clearing prices are imported from retained files (`OperatorRetainedFile`).
 - AI assistant read/write tools for `iso_markets` and `iso_auctions` remain future work.

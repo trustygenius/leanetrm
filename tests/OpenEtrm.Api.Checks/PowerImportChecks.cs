@@ -3,6 +3,7 @@ using System.IO.Compression;
 using System.Text;
 using OpenEtrm.Api;
 using OpenEtrm.MarketData;
+using OpenEtrm.MarketData.Iso;
 using OpenEtrm.MarketData.Power;
 
 static class PowerImportChecks
@@ -84,6 +85,62 @@ static class PowerImportChecks
         Reject(()=>new PowerPriceClient(malformedHttp,()=>Task.CompletedTask,provider,50,100000).Fetch("da_hrl_lmps","DA","51288",60,new(2026,11,2),new(2026,11,2),utc,unit,CancellationToken.None).GetAwaiter().GetResult());
         Console.WriteLine("PASS power imports: exact typed PJM LMP/ERCOT SPP, source identity, native resolution and independent DST expectations");
         DeliveryDesk(unit);
+        ComponentFeeds();
+    }
+    // Collected ISO components: the same paged feeds, every published component, the sealed contract's sum rule.
+    static void ComponentFeeds()
+    {
+        var revision=new ReferenceRevision(Guid.NewGuid(),Guid.NewGuid());
+        ReferenceKey Key(string code)=>new(revision,code);
+        var pjm=new IsoMarketContract(revision,"pjm","PJM Interconnection",Key("utc"),Key("usd"),Key("power_mwh"),Key("power_mw"),Key("holidays"),
+            60,5,null,IsoVirtualRtBasis.HourlyIntegratedRtLmp,IsoLmpStructure.EnergyCongestionLoss,+1,
+            IsoFtrSettlementMeasure.CongestionComponent,true,IsoFtrBillingStyle.ProRataMonthly,IsoCapacityMarketKind.Rpm,ExactDecimal.Parse("0.01"));
+        var ercot=new IsoMarketContract(revision,"ercot","ERCOT",Key("utc"),Key("usd"),Key("power_mwh"),Key("power_mw"),Key("holidays"),
+            60,15,null,IsoVirtualRtBasis.HourlyMean15mSpp,IsoLmpStructure.SingleSpp,+1,
+            IsoFtrSettlementMeasure.SettlementPointPrice,true,IsoFtrBillingStyle.UpfrontInvoice,IsoCapacityMarketKind.NotApplicable,ExactDecimal.Parse("0.01"));
+        var utc=PowerClock.Capture(TimeZoneInfo.Utc);
+        // Hand-built hours: total = energy + congestion + loss, with a negative congestion hour and a revised hour.
+        var hours=Enumerable.Range(0,24).Select(h=>new{pnode_id=51288,datetime_beginning_utc=$"2026-11-02T{h:D2}:00:00",
+            total_lmp_rt=h==3?"18.75":"30.5",system_energy_price_rt="25",congestion_price_rt=h==3?"-6.5":"5",marginal_loss_price_rt=h==3?"0.25":"0.5",version_nbr=h==7?2:1}).ToArray();
+        var report=JsonSerializer.Serialize(new{totalRows=24,items=hours});
+        var pjmProvider=new PowerProviderSettings("PJM","https://example.invalid/api","synthetic-key",4,null,null,null,null,null);
+        var recorder=new RecordingHandler(report);
+        using(var http=new HttpClient(recorder))
+        {
+            var rows=new PowerPriceClient(http,()=>Task.CompletedTask,pjmProvider,50,100000)
+                .FetchComponents("rt_hrl_lmps","RT","51288",60,new(2026,11,2),new(2026,11,2),utc,pjm,CancellationToken.None).GetAwaiter().GetResult();
+            Require(rows.Length==24&&rows[3].TotalLmp!.Value.ToString()=="18.75"&&rows[3].CongestionComponent!.Value.ToString()=="-6.5"
+                &&rows[3].MarginalLossComponent!.Value.ToString()=="0.25"&&rows[3].SettlementPointPrice is null,"PJM components keep every exact published value");
+            Require(rows[7].ProviderRevision==2&&rows[0].ProviderRevision==1,"PJM components keep the provider version");
+            Require(recorder.Requests.Single().Contains("fields=datetime_beginning_utc,pnode_id,total_lmp_rt,system_energy_price_rt,congestion_price_rt,marginal_loss_price_rt,version_nbr",StringComparison.Ordinal),
+                "PJM component collection requests every component of the selected market");
+            var row=JsonSerializer.SerializeToElement(PowerComponentCollection.Row(rows[3]));
+            Require(row.GetProperty("startsAtUtc").GetString()=="2026-11-02T03:00:00Z"&&row.GetProperty("endsAtUtc").GetString()=="2026-11-02T04:00:00Z"
+                &&row.GetProperty("energyComponent").GetString()=="25"&&row.GetProperty("settlementPointPrice").ValueKind==JsonValueKind.Null,"component payload rows carry exact UTC instants and values");
+        }
+        var broken=JsonSerializer.Serialize(new{totalRows=24,items=hours.Select((h,i)=>i==5?h with{total_lmp_rt="31.5"}:h).ToArray()});
+        using(var http=new HttpClient(new PayloadHandler(broken)))
+        {
+            var refused=false;
+            try{new PowerPriceClient(http,()=>Task.CompletedTask,pjmProvider,50,100000).FetchComponents("rt_hrl_lmps","RT","51288",60,new(2026,11,2),new(2026,11,2),utc,pjm,CancellationToken.None).GetAwaiter().GetResult();}
+            catch(MarketDataException e)when(e.Code=="iso_lmp_component_mismatch"){refused=true;}
+            Require(refused,"components that do not sum to the total under the sealed tolerance are refused");
+        }
+        var missing=JsonSerializer.Serialize(new{totalRows=23,items=hours.Take(23).ToArray()});
+        using(var http=new HttpClient(new PayloadHandler(missing)))
+            Reject(()=>new PowerPriceClient(http,()=>Task.CompletedTask,pjmProvider,50,100000).FetchComponents("rt_hrl_lmps","RT","51288",60,new(2026,11,2),new(2026,11,2),utc,pjm,CancellationToken.None).GetAwaiter().GetResult(),"complete, unique native interval coverage");
+        // ERCOT publishes one settlement point price per interval and no provider revision.
+        var ercotProvider=new PowerProviderSettings("ERCOT","https://example.invalid/api","synthetic-key",4,"https://example.invalid/token","client","scope","account","secret");
+        var spp=JsonSerializer.Serialize(new{_meta=new{totalRecords=24,currentPage=1},fields=new[]{new{name="deliveryDate"},new{name="hourEnding"},new{name="settlementPoint"},new{name="settlementPointPrice"},new{name="DSTFlag"}},
+            data=Enumerable.Range(1,24).Select(h=>new object[]{"2026-11-02",$"{h:D2}:00","HB_NORTH",h==1?"-2.125":"40",false}).ToArray()});
+        using(var http=new HttpClient(new ErcotHandler(spp)))
+        {
+            var rows=new PowerPriceClient(http,()=>Task.CompletedTask,ercotProvider,1000,100000)
+                .FetchComponents("np4-190-cd/dam_stlmnt_pnt_prices","DA","HB_NORTH",60,new(2026,11,2),new(2026,11,2),utc,ercot,CancellationToken.None).GetAwaiter().GetResult();
+            Require(rows.Length==24&&rows.All(r=>r is {TotalLmp:null,EnergyComponent:null,CongestionComponent:null,MarginalLossComponent:null,ProviderRevision:null})
+                &&rows[0].SettlementPointPrice!.Value.ToString()=="-2.125","ERCOT components are exact settlement point prices without a provider revision");
+        }
+        Console.WriteLine("PASS ISO component collection: PJM total/energy/congestion/loss with versions, sum-rule refusal, complete coverage, ERCOT settlement point prices");
     }
     static void DeliveryDesk(PriceUnit unit)
     {
@@ -179,6 +236,22 @@ static class PowerImportChecks
             HttpContent content=bytes is null?new StringContent(payload):new ByteArrayContent(bytes);if(encoding is not null)foreach(var item in encoding.Split(','))content.Headers.ContentEncoding.Add(item.Trim());
             return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK){Content=content});
         }
+    }
+    sealed class RecordingHandler(string payload):HttpMessageHandler
+    {
+        public List<string> Requests{get;}=[];
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken ct)
+        {
+            Requests.Add(request.RequestUri!.AbsoluteUri);
+            return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK){Content=new StringContent(payload)});
+        }
+    }
+    // The token request answers with a synthetic token; report pages answer with the report.
+    sealed class ErcotHandler(string report):HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken ct)=>
+            Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK){Content=new StringContent(
+                request.Method==HttpMethod.Post?"{\"id_token\":\"synthetic-token\"}":report)});
     }
     static void Require(bool accepted,string message){if(!accepted)throw new Exception(message);}
     static void Reject(Action action,string? message=null){try{action();}catch(MarketDataException e) when(e.Code=="power_import"&&(message is null||e.Message.Contains(message,StringComparison.Ordinal))){return;}throw new Exception("Accepted invalid power import");}

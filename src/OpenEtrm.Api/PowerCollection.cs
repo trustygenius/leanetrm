@@ -70,8 +70,19 @@ public static class PowerCollection
                     var rows=await client.Fetch(source.GetProperty("dataset").GetString()!,source.GetProperty("market").GetString()!,source.GetProperty("point").GetString()!,source.GetProperty("minutes").GetInt32(),first,last,PublishedClocks.Resolve([source.GetProperty("clockCapture")],rule),unit,ct);
                     payload.Add(new {sourceId=source.GetProperty("id").GetGuid(),rows=rows.Select(p=>new {start=p.Start,end=p.End,price=p.Price.Value.ToString(),revision=p.Revision}).ToArray()});
                 }
-                await using var finish=ScheduleStore.Command(connection,"SELECT power_data.finish_attempt($1,$2::jsonb,NULL)",attempt,JsonSerializer.Serialize(payload));
-                await finish.ExecuteNonQueryAsync(ct);
+                var components=await PowerComponentCollection.Fetch(connection,client,job.Id,first,last,ct);
+                // Component intervals and delivery prices publish together or not at all.
+                await using(var publish=await connection.BeginTransactionAsync(ct))
+                {
+                    if(components is not null)
+                    {
+                        await using var record=ScheduleStore.Command(connection,"SELECT power_data.record_component_attempt($1,$2::jsonb)",attempt,JsonSerializer.Serialize(components));
+                        await record.ExecuteNonQueryAsync(ct);
+                    }
+                    await using var finish=ScheduleStore.Command(connection,"SELECT power_data.finish_attempt($1,$2::jsonb,NULL)",attempt,JsonSerializer.Serialize(payload));
+                    await finish.ExecuteNonQueryAsync(ct);
+                    await publish.CommitAsync(ct);
+                }
                 Console.WriteLine($"COLLECTION_SUCCEEDED {job.Provider} {attempt}");
             }
             catch(Exception e) when(e is MarketDataException or HttpRequestException or JsonException or OperationCanceledException or NpgsqlException or InvalidOperationException or FormatException)
