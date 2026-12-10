@@ -326,6 +326,21 @@ curve may roll past them, or run out of live contracts, and the trade still
 values. A day that still reads the forecast and falls outside its outputs
 refuses with `custom_projection`.
 
+The gas ticket's forecast choice follows the same rule for its physical side: a
+curve is offered, and a point's configured curve accepted, when it covers every
+gas day of the term not yet ended at the context, in the quote's price unit.
+Ended days are not checked, so a started trade's retained curve is still offered
+after it rolls past them. The ticket qualifies an indexed payment's forecast
+choice over the same undelivered days; it does not read each day's payment
+fixing. An ended day whose fixing is not yet published in the context is
+therefore qualified only when the preview or booking values the payment, which
+refuses with `custom_projection` if the curve no longer covers it, and an
+undelivered day whose fixing is already published is still required. A curve
+that no longer publishes any output under the context, for example a front
+position with no live contract left, is not a published projection choice and
+is not offered. An administrator's in-term load of a composition with exercise
+or quantity rights books without a valuation and still qualifies every day.
+
 
 ## Published outputs in booked projections
 
@@ -351,6 +366,16 @@ indices; only demanded eligible samples compile. Demands for shared exact
 ancestors coalesce before historical loading, so overlapping consumers share one
 sample identity. Already-fixed resets keep their actuals and the period's full
 averaging denominator, without preparing their expired forecasts.
+Swap observation options qualify a custom projection the same way: only the
+observations whose fixing is not yet due at the context must fall inside its
+published outputs, with the contractual quote unit (D366, amended 2026-12-10).
+A curve that selects contract positions under the context may roll past the
+fixed observations. When every fixing is due the projection prices nothing:
+options still require the reference to be a visible published version under
+the context, with outputs in the contractual unit and, for a single-position
+mapping, that position, but compare no delivery coverage. A curve with no
+published output left under the context, such as a front position with no live
+contract, is then refused, as it is not a projection choice either.
 Legacy floating-side identities retain their prior canonical encoding; the
 custom-bound variant names its complete descriptor in version 5.
 
