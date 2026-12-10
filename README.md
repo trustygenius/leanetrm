@@ -132,8 +132,8 @@ linked guide defines the supported contract and limits.
   obligations ([D561](docs/iso-ftr-obligations.md)), capability-gated ISO
   FTR/CRR options and LSE Auction Revenue Rights (ARRs)
   ([D567](docs/iso-ftr-options-arrs-credit.md)), daily operating-day ISO Virtuals &
-  Convergence Bids (`INC`, `DEC`, PJM `UTC`, ERCOT `DAM PTP`; locally on branch
-  `iso-slice-4-virtuals-and-utc`, [D574](docs/iso-virtuals-and-utc.md)), and bookable FX Forwards and
+  Convergence Bids (`INC`, `DEC`, PJM `UTC`, ERCOT `DAM PTP`;
+  [D574](docs/iso-virtuals-and-utc.md), merged in PR #560), and bookable FX Forwards and
   FX Swaps (D565) with exact party references and
   retained history. **New trade** groups
   instruments by product family. From a supported
@@ -595,7 +595,7 @@ statement reconciliation and financial-accounting work for each.
   methodologies in **Risk → Margin**, and presentation-only **Bid portfolios**,
   **ARRs & conversions**, and **FTR options & ERCOT §7.9.1.2** workflows. See
   [ISO FTR / CRR options, ARRs, auction bid staging, and ISO credit assessment](docs/iso-ftr-options-arrs-credit.md).
-- **ISO Virtuals & Convergence Bids — INC, DEC, PJM UTC & ERCOT DAM PTP (D574, local branch `iso-slice-4-virtuals-and-utc`, migration `0538_iso_virtuals_and_utc.sql`):**
+- **ISO Virtuals & Convergence Bids — INC, DEC, PJM UTC & ERCOT DAM PTP (D574, merged in PR #560, migration `0538_iso_virtuals_and_utc.sql`):**
   D417/D516 two-Side `IsoVirtualInstrument` (`IsoVirtualDaAwardSide` +
   `IsoVirtualEnergySide` / `IsoVirtualPathSide`) covering single-node Virtual
   Supply (`INC`) and Virtual Demand (`DEC`) across all seven sealed ISOs,
@@ -949,8 +949,8 @@ Slice 4 daily operating-day ISO virtuals and convergence bids (`INC`, `DEC`,
 PJM `UTC`, ERCOT `DAM PTP`) with 23h/24h/25h DST + fixed-EST MISO compilation,
 12×5m == 60m RT LMP equivalence, ERCOT 4×15m SPP, CAISO 4×15m FMM, generic
 `RiskEngine` & worker parity, bounded 1 MB CSV/JSON award intake, and immutable
-DART determinations is implemented locally on branch
-`iso-slice-4-virtuals-and-utc` (D574, migration `0538`; see
+DART determinations is merged on `master` in PR #560 (D574, migration `0538`;
+deployment qualification remains separate; see
 [ISO virtuals and convergence bids](docs/iso-virtuals-and-utc.md)). ISO charge-code
 settlement reconciliation (Slice 5), capacity/ancillary products (Slice 6) and
 DA/RT physical schedules/IBTs (Slice 7) remain outside current product coverage.

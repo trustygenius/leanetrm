@@ -149,6 +149,35 @@ class RoadmapCatalogTests(unittest.TestCase):
             errors,
         )
 
+    def test_upcoming_funnel_caption_derives_from_planned_items_only(self) -> None:
+        import xml.etree.ElementTree as ET
+
+        def upcoming_box_caption(svg_text: str) -> str:
+            texts = [
+                (elem.text or "")
+                for elem in ET.fromstring(svg_text).iter()
+                if elem.tag.rsplit("}", 1)[-1] == "text"
+            ]
+            idx = texts.index("Upcoming Roadmap")
+            return texts[idx + 1]
+
+        repo_data = render_roadmap.load_catalog(ROOT / "docs" / "roadmap-data.json")
+        repo_caption = upcoming_box_caption(render_roadmap.render_svg(repo_data))
+        self.assertNotIn("FTR", repo_caption)
+        self.assertNotIn("Virtual", repo_caption)
+        self.assertLessEqual(len(repo_caption), 26)
+
+        synth = synthetic_catalog()
+        synth_caption = upcoming_box_caption(render_roadmap.render_svg(synth))
+        self.assertIn("Margin Calls", synth_caption)
+        self.assertNotIn("FTR", synth_caption)
+        self.assertNotIn("WACOG", synth_caption)
+
+        synth["capabilities"][1]["status"] = "built"
+        empty_caption = upcoming_box_caption(render_roadmap.render_svg(synth))
+        self.assertNotIn("Margin Calls", empty_caption)
+        self.assertEqual(empty_caption, "0 upcoming areas")
+
 
 class PractitionerViewTests(unittest.TestCase):
     def test_a_role_lists_its_capabilities_in_its_own_order(self) -> None:
