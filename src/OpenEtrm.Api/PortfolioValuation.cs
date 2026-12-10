@@ -35,8 +35,9 @@ public sealed record PortfolioValuationPolicy(string CurveNumericalPolicy,string
 public sealed record HeatRateCallValuationPolicy([property:JsonRequired]string Version,[property:JsonRequired]string Source)
 {
     public const string Implementation="heat_rate_call_mark_source_v1";
-    public const string HeldLogReturnSource="held_log_return_v1";
-    public const string CurveMarksLogReturnSource="curve_marks_log_return_v1";
+    // The wire values of HeatRateCallMarks.HeldLogReturn and CurveMarksLogReturn (Power), repeated so Core names no Power type.
+    public const string HeldLogReturnSource="spread_marks_log_return_held_v1";
+    public const string CurveMarksLogReturnSource="curve_marks_log_return_held_v1";
     public static HeatRateCallValuationPolicy CurveMarks=>new(Implementation,CurveMarksLogReturnSource);
     public void Validate()
     {

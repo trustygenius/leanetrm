@@ -307,6 +307,9 @@ internal static class ProductModuleRegistryChecks
             "heat_rate_call", "iso_arr", "iso_ftr_obligation", "iso_ftr_option",
             "iso_markets", "iso_virtual", "operating_right", "power_infrastructure", "ppa", "rec_forward"
         };
+        if (HeatRateCallValuationPolicy.HeldLogReturnSource != OpenEtrm.MarketData.Power.Structured.HeatRateCallMarks.HeldLogReturn ||
+            HeatRateCallValuationPolicy.CurveMarksLogReturnSource != OpenEtrm.MarketData.Power.Structured.HeatRateCallMarks.CurveMarksLogReturn)
+            throw new Exception("Core heat-rate policy sources drifted from the Power mark-source wire values.");
         if (!expectedFamilies.SequenceEqual(host.Families.Select(f => f.Code)))
             throw new Exception($"HostProductModules.Default Power families drifted: {string.Join(", ", host.Families.Select(f => f.Code))}");
         var expectedValuationOrder = new[]
