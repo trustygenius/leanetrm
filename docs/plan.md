@@ -1,5 +1,15 @@
 # Delivery plan and acceptance criteria
 
+Staged release checks (D581, implemented on branch
+`claude/release-process-optimization-db0e0b`, pending review): a staging-forge
+pull request runs only the check groups its authoring frontier model declares,
+plus a floor ([staged-release.md](staged-release.md)). Remaining: set up the
+staging forge repository and runner and run the workflow there, build a staging
+deployment admission path for the demonstration installation (separate
+release-boundary change), automate the push of merged staging changes to the
+public repository, and record declared selections against the public complete
+gate to judge the experiment.
+
 Versioned releases and tested upgrades (D572, merged on `master` in PR #555;
 tagging `v0.1.0` and branch-ruleset protection remain pending): adds monthly
 SemVer release procedures ([RELEASING.md](../RELEASING.md)), initial release

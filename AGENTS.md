@@ -279,6 +279,10 @@ choices. Update the decision record when a decision changes.
   Backend-only, refactoring and invisible changes need test evidence, not a
   staged UI demo. The Feature evidence check enforces this for changes under
   `web/src/` and confirms a linked run with GitHub.
+- A pull request on the staging forge declares its release checks under a
+  `## Release checks` heading (`Declared by`, `Groups`, `Reason`; D581,
+  `docs/staged-release.md`). Declare the groups the change can affect and say
+  why the others cannot be; declare `all` when the consumers are unclear.
 - PostgreSQL refuses to run as root. Where commands run as root, run database
   checks and recordings in an unprivileged user namespace:
   `unshare --user --map-user=1000 --map-group=1000 -- python3 tools/check_all.py ...`.

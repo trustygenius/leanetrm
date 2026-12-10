@@ -1,0 +1,128 @@
+# Staged release checks (D581). On the staging forge a pull request runs only
+# the check groups its authoring model declared, plus the floor
+# tools/release_checks.py adds. The complete gate still runs when the merged
+# result reaches the public repository (.github/workflows/ci.yml).
+# See docs/staged-release.md.
+#
+# Jobs run on the `openetrm-staged` runner label, whose image provides the
+# pinned toolchain. `select` refuses an image whose versions differ from the
+# repository's pins.
+name: Staged release checks
+
+on:
+  pull_request:
+    branches: [master]
+    # A changed declaration selects again.
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  contents: read
+
+# A later run, such as one for an edited declaration, replaces an earlier one,
+# so a stale result cannot report over a newer refusal.
+concurrency:
+  group: staged-release-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  select:
+    name: Read the declared release checks
+    runs-on: openetrm-staged
+    timeout-minutes: 5
+    outputs:
+      groups: ${{ steps.plan.outputs.groups }}
+    steps:
+      - name: Check out the pull request head with its history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require the pinned toolchain
+        run: |
+          python3 - <<'EOF'
+          import json, pathlib, re, subprocess
+          def version(*command):
+              return subprocess.check_output(command, text=True).strip()
+          sdk = json.loads(pathlib.Path('global.json').read_text())['sdk']['version']
+          node = pathlib.Path('.node-version').read_text().strip()
+          postgres = json.loads(pathlib.Path('tools/ci/postgresql.lock.json').read_text())['postgres_version']
+          found = {
+              '.NET SDK': (version('dotnet', '--version'), sdk),
+              'Node': (version('node', '--version'), 'v' + node),
+              'PostgreSQL': (re.search(r'\) (\S+)', version('/usr/lib/postgresql/19/bin/postgres', '--version'))[1], postgres),
+          }
+          print(version('google-chrome', '--version'))
+          for name, (actual, pinned) in found.items():
+              print(f'{name}: {actual} (pinned {pinned})')
+          assert all(actual == pinned for actual, pinned in found.values()), 'Runner toolchain differs from the pins'
+          EOF
+      - name: Check declaration behavior
+        run: python3 -m unittest discover -s tests -p test_release_checks.py
+      - name: Select the declared groups and the floor
+        id: plan
+        # The description is read from the event file, never interpolated here.
+        run: python3 tools/release_checks.py
+
+  build:
+    name: Build the release outputs
+    needs: select
+    runs-on: openetrm-staged
+    timeout-minutes: 20
+    steps:
+      - name: Check out the pull request head
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Build the API, worker and web outputs the release packages
+        run: |
+          dotnet restore src/OpenEtrm.Api/OpenEtrm.Api.csproj --locked-mode
+          dotnet publish src/OpenEtrm.Api/OpenEtrm.Api.csproj --no-restore --no-self-contained --configuration Release --output "$RUNNER_TEMP/api"
+          dotnet restore src/OpenEtrm.Worker/OpenEtrm.Worker.csproj --locked-mode
+          dotnet publish src/OpenEtrm.Worker/OpenEtrm.Worker.csproj --no-restore --no-self-contained --configuration Release --output "$RUNNER_TEMP/worker"
+          npm ci --prefix web --ignore-scripts
+          npm run build --prefix web
+
+  verification:
+    name: Declared verification (${{ matrix.group }})
+    needs: select
+    strategy:
+      fail-fast: false
+      matrix:
+        group: ${{ fromJSON(needs.select.outputs.groups) }}
+    runs-on: openetrm-staged
+    timeout-minutes: 90
+    steps:
+      - name: Check out the pull request head
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Validate deployment configuration
+        if: matrix.group == 'repository'
+        run: python3 tools/check_deployment.py
+      - name: Run the declared group
+        shell: bash
+        env:
+          # Lanes repeat the preparation, which pays off only for a queue of database checks.
+          LANES: ${{ (matrix.group == 'repository' || matrix.group == 'frontend' || matrix.group == 'managed') && '1' || '2' }}
+        run: |
+          python3 tools/check_all.py --group "${{ matrix.group }}" --jobs "$LANES" \
+            --pg-bin /usr/lib/postgresql/19/bin \
+            --dotnet "$(command -v dotnet)" \
+            --browser "$(command -v google-chrome)"
+
+  checks:
+    name: Staged release checks
+    needs: [select, build, verification]
+    if: always()
+    runs-on: openetrm-staged
+    timeout-minutes: 1
+    steps:
+      - name: Require the declaration, the build and every selected group to pass
+        env:
+          SELECT_RESULT: ${{ needs.select.result }}
+          BUILD_RESULT: ${{ needs.build.result }}
+          VERIFICATION_RESULT: ${{ needs.verification.result }}
+        run: test "$SELECT_RESULT" = success && test "$BUILD_RESULT" = success && test "$VERIFICATION_RESULT" = success

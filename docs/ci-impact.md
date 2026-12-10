@@ -79,6 +79,10 @@ of them fails the job.
 The narrowed selection has not yet run on hosted runners. Its first use is the
 first documentation-only merge after this change reaches `master`.
 
+A staging forge ahead of this repository runs a narrower, declared selection
+before the change reaches here ([staged release checks](staged-release.md),
+D581). It does not change the selection or the gate described on this page.
+
 Four shared groups own repository, frontend, managed and database behavior checks.
 Each integration group builds its own locked frontend assets, API checks,
 MarketData checks and worker. No mutable application, database, market scenario

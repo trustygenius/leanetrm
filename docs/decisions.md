@@ -15540,3 +15540,27 @@ owner's request, extending D556 and D557.
   and [README.md](../README.md#license).
 - This decision documents planned scope and naming boundaries only; it implements
   no connector, historian feed, registry integration or compliance engine.
+
+## D581 — Staged release checks declared by the authoring model
+
+Status: proposed on `claude/release-process-optimization-db0e0b` (2026-12-09) at
+the product owner's request, as a release-speed experiment.
+
+- A staging forge precedes the public repository. A pull request there runs the
+  check groups that its authoring frontier model declares in a `## Release checks`
+  section of its description (`Declared by`, `Groups`, `Reason`), plus a floor:
+  the `repository` group, a build of the release outputs, and the `database`
+  group when `db/` changes. [staged-release.md](staged-release.md) states the
+  contract; `tools/release_checks.py` and `.gitea/workflows/staged-release.yml`
+  implement it.
+- A declaration is required. A missing or malformed one, an unknown group or a
+  model outside the owner-maintained `FRONTIER_MODELS` list refuses the
+  selection; no default selection replaces it. The model name is stated, not
+  authenticated.
+- The public repository's selection and complete master gate (D405) are
+  unchanged, and they still run when the merged change is pushed there. They
+  are the control against which the declared selections are judged.
+- Deploying the demonstration installation from the staging stage is intended
+  but not part of this decision's implementation. The installed updater admits
+  only attested releases of a successful public master run; a staging admission
+  path is a separate release-boundary change with its own independent review.
