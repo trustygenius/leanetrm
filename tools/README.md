@@ -131,6 +131,7 @@ Other files here support those checks:
 - `check_frozen_migrations.py`, `check_upgrade_reconciliation.py`, `upgrade_reconcile.py`: SemVer release migration freeze and in-place upgrade reconciliation (`RELEASING.md`, D572).
 - `check_module_boundaries.py`: Stage 0 Core and product module boundary guard (`docs/module-ownership.json`, D570).
 - `record_feature_video.py`, `feature_video_flows.py`, `check_feature_evidence.py`: synthetic GUI workflow recordings and PR evidence verification (`docs/feature-evidence.md`, D558).
+- `check_documentation.py`, `pr_description.py`: the PR description's documentation statement (`CONTRIBUTING.md`, D578) and the description reading it shares with the Feature evidence check.
 - `render_roadmap.py`: regenerates and validates `docs/roadmap.md` and `docs/images/capability-roadmap.svg` from `docs/roadmap-data.json`.
 - `OpenEtrm.Seed/`, `OpenEtrm.ExchangeDemo/`: the regional seed program and offline clean-room exchange/margin CLI demo.
 

@@ -4,7 +4,7 @@ import {browserAvailable,browserTestTimeout,withBrowserPage} from './browser-pag
 
 const setup=`const {setupPipelineOutlook}=await import('/pipeline-outlook.js');
 const root=document.querySelector('main'),at='2021-11-07T06:30:07Z',end='2021-11-07T06:30:14Z',knownAt='2021-11-07T07:30:07.123456Z';
-const base={pipeline:'synthetic_pipeline',product:'natural_gas',unit:'MMBtu',direction:'receive',referenceCatalogId:'catalog',zone:'zone_north'};
+const base={pipeline:'synthetic_pipeline',product:'natural_gas',quantityCode:'synthetic_gas_energy',unit:'MMBtu',direction:'receive',referenceCatalogId:'catalog',zone:'zone_north'};
 const stage={reported:0,provisional:0,withdrawn:0,quantity:null,reportedQuantity:null};
 const row=rev=>({path:{...base,referenceRevisionId:rev,point:'point_'+rev},period:'2021-11-07',occurrences:1,contracted:'25',nominated:stage,submitted:stage,confirmed:stage,scheduled:stage,allocated:stage});
 const source=r=>({path:r.path,day:r.period,start:at,end,reference:'Trade '+r.path.referenceRevisionId,side:'purchase_delivery',tradeId:'booked-'+r.path.referenceRevisionId,revision:4,contracted:'25',nominated:null,confirmed:null,scheduled:null,allocated:null,submitted:{quantity:'23',status:'final'},requests:[{externalReference:'Request A',submittedAt:knownAt}]});
@@ -12,8 +12,8 @@ let balanceOnly=false,actor='first',busy=false,reason=null,work,opened=[],errors
 const act=async fn=>{if(busy)return;busy=true;try{await fn();}catch(e){errors.push(e.message);}finally{busy=false;}};
 const widget=setupPipelineOutlook(root,{context:()=>({effectiveOn:'2021-11-01'}),identity:()=>actor,zone:()=>'America/Chicago',busy:()=>busy,
  act:fn=>work=act(fn),tradeInspection:()=>reason,openTrade:(id,revision)=>act(async()=>opened.push([id,revision])),
- api:async(_,p)=>{const rows=balanceOnly?[]:(p.from==='2021-11-01'?['A','B']:['B']).map(row);return {at,context:{knownAt},rows,pathLabels:rows.map(r=>({...r.path,pipelineName:'Synthetic line',productName:'Natural gas',zoneName:'Northern zone',pointName:'Delivery point '+r.path.referenceRevisionId})),pipelines:rows,sources:rows.map(source),balances:balanceOnly?[{pipeline:'balance_line',pipelineName:'Balance-only pipeline',account:'Account A',unit:'MMBtu',day:'2021-11-07',amount:'12',reason:null,referenceCatalogId:'catalog',referenceRevisionId:'balance-revision'}]:[],entitlements:[{id:'agreement',label:'Agreement'}],
- capacity:p.entitlementId?{ready:true,unit:'MMBtu',tables:[{columns:['Start','End'],rows:[[at,end]],instantColumns:[0,1]}]}:null};}},()=>{});
+ api:async(_,p)=>{const rows=balanceOnly?[]:(p.from==='2021-11-01'?['A','B']:['B']).map(row);return {at,context:{knownAt},rows,pathLabels:rows.map(r=>({...r.path,pipelineName:'Synthetic line',productName:'Natural gas',zoneName:'Northern zone',pointName:'Delivery point '+r.path.referenceRevisionId})),pipelines:rows,totals:rows,sources:rows.map(source),balances:balanceOnly?[{pipeline:'balance_line',pipelineName:'Balance-only pipeline',account:'Account A',unit:'MMBtu',day:'2021-11-07',amount:'12',reason:null,referenceCatalogId:'catalog',referenceRevisionId:'balance-revision'}]:[],entitlements:[{id:'agreement',label:'Agreement'}],
+ capacity:p.entitlementId?{ready:true,unit:'MMBtu',profile:[{scope:'Agreement',label:'Whole entitlement',from:at,through:end,chosenPerHour:'110',maximumPerHour:'100',remainingPerHour:'-10',withinLimit:false}],tables:[{columns:['Start','End'],rows:[[at,end]],instantColumns:[0,1]}]}:null};}},()=>{});
 await widget.load();
 const rowsReady=async()=>{for(let n=0;n<200;n++){if(root.querySelector('.outlook-report .tabulator-row'))return;await new Promise(r=>setTimeout(r,10));}throw Error('Expected booked Side rows');};
 const click=id=>document.querySelector(id).click(),panel=()=>root.querySelector('.outlook-report').innerText,filter=()=>root.querySelector('#outlook-filters select');`;
@@ -80,10 +80,24 @@ test('outlook pivots pin the displayed cutoff, reject a changed context and forw
  const stage={reported:0,provisional:0,withdrawn:0,quantity:null,reportedQuantity:null};
  const row={path,period:'2021-01-01',occurrences:1,contracted:'2',nominated:stage,submitted:stage,confirmed:stage,scheduled:stage,allocated:stage,submittedLessScheduled:null};
  const source={path,day:'2021-01-01',start:context.knownAt,end:context.knownAt,reference:'Trade',side:'Side',tradeId:'trade',revision:1,contracted:'2',nominated:null,submitted:null,confirmed:null,scheduled:null,allocated:null,requests:null};
- const report={context,at:context.knownAt,rows:[row],pipelines:[row],sources:[source],balances:[],entitlements:[],capacity:null};
+ const report={context,at:context.knownAt,rows:[row],pipelines:[row],totals:[row],sources:[source],balances:[],entitlements:[],capacity:null};
  const widget=setupPipelineOutlook(root,{context:()=>({effectiveOn:'2021-01-01',knowledgeMode:'current',retained:null,convention:'facility_business_date_end_utc_v1'}),identity:()=> 'actor',zone:()=> 'UTC',busy:()=>false,act:fn=>fn(),tradeInspection:()=>null,openTrade:async()=>{},api:async(path,body,signal)=>{if(body.pivot){pivotRead={body,signal};return await new Promise(yes=>resolve=yes);}return report;}},()=>{});
  await widget.load();root.querySelector('#outlook-views-sources').click();root.querySelector('.schedule-pivot-apply').click();await new Promise(r=>setTimeout(r,10));
  const body=pivotRead.body;resolve({...report,context:{...context,contextId:'changed'},pivot:{spec:body.pivot,rows:0,groups:[]}});await new Promise(r=>setTimeout(r,20));const message=root.querySelector('.schedule-pivot-status').textContent;
  root.querySelector('.schedule-pivot-apply').click();await new Promise(r=>setTimeout(r,10));const signal=pivotRead.signal;root.querySelector('.schedule-pivot-back').click();return {body,message,aborted:signal?.aborted===true};})()`);
  assert.equal(result.body.pivotContext.contextId,'displayed');assert.match(result.message,/context|cutoff/i);assert.equal(result.aborted,true);
+}));
+
+test('volumes open with window total tiles and a gross volume chart above the tables, and capacity charts chosen against maximum',browser,()=>withBrowserPage('<link rel="stylesheet" href="/app.css"><main style="width:900px"></main>',async evaluate=>{
+ const result=await evaluate(`(async()=>{${setup}
+ const tiles=[...root.querySelectorAll('.transport-tiles .facility-tile')].map(t=>t.innerText.replace(/\\s+/g,' '));
+ const chart=root.querySelector('.outlook-report .transport-chart');const title=chart?.querySelector('.chart-toolbar strong')?.textContent;const canvas=!!chart?.querySelector('canvas');
+ const order=[...root.querySelector('.outlook-report').children].map(c=>c.className);
+ click('#outlook-views-capacity');const entitlement=root.querySelector('[aria-label="Transport entitlement"]');entitlement.value='agreement';entitlement.dispatchEvent(new Event('change'));await work;
+ const capacity=root.querySelector('.outlook-report .transport-chart .chart-toolbar strong')?.textContent;
+ click('#outlook-views-sources');const leftover=root.querySelectorAll('.outlook-report .transport-chart').length;return {tiles,title,canvas,order,capacity,leftover};})()`);
+ assert.equal(result.tiles.length,2);assert.match(result.tiles[0],/Receipts contracted · Choice 1 · Synthetic line · Natural gas · Synthetic Gas Energy 25 MMBtu/);assert.match(result.tiles[1],/Choice 2 · Synthetic line/);assert.match(result.tiles[0],/Scheduled 0 of 1 booked Side days reported/);
+ assert.equal(result.title,'Gross pipeline volumes · MMBtu');assert.ok(result.canvas);
+ assert.deepEqual(result.order.slice(0,3),['facility-tiles transport-tiles','chart transport-chart','outlook-table']);
+ assert.equal(result.capacity,'Agreement · Whole entitlement');assert.equal(result.leftover,0);
 }));

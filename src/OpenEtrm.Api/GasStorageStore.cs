@@ -73,6 +73,17 @@ public sealed class GasStorageStore(PreviewDatabase database)
         "gas_storage_plan_time"=>"A plan cannot take effect before the one it replaces.",
         "gas_storage_started"=>"The term has started: its flows are measured, not planned, and this profile does not own them.",
         "gas_storage_facility"=>"Select an available storage facility profile and retain its quantity, clock, pricing points and inventory bounds.",
+        "gas_storage_extrinsic_policy"=>"Select a supported stochastic storage valuation model and supply its complete typed parameters explicitly.",
+        "gas_storage_extrinsic_marks"=>"Record monthly curve volatility marks (and cross-curve correlations when curves differ) for every month in the storage term.",
+        "gas_storage_extrinsic_price"=>"Log-normal stochastic storage models require strictly positive forward prices on every gas day.",
+        "gas_storage_extrinsic_correlation"=>"Supply a complete, valid, positive semi-definite inter-month correlation matrix for the contract term.",
+        "gas_storage_extrinsic_numeric"=>"The stochastic storage model exceeded its exact numerical range for the selected volatility and horizon.",
+        "gas_storage_policy_stale"=>"The valuation policy changed since it was read. Reload the contract and record again.",
+        "gas_storage_policy_time"=>"A valuation policy cannot take effect before the revision it replaces.",
+        "gas_storage_infeasible"=>"No admissible daily flow path satisfies the contracted ratchets, fuel, inventory bounds and terminal range.",
+        "gas_storage_step"=>"Choose a positive inventory step compatible with the contract's opening, capacity, ratchets and in-kind fuel.",
+        "gas_storage_work"=>"The requested inventory step or path count exceeds the storage valuation work budget.",
+        "gas_storage_input"=>"Supply the complete gas storage command with a clear reason.",
         _=>"Supply the complete, exact gas storage command."};
     private static void Context(FuturesReadRequest context)
     {
@@ -179,6 +190,8 @@ public sealed class GasStorageStore(PreviewDatabase database)
     public async Task<object> Read(NpgsqlConnection c,PreviewData data,InputFrame frame,Guid trade,CancellationToken ct)
     {
         var position=await Position(c,trade,ct);
+        var policies=await GasStorageExtrinsicStore.ReadActivePolicies(c,Catalog,[position.Binding],ct);
+        policies.TryGetValue(position.Binding,out var activePolicy);
         var run=new GasStorageBlotter.ContractRun(c,database,frame,[position]);
         await foreach(var unit in run.Units(ct))
         {
@@ -190,8 +203,17 @@ public sealed class GasStorageStore(PreviewDatabase database)
                     path=Path(contract,GasStoragePortfolio.Instrument(data,position).Plan);
                 }
                 catch(MarketDataException error)when(GasStoragePortfolio.Unpriced(error)||error.Code=="gas_storage_market_context"){planRefusal=error.Code;}
+            object? extrinsicValuation=null;string? extrinsicRefusal=null;
+            if(activePolicy is {IsExtrinsic:true})
+                try
+                {
+                    extrinsicValuation=await new GasStorageExtrinsicStore(database).TryReadActiveExtrinsicView(c,data,frame,position,activePolicy,ct);
+                }
+                catch(MarketDataException error)when(GasStoragePortfolio.Unpriced(error)||error.Code=="gas_storage_market_context"){extrinsicRefusal=error.Code;}
             return new{position=unit[0],terms=position.Terms,ratchets=position.Ratchets,days=position.Days,
-                plan=position.Planned?position.Plan:(JsonElement?)null,path,planRefusal,planSearches=PlanSearches};
+                plan=position.Planned?position.Plan:(JsonElement?)null,path,planRefusal,planSearches=PlanSearches,
+                valuationPolicy=activePolicy?.ToView(),extrinsicValuation,extrinsicRefusal,
+                extrinsicModels=GasStorageExtrinsicStore.ModelDescriptors()};
         }
         throw new MarketDataException("gas_storage_unavailable","The storage contract is not available under the selected context.");
     }

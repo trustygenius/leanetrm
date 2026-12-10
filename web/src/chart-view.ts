@@ -11,12 +11,13 @@ import {plotNumber} from './plot-number.js';
  */
 export type ChartPoint={x:string;y:string|null;label?:string;color?:string;marker?:string;text?:string;direction?:'positive'|'negative'};
 /**
- * `marked` names the points (by `x`) a chart emphasizes, such as the contracts of a position's delivery period. `reference` is a
- * dashed line across a vertical chart at an exact value, labeled with its own text, and the value axis always includes it.
+ * `marked` names the points (by `x`) a chart emphasizes, such as the contracts of a position's delivery period. Each of
+ * `references` is a dashed line across a vertical chart at an exact value, labeled with its own text, and the value axis always
+ * includes every one of them.
  */
 export type ChartSpec={title:string;subtitle?:string;axis:'delivery'|'observation'|'maturity'|'category';categoryTitle?:string;axisName?:string;dense?:boolean;unit:string;exportImage?:(download:()=>void)=>void;kind?:'line'|'bar'|'heatmap';
   onSelect?:(category:string)=>void;formatValueAxis?:(coordinate:number)=>string;
-  orientation?:'vertical'|'horizontal';colorBySign?:boolean;positiveTone?:'gain'|'loss';marked?:string[];reference?:{value:string;label:string};series:{id?:string;name:string;points:ChartPoint[]}[]};
+  orientation?:'vertical'|'horizontal';colorBySign?:boolean;positiveTone?:'gain'|'loss';marked?:string[];references?:readonly {value:string;label:string}[];series:{id?:string;name:string;points:ChartPoint[]}[]};
 // The theme's tokens a chart is drawn in, as app.css states them (a test holds the two together): a chart's options are composed
 // apart from the page, where the stylesheet cannot be read.
 export const chartTokens={bg:'#070a13',surface:'#0d1220','surface-2':'#111728','surface-3':'#182035',border:'#1e2740','border-strong':'#2f3b5c',
@@ -34,9 +35,9 @@ const markColor=theme.text;
 // positive amount is a loss. Its cell labels are written in the surface's ink up to this share of the largest amount and in the
 // page's dark ground beyond it, where the cell is the lighter of the two.
 const ramps={magnitude:['#132643','#305a9a',palette[0]],loss:['#3f1916','#93332e',theme.loss]},darkLabelFrom=.76;
-// The extent of an axis that reaches a reference line: the data and the line, with a little room beyond them.
-function reach(range:{min:number;max:number},reference:number){
-  const low=Math.min(range.min,reference),high=Math.max(range.max,reference),room=((high-low)||Math.abs(high)||1)*.08;
+// The extent of an axis that reaches its reference lines: the data and the lines, with a little room beyond them.
+function reach(range:{min:number;max:number},references:readonly number[]){
+  const low=Math.min(range.min,...references),high=Math.max(range.max,...references),room=((high-low)||Math.abs(high)||1)*.08;
   return {low:low-room,high:high+room};
 }
 // The pixel extent of a diverging axis: the largest magnitude, rounded up to a round step of its power of ten.
@@ -76,7 +77,8 @@ export function chartOptions(spec:ChartSpec,size?:{width:number}){
     return point.direction==='negative'?-value:value;
   };
   const tone=(value:number|null)=>value===null||value===0?'none':value>0?(spec.positiveTone??'gain'):(spec.positiveTone==='loss'?'gain':'loss');
-  const reference=spec.reference&&plotNumber(spec.reference.value);
+  const references=(spec.references??[]).map(line=>({value:plotNumber(line.value),label:publicText(line.label).replace(/[{}|]/g,'')}));
+  const lines=references.map(line=>line.value);
   // A point drawn with its own color or direction; other points stay plain values.
   const styled=spec.colorBySign||all.some(p=>p.color||p.direction);
   const datum=(point:ChartPoint|undefined)=>{
@@ -99,8 +101,8 @@ export function chartOptions(spec:ChartSpec,size?:{width:number}){
   const valueAxis={type:'value' as const,name:spec.unit,nameLocation:'end' as const,nameGap:18,scale:spec.kind!=='bar',nameTextStyle:{color:theme['text-3'],align:'left' as const,fontSize:11},axisLabel:{color:theme['text-3'],fontSize:10,...(spec.formatValueAxis?{formatter:spec.formatValueAxis}:{})},splitLine:{lineStyle:{color:theme.border}},
     // Diverging bars keep zero in the middle, so a gain and a loss of one size are drawn alike, between round axis ends.
     ...(horizontal&&spec.kind==='bar'?{min:(v:{min:number;max:number})=>-axisEnd(v),max:axisEnd}:{}),
-    // A reference line is part of the picture: the axis reaches it however far the data lies from it.
-    ...(reference!==undefined?{min:(v:{min:number;max:number})=>reach(v,reference).low,max:(v:{min:number;max:number})=>reach(v,reference).high}:{}),
+    // Reference lines are part of the picture: the axis reaches them however far the data lies from them.
+    ...(lines.length?{min:(v:{min:number;max:number})=>reach(v,lines).low,max:(v:{min:number;max:number})=>reach(v,lines).high}:{}),
     // A horizontal chart's caption states its unit, so the axis has no name. Bars with their values listed beside them
     // need no tick labels; others keep a few, apart from each other.
     ...(horizontal?{name:'',splitNumber:4,axisLabel:texts?{show:false}:{color:theme['text-3'],fontSize:10,hideOverlap:true}}:{})};
@@ -121,7 +123,7 @@ export function chartOptions(spec:ChartSpec,size?:{width:number}){
     dataZoom:[{type:'inside',filterMode:'none',disabled:!zoom},{type:'slider',show:zoom,labelFormatter:(_value:number,label:string)=>categoryLabel(label),height:16,bottom:10,borderColor:theme.border,backgroundColor:theme['surface-2'],fillerColor:theme.accent+'33',handleStyle:{color:theme.accent},moveHandleStyle:{color:theme.accent,opacity:.35},
       dataBackground:{lineStyle:{color:theme['border-strong']},areaStyle:{color:theme['surface-3']}},selectedDataBackground:{lineStyle:{color:theme.accent},areaStyle:{color:theme.accent+'40'}},emphasis:{handleStyle:{color:theme['accent-text']},moveHandleStyle:{color:theme.accent,opacity:.6}},textStyle:{color:theme['text-3'],fontSize:10}}],
     series:spec.series.map((s,index)=>({id:s.id??String(index),name:seriesName(index),type:spec.kind??'line',connectNulls:false,symbol:'circle',showSymbol:!spec.dense,...(spec.dense?{sampling:'lttb'}:{}),symbolSize:7,lineStyle:{width:2.5},barMaxWidth:horizontal?18:44,itemStyle:{borderRadius:spec.kind==='bar'&&!horizontal?[3,3,0,0]:0},emphasis:{focus:'series'},data:categories.map(x=>datum(points[index].get(x))),
-      ...(index===0&&reference!==undefined?{markLine:{silent:true,symbol:'none',animation:false,lineStyle:{type:'dashed',color:markColor,width:1.5},label:{show:true,position:'insideEndTop',color:markColor,fontSize:11,formatter:publicText(spec.reference!.label).replace(/[{}|]/g,'')},data:[{yAxis:reference}]}}:{})})),
+      ...(index===0&&references.length?{markLine:{silent:true,symbol:'none',animation:false,lineStyle:{type:'dashed',color:markColor,width:1.5},label:{show:true,position:'insideEndTop',color:markColor,fontSize:11},data:references.map(line=>({yAxis:line.value,label:{formatter:line.label}}))}}:{})})),
   };
   if(spec.kind!=='heatmap')return option;
   const cells:number[][]=[];let magnitude=0,negative=false;

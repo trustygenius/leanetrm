@@ -13,6 +13,8 @@ import {
  type CurveVolSurfaceBindingRevision,
  type CurveVolSurfaceBindingState,
  type VolArbitragePolicy,
+ type VolStrikeExtrapolationPolicy,
+ type VolStrikeInterpolationPolicy,
  type VolSurfaceBindingRevision,
  type VolSurfaceBindingState,
  type VolSurfaceDefinitionSelection,
@@ -22,18 +24,25 @@ import {
  type VolSurfaceShockDefaultRevision,
  type VolSurfaceShockDefaultState,
  type VolSurfaceShockOwner,
+ type VolTimeInterpolationPolicy,
  type VolTransportWingRule,
  VOL_MODELS,
  arbitragePolicyLabel,
  arbitrageStatusLabel,
  arbitrageViolationKindLabel,
+ coordinateStrikeModeLabel,
+ coordinateTimeModeLabel,
  curveVolOwnerKey,
  curveVolShockDefaultRows,
  curveVolSourceModeLabel,
  curveVolSurfaceBindingRows,
+ otcCoordinatePolicySummary,
  parseSurfaceDefinitionValue,
  solverPolicyLabel,
+ strikeExtrapolationLabel,
+ strikeInterpolationLabel,
  surfaceDefinitionKey,
+ timeInterpolationLabel,
  transportWingRuleLabel,
  volModelLabel,
  volShockDefaultInput,
@@ -54,6 +63,8 @@ export {
  type CurveVolSurfaceBindingRevision,
  type CurveVolSurfaceBindingState,
  type VolArbitragePolicy,
+ type VolStrikeExtrapolationPolicy,
+ type VolStrikeInterpolationPolicy,
  type VolSurfaceBindingRevision,
  type VolSurfaceBindingState,
  type VolSurfaceDefinitionSelection,
@@ -63,18 +74,25 @@ export {
  type VolSurfaceShockDefaultRevision,
  type VolSurfaceShockDefaultState,
  type VolSurfaceShockOwner,
+ type VolTimeInterpolationPolicy,
  type VolTransportWingRule,
  VOL_MODELS,
  arbitragePolicyLabel,
  arbitrageStatusLabel,
  arbitrageViolationKindLabel,
+ coordinateStrikeModeLabel,
+ coordinateTimeModeLabel,
  curveVolOwnerKey,
  curveVolShockDefaultRows,
  curveVolSourceModeLabel,
  curveVolSurfaceBindingRows,
+ otcCoordinatePolicySummary,
  parseSurfaceDefinitionValue,
  solverPolicyLabel,
+ strikeExtrapolationLabel,
+ strikeInterpolationLabel,
  surfaceDefinitionKey,
+ timeInterpolationLabel,
  transportWingRuleLabel,
  volModelLabel,
  volShockDefaultInput,
@@ -113,7 +131,7 @@ export function setupVolSurfaceDefinitionEditor(o:{
 }){
  const element=el('div');element.className='card vol-surface-definitions-editor';
  const heading=el('h2','Surface definitions');
- const intro=el('p','Versioned volatility surface definitions pin an option product, volatility model, solver policy, optional sticky-moneyness transport wing rule and static-arbitrage check policy. Publishing requires an explicit absolute or relative default volatility shock; subsequent default shock changes and certified product surface bindings are recorded as dated revisions.');
+ const intro=el('p','Versioned volatility surface definitions pin an option product, volatility model, solver policy, optional sticky-moneyness transport wing rule, static-arbitrage check policy and off-anchor OTC coordinate interpolation rules. Publishing requires an explicit absolute or relative default volatility shock; subsequent default shock changes and certified product surface bindings are recorded as dated revisions.');
  intro.className='muted';
 
  const toolbar=el('div');toolbar.className='schedule-actions';
@@ -158,18 +176,58 @@ export function setupVolSurfaceDefinitionEditor(o:{
   new Option(arbitragePolicyLabel('report'),'report'),
   new Option(arbitragePolicyLabel('refuse'),'refuse'),
  );
- const arbitragePolicyHint=el('p','Optional for Quadratic; required for Raw SVI. Choose Report violations to retain diagnostics or Refuse violations to block fitting and pricing on arbitrage.');
+ const arbitragePolicyHint=el('p','Optional for Quadratic; required for Raw SVI. Enabling off-anchor strike or time interpolation requires Refuse violations.');
  arbitragePolicyHint.className='field-help';arbitragePolicyHint.id='vol-surface-def-arbitrage-policy-hint';
- const syncArbitragePolicyHint=()=>{
-  arbitragePolicyHint.textContent=modelSelect.value==='smile_svi_raw_v1'
-   ?'Required for Raw SVI: choose Report violations to retain diagnostics or Refuse violations to block fitting and pricing on arbitrage.'
-   :'Optional for Quadratic: choose Report violations or Refuse violations to run static-arbitrage checks on each fit.';
- };
- modelSelect.onchange=syncArbitragePolicyHint;
+
+ const strikeInterpolationSelect=el('select');strikeInterpolationSelect.id='vol-surface-def-strike-interpolation';
+ strikeInterpolationSelect.append(
+  new Option('Not configured',''),
+  new Option(strikeInterpolationLabel('none'),'none'),
+  new Option(strikeInterpolationLabel('total_variance_linear_v1'),'total_variance_linear_v1'),
+  new Option(strikeInterpolationLabel('residual_cubic_spline_v1'),'residual_cubic_spline_v1'),
+ );
+ const strikeInterpolationHint=el('p','Optional: choose None for listed OTM anchors only, or Linear in total variance / Residual cubic spline (C²) for unlisted strikes (requires Refuse violations arbitrage policy and an explicit strike extrapolation rule).');
+ strikeInterpolationHint.className='field-help';strikeInterpolationHint.id='vol-surface-def-strike-interpolation-hint';
+
+ const strikeExtrapolationSelect=el('select');strikeExtrapolationSelect.id='vol-surface-def-strike-extrapolation';
+ strikeExtrapolationSelect.append(
+  new Option('Choose strike extrapolation…',''),
+  new Option(strikeExtrapolationLabel('refuse'),'refuse'),
+  new Option(strikeExtrapolationLabel('flat_variance_v1'),'flat_variance_v1'),
+  new Option(strikeExtrapolationLabel('model_continuation_v1'),'model_continuation_v1'),
+ );
+ const strikeExtrapolationHint=el('p','Required when off-anchor strike interpolation is enabled; leave blank when strike interpolation is None or not configured.');
+ strikeExtrapolationHint.className='field-help';strikeExtrapolationHint.id='vol-surface-def-strike-extrapolation-hint';
+
+ const timeInterpolationSelect=el('select');timeInterpolationSelect.id='vol-surface-def-time-interpolation';
+ timeInterpolationSelect.append(
+  new Option('Not configured',''),
+  new Option(timeInterpolationLabel('none'),'none'),
+  new Option(timeInterpolationLabel('total_variance_linear_v1'),'total_variance_linear_v1'),
+ );
+ const timeInterpolationHint=el('p','Optional: interpolates strictly between listed expiries sharing the exact same underlying futures contract. Time extrapolation and cross-delivery-month blending are always refused.');
+ timeInterpolationHint.className='field-help';timeInterpolationHint.id='vol-surface-def-time-interpolation-hint';
 
  const fieldRow=(caption:string,control:HTMLElement,help?:HTMLElement)=>{
   const row=el('div'),label=el('label',caption);label.htmlFor=control.id;row.append(label,control);if(help)row.append(help);return row;
  };
+ const strikeExtrapolationRow=fieldRow('Strike extrapolation',strikeExtrapolationSelect,strikeExtrapolationHint);
+ const syncCoordinatePolicyControls=()=>{
+  const strikeActive=strikeInterpolationSelect.value==='total_variance_linear_v1'||strikeInterpolationSelect.value==='residual_cubic_spline_v1';
+  const timeActive=timeInterpolationSelect.value==='total_variance_linear_v1';
+  if(!strikeActive)strikeExtrapolationSelect.value='';
+  strikeExtrapolationRow.hidden=!strikeActive;
+  strikeExtrapolationSelect.disabled=o.isBusy()||!formEditable||!strikeActive;
+  arbitragePolicyHint.textContent=strikeActive||timeActive
+   ?'Required for off-anchor strike or time interpolation: select Refuse violations so only arbitrage-clean surfaces resolve off-anchor coordinates.'
+   :modelSelect.value==='smile_svi_raw_v1'
+    ?'Required for Raw SVI: choose Report violations to retain diagnostics or Refuse violations to block fitting and pricing on arbitrage.'
+    :'Optional for Quadratic: choose Report violations or Refuse violations to run static-arbitrage checks on each fit.';
+ };
+ modelSelect.onchange=syncCoordinatePolicyControls;
+ strikeInterpolationSelect.onchange=syncCoordinatePolicyControls;
+ timeInterpolationSelect.onchange=syncCoordinatePolicyControls;
+
  const termsFieldset=el('fieldset');termsFieldset.className='curve-definition-section';
  termsFieldset.append(
   el('legend','Definition terms'),
@@ -180,6 +238,9 @@ export function setupVolSurfaceDefinitionEditor(o:{
   fieldRow('Solver policy',solverSelect),
   fieldRow('Transport wing rule',wingRuleSelect,wingRuleHint),
   fieldRow('Arbitrage check policy',arbitragePolicySelect,arbitragePolicyHint),
+  fieldRow('Strike interpolation',strikeInterpolationSelect,strikeInterpolationHint),
+  strikeExtrapolationRow,
+  fieldRow('Time interpolation',timeInterpolationSelect,timeInterpolationHint),
  );
 
  const basisSelect=(id:string)=>{
@@ -371,10 +432,10 @@ export function setupVolSurfaceDefinitionEditor(o:{
   if(!library.definitions.length)return;
   const rows=volSurfaceDefinitionRows(library.definitions,statesByKey);
   renderDataGrid(listHost,'vol-surface-definitions','catalog',
-   ['Name','Code','Product','Model','Solver policy','Transport wing rule','Arbitrage policy','State','Version','Active default shock'],
-   rows,[8],o.isBusy,
+   ['Name','Code','Product','Model','Solver policy','Transport wing rule','Arbitrage policy','Off-anchor coordinates','State','Version','Active default shock'],
+   rows,[9],o.isBusy,
    {
-    keys:['name','code','product','model','solver','wingRule','arbitragePolicy','state','version','shock'],
+    keys:['name','code','product','model','solver','wingRule','arbitragePolicy','otcCoordinates','state','version','shock'],
     rowKeys:library.definitions.map(d=>surfaceDefinitionKey(d.id,d.version)),
     layout:gridLayout,
     onLayout(next){gridLayout=next;},
@@ -460,7 +521,9 @@ export function setupVolSurfaceDefinitionEditor(o:{
   solverSelect.value=def.solverPolicy;
   wingRuleSelect.value=def.transportWingRule??'';
   arbitragePolicySelect.value=def.arbitragePolicy??'';
-  syncArbitragePolicyHint();
+  strikeInterpolationSelect.value=def.strikeInterpolationPolicy??'';
+  strikeExtrapolationSelect.value=def.strikeExtrapolationPolicy??'';
+  timeInterpolationSelect.value=def.timeInterpolationPolicy??'';
 
   const unavailable=o.authoringUnavailable();
   const canAuthor=library.canEdit&&!unavailable;
@@ -470,6 +533,7 @@ export function setupVolSurfaceDefinitionEditor(o:{
 
   headHasEffectiveAt=false;
   renderDetailControls(editable,true,def.state==='published'||!editable);
+  syncCoordinatePolicyControls();
   saveBtn.hidden=!editable;
   saveBtn.textContent=def.state==='published'?'Start new draft version':'Save draft';
 
@@ -499,7 +563,7 @@ export function setupVolSurfaceDefinitionEditor(o:{
   pendingSave=undefined;pendingPublish=undefined;pendingShock=undefined;
   detail.hidden=false;
   detailTitle.textContent='New volatility surface definition (draft)';
-  detailMeta.textContent='Choose an exact listed option product, volatility model, matching solver policy, optional transport wing rule and static-arbitrage policy (required for Raw SVI). Nothing is pre-filled.';
+  detailMeta.textContent='Choose an exact listed option product, volatility model, matching solver policy, optional transport wing rule, static-arbitrage policy and off-anchor coordinate rules. Nothing is pre-filled.';
   codeInput.value='';
   nameInput.value='';
   renderProductOptions('');
@@ -507,9 +571,12 @@ export function setupVolSurfaceDefinitionEditor(o:{
   solverSelect.value='';
   wingRuleSelect.value='';
   arbitragePolicySelect.value='';
-  syncArbitragePolicyHint();
+  strikeInterpolationSelect.value='';
+  strikeExtrapolationSelect.value='';
+  timeInterpolationSelect.value='';
   headHasEffectiveAt=false;
   renderDetailControls(true,false,false);
+  syncCoordinatePolicyControls();
   saveBtn.hidden=false;saveBtn.textContent='Save draft';
   publishBox.hidden=true;publishBtn.hidden=true;publishBasis.value='';publishShock.value='';publishStability.set();
   syncShockBasisCopy('',publishShock,publishHelp,'Required on publish: ');
@@ -528,8 +595,25 @@ export function setupVolSurfaceDefinitionEditor(o:{
   const model=modelSelect.value,solverPolicy=solverSelect.value;
   const wingRule=wingRuleSelect.value;
   const arbitragePolicy=arbitragePolicySelect.value;
+  const strikeInterp=strikeInterpolationSelect.value;
+  const strikeExtrap=strikeExtrapolationSelect.value;
+  const timeInterp=timeInterpolationSelect.value;
+  const strikeActive=strikeInterp==='total_variance_linear_v1'||strikeInterp==='residual_cubic_spline_v1';
+  const timeActive=timeInterp==='total_variance_linear_v1';
   if(!code||!name||prodParts.length!==3||!model||!solverPolicy){
    errorNote.textContent='Complete code, name, option product, volatility model and solver policy before saving.';
+   errorNote.hidden=false;return;
+  }
+  if(strikeActive&&!strikeExtrap){
+   errorNote.textContent='Choose an explicit strike extrapolation policy (Refuse wings, Flat total variance or Model continuation) when off-anchor strike interpolation is enabled.';
+   errorNote.hidden=false;return;
+  }
+  if(timeActive&&!strikeInterp){
+   errorNote.textContent='Choose an explicit strike interpolation policy (None, Linear in total variance or Residual cubic spline) when same-underlying time interpolation is enabled.';
+   errorNote.hidden=false;return;
+  }
+  if((strikeActive||timeActive)&&arbitragePolicy!=='refuse'){
+   errorNote.textContent='Off-anchor strike or time interpolation requires static-arbitrage policy Refuse violations.';
    errorNote.hidden=false;return;
   }
   if(model==='smile_svi_raw_v1'&&!arbitragePolicy){
@@ -539,7 +623,10 @@ export function setupVolSurfaceDefinitionEditor(o:{
   const body={
    definition:{code,name,product:{referenceCatalogId:prodParts[0],referenceRevisionId:prodParts[1],code:prodParts[2]},model,solverPolicy,
     ...(wingRule?{transportWingRule:wingRule as VolTransportWingRule}:{}),
-    ...(arbitragePolicy?{arbitragePolicy:arbitragePolicy as VolArbitragePolicy}:{})},
+    ...(arbitragePolicy?{arbitragePolicy:arbitragePolicy as VolArbitragePolicy}:{}),
+    ...(strikeInterp?{strikeInterpolationPolicy:strikeInterp as VolStrikeInterpolationPolicy}:{}),
+    ...(strikeActive&&strikeExtrap?{strikeExtrapolationPolicy:strikeExtrap as VolStrikeExtrapolationPolicy}:{}),
+    ...(timeInterp?{timeInterpolationPolicy:timeInterp as VolTimeInterpolationPolicy}:{})},
    id:opened?.id??null,version:opened?.version??null,generation:opened?.generation??null,expectedState:opened?.state??null,
   };
   const key=JSON.stringify(body);
@@ -846,6 +933,10 @@ export function setupVolSurfaceDefinitionEditor(o:{
   solverSelect.disabled=busy||!formEditable;
   wingRuleSelect.disabled=busy||!formEditable;
   arbitragePolicySelect.disabled=busy||!formEditable;
+  strikeInterpolationSelect.disabled=busy||!formEditable;
+  const strikeActive=strikeInterpolationSelect.value==='total_variance_linear_v1'||strikeInterpolationSelect.value==='residual_cubic_spline_v1';
+  strikeExtrapolationSelect.disabled=busy||!formEditable||!strikeActive;
+  timeInterpolationSelect.disabled=busy||!formEditable;
   publishBasis.disabled=busy;
   publishStability.disabled(busy);
   publishShock.disabled=busy;
@@ -894,7 +985,10 @@ export function setupVolSurfaceDefinitionEditor(o:{
   headHasEffectiveAt=false;bindingHeadHasEffectiveAt=false;renderDetailControls(false,true,true);
   wingRuleSelect.value='';
   arbitragePolicySelect.value='';
-  syncArbitragePolicyHint();
+  strikeInterpolationSelect.value='';
+  strikeExtrapolationSelect.value='';
+  timeInterpolationSelect.value='';
+  syncCoordinatePolicyControls();
   publishBasis.value='';publishShock.value='';publishStability.set();syncShockBasisCopy('',publishShock,publishHelp,'Required on publish: ');
   shockBasis.value='';shockAmount.value='';shockStability.set();syncShockBasisCopy('',shockAmount,shockHelp,'Explicit shock: ');
   bindingEffective.value='';bindingReason.value='';bindingFromStart.checked=false;bindingEffectiveRow.hidden=false;bindingForm.hidden=true;

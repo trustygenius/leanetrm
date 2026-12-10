@@ -617,9 +617,10 @@ with PR #448 integrated; not yet deployed):
   migration `0525_vol_surface_svi_and_arbitrage.sql`; see
   [§ Raw SVI](#raw-svi-smile-model-and-static-arbitrage-policy-boundary-d559)).
 Default booked-option valuation remains `option_implied_volatility_held_v1`;
-Increment 7 (OTC off-anchor interpolation) and Increment 8 Slices 8B (extrinsic
-commercial gas storage) and 8C (extrinsic thermal power tolling) remain planned
-work. See
+Increment 7 (off-anchor / OTC coordinates, D575) and Increment 8 Slice 8B
+(extrinsic commercial gas storage, D576) are implemented on feature branches
+pending review, merge and deployment, and Increment 8 Slice 8C (extrinsic
+thermal power tolling) remains planned work. See
 [D512](decisions.md#d512--volatility-surfaces-as-priced-market-objects),
 [volatility surfaces](vol-surfaces.md) and
 [automation](automation.md#close-triggered-volatility-surface-sweeps-d521).
@@ -796,6 +797,15 @@ total unavailable. A reported zero contributes zero. Service balances use the
 statement policy and accepted movements for that account and gas day.
 Selected entitlements expose their own claims, maxima and remaining rates on
 native elapsed-time intervals.
+The report also returns `totals`: one gross row per pipeline, product,
+direction and unit over the whole window, with the same stage coverage. The
+Volumes view shows them as tiles (named by pipeline, product and quantity,
+numbered when a reference revision is the only difference; incomplete stages
+count booked Side days, not calendar days) above a bar chart of contracted and scheduled
+receipts and deliveries by period; a period without a complete schedule is a
+gap, and receipts and deliveries are never netted. The capacity view charts the
+selected entitlement's `profile` (chosen against maximum rate per interval)
+above its table.
 
 D439 lets a forward PPA amendment end later than the trade did; earlier periods keep
 their exact terms. D441 amends a scheduled swap that has started from a later month forward
@@ -4238,3 +4248,43 @@ European OTM put-call-parity and continuous Gatheral `g(k)` / Roger Lee wing
 checks (never applied to American CRR), and strictly same-underlying calendar
 monotonicity (preserving seasonal futures curves) execute in the managed
 backend and are enforced through SQL admission, pricing reads and worker replay.
+
+### Off-anchor / OTC volatility surface coordinate boundary (D575)
+
+Implemented on branch `vol-surface-otc-coordinates` (pending review, merge and
+deployment), [volatility surfaces](vol-surfaces.md#off-anchor--otc-volatility-surface-coordinates-d575)
+add explicit nullable `strike_interpolation_policy` (`none`,
+`total_variance_linear_v1`, `residual_cubic_spline_v1`),
+`strike_extrapolation_policy` (`refuse`, `flat_variance_v1`,
+`model_continuation_v1`) and `time_interpolation_policy` (`none`,
+`total_variance_linear_v1`) on surface definitions (zero backfill on pre-0539
+rows, requiring `arbitrage_policy = 'refuse'` whenever off-anchor strike or
+time interpolation is enabled). Pure 30-place `LatticeDecimal` resolution
+(`VolSurfaceCoordinates`) extracts strict OTM anchors ($K < F$ Put, $K \ge F$
+Call), interpolates strictly across same-underlying live slices without
+cross-delivery-month blending or time extrapolation, and emits instrument-unaware
+`VolatilityInput` (`SurfaceCoordinateKind.OffAnchor`,
+`SurfaceTimeBracketTransport`) values that participate in shared
+`ConnectedScenario` shocks, smooth sticky-moneyness transport, cross-slice mixed
+derivatives, P&L volatility movement, and authorized
+`POST /api/vol-surfaces/coordinate` inspection and synthetic OTC valuation.
+
+### Extrinsic commercial gas storage (D576)
+
+Implemented on branch `gas-storage-extrinsic-8b` (pending review, merge and
+deployment), [commercial gas storage](gas-storage-contract.md#extrinsic-valuation-d576)
+adds opt-in per-contract stochastic extrinsic valuation governed by append-only
+`trading.gas_storage_valuation_policies` (migration
+`0540_gas_storage_extrinsic_valuation.sql`, `-- module: gas`, zero backfilled
+rows, zero silent model or parameter defaults). `GasStorageExtrinsicInstrument`
+composes `GasStorageExtrinsicSide` (`+1`) and `GasStorageCapacityChargeSide`
+(`-1`, `ValueTimingKind.UtcPaymentDay`) within the D417 `SidedInstrument` and
+`PricingInputs` boundary, supporting three explicit versioned stochastic models
+(`gas_storage_1f_trinomial_dp_v1`, `gas_storage_2f_lsmc_v1`,
+`gas_storage_rolling_intrinsic_cso_v1`) plus explicit reversion to
+`gas_storage_plan_v1`. Active extrinsic contracts report distinct measure
+`gas_storage_extrinsic_present_value` (`Storage extrinsic PV`), consume monthly
+curve volatility marks or certified ATM $k=0$ listed-option surfaces via
+`PortfolioVolatilityMarket`, and participate natively in `ConnectedScenario`
+repricing, `RiskEngine` curve Delta/Gamma, whole-curve and monthly-bucket Vegas,
+Joint Vanna/Volga, and `RiskWorker` queued replay.
