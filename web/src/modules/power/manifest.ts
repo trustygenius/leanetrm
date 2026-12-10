@@ -134,6 +134,32 @@ export const powerWebModule: WebProductModule = {
       },
     },
     {
+      code: 'iso_virtual',
+      measure: 'presentValue',
+      label: 'DART P&L',
+      pill: 'VIRTUAL',
+      plural: 'ISO virtuals & UTC',
+      price: 'fixedPrice',
+      priceLabel: 'Side',
+      tileKey: 'isoVirtualPv',
+      tileLabel: 'ISO virtual DART P&L',
+      tileOrder: 27,
+      stripOrder: 147,
+      describeHolding(h) {
+        if (h.contractIdentityKind !== 'iso_virtual' || h.measure !== 'iso_virtual_dart_present_value' || h.quantity === null) {
+          throw Error('The ISO virtual position must retain its cleared MWh and DART value measure.');
+        }
+        return {
+          side: h.direction === 'sell' ? 'Virtual supply (INC)' : 'Virtual demand / path',
+          exposure: h.direction === 'sell' ? 'short' : 'long',
+          suppressPriceUnit: true,
+          quantityNote: null,
+          priceNote: 'By side',
+          markNote: 'DA cleared & RT floating',
+        };
+      },
+    },
+    {
       code: 'heat_rate_call',
       measure: 'presentValue',
       label: 'PV',
@@ -208,6 +234,7 @@ export const powerWebModule: WebProductModule = {
     'Congestion & acquisition sides': 'Valued from its nodal or path congestion sides and acquisition cash schedule: no single curve price is its mark.',
     'Option & acquisition sides': 'Valued from its non-negative congestion option side (Bachelier, MTA, or ERCOT §7.9.1.2 derated) and acquisition cash schedule.',
     'Linked auction clearing': 'Valued from the linked ISO FTR auction clearing price applied to remaining unconverted cash ARR MW.',
+    'DA cleared & RT floating': 'Valued across the operating-day 23h/24h/25h cleared day-ahead strip against settled RT actuals and explicit intraday marks.',
     'Model value': 'Valued by its option model from both forward curves and its volatility and correlation marks: no one market price is its mark.',
   },
   newTradeProducts: [
@@ -333,7 +360,7 @@ export const powerWebModule: WebProductModule = {
     {
       reportPage: 'blotter_iso_ftr',
       name: 'Blotter',
-      blotterTradeInstrumentTypes: ['iso_ftr_obligation', 'iso_ftr_option', 'iso_arr'],
+      blotterTradeInstrumentTypes: ['iso_ftr_obligation', 'iso_ftr_option', 'iso_arr', 'iso_virtual'],
       shows: () => 'A saved ISO FTR/CRR obligation is open. The assistant does not read this trade.',
     },
     {
@@ -411,5 +438,5 @@ export const powerWebModule: WebProductModule = {
       includeDetails: true,
     },
   ],
-  pendingCommandPaths: ['heat-rate-calls/book', 'iso/ftr/book', 'iso/ftr/options/book'],
+  pendingCommandPaths: ['heat-rate-calls/book', 'iso/ftr/book', 'iso/ftr/options/book', 'iso/virtuals/book'],
 };

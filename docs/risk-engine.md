@@ -31,19 +31,29 @@ shared header between runs. Each interactive risk calculation still freezes one
 resolved frame for its complete base/up/down work; retained jobs never advance.
 Instrument PVs and side schedules use the same bound context and normal pricing
 operations. Numerical curve memoization does not cache permissions or reuse
-instrument PVs across frames. On pending PR #542 ([D561](iso-ftr-obligations.md)),
-ISO FTR/CRR/TCR/TCC obligations (`IsoTransmissionRightInstrument`) enter both
-interactive portfolio risk and durable async risk workers through this exact
-generic scenario boundary—with zero ISO-specific shock code, D516 cross-book
-unit reuse, cross-path nodal `IsoNodeCongestionSide` reuse across paths sharing
-a node, automatic NYISO `-1` congestion Delta inversion, and `Gamma = 0`.
-On branch `iso-slice-3-options-arrs-credit` ([D567](iso-ftr-options-arrs-credit.md)),
-capability-gated Bachelier FTR/CRR options (`IsoPathCongestionOptionSide` +
-`IsoTransmissionRightInstrument.CreateOption`) and LSE ARRs (`IsoArrInstrument`)
-reprice through the same generic scenario engine and durable async risk worker
-with D516 cross-book instrument reuse, strictly positive Gamma for long Bachelier
-options, negative Gamma for secondary short options, and exact zero PV for fully
-converted ARRs without double-counting linked zero-cost FTR obligations.
+instrument PVs across frames. Under [D561](iso-ftr-obligations.md) (merged on
+`master`, PR #554), ISO FTR/CRR/TCR/TCC obligations (`IsoTransmissionRightInstrument`)
+enter both interactive portfolio risk and durable async risk workers through
+this exact generic scenario boundary—with zero ISO-specific shock code, D516
+cross-book unit reuse, cross-path nodal `IsoNodeCongestionSide` reuse across
+paths sharing a node, automatic NYISO `-1` congestion Delta inversion, and
+`Gamma = 0`. Under [D567](iso-ftr-options-arrs-credit.md) (merged on `master`,
+PR #554), capability-gated Bachelier FTR/CRR options
+(`IsoPathCongestionOptionSide` + `IsoTransmissionRightInstrument.CreateOption`)
+and LSE ARRs (`IsoArrInstrument`) reprice through the same generic scenario
+engine and durable async risk worker with D516 cross-book instrument reuse,
+strictly positive Gamma for long Bachelier options, negative Gamma for secondary
+short options, and exact zero PV for fully converted ARRs without double-counting
+linked zero-cost FTR obligations. On branch `iso-slice-4-virtuals-and-utc`
+([D574](iso-virtuals-and-utc.md)), daily ISO virtual and convergence strips
+(`IsoVirtualInstrument` composing `IsoVirtualDaAwardSide` +
+`IsoVirtualEnergySide` or `IsoVirtualPathSide`) enter both interactive
+portfolio risk and durable async `--risk-worker` jobs through the same generic
+scenario boundary with operating-day batched RT evidence loading, D516
+cross-book unit reuse, open-hour-only intraday RT Delta, exact PJM UTC
+congestion-only vs. congestion-plus-loss curve sensitivity separation, and
+strict dependency isolation plus INC+DEC zero cancellation under uniform
+`explicit_dart_spread_mark_v1` (`DART = DA - RT`).
 
 Custom effective-version selection (D189) resolves before ordinary graph pricing.
 An admitted instrument/job keeps its exact recipe version even when a later
@@ -154,17 +164,34 @@ vegas and stresses with dated shock defaults), opt-in ATM (`k = 0`) listed-surfa
 bindings (`listed_surface_atm_v1`) pinned across worker replay via
 `PortfolioVolatilityMarket` and `risk.job_curve_vol_bindings`, unified curve
 marks for HRCOs, and Joint Risk volatility derivative axes (`Vega`, `Volga`,
-`Vanna`, `Cross-volga`) plus named `surfaceVolatility` scenarios. On branch
-`vol-surface-svi-arbitrage`
-([D559](decisions.md#d559--raw-svi-volatility-smile-model-and-explicit-static-arbitrage-check-policies-increment-6),
-Increment 6, migration `0525_vol_surface_svi_and_arbitrage.sql`; pending
-review, merge and deployment), portfolio Risk additionally supports Gatheral
+`Vanna`, `Cross-volga`) plus named `surfaceVolatility` scenarios. Under
+[D559](decisions.md#d559--raw-svi-volatility-smile-model-and-explicit-static-arbitrage-check-policies-increment-6)
+(merged on `master`, PR #554, Increment 6, migration
+`0525_vol_surface_svi_and_arbitrage.sql`; deployment qualification remains
+separate), portfolio Risk additionally supports Gatheral
 Raw SVI (`smile_svi_raw_v1`) five-parameter shocks (`a`, `b`, `rho`, `m`,
 `sigma`) in sensitivity and joint derivative risk and enforces clean arbitrage
 receipts on `refuse`-policy bound surfaces across admission, pricing reads and
-worker replay. Correlation shocks, OTC off-anchor interpolation (Increment 7),
-and extrinsic gas storage / thermal tolling `Side` pricers (Increment 8 Slices
-8B–8C) remain planned work in D512
+worker replay. On branch `vol-surface-otc-coordinates`
+([D575](decisions.md#d575--off-anchor--otc-volatility-surface-coordinates-increment-7),
+Increment 7, migration `0539_vol_surface_otc_coordinates.sql`; pending review,
+merge and deployment), `VolSurfaceCoordinates`, `ConnectedScenario`,
+`VolSurfaceTransport` and `SensitivityInputs` additionally support explicit
+off-anchor strike interpolation, strike extrapolation, and strictly
+same-underlying time-bracketed OTC coordinates (`SurfaceCoordinateKind.OffAnchor`,
+`SurfaceTimeBracketTransport`) with slice-additive parallel/relative vegas,
+cross-slice mixed derivatives, smooth sticky-moneyness transport and authorized
+`POST /api/vol-surfaces/coordinate` inspection/pricing. On branch
+`gas-storage-extrinsic-8b`
+([D576](decisions.md#d576--extrinsic-commercial-gas-storage-valuation-and-policy-governance-increment-8-slice-8b),
+Increment 8 Slice 8B, migration `0540_gas_storage_extrinsic_valuation.sql`;
+pending review, merge and deployment), `GasStorageExtrinsicInstrument`
+(`GasStorageExtrinsicSide` + `GasStorageCapacityChargeSide`, distinct measure
+`gas_storage_extrinsic_present_value`) participates directly in shared
+`ConnectedScenario` curve Delta/Gamma, whole-curve and monthly-bucket Vegas,
+ATM listed-surface vegas, Joint Vanna/Volga, and `RiskWorker` queued replay.
+Correlation shocks and extrinsic thermal tolling `Side` pricers (Increment 8
+Slice 8C) remain planned work in D512
 ([design](superpowers/specs/2026-12-01-vol-surface-market-objects-design.md)).
 A future valuation regime needs a typed, versioned contract and a
 consuming model. Date rolls need explicit lifecycle semantics; they cannot be
@@ -418,13 +445,16 @@ exposes active surface `slices`, model-declared `modelParameters` (`a`, `b`,
 `risk.jobs` admit per-slice parallel shocks and whole-surface/per-slice
 model-parameter bumps and stress layers while refusing same-scope collinear
 parallel-absolute + level `a` (`vol_surface_shock_collinear`) and unfitted
-expiries (`vol_model_param_unfitted`). On the local integration under review
-([D537](decisions.md#d537--curve-volatility-term-structures-opt-in-atm-surface-bindings-hrco-unified-curve-marks-and-joint-volatility-risk-increment-8-slice-8a),
-Increment 8 Slice 8A; pending review and merge), the Risk catalog additionally
+expiries (`vol_model_param_unfitted`). Under
+[D537](decisions.md#d537--curve-volatility-term-structures-opt-in-atm-surface-bindings-hrco-unified-curve-marks-and-joint-volatility-risk-increment-8-slice-8a)
+(merged on `master`, Increment 8 Slice 8A), the Risk catalog additionally
 exposes `curveVolTargets` (whole-curve and `YYYY-MM` monthly buckets with dated
 shock defaults) and joint volatility conventions, while `risk.jobs` pins active
 curve-to-surface ATM bindings in `risk.job_curve_vol_bindings` alongside
-`risk.job_vol_surfaces` for worker replay fencing.
+`risk.job_vol_surfaces` for worker replay fencing, and
+[D559](decisions.md#d559--raw-svi-volatility-smile-model-and-explicit-static-arbitrage-check-policies-increment-6)
+(merged on `master`, PR #554, Increment 6) adds Gatheral Raw SVI five-parameter
+shocks and `refuse`-policy static-arbitrage verification.
 Moving the remaining curve consumers is later work
 ([plan](plan.md#curve-owned-shock-defaults-d502)).
 
@@ -696,7 +726,7 @@ swaps, qualified PPAs, fixed-volume crude holdings, gas compositions with fixed 
 qualified indexed consideration, the bounded
 [LNG cargo](physical-lng.md), [listed American and European futures options](futures-options.md),
 and bookable FX Forward / FX Swap hedges (`FxForwardInstrument`,
-`FxSwapInstrument`, D565 on local branch `fx-phase4-worker-regional-hedges`)
+`FxSwapInstrument`, D565 merged on `master`, PR #554)
 across exact primary and supplemental market revisions. They preserve the distinct native
 valuation measures, including futures execution P&L/open sensitivity, swap PV
 under fixed rate inputs and cross-currency FX hedge PV under independent Base
@@ -720,7 +750,7 @@ repricing oracles; these do not establish production capacity.
   and optional reporting-currency translation (`reportingFx` /
   `reportingCurrencyRisk`) with explicit direct or triangulated path receipts.
   An all-in FX mark has no inferred upstream interest-rate or spot exposure.
-- **Durable `risk.job_fx_tables` worker pinning (D563, local branch `fx-phase4-worker-regional-hedges`, migration `0529`):**
+- **Durable `risk.job_fx_tables` worker pinning (D563, merged on `master`, PR #554, migration `0529`):**
   Queued portfolio risk jobs pin every D375-visible FX table revision required
   at admission into private immutable table `risk.job_fx_tables` (owned by
   `openetrm_security_owner`, forced RLS, zero direct grants to runtime or worker
@@ -730,10 +760,10 @@ repricing oracles; these do not establish production capacity.
   uniqueness and `fx_convert` custom-curve coverage via `risk.retain_fx_tables()`,
   and `risk.guard_run()` enforces multipart equality across parts for
   `reportingFx`, `fxBumps` and `fxValuation`. Workers load pinned FX tables
-  exclusively through lease-fenced `risk.read_job_fx_tables(job_id, attempt_id, lease_token)`
+  exclusively through lease-fenced `risk.read_job_fx_tables(job_id uuid, token uuid)`
   and reproduce interactive results bit-for-bit even after later FX table
   revisions.
-- **FX Forward/Swap holdings and FX-only sensitivity runs (D565, local branch, migration `0531`):**
+- **FX Forward/Swap holdings and FX-only sensitivity runs (D565, merged on `master`, PR #554, migration `0531`):**
   Scopes containing booked FX hedges require an explicit `fxValuation` table
   selection (refusing with `fx_table_not_selected` when omitted) and pin that
   table under `instrument_fx_v1`. Sensitivity requests and durable jobs accept

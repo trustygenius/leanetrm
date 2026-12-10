@@ -300,12 +300,12 @@ internal static class ProductModuleRegistryChecks
                 bindingJson, JsonSerializer.SerializeToElement(new { revision = 3, book_id = bookId }), headerJson, aliasJson),
             "position_facts", "revision mismatch in PpaPositionContribution.ParseBindingFact");
 
-        // Verify HostProductModules.Default registers all 9 Power families, valuation order, dashboard widgets, margin methodologies, and assistant operations
+        // Verify HostProductModules.Default registers all 10 Power families, valuation order, dashboard widgets, margin methodologies, and assistant operations
         var host = HostProductModules.Default;
         var expectedFamilies = new[]
         {
             "heat_rate_call", "iso_arr", "iso_ftr_obligation", "iso_ftr_option",
-            "iso_markets", "operating_right", "power_infrastructure", "ppa", "rec_forward"
+            "iso_markets", "iso_virtual", "operating_right", "power_infrastructure", "ppa", "rec_forward"
         };
         if (!expectedFamilies.SequenceEqual(host.Families.Select(f => f.Code)))
             throw new Exception($"HostProductModules.Default Power families drifted: {string.Join(", ", host.Families.Select(f => f.Code))}");
@@ -317,6 +317,7 @@ internal static class ProductModuleRegistryChecks
             ("iso_ftr_obligation", false),
             ("iso_ftr_option", false),
             ("iso_arr", false),
+            ("iso_virtual", false),
             ("ppa", true)
         };
         if (!host.ValuationContributions.Select(v => (v.Key, v.AfterSwaps)).SequenceEqual(expectedValuationOrder))

@@ -135,21 +135,31 @@ The default arrangement, top to bottom:
 
 - The summary strip replaces the large tiles. It shows the same backend
   figures with the same rules (separate currencies, swap PV and futures P&L
-  never added, pending/unavailable flagged with reason). On pending PR #542
-  ([D561](iso-ftr-obligations.md)), booked ISO FTR/CRR/TCR/TCC obligations appear
-  with the `FTR` badge, display their own exact currency total in the
-  `ISO FTR/CRR PV` summary strip tile (never added to swap PV or futures P&L),
-  open a docked FTR detail pane (`Target allocation PV`, `Acquisition cost PV`,
-  `Net present value`, settled/unsettled hour counts, recorded payments and
-  payment entry), and book from **New trade → Power → ISO FTR/CRR obligation**.
-  On branch `iso-slice-3-options-arrs-credit` ([D567](iso-ftr-options-arrs-credit.md)),
-  booked FTR/CRR options appear with the `FTR OPT` badge and
+  never added, pending/unavailable flagged with reason). Under
+  [D561](iso-ftr-obligations.md) (merged on `master`, PR #554), booked ISO
+  FTR/CRR/TCR/TCC obligations appear with the `FTR` badge, display their own
+  exact currency total in the `ISO FTR/CRR PV` summary strip tile (never added
+  to swap PV or futures P&L), open a docked FTR detail pane (`Target allocation PV`,
+  `Acquisition cost PV`, `Net present value`, settled/unsettled hour counts,
+  recorded payments and payment entry), and book from **New trade → Power → ISO
+  FTR/CRR obligation**. Under [D567](iso-ftr-options-arrs-credit.md) (merged on
+  `master`, PR #554), booked FTR/CRR options appear with the `FTR OPT` badge and
   `ISO FTR/CRR option PV` strip tile (docked detail showing option settlement,
   valuation, volatility mode, ERCOT sink SP type and §7.9.1.2 derating
   adjustment), booked LSE ARRs appear with the `ARR` badge and `ISO ARR PV`
   strip tile (showing remaining cash ARR MW, zero PV once fully converted, and
   linked zero-cost FTR conversion history), and the ISO FTR/CRR ticket adds a
-  capability-gated Obligation vs. Option right-kind switch.
+  capability-gated Obligation vs. Option right-kind switch. On
+  branch `iso-slice-4-virtuals-and-utc` ([D574](iso-virtuals-and-utc.md)),
+  booked daily ISO virtual and convergence strips (`INC`, `DEC`, PJM `UTC`,
+  ERCOT `DAM PTP`) appear with the `VIRTUAL` badge, half-open `[operatingDate,
+  operatingDate + 1d)` delivery range, `ISO virtual DART P&L` summary strip
+  tile (per currency, never merged with swap PV, futures P&L or FTR PV),
+  per-row `unavailableReason` surfacing when RT actuals are missing,
+  conflicting or incomplete, and a docked 23h–25h operating-day detail pane
+  (showing `HB 01 (2nd)` on fall-back DST, signed hourly DA/RT/DART cashflows,
+  **Record DART determination** gated on `canAmendTrades` in working mode, and
+  collapsible `Audit & technical details` with plain Side-role labels).
   The tiles' per-book
   bars and the position mix by commodity and instrument type move into the
   Charts pane as charts of their own; the risk tile's largest move and shock
@@ -525,7 +535,7 @@ validated replacement arrives, retaining the table’s scroll position.
   them with full FX table/path provenance. Pivot aggregation refuses requests
   that would blend incompatible FX table/path contexts
   (`blotter_reporting_fx_pivot`), including upfront on an empty workspace.
-- **FX Forward and FX Swap holdings (D565, local branch `fx-phase4-worker-regional-hedges`):**
+- **FX Forward and FX Swap holdings (D565, merged on `master`, PR #554):**
   Booked FX hedges appear in the shared Blotter grid and position directory with
   their base/quote pair, value date(s), signed notional and measure. Valuing FX
   holdings requires an explicit `fxValuation` FX table selection; when a scope

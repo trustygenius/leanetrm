@@ -849,10 +849,8 @@ profile's lifecycle and explicit no-discounting policy are unchanged.
 
 1. The [Blotter workbench](blotter-workbench.md) merges first. The ticket builds
    on its grid wrapper and appears in its Details pane.
-2. The shared trading workflow admits physical gas (pull request 152, "Unify
-   physical gas and existing instruments in the shared trading workflow")
-   before the physical gas move, so booked gas trades open from the Blotter
-   like every other product. The gas move is planned against that workflow.
+2. The shared trading workflow admitted physical gas (PR #152, now merged),
+   so booked gas trades open from the Blotter like every other product.
 3. Products whose sides are moving to the D253 model describe the model that is
    implemented when they move. Where D253 is not yet qualified for a product,
    the description follows that product's current booking contract, and
@@ -1025,8 +1023,8 @@ does not impose an additional location whitelist.
 
 ## FX Forward and FX Swap ticket (D565)
 
-Implemented on local branch `fx-phase4-worker-regional-hedges` (pending review,
-merge and deployment; migration `0531`). **New trade** offers **FX forward / FX
+Merged on `master` (PR #554, migration `0531`; deployment qualification remains
+separate). **New trade** offers **FX forward / FX
 swap** (`web/src/fx-trade-view.ts`) backed by `POST /api/fx/trades/{catalog,preview,book,status,get,valuation}`:
 
 - Choose **FX Forward** (2 `CurrencyCashSide` legs: near base and quote on one

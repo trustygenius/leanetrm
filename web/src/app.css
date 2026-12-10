@@ -879,6 +879,8 @@ button.ticket-soon:is(*,:hover){display:inline-flex;align-items:center;justify-c
 .library-filters .filter-tabs button:hover{background:var(--surface-3)}
 .library-filters .filter-tabs button.active{background:var(--surface);color:var(--accent-text);box-shadow:0 1px 2px var(--shade)}
 .chart-toolbar>span strong{color:var(--text);font-weight:600}
+/* A chart subtitle sits on its own line under the title, never run into it. */
+.chart-toolbar>span small{display:block}
 
 /* Blotter desk: summary strip, desk charts and grouped positions (blotter-desk.md, Desk layout). Every
    figure is a backend string; signs, bar direction and words always accompany gain, loss and commodity colors. */
@@ -2689,16 +2691,12 @@ body.assistant-open.assistant-overlay main .floating-context{display:none}
 .risk-setup-summary{padding:12px;background:var(--surface-2);border-radius:8px;line-height:1.6}.risk-price-policy{margin:16px 0}.risk-price-policy ol{padding-left:24px}.risk-price-policy li{padding:8px 0;display:flex;gap:8px;flex-wrap:wrap;align-items:center}.risk-price-policy li span{margin-right:auto}.history-matrix table{font-size:12px}.history-matrix th,.history-matrix td{min-width:140px;max-width:260px;vertical-align:top}.history-matrix td[data-price-type=official]{background:var(--gain-soft);box-shadow:inset 3px 0 0 var(--gain)}.history-matrix td[data-price-type=alternative]{background:var(--warn-soft);box-shadow:inset 3px 0 0 var(--warn)}.history-matrix td[data-price-type=missing]{background:var(--surface-3);box-shadow:inset 3px 0 0 var(--text-3);color:var(--text-2)}.history-matrix td p{white-space:normal;overflow-wrap:anywhere;font-size:11px}.history-matrix summary{font-variant-numeric:tabular-nums;cursor:pointer}.history-matrix{max-width:100%;overflow-x:auto}#risk-parametric-fields{min-width:0;border:0;padding:0}#risk-parametric-form{min-width:0}#risk-history-panel .actions{flex-wrap:wrap}
 
 #risk-parametric-form .actions{display:flex;gap:8px;align-items:end;margin:12px 0}#risk-parametric-form .risk-price-policy .actions>label{display:grid;gap:6px;min-width:0;width:min(100%,340px)}
-.facility-balance{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1rem;margin:1rem 0}
-.facility-balance>div{padding:.85rem 1rem;background:var(--surface-2);border:1px solid var(--border);border-radius:8px;min-width:0}
-.facility-balance span{display:block;font-size:.8rem;color:var(--text-3)}
-.facility-balance strong{display:block;margin-top:.35rem;font-size:1.25rem;overflow-wrap:anywhere}
 .facility-entry-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem}
 #facility-exception[data-state=breached]{border-left:4px solid var(--danger)}
 #facility-exception[data-state=unassessed]{border-left:4px solid var(--text-3)}
 #facility-exception[data-state=within_limit]{border-left:4px solid var(--gain)}
 #facility-allocation-table input{min-width:9rem;max-width:14rem}
-@media(max-width:760px){.facility-entry-grid{grid-template-columns:1fr}.facility-balance{gap:.5rem}.facility-balance>div{padding:.65rem}.facility-balance strong{font-size:1rem}}
+@media(max-width:760px){.facility-entry-grid{grid-template-columns:1fr}}
 
 #facilities-page,#facility-forms,#facility-editor,#facilities-page fieldset,.facility-entry-grid>*{min-width:0}
 #facilities-page select,#facilities-page input:not([type=checkbox]){box-sizing:border-box;max-width:100%}
@@ -3199,6 +3197,23 @@ header>div:first-child{flex:1 1 160px}
 .vol-arbitrage{grid-column:1/-1}
 .vol-arbitrage-summary,.vol-arbitrage-clean{margin:8px 0 0;font-size:13px;color:var(--text-2)}
 .vol-arbitrage-table{margin-top:12px}
+.vol-otc-card{grid-column:1/-1}
+.vol-otc-card .vol-card-head{flex-wrap:wrap;justify-content:flex-start;gap:8px 12px}
+.vol-otc-form{margin-top:12px}
+.vol-otc-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;align-items:start}
+.vol-otc-field{display:block;font-size:12px;color:var(--text-2)}
+.vol-otc-field label,.vol-otc-field [data-user-time-zone]{display:inline;font-size:12px;color:var(--text-2)}
+.vol-otc-field input,.vol-otc-field select{display:block;width:100%;margin-top:4px}
+.vol-otc-listed-expiries{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:4px}
+.vol-otc-expiry-chip{font-size:12px;padding:2px 6px}
+.vol-otc-actions{display:flex;align-items:flex-start;padding-top:20px}
+.vol-otc-result{margin-top:14px;display:flex;flex-direction:column;gap:14px}
+.vol-otc-section h4,.vol-otc-section h5{margin:0 0 8px;font-size:13px;color:var(--text)}
+.vol-otc-dl{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px 18px;margin:0}
+.vol-otc-kv{display:flex;flex-direction:column;gap:2px;min-width:0}
+.vol-otc-dl dt{font-size:11px;color:var(--text-3);text-transform:uppercase;letter-spacing:.04em}
+.vol-otc-dl dd{margin:0;font-size:13px;color:var(--text);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.vol-otc-table{margin-top:6px}
 .vol-model-select{font-size:12px;border-radius:999px;padding:4px 10px;border:1px solid var(--border);background:var(--surface-2);color:var(--text);min-width:0;max-width:100%}
 
 .vol-axis-controls{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:12px 0}
@@ -3290,8 +3305,31 @@ header>div:first-child{flex:1 1 160px}
 .storage-chart text{font-family:inherit;font-variant-numeric:tabular-nums}
 .storage-chart-tip{position:absolute;z-index:2;pointer-events:none;width:178px;padding:8px 10px;background:var(--surface-3);border:1px solid var(--border-strong);border-radius:var(--radius-sm);color:var(--text-2);font-size:12px;line-height:1.45}
 .storage-chart-tip div:first-child{color:var(--text);font-weight:600}
-.storage-panel{display:flex;flex-direction:column;gap:12px;margin-top:14px}.storage-panel p{margin:0}
-.storage-adoption{display:flex;flex-direction:column;gap:12px}
+.storage-panel{display:flex;flex-direction:column;gap:12px;margin-top:14px;min-width:0;max-width:100%}.storage-panel p{margin:0}
+.storage-adoption{display:flex;flex-direction:column;gap:12px;min-width:0}
+.storage-extrinsic-panel{display:flex;flex-direction:column;gap:12px;padding:12px;background:var(--surface-2);border:1px solid var(--border);border-radius:var(--radius-sm);min-width:0;max-width:100%;box-sizing:border-box}
+.storage-extrinsic-active{display:flex;flex-direction:column;gap:6px;padding:8px 10px;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-sm)}
+.storage-extrinsic-refusal{color:var(--danger)}
+.storage-extrinsic-form{display:flex;flex-direction:column;gap:10px;min-width:0}
+.storage-extrinsic-params{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px}
+.storage-extrinsic-matrix{grid-column:1/-1;display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:8px;padding:8px;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-sm)}
+.storage-extrinsic-matrix>p{grid-column:1/-1}
+.storage-extrinsic-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.storage-extrinsic-results{display:flex;flex-direction:column;gap:12px;min-width:0;max-width:100%}
+.storage-extrinsic-banner{font-weight:600;color:var(--text)}
+.storage-extrinsic-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;min-width:0}
+.storage-extrinsic-kpi{display:flex;flex-direction:column;gap:4px;padding:10px 12px;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-sm);min-width:0}
+.storage-extrinsic-kpi-accent{border-color:var(--accent-text)}
+.storage-extrinsic-kpi-label{font-size:11px;color:var(--text-3);text-transform:uppercase;letter-spacing:.03em}
+.storage-extrinsic-kpi-value{font-size:15px;font-variant-numeric:tabular-nums;color:var(--text)}
+.storage-extrinsic-block{display:flex;flex-direction:column;gap:8px;min-width:0;max-width:100%}
+.storage-extrinsic-block>div{min-width:0;max-width:100%;overflow-x:auto}
+.storage-extrinsic-subhead{margin:0;font-size:13px;font-weight:600;color:var(--text-2)}
+.storage-extrinsic-audit{padding:8px 10px;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-sm);font-size:12px}
+.storage-extrinsic-audit summary{cursor:pointer;color:var(--text-2);font-weight:600}
+.storage-extrinsic-dl{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin:8px 0 0}
+.storage-extrinsic-dl dt{color:var(--text-3)}
+.storage-extrinsic-dl dd{margin:0;color:var(--text-2);font-variant-numeric:tabular-nums;word-break:break-all}
 
 /* Two-location trade setup and the pipeline report share the workbench's dark surfaces and focus treatment. */
 #gas-locations-page{container-type:inline-size}
@@ -3669,6 +3707,8 @@ header>div:first-child{flex:1 1 160px}
 .audit-details-facts{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,220px),1fr));gap:6px 16px;margin:8px 0 0;font-size:12px}
 .audit-details-facts dt{font-size:11px;color:var(--text-3)}
 .audit-details-facts dd{margin:2px 0 0;font-family:var(--mono,ui-monospace,SFMono-Regular,Menlo,monospace);font-size:11.5px;overflow-wrap:anywhere}
+.crude-cost-subdetail{margin-top:12px;padding-top:12px;border-top:1px solid var(--border)}
+.crude-cost-subdetail h5{margin:0 0 8px;font-size:13px;font-weight:600}
 .user-time-now{display:inline-block;margin-top:4px;font-size:12px;padding:0;justify-self:start}
 
 /* Hosted-safe operator retained-file importer & clearing comparison charts (D532). */
@@ -3878,4 +3918,92 @@ body[data-startup-state=failed] .startup-progress-fill{background:var(--danger)}
   .startup-progress-track[data-mode=indeterminate] .startup-progress-fill{animation:none;width:100%;opacity:.55}
 }
 
+/* ---- Commercial gas storage contract: valuation summary, plan comparison and schedule charts ---- */
+.storage-value-summary{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;min-width:0}
+@media(min-width:900px){.storage-value-summary{grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start}}
+.storage-value-summary .storage-extrinsic-kpis{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
+.storage-extrinsic-chart,.storage-plan-compare,.storage-plan-prices{min-width:0;max-width:100%;padding:4px 10px 8px;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-sm);box-sizing:border-box}
+.storage-plan-compare:empty,.storage-plan-prices:empty{display:none}
+.storage-value-summary .storage-extrinsic-chart .standard-chart-plot{height:200px}
+.storage-compare-plot{height:300px;width:100%;min-width:0}
+.storage-extrinsic-compare table{font-variant-numeric:tabular-nums}
+.storage-standard-chart .chart-toolbar>span,.storage-compare-chart .chart-toolbar>span{display:flex;flex-direction:column;gap:1px}
+
 /* module-styles */
+/* ── Gas transport pictures: pipeline outlook, capacity, route plans and delivery workbench ── */
+.transport-insight{display:grid;gap:12px;min-width:0}
+.transport-insight:empty{display:none}
+.transport-tiles{grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));margin:0 0 12px}
+.transport-tile-detail{color:var(--text-3);font-size:11px;line-height:1.4;overflow-wrap:anywhere}
+.transport-chart{margin:0 0 12px;min-width:0}
+.transport-route-diagram{display:grid;gap:8px;min-width:0}
+.transport-route-plans{display:grid;gap:4px}
+.transport-route-plans p{margin:0}
+.transport-route-picture{overflow-x:auto;min-width:0}
+.transport-route-svg{display:block;width:100%;min-width:420px;height:auto;font-family:inherit}
+.transport-route-leg{stroke:var(--accent-text);stroke-width:2.5}
+.transport-route-leg[data-idle]{stroke:var(--text-disabled);stroke-dasharray:5 4}
+.transport-route-leg[data-state=danger]{stroke:var(--danger)}
+.transport-route-arrow{fill:var(--accent-text)}
+.transport-route-node{fill:var(--surface-3);stroke:var(--border-strong);stroke-width:2}
+.transport-route-node[data-kind=receipt]{stroke:var(--gain)}
+.transport-route-node[data-kind=delivery]{stroke:var(--accent)}
+.transport-route-node-label{fill:var(--text);font-size:12px;font-weight:600}
+.transport-route-leg-label{fill:var(--text);font-size:12px;font-variant-numeric:tabular-nums}
+.transport-route-leg-detail{fill:var(--text-3);font-size:10.5px}
+.transport-calendar{display:grid;gap:8px;min-width:0;overflow-x:auto}
+.transport-calendar-month{width:100%;min-width:560px;border-collapse:separate;border-spacing:3px;table-layout:fixed}
+.transport-calendar-month caption{text-align:left;font-weight:600;padding:4px 0}
+.transport-calendar-month th{color:var(--text-3);font-size:11px;font-weight:500;text-align:left;padding:2px 4px}
+.transport-calendar-month td{vertical-align:top;height:58px;padding:4px;border-radius:var(--radius-sm);background:var(--surface-2);border:1px solid var(--border)}
+.transport-calendar-month td.transport-calendar-blank{background:transparent;border-color:transparent}
+.transport-calendar-day{display:block;color:var(--text-3);font-size:10.5px}
+.transport-calendar-entry{display:grid;margin-top:2px;padding:2px 4px;border-left:3px solid var(--text-disabled);font-variant-numeric:tabular-nums}
+.transport-calendar-entry[data-state=scheduled]{border-left-color:var(--gain)}
+.transport-calendar-entry[data-state=provisional]{border-left-color:var(--warn)}
+.transport-calendar-entry[data-state=withdrawn]{border-left-color:var(--danger);opacity:.75}
+.transport-calendar details{color:var(--text-3);font-size:11px;overflow-wrap:anywhere}
+.transport-calendar-entry strong{font-size:12px}
+.transport-calendar-entry small{color:var(--text-3);font-size:10px;overflow-wrap:anywhere}
+
+/* ── Facility quantities, allocations and trades: figures and summaries ──────────────────────────────────────────────────
+   Meter days, the one-day allocation share bar, a trade's facility track, breached-interval lists and the link section of the
+   commercial desk. Segments differ by outline and dash as well as colour; colours are theme tokens, so both themes apply. */
+.facility-figure{display:block;width:100%;height:auto;background:var(--surface-2);border:1px solid var(--border);border-radius:var(--radius-sm)}
+.facility-figure text{font-family:inherit;font-variant-numeric:tabular-nums}
+.facility-figure-label{fill:var(--text-3);font-size:11px}
+.facility-figure-grid{stroke:var(--border);stroke-width:1}
+.facility-figure-target{fill:transparent}
+.facility-figure-column:hover .facility-figure-target{fill:var(--selection);fill-opacity:.25}
+.facility-figure [data-segment=allocated],.facility-figure [data-segment=planned]{fill:var(--power)}
+.facility-figure [data-segment=unallocated]{fill:var(--warn-soft);stroke:var(--warn);stroke-width:1.5}
+.facility-figure [data-segment=over]{fill:var(--danger-soft);stroke:var(--danger);stroke-width:1.5;stroke-dasharray:3 2}
+.facility-figure [data-segment=awaiting]{fill:none;stroke:var(--text-3);stroke-width:1.5;stroke-dasharray:4 3}
+.facility-figure line[data-segment=reported],.facility-figure line[data-segment=final]{stroke:var(--text);stroke-width:2.5}
+.facility-figure line[data-segment=limit]{stroke:var(--danger);stroke-width:2;stroke-dasharray:5 3}
+.facility-share [data-segment=allocated]{stroke:var(--surface-2);stroke-width:1.5}
+.facility-share-track{fill:var(--surface-3)}
+.facility-figure-legend,.facility-share-list,.facility-breaches{margin:6px 0 0;padding:0;list-style:none;font-size:12px;color:var(--text-2)}
+.facility-figure-legend{display:flex;flex-wrap:wrap;gap:4px 14px}
+.facility-figure-legend li,.facility-share-list li{display:flex;align-items:center;gap:6px;min-width:0}
+.facility-figure-legend i,.facility-share-list i{flex:none;width:12px;height:12px;border-radius:2px;background:var(--power)}
+.facility-figure-legend i[data-segment=unallocated],.facility-share-list i[data-segment=unallocated]{background:var(--warn-soft);border:1.5px solid var(--warn)}
+.facility-figure-legend i[data-segment=over]{background:var(--danger-soft);border:1.5px dashed var(--danger)}
+.facility-figure-legend i[data-segment=awaiting]{background:none;border:1.5px dashed var(--text-3)}
+.facility-figure-legend i[data-segment=reported],.facility-figure-legend i[data-segment=final],.facility-share-list i[data-segment=reported]{height:3px;background:var(--text)}
+.facility-share-list i[data-segment=limit]{height:3px;background:var(--danger)}
+.facility-share-host{margin:0 0 12px;min-width:0}
+.facility-share-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:4px 16px}
+.facility-share-list span{flex:1;min-width:0;overflow-wrap:anywhere}
+.facility-share-list strong{font-variant-numeric:tabular-nums;white-space:nowrap}
+.facility-day-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:8px;margin:12px 0}
+.facility-breaches{display:grid;gap:2px;padding:8px 10px;border:1px solid var(--danger-border);border-radius:var(--radius-sm);background:var(--danger-soft);color:var(--danger)}
+.facility-chart>.field-help{margin:6px 0 0}
+.facility-chart>details{margin-top:6px}
+.facility-link{margin:12px 0}
+.facility-link>summary{cursor:pointer;font-weight:600}
+.ticket-facility-track{display:grid;gap:10px;margin:12px 0}
+.ticket-facility-track>h4,.facility-track-side>h5{margin:0}
+.facility-track-side{display:grid;gap:6px;min-width:0}
+.facility-track-states{display:flex;flex-wrap:wrap;gap:6px}
+.facility-track-values>summary{cursor:pointer}

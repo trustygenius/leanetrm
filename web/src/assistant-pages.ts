@@ -39,7 +39,7 @@ export type PageState=(
   |({page:'futures';risk:boolean;trade:TradeShown|null;entry:EntryShown|null;lens:'values'|'risk';view:BlotterSelection}&BlotterLayoutShown)
   |{page:'jobs';job:string|null}|{page:'custom-curves';curve:string|null;unsaved:boolean}
   |{page:'physical-operations';physical?:PhysicalShown;desk?:PhysicalDesk}|{page:'lifecycle'}|{page:'risk';view:RiskView}
-  |{page:string;poppedOut?:undefined;[key:string]:unknown})&{assistant?:WorkspaceSelection;digestView?:BlotterDigestView;focus?:PageFocus;businessDate?:string;facilityLedger?:string|null;facilitySection?:FacilitySection};
+  |{page:string;poppedOut?:undefined;[key:string]:unknown})&{assistant?:WorkspaceSelection;digestView?:BlotterDigestView;focus?:PageFocus;businessDate?:string;facilityLedger?:string|null;parcelId?:string|null;facilitySection?:FacilitySection};
 // The knowledge a page shows: working data, with its As of frame once one is chosen; the selected historical view; or a
 // historical selection not yet applied, which pins nothing.
 export type PageContext={mode:'current';frameId:string|null;frameLabel:string|null;businessDate?:string}
@@ -74,7 +74,9 @@ function singlePanel(state:PageState):Omit<PanelReport,'panelId'>{
   switch(state.page){
     case 'lifecycle':return {kind:'lifecycle',selection:{}};
     case 'physical-operations':return {kind:'physical_operations',...(state.businessDate?{businessDate:state.businessDate}:{}),selection:{...(state.desk?{desk:state.desk}:{}),...(state.physical as PhysicalShown|undefined)}};
-    case 'facilities':return state.facilitySection&&state.facilitySection!=='quantities'?{kind:facilityPages[state.facilitySection],selection:{}}:
+    case 'facilities':return state.facilitySection==='crude-parcels'
+      ?{kind:'crude_parcels',selection:state.businessDate?{parcelId:state.parcelId??null}:{},...(state.businessDate?{businessDate:state.businessDate}:{})}
+      :state.facilitySection&&state.facilitySection!=='quantities'?{kind:facilityPages[state.facilitySection],selection:{}}:
       {kind:'facility_quantities',selection:state.businessDate?{ledgerId:state.facilityLedger??null}:{},...(state.businessDate?{businessDate:state.businessDate}:{})};
     case 'curve-definitions':return {kind:'curve_definitions',selection:{}};
     case 'vol-surface-definitions':return {kind:'vol_surface_definitions',selection:{}};
@@ -196,6 +198,7 @@ function shows(panel:PanelReport,names:Names,trade?:string){
     case 'vol_surface_definitions':return 'Surface definitions and their default shocks in the header context. Unsaved edits are not sent.';
     case 'gas_setup':case 'crude_setup':return 'Published delivery setup and field definitions in the header context. Unsaved edits are not sent.';
     case 'facility_quantities':return 'Facility quantities and allocations at the header operating date and knowledge cutoff. Unsaved edits are not sent.';
+    case 'crude_parcels':return 'Crude parcels, custody measurements, allocations and authorized operational landed costs at the header operating date and knowledge cutoff. Unsaved edits are not sent.';
     case 'risk_jobs':return (s.operation?s.view==='pnl_explain'?'The saved P&L report open here · ':'The retained report open here · ':'')+'Authorized page operations, reads and previews. Changes require your authorization.';
     default:return readPages.includes(panel.kind)?'Authorized page operations, reads and previews. Changes require your authorization.':'The assistant does not read this page.';
   }
@@ -242,7 +245,7 @@ export function changesContext(target:TargetContext,page:PageContext){
 // the person reviews: a proposed curve or a saved draft (D260).
 export const targetAction=(target:{live:boolean;changesContext:boolean;unsaved:boolean;review?:boolean})=>target.live&&!target.changesContext&&!target.unsaved&&!target.review?'move':'go';
 
-const webPages:Record<string,string>={dashboard:'dashboard',lifecycle:'lifecycle',physical_operations:'physical-operations',facility_quantities:'facilities',gas_setup:'gas-setup',crude_setup:'crude-setup',curves:'market',contract_definitions:'schedules',schedules:'schedules',power_tous:'power',reference_data:'reference',
+const webPages:Record<string,string>={dashboard:'dashboard',lifecycle:'lifecycle',physical_operations:'physical-operations',facility_quantities:'facilities',crude_parcels:'facilities',gas_setup:'gas-setup',crude_setup:'crude-setup',curves:'market',contract_definitions:'schedules',schedules:'schedules',power_tous:'power',reference_data:'reference',
   parties:'parties',blotter:'futures',custom_curves:'custom-curves',jobs:'jobs',risk_jobs:'risk',delivery_prices:'delivery',interval_series:'interval-series',
   interval_curves:'interval-curves',users_access:'admin',settings_ai:'ai',blotter_risk:'futures',blotter_risk_lens:'futures',blotter_new_trade:'futures',blotter_new_future:'futures',blotter_new_swap:'futures',blotter_new_option:'futures',vol_surfaces:'vol-surfaces',options:'options'};
 // The web page a target opens: only one the assistant reads.

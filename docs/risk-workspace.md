@@ -5,13 +5,16 @@ market-factor and instrument-PV calculation path. It adds no statistical engine,
 financial policy, permission, storage table or migration.
 
 D365 makes Risk a sidebar section with one entry per function: **Reports**,
-**P&L explain**, **Scenarios & Greeks**, **VaR / ES** and **Run history**. They are
-views of one page, so moving between them neither reloads nor discards anything and
-asks no leave question. The assistant's page report names the view shown and, on
-Reports only, the retained report open there; Looking at reads "Risk ·" and the view,
-and Back reopens it (D392). A compact bar states the portfolio, book and trade scope
-for all five and opens the controls below on demand. A finished run or an opened
-report shows Reports; a submission awaiting confirmation shows Scenarios & Greeks.
+**P&L explain**, **Scenarios & Greeks**, **VaR / ES** and **Run history** (plus
+the dedicated **Margin** analytics workbench added in D532/D567 for booked
+futures margin and clean-room ISO PJM FTR / ERCOT CRR credit estimates). The
+five portfolio-risk entries are views of one page, so moving between them
+neither reloads nor discards anything and asks no leave question. The
+assistant's page report names the view shown and, on Reports only, the retained
+report open there; Looking at reads "Risk ·" and the view, and Back reopens it
+(D392). A compact bar states the portfolio, book and trade scope for all five
+and opens the controls below on demand. A finished run or an opened report
+shows Reports; a submission awaiting confirmation shows Scenarios & Greeks.
 Worker nodes are managed from Administration › Jobs.
 
 Risk owns its book/portfolio selection and run editor. The header selects the
@@ -216,7 +219,7 @@ consent. See [the walkthrough and exact contract](pca-hybrid-risk.md#hybrid-mont
   tables separate while showing translated reporting-currency risk
   (`reportingCurrencyRisk`) and per-pair FX Delta/Gamma with full FX table and
   path provenance.
-- **Durable worker FX pinning and native FX hedge risk (D563, D565, local branch `fx-phase4-worker-regional-hedges`):**
+- **Durable worker FX pinning and native FX hedge risk (D563, D565, merged on `master`, PR #554):**
   Queued runs pin `reportingFx`, `fx_convert` custom curve tables and
   `fxValuation` tables in `risk.job_fx_tables` (`reporting_fx_v1`,
   `custom_curve_fx_v1`, `instrument_fx_v1`), matching interactive results on

@@ -10,12 +10,18 @@ optimized toll with intertemporal dispatch/start constraints. New model scope,
 calibration and qualification remain to be documented with its implementation.
 
 Open **New trade → Structured → Heat-rate call option** to book the daily strip.
-Record spread marks through the API, then open the booked trade in the Blotter
-to inspect its exercises and valuation. Select an exercise delivery day under **Underlying
-contracts** to open its retained power or fuel contract in Curves & prices. Managed, database and HTTP checks cover
-the model and booking path. A marks editor, premium and capacity-payment cash,
-exercise determination and settlement remain open. See [verification](#verification)
-and [remaining work](#remaining-work).
+Record pair-specific spread marks through the API (or unified monthly curve
+volatility and correlation marks through **Markets → Volatility & correlation**),
+then open the booked trade in the Blotter to inspect its exercises and valuation.
+The Terms tab shows the strip's present value when it is valued, and lists the
+exercise days in the shared filterable table with a chart of each day's retained
+energy per capacity unit. Select an exercise day's row to open its retained power
+or fuel contract in Curves & prices. The read returns the strip's total value
+only; values and exercise determinations by delivery day are not returned. Managed, database and HTTP
+checks cover the model, booking and risk paths. A dedicated pair-specific
+spread-marks editor, premium and capacity-payment cash, exercise determination
+and settlement remain open. See [verification](#verification) and
+[remaining work](#remaining-work).
 
 ## Contract
 
@@ -38,7 +44,7 @@ structured contracts. The option Side contains no fee.
 | Term | Meaning |
 | --- | --- |
 | `Capacity` | Quantity reference of the external trade quantity |
-| `PowerQuote`, `FuelQuote` | Outright quotes in one currency with a multiplier of one |
+| `PowerQuote`, `FuelQuote` | Outright quotes in one currency with positive quote multipliers (`> 0`, scaled to major currency via `ScaleByMultiplier` under D553 / migration `0521`) |
 | `HeatRate` | `QuantityFactor` from the fuel quantity to the power quantity |
 | `Strike` | Nonnegative price in the power price unit |
 | `ExerciseStyle` | `daily_automatic_cash_exercise_v1` |
@@ -96,8 +102,9 @@ booking authority and:
 
 - selected `exerciseStyle`, `model`, `dayCount` and exercise rule versions; no
   alternative is substituted;
-- two outright curves of different commodities in one currency with a
-  multiplier of one, and a capacity quantity of the power commodity;
+- two outright curves of different commodities in one currency with positive
+  quote multipliers (`> 0`, D553 / migration `0521`), and a capacity quantity
+  of the power commodity;
 - exercises in strictly increasing delivery order inside the period, each
   exercised after the booking instant and no later than its delivery day, with
   one payment instant per delivery month and positive energy;
@@ -167,7 +174,7 @@ backend's words. A request whose outcome is unknown is retained per person and
 can be checked or retried as sent, never edited. Premium, capacity payment and
 discounting are drawn as Coming soon and send nothing. The ticket does not
 preview the expanded exercise days before booking; the booked option's detail
-view lists them. While the ticket is open the assistant is told a heat-rate
+view lists them in a table. While the ticket is open the assistant is told a heat-rate
 call option is being entered (page identity `blotter_new_heat_rate_call`,
 migration `0369_heat_rate_call_entry_page.sql`) and reads none of it.
 
@@ -187,7 +194,7 @@ surface or another product without an explicit binding.
 The published portfolio policy, existing Blotter and single-trade views retain
 pair-specific `trading.spread_marks` under `spread_marks_log_return_held_v1`;
 `/spread-marks/record` and `/spread-marks/read` remain available under their
-existing authority and temporal rules. On this integration branch, D537 adds an
+existing authority and temporal rules. D537 (merged on `master`) adds an
 explicit `heat_rate_call_mark_source_v1` selection of
 `curve_marks_log_return_held_v1` for portfolio Risk. That mode reads each curve's
 volatility from unified marks or its explicitly bound listed surface, and the
@@ -271,30 +278,29 @@ it is no longer offered, the exact booking terms a complete entry becomes for
 both payment rules and both directions, and each missing value asked for by
 name.
 
-`python3 tools/run_preview.py --check --structured-power-check` includes three
-HTTP checks: the catalog offering exactly the terms the booking then states and
-refusing an account without trade access; booking through the managed schedule with replay, the same-fact
-no-op and refusals; an unmarked option listed as unpriced; marking authority,
-replay and a stale refusal; a marked option valued; a higher power volatility
-worth more; a written option valued at the exact negative; and both options as
-ordinary positions. These checks assert the direction and symmetry of values.
-The model's numbers are checked against the oracle in the managed suite, not
-recomputed over HTTP. The ticket and the booked option's blotter detail were
-looked at once by hand in a browser against the synthetic preview; no automated
-browser check covers them. A risk run over a booked option has not been
-exercised.
+`python3 tools/run_preview.py --check --structured-power-check` (via
+`tools/check_heat_rate_call_http.py`) exercises HTTP catalog, booking, marking,
+Blotter valuation and portfolio risk runs over booked heat-rate call options
+(including shared-instrument reuse, price/volatility sensitivities, and D537
+unified curve-mark / ATM-bound surface risk). The model's numbers are checked
+against the oracle in the managed suite, not recomputed over HTTP. The ticket
+and the booked option's blotter detail were looked at once by hand in a browser
+against the synthetic preview; no dedicated automated browser check covers them.
 
 ## Remaining work
 
-1. A marks editor: marking exists only as an API route today. A read of marks
-   and of a mark request's outcome for an account without trade access. A
-   preview of the expanded exercise days on the ticket before booking.
+1. A dedicated pair-specific spread-marks editor (unified curve volatility and
+   correlation marks are authored via **Markets → Volatility & correlation**,
+   `web/src/curve-mark-view.ts`, D537; pair-specific `/spread-marks/*` routes
+   remain API-only), a read of pair-specific spread marks and request outcomes
+   for an account without trade access, and a preview of expanded exercise days
+   on the ticket before booking.
 2. Premium and capacity-payment cash bindings at booking.
 3. A retained discount binding, so payments are discounted.
 4. Recorded daily exercise determinations from published index prices, and the
    resulting settlement cash. Until then an option stops being valued when its
    first exercise instant passes.
-5. A risk run and browser verification over booked options; a correlation
+5. Dedicated browser verification over booked options; a correlation
    sensitivity, once its shock contract is selected.
 6. Amendment and close-out.
 7. Intraday or hourly exercise, physical delivery, start costs, minimum run

@@ -16,11 +16,12 @@ entries still depend on the account's existing permissions.
 | --- | --- | --- |
 | Gas | Gas day position; per-trade delivery and billing; nominations, route plans and capacity; shared facility quantities and explicit allocations to booked gas deliveries | Pipeline connections; storage statements |
 | Power | REC inventory | Schedules and dispatch; transmission scheduling |
-| Crude | Per-trade delivery, receipts, inventory disposition, dispatch and the supported cash lifecycle; plus Slice 1 independent parcels & movements across marine/landborne modes with API MPMS 11.1 measurement, discrepancies, splits and many-to-many trade allocations in this revision (D533; see [crude parcels and measurement](crude-parcels-and-measurement.md)) | Pipeline cycle calendars, apportionment & linefill; tank commingling & blending across trades; voyages and freight; time charters; laytime and demurrage; carrier-specific rail/truck manifests & charges |
+| Crude | Per-trade delivery, receipts, inventory disposition, dispatch and the supported cash lifecycle; Slice 1 independent parcels & movements across marine/landborne modes with API MPMS 11.1 measurement, discrepancies, splits and many-to-many trade allocations (D533, merged in PR #490; see [crude parcels and measurement](crude-parcels-and-measurement.md)); plus session-API F1–F4 operational landed-cost scopes, adoption, statements and late freight adjustment bridges (D544, D554, D566) | Pipeline cycle calendars, apportionment & linefill; tank commingling & blending across trades; voyages and freight; time charters; laytime and demurrage; carrier-specific rail/truck manifests & charges |
 | LNG | Retained cargo schedules; certified load/discharge evidence and fixed-price cash, freight/handling components, documents and payments | Broader cargo reconciliation; terminal operations; voyage operations; time charters; laytime and demurrage |
 
 **TBD is a missing implementation, not an unconfigured or unlicensed feature.**
-No installation setting enables it. The installation's choice of enabled desks
+No installation setting enables it. User-level navigation grouping is available
+via desk perspectives (D545), while installation-level module/desk enablement
 remains a separate proposed design. Operating facilities and Lifecycle remain
 under Trading. The panel is a focused contribution map, not a complete product
 capability or production-readiness declaration.
@@ -28,15 +29,16 @@ capability or production-readiness declaration.
 ## Crude and shipping: separate scopes
 
 For parcel ownership, landed cost, inventory/COGS and LNG/NGL component accounting,
-see the [practitioner requirements](parcel-cargo-accounting.md). Receipt lots and
-certified cash are implemented foundations on `master`; Slice 1 independent
-physical parcels, API MPMS 11.1 custody measurement, splits and many-to-many
-trade allocations are implemented in this revision
-(D533; see [crude parcels and measurement](crude-parcels-and-measurement.md)).
-The [next parcel increment](crude-parcel-plan.md) adds costs and late freight
-allocation over D533, then the [shared accounting workflow](accounting-close.md)
-through financial close. These phases are unimplemented; F0 selects the synthetic
-book/profile and source visibility/void-repair contracts, allowing F1–F2 to start.
+see the [practitioner requirements](parcel-cargo-accounting.md). Receipt lots,
+certified cash and Slice 1 independent physical parcels, API MPMS 11.1 custody
+measurement, splits and many-to-many trade allocations are merged on `master`
+(PR #490, D533; see [crude parcels and measurement](crude-parcels-and-measurement.md)).
+The [next parcel increment](crude-parcel-plan.md) adds operational landed-cost
+scopes, adoption, statements and late freight adjustment bridges (F1–F4 merged on
+`master`: D544, D554, D566; migrations `0492`, `0522`, `0532`; deployment
+qualification remains separate), followed by consolidated workspace UI (F5) and
+the [shared accounting workflow](accounting-close.md) through financial close
+(F7–F11, still unimplemented).
 Physical scheduling retains its native actions, with shared
 finance detail components linked into the cross-asset Settlements workspace.
 No separate commodity matching/journal/close screens or backend engines.
@@ -61,13 +63,13 @@ policies or redistributed reference data.
 
 | TBD area | Records and questions to scope | A useful first contribution |
 | --- | --- | --- |
-| Cargo parcels & liftings (Slice 1 in this revision, D533; broader combinations/voyage links remain open) | Parcel identity, grade, owner, loading window, splits, API MPMS 11.1 / direct custody tickets, discrepancies, governing bases and many-to-many trade allocations (Slice 1 local); parcel combinations, multi-parcel co-loading and voyage links (TBD) | Combine two source parcels into one downstream lifting with conserved lineage and explicit ownership |
-| Pipeline movements (batch parcel tracking in Slice 1 local; carrier cycles, apportionment, linefill & tolls remain TBD) | Carrier cycle calendars, nominations, capacity/apportionment, linefill ownership, tariff tolls and loss settlement rules under a selected tariff | One carrier cycle batch from nomination through apportionment, linefill balance and late meter correction |
+| Cargo parcels & liftings (Slice 1 merged on `master`, D533; broader combinations/voyage links remain open) | Parcel identity, grade, owner, loading window, splits, API MPMS 11.1 / direct custody tickets, discrepancies, governing bases and many-to-many trade allocations (Slice 1 on `master`); parcel combinations, multi-parcel co-loading and voyage links (TBD) | Combine two source parcels into one downstream lifting with conserved lineage and explicit ownership |
+| Pipeline movements (batch parcel tracking in Slice 1 on `master`; carrier cycles, apportionment, linefill & tolls remain TBD) | Carrier cycle calendars, nominations, capacity/apportionment, linefill ownership, tariff tolls and loss settlement rules under a selected tariff | One carrier cycle batch from nomination through apportionment, linefill balance and late meter correction |
 | Tank inventory & blending | Tank and owner positions across trades, transfers, grade/quality evidence, measurement basis and blends | One tank transfer with independent quantity and ownership reconciliation; blending needs its own quality and conversion contract |
 | Voyages & freight | Vessel identity, port calls, loading/discharge windows, cargo allocations, voyage costs and freight agreements | One voyage with one parcel and an explicit freight contract |
 | Time charters | Vessel delivery/redelivery, hire periods and rates, payments, off-hire evidence, bunker obligations and cost ownership | One hire period with a disputed off-hire interval; specify payment, correction, currency and valuation rules before calculation |
 | Laytime & demurrage | Statements of facts, notice, allowed time, counting rules, exceptions, rates and reviewed claims | One load/discharge event with independently calculated time under a selected contract; no universal clock or rate |
-| Rail & truck movements (parcel tracking in Slice 1 local; manifests, consist/car-level tickets & carrier charges remain TBD) | Car/consist or truck manifest tickets, multi-load aggregation, loading/unloading evidence and carrier charges | One rail consist or truck-batch manifest with a corrected unloading ticket and explicit freight tariff |
+| Rail & truck movements (parcel tracking in Slice 1 on `master`; manifests, consist/car-level tickets & carrier charges remain TBD) | Car/consist or truck manifest tickets, multi-load aggregation, loading/unloading evidence and carrier charges | One rail consist or truck-batch manifest with a corrected unloading ticket and explicit freight tariff |
 
 Shipping work is listed on both Crude and LNG. This does not make shipping
 mandatory for either desk, or decide that their quantity and commercial

@@ -198,7 +198,7 @@ server {
         error_page 413 = @exchange_import_too_large;
         proxy_pass http://$openetrm_backend;
     }
-    location ~ ^/(?:examples/exchange/)?api/iso/(?:lmp/import|auctions/clearing-prices/import|nodes/save|ftr/awards/import|ftr/awards/book|ftr/funding-factors/record|ftr/bids/save|ftr/options/determinants/record)$ {
+    location ~ ^/(?:examples/exchange/)?api/iso/(?:lmp/import|auctions/clearing-prices/import|nodes/save|ftr/awards/import|ftr/awards/book|ftr/funding-factors/record|ftr/bids/save|ftr/options/determinants/record|virtuals/awards/import|virtuals/awards/book)$ {
         client_max_body_size 4m;
         error_page 413 = @exchange_import_too_large;
         proxy_pass http://$openetrm_backend;

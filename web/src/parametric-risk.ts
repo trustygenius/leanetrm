@@ -73,7 +73,7 @@ export function parametricCharts(view:ParametricView,partition:number,metric:'va
  charts.push({title:`Factor contribution to ${risk}`,axis:'category',unit:currency,kind:'bar',positiveTone:'loss',colorBySign:true,
   series:[{name:`Component ${risk}`,points:p.factors.map(f=>({x:f.id,label:view.factors.find(v=>v.id===f.id)!.factor.label,y:f[metric],text:f[metric]}))}]});
  charts.push({title:'In-sample linearized losses',subtitle:'Current local deltas applied to the calibration changes. These are not full-repricing historical simulation or out-of-sample outcomes.',axis:'category',unit:currency,kind:'line',
-  reference:{value:p.valueAtRisk,label:'Gaussian VaR'},series:[{name:'Linearized loss',points:p.linearizedLosses.map(s=>({x:s.sample,label:s.sample,y:s.loss,text:s.loss}))}]});
+  references:[{value:p.valueAtRisk,label:'Gaussian VaR'}],series:[{name:'Linearized loss',points:p.linearizedLosses.map(s=>({x:s.sample,label:s.sample,y:s.loss,text:s.loss}))}]});
  charts.push(calibrationMatrix(view.result.calibration,view.factors,rows,columns,matrix));
  return charts;
 }

@@ -226,7 +226,7 @@ internal sealed class AssistantWorkspace(PreviewDatabase database,string scope,s
             "settings_ai"=>new[]{"ManageAgents","ManageModelProviders","ReadModelUsage","ManageAssistantPrompts"}.Any(held.Contains),
             "risk_jobs" or "blotter_risk" or "blotter_risk_lens"=>held.Contains("ReadTrades")&&held.Contains("RunScenario"),
             "blotter_new_trade" or "blotter_new_future" or "blotter_new_swap" or "blotter_new_option"=>held.Contains("ReadTrades"),
-            "physical_operations" or "lifecycle"=>held.Contains("ReadMarketData")&&held.Contains("ReadTrades"),
+            "physical_operations" or "lifecycle" or "crude_parcels"=>held.Contains("ReadMarketData")&&held.Contains("ReadTrades"),
             "facility_quantities"=>new[]{"ReadMarketData","ReadTrades","ReadFacilityQuantities"}.All(held.Contains),
             "vol_surfaces" or "options"=>held.Contains("ReadMarketData")&&held.Contains("ReadTrades"),
             _=>held.Contains("ReadMarketData")
@@ -291,7 +291,7 @@ internal sealed class AssistantWorkspace(PreviewDatabase database,string scope,s
     {
         ct.ThrowIfCancellationRequested();
         settings??=PageSettings.None;
-        var visible=AssistantOperations.ForPage(page).Where(o=>(id is null||o.Id==id)&&o.Permissions.All(permissions.Contains)&&
+        var visible=AssistantOperations.ForPage(page).Where(o=>(id is null||o.Id==id)&&AssistantOperations.Permitted(o,permissions)&&
             (page is "all" or IssueReports.Page or Perspectives.Page||settings.Opens(page))&&settings.Allows(o)&&settings.OffersScope(o.Page,"discover_page_operations")).ToArray();
         var operations=new JsonArray();
         if(visible.Length==0)return operations;
@@ -320,8 +320,9 @@ internal sealed class AssistantWorkspace(PreviewDatabase database,string scope,s
         if(turn.Pin.Operational&&!operation.CurrentOnly)throw new ToolRefusal("context_required");
         if(operation.CurrentOnly&&!turn.Pin.Working)throw new ToolRefusal("historical_read_only");
         var permissions=await Permissions(owner,turn.ReadLimit,ct);
-        if(!operation.Permissions.All(permissions.Contains))throw new PreviewDeniedException();
+        if(!AssistantOperations.Permitted(operation,permissions))throw new PreviewDeniedException();
         var request=Input(input,parts);
+        if(!AssistantOperations.Permitted(operation,permissions,request.Body as JsonObject))throw new PreviewDeniedException();
         if(operation.NeedsFinancialContext)await turn.EnsureContext(ct);
         var certificate=operation.NeedsFinancialContext?await Certificate(turn,ct):null;
         Validate(operation,request,certificate);
@@ -396,11 +397,14 @@ internal sealed class AssistantWorkspace(PreviewDatabase database,string scope,s
 
     internal static void RequireFacilityContext(AssistantOperation operation,AssistantOperationInput request,ScheduleContext? certificate,bool command)
     {
-        if(!(operation.Path.StartsWith("facilities/quantities/",StringComparison.Ordinal)||operation.ReviewedOperatingCash)||operation.Path.EndsWith("/status",StringComparison.Ordinal))return;
+        var isParcel=operation.Path.StartsWith("crude/parcels/",StringComparison.Ordinal);
+        if(!(operation.Path.StartsWith("facilities/quantities/",StringComparison.Ordinal)||operation.ReviewedOperatingCash||isParcel))return;
+        if(operation.Path=="crude/parcels/status"||!isParcel&&operation.Path.EndsWith("/status",StringComparison.Ordinal))return;
+        var current=command||(isParcel&&operation.CurrentOnly);
         if(certificate is null||request.Body?["context"] is not JsonObject context||
             context["effectiveOn"]?.GetValue<string>()!=certificate.EffectiveOn||
-            context["knowledgeMode"]?.GetValue<string>()!=(command?"current":"retained")||
-            (command?context["retained"] is not null:!certificate.HasSameCoordinates(context["retained"]?.Deserialize<ScheduleContext>(JsonSerializerOptions.Web))))
+            context["knowledgeMode"]?.GetValue<string>()!=(current?"current":"retained")||
+            (current?context["retained"] is not null:!certificate.HasSameCoordinates(context["retained"]?.Deserialize<ScheduleContext>(JsonSerializerOptions.Web))))
             throw new ToolRefusal("operation_context_mismatch");
     }
 
@@ -438,8 +442,9 @@ internal sealed class AssistantWorkspace(PreviewDatabase database,string scope,s
         if(!turn.Settings.Allows(operation)||!turn.Settings.OffersScope(operation.Page,"propose_page_action"))throw new ToolRefusal("page_setting_denied");
         if(!turn.Pin.Working)throw new ToolRefusal("historical_read_only");
         var owner=await Reader(turn,ct);var permissions=await Permissions(owner,turn.ReadLimit,ct);
-        if(!operation.Permissions.All(permissions.Contains))throw new PreviewDeniedException();
+        if(!AssistantOperations.Permitted(operation,permissions))throw new PreviewDeniedException();
         var request=Input(input);
+        if(!AssistantOperations.Permitted(operation,permissions,request.Body as JsonObject))throw new PreviewDeniedException();
         if(operation.NeedsFinancialContext)await turn.EnsureContext(ct);
         var certificate=operation.NeedsFinancialContext?await Certificate(turn,ct):null;Validate(operation,request,certificate);
         RequireFacilityContext(operation,request,certificate,true);

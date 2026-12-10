@@ -166,12 +166,14 @@ internal static class CrudeParcelApiChecks
             evidence = "Duplicate target"
         })), "crude_parcel_allocation", "duplicate allocation target refused");
 
-        // 4. PageReports admits crude_parcels as unsupported (no read/write tool)
+        // 4. PageReports admits crude_parcels as a supported non-navigable workspace page
         Require(PageReports.All.Contains("crude_parcels"), "crude_parcels in PageReports.All");
-        Require(PageReports.NotSupported.Contains("crude_parcels"), "crude_parcels explicitly unsupported for assistant");
-        var report = Json(new { panels = new[] { new { panelId = "main", kind = "crude_parcels", selection = new { } } }, focusedPanelId = "main" });
+        Require(PageReports.Supported.Contains("crude_parcels"), "crude_parcels supported for assistant workspace reads");
+        Require(!PageReports.Navigable.Contains("crude_parcels"), "crude_parcels stays non-navigable like facility_quantities");
+        var report = Json(new { panels = new[] { new { panelId = "main", kind = "crude_parcels", selection = new { parcelId }, businessDate = "2021-01-15" } }, focusedPanelId = "main" });
         PageReports.Require(report);
-        Require(PageReports.Dispatch(report) is null, "crude_parcels has no assistant read dispatch");
+        Require(PageReports.Dispatch(report) is { Page: "crude_parcels", Call.Operation.Id: "workspace.page_v1" }, "crude_parcels dispatches workspace.page_v1");
+        Require(PageReports.BusinessDate(report) == new DateOnly(2021, 1, 15), "crude_parcels preserves operating businessDate");
 
         // 5. M5/H5/C3 adversarial regressions: >500 char evidence refused; direct NSV null GSV preserved; all 7 computed fields verified
         RequireThrowsCode(() => CrudeParcelCommands.Normalize(Json(new

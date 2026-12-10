@@ -540,9 +540,9 @@ and [D530](decisions.md#d530--scoped-observation-window-reads-and-bounded-close-
 
 ## Bounded trading and reference visibility and lifecycle authorization (D560)
 
-Migration `0526_bounded_trading_visibility_and_lifecycle_auth.sql` (implemented
-on PR branch `fix/bounded-trading-visibility-lifecycle-auth`; merge and
-deployment qualification remain separate) keeps visibility and lifecycle worker
+Migration `0526_bounded_trading_visibility_and_lifecycle_auth.sql` (merged on
+`master`, PR #554; deployment qualification remains separate) keeps visibility
+and lifecycle worker
 authorization $O(1)$ per query as trading publications and lifecycle occurrences
 grow, without relaxing worker command budgets or changing any visibility,
 knowledge-cutoff or current-authority rule:

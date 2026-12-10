@@ -1,9 +1,11 @@
 # Crude parcel, LNG cargo and NGL accounting
 
-Status: practitioner requirements and proposed delivery scope, updated 2026-12-05.
-Existing parcel/receipt/certificate/cash consumers are identified below. Cost-pool,
-transformation and journal extensions remain proposed, not implemented APIs or
-selected accounting policies.
+Status: practitioner requirements and staged delivery scope, updated 2026-12-08.
+Existing parcel/receipt/certificate/cash consumers and merged F1–F4 operational
+landed-cost scopes/statements/freight bridges (D544, D554, D566) are identified
+below. Consolidated finance UI (F5) and shared accounting close, cost-pool,
+transformation and journal extensions (F7–F11) remain proposed, not implemented
+APIs or selected accounting policies.
 
 ## Current implementation
 
@@ -19,8 +21,11 @@ measurements (direct certified NSV and clean-room API MPMS Ch. 11.1-2004 Ad2 /
 ASTM D1250 observed-to-60°F conversion), ship/shore and load/discharge
 discrepancy tracking, independent supply/disposition governing quantity bases,
 and many-to-many trade and owned-inventory allocations conserving combined
-trade capacity with legacy receipts. This is not yet a landed-cost, COGS,
-voyage, or blending ledger.
+trade capacity with legacy receipts. F1–F4 operational landed-cost scopes,
+acquisition/freight adoption, retained statements and late freight adjustment
+bridges (D544, D554, D566; migrations `0492`, `0522`, `0532`) layer on top of
+this parcel lineage; financial journals, COGS, voyage, and blending ledgers
+remain open.
 
 LNG has separate load/discharge custody certificates and fixed certified-energy
 cash, independent freight/handling, documents, payment allocations and credits.
@@ -39,20 +44,23 @@ and [physical-lifecycle extension rules](physical-lifecycle-extension-guide.md).
 ## Next crude increment: costs over the merged parcel
 
 The [cost contract](crude-parcel-cost.md) and [implementation plan](crude-parcel-plan.md)
-propose cost enrollment of an existing D533 parcel and whole fulfilled owned
-receipt. They add explicit non-overlapping acquisition/inbound freight coverage,
-component allocations to native dispatches and remaining stock, retained cost
-statements and late freight replacement adjustments. No second parcel identity
-or quantity ledger is proposed. Reservations remain owned stock and retain cost.
+attach landed costs to an existing D533 parcel and whole fulfilled owned receipt
+with explicit non-overlapping acquisition/inbound freight coverage, component
+allocations to native dispatches and remaining stock, retained cost statements
+and late freight replacement adjustments. F1–F4 (D544, D554, D566; migrations
+`0492`, `0522`, `0532`) are merged on `master` (deployment qualification remains
+separate) with no second parcel identity or quantity ledger; reservations remain
+owned stock and retain cost.
 
 The user accepted extending this plan through [shared back office and accounting
 close](accounting-close.md). Evidenced acquisition and incurred freight may accrue
 before invoices; matching clears the accrual and adjusts costs once. Shared book
 policy, recognition, journals, annual/interim measurement, reconciliation and
 controlled close are required phases. F0 selects the synthetic book/profile and
-source visibility/void-repair contracts, allowing implementation to start; live-book
-activation remains separate. None of this is implemented by the plan. Cost transfer through
-splits/pools and other charges remain separately qualified consumers.
+source visibility/void-repair contracts; live-book activation remains separate.
+F5–F11 (consolidated finance UI, accruals, AP/AR matching, journals, COGS,
+inventory measurement and financial close) remain unimplemented. Cost transfer
+through splits/pools and other charges remain separately qualified consumers.
 
 Human workflows and backend accounting contracts are shared across asset classes
 and markets, with crude as the first posting consumer. Reuse existing settlement
@@ -69,14 +77,14 @@ combining quantities must preserve source lineage and explicit ownership.
 
 | Practitioner area | Required explicit facts and decisions | Current boundary |
 | --- | --- | --- |
-| Liftings and cargo allocation | Lifting/parcel identity, grade, owner, laycan/loading window, bill of lading, splits, combinations and allocations to purchases/sales | Receipt-to-sale allocation on `master`; Slice 1 independent parcel identity, parent-to-child splits, and many-to-many supply/sale/owned-inventory allocations implemented in this revision (D533). Parcel combinations and voyage allocation remain open |
-| Measurement and quality | Shore/ship or meter certificates; gross/net standard volume, temperature/density basis, water/sediment, quality differentials and permitted tolerances | Certified standard barrels on `master`; Slice 1 multi-role custody tickets, API MPMS Ch. 11.1-2004 Ad2 / ASTM D1250 observed-to-60°F VCF/GSV/NSV calculation, explicit discrepancy tolerance checks, and independent governing quantity bases implemented in this revision (D533). Assay models and quality differentials remain open |
-| Custody, title and inventory | Physical location versus legal owner, title/risk event, tank stock, inventory in transit, pipeline linefill, third-party custody and opening/closing stock | Bounded receipt title and owned lots on `master`, plus explicit parcel `owned_inventory` allocations and `in_tank_gauge` stock measures in this revision (D533); full tank/in-transit/linefill accounting remains open |
-| Movement reconciliation | Receipts, transfers, dispatches, returns, measured gain/loss, shortages/overages and source corrections | Qualified receipts/dispatches on `master`; Slice 1 ship/shore and load/discharge variance tracking and immutable ticket revisions in this revision (D533); loss attribution, returns and carrier-statement matching remain open |
+| Liftings and cargo allocation | Lifting/parcel identity, grade, owner, laycan/loading window, bill of lading, splits, combinations and allocations to purchases/sales | Receipt-to-sale allocation and Slice 1 independent parcel identity, parent-to-child splits, and many-to-many supply/sale/owned-inventory allocations merged on `master` (PR #490, D533). Parcel combinations and voyage allocation remain open |
+| Measurement and quality | Shore/ship or meter certificates; gross/net standard volume, temperature/density basis, water/sediment, quality differentials and permitted tolerances | Certified standard barrels, Slice 1 multi-role custody tickets, API MPMS Ch. 11.1-2004 Ad2 / ASTM D1250 observed-to-60°F VCF/GSV/NSV calculation, explicit discrepancy tolerance checks, and independent governing quantity bases merged on `master` (PR #490, D533). Assay models and quality differentials remain open |
+| Custody, title and inventory | Physical location versus legal owner, title/risk event, tank stock, inventory in transit, pipeline linefill, third-party custody and opening/closing stock | Bounded receipt title, owned lots, explicit parcel `owned_inventory` allocations and `in_tank_gauge` stock measures merged on `master` (D533); full tank/in-transit/linefill accounting remains open |
+| Movement reconciliation | Receipts, transfers, dispatches, returns, measured gain/loss, shortages/overages and source corrections | Qualified receipts/dispatches, Slice 1 ship/shore and load/discharge variance tracking and immutable ticket revisions merged on `master` (D533); loss attribution, returns and carrier-statement matching remain open |
 | Blending and commingling | Source parcels/components, input/output quantities, quality evidence, retained ownership and cost allocations | No qualified cross-trade blending or transformation consumer |
 | Pricing and invoice true-up | Pricing period, assessment/differential, provisional invoice, final price, quantity/quality adjustments, debit/credit notes and payment matching | Monthly assessment provisional/final cash exists; event-related pricing and unrestricted quantity/quality revisions do not |
-| Landed cost and cargo P&L | Purchase cost, freight, pipeline/terminal/storage, inspection, handling, insurance, port/agency charges, duties and delay claims where contracted | Cash facts exist for selected components; no qualified landed-cost allocation or complete parcel P&L |
-| Cost of sales and close | Cost pool/lot method, cost layers, withdrawal allocation, unsold stock, late freight accrual true-up and period treatment | No inventory-cost/COGS or financial-posting engine |
+| Landed cost and cargo P&L | Purchase cost, freight, pipeline/terminal/storage, inspection, handling, insurance, port/agency charges, duties and delay claims where contracted | Operational landed-cost enrollment, acquisition/freight adoption, retained statements and late freight adjustment bridges (F1–F4: D544, D554, D566) are merged on `master`; other charges, consolidated UI and full cargo P&L remain open |
+| Cost of sales and close | Cost pool/lot method, cost layers, withdrawal allocation, unsold stock, late freight accrual true-up and period treatment | No inventory-cost/COGS or financial-posting engine (F7–F10 remain planned) |
 
 Cost inclusion, capitalization versus expense, and allocation bases are selected
 accounting policies. An expense being associated with a voyage does not automatically

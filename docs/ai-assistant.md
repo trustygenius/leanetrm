@@ -1,8 +1,8 @@
 # Page assistant, phase 1: local-preview core
 
 Current reporting corrections and the audited per-view coverage are in
-[page identity and observation](assistant-workspace.md#page-identity-and-observation-d468)
-(D468, migration 0415). HTML presentation markers do not supply page data; a
+[page identity and observation](assistant-workspace.md#page-identity-and-observation-d468-d562)
+(D468, migration 0415; extended by D562, migration 0528). HTML presentation markers do not supply page data; a
 question retains a structured page report, and native readers supply business
 facts under its explicit context.
 
@@ -1010,7 +1010,7 @@ The tool set is fixed; each tool is switched on per agent version.
   require current `UseAgents`; the rest require only ownership.
 - **Ask** carries the agent version, an existing conversation or none, the question,
   the knowledge mode or retained context, the frame id when selected, and the page
-  report, exactly `{"page","selection"}` as Looking at shows, which on a page the Blotter
+  report. *(Historical `turns_v1`–`turns_v23` shape below; D562 / migration 0528 under `turns_v24` replaced the flat `{"page","selection"}` wire shape with the canonical composite `{"panels":[...],"focusedPanelId":"..."}` envelope documented in [assistant-workspace.md](assistant-workspace.md#page-identity-and-observation-d468-d562), and flat reports are now refused with HTTP 422 `page_report_invalid`.)* Originally the report was `{"page","selection"}` as Looking at shows, which on a page the Blotter
   reports (`blotter` and the `blotter_*` pages) may also carry exactly
   `"layout":{"pane":{"details","charts"},"poppedOut"}`, each a flag: whether its details
   and charts panes were open, each the shown tab of its group in the panes as drawn and

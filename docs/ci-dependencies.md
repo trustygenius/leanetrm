@@ -190,9 +190,10 @@ Ubuntu 24.04 container passed. The recurring real 18-to-19 copy
 upgrade regression uses two pinned stock Docker images, so it does not depend
 on an unpinned old server being present on a runner.
 
-By 2026-12-02 three of that lock's Ubuntu pins had gone. The current lock is the
-producer's unedited output for the same revision, which the PGDG index still
-offers, produced that day from the pinned base image. It has 49 packages:
+By 2026-12-02 three of that lock's Ubuntu pins had gone. That lock (superseded
+by the 2026-12-04 56-package lock below) was the producer's unedited output for
+the same revision, which the PGDG index still offered, produced that day from
+the pinned base image. It had 49 packages:
 `libicu74`, `libsasl2-2` and `libsasl2-modules-db` moved to their current Ubuntu
 revisions, `openssl` moved and `libssl3t64` was added. The other 44 entries,
 including the server, client and `libpq5`, are unchanged. Two uncached producer

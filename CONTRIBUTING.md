@@ -64,6 +64,14 @@ change has no documentation impact, explain why; an unrelated Markdown edit is
 not a substitute. Reviewers verify this with the code before merge. The
 [PR template](.github/pull_request_template.md) includes the required review.
 
+The Documentation check reads the description of a PR that changes `src/`,
+`db/`, `web/src/`, `deploy/` or `tools/`. Under its `Documentation` heading, list
+the repository paths of the Markdown files the PR updates, such as
+`docs/plan.md`; each must be changed by the PR. If none needs to change, start a
+line with `Not applicable:` and the reason. State remaining limitations under
+`Remaining work`, or say none. The check confirms this form only; reviewers
+judge the content.
+
 ## Core contributors
 
 The Maintainer designates core contributors in writing before granting commit
@@ -121,8 +129,9 @@ PR follow-up handoff.
 
 For a small, concrete operating contribution, start with the
 [Scheduling workflow roadmap](docs/scheduling-roadmap.md). It distinguishes
-working features from TBD areas, including crude parcels, pipeline movements
-and shipping. Bring a synthetic example and scope one workflow at a time.
+working features (including Slice 1 crude parcels) from TBD areas such as
+pipeline cycle calendars/apportionment, tank blending and marine shipping.
+Bring a synthetic example and scope one workflow at a time.
 
 Maintainers can follow the [DCO and agreement setup instructions](docs/contributing-setup.md)
 to configure signing checks and retain core agreement records.

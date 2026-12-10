@@ -172,7 +172,7 @@ export function setupRiskWorkspace(o:Options){
   drawSummary();
   get<HTMLSelectElement>('risk-workspace-trade-mode').value=scope.tradeIds===null?'all':'selected';
   const groups=new Map<string,HTMLOptGroupElement>();
-  const products:Record<string,string>={operating_right:'Operating right',rec_forward:'REC forward',iso_ftr_obligation:'ISO FTR/CRR obligation',iso_ftr_option:'ISO FTR/CRR option',iso_arr:'ISO ARR',heat_rate_call:'Heat-rate call option',gas_storage:'Gas storage',future:'Futures',financial_swap:'Swap',ppa:'PPA',physical_gas:'Gas',physical_gas_park_loan:'Park and loan',physical_gas_park_custody:'Park custody',physical_crude:'Crude',physical_lng:'LNG',futures_option:'Futures option'};
+  const products:Record<string,string>={operating_right:'Operating right',rec_forward:'REC forward',iso_ftr_obligation:'ISO FTR/CRR obligation',iso_ftr_option:'ISO FTR/CRR option',iso_arr:'ISO ARR',iso_virtual:'ISO virtual / UTC',heat_rate_call:'Heat-rate call option',gas_storage:'Gas storage',future:'Futures',financial_swap:'Swap',ppa:'PPA',physical_gas:'Gas',physical_gas_park_loan:'Park and loan',physical_gas_park_custody:'Park custody',physical_crude:'Crude',physical_lng:'LNG',futures_option:'Futures option'};
   for(const trade of tradeChoices.values()){
    let group=groups.get(trade.bookId);
    if(!group){group=document.createElement('optgroup');const book=directory?.books.find(b=>b.id===trade.bookId);group.label=book?`${displayName(book.portfolio)} · ${displayName(book.name)}`:'Selected book';groups.set(trade.bookId,group);}

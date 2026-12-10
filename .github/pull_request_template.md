@@ -18,8 +18,13 @@ evidence check reads this section and confirms a linked run with GitHub.
 
 ## Documentation
 
-List the Markdown contracts, guides, README/plan and decision records updated.
-If no documentation changes are needed, explain why this change has no impact.
+<!--
+List the repository paths of the Markdown contracts, guides, README/plan and
+decision records updated, such as `docs/plan.md`. If no documentation changes
+are needed, start a line with `Not applicable:` and explain why this change has
+no impact. When `src/`, `db/`, `web/src/`, `deploy/` or `tools/` changes, the
+Documentation check confirms that each listed file is changed by this PR.
+-->
 
 - [ ] Relevant Markdown documentation is updated in this PR, or the no-impact
       explanation above has been reviewed.
@@ -28,4 +33,4 @@ If no documentation changes are needed, explain why this change has no impact.
 
 ## Remaining work
 
-State unsupported scope and follow-up work, or say none.
+<!-- State unsupported scope and follow-up work, or say none. -->

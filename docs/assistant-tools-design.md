@@ -5,7 +5,7 @@ and assistant/agent browser and Python-terminal tools are now in progress as a
 separate execution workstream. This supersedes the 2026-11-28 deferral. The
 execution-boundary notes below remain proposed contracts, not evidence of a
 merged runtime, installed profile or completed qualification.
-[D468](assistant-workspace.md#page-identity-and-observation-d468) records the
+[D468](assistant-workspace.md#page-identity-and-observation-d468-d562) records the
 implemented reporting corrections and the coverage audit. The observation,
 receipt and help contracts below remain proposals, not enabled capabilities.
 Existing financial, delegation, approval and historical-context contracts remain
@@ -24,8 +24,8 @@ representative configured-model task runs remain unqualified.
 | Finding | Consequence |
 | --- | --- |
 | `RunWalkthrough` in `WalkthroughPlans.cs` returns `status: presented` when a plan is retained. `assistant-panel.ts` keeps execution progress and errors in local maps. | The model receives no action completion receipt with which to observe a failed control, changed page or successful navigation. D336 deliberately distinguishes plan publication from browser completion. |
-| `RunDigest` in `PageDigest.cs` uses the page report admitted with the question. Several pages supply only identity and selection. `PresentationPages` lists the current page and three entry destinations. | This is a bounded capability description, not a live map of the current tab after navigation. Some pages have native operations without a corresponding presentation adapter. |
-| `WalkthroughPlans` accepts a closed control vocabulary and narrowly defined futures/swap fill syntax. | Unsupported fields and ordinary alternative phrasings can be refused even when a person understands the request. Broad DOM control would bypass deliberate limits rather than fix this contract. |
+| `RunDigest` in `PageDigest.cs` uses the page report admitted with the question. Several pages supply only identity and selection. `PresentationPages` lists the current page and four entry destinations (`blotter_new_trade`, `blotter_new_future`, `blotter_new_swap` and `blotter_new_option`). | This is a bounded capability description, not a live map of the current tab after navigation. Some pages have native operations without a corresponding presentation adapter. |
+| `WalkthroughPlans` accepts a closed control vocabulary and narrowly defined futures/swap/option fill syntax. | Unsupported fields and ordinary alternative phrasings can be refused even when a person understands the request. Broad DOM control would bypass deliberate limits rather than fix this contract. |
 | `AgentTools.Offered` supplies an empty description when installation guidance is absent; `TurnWorker.Instructions` appends no bundled instructions. | Schemas remain available, but a model can receive little explanation of when and how to use them. This is permitted by D407; actual installation configuration must be inspected before attributing a failure to it. |
 | `TurnWorker` awaits tool requests sequentially. A tool-read deadline ends the turn. Discovery lists operations before exact discovery supplies an input schema. | Extra discovery/model round trips and slow reads can add delay. Serial execution also protects target ordering and context acquisition; changing it requires evidence and explicit independence. |
 | D466 already removes repeated application-route construction. | Do not reintroduce that cache or claim this known fix still accounts for current latency without checking the deployed build. |
@@ -39,7 +39,7 @@ The implementation anchors are [turn execution](../src/OpenEtrm.Api/TurnWorker.c
 
 ## Page observation and verified presentation
 
-D569 implements a bounded dashboard consumer on this PR branch: catalog and layout reads,
+D569 implements a bounded dashboard consumer on `master`: catalog and layout reads,
 plus approved add-or-replace widget and full-layout commands. The dashboard
 renders registered configurations using native authorized data readers. This
 does not implement arbitrary DOM authoring, generated executable UI, new report

@@ -29,7 +29,7 @@ export type Holding={unassessedDays?:number;incomplete?:boolean;priceUnitReferen
   executionPnl:string|null;presentValue:string|null;currency:string;currencyReference:Reference;settlement:string;direction:'pay_fixed'|'receive_fixed'|'multi_side'|'receive'|'deliver'|'buy'|'sell'|null;unavailableReason:ValuationReason|null;
   /** A swap's instrument kind: a scheduled one (D214) holds its quantities and prices by period. Futures state none. */
   contractIdentityKind?:string;
-  measure?:string;measureLabel?:string;discounting?:string;completePv?:string|null;overdueKnown?:string|null;overdueEstimated?:string|null;pendingActuals?:string;coverage?:{from:string;to:string};
+  measure?:string;measureLabel?:string;valuationModel?:string;valuationPolicyRevision?:string|null;discounting?:string;completePv?:string|null;overdueKnown?:string|null;overdueEstimated?:string|null;pendingActuals?:string;coverage?:{from:string;to:string};
   /** For a scheduled swap whose periods project from several curves: the markets together, as the backend keys and names them. */
   marketKey?:string|null;marketLabel?:string|null;projectionCurves?:string[]|null;
   /** A future's, or an option row's, trade commission line (D496); other positions state none. */
@@ -111,8 +111,10 @@ export const valueFields=(instrumentType:string)=>['physical_gas_park_custody','
 function instrument(type:unknown){if(typeof type!=='string'||!Object.hasOwn(instruments,type))throw Error('The Blotter returned an unknown instrument type.');return instruments[type];}
 // Started-delivery gas reports its own value measure (D360): labelled, and totalled by the backend, apart from contractual PV.
 const gasContractualMeasure='gas_contractual_present_value',gasLifecycleMeasure='gas_lifecycle_value_v1';
+const gasStoragePlanMeasure='gas_storage_plan_present_value',gasStorageExtrinsicMeasure='gas_storage_extrinsic_present_value';
 const lifecycleOf=(g:{instrumentType?:unknown;measure?:unknown})=>g.instrumentType==='physical_gas'&&g.measure===gasLifecycleMeasure;
-const valueLabel=(g:{instrumentType?:unknown;measure?:unknown})=>lifecycleOf(g)?'Unrealized + realized unsettled' as const:instrument(g.instrumentType).label;
+const extrinsicStorageOf=(g:{instrumentType?:unknown;measure?:unknown})=>g.instrumentType==='gas_storage'&&g.measure===gasStorageExtrinsicMeasure;
+const valueLabel=(g:{instrumentType?:unknown;measure?:unknown})=>lifecycleOf(g)?'Unrealized + realized unsettled' as const:extrinsicStorageOf(g)?'Extrinsic PV' as const:instrument(g.instrumentType).label;
 
 /** The start of each id, at least eight characters and never cut at a separator, that no other id of the set starts with. */
 function shortIds(ids:Iterable<string>):Map<string,string>{
@@ -172,7 +174,8 @@ export type TileRow={currencyKey:string;currency:string;total:string|null;trades
 export type Tile={key:string;rows:TileRow[];note:string|null};
 type ExtraTileSpec={key:string;instrumentType:string;order:number;matches:(g:PivotGroup)=>boolean};
 const rawExtraTileSpecs:ExtraTileSpec[]=[
-  {key:'gasStoragePv',instrumentType:'gas_storage',order:40,matches:g=>g.instrumentType==='gas_storage'},
+  {key:'gasStoragePv',instrumentType:'gas_storage',order:40,matches:g=>g.instrumentType==='gas_storage'&&!extrinsicStorageOf(g)},
+  {key:'gasStorageExtrinsicPv',instrumentType:'gas_storage',order:41,matches:extrinsicStorageOf},
   {key:'heatRatePv',instrumentType:'heat_rate',order:50,matches:g=>g.instrumentType==='heat_rate'},
   {key:'gasPv',instrumentType:'physical_gas',order:70,matches:g=>g.instrumentType==='physical_gas'&&!lifecycleOf(g)},
   {key:'gasLifecycleValue',instrumentType:'physical_gas',order:80,matches:lifecycleOf},
@@ -196,7 +199,7 @@ export function summaryTiles(summaries:readonly Summary[]):Tile[]{
   const extra=extraTileSpecs.filter(spec=>types.some(spec.matches)).map(spec=>spec.key);
   return ['swapPv','futuresPnl',...extra].map(key=>{
     const type=tileInstrumentType[key],{measure,plural}=instrument(type);
-    const ofTile=(g:PivotGroup)=>instrument(g.instrumentType)===instrument(type)&&lifecycleOf(g)===(key==='gasLifecycleValue');
+    const ofTile=(g:PivotGroup)=>instrument(g.instrumentType)===instrument(type)&&lifecycleOf(g)===(key==='gasLifecycleValue')&&extrinsicStorageOf(g)===(key==='gasStorageExtrinsicPv');
     const own=types.filter(ofTile);
     const rows=own.map(group=>{
       const currencyKey=referenceKey(group.currencyReference),{value:total,excluded,note}=statedTotal(group,measure);
@@ -238,6 +241,7 @@ const orderedTileLabels:[string,string,number][]=[
   ['lngPv','LNG contractual PV',110],
   ['optionPv','Option value excluding settled premium',120],
   ['gasStoragePv','Storage plan PV',160],
+  ['gasStorageExtrinsicPv','Storage extrinsic PV',161],
   ...hostProductModules.instrumentTypes.map(spec=>[spec.tileKey,spec.tileLabel,spec.stripOrder??spec.tileOrder] as [string,string,number]),
 ];
 export const tileLabels:Readonly<Record<string,string>>=Object.fromEntries(
@@ -365,10 +369,16 @@ const pvChartTypes:readonly string[]=[
   {code:'financial_swap',order:10},{code:'heat_rate',order:20},{code:'physical_crude',order:40},{code:'physical_lng',order:50},{code:'gas_storage',order:90},
   ...hostProductModules.instrumentTypes.filter(spec=>spec.pvChartOrder!==undefined).map(spec=>({code:spec.code,order:spec.pvChartOrder!})),
 ].sort((a,b)=>a.order-b.order||byText(a.code,b.code)).map(item=>item.code);
-export function pvChartPanels(summaries:readonly Summary[],colors:ReadonlyMap<string,string>,format:(value:string)=>string):ChartSpec[]{return pvChartTypes.flatMap(type=>pvPanelsFor(summaries,colors,format,type));}
-function pvPanelsFor(summaries:readonly Summary[],colors:ReadonlyMap<string,string>,format:(value:string)=>string,type:string):ChartSpec[]{
+export function pvChartPanels(summaries:readonly Summary[],colors:ReadonlyMap<string,string>,format:(value:string)=>string):ChartSpec[]{
+  return pvChartTypes.flatMap(type=>type==='gas_storage'?[
+    ...pvPanelsFor(summaries,colors,format,'gas_storage',g=>!extrinsicStorageOf(g),'Storage plan PV'),
+    ...pvPanelsFor(summaries,colors,format,'gas_storage',extrinsicStorageOf,'Storage extrinsic PV'),
+  ]:pvPanelsFor(summaries,colors,format,type));
+}
+function pvPanelsFor(summaries:readonly Summary[],colors:ReadonlyMap<string,string>,format:(value:string)=>string,type:string,filter?:(g:PivotGroup)=>boolean,seriesLabel?:string):ChartSpec[]{
   const markets=groupsOf(summaries,byMarket),totals=groupsOf(summaries,byType),labels=marketLabels(markets);
-  const swaps=markets.filter(g=>instrument(g.instrumentType)===instruments[type]);
+  const match=(g:PivotGroup)=>instrument(g.instrumentType)===instruments[type]&&(!filter||filter(g));
+  const swaps=markets.filter(match);
   const currencies=currencyLabels(swaps),units=unitLabels(swaps),panels=new Map<string,ChartPoint[]>();
   const counts=new Map<string,number>();
   const partition=(g:PivotGroup)=>JSON.stringify([marketKey(text(g,'market'),text(g,'definitionRevisionId')),referenceKey(g.currencyReference)]);
@@ -380,13 +390,13 @@ function pvPanelsFor(summaries:readonly Summary[],colors:ReadonlyMap<string,stri
     panels.set(currency,[...(panels.get(currency)??[]),{x:pointKey,label,y:value,marker:colors.get(commodityOf(group).code),...(value===null?{}:{text:signedText(value,format)})}]);
   }
   return [...panels].map(([currency,points])=>{
-    const total=totals.filter(g=>instrument(g.instrumentType)===instruments[type]&&referenceKey(g.currencyReference)===currency);
+    const total=totals.filter(g=>match(g)&&referenceKey(g.currencyReference)===currency);
     if(total.length!==1)throw Error(missingSummaries);
     if(new Set(points.map(p=>p.x)).size!==points.length)throw Error(inconsistent);
     const {note}=statedTotal(total[0],'presentValue'),unit=currencies.get(currency)!;
     points.sort((a,b)=>a.y===null?(b.y===null?a.label!.localeCompare(b.label!):1):b.y===null?-1:compareDecimalStrings(b.y,a.y)||a.label!.localeCompare(b.label!));
     return {unit,spec:{title:`${unit} · bar right = gain`,...(note?{subtitle:note}:{}),axis:'category',categoryTitle:'Market',unit,kind:'bar',orientation:'horizontal',colorBySign:true,
-      series:[{name:type==='financial_swap'?'Swap PV':`${instruments[type].plural} · ${instruments[type].label}`,points}]} satisfies ChartSpec};
+      series:[{name:seriesLabel??(type==='financial_swap'?'Swap PV':`${instruments[type].plural} · ${instruments[type].label}`),points}]} satisfies ChartSpec};
   }).sort((a,b)=>a.unit.localeCompare(b.unit)).map(p=>p.spec);
 }
 
@@ -405,13 +415,22 @@ export function positionChartPanels(summaries:readonly Summary[],holdings:readon
     if(measure!==gasContractualMeasure&&measure!==gasLifecycleMeasure)throw Error(inconsistent);
     return measure;
   };
-  const gasMeasures=new Map<string,Set<string>>();
+  const storageMeasure=(group:PivotGroup)=>{
+    const measure=group.measure;
+    if(measure!==gasStoragePlanMeasure&&measure!==gasStorageExtrinsicMeasure)throw Error(inconsistent);
+    return measure;
+  };
+  const gasMeasures=new Map<string,Set<string>>(),storageMeasures=new Map<string,Set<string>>();
   for(const group of markets){
-    if(group.instrumentType!=='physical_gas')continue;
-    const market=marketKey(text(group,'market'),text(group,'definitionRevisionId')),unit=referenceKey(group.quantitySpecification);
-    const key=JSON.stringify([market,unit]),measures=gasMeasures.get(key)??new Set<string>();
-    measures.add(gasMeasure(group));
-    gasMeasures.set(key,measures);
+    if(group.instrumentType==='physical_gas'){
+      const market=marketKey(text(group,'market'),text(group,'definitionRevisionId')),unit=referenceKey(group.quantitySpecification);
+      const key=JSON.stringify([market,unit]),measures=gasMeasures.get(key)??new Set<string>();
+      measures.add(gasMeasure(group));gasMeasures.set(key,measures);
+    }else if(group.instrumentType==='gas_storage'){
+      const market=marketKey(text(group,'market'),text(group,'definitionRevisionId')),unit=referenceKey(group.quantitySpecification);
+      const key=JSON.stringify([market,unit]),measures=storageMeasures.get(key)??new Set<string>();
+      measures.add(storageMeasure(group));storageMeasures.set(key,measures);
+    }
   }
   // The directions the swaps of each market, unit and currency state, and which of them hold a swap without a single quantity, from one
   // pass over the positions.
@@ -426,9 +445,9 @@ export function positionChartPanels(summaries:readonly Summary[],holdings:readon
   for(const group of markets){
     const market=marketKey(text(group,'market'),text(group,'definitionRevisionId')),type=instrument(group.instrumentType),unit=referenceKey(group.quantitySpecification),currency=referenceKey(group.currencyReference);
     const quantity=amount(group,'quantity');
-    // Products can share the GAS badge, and physical gas can have separate contractual and lifecycle groups.
-    const measure=type===instruments.physical_gas?gasMeasure(group):null;
-    const split=measure!==null&&(gasMeasures.get(JSON.stringify([market,unit]))?.size??0)>1;
+    // Products can share the GAS badge, and physical gas / gas storage can have separate measure groups.
+    const measure=type===instruments.physical_gas?gasMeasure(group):type===instruments.gas_storage?storageMeasure(group):null;
+    const split=measure!==null&&((type===instruments.physical_gas?gasMeasures:storageMeasures).get(JSON.stringify([market,unit]))?.size??0)>1;
     const point:ChartPoint={x:[market,text(group,'instrumentType'),...(measure?[measure]:[])].join('|'),
       label:`${labels.get(market)} · ${type.plural}${split?` · ${valueLabel(group)}`:''}`,y:quantity,color:colors.get(commodityOf(group).code)};
     // A market's swaps have no single quantity where one of them is scheduled by period, which a held swap without one shows; a future
@@ -477,7 +496,7 @@ export type DeskRow={tradeId:string;revision:string;instrumentType:string;pill:s
    * scheduled swap holds them by period, and a swap valued by its settlement lifecycle states no curve mark.
    */
   quantityNote:string|null;priceNote:string|null;markNote:string|null;
-  /** Whether the position projects from several curves together, as a scheduled swap can: it then has no one curve of its own. */
+  /** Whether the position projects from several curves together, as a scheduled swap can (D214): it then has no one curve of its own. */
   severalCurves:boolean;
   /** The words its cells draw beside their exact amounts, which the grid's row search reads. */
   words:string}&Valuation;
@@ -503,6 +522,7 @@ const notes:Readonly<Record<string,string>>={
   'Settlement lifecycle':'Valued by its settlement lifecycle, which states no single curve price.',
   'Premium cash':'The premium paid up front is cash in its currency, with no market price of its own.',
   'Plan value':'Valued on its injection and withdrawal plan at each gas day\'s forward price, net of charges: no one market price is its mark.',
+  'Extrinsic model':'Valued under an explicit stochastic storage model from its forward curve and monthly volatility term structure, net of charges: no one market price is its mark.',
   'No open lots':'Every lot of this option was exercised, assigned or expired, so it holds no lots to mark.',
   'FX table':'Valued from the selected observed FX table under the instrument’s explicit valuation policy.',
   ...Object.fromEntries(hostProductModules.markNoteDescriptions),
@@ -579,7 +599,7 @@ export function positionRows(holdings:readonly Holding[],zone='UTC'):DeskRow[]{
       if(h.measure!=='gas_contractual_present_value'&&h.measure!=='gas_lifecycle_value_v1')throw Error('The gas position must name its value measure.');
       side='By physical side';exposure=null;
     }else if(type===instruments.gas_storage){
-      if(h.contractIdentityKind!=='gas_storage'||h.measure!=='gas_storage_plan_present_value'||h.quantity===null)throw Error('The storage contract must retain its capacity and value measure.');
+      if(h.contractIdentityKind!=='gas_storage'||(h.measure!==gasStoragePlanMeasure&&h.measure!==gasStorageExtrinsicMeasure)||h.quantity===null)throw Error('The storage contract must retain its capacity and value measure.');
       side='Held capacity';exposure=null;
     }else if(type===instruments.fx_forward||type===instruments.fx_swap){
       const expectedMeasure=type===instruments.fx_swap?'fx_swap_present_value':'fx_forward_present_value';
@@ -610,13 +630,13 @@ export function positionRows(holdings:readonly Holding[],zone='UTC'):DeskRow[]{
     // A scheduled swap states a fixed price only where every fixed period shares it; two floating sides have none at all.
     const quantityNote=modDesc?(modDesc.quantityNote??null):h.quantity===null?(type===instruments.physical_gas?'By physical side':byPeriod):null;
     const priceNote=modDesc?(modDesc.priceNote??null):(type===instruments.physical_gas_park_loan||type===instruments.physical_gas_park_custody||isFx)?'By contract':type===instruments.physical_gas?'By side':scheduledSwap&&price===null&&h.direction!=='multi_side'?byPeriod:null;
-    const markNote=valuation.unavailable!==null||mark!==null?null:modDesc?(modDesc.markNote??null):isFx?'FX table':type===instruments.gas_storage?'Plan value':type===instruments.physical_gas_transport?'Rights and fee terms':type===instruments.physical_gas_park_custody?'Fee terms':type===instruments.physical_gas_park_loan?'Saved account mark':type===instruments.futures_option?(h.component==='premium'?'Premium cash':'No open lots'):(type===instruments.physical_gas||type===instruments.physical_crude||type===instruments.physical_lng)?'Independent side schedules':h.settlement==='Active'?'Settlement lifecycle':scheduledSwap?byPeriod:'Several marks';
+    const markNote=valuation.unavailable!==null||mark!==null?null:modDesc?(modDesc.markNote??null):isFx?'FX table':type===instruments.gas_storage?(extrinsicStorageOf(h)?'Extrinsic model':'Plan value'):type===instruments.physical_gas_transport?'Rights and fee terms':type===instruments.physical_gas_park_custody?'Fee terms':type===instruments.physical_gas_park_loan?'Saved account mark':type===instruments.futures_option?(h.component==='premium'?'Premium cash':'No open lots'):(type===instruments.physical_gas||type===instruments.physical_crude||type===instruments.physical_lng)?'Independent side schedules':h.settlement==='Active'?'Settlement lifecycle':scheduledSwap?byPeriod:'Several marks';
     return {tradeId:h.tradeId,revision:h.revision,instrumentType:h.instrumentType,pill:type.pill,reference:h.tradeReference,
       market:h.marketLabel??curveName(h.curve),commodity:h.commodity.code,commodityName:h.commodity.name,curve:h.curve,delivery,deliveryFrom:h.deliveryFrom,deliveryTo:h.deliveryTo,
       quantity:h.quantity,unit:h.unit,quantityKey:referenceKey(h.quantitySpecification),side,exposure,price,priceLabel:type.priceLabel,priceUnit:unitOfPrice,mark,measure:[valueLabel(h),incompleteText(h.unassessedDays??0)].filter(Boolean).join(' · '),currency:h.currency,...valuation,
       quantityNote,priceNote,markNote,severalCurves:projectsFromSeveralCurves(h),
       words:[h.tradeReference,h.instrumentReference,type.pill,delivery,...(quantityNote?[quantityNote]:[]),h.unit,side,...(priceNote?[priceNote]:[]),price===null&&priceNote===null?'No fixed price':[type.priceLabel,unitOfPrice].filter(Boolean).join(' · '),...(markNote?[markNote]:[]),
-        valuation.unavailable===null?`${type.label} · ${h.currency}`:`Not valued ${valuation.unavailable}`].join(' ')};
+        valuation.unavailable===null?`${valueLabel(h)} · ${h.currency}`:`Not valued ${valuation.unavailable}`].join(' ')};
   });
 }
 

@@ -22,7 +22,7 @@ and a verified backup were retained. See the [upgrade contract](postgresql-upgra
 for the required evidence and admission rules.
 
 This is a dated deployment observation, not a claim that production follows every
-master commit automatically. At the documentation audit, committed master
+master commit automatically. At the 2026-11-28 documentation audit, committed master
 `132ba27006d6f2d9a64cc0f0b0a0bda6ec1375df` additionally contained D470 running gas
 amendments and D471 billing across bindings, with migrations
 `0417_gas_revision_bindings.sql` and `0418_gas_billing_bindings.sql`; those were
@@ -316,7 +316,7 @@ the backup taken before the upgrade.
   A job still queued after it stays queued until it is cancelled; queue it
   again from this release.
 - **Persisted `deterministic_binary64_v1` risk receipts and numerical policy
-  (migration 0524, pending PR branch `perf/p48ab-receipts-cache-api`).**
+  (migration 0524, merged PR #538).**
   Migration `0524_binary64_risk_receipts_and_policy.sql` is an additive schema
   transition on `risk.jobs` guarded by `p48a_receipt_upgrade` across its five
   predecessor risk helpers (`risk.guard_inputs`, `risk.submit`,
@@ -341,7 +341,7 @@ the backup taken before the upgrade.
   `POST /api/market-data/curve-grid-slabs`; re-render the gateway configuration
   when deploying curve-grid write routes.
 
-### ISO FTR / CRR / TCR / TCC obligations (D561, migration 0527, pending PR #542)
+### ISO FTR / CRR / TCR / TCC obligations (D561, migration 0527)
 
 Migration [0527_iso_ftr_obligations.sql](../db/migrations/0527_iso_ftr_obligations.sql)
 adds Slice 2 ISO FTR/CRR/TCR/TCC obligation persistence and applies directly
@@ -349,8 +349,9 @@ after `0526_bounded_trading_visibility_and_lifecycle_auth.sql` with no intermedi
 conversion or rewrite of existing trades, positions, market data, closes or
 retained results. Prerequisites: schema through `0526`, a verified pre-upgrade
 backup, and matching API, risk-worker and browser release artifacts (the
-migration also registers `blotter_new_ftr` and `blotter_iso_ftr` in
-`assistant.prompt_pages`).
+migration registers `blotter_new_ftr` and `blotter_iso_ftr` in
+`assistant.is_prompt_page(text)`, subsequently carried into
+`assistant.prompt_panel_scopes` by migration `0528`).
 
 - **Affected interfaces:** adds 15 `openetrm_security_owner` append-only tables
   with `FORCE ROW LEVEL SECURITY` (`private_storage`), 14 runtime-only
@@ -376,7 +377,7 @@ migration also registers `blotter_new_ftr` and `blotter_iso_ftr` in
   and Chrome UI flows. Returning to a pre-0527 release requires restoring the
   backup taken before the upgrade.
 
-### ISO FTR / CRR options, ARRs, bid staging and ISO credit (D567, migration 0533)
+### ISO FTR / CRR options, ARRs, bid staging and ISO credit (D567, migration 0533, merged PR #548)
 
 Migration [0533_iso_ftr_options_arrs_bids_credit.sql](../db/migrations/0533_iso_ftr_options_arrs_bids_credit.sql)
 adds Slice 3 persistence and applies directly after `0532_crude_parcel_freight_corrections.sql`
@@ -412,28 +413,66 @@ browser release artifacts.
   Returning to a pre-0533 release requires restoring the backup taken before the
   upgrade.
 
-- **Issue report policy saves without a destination and five-argument report
-  requests (migration 0534, D568).** `POST /api/settings/issue-reports` now
-  requires `destination` (`null` when `mode` is `disabled`; `local_database` or
-  `public_repository` when `mode` is `review_required` or `automatic`) and
-  replaces the four-argument `assistant.save_issue_report_policy` signature
-  with its five-argument signature. `assistant.request_issue_report` replaces
-  its five-argument signature with its seven-argument signature carrying
-  server-verified assistant review provenance. Migration `0534` converts
-  existing `review_required` rows in `assistant.issue_report_policy_versions`
-  to `destination = 'public_repository'` without adding a revision, preserves
-  pre-0534 `assistant.issue_report_policy_commands` receipts unmodified as
-  received evidence (retrying a pre-0534 policy save request ID now refuses
-  without a destination or conflicts with the original receipt if given one;
-  read current policy via `GET /api/settings/issue-reports`), and records
-  `destination = 'public_repository'` and `submitted_by = 'human'` on existing
-  `assistant.issue_reports` rows while keeping every report's identity, text,
-  state, attempts and links unchanged. An API from a release carrying migration
-  `0414` but not `0534` calls the dropped signatures, so issue-report policy
-  saves and new submissions fail while such an API serves on the upgraded
-  schema, and a browser page served before this release sends no `destination`
-  until reloaded. Prerequisite: none; restore the pre-upgrade backup to return
-  to an earlier release.
+### Issue report policy saves and local workspace storage (D568, migration 0534)
+
+`POST /api/settings/issue-reports` now
+requires `destination` (`null` when `mode` is `disabled`; `local_database` or
+`public_repository` when `mode` is `review_required` or `automatic`) and
+replaces the four-argument `assistant.save_issue_report_policy` signature
+with its five-argument signature. `assistant.request_issue_report` replaces
+its five-argument signature with its seven-argument signature carrying
+server-verified assistant review provenance. Migration `0534` converts
+existing `review_required` rows in `assistant.issue_report_policy_versions`
+to `destination = 'public_repository'` without adding a revision, preserves
+pre-0534 `assistant.issue_report_policy_commands` receipts unmodified as
+received evidence (retrying a pre-0534 policy save request ID now refuses
+without a destination or conflicts with the original receipt if given one;
+read current policy via `GET /api/settings/issue-reports`), and records
+`destination = 'public_repository'` and `submitted_by = 'human'` on existing
+`assistant.issue_reports` rows while keeping every report's identity, text,
+state, attempts and links unchanged. An API from a release carrying migration
+`0414` but not `0534` calls the dropped signatures, so issue-report policy
+saves and new submissions fail while such an API serves on the upgraded
+schema, and a browser page served before this release sends no `destination`
+until reloaded. Prerequisite: none; restore the pre-upgrade backup to return
+to an earlier release.
+
+### ISO Virtuals & Convergence Bids (D574, migration 0538)
+
+Migration [0538_iso_virtuals_and_utc.sql](../db/migrations/0538_iso_virtuals_and_utc.sql)
+(`-- module: power`) adds Slice 4 daily operating-day ISO virtual and
+convergence bid persistence and applies directly after
+`0537_crude_parcels_assistant_page.sql` with no intermediate stop
+and zero conversion or rewrite of existing trades, positions, market data,
+closes or retained results. Prerequisites: schema through `0537`, a verified
+pre-upgrade backup, and matching API, risk-worker and browser release
+artifacts.
+
+- **Affected interfaces:** adds 10 `openetrm_security_owner` append-only tables
+  with `FORCE ROW LEVEL SECURITY` (`private_storage`), 8 runtime-only
+  `SECURITY DEFINER` RPCs (revoked from `PUBLIC` and `openetrm_risk_worker`), 3
+  risk-worker-admitted read RPCs (`iso_virtual_position_scope`,
+  `read_iso_virtual_positions`, `read_iso_virtual_evidence`),
+  `/api/iso/virtuals/*` routes, and Blotter (`VIRTUAL` pill, `ISO virtual DART
+  P&L` tile, docked 23h–25h matrix) plus **Virtuals & UTC** and **Virtual award
+  intake** presentation tabs.
+- **Gateway body limits:** re-render `deploy/nginx.conf.template` via
+  `tools/gateway_configuration.py`, validate with `nginx -t`, install and reload
+  nginx so `/api/iso/virtuals/awards/import` and `/api/iso/virtuals/awards/book`
+  (plus their `/examples/exchange/` counterparts) accept up to 4 MiB alongside
+  the Slice 1–3 ISO intake routes. An earlier rendered gateway refuses payloads
+  over 32 KiB with HTTP 413.
+- **Upgrade rehearsal and recovery:** `python3 tools/check_iso_virtuals.py
+  --pg-bin <PG_BIN>` verifies a populated `0537 -> 0538` upgrade, all 10
+  RLS-enforced tables, the 8/3 RPC privilege split and untouched D542
+  trade-ledger invariants on a disposable PostgreSQL cluster;
+  `tools/run_preview.py --iso-virtuals-check --browser-check` exercises live
+  API, 23h/24h/25h DST + fixed-EST MISO, 12×5m == 60m RT LMP equivalence &
+  conflict refusal, ERCOT 4×15m SPP, CAISO 4×15m FMM, PJM UTC congestion vs.
+  +loss generic `RiskEngine` & durable worker parity, uniform `DART = DA - RT`
+  cancellation, CSV/JSON intake, immutable DART determinations, D375 cutoff
+  isolation and Chrome UI flows. Returning to a pre-0538 release requires
+  restoring the backup taken before the upgrade.
 
 ## Page assistant
 
@@ -523,9 +562,12 @@ The image updater does not install gateway configuration; an image-only or
 browser-only maintenance update cannot qualify this longer first-load path.
 
 Only `/`, `/robots.txt`, optional `/sitemap.xml`, optional single-slug subpages
-under `pages/<slug>.html`, `/_landing/site.css`, `/_landing/favicon.svg` and the
-bounded images folder `/_landing/images/` serve public files, with GET/HEAD,
-restrictive public-content headers and no JavaScript (D382, D388, D520).
+under `pages/<slug>.html`, `/_landing/site.css`, `/_landing/favicon.svg`, the
+bounded images folder `/_landing/images/` and optional installation-owned static
+scripts under `/_landing/scripts/` (`scripts/<slug>.js`, `D555`, enabled only
+when opted in via `LANDING_HEADERS`) serve public files, with GET/HEAD and
+restrictive public-content headers (D382, D388, D520, D555; the default public
+policy serves no JavaScript).
 `/robots.txt` (`text/plain`) and `/sitemap.xml` (`application/xml`) are served
 as regular files from `LANDING_ROOT` with five-minute public caching and answer
 404 when absent. Optional public subpages under `pages/<slug>.html` use one
@@ -555,19 +597,26 @@ HTML also includes `<meta name="robots" content="noindex, nofollow">`, and the
 API returns 404 for unknown unauthenticated paths rather than redirecting them
 to `/auth`. No application authentication or business operation moves into the
 public page.
-API routes keep the API's request body limits: 12 MiB for `/api/desk/agreement`,
-8 MiB for `/api/interval-series/revise`, 4 MiB for `/api/gas/swing/record`,
-batch portfolio risk (`/api/portfolio/risk/(?:jobs/)?batch`), exchange intake
-imports (`/api/exchange-intake/import/*`), and ISO topology/LMP/FTR batch routes
-(`/api/iso/lmp/import`, `/api/iso/auctions/clearing-prices/import`,
+API routes keep the API's request body limits: 12 MiB for `/api/desk/agreement`
+and `/api/market-data/curve-grid-slabs` (plus `/examples/exchange/`
+counterparts), 8 MiB for `/api/interval-series/revise`, 6 MiB for
+`/api/market-data/curve-grids` (plus `/examples/exchange/` counterparts), 4 MiB
+for `/api/gas/swing/record`, batch portfolio risk
+(`/api/portfolio/risk/(?:jobs/)?batch`), exchange intake imports
+(`/api/exchange-intake/import/*`), regional DST power interval import
+(`/api/interval-series/import/regional-power`), and ISO topology/LMP/FTR/Virtuals batch
+routes (`/api/iso/lmp/import`, `/api/iso/auctions/clearing-prices/import`,
 `/api/iso/nodes/save`, `/api/iso/ftr/awards/import`, `/api/iso/ftr/awards/book`,
-`/api/iso/ftr/funding-factors/record`, plus their `/examples/exchange/`
+`/api/iso/ftr/funding-factors/record`, `/api/iso/ftr/bids/save`,
+`/api/iso/ftr/options/determinants/record`, `/api/iso/virtuals/awards/import`,
+`/api/iso/virtuals/awards/book`, plus their `/examples/exchange/`
 counterparts), 256 KiB for `/api/crude/parcels/cost-scope/(?:preview|record)`,
 and 32 KiB otherwise. The gateway answers a larger API body with 413 and the
 API's structured `request_too_large` (or `swing_payload`) code and message, so a
 page can tell that nothing was written. Every other route keeps the 32 KiB limit
 and nginx's own answer. The gateway buffers larger bodies (up to 12 MiB on
-agreements, 8 MiB on interval revisions, 4 MiB on batch/ISO imports) before the
+agreements and curve-grid slabs, 8 MiB on interval revisions, 6 MiB on curve
+grids, 4 MiB on batch/exchange/ISO imports) before the
 application authenticates the request, so anonymous uploads of those sizes reach
 nginx's client body temporary files; allow for them there.
 
@@ -994,6 +1043,39 @@ updater, drain and stop API/workers, retain a verified final backup, apply
 `0532`, promote the matching API release image and schema fingerprint together,
 and reopen writes. If an installation must revert before accepting post-upgrade
 writes, restore the pre-upgrade backup rather than editing schema rows in place.
+
+### Crude parcel cost workspace and assistant page admission (0536–0537, D573)
+
+Migrations `0536_crude_parcel_cost_workspace.sql` (`-- module: crude`) and
+`0537_crude_parcels_assistant_page.sql` (`-- module: core`) upgrade directly
+from migration `0535` (with `0528` and `0532` already applied) with no
+intermediate stop, no stored business-data conversion and no automatic role
+grants.
+
+- **Affected interfaces:** `0536` adds `SECURITY DEFINER`
+  `security.read_crude_cost_workspace(uuid, uuid)` (`openetrm_security_owner`,
+  `search_path=pg_catalog`, `TimeZone='UTC'`, revoked from `PUBLIC`, granted to
+  `openetrm_runtime`) backing `POST /api/crude/parcels/cost-scope/workspace`;
+  `0537` guards the exact SHA-256 body digest, owner and locale-independent
+  `COLLATE "C"` ACLs of `0528`'s `assistant.composite_page_report_valid`,
+  `assistant.pin_installation_instructions`, `assistant.resolve_turn_context`
+  and `assistant.pin_turn` before admitting operating-date `crude_parcels`
+  composite page reports (`businessDate` + optional `parcelId`, preserving
+  close/frame exclusions).
+- **Data preservation:** existing native parcels, receipts, dispatches,
+  coverages, determinations, retained statements, freight adjustments and
+  assistant turns/prompts/settings remain completely untouched.
+- **Upgrade rehearsal and recovery:** rehearse against an isolated restored
+  backup (or verify via `tools/check_crude_parcel_costs.py --upgrade`, which
+  exercises both populated F2→F3→F4→F5 `0536` table-equality checks and
+  `0535`→`0536`+`0537` helper-guard and `crude_parcels` turn-pinning checks).
+  Stop the updater, drain and stop API and workers, retain a verified final
+  backup, apply `0536` and `0537`, promote the matching API, worker and browser
+  assets together (since the new frontend consumes
+  `/api/crude/parcels/cost-scope/workspace` and emits `crude_parcels`
+  operating-date page reports), and reopen writes. To revert before accepting
+  post-upgrade writes, restore the pre-upgrade backup rather than editing schema
+  objects in place.
 
 Before promotion, a disposable candidate uses the same private configuration and
 database with a separate explicit loopback proxy admission. Anonymous sign-in and

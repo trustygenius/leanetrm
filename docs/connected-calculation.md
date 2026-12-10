@@ -74,7 +74,7 @@ Supported calculated relationships are explicit uniform means, weighted means,
 signed weighted baskets/spreads, rolling contract selections, resolved
 schedule occurrence mappings and explicit `fx_convert` currency/unit conversions
 (`ConnectedFxConvert`, D552 merged on `master`; persisted `fx_convert` recipe
-nodes under D563 on local branch `fx-phase4-worker-regional-hedges`). Weights
+nodes under D563 merged on `master`). Weights
 are dimensionless and required; weighted means require nonnegative weights with
 a positive sum. Non-conversion combinations require inputs with the same exact
 currency, quantity and quote multiplier; `fx_convert` requires an explicit
@@ -100,7 +100,7 @@ removed; unsupported nodes and engine versions reject.
 `ConnectedScenario.Base(plan)` creates one scenario. `WithShifts` creates a
 child for curve coordinates, and `WithFxShifts` (`HasFxShifts`, backed by
 `GraphSession<T>.WithOverlay`) creates an immutable child with explicit FX rate
-perturbations (`FxShift`, D552 merged; D563/D565 local branch), leaving the
+perturbations (`FxShift`, D552/D563/D565 merged on `master`), leaving the
 parent and siblings available. Each curve shift specifies a signed absolute
 amount, exact price unit and `absolute_curve_coordinate_parent_additive_v1`.
 

@@ -9,16 +9,16 @@
   <g font-family="system-ui, -apple-system, Segoe UI, sans-serif">
     <rect x="24" y="20" width="44" height="4" rx="2" fill="url(#accent)" />
     <text x="24" y="48" font-size="21" font-weight="700" fill="#f3f5fa">LeanETRM · Front-to-Back Capability &amp; Roadmap Matrix</text>
-    <text x="24" y="70" font-size="13" fill="#9aa3b9">Common Core + 5 Asset Classes × 6 Lifecycle Stages · Audited Source Tree (2026-12-07) · Hosted release qualification is separate</text>
+    <text x="24" y="70" font-size="13" fill="#9aa3b9">Common Core + 5 Asset Classes × 6 Lifecycle Stages · Audited Source Tree (2026-12-08) · Hosted release qualification is separate</text>
     <rect x="628" y="26" width="142" height="28" rx="8" fill="#0f3324" stroke="#246b49" stroke-width="1" />
     <circle cx="642" cy="40" r="4" fill="#3dd68c" />
-    <text x="653" y="44" font-size="12" font-weight="600" fill="#3dd68c">Built Today (44)</text>
+    <text x="653" y="44" font-size="12" font-weight="600" fill="#3dd68c">Built Today (45)</text>
     <rect x="778" y="26" width="128" height="28" rx="8" fill="#382510" stroke="#7d5324" stroke-width="1" />
     <circle cx="792" cy="40" r="4" fill="#ffb267" />
-    <text x="803" y="44" font-size="12" font-weight="600" fill="#ffb267">In Flight (10)</text>
+    <text x="803" y="44" font-size="12" font-weight="600" fill="#ffb267">In Flight (12)</text>
     <rect x="914" y="26" width="136" height="28" rx="8" fill="#132645" stroke="#2d528a" stroke-width="1" />
     <circle cx="928" cy="40" r="4" fill="#7eb2ff" />
-    <text x="939" y="44" font-size="12" font-weight="600" fill="#7eb2ff">Upcoming (23)</text>
+    <text x="939" y="44" font-size="12" font-weight="600" fill="#7eb2ff">Upcoming (21)</text>
     <rect x="1058" y="26" width="172" height="28" rx="8" fill="#281b45" stroke="#5a3d96" stroke-width="1" />
     <circle cx="1072" cy="40" r="4" fill="#c09cff" />
     <text x="1083" y="44" font-size="12" font-weight="600" fill="#c09cff">Known Unknowns (11)</text>
@@ -40,29 +40,29 @@
     <text x="36" y="187" font-size="12" fill="#9aa3b9">Spans All Desks</text>
     <rect x="36.0" y="196.0" width="186.0" height="6.5" rx="3.5" fill="#182238" />
     <rect x="36.0" y="196.0" width="81.9" height="6.5" rx="2.5" fill="#3dd68c" />
-    <rect x="118.7" y="196.0" width="30.2" height="6.5" rx="2.5" fill="#ffb267" />
-    <rect x="149.7" y="196.0" width="40.5" height="6.5" rx="2.5" fill="#7eb2ff" />
+    <rect x="118.7" y="196.0" width="40.5" height="6.5" rx="2.5" fill="#ffb267" />
+    <rect x="160.0" y="196.0" width="30.2" height="6.5" rx="2.5" fill="#7eb2ff" />
     <rect x="191.0" y="196.0" width="30.2" height="6.5" rx="2.5" fill="#c09cff" />
-    <text x="36" y="218" font-size="12" fill="#9aa3b9">16 built · 6 flight · 8 next…</text>
+    <text x="36" y="218" font-size="12" fill="#9aa3b9">16 built · 8 flight · 6 next…</text>
     <rect x="242" y="148" width="158" height="80" rx="8" fill="#121c33" stroke="#324975" stroke-width="1" />
     <text x="252" y="168" font-size="12" font-weight="700" fill="#f3f5fa">4/8 built</text>
     <rect x="336" y="155" width="56" height="18" rx="4" fill="#382510" stroke="#7d5324" stroke-width="1" />
-    <text x="364.0" y="168" text-anchor="middle" font-size="12" font-weight="600" fill="#ffb267">2 flight</text>
+    <text x="364.0" y="168" text-anchor="middle" font-size="12" font-weight="600" fill="#ffb267">3 flight</text>
     <rect x="252.0" y="178.0" width="138.0" height="6.5" rx="3.5" fill="#182238" />
     <rect x="252.0" y="178.0" width="68.2" height="6.5" rx="2.5" fill="#3dd68c" />
-    <rect x="321.0" y="178.0" width="33.7" height="6.5" rx="2.5" fill="#ffb267" />
-    <rect x="355.5" y="178.0" width="16.4" height="6.5" rx="2.5" fill="#7eb2ff" />
+    <rect x="321.0" y="178.0" width="51.0" height="6.5" rx="2.5" fill="#ffb267" />
     <rect x="372.8" y="178.0" width="16.4" height="6.5" rx="2.5" fill="#c09cff" />
     <circle cx="256" cy="198" r="3" fill="#3dd68c" />
     <text x="264" y="202" font-size="12" fill="#d9e0f0">Exchange Futures,…</text>
     <text x="264" y="219" font-size="12" fill="#8bb6ff">+7 more areas</text>
     <rect x="408" y="148" width="158" height="80" rx="8" fill="#121c33" stroke="#324975" stroke-width="1" />
     <text x="418" y="168" font-size="12" font-weight="700" fill="#f3f5fa">5/11 built</text>
-    <rect x="502" y="155" width="56" height="18" rx="4" fill="#281b45" stroke="#5a3d96" stroke-width="1" />
-    <text x="530.0" y="168" text-anchor="middle" font-size="12" font-weight="600" fill="#c09cff">+1 gate</text>
+    <rect x="502" y="155" width="56" height="18" rx="4" fill="#382510" stroke="#7d5324" stroke-width="1" />
+    <text x="530.0" y="168" text-anchor="middle" font-size="12" font-weight="600" fill="#ffb267">1 flight</text>
     <rect x="418.0" y="178.0" width="138.0" height="6.5" rx="3.5" fill="#182238" />
     <rect x="418.0" y="178.0" width="61.9" height="6.5" rx="2.5" fill="#3dd68c" />
-    <rect x="480.7" y="178.0" width="61.9" height="6.5" rx="2.5" fill="#7eb2ff" />
+    <rect x="480.7" y="178.0" width="11.7" height="6.5" rx="2.5" fill="#ffb267" />
+    <rect x="493.3" y="178.0" width="49.4" height="6.5" rx="2.5" fill="#7eb2ff" />
     <rect x="543.5" y="178.0" width="11.7" height="6.5" rx="2.5" fill="#c09cff" />
     <circle cx="422" cy="198" r="3" fill="#3dd68c" />
     <text x="430" y="202" font-size="12" fill="#d9e0f0">Curve Authoring, V…</text>
@@ -178,21 +178,21 @@
     <text x="36" y="346" font-size="14" font-weight="700" fill="#f3f5fa">Power &amp; Renewables</text>
     <text x="36" y="363" font-size="12" fill="#9aa3b9">PPAs + Structured + ISO Sl…</text>
     <rect x="36.0" y="372.0" width="186.0" height="6.5" rx="3.5" fill="#182238" />
-    <rect x="36.0" y="372.0" width="98.4" height="6.5" rx="2.5" fill="#3dd68c" />
-    <rect x="135.2" y="372.0" width="24.0" height="6.5" rx="2.5" fill="#ffb267" />
-    <rect x="160.0" y="372.0" width="48.8" height="6.5" rx="2.5" fill="#7eb2ff" />
-    <rect x="209.6" y="372.0" width="11.6" height="6.5" rx="2.5" fill="#c09cff" />
-    <text x="36" y="394" font-size="12" fill="#9aa3b9">8 built · 2 flight · 4 next ·…</text>
+    <rect x="36.0" y="372.0" width="103.8" height="6.5" rx="2.5" fill="#3dd68c" />
+    <rect x="140.6" y="372.0" width="22.4" height="6.5" rx="2.5" fill="#ffb267" />
+    <rect x="163.9" y="372.0" width="45.7" height="6.5" rx="2.5" fill="#7eb2ff" />
+    <rect x="210.4" y="372.0" width="10.8" height="6.5" rx="2.5" fill="#c09cff" />
+    <text x="36" y="394" font-size="12" fill="#9aa3b9">9 built · 2 flight · 4 next ·…</text>
     <rect x="242" y="324" width="158" height="80" rx="8" fill="#0e1526" stroke="#1d2945" stroke-width="1" />
-    <text x="252" y="344" font-size="12" font-weight="700" fill="#f3f5fa">3/4 built</text>
+    <text x="252" y="344" font-size="12" font-weight="700" fill="#f3f5fa">4/5 built</text>
     <rect x="336" y="331" width="56" height="18" rx="4" fill="#132645" stroke="#2d528a" stroke-width="1" />
     <text x="364.0" y="344" text-anchor="middle" font-size="12" font-weight="600" fill="#7eb2ff">1 next</text>
     <rect x="252.0" y="354.0" width="138.0" height="6.5" rx="3.5" fill="#182238" />
-    <rect x="252.0" y="354.0" width="102.7" height="6.5" rx="2.5" fill="#3dd68c" />
-    <rect x="355.5" y="354.0" width="33.7" height="6.5" rx="2.5" fill="#7eb2ff" />
+    <rect x="252.0" y="354.0" width="109.6" height="6.5" rx="2.5" fill="#3dd68c" />
+    <rect x="362.4" y="354.0" width="26.8" height="6.5" rx="2.5" fill="#7eb2ff" />
     <circle cx="256" cy="374" r="3" fill="#3dd68c" />
     <text x="264" y="378" font-size="12" fill="#d9e0f0">PPAs (Physical, Vi…</text>
-    <text x="264" y="395" font-size="12" fill="#8bb6ff">+3 more areas</text>
+    <text x="264" y="395" font-size="12" fill="#8bb6ff">+4 more areas</text>
     <rect x="408" y="324" width="158" height="80" rx="8" fill="#0e1526" stroke="#1d2945" stroke-width="1" />
     <text x="418" y="344" font-size="12" font-weight="700" fill="#f3f5fa">3/4 built</text>
     <rect x="502" y="331" width="56" height="18" rx="4" fill="#382510" stroke="#7d5324" stroke-width="1" />
@@ -444,7 +444,7 @@
     <polygon points="994.0,761 1000.0,765 994.0,769" fill="#7c869e" />
     <rect x="1000.0" y="732" width="216" height="66" rx="8" fill="#0f2d20" stroke="#246b49" stroke-width="1.2" />
     <text x="1012.0" y="752" font-size="12" font-weight="700" fill="#3dd68c">Built Today</text>
-    <text x="1012.0" y="771" font-size="12" fill="#d9e0f0">44 audited areas</text>
+    <text x="1012.0" y="771" font-size="12" fill="#d9e0f0">45 audited areas</text>
     <text x="1012.0" y="788" font-size="12" fill="#9aa3b9">Stock Postgres 19 ready</text>
   </g>
 </svg>

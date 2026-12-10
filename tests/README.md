@@ -72,6 +72,11 @@ from a check listed in `tools/check_all.py`.
 The `*.test.mjs` files in `browser/` are different: they are Node unit tests of
 the harness itself and run in the `repository` group with `node --test`.
 
+Shared GUI acceptance flows (`*-flow.mjs`) and recording entry points
+(`record-*.mjs`, such as `party-revision`, `dashboard-widgets` and
+`issue-reports`) also live in `browser/` and are shared between the acceptance
+suite and the Feature video workflow (`docs/feature-evidence.md`).
+
 ## Fixtures
 
 `fixtures/` holds data shared across languages: synthetic reference and market

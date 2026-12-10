@@ -26,8 +26,8 @@ boundaries. Neither is an inventory balance.
 Constraint residuals retain their declared profile meaning: gas reports signed
 conservation/excess differences, while crude reports contractual quantity remaining.
 
-`CrudeParcelDeliveryBehavior` (`crude_parcel_movement_v1`, D533, implemented
-locally in this revision) calls `CrudeParcelLedger.Assess`
+`CrudeParcelDeliveryBehavior` (`crude_parcel_movement_v1`, D533, merged on
+`master` in PR #490) calls `CrudeParcelLedger.Assess`
 over independent physical crude and liquids parcels. It keeps lifting windows as
 `DeliveryIntervalGeometry`, load/discharge custody measurement tickets as
 discrete `DeliveryTransferGeometry` events, and `in_tank_gauge` tickets as
@@ -44,12 +44,26 @@ retained once and linked to targets through exact relationships.
 Facilities exposes Gas delivery workbench and Crude delivery workbench, listed as
 **Scheduling → Gas → Nominations & transport → Nominations** and **Scheduling →
 Crude → Receipts & dispatches** (D461), plus **Scheduling → Crude → Receipts &
-dispatches → Parcels & movements** (`crude-parcels`, D533 on local branch),
+dispatches → Parcels & movements** (`crude-parcels`, D533),
 using the shared described-operation shell, operation fields, inspection tables,
 activity timeline, constraint presentation and retained-request recovery. Native
 adapters provide every amount, policy, permitted action and reference choice.
 The browser does not calculate fuel, capacity, VCF/standard volume, allocation
 totals or cash.
+
+A gas route read also returns the route picture (`routeDiagram`, see
+[chosen routes](gas-transport-routes.md#operating-boundary)) and
+`deliveryCalendar`: for each current applicable assignment, the gas day, trade
+reference and revision, the route plan and assignment revision it came from,
+the assigned route quantity and that booked obligation's own nominated and
+scheduled heads, each with its native status (`final`, `provisional`,
+`withdrawn`; null when absent). Raw assignment, route plan, obligation and
+trade identities sit in an `audit` member. The workbench shows a month calendar
+of those gas days above the evidence tables, labels each entry provisional or
+withdrawn in words, and lists two streams assigning one obligation day as two
+entries named by plan, with the identities under "Audit & technical details".
+A trade without its reference is refused. A route without a current assignment
+says so.
 
 Read context is the explicit operating business date and certified knowledge
 cutoff. It is independent of a financial close. Changing account, profile or

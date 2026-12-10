@@ -178,6 +178,51 @@ def run_checks(
         "PASS close risk: workers that do not declare existing-close risk cannot claim it",
         flush=True,
     )
+    # Build the worker before claiming: the run's deadline is fixed at its first claim, so a slow
+    # build inside that window would expire the worker's access before it finishes.
+    scheduler = root / "close-risk.scheduler.connection"
+    runtime = root / "close-risk.runtime.connection"
+    scheduler.write_text(
+        f"Host={root};Port=55439;Database=postgres;Username=pilot_fixture_scheduler;SSL Mode=Disable;Timeout=5;Command Timeout=5;Maximum Pool Size=2;Application Name=synthetic-close-risk-worker"
+    )
+    scheduler.chmod(0o600)
+    runtime.write_text(
+        f"Host={root};Port=55439;Database=postgres;Username=pilot_fixture_runtime;SSL Mode=Disable;Timeout=5;Command Timeout=5;Maximum Pool Size=2;Application Name=synthetic-close-risk-worker"
+    )
+    runtime.chmod(0o600)
+    worker_env = {
+        k: v
+        for k, v in app_environment.items()
+        if not k.startswith(("OPENETRM_PREVIEW_", "ASPNETCORE_"))
+    }
+    worker_env.update(
+        OPENETRM_WORKER_CONNECTION_FILE=str(scheduler),
+        OPENETRM_PILOT_RUNTIME_CONNECTION_FILE=str(runtime),
+        OPENETRM_PILOT_MANIFEST_FILE=str(root / "manifest.json"),
+        OPENETRM_WORKER_POLL_SECONDS="1",
+        OPENETRM_WORKER_LEASE_SECONDS="120",
+        ASPNETCORE_URLS="not-an-http-listener",
+    )
+    repository = Path(__file__).resolve().parents[1]
+    published = root / "close-risk-worker"
+    built = subprocess.run(
+        [
+            str(dotnet),
+            "publish",
+            "src/OpenEtrm.Worker",
+            "--no-restore",
+            "-o",
+            str(published),
+        ],
+        cwd=repository,
+        env=worker_env,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+    assert built.returncode == 0, built.stdout + built.stderr
+    command=[str(dotnet),str(published/'OpenEtrm.Worker.dll'),'--once']
     claim=json.loads(query(f"SET SESSION AUTHORIZATION pilot_fixture_scheduler;SELECT automation.claim_next('{uuid4()}',120,ARRAY['close_book_risk_v1']::text[])::text;"))
     assert claim['operation']=='close_book_risk_v1'
     from check_close_risk_authority import run_checks as check_close_risk_authority
@@ -189,16 +234,6 @@ def run_checks(
     pending_sql=f"SELECT count(*) FROM market_data.interval_series_revisions r LEFT JOIN market_data.interval_series_knowledge_receipts k USING(catalog_id,publication_order) WHERE r.series_id='{config['forecast']}' AND r.revision={late['revision']} AND k.publication_order IS NULL;"
     assert query(pending_sql)=='1','The later correction must start uncertified for the read-only retry probe'
     query(f"UPDATE automation.runs SET lease_until=clock_timestamp()-interval '1 second' WHERE id='{claim['id']}';")
-    scheduler=root/'close-risk.scheduler.connection';runtime=root/'close-risk.runtime.connection'
-    scheduler.write_text(f'Host={root};Port=55439;Database=postgres;Username=pilot_fixture_scheduler;SSL Mode=Disable;Timeout=5;Command Timeout=5;Maximum Pool Size=2;Application Name=synthetic-close-risk-worker');scheduler.chmod(0o600)
-    runtime.write_text(f'Host={root};Port=55439;Database=postgres;Username=pilot_fixture_runtime;SSL Mode=Disable;Timeout=5;Command Timeout=5;Maximum Pool Size=2;Application Name=synthetic-close-risk-worker');runtime.chmod(0o600)
-    worker_env={k:v for k,v in app_environment.items() if not k.startswith(('OPENETRM_PREVIEW_','ASPNETCORE_'))}
-    worker_env.update(OPENETRM_WORKER_CONNECTION_FILE=str(scheduler),OPENETRM_PILOT_RUNTIME_CONNECTION_FILE=str(runtime),
-        OPENETRM_PILOT_MANIFEST_FILE=str(root/'manifest.json'),OPENETRM_WORKER_POLL_SECONDS='1',OPENETRM_WORKER_LEASE_SECONDS='120',ASPNETCORE_URLS='not-an-http-listener')
-    repository=Path(__file__).resolve().parents[1];published=root/'close-risk-worker'
-    built=subprocess.run([str(dotnet),'publish','src/OpenEtrm.Worker','--no-restore','-o',str(published)],cwd=repository,env=worker_env,capture_output=True,text=True,timeout=120)
-    assert built.returncode==0,built.stdout+built.stderr
-    command=[str(dotnet),str(published/'OpenEtrm.Worker.dll'),'--once']
     def market_counts():
         names=['market_data.observations','market_data.market_closes','market_data.market_close_pins','market_data.market_close_receipts','market_data.market_knowledge_receipts','market_data.interval_series_knowledge_receipts','power_data.receipts']
         return {name:query(f'SELECT count(*) FROM {name};') for name in names}

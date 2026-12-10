@@ -41,9 +41,16 @@ The managed API exposes:
 | `POST /api/jobs/update` | Amend an idle active/paused job's name, next due time, expiry, interval and run limits, with its expected version |
 | `POST /api/jobs/lifecycle/create` | One exact source-derived lifecycle occurrence, saved product and action-policy versions, and explicit one-off execution terms |
 | `GET /api/jobs/lifecycle/{id}` | Current authorized read of the task’s retained source, mode, proposal or actual outcome |
-| `GET /api/vol-surfaces/sweeps/choices` | Visible close sessions, published exact-version surface definitions and caller enrollment eligibility (D521, local branch) |
-| `POST /api/vol-surfaces/sweeps/enroll` | Create or revise a D238-idempotent `vol_surface_close_sweep_v1` enrollment with explicit session, window, published definitions, sensitivity settings and schedule limits (D521, local branch) |
-| `GET /api/jobs/vol-surface-sweeps/{id}` | Current authorized read of a volatility surface close sweep's enrollment, swept-through close, recent scan receipts and dispatched `vol_surface_fit_v1` risk jobs (D521, local branch) |
+| `GET /api/lifecycle/sweeps/choices` | Visible close sessions, books, product profiles and caller enrollment eligibility for close-triggered lifecycle sweeps |
+| `POST /api/lifecycle/sweeps/enroll` | Create or revise a D238-idempotent lifecycle close-sweep enrollment (`lifecycle_close_sweep_v1`) |
+| `POST /api/jobs/end-of-day` | Operational status of close-sweep enrollments and due closes for one explicitly chosen business day (`end-of-day.md`) |
+| `GET /api/jobs/pilot-close/catalog` | Authorized policies and eligible close anchors for generated pilot-close jobs |
+| `POST /api/jobs/pilot-close/create` | Create a generated close job with explicit books, curves, source, policy and price bounds |
+| `GET /api/jobs/pilot-close/results` | Retained pilot-close execution reports |
+| `POST /api/jobs/close-book-risk/create` | Create a close-triggered book risk job profile with retained curve risk settings |
+| `GET /api/vol-surfaces/sweeps/choices` | Visible close sessions, published exact-version surface definitions and caller enrollment eligibility (D521) |
+| `POST /api/vol-surfaces/sweeps/enroll` | Create or revise a D238-idempotent `vol_surface_close_sweep_v1` enrollment with explicit session, window, published definitions, sensitivity settings and schedule limits (D521) |
+| `GET /api/jobs/vol-surface-sweeps/{id}` | Current authorized read of a volatility surface close sweep's enrollment, swept-through close, recent scan receipts and dispatched `vol_surface_fit_v1` risk jobs (D521) |
 | `POST /api/jobs/control` | Pause, resume, cancel or run again, with expected job version |
 | `POST /api/jobs/collection/update` | Amend an existing collection job's name, schedule switch and inclusive delivery-day offsets, with its exact generation |
 | `POST /api/infrastructure/availability` | Pause/resume scheduling or drain an idle approved worker node, with exact node version |
@@ -659,7 +666,7 @@ API's own operations. Worker-only source edits are not detected, as with any
 other `--no-build` output. This applies to interactive standard previews,
 `--regional-seed-startup-check` and `--scheduler-check`.
 
-D526 on the local branch adds the complete supported synthetic EOD setup:
+D526 adds the complete supported synthetic EOD setup:
 margin policies/adoption, swap payment profiles, automatic listed-gas expiry,
 explicit settlement evidence and enrolled close sweeps, plus a recurring daily
 gas billing review. The two exchange closes let the later scan see the future
@@ -803,10 +810,10 @@ day (`automation.admit_occurrence_inputs`), and runs
   child fits bound to live human owner authority and non-cancelled sweep state.
   Existing `openetrm_risk_worker` calibrates and publishes the surfaces.
 
-Remaining work: hosted Compose/Swarm scheduler provisioning (shared with D492),
-preview service-role provisioning for `PublishMarketData` where operators opt
-into running surface sweeps in local previews, and unclaimed-task starvation
-shared with D492/D493.
+Remaining work: hosted Compose/Swarm scheduler provisioning (shared with D492)
+and preview service-role provisioning for `PublishMarketData` where operators opt
+into running surface sweeps in local previews (unclaimed-task starvation in
+lifecycle polling was addressed by D524 / migration 0476).
 
 
 ## Curve risk settings integration (D551)
@@ -814,8 +821,8 @@ shared with D492/D493.
 See [curve risk settings](curve-risk-settings.md) for the versioned configured
 price contract, model-step sizing, existing curve-edit authority, retained worker
 receipts and compatibility rules. Publication and deployment are separate steps.
-The [delivery status](plan.md#curve-owned-shock-defaults-d502) distinguishes this
-local increment from merged capabilities and remaining consumer work.
+The [delivery status](plan.md#curve-owned-shock-defaults-d502) records the
+merged D551 capabilities alongside remaining consumer work.
 
 New existing-close profiles retain configured settings beside their numeric
 factor pins. Generated closes capture settings once before market publication;

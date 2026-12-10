@@ -15,12 +15,24 @@ test('a proposed curve and a saved draft wait for explicit review on an idle unc
 });
 
 test('independent delivery and facility views retain their display-only report identities',()=>{
- for(const [facilitySection,page]of [['definitions','facility_definitions'],['activity','facility_activity'],['gas-delivery','delivery_workbench_gas'],['crude-delivery','delivery_workbench_crude'],['crude-parcels','crude_parcels']]){
+ for(const [facilitySection,page]of [['definitions','facility_definitions'],['activity','facility_activity'],['gas-delivery','delivery_workbench_gas'],['crude-delivery','delivery_workbench_crude']]){
   const report=pageReport({page:'facilities',facilitySection,businessDate:'2032-03-14',facilityLedger:'old-ledger'});
   assert.deepEqual(report,panel(page));
   assert.equal(lookingAt(report,{mode:'current',frameId:null,frameLabel:null},{curve:String,table:String}).supported,false);
   assert.match(lookingAt(report,{mode:'current',frameId:null,frameLabel:null},{curve:String,table:String}).shows,/does not read this page/);
  }
+});
+
+test('crude parcels reports its operating business date and selected parcel identity as a supported page',()=>{
+ const parcelId='44000000-0000-4000-8000-000000000001';
+ const report=pageReport({page:'facilities',facilitySection:'crude-parcels',businessDate:'2021-01-15',parcelId});
+ assert.deepEqual(report,panel('crude_parcels',{parcelId},{businessDate:'2021-01-15'}));
+ const seen=lookingAt(report,{mode:'current',frameId:null,frameLabel:null,businessDate:'2021-01-15'},{curve:String,table:String});
+ assert.equal(seen.page,'Crude parcels and movements');
+ assert.equal(seen.supported,true);
+ assert.equal(seen.askable,true);
+ assert.match(seen.shows,/operational landed costs/i);
+ assert.equal(webPage('crude_parcels'),'facilities');
 });
 
 const book='d1000000-0000-4000-8000-000000000001',portfolio='d2000000-0000-4000-8000-000000000002',trade='71000000-0000-4000-8000-000000000009';

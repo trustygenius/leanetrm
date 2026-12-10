@@ -124,7 +124,9 @@ class FlowTests(unittest.TestCase):
             "feature_video_flows.FLOWS",
             Path(__file__).resolve().parent / "browser",
         ):
-            self.assertIn("party-revision", available_flows())
+            flows = available_flows()
+            self.assertIn("party-revision", flows)
+            self.assertIn("crude-parcel-costs", flows)
 
 
 class TimelineTests(unittest.TestCase):

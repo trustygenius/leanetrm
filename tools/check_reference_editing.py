@@ -232,15 +232,16 @@ def main(checks=run_checks, before_migration=None, fixture_factory=None, argumen
     environment.update(PGHOST=str(directory),PGPORT='55439',PGDATABASE='postgres',PGUSER='preview_owner',PGTZ='UTC')
     safe_to_remove=True
     def run(command,**options):
-        result=subprocess.run([str(v) for v in command],cwd=root,env=environment,capture_output=True,text=True,timeout=30,**options)
+        result=subprocess.run([str(v) for v in command],cwd=root,env=environment,capture_output=True,text=True,**{'timeout':30,**options})
         if result.returncode:
             raise RuntimeError(result.stderr)
         return result.stdout.strip()
     transport=None
     previous_native_inputs=os.environ.get('OPENETRM_NATIVE_CHECK_INPUTS')
-    def raw_query(sql):return run([binaries/'psql','-X','-qAt','-v','ON_ERROR_STOP=1'],input=sql)
-    def query(sql):
-        result=raw_query(transport.prepare(sql) if transport is not None else sql)
+    # A probe with its own statement_timeout may pass a longer process timeout.
+    def raw_query(sql,timeout=30):return run([binaries/'psql','-X','-qAt','-v','ON_ERROR_STOP=1'],input=sql,timeout=timeout)
+    def query(sql,timeout=30):
+        result=raw_query(transport.prepare(sql) if transport is not None else sql,timeout)
         return transport.receive(result) if transport is not None else result
     query.raw=raw_query
     try:

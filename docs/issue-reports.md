@@ -14,15 +14,15 @@ named for what it creates: an issue report.
 | Part | State |
 | --- | --- |
 | Workspace policy: `disabled`, `review_required` or `automatic`, with explicit `destination` (`local_database` or `public_repository`) and a daily limit per person | Implemented (migrations 0414, 0534) |
-| Local workspace storage in PostgreSQL (`stored_locally`), working without an external tracker connection | Implemented (D568, local branch) |
+| Local workspace storage in PostgreSQL (`stored_locally`), working without an external tracker connection | Implemented (D568) |
 | Retained requests with replay, conflict and a shared daily bound across human and assistant submissions | Implemented |
 | One admitted dispatch per attempt; uncertain outcomes; lookup, resend and abandon | Implemented |
 | GitHub App adapter: scoped token, create issue, find issue by marker | Implemented |
 | HTTP operations for people and workspace administrators (including reviewed local-to-public publication) | Implemented |
 | Assistant drafting a report for the person's review and authorization (`propose_page_action`) | Implemented |
-| Opt-in `submit_issue_report` agent tool for automatic assistant submission with local-only provenance | Implemented (D568, local branch) |
+| Opt-in `submit_issue_report` agent tool for automatic assistant submission with local-only provenance | Implemented (D568) |
 | Browser screens: policy form, workspace administrator reports table with row details and publish controls, and Report an issue dialog | Implemented |
-| Shared browser acceptance and feature-video flow (`tests/browser/issue-reports-flow.mjs`) | Implemented (D568, local branch) |
+| Shared browser acceptance and feature-video flow (`tests/browser/issue-reports-flow.mjs`) | Implemented (D568) |
 | Hosted installation wiring for the external tracker connection | Not implemented |
 
 Local checks use a loopback synthetic tracker and disposable databases. No real

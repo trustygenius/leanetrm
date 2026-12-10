@@ -24,31 +24,64 @@ about what an individual migration lacks describe that checkpoint, not the whole
 application. See [current implementation](../docs/implementation.md) and
 [verification](../docs/verification.md) for consumers and qualification.
 
-Recent schema groups and their contracts:
+Recent schema groups and their contracts (540 contiguous migrations `0001`–`0540` on `master`):
 
-- [0531](migrations/0531_fx_instruments_and_cross_currency_sides.sql) (local branch
-  `fx-phase4-worker-regional-hedges`, pending review/merge) adds bookable FX
-  Forward and FX Swap hedges: `trading_ledger.fx_trade_revisions` +
+- [0540](migrations/0540_gas_storage_extrinsic_valuation.sql) adds immutable,
+  revisable per-contract extrinsic gas storage valuation policies with D238
+  idempotency, D375 visibility and risk-worker read admission; existing
+  contracts keep their plan-in-force valuation (D576, `-- module: gas`).
+- [0539](migrations/0539_vol_surface_otc_coordinates.sql) adds explicit nullable
+  off-anchor / OTC strike interpolation, strike extrapolation and time
+  interpolation policies to volatility surface definitions with zero synthetic
+  backfill (D575, `-- module: core`).
+- [0538](migrations/0538_iso_virtuals_and_utc.sql) adds Slice 4 ISO virtuals
+  and convergence bids (INC, DEC, PJM UTC, ERCOT DAM PTP): D516 deduplicated
+  instrument storage, 23h/24h/25h DST operating-day slots, bounded daily award
+  staging and reviewed strip booking, immutable DART settlement determinations
+  and worker-safe D375-filtered RT evidence reads (D574, `-- module: power`).
+- [0537](migrations/0537_crude_parcels_assistant_page.sql) admits
+  operating-date-pinned `crude_parcels` assistant page reports on `turns_v24`,
+  preserving exact close/frame exclusions and existing prompt/setting
+  governance (D573, D562, `-- module: core`).
+- [0536](migrations/0536_crude_parcel_cost_workspace.sql) adds the bounded,
+  catalog-scoped `security.read_crude_cost_workspace` read for parcel cost
+  coverages, choices, human references, statements and adjustment bridges;
+  purely additive over F1–F4 (D573, `-- module: crude`).
+- [0535](migrations/0535_assistant_workspace_history.sql) preserves earlier
+  workspace-tool turns in follow-up assistant history when the follow-up grant
+  lists `UseAssistantWorkspace` and the owner still passes `sources_readable`
+  (PR #558, `-- module: core`).
+- [0534](migrations/0534_assistant_issue_reports.sql) adds local PostgreSQL
+  issue-report storage (`stored_locally`), administrator workspace reports view
+  and reviewed local-to-public publication, and grants `SubmitIssueReports` to
+  `agent_reader` for the opt-in `submit_issue_report` tool (D568).
+- [0533](migrations/0533_iso_ftr_options_arrs_bids_credit.sql) adds ISO Slice 3:
+  capability-gated FTR/CRR options, ERCOT §7.9.1.2 RN billing determinants, LSE
+  ARR allocations and atomic self-schedule conversion, pre-auction bid
+  portfolios, and ISO FTR/CRR credit evaluation metadata (D567).
+- [0532](migrations/0532_crude_parcel_freight_corrections.sql) adds Crude F4
+  late freight revisions and adjustment bridges over operational parcel cost
+  statements (D566).
+- [0531](migrations/0531_fx_instruments_and_cross_currency_sides.sql) adds
+  bookable FX Forward and FX Swap hedges: `trading_ledger.fx_trade_revisions` +
   `security_invoker=true` official view `trading.fx_trade_revisions` (extending
   the D542 official trade ledger to seventeen tables), `trading.fx_booking_requests`,
   seven narrow `SECURITY DEFINER` FX trade RPCs with canonical D417/D516
   cross-book unit reuse, and extends `risk.job_fx_tables`, `risk.retain_fx_tables()`,
-  `risk.read_job_fx_tables()`, `risk.retain_axes()` (allowing `bumps = []` when
-  `fxBumps` is nonempty) and `risk.guard_run()` for `instrument_fx_v1` pinning
-  and `fxValuation` multipart parity (D565).
-- [0530](migrations/0530_regional_exchange_intake_multipliers.sql) (local branch
-  `fx-phase4-worker-regional-hedges`, pending review/merge) extends exchange
-  settlement/STP intake and promotion with positive `quote_multiplier` (keeping
-  `fact_hash` backward-compatible for `quote_multiplier = 1`), records exact
-  `therm_ec` and `therm_us` conversions while refusing bare `"therm"`, and
-  enforces positive multiplier checks across regional intake paths (D564).
-- [0529](migrations/0529_fx_risk_jobs_and_custom_curve_nodes.sql) (local branch
-  `fx-phase4-worker-regional-hedges`, pending review/merge) admits `fx_convert`
-  in `market_data.custom_curve_nodes.kind` with SQL publication/unit guards
-  (`market_data.guard_fx_convert_publication()`, `market_data.recipe_price_units()`),
+  `risk.read_job_fx_tables(job_id uuid, token uuid)`, `risk.retain_axes()` (allowing
+  `bumps = []` when `fxBumps` is nonempty) and `risk.guard_run()` for
+  `instrument_fx_v1` pinning and `fxValuation` multipart parity (D565).
+- [0530](migrations/0530_regional_exchange_intake_multipliers.sql) extends
+  exchange settlement/STP intake and promotion with positive `quote_multiplier`
+  (keeping `fact_hash` backward-compatible for `quote_multiplier = 1`), records
+  exact `therm_ec` and `therm_us` conversions while refusing bare `"therm"`,
+  and enforces positive multiplier checks across regional intake paths (D564).
+- [0529](migrations/0529_fx_risk_jobs_and_custom_curve_nodes.sql) admits
+  `fx_convert` in `market_data.custom_curve_nodes.kind` with SQL publication/unit
+  guards (`market_data.guard_fx_convert_publication()`, `market_data.recipe_price_units()`),
   and adds private immutable `risk.job_fx_tables` (`openetrm_security_owner`,
   forced RLS, zero direct runtime/worker table grants), `risk.retain_fx_tables()`,
-  lease-fenced `risk.read_job_fx_tables(job_id, attempt_id, lease_token)` for
+  lease-fenced `risk.read_job_fx_tables(job_id uuid, token uuid)` for
   `openetrm_risk_worker` (`reporting_fx_v1`, `custom_curve_fx_v1`), and
   multipart `risk.guard_run()` parity for `reportingFx` and `fxBumps` (D563).
 - [0528](migrations/0528_assistant_panel_scopes.sql) retires string-patched
@@ -63,25 +96,42 @@ Recent schema groups and their contracts:
   explicit 18,000-character combined open-panel prompt budget enforced at
   admission (D562, D541). Refuses upgrade while any earlier-runtime turn is
   unfinished; finished earlier turns remain as recorded.
+- [0527](migrations/0527_iso_ftr_obligations.sql) adds ISO Slice 2: FTR/CRR/TCR/TCC
+  obligation booking, participant accounts/mappings, auction award intake,
+  funding factors/determinations, excess allocations and billing payments (D561).
+- [0526](migrations/0526_bounded_trading_visibility_and_lifecycle_auth.sql) adds
+  bounded trading visibility queries and single-pass lifecycle authorization
+  checks (D560).
+- [0525](migrations/0525_vol_surface_svi_and_arbitrage.sql) adds Gatheral Raw SVI
+  (`smile_svi_raw_v1`) volatility surfaces and explicit `report`/`refuse`
+  static-arbitrage enforcement policies (D559).
+- [0524](migrations/0524_binary64_risk_receipts_and_policy.sql) adds persisted
+  `deterministic_binary64_v1` risk numerical policy receipts and job metadata
+  (P48B).
 - [0523](migrations/0523_presentation_perspectives.sql) adds account-owned
   **Desk perspectives** (`presentation.perspectives`,
   `presentation.perspective_selection` and immutable
   `presentation.perspective_requests`) with forced row-level security bound to
   `security.perspective_identity()`, storing strictly structural sidebar
-  curation and landing views inside one `security.workspace` with D238
+  curation and landing views inside one `security.workspaces` row with D238
   request-id replay (D545).
 - [0522](migrations/0522_crude_parcel_cost_sources.sql) persists reviewed crude
   parcel acquisition/incurred-freight cost sources and immutable operational
   cost statements (D554).
 - [0521](migrations/0521_regional_multipliers_dst_and_power_currencies.sql)
-  (merged on `master`, PR #531) lifts `multiplier = 1` guards to strictly
-  positive quote multipliers across regional commodity modules, admits captured
-  IANA DST gas-day clocks and generalizes regional power currency metadata (D553).
-- [0520](migrations/0520_fx_tables_and_discount_defaults.sql) (merged on
-  `master`, PR #531) adds persisted user-supplied FX spot/forward tables
-  (`market_data.fx_tables`, `fx_table_revisions`, `fx_table_rates`), observed FX
-  fixings and governed per-currency default discount curve assignments under
-  forced RLS and D375 commit-certified visibility (D552).
+  lifts `multiplier = 1` guards to strictly positive quote multipliers across
+  regional commodity modules, admits captured IANA DST gas-day clocks and
+  generalizes regional power currency metadata (D553).
+- [0520](migrations/0520_fx_tables_and_discount_defaults.sql) adds persisted
+  user-supplied FX spot/forward tables (`market_data.fx_tables`,
+  `fx_table_revisions`, `fx_table_rates`), observed FX fixings and governed
+  per-currency default discount curve assignments under forced RLS and D375
+  commit-certified visibility (D552).
+- [0508](migrations/0508_curve_risk_settings.sql)–[0519](migrations/0519_deterministic_relation_grants.sql)
+  implement curve risk settings (`D551`), retained curve/volatility risk settings
+  for generated closes, existing closes, batches, statistical runs and option
+  curves, plus deterministic relation grants (`0519`) normalizing privileges
+  across the trade ledger tables.
 - [0507](migrations/0507_assistant_surface_option_pages.sql) adds Vol surfaces and
   Options to the assistant's navigation targets. Surface definitions is read where it is
   shown and is not a target. No permission, grant or command is added (D550).
@@ -89,6 +139,22 @@ Recent schema groups and their contracts:
   assistant settings for all pages and for each page as immutable versions, pins every
   scope's version to each turn at ask and adds them to the worker's start answer.
   Saving needs `ManageAssistantPrompts`; nothing is seeded (D549).
+- [0505](migrations/0505_iso_topology_and_lmp_components.sql) adds ISO Slice 1:
+  7-ISO market contracts, TOU classes, network models, pricing nodes, remaps,
+  location links, 4-component LMPs and auction clearing prices (D548).
+- [0504](migrations/0504_curve_grid_slabs_and_partitioning.sql) adds packed LZ4
+  `curve_grid_slabs` storage and RANGE/BRIN partitioning for high-scale curve
+  data (P48A).
+- [0493](migrations/0493_drop_direct_option_events.sql)–[0503](migrations/0503_risk_definition_volatility_dynamics.sql)
+  execute D541 superseded compatibility removals: dropping direct option events
+  (`0493`), narrowing turn runtime (`0494`), agent version save role (`0495`),
+  execution broker commands (`0496`), risk job list convention (`0497`), worker
+  claim operations (`0498`), futures margin continuation (`0499`), revoking the
+  inner assistant `record_tool_step` entry point (`0500`), permission dispatch
+  predecessors (`0501`), user preference form (`0502`), and risk definition
+  volatility dynamics (`0503`).
+- [0492](migrations/0492_crude_parcel_cost_scopes.sql) adds Crude F1–F2 parcel
+  cost scopes and book coverage (D544).
 - [0491](migrations/0491_exchange_execution_amendments.sql) reports later
   exchange revisions of a booked execution stream and records reviewed
   amendments of the booked futures trade, or that a revision changed nothing,
@@ -102,9 +168,26 @@ Recent schema groups and their contracts:
   is a view. A function that sets the timing of a ledger table's deferred
   constraint names `trading_ledger.<constraint>` (D542; migration `0531` adds
   `trading_ledger.fx_trade_revisions` as the seventeenth table).
-- [0486](migrations/0486_workspace_trade_ceiling.sql) raises the trade ceiling that the
-  futures, futures-option, swap and PPA booking paths check from 256 to 100,000
-  trades per workspace, changing only that bound (D534).
+- [0489](migrations/0489_curve_volatility_term_structures.sql) adds curve
+  volatility term structures, dated shock defaults and ATM surface bindings
+  (D537).
+- [0486](migrations/0486_workspace_trade_ceiling.sql) and [0488](migrations/0488_workspace_trade_ceiling_audit.sql)
+  raise the trade ceiling that the futures, futures-option, swap and PPA booking
+  paths check from 256 to 100,000 trades per workspace (D534); [0487](migrations/0487_assistant_option_ticket.sql)
+  adds assistant option ticket walkthrough admission (D535).
+- [0485](migrations/0485_crude_parcels_and_measurement.sql) adds crude parcels,
+  splits, API MPMS 11.1 custody measurements and many-to-many trade allocations
+  (D533).
+- [0483](migrations/0483_programmatic_api_tokens.sql) adds scoped programmatic
+  API bearer tokens (`security.api_tokens`, `security.api_token_audit`, D531).
+- [0478](migrations/0478_exchange_intake.sql), [0480](migrations/0480_exchange_stp_intake.sql)
+  and [0484](migrations/0484_exchange_contract_mappings_read.sql) add retained
+  exchange settlement, clearing-statement and execution intake, mappings and STP
+  booking (D527, D529, D532); [0481](migrations/0481_observation_window_reads.sql)–[0482](migrations/0482_bounded_close_visibility.sql)
+  add bounded observation-window and close-visibility reads.
+- [0476](migrations/0476_lifecycle_dispatch.sql)–[0477](migrations/0477_end_of_day_status.sql)
+  add fair lifecycle task dispatch (D524) and the End of day operational status
+  view (D503, D526).
 - [0475](migrations/0475_single_pass_permission_dispatch.sql) consolidates the
   stacked `0056`/`0279`/`0472` pilot/lifecycle/volatility-sweep wrappers on
   `security.has_permission(text)` into a single `security.request_contexts`
@@ -117,6 +200,18 @@ Recent schema groups and their contracts:
   unsupported schedule as that instrument's refusal; a schedule beyond one typed
   page is still read by its typed parts
   ([report batches](../docs/booked-side-programs.md#report-batches)). It stores nothing.
+- [0465](migrations/0465_vol_surface_definitions.sql)–[0474](migrations/0474_settlement_documents.sql)
+  and [0479](migrations/0479_vol_surface_slice_and_model_shocks.sql) add
+  volatility surface definitions, product bindings, dated shocks, close sweeps,
+  sticky-moneyness dynamics and slice/model-parameter shocks (D513, D514, D518,
+  D521, D522, D528), settlement statements and counterparty documents (`0467`,
+  `0474`, D515, D523), and canonical HRCO and REC forward instrument reuse
+  (`0468`, `0469`, D516).
+- [0457](migrations/0457_close_risk_curve_defaults.sql)–[0464](migrations/0464_gas_swing_split_source_days.sql)
+  add close-risk curve defaults (`0457`), operating-facility revert/party names
+  (`0458`), shared gas swing budgets and split source days across running
+  amendments (`0459`, `0464`, D508), gas storage range search (`0460`), and P&L
+  commission, FX reporting and swap cash sources (`0461`–`0463`).
 - [0456](migrations/0456_access_reviews.sql) records
   [access reviews](../docs/security.md#access-reviews-d505): an access
   administrator's confirmation of exactly the current accounts, access and roles,
@@ -137,7 +232,7 @@ Recent schema groups and their contracts:
   [PostgreSQL 19 continuity contract](../docs/postgresql-upgrade.md), preserving
   source lineage and exact retained commit-time evidence.
 - [0415](migrations/0415_assistant_page_identities.sql) aligns assistant admission
-  with the [displayed page identity](../docs/assistant-workspace.md#page-identity-and-observation-d468).
+  with the [displayed page identity](../docs/assistant-workspace.md#page-identity-and-observation-d468-d562).
 - [0414](migrations/0414_issue_reports.sql) adds [issue reports](../docs/issue-reports.md):
   immutable workspace policy revisions, one retained report per person and
   request identity, single dispatch admission and explicit resolution of

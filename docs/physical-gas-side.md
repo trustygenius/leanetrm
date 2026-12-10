@@ -245,9 +245,10 @@ scenario refuses the run. Native futures keep their all-valued requirement.
 This build covers gas exercise over ordinary physical and payment Sides.
 D450 permits an independent lump-sum premium while refusing a right that names
 a charge. Strip exercise across delivery months, discounting, negative modeled
-prices, path-dependent and constrained rights, transport/storage optionality,
-and a marks editor are outside the profile. D288 listed futures options and
-the D431 heat-rate call keep their own contracts.
+prices, path-dependent and constrained rights, and transport/storage optionality
+are outside the profile (volatility and correlation marks are now authored in
+the unified **Markets → Curve marks** editor, D547). D288 listed futures options
+and the D431 heat-rate call keep their own contracts.
 
 ## Independent pricing entries (D446–D447)
 
@@ -406,8 +407,12 @@ index contract and fixing definition per payment gas day, an explicit forecast
 selection and additional spread. Point publications retain their own periods. Payments use an explicit next-month UTC day from 1–28 without
 holiday adjustment. Physical and payment Sides keep independent prices and signed
 contributions. D360 supplies in-term unrealized and accrued-unsettled measures; D447
-uses published-as-available pricing for the new named forms. Final indexed
-billing and broader cash settlement remain outside this admission.
+uses published-as-available pricing for the new named forms. Reviewed daily
+fixed/indexed billing, monthly bills and recorded payments are governed by the
+separate [daily billing](gas-cash-billing.md) and
+[monthly bills](gas-monthly-bills.md) contracts (D338, D459, D464, D471,
+D475–D477); broader commercial payment-to-document matching and financial
+accounting remain outside this admission.
 
 The first independent physical amount defines the external holding quantity.
 Every side retains a normalized one-unit executable schedule; exact positive
@@ -699,9 +704,15 @@ Pipeline, zone and point are existing typed location records linked by
 `ref_data.pipeline_zones` and `ref_data.pipeline_delivery_points`. Commodity
 applicability reuses `ref_data.commodity_locations`. These reference relationships
 also appear in the reference browser. The Side holds their exact references,
-not duplicated location attributes. Direct-meter attribution and preparation of unsubmitted contractual schedules are supported below. Meter measurements, allocations, a complete gas-product
-catalog and transport eligibility remain unsupported. Callers supply qualified reference definitions and one
-compatible native quote unit; volume-to-energy conversion remains unsupported.
+not duplicated location attributes. Direct-meter attribution is supported below
+(`gas/instructions` was removed with the retired single-point template).
+Operational daily nominations, schedules, allocations and facility quantities
+are governed by the separate [daily quantity](physical-gas-daily-quantities.md),
+[delivery operations](gas-delivery-operations.md) and
+[facility ledger](facility-quantity-ledger.md) contracts rather than mutating
+immutable contractual Side schedules. Callers supply qualified reference
+definitions and one compatible native quote unit; a complete gas-product catalog
+and volume-to-energy conversion remain unsupported.
 
 ## Physical location and valuation are separate
 
@@ -721,18 +732,18 @@ visible in reference selection but blocks pricing. The current profile resolves
 one native currency from its explicitly selected mapping; multi-currency mapping
 selection remains a separate extension.
 
-The ticket presents physical-side fields, separate consideration and optional
-usage-fee sections. Product and pipeline filter the admissible zones and points.
-Changing them never changes delivery dates. No month is encoded into a physical
-location option. The existing one-forward-month admission bound remains explicit;
-an independent date range does not imply unsupported multi-month booking.
-
-Buy/sell appears on the physical-side section, not the trade header. The current
-purchase/sale template still constructs one physical side and opposing consideration, with a separately directed optional usage fee;
-it does not yet support arbitrary additional physical or financial memberships.
-The [composition gate](physical-gas-field-contract.md#reference-identifiers-valuation-and-composition)
-requires explicit per-member directions, quantity links and transport/path
-semantics before expanding this booking contract. Meter observations, allocations and accepted nomination workflows remain unsupported.
+The deal ticket presents side-level physical, payment, fee and charge sections
+(`1–4` physical sides across `1–1200` operating days and up to `7` payment, fee
+or charge sides, `8` sides total; see
+[Independent sides and fixed quantity links](#independent-sides-and-fixed-quantity-links)).
+Product and pipeline filter the admissible zones and points. Changing them never
+changes delivery dates, and no month is encoded into a physical location option.
+Receive/deliver direction belongs on each physical side and pay/receive
+direction on each cash side rather than on the trade header. The earlier
+single-point, one-forward-month purchase/sale template is retired for new
+booking (migration `0156`) and remains read-only for stored trades. Operational
+nominations, statements and facility allocations live in their separate delivery
+and facility workflows rather than mutating immutable contractual Sides.
 
 Booked inspection shows the retained physical path and exports daily quantities
 from the executed `schedule_quantity` roots. It never regenerates their schedule.
@@ -775,10 +786,9 @@ a new physical settlement policy or enroll a trade in swap settlement.
 
 `Side.GenerateSchedule()` is parameter-only. Draft schedules compile once on
 first executable use and retain immutable typed instructions, sources, exact
-grids and named outputs. Serialized executable bytes can be loaded and run
-without regenerating Side parameters. Gas booking/publication remains a separate
-integration gate, including independent database verification of the new binding
-kinds and family.
+grids and named outputs. Serialized executable bytes are persisted through
+native booking (`trading.gas_component_terms` and retained program tables) and
+loaded directly on reopen without regenerating Side parameters.
 
 `SideValuationContext.ForPhysicalGas` requires an explicit certified unshocked
 base, a compatible scenario, discounting and qualified assignment definitions.
@@ -838,10 +848,13 @@ changed terms or ownership conflict. Recovery receipts are actor-bound. The
 browser retains an uncertain request across reloads and reconciles status before
 clearing it.
 
-The next gates are shared blotter/portfolio integration, operational quantity
-ports and physical completion/settlement policies. The [field contract](physical-gas-field-contract.md)
-and [delivery plan](physical-commodity-test-plan.md) retain unsupported terms as
-requirements, not dormant Side fields.
+Shared Blotter and portfolio risk integration (D287), operational delivery
+quantities/nominations/facility allocations (D339, D445), owned holdings (D401)
+and daily/monthly commercial billing (D338, D459, D464, D471, D475–D477) are now
+implemented under their owning guides; the [field contract](physical-gas-field-contract.md)
+and [delivery plan](physical-commodity-test-plan.md) retain remaining unsupported
+terms (such as external pipeline EDI connections, WACOG and financial accounting
+close) as requirements, not dormant Side fields.
 
 ## Shared physical pricing configuration
 
@@ -864,9 +877,11 @@ physical contribution = signed contractual delivery quantity * physical mark
 Group and point adjustments change physical valuation only. They do not issue a
 payment, change fixed consideration, reduce physical volume or select a tariff.
 Percentage valuation adjustments remain unsupported in this profile. Physical
-fuel remains a separate quantity rule; the existing managed fuel foundation does
-not enable it in booking. Configuration must distinguish market-location basis
-from separately owed service costs rather than entering one expense twice.
+fuel remains a separate quantity rule configured via explicit fixed-quantity
+links between physical Sides on multi-side compositions (see
+[Independent sides and fixed quantity links](#independent-sides-and-fixed-quantity-links)),
+not via valuation price adders. Configuration must distinguish market-location
+basis from separately owed service costs rather than entering one expense twice.
 
 Reference Data → Locations & delivery → Delivery setup → Natural gas provides economic authoring for the admitted
 profile. The general reference browser retains the imported master relationships;
@@ -1087,5 +1102,11 @@ cancelled loads cannot reopen an old trade after an editor reset.
 Run `tools/run_preview.py` with
 `--unified-trading-check --browser-check`, `--gas-composition-check --browser-check`
 and `--ppa-bookings-check --browser-check`, supplying the local PostgreSQL,
-managed SDK and browser paths required by the preview tool. These checks do not
+managed SDK and browser paths required by the preview tool. These checks did not
 qualify gas scenario risk, operational PV or physical settlement.
+
+*Historical checkpoint note:* the baseline run recorded in this section predated
+D287 gas scenario risk, D338/D459/D464/D471/D475–D477 daily/monthly billing and
+payments, D339 delivery operations and D445 selected-quantity valuation; current
+capabilities are documented in the sections above and in
+[verification.md](verification.md).

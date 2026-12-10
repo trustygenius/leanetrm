@@ -3,13 +3,15 @@
 Status: F0 selections and review corrections merged through PR #514; F1–F2 merged
 in PR #518 (D544, migration 0492); F3 merged in PR #531 (D554, migration 0522;
 deployment qualification remains separate).
-F4 late freight revisions and adjustment bridges (D566, migration 0532) are
-implemented on branch `crude-parcel-cost-f4`, pending integration; F5–F11 remain planned.
+F4 late freight revisions and adjustment bridges (D566, migration `0532`) merged
+in PR #554 (deployment qualification remains separate); F5 shared workspace components and assistant parity (D573, migrations
+`0536`–`0537`) are implemented on branch `crude-parcel-cost-f5`, pending
+integration; F6–F11 remain planned.
 PR #511 merged the F0 design from PR #499; both #499 and the earlier #493 are
 closed as superseded. PR #514 resolved the five #499 review gaps.
 PR #492 integrated the design from #493; D533 physical identity, measurement and
 fulfillment were merged through PR #490 (migration 0485). PR #485 is superseded.
-The F1–F4 implementation boundaries and explicit limits are in the
+The F1–F5 implementation boundaries and explicit limits are in the
 [cost contract](crude-parcel-cost.md#f1f2-implementation-boundary-d544). This plan does not
 publish a runtime policy, grant access or approve a production accounting book.
 The [cost contract](crude-parcel-cost.md) and
@@ -158,10 +160,11 @@ benchmarks are implementation gates, not missing financial policy choices. A
 finance budget cannot reject an otherwise valid native dispatch/void: its bounded
 source participation still commits and financial completeness stays pending.
 
-F0 is complete as a design selection. F1–F2 merged in PR #518 and F3 merged in
-PR #531; branch `crude-parcel-cost-f4` implements F4 late freight revisions and
-adjustment bridges, pending integration. Full financial qualification continues
-through F11.
+F0 is complete as a design selection. F1–F2 merged in PR #518, F3 merged in
+PR #531, and F4 late freight revisions and adjustment bridges merged in PR #554
+(D566, migration `0532`; deployment qualification remains separate). Branch
+`crude-parcel-cost-f5` implements F5 shared workspace components and assistant
+parity, pending integration. Full financial qualification continues through F11.
 Runtime qualification, production-book applicability/onboarding and activation
 remain mandatory and are not implied by this approval or a merged design PR.
 
@@ -273,12 +276,12 @@ all component totals reconcile exactly and estimate/actual status is visible.
 
 ### F4 — Apply and explain late freight
 
-Implemented on branch `crude-parcel-cost-f4`, pending integration (D566,
+Merged on `master` in PR #554; deployment qualification remains separate (D566,
 migration `0532_crude_parcel_freight_corrections.sql`). The
 [late-freight contract](crude-parcel-cost.md#f4-late-freight-revisions-and-adjustment-bridges-d566)
 documents `revise_freight`, relational adjustment bridges, statement history,
 lifetime multi-claim revision limits and wire bounds. This is not financial-close
-qualification or delivery of the F5 human workspace.
+qualification.
 
 - Replace the same claim total with an explicit predecessor and documentary cause.
 - Recompute predecessor and replacement costs against one complete current
@@ -296,6 +299,16 @@ Exit: S1 remains exact; a newer statement explains +8,000/+7,000/+5,000 from the
 20,000 freight increase, without a new receipt, payment or acquisition invoice.
 
 ### F5 — Deliver costs through shared workspace components
+
+Implemented on branch `crude-parcel-cost-f5`, pending integration (D573,
+migrations `0536_crude_parcel_cost_workspace.sql` and
+`0537_crude_parcels_assistant_page.sql`). The
+[F5 workspace contract](crude-parcel-cost.md#f5-shared-workspace-components-and-assistant-parity-d573)
+documents `/api/crude/parcels/cost-scope/workspace`, the embedded presentation-only
+cost panel inside **Parcels & movements**, reload recovery, `ReadParcelCosts`
+visibility separation, operating-date `crude_parcels` assistant parity and the
+`crude-parcel-costs` feature-evidence recording flow. This is not financial-close
+qualification; F6–F11 remain planned.
 
 - Use the shared filterable paged parcel table; row selection opens quantity,
   title, sales allocations, costs, corrections and retained statements.

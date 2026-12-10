@@ -22,6 +22,7 @@ import {
   type ParcelPreviewResponse,
 } from './crude-parcels-model.js';
 import {clearChart} from './chart-view.js';
+import {setupCrudeParcelCosts} from './crude-parcel-costs-view.js';
 import {discrepancyBasisLabel,discrepancyStateLabel,measurementMethodLabel,renderCrudeParcelVisuals,temperatureUnitLabel} from './crude-parcels-visuals.js';
 import {emptyGridLayout,renderDataGrid} from './data-grid.js';
 import type {DescribedOperationsOptions} from './described-operations-view.js';
@@ -100,6 +101,7 @@ export function setupCrudeParcels(root:HTMLElement,o:DescribedOperationsOptions)
   <div data-crude-parcels="op-actions" class="actions" hidden></div>
   <form data-crude-parcels="editor" class="card" hidden></form>
   <section data-crude-parcels="preview"></section>
+  <section data-crude-parcels="costs"></section>
  `;
 
  const get=<T extends HTMLElement>(name:string)=>root.querySelector<T>(`[data-crude-parcels="${name}"]`)!;
@@ -124,8 +126,14 @@ export function setupCrudeParcels(root:HTMLElement,o:DescribedOperationsOptions)
  const chartHosts=new Set<HTMLElement>();
  function clearAllCharts(){for(const h of chartHosts)clearChart(h);chartHosts.clear();}
 
+ const costs=setupCrudeParcelCosts(get('costs'),{
+  ...o,
+  pendingElsewhere:()=>!!pending.command||!!o.pendingElsewhere?.(),
+  onRecorded:async()=>{await loadDirectory();if(selectedId)await loadParcel(selectedId,false);},
+ });
+
  const stamp=()=>{try{return o.identity()+canonical(o.context());}catch{return '';}};
- const blocked=()=>o.busy()||reading||!!pending.command||!!o.pendingElsewhere?.();
+ const blocked=()=>o.busy()||reading||!!pending.command||costs.unconfirmed()||!!o.pendingElsewhere?.();
  const canDismiss=()=>!!pending.command&&checkedAbsent?.command===pending.command&&checkedAbsent.actor===o.identity();
  const working=()=>{try{const c=o.context();return c.knowledgeMode==='current'&&c.retained===null;}catch{return false;}};
  const canCreate=()=>working()&&o.permission('AmendTrade')&&directory?.canWrite===true;
@@ -151,7 +159,7 @@ export function setupCrudeParcels(root:HTMLElement,o:DescribedOperationsOptions)
  }
 
  function confirmDiscard():boolean{
-  return !dirty||confirm('Discard unsaved parcel edits?');
+  return (!dirty||confirm('Discard unsaved parcel edits?'))&&costs.confirmDiscard();
  }
 
  function drawContext(){
@@ -161,7 +169,7 @@ export function setupCrudeParcels(root:HTMLElement,o:DescribedOperationsOptions)
  }
 
  function sync(){
-  restore();drawContext();
+  restore();drawContext();costs.sync();
   const dis=blocked();
   get<HTMLButtonElement>('refresh').disabled=dis;
   get<HTMLButtonElement>('new').disabled=dis||!canCreate()||!(directory?.choices.legalEntities.length&&directory?.choices.deliveryPoints.length);
@@ -805,18 +813,19 @@ export function setupCrudeParcels(root:HTMLElement,o:DescribedOperationsOptions)
   }finally{if(epoch===generation){reading=false;sync();}}
  }
 
- async function loadParcel(id:string){
+ async function loadParcel(id:string,refreshCosts=true,clearCostEditor=false){
   const epoch=++generation;reading=true;selectedId=id;clearEditor();sync();
   try{
    const res=await o.api<ParcelDetailResponse>('crude/parcels/read',{context:o.context(),parcelId:id});
    if(epoch!==generation)return;
    if(res.profile!==crudeParcelProfile)throw Error('Unexpected crude parcel profile.');
    detail=res;drawDetail();drawContext();o.inspected?.(res);
+   if(refreshCosts)await costs.load(id,clearCostEditor);
   }finally{if(epoch===generation){reading=false;sync();}}
  }
 
  get<HTMLButtonElement>('new').onclick=()=>openEditor('create');
- get<HTMLButtonElement>('refresh').onclick=()=>{if(!confirmDiscard())return;void o.act(async()=>{await loadDirectory();if(selectedId)await loadParcel(selectedId);});};
+ get<HTMLButtonElement>('refresh').onclick=()=>{if(!confirmDiscard())return;void o.act(async()=>{await loadDirectory();if(selectedId)await loadParcel(selectedId,true,true);else await costs.load(undefined,true);});};
  get<HTMLButtonElement>('prev').onclick=()=>{if(page>1){page--;void o.act(loadDirectory);}};
  get<HTMLButtonElement>('next').onclick=()=>{if(directory?.hasMore){page++;void o.act(loadDirectory);}};
  get<HTMLFormElement>('filters').onsubmit=e=>{e.preventDefault();page=1;void o.act(loadDirectory);};
@@ -828,17 +837,25 @@ export function setupCrudeParcels(root:HTMLElement,o:DescribedOperationsOptions)
  return {
   async load(id?:string){
    restore();
+   const hasDate=(()=>{try{return !!o.context().effectiveOn;}catch{return false;}})();
+   if(!hasDate){
+    clearAllCharts();directory=undefined;detail=undefined;selectedId='';detailHost.replaceChildren();opActions.hidden=true;get('directory').replaceChildren();o.inspected?.(null);
+    await costs.load();
+    sync();
+    return;
+   }
    await loadDirectory();
    const target=id??(selectedId&&directory?.parcels.some(p=>p.id===selectedId)?selectedId:'');
    if(target)await loadParcel(target);
-   else{clearAllCharts();detail=undefined;selectedId='';detailHost.replaceChildren();opActions.hidden=true;o.inspected?.(null);}
+   else{clearAllCharts();detail=undefined;selectedId='';detailHost.replaceChildren();opActions.hidden=true;o.inspected?.(null);await costs.load();}
    sync();
   },
+  selected:()=>selectedId||null,
   sync,
-  edited:()=>dirty||!!pending.command,
-  unconfirmed:()=>!!pending.command,
-  leave(){const ok=!pending.command&&confirmDiscard();if(ok)clearAllCharts();return ok;},
-  refresh(){drawDirectory();drawDetail();drawContext();sync();},
-  reset(){generation++;clearAllCharts();directory=undefined;detail=undefined;selectedId='';clearEditor();detailHost.replaceChildren();get('directory').replaceChildren();get('message').textContent='';sync();},
+  edited:()=>dirty||!!pending.command||costs.edited(),
+  unconfirmed:()=>!!pending.command||costs.unconfirmed(),
+  leave(){const ok=!pending.command&&!costs.unconfirmed()&&confirmDiscard();if(ok)clearAllCharts();return ok;},
+  refresh(){drawDirectory();drawDetail();drawContext();costs.refresh();sync();},
+  reset(){generation++;clearAllCharts();directory=undefined;detail=undefined;selectedId='';clearEditor();detailHost.replaceChildren();get('directory').replaceChildren();get('message').textContent='';costs.reset();sync();},
  };
 }

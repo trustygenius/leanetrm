@@ -486,8 +486,8 @@ On approval:
   LNG to **Power** first so the registry and Power module boundaries are in
   place ahead of remaining ISO slices: Stage 0 guard (merged on `master` in
   PR #543 / #554) -> Stage 1 Power pilot (implemented on branch
-  `feat/core-product-modules-stage1-power`, covering all 9 Power families
-  including ISO FTR obligations/options/ARRs) -> Stage 2 LNG -> Stage 3 Crude
+  `feat/core-product-modules-stage1-power`, covering all 10 Power families
+  including ISO FTR obligations/options/ARRs and ISO virtuals) -> Stage 2 LNG -> Stage 3 Crude
   (before remaining F5–F11 landed-cost work; F1–F4 already landed in migrations
   `0492`, `0522` and `0532`) -> Stage 4 Activation -> Stage 5 Gas -> Stage 6
   separate projects only when an outside-repo module is needed.

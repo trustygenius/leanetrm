@@ -3,24 +3,24 @@
 Status: selected design, 2026-11-30; user-supplied FX tables, connected FX
 conversion, reporting translation and symmetric FX risk
 ([D552](decisions.md#d552--first-class-user-supplied-fx-tables-connected-fx-conversion-symmetric-fx-risk-and-the-fx-markets-workspace),
-migration `0520_fx_tables_and_discount_defaults.sql`) are **merged on `master`**
-(PR #531; deployment qualification remains separate); durable `risk.jobs` FX
-table pinning, persisted `fx_convert` custom curve nodes
+migration `0520_fx_tables_and_discount_defaults.sql`), durable `risk.jobs` FX
+table pinning and persisted `fx_convert` custom curve nodes
 ([D563](decisions.md#d563--durable-fx-risk-job-table-pinning-and-persisted-fx_convert-custom-curve-nodes),
-migration `0529`) and cross-currency `SidedInstrument` FX Forward / FX Swap
+migration `0529`), and cross-currency `SidedInstrument` FX Forward / FX Swap
 hedges ([D565](decisions.md#d565--cross-currency-sidedinstrument-legs-and-bookable-fx-forward-and-fx-swap-hedges),
-migration `0531`) are **implemented on local branch
-`fx-phase4-worker-regional-hedges`** (pending review; not merged or deployed).
+migration `0531`) are **merged on `master`** (PR #531 and PR #554; deployment
+qualification remains separate).
 [D509](decisions.md#d509--initial-fx-development-scope) records the initial
 scope; [D511](decisions.md#d511--fx-first-delivery-contracts) selects the CIP
 curve and P&L contracts; and
 [D510](decisions.md#d510--original-and-restated-native-pl-contexts) covers
 independent endpoint cutoffs.
 
-Implemented (merged on `master` via PR #531, plus local branch `fx-phase4-worker-regional-hedges`):
+Implemented (merged on `master` via PR #531 and PR #554):
 - Managed same-anchor CIP FX curves, scheduled fixing selection, exact-date
   settlement, explicit direct/inverse/two-leg paths, reporting P&L over
-  complete native points and recorded dated-cash conversion.
+  complete native points (including translated commission/fee P&L via
+  `FxCommissionPnl`) and recorded dated-cash conversion.
 - Immutable user-supplied FX spot/forward tables (`FxObservedTable`, migration
   `0520_fx_tables_and_discount_defaults.sql`) with explicit interpolation
   (`fx_table_linear_days_v1`, `fx_table_exact_pillar_only_v1`,
@@ -52,8 +52,8 @@ Implemented (merged on `master` via PR #531, plus local branch `fx-phase4-worker
   `reportingFx` + `fxValuation` + `fxBumps` (`FxPortfolioRisk` base/up/down
   repricing producing exact FX Delta and non-zero inverse-pair FX Gamma).
 
-Remaining open: fee balance bridges, population replay, cross-currency
-correlation marks / `CorrelationShift`, Black-76 quanto/compo and
+Remaining open: population replay, database/report adapter for `FxDatedCash`,
+cross-currency correlation marks / `CorrelationShift`, Black-76 quanto/compo and
 cross-currency HRCO payoffs (Phase 4A), FX maturity cash-settlement lifecycle
 (`fx_delivery_due`), and hosted deployment qualification.
 

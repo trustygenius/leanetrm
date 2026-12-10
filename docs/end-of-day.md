@@ -53,7 +53,7 @@ policies and physical-delivery participation in Jobs and Lifecycle.
 This view covers lifecycle close-sweep enrollments and their children. The
 separate D521 volatility surface sweeps and their fitting jobs remain managed in
 Jobs and their sweep reports (and can also be inspected on demand from
-**Markets → Vol surfaces**, implemented in this revision); they do not contribute to these EOD totals.
+**Markets → Vol surfaces**); they do not contribute to these EOD totals.
 
 ## Stalled tasks
 

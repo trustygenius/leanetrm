@@ -46,9 +46,11 @@ references remain intact. Authorization reviews retain every selected value, and
 downloads and retries use the original data. PPA refusal details retain an exact
 trade identifier when its readable trade reference is unavailable.
 
-The category list contains 24 business categories. Each has a current consumer;
-none is retained solely to populate the inspector. The categories are grouped for
-presentation, while the exact reference/version keys remain the calculation inputs.
+The category list contains 25 business categories (22 top-level sections plus
+3 futures sub-categories folded into Futures products in `web/src/data-sections.ts`).
+Each has a current consumer; none is retained solely to populate the inspector.
+The categories are grouped for presentation, while the exact reference/version
+keys remain the calculation inputs.
 
 | Category | Current consumer |
 | --- | --- |
@@ -76,6 +78,7 @@ presentation, while the exact reference/version keys remain the calculation inpu
 | Quantity definitions | Exact commodity, unit and measurement-basis identity used by amounts, conversions and side quantities |
 | Measurement bases | Compatible quantity/price arithmetic and declared conversion-ratio orientation |
 | Numeric input types | Dimensionless/quantity-ratio series validation and typed multiplication in scale/add curves |
+| ISO markets | Sealed ISO/RTO market contracts consumed by ISO topology, pricing-node remaps, multi-component LMP validation, auction clearing normalization and FTR/CRR/ARR workflows (`ref_data.iso_markets`, D548) |
 
 The managed consumers live in the market-data amount/curve/power modules,
 [the reference adapter](../src/OpenEtrm.Api/PreviewDatabase.cs),
@@ -305,8 +308,11 @@ restriction must be resolved before those mixed-basis products are enabled.
 
 Add a table or dependency only with a named consumer or an executable baseline
 case. A catalog import or a screen showing unused rows does not justify one.
-After migrations 0001–0028, there are **34 reference tables**, including internal
-version and relationship tables. Their bounded uses are:
+After migrations 0001–0028, the baseline contained **34 core reference tables**
+(listed below); subsequent product and regional migrations through `0535` bring
+the live `ref_data` schema to **62 tables** (adding captured IANA clocks, listed
+futures options, gas/pipeline, crude, LNG, REC, Incoterms and `iso_markets`).
+The original 34 baseline tables and their bounded uses are:
 
 | Tables in `ref_data` | Current consumer or executable baseline case |
 | --- | --- |
@@ -320,7 +326,7 @@ version and relationship tables. Their bounded uses are:
 | `location_types`, `locations`, `commodity_locations` | Commodity curve location compatibility, futures location links, explicit pipeline/node/hub/region types and supplied GPS points |
 | `exchanges`, `clearing_houses`, `exchange_clearing_houses` | Futures product links and rejection of unsupported exchange/clearing relationships |
 | `interest_rate_definitions` | The sample zero-rate curve explicitly consumes currency, day count, compounding and implementation identifiers to calculate discount factors |
-| `price_index_definitions`, `settlement_targets` | Forward curves retain their own exact index settlement target independently of upstream futures. Fixing/payment execution is not implemented |
+| `price_index_definitions`, `settlement_targets` | Forward curves retain their own exact index settlement target independently of upstream futures; fixing and payment execution are implemented separately per product lifecycle/cash module (swaps, physical gas, crude, LNG and PPAs) |
 | `sources`, `product_evidence` | Exact observation source checks; futures evidence/provenance capture and source/product linkage constraints. Data-rights qualification remains separate |
 | `futures_products`, `futures_series`, `futures_milestones` | Product economics, dated delivery and authoritative last-trading validation in the five-layer example |
 | `delivery_profiles` | Explicit equal-profile/equal-period constituent mappings; unsupported shaping fails |
@@ -363,7 +369,7 @@ Ratios use exact defining constants, not typical fuel-content factors. For examp
 1 MWh = 3.6 GJ, 1 petroleum barrel = 42 US gallons and 1 short ton = 2,000 pounds.
 The exact IT Btu constant is 1,055.05585262 J. Under
 [D564](decisions.md#d564--regional-exchange-intake-quote-multipliers-exact-therms-and-dst-power-interval-import)
-(local branch `fx-phase4-worker-regional-hedges`, migration `0530`), regional
+(merged on `master`, PR #554, migration `0530`), regional
 energy conversion distinguishes `therm_ec` (`52753/500000 GJ` = 105.506 MJ, UK
 NBP convention) and `therm_us` (`263701/2500000 GJ` = 105.4804 MJ, US
 convention) explicitly and refuses bare ambiguous `"therm"`.
@@ -394,17 +400,17 @@ before introducing finer-grained storage/reuse.
 Draft revisions accept inserts. Definitions are append-only; corrections use a
 new revision. Sealing stops further inserts and retains a complete bundle. A seal
 is a storage freeze, not approval, activation, entitlement or historical knowledge
-publication. Reference revision IDs will be included in resolved context manifests.
+publication. Reference revision IDs are retained in resolved context manifests.
 
-The schema's creation/retrieval timestamps are audit/source metadata. They are
-not `known_from` and do not implement the unresolved knowledge-publication
-protocol in [context.md](context.md). Business-effective selection and retained
-publication intervals must be implemented before historical date selectors or
-approved definitions can be exposed. No current/latest fallback is permitted.
-
-Catalog namespaces are not an implemented authorization boundary. Workspace
-ownership, current access, approval evidence, licensing grants and secure import,
-export and activation operations remain application/persistence milestones.
+The `ref_data` schema's creation/retrieval timestamps alone are audit/source
+metadata, not `known_from`; commit-certified knowledge publication and historical
+visibility are enforced separately through `market_data.knowledge_events` /
+`trading.knowledge_receipts` and `security.reference_version_visible`
+([context.md](context.md), D375), with no current/latest fallback. Likewise,
+catalog namespaces alone are not an authorization boundary; workspace ownership,
+RBAC grants and row-level security are enforced through `security.*`
+([security.md](security.md)). Licensing/entitlement governance for commercial
+third-party data feeds remains separate installation work.
 
 ## Futures are baseline products
 

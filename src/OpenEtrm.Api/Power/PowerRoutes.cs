@@ -544,5 +544,10 @@ internal static class PowerRoutes
                 "iso_ftr_historical",
                 "Return to working data to book ISO FTR/CRR options, record billing determinants, allocate or convert ARRs, or stage auction bid portfolios."),
             host.MarginTradingOperation);
+        api.MapIsoVirtuals(
+            database,
+            host.CurrentMarketOperation(
+                "iso_virtual_historical",
+                "Return to working data to book ISO virtuals, stage awards, or record determinations."));
     }
 }

@@ -28,7 +28,7 @@ payment ledger and requires exact agreement with the held payment allocations.
 The balance and accounting reads share `security.require_gas_cashout_binding`,
 which checks the exact binding, current financial authority and worker lease.
 
-## ISO FTR / CRR / TCR / TCC boundary (D561, pending PR #542)
+## ISO FTR / CRR / TCR / TCC boundary (D561)
 
 Migration [0527_iso_ftr_obligations.sql](../db/migrations/0527_iso_ftr_obligations.sql)
 adds 15 append-only operational tables across `trading` and `settlement_data`,
@@ -72,7 +72,7 @@ disclosure. Historical pinned contexts hide future-effective trades (`404` on
 cross-catalog mismatch (`security.iso_ftr_visible`), and refuse all writes
 (`422 iso_ftr_historical`). See [iso-ftr-obligations.md](iso-ftr-obligations.md).
 
-## ISO FTR / CRR options, ARRs, bids and credit boundary (D567)
+## ISO FTR / CRR options, ARRs, bids and credit boundary (D567, merged PR #548)
 
 Migration [0533_iso_ftr_options_arrs_bids_credit.sql](../db/migrations/0533_iso_ftr_options_arrs_bids_credit.sql)
 extends the ISO FTR security boundary with 12 immutable `openetrm_security_owner`
@@ -104,6 +104,46 @@ on option, ARR, bid, determinant and credit reads; `BookTrade` gates option
 booking, ARR allocation/conversion and bid staging; `ReadMarketData + ReadTrades
 + RunScenario` gates ISO credit assessments (`IsoPjmFtrCredit`,
 `IsoErcotCrrCredit`). See [iso-ftr-options-arrs-credit.md](iso-ftr-options-arrs-credit.md).
+
+## ISO Virtuals & Convergence Bids boundary (D574)
+
+Migration [0538_iso_virtuals_and_utc.sql](../db/migrations/0538_iso_virtuals_and_utc.sql)
+(`-- module: power`) adds 10 immutable `openetrm_security_owner` tables
+(`iso_virtual_sides`, `iso_virtual_instruments`, `iso_virtual_memberships`,
+`iso_virtual_hourly_slots`, `iso_virtual_trade_revisions`,
+`iso_virtual_award_batches`, `iso_virtual_award_rows`,
+`iso_virtual_award_bookings`, `settlement_data.iso_virtual_determinations`, and
+`iso_virtual_requests`), all enforcing `ENABLE` + `FORCE ROW LEVEL SECURITY`
+(`owner_access` and deny-direct-read `private_storage` policies) and
+`immutable_record` (`market_data.guard_knowledge_receipt()`). Access flows
+strictly through 11 `SECURITY DEFINER` RPCs pinned to `SET search_path =
+pg_catalog` and `SET TimeZone = 'UTC'`:
+
+- **8 runtime-only RPCs** (`EXECUTE` granted exclusively to `openetrm_runtime`,
+  revoked from `PUBLIC` and `openetrm_risk_worker`):
+  `iso_virtual_check_request`, `iso_virtual_record_batch_receipt`,
+  `iso_virtual_book`, `iso_virtual_stage_awards`,
+  `iso_virtual_book_staged_strip`, `iso_virtual_read_award_batches`,
+  `iso_virtual_record_determination`, and `iso_virtual_read_determinations`.
+- **3 risk-worker-admitted read RPCs** (`EXECUTE` granted to `openetrm_runtime`
+  and `openetrm_risk_worker`): `iso_virtual_position_scope`,
+  `read_iso_virtual_positions`, and `read_iso_virtual_evidence`.
+
+Permissions remain separated by role: `ImportObservations` (`editor`) stages
+daily cleared CSV/JSON virtual award batches (1 MB / 10,000-row cap) without
+`BookTrade`; `BookTrade` gates manual virtual booking and atomic staged-strip
+booking; `AmendTrade` gates immutable DART determination recording (isolating
+snapshot evaluation inside a rolled-back savepoint so the outer write
+transaction retains a clean write context); and `ReadTrades` gates virtual
+position, batch, determination and operating-hour reads. All read RPCs enforce
+`security.iso_ftr_visible`, `security.reference_access`,
+`security.reference_version_visible`, and D375 knowledge-cutoff isolation;
+determination reads additionally bind the selected trade business context and
+require the exact trade binding to be visible at its business effective time and
+knowledge cutoff. A later cutoff does not admit a future-effective trade's
+determination into an earlier business view. Direct runtime table reads return
+0 rows under `FORCE ROW LEVEL SECURITY`. See
+[iso-virtuals-and-utc.md](iso-virtuals-and-utc.md).
 
 Status: current security persistence, scoped role templates and PostgreSQL RLS are
 implemented locally and tested in disposable resources. The private pilot has
@@ -320,8 +360,7 @@ The migration creates three isolated PostgreSQL roles:
   It is never granted to runtime or authenticator roles.
 
 The trade tables are stored in the `trading_ledger` schema (D542; sixteen tables
-moved in `0490` plus `trading_ledger.fx_trade_revisions` added in `0531` on local
-branch `fx-phase4-worker-regional-hedges`). The runtime
+moved in `0490` plus `trading_ledger.fx_trade_revisions` added in `0531`, D565). The runtime
 and risk worker roles are not granted that schema and read trades only through
 the views of official rows under the `trading` names, where the ledger tables'
 row-level security still applies to the calling role. The security owner is
@@ -374,10 +413,16 @@ mode:
   member's range (except a custom-curve observation term's `position` or
   `lessPosition`, which `422 recipe_definition` refuses as a term entry), or holds an unknown member where its request type refuses one, as
   every Administration › AI, grant and account request does.
-- `request_too_large` (413): a body over the route's limit, 32 KiB by default,
-  4 MiB for exchange retained-file imports, portfolio risk batches and
-  `/api/interval-series/import/regional-power` (D564), or 8 MiB for
-  `/api/interval-series/revise`.
+- `request_too_large` (413): a body over the route's limit — `32 KiB` by default,
+  `4 MiB` for exchange retained-file imports, portfolio risk batches,
+  `/api/interval-series/import/regional-power` (D564), ISO topology/LMP/clearing
+  imports (`/api/iso/lmp/import`, `/api/iso/auctions/clearing-prices/import`,
+  `/api/iso/nodes/save`, D548), ISO FTR award/funding/bid/determinant imports
+  (`/api/iso/ftr/awards/import`, `/api/iso/ftr/awards/book`,
+  `/api/iso/ftr/funding-factors/record`, `/api/iso/ftr/bids/save`,
+  `/api/iso/ftr/options/determinants/record`, D561/D567), `6 MiB` for
+  `/api/market-data/curve-grids`, `8 MiB` for `/api/interval-series/revise`, or
+  `12 MiB` for `/api/market-data/curve-grid-slabs` (P48B).
 
 Behind the hosted gateway, `deploy/nginx.conf.template` keeps the same body limits and
 answers a larger `/api` body with 413 and the same `request_too_large` code and
@@ -657,11 +702,11 @@ authority, lease and cancellation before publishing one complete result. Under
 [D563](decisions.md#d563--durable-fx-risk-job-table-pinning-and-persisted-fx_convert-custom-curve-nodes)
 and
 [D565](decisions.md#d565--cross-currency-sidedinstrument-legs-and-bookable-fx-forward-and-fx-swap-hedges)
-(migrations `0529` and `0531` on local branch `fx-phase4-worker-regional-hedges`),
+(merged on `master`, PR #554, migrations `0529` and `0531`),
 pinned job FX tables (`reporting_fx_v1`, `custom_curve_fx_v1`, `instrument_fx_v1`)
 live in private immutable `risk.job_fx_tables` (`openetrm_security_owner`, forced
 RLS, zero direct runtime or worker table grants) and workers read them solely
-through lease-fenced `risk.read_job_fx_tables(job_id, attempt_id, lease_token)`.
+through lease-fenced `risk.read_job_fx_tables(job_id uuid, token uuid)`.
 
 Cancellation requested remains distinct from confirmed termination. A worker that
 loses its lease cannot publish; physical work may still need to stop. Whole jobs
@@ -887,7 +932,8 @@ are refused:
   unexpired request context of the workspace, rechecked after the read. They see every
   grant in force there, whatever its person's state, and the latest 100 grant audit
   records, each naming its person, agent and version, model and permissions and nothing
-  a turn holds. Revoke stays the delegator's. Hosted mode maps no route to it.
+  a turn holds. Revoke stays the delegator's. Mapped at `GET /api/assistant/grants/workspace`
+  in both local preview and hosted mode under the same authenticated session checks.
 - **Repeats and admission:** request identities are scoped by the audit a command
   writes. A repeat answers only the identical request from the same user, whose
   principal row serializes their commands, and grant, Revoke and Retire each refuse an
@@ -897,9 +943,11 @@ are refused:
   agent or the grant. Each write advances the epoch, so it fences a delivery-price
   attempt in progress.
 
-Turns (migrations 0069, 0071, 0072 and 0078, step 5) are recorded in the database; in
-the local preview the API asks, stops, reads and streams them and an in-process worker
-runs them ([ai-assistant.md](ai-assistant.md) §7.2, §7.4, §8):
+Turns (migrations 0069, 0071, 0072 and 0078, step 5; extended to hosted mode in
+D192 / migration 0087 and composite `turns_v24` in D562 / migration 0528) are
+recorded in the database; in both local preview and hosted mode the API asks,
+stops, reads and streams them and an in-process worker runs them
+([ai-assistant.md](ai-assistant.md) §7.2, §7.4, §8):
 
 - **Ask** runs in a person's own request context, unexpired and undelegated, as an
   enabled member, with `UseAgents` and `CreateDelegations`. It names an agent version
@@ -968,13 +1016,13 @@ runs them ([ai-assistant.md](ai-assistant.md) §7.2, §7.4, §8):
   not switched on, which the adapter already fails, reads nothing. Results stay in the
   worker's memory and reach only the model; a refusal carries only its code and fixed
   text, never the read's message, and logs name error types only.
-- **Page reports:** an ask's page report is exactly one page of the closed set with a
-  selection its read can take and, on a page the Blotter reports only, its exact layout
-  of three flags, which names no identifier (D271); any other is refused `page_report_invalid` before
-  admission, writing nothing. A repeat of an ask admitted under `turns_v1` with such a
-  report is refused too, the one repeat this change does not answer as its original
-  did. Read current page dispatches only the report stored at ask, so navigation during
-  a turn changes nothing it reads.
+- **Page reports:** under `turns_v24` (D562, migration `0528`), an ask submits a
+  canonical composite `{"panels":[{"panelId","kind","selection",...}],"focusedPanelId"}`
+  report (1–6 mounted panels from the closed `assistant.prompt_panel_scopes`
+  catalog, `jsonb::text` length ≤ 12,288 bytes; legacy flat `{"page","selection"}`
+  reports are refused `page_report_invalid` before admission, writing nothing).
+  Read current page dispatches only the report stored at ask (optionally naming a
+  `panelId`), so navigation during a turn changes nothing it reads.
 - **Navigation targets:** the model never composes a target. A read's result names the
   targets it issues by handles the worker holds for the turn, each naming its target
   only once that read's step is published; Navigate opens only a page the assistant
@@ -1032,11 +1080,13 @@ runs them ([ai-assistant.md](ai-assistant.md) §7.2, §7.4, §8):
   tables and executes none of the internal turn helpers.
 - **Routes:** ask, Stop and the owner's reads run in the session's request context as
   its profile, one request at a time per session, in the route group's scope (`api`, or
-  `exchange` for the exchange example), and every POST needs the page's origin and
-  request token. The database knows the session by a random digest, never its cookie,
-  with its profile and end. A missing, unknown or expired session is answered
-  `session_ended` on the assistant routes and `access_denied` elsewhere. Hosted mode
-  maps none of these routes.
+  `exchange` for the exchange example in local preview), and every POST needs the page's
+  origin and request token. The database knows the session by a random digest, never its
+  cookie, with its profile and end. A missing, unknown or expired session is answered
+  `session_ended` on the assistant routes and `access_denied` elsewhere. In hosted mode
+  (`--hosted-pilot`, D192), the `/api/assistant/*` routes run over the authenticated
+  hosted session bound to its sign-in session digest (while `/examples/exchange/` stays
+  local-preview-only).
 - **Stream admission:** the stream is a GET, so it carries no request token: it needs
   the session cookie plus `Sec-Fetch-Site: same-origin` and `Sec-Fetch-Mode: cors`,
   which a page on another loopback port cannot send although it shares the cookie, and

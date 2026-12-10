@@ -4,6 +4,7 @@ import {setupDeliveryNominationBatch} from './delivery-nomination-batch.js';
 import type {PhysicalDeliveryTarget} from './physical-operations.js';
 import {renderIndexedCrudeSummary,type IndexedCrudeRead} from './crude-indexed-summary.js';
 import {indexedCrudeProfile} from './physical-crude-model.js';
+import {renderRouteDiagram,renderDeliveryCalendar,type RouteDiagram,type CalendarRow} from './transport-flow-charts.js';
 
 export type DeliveryWorkbenchProfile='gas-transport'|'crude-receipt';
 export type DeliveryWorkbenchOptions=DescribedOperationsOptions&{nominationContext?:()=>Record<string,unknown>|null;nativeDeliveryReason?:()=>string|null;openNativeDelivery?:(target:PhysicalDeliveryTarget)=>Promise<void>};
@@ -44,8 +45,17 @@ export function setupDeliveryWorkbench(root:HTMLElement,o:DeliveryWorkbenchOptio
   nativeReason=document.createElement('p');nativeReason.setAttribute('role','status');nativeHost.append(nativeReason);syncNative();
  }
  if(profile==='gas-transport')root.append(nominationHost);
+ // The route picture and its assigned gas days, drawn above the evidence tables.
+ const flowHost=document.createElement('div');flowHost.className='transport-insight';
+ function showFlow(value:unknown){
+  flowHost.replaceChildren();const view=value as {routeDiagram?:RouteDiagram|null;deliveryCalendar?:CalendarRow[]}|null;
+  if(profile!=='gas-transport'||!view?.routeDiagram)return;
+  if(!Array.isArray(view.deliveryCalendar))throw Error('The delivery calendar is incomplete. Refresh the route.');
+  renderRouteDiagram(flowHost,view.routeDiagram);renderDeliveryCalendar(flowHost,view.deliveryCalendar,view.routeDiagram.unit);
+ }
  let batch:ReturnType<typeof setupDeliveryNominationBatch>|undefined;
- const operations=setupDescribedOperations(operationsHost,{...o,busy:()=>o.busy()||!!batch?.edited()&&!batch.unconfirmed(),pendingElsewhere:()=>!!o.pendingElsewhere?.()||!!batch?.unconfirmed(),inspected:value=>{o.inspected?.(value);batch?.show(value);showNative(value);}},protocol);
+ const operations=setupDescribedOperations(operationsHost,{...o,busy:()=>o.busy()||!!batch?.edited()&&!batch.unconfirmed(),pendingElsewhere:()=>!!o.pendingElsewhere?.()||!!batch?.unconfirmed(),inspected:value=>{o.inspected?.(value);batch?.show(value);showNative(value);showFlow(value);}},protocol);
+ operationsHost.querySelector(`[data-${selected.data}="inspection"]`)!.before(flowHost);
  if(profile==='gas-transport')batch=setupDeliveryNominationBatch(nominationHost,{...o,pendingElsewhere:()=>!!o.pendingElsewhere?.()||operations.edited(),financialContext:()=>o.nominationContext?.()??null,recorded:()=>operations.load(operations.selected()??undefined)});
  return{...operations,async load(id?:string){batch?.sync();await operations.load(id);},sync(){batch?.sync();operations.sync();syncNative();},unconfirmed:()=>operations.unconfirmed()||!!batch?.unconfirmed(),edited:()=>operations.edited()||!!batch?.edited(),async leave(){return await operations.leave()&&(batch?.leave()??true);},refresh(){operations.refresh();batch?.refresh();syncNative();if(indexedRead)renderIndexedCrudeSummary(indexedHost,indexedRead,o.zone());},reset(){operations.reset();batch?.reset();showNative(null);}};
 }

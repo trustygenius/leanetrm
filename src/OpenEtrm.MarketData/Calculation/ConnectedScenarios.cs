@@ -151,6 +151,8 @@ public sealed class ConnectedScenario
     internal SignedRatio ApplyVolatility(VolatilityInput input,Func<CurveRequest,ExactUnitPrice>? price)
     {
         ArgumentNullException.ThrowIfNull(input);
+        if(input.Transport?.TimeBracket is {} bracket)
+            return ApplyTimeBracketVolatility(input,input.Transport,bracket,price);
         SignedRatio value;
         Options.LatticeDecimal? scenarioFutures=null;
         if(VolatilityDynamics==Options.VolSurfaceDynamics.StickyMoneynessModel)
@@ -180,6 +182,8 @@ public sealed class ConnectedScenario
             if(!current.VolatilityShifts.IsEmpty)chain.Add(current);
         var basePositive=value.Numerator.Sign>0;
         var runningParams=input.Transport?.Parameters;
+        var pendingCollinear=Options.LatticeDecimal.Parse("0");
+        var zeroLd=Options.LatticeDecimal.Parse("0");
         for(var i=chain.Count-1;i>=0;i--)
         {
             VolatilityShift? matched=null;
@@ -187,7 +191,7 @@ public sealed class ConnectedScenario
             {
                 var applies=shift.ParallelSurface
                     ?input.SurfaceId is {} sid&&shift.InputId==sid
-                        &&(shift.Slice is null||input.Transport?.Slice==shift.Slice)
+                        &&(shift.Slice is null||input.Transport?.MatchesSlice(shift.Slice)==true)
                         &&(shift.BucketMonth is null||input.BucketMonth==shift.BucketMonth)
                     :shift.InputId==input.Id;
                 if(!applies)continue;
@@ -198,6 +202,13 @@ public sealed class ConnectedScenario
             if(matched is null)continue;
             if(matched.Convention==VolatilityShift.ModelParameterAdditive)
             {
+                if(pendingCollinear!=zeroLd&&runningParams is not null&&input.Transport is {} transport)
+                {
+                    var model=Options.VolModels.Require(transport.ModelId);
+                    if(model.Parameters.FirstOrDefault(p=>p.CollinearWithBasis==Options.VolSurfaceShockDefault.Absolute) is {} collinear)
+                        runningParams=model.ShiftParameter(runningParams,collinear.Name,pendingCollinear);
+                    pendingCollinear=zeroLd;
+                }
                 var delta=Options.VolSurfaceTransport.ModelParameterDelta(input.Transport,runningParams,matched.ModelParameter!,matched.Size,scenarioFutures,out runningParams);
                 value+=delta;
             }
@@ -207,18 +218,151 @@ public sealed class ConnectedScenario
                 if(matched.Convention==VolatilityShift.ParentAdditive)
                 {
                     value+=size;
-                    if(matched.ParallelSurface&&runningParams is not null&&input.Transport is {} transport)
-                    {
-                        var model=Options.VolModels.Require(transport.ModelId);
-                        if(model.Parameters.FirstOrDefault(p=>p.CollinearWithBasis==Options.VolSurfaceShockDefault.Absolute) is {} collinear)
-                            runningParams=model.ShiftParameter(runningParams,collinear.Name,Options.LatticeDecimal.From(matched.Size));
-                    }
+                    if(matched.ParallelSurface&&runningParams is not null)
+                        pendingCollinear+=Options.LatticeDecimal.From(matched.Size);
                 }
                 else if(matched.Convention==VolatilityShift.ParentMultiplicative)value*=new SignedRatio(1,1)+size;
                 else throw Error("scenario_volatility","Unsupported volatility shift convention.");
             }
             if(value.Numerator.Sign<0)throw Error("scenario_volatility","A shifted volatility cannot be negative.");
             if(matched.ParallelSurface&&basePositive&&value.Numerator.Sign<=0)
+                throw Error("scenario_volatility","A surface volatility shift must keep positive volatilities strictly positive.");
+        }
+        return value;
+    }
+
+    private SignedRatio ApplyTimeBracketVolatility(
+        VolatilityInput input,
+        Options.SurfaceSliceTransport transport,
+        Options.SurfaceTimeBracketTransport bracket,
+        Func<CurveRequest,ExactUnitPrice>? price)
+    {
+        var ep1Transport=transport.ForEndpoint(bracket.First);
+        var ep2Transport=transport.ForEndpoint(bracket.Second);
+        var s1=bracket.First.BaseVolatility;
+        var s2=bracket.Second.BaseVolatility;
+        var p1=bracket.First.Parameters;
+        var p2=bracket.Second.Parameters;
+        Options.LatticeDecimal? scenarioFutures=null;
+        var endpointsChanged=false;
+
+        if(VolatilityDynamics==Options.VolSurfaceDynamics.StickyMoneynessModel)
+        {
+            _=Options.VolSurfaceTransport.RequireStickyMoneyness(transport);
+            if(price is null)
+                throw Error("instrument_context","Sticky-moneyness volatility evaluation requires the active scenario price resolver.");
+            scenarioFutures=Options.LatticeDecimal.From(price(transport.Underlying!.Value).ToUnitPriceExact().Value);
+            if(scenarioFutures.Value!=transport.BaseFutures)
+            {
+                s1+=Options.VolSurfaceTransport.SmileSlide(ep1Transport,scenarioFutures.Value);
+                s2+=Options.VolSurfaceTransport.SmileSlide(ep2Transport,scenarioFutures.Value);
+                if(s1.CompareTo(Options.LatticeDecimal.Parse("0"))<=0||s2.CompareTo(Options.LatticeDecimal.Parse("0"))<=0)
+                    throw Error("vol_dynamics_nonpositive","Sticky-moneyness smile transport produced a non-positive bracketing volatility at the shocked futures price.");
+                endpointsChanged=true;
+            }
+        }
+
+        var value=endpointsChanged?Options.VolSurfaceTransport.BlendTimeBracketRatio(bracket,s1,s2):input.Ratio;
+        if(!hasVolatilityShifts)return value;
+
+        var chain=new List<ConnectedScenario>(Depth);
+        for(var current=this;current is not null&&current.hasVolatilityShifts;current=current.Parent)
+            if(!current.VolatilityShifts.IsEmpty)chain.Add(current);
+
+        var zero=Options.LatticeDecimal.Parse("0");
+        var one=Options.LatticeDecimal.Parse("1");
+        var basePositive=value.Numerator.Sign>0;
+        var model=Options.VolModels.Require(transport.ModelId);
+        var collinearParam=model.Parameters.FirstOrDefault(p=>p.CollinearWithBasis==Options.VolSurfaceShockDefault.Absolute);
+        var pendingCollinear1=zero;
+        var pendingCollinear2=zero;
+        var hasDirectShift=false;
+
+        for(var i=chain.Count-1;i>=0;i--)
+        {
+            VolatilityShift? directMatch=null;
+            VolatilityShift? ep1Match=null;
+            VolatilityShift? ep2Match=null;
+            foreach(var shift in chain[i].VolatilityShifts)
+            {
+                if(!shift.ParallelSurface)
+                {
+                    if(shift.InputId!=input.Id)continue;
+                    if(directMatch is not null||ep1Match is not null||ep2Match is not null)
+                        throw Error("scenario_volatility","A layer cannot shift the same volatility input twice; use an explicit nested layer.");
+                    directMatch=shift;
+                    continue;
+                }
+                if(input.SurfaceId is not {} sid||shift.InputId!=sid)continue;
+                if(shift.BucketMonth is not null&&input.BucketMonth!=shift.BucketMonth)continue;
+                var hit1=shift.Slice is null||shift.Slice==bracket.First.Slice;
+                var hit2=shift.Slice is null||shift.Slice==bracket.Second.Slice;
+                if(!hit1&&!hit2)continue;
+                if(directMatch is not null||(hit1&&ep1Match is not null)||(hit2&&ep2Match is not null))
+                    throw Error("scenario_volatility","A layer cannot shift the same volatility input twice; use an explicit nested layer.");
+                if(hit1)ep1Match=shift;
+                if(hit2)ep2Match=shift;
+            }
+            if(directMatch is null&&ep1Match is null&&ep2Match is null)continue;
+
+            if(directMatch is not null)
+            {
+                var size=new SignedRatio(directMatch.Size.ScaledValue,ExactDecimal.WorkingScale);
+                if(directMatch.Convention==VolatilityShift.ParentAdditive)value+=size;
+                else if(directMatch.Convention==VolatilityShift.ParentMultiplicative)value*=new SignedRatio(1,1)+size;
+                else throw Error("scenario_volatility","Unsupported volatility shift convention.");
+                if(value.Numerator.Sign<0)throw Error("scenario_volatility","A shifted volatility cannot be negative.");
+                hasDirectShift=true;
+                continue;
+            }
+
+            Options.LatticeDecimal ApplyEndpoint(Options.SurfaceSliceTransport epTransport,VolatilityShift shift,Options.LatticeDecimal sigma,ref Options.SmileParameters? epParams,ref Options.LatticeDecimal pendingCollinear)
+            {
+                if(shift.Convention==VolatilityShift.ModelParameterAdditive)
+                {
+                    if(pendingCollinear!=zero&&epParams is not null&&collinearParam is not null)
+                    {
+                        epParams=model.ShiftParameter(epParams,collinearParam.Name,pendingCollinear);
+                        pendingCollinear=zero;
+                    }
+                    var deltaRatio=Options.VolSurfaceTransport.ModelParameterDelta(epTransport,epParams,shift.ModelParameter!,shift.Size,scenarioFutures,out var nextP);
+                    epParams=nextP;
+                    var delta=Options.LatticeDecimal.Parse(deltaRatio.Format(30,MidpointRounding.ToEven));
+                    return sigma+delta;
+                }
+                var shiftLd=Options.LatticeDecimal.From(shift.Size);
+                if(shift.Convention==VolatilityShift.ParentAdditive)
+                {
+                    if(epParams is not null&&collinearParam is not null)
+                        pendingCollinear+=shiftLd;
+                    return sigma+shiftLd;
+                }
+                if(shift.Convention==VolatilityShift.ParentMultiplicative)
+                    return sigma*(one+shiftLd);
+                throw Error("scenario_volatility","Unsupported volatility shift convention.");
+            }
+
+            var prevBlended=hasDirectShift?Options.VolSurfaceTransport.BlendTimeBracketRatio(bracket,s1,s2):SignedRatio.Zero;
+            if(ep1Match is not null)s1=ApplyEndpoint(ep1Transport,ep1Match,s1,ref p1,ref pendingCollinear1);
+            if(ep2Match is not null)s2=ApplyEndpoint(ep2Transport,ep2Match,s2,ref p2,ref pendingCollinear2);
+            if(s1.CompareTo(zero)<=0||s2.CompareTo(zero)<=0)
+                throw Error("scenario_volatility","A surface volatility shift must keep positive volatilities strictly positive.");
+            var nextBlended=Options.VolSurfaceTransport.BlendTimeBracketRatio(bracket,s1,s2);
+            if(!hasDirectShift)
+            {
+                value=nextBlended;
+            }
+            else if(ep1Match is not null&&ReferenceEquals(ep1Match,ep2Match)&&ep1Match.Convention==VolatilityShift.ParentMultiplicative)
+            {
+                var relSize=new SignedRatio(ep1Match.Size.ScaledValue,ExactDecimal.WorkingScale);
+                value*=new SignedRatio(1,1)+relSize;
+            }
+            else
+            {
+                value+=nextBlended-prevBlended;
+            }
+            if(value.Numerator.Sign<0)throw Error("scenario_volatility","A shifted volatility cannot be negative.");
+            if(basePositive&&value.Numerator.Sign<=0)
                 throw Error("scenario_volatility","A surface volatility shift must keep positive volatilities strictly positive.");
         }
         return value;

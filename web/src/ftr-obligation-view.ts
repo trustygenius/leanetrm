@@ -21,6 +21,7 @@ import type {ProductEditor} from './product-tickets.js';
 import {renderRegularTable} from './regular-table.js';
 import {zonedField} from './user-time.js';
 import {refreshUserTimes} from './user-time-display.js';
+import {readIsoVirtualView} from './iso-virtuals-view.js';
 
 type Api=<T>(path:string,body?:unknown,signal?:AbortSignal)=>Promise<T>;
 
@@ -994,11 +995,12 @@ export async function readIsoFtrView(
  api:Api,
  context:Record<string,unknown>,
  h:Holding,
- host:{zone:()=>string;recorded?:()=>void;working:boolean}
+ host:{zone:()=>string;recorded?:()=>void;working:boolean;canAmend?:boolean}
 ):Promise<DetailRead>{
  const snapshotId=typeof context.snapshotId==='string'&&context.snapshotId?context.snapshotId:null;
  if(h.instrumentType==='iso_ftr_option')return readIsoFtrOptionView(api,snapshotId,h);
  if(h.instrumentType==='iso_arr')return readIsoArrView(api,snapshotId,h);
+ if(h.instrumentType==='iso_virtual')return readIsoVirtualView(api,snapshotId,h,host);
 
  const q=snapshotId?`?snapshotId=${encodeURIComponent(snapshotId)}`:'';
  const detail=await api<FtrTradeDetailResponse>(`iso/ftr/trades/${encodeURIComponent(h.tradeId)}${q}`);

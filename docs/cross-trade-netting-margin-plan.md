@@ -11,19 +11,19 @@ publication or production deployment.
 | A — Executable contracts | Payment-netting policy selected; bilateral, collateral and clearing terms remain proposed. |
 | B — Cross-trade swap payment ledger | Implemented: exact agreements, native allocations, repairs, reversals and idempotent receipts. |
 | C — Settlement workspace | Implemented: shared-table inspection, agreement authoring, review/record/status and existing trade-ledger attribution. Broader reporting and release qualification remain work. |
-| D — Bilateral assessments | Partial/planned: live interactive futures schedule evaluation (`BcbsIoscoSchedule` via `Risk → Margin`) implemented in this revision (D532); persisted bilateral margin agreements and retained assessments remain planned. |
+| D — Bilateral assessments | Partial/planned: live interactive futures schedule evaluation (`BcbsIoscoSchedule` via `Risk → Margin`) merged (D532); persisted bilateral margin agreements and retained assessments remain planned. |
 | E — Calls and cash collateral | Planned. No call/transfer/collateral workflow is installed. |
-| F — Cleared accounts | Partial/planned: managed clearing-statement connector and reconciler merged in PR #468 under D519 ([exchange connectors](exchange-connectors.md)); persisted clearing-statement intake and reconciliation (`Markets → Exchange intake`, local synthetic CME SPAN 2 / ICE IRM 2 proxy mode gated off in hosted mode) merged in PR #471 under D527; hosted-safe retained-file import, live `InternalBooks` clearing reconciliation (`0484_exchange_contract_mappings_read.sql`) and live `Risk → Margin` evaluation (`NativeScenarioScan`, `LocalSpanRiskArray`) implemented in this revision (D532); persisted clearing accounts, margin calls and collateral remain planned. |
-| G — Qualified methods and extensions | Planned for live official conformance; managed adapter interfaces, centralized `MarginAssessment` facade, native `RiskEngine` futures PV scenario scan (`NativeScenarioScanMarginAdapter` / `tools/OpenEtrm.ExchangeDemo`), clean-room local SPAN/schedule/SIMM evaluators and CME SPAN 2 / ICE IRM 1–2 / SIMM proxy clients with synthetic loopback proxies merged in PR #468 under D519 ([margin adapters](margin-adapters.md)). |
+| F — Cleared accounts | Partial/planned: managed clearing-statement connector and reconciler merged in PR #468 under D519 ([exchange connectors](exchange-connectors.md)); persisted clearing-statement intake and reconciliation (`Markets → Exchange intake`, local synthetic CME SPAN 2 / ICE IRM 2 proxy mode gated off in hosted mode) merged in PR #471 under D527; hosted-safe retained-file import, live `InternalBooks` clearing reconciliation (`0484_exchange_contract_mappings_read.sql`) and live `Risk → Margin` evaluation (`NativeScenarioScan`, `LocalSpanRiskArray`) merged (D532), plus clean-room PJM FTR and ERCOT CRR credit estimates (`IsoPjmFtrCredit`, `IsoErcotCrrCredit`) merged under D567 (PR #554); persisted clearing accounts, margin calls and collateral remain planned. |
+| G — Qualified methods and extensions | Certified official conformance depends on licensed exchange and ISDA materials and is outside this repository's plan; managed adapter interfaces, centralized `MarginAssessment` facade, native `RiskEngine` futures PV scenario scan (`NativeScenarioScanMarginAdapter` / `tools/OpenEtrm.ExchangeDemo`), clean-room local SPAN/schedule/SIMM/ISO-credit evaluators and CME SPAN 2 / ICE IRM 1–2 / SIMM proxy clients with synthetic loopback proxies merged under D519 and D567 ([margin adapters](margin-adapters.md)). |
 
 The intended front-to-back scope includes recognized margin methodologies through
 [qualified adapters](cross-trade-netting-margin-design.md#margin-methodology-adapters).
 Native futures VM exists, D519 adds the managed adapter interfaces, clean-room
-local evaluators and synthetic loopback proxies, and D532 (local branch) adds
-interactive `Risk → Margin` evaluation and live `InternalBooks` clearing
-reconciliation. Persisted operational IM/collateral, margin calls, collateral
-workflows and certified official SPAN, SPAN 2, ICE IRM or ISDA SIMM conformance
-remain planned scope.
+local evaluators and synthetic loopback proxies, D532 adds interactive
+`Risk → Margin` evaluation and live `InternalBooks` clearing reconciliation,
+and D567 adds clean-room PJM/ERCOT ISO credit estimates. Persisted operational
+IM/collateral, margin calls and collateral workflows remain planned scope;
+certified official CME SPAN 2, ICE IRM and ISDA SIMM conformance depends on licensed exchange and ISDA materials and is outside this repository's plan; the adapters call an installation's own licensed engine.
 
 ## Delivery sequence
 

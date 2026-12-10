@@ -1,16 +1,19 @@
 # Valuation context and scenario layers
 
-Status: the initial managed valuation layers and P&L consumer are implemented
-locally. Managed, browser and disposable PostgreSQL 18 checks cover the initial
-report run/save/read/restart and both time modes. This is not a production
+Status: merged on `master` (deployment qualification remains separate). Managed,
+browser and disposable PostgreSQL checks cover the valuation layers, report
+run/save/read/restart and both time modes. This is not a production
 qualification or a general source-composition feature.
 
-The executable slice adds a distinct calculation clock, declared time/discount/IV
-inputs, atomic price/clock/IV children, common finite differences, shared unit and
-Side reuse, and two P&L time modes. Separately dated holdings and market sources,
-backward clocks, executable volatility surfaces, rate-shock axes, projected
-lifecycle events and non-price worker requests remain planned. Those boundaries
-are explicit below and in [trading P&L](trading-pnl.md).
+The executable implementation provides a distinct calculation clock, declared
+time/discount/IV/FX inputs, atomic price/clock/IV/FX children, common finite
+differences, shared unit and Side reuse, two P&L time modes, opt-in executable
+volatility surface binding/shocks/sticky-moneyness/Raw SVI (D514–D537, D559),
+durable worker pinning for volatility and FX layers (D514–D537, D559, D563, D565),
+and parallel yield-rate P&L rho attribution (D551). Separately dated holdings
+and market sources, backward clocks, Portfolio Risk IR delta/rho axes, and
+projected lifecycle events remain planned. Those boundaries are explicit below
+and in [trading P&L](trading-pnl.md).
 
 ## 1. Purpose and requirements
 
@@ -451,16 +454,34 @@ evaluation at exact `k = 0` (`SmileSlide == 0` under `sticky_moneyness_model_v1`
 while enforcing `transport_wing_rule = refuse` outside `[k_min, k_max]`), and
 per-source `volatilityDynamics` scoping so mixed portfolios combining
 sticky-moneyness listed options and direct curve-vol structured instruments
-evaluate cleanly in one scenario graph. On branch `vol-surface-svi-arbitrage`
-([D559](decisions.md#d559--raw-svi-volatility-smile-model-and-explicit-static-arbitrage-check-policies-increment-6),
-Increment 6 of D512; pending review, merge and deployment), `IVolModel`
+evaluate cleanly in one scenario graph. On `master` (PR #554,
+[D559](decisions.md#d559--raw-svi-volatility-smile-model-and-explicit-static-arbitrage-check-policies-increment-6),
+Increment 6 of D512; deployment qualification remains separate), `IVolModel`
 additionally supports Gatheral Raw SVI (`smile_svi_raw_v1`) with five shockable
 parameters (`a`, `b`, `rho`, `m`, `sigma`), sticky-moneyness and ATM (`k = 0`)
 evaluation in exact `LatticeDecimal`, and explicit static-arbitrage policy
 enforcement (`report` | `refuse`) across fit, bound reads and worker replay.
-OTC off-anchor strike/time interpolation (Increment 7) and extrinsic gas
-storage / thermal tolling `Side` pricers (Increment 8 Slices 8B–8C) remain
-planned increments in D512
+On branch `vol-surface-otc-coordinates`
+([D575](decisions.md#d575--off-anchor--otc-volatility-surface-coordinates-increment-7),
+Increment 7 of D512; pending review, merge and deployment),
+`VolSurfaceCoordinates`, `ConnectedScenario`, `VolSurfaceTransport` and
+`SensitivityInputs` additionally support `SurfaceCoordinateKind.OffAnchor` and
+`SurfaceTimeBracketTransport` (strictly same-underlying linear total-variance
+time bracketing, `total_variance_linear_v1` / `residual_cubic_spline_v1` strike
+interpolation, explicit wing extrapolation policies, slice-additive parallel and
+model-parameter shifts, cross-slice mixed derivatives, and Base PV wing refusal
+under `sticky_moneyness_model_v1`). On branch `gas-storage-extrinsic-8b`
+([D576](decisions.md#d576--extrinsic-commercial-gas-storage-valuation-and-policy-governance-increment-8-slice-8b),
+Increment 8 Slice 8B of D512; pending review, merge and deployment),
+`GasStorageExtrinsicInstrument` and its concrete `GasStorageExtrinsicSide`
+consume Slice 8A `PortfolioVolatilityMarket` monthly curve-volatility buckets
+(`GasDayCalendar` and explicit per-contract stochastic policies
+`gas_storage_1f_trinomial_dp_v1`, `gas_storage_2f_lsmc_v1`, and
+`gas_storage_rolling_intrinsic_cso_v1`) through shared `ConnectedScenario`
+shocks (`RiskEngine` and queued `RiskWorker`), emitting the separate
+`gas_storage_extrinsic_present_value` measure without mutating booked plans or
+silently substituting a stochastic model. Extrinsic thermal tolling `Side`
+pricers (Increment 8 Slice 8C) remain planned in D512
 ([design](superpowers/specs/2026-12-01-vol-surface-market-objects-design.md)).
 Recalibration from shocked market quotes is another explicit
 dependency path with its own cost and failure policy; it must not silently replace
@@ -601,10 +622,11 @@ to avoid changing the common derivative contract.
 The initial P&L consumer is a bounded synchronous authorized operation; its price
 and clock samples use one prepared portfolio and the ordinary scenario reducer.
 Both endpoints and all samples pass one aggregate work admission before PV.
-There is no theta service or scenario database. The existing price-only worker
-requests remain price-only. Extending their retained envelope to non-price layers
-requires its own worker equality and recovery qualification; it is not claimed
-by a synchronous result or by this design.
+There is no theta service or scenario database. Subsequent merged increments
+extended retained `risk.jobs` worker envelopes with pinned volatility surfaces
+and curve-vol bindings (D514–D537, D559) and pinned FX tables/bumps (D563, D565);
+retained worker execution for rate-shock or clock-roll layers requires its own
+worker equality and recovery qualification.
 
 An environment/result identity includes source certificates and exact pins,
 holdings/coverage/state, selected valuation and transport policies, ordered layer
@@ -751,7 +773,10 @@ execution contract coherently with its worker; do not execute queued old manifes
 under new semantics. Saved completed results retain their original evidence.
 
 The initial policies above are explicit executable choices, not fallbacks.
-Rate-shock policies, executable surface transport, projected lifecycle/cash
-conventions, separately dated source composition and a complete non-price P&L
-attribution ordering remain later work. The architecture can support further
-qualified choices at the same shared input boundary.
+Subsequent merged increments added opt-in executable volatility surface binding
+and sticky-moneyness transport (D514–D537, D559), durable worker pinning for
+volatility and FX layers (D514–D537, D559, D563, D565), and parallel yield-rate
+P&L rho attribution (D551). Portfolio Risk IR delta/rho axes, projected
+lifecycle/cash conventions, separately dated source composition, and a complete
+non-price P&L attribution ordering remain later work. The architecture can
+support further qualified choices at the same shared input boundary.

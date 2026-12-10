@@ -37,10 +37,10 @@ These are source-level boundaries, not claims that the full matrix was run:
 | Physical gas | `GasPortfolio` supplies accounting facts for bounded started swing/balance cases; other endpoint values do not establish complete gas P&L |
 | Physical inventory and services | Whole-book owned gas, cross-clock transport and custody have explicit report fences. Require owned continuation and cash contracts before removing them |
 | Other physical products | PPA overdue-excluding values and crude/LNG operational cash do not establish full remaining-value accounting; qualify each product's supported lifecycle separately |
-| Knowledge time | Public ingress requires one shared cutoff. Add independently selected opening/closing cutoffs for original as-known views |
-| Commissions | P&L states payment changes separately; unpaid amounts and unassessed status come from commission lines and need an explicit reconciliation |
+| Knowledge time | Original/restated independent opening and closing cutoffs (`original_endpoints_v1` / `restated_v1`, D510) are merged on `master` |
+| Commissions | P&L states payment changes separately (and translates commission P&L via `FxCommissionPnl`); full unpaid/paid fee balance reconciliation remains open |
 | Trade/book transfers | Generic non-earning-transfer arithmetic exists; no native producer was found in the reviewed source. Native evidence is required before claiming transfer coverage |
-| FX | Native currency discounting exists; translated values, cash and P&L are proposed in the FX design |
+| FX | Native currency discounting, persisted user-supplied FX tables, reporting-currency P&L translation (D552) and bookable FX Forward/Swap hedges (D565) are merged on `master`; basis calibration and cross-currency commodity settlement remain open |
 | Scale | The report refuses more than 16 opening price factors and has synchronous request limits. Trade count alone cannot establish full-population coverage |
 
 Structured refusals are correct safety behavior. Record them as coverage gaps,
@@ -193,7 +193,9 @@ database integration or production replay was performed for this planning pass.
 
 ## Local implementation checks, 2026-11-30
 
-Subsequent implementation checks on the local branch:
+Historical checkpoint recorded on 2026-11-30 (persisted FX tables, authorized
+reporting P&L and bookable FX hedges subsequently merged on `master` under
+D552/D563–D565):
 
 - Native regional-close and recorded-cash suites passed using owned disposable,
   unmodified PostgreSQL 19. They include original/replacement close selection,
@@ -220,9 +222,9 @@ Subsequent implementation checks on the local branch:
   accepted historical events and unsupported-style refusals. This does not
   establish actual cross-close option/successor integration in public P&L.
 
-Not run or implemented: a complete seeded-population replay, FX persistence and
-authorized public reporting, general-report native futures/exercise/swap
-continuation, separate unpaid/paid fee bridges, large-scope accounting independent
-of optional Greek explanation, or production qualification. No production was
-used for these checks. Per-currency synthetic checks do not prove coverage of
-every index, unit or convention in a populated installation.
+Remaining open after subsequent D552/D563–D565 merges: a complete
+seeded-population replay, general-report native futures/exercise/swap
+continuation, separate unpaid/paid fee balance bridges, large-scope accounting
+independent of optional Greek explanation, and production qualification. No
+production was used for these checks. Per-currency synthetic checks do not prove
+coverage of every index, unit or convention in a populated installation.

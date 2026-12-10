@@ -188,7 +188,8 @@ public static class IsoLmpEvaluator
     public static ImmutableArray<IsoHourlyMeanPrice> AggregateSubhourlyToHourlyMean(
         IsoMarketContract market,
         IReadOnlyList<IsoIntervalComponentPrice> subhourly,
-        PowerClock clock)
+        PowerClock clock,
+        int? expectedMinutesOverride = null)
     {
         ArgumentNullException.ThrowIfNull(market);
         ArgumentNullException.ThrowIfNull(subhourly);
@@ -196,7 +197,7 @@ public static class IsoLmpEvaluator
         if (subhourly.Count == 0)
             throw new MarketDataException("iso_lmp_incomplete_hour", "Supply at least one complete native hour of subhourly intervals.");
 
-        var expectedMinutes = market.RtPhysicalSettlementMinutes;
+        var expectedMinutes = expectedMinutesOverride ?? market.RtPhysicalSettlementMinutes;
         if (expectedMinutes is not (5 or 15))
             throw new MarketDataException("iso_lmp_cadence", "Subhourly-to-hourly aggregation applies only to 5-minute or 15-minute real-time cadences.");
 

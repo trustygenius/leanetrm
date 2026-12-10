@@ -42,12 +42,16 @@ internal sealed class PowerModule : IProductModule
         ("/api/iso/ftr/awards/import", 4 * 1024 * 1024),
         ("/api/iso/ftr/awards/book", 4 * 1024 * 1024),
         ("/api/iso/ftr/funding-factors/record", 4 * 1024 * 1024),
+        ("/api/iso/virtuals/awards/import", 4 * 1024 * 1024),
+        ("/api/iso/virtuals/awards/book", 4 * 1024 * 1024),
         ("/examples/exchange/api/iso/lmp/import", 4 * 1024 * 1024),
         ("/examples/exchange/api/iso/auctions/clearing-prices/import", 4 * 1024 * 1024),
         ("/examples/exchange/api/iso/nodes/save", 4 * 1024 * 1024),
         ("/examples/exchange/api/iso/ftr/awards/import", 4 * 1024 * 1024),
         ("/examples/exchange/api/iso/ftr/awards/book", 4 * 1024 * 1024),
-        ("/examples/exchange/api/iso/ftr/funding-factors/record", 4 * 1024 * 1024)
+        ("/examples/exchange/api/iso/ftr/funding-factors/record", 4 * 1024 * 1024),
+        ("/examples/exchange/api/iso/virtuals/awards/import", 4 * 1024 * 1024),
+        ("/examples/exchange/api/iso/virtuals/awards/book", 4 * 1024 * 1024)
     ];
 
     public PowerModule()
@@ -58,6 +62,7 @@ internal sealed class PowerModule : IProductModule
             new IsoFtrObligationFamily(),
             new IsoFtrOptionFamily(),
             new IsoArrFamily(),
+            new IsoVirtualFamily(),
             new PpaFamily(),
             new OperatingRightFamily(),
             new RecForwardFamily(),
@@ -101,9 +106,12 @@ internal sealed class PowerModule : IProductModule
         Exception when context.Items.ContainsKey("iso_write_attempted") && error is (NpgsqlException and not PostgresException) or OperationCanceledException
             => (503, "iso_outcome_unknown", "The ISO market data operation outcome is unknown. Retry the unchanged original request ID or reload the workspace to reconcile."),
         MarketDataException m when m.Code.StartsWith("iso_", StringComparison.Ordinal) || m.Code.StartsWith("ercot_", StringComparison.Ordinal)
-            => (m.Code is "iso_denied" or "iso_ftr_denied" ? 403 : m.Code.EndsWith("_missing", StringComparison.Ordinal) ? 404 : m.Code.Contains("conflict", StringComparison.Ordinal) || m.Code == "iso_ftr_award_already_booked" ? 409 : 422, m.Code, m.Message),
+            => (m.Code is "iso_denied" or "iso_ftr_denied" or "iso_virtual_denied" or "iso_virtual_unavailable" ? 403 : m.Code.EndsWith("_missing", StringComparison.Ordinal) ? 404 : m.Code.Contains("conflict", StringComparison.Ordinal) || m.Code is "iso_ftr_award_already_booked" or "iso_virtual_award_already_booked" ? 409 : 422, m.Code, m.Message),
         PostgresException p when apiPath.StartsWithSegments("/api/iso") && p.MessageText == "trade_limit_reached"
             => (422, "trade_limit_reached", "This workspace has reached its active trade limit."),
+        PostgresException p when p.MessageText.StartsWith("iso_virtual_", StringComparison.Ordinal)
+            => (p.SqlState == "42501" || p.MessageText is "iso_virtual_denied" or "iso_virtual_unavailable" ? 403 : p.SqlState == "P0002" || p.MessageText.EndsWith("_missing", StringComparison.Ordinal) ? 404 : p.SqlState is "40001" or "23505" || p.MessageText.Contains("conflict", StringComparison.Ordinal) || p.MessageText == "iso_virtual_award_already_booked" ? 409 : 422,
+                p.MessageText, IsoVirtualStore.Refusal(p.MessageText)),
         PostgresException p when p.MessageText.StartsWith("iso_ftr_", StringComparison.Ordinal) || p.MessageText.StartsWith("iso_arr_", StringComparison.Ordinal) || p.MessageText.StartsWith("ercot_", StringComparison.Ordinal)
             => (p.SqlState == "42501" || p.MessageText is "iso_ftr_denied" or "iso_ftr_unavailable" ? 403 : p.SqlState == "P0002" || p.MessageText.EndsWith("_missing", StringComparison.Ordinal) ? 404 : p.SqlState is "40001" or "23505" || p.MessageText.Contains("conflict", StringComparison.Ordinal) || p.MessageText == "iso_ftr_award_already_booked" ? 409 : 422, p.MessageText, IsoFtrStore.Refusal(p.MessageText)),
         PostgresException p when apiPath.StartsWithSegments("/api/iso") && p.SqlState == "42501"
@@ -114,7 +122,9 @@ internal sealed class PowerModule : IProductModule
             => (409, p.MessageText.StartsWith("iso_", StringComparison.Ordinal) ? p.MessageText : "iso_conflict", IsoTopologyStore.Refusal(p.MessageText)),
         PostgresException p when apiPath.StartsWithSegments("/api/iso") && p.SqlState is "P0001" or "22023" or "23514" or "23503" or "23502" or "22P02" or "22P05" or "22003" or "22007" or "22008" or "55000"
             => (422, p.MessageText.StartsWith("iso_", StringComparison.Ordinal) || p.MessageText.StartsWith("ercot_", StringComparison.Ordinal) ? p.MessageText : "iso_input",
-                p.MessageText.StartsWith("iso_ftr_", StringComparison.Ordinal) || p.MessageText.StartsWith("iso_arr_", StringComparison.Ordinal) || p.MessageText.StartsWith("ercot_", StringComparison.Ordinal)
+                p.MessageText.StartsWith("iso_virtual_", StringComparison.Ordinal)
+                    ? IsoVirtualStore.Refusal(p.MessageText)
+                    : p.MessageText.StartsWith("iso_ftr_", StringComparison.Ordinal) || p.MessageText.StartsWith("iso_arr_", StringComparison.Ordinal) || p.MessageText.StartsWith("ercot_", StringComparison.Ordinal)
                     ? IsoFtrStore.Refusal(p.MessageText)
                     : IsoTopologyStore.Refusal(p.MessageText)),
         PostgresException p when p.SqlState == "P0001" && (p.MessageText.StartsWith("power_prefix_", StringComparison.Ordinal) || p.MessageText == "power_location_conflict")
@@ -732,6 +742,18 @@ internal sealed class IsoArrFamily : IProductFamily
     public IProductValuationContribution? Valuation { get; } = new IsoArrValuationContribution();
 }
 
+internal sealed class IsoVirtualFamily : IProductFamily
+{
+    public string Code => "iso_virtual";
+    public string DisplayName => "ISO virtual";
+    public string ModuleId => PowerModule.ModuleKey;
+    public string? MeasureCode => IsoVirtualPositions.Measure;
+    public string? MeasureLabel => IsoVirtualPositions.MeasureLabel;
+    public IProductBlotterContribution? Blotter { get; } = new IsoVirtualBlotterContribution();
+    public IProductPositionContribution? Positions { get; } = new IsoVirtualPositionContribution();
+    public IProductValuationContribution? Valuation { get; } = new IsoVirtualValuationContribution();
+}
+
 internal sealed class IsoFtrBlotterContribution : IProductBlotterContribution
 {
     public string Key => "iso_ftr_obligation";
@@ -810,6 +832,32 @@ internal sealed class IsoArrBlotterContribution : IProductBlotterContribution
     }
 }
 
+internal sealed class IsoVirtualBlotterContribution : IProductBlotterContribution
+{
+    public string Key => "iso_virtual";
+    public int Order => 160;
+    public ImmutableArray<string> InstrumentTypes { get; } = [IsoVirtualPositions.Type];
+
+    public async Task<bool> HasVisibleRevisionsAsync(NpgsqlConnection connection, Guid catalogId, CancellationToken ct)
+    {
+        await using var command = ScheduleStore.Command(connection,
+            "SELECT EXISTS(SELECT 1 FROM jsonb_array_elements(security.iso_virtual_position_scope($1,ARRAY[]::uuid[],ARRAY[]::uuid[],NULL)))",
+            catalogId);
+        return (bool)(await command.ExecuteScalarAsync(ct) ?? throw new PreviewDeniedException());
+    }
+
+    public async Task<IBlotterProductRun?> BeginRunAsync(BlotterRunContext context, CancellationToken ct) =>
+        await IsoVirtualBlotter.Run(context.Connection, context.Database, context.Frame, context.BookIds, context.PortfolioIds, ct);
+
+    public async Task<ImmutableArray<JsonObject>> ReadPositionAsync(BlotterRunContext context, TradePositionSelection selected, CancellationToken ct)
+    {
+        var run = await IsoVirtualBlotter.Run(context.Connection, context.Database, context.Frame, [], [], ct, selected);
+        var rows = new List<JsonObject>();
+        await foreach (var unit in run.Units(ct)) rows.AddRange(unit);
+        return [.. rows];
+    }
+}
+
 internal sealed class IsoFtrPositionContribution : IProductPositionContribution
 {
     public string Key => "iso_ftr_obligation";
@@ -876,6 +924,28 @@ internal sealed class IsoArrPositionContribution : IProductPositionContribution
     }
 }
 
+internal sealed class IsoVirtualPositionContribution : IProductPositionContribution
+{
+    public string Key => "iso_virtual";
+    public ImmutableArray<string> HeadCheckInstrumentTypes { get; } = [IsoVirtualPositions.Type];
+
+    public async Task ReadFactsAsync(PositionFactsContext context, List<(int Reference, TradePositionFact Position)> facts, HashSet<Guid> references, CancellationToken ct)
+    {
+        foreach (var isoVirtual in await IsoVirtualPositions.Read(context.Connection, context.Manifest, context.BookIds, context.PortfolioIds, ct))
+            facts.Add((TradePositionFacts.Integer(isoVirtual.Head, "trade_reference"), isoVirtual.Fact()));
+    }
+
+    public async Task<(ImmutableArray<JsonElement> Rows, bool AllAvailable)> ReadRiskTradeChoicesAsync(
+        NpgsqlConnection connection, Guid catalogId, ImmutableArray<Guid> books, ImmutableArray<Guid>? tradeIds, CancellationToken ct)
+    {
+        var rows = await PreviewDatabase.Rows(connection, """
+            SELECT (value||jsonb_build_object('product','iso_virtual'))::text FROM jsonb_array_elements(
+             security.iso_virtual_position_scope($1,$2::uuid[],ARRAY[]::uuid[],$3::uuid[]))
+            """, [catalogId, books.ToArray(), (object?)tradeIds?.ToArray() ?? DBNull.Value], ct);
+        return (rows, true);
+    }
+}
+
 internal sealed class IsoFtrValuationContribution : IProductValuationContribution
 {
     public string Key => "iso_ftr_obligation";
@@ -930,6 +1000,25 @@ internal sealed class IsoArrValuationContribution : IProductValuationContributio
         return new(
             [.. isoArrs.Select(m => new PortfolioProductSource(m.Data, m.Frame, m.Snapshot, m.Portfolio, IsoArrPositions.Measure))],
             [.. isoArrs.SelectMany(m => m.Evidence)]);
+    }
+}
+
+internal sealed class IsoVirtualValuationContribution : IProductValuationContribution
+{
+    public string Key => "iso_virtual";
+    public int EvidenceOrder => 70;
+
+    public void ValidatePolicy(PortfolioValuationPolicy policy) { }
+
+    public async Task<ProductPortfolioPreparation?> PrepareAsync(PortfolioPrepareContext context, CancellationToken ct)
+    {
+        var isoVirtuals = await IsoVirtualPortfolio.Prepare(context.Connection, context.Database, context.Frame,
+            await IsoVirtualPositions.Read(context.Connection, context.Database.Manifest, context.BookIds, [], ct, trades: context.Selection?.Ids),
+            MarketInputSelection.WithRoot(context.Data, context.Frame, context.Supplemental), context.RequireRetainedGraphs, ct);
+        if (isoVirtuals.IsEmpty) return null;
+        return new(
+            [.. isoVirtuals.Select(m => new PortfolioProductSource(m.Data, m.Frame, m.Snapshot, m.Portfolio, IsoVirtualPositions.Measure))],
+            [.. isoVirtuals.SelectMany(m => m.Evidence)]);
     }
 }
 

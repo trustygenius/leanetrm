@@ -351,19 +351,23 @@ profiles with their own eligibility and reconciliation gates.
 
 ## Margin methodology adapters
 
-Status as of 2026-12-03: native futures variation margin is implemented.
-[D519](decisions.md#d519--unified-exchange-market-connector-contracts-margin-methodology-adapters-and-synthetic-loopback-proxies)
+Status: native futures variation margin is implemented.
+[D519](decisions.md#d519--unified-exchangemarket-connector-contracts-margin-methodology-adapters-and-synthetic-loopback-proxies)
 implements the local managed adapter contracts, centralized `MarginAssessment`
 enforcement facade, clean-room local evaluators (native `RiskEngine` futures PV
 scenario scan, 16-scenario SPAN risk arrays, BCBS–IOSCO standardized schedule,
 deterministic fixed-point SIMM sensitivity aggregation), external HTTP/JSON
 proxy clients (CME SPAN 2, ICE IRM 1/2, external SIMM), synthetic loopback
 proxies and offline `tools/OpenEtrm.ExchangeDemo` in
-[margin adapters](margin-adapters.md), with zero schema migrations or
-proprietary parameter files. Persisted margin agreements/accounts, operational
-margin calls, collateral management, UI workspaces and official clearing-house
-conformance remain unimplemented. The synthetic scenario scan and synthetic
-proxies are not official clearing or regulatory requirements.
+[margin adapters](margin-adapters.md), with zero proprietary parameter files.
+`Markets → Exchange intake` clearing-statement reconciliation (D527, D532) and
+the hosted-safe **`Risk → Margin`** workbench (`NativeScenarioScan`,
+`LocalSpanRiskArray`, `BcbsIoscoSchedule`, plus `IsoPjmFtrCredit` and
+`IsoErcotCrrCredit` under D567) are merged on `master`. Persisted margin
+agreements/accounts, operational margin calls, collateral management and
+certified official clearing-house conformance remain unimplemented. The
+synthetic scenario scan and synthetic proxies are not official clearing or
+regulatory requirements.
 
 Recognized methods belong in the intended front-to-back scope through separately
 qualified adapters. The application should own account/agreement admission,
@@ -491,7 +495,10 @@ read only; exact amounts and balance changes come from the backend.
 
 ### Planned margin workflow
 
-Later Margin views will keep payment elections and margin elections separate.
+Interactive `InternalEstimate` IM evaluation (`Risk → Margin`, D532/D567) and
+clearing-statement reconciliation (`Markets → Exchange intake`, D527/D532) are
+implemented today. Later persisted Margin views will keep payment elections and
+margin elections separate.
 A margin review will show complete covered positions, selected model/horizon,
 portfolio and standalone requirement, allowed offset groups, settled collateral,
 outstanding calls and the proposed call. It must distinguish internal estimates
@@ -500,8 +507,9 @@ will retain source determinations, scenario PV and collateral movements.
 
 The same shared-table conventions should apply to agreements, enrolled positions,
 assessments, calls, movements and external statements, with details opened from
-rows. Summary figures must come from the backend. These views, margin calculations
-and collateral operations are planned, not controls installed by payment netting.
+rows. Summary figures must come from the backend. Persisted margin agreements,
+operational calls and collateral operations remain planned, not controls
+installed by payment netting or the interactive `Risk → Margin` workbench.
 
 ## Independent numerical acceptance examples
 

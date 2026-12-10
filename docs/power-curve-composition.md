@@ -5,16 +5,19 @@
 The implemented power curves and LMP captures below are inputs to supported
 physical/PPA valuation. Slice 1 ISO market contracts, versioned pricing nodes,
 exact-rational node remaps, multi-component LMP validation/spreads and
-unit-basis-aware auction clearing marks are implemented in this revision
-(D548; deployment qualification remains separate; see
-[ISO market topology and LMPs](iso-topology-and-lmp.md)), leaving existing
-`power_data.prices` and PPA settlement unchanged. Slice 2 FTR/CRR/TCR/TCC
+unit-basis-aware auction clearing marks (D548, PR #531, see
+[ISO market topology and LMPs](iso-topology-and-lmp.md)), Slice 2 FTR/CRR/TCR/TCC
 obligation booking, nodal/path-spread/MTA valuation, generic scenario risk,
-award intake and participant-account operating-hour funding are implemented on
-pending PR #542 (branch `iso-slice-2-ftr-obligations`, D561, migration `0527`,
-pending review and merge; see [ISO FTR / CRR / TCR / TCC obligations](iso-ftr-obligations.md)).
-FTR/CRR options, ARRs, bid staging and ISO credit (Slice 3), INC/DEC bids and
-ISO virtual supply/demand (Slice 4), ISO charge-code settlement reconciliation
+award intake and participant-account operating-hour funding (D561, migration
+`0527`, PR #554, see [ISO FTR / CRR / TCR / TCC obligations](iso-ftr-obligations.md)),
+and Slice 3 FTR/CRR options, ARRs with atomic self-schedule conversion, bid
+staging and clean-room PJM/ERCOT ISO credit assessment (D567, migration `0533`,
+PR #554, see [ISO FTR / CRR options, ARRs, bid staging and ISO credit](iso-ftr-options-arrs-credit.md))
+are merged on `master` (deployment qualification remains separate), leaving
+existing `power_data.prices` and PPA settlement unchanged. Slice 4 daily operating-day
+ISO virtuals and convergence bids (`INC`, `DEC`, PJM `UTC`, ERCOT `DAM PTP`) is
+implemented locally on branch `iso-slice-4-virtuals-and-utc` (D574, migration
+`0538`; see [ISO virtuals and convergence bids](iso-virtuals-and-utc.md)). ISO charge-code settlement reconciliation
 (Slice 5), capacity/ancillary services (Slice 6) and DA/RT physical
 schedules/IBTs (Slice 7) remain unimplemented. Virtual PPAs are a different,
 supported contract. Transmission scheduling and dispatch remain in the

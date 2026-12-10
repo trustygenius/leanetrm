@@ -19,7 +19,7 @@ internal sealed record AssistantOperation(string Id,string Page,string Method,st
     public bool NeedsFinancialContext=>
         OpenEtrm.Api.Modules.HostProductModules.Default.AssistantOperations.Select(c=>c.NeedsFinancialContext(this)).FirstOrDefault(v=>v.HasValue) is { } moduleDecision
         ? moduleDecision
-        : !CurrentOnly||Page is "lifecycle" or "facility_quantities" or "gas_setup" or "crude_setup" or "blotter" or "blotter_new_future" or "blotter_new_swap" or "blotter_new_option"||
+        : !CurrentOnly||Page is "lifecycle" or "facility_quantities" or "crude_parcels" or "gas_setup" or "crude_setup" or "blotter" or "blotter_new_future" or "blotter_new_swap" or "blotter_new_option"||
         Page=="interval_curves"||Path=="portfolio/risk/jobs"&&RequiresApproval||
         Path is "market/closes/register"||
         Path is "custom-curves/save" or "custom-curves/publish" or "custom-curves/activation"||ReviewedOperatingCash||
@@ -69,6 +69,11 @@ internal static class AssistantOperations
         Add("facility_quantities","ReadMarketData|ReadTrades|ReadFacilityQuantities|RecordFacilityQuantities",false,"facilities/quantities/preview");
         // The native record handler also checks command-specific limit/adoption capabilities.
         Add("facility_quantities","ReadMarketData|ReadTrades|ReadFacilityQuantities",true,"facilities/quantities/status","facilities/quantities/record");
+        // Crude parcels and operational landed costs reuse the exact typed native handlers; page context grants no cost-policy authority.
+        Add("crude_parcels","ReadMarketData|ReadTrades",false,"crude/parcels/directory crude/parcels/read");
+        Add("crude_parcels","ReadMarketData|ReadTrades|AmendTrade",true,"crude/parcels/preview crude/parcels/status","crude/parcels/record");
+        Add("crude_parcels","ReadMarketData|ReadTrades|ReadParcelCosts",false,"crude/parcels/cost-scope/workspace crude/parcels/cost-scope/read crude/parcels/cost-scope/coverage crude/parcels/cost-scope/assessment crude/parcels/cost-scope/statement");
+        Add("crude_parcels","ReadMarketData|ReadTrades|ReadParcelCosts",true,"crude/parcels/cost-scope/preview crude/parcels/cost-scope/status","crude/parcels/cost-scope/record");
         Add("physical_operations","ReadMarketData|ReadTrades",false,"physical/operations/directory");
         Add("physical_operations","ReadMarketData|ReadTrades",false,"crude/indexed/read");
         foreach(var kind in new[]{"receipt","determination","document","payment","credit_application","fee_invoice","fee_payment"})
@@ -184,6 +189,25 @@ internal static class AssistantOperations
     {
         var operation=Find(id)??throw new ToolRefusal("tool_arguments_invalid");
         return !operation.RequiresApproval?operation:throw new ToolRefusal("approval_required");
+    }
+    private static readonly string[] CrudeCostWritePermissions=["ProposeAccountingPolicy","ApproveAccountingPolicy","EnrollParcelCosts","RecordParcelCosts"];
+    // Every permission some operation can require, including command-specific crude cost permissions.
+    internal static IEnumerable<string> AllPermissions=>Catalog.SelectMany(o=>o.Permissions).Concat(CrudeCostWritePermissions).Distinct();
+    public static bool Permitted(AssistantOperation operation,string[] permissions,JsonObject? body=null)
+    {
+        if(!operation.Permissions.All(permissions.Contains))return false;
+        if(operation.Path is not("crude/parcels/cost-scope/preview" or "crude/parcels/cost-scope/record"))return true;
+        if(body is null)return CrudeCostWritePermissions.Any(permissions.Contains);
+        var kind=body["command"] is JsonObject cmd&&cmd["kind"] is JsonValue kv&&kv.TryGetValue<string>(out var k)?k:null;
+        var required=kind switch
+        {
+            "propose_book"=>"ProposeAccountingPolicy",
+            "accept_book" or "withdraw_book"=>"ApproveAccountingPolicy",
+            "enroll"=>"EnrollParcelCosts",
+            "adopt_acquisition" or "adopt_freight" or "revise_freight" or "record_determination" or "retain_statement"=>"RecordParcelCosts",
+            _=>null
+        };
+        return required is not null&&permissions.Contains(required);
     }
 
     // Schemas describe the actual handler signature. They do not validate or authorize a business operation;

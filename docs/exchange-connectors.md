@@ -23,16 +23,16 @@ Status:
   4 MiB Kestrel/Nginx request body limits and drag-and-drop UI) and live
   internal-book clearing reconciliation (`Mode = "InternalBooks"`,
   `db/migrations/0484_exchange_contract_mappings_read.sql`, dual ECharts
-  comparison charts) are **implemented in this revision** (D532).
+  comparison charts) are **merged on master in PR #488** (D532).
 - Regional exchange intake positive `quote_multiplier` staging and promotion,
   exact `therm_ec`/`therm_us` enforcement (refusing bare `"therm"`), bounded
   clean-room CSV/JSON regional settlement adapters/proxies (AECO, UK NBP, TTF,
   EEX) and `POST /api/interval-series/import/regional-power` (EPEX SPOT 60m/15m
   23h/24h/25h captured-IANA DST power interval import, 4 MiB body limit) are
-  **implemented on local branch `fx-phase4-worker-regional-hedges`**
+  **merged on master in PR #554**
   ([D564](decisions.md#d564--regional-exchange-intake-quote-multipliers-exact-therms-and-dst-power-interval-import),
-  migration `0530_regional_exchange_intake_multipliers.sql`; not yet merged or
-  deployed).
+  migration `0530_regional_exchange_intake_multipliers.sql`; deployment
+  qualification remains separate).
 - Reviewed STP booking for futures options and cleared swaps, persistent FIX
   sessions, scheduled connector polling jobs, live exchange sandbox
   qualification and hosted deployment remain **planned** work.
@@ -218,7 +218,7 @@ the `Markets → Exchange intake` workspace:
   while passing raw numeric values alongside formatted `displayRows` for clean
   numeric sorting and filtering.
 
-## Persisted trade-capture STP intake, account mappings and reviewed futures booking (D529, branch `exchange-stp-intake`)
+## Persisted trade-capture STP intake, account mappings and reviewed futures booking (D529, merged PR #477)
 
 Migration [`0480_exchange_stp_intake.sql`](../db/migrations/0480_exchange_stp_intake.sql),
 [`ExchangeStpStore`](../src/OpenEtrm.Api/ExchangeStpStore.cs),
@@ -395,7 +395,7 @@ normalize to the same ISO code; otherwise `margin_currency_reference` is raised.
 - **New clearing house:** implement `IClearingStatementConnector` and reconcile
   explicitly with `ClearingStatementReconciler.Reconcile`.
 
-## Remaining work (not implemented by D519 / D527 / D529 / D532)
+## Remaining work (not implemented by D519 / D527 / D529 / D532 / D543 / D564)
 
 - Reviewed STP booking workflows for `FuturesOption` and `ClearedSwap`
   executions. Later revisions of a booked stream are applied by D543 except

@@ -27,15 +27,22 @@ and structured domain errors; the utility chooses none.
 
 ## Exact signed ratios
 
-`Numerics.SignedRatio` owns reduced signed rational arithmetic. Addition uses a
-common denominator and multiplication cancels reciprocal factors before building
-intermediate products. `TryScaleToInteger` projects exactly at a caller-supplied
-positive scale and reports whether rounding would be required. Exact money,
-quantity, price and stored schedule values reuse this mechanism; their domain
-wrappers retain units, reference identities, bounds and structured errors. The
-shared primitive imposes no financial precision or range policy.
+`Numerics.SignedRatio` owns reduced signed rational arithmetic, storing inline
+`Int128` numerators/denominators (`|num| <= Int128.MaxValue`,
+`0 < den <= Int128.MaxValue`) on fast paths and promoting to/demoting from
+`BigInteger` only when needed. Addition uses a common denominator and
+multiplication cancels reciprocal factors before building intermediate products.
+`TryScaleToInteger` projects exactly at a caller-supplied positive scale and
+reports whether rounding would be required. Exact money, quantity, price and
+stored schedule values reuse this mechanism; their domain wrappers retain units,
+reference identities, bounds and structured errors. The shared primitive imposes
+no financial precision or range policy.
 
-## Explicit UTC instants
+`Numerics.LevelPlanSearch` provides bounded integer-level dynamic programming
+state layers (`LevelPlanState`, `LevelPlanLayer`) consumed by deterministic
+storage and inventory level-plan optimization.
+
+## Explicit UTC instants and user/business time
 
 `Temporal.UtcInstant.TryParse` accepts invariant ISO instants with an explicit
 `Z` or zero UTC offset and retains up to seven fractional-second digits exactly.
@@ -52,6 +59,12 @@ chooses no financial range, rounding or error policy.
 | `DateSet` | Immutable sorted unique dates within explicit half-open `[From, To)` coverage; membership, union, intersection and difference |
 | `DateRolling` | Five explicit business-day adjustments and strict positive/negative movement; occurrence adjustment preserves order and duplicates |
 | `MonthlyDates` | Bounded monthly anchors with explicit short-month policy and retained original/adjusted dates |
+| `DailyDates` | Calendar or business-day occurrence generation (`DailyDays`, up to `36,525` days) |
+| `DateOccurrences` | Occurrence selection validation and context-date origin indexing over `MonthlyOccurrence` lists |
+| `ContractYears` | Explicit anniversary-step contract-year exponent calculation (`anniversary_step_v1`) |
+| `BusinessTime` | Pairs an explicit business `DateOnly` with its UTC snapshot `DateTimeOffset` and validates effective-date agreement |
+| `UserTime` | Resolves explicit local date-time strings and end-of-day instants in a named IANA time zone, surfacing DST gap/repeated-hour `LocalTimeCandidate` choices without silent host-zone fallback |
+| `RetainedTimeZone` | Restores serialized IANA/TZ rules up to `65,536` characters with optional expected-ID verification so historical DST clocks remain reproducible |
 | `BitemporalRange` | Half-open effective dates and UTC knowledge intervals with a finite reserved open end |
 | `DateReference` | Bounded names, occurrence indexes and signed business-day offsets; no scripting |
 | `UtcGrid` | Immutable exact UTC intervals; compact uniform axes, sparse equal-duration axes or supplied nonuniform boundaries |
@@ -83,6 +96,16 @@ source months and unadjusted dates. `DateReference` parses bounded indexed names
 and business-day offsets; domain reference lookup remains the caller's job. Set operations
 are reusable coding capabilities; see the separate [named-shortcut implementation](../../docs/implementation.md#imported-contract-date-lookups).
 
+## Analytics overlays and operation identities
+
+- `Analytics.Overlays` defines the closed server-side time-series indicator
+  catalog (`OverlayDefinition`, `OverlayParameter`, `OverlayRequest`,
+  `OverlayResult`, `OverlayException`) evaluated deterministically under
+  `HalfEven18` rounding for contract history and delivery price charts.
+- `Commands.OperationIdentity` derives deterministic technical `Guid` identities
+  from an explicit domain name, scope `Guid` and ordinal for idempotent multi-step
+  and assistant-approved commands.
+
 ## Checks and measurements
 
 Run with the SDK pinned by the repository:
@@ -92,11 +115,13 @@ dotnet run --project tests/OpenEtrm.Shared.Checks -c Release
 dotnet run --project tests/OpenEtrm.Shared.Checks -c Release --no-build -- --benchmark /tmp/temporal-benchmark.json
 ```
 
-The initial 31 behavior checks include exhaustive small-set comparison against an
-independent oracle, joint calendars, roll collisions, immutable ownership,
-concurrent interning, deliberate hash collisions, mask word boundaries and
-subhourly/DST durations. Behavior was written and observed failing before the
-implementation.
+`tests/OpenEtrm.Shared.Checks` covers schedule payloads (`ScheduleChecks`),
+bitemporal ranges (`BitemporalChecks`), dependency plans (`DependencyPlanChecks`),
+integer rounding (`IntegerRoundingChecks`), signed ratios (`SignedRatioChecks`),
+level-plan search (`LevelPlanSearchChecks`), analytics overlays
+(`OverlayChecks`), retained time zones (`RetainedTimeZoneChecks`) and user-time
+DST inspection (`UserTimeChecks`), expanding beyond the initial 31 temporal
+checks. Behavior was written and observed failing before implementation.
 
 An initial Release measurement on .NET 10.0.13, Arm64, Unix 26.6.2 with 14 logical
 processors used seven warmed, single-thread samples per operation. The synthetic

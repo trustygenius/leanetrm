@@ -193,10 +193,10 @@ only affected scopes rather than scanning the portfolio. Base PV (`301.1 ms` /
 dominate the remaining time; this local harness is not a checked-in CI benchmark
 or a 20,000-curve production qualification.
 
-## P48C Side-level CSR, qualified cancellation skipping and Low-Rank Factor Monte Carlo (`perf/p48c-side-csr-lowrank-mc`, PR branch)
+## P48C Side-level CSR, qualified cancellation skipping and Low-Rank Factor Monte Carlo (merged on `master` via PR #537)
 
-Observation on 2026-12-07 on PR branch `perf/p48c-side-csr-lowrank-mc` (pending
-review and merge; not deployed or qualified for production): `.NET 10.0.15` (host
+Observation on 2026-12-07 on PR branch `perf/p48c-side-csr-lowrank-mc` (merged on
+`master` via PR #537; deployment qualification remains separate): `.NET 10.0.15` (host
 SDK `10.0.115` via external scratch `global.json`; repository `global.json` stays
 pinned at `10.0.402`), Ubuntu 24.04.5 LTS, X64 (`Intel Xeon @ 2.30 GHz`, AVX2+FMA),
 2 logical processors, Release, uncontended runs after Tier-1 warm-up. Reproduce via:
@@ -267,5 +267,5 @@ dotnet run --project tests/OpenEtrm.MarketData.Checks -c Release -- --p48d-bench
 
 These managed benchmarks do not measure database throughput, authorization,
 retained-context resolution, serialization, rate/volatility shock grids,
-futures variation margin, settlement PV, low-rank Monte Carlo or production
-capacity.
+futures variation margin, settlement PV, persisted low-rank Monte Carlo jobs or
+production capacity.

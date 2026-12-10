@@ -322,3 +322,64 @@ def check_policy_independence(
         "PASS policy independence: human/agent self-approval, shared human, reused actor, independent humans, service and revoked delegation",
         flush=True,
     )
+
+
+def prepare_crude_parcel_costs_fixture(
+    query: Callable[[str], str],
+    manifest: dict[str, object],
+    *,
+    grant_record: bool = True,
+    include_python: bool = False,
+) -> dict[str, object]:
+    """Populate crude catalog, synthetic trading fixture and financial parcel-cost grants."""
+    import sys
+    from uuid import uuid4
+
+    from crude_fixture import REVISION
+    from preview_fixture import catalogue_fixture, trade_booking, trading_fixture
+    from synthetic_side_calendars import side_calendar_policy
+
+    catalog = str(manifest["catalogId"])
+    previous = query(
+        "SELECT id FROM market_data.catalogue_publications "
+        f"WHERE catalog_id='{catalog}' ORDER BY publication_order DESC LIMIT 1;"
+    )
+    query(
+        catalogue_fixture(
+            manifest,
+            "https://preview.invalid",
+            role_revisions={"crude": REVISION},
+            expected_head=previous or None,
+            request_id=str(uuid4()),
+        )
+    )
+    query(trading_fixture(catalog))
+    grant_financial_fixture(query)
+    if grant_record:
+        query(
+            "INSERT INTO security.role_permissions SELECT id,'RecordParcelCosts' "
+            "FROM security.roles WHERE code='trader';"
+        )
+    calendar = {
+        "revision": {
+            "catalogId": manifest["referenceCatalogId"],
+            "revisionId": manifest["referenceRevisionId"],
+        },
+        "code": "test_utc_every_day",
+    }
+    packet: dict[str, object] = {
+        "day": "2021-01-15",
+        "parties": trade_booking(),
+        "bookId": query(
+            f"SELECT id FROM trading.books WHERE catalog_id='{catalog}' ORDER BY id LIMIT 1;"
+        ),
+        "physicalCalendar": side_calendar_policy(
+            calendar, delivery=True, observation=False, payment=False
+        ),
+        "cashCalendar": side_calendar_policy(
+            calendar, delivery=True, observation=False, payment=True
+        ),
+    }
+    if include_python:
+        packet["python"] = sys.executable
+    return packet

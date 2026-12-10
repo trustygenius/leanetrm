@@ -137,7 +137,21 @@ static class IsoFtrApiChecks
         Require(PageReports.NotSupported.Contains("blotter_new_ftr") && PageReports.NotSupported.Contains("blotter_iso_ftr"),
             "blotter_new_ftr and blotter_iso_ftr must be registered in PageReports");
 
-        Console.WriteLine("PASS ISO FTR API intake parser, trimming, billing guard, 1 MB cap, Slice 2 & 3 closed DTO contracts, ISO credit registration, and page report classification");
+        // 9. Slice 4 closed JSON DTOs reject unmapped fields
+        RequireThrows<JsonException>(() => JsonSerializer.Deserialize<BookIsoVirtualRequest>(
+            """{"requestId":"11111111-1111-1111-1111-111111111111","extraField":1}""", jsonOpts),
+            "BookIsoVirtualRequest must reject unmapped JSON fields");
+        RequireThrows<JsonException>(() => JsonSerializer.Deserialize<ImportIsoVirtualAwardsRequest>(
+            """{"requestId":"11111111-1111-1111-1111-111111111111","extraField":1}""", jsonOpts),
+            "ImportIsoVirtualAwardsRequest must reject unmapped JSON fields");
+        RequireThrows<JsonException>(() => JsonSerializer.Deserialize<BookStagedIsoVirtualAwardsRequest>(
+            """{"requestId":"11111111-1111-1111-1111-111111111111","extraField":1}""", jsonOpts),
+            "BookStagedIsoVirtualAwardsRequest must reject unmapped JSON fields");
+        RequireThrows<JsonException>(() => JsonSerializer.Deserialize<RecordIsoVirtualDeterminationRequest>(
+            """{"requestId":"11111111-1111-1111-1111-111111111111","extraField":1}""", jsonOpts),
+            "RecordIsoVirtualDeterminationRequest must reject unmapped JSON fields");
+
+        Console.WriteLine("PASS ISO FTR API intake parser, trimming, billing guard, 1 MB cap, Slice 2/3/4 closed DTO contracts, ISO credit registration, and page report classification");
     }
 
     private static void Require(bool condition, string message)

@@ -81,6 +81,7 @@ export function setupFacilities(o:Options){
   },
   sync(){for(const consumer of unique())consumer.sync();picker.disabled=o.busy();for(const item of picker.options)item.disabled=!available(item.value as Section);for(const button of navigation.querySelectorAll<HTMLButtonElement>('button'))button.disabled=o.busy()||!available(button.dataset.facilitiesView as Section);},
   section:()=>section,selected:()=>section==='quantities'?quantities.selected():null,
+  selectedParcel:()=>section==='crude-parcels'?crudeParcels.selected():null,
   view:()=>facilityViewOf(section),
   viewAvailable:(view:FacilityView)=>facilityViewSections[view].some(available),
   // Arriving from another page: shows the view's first permitted section without reading. The page's own load reads it.

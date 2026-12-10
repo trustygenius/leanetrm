@@ -2,11 +2,12 @@
 
 ## Scope and status
 
-This branch implements short recordings of real frontend business workflows,
-pending merge. The first scenario creates a synthetic legal entity, saves a later
-name revision, and refreshes its retained history. It shares the same actions
-and assertions as the party acceptance suite. This is developer/reviewer
-evidence; no application screen or business operation is added.
+This repository implements short recordings of real frontend business workflows
+(D558, merged on `master`). The first scenario (`party-revision`) creates a
+synthetic legal entity, saves a later name revision, and refreshes its retained
+history. It shares the same actions and assertions as the party acceptance suite.
+This is developer/reviewer evidence; no application screen or business operation
+is added.
 
 For each new or materially changed GUI workflow, link a 30–90 second recording
 under the PR description's **Feature evidence** heading, or start a line there
@@ -32,6 +33,40 @@ creates a dock split, resizes its divider and reloads the saved arrangement. The
 recording shows the standard fixture's empty trade scope explicitly; the native
 dashboard check also covers seeded trade-row inspection and narrow layouts. Both
 select the fixture's example market date before opening dashboard widgets.
+
+The workspace issue reporting flow (`issue-reports`, D568) reuses
+`tests/browser/issue-reports-flow.mjs` and `tests/browser/record-issue-reports.mjs`.
+It configures the workspace issue-reporting policy, submits a local issue report
+through the Report an issue dialog and inspects the retained report in the
+administrator table.
+
+The crude parcel operational landed-cost flow (`crude-parcel-costs`, branch
+`crude-parcel-cost-f5`, D573) reuses `tests/browser/crude-parcel-costs-flow.mjs`
+from `tests/browser/crude-parcel-costs-ui.mjs` and
+`tests/browser/record-crude-parcel-costs.mjs`. It exercises book-coverage
+proposal and independent human approval, parcel cost enrollment, native
+dispatches, acquisition and inbound freight adoption, Statement 1 retention,
+late freight actualization with dropped-reply reload recovery, Statement 2 and
+Statement 1 immutability, live display time-zone switching, read-only historical
+cutoff replay, and native operator visibility separation without
+`ReadParcelCosts`.
+
+The ISO virtuals flow (`iso-virtuals`, D574) reuses
+`tests/browser/iso-virtuals-flow.mjs` from `tests/browser/iso-virtuals.mjs` and
+`tests/browser/record-iso-virtuals.mjs`. For this flow the recorder seeds the
+ISO FTR fixture's sealed synthetic ISO market contracts and, once the API is
+running, the booking part of the ISO virtuals acceptance checks (`tools/check_iso_virtuals.py`, `bookings_only`) that
+register nodes, accounts and actuals and book the positions shown. The recording
+loads 23- and 24-hour operating days from each market clock, books a 25-hour
+PJM fall-back virtual supply strip with its DART determination, stages a
+cleared virtual demand award file and books it atomically.
+
+The ISO markets & nodes flow (`iso-markets-ui`) reuses
+`tests/browser/iso-markets-ui-flow.mjs` and `tests/browser/record-iso-markets-ui.mjs`.
+The recorder adds the ISO FTR fixture's sealed synthetic ISO market contracts
+(`prepare_iso_ftr_fixture`) for this flow as well. The flow registers a PJM and an
+ERCOT network model through the page, then shows the pricing-node filter's
+network model choices following the chosen ISO market.
 
 ## Record a flow
 
@@ -63,10 +98,13 @@ does. Do not create a separate imitation of the application. NAME is lowercase
 words joined by hyphens; flow selection fails on a misnamed `record-*.mjs`
 script rather than skip it.
 
-Every flow runs against the same synthetic trading and catalogue fixtures
+Most flows run against the standard synthetic trading and catalogue fixtures
 (`tools/preview_fixture.py`), with the background worker off and a 180-second
-browser limit. A flow that needs other data, the worker or more time extends the
-recorder first, in its own reviewed change.
+browser limit; `crude-parcel-costs` prepares the shared disposable crude parcel
+and financial cost fixture (`tools/crude_parcel_cost_fixture.py`,
+`tools/check_crude_parcels.py`) with a 240-second browser limit. Another flow
+that needs specialized data, the worker or more time extends the recorder first,
+in its own reviewed change.
 
 PostgreSQL refuses to run as root. Where a container runs commands as root, as
 cloud agent sessions can, run the recorder and the checks inside an unprivileged
@@ -104,7 +142,7 @@ workflow changed or the diff cannot be read. No map says which flows show a
 given GUI file, so a GUI change records them all; each flow is one more job
 beside CI, so consolidate related actions in existing flows. Changes to the
 application behind the GUI are checked by CI and are not re-recorded. Manual
-dispatch, available once the workflow is on the default branch, records every
+dispatch records every
 flow, and a dispatched run on the pull request's branch counts as its recording.
 Each flow records in its own job, which uploads only a completed bundle, plus
 the same video as one unzipped file, `FLOW-SHA-ATTEMPT.mp4`, so reviewers need
@@ -133,7 +171,8 @@ of the same or higher level. Headings are `#` headings, indented by at most
 three spaces; underlined headings are not recognized. HTML comments are
 ignored, and an unclosed comment hides the rest of the description, as GitHub
 shows it. Fenced code blocks are ignored too, so a sample description in one is
-not evidence. That text must contain one of:
+not evidence. The Documentation check (D578) reads its own heading the same
+way. That text must contain one of:
 
 - A line that begins `Not applicable:` and gives the reason. A list marker,
   quote marker, task box or bold around the label is fine.

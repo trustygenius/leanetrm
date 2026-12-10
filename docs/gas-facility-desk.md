@@ -36,3 +36,17 @@ is available on linked storage and heat-rate call tickets.
 | Financial capacity and swap notionals | Attributed financial trades in their native units |
 
 Each meter row gives its gas day, point and native unit. A corrected statement can leave an earlier allocation in place. For example, revising a measurement from 94 to 90 with 92 allocated displays −2 unallocated and identifies the earlier meter revision. A missing report appears as unreported. The selected historical knowledge cutoff governs which revisions the desk can show.
+
+With one profile in force it opens directly; with several, choose one before
+anything is read. Changing the profile or either window date reads the report
+again. Physical (per elapsed hour) and commercial (per gas day) ratchets are drawn
+as injection and withdrawal limits against inventory, with the exact band values
+under **Band values**. Each point and unit's meter days are drawn as columns:
+allocated and unallocated quantity stacked to the reported quantity, an allocation
+above a corrected report outlined in red, and unallocated days outlined. Hovering
+a column shows the backend's exact figures and allocation basis; the table below
+keeps every row. Empty volume, meter and linked-trade sections say what is missing.
+
+A trade is linked by entering its identifier. No read yet lists the booked trades
+a profile accepts, so the desk cannot offer a choice of eligible trades; the link
+operation refuses a trade the profile does not accept.

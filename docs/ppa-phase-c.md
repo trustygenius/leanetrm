@@ -119,14 +119,17 @@ memory guarantees; preparation remains eager. The HTTP 20-second cancellation
 deadline is not hard CPU preemption. An overall durable job deadline remains
 explicit and is never extended by renewal.
 
-No settlement acceptance, payment recording, net grouping or contractual cash
-rounding is implemented. Other unsupported cases include nonlinear clauses,
-custom contractual interval profiles, continuous escalation, resampling,
-percentage-of-output normalization, cross-revision valuation, partial-month
-capacity pricing, delivery services, FX, runtime templates and historical-session
-PPA valuation. Retained revision inspection is available. No PPA-specific agent
-tool or reference-definition authoring API is provided. Production deployment,
-concurrent throughput and generated-close cutover remain unqualified.
+Within this PPA Phase C contract, no PPA settlement acceptance, payment
+recording, net grouping or contractual cash rounding is implemented. Other
+unsupported PPA cases include nonlinear clauses, custom contractual interval
+profiles, continuous escalation, resampling, percentage-of-output normalization,
+cross-revision valuation, partial-month capacity pricing, delivery services,
+cross-currency PPA FX settlement (portfolio reporting FX translation and
+bookable FX hedges were added separately under D438/D552/D565), runtime
+templates and historical-session PPA valuation. Retained revision inspection is
+available. No PPA-specific agent tool or reference-definition authoring API is
+provided. Production deployment, concurrent throughput and generated-close
+cutover remain unqualified.
 
 ## Final qualification scope
 

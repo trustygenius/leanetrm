@@ -2,7 +2,7 @@
 
 D312–D314 are implemented in the bounded contract below; D315 is deferred. This extends the existing
 [workspace assistant](assistant-workspace.md); it adds no independent agent loop.
-The current runtime is `turns_v23` (`RuntimeSet.Turns`); deployment requires matching schema,
+The current runtime is `turns_v24` (`RuntimeSet.Turns`, migration 0528, D562); deployment requires matching schema,
 API and browser assets. A runtime increment alone does not qualify a hosted release.
 Migration 0194 is consumed by digest admission, tool consent and Looking at;
 0195 adds walkthrough admission and the stored event. Neither adds a table.
@@ -144,12 +144,12 @@ chooses remaining terms and books through the ordinary form.
 Migration 0195 publishes one immutable `walkthrough` event immediately after its
 tool step in the same transaction, with `(turn, step)` identity and a backend
 agent label. The existing publication/source fence and D190 owner-read hiding
-cover the entire plan. Plans fit a 16 KiB managed budget and ordinary admitted
+cover the entire plan. Plans fit a 28 KiB managed budget (32 KiB stored event payload under migration 0528; originally 16 KiB) and ordinary admitted
 result bounds; storage also refuses oversized/unknown event vocabulary. Runtime
 `turns_v14` covers workspace page target results and the existing tool/report/event
 contract. Migration 0196 refuses v13 admission and stored walkthrough writes. Migration 0198
 extends identity-only page admission and requires v15 at both boundaries;
-previous runtime histories and grants remain unchanged. Migration 0499 revokes
+previous runtime histories and grants remain unchanged. Migration 0500 revokes
 the application's right to call the inner step recorder, so every tool step is
 recorded through the entry point that checks presentation plans.
 
@@ -250,15 +250,14 @@ failure path without attributing a production input lock to a specific exception
 
 ## Identity-only page admission and guide controls (D325–D326)
 
-Dashboard, Crude delivery setup and Vol surfaces report their page identity and an
-empty selection. Their asks now pass both the managed and SQL closed catalogs,
-pin page guidance and use the normal As of / retained-context requirements.
-Facilities also regains SQL prompt admission for its existing empty report.
-The digest returns identity, context and empty selection only. These pages have
-no assistant reader, navigation target or newly exposed operation. Gas delivery
-setup also has its missing Looking at label. Browser widget contents never enter
-these reports. Catalog parity is checked from native PageState reports through
-the server prompt list and SQL whitelist.
+*(Historical D325–D326 baseline; later increments added native workspace catalogs and readers for Vol surfaces and Options in D550, registered Dashboard catalog/layout reads and approved widget commands in D569, and Crude delivery setup in `AssistantOperations`.)* Originally, Dashboard, Crude delivery setup and Vol surfaces reported only their page identity and an
+empty selection. Their asks passed both the managed and SQL closed catalogs,
+pinned page guidance and used the normal As of / retained-context requirements.
+Facilities also regained SQL prompt admission for its existing empty report.
+At that baseline the digest returned identity, context and empty selection only,
+and Gas delivery setup received its missing Looking at label. Browser widget
+contents never enter these reports. Catalog parity is checked from native
+PageState reports through the server prompt list and SQL whitelist.
 
 D335 removes the floating guide and its Minimize/Close controls. Continue, Stop
 and status are inline in the assistant panel. The cursor tracks the actual native
@@ -332,8 +331,10 @@ Status: merged through PR #491 at `4314b4b8`; deployment qualification is separa
 New futures option (`blotter_new_option`) is a page the assistant reads and a walkthrough
 can go to, like New futures trade and New swap. Its page read discovers one operation, the
 listed-series catalog the ticket itself reads (`options.catalog_v1`). No booking or
-amendment is discoverable there, and `options/book` is proposable nowhere: an agent still
-cannot book an option ([futures options](futures-options.md), Agents). Lifecycle actions
+amendment is discoverable on `blotter_new_option`; human-approved option booking
+(`options.book_v1` / `POST /api/options/book`) is exposed separately on the `options`
+workspace page under D550 (`AssistantOperations.cs`), requiring explicit Review and human
+Authorize before commit. Lifecycle actions
 stay on the Lifecycle page under their own approval rules.
 
 Option fields are `option.series`, `option.side`, `option.lots`, `option.premium`,

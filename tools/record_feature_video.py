@@ -197,9 +197,35 @@ def encode(frames: Path, output: Path, ffmpeg: Path, ffprobe: Path) -> float:
     return duration
 
 
+def iso_flow_fixture(
+    flow: str, query: Callable[[str], str], manifest: dict[str, object]
+) -> tuple[list[str], Callable[[str], None] | None]:
+    """Seed the synthetic ISO market data an ISO flow shows.
+
+    Returns the extra curve definition revisions to publish and an optional
+    step that runs against the started API before the browser opens.
+    """
+    if flow not in ("iso-markets-ui", "iso-virtuals"):
+        return [], None
+    from check_iso_ftr import prepare_iso_ftr_fixture
+    from check_iso_virtuals import run_checks as iso_virtuals_checks
+
+    iso = prepare_iso_ftr_fixture(query, manifest)
+    if flow == "iso-markets-ui":
+        # Its network models are registered through the page during the recording.
+        return [iso["definitionRevisionId"]], None
+
+    def book_positions(url: str) -> None:
+        """Record the acceptance checks' nodes, actuals and positions the flow shows."""
+        iso_virtuals_checks(url, query, manifest, bookings_only=True)
+
+    return [iso["definitionRevisionId"]], book_positions
+
+
 def capture(args: argparse.Namespace, output: Path) -> None:
     """Build current assets and run the shared flow against newly owned resources."""
     from check_reference_editing import main as native_main
+    from crude_parcel_cost_fixture import prepare_crude_parcel_costs_fixture
     from owned_lifecycle_browser import build_assets, run
     from preview_fixture import catalogue_fixture, trading_fixture
 
@@ -212,6 +238,12 @@ def capture(args: argparse.Namespace, output: Path) -> None:
     )
     build_assets(args.dotnet)
     children: list[subprocess.Popen[bytes]] = []
+    crude_costs = args.flow == "crude-parcel-costs"
+    fixture_factory = None
+    if crude_costs:
+        from check_crude_parcels import fixture as crude_fixture_factory
+
+        fixture_factory = crude_fixture_factory
 
     def checks(query: Callable[[str], str], manifest: dict[str, object]) -> None:
         """Prepare synthetic parties and exercise the UI with ordinary authority."""
@@ -219,27 +251,46 @@ def capture(args: argparse.Namespace, output: Path) -> None:
             Path(query("SHOW unix_socket_directories;")).resolve() / "feature-frames"
         )
         frames.mkdir()
-        query(trading_fixture(manifest["catalogId"]))
-        query(catalogue_fixture(manifest, "https://preview.invalid"))
+        packet: dict[str, object] = {"frames": str(frames)}
+        prepare = None
+        if crude_costs:
+            packet |= prepare_crude_parcel_costs_fixture(query, manifest)
+        else:
+            query(trading_fixture(manifest["catalogId"]))
+            curve_sources, prepare = iso_flow_fixture(args.flow, query, manifest)
+            query(
+                catalogue_fixture(
+                    manifest, "https://preview.invalid", curve_sources=curve_sources
+                )
+            )
         run(
             query,
             manifest,
             args.dotnet,
             args.browser,
             children,
-            {"frames": str(frames)},
+            packet,
             flow_script(args.flow),
             worker_enabled=False,
-            timeout=180,
+            timeout=240 if crude_costs else 180,
+            prepare=prepare,
         )
         duration = encode(frames, output, args.ffmpeg, args.ffprobe)
         (output / "duration.json").write_text(json.dumps(duration))
 
-    native_main(
-        checks=checks,
-        arguments=["--pg-bin", str(args.pg_bin)],
-        cleanup_ready=lambda: not children,
-    )
+    if fixture_factory is not None:
+        native_main(
+            checks=checks,
+            fixture_factory=fixture_factory,
+            arguments=["--pg-bin", str(args.pg_bin)],
+            cleanup_ready=lambda: not children,
+        )
+    else:
+        native_main(
+            checks=checks,
+            arguments=["--pg-bin", str(args.pg_bin)],
+            cleanup_ready=lambda: not children,
+        )
 
 
 def require_node() -> str:

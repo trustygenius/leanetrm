@@ -2,7 +2,7 @@
 
 The [FX reporting design](fx-reporting-design.md), merged
 [D552](decisions.md#d552--first-class-user-supplied-fx-tables-connected-fx-conversion-symmetric-fx-risk-and-the-fx-markets-workspace)
-and local Phase 4 decisions
+and merged Phase 4 decisions
 [D563–D565](decisions.md#d563--durable-fx-risk-job-table-pinning-and-persisted-fx_convert-custom-curve-nodes)
 add user-supplied observed FX tables, explicit conversion calculators,
 persisted `fx_convert` custom curve nodes, durable `risk-worker` FX table
@@ -35,8 +35,7 @@ Merged on `master` (PR #531, D552–D553, migrations `0520`–`0521`; deployment
   admitted for physical gas and gas storage alongside fixed-offset clocks
   (`America/Edmonton`, `America/Chicago`, `Europe/London`, `Europe/Amsterdam`).
 
-Implemented on local branch `fx-phase4-worker-regional-hedges` (D563–D565,
-migrations `0529`–`0531`, pending review; not merged or deployed):
+Merged on `master` (PR #554, D563–D565, migrations `0529`–`0531`; deployment qualification remains separate):
 - **Durable worker FX pinning & persisted `fx_convert` custom curves (D563, `0529`):**
   `risk.job_fx_tables` pins exact D375-visible FX tables (`reporting_fx_v1`,
   `custom_curve_fx_v1`, `instrument_fx_v1`) for `risk-worker` replay with

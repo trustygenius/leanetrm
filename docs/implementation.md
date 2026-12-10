@@ -2,28 +2,33 @@
 
 ## Current capability index
 
-The [README inventory](../README.md#feature-inventory) groups implemented product,
-market, risk, operating and assistant capabilities. Current amendments and cash
-extensions are specified in [physical gas](physical-gas-side.md),
-[gas billing](gas-cash-billing.md), [indexed crude](indexed-crude-cash.md) and
-[certified LNG cash](lng-certified-cash.md). Side inspection is described in
-[Side schedules](side-schedules.md).
+The [README inventory](../README.md#feature-inventory) and
+[product roadmap](roadmap.md) track the full set of merged capabilities on
+`master` (535 contiguous SQL migrations, `0001`–`0535`, on stock PostgreSQL 19).
+The milestone sections farther down in this file retain dated historical
+checkpoints through `D457` (migration `0405`); statements in those older
+sections about PostgreSQL 18, `turns_v18`–`v20`, the former D334 close
+exception (superseded by D375), disabled FX conversions, missing option/futures
+lifecycle features or earlier bounds describe those historical checkpoints, not
+current `master`.
 
-The source inventory includes broker commission reporting, profile-timezone
-instant controls and gas cash-out continuity; installed releases have separate
-qualification and activation evidence. Cross-trade
-netting/margin remains a [proposed design](cross-trade-netting-margin-design.md).
-Historical milestone sections below retain their original evidence and bounds;
-use the owning current contracts for subsequent extensions. New PRs must update
-both their feature guides and affected overview/status documents under the
-[documentation requirement](../CONTRIBUTING.md#documentation-is-part-of-every-pr).
+Major subsystems merged since `D457` (`0406`–`0535`) live in their owning
+feature guides:
 
-The sections below retain implementation checkpoints and their original test
-counts. Current feature contracts are linked from [architecture](architecture.md)
-and [the plan](plan.md); installed release evidence is recorded in the
-[hosted baseline](hosted-pilot.md#verified-release-baseline). In particular, D435
-replaces the saved-context storage described by early checkpoints with
-[operation-owned runtime contexts](ephemeral-context-cutover.md).
+- **PostgreSQL 19 & operations:** PostgreSQL 19 continuity (`0416`, [postgresql-upgrade.md](postgresql-upgrade.md)), fair lifecycle dispatch (`0476`, D524) and End of day status (`0477`, [end-of-day.md](end-of-day.md)), access log & access reviews (`0455`–`0456`, D504–D505), scoped programmatic API tokens & OpenAPI 3.1 (`0483`, D531, [programmatic-api.md](programmatic-api.md)), bounded trading visibility & single-pass lifecycle auth (`0475`, `0526`, D560), official `trading_ledger` schema (17 tables across `0490` & `0531`, D542), D541 compatibility removals (`0493`–`0503`), core/product module ownership & guards (D570), concurrent CI lanes (`--jobs 2`, D571) and SemVer release/upgrade tooling (D572, [RELEASING.md](../RELEASING.md)).
+- **Physical gas, crude & LNG:** Running gas amendments, cross-binding billing and shared swing budgets (`0417`–`0418`, `0459`, `0464`, D470/D471/D508, [physical-gas-side.md](physical-gas-side.md)), crude parcels, splits, API MPMS 11.1 custody measurement and F1–F4 landed costs & late freight revisions (`0485`, `0492`, `0522`, `0532`, D533/D544/D554/D566, [crude-parcels-and-measurement.md](crude-parcels-and-measurement.md), [crude-parcel-cost.md](crude-parcel-cost.md)), indexed crude & certified LNG cash ([indexed-crude-cash.md](indexed-crude-cash.md), [lng-certified-cash.md](lng-certified-cash.md)), and shared booked Side schedule inspection ([side-schedules.md](side-schedules.md)).
+- **Settlement, netting, exchange intake & margin:** Cross-trade swap payment netting (D501, [cross-trade-swap-netting.md](cross-trade-swap-netting.md)), settlement statements & counterparty documents (`0467`, `0474`, D515/D523, [settlement-statements.md](settlement-statements.md), [settlement-documents.md](settlement-documents.md)), retained exchange settlement/clearing/execution intake, mappings and STP booking/amendments (`0478`, `0480`, `0484`, `0491`, `0530`, D527/D529/D543/D564, [exchange-connectors.md](exchange-connectors.md)), and the live **`Risk → Margin`** workbench (`NativeScenarioScan`, `LocalSpanRiskArray`, `BcbsIoscoSchedule`, `IsoPjmFtrCredit`, `IsoErcotCrrCredit`, D532/D567, [margin-adapters.md](margin-adapters.md)). Bilateral CSA workflows, operational margin calls, collateral custody and official clearing conformance remain proposed in [cross-trade-netting-margin-design.md](cross-trade-netting-margin-design.md).
+- **Volatility surfaces, curves & FTR-scale risk:** Volatility surface definitions, product bindings, dated shocks, close sweeps, sticky-moneyness dynamics, slice/model-parameter shocks, curve vol term structures, and Gatheral Raw SVI with explicit static-arbitrage enforcement (`0465`–`0466`, `0470`, `0472`–`0473`, `0479`, `0489`, `0525`, D513–D559, [vol-surfaces.md](vol-surfaces.md)); canonical unit-instrument reuse for HRCO and REC forwards (`0468`–`0469`, D516); curve risk settings & parallel yield rho (`0508`–`0518`, D551, [curve-risk-settings.md](curve-risk-settings.md)); packed LZ4 `curve_grid_slabs`, persisted `deterministic_binary64_v1` risk receipts, Side-level CSR, `LowRankFactorMonteCarlo` and `.NET 10` `FtrSoaEngine` (`0504`, `0524`, P48A–D, [ftr-scale-architecture-design.md](ftr-scale-architecture-design.md)).
+- **ISO Power & FX / Regional:** ISO Slice 1 topology/LMPs/auctions (`0505`, D548), Slice 2 FTR/CRR/TCR/TCC obligations, awards, billing & funding (`0527`, D561), and Slice 3 FTR/CRR options, ERCOT §7.9.1.2 derating, LSE ARRs, bid portfolios & ISO credit (`0533`, D567); user-supplied FX spot/forward tables, reporting translation, positive quote multipliers, captured IANA DST gas-day clocks, durable `risk.job_fx_tables` & `fx_convert` nodes, AECO/NBP/TTF/EEX/EPEX regional intake, and bookable FX Forward & FX Swap hedges (`0520`–`0521`, `0529`–`0531`, D552–D553/D563–D565).
+- **Workspace UI & Assistant (`turns_v24`):** Desk perspectives Phase 1 (`0523`, D545), per-panel `PageSettings` (`0506`, D549), Vol surfaces & Options assistant coverage (`0507`, D550), panel-scoped prompts, canonical composite `pageReport` & multi-turn workspace-tool history (`0528`, `0535`, D562, [assistant-workspace.md](assistant-workspace.md)), expanded Market Dashboard widgets/docking (D569, [market-dashboard.md](market-dashboard.md)), workspace local/public issue reporting & `submit_issue_report` tool (`0414`, `0534`, D467/D568, [issue-reports.md](issue-reports.md)), and Feature Evidence workflows (D558, [feature-evidence.md](feature-evidence.md)).
+
+Current feature contracts are linked from [architecture](architecture.md) and
+[the plan](plan.md); installed release evidence is recorded in the
+[hosted baseline](hosted-pilot.md#verified-release-baseline). New PRs must
+update both their feature guides and affected overview/status documents under
+the [documentation requirement](../CONTRIBUTING.md#documentation-is-part-of-every-pr).
+In particular, D435 replaces the saved-context storage described by early
+checkpoints with [operation-owned runtime contexts](ephemeral-context-cutover.md).
 
 ## Daily gas quantity rights (D457)
 

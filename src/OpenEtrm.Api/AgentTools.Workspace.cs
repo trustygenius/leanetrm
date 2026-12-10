@@ -130,7 +130,8 @@ public sealed partial class AgentTools
                     var directory=targetPage switch
                     {"risk_jobs"=>"portfolio.risk.jobs_v1","jobs"=>"jobs_v1","delivery_prices"=>"power-imports_v1","interval_series"=>"interval-series_v1",
                         "users_access"=>"admin_v1","gas_setup"=>"gas-setup.catalog_v1","crude_setup"=>"crude-setup.catalog_v1",
-                        "facility_quantities"=>selection.TryGetProperty("ledgerId",out var ledger)&&ledger.ValueKind==JsonValueKind.String?"facilities.quantities.read_v1":"facilities.quantities.directory_v1",_=>null};
+                        "facility_quantities"=>selection.TryGetProperty("ledgerId",out var ledger)&&ledger.ValueKind==JsonValueKind.String?"facilities.quantities.read_v1":"facilities.quantities.directory_v1",
+                        "crude_parcels"=>selection.TryGetProperty("parcelId",out var parcel)&&parcel.ValueKind==JsonValueKind.String?"crude.parcels.read_v1":"crude.parcels.directory_v1",_=>null};
                     if(directory is not null&&!selection.TryGetProperty("operation",out _))
                     {
                         var operation=AssistantOperations.RequireRead(directory);
@@ -138,14 +139,15 @@ public sealed partial class AgentTools
                         var native=new JsonObject{["body"]=null,["parameters"]=new JsonObject()};
                         if(directory is "gas-setup.catalog_v1" or "crude-setup.catalog_v1")
                             native["parameters"]!["snapshotId"]=turn.Pin.RequireFrame().Id.ToString();
-                        if(targetPage=="facility_quantities")
+                        if(targetPage is "facility_quantities" or "crude_parcels")
                         {
                             var financial=await workspace.Discover(turn,targetPage,directory,ct);
                             var certificate=financial["context"]??throw new ToolRefusal("context_required");
                             value["context"]=certificate.DeepClone();
                             native["body"]=new JsonObject{["context"]=new JsonObject{["effectiveOn"]=certificate["effectiveOn"]!.DeepClone(),
                                 ["knowledgeMode"]="retained",["retained"]=certificate.DeepClone(),["convention"]=FacilityQuantityStore.Convention}};
-                            if(selection.TryGetProperty("ledgerId",out var selectedLedger)&&selectedLedger.ValueKind==JsonValueKind.String)native["body"]!["ledgerId"]=selectedLedger.GetString();
+                            if(targetPage=="facility_quantities"&&selection.TryGetProperty("ledgerId",out var selectedLedger)&&selectedLedger.ValueKind==JsonValueKind.String)native["body"]!["ledgerId"]=selectedLedger.GetString();
+                            if(targetPage=="crude_parcels"&&selection.TryGetProperty("parcelId",out var selectedParcel)&&selectedParcel.ValueKind==JsonValueKind.String)native["body"]!["parcelId"]=selectedParcel.GetString();
                         }
                         var read=await workspace.Read(turn,directory,JsonSerializer.SerializeToElement(native),ct);
                         value["directory"]=read.Value;access=[..access.Concat(read.Access).Distinct()];

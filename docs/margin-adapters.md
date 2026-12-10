@@ -8,13 +8,17 @@ boundary proposed in
 [cross-trade netting and cross margining](cross-trade-netting-margin-design.md#margin-methodology-adapters).
 Merged on master in PR #471 (D527), persisted clearing statements and
 local-only synthetic CME SPAN 2 / ICE IRM 2 statement reconciliation are wired
-into `Markets → Exchange intake` (gated off in hosted mode). Implemented
-in this revision (D532), the hosted-safe **`Risk → Margin`** analytics workbench
+into `Markets → Exchange intake` (gated off in hosted mode). Merged on master in
+PR #488 (D532), the hosted-safe **`Risk → Margin`** analytics workbench
 (`MarginAnalyticsStore`, `MarginAnalyticsRoutes`, `web/src/margin-workbench.ts`)
 and live `InternalBooks` clearing-statement reconciliation evaluate booked
 native futures across `NativeScenarioScan`, `LocalSpanRiskArray` and
 `BcbsIoscoSchedule` with explicit `InternalEstimate` provenance and D375
-certified `known_from` enforcement. Database persistence of bilateral margin
+certified `known_from` enforcement. Merged on master in PR #554 (D567),
+`IsoPjmFtrCredit` (`pjm_ftr_credit_v1`) and `IsoErcotCrrCredit`
+(`ercot_crr_credit_v1`) extend `Risk → Margin` and add
+`POST /api/iso/ftr/credit/evaluate` for booked PJM FTR and ERCOT CRR portfolios.
+Database persistence of bilateral margin
 agreements, clearing accounts, retained assessments, margin calls, collateral
 movements and official clearing-house conformance certification remain
 **planned** work (Phases D–G of the
@@ -156,7 +160,7 @@ Key contracts enforced by D532:
   ladders and per-contract standalone IM, and Tabulator grids
   (`renderDataGrid`) present contract attribution, component breakdown and
   excluded/unvalued positions with clean `leave()` / `reset()` disposal.
-  Implemented in this revision, clearing statements
+  Clearing statements
   inspected in **Markets → Exchange intake** can be opened directly in
   **Risk → Margin** (`Open in Risk → Margin`), and **Risk → Margin** can load
   staged statements on demand (`Compare with clearing statement`) to chart and
@@ -164,12 +168,13 @@ Key contracts enforced by D532:
   calculated `InternalEstimate` components with explicit provenance separation
   and zero client-side arithmetic, plus a `Return to Exchange intake` link.
 
-## Remaining work (not implemented by D519 / D527 / D532)
+## Remaining work (not implemented by D519 / D527 / D532 / D567)
 
 - PostgreSQL persistence for bilateral margin agreements, clearing accounts,
   retained margin assessments, margin calls, disputes and collateral movements
-  (Phases D–F; external clearing statements, live `InternalBooks` reconciliation
-  and live `Risk → Margin` analytical evaluation are implemented in D527/D532).
+  (Phases D–F; external clearing statements, live `InternalBooks` reconciliation,
+  live `Risk → Margin` analytical evaluation and ISO PJM FTR / ERCOT CRR credit
+  assessments are implemented in D527/D532/D567).
 - Official qualification of live CME SPAN 2, ICE IRM 2 or licensed ISDA SIMM
   endpoints against authorized reference portfolios and data entitlements
   (Phase G).

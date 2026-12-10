@@ -500,14 +500,14 @@ instrument PV and immutable shared scenarios determine risk.
 See [curve risk settings](curve-risk-settings.md) for the versioned configured
 price contract, model-step sizing, existing curve-edit authority, retained worker
 receipts and compatibility rules. Publication and deployment are separate steps.
-The [delivery status](plan.md#curve-owned-shock-defaults-d502) distinguishes this
-local increment from merged capabilities and remaining consumer work.
+The [delivery status](plan.md#curve-owned-shock-defaults-d502) distinguishes
+merged capabilities from remaining consumer work.
 
 ## FX conversion nodes (`fx_convert`, D552 / D563)
 
 Connected FX price conversion (`ConnectedFxConvert`, D552 merged on `master`, PR #531)
-and database-persisted `fx_convert` custom curve nodes (D563 on local branch
-`fx-phase4-worker-regional-hedges`, migration
+and database-persisted `fx_convert` custom curve nodes (D563 merged on `master`,
+PR #554, migration
 [0529_fx_risk_jobs_and_custom_curve_nodes.sql](../db/migrations/0529_fx_risk_jobs_and_custom_curve_nodes.sql))
 convert a price panel explicitly into a target currency and optional target
 quantity unit (`consistent_exact_unit_ratios_v1`) without severing upstream

@@ -75,6 +75,8 @@ public sealed partial record FuturesOptionInstrument : Instrument, IBinary64Comp
             ?[new(binding.Id,sigma.ToString(),VolatilityInput.Annualized)
             {
                 SurfaceId=binding.Surface?.SurfaceRevisionId??VolSurfaceDefinitions.ProductTargetId(Series.Product),
+                SourceKind=binding.Calibration is SurfaceAnchorVolatility{Transport.CoordinateKind:SurfaceCoordinateKind.OffAnchor}
+                    ?VolatilityInput.SurfaceOffAnchorSource:null,
                 Transport=binding.Calibration is SurfaceAnchorVolatility anchor?anchor.Transport:null
             }]
             :[];
@@ -546,6 +548,15 @@ public static class FuturesOptionPricing
             throw FuturesOptionInstrument.Error("option_context", "Supply an explicit market model and option series.");
         return Requests(model, model.ListedRequests(ContractKind.Future, series.UnderlyingSeries)
             .Concat(model.ListedRequests(ContractKind.FutureOption, series.Key)), series, Role(observationRole), $"Option series {series.Key.Code}");
+    }
+
+    public static CurveRequest UnderlyingRequest(CurveModel model, ReferenceKey underlyingSeries, string observationRole)
+    {
+        if (model is null || string.IsNullOrWhiteSpace(underlyingSeries.Code))
+            throw FuturesOptionInstrument.Error("option_context", "Supply an explicit market model and underlying futures series.");
+        var candidates = model.ListedRequests(ContractKind.Future, underlyingSeries).ToArray();
+        return Select(model, candidates, ContractKind.Future, underlyingSeries, Role(observationRole),
+            $"Underlying futures {underlyingSeries.Code}", "option_underlying_missing");
     }
 
     private static ObservationRole Role(string observationRole) => observationRole == DailySettlement ? ObservationRole.DailySettlement

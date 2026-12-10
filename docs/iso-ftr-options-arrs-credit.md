@@ -1,6 +1,6 @@
 # ISO FTR / CRR options, ARRs, auction bid staging, and ISO credit assessment
 
-Status: implemented locally on branch `iso-slice-3-options-arrs-credit` (D567, migration `0533_iso_ftr_options_arrs_bids_credit.sql`, stacked on Slice 2 pending PR #542 / D561; pending review, merge and deployment). Builds on Slice 1 ISO market topology, versioned pricing nodes, multi-component LMPs and auction clearing prices ([iso-topology-and-lmp.md](iso-topology-and-lmp.md), D548, merged on `master` in PR #531) and Slice 2 ISO FTR/CRR/TCR/TCC obligations ([iso-ftr-obligations.md](iso-ftr-obligations.md), D561, pending PR #542). See [the phased FTR and ISO products design](superpowers/specs/2026-12-05-ftr-and-iso-products-design.md) for the seven-slice architecture.
+Status: merged on `master` (PR #554, D567, migration `0533_iso_ftr_options_arrs_bids_credit.sql`; deployment qualification remains separate). Builds on merged Slice 1 ISO market topology, versioned pricing nodes, multi-component LMPs and auction clearing prices ([iso-topology-and-lmp.md](iso-topology-and-lmp.md), D548, PR #531) and merged Slice 2 ISO FTR/CRR/TCR/TCC obligations ([iso-ftr-obligations.md](iso-ftr-obligations.md), D561, PR #554). See [the phased FTR and ISO products design](superpowers/specs/2026-12-05-ftr-and-iso-products-design.md) for the seven-slice architecture.
 
 This document defines the implemented Slice 3 contract for North American ISO/RTO **FTR/CRR options** (capability-gated strictly to ISOs whose sealed market contract enables options—PJM, ERCOT, and any configured option-enabled ISO; explicitly refused in NYISO, ISO-NE, MISO, CAISO, and SPP when `ftr_supports_options = false`), **LSE Auction Revenue Rights (ARRs)** with atomic self-schedule conversion into zero-cost FTR obligations (`arr.convert_to_ftr`), **pre-auction bid portfolio staging** with live merit-order reconciliation against staged auction awards, and **clean-room ISO credit assessments** (`IsoPjmFtrCredit` / `pjm_ftr_credit_v1` and `IsoErcotCrrCredit` / `ercot_crr_credit_v1`) wired through the hosted-safe **Risk → Margin** workbench and `/api/iso/ftr/credit/evaluate`.
 
@@ -101,9 +101,9 @@ TypeScript remains presentation-only with plain domain labels (`display-labels.t
 - **Markets → ISO LMPs & auctions**: adds **Bid portfolios** (pre-auction staging + live merit-order reconciliation), **ARRs & conversions** (LSE ARR allocation, conversion history, and atomic self-schedule conversion form), and **FTR options & ERCOT §7.9.1.2** (certified determinants table gated on `ReadTrades`, intake form gated on `ImportObservations` so `editor` can record determinants without trade leakage).
 - **Risk → Margin**: adds **ISO PJM FTR Credit (Clean-Room)** and **ISO ERCOT CRR Credit (Clean-Room)** to the methodology chooser with explicit tariff-parameter inputs, zero silent defaults, `INTERNAL ESTIMATE` banner, multi-currency summary cards, component/contract/excluded grids, and deterministic SHA-256 audit disclosures.
 
-## 6. Explicit remaining limitations (Slices 4–7)
+## 6. Explicit remaining limitations (Slices 5–7)
 
-- **Virtuals and convergence bids** (INCs, DECs, PJM UTC, ERCOT DAM PTP) remain **Slice 4**.
+- **Virtuals and convergence bids** (INCs, DECs, PJM UTC, ERCOT DAM PTP) are implemented locally in **Slice 4** on branch `iso-slice-4-virtuals-and-utc` ([iso-virtuals-and-utc.md](iso-virtuals-and-utc.md), D574, migration `0538_iso_virtuals_and_utc.sql`).
 - **ISO settlement statements, charge-code reconciliation, resettlements and disputes** remain **Slice 5**.
 - **Capacity markets** (PJM RPM, NYISO ICAP, ISO-NE FCM, MISO PRA, CAISO RA) and **ancillary services** remain **Slice 6**.
 - **DA/RT physical energy schedules, IBTs and transmission scheduling** remain **Slice 7**.

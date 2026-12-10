@@ -55,7 +55,7 @@ static partial class PageReports
             ["blotter_new_fx"]=Unsupported("New FX hedge"),["blotter_fx_trade"]=Unsupported("Saved FX hedge"),["dashboard"]=Workspace("Dashboard"),["vol_surfaces"]=Workspace("Vol surfaces"),["options"]=Workspace("Options"),
             ["blotter_new_transport"]=Unsupported("New Transport agreement"),
             ["facility_definitions"]=Unsupported("Facility definitions"),["facility_activity"]=Unsupported("Physical facility activity"),["transport_capacity"]=Unsupported("Transport capacity"),["transport_route_plans"]=Unsupported("Transport route plans"),
-            ["delivery_workbench_gas"]=Unsupported("Gas delivery workbench"),["delivery_workbench_crude"]=Unsupported("Crude delivery workbench"),["crude_parcels"]=Unsupported("Crude parcels and movements"),
+            ["delivery_workbench_gas"]=Unsupported("Gas delivery workbench"),["delivery_workbench_crude"]=Unsupported("Crude delivery workbench"),["crude_parcels"]=new("read_workspace_page",["workspace.page_v1"],"Crude parcels and movements",false),
             ["facility_outlook"]=Unsupported("Gas day position"),["facility_trades"]=Unsupported("Trades and volumes"),["curve_definitions"]=Unsupported("Curve definitions"),// Surface definitions is read where it is shown; its target opens Vol surfaces, from which a person opens it (D550).
             ["vol_surface_definitions"]=new("read_workspace_page",["workspace.page_v1"],"Surface definitions",false),
             ["lifecycle"]=Workspace("Lifecycle"),["physical_operations"]=Workspace("Physical operations"),["facility_quantities"]=new("read_workspace_page",["workspace.page_v1"],"Facilities",false),["gas_setup"]=Workspace("Gas delivery setup"),["crude_setup"]=Workspace("Crude delivery setup"),["physical_gas"]=Unsupported("Physical gas bookings"),["physical_crude"]=Unsupported("Physical crude bookings"),["risk_jobs"]=Workspace("Risk"),["delivery_prices"]=Workspace("Delivery prices"),["interval_series"]=Workspace("Interval data"),
@@ -172,7 +172,7 @@ static partial class PageReports
     {
         if(!panel.TryGetProperty("businessDate",out var date))return null;
         if(!panel.TryGetProperty("kind",out var kind)||kind.ValueKind!=JsonValueKind.String
-            ||kind.GetString() is not ("facility_quantities" or "physical_operations")
+            ||kind.GetString() is not ("facility_quantities" or "physical_operations" or "crude_parcels")
             ||date.ValueKind!=JsonValueKind.String
             ||!DateOnly.TryParseExact(date.GetString(),"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out var day))
             throw ToolInput.Invalid();
@@ -269,6 +269,11 @@ static partial class PageReports
                 {
                     var facility=new ToolInput(selection);facility.Exactly("ledgerId");
                     if(facility.Has("ledgerId"))_=facility.Id("ledgerId");
+                }
+                else if(id=="crude_parcels"&&selection.EnumerateObject().Any())
+                {
+                    var parcel=new ToolInput(selection);parcel.Exactly("parcelId");
+                    if(parcel.Has("parcelId"))_=parcel.Id("parcelId");
                 }
                 else if(selection.EnumerateObject().Any())Selected(id,selection);
                 return new(panelId,id,selection,panel,AgentTools.Parse(page.Tool,JsonSerializer.SerializeToElement(new{page=id})),layout,businessDate);

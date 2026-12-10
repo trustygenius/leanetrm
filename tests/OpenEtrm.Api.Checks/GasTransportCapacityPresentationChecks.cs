@@ -72,6 +72,12 @@ internal static class GasTransportCapacityPresentationChecks
         Refuse(()=>GasTransportCapacityPresentation.Tables(assessment,facts,conflict));
         var falseOwner=Json(new{kind="plan",businessKey="different_plan_reference",claims=new[]{new{claimId=Id(22)}}});
         Refuse(()=>GasTransportCapacityPresentation.Tables(assessment,facts,falseOwner));
+        if(GasTransportCapacityPresentation.Profile(null,null).Length!=0)throw new Exception("An unavailable assessment cannot invent a capacity profile.");
+        var profile=Json(GasTransportCapacityPresentation.Profile(assessment,facts));
+        if(profile.GetArrayLength()!=assessment.Intervals.Length||profile[0].GetProperty("label").GetString()!="Whole entitlement"||profile[0].GetProperty("scope").GetString()!="Agreement"||
+            profile[0].GetProperty("chosenPerHour").GetString()!="110"||profile[0].GetProperty("maximumPerHour").GetString()!="100"||profile[0].GetProperty("remainingPerHour").GetString()!="-10"||
+            profile[0].GetProperty("withinLimit").GetBoolean()||profile[0].GetProperty("from").GetString()!="2032-03-14T08:00:00.000000Z"||profile[3].GetProperty("label").GetString()!="synthetic_path_a")
+            throw new Exception("The capacity profile carries each interval's exact chosen, maximum and remaining rate under its business label.");
         Console.WriteLine("PASS Transport capacity presentation: immutable path/plan labels, proposed memberships, exact unchanged values and no unresolved UUID fallback");
     }
 }

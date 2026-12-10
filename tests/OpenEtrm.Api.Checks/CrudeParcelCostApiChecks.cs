@@ -10,6 +10,7 @@ internal static class CrudeParcelCostApiChecks
         SourceCommands();
         FreightCommands();
         FreightRevisionCommands();
+        WorkspaceAndAssistantContracts();
         var largest = new string('x', 16 * 1024 * 1024 - 2);
         CrudeParcelCostSources.Bounded(largest);
         try
@@ -248,5 +249,108 @@ internal static class CrudeParcelCostApiChecks
         if (thirdDeltas != "0.01,-0.01,0.01" || thirds.GetProperty("remainingCostDelta").GetString() != "0")
             throw new InvalidOperationException("Predecessor rounding difference bridge mismatch: " + thirdDeltas);
         Console.WriteLine("PASS late freight revision schema, cause/date separation and adjustment bridge parity");
+    }
+
+    private static void WorkspaceAndAssistantContracts()
+    {
+        var opts = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        var parcelId = Guid.NewGuid();
+        var req = JsonSerializer.Deserialize<CrudeParcelCostWorkspaceRequest>(
+            $$"""{"context":{"effectiveOn":"2021-01-15","knowledgeMode":"current","retained":null,"convention":"facility_business_date_end_utc_v1"},"parcelId":"{{parcelId}}"}""",
+            opts) ?? throw new InvalidOperationException("Workspace request must deserialize");
+        if (req.ParcelId != parcelId || req.Context.EffectiveOn != "2021-01-15")
+            throw new InvalidOperationException("Workspace request must preserve context and optional parcelId");
+        var nullParcel = JsonSerializer.Deserialize<CrudeParcelCostWorkspaceRequest>(
+            """{"context":{"effectiveOn":"2021-01-15","knowledgeMode":"current","retained":null,"convention":"facility_business_date_end_utc_v1"}}""",
+            opts) ?? throw new InvalidOperationException("Workspace request must allow omitted parcelId");
+        if (nullParcel.ParcelId is not null)
+            throw new InvalidOperationException("Omitted parcelId must bind to null");
+        try
+        {
+            JsonSerializer.Deserialize<CrudeParcelCostWorkspaceRequest>(
+                """{"context":{"effectiveOn":"2021-01-15","knowledgeMode":"current","retained":null,"convention":"facility_business_date_end_utc_v1"},"extra":1}""",
+                opts);
+            throw new InvalidOperationException("Workspace request must reject unmapped members");
+        }
+        catch (JsonException) { }
+
+        // Page report accepts businessDate and optional parcelId on crude_parcels, refuses extra/invalid selection keys
+        var withParcel = JsonDocument.Parse($$"""{"panels":[{"panelId":"main","kind":"crude_parcels","selection":{"parcelId":"{{parcelId}}"},"businessDate":"2021-01-15"}],"focusedPanelId":"main"}""").RootElement;
+        PageReports.Require(withParcel);
+        if (PageReports.Dispatch(withParcel) is not { Page: "crude_parcels", Call.Operation.Id: "workspace.page_v1" })
+            throw new InvalidOperationException("crude_parcels report must dispatch workspace.page_v1");
+        foreach (var bad in new[]
+        {
+            """{"panels":[{"panelId":"main","kind":"crude_parcels","selection":{"parcelId":"not-a-guid"},"businessDate":"2021-01-15"}],"focusedPanelId":"main"}""",
+            """{"panels":[{"panelId":"main","kind":"crude_parcels","selection":{"cost":100},"businessDate":"2021-01-15"}],"focusedPanelId":"main"}"""
+        })
+        {
+            try { PageReports.Require(JsonDocument.Parse(bad).RootElement); throw new InvalidOperationException("Invalid crude_parcels selection accepted: " + bad); }
+            catch (MarketDataException e) when (e.Code == "page_report_invalid") { }
+        }
+
+        // Assistant operations bind to the same typed native endpoints and permissions; page context confers no cost authority
+        var ops = AssistantOperations.ForPage("crude_parcels").ToDictionary(o => o.Id);
+        foreach (var required in new[]
+        {
+            "crude.parcels.directory_v1", "crude.parcels.read_v1", "crude.parcels.preview_v1", "crude.parcels.record_v1", "crude.parcels.status_v1",
+            "crude.parcels.cost-scope.workspace_v1", "crude.parcels.cost-scope.read_v1", "crude.parcels.cost-scope.coverage_v1",
+            "crude.parcels.cost-scope.assessment_v1", "crude.parcels.cost-scope.statement_v1",
+            "crude.parcels.cost-scope.preview_v1", "crude.parcels.cost-scope.record_v1", "crude.parcels.cost-scope.status_v1"
+        })
+        {
+            if (!ops.TryGetValue(required, out var op) || !op.NeedsFinancialContext)
+                throw new InvalidOperationException("Missing or unpinned crude_parcels assistant operation: " + required);
+        }
+        if (ops["crude.parcels.cost-scope.record_v1"].RequiresApproval != true || !ops["crude.parcels.cost-scope.record_v1"].CurrentOnly ||
+            ops["crude.parcels.record_v1"].RequiresApproval != true || !ops["crude.parcels.record_v1"].CurrentOnly ||
+            ops["crude.parcels.cost-scope.preview_v1"].RequiresApproval != false || !ops["crude.parcels.cost-scope.preview_v1"].CurrentOnly)
+            throw new InvalidOperationException("crude_parcels preview/record approval and current-only boundaries mismatch");
+        foreach (var costOp in ops.Values.Where(o => o.Path.StartsWith("crude/parcels/cost-scope/", StringComparison.Ordinal)))
+            if (!costOp.Permissions.Contains("ReadParcelCosts"))
+                throw new InvalidOperationException("Cost assistant operation must require ReadParcelCosts: " + costOp.Id);
+        if (!AssistantWorkspace.CanOpen("crude_parcels", ["ReadMarketData", "ReadTrades"]) ||
+            AssistantWorkspace.CanOpen("crude_parcels", ["ReadMarketData"]))
+            throw new InvalidOperationException("crude_parcels page eligibility must match ReadMarketData + ReadTrades");
+
+        // Context pinning: reads require retained certificate; preview/record/cost-scope-status require current mode on same effectiveOn
+        var cert = new ScheduleContext("2021-01-15", 1, "2021-01-15T12:00:00Z", Guid.NewGuid());
+        var retainedBody = System.Text.Json.Nodes.JsonNode.Parse($$"""{"context":{"effectiveOn":"2021-01-15","knowledgeMode":"retained","retained":{{JsonSerializer.Serialize(cert, opts)}},"convention":"facility_business_date_end_utc_v1"},"parcelId":"{{parcelId}}"}""");
+        var currentBody = System.Text.Json.Nodes.JsonNode.Parse($$"""{"context":{"effectiveOn":"2021-01-15","knowledgeMode":"current","retained":null,"convention":"facility_business_date_end_utc_v1"},"parcelId":"{{parcelId}}"}""");
+        var wrongDayBody = System.Text.Json.Nodes.JsonNode.Parse($$"""{"context":{"effectiveOn":"2021-01-16","knowledgeMode":"current","retained":null,"convention":"facility_business_date_end_utc_v1"},"parcelId":"{{parcelId}}"}""");
+        AssistantWorkspace.RequireFacilityContext(ops["crude.parcels.cost-scope.workspace_v1"], new(retainedBody, new()), cert, false);
+        AssistantWorkspace.RequireFacilityContext(ops["crude.parcels.cost-scope.preview_v1"], new(currentBody, new()), cert, false);
+        AssistantWorkspace.RequireFacilityContext(ops["crude.parcels.cost-scope.record_v1"], new(currentBody, new()), cert, true);
+        foreach (var (opId, body, isCmd) in new[]
+        {
+            ("crude.parcels.cost-scope.workspace_v1", currentBody, false),
+            ("crude.parcels.cost-scope.preview_v1", retainedBody, false),
+            ("crude.parcels.cost-scope.record_v1", wrongDayBody, true),
+        })
+        {
+            try
+            {
+                AssistantWorkspace.RequireFacilityContext(ops[opId], new(body, new()), cert, isCmd);
+                throw new InvalidOperationException("Expected operation_context_mismatch for " + opId);
+            }
+            catch (ToolRefusal e) when (e.Code == "operation_context_mismatch") { }
+        }
+        // M5: Read-only ReadParcelCosts user cannot discover preview/record; each command kind enforces its exact write permission
+        var readOnlyPerms = new[] { "ReadMarketData", "ReadTrades", "ReadParcelCosts" };
+        if (!AssistantOperations.Permitted(ops["crude.parcels.cost-scope.workspace_v1"], readOnlyPerms) ||
+            !AssistantOperations.Permitted(ops["crude.parcels.cost-scope.status_v1"], readOnlyPerms) ||
+            AssistantOperations.Permitted(ops["crude.parcels.cost-scope.preview_v1"], readOnlyPerms) ||
+            AssistantOperations.Permitted(ops["crude.parcels.cost-scope.record_v1"], readOnlyPerms))
+            throw new InvalidOperationException("Read-only ReadParcelCosts must see reads/status only, never preview/record");
+        var enrollPerms = new[] { "ReadMarketData", "ReadTrades", "ReadParcelCosts", "EnrollParcelCosts" };
+        var enrollBody = System.Text.Json.Nodes.JsonNode.Parse("""{"command":{"kind":"enroll"}}""")!.AsObject();
+        var reviseBody = System.Text.Json.Nodes.JsonNode.Parse("""{"command":{"kind":"revise_freight"}}""")!.AsObject();
+        var approveBody = System.Text.Json.Nodes.JsonNode.Parse("""{"command":{"kind":"accept_book"}}""")!.AsObject();
+        if (!AssistantOperations.Permitted(ops["crude.parcels.cost-scope.record_v1"], enrollPerms) ||
+            !AssistantOperations.Permitted(ops["crude.parcels.cost-scope.record_v1"], enrollPerms, enrollBody) ||
+            AssistantOperations.Permitted(ops["crude.parcels.cost-scope.record_v1"], enrollPerms, reviseBody) ||
+            AssistantOperations.Permitted(ops["crude.parcels.cost-scope.record_v1"], enrollPerms, approveBody))
+            throw new InvalidOperationException("Cost write proposals must match exact command kind permission");
+        Console.WriteLine("PASS F5 crude parcel cost workspace and assistant operation contracts");
     }
 }

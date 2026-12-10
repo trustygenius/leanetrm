@@ -62,9 +62,9 @@ memory, nor that every financial calculation is a matrix multiplication.
 
 ### Regional DST power interval import (D564)
 
-Implemented on local branch `fx-phase4-worker-regional-hedges` (pending review,
-merge and deployment; migration
-[0530_regional_exchange_intake_multipliers.sql](../db/migrations/0530_regional_exchange_intake_multipliers.sql)).
+Merged on `master` (PR #554, migration
+[0530_regional_exchange_intake_multipliers.sql](../db/migrations/0530_regional_exchange_intake_multipliers.sql);
+deployment qualification remains separate).
 `POST /api/interval-series/import/regional-power` (`ImportObservations`, capped
 at 4 MiB in Kestrel and `deploy/nginx.conf.template`) imports operator-retained
 EPEX SPOT 60-minute and 15-minute CSV/JSON power interval payloads into
@@ -102,8 +102,8 @@ A failed refresh retains the previous display with a visible error. Hosts must
 call `clear()` when account, financial context or selection changes and `dispose()`
 when abandoning a widget. The widget does not choose a new market snapshot or
 advance a knowledge cutoff. The existing editor/pricing screens retain their
-explicit read controls; no dashboard or automatic financial-context advancement
-is introduced.
+explicit read controls and never advance the financial context automatically
+(the Market Dashboard is separate; see [market-dashboard.md](market-dashboard.md)).
 
 Hosts should request bounded display windows. The table currently renders the
 requested window; it is not a virtualized view of millions of rows. Million-point

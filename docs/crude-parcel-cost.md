@@ -7,8 +7,10 @@ participation. F3 merged in PR #531 (D554, migration `0522`; deployment
 qualification remains separate): source adoption,
 native invoice-void participation, equal-total acquisition evidence repair and
 retained operational cost statements. F4 late freight revisions and adjustment
-bridges (D566, migration `0532`) are implemented on branch `crude-parcel-cost-f4`,
-pending integration; F5–F11 remain planned.
+bridges (D566, migration `0532`) merged in PR #554 (deployment qualification
+remains separate); F5 shared workspace components and assistant parity (D573, migrations
+`0536`–`0537`) are implemented on branch `crude-parcel-cost-f5`, pending
+integration; F6–F11 remain planned.
 No live-book activation, installed financial
 recognition policy, journals or production accounting qualification is claimed.
 The [implementation plan](crude-parcel-plan.md) retains the selected synthetic
@@ -168,8 +170,8 @@ repair does not establish accounting reconciliation or book completeness.
 
 ## F4 late freight revisions and adjustment bridges (D566)
 
-Migration `0532_crude_parcel_freight_corrections.sql` (implemented on branch
-`crude-parcel-cost-f4`, pending integration) adds reviewed replacement freight
+Migration `0532_crude_parcel_freight_corrections.sql` (merged on `master` in
+PR #554; deployment qualification remains separate) adds reviewed replacement freight
 revisions and immutable adjustment bridges over existing F3 freight claims.
 Existing F3 revision-1 rows remain unchanged without invented cause, reason or
 document-date values (D541); `accounting.crude_freight_revisions` gains nullable
@@ -228,7 +230,67 @@ from financial heads and budgets; a later-known dispatch with an earlier effecti
 date than a freight revision still commits its native participation and is bridged
 prospectively by `record_determination`. F4 creates no AP/accrual open item,
 journal, COGS posting, fiscal-period reclassification or production-book
-activation (F5/F7–F11).
+activation.
+
+## F5 shared workspace components and assistant parity (D573)
+
+Migrations `0536_crude_parcel_cost_workspace.sql` (`-- module: crude`) and
+`0537_crude_parcels_assistant_page.sql` (`-- module: core`), implemented on
+branch `crude-parcel-cost-f5` (pending integration), deliver operational landed
+costs inside the shared **Scheduling → Crude → Receipts & dispatches → Parcels &
+movements** workspace and bind the `crude_parcels` page to the existing
+assistant operation framework without adding a separate crude-only finance
+application, parallel inventory screen or new automatic role grants.
+
+- **Workspace read endpoint (`POST /api/crude/parcels/cost-scope/workspace`).**
+  Backed by `SECURITY DEFINER` `security.read_crude_cost_workspace(uuid, uuid)`
+  (`openetrm_security_owner`, `search_path=pg_catalog`, `TimeZone='UTC'`,
+  revoked from `PUBLIC`, granted to `openetrm_runtime`). Requires
+  `ReadParcelCosts`, catalog-scoped authority (`security.trading_access`) and
+  exact `(context_id, known_at, trading_as_of)` cutoffs (D375). Returns
+  catalog-scoped write `capabilities`, human-named accounting book coverages
+  with independent human/delegated-agent `canAccept` checks, choice catalogs
+  (legal entities, trading books, currencies with display codes, 60°F standard
+  volume specifications, service-vendor counterparties), `enrollmentCandidate`
+  matching the exact `0492` eligibility gates, human dispatch/trade references
+  (`TR-...`), invoice currency display codes, `determinationCount` (omitting
+  unbounded determination arrays), and bounded latest-200 retained statements
+  and freight adjustment bridges with explicit totals and `hasMore` indicators.
+- **Presentation-only shared UI (`web/src/crude-parcel-costs-view.ts`,
+  `web/src/crude-parcel-costs-model.ts`).** Embedded directly inside
+  `web/src/crude-parcels-view.ts` using `web/src/data-grid.ts`, DOM-mounted
+  `zonedInput` pickers (preserving DST repeated-hour offset selection and
+  explicit **Use current time**), live user-zone refresh (`displayExactInstant`,
+  `displayPaymentDate`), plain domain labels and collapsible **Audit & technical
+  details** disclosures for UUIDs and SHA-256 source manifest digests. Every
+  editable form starts blank without silent defaults, previews against the
+  managed backend before recording, invalidates stale previews on input/select/
+  timezone/context/epoch changes, clears reviewed payloads on fresh known
+  rejections, and retains actor-scoped uncertain write payloads in
+  `PendingCommand` (`openetrm.crude.parcel.costs.request.<identity>`) for
+  server-status lookup and exact-`operationId` retry across browser reloads.
+  Historical cutoff mode is strictly read-only and never leaks post-cutoff
+  statements. Native operators without `ReadParcelCosts` never render the cost
+  panel, issue zero `/cost-scope/` calls, see only structural parcel
+  constraints, and are not trapped by hidden pending state if `ReadParcelCosts`
+  is revoked.
+- **Operating-date `crude_parcels` assistant parity (`0537`).**
+  `PageReports`, `AssistantOperations`, `AssistantWorkspace` and
+  `0537_crude_parcels_assistant_page.sql` (SHA-256/owner/COLLATE-"C"-ACL
+  guarded over `0528`'s `composite_page_report_valid`,
+  `pin_installation_instructions`, `resolve_turn_context` and `pin_turn`)
+  admit operating-date `crude_parcels` composite page reports (`businessDate` +
+  optional `parcelId`) while refusing undated or close/frame-mixed reports.
+  Native parcel directory/detail reads and explicit-permission cost-scope
+  reads/previews/proposals reuse the exact HTTP/SQL contracts; read-only
+  `ReadParcelCosts` users are never offered `cost-scope/preview` or
+  `cost-scope/record` proposals, and write proposals enforce exact per-command
+  permissions (`ProposeAccountingPolicy`, `ApproveAccountingPolicy`,
+  `EnrollParcelCosts`, `RecordParcelCosts`).
+
+F5 delivers operational cost usability in the shared workspace and assistant;
+F6 cost-phase qualification and F7–F11 shared back-office accounting, accruals,
+AP/AR matching, journals and financial close remain subsequent work.
 
 ## Selected first profile
 

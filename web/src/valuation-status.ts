@@ -1,9 +1,10 @@
 // Plain words for the positions a close cannot value (D220). The backend decides which positions
 // those are and why; a status it has not defined is refused rather than shown as a value.
 export type ValuationReason='discount_coverage'|'discount_curve'|'option_settlement_missing'|'option_expired'|'option_underlying_missing'|'option_calibration_nonconvergent'|'option_settlement_below_intrinsic'|'option_settlement_above_bound'|'option_calibration_fallback_undeclared'|'source_expired'|'missing_observation'|'index_fixing_missing'|'delivery_mark_final_settlement'|'other_definition_versions'|'unpriced_delivery'|'needs_rebooking'|'gas_delivery_lifecycle'|'gas_market_context'|'gas_imbalance_transfer'|'swing_conflict'|'swing_determination'|'swing_model_scope'|'swing_numerical_scope'|'exercise_marks'|'exercise_determination'|'exercise_conflict'|'exercise_model_scope'|'holder_choice_inputs'|'physical_gas_risk_unavailable'|'gas_custody_acceptance_window'|'gas_custody_reconciliation'|'gas_park_loan_reconciliation'|'gas_balance_fee_advance_window'|'crude_delivery_lifecycle'|'crude_lifecycle'|'crude_market_context'|'lng_delivery_lifecycle'|'lng_market_context'|
- 'financial_state_unavailable'|'financial_state_future'|'rights_mark_required'|'rights_mark_future'|'rights_mark_corrected'|'expiry_transition_required'|'gas_transport_financial_unpriced'|'heat_rate_call_marks'|'heat_rate_call_exercise'|'spread_option_inputs'|'gas_storage_market_context'|'gas_storage_plan'|'gas_storage_started'|'gas_storage_ratchet'|'gas_storage_inventory'|'gas_storage_terminal'|'gas_storage_direction'|'market_inputs_missing'|
+ 'financial_state_unavailable'|'financial_state_future'|'rights_mark_required'|'rights_mark_future'|'rights_mark_corrected'|'expiry_transition_required'|'gas_transport_financial_unpriced'|'heat_rate_call_marks'|'heat_rate_call_exercise'|'spread_option_inputs'|'gas_storage_market_context'|'gas_storage_plan'|'gas_storage_started'|'gas_storage_ratchet'|'gas_storage_inventory'|'gas_storage_terminal'|'gas_storage_direction'|'gas_storage_extrinsic_marks'|'gas_storage_extrinsic_price'|'gas_storage_extrinsic_policy'|'gas_storage_extrinsic_correlation'|'gas_storage_extrinsic_numeric'|'gas_storage_infeasible'|'gas_storage_step'|'gas_storage_work'|'market_inputs_missing'|
  'vol_surface_binding_missing'|'vol_surface_missing'|'vol_surface_slice_missing'|'vol_surface_slice_ambiguous'|'vol_surface_atm_unfitted'|'vol_surface_atm_nonpositive'|'vol_surface_stale'|'vol_surface_arbitrage_refused'|
- 'fx_table_not_selected'|'fx_delivery_due'|'fx_table_coverage'|'fx_path'|'fx_bundle';
+ 'fx_table_not_selected'|'fx_delivery_due'|'fx_table_coverage'|'fx_path'|'fx_bundle'|
+ 'iso_virtual_actual_missing'|'iso_virtual_rt_source_conflict'|'iso_virtual_rt_source_ambiguous'|'iso_lmp_incomplete_hour'|'iso_lmp_data_invalid';
 const fxReasons:Readonly<Partial<Record<ValuationReason,string>>>={
  fx_table_not_selected:'No FX valuation table selected',
  fx_delivery_due:'Value date is earlier than the valuation date; explicit FX settlement lifecycle is required',
@@ -44,12 +45,28 @@ const reasons:Readonly<Record<string,Readonly<Partial<Record<ValuationReason,str
    discount_coverage:'Payment date outside the discount curve'},
   heat_rate_call:{...atmSurfaceReasons,heat_rate_call_marks:'No curve volatility and correlation marks for every delivery month',heat_rate_call_exercise:'An exercise day has passed; exercise results are Coming soon',
    spread_option_inputs:'A forward price or mark is outside the option model'},
-  gas_storage:{gas_storage_plan:'No injection and withdrawal plan in force',gas_storage_started:'The term has started; recorded flows are Coming soon',gas_storage_ratchet:'The plan exceeds a ratchet limit',
+  gas_storage:{...atmSurfaceReasons,gas_storage_plan:'No injection and withdrawal plan in force',gas_storage_started:'The term has started; recorded flows are Coming soon',gas_storage_ratchet:'The plan exceeds a ratchet limit',
    gas_storage_inventory:'The plan leaves the contracted capacity',gas_storage_terminal:'The plan misses the terminal inventory',gas_storage_direction:'The plan flows both ways on a gas day',
-   gas_storage_market_context:'The plan path needs the contract\'s own market definition at this close'},
+   gas_storage_market_context:'The storage valuation needs the contract\'s own market definition at this close',
+   gas_storage_extrinsic_marks:'Monthly curve volatility marks (and cross-curve correlations when curves differ) are unavailable for part of the term',
+   gas_storage_extrinsic_price:'A forward price in the storage term is non-positive for the selected log-normal model',
+   gas_storage_extrinsic_policy:'The active stochastic valuation policy is incomplete or unsupported',
+   gas_storage_extrinsic_correlation:'The inter-month correlation matrix is incomplete or not positive semi-definite',
+   gas_storage_extrinsic_numeric:'The stochastic storage model exceeded its exact numerical range for the selected volatility and horizon',
+   gas_storage_infeasible:'No admissible daily schedule satisfies the ratchets, fuel and terminal bounds',
+   gas_storage_step:'The inventory step is incompatible with the contract capacity, ratchets or fuel',
+   gas_storage_work:'The requested inventory grid or path count exceeds the storage valuation work budget'},
   ppa:{other_definition_versions:'Booked market inputs are unavailable at this close',unpriced_delivery:'No price for part of its delivery at this close',needs_rebooking:'Needs rebooking'},
   fx_forward:fxReasons,
   fx_swap:fxReasons,
+  iso_virtual:{
+   iso_virtual_actual_missing:'Settled real-time LMP actuals are missing for one or more elapsed operating hours',
+   iso_virtual_rt_source_conflict:'Hourly integrated and 5-minute real-time LMP actuals disagree on a settled hour',
+   iso_virtual_rt_source_ambiguous:'Multiple real-time LMP sources match the same node and interval cadence',
+   iso_lmp_incomplete_hour:'Subhourly real-time LMP or SPP actuals are incomplete for a settled hour',
+   iso_lmp_data_invalid:'Real-time LMP component or curve unit inputs failed contract validation',
+   market_inputs_missing:'Required intraday forward or DART spread curve marks are unavailable at this close',
+  },
 };
 
 export function valuationReason(code:ValuationReason,instrumentType:string):string{

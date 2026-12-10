@@ -3,7 +3,6 @@ import type { Holding } from '../../desk-model.js';
 import type { DetailRead } from '../../position-panel.js';
 import type { PositionFact } from '../../position-facts.js';
 import { readIsoFtrView } from '../../ftr-obligation-view.js';
-import { readHeatRateCallView } from '../../heat-rate-call-view.js';
 import { readBookedPpaView, readPpaView } from '../../ppa-trade-view.js';
 import { readRetainedSideTrade } from '../../retained-side-trade-view.js';
 
@@ -12,7 +11,7 @@ type Api = <T>(path: string, body?: unknown, signal?: AbortSignal) => Promise<T>
 // D570 Stage 1 Power position-detail readers (Blotter and detached position window).
 export const powerPositionModule: WebPositionModule<DetailRead> = {
   id: 'power',
-  instrumentTypes: ['heat_rate_call', 'iso_arr', 'iso_ftr_obligation', 'iso_ftr_option', 'operating_right', 'ppa', 'rec_forward'],
+  instrumentTypes: ['heat_rate_call', 'iso_arr', 'iso_ftr_obligation', 'iso_ftr_option', 'iso_virtual', 'operating_right', 'ppa', 'rec_forward'],
   allowedReadOperations: [
     'physical/power-trades/get',
     'rec/trades/get',
@@ -29,13 +28,15 @@ export const powerPositionModule: WebPositionModule<DetailRead> = {
       case 'iso_ftr_obligation':
       case 'iso_ftr_option':
       case 'iso_arr':
+      case 'iso_virtual':
         return readIsoFtrView(api, ctx.inspectionContext, h, {
           zone: ctx.zone!,
           ...(ctx.recorded ? { recorded: ctx.recorded } : {}),
           working: ctx.working ?? false,
         });
       case 'heat_rate_call':
-        return readHeatRateCallView(api, ctx.inspectionContext, h, ctx.openCurve);
+        // Loaded on use: the heat-rate call view draws a data grid, which needs a browser document.
+        return import('../../heat-rate-call-view.js').then(view => view.readHeatRateCallView(api, ctx.inspectionContext, h, ctx.openCurve));
       case 'operating_right':
       case 'rec_forward':
         return readRetainedSideTrade(api, ctx.inspectionContext, h);

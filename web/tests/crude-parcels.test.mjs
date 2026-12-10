@@ -198,3 +198,98 @@ test('allocation replacement retains an explicitly selected native receipt ident
   lines:[{role:'supply',custodySide:'origin',tradeId:'purchase',tradeRevision:1,quantity:'100',nativeEventId:'receipt'}],evidence:'Synthetic adoption'});
  assert.equal(command.lines[0].nativeEventId,'receipt');assert.equal(command.lines[0].quantity,'100');
 });
+
+test('crude parcel cost command builders enforce explicit inputs, closed cause/state transitions and reload recovery', async () => {
+  const m = await import('../dist/crude-parcel-costs-model.js');
+  const { restoreTradeRequest } = await import('../dist/pending-command.js');
+
+  assert.deepEqual(m.allowedRevisionCausesForState('estimate').map(([c]) => c), ['estimate_revision', 'actualization']);
+  assert.deepEqual(m.allowedRevisionCausesForState('actual').map(([c]) => c), ['actual_correction']);
+  assert.equal(m.revisionTargetStateForCause('estimate_revision'), 'estimate');
+  assert.equal(m.revisionTargetStateForCause('actualization'), 'actual');
+  assert.equal(m.revisionTargetStateForCause('actual_correction'), 'actual');
+  assert.throws(() => m.revisionTargetStateForCause('prior_period_restatement'), /revision cause/);
+
+  const parcelId = '40000000-0000-0000-0000-000000000001';
+  const planId = '40000000-0000-0000-0000-000000000002';
+  const headId = '40000000-0000-0000-0000-000000000003';
+  const claimId = '40000000-0000-0000-0000-000000000004';
+  const prevRevId = '40000000-0000-0000-0000-000000000005';
+  const catId = '10000000-0000-0000-0000-000000000001';
+  const revId = '20000000-0000-0000-0000-000000000001';
+  const srcVer = 'a'.repeat(64);
+
+  const acqReceipt = m.buildAdoptAcquisitionCommand({
+    parcelId, planId, expectedHeadId: null, sourceVersion: srcVer,
+    previousEvidenceId: null, sourceKind: 'receipt', invoiceId: null, evidence: 'Goods-only receipt',
+  });
+  assert.equal(acqReceipt.goodsCoverage, 'goods_only_v1');
+  assert.equal(acqReceipt.invoiceId, null);
+  assert.throws(() => m.buildAdoptAcquisitionCommand({
+    parcelId, planId, expectedHeadId: null, sourceVersion: srcVer,
+    previousEvidenceId: null, sourceKind: 'invoice', invoiceId: null, evidence: 'Missing invoice',
+  }), /active purchase invoice/);
+
+  const noFreight = m.buildAdoptFreightCommand({
+    parcelId, planId, expectedHeadId: headId, sourceVersion: srcVer,
+    coverage: 'no_freight', currencyCatalogId: catId, currencyRevisionId: revId, currencyCode: 'usd',
+    claims: [], evidence: 'Confirmed zero inbound freight',
+  });
+  assert.equal(noFreight.coverage, 'no_freight');
+  assert.deepEqual(noFreight.claims, []);
+  assert.throws(() => m.buildAdoptFreightCommand({
+    parcelId, planId, expectedHeadId: headId, sourceVersion: srcVer,
+    coverage: 'selected_claims', currencyCatalogId: catId, currencyRevisionId: revId, currencyCode: 'usd',
+    claims: [], evidence: 'Empty claims must fail',
+  }), /at least one/);
+
+  const actualRev = m.buildReviseFreightCommand({
+    parcelId, planId, expectedHeadId: headId, sourceVersion: srcVer,
+    claimId, previousRevisionId: prevRevId,
+    currencyCatalogId: catId, currencyRevisionId: revId, currencyCode: 'usd',
+    cause: 'actualization', amount: '120000', reason: 'Final carrier invoice',
+    documentKey: 'INV-120', documentRevision: '1', lineKey: '1',
+    documentDate: '2021-01-14', evidence: 'Carrier invoice PDF',
+  });
+  assert.equal(actualRev.state, 'actual');
+  assert.equal(actualRev.documentDate, '2021-01-14');
+  assert.throws(() => m.buildReviseFreightCommand({
+    parcelId, planId, expectedHeadId: headId, sourceVersion: srcVer,
+    claimId, previousRevisionId: prevRevId,
+    currencyCatalogId: catId, currencyRevisionId: revId, currencyCode: 'usd',
+    cause: 'actualization', amount: '120000', reason: 'Missing date',
+    documentKey: 'INV-120', documentRevision: '1', lineKey: '1',
+    documentDate: null, evidence: 'Carrier invoice',
+  }), /calendar date/);
+
+  const estRev = m.buildReviseFreightCommand({
+    parcelId, planId, expectedHeadId: headId, sourceVersion: srcVer,
+    claimId, previousRevisionId: prevRevId,
+    currencyCatalogId: catId, currencyRevisionId: revId, currencyCode: 'usd',
+    cause: 'estimate_revision', amount: '95000', reason: 'Updated accrual',
+    documentKey: 'ACC-95', documentRevision: '2', lineKey: '1',
+    documentDate: '2021-01-14', evidence: 'Broker note',
+  });
+  assert.equal(estRev.state, 'estimate');
+  assert.equal(estRev.documentDate, null);
+
+  assert.equal(m.isKnownCostRejection('crude_cost_stale'), true);
+  assert.equal(m.isKnownCostRejection('crude_cost_outcome_unknown'), false);
+  assert.equal(m.isKnownCostRejection(undefined), false);
+
+  assert.equal(m.acquisitionStatusLabel('invoice_void'), 'Invoice voided — evidence repair required');
+  assert.equal(m.freightCoverageLabel('unselected'), 'Not selected');
+  assert.equal(m.incompleteReasonLabel('freight_coverage_missing'), 'Inbound freight coverage has not been selected.');
+  assert.equal(m.formatSignedMoneyDisplay('20000', 'USD'), '+20000 USD');
+  assert.equal(m.formatSignedMoneyDisplay('-5000', 'USD'), '-5000 USD');
+
+  const saved = restoreTradeRequest({
+    path: 'crude/parcels/cost-scope/record',
+    operationId: '22222222-2222-4222-8222-222222222222',
+    body: { command: { kind: 'revise_freight' } },
+    uncertain: true,
+    label: 'Revise inbound freight claim',
+  });
+  assert.equal(saved?.path, 'crude/parcels/cost-scope/record');
+  assert.equal(saved?.label, 'Revise inbound freight claim');
+});

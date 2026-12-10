@@ -1,6 +1,6 @@
 # Trading P&L and attribution
 
-The local D551 increment adds configured opening price settings and optional
+The merged D551 increment adds configured opening price settings and optional
 parallel yield-curve rho, with full rate-movement evidence and explicit residual
 diagnostics. See [the request and numerical contracts](curve-risk-settings.md#pl-explain)
 and [IR delta/FX delivery plan](curve-risk-settings.md#interest-rate-and-fx-delivery-plan).
@@ -15,14 +15,16 @@ unpaid/paid commission reconciliation. Futures, exercise successors, physical
 ownership and several other products still lack complete general-report
 integration; component valuation checks do not establish that coverage.
 The [FX design](fx-reporting-design.md) selects curves and reporting P&L first,
-with explicit synthetic zero basis; hedges and basis calibration follow later.
-Merged on `master` (PR #531, D552–D553; deployment qualification remains
-separate), Trading P&L supports endpoint knowledge selection, persisted
-user-supplied FX spot/forward tables (`0520`, `fx.table`) alongside managed CIP
-FX curves, and North American/European reporting clocks (`UTC`,
+with explicit synthetic zero basis; basis calibration remains open while
+bookable FX Forward and FX Swap hedges merged under D565.
+Merged on `master` (PR #531 and PR #554, D552–D553, D563–D565; deployment
+qualification remains separate), Trading P&L supports endpoint knowledge
+selection, persisted user-supplied FX spot/forward tables (`0520`, `fx.table`)
+alongside managed CIP FX curves, translated commission/fee P&L (`FxCommissionPnl`),
+and North American/European reporting clocks (`UTC`,
 `America/New_York`, `America/Chicago`, `America/Edmonton`, `Europe/London`,
 `Europe/Amsterdam`, `Europe/Berlin`). Native lifecycle integration into the
-public report, fee balance bridges and population replay remain open.
+public report, unpaid/paid fee balance bridges and population replay remain open.
 
 ## Original and restated endpoint contexts (D510)
 
@@ -32,7 +34,7 @@ restatement with one later cutoff applied to both endpoints. A business close's
 instant is not automatically its knowledge cutoff. Source publications that
 were unavailable at the selected cutoff cannot be invented for a backfilled seed.
 
-Implemented on this branch, `TradingPnlRequest.Knowledge` explicitly names
+Merged on `master`, `TradingPnlRequest.Knowledge` explicitly names
 `original_endpoints_v1` with independent nondecreasing `OpeningKnownAt` and
 `ClosingKnownAt`, or `restated_v1` with equal cutoffs. Select exactly one of
 `Knowledge` and the legacy shared `KnownAt`; legacy requests retain the shared
@@ -61,15 +63,16 @@ adjustments, estimates opening primitive-price delta/gamma and selected mixed
 price effects, provides the explicitly selected time diagnostic, and—when a
 caller explicitly opts into `vol_surface_bound_v1` with
 `opening_central_greeks_with_volatility_v1` and an explicit `volatilityDynamics`
-selection on merged on `master` via PR #466
-([D522](decisions.md#d522--sticky-moneyness-volatility-dynamics-transport-wing-rules-dynamics-named-greeks-and-pl-option-volatility-attribution),
+selection (merged on `master` via PR #466,
+[D522](decisions.md#d522--sticky-moneyness-volatility-dynamics-transport-wing-rules-dynamics-named-greeks-and-pl-option-volatility-attribution),
 not yet deployed)—attributes first-order listed-option volatility
 moves under fixed-strike (`sticky_strike_v1`) or fixed-moneyness
 (`sticky_moneyness_model_v1`) dynamics. Unavailable estimates stay unavailable
 and unexplained changes remain in the residual. Separate vomma, skew-slope /
-model-parameter changes, cross-close correlation, rate, fixing, model and state
-contributions are not a completed attribution decomposition. Stored option
-vega/theta on the Options page does not establish those P&L components.
+model-parameter changes, cross-close correlation, nonparallel rate / rate
+convexity, fixing, model and state contributions are not a completed
+attribution decomposition. Stored option vega/theta on the Options page does
+not establish those P&L components.
 
 D551 adds explicit parallel yield rho through
 `opening_central_greeks_with_parallel_rates_v1` or
@@ -119,7 +122,7 @@ chosen option volatility attribution. Under explicit opt-in
   binding in the closing endpoint's prepared options (`closing_volatility_unavailable`),
   so its volatility move is marked unavailable and remains in the visible
   Residual alongside higher-order volatility (vomma), skew-slope/model-parameter
-  changes, rate, fixing and correlation effects.
+  changes, nonparallel rate, fixing and correlation effects.
 - **Saved-report surface reauthorization.** `PnlEndpointReceipt` retains the
   bound surface definition/binding/surface pins for both endpoints, and
   `TradingPnlReport.Reauthorize` verifies each definition's source frame, pin
@@ -142,9 +145,15 @@ defaults are **merged on `master`** (PR #461) under
 [D518](decisions.md#d518--parallel-volatility-surface-shocks-relative-defaults-dual-vega-analytics-and-volatility-layered-price-steps),
 Phase B scheduled close-triggered fitting is merged on `master` via PR #466 under
 [D521](decisions.md#d521--scheduled-close-triggered-volatility-surface-fitting-sweeps),
-and Increment 3 sticky-moneyness dynamics and opt-in fixed-strike /
+Increment 3 sticky-moneyness dynamics and opt-in fixed-strike /
 fixed-moneyness option volatility attribution are merged on `master` via PR #466 under
 [D522](decisions.md#d522--sticky-moneyness-volatility-dynamics-transport-wing-rules-dynamics-named-greeks-and-pl-option-volatility-attribution),
+Increment 5 model-parameter/per-slice vegas under
+[D528](decisions.md#d528--model-parameter-and-per-slice-volatility-surface-vegas),
+Increment 6 Raw SVI and static-arbitrage policies under
+[D559](decisions.md#d559--raw-svi-volatility-smile-model-and-explicit-static-arbitrage-check-policies-increment-6)
+(PR #554), and Increment 8 Slice 8A curve-vol term structures / ATM bindings
+under [D537](decisions.md#d537--curve-volatility-term-structures-opt-in-atm-surface-bindings-hrco-unified-curve-marks-and-joint-volatility-risk-increment-8-slice-8a),
 while model-parameter/per-slice P&L attribution and broader skew/nonparallel-rate/correlation explain
 remain planned). See
 [listed options](futures-options.md), [surfaces](vol-surfaces.md) and
@@ -351,7 +360,8 @@ from 17:00 on Saturday 2026-10-31, a close only a calendar with Saturdays has,
 it is 25 hours on that clock and 24 on UTC.
 
 The default report (`opening_central_greeks_v1`) attributes opening
-primitive-price delta, gamma and mixed gamma only; on the merged on `master` via PR #466 (D522), explicitly opting into
+primitive-price delta, gamma and mixed gamma only; under D522 (merged on
+`master` via PR #466), explicitly opting into
 `opening_central_greeks_with_volatility_v1` with `vol_surface_bound_v1` and an
 explicit `volatilityDynamics` choice additionally attributes first-order
 continuing listed-option volatility moves (fixed-strike or fixed-moneyness).
@@ -495,12 +505,12 @@ reports is unmeasured and it has no paging.
 
 ## Implementation status
 
-The managed accounting calculation, price-factor attribution and their focused
-numerical checks are implemented in the working change. Currency cash uses
+The managed accounting calculation, price-factor attribution, two-context
+report operations, exact-result saving and the Risk UI are merged on `master`
+(deployment qualification remains separate). Currency cash uses
 explicit recorded-payment state, including partial payments and knowledge-time
 revisions; focused native operation and historical-read checks have passed.
-Two-context report operations, exact-result saving and the Risk UI are implemented
-locally. Disposable PostgreSQL 18 checks have passed native run/save/read/restart,
+Disposable PostgreSQL checks have passed native run/save/read/restart,
 both time modes for a continuing option, new-and-paid holdings, idempotent retries,
 tamper and cross-catalogue refusal, and exact reference-access revocation. The UI has currency
 totals, the factor table, the bridge, sortable holdings with their estimates,
@@ -562,7 +572,8 @@ Recorded currency payments have an independent complete known ledger, including
 facts whose owner is not held at an endpoint. Complete accounting capability is
 required across the selected scope; unsupported futures variation margin,
 exercise transfers and other lifecycle gaps refuse a full report. General
-source composition, non-price worker requests, broader surface models/bindings
-and complete non-price attribution (vomma, skew-slope, closed-option closing
-volatility, nonparallel rates/rate convexity, fixing and correlation effects) remain later scope. This is
-not a production qualification.
+source composition, retained worker execution for clock/rate layers, OTC
+off-anchor surface interpolation (Increment 7) and complete non-price
+attribution (vomma, skew-slope, closed-option closing volatility, nonparallel
+rates/rate convexity, fixing and correlation effects) remain later scope. This
+is not a production qualification.

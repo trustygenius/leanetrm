@@ -59,6 +59,9 @@ public sealed record CrudeParcelCostCoverageRequest([property: JsonRequired] Fac
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record CrudeParcelCostStatementRequest([property: JsonRequired] FacilityQuantityContext Context, Guid ParcelId, Guid StatementId);
 
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record CrudeParcelCostWorkspaceRequest([property: JsonRequired] FacilityQuantityContext Context, Guid? ParcelId = null);
+
 internal sealed record CrudeParcelCostAdmission(Guid Catalog, string Permission, DateTimeOffset Until) : ICommitAdmission
 {
     public async Task RequireCommit(NpgsqlConnection connection, CancellationToken ct)
@@ -91,10 +94,14 @@ public sealed class CrudeParcelCostStore(PreviewDatabase database)
         var until = new DateTimeOffset((DateTime)(await q.ExecuteScalarAsync(ct))!);
         database.RegisterCommitAdmission(c, new CrudeParcelCostAdmission(Catalog, permission, until));
     }
-    private async Task RequireOwner(NpgsqlConnection c, string owner, CancellationToken ct)
+    private async Task<string> Owner(NpgsqlConnection c, CancellationToken ct)
     {
         await using var q = ScheduleStore.Command(c, "SELECT security.crude_parcel_owner($1)", Catalog);
-        if (string.IsNullOrWhiteSpace(owner) || owner != (string)(await q.ExecuteScalarAsync(ct))!)
+        return (string)(await q.ExecuteScalarAsync(ct))!;
+    }
+    private async Task RequireOwner(NpgsqlConnection c, string owner, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(owner) || owner != await Owner(c, ct))
             throw new MarketDataException("crude_cost_owner_changed", "Return to the original account before reconciling this operation.");
     }
     private async Task CaptureSources(NpgsqlConnection c, bool writing, CancellationToken ct)
@@ -102,6 +109,31 @@ public sealed class CrudeParcelCostStore(PreviewDatabase database)
         await using var q = ScheduleStore.Command(c, "SELECT security.crude_cost_source_authority($1,$2)", Catalog, writing);
         var until = new DateTimeOffset((DateTime)(await q.ExecuteScalarAsync(ct))!);
         database.RegisterCommitAdmission(c, new CrudeParcelCostSourceAdmission(Catalog, writing, until));
+    }
+    public async Task<object> Workspace(NpgsqlConnection c, CrudeParcelCostWorkspaceRequest request, ScheduleContext? selected, CancellationToken ct)
+    {
+        if (request is null || request.ParcelId == Guid.Empty) throw CrudeParcelCostCommands.Invalid();
+        await Capture(c, "ReadParcelCosts", ct);
+        var scope = await contexts.Resolve(c, request.Context, selected, "crude_cost_context", ct);
+        await contexts.BindResolved(c, scope, ct);
+        var data = await LifecycleNative.Read(c, "SELECT security.read_crude_cost_workspace($1,$2)::text", ct,
+            Catalog, (object?)request.ParcelId ?? DBNull.Value);
+        var ownerId = await Owner(c, ct);
+        var caps = data.GetProperty("capabilities");
+        var proposeBook = scope.Working && caps.GetProperty("proposeBook").GetBoolean();
+        var approveBook = scope.Working && caps.GetProperty("approveBook").GetBoolean();
+        var enroll = scope.Working && caps.GetProperty("enroll").GetBoolean();
+        var recordCosts = scope.Working && caps.GetProperty("recordCosts").GetBoolean();
+        return CrudeParcelCostSources.Bounded(new
+        {
+            ownerId,
+            context = scope.Context,
+            historical = !scope.Working,
+            capabilities = new { proposeBook, approveBook, enroll, recordCosts },
+            coverages = data.GetProperty("coverages"),
+            choices = data.GetProperty("choices"),
+            parcel = data.GetProperty("parcel")
+        });
     }
     public async Task<object> Assessment(NpgsqlConnection c, CrudeParcelReadRequest request, ScheduleContext? selected, CancellationToken ct)
     {

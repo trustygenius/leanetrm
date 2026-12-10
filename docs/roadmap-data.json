@@ -1,6 +1,6 @@
 {
   "schemaVersion": "1",
-  "sourceAuditDate": "2026-12-07",
+  "sourceAuditDate": "2026-12-08",
   "statusNote": "Capabilities reflect the audited source tree, delivery plan and owning technical guides. Hosted deployment qualification and installation-specific production approval remain separate gates.",
   "statuses": [
     {
@@ -79,8 +79,8 @@
       "id": "power",
       "name": "Power & Renewables",
       "short": "Power",
-      "tag": "PPAs + Structured + ISO Slices 1–2",
-      "summary": "Physical, virtual and basis PPAs with break-even pricing, 15- and 60-minute interval curves, thermal/battery/solar rights, heat-rate calls, REC inventory, plus 7-ISO market topology, multi-component LMPs and Slice 2 FTR/CRR/TCR/TCC obligation trading, risk, award intake and participant-account funding."
+      "tag": "PPAs + Structured + ISO Slices 1–4",
+      "summary": "Physical, virtual and basis PPAs with break-even pricing, 15- and 60-minute interval curves, thermal/battery/solar rights, heat-rate calls, REC inventory, plus 7-ISO market topology, multi-component LMPs, FTR/CRR/TCR/TCC obligations and options, ARRs, auction bid staging, ISO credit and daily operating-day Virtuals (INC/DEC), PJM UTC & ERCOT DAM PTP."
     },
     {
       "id": "crude",
@@ -175,7 +175,7 @@
       "stage": "capture",
       "status": "built",
       "title": "Blotter Workbench, Desk Perspectives & Page Assistant",
-      "built": "Filterable/pivotable Blotter with docked trade details, cross-month Side schedules, account-owned Desk Perspectives (Phase 1) and panel-scoped Page Assistant (Phase 2A, D562, PR branch) with ticket-filling walkthroughs (OpenAI, Anthropic, Google, xAI, Meta).",
+      "built": "Filterable/pivotable Blotter with docked trade details, cross-month Side schedules, account-owned Desk Perspectives (Phase 1), panel-scoped Page Assistant (Phase 2A, D562), registered Dashboard widgets and docking (D569), workspace issue reporting (D568) and ticket-filling walkthroughs (OpenAI, Anthropic, Google, xAI, Meta).",
       "gap": "Multi-pane composed docks and shared workspace templates (Phases 2B-3) plus sandboxed browser/Python assistant tools are in flight.",
       "doc": "docs/assistant-workspace.md"
     },
@@ -205,7 +205,7 @@
       "stage": "capture",
       "status": "active",
       "title": "Assistant Browser & Python Tools + Desk Perspectives Phases 2B-3",
-      "built": "Delegated read tools, presentation walkthroughs, Phase 1 Desk Perspectives and Phase 2A panel-scoped assistant prompts / composite page reports (D562, PR branch) are implemented.",
+      "built": "Delegated read tools, presentation walkthroughs, Phase 1 Desk Perspectives, Phase 2A panel-scoped assistant prompts / composite page reports (D562), registered Dashboard widgets (D569) and workspace issue reporting (D568) are implemented.",
       "gap": "Sandboxed browser/Python execution tools under human approval, composed multi-pane docks and workspace-shared templates.",
       "doc": "docs/assistant-tools-design.md"
     },
@@ -213,10 +213,10 @@
       "id": "c-cap-7",
       "asset": "common",
       "stage": "capture",
-      "status": "planned",
-      "title": "Modular Core, Activatable Product Modules & Release Rehearsal",
-      "built": "Detailed architecture specs drafted for Core + Product Modules and Automated Release Rehearsal (private-copy schema/data/figure diff before upgrading).",
-      "gap": "Compile-time module isolation so desks activate only their commodities, plus rehearsal-gated automated upgrades and external SSO / OIDC federation.",
+      "status": "active",
+      "title": "Modular Core, Activatable Product Modules & Versioned Releases",
+      "built": "Core + Product Modules Stage 0 ownership map and boundary guards (D570), plus monthly SemVer release procedures, frozen released migrations check and nightly in-place upgrade reconciliation (D572) are merged.",
+      "gap": "Stages 1–6 compile-time module isolation so desks activate only their commodities, full private-copy release rehearsal, tagging v0.1.0 and external SSO / OIDC federation remain upcoming.",
       "doc": "docs/superpowers/specs/2026-12-05-core-and-product-modules-design.md"
     },
     {
@@ -245,9 +245,9 @@
       "asset": "common",
       "stage": "pricing",
       "status": "built",
-      "title": "Governed Volatility Surfaces & Curve Vol Term Structures",
-      "built": "Calibrated quadratic log-moneyness smiles, 3D and rich/cheap heat maps, versioned surface definitions, certified product bindings, close-triggered fitting sweeps, sticky-moneyness dynamics and monthly curve-vol term structures with ATM surface bindings.",
-      "gap": "SVI / arbitrage-free validation (Increment 6) and OTC off-anchor strike/time interpolation (Increment 7) remain upcoming.",
+      "title": "Governed Volatility Surfaces, SVI Smiles & Curve Vol Term Structures",
+      "built": "Calibrated quadratic and Gatheral Raw SVI log-moneyness smiles with explicit report/refuse static-arbitrage checks (D559), 3D and rich/cheap heat maps, versioned surface definitions, certified product bindings, close-triggered fitting sweeps, sticky-moneyness dynamics and monthly curve-vol term structures with ATM surface bindings.",
+      "gap": "OTC off-anchor strike/time interpolation (Increment 7) remains upcoming.",
       "doc": "docs/vol-surfaces.md"
     },
     {
@@ -255,9 +255,9 @@
       "asset": "common",
       "stage": "pricing",
       "status": "built",
-      "title": "Multi-Currency Discounting, FX Tables & Quote Multipliers",
-      "built": "Currency-specific yield curves (USD, GBP, EUR, CAD), persisted user-supplied FX spot/forward tables, CSV import, explicit triangulation, connected fx_convert curves, FX Markets workspace, positive sub-unit quote multipliers and DST clocks.",
-      "gap": "Cross-currency SidedInstrument legs, quanto/compo payoffs and bookable FX hedges remain upcoming.",
+      "title": "Multi-Currency Discounting, FX Tables, Hedges & Quote Multipliers",
+      "built": "Currency-specific yield curves (USD, GBP, EUR, CAD), persisted user-supplied FX spot/forward tables, CSV import, explicit triangulation, persisted fx_convert custom curve nodes (D563), FX Markets workspace, bookable FX Forward and FX Swap hedges with cross-currency SidedInstrument legs (D565), positive sub-unit quote multipliers and DST clocks.",
+      "gap": "Cross-currency commodity settlement, quanto/compo payoffs, FX maturity cash-settlement lifecycle and cross-currency basis calibration remain upcoming.",
       "doc": "docs/fx-reporting-design.md"
     },
     {
@@ -266,7 +266,7 @@
       "stage": "pricing",
       "status": "built",
       "title": "Exchange Settlement Intake & Audited Interval Series",
-      "built": "Persisted CME/ICE settlement intake with hosted-safe file upload, explicit contract mapping, atomic promotion with revision chains, plus audited per-interval series (shapes, forecasts, meters) with CSV import.",
+      "built": "Persisted CME/ICE and regional (AECO/NBP/TTF/EEX) settlement intake with hosted-safe file upload, positive quote multipliers, exact therm_ec/therm_us, explicit contract mapping and atomic promotion with revision chains, plus audited per-interval series (shapes, forecasts, meters, EPEX SPOT 60m/15m DST power import, D564).",
       "gap": "Automated scheduled polling workers and live licensed vendor feeds depend on installation data rights.",
       "doc": "docs/exchange-connectors.md"
     },
@@ -275,9 +275,9 @@
       "asset": "common",
       "stage": "pricing",
       "status": "planned",
-      "title": "SVI Surfaces, OTC Vol Interpolation & Cross-Expiry Options",
-      "built": "Surface-backed option valuation and curve vol term structures are complete.",
-      "gap": "SVI/arbitrage checks (Inc 6), OTC off-anchor strike/time vol interpolation (Inc 7), cross-expiry option strategies and LTD/margined-premium option styles.",
+      "title": "OTC Vol Interpolation, Cross-Expiry Strategies & LTD Options",
+      "built": "Surface-backed option valuation, curve vol term structures and Raw SVI smiles with static-arbitrage checks (Increments 1–6 & 8A) are complete.",
+      "gap": "OTC off-anchor strike/time vol interpolation (Increment 7), cross-expiry option strategies and LTD/margined-premium option styles.",
       "doc": "docs/vol-surfaces.md"
     },
     {
@@ -286,8 +286,8 @@
       "stage": "pricing",
       "status": "planned",
       "title": "Market Dashboard Phases 2-4: Intraday, Weather, Outages & Watches",
-      "built": "Phase 1 account-owned Market Dashboard with curve levels/history and saved risk-run positions is implemented.",
-      "gap": "Provider connections for Weather, Inventory, Outages and News widgets with cadence lateness, live intraday price feeds and scheduled agent alerts/watches.",
+      "built": "Account-owned Market Dashboard with curve levels/history, saved risk-run positions, plus D569 registered paged market-data/trade tables, delivery schedules, power links, status sections, pointer drag/resize/docking and assistant widget proposals is implemented.",
+      "gap": "External provider connections for Weather, Inventory, Outages and News widgets with cadence lateness, live intraday price feeds and scheduled agent alerts/watches.",
       "doc": "docs/market-dashboard.md"
     },
     {
@@ -325,10 +325,10 @@
       "id": "c-prc-10",
       "asset": "common",
       "stage": "pricing",
-      "status": "planned",
-      "title": "FX Forwards & Swaps, Cross-Currency Legs, Quanto & Compo",
-      "built": "FX spot and forward tables with CSV import, explicit triangulation, FX conversion curves, reporting-currency P&L and FX delta and gamma in Markets → FX markets.",
-      "gap": "Booking FX forwards and swaps as hedges, commodity legs paid in another currency, quanto and compo payoffs, and calibration to observed forwards and cross-currency basis.",
+      "status": "active",
+      "title": "FX Hedges, Cross-Currency Commodity Legs, Quanto & Compo",
+      "built": "FX spot/forward tables, triangulation, persisted fx_convert curves, reporting-currency P&L, FX delta/gamma, durable worker FX table pinning (D563), cross-currency CurrencyCashSide legs and bookable FX Forward / FX Swap hedges with Base/Quote Rate Rho (D565) are merged.",
+      "gap": "Cross-currency commodity settlement legs, Black-76 quanto and compo payoffs, cross-currency HRCOs (Phase 4A), FX maturity cash-settlement lifecycle and observed forward/basis calibration remain upcoming.",
       "doc": "docs/fx-reporting-design.md"
     },
     {
@@ -337,7 +337,7 @@
       "stage": "pricing",
       "status": "planned",
       "title": "Market-Data Vendor Interfaces (Bloomberg, LSEG, Platts, Argus)",
-      "built": "Market data arrives today from CME and ICE settlement files, scheduled PJM and ERCOT price collection, and CSV imports for ISO prices, interval series and FX tables.",
+      "built": "Market data arrives today from CME, ICE and regional settlement files, scheduled PJM and ERCOT price collection, and CSV imports for ISO prices, interval series and FX tables.",
       "gap": "Clean-room connectors for Bloomberg, LSEG, S&P Global Commodity Insights (Platts) and Argus terminals, APIs and end-of-day files, mapping each vendor series to an explicit curve input with its publication time and revisions. Each installation brings its own license and entitlements.",
       "doc": "docs/exchange-connectors.md"
     },
@@ -347,8 +347,8 @@
       "stage": "risk",
       "status": "built",
       "title": "Shared-Scenario Greeks, Delta Ladders & Joint Stresses",
-      "built": "Deterministic base/up/down repricing across books, delta/gamma ladders, curve-owned default price and vol shocks, parallel/per-slice/parameter vegas, joint multi-factor stresses, cross-gamma, Vanna and Volga.",
-      "gap": "Durable background risk-job FX overlays, non-parallel yield bucket risk and cross-currency correlation shifts remain upcoming.",
+      "built": "Deterministic base/up/down repricing across books, delta/gamma ladders, curve-owned default price and vol shocks, parallel/per-slice/parameter vegas, durable worker FX table pinning and FX-only sensitivity runs (D563/D565), joint multi-factor stresses, cross-gamma, Vanna and Volga.",
+      "gap": "Non-parallel yield bucket risk and cross-currency correlation shifts remain upcoming.",
       "doc": "docs/risk-engine.md"
     },
     {
@@ -377,8 +377,8 @@
       "stage": "risk",
       "status": "built",
       "title": "Margin Analytics, Clearing Reconciliation & Programmatic API v1",
-      "built": "Hosted-safe Risk -> Margin workbench (Native Scenario Scan, Local SPAN Risk Array, BCBS-IOSCO Schedule), live clearing reconciliation and scoped bearer-token /api/v1/* plus OpenAPI 3.1 console.",
-      "gap": "Programmatic write scopes and certified official CME SPAN 2 / ICE IRM / ISDA SIMM conformance remain upcoming.",
+      "built": "Hosted-safe Risk -> Margin workbench (Native Scenario Scan, Local SPAN Risk Array, BCBS-IOSCO Schedule, plus PJM FTR and ERCOT CRR credit estimates under D567), live clearing reconciliation and scoped bearer-token /api/v1/* plus OpenAPI 3.1 console.",
+      "gap": "Programmatic write scopes remain upcoming. Certified official CME SPAN 2 / ICE IRM / ISDA SIMM conformance depends on licensed exchange and ISDA materials and is outside this repository's plan.",
       "doc": "docs/margin-adapters.md"
     },
     {
@@ -387,8 +387,8 @@
       "stage": "risk",
       "status": "active",
       "title": "Managed Risk Worker Grid & FTR-Scale Compute Kernel",
-      "built": "Docker Swarm worker pool with drain/heartbeat controls, chunked >30 MB results, 2-level inverted CSR risk dispatch and packed LZ4 curve grid slabs.",
-      "gap": "Side-level CSR, FTR obligation/option accelerators, low-rank factor MC, persisted deterministic binary64 receipts and multi-node throughput tuning are in flight.",
+      "built": "Docker Swarm worker pool with drain/heartbeat controls, chunked >30 MB results, 2-level inverted and Side-level CSR risk dispatch, packed LZ4 curve grid slabs (0504), persisted deterministic binary64 receipts and SealedCurveModelCache (0524, PR #538), LowRankFactorMonteCarlo (PR #537) and .NET 10 SoA FTR kernel (PR #536).",
+      "gap": "Wiring CalculateBinary64 and FtrSoaEngine to persisted FTR/FX trades and persisted low-rank MC jobs, plus multi-node throughput tuning remain in flight.",
       "doc": "docs/ftr-scale-architecture-design.md"
     },
     {
@@ -428,10 +428,10 @@
       "stage": "physical",
       "status": "unknown",
       "unknownCategory": "Physical Protocols & Telemetry",
-      "title": "Live External Operator EDI, Portal APIs & SCADA/Gauging Feeds",
-      "built": "Native staging, idempotent receipts and explicit schedule/measurement models avoid protocol coupling.",
-      "gap": "Regional pipeline EBB/EDI dialects, ISO portal API churn, terminal gauging/SCADA feeds and carrier manifest formats vary by counterparty and infrastructure operator.",
-      "doc": "docs/scheduling-roadmap.md"
+      "title": "Live External Operator EDI, Portal APIs & SCADA/Historian Feeds",
+      "built": "Native staging, audited interval series (CSV), meter-finality prerequisite, idempotent receipts and explicit schedule/measurement models avoid protocol coupling.",
+      "gap": "Regional pipeline EBB/EDI dialects, ISO portal API churn, power e-Tag (OATI webTag) / OASIS, electronic confirmations (ICE eConfirm), SCADA/plant time-series historians (such as AVEVA PI System / OSIsoft PI and OPC UA), MDMS/VEE/SQMD meter feeds, field custody measurement (EFM, LACT, run tickets, ATG, CTMS) and carrier manifest formats vary by counterparty and infrastructure operator. LeanETRM consumes audited interval/daily/ticket facts and does not replace SCADA or a plant historian.",
+      "doc": "docs/front-to-back-coverage.md"
     },
     {
       "id": "c-set-1",
@@ -460,7 +460,7 @@
       "status": "planned",
       "title": "Bilateral & Cleared Margin Calls, Collateral & Official IM",
       "built": "Interactive IM analytics, clearing statement intake and phased design plan are in place.",
-      "gap": "Persisted bilateral CSA agreements, thresholds/MTAs, operational margin calls, collateral custody/interest, cleared account programs and official SPAN 2 / ICE IRM / SIMM conformance.",
+      "gap": "Persisted bilateral CSA agreements, thresholds/MTAs, operational margin calls, collateral custody/interest, cleared account programs. Official SPAN 2 / ICE IRM / SIMM conformance depends on licensed materials and is outside this repository's plan.",
       "doc": "docs/cross-trade-netting-margin-plan.md"
     },
     {
@@ -489,9 +489,9 @@
       "asset": "common",
       "stage": "accounting",
       "status": "active",
-      "title": "Shared Back-Office Subledger & Financial Close Engine (F4-F11)",
-      "built": "Approved F0 contract plus F1-F3 accounting-book coverage, parcel cost enrollment, reviewed acquisition/freight adoption, void repair and immutable operational cost statements.",
-      "gap": "F7-F11 deliver shared accruals, AP/AR matching, double-entry journals, control-based revenue/COGS, NRV/interim inventory measurement, fiscal rollover and controlled book close across asset classes.",
+      "title": "Shared Back-Office Subledger & Financial Close Engine (F6-F11)",
+      "built": "Approved F0 contract plus merged F1-F4: accounting-book coverage, parcel cost enrollment, reviewed acquisition/freight adoption, void repair, immutable operational cost statements and late freight replacement bridges (D544, D554, D566); F5 shared workspace components and assistant parity implemented on branch (D573).",
+      "gap": "F6 cost-phase qualification and F7-F11 shared accruals, AP/AR matching, double-entry journals, control-based revenue/COGS, NRV/interim inventory measurement, fiscal rollover and controlled book close across asset classes.",
       "doc": "docs/accounting-policy-boundary.md"
     },
     {
@@ -521,8 +521,8 @@
       "stage": "capture",
       "status": "built",
       "title": "Physical Gas Supply, Exercise & Swing Rights",
-      "built": "Multi-month fixed and indexed physical gas deals with separate receipt/delivery locations, explicit fuel/quantity links, independent lump-sum/capacity charges, physical/cash exercise rights and bounded daily swing rights.",
-      "gap": "Shared swing budgets across running amendments are built and pending merge.",
+      "built": "Multi-month fixed and indexed physical gas deals with separate receipt/delivery locations, explicit fuel/quantity links, independent lump-sum/capacity charges, physical/cash exercise rights and bounded daily swing rights (including shared swing budgets across running amendments, D508).",
+      "gap": "Converting a shared swing budget back into stated shares and splitting an active exercise group mid-period remain refused by policy.",
       "doc": "docs/physical-gas-side.md"
     },
     {
@@ -531,7 +531,7 @@
       "stage": "capture",
       "status": "built",
       "title": "Running Amendments Across Delivery, Cash-Out & Rights",
-      "built": "Amend live physical gas trades while preserving prior bindings, carried service accounts, imbalance cash-out continuity, retained charges, exercise groups and pro-rata swing limit splits.",
+      "built": "Amend live physical gas trades while preserving prior bindings, carried service accounts, imbalance cash-out continuity, retained charges, exercise groups, pro-rata swing limit splits and optional shared swing budgets (D508).",
       "gap": "Converting a shared swing budget back into stated shares and splitting an active exercise group mid-period remain refused by policy.",
       "doc": "docs/deal-ticket.md"
     },
@@ -551,8 +551,8 @@
       "stage": "pricing",
       "status": "built",
       "title": "Gas Forward, Basis Curves & Regional Gas-Day Clocks",
-      "built": "Outright and basis forward curves, custom curve recipes, captured IANA DST gas-day clocks (NAESB, AECO, UK NBP, TTF), positive sub-unit quote multipliers (e.g., pence/therm) and monthly volatility/correlation marks.",
-      "gap": "Out-of-the-box AECO product catalog and live regional collectors remain upcoming.",
+      "built": "Outright and basis forward curves, custom curve recipes, captured IANA DST gas-day clocks (NAESB, AECO, UK NBP, TTF), positive sub-unit quote multipliers (e.g., pence/therm_ec), regional AECO/NBP/TTF/EEX settlement intake parsers (D564) and monthly volatility/correlation marks.",
+      "gap": "Out-of-the-box AECO product catalog and live scheduled regional market collectors remain upcoming.",
       "doc": "docs/curve-evaluation.md"
     },
     {
@@ -622,8 +622,8 @@
       "status": "unknown",
       "unknownCategory": "Physical Protocols & Telemetry",
       "title": "Pipeline-Specific Tariff Rules, EBB Dialects & Pool Balancing",
-      "built": "Core nomination, route conservation and pool-account primitives exist.",
-      "gap": "Each regional pipeline has distinct NAESB EDI versions, OFO/penalty tiers, fuel retention calendars and pooling/OBA balancing agreements selected per operating footprint.",
+      "built": "Core before-flow/intraday/retro nomination, paired after-flow imbalance transfer, route conservation and pool-account primitives exist.",
+      "gap": "Regional pipelines differ in NAESB WGQ EDI cycles (Timely, Evening, ID1-ID3), standalone \"yesterday's gas\" (prior-day/retroactive) and bidweek/FOM vs Gas Daily cash workflows, OFO/penalty tiers, fuel retention calendars, capacity release, AMAs, take-or-pay, linepack, EFM/Btu chromatograph feeds and pooling/OBA/PDA balancing agreements selected per operating footprint.",
       "doc": "docs/gas-delivery-operations.md"
     },
     {
@@ -672,7 +672,7 @@
       "stage": "capture",
       "status": "built",
       "title": "ISO FTR/CRR/TCR/TCC Obligations, Options, ARRs & Bid Staging (Slices 2-3)",
-      "built": "Slice 1 7-ISO market topology/nodes/LMPs/auctions merged; Slice 2 FTR/CRR/TCR/TCC Obligation instruments, reusable node/path congestion and acquisition Sides, upfront/pro-rata billing, payment liquidation and reviewed CSV/JSON award intake (pending PR #542, D561); Slice 3 capability-gated FTR/CRR Options (PJM/ERCOT Hub-LZ & §7.9.1.2 RN derated; NYISO/ISO-NE/SPP refused), LSE ARRs with atomic MW-conserving self-schedule conversion to zero-cost FTRs, and pre-auction bid staging with live merit-order reconciliation (D567).",
+      "built": "Slice 1 7-ISO market topology/nodes/LMPs/auctions (D548); Slice 2 FTR/CRR/TCR/TCC Obligation instruments, reusable node/path congestion and acquisition Sides, upfront/pro-rata billing, payment liquidation and reviewed CSV/JSON award intake (D561); Slice 3 capability-gated FTR/CRR Options (PJM/ERCOT Hub-LZ & §7.9.1.2 RN derated; NYISO/ISO-NE/SPP refused), LSE ARRs with atomic MW-conserving self-schedule conversion to zero-cost FTRs, and pre-auction bid staging with live merit-order reconciliation (D567).",
       "gap": "ERCOT Option with Refund, option payment-installment tracking and live external ISO portal bid/award upload remain future work.",
       "doc": "docs/iso-ftr-options-arrs-credit.md"
     },
@@ -680,10 +680,20 @@
       "id": "p-cap-4",
       "asset": "power",
       "stage": "capture",
+      "status": "built",
+      "title": "ISO Virtuals & Convergence Bids — INC/DEC, PJM UTC & ERCOT DAM PTP (Slice 4)",
+      "built": "D417/D516 two-Side operating-day virtual strips (IsoVirtualInstrument) covering 7-ISO INC/DEC, PJM UTC (explicit congestion-only vs. congestion+loss toggle) and ERCOT DAM PTP Obligation; exact 23h/24h/25h DST + fixed-EST MISO slot compilation; 12x5m == 60m RT LMP equivalence & conflict/ambiguity refusal, ERCOT 4x15m SPP and CAISO 4x15m FMM settlement; bounded 1 MB CSV/JSON daily award intake, atomic multi-strip booking, immutable SHA-256 DART determinations and Blotter / Virtuals & UTC / Virtual award intake tabs (D574, local branch).",
+      "gap": "Virtual uplift/make-whole charge-code reconciliation (Slice 5), virtual bid collateral adders and live external ISO portal submission remain future work.",
+      "doc": "docs/iso-virtuals-and-utc.md"
+    },
+    {
+      "id": "p-cap-5",
+      "asset": "power",
+      "stage": "capture",
       "status": "planned",
-      "title": "ISO Virtuals (INC/DEC/UTC/PTP) & Capacity/Ancillaries (Slices 4 & 6)",
-      "built": "Sealed 7-ISO market contracts already encode virtual RT basis and capacity market kinds.",
-      "gap": "Virtual supply/demand and convergence bids (INCs, DECs, PJM UTC, ERCOT DAM PTP in Slice 4) and ISO capacity (RPM, ICAP, FCM, PRA, RA) plus ancillary-service products (Slice 6).",
+      "title": "ISO Capacity (RPM/ICAP/FCM/PRA/RA) & Ancillary Services (Slice 6)",
+      "built": "Sealed 7-ISO market contracts already encode capacity market kinds (and ERCOT energy-only refusal).",
+      "gap": "ISO capacity auction products (PJM RPM, NYISO ICAP, ISO-NE FCM, MISO PRA, CAISO RA) and ancillary-service products (Slice 6).",
       "doc": "docs/plan.md"
     },
     {
@@ -721,9 +731,9 @@
       "asset": "power",
       "stage": "pricing",
       "status": "built",
-      "title": "FTR Nodal/MTA Valuation & Bachelier Spread-Option Engine",
-      "built": "Slice 1 auction clearing price normalizer, exact TOU hour counters and signed path spreads; Slice 2 nodal, mark-to-auction (MTA) and path-spread FTR Obligation valuation, DST-aware DA fixing rules and participant-account funding proration (pending PR #542, D561); Slice 3 deterministic 30-digit Bachelier spread-option engine (path normal vol or nodal vols + correlation), option MTA, certified ERCOT §7.9.1.2 RN derating and remaining-MW ARR valuation (D567).",
-      "gap": "ERCOT Option with Refund cap modeling and FTR-scale compiled CSR pricing accelerators (P48C) remain upcoming.",
+      "title": "FTR Nodal/MTA, Bachelier Spread-Option & Intraday Virtual/UTC Pricing",
+      "built": "Slice 1 auction clearing price normalizer, exact TOU hour counters and signed path spreads; Slice 2 nodal, mark-to-auction (MTA) and path-spread FTR Obligation valuation, DST-aware DA fixing rules and participant-account funding proration (D561); Slice 3 deterministic 30-digit Bachelier spread-option engine (path normal vol or nodal vols + correlation), option MTA, certified ERCOT §7.9.1.2 RN derating and remaining-MW ARR valuation (D567); Slice 4 intraday RT forward and uniform DART = DA - RT spread-mark valuation across 23h-25h DST, 12x5m==60m RT LMPs, ERCOT 4x15m SPP and CAISO 4x15m FMM (D574, local branch).",
+      "gap": "ERCOT Option with Refund cap modeling and wiring persisted FTR trades to the P48D SoA / binary64 kernel remain upcoming.",
       "doc": "docs/iso-ftr-options-arrs-credit.md"
     },
     {
@@ -731,9 +741,9 @@
       "asset": "power",
       "stage": "risk",
       "status": "built",
-      "title": "PPA, HRCO, ISO FTR/Option, Credit & Operating-Right Hedge Risk",
-      "built": "Interactive and queued portfolio risk for PPAs, HRCOs, ISO FTR obligations (D561), Bachelier FTR/CRR options (positive Gamma & durable async worker parity) and ARRs (D567) with D516 cross-book/Side reuse, plus clean-room PJM FTR Credit and ERCOT CRR Credit InternalEstimate assessments in Risk -> Margin, joint price/volatility risk and side-by-side hedge comparisons.",
-      "gap": "Operating plans stay fixed during hedge comparison; FTR-scale CSR accelerators, virtual portfolio risk and persisted historical ISO credit runs arrive in P48C and Slice 4+.",
+      "title": "PPA, HRCO, ISO FTR/Option/Virtuals, Credit & Operating-Right Hedge Risk",
+      "built": "Interactive and queued portfolio risk for PPAs, HRCOs, ISO FTR obligations (D561), Bachelier FTR/CRR options (positive Gamma & durable async worker parity) and ARRs (D567), plus daily ISO Virtuals & UTC (open-hour RT Delta, PJM UTC loss-toggle separation, uniform DART spread isolation & worker parity; D574, local branch) with D516 cross-book/Side reuse, plus clean-room PJM FTR Credit and ERCOT CRR Credit InternalEstimate assessments in Risk -> Margin, joint price/volatility risk and side-by-side hedge comparisons.",
+      "gap": "Operating plans stay fixed during hedge comparison; wiring persisted FTR portfolios to the SoA / binary64 kernel and persisted historical ISO credit runs arrive in follow-on P48 work.",
       "doc": "docs/iso-ftr-options-arrs-credit.md"
     },
     {
@@ -772,8 +782,8 @@
       "stage": "settlement",
       "status": "planned",
       "title": "ISO Settlement Statements, Charge Codes & Disputes (Slice 5)",
-      "built": "Modular design defined for billing determinants, estimates and official statement versioning; Slice 2 adds participant accounts (settlement_data.iso_accounts), hourly FTR congestion funding determinations from certified DA LMPs and period excess allocations on pending PR #542 (D561).",
-      "gap": "ISO multi-charge-code statement processing (energy/deviation, ancillary, uplift/make-whole, transmission/congestion, capacity), resettlements, disputes and cash reconciliation (Slice 5).",
+      "built": "Modular design defined for billing determinants, estimates and official statement versioning; Slice 2 adds participant accounts (settlement_data.iso_accounts), hourly FTR congestion funding determinations from certified DA LMPs and period excess allocations (D561); Slice 3 adds certified ERCOT §7.9.1.2 hourly billing determinants (D567); Slice 4 adds immutable SHA-256 virtual/UTC DART settlement determination receipts (D574, local branch).",
+      "gap": "ISO multi-charge-code statement processing (energy/deviation, virtual uplift/make-whole, ancillary, transmission/congestion, capacity), resettlements, disputes and cash reconciliation (Slice 5).",
       "doc": "docs/iso-settlement-charges.md"
     },
     {
@@ -884,8 +894,8 @@
       "stage": "accounting",
       "status": "active",
       "title": "Parcel Landed Cost, COGS & First Shared Financial Close (F1-F11)",
-      "built": "F0 design approved; F1-F3 implemented on branch: exact landed-cost calculator, accounting-book enrollment, reviewed acquisition and inbound freight adoption, sale/stock cost allocation, invoice-void evidence repair and immutable operational cost statements.",
-      "gap": "F4-F11 active roadmap: late freight replacement true-ups, shared finance UI, accruals, AP/AR matching, control-based revenue/COGS journals, NRV/interim measurement, fiscal rollover and controlled book close.",
+      "built": "F0 design approved; F1-F4 merged on master: exact landed-cost calculator, accounting-book enrollment, reviewed acquisition and inbound freight adoption, sale/stock cost allocation, invoice-void evidence repair, immutable operational cost statements and late freight replacement true-ups / adjustment bridges (D544, D554, D566). F5 (D573) implemented on branch: shared Parcels & movements operational cost panel, reload recovery, visibility separation and assistant parity.",
+      "gap": "F6 cost-phase qualification and F7-F11 active roadmap: accruals, AP/AR matching, control-based revenue/COGS journals, NRV/interim measurement, fiscal rollover and controlled book close.",
       "doc": "docs/crude-parcel-plan.md"
     },
     {

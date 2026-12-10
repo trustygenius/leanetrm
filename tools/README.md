@@ -40,17 +40,20 @@ flowchart LR
     integration["16 integration groups"]
   end
   matrix --> checks["checks<br/>requires every job to succeed"]
-  checks --> publish["publish<br/>master, full gate only"]
+  checks --> publish["publish<br/>master: full gate or doc-only push"]
 ```
 
 1. **`impact`** runs [`ci_impact.py`](ci_impact.py) over the changed paths and
-   emits the list of groups. Master pushes and manual runs always get every group.
+   emits the list of groups. Manual runs get every group; `master` pushes get
+   every group unless every change since the last verified `master` push is
+   release-neutral documentation (which selects only `repository`).
 2. **`verification`** starts one job per selected group. Jobs do not share a
    checkout, build output, database or result, and one failing job does not
    cancel the others.
 3. **`checks`** is the single required status. It passes only if the impact job
    and every matrix job succeeded.
-4. **`publish`** runs only for a master push that passed the complete gate.
+4. **`publish`** runs for a `master` push that passed either the complete gate
+   or a documentation-only `repository` run.
 
 The workflow is [`.github/workflows/ci.yml`](../.github/workflows/ci.yml).
 
@@ -62,7 +65,7 @@ The four shared groups own checks that need no per-scenario application:
 
 | Group | Owns | PostgreSQL |
 | --- | --- | --- |
-| `repository` | Python unit tests in `tests/`, the settlement reference model, standalone-dependency and process-cleanup checks, Node tests of the browser harness | No |
+| `repository` | Python unit tests in `tests/`, the settlement reference model, standalone-dependency, module-boundary and process-cleanup checks, Node tests of the browser harness | No |
 | `frontend` | `npm test` in `web/` (build plus `web/tests/*.test.mjs`) | No |
 | `managed` | The .NET check executables, one invocation per flag, plus independent numerical references | No |
 | `database` | Schema, migration-upgrade, login-boundary and temporal-read checks against a disposable cluster | Yes |
@@ -71,21 +74,21 @@ The sixteen integration groups each cover one area of the product end to end:
 
 | Group | Owns |
 | --- | --- |
-| `workspace` | Live calculation, context reads, async workbench, parties, units, interval data, hosted sign-in, jobs |
-| `reference` | Reference intake and editing, curves, contract dates, market calendars, regional closes and seed |
+| `workspace` | Live calculation, context reads, async workbench, parties, units, interval data, hosted sign-in, programmatic API, desk perspectives, dashboard widgets, jobs |
+| `reference` | Reference intake and editing, curves, contract dates, market calendars, FX markets, ISO topology/LMPs, regional closes and seed |
 | `standard` | The standard preview, curve-mark editing, runtime context replay |
-| `exchange` | Exchange futures and options |
-| `assistant` | Page assistant, agent settings, issue reports |
-| `risk` | Risk jobs and workers; Monte Carlo, historical and parametric risk; factor history |
-| `trading` | Swap authoring, booking workflow, demo instruments, close-out, execution commissions |
+| `exchange` | Exchange futures, listed options, volatility surfaces/SVI and exchange intake |
+| `assistant` | Page assistant, agent settings, panel-scoped prompts, issue reports |
+| `risk` | Risk jobs and workers; Monte Carlo, historical and parametric risk; factor history; margin workbench; binary64 receipts and curve grid slabs |
+| `trading` | Swap authoring, FX hedges, booking workflow, demo instruments, close-out, execution commissions |
 | `lifecycle` | Native lifecycle, margin, option expiry and gas correction helpers; lifecycle browsers; schedulers |
-| `physical` | Facilities, storage, transport capacity and routes, delivery workbench, structured power, crude, LNG |
+| `physical` | Facilities, storage, transport capacity and routes, delivery workbench, structured power, crude parcels & costs, LNG |
 | `gas` | Remaining gas preview workflows: operations, billing, charges, amendments, indexed and in-term |
 | `gas-native` | Gas native, populated-upgrade and retained-worker helpers |
 | `gas-browser` | Gas application-browser checks, plus the complete cash-out and swing previews |
 | `portfolio` | Economic workers, projection scope, pilot close, connected portfolio, valuation status |
-| `settlement` | Scheduled swap settlement |
-| `ppa` | Power curves and context, PPA bookings, quarter-hour settlement, existing-close risk |
+| `settlement` | Scheduled swap settlement and cross-trade netting |
+| `ppa` | Power curves and context, ISO FTR obligations/options/ARRs, PPA bookings, quarter-hour settlement, existing-close risk |
 | `recovery` | PostgreSQL major upgrade, close-risk lease recovery |
 
 Every integration group and `database` begins by building its own inputs: locked
@@ -124,8 +127,13 @@ Other files here support those checks:
 - `owned_process.py`, `owned_lifecycle_browser.py`: start and reliably stop the processes a check owns.
 - `benchmark_*`: measurements, run by hand; not part of the gate.
 - `ci_dependencies.py`, `ci/`: verified PostgreSQL package acquisition.
-- `check_deployment.py`, `package_release.py`, `publish_release.py`, `deploy_release.py`: release and deployment.
-- `OpenEtrm.Seed/`: the regional seed program.
+- `check_deployment.py`, `package_release.py`, `publish_release.py`, `deploy_release.py`, `release_bundle.py`: release packaging and hosted deployment.
+- `check_frozen_migrations.py`, `check_upgrade_reconciliation.py`, `upgrade_reconcile.py`: SemVer release migration freeze and in-place upgrade reconciliation (`RELEASING.md`, D572).
+- `check_module_boundaries.py`: Stage 0 Core and product module boundary guard (`docs/module-ownership.json`, D570).
+- `record_feature_video.py`, `feature_video_flows.py`, `check_feature_evidence.py`: synthetic GUI workflow recordings and PR evidence verification (`docs/feature-evidence.md`, D558).
+- `check_documentation.py`, `pr_description.py`: the PR description's documentation statement (`CONTRIBUTING.md`, D578) and the description reading it shares with the Feature evidence check.
+- `render_roadmap.py`: regenerates and validates `docs/roadmap.md` and `docs/images/capability-roadmap.svg` from `docs/roadmap-data.json`.
+- `OpenEtrm.Seed/`, `OpenEtrm.ExchangeDemo/`: the regional seed program and offline clean-room exchange/margin CLI demo.
 
 ## Isolation
 

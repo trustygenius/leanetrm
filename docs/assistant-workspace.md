@@ -75,16 +75,16 @@ qualify model task completion or a deployed installation:
 
 | View | Current page information and remaining boundary |
 | --- | --- |
-| Blotter, supported saved trades and futures/swap entry | Selection, bounded data summaries, issued targets and the richest typed presentation controls; unsupported product inspectors and entries (including FX Forward / FX Swap entry `blotter_new_fx` and booked FX hedge inspection `blotter_fx_trade`, D565 on local branch `fx-phase4-worker-regional-hedges`) retain separate identity-only reports without exposing unsaved draft values. |
+| Blotter, supported saved trades and futures/swap entry | Selection, bounded data summaries, issued targets and the richest typed presentation controls; unsupported product inspectors and entries (including FX Forward / FX Swap entry `blotter_new_fx` and booked FX hedge inspection `blotter_fx_trade`, D565) retain separate identity-only reports without exposing unsaved draft values. |
 | Trade deliveries | Desk and exact selection; selected gas-day automatic reading retrieves operations. Quantity heads and facility allocations are separate native reads and are not composed into this page result. Other tabs/families can return operation metadata without their displayed data. |
 | Facility allocations | Native quantity directory or explicitly selected ledger under the operating date and cutoff. |
 | Other Facilities views, including Nominations and Receipts & dispatches | Separate identity-only reports. Outlook, trades, definitions, physical activity, capacity, route plans and both delivery workbenches still need qualified page readers and control adapters. |
 | Curves & prices, date libraries/rules, reference data, parties, Curve builder and jobs | Existing dedicated readers; their bounded projections are not a complete rendered-page snapshot. Curve definitions is distinct and identity-only. |
 | Risk | Named subview and authorized job directory or selected retained report; in P&L explain, the saved report shown there (D536). This does not read every interactive risk view's visible contents: an unsaved P&L result is not reported. |
 | Lifecycle, setup, delivery prices, interval data/curves and administration | Native operation catalogs with the existing qualified selected/directory reads; catalog discovery alone does not imply full page coverage. |
-| Dashboard (D569, branch implementation) | Catalog/layout discovery and approved add-or-replace widget or full-layout commands. Layout evidence does not certify displayed financial values. Registered widget configurations only. |
+| Dashboard (D569) | Catalog/layout discovery and approved add-or-replace widget or full-layout commands. Layout evidence does not certify displayed financial values. Registered widget configurations only. |
 | Volatility surfaces and options (D550) | Native workspace operation catalogs and supported readers; operation discovery does not certify every displayed value. |
-| Operating facilities, REC inventory, physical booking pages, ISO markets/auctions (`iso_markets`, `iso_auctions`) and ISO FTR entry/detail (`blotter_new_ftr`, `blotter_iso_ftr`, D561 on pending PR #542) | Identity-only reports where admitted (`PageReports.NotSupported` for ISO markets/auctions and ISO FTR entry/detail, granting no assistant read or write tools). Contract pricing, Publications and curve-mark authoring currently leave the panel unavailable. |
+| Operating facilities, REC inventory, physical booking pages and ISO FTR entry/detail (`blotter_new_ftr`, `blotter_iso_ftr`, D561) | Identity-only reports where admitted (`PageReports.NotSupported` for ISO FTR entry/detail, granting no assistant read or write tools). In the browser shell (`web/src/app.ts`), Contract pricing (`configuration`), Curve marks (`curve-marks`), Exchange intake (`exchange-intake`), ISO markets (`iso-markets`), ISO LMPs & auctions (`iso-auctions`), FX markets (`fx-markets`) and Margin (`margin`) currently leave the assistant panel unavailable. |
 
 Non-Blotter presentation generally supports issued destinations, explanation,
 review, pause and page scrolling. Physical trade/day/stage selection is not yet
@@ -153,13 +153,15 @@ admission under `turns_v18`–`turns_v20`.
 
 D284 extends the assistant with discovery, reads, previews and human-approved
 commands over the application's existing operations. The current runtime is
-`turns_v23`: lifecycle workspace actions, explicit acquisition of financial context,
-installation-owned guidance and opt-in personal history search extend the earlier
-`turns_v20` physical operations baseline. Deploy the complete ordered migration
-sequence with matching API/browser assets, not just the original 0162–0207 slices.
-Migration 0494 narrows the five turn functions that accepted `turns_v22` beside
-`turns_v23` to `turns_v23` alone, so new turns are admitted only under `turns_v23`.
-It refuses to apply while a `turns_v22` turn is unfinished. Starting the installed
+`turns_v24` (migration 0528, D562): canonical composite page reports, panel-scoped
+prompt governance, per-panel `PageSettings` (D549), lifecycle workspace actions,
+explicit acquisition of financial context, installation-owned guidance and opt-in
+personal history search extend the earlier `turns_v20` physical operations baseline
+and `turns_v23` runtime. Deploy the complete ordered migration sequence with
+matching API/browser assets, not just the original 0162–0207 slices.
+Historically, migration 0494 narrowed `turns_v22`/`turns_v23` admission to `turns_v23`
+alone, and migration 0528 advances admission and storage to `turns_v24` (refusing to
+apply while earlier unfinished turns remain active). Starting the installed
 release once clears such turns: its assistant worker ends the unfinished turns of
 earlier worker generations as interrupted. New turns retain the admitted operating policy;
 older binaries cannot admit new work they cannot enforce. This local
@@ -226,8 +228,8 @@ before metadata work and between operations; the configured read bound is unchan
 | Interval/delivery data | Source/series catalogs, selected windows, corrections and supported curve/quantity previews |
 | Jobs/infrastructure | Existing directory, job creation/update/control and typed node operations |
 | Administration/AI | Account, provider/model configuration, agent creation, Publish and Retire, usage and page guidance |
-| [Issue reports](issue-reports.md#the-assistant) | The person's own reports (`issue-reports_v1`), a drafted report for their authorization (`issue-reports_command_v1`, D467), and the opt-in `submit_issue_report` agent tool (`issue_reports.submit_v1`, D568, local branch) gated by agent version, explicit user grant, D549 page settings and workspace automatic policy |
-| Desk perspectives (D545, PR branch) | Current-only catalog read (`perspectives.catalog_v1`) and human-approved personal perspective save/select (`perspectives.save_v1`, `perspectives.select_v1`) with a backend-validated plain-language review preview; deletion is excluded |
+| [Issue reports](issue-reports.md#the-assistant) | The person's own reports (`issue-reports_v1`), a drafted report for their authorization (`issue-reports_command_v1`, D467), and the opt-in `submit_issue_report` agent tool (`issue_reports.submit_v1`, D568) gated by agent version, explicit user grant, D549 page settings and workspace automatic policy |
+| Desk perspectives (D545) | Current-only catalog read (`perspectives.catalog_v1`) and human-approved personal perspective save/select (`perspectives.save_v1`, `perspectives.select_v1`) with a backend-validated plain-language review preview; deletion is excluded |
 
 The browser reports selected retained risk jobs and displayed delivery/interval
 windows when available. Their pointers are re-read through the backend; browser
@@ -284,9 +286,10 @@ The catalog excludes `futures/amend-preview`, `swaps/preview` and
 question's exact retained context. Typed futures/swap draft pricing and risk
 operations accept explicit pinned contexts. Physical-product families are admitted
 only where explicitly cataloged: gas/crude setup, facility quantities, gas quantity
-revisions, manual gas operations and gas cash determinations. Physical operations
+revisions, manual gas operations, gas cash determinations, and cataloged crude and
+LNG cash/lifecycle commands (`AssistantOperations.cs`). Physical operations
 discovery reads retained booking metadata without pricing. Gas/crude/LNG booking
-and crude lifecycle commands are not currently admitted by the assistant catalog;
+and uncataloged physical lifecycle endpoints remain outside the assistant catalog;
 native pages retain those operations. Nor are agent-version saves, which name an
 operating role; Administration › AI retains them.
 

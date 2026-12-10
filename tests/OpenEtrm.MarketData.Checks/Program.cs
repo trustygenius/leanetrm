@@ -15,6 +15,7 @@ if(args is ["--vol-surface-sticky-moneyness"]){VolSurfaceStickyMoneynessChecks.R
 if(args is ["--vol-surface-model-slice-vegas"]){VolSurfaceModelSliceChecks.Run();return;}
 if(args is ["--curve-vol-term-structures"]){VolSurfaceCurveTermStructureChecks.Run();return;}
 if(args is ["--vol-surface-svi-arbitrage"]){VolSurfaceSviArbitrageChecks.Run();return;}
+if(args is ["--vol-surface-otc-coordinates"]){VolSurfaceOtcCoordinatesChecks.Run();return;}
 if(args is ["--interval-parallel"]){IntervalParallelChecks.Run();return;}
 if(args is ["--phase0-performance"]){Phase0PerformanceChecks.Run();return;}
 if(args is ["--p48c-csr-dispatch"]){InvertedCsrRiskDispatchChecks.Run();return;}
@@ -34,6 +35,7 @@ if(args is ["--crude-parcels"]){CrudeParcelChecks.Run();return;}
 if(args is ["--iso-topology"]){IsoTopologyChecks.Run();return;}
 if(args is ["--iso-ftr"]){IsoFtrObligationChecks.Run();return;}
 if(args is ["--iso-ftr-slice3"]){IsoFtrSlice3Checks.Run();return;}
+if(args is ["--iso-virtuals"]){IsoVirtualChecks.Run();return;}
 if(args is ["--instrument-schedule"]){InstrumentScheduleChecks.Run();return;}
 if(args is ["--gas-composition-pricing"]){GasCompositionPricingChecks.Run();return;}
 if(args is ["--gas-instrument-schedule"]){GasInstrumentScheduleChecks.Run();return;}
@@ -109,6 +111,7 @@ if(args is ["--power-product-averages"]){PowerProductChecks.Run();return;}
 if(args is ["--generic-schedules"]){GenericScheduleChecks.Run();return;}
 if(args is ["--storage-facility"]){StorageFacilityChecks.Run();return;}
 if(args is ["--gas-storage"]){GasStoragePlanChecks.Run();return;}
+if(args is ["--gas-storage-extrinsic"]){GasStorageExtrinsicChecks.Run();return;}
 if(args is ["--gas-storage-benchmark"]){GasStoragePlanChecks.Benchmark();return;}
 if(args is ["--facility-quantities"]){FacilityQuantityChecks.Run();return;}
 
@@ -802,6 +805,7 @@ passed += DeterministicBinary64Checks.Run();
 passed += CurveGridSlabCodecChecks.Run();
 passed += FtrSoaKernelChecks.Run();
 passed += IsoFtrSlice3Checks.Run();
+passed += IsoVirtualChecks.Run();
 RegionalFoundationsChecks.Run();passed++;
 Console.WriteLine($"{passed} managed core checks passed.");
 
