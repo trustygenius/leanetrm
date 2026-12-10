@@ -46,7 +46,8 @@ internal sealed record GasStoragePosition(JsonElement Head,JsonElement Book,Json
 
 internal static class GasStoragePositions
 {
-    internal const string Type="gas_storage",Measure="gas_storage_plan_present_value",MeasureLabel="Storage plan PV";
+    internal const string Type="gas_storage",Measure="gas_storage_plan_present_value",MeasureLabel="Storage plan PV",
+        ExtrinsicMeasure="gas_storage_extrinsic_present_value",ExtrinsicMeasureLabel="Storage extrinsic PV";
     private static MarketDataException Missing()=>new("position_facts","Every gas storage position needs its exact contract, ratchets, gas days, party and booking metadata.");
     internal static async Task<ImmutableArray<GasStoragePosition>> Read(NpgsqlConnection connection,PreviewManifest manifest,
         ImmutableArray<Guid> bookIds,ImmutableArray<Guid> portfolioIds,CancellationToken ct,TradePositionSelection? position=null,ImmutableHashSet<Guid>? trades=null)

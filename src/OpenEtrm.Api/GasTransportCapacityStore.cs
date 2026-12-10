@@ -87,7 +87,15 @@ public sealed partial class GasTransportCapacityStore(PreviewDatabase database)
         return new{entitlementId=request.EntitlementId,ownerId=await Owner(c,ct),context=scope.Context,at=scope.At,facts,forms=forms.Forms,configuration=forms.Configuration,
             canRecord=scope.Working&&!future&&await PreviewDatabase.HasPermission(c,"RecordGasOperations",ct),
             canConfigure=scope.Working&&!future&&await PreviewDatabase.HasPermission(c,"ConfigureGasServices",ct),historical=!scope.Working,
-            overviewSections=Overview(facts,assessment),tables=GasTransportCapacityPresentation.Tables(assessment,facts,null)};
+            overviewSections=Overview(facts,assessment),tables=GasTransportCapacityPresentation.Tables(assessment,facts,null),
+            capacityProfile=GasTransportCapacityPresentation.Profile(assessment,facts),capacityUnit=await Unit(c,facts.GetProperty("entitlement"),"gas_transport_capacity_source",ct)};
+    }
+    // The entitlement's exact quantity unit symbol, for capacity rates.
+    internal static async Task<string> Unit(NpgsqlConnection c,JsonElement entitlement,string refusal,CancellationToken ct)
+    {
+        await using var unit=ScheduleStore.Command(c,"SELECT u.symbol FROM ref_data.quantity_specifications q JOIN ref_data.units u ON(u.catalog_id,u.revision_id,u.code)=(q.catalog_id,q.revision_id,q.unit_code) WHERE(q.catalog_id,q.revision_id,q.code)=($1,$2,$3)",
+            entitlement.Id("reference_catalog_id"),entitlement.Id("reference_revision_id"),entitlement.Text("quantity_code"));
+        return await unit.ExecuteScalarAsync(ct) as string??throw new MarketDataException(refusal,"The entitlement requires its exact quantity unit.");
     }
     internal static void RequireSource(JsonElement facts,ScheduleContext context,DateTimeOffset at,Guid entitlement)
     {

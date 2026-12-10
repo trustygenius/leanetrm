@@ -52,7 +52,7 @@ def main():
         run_browser(query, manifest, args.dotnet.resolve(), args.browser.resolve(), children, packet,
                     'tests/browser/transport-routes.mjs', worker_enabled=False, timeout=900, api_bin=args.api_bin,
                     artifacts=['transport-route-definition.png', 'transport-route-graph.png', 'transport-route-review.png',
-                               'transport-route-current.png', 'transport-route-historical-evidence.png',
+                               'transport-route-current.png', 'transport-route-picture.png', 'transport-route-historical-evidence.png',
                                'transport-route-release.png', 'transport-route-local-time.png', 'transport-route-mobile.png'])
         assert counts() == before, 'Chosen route planning changed trade, title, cash or physical facts.'
         state.at = '2020-12-20T23:59:59.999999Z'

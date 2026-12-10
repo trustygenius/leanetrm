@@ -20,7 +20,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     # Lets the job list this workflow's earlier runs, on every event. Only a
-    # master push is given the token to do so, to find the last verified push.
+    # master push is given the token to find verified pushes and merge-group commits.
     # Nothing is written.
     permissions:
       contents: read
@@ -29,6 +29,7 @@ jobs:
       groups: ${{ steps.plan.outputs.groups }}
       full: ${{ steps.plan.outputs.full }}
       publish: ${{ steps.plan.outputs.publish }}
+      queue_verified: ${{ steps.plan.outputs.queue_verified }}
     steps:
       - name: Check out complete comparison history
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -47,6 +48,9 @@ jobs:
   verification:
     name: Synthetic verification (${{ matrix.group }})
     needs: impact
+    # A commit the merge queue already passed has no groups; an empty matrix
+    # would fail the run, so the job is skipped instead.
+    if: needs.impact.outputs.queue_verified != 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -132,12 +136,21 @@ jobs:
         env:
           IMPACT_RESULT: ${{ needs.impact.result }}
           VERIFICATION_RESULT: ${{ needs.verification.result }}
-        run: test "$IMPACT_RESULT" = success && test "$VERIFICATION_RESULT" = success
+          QUEUE_VERIFIED: ${{ needs.impact.outputs.queue_verified }}
+        run: |
+          test "$IMPACT_RESULT" = success
+          # A commit the merge queue already passed skips the matrix, and nothing else may.
+          if [ "$QUEUE_VERIFIED" = true ]; then
+            test "$VERIFICATION_RESULT" = skipped
+          else
+            test "$VERIFICATION_RESULT" = success
+          fi
 
   publish:
     name: Publish hosted release
     needs: [impact, checks]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/master' && needs.impact.outputs.publish == 'true' && vars.RELEASE_PUBLICATION_ENABLED == 'true'
+    # always() lets a skipped verification matrix through; checks still gates it.
+    if: always() && needs.checks.result == 'success' && github.event_name == 'push' && github.ref == 'refs/heads/master' && needs.impact.outputs.publish == 'true' && vars.RELEASE_PUBLICATION_ENABLED == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment: hosted-release

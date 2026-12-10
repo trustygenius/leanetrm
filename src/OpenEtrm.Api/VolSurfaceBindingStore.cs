@@ -30,7 +30,10 @@ public sealed record VolSurfaceBindingStatusRequest(Guid RequestId);
 
 public sealed record VolSurfaceBindingDefinitionSummary(Guid Id, int Version, string Code, string Name, string Model, string SolverPolicy,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? TransportWingRule = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ArbitragePolicy = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ArbitragePolicy = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? StrikeInterpolationPolicy = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? StrikeExtrapolationPolicy = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? TimeInterpolationPolicy = null);
 
 public sealed record VolSurfaceBindingRevision(Guid Id, VolSurfaceProductRef Product, int Revision, Guid? PreviousId,
     VolSurfaceBindingDefinitionSummary Definition, DateTimeOffset? EffectiveAt, DateTimeOffset KnownAt, string Reason);
@@ -69,7 +72,10 @@ public sealed record WorkerBoundVolSurface(
     ImmutableArray<Guid> Inputs,
     JsonNode Content,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? TransportWingRule = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ArbitragePolicy = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ArbitragePolicy = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? StrikeInterpolationPolicy = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? StrikeExtrapolationPolicy = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? TimeInterpolationPolicy = null)
 {
     internal RetainedVolSurfaceBinding Retained => new(DefinitionRevisionId, Product, BindingId, BindingRevision,
         DefinitionId, DefinitionVersion, SurfaceRevisionId, Model, SolverPolicy);
@@ -202,7 +208,10 @@ internal sealed class VolSurfaceBindingStore(PreviewDatabase database)
                 ws.Inputs.ToImmutableHashSet(), ws.InputsRevised)
             {
                 TransportWingRule = ws.TransportWingRule,
-                ArbitragePolicy = ws.ArbitragePolicy
+                ArbitragePolicy = ws.ArbitragePolicy,
+                StrikeInterpolationPolicy = ws.StrikeInterpolationPolicy,
+                StrikeExtrapolationPolicy = ws.StrikeExtrapolationPolicy,
+                TimeInterpolationPolicy = ws.TimeInterpolationPolicy
             };
             VolSurfaceArbitrage.RequirePricingPolicy(bound);
             return (bound, ws.Retained);
@@ -255,6 +264,12 @@ internal sealed class VolSurfaceBindingStore(PreviewDatabase database)
             ? wingRule : binding.Definition.TransportWingRule;
         var arbitragePolicy = node["arbitragePolicy"] is JsonValue arbValue && arbValue.TryGetValue<string>(out var arbPol)
             ? arbPol : binding.Definition.ArbitragePolicy;
+        var strikeInterpolationPolicy = node["strikeInterpolationPolicy"] is JsonValue strikeInterpVal && strikeInterpVal.TryGetValue<string>(out var strikeInterp)
+            ? strikeInterp : binding.Definition.StrikeInterpolationPolicy;
+        var strikeExtrapolationPolicy = node["strikeExtrapolationPolicy"] is JsonValue strikeExtrapVal && strikeExtrapVal.TryGetValue<string>(out var strikeExtrap)
+            ? strikeExtrap : binding.Definition.StrikeExtrapolationPolicy;
+        var timeInterpolationPolicy = node["timeInterpolationPolicy"] is JsonValue timeInterpVal && timeInterpVal.TryGetValue<string>(out var timeInterp)
+            ? timeInterp : binding.Definition.TimeInterpolationPolicy;
         var result = VolSurfaceStore.DecodeContent(node["content"]!);
         var anchorRef = new VolSurfaceAnchorRef(binding.Id, binding.Definition.Id, binding.Definition.Version, surfaceRevisionId);
         var pin = new RetainedVolSurfaceBinding(data.DefinitionRevision.RevisionId, normalizedProduct, binding.Id, binding.Revision,
@@ -262,7 +277,10 @@ internal sealed class VolSurfaceBindingStore(PreviewDatabase database)
         var liveBound = new BoundVolSurface(anchorRef, normalizedProduct.Code, modelId, solverPolicy, valuationAt, result, inputIds, inputsRevised)
         {
             TransportWingRule = transportWingRule,
-            ArbitragePolicy = arbitragePolicy
+            ArbitragePolicy = arbitragePolicy,
+            StrikeInterpolationPolicy = strikeInterpolationPolicy,
+            StrikeExtrapolationPolicy = strikeExtrapolationPolicy,
+            TimeInterpolationPolicy = timeInterpolationPolicy
         };
         VolSurfaceArbitrage.RequirePricingPolicy(liveBound);
         return (liveBound, pin);
@@ -385,7 +403,7 @@ internal sealed class VolSurfaceBindingStore(PreviewDatabase database)
         "vol_surface_shock_collinear" => "A model parameter collinear with a parallel absolute shift (such as quadratic level 'a') cannot be combined with a parallel absolute shock on the same surface scope.",
         "vol_model_param" => "Select a shockable parameter declared by the bound volatility surface model.",
         "vol_model_param_unfitted" => "Model-parameter volatility shocks require every targeted option expiry slice on the bound volatility surface to be fitted (gap expiries are refused).",
-        "vol_arbitrage_policy_required" => "Select an explicit arbitrage check policy ('report' or 'refuse') for Raw SVI volatility surface definitions.",
+        "vol_arbitrage_policy_required" => "Select an explicit static-arbitrage policy (report violations or refuse violations) for Raw SVI or off-anchor volatility surface definitions.",
         "vol_surface_arbitrage_refused" => "The bound volatility surface failed static-arbitrage checks under its definition's refuse policy.",
         "vol_dynamics" => "Choose the option volatility dynamics: sticky strike or sticky moneyness.",
         "vol_dynamics_policy" => "Option volatility dynamics do not apply to this calculation; leave the choice out.",

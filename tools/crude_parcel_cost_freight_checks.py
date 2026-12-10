@@ -12,7 +12,7 @@ from uuid import uuid4
 
 from native_read_transport import register_captured_input
 
-Query = Callable[[str], str]
+Query = Callable[..., str]
 
 
 def _json(value: object) -> str:
@@ -1060,7 +1060,8 @@ def _check_freight_history_budget(
             ROLLBACK;
             """
         started = monotonic()
-        query(sql)
+        # The process limit must outlast the probe's own 120 s statement timeout.
+        query(sql, timeout=150)
         assert _counts(query) == before, "Freight history probe escaped rollback"
         label = (
             "oversized >16 MiB statement refused atomically before commit"

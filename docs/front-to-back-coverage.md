@@ -149,8 +149,8 @@ determinants, formulas, versions and source rights differ by market and method.
   in hosted mode); D532 (PR #490) adds the hosted-safe `Risk → Margin` analytics
   workbench across `NativeScenarioScan`, `LocalSpanRiskArray` and
   `BcbsIoscoSchedule`; and D567 (PR #554) adds `IsoPjmFtrCredit` and
-  `IsoErcotCrrCredit` `InternalEstimate` methodologies. Persisted margin calls,
-  collateral and official clearing conformance remain planned.
+  `IsoErcotCrrCredit` `InternalEstimate` methodologies. Persisted margin calls
+  and collateral remain planned; certified official CME SPAN 2, ICE IRM and ISDA SIMM conformance depends on licensed exchange and ISDA materials and is outside this repository's plan; the adapters call an installation's own licensed engine.
 - [Parcel and cost consumers](parcel-cargo-accounting.md): reuse ownership,
   quantities and documented cash where their contracts fit, then qualify the
   selected movement, costing and accounting policies independently.

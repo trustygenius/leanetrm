@@ -378,7 +378,7 @@
       "status": "built",
       "title": "Margin Analytics, Clearing Reconciliation & Programmatic API v1",
       "built": "Hosted-safe Risk -> Margin workbench (Native Scenario Scan, Local SPAN Risk Array, BCBS-IOSCO Schedule, plus PJM FTR and ERCOT CRR credit estimates under D567), live clearing reconciliation and scoped bearer-token /api/v1/* plus OpenAPI 3.1 console.",
-      "gap": "Programmatic write scopes and certified official CME SPAN 2 / ICE IRM / ISDA SIMM conformance remain upcoming.",
+      "gap": "Programmatic write scopes remain upcoming. Certified official CME SPAN 2 / ICE IRM / ISDA SIMM conformance depends on licensed exchange and ISDA materials and is outside this repository's plan.",
       "doc": "docs/margin-adapters.md"
     },
     {
@@ -460,7 +460,7 @@
       "status": "planned",
       "title": "Bilateral & Cleared Margin Calls, Collateral & Official IM",
       "built": "Interactive IM analytics, clearing statement intake and phased design plan are in place.",
-      "gap": "Persisted bilateral CSA agreements, thresholds/MTAs, operational margin calls, collateral custody/interest, cleared account programs and official SPAN 2 / ICE IRM / SIMM conformance.",
+      "gap": "Persisted bilateral CSA agreements, thresholds/MTAs, operational margin calls, collateral custody/interest, cleared account programs. Official SPAN 2 / ICE IRM / SIMM conformance depends on licensed materials and is outside this repository's plan.",
       "doc": "docs/cross-trade-netting-margin-plan.md"
     },
     {

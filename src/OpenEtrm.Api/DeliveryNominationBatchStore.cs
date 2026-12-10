@@ -52,7 +52,7 @@ public sealed class DeliveryNominationBatchStore(PreviewDatabase database)
         var contexts=new OperationalBusinessContext(database);
         return await contexts.Resolve(c,new(day,"current",null,OperationalBusinessContext.Convention),null,"delivery_nomination_batch_context",ct);
     }
-    private static ImmutableArray<(Guid Obligation,Guid Trade,int Revision,string Day,ExactDecimal Quantity)> Targets(JsonElement plan)
+    internal static ImmutableArray<(Guid Obligation,Guid Trade,int Revision,string Day,ExactDecimal Quantity)> Targets(JsonElement plan)
     {
         return [..plan.GetProperty("allocations").EnumerateArray().GroupBy(row=>(Obligation:row.Id("obligation_id"),Trade:row.Id("trade_id"),
             Revision:row.GetProperty("trade_revision").GetInt32(),Day:row.Text("day"))).Select(group=>
@@ -67,6 +67,14 @@ public sealed class DeliveryNominationBatchStore(PreviewDatabase database)
             if(target.Obligation!=entry.ObligationId||target.Trade!=entry.TradeId||target.Revision!=entry.ExpectedRevision||target.Day!=entry.Day||
                 target.Quantity!=ExactDecimal.Parse(entry.Details.Quantity))throw Error("scope","Nomination scope and quantities must equal the exact committed allocation plan.");
     }
+    internal static async Task<string> TradeReference(NpgsqlConnection c,Guid catalog,Guid trade,CancellationToken ct)
+    {
+        await using var reference=ScheduleStore.Command(c,"SELECT reference_number FROM trading.trade_references WHERE(catalog_id,trade_id)=($1,$2)",catalog,trade);
+        // A visible target always has its reference; a missing one is refused, never shown as a default number.
+        if(await reference.ExecuteScalarAsync(ct) is not int number||number<1)
+            throw Error("source","Every delivery target needs its exact trade reference. Refresh the route and its booked trades.");
+        return "TR-"+number.ToString("D6",CultureInfo.InvariantCulture);
+    }
     internal static async Task<object> Choices(NpgsqlConnection c,Guid catalog,JsonElement allocationPlan,DateTimeOffset at,CancellationToken ct)
     {
         var entries=new List<object>();
@@ -78,10 +86,8 @@ public sealed class DeliveryNominationBatchStore(PreviewDatabase database)
                 account.Id("obligation_id")==target.Obligation&&account.Text("holder_role")=="legal_entity"&&account.GetProperty("active").GetBoolean()&&
                 DateWorkspace.Date(account.Text("valid_from"))<=day&&day<DateWorkspace.Date(account.Text("valid_to")))
                 .Select(account=>new{id=account.Id("id"),versionId=account.Id("version_id"),label=account.Text("external_reference"),expectedPreviousId=(Guid?)null}).ToArray();
-            await using var reference=ScheduleStore.Command(c,"SELECT reference_number FROM trading.trade_references WHERE(catalog_id,trade_id)=($1,$2)",catalog,target.Trade);
-            var number=Convert.ToInt32(await reference.ExecuteScalarAsync(ct),CultureInfo.InvariantCulture);
             entries.Add(new{obligationId=target.Obligation,tradeId=target.Trade,expectedRevision=target.Revision,day=target.Day,quantity=target.Quantity.ToString(),
-                label="TR-"+number.ToString("D6",CultureInfo.InvariantCulture)+" · "+target.Day,accounts});
+                label=await TradeReference(c,catalog,target.Trade,ct)+" · "+target.Day,accounts});
         }
         return new{allocationPlanId=allocationPlan.GetProperty("plan").Id("id"),profile=DeliveryNominationBatchContracts.Profile,entries,
             channels=new[]{new{value="portal",label="Operator portal"},new{value="edi",label="EDI"},new{value="email",label="Email"},new{value="phone",label="Phone"},new{value="manual_import",label="Manual import"}},

@@ -2,10 +2,14 @@
 
 ## Extrinsic model workstream
 
-Storage and heat-rate/toll extrinsic modeling is in progress as of 2026-11-30.
-The implemented constraints and supplied-plan valuations below are its existing
-building blocks; they do not establish stochastic optimal dispatch or flexibility
-value. See [storage](gas-storage-contract.md#extrinsic-modeling-in-progress) and
+Commercial gas storage extrinsic valuation (Increment 8 Slice 8B,
+[D576](decisions.md#d576--extrinsic-commercial-gas-storage-valuation-and-policy-governance-increment-8-slice-8b))
+is implemented on branch `gas-storage-extrinsic-8b` (pending review, merge and
+deployment); thermal heat-rate/toll extrinsic modeling (Slice 8C) remains in
+progress. The implemented operating-facility constraints and supplied-plan
+valuations below remain their separate physical/operating building blocks and do
+not establish stochastic optimal dispatch for power plants or batteries. See
+[storage](gas-storage-contract.md#extrinsic-valuation-d576) and
 [heat-rate/toll scope](heat-rate-call-option.md#extrinsic-modeling-in-progress).
 
 ## Facility browser
@@ -40,8 +44,14 @@ Selecting a row preserves the table's filters and reads that exact version.
 
 The overview draws the battery charge/storage/discharge relationship, thermal
 fuel/generation/output relationship or solar production/right/delivery
-relationship. Tiles and the complete parameter table show the saved values.
-Solar capacity and live output are not inferred from its measurement stage.
+relationship, with each node's saved limits, efficiencies, minimum times and
+ramp rates. Its heading states how many versions of the facility are known.
+Tiles and the complete parameter table show the saved values. A bar draws the
+saved battery usable stored-energy range or thermal online output range from
+zero; it is drawn only when both bounds are saved. **Changes from version N**
+lists each saved value that differs from the closest earlier known version of
+the same facility, comparing the saved text only. Solar capacity and live output
+are not inferred from its measurement stage.
 Expand **Edit operating parameters** to author a revision; **Enter supplied
 plan** opens the existing hypothetical-plan workflow. Switching facilities asks
 before discarding unsaved work and refuses while a command is unresolved.
@@ -176,6 +186,21 @@ thermal, charge-plus-discharge MWh for battery, and payment MWh for solar. An
 optional access fee uses an exact complete-right quote and the explicit
 once-per-preview-horizon basis. Startup-fee quotes and discounted valuation are
 unsupported.
+
+The preview result shows the remaining operating value, value measure and
+perspective, the plan's interval count and period, and the closing state as
+summary figures. Charts draw the backend's per-interval flows (battery grid
+discharge with grid charge below zero, thermal energy output and guaranteed
+versus modeled fuel, solar physical, delivery, payment, replacement and surplus
+energy), the battery stored-energy path from its opening state through each
+interval's closing state with the saved minimum and maximum usable stored energy
+as reference lines, each Side's signed contribution, and each Side's gross
+present value by interval. A limit saved in another unit, such as a MW rating
+against interval MWh, is not drawn; thermal results return no per-interval
+commitment state, so only their closing state is shown. Interval quantities are
+listed in the shared filterable table, one column per backend quantity with its
+native unit; Side schedules keep their gross rows. The page plots exact backend
+strings and performs no conversion, netting or summing.
 
 The [managed preview](../src/OpenEtrm.Api/StructuredPowerCalculation.cs) limits a
 request to 1,024 intervals. Each payment Side owns its whole-term schedule;
