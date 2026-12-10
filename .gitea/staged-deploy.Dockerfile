@@ -1,6 +1,7 @@
 # The staged deployment job's image (D581): the staged check image's pinned
-# toolchain plus the Docker CLI, to build the release image, and an OpenSSH
-# client, to deliver the bundle. BASE names the image of the `openetrm-staged`
+# toolchain plus the Docker CLI and its Compose plugin, to build the release
+# image and render the deployment configuration, and an OpenSSH client, to
+# deliver the bundle. BASE names the image of the `openetrm-staged`
 # runner label; there is no default. See docs/staged-release.md.
 #
 #   docker build --build-arg BASE=<check image> -f .gitea/staged-deploy.Dockerfile \
@@ -14,3 +15,4 @@ RUN apt-get update && \
     rm -rf /var/lib/apt/lists/*
 COPY --from=docker /usr/local/bin/docker /usr/local/bin/docker
 COPY --from=docker /usr/local/libexec/docker/cli-plugins/docker-buildx /usr/local/libexec/docker/cli-plugins/docker-buildx
+COPY --from=docker /usr/local/libexec/docker/cli-plugins/docker-compose /usr/local/libexec/docker/cli-plugins/docker-compose

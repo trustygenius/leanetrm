@@ -15560,7 +15560,18 @@ the product owner's request, as a release-speed experiment.
 - The public repository's selection and complete master gate (D405) are
   unchanged, and they still run when the merged change is pushed there. They
   are the control against which the declared selections are judged.
-- Deploying the demonstration installation from the staging stage is intended
-  but not part of this decision's implementation. The installed updater admits
-  only attested releases of a successful public master run; a staging admission
-  path is a separate release-boundary change with its own independent review.
+- The demonstration installation deploys from the staging stage. A push to the
+  staging `master` builds the release bundle and delivers it over a forced SSH
+  command to an inbox the host's delivery account owns
+  (`tools/receive_staged_release.py`), keyed by digest and refusing a run
+  earlier than the delivered head's. The installed updater takes an explicit
+  release source: `github` keeps the attested public path; `staged` admits the
+  delivered head under the same bundle, image, baseline, preflight and readiness
+  checks. Settings without a source are refused; the transition is recorded in
+  [hosted-pilot.md](hosted-pilot.md#automated-release-distribution).
+- Trust: holding the delivery key, or pushing to the staging `master`, is
+  enough to deploy any code that passes those checks, without a provenance
+  attestation. The staging forge is private and its maintainers and pull
+  request authors are trusted with the installation. Independent adversarial
+  review of the selection and of the deployment path was resolved before
+  installation.

@@ -68,6 +68,10 @@ jobs:
     name: Build the release outputs
     needs: select
     runs-on: openetrm-staged
+    # The deployment image adds Docker Compose, which renders the deployment
+    # configuration without a Docker daemon (.gitea/staged-deploy.Dockerfile).
+    container:
+      image: openetrm-staged-deploy:20261210
     timeout-minutes: 20
     steps:
       - name: Check out the pull request head
@@ -75,6 +79,8 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
+      - name: Validate deployment configuration
+        run: python3 tools/check_deployment.py
       - name: Build the API, worker and web outputs the release packages
         run: |
           dotnet restore src/OpenEtrm.Api/OpenEtrm.Api.csproj --locked-mode
@@ -99,9 +105,6 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
-      - name: Validate deployment configuration
-        if: matrix.group == 'repository'
-        run: python3 tools/check_deployment.py
       - name: Run the declared group
         shell: bash
         env:

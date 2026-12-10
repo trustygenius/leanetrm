@@ -281,12 +281,29 @@ def require_source(settings: dict[str, Any]) -> None:
         )
 
 
-def staged_delivery(inbox: str | Path) -> dict[str, str] | None:
+def open_staged(path: Path, message: str) -> int:
+    """Open a file the delivery account wrote, refusing anything but a regular file.
+
+    The account owns the inbox, so a name may be a link, a FIFO or a device; the
+    open neither follows a link nor waits on a FIFO.
+    """
+    descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+        os.close(descriptor)
+        raise ReleaseError(message)
+    return descriptor
+
+
+def staged_delivery(inbox: str | Path) -> dict[str, Any] | None:
     """The newest staged delivery record, or None while nothing has been delivered."""
     try:
-        descriptor = os.open(Path(inbox) / STAGED_HEAD, os.O_RDONLY | os.O_NOFOLLOW)
+        descriptor = open_staged(
+            Path(inbox) / STAGED_HEAD, "invalid staged delivery record"
+        )
     except FileNotFoundError:
         return None
+    except OSError as error:
+        raise ReleaseError("invalid staged delivery record") from error
     with os.fdopen(descriptor, "rb") as source:
         raw = source.read(4097)
     try:
@@ -295,7 +312,9 @@ def staged_delivery(inbox: str | Path) -> dict[str, str] | None:
         record = None
     require(
         isinstance(record, dict)
-        and set(record) == {"commit", "sha256"}
+        and set(record) == {"commit", "sha256", "runId"}
+        and type(record["runId"]) is int
+        and record["runId"] > 0
         and isinstance(record["commit"], str)
         and COMMIT.fullmatch(record["commit"])
         and isinstance(record["sha256"], str)
@@ -308,15 +327,11 @@ def staged_delivery(inbox: str | Path) -> dict[str, str] | None:
 def copy_staged(source: Path, target: Path, expected: str) -> None:
     """Copy a delivered bundle, bounded, and require the digest its delivery recorded."""
     try:
-        descriptor = os.open(source, os.O_RDONLY | os.O_NOFOLLOW)
+        descriptor = open_staged(source, "staged bundle is not a regular file")
     except FileNotFoundError as error:
         raise DeferredDeployment("staged delivery replaced") from error
     digest, total = hashlib.sha256(), 0
     with os.fdopen(descriptor, "rb") as bundle, Path(target).open("xb") as output:
-        require(
-            stat.S_ISREG(os.fstat(bundle.fileno()).st_mode),
-            "staged bundle is not a regular file",
-        )
         while part := bundle.read(1024 * 1024):
             total += len(part)
             require(total <= MAXIMUM_BUNDLE_BYTES, "download size limit exceeded")
@@ -796,12 +811,21 @@ class Deployment:
         record = staged_delivery(s["stagedInbox"])
         if record is None or record["commit"] != commit:
             raise DeferredDeployment("staged delivery replaced")
+        # Bundles are kept under their digest, so a later delivery never
+        # replaces the bytes of the one being read.
         copy_staged(
-            Path(s["stagedInbox"]) / (commit + ".tar.gz"),
+            Path(s["stagedInbox"]) / (record["sha256"] + ".tar.gz"),
             directory / BUNDLE_NAME,
             record["sha256"],
         )
-        return unpack(directory / BUNDLE_NAME, extracted, s['repository'], commit, None, None)
+        return unpack(
+            directory / BUNDLE_NAME,
+            extracted,
+            s["repository"],
+            commit,
+            record["runId"],
+            None,
+        )
 
     def run(self) -> None:
         """Deploy the source's newest release once it passes every release check."""
@@ -870,7 +894,11 @@ class Deployment:
                 owned = [item for item in self.state.get('ownedImages', []) if item['image'] != image]
                 self.save('preparing', ownedImages=[*owned, {'commit': commit, 'image': image}])
                 self.candidate(image, values, s['publicOrigin'], resources)
-                if self.source_head() != commit:
+                try:
+                    superseded = self.source_head() != commit
+                except ReleaseError:
+                    superseded = True
+                if superseded:
                     self.save('idle'); self.clean_candidate(); print('DEPLOYMENT_SUPERSEDED'); return
                 self.baseline()
                 self.save('switching', previousImage=values['API_IMAGE'], previousImageId=before[s['apiContainer']]['Image'], previousCommit=self.state.get('activeCommit'), targetImage=image)

@@ -790,6 +790,17 @@ attempt using a separately installed, digest-pinned GitHub CLI. Source head is
 checked again immediately before promotion. The installed operator and Compose
 are never replaced by a downloaded release.
 
+The operator settings state their release source (D581). `"source": "github"`
+is the path above. `"source": "staged"` with `"stagedInbox"` admits bundles that
+a staging forge delivers to that inbox instead, under the same bundle, image,
+baseline, preflight and readiness checks but without an attestation
+([staged release checks](staged-release.md#deploying-from-the-staging-stage)).
+Settings without `source` are refused. Transition: before installing an updater
+from this release, add `"source": "github"` to the existing operator settings
+(or the staged settings), keeping the file root-private. No state, release or
+schema conversion is involved; an earlier updater ignores the field, so the
+settings may be changed first.
+
 The release envelope permits at most 8,192 regular files (D538): its manifest,
 image, Compose file, bootstrap SQL and license, and up to 8,187 migrations. The
 expanded release is at most 2 GiB in all, each member counted with 512 bytes of

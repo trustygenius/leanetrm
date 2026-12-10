@@ -63,12 +63,14 @@ jobs:
           DELIVERY_KEY: ${{ secrets.STAGED_DELIVERY_KEY }}
           DELIVERY_KNOWN_HOSTS: ${{ secrets.STAGED_DELIVERY_KNOWN_HOSTS }}
           DELIVERY_TARGET: ${{ vars.STAGED_DELIVERY_TARGET }}
+        # The run number lets the host refuse a re-run of an earlier push.
         run: |
           umask 077
+          trap 'rm -f "$RUNNER_TEMP/delivery-key" "$RUNNER_TEMP/known_hosts"' EXIT
           printf '%s\n' "$DELIVERY_KEY" > "$RUNNER_TEMP/delivery-key"
           printf '%s\n' "$DELIVERY_KNOWN_HOSTS" > "$RUNNER_TEMP/known_hosts"
           bundle="$RUNNER_TEMP/release/openetrm-release.tar.gz"
           digest="$(sha256sum "$bundle" | cut -d ' ' -f 1)"
           ssh -F /dev/null -i "$RUNNER_TEMP/delivery-key" -o IdentitiesOnly=yes -o BatchMode=yes \
             -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/known_hosts" \
-            "$DELIVERY_TARGET" deliver "$GITHUB_SHA" "$digest" < "$bundle"
+            "$DELIVERY_TARGET" deliver "$GITHUB_SHA" "$digest" "$GITHUB_RUN_ID" < "$bundle"

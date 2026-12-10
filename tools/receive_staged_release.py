@@ -2,10 +2,12 @@
 """Receive a staged release bundle on the deployment host (D581).
 
 This is the forced command of the staging delivery account, which owns only the
-inbox. The sender runs `deliver <commit> <sha256>` with the bundle on standard
-input. The bundle is kept only when its bytes have that digest. The delivery
-record `head.json` then names it and earlier bundles are removed. The installed
-updater admits the delivered head under its own release checks
+inbox. The sender runs `deliver <commit> <sha256> <run id>` with the bundle on
+standard input. The bundle is kept, under its digest, only when its bytes have
+that digest and its run is not earlier than the delivered head's, so a re-run
+of an earlier workflow cannot roll the host back. The delivery record
+`head.json` then names it and earlier bundles are removed. The installed updater
+admits the delivered head under its own release checks
 (docs/staged-release.md#deploying-from-the-staging-stage).
 """
 
@@ -16,6 +18,7 @@ import json
 import os
 import re
 import sys
+import time
 from pathlib import Path
 from typing import BinaryIO
 
@@ -23,7 +26,9 @@ from typing import BinaryIO
 # file is installed apart from the root-private updater, so it states the bound.
 MAXIMUM_BUNDLE_BYTES = 768 * 1024**2
 HEAD = "head.json"
-COMMAND = re.compile(r"deliver ([0-9a-f]{40}) ([0-9a-f]{64})")
+COMMAND = re.compile(r"deliver ([0-9a-f]{40}) ([0-9a-f]{64}) ([1-9][0-9]{0,17})")
+# A delivery still being written after this long was interrupted.
+STALE_SECONDS = 3600
 
 
 class DeliveryError(ValueError):
@@ -49,14 +54,21 @@ def _write_new(path: Path, source: BinaryIO, maximum: int) -> str:
     return digest.hexdigest()
 
 
+def _head_run(inbox: Path) -> int:
+    try:
+        return json.loads((inbox / HEAD).read_text())["runId"]
+    except FileNotFoundError:
+        return 0
+
+
 def receive(
     inbox: Path, command: str, source: BinaryIO, *, maximum: int = MAXIMUM_BUNDLE_BYTES
 ) -> str:
     """Keep the bundle on `source` as the delivered head and return its commit."""
     match = COMMAND.fullmatch(command)
     if not match:
-        raise DeliveryError("Usage: deliver <commit> <sha256>")
-    commit, expected = match.groups()
+        raise DeliveryError("Usage: deliver <commit> <sha256> <run id>")
+    commit, expected, run = match[1], match[2], int(match[3])
     incoming = inbox / f".incoming-{os.getpid()}"
     record = inbox / f".{HEAD}-{os.getpid()}"
     try:
@@ -64,11 +76,25 @@ def receive(
             raise DeliveryError("The bundle does not have the stated digest.")
         with (inbox / ".lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
-            os.replace(incoming, inbox / f"{commit}.tar.gz")
-            record.write_text(json.dumps({"commit": commit, "sha256": expected}) + "\n")
+            if run < _head_run(inbox):
+                raise DeliveryError("An earlier run cannot replace the delivered head.")
+            os.replace(incoming, inbox / f"{expected}.tar.gz")
+            with record.open("x") as output:
+                output.write(
+                    json.dumps({"commit": commit, "sha256": expected, "runId": run})
+                    + "\n"
+                )
+                output.flush()
+                os.fsync(output.fileno())
             os.replace(record, inbox / HEAD)
             for path in inbox.glob("*.tar.gz"):
-                if path.name != f"{commit}.tar.gz":
+                if path.name != f"{expected}.tar.gz":
+                    path.unlink()
+            for path in inbox.glob(".incoming-*"):
+                if (
+                    path != incoming
+                    and path.lstat().st_mtime < time.time() - STALE_SECONDS
+                ):
                     path.unlink()
     finally:
         incoming.unlink(missing_ok=True)
@@ -88,7 +114,7 @@ def main() -> int:
             os.environ.get("SSH_ORIGINAL_COMMAND", ""),
             sys.stdin.buffer,
         )
-    except (DeliveryError, OSError) as error:
+    except (DeliveryError, OSError, ValueError, KeyError, TypeError) as error:
         print(f"STAGED_RELEASE_REFUSED {error}", file=sys.stderr)
         return 1
     print(f"STAGED_RELEASE_RECEIVED {commit}")

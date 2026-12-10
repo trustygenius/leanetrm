@@ -383,6 +383,7 @@ class DownloadBoundChecks(unittest.TestCase):
             "stateDirectory": str(root),
             "environmentFile": str(root / "compose.env"),
             "composeFile": str(root / "compose.yaml"),
+            "source": "github",
             "repository": REPOSITORY,
             "branch": "master",
             "workflow": "ci.yml",

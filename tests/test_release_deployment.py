@@ -837,7 +837,7 @@ class StateMachineChecks(unittest.TestCase):
         self.api_resources = {'mem_limit': '2147483648', 'cpus': 1.5, 'pids_limit': 96}
         self.candidate_drift = {}; self.serving_drift = {}
         self.commands = []
-        self.github_refused = False; self.delivery_during_preflight = None
+        self.github_refused = False; self.delivery_during_preflight = None; self.head_during_preflight = None
         for name, replacement in [('command', self.command), ('api', self.api), ('download', self.download),
                                   ('http_checks', self.http), ('inspect_image', lambda *a: None)]:
             self.enterContext(patch.object(deploy, name, replacement))
@@ -882,6 +882,8 @@ class StateMachineChecks(unittest.TestCase):
                 raise deploy.ReleaseError('synthetic candidate readiness failure')
             if self.delivery_during_preflight:
                 self.deliver(*self.delivery_during_preflight)
+            if self.head_during_preflight is not None:
+                (self.inbox / 'head.json').write_bytes(self.head_during_preflight)
 
     def stage(self):
         """Take releases from a staged delivery inbox instead of GitHub."""
@@ -892,9 +894,9 @@ class StateMachineChecks(unittest.TestCase):
                          'source': 'staged', 'stagedInbox': str(self.inbox)}
         self.github_refused = True
 
-    def deliver(self, commit=COMMIT, data=None):
+    def deliver(self, commit=COMMIT, data=None, run=17):
         data = self.artifact.read_bytes() if data is None else data
-        receive_staged_release.receive(self.inbox, f'deliver {commit} {digest(data)}', io.BytesIO(data))
+        receive_staged_release.receive(self.inbox, f'deliver {commit} {digest(data)} {run}', io.BytesIO(data))
 
     def command(self, args, **kwargs):
         self.commands.append(args)
@@ -1056,7 +1058,8 @@ class StateMachineChecks(unittest.TestCase):
     def test_a_staged_bundle_changed_after_delivery_is_quarantined(self):
         self.stage()
         self.deliver()
-        (self.inbox / (COMMIT + '.tar.gz')).write_bytes(b'changed after delivery')
+        [bundle] = self.inbox.glob('*.tar.gz')
+        bundle.write_bytes(b'changed after delivery')
         with self.assertRaisesRegex(deploy.ReleaseError, 'staged bundle digest mismatch'):
             deploy.Deployment(self.settings).run()
         self.assertIn(COMMIT, self.state()['quarantined'])
@@ -1073,13 +1076,39 @@ class StateMachineChecks(unittest.TestCase):
     def test_a_newer_staged_delivery_supersedes_the_candidate_before_the_switch(self):
         self.stage()
         self.deliver()
-        self.delivery_during_preflight = ('e' * 40, b'a later bundle')
+        self.delivery_during_preflight = ('e' * 40, b'a later bundle', 18)
         output = io.StringIO()
         with contextlib.redirect_stdout(output):
             deploy.Deployment(self.settings).run()
         self.assertIn('DEPLOYMENT_SUPERSEDED', output.getvalue())
         self.assertEqual(self.promotions, 0)
         self.assertEqual(self.state()['activeCommit'], 'd' * 40)
+
+    def test_a_staged_delivery_whose_run_differs_from_its_bundle_is_quarantined(self):
+        self.stage()
+        self.deliver(run=18)
+        with self.assertRaisesRegex(deploy.ReleaseError, 'release source or run mismatch'):
+            deploy.Deployment(self.settings).run()
+        self.assertIn(COMMIT, self.state()['quarantined'])
+        self.assertEqual(self.promotions, 0)
+
+    def test_a_delivery_record_that_is_not_a_regular_file_is_refused_without_waiting(self):
+        self.stage()
+        os.mkfifo(self.inbox / 'head.json')
+        with self.assertRaisesRegex(deploy.ReleaseError, 'invalid staged delivery record'):
+            deploy.Deployment(self.settings).run()
+        self.assertEqual(self.promotions, 0)
+
+    def test_an_unreadable_record_at_the_switch_supersedes_rather_than_quarantines(self):
+        self.stage()
+        self.deliver()
+        self.head_during_preflight = b'not a record'
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            deploy.Deployment(self.settings).run()
+        self.assertIn('DEPLOYMENT_SUPERSEDED', output.getvalue())
+        self.assertNotIn(COMMIT, self.state().get('quarantined', []))
+        self.assertEqual(self.promotions, 0)
 
     def test_transient_fetch_failure_can_retry_same_commit(self):
         self.transient_download = True

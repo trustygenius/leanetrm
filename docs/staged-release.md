@@ -107,18 +107,68 @@ forge reads `.github/workflows/` for pushes there; those jobs ask for
 for the same pull request cancels an older one. The matrix is built from the
 `select` job's output, which the forge must support.
 
+## Deploying from the staging stage
+
+[`.gitea/workflows/staged-deploy.yml`](../.gitea/workflows/staged-deploy.yml)
+runs on every push to the staging `master`, which pull requests reach only
+through the required "Staged release checks". It builds the release outputs,
+packages them with [`tools/package_release.py`](../tools/package_release.py)
+into the same bundle the public CI publishes, and delivers the bundle over SSH:
+
+```text
+deliver <commit> <sha256> <run id>
+```
+
+The deployment host runs
+[`tools/receive_staged_release.py`](../tools/receive_staged_release.py) as the
+forced command of a delivery account (`restrict,command="..."` in a root-owned
+`authorized_keys`), which owns only the staged inbox. The receiver keeps the
+bundle under its digest when its bytes have that digest and its run is not
+earlier than the delivered head's, then writes `head.json` naming the commit,
+digest and run and removes earlier bundles. A re-run of an earlier workflow
+therefore cannot roll the host back.
+
+The installed updater ([`tools/deploy_release.py`](../tools/deploy_release.py))
+reads the inbox when its settings state `"source": "staged"` and
+`"stagedInbox"`. It opens only regular files the delivery account wrote, copies
+the bundle, requires the recorded digest and run, and then applies every check
+the GitHub source applies: the bundle and image contracts, the recorded
+migration baseline and Compose digest, candidate preflight, a newer delivery
+superseding the candidate before the switch, and readiness after it. It never
+applies migrations. `"source": "github"` keeps the attested public path.
+Settings without `source` are refused (see
+[hosted pilot operations](hosted-pilot.md#automated-release-distribution)).
+Put the inbox outside `/home`; the updater's service unit protects home
+directories.
+
+Trust: whoever holds the delivery key, or can push to the staging `master`, can
+deploy any code that passes those checks. The staged forge is private and its
+deployment job runs as root with the runner host's Docker socket, so its
+maintainers and the authors of pull requests it runs are trusted with the
+installation. The GitHub source keeps its build-provenance attestation; the
+staged source has none.
+
+The deployment job runs on the same runner label in the image built from
+[`.gitea/staged-deploy.Dockerfile`](../.gitea/staged-deploy.Dockerfile): the
+check image plus the Docker CLI with its Compose plugin and an OpenSSH client.
+The `build` job of the checks also uses it, because the deployment configuration
+check renders Compose. The runner allows the Docker socket as a job volume and
+gives job containers `--cap-add=SYS_ADMIN --shm-size=2g` for Chrome's sandbox,
+as the development container does. The workflow reads the repository variables
+`STAGED_RELEASE_REPOSITORY` and `STAGED_DELIVERY_TARGET` and the secrets
+`STAGED_DELIVERY_KEY` and `STAGED_DELIVERY_KNOWN_HOSTS`; none has a default.
+
 ## Status and remaining work
 
-Implemented on this pull request: the declaration contract, its selection tool
-with tests, and the staging workflow. Not yet done:
+Implemented on this pull request: the declaration contract and its selection
+tool, the staging check and deployment workflows, the delivery receiver and the
+updater's staged source, with tests. The staging forge repository, its runner,
+the delivery account and the updater change are installed for the
+demonstration installation; see the pull request for what has run there.
+Remaining:
 
-- The staging forge repository and its runner are not set up, so the workflow
-  has not yet run on a staging runner.
-- Deploying the demonstration installation from the staging stage is not built.
-  The installed updater admits only attested releases of a successful public
-  master run (see [hosted pilot operations](hosted-pilot.md#automated-release-distribution)).
-  Deploying from the staging stage needs its own admission path on the host,
-  which is a release-boundary change of its own with independent review.
+- Gitea runs the `verification` matrix inside one job rather than one job per
+  group, so groups share that job's runner slot and report as one result.
 - Pushing merged staging changes to the public repository is a manual step.
 - The experiment is judged by comparing each staged selection with the public
   complete gate of the same change. No result has been recorded yet.
