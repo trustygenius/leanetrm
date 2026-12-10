@@ -15519,3 +15519,37 @@ that run passes on the strength of the check each queued pull request passed;
 its concurrency group falls back to the ref, so queued groups do not cancel
 each other. The check becomes a required status check only when a maintainer
 adds it to branch protection.
+
+## D580 — Operational telemetry boundary, practitioner desk jargon and complementary ecosystem naming
+
+Status: proposed on `docs/coverage-telemetry-jargon` (2026-12-09) at the product
+owner's request, extending D556 and D557.
+
+- Expand [front-to-back-coverage.md](front-to-back-coverage.md) and
+  [roadmap-data.json](roadmap-data.json) with practitioner operational telemetry
+  and desk terminology across commodities and functions: SCADA/EMS, plant
+  time-series historians (such as AVEVA PI System / OSIsoft PI and OPC UA),
+  MDMS/VEE/SQMD, check-vs-revenue meter tie-out, field custody feeds (EFM, gas
+  chromatographs, LACT meters, run tickets, ATG, CTMS), everyday physical/trading
+  workflows (such as standalone "yesterday's gas" / prior-day trades, bidweek/FOM
+  vs Gas Daily, OFOs, capacity release, AMAs, take-or-pay, linepack, book and
+  in-tank transfers, circle-outs, flash title, laycan/NOR/SOF/demurrage, BOG/heel,
+  frac spreads, keep-whole/POP/ethane rejection, block trades, EFP/EFS/TAS/MOC),
+  environmental/carbon and renewable-fuel markets, and regulatory reporting.
+- State the operational telemetry boundary explicitly: LeanETRM **consumes**
+  audited interval, daily or custody-ticket facts with explicit quality, finality
+  and effective/knowledge timestamps; it does not replace a real-time SCADA/EMS
+  control system or high-frequency plant historian.
+- Extend D556 to permit neutral descriptive references to a minimal set of
+  non-competing complementary operational, confirmation, scheduling and ERP
+  systems (AVEVA PI System / OSIsoft PI, ICE eConfirm, OATI webTag, and SAP /
+  Oracle ERP) alongside permitted public exchanges/market operators and D556
+  market-data vendors. Customer names and competing ETRM/business-product names
+  or comparisons remain excluded. Never use logos or imply affiliation,
+  certification or endorsement; ship no proprietary SDKs, schemas, parameter
+  files, copyrighted standards text or licensed data; and include explicit
+  trademark, copyright, non-affiliation and installation-licensing disclaimers in
+  [front-to-back-coverage.md](front-to-back-coverage.md#third-party-trademarks-copyrights-and-disclaimers)
+  and [README.md](../README.md#license).
+- This decision documents planned scope and naming boundaries only; it implements
+  no connector, historian feed, registry integration or compliance engine.

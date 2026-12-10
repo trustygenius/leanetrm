@@ -905,8 +905,10 @@ def _check_freight_history_budget(
         )
         doc_rev_expr = "repeat('V',120)" if oversized_reason else "'1'"
         line_expr = "repeat('L',120)" if oversized_reason else "'1'"
+        # 120 s guards a hang. The probe takes 5-27 s on CI and timed out at 25 s
+        # whenever the runner's second lane was busy.
         sql = f"""
-            BEGIN;SET LOCAL statement_timeout='25s';SELECT pg_advisory_xact_lock(730849102);
+            BEGIN;SET LOCAL statement_timeout='120s';SELECT pg_advisory_xact_lock(730849102);
             CREATE TEMP TABLE f4_hist_base ON COMMIT DROP AS
               SELECT d.*,
                 (SELECT max(publication_order) FROM trading.publications WHERE catalog_id='{catalog}') AS pub_start,

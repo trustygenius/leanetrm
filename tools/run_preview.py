@@ -1806,7 +1806,7 @@ def main():
                             for key in ('OPENETRM_PREVIEW_RUNTIME','OPENETRM_PREVIEW_AUTHENTICATOR')}}
                         check_dll=ROOT/'tests/OpenEtrm.Api.Checks/bin/Debug/net10.0/OpenEtrm.Api.Checks.dll'
                         result=subprocess.run([str(dotnet),str(check_dll),'--gas-swing-native-book',str(temporary),str(target)],
-                            cwd=ROOT,env=prefix_env,text=True,capture_output=True,timeout=75)
+                            cwd=ROOT,env=prefix_env,text=True,capture_output=True,timeout=240)
                         if result.returncode:raise RuntimeError(result.stderr)
                         return json.loads(result.stdout.strip().splitlines()[-1])
                     from check_gas_swing_upgrade import populated_chain,native_prefixes

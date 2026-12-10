@@ -33,6 +33,14 @@ choices. Update the decision record when a decision changes.
   the roadmap catalog and commit messages where the name tells practitioners
   which interface is meant. Their intellectual property stays out: no field,
   ticker or symbol catalogs, schemas, documentation text, data, logos or SDK code.
+- As an exception (D580), a minimal set of non-competing complementary external
+  operational, confirmation, scheduling and ERP systems (such as AVEVA PI System /
+  OSIsoft PI, ICE eConfirm, OATI webTag, and SAP / Oracle ERP) may be named under
+  the same D556 rules: neutral identification of planned interoperability
+  boundaries only, no vendor logos or implied affiliation/endorsement, no
+  proprietary SDKs, schemas, parameter files, copyrighted standards text or
+  licensed data, and explicit trademark/copyright, non-affiliation and
+  installation-licensing disclaimers.
 - Public market, exchange and market-operator names are permitted. Use synthetic
   observations; external datasets require verified distribution rights.
 - Inspect the complete staged diff, generated files and commit identity before

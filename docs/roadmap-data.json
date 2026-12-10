@@ -428,10 +428,10 @@
       "stage": "physical",
       "status": "unknown",
       "unknownCategory": "Physical Protocols & Telemetry",
-      "title": "Live External Operator EDI, Portal APIs & SCADA/Gauging Feeds",
-      "built": "Native staging, idempotent receipts and explicit schedule/measurement models avoid protocol coupling.",
-      "gap": "Regional pipeline EBB/EDI dialects, ISO portal API churn, terminal gauging/SCADA feeds and carrier manifest formats vary by counterparty and infrastructure operator.",
-      "doc": "docs/scheduling-roadmap.md"
+      "title": "Live External Operator EDI, Portal APIs & SCADA/Historian Feeds",
+      "built": "Native staging, audited interval series (CSV), meter-finality prerequisite, idempotent receipts and explicit schedule/measurement models avoid protocol coupling.",
+      "gap": "Regional pipeline EBB/EDI dialects, ISO portal API churn, power e-Tag (OATI webTag) / OASIS, electronic confirmations (ICE eConfirm), SCADA/plant time-series historians (such as AVEVA PI System / OSIsoft PI and OPC UA), MDMS/VEE/SQMD meter feeds, field custody measurement (EFM, LACT, run tickets, ATG, CTMS) and carrier manifest formats vary by counterparty and infrastructure operator. LeanETRM consumes audited interval/daily/ticket facts and does not replace SCADA or a plant historian.",
+      "doc": "docs/front-to-back-coverage.md"
     },
     {
       "id": "c-set-1",
@@ -622,8 +622,8 @@
       "status": "unknown",
       "unknownCategory": "Physical Protocols & Telemetry",
       "title": "Pipeline-Specific Tariff Rules, EBB Dialects & Pool Balancing",
-      "built": "Core nomination, route conservation and pool-account primitives exist.",
-      "gap": "Each regional pipeline has distinct NAESB EDI versions, OFO/penalty tiers, fuel retention calendars and pooling/OBA balancing agreements selected per operating footprint.",
+      "built": "Core before-flow/intraday/retro nomination, paired after-flow imbalance transfer, route conservation and pool-account primitives exist.",
+      "gap": "Regional pipelines differ in NAESB WGQ EDI cycles (Timely, Evening, ID1-ID3), standalone \"yesterday's gas\" (prior-day/retroactive) and bidweek/FOM vs Gas Daily cash workflows, OFO/penalty tiers, fuel retention calendars, capacity release, AMAs, take-or-pay, linepack, EFM/Btu chromatograph feeds and pooling/OBA/PDA balancing agreements selected per operating footprint.",
       "doc": "docs/gas-delivery-operations.md"
     },
     {
