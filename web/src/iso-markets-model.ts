@@ -134,6 +134,26 @@ export function marketName(markets:readonly IsoMarketRow[],code:string):string{
  return markets.find(m=>m.code===code)?.name??friendly(code);
 }
 
+/** Rows that belong to the chosen ISO market; an empty code means no market is chosen, so every row is offered. */
+export function rowsForMarket<T extends {isoMarketCode:string}>(rows:readonly T[],isoMarketCode:string):T[]{
+ return isoMarketCode?rows.filter(r=>r.isoMarketCode===isoMarketCode):[...rows];
+}
+
+/**
+ * Replace a dependent drop-down's choices. When an earlier selection leaves nothing to choose,
+ * the drop-down is disabled and says why instead of sitting empty. The previous value is kept
+ * only while it is still offered.
+ */
+export function replaceChoices(select:HTMLSelectElement,choices:readonly (readonly [label:string,value:string])[],emptyLabel:string,leading?:readonly [label:string,value:string]){
+ const previous=select.value;
+ const options=choices.length
+  ?[...leading?[new Option(leading[0],leading[1])]:[],...choices.map(([label,value])=>new Option(label,value))]
+  :[new Option(emptyLabel,'')];
+ select.replaceChildren(...options);
+ select.disabled=!choices.length;
+ if(options.some(o=>o.value===previous))select.value=previous;
+}
+
 export function formatClockDescription(m:IsoMarketRow):string{
  const base=clockLabel({
   code:m.clockCode,

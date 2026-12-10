@@ -19,7 +19,9 @@ await withOwnedBrowser(process.argv[2],process.argv[3],async({command,evaluate,w
  await wait(idle+"&&document.querySelector('#error').hidden&&document.querySelectorAll('.curve-button').length>0&&performance.getEntriesByName('leanetrm:workspace-ready','mark').length===1");
  const initial=await evaluate(`({readyMs:performance.getEntriesByName('leanetrm:workspace-ready','mark')[0].startTime,requests:window.__pageRequests})`);
  const samples=[],pricing=[];
- const navIds={customCurves:'custom-curves',configuration:'schedules'};
+ // The control each page opens from. Reference Data opens from its sidebar areas; Locations & delivery opens on Locations, the
+ // table the benchmark's added locations enlarge.
+ const opens={customCurves:'nav-custom-curves',configuration:'nav-schedules',reference:'reference-area-physical'};
  const pages={dashboard:['dashboard-page',"document.querySelectorAll('.level-tile .kpi-figure').length>0&&!!document.querySelector('.price-chart .contract-chart canvas')&&!!document.querySelector('.positions .positions-table tbody tr')&&!document.querySelector('#dashboard-widgets .dashboard-refusal')"],market:['market-page',"document.querySelectorAll('.curve-button').length>0&&!document.querySelector('#market-board').hidden&&document.querySelectorAll('.market-card[data-state=priced]').length>0"],customCurves:['custom-curves-page',"document.querySelectorAll('#custom-curves-operators button').length>=5&&document.querySelector('#custom-curves-heading').textContent.length>0&&!!document.querySelector('#custom-curves-template option[value=ng_prompt]')"],delivery:['delivery-page',"document.querySelector('#delivery-price-known').textContent.startsWith('Knowledge cutoff')&&document.querySelector('#delivery-price-badge').textContent.length>0&&document.querySelectorAll('#delivery-price-tiles .desk-tile').length>0&&!!document.querySelector('#delivery-price-chart canvas')&&document.querySelectorAll('#delivery-price-results tbody tr').length>0"],jobs:['jobs-page',"document.querySelector('#jobs-infrastructure').textContent.length>0"],power:['power-page',"document.querySelector('#tou-list').textContent.length>0&&document.querySelector('#power-product').options.length>1"],reference:['reference-page',"document.querySelector('#reference-page-status').textContent.startsWith('Rows ')&&!!document.querySelector('#reference .tabulator-row, #reference tbody tr')"],schedules:['schedules-page',"document.querySelector('#dates-saved').textContent.length>0"],configuration:['curve-date-editor',"document.querySelector('#curve-dates-saved').textContent.length>0"],parties:['parties-page',"document.querySelector('#party-list').textContent.length>0"],futures:['futures-page',"document.querySelector('#desk-positions .tabulator-row:not(.tabulator-group)')&&!document.querySelector('#blotter-export').disabled"],admin:['admin-page',"document.querySelector('#admin-members').textContent.includes('Viewer')||document.querySelector('#admin-members').textContent.includes('viewer')"]};
  async function completed(){
   const deadline=Date.now()+65000;
@@ -34,8 +36,10 @@ await withOwnedBrowser(process.argv[2],process.argv[3],async({command,evaluate,w
   const [section,ready]=pages[page];
   await evaluate(`(()=>{
    window.__pageMeasurement={done:false};const accept=result=>{window.__pageMeasurement={done:true,result};},reject=error=>{window.__pageMeasurement={done:true,error:String(error)};};
-   const start=performance.now(),first=window.__pageRequests.length;document.querySelector('#nav-${navIds[page]??page}').click();
-   const poll=()=>{if(performance.now()-start>60000){reject(Error('Page readiness timed out: ${page}'));return;}
+   const start=performance.now(),first=window.__pageRequests.length;document.querySelector('#${opens[page]??'nav-'+page}').click();
+   // A page that never becomes ready is reported with what its visible alerts and status lines say.
+   const poll=()=>{if(performance.now()-start>60000){const said=[...document.querySelectorAll('#${section} [role=alert],#${section} [role=status]')].filter(n=>n.checkVisibility()).map(n=>n.textContent.trim()).filter(Boolean);
+     reject(Error(['Page readiness timed out: ${page}',...said].join(' · ')));return;}
     if(${idle}&&${JSON.stringify(page)}==='configuration'&&document.querySelector('#curve-date-editor').hidden)document.querySelector('#nav-date-rules').click();
     if(${idle}&&!document.querySelector('#${section}').hidden&&(${ready})){
      if(!document.querySelector('#error').hidden){reject(Error(document.querySelector('#error').textContent));return;}

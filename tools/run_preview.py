@@ -277,6 +277,16 @@ def main():
         action="store_true",
         help="Qualify D512 Increment 6 Raw SVI and static-arbitrage policies over HTTP and risk worker",
     )
+    parser.add_argument(
+        "--vol-surface-otc-check",
+        action="store_true",
+        help="Qualify D512 Increment 7 off-anchor / OTC volatility surface coordinates over HTTP and risk worker",
+    )
+    parser.add_argument(
+        "--gas-storage-extrinsic-check",
+        action="store_true",
+        help="Qualify D512 Increment 8B extrinsic commercial gas storage over HTTP and risk worker",
+    )
     parser.add_argument('--with-exchange',action='store_true',help='Publish the independent exchange futures dataset in this newly owned database')
     parser.add_argument('--party-check', action='store_true', help='Run party-editor integration checks in an owned fixture')
     parser.add_argument('--execution-commissions-check', action='store_true', help='Qualify D494 brokers, commission schedule rows and determinations')
@@ -418,11 +428,11 @@ def main():
         args.check=True
     if args.option_analytics_check or args.option_governance_check:
         args.option_risk_settings_check = True
-    if args.cash_pnl_check or args.vol_surface_valuation_check or args.vol_surface_svi_check or args.option_risk_settings_check:args.with_exchange=True
+    if args.cash_pnl_check or args.vol_surface_valuation_check or args.vol_surface_svi_check or args.vol_surface_otc_check or args.option_risk_settings_check:args.with_exchange=True
     if args.context_read_check:
         args.check=True
         if args.example!='standard':parser.error('--context-read-check requires the standard fixture')
-    if args.side_calendar_check or args.lifecycle_swap_browser_check or args.factor_swap_check or args.scheduled_swap_check or args.side_observation_check or args.ppa_bookings_check or args.ppa_check or args.live_calculation_check or args.connected_portfolio_check or args.risk_jobs_check or args.async_workbench_check or args.factor_history_check or args.parametric_risk_check or args.historical_risk_check or args.monte_carlo_risk_check or args.power_actual_check or args.interval_series_check or args.interval_curves_check or args.index_fixing_check or args.swap_risk_holdings_check or args.close_out_drafts_check or args.pilot_close_check or args.regional_closes_check or args.contract_dates_check or args.identity_check or args.unit_check or args.party_check or args.execution_commissions_check or args.exchange_check or args.exchange_intake_check or args.fx_workspace_check or args.cash_pnl_check or args.vol_surface_valuation_check or args.vol_surface_svi_check or args.iso_ftr_check or args.option_risk_settings_check or args.booking_check or args.draft_check or args.hosted_check or args.jobs_check or args.issue_report_check or args.reference_check or args.iso_topology_check or args.iso_ftr_slice3_check or args.iso_virtuals_check or args.execution_check or args.assistant_check or args.provider_adapters_check or args.custom_curves_check or args.contract_observation_curve_check or args.market_dates_check or args.market_read_check or args.reference_demo_check or args.valuation_status_check or args.desk_fields_check:
+    if args.side_calendar_check or args.lifecycle_swap_browser_check or args.factor_swap_check or args.scheduled_swap_check or args.side_observation_check or args.ppa_bookings_check or args.ppa_check or args.live_calculation_check or args.connected_portfolio_check or args.risk_jobs_check or args.async_workbench_check or args.factor_history_check or args.parametric_risk_check or args.historical_risk_check or args.monte_carlo_risk_check or args.power_actual_check or args.interval_series_check or args.interval_curves_check or args.index_fixing_check or args.swap_risk_holdings_check or args.close_out_drafts_check or args.pilot_close_check or args.regional_closes_check or args.contract_dates_check or args.identity_check or args.unit_check or args.party_check or args.execution_commissions_check or args.exchange_check or args.exchange_intake_check or args.fx_workspace_check or args.cash_pnl_check or args.vol_surface_valuation_check or args.vol_surface_svi_check or args.iso_ftr_check or args.option_risk_settings_check or args.booking_check or args.draft_check or args.hosted_check or args.jobs_check or args.issue_report_check or args.reference_check or args.iso_topology_check or args.iso_ftr_slice3_check or args.iso_virtuals_check or args.vol_surface_otc_check or args.gas_storage_extrinsic_check or args.execution_check or args.assistant_check or args.provider_adapters_check or args.custom_curves_check or args.contract_observation_curve_check or args.market_dates_check or args.market_read_check or args.reference_demo_check or args.valuation_status_check or args.desk_fields_check:
         args.check = True
         if args.example != 'standard' or args.identity_check and args.browser_check:
             parser.error('--identity-check requires the standard fixture without --browser-check')
@@ -439,6 +449,14 @@ def main():
         if args.vol_surface_svi_check and args.browser_check:
             parser.error(
                 "--vol-surface-svi-check has no browser scenarios; omit --browser-check"
+            )
+        if args.vol_surface_otc_check and args.browser_check:
+            parser.error(
+                "--vol-surface-otc-check has no browser scenarios; omit --browser-check"
+            )
+        if args.gas_storage_extrinsic_check and args.browser_check:
+            parser.error(
+                "--gas-storage-extrinsic-check has no browser scenarios; omit --browser-check"
             )
     if not 0 <= args.port <= 65535:
         parser.error('Port must be between 0 and 65535')
@@ -869,7 +887,7 @@ def main():
             if args.assistant_check and migration.name=='0087_hosted_turn_sessions.sql':
                 from check_agent_turns import check_hosted_upgrade
                 check_hosted_upgrade(query,migration.read_text())
-            if args.check and args.example=='standard' and not (args.exchange_check or args.cash_pnl_check or args.vol_surface_valuation_check or args.vol_surface_svi_check or args.option_risk_settings_check) and migration.name=='0052_unambiguous_discount_defaults.sql':
+            if args.check and args.example=='standard' and not (args.exchange_check or args.cash_pnl_check or args.vol_surface_valuation_check or args.vol_surface_svi_check or args.vol_surface_otc_check or args.option_risk_settings_check) and migration.name=='0052_unambiguous_discount_defaults.sql':
                 from check_discount_default_upgrade import run_checks as check_default_upgrade
                 from swap_fixture import fixture as swap_fixture
                 from preview_fixture import trading_fixture
@@ -1202,7 +1220,7 @@ def main():
         if args.factor_swap_check:
             from check_factor_swap_upgrade import run_checks as check_factor_upgrade
             check_factor_upgrade(query,psql,env,ROOT)
-        if args.check and args.example=='standard' and not (args.exchange_check or args.cash_pnl_check or args.vol_surface_valuation_check or args.vol_surface_svi_check or args.option_risk_settings_check or args.ephemeral_context_check):
+        if args.check and args.example=='standard' and not (args.exchange_check or args.cash_pnl_check or args.vol_surface_valuation_check or args.vol_surface_svi_check or args.vol_surface_otc_check or args.option_risk_settings_check or args.ephemeral_context_check):
             from check_trade_revision_upgrade import run_checks as check_upgrade
             legacy_reference,legacy_market,legacy_security,_=fixture(ROOT,current_schema=False)
             check_upgrade(query,psql,env,ROOT,[legacy_reference,legacy_market,legacy_security,trading_fixture(manifest['catalogId'],annotations=False)],manifest)
@@ -2442,6 +2460,36 @@ def main():
                     exchange_manifest,
                     run_worker=risk_worker_runner(
                         exchange_manifest, "exchange_svi_worker", timeout=300
+                    ),
+                )
+            elif args.vol_surface_otc_check:
+                from check_vol_surface_otc_coordinates_api import (
+                    run_standalone as check_vol_surface_otc_api,
+                )
+
+                if exchange_manifest is None:
+                    raise RuntimeError(
+                        "--vol-surface-otc-check requires the exchange manifest"
+                    )
+                check_vol_surface_otc_api(
+                    url,
+                    query,
+                    exchange_manifest,
+                    run_worker=risk_worker_runner(
+                        exchange_manifest, "exchange_otc_worker", timeout=300
+                    ),
+                )
+            elif args.gas_storage_extrinsic_check:
+                from check_gas_storage_extrinsic_api import (
+                    run_standalone as check_gas_storage_extrinsic_api,
+                )
+
+                check_gas_storage_extrinsic_api(
+                    url,
+                    query,
+                    manifest,
+                    run_worker=risk_worker_runner(
+                        manifest, "gas_storage_extrinsic_worker", timeout=300
                     ),
                 )
             elif args.exchange_check or args.cash_pnl_check:

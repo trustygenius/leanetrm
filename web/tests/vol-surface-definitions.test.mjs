@@ -8,6 +8,12 @@ import {
  arbitragePolicyLabel,
  arbitrageStatusLabel,
  arbitrageViolationKindLabel,
+ strikeInterpolationLabel,
+ strikeExtrapolationLabel,
+ timeInterpolationLabel,
+ coordinateStrikeModeLabel,
+ coordinateTimeModeLabel,
+ otcCoordinatePolicySummary,
  volShockDefaultText,
  volShockDefaultInput,
  volSurfaceDefinitionRows,
@@ -30,7 +36,7 @@ test('volatility point entry submits an explicit unit without browser conversion
  assert.equal(volShockDefaultText({basis:'volatility_points',amount:'2.5'}),'±2.5 vol pts');
 });
 
-test('model, solver policy, transport wing rule and arbitrage labels map to readable names and refuse unknown identifiers',()=>{
+test('model, solver policy, transport wing rule, arbitrage and OTC coordinate labels map to readable names and refuse unknown identifiers',()=>{
  assert.equal(volModelLabel('smile_quadratic_log_moneyness_v1'),'Quadratic log-moneyness smile · version 1');
  assert.equal(volModelLabel('smile_svi_raw_v1'),'Raw SVI total-variance smile · version 1');
  assert.equal(solverPolicyLabel('american_futures_option_crr_v1'),'Cox–Ross–Rubinstein binomial tree (American)');
@@ -45,6 +51,29 @@ test('model, solver policy, transport wing rule and arbitrage labels map to read
  assert.equal(arbitragePolicyLabel(''),'Not configured');
  assert.equal(arbitragePolicyLabel('report'),'Report violations');
  assert.equal(arbitragePolicyLabel('refuse'),'Refuse violations');
+ assert.equal(strikeInterpolationLabel(null),'Not configured');
+ assert.equal(strikeInterpolationLabel('none'),'None (listed OTM anchors only)');
+ assert.equal(strikeInterpolationLabel('total_variance_linear_v1'),'Linear in total variance');
+ assert.equal(strikeInterpolationLabel('residual_cubic_spline_v1'),'Residual cubic spline (C²)');
+ assert.equal(strikeExtrapolationLabel(null),'Not applicable');
+ assert.equal(strikeExtrapolationLabel('refuse'),'Refuse wings');
+ assert.equal(strikeExtrapolationLabel('flat_variance_v1'),'Flat total variance');
+ assert.equal(strikeExtrapolationLabel('model_continuation_v1'),'Model continuation');
+ assert.equal(timeInterpolationLabel(null),'Not configured');
+ assert.equal(timeInterpolationLabel('none'),'None (listed expiries only)');
+ assert.equal(timeInterpolationLabel('total_variance_linear_v1'),'Same-underlying linear total variance');
+ assert.equal(coordinateStrikeModeLabel('exact_otm_anchor'),'Exact listed OTM anchor');
+ assert.equal(coordinateStrikeModeLabel('residual_cubic_spline_v1'),'Residual cubic spline (C²)');
+ assert.equal(coordinateStrikeModeLabel('extrapolated_flat_variance_v1'),'Extrapolated · flat total variance');
+ assert.equal(coordinateStrikeModeLabel('extrapolated_model_continuation_v1'),'Extrapolated · model continuation');
+ assert.equal(coordinateTimeModeLabel('exact_slice'),'Exact listed expiry');
+ assert.equal(coordinateTimeModeLabel('total_variance_linear_v1'),'Same-underlying linear total variance');
+ assert.equal(otcCoordinatePolicySummary({}),'Not configured');
+ assert.equal(otcCoordinatePolicySummary({
+  strikeInterpolationPolicy:'residual_cubic_spline_v1',
+  strikeExtrapolationPolicy:'flat_variance_v1',
+  timeInterpolationPolicy:'total_variance_linear_v1',
+ }),'Residual cubic spline (C²) · Flat total variance · Same-underlying linear total variance');
  assert.equal(arbitrageStatusLabel('clean'),'Clean (no violations)');
  assert.equal(arbitrageStatusLabel('violations_reported'),'Violations reported');
  assert.equal(arbitrageStatusLabel('violations_refused'),'Violations refused');
@@ -57,6 +86,11 @@ test('model, solver policy, transport wing rule and arbitrage labels map to read
  assert.throws(()=>solverPolicyLabel('unknown_policy_v1'),/Unsupported option solver policy/);
  assert.throws(()=>transportWingRuleLabel('flat_extrapolation'),/Unsupported transport wing rule/);
  assert.throws(()=>arbitragePolicyLabel('warn'),/Unsupported arbitrage check policy/);
+ assert.throws(()=>strikeInterpolationLabel('cubic_v1'),/Unsupported strike interpolation policy/);
+ assert.throws(()=>strikeExtrapolationLabel('linear_v1'),/Unsupported strike extrapolation policy/);
+ assert.throws(()=>timeInterpolationLabel('spline_v1'),/Unsupported time interpolation policy/);
+ assert.throws(()=>coordinateStrikeModeLabel('unknown_mode'),/Unsupported coordinate strike mode/);
+ assert.throws(()=>coordinateTimeModeLabel('unknown_time'),/Unsupported coordinate time mode/);
  assert.throws(()=>arbitrageStatusLabel('unknown_status'),/Unsupported arbitrage check status/);
  assert.throws(()=>arbitrageViolationKindLabel('unknown_kind'),/Unsupported arbitrage violation kind/);
 });
@@ -87,7 +121,9 @@ test('definition table rows and choice labels present readable fields with zero 
  };
  const sviDef={
   ...def,id:'99999999-9999-4999-8999-999999999999',code:'nymex_on_svi',name:'NYMEX Natural Gas SVI Surface',
-  model:'smile_svi_raw_v1',arbitragePolicy:'refuse',state:'draft',publicationOrder:null,publishedAt:null,knownFrom:null,activeShockDefault:null,
+  model:'smile_svi_raw_v1',arbitragePolicy:'refuse',
+  strikeInterpolationPolicy:'residual_cubic_spline_v1',strikeExtrapolationPolicy:'flat_variance_v1',timeInterpolationPolicy:'total_variance_linear_v1',
+  state:'draft',publicationOrder:null,publishedAt:null,knownFrom:null,activeShockDefault:null,
  };
  const rows=volSurfaceDefinitionRows([def,sviDef],new Map([[`${DEF_ID}|1`,{status:'configured',headRevision:2,selected:def.activeShockDefault}]]));
  assert.equal(rows.length,2);
@@ -98,6 +134,7 @@ test('definition table rows and choice labels present readable fields with zero 
   'Quadratic log-moneyness smile · version 1',
   'Cox–Ross–Rubinstein binomial tree (American)',
   'Model continuation (v1)',
+  'Not configured',
   'Not configured',
   'Published',
   '1',
@@ -111,11 +148,12 @@ test('definition table rows and choice labels present readable fields with zero 
   'Cox–Ross–Rubinstein binomial tree (American)',
   'Model continuation (v1)',
   'Refuse violations',
+  'Residual cubic spline (C²) · Flat total variance · Same-underlying linear total variance',
   'Draft',
   '1',
   'Assigned on publish',
  ]);
- assert.doesNotMatch(rows.flat().join(' '),/smile_quadratic_log_moneyness_v1|smile_svi_raw_v1|american_futures_option_crr_v1|model_continuation_v1/);
+ assert.doesNotMatch(rows.flat().join(' '),/smile_quadratic_log_moneyness_v1|smile_svi_raw_v1|american_futures_option_crr_v1|model_continuation_v1|residual_cubic_spline_v1|flat_variance_v1|total_variance_linear_v1/);
  assert.equal(volSurfaceDefinitionChoiceLabel(def),'NYMEX Natural Gas Option Surface · v1 · ±0.02 (±2.00 vol pts)');
  assert.deepEqual(parseSurfaceDefinitionValue(`${DEF_ID}|1`),{id:DEF_ID,version:1});
  assert.equal(parseSurfaceDefinitionValue(''),null);
@@ -223,6 +261,9 @@ test('Surface definitions renders definitions and product bindings in shared fil
      product:{...body.definition.product,name:'NYMEX Henry Hub Natural Gas Option',exerciseStyle:'american'},
      model:body.definition.model,solverPolicy:body.definition.solverPolicy,transportWingRule:body.definition.transportWingRule??null,
      arbitragePolicy:body.definition.arbitragePolicy??null,
+     strikeInterpolationPolicy:body.definition.strikeInterpolationPolicy??null,
+     strikeExtrapolationPolicy:body.definition.strikeExtrapolationPolicy??null,
+     timeInterpolationPolicy:body.definition.timeInterpolationPolicy??null,
      publicationOrder:null,publishedAt:null,knownFrom:null};
     const idx=defs.findIndex(d=>d.id===next.id&&d.version===next.version);
     if(idx>=0)defs[idx]=next;else defs.push(next);
@@ -280,10 +321,11 @@ test('Surface definitions renders definitions and product bindings in shared fil
   const $=s=>document.querySelector(s);
   const wait=ms=>new Promise(r=>setTimeout(r,ms));
 
-  // Editor starts blank: saving without required fields submits nothing, and transport wing rule + arbitrage policy start blank.
+  // Editor starts blank: saving without required fields submits nothing, and transport wing rule + arbitrage + OTC policies start blank.
   $('#vol-surface-def-new').click();
   const initialWingBlank=$('#vol-surface-def-wing-rule').value==='';
   const initialArbBlank=$('#vol-surface-def-arbitrage-policy').value==='';
+  const initialOtcBlank=$('#vol-surface-def-strike-interpolation').value===''&&$('#vol-surface-def-time-interpolation').value===''&&$('#vol-surface-def-strike-extrapolation').closest('div').hidden;
   $('#vol-surface-def-save').click();await wait(20);
   const blankSaves=calls.filter(c=>c.path==='vol-surface-definitions/save').length;
 
@@ -299,11 +341,25 @@ test('Surface definitions renders definitions and product bindings in shared fil
   const sviMissingPolicySaves=calls.filter(c=>c.path==='vol-surface-definitions/save').length;
   const sviPolicyError=/static-arbitrage policy/i.test($('#vol-surface-def-error').textContent);
 
-  // Fill explicit terms (including transport wing rule and arbitrage policy) and save draft.
+  // Enabling off-anchor strike interpolation reveals strike extrapolation and refuses missing extrapolation + report arbitrage locally.
+  $('#vol-surface-def-arbitrage-policy').value='report';
+  $('#vol-surface-def-strike-interpolation').value='residual_cubic_spline_v1';
+  $('#vol-surface-def-strike-interpolation').dispatchEvent(new Event('change'));
+  const extrapVisibleWhenActive=!$('#vol-surface-def-strike-extrapolation').closest('div').hidden;
+  $('#vol-surface-def-save').click();await wait(20);
+  const otcMissingExtrapError=/strike extrapolation policy/i.test($('#vol-surface-def-error').textContent);
+  $('#vol-surface-def-strike-extrapolation').value='flat_variance_v1';
+  $('#vol-surface-def-save').click();await wait(20);
+  const otcReportArbError=/Refuse violations/i.test($('#vol-surface-def-error').textContent);
+  const otcRefusedSaves=calls.filter(c=>c.path==='vol-surface-definitions/save').length;
+
+  // Fill explicit terms (including transport wing rule, refuse arbitrage, and OTC coordinate policies) and save draft.
   $('#vol-surface-def-model').value='smile_quadratic_log_moneyness_v1';
   $('#vol-surface-def-model').dispatchEvent(new Event('change'));
   $('#vol-surface-def-wing-rule').value='model_continuation_v1';
   $('#vol-surface-def-arbitrage-policy').value='refuse';
+  $('#vol-surface-def-time-interpolation').value='total_variance_linear_v1';
+  $('#vol-surface-def-time-interpolation').dispatchEvent(new Event('change'));
   $('#vol-surface-def-save').click();await wait(50);
   const savedCall=calls.find(c=>c.path==='vol-surface-definitions/save');
   const gridPresent=!!$('#vol-surface-def-list .tabulator');
@@ -387,12 +443,20 @@ test('Surface definitions renders definitions and product bindings in shared fil
   return {
    initialWingBlank,
    initialArbBlank,
+   initialOtcBlank,
    blankSaves,
    sviMissingPolicySaves,
    sviPolicyError,
+   extrapVisibleWhenActive,
+   otcMissingExtrapError,
+   otcReportArbError,
+   otcRefusedSaves,
    savedCode:savedCall?.body?.definition?.code,
    savedWingRule:savedCall?.body?.definition?.transportWingRule,
    savedArbPolicy:savedCall?.body?.definition?.arbitragePolicy,
+   savedStrikeInterp:savedCall?.body?.definition?.strikeInterpolationPolicy,
+   savedStrikeExtrap:savedCall?.body?.definition?.strikeExtrapolationPolicy,
+   savedTimeInterp:savedCall?.body?.definition?.timeInterpolationPolicy,
    gridPresent,
    publishHiddenForEditor,
    initialShockBlank,
@@ -412,9 +476,10 @@ test('Surface definitions renders definitions and product bindings in shared fil
    bindingFormHiddenOnFail,
    truncationNoticeVisible,
    resetStayedEmpty,
-   hasRawIds:/smile_quadratic_log_moneyness_v1|smile_svi_raw_v1|american_futures_option_crr_v1|model_continuation_v1/.test(pageText),
+   hasRawIds:/smile_quadratic_log_moneyness_v1|smile_svi_raw_v1|american_futures_option_crr_v1|model_continuation_v1|residual_cubic_spline_v1|flat_variance_v1|total_variance_linear_v1/.test(pageText),
    showsWingRule:pageText.includes('Model continuation (v1)'),
    showsArbPolicy:pageText.includes('Refuse violations'),
+   showsOtcSummary:pageText.includes('Residual cubic spline (C²) · Flat total variance · Same-underlying linear total variance'),
    showsUpdated:pageText.includes('±0.05 (±5.00% relative)'),
    showsBound:pageText.includes('NYMEX ON Desk · v1'),
    refreshNetworkCalls:histCallsAfterRefresh-histCallsBeforeRefresh,
@@ -425,12 +490,20 @@ test('Surface definitions renders definitions and product bindings in shared fil
  assert.deepEqual(result,{
   initialWingBlank:true,
   initialArbBlank:true,
+  initialOtcBlank:true,
   blankSaves:0,
   sviMissingPolicySaves:0,
   sviPolicyError:true,
+  extrapVisibleWhenActive:true,
+  otcMissingExtrapError:true,
+  otcReportArbError:true,
+  otcRefusedSaves:0,
   savedCode:'nymex_on_desk',
   savedWingRule:'model_continuation_v1',
   savedArbPolicy:'refuse',
+  savedStrikeInterp:'residual_cubic_spline_v1',
+  savedStrikeExtrap:'flat_variance_v1',
+  savedTimeInterp:'total_variance_linear_v1',
   gridPresent:true,
   publishHiddenForEditor:true,
   initialShockBlank:true,
@@ -453,6 +526,7 @@ test('Surface definitions renders definitions and product bindings in shared fil
   hasRawIds:false,
   showsWingRule:true,
   showsArbPolicy:true,
+  showsOtcSummary:true,
   showsUpdated:true,
   showsBound:true,
   refreshNetworkCalls:0,

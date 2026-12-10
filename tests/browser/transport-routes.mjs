@@ -110,6 +110,8 @@ async function run(a){
  await evaluate("document.querySelector('[data-transport-routes=review]').scrollIntoView({block:'start'})");await shot('transport-route-review');
  const adoptedRecord=await record(R,{lost:true});assert.deepEqual(adoptedRecord.body.command,adoptedPreview.result.command);
  await check('accepted route retains four exclusive streams and exactly seven native claim references',"routeSource.facts.memberships.length===4&&routeSource.facts.plans.length===1&&routeSource.facts.plans[0].flows.length===7&&routeSource.tables.some(table=>table.label.endsWith('Segment quantities'))");await shot('transport-route-current');
+ await check('the route picture draws receipt to delivery with the assessed one hundred to ninety-eight first leg',"(()=>{const picture=document.querySelector('.transport-route-diagram'),labels=[...(picture?.querySelectorAll('.transport-route-leg-label')??[])].map(t=>t.textContent);return labels.length===7&&labels.includes('100 → 98')&&picture.querySelectorAll('.transport-route-node[data-kind=receipt]').length>0&&picture.querySelectorAll('.transport-route-node[data-kind=delivery]').length>0;})()");
+ await evaluate("document.querySelector('.transport-route-diagram').scrollIntoView({block:'start'})");await shot('transport-route-picture');
  async function post(consumer,kind,body){
   return evaluate(`(async()=>{const boot=await(await window.workspaceFetch('/api/bootstrap?includeFrames=false')).json(),response=await window.workspaceFetch(${q('/api/'+path(consumer)+'/'+kind)},{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-Preview-CSRF':boot.csrfToken},body:JSON.stringify(${q(body)})});return {status:response.status,value:await response.json()};})()`);
  }

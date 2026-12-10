@@ -15,24 +15,83 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 CHECK_PROJECTS = (
-    ('tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj', ()),
-    ('tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj', ('--futures-options',)),
-    ('tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj', ('--spread-options',)),
-    ('tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj', ('--unit-reuse',)),
-    ('tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj', ('--exercise-rights',)),
-    ('tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj', ('--gas-swing',)),
-    ('tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj', ('--vol-surface',)),
-    ('tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj', ('--curve-shock-defaults',)),
-    ('tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj', ('--vol-surface-definitions',)),
-    ('tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj', ('--vol-surface-valuation',)),
-    ('tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj', ('--vol-surface-shocks',)),
-    ('tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj', ('--vol-surface-sticky-moneyness',)),
-    ('tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj', ('--vol-surface-model-slice-vegas',)),
-    ('tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj', ('--vol-surface-svi-arbitrage',)),
-    ('tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj', ('--curve-vol-term-structures',)),
-    ('tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj', ('--calendar-policy',)),
-    ('tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj', ('--payment-date-policy',)),
-    ('tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj', ('--schedule-pivot',)),
+    ("tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj", ()),
+    (
+        "tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj",
+        ("--futures-options",),
+    ),
+    (
+        "tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj",
+        ("--spread-options",),
+    ),
+    (
+        "tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj",
+        ("--unit-reuse",),
+    ),
+    (
+        "tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj",
+        ("--exercise-rights",),
+    ),
+    (
+        "tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj",
+        ("--gas-swing",),
+    ),
+    (
+        "tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj",
+        ("--vol-surface",),
+    ),
+    (
+        "tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj",
+        ("--curve-shock-defaults",),
+    ),
+    (
+        "tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj",
+        ("--vol-surface-definitions",),
+    ),
+    (
+        "tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj",
+        ("--vol-surface-valuation",),
+    ),
+    (
+        "tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj",
+        ("--vol-surface-shocks",),
+    ),
+    (
+        "tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj",
+        ("--vol-surface-sticky-moneyness",),
+    ),
+    (
+        "tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj",
+        ("--vol-surface-model-slice-vegas",),
+    ),
+    (
+        "tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj",
+        ("--vol-surface-svi-arbitrage",),
+    ),
+    (
+        "tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj",
+        ("--vol-surface-otc-coordinates",),
+    ),
+    (
+        "tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj",
+        ("--curve-vol-term-structures",),
+    ),
+    (
+        "tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj",
+        ("--gas-storage-extrinsic",),
+    ),
+    (
+        "tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj",
+        ("--calendar-policy",),
+    ),
+    (
+        "tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj",
+        ("--payment-date-policy",),
+    ),
+    (
+        "tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj",
+        ("--schedule-pivot",),
+    ),
     (
         "tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj",
         ("--fx-reporting",),
@@ -41,41 +100,94 @@ CHECK_PROJECTS = (
         "tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj",
         ("--regional",),
     ),
-    ('tests/OpenEtrm.Rates.Checks/OpenEtrm.Rates.Checks.csproj', ()),
-    ('tests/OpenEtrm.Shared.Checks/OpenEtrm.Shared.Checks.csproj', ()),
-    ('tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj', ('--context-resolution',)),
-    ('tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj', ('--read-references',)),
-    ('tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj', ('--schedules',)),
-    ('tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj', ('--schedule-pivots',)),
-    ('tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj', ('--power-hedge',)),
-    ('tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj', ('--async-reads',)),
-    ('tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj', ('--assistant-prompts',)),
-    ('tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj', ('--published-clock',)),
-    ('tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj', ('--calendar-authoring',)),
-    ('tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj', ('--gas-ticket',)),
-    ('tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj', ('--gas-payment-split',)),
-    ('tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj', ('--crude-indexed-commands',)),
+    ("tests/OpenEtrm.Rates.Checks/OpenEtrm.Rates.Checks.csproj", ()),
+    ("tests/OpenEtrm.Shared.Checks/OpenEtrm.Shared.Checks.csproj", ()),
+    ("tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj", ("--context-resolution",)),
+    ("tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj", ("--read-references",)),
+    ("tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj", ("--schedules",)),
+    ("tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj", ("--schedule-pivots",)),
+    ("tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj", ("--power-hedge",)),
+    ("tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj", ("--async-reads",)),
+    ("tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj", ("--assistant-prompts",)),
+    ("tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj", ("--published-clock",)),
+    ("tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj", ("--calendar-authoring",)),
+    ("tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj", ("--gas-ticket",)),
+    ("tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj", ("--gas-payment-split",)),
+    (
+        "tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj",
+        ("--crude-indexed-commands",),
+    ),
     ("tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj", ("--crude-parcels",)),
     ("tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj", ("--crude-parcel-costs",)),
-    ('tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj', ('--lng-certified-commands',)),
-    ('tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj', ('--curve-mark-editor',)),
-    ('tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj', ('--historical-risk',)),
-    ('tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj', ('--monte-carlo-risk',)),
-    ('tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj', ('--risk-report-encoding',)),
-    ('tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj', ('--position-adjustment',)),
-    ('tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj', ('--hybrid-monte-carlo-risk',)),
-    ('tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj', ('--execution-commissions',)),
-    ('tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj', ('--execution-broker-submissions',)),
-    ('tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj', ('--exchange-connectors',)),
-    ('tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj', ('--margin-adapters',)),
-    ('tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj', ('--exchange-connectors',)),
-    ('tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj', ('--margin-proxies',)),
-    ('tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj', ('--vol-surface-close-sweeps',)),
-    ('tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj', ('--vol-surface-sticky-moneyness',)),
-    ('tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj', ('--vol-surface-model-slice-vegas',)),
-    ('tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj', ('--vol-surface-svi-arbitrage',)),
-    ('tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj', ('--curve-vol-term-structures',)),
-    ('tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj', ('--programmatic-api',)),
+    (
+        "tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj",
+        ("--lng-certified-commands",),
+    ),
+    ("tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj", ("--curve-mark-editor",)),
+    ("tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj", ("--historical-risk",)),
+    ("tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj", ("--monte-carlo-risk",)),
+    (
+        "tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj",
+        ("--risk-report-encoding",),
+    ),
+    (
+        "tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj",
+        ("--position-adjustment",),
+    ),
+    (
+        "tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj",
+        ("--hybrid-monte-carlo-risk",),
+    ),
+    (
+        "tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj",
+        ("--execution-commissions",),
+    ),
+    (
+        "tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj",
+        ("--execution-broker-submissions",),
+    ),
+    (
+        "tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj",
+        ("--exchange-connectors",),
+    ),
+    (
+        "tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj",
+        ("--margin-adapters",),
+    ),
+    (
+        "tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj",
+        ("--exchange-connectors",),
+    ),
+    ("tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj", ("--margin-proxies",)),
+    (
+        "tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj",
+        ("--vol-surface-close-sweeps",),
+    ),
+    (
+        "tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj",
+        ("--vol-surface-sticky-moneyness",),
+    ),
+    (
+        "tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj",
+        ("--vol-surface-model-slice-vegas",),
+    ),
+    (
+        "tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj",
+        ("--vol-surface-svi-arbitrage",),
+    ),
+    (
+        "tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj",
+        ("--vol-surface-otc-coordinates",),
+    ),
+    (
+        "tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj",
+        ("--curve-vol-term-structures",),
+    ),
+    (
+        "tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj",
+        ("--gas-storage-extrinsic",),
+    ),
+    ("tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj", ("--programmatic-api",)),
     (
         "tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj",
         ("--p48b-slab-codec",),
@@ -88,9 +200,12 @@ CHECK_PROJECTS = (
         "tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj",
         ("--p48ab-api",),
     ),
-    ('tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj', ('--iso-topology',)),
-    ('tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj', ('--iso-topology',)),
-    ('tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj', ('--perspectives',)),
+    (
+        "tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj",
+        ("--iso-topology",),
+    ),
+    ("tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj", ("--iso-topology",)),
+    ("tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj", ("--perspectives",)),
     (
         "tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj",
         ("--iso-ftr",),
@@ -313,15 +428,34 @@ def run_checks(
     if group in ('database', *GROUPS):
         check('locked frontend install', ['npm', 'ci', '--prefix', 'web', '--ignore-scripts'], suite=group, prepares=True)
         check('frontend build', ['npm', 'run', 'build', '--prefix', 'web'], suite=group, prepares=True)
-        for project in ('tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj',
-                        'src/OpenEtrm.Worker/OpenEtrm.Worker.csproj',
-                        'tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj'):
-            check(f'locked integration restore: {Path(project).stem}',
-                  [str(dotnet), 'restore', project, '--locked-mode'], suite=group, prepares=True)
-            check(f'integration build: {Path(project).stem}',
-                  [str(dotnet), 'build', project, '--no-restore'], suite=group, prepares=True)
-    check('locked frontend install', ['npm', 'ci', '--prefix', 'web', '--ignore-scripts'], suite='frontend', prepares=True)
-    check('frontend build and checks', ['npm', 'test', '--prefix', 'web'], suite='frontend')
+        for project in (
+            "tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj",
+            "src/OpenEtrm.Worker/OpenEtrm.Worker.csproj",
+            "tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj",
+        ):
+            check(
+                f"locked integration restore: {Path(project).stem}",
+                [str(dotnet), "restore", project, "--locked-mode"],
+                suite=group,
+                prepares=True,
+            )
+            check(
+                f"integration build: {Path(project).stem}",
+                [str(dotnet), "build", project, "--no-restore"],
+                suite=group,
+                prepares=True,
+            )
+    check(
+        "locked frontend install",
+        ["npm", "ci", "--prefix", "web", "--ignore-scripts"],
+        suite="frontend",
+        prepares=True,
+    )
+    check(
+        "frontend build and checks",
+        ["npm", "test", "--prefix", "web"],
+        suite="frontend",
+    )
     for project in dict.fromkeys(project for project, _ in CHECK_PROJECTS):
         check(
             f"locked restore: {Path(project).stem}",
@@ -404,6 +538,26 @@ def run_checks(
         [
             sys.executable,
             "tools/check_vol_surface_svi_arbitrage.py",
+            "--pg-bin",
+            str(pg_bin),
+        ],
+        suite="database",
+    )
+    check(
+        "native off-anchor / OTC volatility surface coordinate policies (0539)",
+        [
+            sys.executable,
+            "tools/check_vol_surface_otc_coordinates.py",
+            "--pg-bin",
+            str(pg_bin),
+        ],
+        suite="database",
+    )
+    check(
+        "native extrinsic commercial gas storage valuation policies (0540)",
+        [
+            sys.executable,
+            "tools/check_gas_storage_extrinsic.py",
             "--pg-bin",
             str(pg_bin),
         ],
@@ -643,12 +797,42 @@ def run_checks(
         check('managed chosen Transport route '+flag,[str(dotnet),'run','--no-restore','--project',
             'tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj','--',flag],suite='managed')
     for flag in ('--delivery-workbench','--delivery-nomination-batch'):
-        check('managed delivery workbench '+flag,[str(dotnet),'run','--no-restore','--project',
-            'tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj','--',flag],suite='managed')
-    for name in ('commands','source','ticket','positions','adapters','labels','setup'):
-        flag='--gas-transport-financial-'+name
-        check('managed financial Transport '+flag,[str(dotnet),'run','--no-restore','--project',
-            'tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj','--',flag],suite='managed')
+        check(
+            "managed delivery workbench " + flag,
+            [
+                str(dotnet),
+                "run",
+                "--no-restore",
+                "--project",
+                "tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj",
+                "--",
+                flag,
+            ],
+            suite="managed",
+        )
+    for name in (
+        "commands",
+        "source",
+        "ticket",
+        "positions",
+        "adapters",
+        "labels",
+        "setup",
+    ):
+        flag = "--gas-transport-financial-" + name
+        check(
+            "managed financial Transport " + flag,
+            [
+                str(dotnet),
+                "run",
+                "--no-restore",
+                "--project",
+                "tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj",
+                "--",
+                flag,
+            ],
+            suite="managed",
+        )
     for name in ('identity','inputs','commands','receipts'):
         flag='--point-trader-mark-'+name
         check('managed ordinary point publication '+flag,[str(dotnet),'run','--no-restore','--project',
@@ -767,6 +951,11 @@ def run_checks(
     preview_check('future gas amendments, immutable revisions and ticket recovery', [*preview, '--gas-amendments-check', '--browser-check', '--browser', str(browser)], suite='gas')
     preview_check('daily indexed gas payments, shared Side inspection and retained risk', [*preview, '--gas-indexed-check', '--browser-check', '--browser', str(browser)], suite='gas')
     preview_check('in-term gas admission, recorded payments and the owner-only in-term load', [*preview, '--gas-in-term-check'], suite='gas')
+    preview_check(
+        "extrinsic commercial gas storage models, valuation policies and shared volatility risk",
+        [*preview, "--gas-storage-extrinsic-check"],
+        suite="gas",
+    )
     preview_check('physical LNG cargo, Incoterms, upgrade, recovery and retained worker valuation', [*preview, '--lng-cargo-check', '--browser-check', '--browser', str(browser)], suite='physical')
     preview_check('retained graph admission and reverse-boundary independent Side reuse', [*preview, '--retained-schedule-check'], suite='trading')
     preview_check('mixed PPA and heat-rate trades, exact worker custody and browser', [*preview, '--demo-instruments-check', '--browser-check', '--browser', str(browser)], suite='trading')

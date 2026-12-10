@@ -33,6 +33,57 @@ synthetic data. PostgreSQL 19 was not available on the machine for these runs.
 
 `tools/check_all.py` itself was not run: it refuses to start on this machine,
 whose Node `24.22.3` differs from the `24.22.0` that `.node-version` pins.
+## Page benchmark setup repaired (`claude/page-benchmark-setup`, PR branch)
+
+Verified on 9 December 2026 from the working tree of branch
+`claude/page-benchmark-setup` over `master` `ac0313fa`; pending review and merge.
+`tools/benchmark_pages.py` had stopped before measuring any page. It applied the
+migrations without `db/bootstrap.sql`, so migration 0185 refused; with the
+bootstrap, its raw market load was refused with `read_inputs_required` when it
+recorded a contract-date version; and the API it started could not find the
+process limits file it reads at startup. It now seeds as the standard preview
+does: the bootstrap, the migrations, the reference data, the phased market
+loader that records each contract-date version with the read inputs admitting
+it, the trading fixture and the catalogue fixture, with
+`deploy/process-limits.example.json` as the API's process limits. Two browser
+steps had drifted from the page. Reference Data now opens from its sidebar
+areas, so the benchmark opens Locations & delivery, whose first table is
+Locations, the table its 4,000 added locations enlarge. Dashboard widgets have
+started their reads only once on screen since 4 November, so the seeded
+Positions widget, placed below the first screen, never loaded; the seeded layout
+now places all three widgets on the 1440 × 1050 screen. A page that never
+becomes ready is now reported with its visible alerts and status lines.
+
+The run used the benchmark's defaults: five samples, 40 ms browser latency,
+10 MiB/s down and 5 MiB/s up, one client, and the one-second budget reported but
+not enforced. Environment: macOS 27.2.1 arm64, .NET 10.0.402, stock PostgreSQL
+19.0 over a local Unix socket with runtime row-level security, Chrome for Testing
+158.0.8127.88, 538 migrations through `0538_iso_virtuals_and_utc.sql`.
+
+- **Workload:** 12,420 observations, 12,000 of them added copies that no frame
+  selects, 111 series, 92 unique contracts, 12 curves, 24 trades (16 swaps), 10,264
+  reference rows including 4,000 added locations, 2,000 added futures series
+  and 4,000 added futures milestones, and 160 unique pinned inputs. No scenario
+  is evaluated on opening a page; the API's curve evaluation evaluates 54
+  constituents. The Dashboard holds one Latest levels widget of 10 curves, one
+  Price chart and one Positions widget of a saved risk definition (2 books, 2
+  price units, 65 held contract targets) that states Sticky strike (v1) as its
+  option volatility dynamics, with 1 completed run of 5 parts.
+- **API:** the workspace read took p50 20.8 ms and p95 28.9 ms (213,053
+  decoded bytes); curve evaluation p50 29.1 ms and p95 42.1 ms; each
+  200-row page of the reference inspector 8.9 to 16.5 ms, over Locations
+  (4,018 rows) and futures series (2,007 rows).
+- **Pages, p95:** Dashboard 487 ms, Admin 450 ms, Power 284 ms, Delivery 236
+  ms, Parties 199 ms, Schedules 190 ms, Custom curves 142 ms, Market 134 ms,
+  Reference 119 ms, Jobs 109 ms, Futures 76 ms, Configuration 47 ms; curve
+  pricing 192 ms. Initial readiness took 1,471 ms over nine requests, over the
+  one-second budget, so the report's budget check fails.
+- **Memory:** the API's resident set was 735,792 KiB at the reporting instant,
+  not a peak.
+
+`uv run --locked ruff check` and `ty check` report nothing on the changed lines
+of `tools/benchmark_pages.py`; the import-order finding and two
+`not-subscriptable` diagnostics they report in it are on `master` too.
 
 ## Versioned releases, frozen migrations and in-place upgrade reconciliation (D572, PR #555)
 
@@ -14363,3 +14414,200 @@ Not run: full `tools/check_all.py`, GitHub Actions Feature video workflow under
 Node `v24.22.0`, Docker release qualification, hosted Linux CI and production
 deployment. F6 cost-phase qualification and F7–F11 back-office accounting and
 financial close remain subsequent work.
+
+### Off-anchor / OTC volatility surface coordinates (D575)
+
+Verified locally on branch `vol-surface-otc-coordinates` rebased onto `master`
+(`5afc6b2a`, migration `0539`, PostgreSQL 19, .NET 10, Node 22, headless Chrome)
+after resolving all findings from two independent adversarial reviews (Numerics
+& Scenario; SQL, API & UI):
+
+- **Managed domain & API unit checks (`OpenEtrm.MarketData.Checks` and
+  `OpenEtrm.Api.Checks`, built with 0 warnings / 0 errors):**
+  - `OpenEtrm.MarketData.Checks --vol-surface-otc-coordinates`: 9/9 passed —
+    definition policy validation (`strikeInterpolationPolicy`,
+    `strikeExtrapolationPolicy`, `timeInterpolationPolicy`, `arbitragePolicy = refuse`,
+    and pre-0539 null preservation), exact OTM anchor extraction (`Put` for
+    `K < F`, `Call` for `K >= F`, zero ATM averaging, zero ITM substitution),
+    `total_variance_linear_v1` strike interpolation matching independent
+    $w = \sigma^2 T$ oracle, `residual_cubic_spline_v1` matching independent
+    $C^2$ natural cubic spline matrix oracle with exact node reproduction and
+    $C^1/C^2$ continuity, `refuse` / `flat_variance_v1` / `model_continuation_v1`
+    wing extrapolation with edge continuity and positivity checks,
+    same-underlying `total_variance_linear_v1` time interpolation with
+    cross-underlying / time-extrapolation / calendar-arbitrage refusals,
+    refuse-arbitrage guardrail blocking unconfigured/report/violated surfaces,
+    shared `ConnectedScenario` time-bracketed OTC valuation with slice-additive
+    vegas, SVI parameter vegas and smooth sticky-moneyness gamma, plus
+    adversarial regressions (direct + surface scenario layering, time-bracket
+    `SmileSlide` / P&L explain, unfitted / single-anchor `flat_variance_v1`
+    refusal, `InputsRevised` / `YearFraction` / `ModelId` / `DayCount` guards,
+    Base PV `transportWingRule = refuse` enforcement, cross-slice mixed
+    derivatives, and lazy quadratic collinear shifts).
+  - `OpenEtrm.Api.Checks --vol-surface-otc-coordinates`: 3/3 passed —
+    `VolSurfaceDefinitionStore.NormalizeSave` OTC policy validation & pre-0539
+    D238 JSON byte-identity, `SurfaceDefinitionRef` canonical omission of absent
+    optional policies with round-trip of explicit OTC policies, and
+    `VolSurfaceCoordinateRead` validation & plain-language refusal mapping (zero
+    raw `_v1` wire enums).
+  - Regression suites: `--vol-surface-svi-arbitrage` (8/8 domain, 3/3 API),
+    `--vol-surface-model-slice-vegas` (8/8 domain, 3/3 API),
+    `--vol-surface-sticky-moneyness` (8/8 domain, 17/17 API),
+    `--vol-surface` (22/22 domain), `--curve-vol-term-structures` (7/7 domain),
+    `--vol-surface-definitions` (4/4 API), and `--vol-surface-bindings` (5/5 API).
+- **Native PostgreSQL 19 migration & SQL checks:**
+  - `tools/check_vol_surface_otc_coordinates.py --pg-bin /usr/lib/postgresql/19/bin`:
+    13/13 passed — predecessor SHA-256 drift guard, clean `0539` upgrade over
+    populated pre-0539 definitions, `openetrm_security_owner` ownership across
+    all 9 updated functions, zero synthetic backfill (null OTC columns),
+    D238 save replay canonical digest parity (omitted and explicit-null keys)
+    and mutation conflict refusal, `save_vol_surface_definition` validation &
+    `arbitrage = refuse` / time-requires-strike guardrails, direct-DML table
+    `CHECK` constraint enforcement across all SQL 3VL `NULL` cases (`23514`),
+    and policy echoing across `read_vol_surface_definitions`,
+    `risk.read_vol_surface_fit_definition`, `read_vol_surface`,
+    `vol_surface_library`, `record_vol_surface_binding`,
+    `read_vol_surface_bindings`, `read_bound_vol_surface`, and
+    `risk.read_job_vol_surfaces`.
+  - Regression: `tools/check_vol_surface_svi_arbitrage.py --pg-bin /usr/lib/postgresql/19/bin`
+    (19/19 passed).
+- **Live HTTP + PostgreSQL 19 + risk worker qualification
+  (`tools/run_preview.py --no-build --vol-surface-otc-check`):** 8/8 passed —
+  HTTP authoring guardrails (`422 vol_strike_extrapolation_required`,
+  `vol_arbitrage_policy_required`, `vol_surface_definition`) and null parity on
+  pre-0539 definitions, real risk worker calibration of Quadratic and Raw SVI
+  surfaces on a clean recorded close, `POST /api/vol-surfaces/coordinate`
+  unconfigured/`none` refusals, exact OTM anchor reproduction,
+  `total_variance_linear_v1` and `residual_cubic_spline_v1` interior strike
+  oracles, `refuse` / `flat_variance_v1` / `model_continuation_v1` wings,
+  live American CRR OTC Call valuation with `calibrationTreePrices == 0`,
+  sticky-strike vs sticky-moneyness base PV parity & delta skew-slide
+  separation, HTTP 403 `ReadTrades` enforcement for `editor`, and 2-slice
+  same-underlying time interpolation matching the exact total-variance oracle,
+  refusing early/late time extrapolation (`vol_surface_time_extrapolation_refused`),
+  and decomposing both whole-surface `vega` and `relativeVega` additively into
+  Slice 1 + Slice 2 bracketing vegas.
+- **Workbench UI (`npm --prefix web run build` + unit & headless Chrome browser
+  tests):** 78/78 passed across `vol-surface-browser.test.mjs`,
+  `vol-surface-definitions.test.mjs`, `vol-surface-sweep-browser.test.mjs`,
+  `vol-term-structure.test.mjs`, `vol-surface.test.mjs`,
+  `risk-scenarios.test.mjs`, and `risk-results.test.mjs`, including test #19
+  verifying `zonedField` expiry entry, live `volSurfaces.refreshDisplay()` +
+  `refreshUserTimes` timezone updates preserving OTC results with zero extra
+  API calls, `Wing status`, and zero raw wire enums or internal identifiers.
+- **Repository Python checks, Stage 0 boundaries (D570) & static hygiene:**
+  `tests/test_check_all.py`, `tests/test_migration_identity.py`,
+  `tests/test_module_boundaries.py`, `tools/check_module_boundaries.py --summary`,
+  and `tools/check_deployment.py` passed; pinned `uv run --locked ruff check`,
+  `ruff format --check` and `ty check` passed with zero diagnostics on all new
+  Python files and all changed lines in existing Python files.
+
+Two independent adversarial reviews identified 24 findings across direct+surface
+scenario layering, time-bracket `SmileSlide` / P&L explain, single-anchor /
+unfitted `flat_variance_v1` ordering, `InputsRevised` / `YearFraction` /
+`ModelId` / `DayCount` parity, Base PV wing refusal, cross-slice mixed
+derivatives, lazy quadratic collinear shifts, SQL 3VL `NULL` `CHECK` bypasses,
+`outright_tick_size` lookup, Euler-additive `sliceVegas` & `relativeVega`,
+pre-read coordinate resolution, stale async panel state, plain-language UI
+labels, and `volSurfaces.refreshDisplay()` timezone preservation; all 24 were
+fixed with dedicated regression checks before final verification.
+
+Not run: full `tools/check_all.py`, Docker release qualification, hosted Linux
+CI and production deployment. Booked OTC option trade lifecycle & portfolio
+booking on off-anchor coordinates, Increment 8 Slices 8B–8C and production
+activation remain future work.
+
+### Extrinsic commercial gas storage (D576)
+
+- **Managed build & domain/API checks (`dotnet build` 0 warnings / 0 errors across
+  `OpenEtrm.Api`, `OpenEtrm.Worker`, `OpenEtrm.MarketData.Checks` and
+  `OpenEtrm.Api.Checks`):**
+  - `OpenEtrm.MarketData.Checks --gas-storage-extrinsic`: 8/8 passed — explicit
+    stochastic model selection & strict parameter/correlation-matrix validation
+    with zero silent defaults, `GasStorageExtrinsicInstrument` Side composition
+    & `InstrumentIdentityMap.Retain` deduplication, 1F Clewlow-Strickland
+    trinomial DP extrinsic monotonicity / intrinsic convergence as volatility
+    approaches zero, 2F Schwartz-Smith LSMC deterministic seed & antithetic
+    reproducibility, Rolling Intrinsic + CSO basket (Kirk & Bachelier with
+    exponential-decay & explicit PSD correlation matrices), cross-curve
+    correlation enforcement on dual-curve leases, and shared `ConnectedScenario`
+    + `RiskEngine` curve Delta/Gamma, Euler-additive monthly bucket Vegas, and
+    Joint Vanna/Volga.
+  - `OpenEtrm.Api.Checks --gas-storage-extrinsic`: 4/4 passed — strict policy
+    and evaluation request validation, D238 canonical JSON serialization,
+    `gas_storage_extrinsic_present_value` measure metadata, and plain-language
+    refusal mapping.
+- **Native PostgreSQL 19 migration & SQL checks:**
+  - `tools/check_gas_storage_extrinsic.py --pg-bin /usr/lib/postgresql/19/bin`:
+    6/6 passed — `0540_gas_storage_extrinsic_valuation.sql` closed tables, RLS,
+    `openetrm_security_owner` ownership and exact runtime/worker ACLs, zero
+    fabricated defaults on existing contracts, malformed/invalid/started/viewer
+    refusals, all 4 model modes with D238 same-head no-op, `A->B->A` reversion
+    and stale optimistic locking, D375 historical knowledge cutoffs and paged
+    history, and immutability triggers.
+  - Regression: `tools/check_gas_storage_contract_storage.py --pg-bin /usr/lib/postgresql/19/bin`
+    (7/7 passed).
+- **Live HTTP + PostgreSQL 19 + risk worker qualification
+  (`tools/run_preview.py --pg-bin /usr/lib/postgresql/19/bin --no-build --check --gas-storage-extrinsic-check`):**
+  14/14 passed — 4 extrinsic model descriptors & plan-mode baseline without
+  fabricated policy, `422 gas_storage_extrinsic_marks` refusal when curve
+  volatility marks are absent, editor recording of Q1 2021 `local_gas` monthly
+  curve volatility marks (`2021-01`..`2021-03`), 1F trinomial DP exact
+  decomposition + 90 expected days + curve Delta/Gamma + Euler-additive monthly
+  vega ladder, 2F Schwartz-Smith LSMC strictly positive extrinsic value &
+  bit-identical repeatability, Rolling Intrinsic + CSO Kirk decay & Bachelier
+  explicit PSD matrix baskets + incomplete-matrix refusal,
+  `POST /gas-storage/valuation-policy` rev 1 with viewer 403 / D238 replay /
+  status / conflict / stale 409, `/gas-storage/get` + `/trading/position` +
+  `/trading/blotter` + retained-context `/gas-storage/extrinsic` (`includeGreeks:
+  true`) parity on `gas_storage_extrinsic_present_value` (`Storage extrinsic PV`),
+  `portfolio/risk/catalog` discovery of `local_gas` `curve_vol` monthly buckets,
+  `portfolio/risk` curve Delta/Gamma + monthly-bucket Vegas + Joint Vanna/Volga,
+  queued `RiskWorker` bit-for-bit parity across sensitivity factors, monthly
+  vegas and Joint derivatives with pinned `curveVolSurfaceBindings`
+  (`direct_curve_marks_v1`), CSO rev 2 switch, `A->B->A` rev 3 reversion, and
+  explicit `gas_storage_plan_v1` rev 4 reversion with `[4, 3, 2, 1]` paged
+  history.
+- **Workbench UI & feature video flow (`npm --prefix web run build`, unit &
+  headless Chrome browser tests, and `tests/browser/record-gas-storage-extrinsic.mjs`):**
+  - 94/94 passed across `web/tests/gas-storage-extrinsic.test.mjs`,
+    `web/tests/gas-storage-extrinsic-browser.test.mjs`,
+    `web/tests/gas-storage-view-browser.test.mjs`, and
+    `web/tests/desk-model.test.mjs`, verifying zero silent defaults, interactive
+    1F DP / 2F LSMC / CSO evaluation, curve Greeks & monthly vega ladder, CSO
+    basket breakdown, optimistic-lock policy recording & explicit reversion,
+    paged policy history, collapsible `Audit & technical details` UUID
+    disclosure, Blotter `Extrinsic PV` reporting, and plain practitioner
+    language without raw wire enums or internal identifiers.
+  - Full-stack browser acceptance & feature video flow
+    (`tests/browser/gas-storage-extrinsic-flow.mjs` +
+    `tests/browser/record-gas-storage-extrinsic.mjs` against newly owned
+    PostgreSQL 19 + `OpenEtrm.Api` + headless Chrome `1440×1000`, encoded via
+    `record_feature_video.encode()`): 7/7 assertions passed, producing a 57.9s
+    H.264 + `mov_text` recording verified frame-by-frame (run locally on VM
+    Node `v22.23.5`; GitHub Actions `Feature video` runs pinned Node `24.22.0`
+    from `.node-version`).
+- **Repository Python checks, Stage 0 boundaries (D570) & static hygiene:**
+  `python3 -m unittest discover -s tests` (436/436 passed, including
+  `test_check_all.py`, `test_migration_identity.py`,
+  `test_module_boundaries.py`, `test_feature_video.py`, and
+  `test_feature_evidence.py`), `tools/check_standalone.py`,
+  `tools/check_deployment.py`, and `tools/check_module_boundaries.py --summary`
+  (0 violations); pinned `uv run --locked ruff check`, `ruff format --check`,
+  and `ty check --output-format concise` passed with zero diagnostics on all new
+  Python files and all changed lines in existing Python files.
+
+Two independent adversarial reviews (SQL/API/UI and Numerics/Risk) plus live
+full-stack browser qualification identified 38 findings across solver numerics,
+cross-curve correlation & PSD matrix validation, `ConnectedValuation` binding
+propagation, single-market retained-context `PrepareMarket` invocation for
+interactive Greeks, `ScenarioUniverse` & derived-curve shock coordinate
+selection, `openetrm_risk_worker` policy visibility & ACLs, D238
+replay/reversion/optimistic locking, D375 historical cutoffs, Stage 0 module
+ownership, horizontal grid containment in `app.css`, and plain-language
+Workbench UI; all 38 were fixed and verified with regression checks.
+
+Not run: full `tools/check_all.py`, Docker release qualification, hosted Linux
+CI (including pinned Node `24.22.0` `Feature video` workflow) and production
+deployment. Increment 8 Slice 8C (Extrinsic Power Tolling) and production
+activation remain future work.

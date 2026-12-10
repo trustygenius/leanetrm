@@ -111,7 +111,7 @@ class CheckAllTests(unittest.TestCase):
                 if command[0] == sys.executable and command[1].startswith("tools/")
             ]
         previews = workloads["gas"]
-        self.assertEqual(len(previews), 11)
+        self.assertEqual(len(previews), 12)
         self.assertTrue(
             all(command[1] == "tools/run_preview.py" for command in previews)
         )
@@ -124,6 +124,7 @@ class CheckAllTests(unittest.TestCase):
             "--gas-amendments-check",
             "--gas-indexed-check",
             "--gas-in-term-check",
+            "--gas-storage-extrinsic-check",
             "--gas-delivery-quantity-check",
             "--gas-pricing-check",
             "--gas-exercise-check",
@@ -935,7 +936,9 @@ class CheckAllTests(unittest.TestCase):
                 ["--", "--vol-surface-sticky-moneyness"],
                 ["--", "--vol-surface-model-slice-vegas"],
                 ["--", "--vol-surface-svi-arbitrage"],
+                ["--", "--vol-surface-otc-coordinates"],
                 ["--", "--curve-vol-term-structures"],
+                ["--", "--gas-storage-extrinsic"],
                 ["--", "--calendar-policy"],
                 ["--", "--payment-date-policy"],
                 ["--", "--schedule-pivot"],
@@ -1167,7 +1170,9 @@ class CheckAllTests(unittest.TestCase):
                     "--vol-surface-sticky-moneyness",
                     "--vol-surface-model-slice-vegas",
                     "--vol-surface-svi-arbitrage",
+                    "--vol-surface-otc-coordinates",
                     "--curve-vol-term-structures",
+                    "--gas-storage-extrinsic",
                     "--programmatic-api",
                     "--p48b-slab-store",
                     "--p48ab-api",
@@ -1535,12 +1540,18 @@ class CheckAllTests(unittest.TestCase):
         self.assertIn('    if: always()\n', aggregate)
         self.assertIn('IMPACT_RESULT: ${{ needs.impact.result }}', aggregate)
         self.assertIn('VERIFICATION_RESULT: ${{ needs.verification.result }}', aggregate)
-        command = re.search(r'^        run: (.*)$', aggregate, re.MULTILINE).group(1)
+        self.assertIn('QUEUE_VERIFIED: ${{ needs.impact.outputs.queue_verified }}', aggregate)
+        # The step's block script, run the way Actions runs it (bash -e).
+        block = aggregate.split('        run: |\n', 1)[1]
+        command = ''.join(line[10:] + '\n' for line in block.splitlines() if line.startswith('          '))
         for impact in ('success', 'failure', 'cancelled', 'skipped', ''):
             for verification in ('success', 'failure', 'cancelled', 'skipped', ''):
-                result = subprocess.run(['bash', '-c', command], env={**os.environ,
-                    'IMPACT_RESULT': impact, 'VERIFICATION_RESULT': verification})
-                self.assertEqual(result.returncode == 0, impact == verification == 'success')
+                for queued in ('true', 'false', ''):
+                    result = subprocess.run(['bash', '-e', '-c', command], env={**os.environ,
+                        'IMPACT_RESULT': impact, 'VERIFICATION_RESULT': verification, 'QUEUE_VERIFIED': queued})
+                    # Only a merge-queue-verified master push may pass with the matrix skipped.
+                    expected = impact == 'success' and verification == ('skipped' if queued == 'true' else 'success')
+                    self.assertEqual(result.returncode == 0, expected, (impact, verification, queued))
         publish = workflow.split('  publish:\n', 1)[1]
         self.assertIn('    needs: [impact, checks]\n', publish)
         # Publication follows the selection's own admission: the complete gate, or
@@ -2169,6 +2180,150 @@ class CheckAllTests(unittest.TestCase):
                     ]
                 ]
                 if group in ("all", "database")
+                else [],
+                group,
+            )
+
+    def test_vol_surface_otc_coordinates_checks_run_in_gate(self) -> None:
+        for group in ("all", *ALL_GROUPS):
+            commands: list[list[str]] = []
+            run_checks(
+                Path("/pg"),
+                Path("/sdk"),
+                Path("/browser"),
+                group=group,
+                run=lambda command, **options: commands.append(command),
+            )
+            managed = [
+                command
+                for command in commands
+                if "--vol-surface-otc-coordinates" in command
+            ]
+            self.assertEqual(
+                managed,
+                [
+                    [
+                        "/sdk",
+                        "run",
+                        "--no-restore",
+                        "--project",
+                        "tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj",
+                        "--",
+                        "--vol-surface-otc-coordinates",
+                    ],
+                    [
+                        "/sdk",
+                        "run",
+                        "--no-restore",
+                        "--project",
+                        "tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj",
+                        "--",
+                        "--vol-surface-otc-coordinates",
+                    ],
+                ]
+                if group in ("all", "managed")
+                else [],
+                group,
+            )
+            native = [
+                command
+                for command in commands
+                if "tools/check_vol_surface_otc_coordinates.py" in command
+            ]
+            self.assertEqual(
+                native,
+                [
+                    [
+                        sys.executable,
+                        "tools/check_vol_surface_otc_coordinates.py",
+                        "--pg-bin",
+                        "/pg",
+                    ]
+                ]
+                if group in ("all", "database")
+                else [],
+                group,
+            )
+
+    def test_gas_storage_extrinsic_checks_run_in_gate(self) -> None:
+        for group in ("all", *ALL_GROUPS):
+            commands: list[list[str]] = []
+            run_checks(
+                Path("/pg"),
+                Path("/sdk"),
+                Path("/browser"),
+                group=group,
+                run=lambda command, **options: commands.append(command),
+            )
+            managed = [
+                command for command in commands if "--gas-storage-extrinsic" in command
+            ]
+            self.assertEqual(
+                managed,
+                [
+                    [
+                        "/sdk",
+                        "run",
+                        "--no-restore",
+                        "--project",
+                        "tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj",
+                        "--",
+                        "--gas-storage-extrinsic",
+                    ],
+                    [
+                        "/sdk",
+                        "run",
+                        "--no-restore",
+                        "--project",
+                        "tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj",
+                        "--",
+                        "--gas-storage-extrinsic",
+                    ],
+                ]
+                if group in ("all", "managed")
+                else [],
+                group,
+            )
+            native = [
+                command
+                for command in commands
+                if "tools/check_gas_storage_extrinsic.py" in command
+            ]
+            self.assertEqual(
+                native,
+                [
+                    [
+                        sys.executable,
+                        "tools/check_gas_storage_extrinsic.py",
+                        "--pg-bin",
+                        "/pg",
+                    ]
+                ]
+                if group in ("all", "database")
+                else [],
+                group,
+            )
+            http = [
+                command
+                for command in commands
+                if "--gas-storage-extrinsic-check" in command
+            ]
+            self.assertEqual(
+                http,
+                [
+                    [
+                        sys.executable,
+                        "tools/run_preview.py",
+                        "--pg-bin",
+                        "/pg",
+                        "--dotnet",
+                        "/sdk",
+                        "--no-build",
+                        "--check",
+                        "--gas-storage-extrinsic-check",
+                    ]
+                ]
+                if group in ("all", "gas")
                 else [],
                 group,
             )

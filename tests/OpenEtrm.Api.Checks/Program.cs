@@ -85,6 +85,8 @@ if(args is ["--vol-surface-sticky-moneyness"]){VolSurfaceStickyMoneynessApiCheck
 if(args is ["--vol-surface-model-slice-vegas"]){VolSurfaceModelSliceApiChecks.Run();return;}
 if(args is ["--curve-vol-term-structures"]){CurveVolTermStructureApiChecks.Run();return;}
 if(args is ["--vol-surface-svi-arbitrage"]){VolSurfaceSviArbitrageApiChecks.Run();return;}
+if(args is ["--vol-surface-otc-coordinates"]){VolSurfaceOtcCoordinatesApiChecks.Run();return;}
+if(args is ["--gas-storage-extrinsic"]){GasStorageExtrinsicApiChecks.Run();return;}
 if(args is ["--option-position-analytics"]){OptionPositionAnalyticsChecks.Run();return;}
 if(args is ["--option-strategy-request"]){OptionStrategyRequestChecks.Run();return;}
 if(args is ["--cash-option-value",var cashOptionPath]){await CashOptionValueChecks.Run(cashOptionPath);return;}

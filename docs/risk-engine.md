@@ -173,9 +173,26 @@ separate), portfolio Risk additionally supports Gatheral
 Raw SVI (`smile_svi_raw_v1`) five-parameter shocks (`a`, `b`, `rho`, `m`,
 `sigma`) in sensitivity and joint derivative risk and enforces clean arbitrage
 receipts on `refuse`-policy bound surfaces across admission, pricing reads and
-worker replay. Correlation shocks, OTC off-anchor interpolation (Increment 7),
-and extrinsic gas storage / thermal tolling `Side` pricers (Increment 8 Slices
-8B–8C) remain planned work in D512
+worker replay. On branch `vol-surface-otc-coordinates`
+([D575](decisions.md#d575--off-anchor--otc-volatility-surface-coordinates-increment-7),
+Increment 7, migration `0539_vol_surface_otc_coordinates.sql`; pending review,
+merge and deployment), `VolSurfaceCoordinates`, `ConnectedScenario`,
+`VolSurfaceTransport` and `SensitivityInputs` additionally support explicit
+off-anchor strike interpolation, strike extrapolation, and strictly
+same-underlying time-bracketed OTC coordinates (`SurfaceCoordinateKind.OffAnchor`,
+`SurfaceTimeBracketTransport`) with slice-additive parallel/relative vegas,
+cross-slice mixed derivatives, smooth sticky-moneyness transport and authorized
+`POST /api/vol-surfaces/coordinate` inspection/pricing. On branch
+`gas-storage-extrinsic-8b`
+([D576](decisions.md#d576--extrinsic-commercial-gas-storage-valuation-and-policy-governance-increment-8-slice-8b),
+Increment 8 Slice 8B, migration `0540_gas_storage_extrinsic_valuation.sql`;
+pending review, merge and deployment), `GasStorageExtrinsicInstrument`
+(`GasStorageExtrinsicSide` + `GasStorageCapacityChargeSide`, distinct measure
+`gas_storage_extrinsic_present_value`) participates directly in shared
+`ConnectedScenario` curve Delta/Gamma, whole-curve and monthly-bucket Vegas,
+ATM listed-surface vegas, Joint Vanna/Volga, and `RiskWorker` queued replay.
+Correlation shocks and extrinsic thermal tolling `Side` pricers (Increment 8
+Slice 8C) remain planned work in D512
 ([design](superpowers/specs/2026-12-01-vol-surface-market-objects-design.md)).
 A future valuation regime needs a typed, versioned contract and a
 consuming model. Date rolls need explicit lifecycle semantics; they cannot be

@@ -357,7 +357,9 @@ SELECT row_to_json(q)::text FROM ref_data.futures_option_products p JOIN ref_dat
         }
         if (result.Arbitrage is { } arb)
         {
-            if (arb.Violations.IsDefault || arb.ViolationCount != arb.Violations.Length ||
+            if (arb.Policy is not (VolArbitragePolicies.Report or VolArbitragePolicies.Refuse) ||
+                arb.Status is not (VolSurfaceArbitrage.CleanStatus or VolSurfaceArbitrage.ViolationsReportedStatus) ||
+                arb.Violations.IsDefault || arb.ViolationCount != arb.Violations.Length ||
                 (arb.Status == VolSurfaceArbitrage.CleanStatus && arb.Violations.Length > 0) ||
                 (arb.Status == VolSurfaceArbitrage.ViolationsReportedStatus && arb.Violations.Length == 0))
                 throw new MarketDataException("vol_surface_stale", "Stored volatility surface arbitrage receipt is inconsistent.");
@@ -417,11 +419,19 @@ SELECT row_to_json(q)::text FROM ref_data.futures_option_products p JOIN ref_dat
         Guid? definitionRevisionId,CancellationToken ct)=>
         await Value(connection,StoredSurface,(await Locate(connection,database,view,product,model,definitionRevisionId,null,ct)).Key,ct);
 
-    private const string StoredSurface="SELECT security.read_vol_surface($1,$2,$3::jsonb,$4,$5,$6::uuid,$7,$8,$9::uuid,$10::integer)::text";
+    internal const string StoredSurface="SELECT security.read_vol_surface($1,$2,$3::jsonb,$4,$5,$6::uuid,$7,$8,$9::uuid,$10::integer)::text";
     private const string StoredFitJob="SELECT risk.vol_surface_fit_job($1,$2,$3::jsonb,$4,$5,$6::uuid,$7,$8,$9::uuid,$10::integer)::text";
     // The key a product's surface and its fit job are read by at a view: the exact product version, the business date and the
     // model, at the close the frame is (or none), its valuation instant and its pins, plus optional exact surface definition.
-    private static async Task<(PreviewManifest Manifest,object[] Key)> Locate(NpgsqlConnection connection,PreviewDatabase database,TradingView view,string product,string model,
+    internal static async Task<(PreviewManifest Manifest,object[] Key)> Locate(NpgsqlConnection connection,PreviewDatabase database,TradingView view,string product,string model,
+        Guid? definitionRevisionId,VolSurfaceDefinitionSelection? surfaceDefinition,CancellationToken ct)
+    {
+        var (manifest,key,_)=await LocateWithSelected(connection,database,view,product,model,definitionRevisionId,surfaceDefinition,ct);
+        return(manifest,key);
+    }
+
+    internal static async Task<(PreviewManifest Manifest,object[] Key,(CatalogueSource Source,InputFrame Frame) Selected)> LocateWithSelected(
+        NpgsqlConnection connection,PreviewDatabase database,TradingView view,string product,string model,
         Guid? definitionRevisionId,VolSurfaceDefinitionSelection? surfaceDefinition,CancellationToken ct)
     {
         VolModels.Require(model);
@@ -432,9 +442,9 @@ SELECT row_to_json(q)::text FROM ref_data.futures_option_products p JOIN ref_dat
         var (close,at,pins)=Location(selected.Frame);
         return(manifest,[manifest.CatalogId,manifest.RevisionId,Product(manifest,product).ToJsonString(),
             DateOnly.ParseExact(BusinessDate(view),"yyyy-MM-dd",CultureInfo.InvariantCulture),model,close,at,pins,
-            (object?)surfaceDefinition?.Id??DBNull.Value,(object?)surfaceDefinition?.Version??DBNull.Value]);
+            (object?)surfaceDefinition?.Id??DBNull.Value,(object?)surfaceDefinition?.Version??DBNull.Value],selected);
     }
-    private static async Task<JsonNode?> Value(NpgsqlConnection connection,string sql,object[] arguments,CancellationToken ct)
+    internal static async Task<JsonNode?> Value(NpgsqlConnection connection,string sql,object[] arguments,CancellationToken ct)
     {
         await using var command=ScheduleStore.Command(connection,sql,arguments);
         return await command.ExecuteScalarAsync(ct) is string raw?JsonNode.Parse(raw):null;
@@ -555,7 +565,10 @@ SELECT row_to_json(q)::text FROM ref_data.futures_option_products p JOIN ref_dat
         var arbitragePolicy=defNode["arbitragePolicy"]?.GetValue<string>();
         var surfaceDefRef=new SurfaceDefinitionRef(defNode["id"]!.GetValue<Guid>(),defNode["version"]!.GetValue<int>(),
             defNode["code"]!.GetValue<string>(),defNode["name"]!.GetValue<string>(),
-            defNode["transportWingRule"]?.GetValue<string>(),arbitragePolicy);
+            defNode["transportWingRule"]?.GetValue<string>(),arbitragePolicy,
+            defNode["strikeInterpolationPolicy"]?.GetValue<string>(),
+            defNode["strikeExtrapolationPolicy"]?.GetValue<string>(),
+            defNode["timeInterpolationPolicy"]?.GetValue<string>());
         var shockDefaultRef=new SurfaceShockDefaultRef(shockNode["revisionId"]!.GetValue<Guid>(),shockNode["revision"]!.GetValue<int>(),
             shockNode["basis"]!.GetValue<string>(),ExactDecimal.Parse(shockNode["amount"]!.GetValue<string>()));
         if(defNode["model"]?.GetValue<string>()!=model.Id||defNode["solverPolicy"]?.GetValue<string>()!=request["solverPolicy"]?.GetValue<string>())

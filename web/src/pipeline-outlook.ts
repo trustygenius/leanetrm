@@ -7,6 +7,7 @@ import type {setupFacilityQuantities} from './facility-quantities-view.js';
 import {setupTabs} from './side-panel.js';
 import {renderRegularTable} from './regular-table.js';
 import {displayExactInstant,referenceName,displayName,distinctChoices} from './market-view.js';
+import {outlookTiles,outlookCharts,capacityCharts,renderTiles,renderCharts,disposeCharts,type CapacityInterval} from './transport-flow-charts.js';
 
 type Path={pipeline:string;zone:string;point:string;product:string;unit:string;quantityCode:string;direction:string;referenceCatalogId:string;referenceRevisionId:string};
 type Stage={reported:number;provisional:number;withdrawn:number;quantity:string|null;reportedQuantity:string|null};
@@ -15,7 +16,7 @@ type Fact={quantity:string|null;status:string}|null;
 type Source={path:Path;day:string;start:string;end:string;reference:string;side:string;tradeId:string;revision:number;contracted:string;nominated:Fact;submitted:Fact;requests:{externalReference:string;submittedAt:string}[]|null;confirmed:Fact;scheduled:Fact;allocated:Fact};
 type PathLabel=Pick<Path,'pipeline'|'zone'|'point'|'product'|'referenceCatalogId'|'referenceRevisionId'>&{pipelineName:string;zoneName:string;pointName:string;productName:string};
 type Balance={pipeline:string;pipelineName:string;account:string;unit:string;day:string;amount:string|null;reason:string|null;referenceRevisionId:string;referenceCatalogId:string};
-type Report={context:Context&{knownAt:string};at:string;pathLabels:PathLabel[];pipelines:Row[];rows:Row[];sources:Source[];balances:Balance[];entitlements:{id:string;label:string}[];capacity:{ready:boolean;unit:string;tables:{columns:string[];rows:string[][];instantColumns:number[]}[]}|null};
+type Report={context:Context&{knownAt:string};at:string;pathLabels:PathLabel[];pipelines:Row[];totals:Row[];rows:Row[];sources:Source[];balances:Balance[];entitlements:{id:string;label:string}[];capacity:{ready:boolean;unit:string;profile:CapacityInterval[];tables:{columns:string[];rows:string[][];instantColumns:number[]}[]}|null};
 type Options=Parameters<typeof setupFacilityQuantities>[0];
 function el<K extends keyof HTMLElementTagNameMap>(tag:K,text?:string){const n=document.createElement(tag);if(text)n.textContent=text;return n;}
 function button(label:string,action:()=>void){const b=el('button',label);b.type='button';b.className='secondary';b.onclick=action;return b;}
@@ -37,11 +38,12 @@ function fact(f:Fact){return f&&f.quantity!==null?valueCell(f.quantity,f.status)
 const pipelineKey=(p:Pick<Path,'pipeline'|'referenceCatalogId'|'referenceRevisionId'>)=>JSON.stringify([p.referenceCatalogId,p.referenceRevisionId,p.pipeline]);
 const views=[['volumes','Volumes'],['sources','Booked Sides'],['capacity','Capacity'],['balances','Balances']] as const;
 type Lens=typeof views[number][0];
+const flowWord=(direction:string)=>direction==='receive'?'Receipts':'Deliveries';
 
 export function setupPipelineOutlook(root:HTMLElement,o:Options,open:(section:'transport'|'gas-delivery')=>void){
  let generation=0,from='',to='',level='day',selected='',entitlementId='',capFrom='',capTo='',contextDay='',scope='',selectedLabel='',lens:Lens='volumes';
- let sourceGrid:GridHandle|undefined,sourcePivot:SchedulePivotHandle|undefined;
- const clearSourceGrid=()=>{sourcePivot?.dispose();sourcePivot=undefined;sourceGrid?.destroy();sourceGrid=undefined;};
+ let sourceGrid:GridHandle|undefined,sourcePivot:SchedulePivotHandle|undefined;const charts:HTMLElement[]=[];
+ const clearSourceGrid=()=>{disposeCharts(charts);sourcePivot?.dispose();sourcePivot=undefined;sourceGrid?.destroy();sourceGrid=undefined;};
  const reset=()=>{clearSourceGrid();generation++;from=to=selected=entitlementId=capFrom=capTo=contextDay=scope=selectedLabel='';level='day';lens='volumes';root.replaceChildren();};
  async function load(){
   clearSourceGrid();const g=++generation,context=o.context(),identity=o.identity();
@@ -100,6 +102,12 @@ export function setupPipelineOutlook(root:HTMLElement,o:Options,open:(section:'t
    if(lens==='volumes'){
     const gross=result.pipelines.filter(r=>match(r.path));
     if(!gross.length){tables.append(el('p','No booked gas Sides in this window.'));return;}
+    const named=(r:Row)=>`${pathName(r.path,'pipeline')} · ${pathName(r.path,'product')}`;
+    // Window totals differ by quantity specification and reference revision too: name the quantity, then number any remaining twins.
+    const totals=result.totals.filter(r=>match(r.path)),tileKey=(r:Row)=>JSON.stringify([r.path.referenceCatalogId,r.path.referenceRevisionId,r.path.pipeline,r.path.product,r.path.quantityCode,r.path.unit,r.path.direction]);
+    const tileNames=new Map(distinctChoices(totals.map(r=>({value:tileKey(r),label:`${named(r)} · ${displayName(r.path.quantityCode)} · ${flowWord(r.path.direction)}`}))).map(c=>[c.value,c.label.replace(/ · (Receipts|Deliveries)$/,'')]));
+    renderTiles(tables,outlookTiles(totals,r=>tileNames.get(tileKey(r))!),'Window totals');
+    charts.push(...renderCharts(tables,outlookCharts(gross,named,level==='month'?'month':'day')));
     table(tables,'Gross pipeline volumes',['Period','Pipeline / product','Flow / unit','Contracted','Nominated','Submitted','Confirmed','Scheduled','Allocated'],
      gross.map(r=>[periodCell(r),valueCell(pathName(r.path,'pipeline'),pathName(r.path,'product')),valueCell(r.path.direction==='receive'?'Receipts':'Deliveries',r.path.unit,r.path.direction),
       r.contracted,stage(r.nominated,r.occurrences),stage(r.submitted,r.occurrences),stage(r.confirmed,r.occurrences),stage(r.scheduled,r.occurrences),stage(r.allocated,r.occurrences)]),[3,4,5,6,7,8]);
@@ -137,6 +145,7 @@ export function setupPipelineOutlook(root:HTMLElement,o:Options,open:(section:'t
     const cap=result.capacity;
     if(!cap){tables.append(el('p',result.entitlements.length?'Choose an agreement to see its hourly limits and chosen plans.':'No visible transport entitlements at this business time.'));return;}
     tables.append(el('p',cap.ready?'Commercial capacity in '+cap.unit+' per elapsed hour.':'This entitlement has a future-effective revision. Capacity assessment is unavailable at this business time.'));
+    charts.push(...renderCharts(tables,capacityCharts(cap.profile,cap.unit,o.zone())));
     for(const t of cap.tables){if(!t.rows.length){tables.append(el('p','No capacity intervals in this window.'));continue;}
      table(tables,'Native capacity intervals',t.columns,t.rows.map(row=>row.map((v,i)=>t.instantColumns.includes(i)?displayExactInstant(v,o.zone()):v)),t.columns.flatMap((label,i)=>label.endsWith(' / hour')?[i]:[]));}
    }else{

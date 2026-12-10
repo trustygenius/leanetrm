@@ -19,7 +19,15 @@ public static class GasPipelineOutlook
     public static GasOutlookRow[] Summarize(IEnumerable<GasOutlookOccurrence> occurrences,string period,bool byPipeline=false)
     {
         if(period is not ("day" or "month"))throw new MarketDataException("gas_outlook_period","Select a gas day or calendar month.");
-        var groups=occurrences.GroupBy(r=>(Path:byPipeline?r.Path with{Zone="",Point=""}:r.Path,Period:period=="month"?new DateOnly(r.Day.Year,r.Day.Month,1):r.Day));
+        return Group(occurrences,day=>period=="month"?new DateOnly(day.Year,day.Month,1):day,byPipeline);
+    }
+    // One gross row per pipeline, product, direction and unit over the whole
+    // selected window, dated at its first gas day. These are the outlook's
+    // headline totals; receipts and deliveries are never netted.
+    public static GasOutlookRow[] Window(IEnumerable<GasOutlookOccurrence> occurrences,DateOnly from)=>Group(occurrences,_=>from,byPipeline:true);
+    static GasOutlookRow[] Group(IEnumerable<GasOutlookOccurrence> occurrences,Func<DateOnly,DateOnly> period,bool byPipeline)
+    {
+        var groups=occurrences.GroupBy(r=>(Path:byPipeline?r.Path with{Zone="",Point=""}:r.Path,Period:period(r.Day)));
         return [..groups.OrderBy(g=>g.Key.Period).ThenBy(g=>g.Key.Path.Pipeline,StringComparer.Ordinal).ThenBy(g=>g.Key.Path.Zone,StringComparer.Ordinal)
             .ThenBy(g=>g.Key.Path.Point,StringComparer.Ordinal).ThenBy(g=>g.Key.Path.Product,StringComparer.Ordinal).ThenBy(g=>g.Key.Path.Direction,StringComparer.Ordinal)
             .ThenBy(g=>g.Key.Path.Unit,StringComparer.Ordinal).ThenBy(g=>g.Key.Path.ReferenceCatalogId).ThenBy(g=>g.Key.Path.ReferenceRevisionId).Select(g=>
