@@ -80,8 +80,9 @@ The managed `--collect-power` collector ([hosted-pilot.md](hosted-pilot.md#deliv
 also fills `power_data.component_prices` for component sources that an operator
 links to one of its jobs in `power_data.component_job_sources`. A linked source
 shares the job's attempt, trailing operating-day window, provider credentials and
-request pacing, and its intervals publish in the same transaction as the job's
-delivery prices, so either both are recorded or neither is.
+request pacing and timeout, and its intervals publish only when the attempt
+succeeds: a failed component fetch or refusal fails the whole attempt, delivery
+prices included.
 
 - **Feeds.** PJM `da_hrl_lmps` / `rt_hrl_lmps` at 60 minutes request
   `total_lmp`, `system_energy_price`, `congestion_price` and `marginal_loss_price`
@@ -98,15 +99,21 @@ delivery prices, so either both are recorded or neither is.
   required (`collection_coverage`).
 - **Revisions (D238).** A PJM measure whose `version_nbr` is already recorded at
   the same value is skipped; the same `version_nbr` with another value is refused
-  (`iso_lmp_revision_conflict`). ERCOT carries no provider revision: an unchanged
-  settlement point price is skipped and a changed one is recorded as the next
-  revision for that interval. A batch exists only when something changed, with
+  (`iso_lmp_revision_conflict`), and so is a `version_nbr` older than the latest
+  recorded one. ERCOT carries no provider revision: an unchanged settlement point
+  price is skipped and a changed one is recorded as the next revision for that
+  interval. An operator file imported later for the same ERCOT source must
+  therefore name a revision above the latest collected one. A batch exists only when something changed, with
   provenance `OfficialIsoApi`, the collector's service principal as actor and the
   SHA-256 digest of the rows it was sent.
 - **Authority.** `power_data.component_source_config(uuid)` and
-  `power_data.record_component_attempt(uuid,jsonb)` are `SECURITY DEFINER` and
-  executable only by `openetrm_collector`. They admit only the worker's own
-  running attempt (job generation, security epoch and backend fences), require
+  `power_data.finish_component_attempt(uuid,jsonb,jsonb)` are `SECURITY DEFINER`
+  and executable only by `openetrm_collector`. The second records the components
+  through the owner-only `power_data.record_components(uuid,jsonb)` and then
+  finishes the attempt through `power_data.finish_attempt` in one statement, so
+  components never publish for an attempt that fails or is left running. Both
+  admit only the worker's own running attempt (job generation, security epoch and
+  backend fences), require
   `ReadMarketData` and `ImportObservations` for the collector principal and
   reference scope over the source's ISO reference catalog, and re-check the job's
   delivery-price sources before returning.
@@ -120,7 +127,9 @@ VALUES('<job id>','<catalog id>','<component source id>');
 ```
 
 The job must keep at least one delivery-price source of the same provider; a job
-of component sources alone is not supported.
+of component sources alone is not supported. Links, like a job's delivery-price
+sources, are immutable: a link whose source loses its reference scope fails the
+job until it is disabled and replaced by a new job.
 
 ## 5. Presentation UI
 

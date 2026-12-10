@@ -4,8 +4,8 @@
 -- settlement point prices into power_data.component_prices for the ISO FTR,
 -- ARR and virtuals screens. Operators link each enabled collection job to
 -- explicit component sources; no source, mapping or schedule is seeded.
--- Current consumers: PowerCollection, PowerPriceClient and
--- tools/provision_collection.py.
+-- Current consumers: PowerCollection, PowerComponentCollection and
+-- PowerPriceClient.
 BEGIN;
 SET LOCAL search_path=pg_catalog;
 SET LOCAL lock_timeout='5s';
@@ -67,14 +67,15 @@ BEGIN
  RETURN result;
 END$$;
 
--- Collector-only: record one running attempt's component intervals before it finishes.
+-- Owner-only: record one running attempt's component intervals. Reached only through
+-- power_data.finish_component_attempt, so components publish with the attempt's success.
 -- Payload: [{componentSourceId, rows:[{startsAtUtc, endsAtUtc, totalLmp, energyComponent,
 -- congestionComponent, lossComponent, settlementPointPrice, providerRevision}]}], one item per
 -- linked source. Every operating-day interval of the attempt window is required. Unchanged
 -- measures publish nothing (D238). ERCOT carries no provider revision: a changed settlement
--- point price becomes the next local revision. A PJM revision that repeats with another price
--- is refused.
-CREATE FUNCTION power_data.record_component_attempt(token uuid,payload jsonb) RETURNS jsonb
+-- point price becomes the next local revision. A PJM revision that repeats with another price,
+-- or is older than the latest recorded revision, is refused.
+CREATE FUNCTION power_data.record_components(token uuid,payload jsonb) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog SET TimeZone='UTC' AS $$
 DECLARE
  catalog uuid;worker power_data.collectors;attempt power_data.attempts;job power_data.jobs;
@@ -166,6 +167,10 @@ BEGIN
      IF latest_rev IS NOT NULL AND existing_price=m_val THEN duplicates=duplicates+1;CONTINUE;END IF;
      p_rev=coalesce(latest_rev,0)+1;
     ELSE
+     IF p_rev<(SELECT max(cp.provider_revision) FROM power_data.component_prices cp
+      WHERE(cp.catalog_id,cp.source_id,cp.starts_at,cp.price_measure)=(catalog,src.id,s_at,m_name)) THEN
+      RAISE EXCEPTION 'iso_lmp_revision_conflict' USING ERRCODE='40001';
+     END IF;
      existing_price=NULL;
      SELECT trim_scale(cp.price) INTO existing_price FROM power_data.component_prices cp
       WHERE(cp.catalog_id,cp.source_id,cp.starts_at,cp.price_measure,cp.provider_revision)=(catalog,src.id,s_at,m_name,p_rev)
@@ -194,8 +199,22 @@ BEGIN
  RETURN summary;
 END$$;
 
+-- Collector-only: record the attempt's component intervals and finish it as succeeded in one
+-- statement, so components never publish for an attempt that fails or is left running.
+CREATE FUNCTION power_data.finish_component_attempt(token uuid,payload jsonb,components jsonb) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
+DECLARE summary jsonb;
+BEGIN
+ IF components IS NULL THEN RAISE EXCEPTION 'collection_input';END IF;
+ summary=power_data.record_components(token,components);
+ PERFORM power_data.finish_attempt(token,payload,NULL);
+ RETURN summary;
+END$$;
+
 ALTER FUNCTION power_data.component_source_config(uuid) OWNER TO openetrm_security_owner;
-ALTER FUNCTION power_data.record_component_attempt(uuid,jsonb) OWNER TO openetrm_security_owner;
-REVOKE ALL ON FUNCTION power_data.component_source_config(uuid),power_data.record_component_attempt(uuid,jsonb) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION power_data.component_source_config(uuid),power_data.record_component_attempt(uuid,jsonb) TO openetrm_collector;
+ALTER FUNCTION power_data.record_components(uuid,jsonb) OWNER TO openetrm_security_owner;
+ALTER FUNCTION power_data.finish_component_attempt(uuid,jsonb,jsonb) OWNER TO openetrm_security_owner;
+REVOKE ALL ON FUNCTION power_data.component_source_config(uuid),power_data.record_components(uuid,jsonb),
+ power_data.finish_component_attempt(uuid,jsonb,jsonb) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION power_data.component_source_config(uuid),power_data.finish_component_attempt(uuid,jsonb,jsonb) TO openetrm_collector;
 COMMIT;

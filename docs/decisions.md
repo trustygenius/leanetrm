@@ -16256,14 +16256,16 @@ Decision:
 - The collector reads linked sources through collector-only
   `power_data.component_source_config(uuid)` (node `external_node_id`, sealed
   `ref_data.iso_markets` row, published clock capture) and records them through
-  collector-only `power_data.record_component_attempt(uuid,jsonb)` in the same
-  transaction as `power_data.finish_attempt`, so delivery prices and components
-  publish together or not at all.
+  collector-only `power_data.finish_component_attempt(uuid,jsonb,jsonb)`, which
+  records them and then finishes the attempt through `power_data.finish_attempt`
+  in one statement, so components never publish for an attempt that fails or is
+  left running. A failed component fetch fails the whole attempt.
 - Only the four supported PJM/ERCOT feeds and cadences are admitted. PJM rows
   must satisfy the contract's component identity within its tolerance; every
   operating-day interval of the window is required.
 - D238: unchanged measures publish nothing. A repeated PJM `version_nbr` with a
-  different value is refused (`iso_lmp_revision_conflict`). ERCOT has no
+  different value, or one older than the latest recorded, is refused
+  (`iso_lmp_revision_conflict`). ERCOT has no
   provider revision, so a changed settlement point price becomes the next
   revision of that interval; reads already resolve the highest revision under
   D375 visibility.

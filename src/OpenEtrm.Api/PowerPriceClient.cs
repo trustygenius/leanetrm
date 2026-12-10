@@ -43,11 +43,16 @@ public sealed class PowerPriceClient(HttpClient http,Func<Task> requestSlot,Powe
                 $"total_lmp_{suffix},system_energy_price_{suffix},congestion_price_{suffix},marginal_loss_price_{suffix}",
                 (root,window)=>settings.Provider=="PJM"
                     ?root.GetProperty("items").EnumerateArray().Select(row=>PowerImportProtocol.PjmComponents(row,contract,market,point,minutes,unit))
-                    :PowerImportProtocol.Ercot(root,market,point,window,unit).Select(p=>new IsoLmpIntervalComponents(p.Start,p.End,null,null,null,null,p.Price,null)),
+                    :PowerImportProtocol.Ercot(root,market,point,window,unit).Select(p=>Validated(contract,new IsoLmpIntervalComponents(p.Start,p.End,null,null,null,null,p.Price,null),minutes)),
                 p=>(p.Start,p.End),ct);
         }
         catch(Exception e) when(e is JsonException or KeyNotFoundException or InvalidOperationException or FormatException or ArgumentException)
         {throw Error("The provider response does not match its declared report schema.");}
+    }
+    static IsoLmpIntervalComponents Validated(IsoMarketContract contract,IsoLmpIntervalComponents row,int minutes)
+    {
+        IsoLmpValidator.ValidateInterval(contract,row,minutes);
+        return row;
     }
     async Task<T[]> FetchCore<T>(string dataset,string market,string point,int minutes,DateOnly first,DateOnly last,PowerClock clock,string pjmPriceFields,
         Func<JsonElement,PowerInterval[],IEnumerable<T>> parse,Func<T,(DateTimeOffset Start,DateTimeOffset End)> span,CancellationToken ct)

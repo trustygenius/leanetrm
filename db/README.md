@@ -30,7 +30,7 @@ Recent schema groups and their contracts (544 contiguous migrations on this bran
   collector record PJM total/energy/congestion/loss components and ERCOT
   settlement point prices for operator-linked ISO component sources, through
   collector-only `power_data.component_source_config` and
-  `power_data.record_component_attempt` (D581, `-- module: power`).
+  `power_data.finish_component_attempt` (D581, `-- module: power`).
 - [0543](migrations/0543_battery_extrinsic_valuation.sql) adds versioned
   battery valuation and cycling policies. Existing trades keep their supplied
   dispatch plan until an explicit policy change (D579).

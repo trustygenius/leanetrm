@@ -1536,27 +1536,34 @@ def run_checks(url: str, query: Callable[[str], str], manifest: dict[str, Any]) 
     )
 
     _check_component_collection(
-        query, manifest, src_pjm_east_rt_hrl["id"], src_ercot_n["id"], src_ercot_h["id"]
+        query,
+        manifest,
+        editor,
+        src_pjm_east_rt_hrl["id"],
+        src_ercot_n["id"],
+        src_pjm_west["id"],
     )
 
 
 def _check_component_collection(
     query: Callable[[str], str],
     manifest: dict[str, Any],
+    editor: PreviewClient,
     pjm_source: str,
     ercot_source: str,
     unlinked_source: str,
 ) -> None:
     """Scheduled collection records ISO components only through the fenced collector."""
-    for function in (
-        "power_data.component_source_config(uuid)",
-        "power_data.record_component_attempt(uuid,jsonb)",
+    for function, collector in (
+        ("power_data.component_source_config(uuid)", "true"),
+        ("power_data.finish_component_attempt(uuid,jsonb,jsonb)", "true"),
+        ("power_data.record_components(uuid,jsonb)", "false"),
     ):
         privileges = query(
             f"SELECT has_function_privilege('openetrm_runtime','{function}','EXECUTE')::text"
             f"||','||has_function_privilege('openetrm_collector','{function}','EXECUTE')::text;"
         )
-        assert privileges == "false,true", (function, privileges)
+        assert privileges == "false," + collector, (function, privileges)
     c, r, rr, t, w = (
         manifest[k]
         for k in (
@@ -1659,8 +1666,7 @@ def _check_component_collection(
     def publish(job: str, regular: str, components: str) -> None:
         query(f"""SET SESSION AUTHORIZATION {login};SELECT power_data.worker_lock();
         DO $$DECLARE a uuid;BEGIN a=power_data.begin_attempt('{job}','{day}','{day}');
-        PERFORM power_data.record_component_attempt(a,'{components}'::jsonb);
-        PERFORM power_data.finish_attempt(a,'{regular}'::jsonb,NULL);END$$;""")
+        PERFORM power_data.finish_component_attempt(a,'{regular}'::jsonb,'{components}'::jsonb);END$$;""")
 
     def stored(source: str) -> str:
         return query(
@@ -1700,17 +1706,46 @@ def _check_component_collection(
             query,
             f"""SET SESSION AUTHORIZATION {login};SELECT power_data.worker_lock();
             DO $$DECLARE a uuid;BEGIN a=power_data.begin_attempt('{pjm_job}','{day}','{day}');
-            PERFORM power_data.record_component_attempt(a,'{components}'::jsonb);END$$;""",
+            PERFORM power_data.finish_component_attempt(a,'{pjm_regular}'::jsonb,'{components}'::jsonb);END$$;""",
             refusal,
         )
     assert stored(pjm_source) == "100,2,2", stored(pjm_source)
-    # A component record needs this worker's own running attempt.
+    # Hour 5 now holds version 2: an older version than the one recorded is refused.
     _expect_sql_error(
         query,
-        f"SET SESSION AUTHORIZATION {login};SELECT power_data.worker_lock();"
-        f"SELECT power_data.record_component_attempt('{uuid4()}','{pjm_rows()}'::jsonb);",
-        "collection_fence",
+        f"""SET SESSION AUTHORIZATION {login};SELECT power_data.worker_lock();
+        DO $$DECLARE a uuid;BEGIN a=power_data.begin_attempt('{pjm_job}','{day}','{day}');
+        PERFORM power_data.finish_component_attempt(a,'{pjm_regular}'::jsonb,'{pjm_rows()}'::jsonb);END$$;""",
+        "iso_lmp_revision_conflict",
     )
+    # Components need this worker's own running attempt: none, or one already finished.
+    finished = query(
+        f"SELECT id FROM power_data.attempts WHERE job_id='{pjm_job}' AND state='succeeded' ORDER BY started_at LIMIT 1;"
+    )
+    for token in (str(uuid4()), finished):
+        _expect_sql_error(
+            query,
+            f"SET SESSION AUTHORIZATION {login};SELECT power_data.worker_lock();"
+            f"SELECT power_data.finish_component_attempt('{token}','{pjm_regular}'::jsonb,'{pjm_rows()}'::jsonb);",
+            "collection_fence",
+        )
+    assert stored(pjm_source) == "100,2,2", stored(pjm_source)
+    # Collected rows read back like imported rows, latest revision first.
+    read = editor.call(
+        f"iso/lmp/prices?sourceId={pjm_source}&fromUtc=2026-07-16T04:00:00Z&toUtc=2026-07-17T04:00:00Z&limit=100"
+    )
+    by_start = {row["startsAtUtc"][:19]: row for row in read["rows"]}
+    assert len(by_start) == 24, read
+    revised = by_start["2026-07-16T09:00:00"]
+    assert (
+        revised["totalLmp"],
+        revised["providerRevision"],
+        revised["provenanceKind"],
+    ) == (
+        "40.75",
+        2,
+        "OfficialIsoApi",
+    ), revised
     # ERCOT has no provider revision: a changed price is the next local revision.
     publish(ercot_job, ercot_regular, ercot_rows())
     assert stored(ercot_source) == "96,1,1", stored(ercot_source)
