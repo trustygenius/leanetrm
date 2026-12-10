@@ -142,19 +142,24 @@ Put the inbox outside `/home`; the updater's service unit protects home
 directories.
 
 Trust: whoever holds the delivery key, or can push to the staging `master`, can
-deploy any code that passes those checks. The staged forge is private and its
-deployment job runs as root with the runner host's Docker socket, so its
+deploy any code that passes those checks. The staged forge is private, and its
+check and deployment jobs use the runner host's Docker socket, so its
 maintainers and the authors of pull requests it runs are trusted with the
-installation. The GitHub source keeps its build-provenance attestation; the
+runner host and the installation. The GitHub source keeps its build-provenance attestation; the
 staged source has none.
 
-The deployment job runs on the same runner label in the image built from
-[`.gitea/staged-deploy.Dockerfile`](../.gitea/staged-deploy.Dockerfile): the
-check image plus the Docker CLI with its Compose plugin and an OpenSSH client.
-The `build` job of the checks also uses it, because the deployment configuration
-check renders Compose. The runner allows the Docker socket as a job volume and
-gives job containers `--cap-add=SYS_ADMIN --shm-size=2g` for Chrome's sandbox,
-as the development container does. The workflow reads the repository variables
+The `build`, `verification` and deployment jobs run on the same runner label in
+the image built from [`.gitea/staged.Dockerfile`](../.gitea/staged.Dockerfile):
+the label's image plus what the public CI runner image also provides, namely
+the current stable Chrome, the `en_US.UTF-8` locale and the Docker CLI with its
+Buildx and Compose plugins, and an OpenSSH client for delivery. The deployment
+configuration check renders Compose; the PostgreSQL upgrade check (`recovery`)
+builds and runs containers with the host's Docker daemon; and an older Chrome
+opens a built-in extension page that the hosted browser fence refuses. The
+runner allows the Docker socket as a job volume and gives job containers
+`--cap-add=SYS_ADMIN --shm-size=2g` for Chrome's sandbox, as the development
+container does, and the socket's group. Rebuild the image when Chrome or the
+toolchain pins change. The workflow reads the repository variables
 `STAGED_RELEASE_REPOSITORY` and `STAGED_DELIVERY_TARGET` and the secrets
 `STAGED_DELIVERY_KEY` and `STAGED_DELIVERY_KNOWN_HOSTS`; none has a default.
 

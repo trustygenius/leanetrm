@@ -68,10 +68,10 @@ jobs:
     name: Build the release outputs
     needs: select
     runs-on: openetrm-staged
-    # The deployment image adds Docker Compose, which renders the deployment
-    # configuration without a Docker daemon (.gitea/staged-deploy.Dockerfile).
+    # The staged job image adds Docker Compose, which renders the deployment
+    # configuration without a Docker daemon (.gitea/staged.Dockerfile).
     container:
-      image: openetrm-staged-deploy:20261210
+      image: openetrm-staged:20261210
     timeout-minutes: 20
     steps:
       - name: Check out the pull request head
@@ -98,6 +98,13 @@ jobs:
       matrix:
         group: ${{ fromJSON(needs.select.outputs.groups) }}
     runs-on: openetrm-staged
+    # The staged job image adds the locale and the Docker CLI the public runner
+    # image provides. The PostgreSQL upgrade check builds and runs containers
+    # with the runner host's Docker daemon; the runner adds the socket's group.
+    container:
+      image: openetrm-staged:20261210
+      volumes:
+        - /var/run/docker.sock:/var/run/docker.sock
     timeout-minutes: 90
     steps:
       - name: Check out the pull request head

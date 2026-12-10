@@ -21,11 +21,11 @@ jobs:
   deliver:
     name: Build and deliver the release bundle
     runs-on: openetrm-staged
-    # The deployment image adds the Docker CLI and an SSH client to the staged
-    # toolchain (.gitea/staged-deploy.Dockerfile). It builds the release image
+    # The staged job image adds the Docker CLI and an SSH client to the staged
+    # toolchain (.gitea/staged.Dockerfile). It builds the release image
     # with the host's Docker daemon, so it runs as root.
     container:
-      image: openetrm-staged-deploy:20261210
+      image: openetrm-staged:20261210
       options: --user root
       volumes:
         - /var/run/docker.sock:/var/run/docker.sock
