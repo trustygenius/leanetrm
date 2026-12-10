@@ -167,6 +167,11 @@ unvaluable position failed the whole Blotter read, for example with
 - A PPA whose delivery the selected market data has no price for is listed as **Not valued** ·
   "No price for part of its delivery at this close", and the other positions of the
   read are valued as without it (D252).
+- A PPA's terms name each side's delivery location, price curve and fixed-price
+  currency and unit, and state side and quantity kinds in words. The names come
+  with the trade's own read (`termNames` of `/api/ppa/editor`), from the terms'
+  exact reference and definition revisions, so opening the terms reads no
+  catalog. A code that read does not name is shown in words.
 
 ## Desk layout
 
