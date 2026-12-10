@@ -81,6 +81,8 @@ internal static class CatalogueTradingChecks
                 throw new Exception("A holding changed exact terms or selected another source's price.");
         }
         await MissingCloseSourceChecks.Run(database,connection,data,frame,added.DefinitionRevisionId,actual);
+        await MissingCloseSourceChecks.Pinless(database,connection,data,frame,added,root.GetProperty("pinless").GetGuid(),
+            root.GetProperty("endedPinless").GetGuid());
         if(await CurveVersionInputs.Resolve(database,connection,root.GetProperty("original").GetGuid(),default)!=root.GetProperty("original").GetGuid())
             throw new Exception("The current deployment blocked a retained graph's exact source.");
         if(await CurveVersionInputs.Resolve(database,connection,null,default)!=root.GetProperty("original").GetGuid())

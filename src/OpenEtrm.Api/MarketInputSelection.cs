@@ -245,24 +245,39 @@ internal static class MarketInputSelection
         ReferenceReadScope referenceScope=ReferenceReadScope.DefinitionClosure,string? dependencyCurve=null,bool includeCalendarDays=true,PreviewData? sharedReferences=null)
     {
         if(supplied.IsDefault)throw Invalid("Supply explicit input sources.");
+        async Task<PreviewData> ReadPins(InputFrame projection)=>reads is null?
+            await database.Read(connection,ct,ppaBundle:exact,sharedReferences:sharedReferences,observationIds:projection.ObservationIds,referenceScope:referenceScope,includeCalendarDays:includeCalendarDays,observationScope:ObservationReadScope.ExactPins,dependencyCurve:dependencyCurve):
+            await reads.Read(projection,exact,projection.ObservationIds,referenceScope,ObservationReadScope.ExactPins,includeCalendarDays,ct);
         MarketSourceInputs? recorded=null;
+        (PreviewData Data,InputFrame Frame)? unpinned=null;
         if(frame.OriginCloseId is not null)
         {
             if(frame.SourceInputs is null)throw Invalid("A recorded close requires its exact source matrix.");
-            if(frame.SourceInputs.GetValueOrDefault(exact.DefinitionRevisionId) is not {} part)
-                throw requirePinned?Invalid("The retained execution omitted a required source."):
-                    new MarketDataException("market_inputs_missing","The recorded close does not contain the requested source inputs.");
-            if(part.Source!=exact)throw Invalid("The requested source references differ from the recorded input matrix.");
-            recorded=part;
+            if(frame.SourceInputs.GetValueOrDefault(exact.DefinitionRevisionId) is {} part)
+            {
+                if(part.Source!=exact)throw Invalid("The requested source references differ from the recorded input matrix.");
+                recorded=part;
+            }
+            else if(requirePinned)throw Invalid("The retained execution omitted a required source.");
+            else if(!await Unpinnable(connection,database.Manifest.CatalogId,exact.DefinitionRevisionId,frame.Time.Date,ct))
+                throw new MarketDataException("market_inputs_missing","The recorded close does not contain the requested source inputs.");
+            else
+            {
+                // A close records only the series and curve members it pins, so it lists no source that defines none.
+                // Such a source is read at the close's instant under the selected context, with no pins and without
+                // the close's matrix or attestation, so nothing re-resolved from this frame claims the close.
+                var empty=new MarketSourceInputs(exact,[],[],ImmutableDictionary<string,ImmutableArray<Guid>>.Empty,[]);
+                var projection=empty.Project(frame) with{SourceInputs=null};
+                (recorded,unpinned)=(empty,(await ReadPins(projection),projection));
+            }
         }
         var found=supplied.Where(s=>s.Data.DefinitionRevision.RevisionId==exact.DefinitionRevisionId).ToArray();
+        if(found.Length==0&&unpinned is {} selected)found=[selected];
         if(found.Length==0&&!requirePinned&&frame.SourceInputs?.GetValueOrDefault(exact.DefinitionRevisionId) is {} retained)
         {
             if(retained.Source!=exact)throw Invalid("The recorded input source has different exact references.");
             var projection=retained.Project(frame);
-            var data=reads is null?await database.Read(connection,ct,ppaBundle:exact,sharedReferences:sharedReferences,observationIds:projection.ObservationIds,referenceScope:referenceScope,includeCalendarDays:includeCalendarDays,observationScope:ObservationReadScope.ExactPins,dependencyCurve:dependencyCurve):
-                await reads.Read(projection,exact,projection.ObservationIds,referenceScope,ObservationReadScope.ExactPins,includeCalendarDays,ct);
-            found=[(data,projection)];
+            found=[(await ReadPins(projection),projection)];
         }
         if(found.Length==0&&!requirePinned&&frame.OriginCloseId is null)
             found=(await database.ReadInputMarkets(connection,frame,ct,requiredRevisions:new HashSet<Guid>{exact.DefinitionRevisionId},referenceScope:referenceScope)).ToArray();
@@ -274,6 +289,18 @@ internal static class MarketInputSelection
         if(recorded is not null&&!recorded.Matches(found[0].Frame))
             throw Invalid("Recorded closes require their exact source input selections.");
         return found[0];
+    }
+
+    // Whether a sealed revision visible to the reader applies on the day and defines nothing a close could pin.
+    private static async Task<bool> Unpinnable(NpgsqlConnection connection,Guid catalog,Guid revision,DateOnly day,CancellationToken ct)
+    {
+        await using var command=ScheduleStore.Command(connection,"""
+            SELECT EXISTS(SELECT 1 FROM market_data.revisions r JOIN market_data.revision_periods p ON(p.catalog_id,p.revision_id)=(r.catalog_id,r.id)
+              WHERE(r.catalog_id,r.id)=($1,$2) AND r.state='sealed' AND p.effective_from<=$3 AND $3<p.effective_to)
+             AND NOT EXISTS(SELECT 1 FROM market_data.series s WHERE(s.catalog_id,s.revision_id)=($1,$2))
+             AND NOT EXISTS(SELECT 1 FROM market_data.curve_members m WHERE(m.catalog_id,m.revision_id)=($1,$2))
+            """,catalog,revision,day);
+        return (bool)(await command.ExecuteScalarAsync(ct))!;
     }
 
     internal static async Task<PreviewData> Terms(PreviewDatabase database,NpgsqlConnection connection,PreviewData selected,CatalogueSource exact,CancellationToken ct)

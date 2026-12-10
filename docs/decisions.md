@@ -16392,3 +16392,34 @@ round-trip reductions rather than a general production latency SLA. See
 [exact observation reads](exact-observation-reads.md#curves-load-batching-certification-and-operation-finalization-d584),
 [historical context](context.md#curves-load-batching-and-pure-read-finalization-d584)
 and [verification](verification.md#curves-load-performance-optimizations-d584-perfcurves-load-optimization-branch).
+
+## D602 — A recorded close reads a source it could not pin under the selected context
+
+Status: implemented on a pull request branch; not yet merged.
+
+A recorded close lists the definition revisions it pins observations or curve
+members from (`register_market_close`), and an inline read at the close refuses a
+source the close does not list (`market_inputs_missing`). A sealed definition
+revision that defines no series and no curve members has nothing a close could
+pin. ISO transmission rights valued by `mark_to_auction_nodal_v1`, and ISO
+virtuals, financial transmission right options and auction revenue rights booked
+against such a revision, read their marks from the ISO tables under the
+knowledge cutoff. No close ever lists that revision, so every risk report at a
+close refused the books that hold them.
+
+`MarketInputSelection.Resolve` now reads a source absent from the close's matrix
+when the sealed revision, as the reader sees it, applies on the close's business
+date and defines no series and no curve members. It reads that revision at the
+close's instant and business date under the selected context, with no pins and
+no curve members; the projected frame carries neither the close's attestation
+nor its source matrix. The selected context's cutoff, not the close's capture
+time, bounds what the ISO reads see, so the same close can value these holdings
+differently under later knowledge, as every working read does. Nothing is
+borrowed from another close, and no price is filled in.
+
+A revision that defines series or curve members, or does not apply on the
+close's day, and is absent from the close still refuses with
+`market_inputs_missing`. A retained execution (`requirePinned`) still refuses
+any source its close does not list, so background risk jobs over such holdings
+remain unsupported until their retained inputs record the source, and an inline
+report and a background run of the same close can differ in coverage.
