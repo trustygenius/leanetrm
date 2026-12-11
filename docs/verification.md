@@ -15099,3 +15099,27 @@ deployment. ISO ancillary reserve co-optimization (coupled to ISO Slice 6),
 started-term metered battery dispatch lifecycle, non-linear cycle-life/rainflow
 degradation, correlation-shock axes in `RiskEngine`, and production activation
 remain future work.
+
+### Composed gas header read by key — 2026-12-11
+
+The `gas` group's "gas payment entries, named index pricing and exercise rights"
+check failed on hosted CI with `503 request_cancelled` from
+`portfolio/risk/catalog` at the 15 s request limit (five runs on 10 and 11
+December). Local measurement on macOS on Apple silicon, PostgreSQL 19.0,
+synthetic data, with statement and plan logging added for the measurement only:
+
+- **Before:** the catalog request for two trades took 2.2 to 2.4 s alone and
+  5.1 s beside the browser checks. It ran 399 statements; the composed gas
+  header read ran six times at about 250 ms each (1.5 s). Its plan under the
+  runtime role scanned every gas instrument of the catalog, under its row
+  policies, once for each of the catalog's 31 trades: 213,564 buffer hits for
+  one row. As the owner the same statement took 1.4 ms.
+- **After** stating the wanted trade and instrument keys on `trading.trades` and
+  `trading.gas_instruments`: the header read took 17 to 21 ms (67.6 ms at most
+  across the check's 160 calls) and the request 0.74 s.
+- `tools/run_preview.py --check --gas-exercise-check --gas-pricing-check
+  --browser-check` passed in 215 s (343 s before).
+
+No new automated check: the registered check above is the one that fails, and
+only under runner load. Not run: hosted CI, `OpenEtrm.Api.Checks`, and the other
+groups. The header read still runs six times in one catalog request.
