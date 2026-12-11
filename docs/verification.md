@@ -8963,7 +8963,10 @@ data and a retained context, and refuse a record without its frame, of another c
 naming another frame or in an unknown mode. They check the offered tools and their
 permissions; that each schema requires every member it states, with no top-level
 composition; that each tool accepts every member, its view's own as stated and the
-others null, and refuses every other input, a member left out included, keeping none,
+others null, and refuses every other input, a member left out included, keeping none;
+that a model's request may leave out a member read as null or an array read as empty,
+still needs each member its view takes a value for, and is refused with a detail that
+names the member and what it takes without repeating the request (D585),
 and that the largest accepted input fits a step's 8 KiB; the closed set of page
 reports, ask's refusals and Read current page's dispatch; how a read's refusal,
 denial, stop or failure is named and the fixed texts, and that a request

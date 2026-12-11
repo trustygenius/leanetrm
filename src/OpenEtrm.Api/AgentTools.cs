@@ -51,9 +51,11 @@ sealed record NavigateArguments(string? Page,string? Handle):ToolArguments;
 sealed record HistoryArguments(string Query,Guid? Before):ToolArguments;
 
 // A refusal of a request before its read runs.
-sealed class ToolRefusal(string code):Exception(code)
+sealed class ToolRefusal(string code,string? detail=null):Exception(code)
 {
     public string Code {get;}=code;
+    // What about a request's arguments was wrong, in fixed words about the tool's schema; never a value the request held.
+    public string? Detail {get;}=detail;
 }
 
 // The turn's agent, in whose request context every read runs: its principal and the turn's grant, fixed at ask (§7.1).
@@ -278,12 +280,13 @@ public sealed partial class AgentTools(PreviewDatabase database,MarketReads mark
     static ImmutableArray<ReadAccess> TradeAccess(PreviewManifest m)=>[new("trading_access",m.CatalogId,"ReadTrades"),..MarketAccess(m)];
     static ImmutableArray<ReadAccess> PartyAccess(PreviewManifest m)=>[new("trading_access",m.CatalogId,"ReadTradeParties"),new("market_access",m.CatalogId,"ReadMarketData")];
 
-    // A request's input, read against its tool's schema: every member it states, those its view takes each of its stated
-    // type and range and the others null; anything else is tool_arguments_invalid. Read current page takes panelId (or null
-    // for the focused panel) and dispatches the stored composite page report.
-    internal static ToolCall Parse(string tool,JsonElement input)
+    // An input read against its tool's schema: every member it states, those its view takes each of its stated type and
+    // range and the others null; anything else is tool_arguments_invalid. A model's request may leave out a member that
+    // reads as null (D585); a page report's selection and every other input state each one. Read current page takes
+    // panelId (or null for the focused panel) and dispatches the stored composite page report.
+    internal static ToolCall Parse(string tool,JsonElement input,bool fromModel=false)
     {
-        var members=new ToolInput(input);
+        var members=fromModel?ToolInput.Request(input):new ToolInput(input);
         switch(tool)
         {
             case "present_walkthrough":return ParseWalkthrough(members);
@@ -322,7 +325,8 @@ public sealed partial class AgentTools(PreviewDatabase database,MarketReads mark
                 if(OpenEtrm.Api.Modules.HostProductModules.Default.TryGetBookReadByView(view,out var bookReader))
                 {
                     members.Null("mode","portfolioIds","groupBy","measures","tradeId","instrumentType","revision");
-                    return members.Ids("bookIds") is [var book]?new(Operations[bookReader.BookOperationId!],new PpaBookArguments(book)):throw ToolInput.Invalid();
+                    return members.Ids("bookIds") is [var book]?new(Operations[bookReader.BookOperationId!],new PpaBookArguments(book))
+                        :throw ToolInput.Invalid($"Member \"bookIds\" must name exactly one book for view \"{view}\".");
                 }
                 if(view=="trade")
                 {
@@ -331,11 +335,14 @@ public sealed partial class AgentTools(PreviewDatabase database,MarketReads mark
                     return new(Operations["trades.trade_v1"],new TradeArguments(members.Id("tradeId"),members.Choice("instrumentType",allowedTypes),
                         members.Revision("revision")));
                 }
+                if(members.Has("instrumentType"))throw ToolInput.Invalid("The \"blotter\" view takes no instrumentType: state it as null. To read by instrument type, use mode \"pivot\" "+
+                    "with groupBy [\"instrumentType\"], or read mode \"trades\" and pick rows by their instrumentType. Member instrumentType belongs to view \"trade\", with a tradeId.");
                 members.Null("tradeId","instrumentType","revision");
                 var mode=members.Choice("mode","trades","pivot");
                 var groupBy=members.Choices("groupBy","portfolio","book","market","contract","instrumentType","commodity");
                 var measures=members.Choices("measures","tradeCount","lots","quantity","executionPnl","presentValue");
-                if(mode=="trades"?!groupBy.IsEmpty||!measures.IsEmpty:groupBy.IsEmpty||measures.IsEmpty)throw ToolInput.Invalid();
+                if(mode=="trades"?!groupBy.IsEmpty||!measures.IsEmpty:groupBy.IsEmpty||measures.IsEmpty)
+                    throw ToolInput.Invalid("Mode \"trades\" takes groupBy [] and measures []; mode \"pivot\" takes at least one item in each.");
                 return new(Operations["trades.blotter_v1"],new BlotterArguments(new(mode,members.Ids("bookIds"),members.Ids("portfolioIds"),groupBy,measures,
                     mode=="pivot"?TradingBlotter.PivotConvention:null)));
             case "futures_option_catalog":
@@ -469,8 +476,9 @@ public sealed partial class AgentTools(PreviewDatabase database,MarketReads mark
 
     [GeneratedRegex(@"^[a-z][a-z0-9_]{0,63}\z")] private static partial Regex RefusalCode();
 
-    // A refusal's content: only its code and fixed text.
-    internal static string Refusal(string code)=>JsonSerializer.Serialize(new{code,message=Text(code)});
+    // A refusal's content: only its code and fixed text, and for refused arguments what was wrong with them (D585).
+    internal static string Refusal(string code,string? detail=null)=>detail is null?JsonSerializer.Serialize(new{code,message=Text(code)})
+        :JsonSerializer.Serialize(new{code,message=Text(code),detail});
 
     // A result within the runtime set's row and byte bounds, whole; otherwise none, never a truncated one (§7.3).
     internal static string? Bounded(JsonObject result,int rows,ToolOutputLimits limits)
@@ -510,7 +518,7 @@ public sealed partial class AgentTools(PreviewDatabase database,MarketReads mark
     async Task<ToolStep> RunOperation(TurnReads turn,TurnTargets targets,ModelToolRequest request,TurnWrites writes,CancellationToken ct)
     {
         var (tool,input)=(request.Name,(JsonElement?)request.Input);
-        ToolStep Before(string code,JsonElement? kept)=>new(tool,null,kept,code,null,[],Refusal(code),ToolStepEnd.Refusal);
+        ToolStep Before(string code,JsonElement? kept,string? detail=null)=>new(tool,null,kept,code,null,[],Refusal(code,detail),ToolStepEnd.Refusal);
         ToolCall call;
         PageRead? dispatched;
         try
@@ -579,7 +587,7 @@ public sealed partial class AgentTools(PreviewDatabase database,MarketReads mark
             }
             Require(turn.Pin,call.Operation.Needs);
         }
-        catch(ToolRefusal refused){return Before(refused.Code,refused.Code=="tool_arguments_invalid"?null:input);}
+        catch(ToolRefusal refused){return Before(refused.Code,refused.Code=="tool_arguments_invalid"?null:input,refused.Detail);}
         catch(MarketDataException refused){return Before(refused.Code,input);}
         if(call.Arguments is WalkthroughArguments plan)return await RunWalkthrough(turn,targets,request,plan,ct);
         if(call.Arguments is NavigateArguments navigate)
@@ -714,8 +722,8 @@ public sealed partial class AgentTools(PreviewDatabase database,MarketReads mark
             if(!PageReports.Composite(turn.PageReport).Kinds.All(p=>turn.Settings.Offers(p,"search_chat_history")))
                 throw new ToolRefusal("page_setting_denied");
         }
-        if(request.Name!="read_current_page")return(Parse(request.Name,request.Input),null);
-        var members=new ToolInput(request.Input);
+        if(request.Name!="read_current_page")return(Parse(request.Name,request.Input,fromModel:true),null);
+        var members=ToolInput.Request(request.Input);
         members.Exactly("panelId");
         var panelId=members.Has("panelId")?members.Text("panelId",1,64,PageReports.PanelIdPattern()):null;
         var panel=PageReports.Panel(turn.PageReport,panelId)??throw ToolInput.Invalid();
@@ -820,98 +828,129 @@ public sealed partial class AgentTools(PreviewDatabase database,MarketReads mark
     }
 }
 
-// A tool input's members, each read with its exact JSON type; any other member, type or value refuses the input as
-// tool_arguments_invalid. Text holds no control character, which a step's stored input could not keep.
-sealed class ToolInput
+// An input's members, each read with its exact JSON type; any other member, type or value refuses the input as
+// tool_arguments_invalid, saying which member was wrong and what it takes in fixed words about the schema, never a value
+// the input held. Text holds no control character, which a step's stored input could not keep.
+sealed partial class ToolInput
 {
     const int MaximumItems=64;
     readonly Dictionary<string,JsonElement> members=new(StringComparer.Ordinal);
+    readonly bool request;
 
-    public ToolInput(JsonElement input)
+    public ToolInput(JsonElement input):this(input,false){}
+
+    ToolInput(JsonElement input,bool request)
     {
-        if(input.ValueKind!=JsonValueKind.Object)throw Invalid();
-        foreach(var member in input.EnumerateObject())if(!members.TryAdd(member.Name,member.Value))throw Invalid();
+        this.request=request;
+        if(input.ValueKind!=JsonValueKind.Object)throw Invalid("The input must be a JSON object.");
+        foreach(var member in input.EnumerateObject())if(!members.TryAdd(member.Name,member.Value))throw Invalid($"{Named(member.Name)} is stated more than once.");
     }
 
+    // A model's request for a tool (D585). A member its schema states that the request leaves out reads as null, and an
+    // array left out or null as empty: the same call as the one that names them so. Every other input, such as a
+    // browser's page report, states each member.
+    public static ToolInput Request(JsonElement input)=>new(input,true);
+
+    // The members the input states: exactly these, or in a model's request none but these.
     public void Exactly(params string[] names)
     {
-        if(members.Count!=names.Length||!names.All(members.ContainsKey))throw Invalid();
+        if(members.Keys.FirstOrDefault(k=>!names.Contains(k)) is {} unknown)
+            throw Invalid(names.Length==0?$"{Named(unknown)} is not one this tool takes. It takes no members."
+                :$"{Named(unknown)} is not one this tool takes. Its members are: {string.Join(", ",names)}.");
+        if(!request&&names.FirstOrDefault(n=>!members.ContainsKey(n)) is {} missing)throw Invalid($"Member \"{missing}\" is required.");
     }
 
     // Whether a member holds a value rather than null.
     public bool Has(string name)=>members.TryGetValue(name,out var value)&&value.ValueKind!=JsonValueKind.Null;
 
-    // Members another view takes, named as null.
+    // Members another view takes, named as null; a model's request may leave them out.
     public void Null(params string[] names)
     {
-        if(!names.All(n=>members.TryGetValue(n,out var value)&&value.ValueKind==JsonValueKind.Null))throw Invalid();
+        if(names.FirstOrDefault(n=>request?Has(n):!members.TryGetValue(n,out var value)||value.ValueKind!=JsonValueKind.Null) is {} stated)
+            throw Invalid($"Member \"{stated}\" must be null with the other members as stated.");
     }
 
     public string Choice(string name,params ImmutableArray<string> values)=>
-        String(Member(name,JsonValueKind.String)) is var value&&values.Contains(value)?value:throw Invalid();
+        members.TryGetValue(name,out var stated)&&stated.ValueKind==JsonValueKind.String&&String(stated) is var value&&values.Contains(value)?value
+            :throw Invalid($"Member \"{name}\" is required here and must be one of: {string.Join(", ",values)}.");
 
     public string Text(string name,int minimum,int maximum,Regex? pattern=null)
     {
         var value=String(Member(name,JsonValueKind.String));
-        return value.Length>=minimum&&value.Length<=maximum&&Plain(value)&&(pattern is null||pattern.IsMatch(value))?value:throw Invalid();
+        return value.Length>=minimum&&value.Length<=maximum&&Plain(value)&&(pattern is null||pattern.IsMatch(value))?value
+            :throw Invalid($"Member \"{name}\" must be plain text of {minimum} to {maximum} characters in the form its schema states.");
     }
 
     public string Formula(string name)
     {
         var value=String(Member(name,JsonValueKind.String));
-        return value.Length is >0 and <=6144&&Plain(value.Replace("\n","").Replace("\r","").Replace("\t",""))?value:throw Invalid();
+        return value.Length is >0 and <=6144&&Plain(value.Replace("\n","").Replace("\r","").Replace("\t",""))?value
+            :throw Invalid($"Member \"{name}\" must be formula text of 1 to 6144 characters with no control character but a line break or tab.");
     }
-    public Guid Id(string name)=>Canonical(Member(name,JsonValueKind.String));
-    public bool Flag(string name)=>members.TryGetValue(name,out var value)&&value.ValueKind is JsonValueKind.True or JsonValueKind.False?value.GetBoolean():throw Invalid();
-    // A member that is an object, read as members of its own.
+    public Guid Id(string name)=>Canonical(Member(name,JsonValueKind.String),name);
+    public bool Flag(string name)=>members.TryGetValue(name,out var value)&&value.ValueKind is JsonValueKind.True or JsonValueKind.False?value.GetBoolean()
+        :throw Invalid($"Member \"{name}\" is required here and must be true or false.");
+    // A member that is an object, read as members of its own, each stated.
     public ToolInput Members(string name)=>new(Member(name,JsonValueKind.Object));
 
     public ImmutableArray<Guid> Ids(string name)
     {
-        var ids=Items(name).Select(Canonical).ToImmutableArray();
-        return ids.Distinct().Count()==ids.Length?ids:throw Invalid();
+        var ids=Items(name).Select(i=>Canonical(i,name)).ToImmutableArray();
+        return ids.Distinct().Count()==ids.Length?ids:throw Invalid($"Member \"{name}\" repeats an identifier.");
     }
 
     public ImmutableArray<string> Choices(string name,params ImmutableArray<string> values)
     {
-        var chosen=Items(name).Select(i=>i.ValueKind==JsonValueKind.String&&String(i) is var value&&values.Contains(value)?value:throw Invalid()).ToImmutableArray();
-        return chosen.Distinct().Count()==chosen.Length?chosen:throw Invalid();
+        var chosen=Items(name).Select(i=>i.ValueKind==JsonValueKind.String&&String(i) is var value&&values.Contains(value)?value
+            :throw Invalid($"Each item of member \"{name}\" must be one of: {string.Join(", ",values)}.")).ToImmutableArray();
+        return chosen.Distinct().Count()==chosen.Length?chosen:throw Invalid($"Member \"{name}\" repeats an item.");
     }
 
-    // A whole number in a range, or for an optional member null: always named, never left to a default.
+    // A whole number in a range, or for an optional member null.
     public long Whole(string name,long minimum,long maximum)=>
-        Member(name,JsonValueKind.Number).TryGetInt64(out var value)&&value>=minimum&&value<=maximum?value:throw Invalid();
-    public long? OptionalWhole(string name,long minimum,long maximum)=>
-        members.TryGetValue(name,out var value)&&value.ValueKind==JsonValueKind.Null?null:Whole(name,minimum,maximum);
+        Member(name,JsonValueKind.Number).TryGetInt64(out var value)&&value>=minimum&&value<=maximum?value
+            :throw Invalid($"Member \"{name}\" must be a whole number from {minimum} to {maximum}.");
+    public long? OptionalWhole(string name,long minimum,long maximum)=>Absent(name)?null:Whole(name,minimum,maximum);
 
-    // A revision, or null for the latest: always named, never left to a default.
+    // A revision, or null for the latest.
     public int? Revision(string name)
     {
-        if(!members.TryGetValue(name,out var value))throw Invalid();
-        if(value.ValueKind==JsonValueKind.Null)return null;
-        return value.ValueKind==JsonValueKind.Number&&value.TryGetInt32(out var revision)&&revision>=1?revision:throw Invalid();
+        if(Absent(name))return null;
+        return members.TryGetValue(name,out var value)&&value.ValueKind==JsonValueKind.Number&&value.TryGetInt32(out var revision)&&revision>=1?revision
+            :throw Invalid($"Member \"{name}\" must be a whole number of at least 1, or null for the latest.");
     }
 
     IEnumerable<JsonElement> Items(string name)
     {
+        if(request&&!Has(name))return [];
         var items=Member(name,JsonValueKind.Array);
-        return items.GetArrayLength()<=MaximumItems?items.EnumerateArray():throw Invalid();
+        return items.GetArrayLength()<=MaximumItems?items.EnumerateArray():throw Invalid($"Member \"{name}\" takes at most {MaximumItems} items.");
     }
 
-    JsonElement Member(string name,JsonValueKind kind)=>members.TryGetValue(name,out var value)&&value.ValueKind==kind?value:throw Invalid();
+    // Whether a member is null: named so, or in a model's request left out.
+    bool Absent(string name)=>members.TryGetValue(name,out var value)?value.ValueKind==JsonValueKind.Null:request;
 
-    static Guid Canonical(JsonElement id)=>id.ValueKind==JsonValueKind.String&&String(id) is {Length:36} text&&Guid.TryParseExact(text,"D",out var parsed)
-        &&parsed.ToString()==text?parsed:throw Invalid();
+    JsonElement Member(string name,JsonValueKind kind)=>members.TryGetValue(name,out var value)&&value.ValueKind==kind?value
+        :throw Invalid($"Member \"{name}\" is required here and must be {Kind(kind)}.");
+
+    static string Kind(JsonValueKind kind)=>kind switch{JsonValueKind.String=>"a string",JsonValueKind.Number=>"a number",JsonValueKind.Array=>"an array",_=>"an object"};
+
+    // A member's name as a detail may repeat it: a plain identifier, never other text the input held.
+    static string Named(string name)=>Identifier().IsMatch(name)?$"Member \"{name}\"":"A member";
+    [GeneratedRegex(@"^[A-Za-z][A-Za-z0-9_]{0,63}\z")] private static partial Regex Identifier();
+
+    static Guid Canonical(JsonElement id,string name)=>id.ValueKind==JsonValueKind.String&&String(id) is {Length:36} text&&Guid.TryParseExact(text,"D",out var parsed)
+        &&parsed.ToString()==text?parsed:throw Invalid($"Member \"{name}\" takes a lower-case UUID exactly as an earlier result gave it.");
 
     // A string's text; an escape that names no character, such as an unpaired surrogate, refuses the input, so text is
     // always whole characters.
     static string String(JsonElement value)
     {
         try{return value.GetString()!;}
-        catch(InvalidOperationException){throw Invalid();}
+        catch(InvalidOperationException){throw Invalid("A string holds an escape that names no character.");}
     }
 
     static bool Plain(string text)=>!text.Any(char.IsControl);
 
-    public static ToolRefusal Invalid()=>new("tool_arguments_invalid");
+    public static ToolRefusal Invalid(string? detail=null)=>new("tool_arguments_invalid",detail);
 }

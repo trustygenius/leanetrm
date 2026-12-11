@@ -727,7 +727,12 @@ The tool set is fixed; each tool is switched on per agent version.
   and output schema, permission, and the runtime set's row and byte bounds. An input
   names every member its schema states, those its view does not take as null, so a
   schema requires each member and needs no top-level composition, which a provider's
-  tool schema need not accept; a member left out is `tool_arguments_invalid`. A result
+  tool schema need not accept. A model's request that leaves a stated member out is
+  read as naming it null, and an array left out or null as empty (D585): the same call
+  as the one that states them so, since not every provider's model keeps to `required`.
+  A member the chosen view takes a value for is still required, and a member the
+  schema does not state is `tool_arguments_invalid`. A page report's selection and
+  every other input still state each member. A result
   over a bound fails with `result_too_large`, never truncated (since D536 a page
   operation's read answers one by its outline and is read in named parts). The model may retry
   with narrower inputs the schema accepts; where it cannot narrow (a long party list)
@@ -738,7 +743,12 @@ The tool set is fixed; each tool is switched on per agent version.
   `tool_not_enabled`, `page_selection_unavailable`, or the read's own refusal of its
   input, such as `missing_curve`, `missing_observation` or `knowledge_coverage`),
   carrying only the code and the fixed text the server keeps for it, or one fixed
-  generic sentence for a code without one, after which the turn continues; or a
+  generic sentence for a code without one, after which the turn continues. A
+  `tool_arguments_invalid` refusal of a request's arguments also carries a `detail`
+  (D585): which member was wrong and what it takes, such as a choice's values, in
+  fixed words about the tool's schema. It never repeats a value the request held, and
+  names a member the schema does not state only when the name is a plain identifier.
+  The step still keeps no input. Or a
   turn-ending failure (authority, session and fencing codes, otherwise `tool_failed`).
   Refusals count as steps. Read current page's read refusing the page's selection
   itself is `page_selection_unavailable`: each operation declares which of its refusals

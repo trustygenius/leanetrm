@@ -56,7 +56,7 @@ public sealed class AgentTurns(PreviewDatabase database,string scope,AgentWorker
         }
         var pin=TurnPin.From(saved.GetProperty("context"),saved.GetProperty("pins"),database.Manifest.CatalogId,database.Manifest,exactFrame:exactFrame);
         var context=(await new KnowledgeResolver(database.Manifest.CatalogId).Read(connection,pin.ContextId,ct)).Context;
-        var arguments=AgentTools.Parse("prepare_custom_curve",saved.GetProperty("input")).Arguments as PrepareCurveArguments
+        var arguments=AgentTools.Parse("prepare_custom_curve",saved.GetProperty("input"),fromModel:true).Arguments as PrepareCurveArguments
             ??throw new InvalidOperationException("A recorded curve proposal has no preparation arguments.");
         var definition=AgentTools.CompileCurve(arguments);
         // Revalidate the proposal under its ORIGINAL pin and current authority.

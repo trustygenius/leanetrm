@@ -16392,3 +16392,46 @@ round-trip reductions rather than a general production latency SLA. See
 [exact observation reads](exact-observation-reads.md#curves-load-batching-certification-and-operation-finalization-d584),
 [historical context](context.md#curves-load-batching-and-pure-read-finalization-d584)
 and [verification](verification.md#curves-load-performance-optimizations-d584-perfcurves-load-optimization-branch).
+
+## D585 — A model's tool request may leave out a null member, and refused arguments say what was wrong
+
+Status: implemented on a pull request branch; not yet merged.
+
+Refines the tool input contract of [ai-assistant.md](ai-assistant.md) §7.3 (D177,
+D190, D250). Each tool's schema still states every member as required, with the
+members a view does not take as null. Some providers' models do not keep to
+`required` and leave such members out. Each such request was refused
+`tool_arguments_invalid` with only the fixed text, which does not say which member
+was wrong, so a model repeated the request or gave up.
+
+- **Left-out members.** In a model's request, a member the schema states and the
+  request leaves out is read as that member named null, and an array left out or
+  null as an empty array. Nothing else is filled in: a member the chosen view takes
+  a value for (a view, a mode, a trade's id and instrument type, a curve code, a
+  search text) is still required, and a member the schema does not state is still
+  refused. What a left-out member means is therefore exactly what the schema
+  already says its null or empty value means: a trade's `revision` is the latest,
+  `panelId` the focused panel, a job history's `before` the newest page, a curve
+  draft's `curveId` a new draft, and an empty `bookIds` or `portfolioIds` in the
+  Blotter view no filter on books or portfolios. A request that names every member
+  reads as before.
+- **Scope.** Only the model's request reads this way. A page report's selection,
+  which the browser sends, a walkthrough step and every other input still state
+  each member, and are refused as before when one is missing.
+- **Refusal detail.** A `tool_arguments_invalid` refusal of a request's arguments
+  carries a `detail` beside its code and fixed text: which member was wrong and
+  what it takes, such as the values of a choice or the range of a number. The
+  Blotter view's refusal of `instrumentType` says which view takes it and how to
+  group by it. A detail is fixed wording about the tool's schema. It never repeats
+  a value the request held, and it names a member the schema does not state only
+  when that name is a plain identifier of at most 64 characters. The refused step
+  keeps no input, as before, and every other refusal carries only its code and
+  fixed text.
+
+No permission, operation, schema or financial behavior changes, and no stored
+record is converted: a stored step keeps the request as the model sent it.
+
+Remaining limits: a model that leaves out a member with a stated null meaning
+gets that meaning without having named it, where before it was asked again; the
+detail is English only; nested inputs (a walkthrough's steps, a page operation's
+`inputJson` body) are read as before.
