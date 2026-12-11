@@ -4127,8 +4127,29 @@ whose payment no longer needs a forecast reads none, so a curve that has rolled
 past that day, or has no live contract left, remains the trade's binding. Before
 this, a gas Blotter read failed for the whole workspace with `custom_projection`
 as soon as one held trade's earliest month left its curve. Undelivered days,
-fixed or not (D360), and payment days whose fixing is not yet due still need
-coverage; booking without a valuation still qualifies every day.
+fixed or not (D360), and payment days whose fixing is not yet published in the
+context still need coverage; booking without a valuation still qualifies every
+day.
+
+The same rule applies to the two other places that qualified a forecast over
+its whole term. Swap observation options qualify a custom projection only for
+the observations whose fixing is not yet due at the context, as the price
+selector reads them. When every fixing is due the projection prices nothing:
+options then still qualify the reference itself under the context (a visible
+published version, its outputs' unit and any single output position) but not
+its delivery coverage, so an absent or malformed reference is still refused.
+The gas ticket's forecast choice requires coverage only for the gas days of
+the term not yet ended at the context, for the physical forecast and for an
+indexed payment's forecast alike. The ticket does not read payment fixings, so
+for an indexed payment this is an approximation in both directions: an ended
+day whose fixing is not yet published is left to the preview or booking that
+values it, which refuses with `custom_projection` if the curve does not cover
+it, and an undelivered day whose fixing is already published is still required.
+Neither direction can price from outside a curve's outputs. A curve with no
+published output left under the context is not a projection choice and is not
+offered. An administrator's in-term load of a composition with exercise or
+quantity rights books without a valuation, so it still qualifies every day and
+refuses a curve that has rolled past an ended one.
 
 ## D367 — Sidebar groups are named for the desks that use them
 

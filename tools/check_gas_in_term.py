@@ -12,7 +12,7 @@ from preview_client import PreviewClient, initial_frame
 from preview_fixture import trade_booking
 from synthetic_side_calendars import side_calendar_policy
 from check_booked_side_programs import runtime_query, capture_context
-from gas_in_term_fixture import ADMINISTRATOR, BOOK_ONLY_ADMINISTRATOR, CLOSE, DISABLED_ADMINISTRATOR, EXPIRED, POINT, ROLLING, TERM, custom_curves, fixing, marks, premium_curve, published_at, trade
+from gas_in_term_fixture import ADMINISTRATOR, BOOK_ONLY_ADMINISTRATOR, CLOSE, CONTINUING, DISABLED_ADMINISTRATOR, EXPIRED, POINT, ROLLING, TERM, custom_curves, fixing, marks, premium_curve, published_at, trade
 
 def select_captured_inputs(client,query,identifier):
     from native_read_transport import captured_input
@@ -198,7 +198,11 @@ def run_checks(url, query, manifest, run_worker, admin_load, browse=None):
     print('PASS the administrator in-term load retains the selected quantity policy and labelled contract fallback on replay',flush=True)
     delivery_mark_checks(c, frame, context, body, publish, sources)
     expired_mark_checks(c, context, body, other)
-    ended_forecast_checks(c, body, publish)
+    front = front_forecast(publish)
+    rolled_forecast_checks(c, context, body, front)
+    ended_forecast_checks(c, body, front)
+    started_forecast_checks(c, body, front, load)
+    uncovered_forecast_checks(c, body, front_forecast(publish, CONTINUING))
     payment_revision_checks(c, query, manifest, frame, context, body, load)
     refusal_checks(c, query, manifest, frame, body, trade_id, loaded['instrumentId'], other, revision['paymentId'], load)
     from check_gas_running_amendment import valuation_checks as running_amendment_value
@@ -426,25 +430,24 @@ def expired_mark_checks(c, context, body, forward):
     print('PASS an undelivered day whose contract expired without its final settlement refuses on its own row, inspector and risk exclusion; other trades value', flush=True)
 
 
-def ended_forecast_checks(
-    c: PreviewClient, body: dict, publish: Callable[[dict], dict]
-) -> None:
-    """A forecast curve prices days still to be delivered. Once every gas day has ended, its front position may roll past them or run out."""
+def front_forecast(publish: Callable[[dict], dict], source: str = ROLLING) -> dict:
+    """Publish a forecast of a hub's front position under the context: it rolls forward as strips expire."""
     sampled = {
         "mode": "context",
         "sampling": "context_utc_time",
         "corrections": "exact_context_frame_history_latest_visible",
     }
-    front = publish(
+    return publish(
         {
-            "code": "synthetic_hub_front_forecast",
-            "name": "Synthetic hub front forecast",
+            # Recipe codes hold at most 32 characters.
+            "code": f"{source.removeprefix('synthetic_')}_front",
+            "name": f"Synthetic {source.removeprefix('synthetic_').replace('_', ' ')} front forecast",
             "output": "output",
             "nodes": [
                 {
                     "id": "hub",
                     "kind": "source",
-                    "parameters": {"curve": ROLLING},
+                    "parameters": {"curve": source},
                     "inputs": {},
                 },
                 {
@@ -474,6 +477,120 @@ def ended_forecast_checks(
             ],
         }
     )
+
+
+def rolled_forecast_checks(
+    c: PreviewClient, context: dict, body: dict, front: dict
+) -> None:
+    """At the close the front forecast has rolled past 1-5 November. Choices qualify it only where it still prices."""
+    c.call("profile", {"profile": "trader"})
+    reference = {
+        "catalogId": body["physicalSides"][0]["forecastCurve"]["catalogId"],
+        "curveId": front["id"],
+        "version": front["version"],
+        "outputNode": "output",
+        "position": None,
+        "selection": "containing_delivery_interval_v1",
+        "implementation": "published_custom_curve_projection_v1",
+    }
+    # The gas ticket: gas days 1-5 November have ended, and every undelivered day lies inside the front strip.
+    physical = body["physicalSides"][0]
+    gas: dict[str, str] = {
+        "pipeline": physical["pipeline"],
+        "zone": physical["zone"],
+        "delivery_point": physical["deliveryPoint"],
+        "product": physical["product"],
+        "delivery_from": "2026-11-01",
+        "delivery_to": "2027-01-01",
+    }
+    # An indexed payment on that gas, priced from the named daily index.
+    payment: dict[str, str] = {
+        "floating_source": "physical",
+        "floating_pricing": "named_daily",
+        "floating_index": "synthetic_in_term_index",
+    }
+    draft = {
+        "product": "physical_gas",
+        "version": 1,
+        # The fixture publishes no gas setup, so the ticket names none.
+        "trade": {"gas_setup": body["gasSetupId"]} if body["gasSetupId"] else {},
+        "sides": [
+            {"kind": "physical", "code": "physical", "values": gas},
+            {"kind": "floating", "code": "payment", "values": payment},
+        ],
+    }
+
+    def offered(side: str, field: str, start: str, end: str) -> bool:
+        """Whether the ticket offers the front forecast for a side whose term runs from start to end."""
+        if side == "physical":
+            gas.update(delivery_from=start, delivery_to=end)
+        else:
+            payment.update(floating_start=start, floating_end=end)
+        choices = c.call(
+            "tickets/choices",
+            {"context": context, "draft": draft, "side": side, "field": field},
+        )["choices"]
+        return reference in [
+            json.loads(choice["value"])
+            for choice in choices
+            if choice["value"] != "assigned"
+        ]
+
+    # November is offered; December, which the front strip does not reach, is not.
+    for side, field in (
+        ("physical", "forecast_curve"),
+        ("payment", "floating_forecast_curve"),
+    ):
+        assert offered(side, field, "2026-11-01", "2026-12-01"), (side, "November")
+        assert not offered(side, field, "2026-12-01", "2027-01-01"), (side, "December")
+    print(
+        "PASS the gas ticket offers a rolled forecast curve, for the gas and its indexed payment, that covers every gas day not yet ended",
+        flush=True,
+    )
+    # A swap observation plan: October has fixed in full, and November's open fixings lie inside the front strip.
+    swap_context = {**context, "convention": "independent_side_financial_swap_v2"}
+    request = {
+        "settlement": {"mode": "curve_target", "index": None, "projectionPolicy": None},
+        "context": swap_context,
+        "definitionRevisionId": body["definitionRevisionId"],
+        "commodity": physical["product"],
+        "curve": "synthetic_hub_location",
+        "index": "synthetic_in_term_index",
+        "customProjection": reference,
+    }
+    for frequency, averaging, start, end in (
+        ("monthly", "none", "2026-10-01", "2026-11-01"),
+        ("daily", "arithmetic", "2026-11-01", "2026-12-01"),
+        ("daily", "arithmetic", "2026-12-01", "2027-01-01"),
+    ):
+        options = c.call(
+            "swaps/observation-options",
+            {
+                **request,
+                "resetFrequency": frequency,
+                "averagingMethod": averaging,
+                "deliveryFrom": start,
+                "deliveryTo": end,
+            },
+        )
+        if start == "2026-12-01":
+            # December is not fixed and the front strip ends with November.
+            assert options["availability"]["code"] == "custom_projection", options[
+                "availability"
+            ]
+        else:
+            assert (options["availability"], options["qualifiedCustomProjection"]) == (
+                None,
+                reference,
+            ), (start, options["availability"])
+    print(
+        "PASS swap observation options qualify a rolled projection only for the observations whose fixing is not yet due",
+        flush=True,
+    )
+
+
+def ended_forecast_checks(c: PreviewClient, body: dict, front: dict) -> None:
+    """A forecast curve prices days still to be delivered. Once every gas day has ended, its front position may roll past them or run out."""
     calendar = body["physicalSides"][0]["calendarPolicy"]["delivery"]["calendar"]
     ended = deepcopy(body)
     ended.update(operationId=str(uuid4()), profile="fixed_gas_composition_v1")
@@ -533,8 +650,118 @@ def ended_forecast_checks(
     )
 
 
+
+def started_forecast_checks(
+    c: PreviewClient, body: dict, front: dict, load: Callable[[dict], dict]
+) -> None:
+    """A partly delivered held trade values while its forecast covers only the gas days not yet ended."""
+    calendar = body["physicalSides"][0]["calendarPolicy"]["delivery"]["calendar"]
+    started = deepcopy(body)
+    started.update(operationId=str(uuid4()), profile="fixed_gas_composition_v1")
+    forecast = {
+        **body["physicalSides"][0]["forecastCurve"],
+        "curveId": front["id"],
+        "version": front["version"],
+    }
+    # Gas days 1-10 November, loaded at the close: 1-5 November have ended and the front strip, 6 November to
+    # 1 December, no longer reaches them; 6-9 November are still to be delivered and lie inside it.
+    started["physicalSides"][0].update(
+        deliveryFrom="2026-11-01", deliveryTo="2026-11-10", forecastCurve=forecast
+    )
+    started["cashSides"] = [
+        {
+            "code": "payment",
+            "role": "consideration",
+            "share": "1",
+            "direction": "pay",
+            "source": "gas",
+            "stage": "delivery",
+            "price": "3.1",
+            "tariffCode": None,
+            "paymentAt": "2026-12-10T00:00:00Z",
+            "calendarPolicy": side_calendar_policy(
+                calendar, delivery=True, observation=False, payment=True
+            ),
+        }
+    ]
+    loaded = load(started)
+    c.call("profile", {"profile": "trader"})
+    working = {
+        "snapshotId": body["snapshotId"],
+        "convention": "trading_workspace_v1",
+        "knowledgeMode": "current",
+    }
+    view = {
+        "mode": "trades",
+        "bookIds": [],
+        "portfolioIds": [],
+        "groupBy": [],
+        "measures": [],
+        "pivotConvention": None,
+    }
+    holdings = c.call("trading/blotter", {"context": working, "view": view})["holdings"]
+    held = next(h for h in holdings if h["tradeId"] == loaded["tradeId"])
+    # 500 MMBtu delivered on 1-5 November accrue 1550 owed at 3.10; 400 MMBtu still to be received are worth the
+    # forecast's 3.30 less 3.10, so 80.
+    assert (
+        held["unavailableReason"],
+        held["presentValue"],
+        held["unrealized"],
+        held["realizedUnsettled"],
+    ) == (None, "-1470", "80", "-1550"), held
+    print(
+        "PASS a partly delivered gas trade values on the Blotter while its rolled forecast covers only the days not yet ended",
+        flush=True,
+    )
+
+
+def uncovered_forecast_checks(c: PreviewClient, body: dict, front: dict) -> None:
+    """A held trade still pricing a day its rolled forecast no longer covers refuses the Blotter read with custom_projection."""
+    forecast = {
+        **body["physicalSides"][0]["forecastCurve"],
+        "curveId": front["id"],
+        "version": front["version"],
+    }
+    indexed = deepcopy(body)
+    indexed["operationId"] = str(uuid4())
+    indexed["physicalSides"][0].update(
+        deliveryFrom="2026-11-21", deliveryTo="2026-11-24", forecastCurve=forecast
+    )
+    indexed["cashSides"][0]["indexed"]["forecastCurve"] = forecast
+    c.call("profile", {"profile": "trader"})
+    # At the close the front strip runs to 1 December and covers the three gas days.
+    c.call("gas/composition/book", indexed)
+    # At the later frame the gas days have ended, but their daily fixings are not published in the context, so their
+    # payments still read the forecast, whose front has rolled on to December.
+    later = initial_frame(c.call("workspace"), EXPIRED[:10])
+    working = {
+        "snapshotId": later["id"],
+        "convention": "trading_workspace_v1",
+        "knowledgeMode": "current",
+    }
+    view = {
+        "mode": "trades",
+        "bookIds": [],
+        "portfolioIds": [],
+        "groupBy": [],
+        "measures": [],
+        "pivotConvention": None,
+    }
+    refused = c.call(
+        "trading/blotter", {"context": working, "view": view}, expected=422
+    )
+    assert (refused["code"], refused["message"]) == (
+        "custom_projection",
+        "The exact published projection must retain its qualified output unit and observation mapping.",
+    ), refused
+    print(
+        "PASS a held trade whose payments still read a forecast that has rolled past their days refuses the Blotter read",
+        flush=True,
+    )
+
+
 def final_determination(c, query, manifest, frame, context, body, load):
-    calendar = body['physicalSides'][0]['calendarPolicy']['delivery']['calendar']
+    calendar = body["physicalSides"][0]["calendarPolicy"]["delivery"]["calendar"]
     """A fixed-price in-term day with a D338 final determination shows it beside the contract-estimate accrual."""
     single = deepcopy(body); single.update(operationId=str(uuid4()), profile='fixed_gas_composition_v1')
     single['physicalSides'][0].update(deliveryFrom='2026-11-01', deliveryTo='2026-11-02')
