@@ -300,7 +300,15 @@ async function api<T>(path:string,body?:unknown,signal?:AbortSignal):Promise<T>{
  let payload:T;
  try{
   const submit=()=>transport<T>(path,body,apiRoot,signal);
-  if(operation)payload=await readClient.read<T>(operation.operation,operation.body,{signal:selectedSignal});
+  if(operation){
+   // The risk history manifest is bounded at 32 MiB (PortfolioRiskPreview.MaximumHistoryBytes), above the channel's 16 MiB
+   // result limit: a manifest the channel refuses only for its size is read once more over HTTP.
+   try{payload=await readClient.read<T>(operation.operation,operation.body,{signal:selectedSignal});}
+   catch(error){
+    if(!(path==='portfolio/risk/history'&&error instanceof AsyncReadError&&error.source==='server'&&error.code==='async_result_size'))throw error;
+    selectedSignal?.throwIfAborted();payload=await transport<T>(path,body,apiRoot,selectedSignal);
+   }
+  }
   else if(/\/(book|amend)$/.test(path)){
    const scope=()=>JSON.stringify([apiRoot,administrationScope,exampleId,currentProfile,select('snapshot').value,closeSession,navigation?.context,contextDirty,sessionEnded]);
    const original=scope(),expectedProfile=currentProfile;
@@ -311,7 +319,9 @@ async function api<T>(path:string,body?:unknown,signal?:AbortSignal):Promise<T>{
  }
  catch(error){
   if(operation&&error instanceof AsyncReadError){
-   if(error.source==='server')throw readRefusal(path,{code:error.code,message:error.message},hostedPilot);
+   // A risk report too large to return interactively is still retained in full by a queued job (D499).
+   const message=error.code==='async_result_size'&&path==='portfolio/risk'?'This report is too large to return from Run now. Queue it as a job instead: queued reports are kept in full.':error.message;
+   if(error.source==='server')throw readRefusal(path,{code:error.code,message},hostedPilot);
    if(error.code==='async_read_identity')invalidateReadIdentity();
   }
   throw error;
