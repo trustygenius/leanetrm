@@ -268,6 +268,11 @@ def main():
     parser.add_argument('--close-risk-settings-upgrade-check',action='store_true',help='Qualify pre-settings existing-close profiles and worker replay across migration 0501')
     parser.add_argument('--vol-surface-valuation-check',action='store_true',help='Qualify D512 Increment 2 product bindings, vol_surface_bound_v1 parity and worker pinning over HTTP')
     parser.add_argument(
+        "--vol-dynamics-http-check",
+        action="store_true",
+        help="Qualify the option volatility dynamics choice on /api/v1 and saved risk runs over a gas exercise right valued from a listed surface (D522)",
+    )
+    parser.add_argument(
         "--vol-surface-svi-check",
         action="store_true",
         help="Qualify D512 Increment 6 Raw SVI and static-arbitrage policies over HTTP and risk worker",
@@ -378,6 +383,21 @@ def main():
         if args.example!='standard': parser.error('--gas-charges-check requires the standard fixture')
     if args.gas_setup_check or args.gas_composition_check or args.gas_amendments_check or args.gas_indexed_check or args.gas_in_term_check or args.deal_ticket_check or args.gas_daily_quantity_check or args.gas_delivery_quantity_check or args.gas_imbalance_check or args.gas_charges_check or args.gas_pricing_check or args.gas_exercise_check or args.gas_swing_check or args.gas_swing_workload_check or args.facility_quantity_check: args.physical_gas_check=True
     if args.demo_instruments_check or args.gas_indexed_check or args.gas_in_term_check: args.check=True
+    if args.vol_dynamics_http_check:
+        if args.example != "standard":
+            parser.error("--vol-dynamics-http-check requires the standard fixture")
+        # It keeps its own fixture and books, and the dispatch below runs one gas check
+        # family. Every flag that has set physical_gas_check by now is refused here too.
+        others = [
+            name
+            for name, enabled in vars(args).items()
+            if enabled and name.endswith("_check") and name != "vol_dynamics_http_check"
+        ]
+        if others:
+            parser.error(
+                f"--vol-dynamics-http-check runs alone; run --{others[0].replace('_', '-')} separately"
+            )
+        args.physical_gas_check = True
 
     if args.indexed_crude_check: args.physical_crude_check=True
     if args.retained_schedule_check or args.physical_gas_check or args.physical_crude_check or args.lng_cargo_check: args.check=True
@@ -557,6 +577,12 @@ def main():
             if args.gas_imbalance_check or args.gas_charges_check or args.gas_pricing_check or args.gas_exercise_check or args.gas_swing_check or args.gas_swing_workload_check:
                 from gas_pricing_fixture import add_fixture as add_pricing_fixture
                 reference,market,security,manifest=add_pricing_fixture(reference,market,security,manifest,exercise_months=args.gas_exercise_check,imbalance_days=args.gas_imbalance_check)
+            if args.vol_dynamics_http_check:
+                from gas_option_surface_fixture import add_fixture as add_options
+
+                reference, market, security, manifest = add_options(
+                    reference, market, security, manifest
+                )
             if args.gas_swing_workload_check:
                 from gas_swing_fixture import add_workload
                 reference,market,security,manifest=add_workload(reference,market,security,manifest)
@@ -1824,6 +1850,10 @@ def main():
                 if args.browser_check:
                     target=temporary/'browser-target.json';target.write_text(json.dumps({'suite':'business_browser_v1','url':url,'runId':run_id}))
                     subprocess.run(['node',str(ROOT/'tests/browser/run.mjs'),str(target),str(args.browser.resolve()),'--gas-indexed'],cwd=ROOT,env=env,check=True,timeout=180)
+            elif args.vol_dynamics_http_check:
+                from check_vol_dynamics_http import run_checks as check_dynamics
+
+                check_dynamics(url, query, manifest, risk_worker_runner())
             elif args.physical_gas_check:
                 from check_physical_gas_preview import run_checks,run_shape_checks
                 if not args.gas_delivery_quantity_check:

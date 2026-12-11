@@ -73,10 +73,10 @@ The shared report widget appears in Risk and in the Blotter's **Full risk report
 and graphics** section. It presents backend delta, diagonal gamma and up/down
 P&L as sensitivity ladders or heatmaps, with accessible exact report data and
 factor-to-position/side-binding drill-through. A report that values options
-states in its heading the option valuation policy its run selected, by the
-backend's own identifiers: numerical policy, scenario policy, calibration
-fallback and observation role. One that values options without stating that
-policy in full says it is not recorded. Units, valuation measures,
+states in its heading the option valuation policy its run selected, in plain
+labels: pricing method, volatility source, calibration fallback and option
+prices, with the volatility dynamics where the report states them. One that
+values options without stating that policy in full says it is not recorded. Units, valuation measures,
 currencies and market-factor/computed-output coordinates remain separate.
 Independent shocks overlap and have no browser-computed portfolio total.
 

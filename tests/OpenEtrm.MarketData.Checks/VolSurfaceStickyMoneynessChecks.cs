@@ -86,6 +86,14 @@ internal static class VolSurfaceStickyMoneynessChecks
         Equal("sticky_moneyness_mixed_gamma", VolSurfaceDynamics.MixedGammaMeasure(VolSurfaceDynamics.StickyMoneynessModel), "sm mixed gamma measure");
         Equal("fixed_moneyness_vega", VolSurfaceDynamics.VegaMeasure(VolSurfaceDynamics.StickyMoneynessModel), "sm vega measure");
         Equal("fixed_strike_vega", VolSurfaceDynamics.VegaMeasure(VolSurfaceDynamics.StickyStrike), "ss vega measure");
+
+        // A measure is named only after dynamics that are stated and supported: nothing stands in for a missing or unknown one.
+        foreach (var measure in new Func<string?, string>[]
+            { VolSurfaceDynamics.DeltaMeasure, VolSurfaceDynamics.GammaMeasure, VolSurfaceDynamics.MixedGammaMeasure, VolSurfaceDynamics.VegaMeasure })
+        {
+            Refused("vol_dynamics", () => measure(null));
+            Refused("vol_dynamics", () => measure("sticky_delta_approx_v1"));
+        }
     }
 
     private static void BaseParityAndScenarioIdentity()

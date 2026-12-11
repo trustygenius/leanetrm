@@ -19,7 +19,7 @@ const heading=(evaluate,drawn)=>evaluate(`(async()=>{
 test('a report that values options states its option valuation policy in its heading, and one that values none states nothing about options',{skip:!browserAvailable,timeout:browserTestTimeout},()=>withBrowserPage(
  '<link rel="stylesheet" href="/app.css"><div id="host" style="width:1100px"></div>',async evaluate=>{
   const valued=await heading(evaluate,report({scenarioPolicy:policy.scenarioPolicy,optionCalibrations:[{mode:'solved'}],inputs:{positions:[],markets:[],pricingPolicy:{futuresOptions:policy}}}));
-  assert.match(valued,/Option valuation · numerical policy american_futures_option_leisen_reimer_v1 · scenario policy option_implied_volatility_held_v1 · calibration fallback option_settlement_at_intrinsic_v1 · observation role daily_settlement/);
+  assert.match(valued,/Option valuation · Pricing method: Leisen–Reimer tree · Version 1 · Volatility source: Held implied volatilities · Version 1 · Calibration fallback: Settlement at intrinsic value · Version 1 · Option prices: Daily settlement/);
   assert.match(valued,/Captured scope/,'beside the captured scope');
   const plain=await heading(evaluate,report({scenarioPolicy:null,optionCalibrations:[]}));
   assert.doesNotMatch(plain,/Option valuation/);

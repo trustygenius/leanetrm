@@ -1,5 +1,38 @@
 # Local verification and continuous integration
 
+## Volatility dynamics follow-ups (`claude/vol-dynamics-followups`, PR branch)
+
+Verified on 9 December 2026 on branch `claude/vol-dynamics-followups` (based
+on `master` at `ac0313fa`; pending review and merge, not deployed), on macOS 27.2.1
+(arm64) with stock PostgreSQL `19.0`, .NET SDK `10.0.402`, Node `24.22.3`,
+Python `3.13.18` and the `uv`-locked `ruff 0.17.6` and `ty 1.0.0`, against
+isolated disposable PostgreSQL 19 clusters and synthetic data.
+
+| Check | Result |
+|---|---|
+| Managed market-data checks (`OpenEtrm.MarketData.Checks -c Release --vol-surface-sticky-moneyness`) | Passed, including the new check that the four measure names refuse a missing or unsupported dynamics with `vol_dynamics`. |
+| Managed API checks (`OpenEtrm.Api.Checks -c Release --vol-surface-sticky-moneyness`) | Passed. |
+| Bound-surface HTTP and risk-worker suite (`tools/run_preview.py --check --vol-surface-valuation-check`, Debug API) | 142 checks passed. New: parametric, historical and Monte Carlo evaluate a book of listed options priced from a bound surface at the catalog's defaults, over the fixture's four daily settlements, and their results name `sticky_strike_v1` and the sticky-strike measures; the assistant's parametric and historical summaries, its historical scenario read and a queued Monte Carlo result name `sticky_strike_v1`, and the summaries and scenario read name nothing at held implied volatilities; a statistical member stating a dynamics on the shared risk request is refused with `vol_dynamics_policy`. With the summary change set aside, the summary check failed: the summaries and the scenario read named nothing, while the queued Monte Carlo result already named sticky strike. |
+| Web suite (`npm test`) | Under Chrome for Testing 158, 2,923 of 2,933 passed. The ten failures are the deal ticket's typed day quantity tests, which also fail under Chrome for Testing on untouched `master`; under the installed Google Chrome the deal ticket and risk-results files passed (54 of 54). The risk-results unit and browser files failed on the "Pricing method" wording first and then passed (27 of 27). |
+| Python lint and types | `ruff check`, ranged `ruff format` and `ty check` clean on the changed definitions and module docstring of `tools/check_vol_surface_sticky_moneyness_api.py`. |
+
+### The choice on `/api/v1` and saved risk definition runs
+
+Verified on 9 December 2026 on the same branch (pending review and merge, not
+deployed), on macOS 27.2.1 (arm64) with Homebrew PostgreSQL `18.7`, .NET SDK
+`10.0.402`, Node `24.22.3`, Python `3.13.18` and the `uv`-locked `ruff 0.17.6`
+and `ty 1.0.0`, against isolated disposable PostgreSQL 18 clusters and
+synthetic data. PostgreSQL 19 was not available on the machine for these runs.
+
+| Check | Result |
+|---|---|
+| Dynamics HTTP checks (`tools/run_preview.py --check --vol-dynamics-http-check`, Debug API) | 100 checks passed, 7 of them new. Synthetic European gas options on the baseline February gas future fit a surface at the 18 December 2020 close. A gas exercise right at a location whose volatility is bound to that surface's at-the-money volatility is valued with nothing excluded, and its risk catalog offers both choices. Over the right, `/api/v1/risk/calculate` and `/api/v1/risk/jobs` refuse an omitted choice with `422 vol_dynamics`; a calculation stating sticky moneyness and a completed job stating sticky strike each name the choice stated. A saved risk definition stating sticky moneyness, run over the right's book, queues parts whose requests each state it, and every part completes naming it. The checks test behaviour that predates this change, so none failed first. |
+| Bound-surface HTTP and risk-worker suite (`tools/run_preview.py --check --vol-surface-valuation-check`, Debug API) | 142 checks passed, as on PostgreSQL 19 above. |
+| Verification entry point tests (`python3 -m unittest tests/test_check_all.py tests/test_ci_impact.py tests/test_documentation_check.py`) | 156 passed. The two new tests require both previews once in `check_all.py`'s risk group and nowhere else, and require `--vol-dynamics-http-check` to refuse another check suite, an explicit `--physical-gas-check` included, or another example fixture. Their first cases all failed against the previous commit's tools; the fixture refusal and the `--physical-gas-check` case, added later, each failed against this change before its fix. |
+| Python lint and types | `ruff check`, `ruff format --check` and `ty check` clean on the new `tools/gas_option_surface_fixture.py` and `tools/check_vol_dynamics_http.py`; `ruff check`, ranged `ruff format` and `ty check` clean on the added lines of `tools/run_preview.py`, `tools/check_all.py` and `tests/test_check_all.py`. |
+
+`tools/check_all.py` itself was not run: it refuses to start on this machine,
+whose Node `24.22.3` differs from the `24.22.0` that `.node-version` pins.
 ## Page benchmark setup repaired (`claude/page-benchmark-setup`, PR branch)
 
 Verified on 9 December 2026 from the working tree of branch
