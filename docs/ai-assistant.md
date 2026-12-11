@@ -175,8 +175,8 @@ Phase 1 succeeds when, in the local preview:
 
 ## 2. Scope
 
-**Goals** are the success list above, with five vendors (Anthropic, OpenAI, Google,
-xAI, Meta) through three protocol adapters (§6).
+**Goals** are the success list above, with seven vendors (Anthropic, OpenAI, Google,
+xAI, Meta, DeepSeek and self-hosted local models) through four protocol adapters (§6).
 
 **Non-goals:** agent notes (phase 2) and any hosted operation (phase 3); day-over-day
 or period P&L comparison and P&L explain (D77, O12), the next slice; monthly spending
@@ -439,8 +439,8 @@ audit as history.
 ## 6. Provider adapters
 
 The [implemented mappings and limits](provider-adapters.md) include D210: Messages
-for Anthropic, Responses for OpenAI, xAI and Meta, and streamGenerateContent for
-Google. Conformance and owned HTTP checks are synthetic; real-provider task
+for Anthropic, Responses for OpenAI, xAI and Meta, streamGenerateContent for
+Google, and chat completions for DeepSeek and local models. Conformance and owned HTTP checks are synthetic; real-provider task
 qualification remains open.
 
 
@@ -461,6 +461,7 @@ qualification remains open.
 | Anthropic | Messages API | `POST /v1/messages`, SSE |
 | OpenAI, xAI, Meta | Responses API | `POST /v1/responses`, SSE |
 | Google | `generateContent` | `POST /v1beta/models/{model}:streamGenerateContent?alt=sse` |
+| DeepSeek, local models | Chat Completions API | `POST /chat/completions` under the provider's base URL, SSE |
 
 - Every parameter whose vendor default could change behavior or billing is sent
   explicitly, from the agent version or an adapter constant recorded with the mapping
@@ -1473,7 +1474,7 @@ approves it. [decisions.md](decisions.md) records this section as D149–D156, D
 D184, D185, D190–D193 and P24–P38, with the open-item updates below.
 
 **AGENTS.md exception:** model-provider vendor names (Anthropic, OpenAI, Google, xAI,
-Meta) and their public API identifiers may appear in source, documentation, fixtures
+Meta, DeepSeek) and their public API identifiers may appear in source, documentation, fixtures
 and commits; real prices are not shipped.
 
 **Owner decisions:** the three phases; a docked panel with

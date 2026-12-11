@@ -359,7 +359,7 @@ public sealed class TurnWorker:IAsyncDisposable
             try
             {
                 var key=ModelCalls.Key(custody,opened);
-                var request=new ModelRequest(ModelCalls.Target(opened),system,messages,offered,
+                var request=new ModelRequest(await ModelCalls.Target(connection,opened,r.Token,ct),system,messages,offered,
                     new(opened.GetProperty("maxOutputTokens").GetInt32(),opened.GetProperty("reasoning").GetString(),opened.GetProperty("caching").GetBoolean()));
                 ModelAdapters.Validate(request,key);
                 await transaction.CommitAsync(ct);

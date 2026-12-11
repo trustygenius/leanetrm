@@ -24,8 +24,12 @@ about what an individual migration lacks describe that checkpoint, not the whole
 application. See [current implementation](../docs/implementation.md) and
 [verification](../docs/verification.md) for consumers and qualification.
 
-Recent schema groups and their contracts (543 contiguous migrations on this branch):
+Recent schema groups and their contracts (544 contiguous migrations on this branch):
 
+- [0544](migrations/0544_local_model_providers.sql) adds the DeepSeek and
+  self-hosted (`local`) chat-completions vendors, their confirmed usage
+  mappings, and the administrator-only, versioned local endpoint setting that
+  each local call pins (`-- module: core`).
 - [0543](migrations/0543_battery_extrinsic_valuation.sql) adds versioned
   battery valuation and cycling policies. Existing trades keep their supplied
   dispatch plan until an explicit policy change (D579).
