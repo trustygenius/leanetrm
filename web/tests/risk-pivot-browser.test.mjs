@@ -163,3 +163,35 @@ test('more than 36 columns are drawn as a stated window, and a cell of more than
  assert.deepEqual(pivot.exact[0][0].slice(0,3),['1','2','3']);
  assert.match(pivot.rows[0][1],/28 more values are not listed in this cell\. Each is in the data table above\.$/);
 }));
+
+test('Swap rows and columns exchanges the two choices and draws the same values transposed',browser,()=>withBrowserPage(page,async evaluate=>{
+ await draw(evaluate,run(sensitivity(twoByThree)));
+ const swap="document.querySelector('#host .risk-result-pivot button[data-pivot-swap]')";
+ assert.deepEqual(await evaluate(`[${swap}.textContent,${swap}.type]`),['Swap rows and columns','button']);
+ await evaluate(`${swap}.click()`);
+ let pivot=await evaluate('pivot()');
+ assert.equal(pivot.summary,'Pivot · Delta by delivery period and curve');
+ assert.deepEqual(pivot.pickers.map(p=>[p.value,p.disabled]),[['delivery',['curve']],['curve',['delivery']]]);
+ assert.deepEqual(pivot.headers,['Delivery period','PJM West','Henry Hub']);
+ assert.deepEqual(pivot.rows.map(row=>row[0]),['Jan 2027','Feb 2027','Mar 2027']);
+ assert.deepEqual(pivot.exact,[[['40'],['10']],[[],['20']],[['60'],['30']]]);
+ await evaluate(`${swap}.click()`);
+ pivot=await evaluate('pivot()');
+ assert.deepEqual([pivot.pickers.map(p=>p.value),pivot.headers],[['curve','delivery'],['Curve','Jan 2027','Feb 2027','Mar 2027']]);
+ assert.deepEqual(pivot.exact,[[['40'],[],['60']],[['10'],['20'],['30']]]);
+}));
+
+test('swapping brings a dimension too wide for the columns onto the rows, and leaves one dimension on both axes as it is',browser,()=>withBrowserPage(page,async evaluate=>{
+ const month=n=>`${2027+Math.floor(n/12)}-${String(n%12+1).padStart(2,'0')}-01`;
+ const many=Array.from({length:40},(_,n)=>contract(`f${n}`,`Henry Hub · month ${n+1}`,'nymex_ng',month(n),month(n+1),[pv(n+1)]));
+ await draw(evaluate,run(sensitivity(many)));
+ assert.equal((await evaluate('pivot()')).notes.length,2,'the column window is stated');
+ await evaluate("document.querySelector('#host .risk-result-pivot button[data-pivot-swap]').click()");
+ let pivot=await evaluate('pivot()');
+ assert.deepEqual([pivot.rows.length,pivot.headers,pivot.notes.length],[40,['Delivery period','Henry Hub'],1]);
+ assert.deepEqual([pivot.rows[0],pivot.rows[39]],[['Jan 2027','1'],['Apr 2030','40']]);
+ await evaluate("pick('columns','delivery')");
+ await evaluate("document.querySelector('#host .risk-result-pivot button[data-pivot-swap]').click()");
+ pivot=await evaluate('pivot()');
+ assert.deepEqual([pivot.pickers.map(p=>p.value),pivot.status],[['delivery','delivery'],['Rows and columns are the same dimension. Choose two different dimensions.']]);
+}));

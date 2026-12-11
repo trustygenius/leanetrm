@@ -89,7 +89,8 @@ tooltips and tables preserve backend exact and display strings.
 A sensitivity report with curve shocks also carries a **Pivot** of the value on
 screen (D587). **Pivot rows** and **Pivot columns** each choose one of Curve,
 Delivery period, Book, Measure and Shocked factor; the dimension on one axis is
-disabled on the other. The pivot arranges every moved book total of every curve
+disabled on the other, and **Swap rows and columns** exchanges the two. The
+pivot arranges every moved book total of every curve
 factor of the report, not only the 64-factor display window, and reads nothing
 the report does not state:
 

@@ -11,8 +11,8 @@ export const newPivotChoice=():PivotChoice=>({rows:'curve',columns:'delivery'});
 const columnWindow=36,cellWindow=12;
 const axes=[['Pivot rows','rows','columns'],['Pivot columns','columns','rows']] as const;
 
-/** The pivot of a sensitivity report's curve shocks for the value on screen: two pickers and the arranged table, or why there is
- *  none. `shown` draws one of the report's amounts as the rest of the widget does; `redraw` draws the report again after a pick. */
+/** The pivot of a sensitivity report's curve shocks for the value on screen: two pickers, a button that exchanges them, and the
+ *  arranged table or why there is none. `shown` draws one of the report's amounts as the rest of the widget does; `redraw` draws the report again after a pick. */
 export function renderRiskPivot(choice:PivotChoice,factors:readonly RiskFactorResult[],metric:RiskMetric,metricLabel:string,
  shown:(values:RiskValues,key:RiskMetric)=>HTMLElement,redraw:()=>void,otherShocks:boolean):HTMLElement{
  const pivot=pivotOf(factors,metric,choice.rows,choice.columns);
@@ -27,6 +27,8 @@ export function renderRiskPivot(choice:PivotChoice,factors:readonly RiskFactorRe
   choose.onchange=()=>{const picked=pivotDimensions.find(dimension=>dimension===choose.value);if(picked)choice[axis]=picked;redraw();};
   label.append(choose);pickers.append(label);
  }
+ const swap=node('button','Swap rows and columns');swap.type='button';swap.className='secondary';swap.dataset.pivotSwap='';
+ swap.onclick=()=>{[choice.rows,choice.columns]=[choice.columns,choice.rows];redraw();};pickers.append(swap);
  block.append(pickers,node('p','A pivot rearranges the values of this report. Each is an independent shock and overlapping exposures are not added, so it has no totals. '
   +'A dash marks a cell where no shock moves a listed book measure.'+(otherShocks?' Volatility and FX shocks are not arranged here; their own sections follow.':'')));
  if(!pivot.available){const reason=node('p',pivot.reason);reason.setAttribute('role','status');block.append(reason);return block;}
