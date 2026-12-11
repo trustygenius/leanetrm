@@ -13,6 +13,7 @@ import {publicText,displayInstant} from './market-view.js';
 import {amountText} from './amount-display.js';
 import {valuationReason} from './valuation-status.js';
 import {riskSettingsReceipts} from './risk-settings-receipts.js';
+import {renderRiskPivot,newPivotChoice} from './risk-pivot-view.js';
 
 /** The same report widget is used in Risk and the Blotter. All financial amounts and their display strings come from the report. */
 /** A risk amount at the selected display precision: sensitivities as factors, values and P&L as money. */
@@ -26,6 +27,7 @@ export function setupRiskResults(host:HTMLElement,zone:()=>string,reportUrl:(id:
  let metric:RiskMetric='delta',volMetric:VolRiskMetric='sensitivity',kind:'bar'|'heatmap'='bar',current:RunView|undefined,selected:string|undefined,selectedVol:string|undefined,factorPage=0,bookPage=0,volFactorPage=0,volBookPage=0,groupKey:string|undefined,volGroupKey:string|undefined;
  const plots:HTMLElement[]=[];
  let jointState=newJointView();
+ const pivotChoice=newPivotChoice();
  let parametricState=newParametricView(),historicalState=newHistoricalView(),monteCarloState=newMonteCarloView();
  function clear(){for(const plot of plots)clearChart(plot);plots.length=0;host.replaceChildren();}
  function detail(target:HTMLElement,factor:RiskFactorResult,labels:Record<RiskMetric,string>){
@@ -120,6 +122,7 @@ export function setupRiskResults(host:HTMLElement,zone:()=>string,reportUrl:(id:
     if(!totals.length)return [()=>[factorButton(),`±${f.bump} ${f.factor.unit}`,'—','Moves no book measure','','']];
     return totals.map(t=>()=>[factorButton(),`±${f.bump} ${f.factor.unit}`,t.book,t.measureLabel,shown(t.values,metric),metric==='delta'?t.values.deltaUnit:metric==='gamma'?t.values.gammaUnit:t.values.currency]);
    })));host.append(evidence);
+   host.append(renderRiskPivot(pivotChoice,view.factors,metric,metricLabels[metric],shown,draw,view.volatilityFactors.length>0||(view.fxRisk?.length??0)>0));
    const selectedHost=node('section');selectedHost.className='risk-factor-detail';selectedHost.tabIndex=-1;host.append(selectedHost);
    function selectFactor(id:string){const factor=view.factors.find(f=>f.factor.id===id);if(!factor)return;selected=id;detail(selectedHost,factor,metricLabels);selectedHost.focus({preventScroll:true});selectedHost.scrollIntoView({block:'nearest'});}
    const chosen=view.factors.find(f=>f.factor.id===selected)??view.factors[0];selected=chosen.factor.id;detail(selectedHost,chosen,metricLabels);
