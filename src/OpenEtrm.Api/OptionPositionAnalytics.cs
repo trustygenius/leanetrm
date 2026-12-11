@@ -69,7 +69,7 @@ internal static class OptionPositionAnalytics
                 ["deliveryFrom"]=group.First().Position.Series.Text("delivery_from"),["deliveryTo"]=group.First().Position.Series.Text("delivery_to"),
                 ["productName"]=group.First().Position.Series.Text("product_name"),["definitionRevisionId"]=group.Key.Definition,["currency"]=group.First().Position.Series.Text("currency"),["currencyReference"]=Reference(group.Key.Currency),
                 ["quantityUnit"]=group.Key.Unit,["priceUnit"]=PreviewData.PriceUnitLabel(group.First().Position.Series.Text("currency"),group.Key.Unit,group.First().Position.QuoteUnit.Multiplier.ToString()),
-                ["priceUnitReference"]=JsonSerializer.SerializeToNode(new{group.First().Position.QuoteUnit.Currency,group.First().Position.QuoteUnit.Quantity,multiplier=group.First().Position.QuoteUnit.Multiplier.ToString()},PpaStore.Json),
+                ["priceUnitReference"]=JsonSerializer.SerializeToNode(new{group.First().Position.QuoteUnit.Currency,group.First().Position.QuoteUnit.Quantity,multiplier=group.First().Position.QuoteUnit.Multiplier.ToString()},TradingJson.Web),
                 // The selection the group's surface was fitted under, with the day its thetas run to; none without a surface.
                 ["sensitivities"]=group.First().Stated is {} stated?new JsonObject{["policy"]=stated.Policy,["ticks"]=stated.Ticks,["priceSteps"]=stated.PriceSteps,
                     ["volatilityBump"]=stated.VolatilityBump.ToString(),["volatilityBumpBasis"]=stated.VolatilityBumpBasis??VolSurfaceShockDefault.Absolute,
@@ -130,7 +130,7 @@ internal static class OptionPositionAnalytics
                 Figure(measure is "value" or "vega" or "relativeVega" or "theta"?MoneySum(members,measure):SignedRatio.Sum(members.Select(r=>r.Measures[measure].Amount!.Value)),null);
         return sums;
     }
-    private static JsonNode Reference(ReferenceKey key)=>JsonSerializer.SerializeToNode(key,PpaStore.Json)!;
+    private static JsonNode Reference(ReferenceKey key)=>JsonSerializer.SerializeToNode(key,TradingJson.Web)!;
     private static SignedRatio MoneySum(Figures[] members,string measure)
     {
         var total=members.Select(r=>ExactMoney.Parse(r.Measures[measure].Amount!.Value.Numerator.ToString(CultureInfo.InvariantCulture)+"/"+r.Measures[measure].Amount!.Value.Denominator.ToString(CultureInfo.InvariantCulture),r.Position.Currency)).Aggregate((a,b)=>a.Add(b));

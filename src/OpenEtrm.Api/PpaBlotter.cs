@@ -54,13 +54,13 @@ internal static class PpaBlotter
     internal sealed record Scoped(NpgsqlConnection Connection,PreviewDatabase Database,PreviewData Data,InputFrame Frame,
         ImmutableArray<JsonElement> Books,ScheduleContext Context,PpaScope Scope);
     // A run of no selected books has no positions.
-    internal sealed class PpaBlotterRun(ImmutableArray<Scoped> sources,Scoped? unavailable=null):IBlotterProductRun
+    internal sealed class PpaBlotterRun(ImmutableArray<Scoped> sources,Scoped? unavailable=null):IWorkerBoundedBlotterRun
     {
         public int Positions{get;}=sources.Sum(s=>s.Scope.Bindings.Length)+(unavailable?.Scope.Bindings.Length??0);
         // Each held trade is one unit: the valued trades once the shared preparation is done, each after its bindings are
         // valued, then the trades listed unvalued, by reason.
         public IAsyncEnumerable<ImmutableArray<JsonObject>> Units(CancellationToken ct)=>Units(ct,null);
-        internal async IAsyncEnumerable<ImmutableArray<JsonObject>> Units([EnumeratorCancellation]CancellationToken ct,int? workers)
+        public async IAsyncEnumerable<ImmutableArray<JsonObject>> Units([EnumeratorCancellation]CancellationToken ct,int? workers)
         {
             foreach(var source in sources)
                 await foreach(var unit in Value(source,ct,workers??PricingConcurrency))yield return unit;
@@ -87,7 +87,8 @@ internal static class PpaBlotter
         if(prepared is not null)
         {
             if(prepared.Receipt.Instruments.IsEmpty)throw new PreviewDeniedException();
-            var values=IntervalValuationBatch.Measures(prepared.Portfolio.Setup.Interval!,prepared.Market,
+            var interval=(IntervalValuationInputs)prepared.Portfolio.Setup.Interval!;
+            var values=IntervalValuationBatch.Measures(interval,prepared.Market,
                 [..prepared.Bindings.Select(binding=>new IntervalValuationRequest(binding.Instrument,binding.Coverage,
                     prepared.Portfolio.Setup.InstrumentDiscounting[binding.Instrument.Id]))],workers,ct);
             foreach(var trade in ByTrade(prepared.Bindings.Zip(values),item=>item.First.TradeId!.Value))
@@ -114,7 +115,7 @@ internal static class PpaBlotter
             var evidence=prepared.Evidence.Single(e=>e.TradeId==trade&&e.BindingId==binding.BindingId);
             var specification=data.References["quantity_specifications"].Single(q=>q.Text("code")==instrument.UnitQuantity.Specification.Code);
             var commodity=data.References["commodities"].Single(c=>c.Text("code")==specification.Text("commodity_code"));
-            string[] curves=[..prepared.Portfolio.Setup.Interval!.Dependencies(instrument,binding.Coverage).Select(d=>d.Curve.Code).Distinct().Order()];
+            string[] curves=[..((IntervalValuationInputs)prepared.Portfolio.Setup.Interval!).Dependencies(instrument,binding.Coverage).Select(d=>d.Curve.Code).Distinct().Order()];
             var row=Row(new(facts[trade],prepared.Heads[trade],Book(books,prepared.Heads[trade]),evidence.TradeReference,evidence.InstrumentReference,
                 instrument.Id,binding.BindingId,binding.Revision!.Value,data.DefinitionRevision.RevisionId,curves,JsonSerializer.Serialize(curves),"PPA · independent schedules",
                 (commodity.Text("code"),commodity.Text("name")),instrument.Delivery.From,instrument.Delivery.To,binding.Coverage,binding.Mw,

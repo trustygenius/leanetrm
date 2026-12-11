@@ -34,7 +34,7 @@ internal static class CalendarPolicyReplayChecks
         var ppa=new PpaTermsInput(Guid.NewGuid(),reference.Revision.CatalogId,reference.Revision.RevisionId,
             new("synthetic_clock",60,"2040-01-01","2040-02-01"),"usd","mw",false,"ppa_composed_instrument_v1",[],
             [new("energy_delivery",0,"1",new("energy",null!,null!,null,null,null,null){CalendarPolicy=input})]);
-        try{SideCalendarPolicies.Retain(ppa,_=>canonical);throw new Exception("Incomplete retained clock evidence must fail with a structured error.");}
+        try{PpaCompiler.RetainCalendarPolicies(ppa,_=>canonical);throw new Exception("Incomplete retained clock evidence must fail with a structured error.");}
         catch(MarketDataException error)when(error.Code=="clock_rule"){}
         var json=new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web);
         var unfinished=new SwapScheduledSideInput("period_total",reference,null,null,"period_average_times_quantity_v1",null,[]);

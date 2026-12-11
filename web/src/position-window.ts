@@ -1,6 +1,6 @@
+import {hostPositionModules} from './host-position-modules.js';
 import {attachReadReferences,readReferenceHeaders} from './read-references.js';
 import {onWorkspaceLeave,releaseView,workspaceDocument} from './workspace-view.js';
-import {readRetainedSideTrade} from './retained-side-trade-view.js';
 import {withSideSchedules,genericPositionView} from './position-schedules.js';
 import {readLngView} from './lng-trade-view.js';
 import {requestDeadlines} from './request-deadline.js';
@@ -9,16 +9,13 @@ import {readOptionView} from './futures-option-view.js';
 import {readGasView} from './gas-trade-view.js';
 import {readParkLoanView} from './park-loan-trade-view.js';
 import {readTransportView} from './transport-trade-view.js';
-import {readHeatRateCallView} from './heat-rate-call-view.js';
 import {readGasStorageView} from './gas-storage-view.js';
-import {readIsoFtrView} from './ftr-obligation-view.js';
 import {prepareAmountDisplay} from './amount-display.js';
 import {commodityColors,holdingFormats,positionRows,type Holding} from './desk-model.js';
 import {displayInstant,publicText,setCurveNames} from './market-view.js';
 import {readSelectedPosition} from './position-facts.js';
 import {setupPositionPanel,type DetailRead} from './position-panel.js';
 import {positionWindowRequest,readPositionWindowUrl,positionWindowNames,type PositionWindowSelection} from './position-window-selection.js';
-import {readPpaView} from './ppa-trade-view.js';
 import {readSwapView} from './swap-editor.js';
 import {readTradeView} from './trade-editor.js';
 
@@ -26,7 +23,7 @@ const get=<T extends HTMLElement=HTMLElement>(id:string)=>document.getElementByI
 const error=get('position-window-error'),detail=get('position-window-detail'),retry=get<HTMLButtonElement>('position-window-retry');
 type Api=<T>(path:string,body?:unknown,signal?:AbortSignal)=>Promise<T>;
 // The window reads its trade; lifecycle actions belong to the main workspace.
-const operations=new Set(['bootstrap?includeFrames=false&includeAccess=true','options/holding','tickets/description','tickets/trade','tickets/choices','trading/crude','trading/lng','trading/gas','physical/power-trades/get','rec/trades/get','trading/position','trading/side-schedules','trading/side-schedules/pivot','ppa/schedules/pivot','futures/editor','swaps/editor','swaps/quantity-schedule','trade-formats/read','ppa/editor','ppa/preview','ppa/inspect','amounts/display']);
+const operations=new Set(['bootstrap?includeFrames=false&includeAccess=true','options/holding','tickets/description','tickets/trade','tickets/choices','trading/crude','trading/lng','trading/gas','trading/position','trading/side-schedules','trading/side-schedules/pivot','futures/editor','swaps/editor','swaps/quantity-schedule','trade-formats/read','amounts/display',...hostPositionModules.allowedReadOperations]);
 let detach:(()=>void)|undefined;
 let controller:AbortController|undefined,generation=0,loading=false,selection:PositionWindowSelection|undefined,reader:Api,readerActor='';
 const panel=setupPositionPanel({element:name=>get('position-window-'+name),form:on=>{if(on)throw Error('This trade window is read only.');},reveal(){},focusForm(){}},
@@ -34,8 +31,9 @@ const panel=setupPositionPanel({element:name=>get('position-window-'+name),form:
   read:async(h,formats)=>{
    const api=reader,actor=readerActor,context={...positionWindowRequest(selection!).context,
     convention:h.instrumentType==='future'?'contract_lot_execution_pnl_v2':'independent_side_financial_swap_v2'};
-   const value:DetailRead=await((h.instrumentType==='iso_ftr_obligation'||h.instrumentType==='iso_ftr_option'||h.instrumentType==='iso_arr'||h.instrumentType==='iso_virtual')?readIsoFtrView(api,context,h,{zone:()=>selection!.zone,working:false}):h.instrumentType==='gas_storage'?readGasStorageView(api,context,h,{recorded,working:null}):h.instrumentType==='heat_rate_call'?readHeatRateCallView(api,context,h):h.instrumentType==='futures_option'?readOptionView(api,context,h,{surface:null}):h.instrumentType==='physical_gas_transport'?readTransportView(api,context,h,{actor:()=>actor}):(h.instrumentType==='physical_gas_park_loan'||h.instrumentType==='physical_gas_park_custody')?readParkLoanView(api,context,h,{actor:()=>actor}):h.instrumentType==='physical_lng'?readLngView(api,context,h):h.instrumentType==='physical_crude'?readCrudeView(api,context,h):h.instrumentType==='physical_gas'?readGasView(api,context,h,{zone:()=>selection!.zone,onDenied:denied,actor:()=>actor,readOnly:true}):(h.instrumentType==='operating_right'||h.instrumentType==='rec_forward')?readRetainedSideTrade(api,context,h):h.instrumentType==='ppa'?readPpaView(api,context,h,selection!.context.knownAt):h.instrumentType==='future'?
-    readTradeView(api,context,h,formats):(h.instrumentType==='financial_swap'||h.instrumentType==='heat_rate')?readSwapView(api,context,h,formats,{busy:()=>loading,act:async work=>{await work();},settle(){throw Error('This trade window is read only.');}}):genericPositionView(h));
+   const moduleDetail=hostPositionModules.readPositionDetail(h.instrumentType,{api,context,inspectionContext:context,holding:h,knownAt:selection!.context.knownAt,zone:()=>selection!.zone,working:false});
+   const value:DetailRead=await(moduleDetail??(h.instrumentType==='gas_storage'?readGasStorageView(api,context,h,{recorded,working:null}):h.instrumentType==='futures_option'?readOptionView(api,context,h,{surface:null}):h.instrumentType==='physical_gas_transport'?readTransportView(api,context,h,{actor:()=>actor}):(h.instrumentType==='physical_gas_park_loan'||h.instrumentType==='physical_gas_park_custody')?readParkLoanView(api,context,h,{actor:()=>actor}):h.instrumentType==='physical_lng'?readLngView(api,context,h):h.instrumentType==='physical_crude'?readCrudeView(api,context,h):h.instrumentType==='physical_gas'?readGasView(api,context,h,{zone:()=>selection!.zone,onDenied:denied,actor:()=>actor,readOnly:true}):h.instrumentType==='future'?
+    readTradeView(api,context,h,formats):(h.instrumentType==='financial_swap'||h.instrumentType==='heat_rate')?readSwapView(api,context,h,formats,{busy:()=>loading,act:async work=>{await work();},settle(){throw Error('This trade window is read only.');}}):genericPositionView(h)));
    const read=withSideSchedules(value,api,context,h,denied);
    return {...read,view:zone=>({...read.view(zone),actions:undefined})};
   },amendment:{open(){throw Error('This trade window is read only.');},shown:()=>false,close:async()=>{}},onDenied:denied});
@@ -66,7 +64,7 @@ async function load(){
    return attachReadReferences(await response.json() as T,response.headers.get('X-OpenETRM-Read-References'));
   }
   const api:Api=async<T>(path:string,body?:unknown,signal?:AbortSignal)=>{
-   const allowed=operations.has(path)||(body===undefined&&/^iso\/ftr\/trades\/[0-9a-f-]{36}(?:\?snapshotId=[0-9a-f-]{36})?$/i.test(path));
+   const allowed=operations.has(path)||(body===undefined&&hostPositionModules.isAllowedGetRead(path));
    if(!allowed)throw Error('This trade window supports authorized reads and earlier request status only.');
    const value=await request<T>(path,body,signal);
    if(path!=='amounts/display')await prepareAmountDisplay(value,body=>request<string[]>('amounts/display',body,signal));

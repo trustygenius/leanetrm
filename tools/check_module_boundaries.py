@@ -590,11 +590,14 @@ def _classify_path(
     shared_dirs: tuple[str, ...],
     mod_dirs: dict[str, tuple[str, ...]],
     mod_files: dict[str, frozenset[str]],
+    host_files: frozenset[str] = frozenset(),
 ) -> str:
-    """Classify a repo-relative source file path into shared, a module, or core."""
+    """Classify a repo-relative source file path into shared, host, a module, or core."""
     for d in shared_dirs:
         if rel_path == d or rel_path.startswith(d + "/"):
             return "shared"
+    if rel_path in host_files:
+        return "host"
     for mod, files in mod_files.items():
         if rel_path in files:
             return mod
@@ -753,6 +756,47 @@ def validate_ownership_map(root: Path, ownership: dict[str, Any]) -> list[str]:
                 if not (root / rel).exists():
                     errors.append(f"Missing {field} entry for {mod}: {rel}")
 
+    shared_dirs = tuple(
+        ownership.get("sharedLayerDirectories", ["src/OpenEtrm.Shared"])
+    )
+    seen_host_backend: set[str] = set()
+    for rel in ownership.get("hostBackendFiles", []):
+        if rel in seen_host_backend:
+            errors.append(f"Duplicate hostBackendFiles entry: {rel}")
+        seen_host_backend.add(rel)
+        if not (root / rel).is_file():
+            errors.append(f"Missing hostBackendFiles entry: {rel}")
+        if any(rel == d or rel.startswith(d + "/") for d in shared_dirs):
+            errors.append(
+                f"Host backend file {rel} may not live in sharedLayerDirectories"
+            )
+        if rel in seen_backend_files:
+            errors.append(
+                f"Host backend file {rel} overlaps module {seen_backend_files[rel]} backendFiles"
+            )
+        for d, mod in seen_backend_dirs.items():
+            if rel == d or rel.startswith(d + "/"):
+                errors.append(
+                    f"Host backend file {rel} overlaps module {mod} backendDirectories ({d})"
+                )
+
+    seen_host_web: set[str] = set()
+    for rel in ownership.get("hostWebFiles", []):
+        if rel in seen_host_web:
+            errors.append(f"Duplicate hostWebFiles entry: {rel}")
+        seen_host_web.add(rel)
+        if not (root / rel).is_file():
+            errors.append(f"Missing hostWebFiles entry: {rel}")
+        if rel in seen_web_files:
+            errors.append(
+                f"Host web file {rel} overlaps module {seen_web_files[rel]} webFiles"
+            )
+        for d, mod in seen_web_dirs.items():
+            if rel == d or rel.startswith(d + "/"):
+                errors.append(
+                    f"Host web file {rel} overlaps module {mod} webDirectories ({d})"
+                )
+
     return errors
 
 
@@ -763,6 +807,8 @@ def analyze_repository(root: Path, ownership: dict[str, Any]) -> BoundaryReport:
     shared_dirs = tuple(
         ownership.get("sharedLayerDirectories", ["src/OpenEtrm.Shared"])
     )
+    host_backend_files = frozenset(ownership.get("hostBackendFiles", []))
+    host_web_files = frozenset(ownership.get("hostWebFiles", []))
     core_partial_types = frozenset(ownership.get("corePartialTypes", []))
     schema_mirrors: dict[str, str] = ownership.get("sqlSchemaMirrors", {})
     migration_cutoff = int(ownership.get("migrationCutoff", 0))
@@ -834,7 +880,11 @@ def analyze_repository(root: Path, ownership: dict[str, Any]) -> BoundaryReport:
             if "/obj/" in rel or "/bin/" in rel:
                 continue
             owner = _classify_path(
-                rel, shared_dirs, mod_backend_dirs, mod_backend_files
+                rel,
+                shared_dirs,
+                mod_backend_dirs,
+                mod_backend_files,
+                host_backend_files,
             )
             cs_owners[rel] = owner
             cs_files[rel] = parse_csharp_file(
@@ -902,6 +952,9 @@ def analyze_repository(root: Path, ownership: dict[str, Any]) -> BoundaryReport:
                     )
             continue
 
+        if owner == "host":
+            continue
+
         if owner == "core":
             for mod in module_names:
                 reasons = _find_csharp_module_mentions(
@@ -944,7 +997,9 @@ def analyze_repository(root: Path, ownership: dict[str, Any]) -> BoundaryReport:
             rel = path.relative_to(root).as_posix()
             if "/vendor/" in rel:
                 continue
-            web_owners[rel] = _classify_path(rel, (), mod_web_dirs, mod_web_files)
+            web_owners[rel] = _classify_path(
+                rel, (), mod_web_dirs, mod_web_files, host_web_files
+            )
             web_files[rel] = parse_web_file(rel, path.read_text(encoding="utf-8"))
         for static_rel in WEB_STATIC_FILES:
             static_path = root / static_rel
@@ -959,6 +1014,8 @@ def analyze_repository(root: Path, ownership: dict[str, Any]) -> BoundaryReport:
 
     for rel, info in web_files.items():
         owner = web_owners[rel]
+        if owner == "host":
+            continue
         if owner == "core":
             for mod in module_names:
                 reasons = _find_web_module_mentions(

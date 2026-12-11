@@ -14,6 +14,11 @@ namespace OpenEtrm.MarketData.Trading;
 public sealed class IdentityFieldAttribute : Attribute;
 
 // A new economic contract must opt in with a reviewed canonicalization version.
+public interface IEconomicContractVersionProvider
+{
+    string EconomicContractVersion { get; }
+}
+
 [AttributeUsage(AttributeTargets.Class, Inherited = false)]
 public sealed class EconomicDefinitionAttribute(string version) : Attribute
 {
@@ -53,7 +58,7 @@ public sealed record DefinitionIdentity(string Version, string Digest, string Ca
         {
             Crude.CrudeValuationAssignment a when a.QuantityEquivalence is not null => "crude_valuation_assignment_v2",
             Crude.RetainedCrudeInstrument c when !c.Assessments.IsEmpty => "retained_indexed_crude_instrument_v1",
-            PpaInstrument p=>p.TermImplementation,
+            IEconomicContractVersionProvider versioned => versioned.EconomicContractVersion,
             ProfileQuantity p when !p.HourlyFactors.IsDefaultOrEmpty=>"ppa_profile_quantity_v2",
             FloatingSidePeriod p when !p.ContractObservations.IsDefaultOrEmpty=>"floating_side_period_v4",
             FixedSide {OperatingDefinition:not null}=>"FixedSide_operating_v1",

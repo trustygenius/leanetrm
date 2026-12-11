@@ -1,3 +1,4 @@
+import {hostProductModules} from './host-modules.js';
 // Presentation organization only. Every read still uses the same scoped API/RLS.
 // Contracts, contract dates and trading eligibility are read inside their product, not as tabs.
 export const foldedIntoProduct=['futures_series','futures_milestones','futures_execution_policies'] as const;
@@ -5,7 +6,7 @@ export const foldedIntoProduct=['futures_series','futures_milestones','futures_e
 export const keylessCategories=['unit_conversions','calendar_days'] as const;
 // A section read within another entry of the menu names it and has no entry of its own; its pages keep their address.
 type Section={readonly value:string;readonly name:string;readonly consumer:string;readonly within?:string};
-export const referenceGroups:readonly {readonly name:string;readonly sections:readonly Section[]}[]=[
+const coreReferenceGroups:readonly {readonly name:string;readonly sections:readonly Section[]}[]=[
   {name:'Curves',sections:[
     {value:'interest_rate_definitions',name:'Interest rates',consumer:'Reference interest-rate specifications. Rate curves state their own currency, unit and conventions.'}
   ]},
@@ -37,8 +38,20 @@ export const referenceGroups:readonly {readonly name:string;readonly sections:re
   {name:'Locations & delivery',sections:[
     {value:'locations',name:'Locations',consumer:'Used by exact curve, futures-product and settlement-index location references.'},
     {value:'location_types',name:'Location types',consumer:'Used to validate each location’s explicit business type.'},
-    {value:'delivery_profiles',name:'Delivery patterns',consumer:'Used by declared constituent and delivery mappings in composed curves.'},
-    {value:'iso_markets',name:'ISO markets',consumer:'Used by ISO topology, pricing-node remaps, multi-component LMP validation and auction clearing normalization.',within:'iso-markets'}
+    {value:'delivery_profiles',name:'Delivery patterns',consumer:'Used by declared constituent and delivery mappings in composed curves.'}
   ]}
 ];
+const knownGroupNames=new Set(coreReferenceGroups.map(g=>g.name));
+for(const extra of hostProductModules.referenceSections){
+  if(!knownGroupNames.has(extra.groupName))throw Error(`Unknown reference section group '${extra.groupName}' for '${extra.value}'.`);
+}
+export const referenceGroups:readonly {readonly name:string;readonly sections:readonly Section[]}[]=coreReferenceGroups.map(group=>({
+  name:group.name,
+  sections:[
+    ...group.sections,
+    ...hostProductModules.referenceSections
+      .filter(s=>s.groupName===group.name)
+      .map(({value,name,consumer,within})=>within===undefined?{value,name,consumer}:{value,name,consumer,within})
+  ]
+}));
 export function dataSections(available:string[]){return referenceGroups.map(group=>({...group,sections:group.sections.filter(section=>available.includes(section.value))})).filter(group=>group.sections.length);}

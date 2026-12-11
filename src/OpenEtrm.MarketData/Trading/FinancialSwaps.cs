@@ -292,7 +292,7 @@ public sealed partial record FloatingSide : Side
 }
 
 [EconomicDefinition("FinancialSwapInstrument_v2")]
-public sealed record FinancialSwapInstrument : SidedInstrument
+public sealed record FinancialSwapInstrument : SidedInstrument, IBinary64CompilableInstrument
 {
     public override UnitPricingContract Declare(UnitValuationContext context)=>base.Declare(context) with
     {ValueBasis=Discounting?ValuationValueBasis.CurrentPresentValue:ValuationValueBasis.Unqualified};
@@ -360,6 +360,11 @@ public sealed record FinancialSwapInstrument : SidedInstrument
         double ConstantPrice,
         double SpreadAdder,
         double WeightFactor);
+
+    Func<PreparedValuationEnvironment, CancellationToken, double> IBinary64CompilableInstrument.CompileBinary64(
+        UnitPricingContract contract,
+        UnitValuationContext unitContext,
+        PreparedValuationEnvironment baseMarket) => CompileBinary64(contract, unitContext, baseMarket);
 
     internal Func<PreparedValuationEnvironment, CancellationToken, double> CompileBinary64(
         UnitPricingContract contract,

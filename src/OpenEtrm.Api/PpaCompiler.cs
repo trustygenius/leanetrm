@@ -348,5 +348,36 @@ internal static class PpaCompiler
         if(settlement is null && p.Settlement is not null)throw Error("price_settlement_selection","Interval curves take no period settlement selection.");
         return new(new(data.DefinitionRevision,p.Curve),Number(p.IndexMultiplier),new(Number(p.Adder),new PriceUnit(currency,PpaQuantitiesStore.Quantity(data,p.Quantity).Key,Number(p.Multiplier))),settlement);
     }
+    internal static void RequireFullPreparation(PpaTermsInput terms,PowerClock clock)
+    {
+        var first=clock.StartOfDay(Day(terms.Delivery.From)).ToUniversalTime();
+        var last=clock.StartOfDay(Day(terms.Delivery.To)).ToUniversalTime();
+        const string utc="yyyy-MM-dd'T'HH:mm:ss.ffffff'Z'";
+        PreflightWork([(terms,first.ToString(utc,CultureInfo.InvariantCulture),last.ToString(utc,CultureInfo.InvariantCulture),"retained_full_term")]);
+    }
+    internal static PpaTermsInput RetainCalendarPolicies(PpaTermsInput input,Func<SideSlot,string> identity)
+    {
+        var members=input.Memberships.Select(member=>
+        {
+            var captured=identity(new(Role(member.Role),member.Ordinal));
+            return member with{Side=member.Side with{CalendarPolicy=SideCalendarPolicies.FromRetained(captured,member.Side.CalendarPolicy)}};
+        }).ToArray();
+        var clocks=input.Memberships.Select(member=>
+        {
+            try
+            {
+                using var document=System.Text.Json.JsonDocument.Parse(identity(new(Role(member.Role),member.Ordinal)));
+                var root=document.RootElement;
+                var terms=root.TryGetProperty("IntervalDefinition",out var interval)?interval:root.GetProperty("Terms");
+                var schedule=terms.GetProperty("Schedule");
+                return PowerClock.Restore(schedule.Text("ClockRules"),schedule.Text("ClockFingerprint"));
+            }
+            catch(Exception error)when(error is System.Text.Json.JsonException or KeyNotFoundException or InvalidOperationException or FormatException)
+            {throw new MarketDataException("clock_rule","Every retained instrument member requires complete captured clock evidence.");}
+        }).ToArray();
+        if(clocks.Length==0||clocks.Any(clock=>clock.Rules!=clocks[0].Rules))
+            throw new MarketDataException("clock_rule","Every retained instrument member must agree on its captured delivery clock.");
+        return input with{Memberships=members,RetainedClock=clocks[0]};
+    }
     private static System.Text.Json.JsonElement One(IEnumerable<System.Text.Json.JsonElement> rows,string code)=>rows.SingleOrDefault(r=>r.Text("code")==code) is var row && row.ValueKind!=System.Text.Json.JsonValueKind.Undefined?row:throw Error("ppa_term","Select a visible exact reference code.");
 }

@@ -171,7 +171,9 @@ public sealed partial class PreviewDatabase : IAsyncDisposable
         ("futures_execution_policies","series_code,implementation"), ("futures_milestones","series_code,milestone"),
         ("futures_lot_resolutions","series_code"), ("futures_product_terms","product_code"), ("futures_basis_settlements","series_code"),
         ("futures_option_rules","code"), ("futures_option_products","code"), ("trading_close_times","code"), ("futures_option_series","code"),
-        ("iso_markets","code")];
+        ..OpenEtrm.Api.Modules.HostProductModules.Default.ReferenceTables.Select(t=>(t.Table,t.KeyColumn))];
+    private static readonly ImmutableHashSet<string> OptionalLegacyReferenceTables =
+        [..OpenEtrm.Api.Modules.HostProductModules.Default.ReferenceTables.Where(t=>t.OptionalInLegacyCatalogs).Select(t=>t.Table)];
     public static readonly string[] ReferenceTables = [..ReferenceKeys.Select(r=>r.Table)];
     private static readonly (string Table,string Key)[] DefinitionTables = [("revisions","id"), ("contracts","id"), ("curves","code"), ("series","id"),
         ("curve_members","curve_code,contract_id"), ("curve_inputs","curve_code,slot"), ("constituent_mappings","curve_code,slot,target_contract_id"),
@@ -574,13 +576,14 @@ public sealed partial class PreviewDatabase : IAsyncDisposable
         var loaded=new Dictionary<string,ImmutableArray<JsonElement>>();
         var bounded=new HashSet<string>(["futures_series","futures_products","futures_milestones","futures_lot_resolutions",
             "futures_product_terms","futures_basis_settlements","futures_execution_policies","product_evidence","locations","commodity_locations","calendar_days","pipeline_zones","pipeline_delivery_points","gas_delivery_conventions","gas_meter_assignments"]);
-        bool? hasIsoMarkets=null;
-        async Task<bool> HasIsoMarkets()
+        var optionalPresent=new Dictionary<string,bool>(StringComparer.Ordinal);
+        async Task<bool> IsOptionalTablePresent(string table)
         {
-            if(hasIsoMarkets is {} cached)return cached;
-            await using var cmd=ScheduleStore.Command(connection,"SELECT to_regclass('ref_data.iso_markets') IS NOT NULL");
-            hasIsoMarkets=(bool)(await cmd.ExecuteScalarAsync(ct))!;
-            return hasIsoMarkets.Value;
+            if(optionalPresent.TryGetValue(table,out var cached))return cached;
+            await using var cmd=ScheduleStore.Command(connection,"SELECT to_regclass($1) IS NOT NULL","ref_data."+table);
+            var present=(bool)(await cmd.ExecuteScalarAsync(ct))!;
+            optionalPresent[table]=present;
+            return present;
         }
         async Task<ImmutableArray<JsonElement>> ReadTable(string table,string? column=null,IEnumerable<string>? codes=null)
         {
@@ -589,7 +592,7 @@ public sealed partial class PreviewDatabase : IAsyncDisposable
             // resolve against this definition's own explicit relationships.
             if(column is null&&!bounded.Contains(table)&&sharedReferences is not null)
                 return sharedReferences.References[table];
-            if(table=="iso_markets"&&!await HasIsoMarkets())
+            if(OptionalLegacyReferenceTables.Contains(table)&&!await IsOptionalTablePresent(table))
                 return ImmutableArray<JsonElement>.Empty;
             var parameters=new object[]{manifest.ReferenceCatalogId,manifest.ReferenceRevisionId};
             var predicate="";
@@ -609,14 +612,17 @@ public sealed partial class PreviewDatabase : IAsyncDisposable
             foreach(var table in ReferenceTables)loaded[table]=await ReadTable(table);
             return loaded;
         }
-        var completeTables=ReferenceTables.Where(t=>!bounded.Contains(t));
+        var completeTables=ReferenceTables.Where(t=>!bounded.Contains(t)).ToArray();
         if(groupCompleteTables&&sharedReferences is null)
         {
-            var isoPresent=await HasIsoMarkets();
-            var statements=(isoPresent?completeTables:completeTables.Where(t=>t!="iso_markets")).Select(table=>(table,ReferenceKey(table),
+            var missingOptional=new HashSet<string>(StringComparer.Ordinal);
+            foreach(var table in completeTables)
+                if(OptionalLegacyReferenceTables.Contains(table)&&!await IsOptionalTablePresent(table))
+                    missingOptional.Add(table);
+            var statements=completeTables.Where(t=>!missingOptional.Contains(t)).Select(table=>(table,ReferenceKey(table),
                 $"SELECT * FROM ref_data.{table} WHERE catalog_id=$1 AND revision_id=$2"));
             loaded=await ReadDefinitionGroups(connection,"",statements,[manifest.ReferenceCatalogId,manifest.ReferenceRevisionId],ct);
-            if(!isoPresent)loaded["iso_markets"]=ImmutableArray<JsonElement>.Empty;
+            foreach(var table in missingOptional)loaded[table]=ImmutableArray<JsonElement>.Empty;
         }
         else foreach(var table in completeTables)loaded[table]=await ReadTable(table);
 
@@ -669,9 +675,9 @@ public sealed partial class PreviewDatabase : IAsyncDisposable
         var builder=ImmutableDictionary.CreateBuilder<string,ReferenceSourceSelection>();
         foreach(var table in ReferenceTables)
         {
-            // Catalogues published before 0505 do not declare reference:iso_markets; keep
-            // existing workspaces readable while ReferenceScope still requires it explicitly.
-            if(table=="iso_markets"&&!catalogue.Roles.ContainsKey("reference:iso_markets"))continue;
+            // Catalogues published before a module's reference table migration do not declare its role;
+            // keep existing workspaces readable while ReferenceScope still requires declared tables explicitly.
+            if(OptionalLegacyReferenceTables.Contains(table)&&!catalogue.Roles.ContainsKey("reference:"+table))continue;
             var source=catalogue.RequireRole("reference:"+table);
             builder.Add(table,new ReferenceSourceSelection(new(source.ReferenceCatalogId,source.ReferenceRevisionId),source.DefinitionRevisionId));
         }

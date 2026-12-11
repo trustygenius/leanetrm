@@ -14282,6 +14282,147 @@ Not run: full `tools/check_all.py`, Docker release qualification, hosted Linux
 CI and production deployment. Increment 7, Increment 8 Slices 8B–8C and
 production activation remain future work.
 
+## Core and product modules Stage 1 Power pilot (D570, 2026-12-08)
+
+Implemented on PR branch `feat/core-product-modules-stage1-power` (rebased onto
+`origin/master` `5afc6b2` after Stage 0 PR #543 / #554 merged). Following owner
+direction on 2026-12-07 to extract **Power** first ahead of remaining ISO
+slices, Stage 1 introduces the Core backend and web product-module registries,
+isolates all 9 Power families (including ISO FTR obligations, ISO FTR options,
+ISO ARRs, dashboard `power_tools`, and ISO FTR credit margin methodologies)
+behind them with unchanged wire JSON, HTTP routes, error codes,
+`[EconomicDefinition]`/`[IdentityField]` tags, DOM IDs and financial
+calculations, and ratchets `power` coupling baselines in
+`docs/module-ownership.json` to zero.
+
+Independent adversarial review over the Stage 1 extraction audited HTTP route
+parity, permissions, body limits, error mapping, `AgentTools` scope
+enforcement, `OpenEtrm.MarketData` `[EconomicDefinition]`/`[IdentityField]`
+contracts, `CustomCurves`, and `web/` lifecycle/CSS/tile ordering, and surfaced
+issues that were fixed and covered by regression checks on this branch:
+
+- Fixed `PpaPositionContribution` to reuse `TradePositionFacts` parsing helpers
+  (`RequiredText`, `RequiredId`, `Integer`, `Utc`), handling PostgreSQL
+  `to_jsonb` numeric `quantity` values cleanly, preserving exact ISO-8601 `"O"`
+  `deliveryFrom`/`deliveryTo` formatting, and rejecting `Guid.Empty` and
+  signed/whitespace integer strings with `position_facts`.
+- Removed dead `TradeReads.PpaTrade`/`PpaBook` wrappers (D541) and replaced
+  `.FirstOrDefault()` multi-module lookups with explicit `SingleCollectionJob()`,
+  `SingleActualPriceSource()` and `SingleSchedulePreview()` ambiguity guards.
+- Restored exact `PortfolioValuation` `evidence` ordering parity via explicit
+  `EvidenceOrder` and `AfterSwaps` splitting on `IProductValuationContribution`,
+  removed duplicate `ValidateHeatRateSource` from `PortfolioValuation`, and
+  routed `RiskJobs` policy validation through `ValuationContributions`.
+- Scoped `BlotterRun.Units` worker-bounded overlap detection strictly to runs
+  preceding `options` and restored the exact `/power-location-bindings` refusal
+  message in `PowerRoutes`.
+- Completed Core/Power symmetry by moving `power_tous`/`delivery_prices`
+  assistant operations (and `NeedsFinancialContext` for `power/*`) into
+  `PowerAssistantOperations`, moving `rec_inventory`, `physical_power`,
+  `iso_markets`, `iso_auctions`, and `blotter_iso_ftr` into
+  `powerWebModule.assistantPages`, moving `iso_markets` reference section
+  metadata, `power_tools` dashboard widget config, Power mark-note descriptions
+  and ISO FTR GET read patterns into the Power module, reconciling
+  `modules.power` families/codes in `docs/module-ownership.json`, adding full
+  backend/web duplicate-key and `-page` suffix validation, and aligning
+  `web/build.mjs` module-page HTML splice indentation.
+
+Verified checks on this branch after rebase onto `5afc6b2`:
+
+- `python3 tools/check_module_boundaries.py --require-zero power --summary`
+  exited 0: `power` reached `0` shared backend mentions (down from 94), `0`
+  shared web mentions (down from 20), `0` cross-module backend references (down
+  from 1), and `0` cross-module web references (`0` `OpenEtrm.Shared`
+  violations; `gas` cross-module backend also dropped `7 -> 0`), covering all
+  9 Power families and all 18 Power product/page codes.
+- `.NET` Release builds (`OpenEtrm.Shared.Checks`, `OpenEtrm.MarketData.Checks`,
+  `OpenEtrm.Api.Checks`, `OpenEtrm.Worker`; built via local `.NET 10.0.115`
+  without modifying tracked `global.json`): 0 warnings, 0 errors.
+- Managed check suites run directly from repository root:
+  - `OpenEtrm.Shared.Checks.dll`: passed (11 user time conversion and retained
+    clock checks).
+  - `OpenEtrm.MarketData.Checks.dll`: passed (888 managed core checks,
+    including P48A/B/C/D, ISO FTR Slice 3, and regional foundations).
+  - `OpenEtrm.Api.Checks.dll` (default suite plus `--product-modules`,
+    `--dashboard-layout`, `--iso-ftr`, `--iso-topology`, `--power-hedge`,
+    `--structured-power`, `--position-facts`, `--ppa-limits`,
+    `--ppa-blotter-admission`, `--fx-reporting-selection`, `--schedules`,
+    `--assistant-prompts`, `--instrument-side-presentation`,
+    `--currency-contracts`): all 15 suites passed, including expanded
+    `ProductModuleRegistryChecks` (order-independence, duplicate/ambiguity
+    refusal including dashboard widgets and margin methodologies,
+    `PpaPositionContribution.ParseBindingFact` numeric/UTC `"O"` regression,
+    all 9 Power families, valuation `AfterSwaps` ordering, and `power_tous`/
+    `delivery_prices`/`ppa` assistant operation checks).
+- Web client (`web/`):
+  - `npm run build` (`tsc && node build.mjs`): 0 errors.
+  - `npm test`: **1,971 passed**, 0 failed, 0 cancelled (957 browser-only tests
+    skipped in headless Node).
+  - Headless Chromium (`CHROME_BIN=/opt/ms-playwright/chromium-1255/chrome-linux64/chrome`):
+    **107/107 passed, 0 failed, 0 skipped** across all 22 test files:
+    `power-product-browser`, `ppa-editor-browser`, `ppa-schedule-rows-browser`,
+    `rec-forward-browser`, `rec-inventory-browser`, `structured-power-browser`,
+    `structured-power-composition-browser`, `iso-ftr`, `iso-ftr-slice3`,
+    `fx-trade-browser`, `fx-workspace-browser`, `dashboard-view-browser`,
+    `startup-screen-browser`, `position-panel-browser`,
+    `position-panel-actions-browser`, `price-authoring-browser`,
+    `reference-index-publications-browser`, `assistant-authorization-browser`,
+    `assistant-selection-browser`, `assistant-browser-catalog`,
+    `workspace-layout-browser`, and `product-modules`.
+- Python repository suite (`python3 -m unittest discover -s tests -p 'test_*.py'`):
+  **435/435 tests passed (OK)** (including `tests/test_module_boundaries.py`
+  and `tests/test_decision_numbers.py`).
+- Pinned `uv run --locked ruff check`, `uv run --locked ruff format --check`,
+  and `uv run --locked ty check --output-format concise` passed with 0 findings
+  on `tools/check_module_boundaries.py` and `tests/test_module_boundaries.py`.
+- `git diff --check` passed.
+
+Not run: disposable PostgreSQL 19 HTTP/storage/upgrade previews
+(`tools/check_all.py`; PostgreSQL 19 is not installed in this VM), remaining
+non-Power Chromium browser tests, risk-benchmark before/after comparison
+(`docs/risk-benchmark.md`), and hosted Linux CI — all remain required
+integration gates before merging. Stages 2–6 (`lng`, `crude`, installation
+activation including static HTML/nav/desk gating and build-time module
+filtering, `gas`, and optional Stage 6 separate assemblies) remain pending.
+### Stage 1 Power pilot merged with `master` `19a400cb` (D570, 2026-12-10)
+
+`master` gained ISO virtuals and UTC (D574, PR #560), extrinsic gas storage
+(D576, PR #564), the ISO markets screen (PR #568) and the real-asset screens
+(PR #569) after this branch was written. Merging `master` (with sign-off)
+ported them onto the module boundary instead of back into Core:
+
+- **ISO virtuals become the tenth Power family.** `IsoVirtualFamily` registers
+  its Blotter run (order 160, after ISO ARRs), position facts and risk trade
+  choices (`security.iso_virtual_position_scope`), valuation loading (evidence
+  order 70, after ISO ARRs, matching `master`'s order), the DART measure label,
+  `iso_virtual_*` error mapping, 4 MiB award import/book body limits and
+  `MapIsoVirtuals`, all in `src/OpenEtrm.Api/Power/`. The web Power manifest
+  adds the `VIRTUAL` desk descriptor, the `ISO virtual DART P&L` tile, the
+  `DA cleared & RT floating` mark note, the `iso/virtuals/book` pending command,
+  the saved-trade assistant page and the position-detail reader.
+- **Extrinsic gas storage stays in Core** (gas is not yet extracted): its
+  curve-mark convention, curve and surface bindings, measure label, desk tile
+  (`Storage extrinsic PV`), split PV chart and mark note are re-applied to the
+  Core files the module refactor rewrote.
+- **Real-asset screen styles** for operating facilities and heat-rate call
+  exercises move to `web/src/modules/power/styles.css`; the gas storage,
+  transport and facility styles stay in `web/src/app.css`.
+- The Power position-detail reader loads `heat-rate-call-view.js` on use,
+  because that view now draws a data grid that needs a browser document and the
+  module registry must stay importable without one.
+
+Verified on the merged tree: `tools/check_module_boundaries.py --require-zero
+power` exits 0 (`power` 0 / 0 / 0 / 0); `.NET` Release builds of the API,
+Worker and every check project with 0 warnings and 0 errors; 889 managed core
+checks; `OpenEtrm.Api.Checks` default, `--product-modules` (10 families and
+valuation order), `--schedules`, `--iso-topology`, `--iso-ftr`,
+`--power-hedge`, `--structured-power`, `--position-facts`, `--ppa-limits`,
+`--ppa-blotter-admission`, `--fx-reporting-selection`, `--assistant-prompts`,
+`--currency-contracts`, `--dashboard-layout` and
+`--instrument-side-presentation`; 61 shared temporal checks; web `npm run
+build` and `npm test` (2,990 passed, 0 failed); Python repository suite (486
+tests OK). PostgreSQL and browser suites run in CI.
+
 ### F5 operational landed-cost workspace components and assistant parity (D573) — 2026-12-08
 
 Implemented on branch `crude-parcel-cost-f5` (migrations

@@ -116,7 +116,8 @@ static class ToolResults
     }
 
     static string Text(JsonNode? row,string name)=>row![name]!.GetValue<string>();
-    // The reference catalogs a PPA read checked access to, one per catalog its rows name.
+    // The reference catalogs a read checked access to, one per catalog its rows name.
+    internal static ImmutableArray<ReadAccess> ReferenceAccessFor(JsonArray rows)=>References(rows);
     static ImmutableArray<ReadAccess> References(JsonArray rows)=>
         [..rows.Select(r=>Guid.Parse(Text(r,"reference_catalog_id"))).Distinct().Order().Select(c=>new ReadAccess("reference_access",c,"ReadMarketData"))];
 
@@ -136,7 +137,9 @@ static class ToolResults
             var physical=read["physical"]!;
             return new(read,1,false,References(physical is JsonArray members?members:new JsonArray(physical.DeepClone())));
         }
-        if(instrumentType=="ppa"){read["instrumentType"]="ppa";return new(read,read["history"]!.AsArray().Count,false,References(read["history"]!.AsArray()));}
+        if(OpenEtrm.Api.Modules.HostProductModules.Default.TryGetTradeRead(instrumentType,out var moduleTrade)&&
+            moduleTrade.FormatTradeResult(read,instrumentType) is {} moduleResult)
+            return moduleResult;
         if(instrumentType is "financial_swap" or "heat_rate")
         {
             var actual=read["state"]?["terms"]?["scheduled"]?["implementation"]?.GetValue<string>()==OpenEtrm.MarketData.Trading.CrossCommodityScheduledSwap.Implementation?"heat_rate":"financial_swap";

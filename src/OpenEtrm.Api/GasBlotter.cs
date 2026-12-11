@@ -14,12 +14,12 @@ internal static class GasBlotter
  internal static async Task<GasRun> Run(NpgsqlConnection connection,PreviewDatabase database,InputFrame frame,
   ImmutableArray<Guid> books,ImmutableArray<Guid> portfolios,CancellationToken ct,TradePositionSelection? position=null)=>
   new(connection,database,frame,await GasPositions.Read(connection,database.Manifest,books,portfolios,ct,position));
- internal sealed class GasRun(NpgsqlConnection connection,PreviewDatabase database,InputFrame frame,ImmutableArray<GasPosition> positions):IBlotterProductRun
+ internal sealed class GasRun(NpgsqlConnection connection,PreviewDatabase database,InputFrame frame,ImmutableArray<GasPosition> positions):IWorkerBoundedBlotterRun
  {
   public int Positions=>positions.Length;
   internal GasPreparationWork? PreparationWork{get;private set;}
   public IAsyncEnumerable<ImmutableArray<JsonObject>> Units(CancellationToken ct)=>Units(ct,null);
-  internal async IAsyncEnumerable<ImmutableArray<JsonObject>> Units([EnumeratorCancellation]CancellationToken ct,int? workers)
+  public async IAsyncEnumerable<ImmutableArray<JsonObject>> Units([EnumeratorCancellation]CancellationToken ct,int? workers)
   {
    await foreach(var row in BlotterPricing.Run(Prepare(ct),ct,workers))yield return [row];
   }

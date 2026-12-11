@@ -44,7 +44,7 @@ internal static class PpaLimitChecks
         // native generation source's ten-year, 100-asset work into daily work.
         Refuse(()=>PpaCompiler.PreflightWork([(mixed,"2000-01-01T00:00:00Z","2010-01-01T00:00:00Z","full_retained_term")]),
             "mixed native and capacity sources retain the complete native preparation budget");
-        Refuse(()=>RetainedScheduleLimits.RequireFullPreparation(mixed,clock),
+        Refuse(()=>PpaCompiler.RequireFullPreparation(mixed,clock),
             "a short booking coverage cannot bypass the retained full-term source-preparation limit");
         var first=new DateTimeOffset(2000,1,1,0,0,0,TimeSpan.Zero);var coverage=new DeliveryCoverage(first,first.AddHours(250_000));
         var units=Enumerable.Range(0,4).Select(_=>(Instrument(new(2000,1,1),new(2030,1,1),volume:true),coverage)).ToArray();
@@ -61,9 +61,9 @@ internal static class PpaLimitChecks
         Console.WriteLine("PASS PPA limits: quarter-hour capacity still has24 monthly rows");
         var peak=Instrument(new(2032,1,1),new(2033,1,1),peak:true);
         Work(Enumerable.Repeat((peak,year),4),months);Console.WriteLine("PASS PPA limits: peak profile budgets selected hours instead of all-hours upper bound");
-        var settlementSize=SettlementPreview.MaximumResponseBytes;
-        if(PpaStore.Response(new{value=new string('x',settlementSize-12)},SettlementPreview.JsonOptions,settlementSize).Length!=settlementSize)throw new Exception("Settlement response boundary");
-        Refuse(()=>PpaStore.Response(new{value=new string('x',settlementSize-11)},SettlementPreview.JsonOptions,settlementSize),"settlement response one byte over its independent bound");
+        var settlementSize=PpaSettlementPreview.MaximumResponseBytes;
+        if(PpaStore.Response(new{value=new string('x',settlementSize-12)},PpaSettlementPreview.JsonOptions,settlementSize).Length!=settlementSize)throw new Exception("Settlement response boundary");
+        Refuse(()=>PpaStore.Response(new{value=new string('x',settlementSize-11)},PpaSettlementPreview.JsonOptions,settlementSize),"settlement response one byte over its independent bound");
         var size=PpaCompiler.MaximumResponseBytes;
         var exact=PpaStore.Response(new{value=new string('x',size-12)});
         if(exact.Length!=size)throw new Exception("Expected exact UTF-8 response boundary");

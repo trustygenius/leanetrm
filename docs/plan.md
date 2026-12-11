@@ -18,26 +18,40 @@ deterministic larger synthetic book generator (`--book-profile large`) covering
 listed options, PPAs, physical gas/crude/LNG, and multi-hundred-trade scale for
 nightly upgrade runs.
 
-D570 (**Stage 0 merged on `master`; Stages 1–6 remain pending**) approves
+D570 (**Stage 0 merged on `master` in PR #543 / #554; Stage 1 Power pilot
+implemented on PR branch `feat/core-product-modules-stage1-power`; Stages 2–6
+remain pending**) approves
 [core and product modules](superpowers/specs/2026-12-05-core-and-product-modules-design.md)
 (Approach B: four compile-time modules — `lng`, `crude`, `power` including RECs
-and ISO topology/LMP/auctions/FTRs/options/ARRs/credit, and `gas` — behind one
-core contract, one schema and one release, with the two-state with-trades
-startup refusal rule at Stage 3) and adds the Stage 0 ownership map
+and ISO topology/LMP/auctions/FTR/ARR, and `gas` — behind one core contract,
+one schema and one release, with the two-state with-trades startup refusal rule
+at the activation stage) and adds the Stage 0 ownership map
 (`docs/module-ownership.json`) and repository boundary guard
 (`tools/check_module_boundaries.py`, `tests/test_module_boundaries.py`). Stage 0
-enforces `OpenEtrm.Shared` isolation (0 violations), mandatory
+enforces `OpenEtrm.Shared` isolation (0 violations), explicit host composition
+files (`hostBackendFiles` / `hostWebFiles`), mandatory
 `-- module: <core|gas|power|crude|lng>` headers and ownership/reference
-direction on every migration after `0534`, and non-rising Stage 0 coupling
-baselines (`lng`: 25 shared backend / 13 shared web / 5 cross-module backend;
-`crude`: 29 / 16 / 5; `power`: 94 / 20 / 1; `gas`: 83 / 27 / 7; 0 cross-module
-web; 63 frozen shared-table column/FK exceptions; 106 shared SQL function
-exceptions). Delivery order: Stage 0 (guard, merged on `master`) -> Stage 1
-(`lng` pilot, reducing LNG shared mentions to zero) -> Stage 2 (`crude`, ahead
-of remaining F5–F11 landed-cost work) -> Stage 3 (explicit module activation and
-with-trades startup check) -> Stage 4 (`power`) -> Stage 5 (`gas`) -> Stage 6
-(separate `.csproj` assemblies only when an outside-repo module is required,
-amending D405).
+direction on every migration after `0534`, and non-rising coupling baselines.
+Stage 1 (owner-directed pivot on 2026-12-07 to extract **Power** first ahead of
+remaining ISO slices) introduces the Core backend (`OpenEtrm.Api/Modules/`,
+`OpenEtrm.MarketData/HostMarketDataModules.cs`) and web
+(`web/src/product-modules.ts`, `web/src/host-*.ts`) product-module registries,
+extracts all 10 Power families (`src/OpenEtrm.Api/Power/`,
+`web/src/modules/power/`, including ISO FTR obligations/options/ARRs and ISO
+virtuals, dashboard
+`power_tools`, and ISO FTR credit margin methodologies) with unchanged wire
+contracts and calculations, and ratchets `power` coupling baselines to `0`
+shared backend / `0` shared web / `0` cross-module backend / `0` cross-module
+web (`--require-zero power`). Remaining baselines: `lng`: 25 shared backend /
+13 shared web / 1 cross-module backend; `crude`: 29 / 16 / 1; `gas`: 83 / 27 /
+0; 0 cross-module web; 62 frozen shared-table column/FK exceptions; 106 shared
+SQL function exceptions. Updated delivery order: Stage 0 (guard, merged on
+`master` in PR #543 / #554) -> Stage 1 (`power` pilot, implemented on branch
+`feat/core-product-modules-stage1-power`) -> Stage 2 (`lng`) -> Stage 3
+(`crude`, ahead of remaining F5–F11 landed-cost work) -> Stage 4 (explicit
+module activation, with-trades startup check, and static HTML/nav/desk/build
+gating for inactive modules) -> Stage 5 (`gas`) -> Stage 6 (separate `.csproj`
+assemblies only when an outside-repo module is required, amending D405).
 
 ## Dashboard widget workspace (D569)
 

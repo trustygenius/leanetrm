@@ -36,7 +36,7 @@ static class BlotterPrefetchChecks
         public async ValueTask DisposeAsync(){if(work is not null)await work.DisposeAsync();Joined=true;}
     }
     private static BlotterRun Run(IBlotterProductRun gas,IBlotterProductRun options)=>
-        new(new("trades",[],[],[],[],null),[],null,null,null,[],_=>false,gas:gas,options:options);
+        new(new("trades",[],[],[],[],null),[],null,null,[],_=>false,gas:gas,options:options);
 
     internal static async Task Check()
     {
@@ -71,7 +71,7 @@ static class BlotterPrefetchChecks
         Require(options.Starts==0,"one-processor execution keeps option work at its original stage");
         var emptyView=new FuturesBlotterView("trades",[],[],[],[],null);
         var emptyReport=await BlotterRun.Empty(emptyView,[],_=>false).Collect(ct);
-        var zeroProducts=await new BlotterRun(emptyView,[],null,null,null,[],_=>false,
+        var zeroProducts=await new BlotterRun(emptyView,[],null,null,[],_=>false,
             gas:new GasBlotter.GasRun(null!,null!,null!,[]),
             options:new FuturesOptionBlotter.OptionRun(null!,null!,null!,null!,[],ImmutableDictionary<Guid,CommissionLines.Line>.Empty)).Collect(ct);
         Require(System.Text.Json.JsonSerializer.Serialize(emptyReport.Blotter,TradingBlotter.Json)==

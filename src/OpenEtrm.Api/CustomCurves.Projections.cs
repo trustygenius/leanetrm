@@ -91,7 +91,7 @@ public static partial class CustomCurves
         if(frame.ContextId is not {} id)throw Invalid("Published projection choices require the editor's retained context.");
         var context=(await new KnowledgeResolver(data.DefinitionRevision.CatalogId).Read(connection,id,ct)).Context;
         var versions=await new CustomCurvesStore(database).Read(connection,ct);
-        var eligible=versions.Where(v=>RecipeEngine.PowerIntervalOutput(v.Definition) is null&&v.State=="published"&&v.EngineVersion==RecipeEngine.Version&&
+        var eligible=versions.Where(v=>!RecipeEngine.HasOutputExtension(v.Definition)&&v.State=="published"&&v.EngineVersion==RecipeEngine.Version&&
             v.Sources.Values.All(s=>s.CatalogId==data.DefinitionRevision.CatalogId&&s.RevisionId==data.DefinitionRevision.RevisionId)).ToArray();
         // The version in force is decided before the exclusion, so an older version is never presented as the context's own.
         var contextHeads=ContextVersions.Latest(eligible,v=>v.Id,v=>v.Version).ToDictionary(v=>v.Id,v=>v.Version);

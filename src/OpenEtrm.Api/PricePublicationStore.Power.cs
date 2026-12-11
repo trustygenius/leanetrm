@@ -1,9 +1,21 @@
+using System.Text.Json.Serialization;
 using Npgsql;
 using OpenEtrm.MarketData;
 using OpenEtrm.MarketData.Power;
 using OpenEtrm.MarketData.Publications;
 
 namespace OpenEtrm.Api;
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record PowerPublicationPreviewRequest([property: JsonRequired] Guid SnapshotId,
+    [property: JsonRequired] PricePublicationKey Publication, [property: JsonRequired] string IndexCode,
+    [property: JsonRequired] Guid SourceId, [property: JsonRequired] string Market,
+    [property: JsonRequired] DateOnly FromDate, [property: JsonRequired] DateOnly ThroughDate,
+    [property: JsonRequired, JsonConverter(typeof(PublicationInstantConverter))] DateTimeOffset KnownAt);
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record PowerProductPreviewRequest([property: JsonRequired] PowerPublicationPreviewRequest Capture,
+    [property: JsonRequired] string Product, [property: JsonRequired] int ProductVersion,
+    [property: JsonRequired] string Block, [property: JsonRequired] string Averaging);
 
 internal sealed partial class PricePublicationStore
 {

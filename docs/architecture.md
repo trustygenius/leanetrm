@@ -23,12 +23,15 @@ pull request that changes `web/src/` links one or states why none applies.
 Remote PR follow-up has an explicit single-writer handoff and requires verified
 Cloud repository/CI access; no autonomous merge or deployment is added.
 
-D570 (**Stage 0 merged on `master`; Stages 1–6 remain pending**) adopts
-compile-time product modules (`lng`, `crude`, `power` including RECs and ISO
-topology/LMP/auctions/FTRs/options/ARRs/credit, and `gas`) behind one core
-contract, one schema and one release, and enforces non-rising coupling and SQL
+D570 (**Stage 0 merged on `master` in PR #543 / #554; Stage 1 Power pilot
+implemented on PR branch `feat/core-product-modules-stage1-power`; Stages 2–6
+remain pending**) adopts compile-time product modules (`lng`, `crude`, `power`
+including RECs and ISO topology/LMP/auctions/FTR/ARR, and `gas`) behind one
+core contract, one schema and one release, enforces non-rising coupling and SQL
 migration ownership/direction guards via `docs/module-ownership.json`,
-`tools/check_module_boundaries.py` and `tests/test_module_boundaries.py`. See
+`tools/check_module_boundaries.py` and `tests/test_module_boundaries.py`, and
+introduces the Core backend and web product-module registries with Power
+extracted to zero shared coupling. See
 [§2 Application structure](#2-application-structure-and-deployment),
 [§12 Extension boundaries](#12-extension-boundaries) and
 [D570](decisions.md#d570--core-and-product-modules-one-host-contract-one-schema-and-stage-0-boundary-guards).
@@ -1697,15 +1700,20 @@ repository, one version, one schema and one release:
 
 Financial instruments on any commodity curve (futures, futures options, swaps)
 stay in Core. Modules cannot depend on each other. Product families join shared
-reads and operations through eleven fixed contributions (Operations, Blotter
-rows, Positions, Valuation loading, Retained schedules, Lifecycle, Delivery,
-Settlement sources, Setup, Assistant and Example data) rather than editing
-shared hubs or adding product branches in shared SQL. Stage 0 (merged on
+reads and operations through fixed Core contribution interfaces rather than
+editing shared hubs or adding product branches in shared SQL. Stage 0 (merged on
 `master`) records complete ownership and
 enforces non-rising coupling and migration direction bounds (`-- module:`
 headers on migrations after `0534`) through `docs/module-ownership.json`,
 `tools/check_module_boundaries.py` and `tests/test_module_boundaries.py`.
-Stages 1–6 (module extraction and installation activation) remain pending.
+Stage 1 (implemented locally on `feat/core-product-modules-stage1-power`) adds
+the deterministic backend (`src/OpenEtrm.Api/Modules/`,
+`src/OpenEtrm.MarketData/HostMarketDataModules.cs`) and web
+(`web/src/product-modules.ts`, `web/src/host-*.ts`) product-module registries
+and extracts the Power module (`src/OpenEtrm.Api/Power/`,
+`web/src/modules/power/`) to zero shared coupling (`--require-zero power`).
+Stages 2–6 (LNG, Crude, installation activation, Gas, and optional separate
+projects) remain pending.
 
 Presentation uses familiar business names. Market data provides futures and
 forward curves with commodity-first or market-type-first browsing. A compact

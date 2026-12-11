@@ -25,7 +25,7 @@ public sealed record TradePositionsPage(ImmutableArray<TradePositionFact> Positi
 internal sealed class TradePositionFacts(PreviewDatabase database)
 {
     PreviewManifest manifest=>database.Manifest;
-    private static MarketDataException Missing()=>new("position_facts","A retained position is missing its required visible booking metadata.");
+    internal static MarketDataException Missing()=>new("position_facts","A retained position is missing its required visible booking metadata.");
     private static void RequirePage(int offset,int limit)
     {if(offset<0||limit is <1 or >64)throw new MarketDataException("position_page","Choose a nonnegative offset and a page size from 1 to 64.");}
     internal static TradePositionsPage Page(ImmutableArray<(int Reference,TradePositionFact Position)> positions,int offset,int limit)
@@ -88,56 +88,20 @@ internal sealed class TradePositionFacts(PreviewDatabase database)
                 terms.Select(p=>p.Text("delivery_to")).Order(StringComparer.Ordinal).Last(),
                 scheduled?null:RequiredText(row,"quantity"),scheduled?null:RequiredText(terms.Single(p=>Integer(p,"slot")==0),"unit"));
         }
-        var ppas=await PpaPortfolio.Scope(connection,manifest.CatalogId,view.CalculationFrame,view.Context,[..scopeBooks],ct);
-        var ppaReferences=await PreviewDatabase.Rows(connection,"""
-            SELECT json_build_object('trade_id',trade_id,'trade_reference',reference_number)::text FROM trading.trade_references
-            WHERE catalog_id=$1 AND trade_id=ANY($2::uuid[])
-            """,[manifest.CatalogId,ppas.Heads.Keys.ToArray()],ct);
-        var aliases=ppaReferences.ToDictionary(r=>r.Id("trade_id"));
-        var headers=await PreviewDatabase.Rows(connection,"""
-            SELECT row_to_json(r)::text FROM(
-             SELECT i.instrument_id,i.reference_catalog_id,i.reference_revision_id,u.symbol AS unit
-             FROM trading.ppa_instruments i
-             LEFT JOIN ref_data.quantity_specifications q ON(q.catalog_id,q.revision_id,q.code)=(i.reference_catalog_id,i.reference_revision_id,i.unit_quantity_code)
-             LEFT JOIN ref_data.units u ON(u.catalog_id,u.revision_id,u.code)=(q.catalog_id,q.revision_id,q.unit_code)
-             WHERE i.catalog_id=$1 AND i.instrument_id=ANY($2::uuid[]))r
-            """,[manifest.CatalogId,ppas.Bindings.Select(b=>b.Id("instrument_id")).Distinct().ToArray()],ct);
-        var instruments=headers.ToDictionary(r=>r.Id("instrument_id"));
-        foreach(var(headId,head)in ppas.Heads)
+        var moduleFacts=new List<(int Reference,TradePositionFact Position)>();
+        var positionContext=new OpenEtrm.Api.Modules.PositionFactsContext(database,manifest,connection,view,bookIds,portfolioIds,selected,scopeBooks,Add);
+        var accountedTrades=new HashSet<Guid>();
+        foreach(var contribution in OpenEtrm.Api.Modules.HostProductModules.Default.PositionContributions)
         {
-            references.Add(RequiredId(head,"reference_catalog_id"));
-            if(!aliases.TryGetValue(headId,out var alias))throw Missing();
-            if(Integer(alias,"trade_reference")<=0)throw Missing();
-            if(!ppas.Bindings.Any(b=>b.Id("trade_id")==headId)&&head.Text("event_kind")!="terminated")throw Missing();
-        }
-        foreach(var binding in ppas.Bindings)
-        {
-            if(!ppas.Heads.TryGetValue(binding.Id("trade_id"),out var head)||!instruments.TryGetValue(binding.Id("instrument_id"),out var header)||
-                Integer(head,"revision")!=Integer(binding,"revision")||header.Id("reference_catalog_id")!=binding.Id("reference_catalog_id")||
-                header.Id("reference_revision_id")!=binding.Id("reference_revision_id"))throw Missing();
-            var alias=aliases[binding.Id("trade_id")];
-            var row=JsonSerializer.SerializeToElement(new{trade_id=binding.Id("trade_id"),binding_id=binding.Id("binding_id"),
-                revision=Integer(binding,"revision"),trade_reference=Integer(alias,"trade_reference"),book_id=head.Id("book_id")});
-            Add(row,"ppa",null,Utc(binding,"coverage_from"),Utc(binding,"coverage_to"),RequiredText(binding,"quantity"),RequiredText(header,"unit"));
+            await contribution.ReadFactsAsync(positionContext,moduleFacts,references,ct);
+            foreach(var tradeId in await contribution.ReadAccountedTradeIdsAsync(connection,manifest.CatalogId,scopeBooks,ct))
+                accountedTrades.Add(tradeId);
         }
         await RequireReferences(connection,references,ct);
+        facts.AddRange(moduleFacts);
         facts.AddRange(await PhysicalFacts(connection,bookIds,portfolioIds,null,ct));
-        foreach(var operating in await OperatingPositions.Read(connection,manifest,bookIds,portfolioIds,ct))
-            facts.Add((Integer(operating.Head,"trade_reference"),operating.Fact()));
-        foreach(var rec in await RecPositions.Read(connection,manifest,bookIds,portfolioIds,ct))
-            facts.Add((Integer(rec.Head,"trade_reference"),rec.Fact()));
-        foreach(var option in await HeatRateCallPositions.Read(connection,manifest,bookIds,portfolioIds,ct))
-            facts.Add((Integer(option.Head,"trade_reference"),option.Fact()));
         foreach(var storage in await GasStoragePositions.Read(connection,manifest,bookIds,portfolioIds,ct))
             facts.Add((Integer(storage.Head,"trade_reference"),storage.Fact()));
-        foreach(var isoFtr in await IsoFtrPositions.Read(connection,manifest,bookIds,portfolioIds,ct))
-            facts.Add((Integer(isoFtr.Head,"trade_reference"),isoFtr.Fact()));
-        foreach(var isoOpt in await IsoFtrOptionPositions.Read(connection,manifest,bookIds,portfolioIds,ct))
-            facts.Add((Integer(isoOpt.Head,"trade_reference"),isoOpt.Fact()));
-        foreach(var isoArr in await IsoArrPositions.Read(connection,manifest,bookIds,portfolioIds,ct))
-            facts.Add((Integer(isoArr.Head,"trade_reference"),isoArr.Fact()));
-        foreach(var isoVirtual in await IsoVirtualPositions.Read(connection,manifest,bookIds,portfolioIds,ct))
-            facts.Add((Integer(isoVirtual.Head,"trade_reference"),isoVirtual.Fact()));
         foreach(var agreement in await GasParkLoanPositions.Read(connection,database,view.CalculationFrame,bookIds,portfolioIds,ct))
             facts.Add((agreement.Agreement.GetProperty("tradeReference").GetInt32(),agreement.Fact()));
         foreach(var custody in await GasParkCustodyPositions.Read(connection,database,view.CalculationFrame,bookIds,portfolioIds,ct))
@@ -148,7 +112,11 @@ internal sealed class TradePositionFacts(PreviewDatabase database)
             facts.AddRange(option.Facts().Select(fact=>(Integer(option.Head,"trade_reference"),fact)));
         foreach(var fx in await FxTradePositions.Read(connection,manifest,bookIds,portfolioIds,ct))
             facts.Add((Integer(fx.Head,"trade_reference"),fx.Fact()));
-        await RequireHeads(connection,scopeBooks,[..facts.Where(f=>f.Position.InstrumentType is OperatingPositions.Type or RecPositions.Type or HeatRateCallPositions.Type or GasStoragePositions.Type or IsoFtrPositions.Type or FxTradePositions.ForwardType or FxTradePositions.SwapType or IsoFtrOptionPositions.Type or IsoArrPositions.Type or IsoVirtualPositions.Type).Select(f=>f.Position.TradeId).Distinct()],ct);
+        var headChecked=OpenEtrm.Api.Modules.HostProductModules.Default.HeadCheckInstrumentTypes;
+        foreach(var fact in facts)
+            if(fact.Position.InstrumentType is GasStoragePositions.Type or FxTradePositions.ForwardType or FxTradePositions.SwapType||headChecked.Contains(fact.Position.InstrumentType))
+                accountedTrades.Add(fact.Position.TradeId);
+        await RequireHeads(connection,scopeBooks,[..accountedTrades],ct);
         if(facts.GroupBy(p=>(p.Position.TradeId,p.Position.BindingId)).Any(g=>g.Count()!=1)||
             facts.GroupBy(p=>p.Position.TradeId).Any(g=>g.Select(p=>p.Position.InstrumentType).Distinct().Count()!=1))throw Missing();
         return Page(facts.ToImmutable(),offset,limit);
@@ -178,7 +146,6 @@ internal sealed class TradePositionFacts(PreviewDatabase database)
             SELECT EXISTS(SELECT 1 FROM trading.trades t WHERE t.catalog_id=$1 AND t.book_id=ANY($2::uuid[]) AND NOT(t.id=ANY($3::uuid[]))
              AND NOT EXISTS(SELECT 1 FROM trading.trade_revisions r WHERE(r.catalog_id,r.trade_id)=(t.catalog_id,t.id))
              AND NOT EXISTS(SELECT 1 FROM trading.swap_trade_revisions r WHERE(r.catalog_id,r.trade_id)=(t.catalog_id,t.id))
-             AND NOT EXISTS(SELECT 1 FROM trading.ppa_trade_revisions r WHERE(r.catalog_id,r.trade_id)=(t.catalog_id,t.id))
              AND NOT EXISTS(SELECT 1 FROM trading.gas_trade_revisions r WHERE(r.catalog_id,r.trade_id)=(t.catalog_id,t.id))
              AND NOT EXISTS(SELECT 1 FROM trading.lng_trade_revisions r WHERE(r.catalog_id,r.trade_id)=(t.catalog_id,t.id))
              AND NOT EXISTS(SELECT 1 FROM trading.crude_trade_revisions r WHERE(r.catalog_id,r.trade_id)=(t.catalog_id,t.id))
@@ -235,9 +202,9 @@ internal sealed class TradePositionFacts(PreviewDatabase database)
           )metadata
          )periods ON true WHERE r.book_id=ANY($2::uuid[]))f
         """,[manifest.CatalogId,books],ct);
-    private static string? OptionalText(JsonElement row,string field)=>row.TryGetProperty(field,out var value)&&value.ValueKind!=JsonValueKind.Null?row.Text(field):null;
-    private static string RequiredText(JsonElement row,string field)=>OptionalText(row,field) is {} value&&!string.IsNullOrWhiteSpace(value)?value:throw Missing();
-    private static Guid RequiredId(JsonElement row,string field)=>Guid.TryParse(RequiredText(row,field),out var id)&&id!=Guid.Empty?id:throw Missing();
-    private static int Integer(JsonElement row,string field)=>int.TryParse(RequiredText(row,field),NumberStyles.None,CultureInfo.InvariantCulture,out var value)?value:throw Missing();
-    private static string Utc(JsonElement row,string field)=>row.Instant(field).ToString("O",CultureInfo.InvariantCulture);
+    internal static string? OptionalText(JsonElement row,string field)=>row.TryGetProperty(field,out var value)&&value.ValueKind!=JsonValueKind.Null?row.Text(field):null;
+    internal static string RequiredText(JsonElement row,string field)=>OptionalText(row,field) is {} value&&!string.IsNullOrWhiteSpace(value)?value:throw Missing();
+    internal static Guid RequiredId(JsonElement row,string field)=>Guid.TryParse(RequiredText(row,field),out var id)&&id!=Guid.Empty?id:throw Missing();
+    internal static int Integer(JsonElement row,string field)=>int.TryParse(RequiredText(row,field),NumberStyles.None,CultureInfo.InvariantCulture,out var value)?value:throw Missing();
+    internal static string Utc(JsonElement row,string field)=>row.Instant(field).ToString("O",CultureInfo.InvariantCulture);
 }

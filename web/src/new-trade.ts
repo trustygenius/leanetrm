@@ -1,3 +1,4 @@
+import {hostProductModules} from './host-modules.js';
 // Every supported booking type enters through the same trade panel. Product forms
 // retain their own explicit terms, native validation and recovery protocols.
 import {publicText} from './market-view.js';
@@ -39,29 +40,44 @@ export function bookingFallback(state:{contextDirty:boolean;view:ReadView;canBoo
   return state.canBook?'Choose an As of date to book a trade.':'Your current role does not have Book Trade permission.';
 }
 
-const about:Readonly<Record<NewProduct,string>>={rec:'qualified certificates with exact generation vintage, independent physical market value and consideration',ftr:'ISO financial transmission right (FTR/CRR/TCR/TCC) obligation on independent nodal or corridor congestion sides and an acquisition payment schedule',futures:'an exchange contract with a defined expiry',options:'a listed option on an exchange futures contract, with its premium paid up front',swaps:'fixed or floating prices on independent sides',fx:'an FX forward or FX swap exchanging two currencies on explicit value dates with independent currency legs',ppa:'power delivery and cash components on independent schedules','gas-locations':'purchase and sale at two gas locations, with independent pricing at each point',gas:'physical delivery, cash and fees on independent sides',transport:'one whole Transport rights package with an independently selected fixed fee. The agreement initially has no adopted rights value; after booking, select a published value for the whole package in Lifecycle','park-loan':'a gas Park or Loan service with explicitly selected title and fee terms',crude:'fixed standard-volume crude delivery with independent cash and handling fees',lng:'a future LNG cargo with separate loading and discharge terms, Incoterms and fixed consideration',toll:'a cash-settled daily option on power against fuel at the contractual heat rate',storage:'contracted gas storage capacity with daily injection and withdrawal ratchets, fuel and charges, valued on its plan'};
-const loading:Readonly<Record<NewProduct,string>>={rec:'Loading qualified REC choices…',ftr:'Loading ISO FTR/CRR choices…',futures:'Loading the futures contracts…',options:'Loading the listed options…',swaps:'Loading the swap choices…',fx:'Loading FX trade choices…',ppa:'Loading PPA choices…','gas-locations':'Opening two-location gas…',gas:'Loading physical gas choices…',transport:'Loading Transport choices…','park-loan':'Loading Park and loan choices…',crude:'Loading physical crude choices…',lng:'Loading physical LNG choices…',toll:'Loading the option choices…',storage:'Loading the storage choices…'};
+const about:Readonly<Record<string,string>>={
+  futures:'an exchange contract with a defined expiry',options:'a listed option on an exchange futures contract, with its premium paid up front',swaps:'fixed or floating prices on independent sides',fx:'an FX forward or FX swap exchanging two currencies on explicit value dates with independent currency legs','gas-locations':'purchase and sale at two gas locations, with independent pricing at each point',gas:'physical delivery, cash and fees on independent sides',transport:'one whole Transport rights package with an independently selected fixed fee. The agreement initially has no adopted rights value; after booking, select a published value for the whole package in Lifecycle','park-loan':'a gas Park or Loan service with explicitly selected title and fee terms',crude:'fixed standard-volume crude delivery with independent cash and handling fees',lng:'a future LNG cargo with separate loading and discharge terms, Incoterms and fixed consideration',storage:'contracted gas storage capacity with daily injection and withdrawal ratchets, fuel and charges, valued on its plan',
+  ...Object.fromEntries(hostProductModules.newTradeProducts.map(p=>[p.key,p.about])),
+};
+const loading:Readonly<Record<string,string>>={
+  futures:'Loading the futures contracts…',options:'Loading the listed options…',swaps:'Loading the swap choices…',fx:'Loading FX trade choices…','gas-locations':'Opening two-location gas…',gas:'Loading physical gas choices…',transport:'Loading Transport choices…','park-loan':'Loading Park and loan choices…',crude:'Loading physical crude choices…',lng:'Loading physical LNG choices…',storage:'Loading the storage choices…',
+  ...Object.fromEntries(hostProductModules.newTradeProducts.map(p=>[p.key,p.loading])),
+};
 const chooseText='Choose an instrument type to enter a new trade.';
 
 /** One entry of the chooser: an instrument a ticket opens for, or a page another instrument is entered on. */
 export type InstrumentEntry=
   |{kind:'product';product:NewProduct;name:string}
-  |{kind:'link';id:'operating-right';name:string;about:string;page:'physical-power'};
+  |{kind:'link';id:string;name:string;about:string;page:string};
 export type InstrumentGroupId='financial'|'power'|'gas-lng'|'oil-liquids'|'structured';
 export type InstrumentGroup={id:InstrumentGroupId;name:string;entries:readonly InstrumentEntry[]};
-const product=(key:NewProduct,name:string):InstrumentEntry=>({kind:'product',product:key,name});
-/** The instruments of a new trade in their groups, in the order the chooser lists them: none is chosen for the person. */
-export const instrumentGroups:readonly InstrumentGroup[]=[
-  {id:'financial',name:'Financial',entries:[product('futures','Future'),product('options','Futures option'),product('swaps','Swap'),product('fx','FX forward / swap')]},
-  {id:'power',name:'Power',entries:[product('ppa','PPA'),product('rec','REC forward'),product('ftr','ISO FTR/CRR obligation')]},
-  {id:'gas-lng',name:'Gas & LNG',entries:[product('gas','Physical gas'),product('park-loan','Park and loan'),product('lng','Physical LNG'),product('gas-locations','Two-location gas')]},
-  {id:'oil-liquids',name:'Oil & liquids',entries:[product('crude','Physical crude')]},
-  {id:'structured',name:'Structured',entries:[
-    {kind:'link',id:'operating-right',name:'Operating right',about:'Thermal toll, battery or solar output right · entered on Operating facilities',page:'physical-power'},
-    product('toll','Heat-rate call option'),
-    product('transport','Transport'),
-    product('storage','Gas storage')]},
+const product=(key:NewProduct,name:string,order:number)=>({order,sortKey:key,entry:{kind:'product',product:key,name} as InstrumentEntry});
+type OrderedEntry={order:number;sortKey:string;entry:InstrumentEntry};
+const baseGroups:readonly {id:InstrumentGroupId;name:string;entries:readonly OrderedEntry[]}[]=[
+  {id:'financial',name:'Financial',entries:[product('futures','Future',10),product('options','Futures option',20),product('swaps','Swap',30),product('fx','FX forward / swap',40)]},
+  {id:'power',name:'Power',entries:[]},
+  {id:'gas-lng',name:'Gas & LNG',entries:[product('gas','Physical gas',10),product('park-loan','Park and loan',20),product('lng','Physical LNG',30),product('gas-locations','Two-location gas',40)]},
+  {id:'oil-liquids',name:'Oil & liquids',entries:[product('crude','Physical crude',10)]},
+  {id:'structured',name:'Structured',entries:[product('transport','Transport',30),product('storage','Gas storage',40)]},
 ];
+/** The instruments of a new trade in their groups, in the order the chooser lists them: none is chosen for the person. */
+export const instrumentGroups:readonly InstrumentGroup[]=baseGroups
+  .map(group=>{
+    const moduleEntries:OrderedEntry[]=[
+      ...hostProductModules.newTradeProducts.filter(p=>p.groupId===group.id).map(p=>product(p.key,p.name,p.order)),
+      ...hostProductModules.newTradeLinks.filter(l=>l.groupId===group.id).map(l=>({order:l.order,sortKey:l.id,entry:{kind:'link',id:l.id,name:l.name,about:l.about,page:l.page} as InstrumentEntry})),
+    ];
+    const entries=[...group.entries,...moduleEntries]
+      .sort((a,b)=>a.order-b.order||(a.sortKey<b.sortKey?-1:a.sortKey>b.sortKey?1:0))
+      .map(item=>item.entry);
+    return {id:group.id,name:group.name,entries};
+  })
+  .filter(group=>group.entries.length>0);
 const names=new Map(instrumentGroups.flatMap(group=>group.entries.flatMap(entry=>entry.kind==='product'?[[entry.product,entry.name] as const]:[])));
 /** Every product once, in the chooser's order. */
 export const newProducts:readonly NewProduct[]=[...names.keys()];

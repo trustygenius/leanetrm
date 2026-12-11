@@ -33,7 +33,7 @@ internal sealed partial class ContractPriceTermsStore(PreviewDatabase database)
         ImmutableArray<PricePublicationDefinition> publications)
     {
         terms.Validate();var curve=data.DefinitionRows("curves","code",curveCode).Single();var quote=data.QuoteRows(curve.Text("quote_code")).Single();
-        var commodity=PpaQuantitiesStore.Quantity(data,quote.Quantity.Code).Commodity;
+        var commodity=ReferenceLookups.Quantity(data,quote.Quantity.Code).Commodity;
         PricePublicationDefinition? publication=null;IndexFixing? fixing=null;
         if(terms.UsesPublication)
         {

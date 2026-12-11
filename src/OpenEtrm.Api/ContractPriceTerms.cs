@@ -47,7 +47,7 @@ public static partial class CustomCurves
                 v.Definition.Nodes.Where(n=>n.Kind=="source").Select(n=>
                 {
                     var curve=data.DefinitionRows("curves","code",v.Sources[n.Id].Code).Single();var quote=data.QuoteRows(curve.Text("quote_code")).Single();
-                    return new ContractPriceSourceChoice(n.Id,v.Sources[n.Id].Code,PpaQuantitiesStore.Quantity(data,quote.Quantity.Code).Commodity.Code,quote.Key.Code,
+                    return new ContractPriceSourceChoice(n.Id,v.Sources[n.Id].Code,ReferenceLookups.Quantity(data,quote.Quantity.Code).Commodity.Code,quote.Key.Code,
                         ContractPriceTermsStore.Members(data,v.Sources[n.Id].Code).Select(k=>new ContractPriceContractChoice(k.Key.Id,k.DeliveryFrom.ToString("yyyy-MM"),k.DeliveryFrom,k.DeliveryTo,k.Expiry,k.Kind.ToString().ToLowerInvariant())).ToImmutableArray(),n.ContractTerms,
                         n.ContractTerms?.MappingRule,n.ContractTerms is null?[]:n.ContractTerms.Mappings.Select(m=>new ContractPriceMapInput(m.Target.Id,m.Source.Id)).ToImmutableArray());
                 }).ToImmutableArray())));

@@ -28,7 +28,6 @@ public static partial class RecipeEngine
         ["sample"]=new Dictionary<string,string>{{"selection","selection"},{"dates","dates"}}.ToImmutableDictionary(),
         ["lookup"]=new Dictionary<string,string>{{"values","panel"},{"dates","dates"}}.ToImmutableDictionary(),
         ["splice"]=new Dictionary<string,string>{{"before","panel"},{"after","panel"}}.ToImmutableDictionary(),
-        [PowerIntervals]=new Dictionary<string,string>{{"peak","source"},{"offPeak","source"}}.ToImmutableDictionary(),
         [ContractObservations]=new Dictionary<string,string>{{"source","source"}}.ToImmutableDictionary(),
         [FxConvert]=new Dictionary<string,string>{{"values","panel"}}.ToImmutableDictionary(),
         ["mean"]=new Dictionary<string,string>{{"values","panel"}}.ToImmutableDictionary(),
@@ -52,11 +51,13 @@ public static partial class RecipeEngine
                 _=contractTerms.For(default);
             }
             var weighted=node.Kind=="weighted_contracts";var panels=node.Kind=="weighted_panels";
+            var extension=TryGetExtension(node.Kind);
             var ports=weighted||panels?node.Inputs.Keys.ToImmutableDictionary(k=>k,_=>panels?"panel":"source"):
+                extension is not null?extension.Ports(node):
                 Ports.GetValueOrDefault(node.Kind)??throw Invalid($"Node {node.Id} has an unsupported kind.");
-            if(node.Kind==PowerIntervals)ports=PowerIntervalPorts(node);
-            if(node.Kind=="output"&&node.Inputs.TryGetValue("values",out var interval)&&nodes.TryGetValue(interval,out var intervalNode)&&intervalNode.Kind==PowerIntervals)
-                ports=new Dictionary<string,string>{{"values",PowerIntervals}}.ToImmutableDictionary();
+            if(node.Kind=="output"&&node.Inputs.TryGetValue("values",out var upstreamId)&&nodes.TryGetValue(upstreamId,out var upstreamNode)&&
+                TryGetExtension(upstreamNode.Kind) is { AcceptsAsOutputInput: true } outputExtension)
+                ports=new Dictionary<string,string>{{"values",outputExtension.Kind}}.ToImmutableDictionary();
             if(!ports.Keys.ToHashSet().SetEquals(node.Inputs.Keys)||(weighted||panels)&&(node.Inputs.Count is <1 or >32||node.Inputs.Keys.Any(p=>!Identity(p))))
                 throw Invalid($"Node {node.Id} has unsupported input ports.");
             foreach(var (port,id) in node.Inputs)
@@ -67,7 +68,11 @@ public static partial class RecipeEngine
                 if(upstream.Kind==ContractObservations&&node.Kind is not ("weighted_panels" or "output" or FxConvert))
                     throw Invalid("Contract observation cells feed only a curve combination, FX/unit conversion or the output.");
             }
-            switch(node.Kind)
+            if(extension is not null)
+            {
+                extension.ValidateSettings(node);
+            }
+            else switch(node.Kind)
             {
                 case "source":Required(node,"curve");break;
                 case "published_source":
@@ -83,7 +88,6 @@ public static partial class RecipeEngine
                 case "dates":if(Required(node,"mode")=="delivery_range")_=DeliveryDates(node);break;
                 case "lookup":_=LookupSettings(node);break;
                 case "splice":_=SpliceRange(node);break;
-                case PowerIntervals:_=PowerIntervalSettings(node);break;
                 case ContractObservations:_=ObservationSettings(node);break;
                 case FxConvert:
                     _=Required(node,"targetCurrency");
@@ -126,13 +130,13 @@ public static partial class RecipeEngine
             if(!panels&&!node.PanelWeights.IsDefaultOrEmpty)throw Invalid("Curve weights belong only to the computed-curve combination operator.");
             if(node.Kind!=ContractObservations&&!node.ObservationTerms.IsDefaultOrEmpty)throw Invalid("Observation terms belong only to the contract observation operator.");
             if(node.Kind!="published_source"&&node.PublishedSource is not null)throw Invalid("A published source binding belongs only to its published-source operator.");
-            string[] parameters=node.Kind switch
+            string[] parameters=extension is not null?extension.Parameters.ToArray():node.Kind switch
             {
                 "source"=>["curve"],"select"=>node.Parameters["mode"]=="positions"?["mode","first","count","binding"]:["mode","binding"],
                 "dates"=>["mode","sampling","corrections","count","includeContext","calendar","schedule","first","from","to"],
                 "lookup"=>["axis","method","maxGapDays","leftBoundary","rightBoundary","implementation","output"],
                 "splice"=>["from","cutover","to","implementation"],
-                PowerIntervals=>PowerIntervalParameters.ToArray(),ContractObservations=>ObservationParametersOf(node).ToArray(),
+                ContractObservations=>ObservationParametersOf(node).ToArray(),
                 FxConvert=>["targetCurrency","targetQuantity","targetMultiplier","fxSource","fxDateBasis","conversionPolicy"],
                 "mean"=>["axis"],"weighted_contracts"=>["aggregation"],"weighted_panels"=>["alignment","aggregation"],"published_source"=>["selection"],_=>[]
             };

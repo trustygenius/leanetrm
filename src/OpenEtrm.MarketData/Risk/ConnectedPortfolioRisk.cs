@@ -122,8 +122,8 @@ public sealed class PreparedConnectedPortfolioRisk
             var evaluated=0L;var reused=0L;
             for(var current=Scenario;current is not null;current=current.Parent)
             {evaluated+=current.Work.EvaluatedNodes;reused+=current.Work.ReusedReads;}
-            var volumes=Portfolios.Select(p=>p.Setup.Interval).OfType<IntervalValuationInputs>()
-                .Distinct(ReferenceEqualityComparer.Instance).Cast<IntervalValuationInputs>().Sum(i=>i.VolumeComputations);
+            var volumes=Portfolios.Select(p=>p.Setup.Interval).OfType<IIntervalValuationInputs>()
+                .Distinct(ReferenceEqualityComparer.Instance).Cast<IIntervalValuationInputs>().Sum(i=>i.VolumeComputations);
             return new(evaluated,reused,volumes);
         }
     }
@@ -512,8 +512,8 @@ public static partial class RiskEngine
             indices.Sum(n=>calculation.Calls[n]),indices.Sum(n=>calculation.Applications[n]),preparation)
         {
             UniqueInstruments=indices.Sum(n=>prepared.Portfolios[n].Instruments.Length),
-            VolumeComputations=indices.Select(n=>prepared.Portfolios[n].Setup.Interval).OfType<IntervalValuationInputs>()
-                .Distinct(ReferenceEqualityComparer.Instance).Cast<IntervalValuationInputs>().Sum(i=>i.VolumeComputations),
+            VolumeComputations=indices.Select(n=>prepared.Portfolios[n].Setup.Interval).OfType<IIntervalValuationInputs>()
+                .Distinct(ReferenceEqualityComparer.Instance).Cast<IIntervalValuationInputs>().Sum(i=>i.VolumeComputations),
             UniqueSideCalculations=intervals.Sum(w=>w.Sides),ResolvedCurveMonths=intervals.Sum(w=>w.Resolved),
             ReusedCurveMonths=intervals.Sum(w=>w.Reused),CalibratedBlocks=intervals.Sum(w=>w.Calibrated),ReusedBlocks=intervals.Sum(w=>w.ReusedBlocks),
             RowEvaluations=intervals.Sum(w=>w.Rows),ScheduleGraphEvaluatedNodes=intervals.Sum(w=>w.GraphNodes),ScheduleGraphReusedReads=intervals.Sum(w=>w.GraphReused),

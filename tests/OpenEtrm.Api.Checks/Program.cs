@@ -6,6 +6,7 @@ using OpenEtrm.MarketData;
 using var nativeInputs=NativeReadInputs.Open(args);
 if(args is ["--dashboard-layout"]){DashboardLayoutChecks.Run();return;}
 if(args is ["--crude-parcel-costs"]){CrudeParcelCostApiChecks.Run();return;}
+if(args is ["--product-modules"]){ProductModuleRegistryChecks.Run();return;}
 if(args is ["--perspectives"]){PerspectiveChecks.Run();return;}
 if(args is ["--assistant-panels"]){AssistantPanelScopeChecks.Run();return;}
 if(args is ["--programmatic-api"]){ProgrammaticApiChecks.Run();return;}
@@ -437,9 +438,11 @@ if (args is ["--schedules"])
     PpaLimitChecks.Run();
     CloseRiskChecks.Run();
     HistoryChartChecks.Run();
+    ProductModuleRegistryChecks.Run();
     return;
 }
 
+ProductModuleRegistryChecks.Run();
 BookedScheduleLookupChecks.Run();
 await PositionQualificationChecks.Run();
 OpenEtrm.Api.Checks.PreviewFailureDiagnosticChecks.Run();

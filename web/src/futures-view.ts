@@ -1,6 +1,7 @@
+import {hostProductModules} from './host-modules.js';
+import {hostPositionModules} from './host-position-modules.js';
 import {financialReferenceFields} from './financial-provenance.js';
 import {carryReadReferences,cloneRead,retainedKnowledge} from './read-references.js';
-import {readRetainedSideTrade} from './retained-side-trade-view.js';
 import {withSideSchedules,genericPositionView} from './position-schedules.js';
 import {watchVersions} from './version-updates.js';
 import type {PresentationStep} from './assistant-walkthroughs.js';
@@ -12,12 +13,9 @@ import {readOptionView} from './futures-option-view.js';
 import {readGasView} from './gas-trade-view.js';
 import {readParkLoanView} from './park-loan-trade-view.js';
 import {readTransportView} from './transport-trade-view.js';
-import {readHeatRateCallView} from './heat-rate-call-view.js';
 import {readGasStorageView} from './gas-storage-view.js';
-import {readIsoFtrView} from './ftr-obligation-view.js';
 import {readFxTradeView} from './fx-trade-view.js';
 import type {ProductTickets,TicketFills,TicketProduct} from './product-tickets.js';
-import {readBookedPpaView,readPpaView} from './ppa-trade-view.js';
 import {openPositionWindow,type PositionWindowSelection} from './position-window-selection.js';
 import {waitWhileHeld} from './held-values.js';
 import {bookedOpening,followBookedFacts,readPositionFacts,readPositionFactsPage,appendPositionFacts,requirePricedFacts,type BookedFacts,type Booking,type PositionFact,type PositionFacts} from './position-facts.js';
@@ -447,7 +445,11 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
       const stale=!holdings,context=readContext();
       const displayed=displayedContext();if(!displayed?.contextId)throw Error('Read the Blotter before inspecting its Side schedules.');
       const inspectionContext={...context,...retainedKnowledge(displayed)};
-      const read=await((h.instrumentType==='iso_ftr_obligation'||h.instrumentType==='iso_ftr_option'||h.instrumentType==='iso_arr'||h.instrumentType==='iso_virtual')?readIsoFtrView(api,inspectionContext,h,{zone:options.zone,recorded:()=>void act(load),working:!stale&&options.window.kind==='main'&&options.knowledge()==='working',canAmend:!!catalog?.canAmendTrades}):(h.instrumentType==='fx_forward'||h.instrumentType==='fx_swap')?readFxTradeView(api,inspectionContext,h):h.instrumentType==='gas_storage'?readGasStorageView(api,inspectionContext,h,{recorded:()=>void act(load),working:context}):h.instrumentType==='heat_rate_call'?readHeatRateCallView(api,inspectionContext,h,!stale&&options.window.kind==='main'?(curve,id,definition)=>asked(()=>options.openCurve(curve,id,definition)):undefined):h.instrumentType==='futures_option'?readOptionView(api,context,h,{surface:options.volSurface,chain:!stale&&h.expiryAt&&holdings&&Date.parse(h.expiryAt)>Date.parse(holdings.asOf)?options.optionChain:undefined,lifecycle:options.lifecycle}):h.instrumentType==='physical_gas_transport'?readTransportView(api,inspectionContext,h,{actor:options.profile,lifecycle:options.window.kind==='main'?options.lifecycle:undefined}):(h.instrumentType==='physical_gas_park_loan'||h.instrumentType==='physical_gas_park_custody')?readParkLoanView(api,inspectionContext,h,{actor:options.profile,lifecycle:options.window.kind==='main'?options.lifecycle:undefined}):h.instrumentType==='physical_lng'?readLngView(api,context,h):h.instrumentType==='physical_crude'?readCrudeView(api,context,h):h.instrumentType==='physical_gas'?readGasView(api,context,h,{zone:options.zone,onDenied:clear,actor:options.profile,readOnly:stale,allowExercise:options.window.kind==='main',amend:options.window.kind==='main'?()=>void perform({kind:'amend',key:rowKey(h)}):undefined}):(h.instrumentType==='operating_right'||h.instrumentType==='rec_forward')?readRetainedSideTrade(api,inspectionContext,h):h.instrumentType==='ppa'?readPpaView(api,context,h,displayed.knownAt,()=>void manage('ppa',h.tradeId)):(h.instrumentType==='financial_swap'||h.instrumentType==='heat_rate')?readSwapView(api,context,h,formats,{busy,act,settle:()=>settle(h)}):h.instrumentType==='future'?readTradeView(api,context,h,formats):genericPositionView(h));
+      const moduleDetail=hostPositionModules.readPositionDetail(h.instrumentType,{api,context,inspectionContext,holding:h,knownAt:displayed.knownAt,
+        zone:options.zone,recorded:()=>void act(load),working:!stale&&options.window.kind==='main'&&options.knowledge()==='working',
+        openCurve:!stale&&options.window.kind==='main'?(curve,id,definition)=>asked(()=>options.openCurve(curve,id,definition)):undefined,
+        manage:(product,tradeId)=>void manage(product,tradeId)});
+      const read=await(moduleDetail??((h.instrumentType==='fx_forward'||h.instrumentType==='fx_swap')?readFxTradeView(api,inspectionContext,h):h.instrumentType==='gas_storage'?readGasStorageView(api,inspectionContext,h,{recorded:()=>void act(load),working:context}):h.instrumentType==='futures_option'?readOptionView(api,context,h,{surface:options.volSurface,chain:!stale&&h.expiryAt&&holdings&&Date.parse(h.expiryAt)>Date.parse(holdings.asOf)?options.optionChain:undefined,lifecycle:options.lifecycle}):h.instrumentType==='physical_gas_transport'?readTransportView(api,inspectionContext,h,{actor:options.profile,lifecycle:options.window.kind==='main'?options.lifecycle:undefined}):(h.instrumentType==='physical_gas_park_loan'||h.instrumentType==='physical_gas_park_custody')?readParkLoanView(api,inspectionContext,h,{actor:options.profile,lifecycle:options.window.kind==='main'?options.lifecycle:undefined}):h.instrumentType==='physical_lng'?readLngView(api,context,h):h.instrumentType==='physical_crude'?readCrudeView(api,context,h):h.instrumentType==='physical_gas'?readGasView(api,context,h,{zone:options.zone,onDenied:clear,actor:options.profile,readOnly:stale,allowExercise:options.window.kind==='main',amend:options.window.kind==='main'?()=>void perform({kind:'amend',key:rowKey(h)}):undefined}):(h.instrumentType==='financial_swap'||h.instrumentType==='heat_rate')?readSwapView(api,context,h,formats,{busy,act,settle:()=>settle(h)}):h.instrumentType==='future'?readTradeView(api,context,h,formats):genericPositionView(h)));
 
       // Details kept on screen while the Blotter is read again do not transition into a working settlement editor.
       const scheduled=withSideSchedules(read,api,inspectionContext,h,clear);
@@ -474,8 +476,8 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
   const titled=(at:PositionInput)=>detailsPane.title(`${at.holding.tradeReference} · ${at.row.market}`);
   // A booked position's terms are read at its facts' cutoff, by the product's own reader where it has one for booked facts (D517).
   function bookedRead(fact:PositionFact,read:PositionFacts){
-    if(fact.instrumentType!=='ppa')return Promise.reject(Error('This position’s terms open once the Blotter has valued it.'));
-    return readBookedPpaView(api,readContext(),fact,read.context.knownAt,()=>void manage('ppa',fact.tradeId));
+    return hostPositionModules.readBookedFactDetail(fact.instrumentType,{api,context:readContext(),fact,knownAt:read.context.knownAt,manage:(product,tradeId)=>void manage(product,tradeId)})
+      ??Promise.reject(Error('This position’s terms open once the Blotter has valued it.'));
   }
   const deskPanel=setupDeskPanel({shell:panel,position:{show:(at,tab)=>{position.show(at,tab);titled(at);},update:at=>{position.update(at);titled(at);},clear:position.clear,
     showBooked:(fact,tab)=>{const read=facts!;position.showBooked({fact,value:pendingValue(),context:read.context.contextId+':'+read.context.knownAt,read:()=>bookedRead(fact,read)},tab);detailsPane.title(`${fact.tradeReference} · ${fact.marketLabel??friendly(fact.instrumentType)}`);}},
@@ -1242,7 +1244,7 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
   // A trade row's fields as the trade columns and exports state them: exact amounts, readable names.
   function tradeFields(h:Holding):Record<string,string|null>{
     const {unassessedDays,incomplete,priceUnitReference,booking,amountFormat,fixedAmountFormat,commodity,quantitySpecification,currencyReference,projectionCurves,coverage,exchange,linkedFuturesTradeIds,linkedFuturesTrades,actions,sideSchedules,priceNavigation,...fields}=h;
-    return {...fields,unassessedDays:unassessedDays?.toString()??null,incomplete:incomplete?.toString()??null,...financialReferenceFields(h),exchange:exchange?.name??null,linkedFuturesTradeIds:linkedFuturesTradeIds?.join(', ')??null,linkedFuturesTrades:linkedFuturesTrades?.join(', ')??null,priceUnit:h.priceNavigation===false||h.instrumentType==='ppa'||h.instrumentType==='futures_option'&&h.component==='premium'||![h.executionPrice,h.fixedPrice,h.mark,h.instrumentType==='futures_option'?h.premium:null].some(v=>v!==null&&v!==undefined)?null:priceUnit(h),tradeDate:booking.tradeDate,legalEntity:booking.legalEntity??null,counterparty:booking.counterparty??null,commissions:h.commissions?commissionCell(h.commissions,holdingFormats(h).money):null,instrumentType:friendly(h.instrumentType),commodity:commodity.name,market:h.marketLabel??curveName(h.curve),contract:deliveryLabel(h.deliveryFrom,h.deliveryTo,options.zone()),executed:displayInstant(h.executedAt,options.zone()),settlement:publicText(h.settlement==='unprocessed'?'Unprocessed':h.settlement)};
+    return {...fields,unassessedDays:unassessedDays?.toString()??null,incomplete:incomplete?.toString()??null,...financialReferenceFields(h),exchange:exchange?.name??null,linkedFuturesTradeIds:linkedFuturesTradeIds?.join(', ')??null,linkedFuturesTrades:linkedFuturesTrades?.join(', ')??null,priceUnit:h.priceNavigation===false||hostProductModules.suppressesExportPriceUnit(h.instrumentType)||h.instrumentType==='futures_option'&&h.component==='premium'||![h.executionPrice,h.fixedPrice,h.mark,h.instrumentType==='futures_option'?h.premium:null].some(v=>v!==null&&v!==undefined)?null:priceUnit(h),tradeDate:booking.tradeDate,legalEntity:booking.legalEntity??null,counterparty:booking.counterparty??null,commissions:h.commissions?commissionCell(h.commissions,holdingFormats(h).money):null,instrumentType:friendly(h.instrumentType),commodity:commodity.name,market:h.marketLabel??curveName(h.curve),contract:deliveryLabel(h.deliveryFrom,h.deliveryTo,options.zone()),executed:displayInstant(h.executedAt,options.zone()),settlement:publicText(h.settlement==='unprocessed'?'Unprocessed':h.settlement)};
   }
   // What a trade row's value cell says when the close cannot value it, on screen and in exports (D220).
   function notValued(h:Holding,key:string){return h.unavailableReason&&valueFields(h.instrumentType).includes(key)?`Not valued · ${valuationReason(h.unavailableReason,h.instrumentType)}`:undefined;}

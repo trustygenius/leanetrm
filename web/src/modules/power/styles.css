@@ -1,0 +1,55 @@
+/* D570 Power module styles (spliced into dist/app.css by web/build.mjs). */
+/* PPA forms and exact inspection stay within the page; wide native tables scroll locally. */
+#ppa-page{min-width:0}:where(#ppa-page) fieldset{min-width:0;border:0;padding:0;margin:16px 0}#ppa-page legend{font-weight:650;margin-bottom:14px}#ppa-page .schedule-fields label{min-width:0}#ppa-page input:not([type=checkbox]),#ppa-page select,#ppa-page textarea{max-width:100%;width:100%;min-width:0}#ppa-page select[multiple]{min-height:100px}.ppa-components{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:12px}.ppa-component{margin:0!important;min-width:0}#ppa-page .table-wrap{max-width:100%;overflow:auto}#ppa-page td,#ppa-page th{padding:9px 12px;vertical-align:top;text-align:left}#ppa-page td button{margin:2px;white-space:nowrap}#ppa-page .schedule-actions{flex-wrap:wrap}#ppa-page label:has(input[type=checkbox]){display:flex;align-items:flex-start;gap:8px}#ppa-pins,#ppa-trade-title{overflow-wrap:anywhere}@media(max-width:600px){#ppa-page .schedule-fields{grid-template-columns:minmax(0,1fr)}#ppa-page .card{padding:16px}#ppa-page .schedule-actions button{max-width:100%}}
+#ppa-measures table{width:100%;min-width:0;table-layout:fixed}#ppa-measures th,#ppa-measures td{white-space:normal;overflow-wrap:anywhere;width:50%}#ppa-measures td:nth-child(2){font-variant-numeric:tabular-nums}
+
+.ppa-plots { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,32rem),1fr)); gap:1rem; }
+.ppa-plot { min-width:0; border:1px solid var(--border); border-radius:.5rem; padding:.75rem; }
+.ppa-plot svg { display:block; width:100%; height:auto; }
+.ppa-plot text { fill:var(--text-3); }
+.ppa-plot-axis { fill:none; stroke:var(--border-hover); }
+.ppa-plot-zero { stroke:var(--border-strong); stroke-dasharray:4 4; }
+.ppa-plot h4 { margin:.25rem 0; }
+.ppa-root-marker { font-weight:600; overflow-wrap:anywhere; }
+#ppa-pricing { min-width:0; overflow-wrap:anywhere; }
+#ppa-pricing .table-wrap { max-height:30rem; }
+
+#ppa-pricing .ppa-pricing-summary { max-height:none; }
+.ppa-pricing-summary table { width:100%; min-width:0; table-layout:fixed; }
+#ppa-page .ppa-pricing-summary th,#ppa-page .ppa-pricing-summary td { white-space:normal; overflow-wrap:anywhere; width:50%; }
+
+.embedded-trade #ppa-book-directory{display:none}
+.ppa-component.entry-side-card>h4{font-size:13px}
+#ppa-ticket>.schedule-actions{position:static}
+#ppa-ticket .entry-section{margin:0 0 22px;padding:0;border:0;min-width:0}
+#ppa-ticket .entry-section>legend{font-size:15px;font-weight:600;margin:12px 0}
+#ppa-page.embedded-trade>.card:first-child,#ppa-page.embedded-trade>#ppa-ticket{border:0;box-shadow:none;background:transparent;padding:0}
+#ppa-page.embedded-trade>.card:first-child>h2,#ppa-page.embedded-trade>#ppa-ticket>h2{display:none}
+
+/* Operating power facilities, supplied-plan results, saved operating trades and heat-rate call exercises */
+.operating-result-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:12px 18px;margin:10px 0 16px}
+.operating-result-value{display:flex;flex-direction:column;gap:2px;min-width:0}
+.operating-result-value .operating-plan-value{margin:0}
+.operating-result-value small{color:var(--text-3);font-size:12px}
+.operating-result-facts{min-width:0;padding:10px 12px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--surface-2)}
+.operating-result-facts h4{margin:0 0 8px;font-size:12px;color:var(--text-2)}
+.operating-result-facts dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,130px),1fr));gap:8px 14px;margin:0}
+.operating-result-facts dt{margin:0 0 2px;font-size:11.5px;color:var(--text-3)}
+.operating-result-facts dd{margin:0;color:var(--text);font:550 13px/1.4 var(--mono);overflow-wrap:anywhere}
+.operating-result-charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:12px 18px;margin:12px 0}
+.operating-result-charts>.chart{min-width:0}
+.operating-result-charts .chart-toolbar,.heat-rate-call-exercises .chart-toolbar{align-items:flex-start}
+.operating-result-charts .chart-toolbar>span,.heat-rate-call-exercises .chart-toolbar>span{display:flex;flex-direction:column;gap:1px;font-size:11.5px}
+.operating-result-intervals,.operating-trade-directory{min-width:0;margin:6px 0 12px}
+.operating-trade-valuation:not(:empty){margin-top:12px;padding-top:8px;border-top:1px solid var(--border)}
+.operating-flow-detail{fill:var(--text-3);font-size:11px}
+.operating-range{margin:12px 0 0;min-width:0}
+.operating-range svg{width:100%;max-width:660px;height:auto;display:block}
+.operating-range figcaption{color:var(--text-2);font-size:.85rem}
+.operating-range-track{fill:var(--surface-3)}
+.operating-range-band{fill:var(--accent);opacity:.55}
+.operating-range-label{fill:var(--text-2);font-size:12px;font-variant-numeric:tabular-nums}
+.operating-version-changes{margin-top:12px}
+.operating-version-changes h4{margin:0 0 6px}
+.heat-rate-call-exercises{display:grid;gap:8px;min-width:0}
+.heat-rate-call-exercises h3{margin:0}

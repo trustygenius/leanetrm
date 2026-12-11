@@ -155,13 +155,6 @@ public static partial class StructuredPowerPreview
         var currencyLabel=data.ReferenceRows("currencies","code",currency.Code).SingleOrDefault().OptionalText("display_code")??currency.Code.ToUpperInvariant();
         return new(new(RemainingValueMeasure,RightHolderPerspective,currency,unit,value.PresentValue,sides,value.NumericalPolicy){CurrencyLabel=currencyLabel},instrument,names.ToImmutableDictionary());
     }
-    internal static PaymentRule OperatingPayment(PpaPaymentInput input)
-    {
-        if(input.Frequency!="monthly"||input.Rule!="days_after_period_end"||input.Days is not >=0 or >366||input.DayOfMonth is not null||
-            input.DayBasis!="calendar_days"||input.ShortMonth is not null||input.Adjustment!="unadjusted"||input.Calendar is not null||
-            input.Implementation!=PaymentRule.Implementation)
-            throw Error("structured_power_payment","Select the supported explicit monthly calendar-day payment rule without holiday adjustment or an external calendar.");
-        return new(PaymentFrequency.Monthly,PaymentDateRule.DaysAfterPeriodEnd,input.Days,null,PaymentDayBasis.CalendarDays,null,DateRoll.Unadjusted,null,input.Implementation);
-    }
+    internal static PaymentRule OperatingPayment(PpaPaymentInput input) => ReferenceLookups.OperatingPayment(input);
 
 }

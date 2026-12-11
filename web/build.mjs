@@ -1,11 +1,19 @@
-import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import {bundleApplication} from './bundle-app.mjs';
 import {createHash} from 'node:crypto';
 mkdirSync('dist', { recursive: true });
-for (const file of ['app.css','end-of-day.css','curve-mark.css','position.html','position-window.css']) copyFileSync(`src/${file}`, `dist/${file}`);
+const moduleNames=existsSync('src/modules')?readdirSync('src/modules',{withFileTypes:true}).filter(d=>d.isDirectory()).map(d=>d.name).sort():[];
+const moduleCss=moduleNames.map(name=>`src/modules/${name}/styles.css`).filter(existsSync).map(p=>readFileSync(p,'utf8')).join('\n');
+const modulePages=moduleNames.map(name=>`src/modules/${name}/pages.html`).filter(existsSync).map(p=>readFileSync(p,'utf8')).join('');
+for (const file of ['end-of-day.css','curve-mark.css','position.html','position-window.css']) copyFileSync(`src/${file}`, `dist/${file}`);
+const baseCss=readFileSync('src/app.css','utf8');
+if(baseCss.split('/* module-styles */').length!==2)throw Error('src/app.css must mark its module-styles splice point once.');
+writeFileSync('dist/app.css',baseCss.replace('/* module-styles */',()=>moduleCss));
 // The pop-out Blotter (blotter.html) draws the main page's own Blotter markup: the regions index.html marks, each once, in its includes.
 const regions=new Map();
-const main=readFileSync('src/index.html','utf8').replace(/ *<!-- blotter-window: ([a-z]+) -->\n([\s\S]*?) *<!-- \/blotter-window: \1 -->\n/g,(_,name,body)=>{
+const rawMain=readFileSync('src/index.html','utf8');
+if(rawMain.split('<!-- module-pages -->').length!==2)throw Error('src/index.html must mark its module-pages splice point once.');
+const main=rawMain.replace(/ *<!-- module-pages -->\n/,()=>modulePages).replace(/ *<!-- blotter-window: ([a-z]+) -->\n([\s\S]*?) *<!-- \/blotter-window: \1 -->\n/g,(_,name,body)=>{
  if(regions.has(name))throw Error(`The main page marks its ${name} Blotter region twice.`);regions.set(name,body);return body;});
 let popout=readFileSync('src/blotter.html','utf8');
 for(const [name,body] of regions){
@@ -13,7 +21,7 @@ for(const [name,body] of regions){
  if(popout.split(include).length!==2)throw Error(`The Blotter window must include the ${name} region once.`);
  popout=popout.replace(include,()=>body);
 }
-if(/blotter-window:|<!-- include:/.test(main+popout))throw Error('A Blotter window region or include is unmatched.');
+if(/blotter-window:|<!-- include:|<!-- module-pages -->/.test(main+popout))throw Error('A Blotter window region or include is unmatched.');
 writeFileSync('dist/index.html',main);writeFileSync('dist/blotter.html',popout);
 
 mkdirSync('dist/vendor', {recursive:true});
