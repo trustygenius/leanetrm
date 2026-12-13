@@ -575,7 +575,7 @@ knowledge-cutoff or current-authority rule:
 See [D560](decisions.md#d560--bounded-trading-and-reference-visibility-single-pass-lifecycle-authorization-and-per-trade-futures-margin-discovery)
 and [verification](verification.md#bounded-trading-visibility-and-lifecycle-authorization-d560).
 
-## Curves-load batching and pure-read finalization (D577)
+## Curves-load batching and pure-read finalization (D584)
 
 Migration `0541_curves_load_performance.sql` (implemented and locally verified
 on branch `perf/curves-load-optimization`; merge and deployment qualification
@@ -605,6 +605,6 @@ guarantee and D426 limited-calendar denial boundary unchanged:
   `MarketBundle.RequireObservationPins` through the bounded exact observation
   readers (`D336`/`D354`).
 
-See [D577](decisions.md#d577--curves-load-sql-and-api-latency-optimizations-branch-perfcurves-load-optimization),
+See [D584](decisions.md#d577--curves-load-sql-and-api-latency-optimizations-branch-perfcurves-load-optimization),
 [exact observation reads](exact-observation-reads.md#curves-load-batching-certification-and-operation-finalization-d577)
 and [verification](verification.md#curves-load-performance-optimizations-d577-perfcurves-load-optimization-branch).

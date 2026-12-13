@@ -104,7 +104,7 @@ matched trade so D493 close-triggered `futures.margin` sweeps stay inside
 [D560](decisions.md#d560--bounded-trading-and-reference-visibility-single-pass-lifecycle-authorization-and-per-trade-futures-margin-discovery)
 and [verification](verification.md#bounded-trading-visibility-and-lifecycle-authorization-d560).
 
-D577 (implemented and locally verified on branch
+D584 (implemented and locally verified on branch
 `perf/curves-load-optimization`; PR review, merge, full multi-group CI and
 deployment qualification remain separate): migration
 `0541_curves_load_performance.sql` (`-- module: core`) replaces row-by-row
@@ -118,7 +118,7 @@ definition/reference/unit/curve-shape/rate-date reads, route remaining
 curves-load observation reads through the exact bounded readers, and cache
 installed IANA tzif parses and bounded JSON buffers without cross-transaction
 database row caching or UI changes. See
-[D577](decisions.md#d577--curves-load-sql-and-api-latency-optimizations-branch-perfcurves-load-optimization)
+[D584](decisions.md#d577--curves-load-sql-and-api-latency-optimizations-branch-perfcurves-load-optimization)
 and [verification](verification.md#curves-load-performance-optimizations-d577-perfcurves-load-optimization-branch).
 
 Gas portfolio preparation reuses bounded composition reads within each resolved

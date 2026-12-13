@@ -148,7 +148,7 @@ discovery and batch visibility scaling on multi-month catalogs:
   `/workspace`, `/workspace/catalog` and calendar reads continue to materialize
   close parts as before.
 
-## Curves-load batching, certification and operation finalization (D577)
+## Curves-load batching, certification and operation finalization (D584)
 
 Migration `0541_curves_load_performance.sql` (`-- module: core`, implemented
 and locally verified on branch `perf/curves-load-optimization`; merge and
@@ -185,13 +185,11 @@ or D426 limited-calendar denial boundary:
   `market_close_batch_visible`, `market_close_batch_authority` and
   `exact_market_closes_policy()`, preserving exact RLS behavior (including
   unlisted close sessions) and exact SHA-256 scalar-drift fallback.
-- **Additional exact-reader consumers.**
-  `PreviewDatabase.ReadFrameObservations(FactHistory)` routes through
-  `security.read_observation_pins` and `security.read_observation_facts` under
-  an explicit initial `authority_until` deadline guard, and
+- **Additional exact-reader consumer.**
   `MarketBundle.RequireObservationPins` routes through
-  `security.read_observation_pins`, removing the remaining curves-load full
-  `market_data.observations` enumerations.
+  `security.read_observation_pins`. `PreviewDatabase.ReadFrameObservations(FactHistory)`
+  keeps its direct read: routing it through the exact readers turned a history
+  request's revision-policy validation error (422) into a permission refusal (403).
 
-See [D577](decisions.md#d577--curves-load-sql-and-api-latency-optimizations-branch-perfcurves-load-optimization)
+See [D584](decisions.md#d577--curves-load-sql-and-api-latency-optimizations-branch-perfcurves-load-optimization)
 and [verification](verification.md#curves-load-performance-optimizations-d577-perfcurves-load-optimization-branch).

@@ -144,21 +144,13 @@ public sealed partial class PreviewDatabase
         var sql=scope==ObservationReadScope.FactHistory?"""
             WITH requested AS MATERIALIZED(SELECT * FROM jsonb_to_recordset($3::jsonb)r(ordinal integer,pins jsonb)),
             requested_pins AS MATERIALIZED(SELECT r.ordinal,jsonb_array_elements_text(r.pins)::uuid AS id FROM requested r),
-            all_pins AS MATERIALIZED(SELECT ARRAY(SELECT DISTINCT id FROM requested_pins) AS ids),
-            authorized_pins AS MATERIALIZED(
-                SELECT o.id,o.series_id,o.source_code,o.source_event_id,o.observed_at,o.role
-                FROM all_pins a CROSS JOIN LATERAL security.read_observation_pins($1,$2,a.ids) o
-            ),
             visible_pins AS MATERIALIZED(
                 SELECT p.ordinal,o.id,o.series_id,o.source_code,o.source_event_id,o.observed_at,o.role FROM requested_pins p
-                JOIN authorized_pins o ON o.id=p.id
+                JOIN market_data.observations o ON o.catalog_id=$1 AND o.definition_revision_id=$2 AND o.id=p.id
             ),
             completeness AS MATERIALIZED(SELECT ordinal,count(*) AS visible FROM visible_pins GROUP BY ordinal),
-            demand_pins AS MATERIALIZED(
-                SELECT ARRAY(SELECT DISTINCT id FROM visible_pins WHERE series_id=ANY($4::uuid[])) AS ids
-            ),
             versions AS MATERIALIZED(
-                SELECT o.* FROM demand_pins d CROSS JOIN LATERAL security.read_observation_facts($1,$2,d.ids) o
+                SELECT * FROM market_data.observations WHERE catalog_id=$1 AND definition_revision_id=$2 AND series_id=ANY($4::uuid[])
             ),
             samples AS(
                 SELECT p.ordinal,jsonb_agg(to_jsonb(o) ORDER BY o.observed_at,o.received_at,o.id) AS rows
@@ -208,25 +200,28 @@ public sealed partial class PreviewDatabase
             [metadata.DefinitionRevision.CatalogId,metadata.DefinitionRevision.RevisionId,requests,seriesIds!.Value.ToArray()]:
             [metadata.DefinitionRevision.CatalogId,metadata.DefinitionRevision.RevisionId,requests];
         var payloadColumns=scope==ObservationReadScope.FactHistory?3:2;
-        DateTimeOffset until;
-        await using(var authority=ScheduleStore.Command(connection,"SELECT security.authority_until('ReadMarketData')"))
-        await using(var clock=await authority.ExecuteReaderAsync(ct))
+        if(scope==ObservationReadScope.ExactPins)
         {
-            if(!await clock.ReadAsync(ct)||clock.IsDBNull(0))throw new PreviewDeniedException();
-            until=clock.GetFieldValue<DateTimeOffset>(0);
+            DateTimeOffset until;
+            await using(var authority=ScheduleStore.Command(connection,"SELECT security.authority_until('ReadMarketData')"))
+            await using(var clock=await authority.ExecuteReaderAsync(ct))
+            {
+                if(!await clock.ReadAsync(ct)||clock.IsDBNull(0))throw new PreviewDeniedException();
+                until=clock.GetFieldValue<DateTimeOffset>(0);
+            }
+            // Point calls recheck current access, but a later-starting grant
+            // must not extend this batch. The barrier evaluates each payload
+            // before its DB-clock check, without buffering all frame payloads.
+            var deadline=seriesIds is null?"$4":"$5";
+            sql=$"SELECT batch.*,clock_timestamp()<{deadline}::timestamptz FROM({sql} OFFSET 0)batch ORDER BY batch.ordinal";
+            parameters=[..parameters,until];
         }
-        // Point calls recheck current access, but a later-starting grant
-        // must not extend this batch. The barrier evaluates each payload
-        // before its DB-clock check, without buffering all frame payloads.
-        var deadline=seriesIds is null?"$4":"$5";
-        sql=$"SELECT batch.*,clock_timestamp()<{deadline}::timestamptz FROM({sql} OFFSET 0)batch ORDER BY batch.ordinal";
-        parameters=[..parameters,until];
         await using var command=ScheduleStore.Command(connection,sql,parameters);
         await using var reader=await command.ExecuteReaderAsync(ct);
         while(await reader.ReadAsync(ct))
         {
             ct.ThrowIfCancellationRequested();
-            if(!reader.GetBoolean(payloadColumns))throw new PreviewDeniedException();
+            if(scope==ObservationReadScope.ExactPins&&!reader.GetBoolean(payloadColumns))throw new PreviewDeniedException();
             using var json=JsonDocument.Parse(reader.GetString(1));
             var payload=json.RootElement;
             var complete=payloadColumns<3||reader.GetBoolean(2);

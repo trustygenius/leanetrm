@@ -52,7 +52,7 @@ not enforced. Environment: macOS 27.2.1 arm64, .NET 10.0.402, stock PostgreSQL
 of `tools/benchmark_pages.py`; the import-order finding and two
 `not-subscriptable` diagnostics they report in it are on `master` too.
 
-## Curves-load performance optimizations (D577, `perf/curves-load-optimization` branch)
+## Curves-load performance optimizations (D584, `perf/curves-load-optimization` branch)
 
 Verified on 8 December 2026 on branch `perf/curves-load-optimization` (rebased
 onto `master` `4b56b9f0`, adding migration `0541_curves_load_performance.sql`;

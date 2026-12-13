@@ -15828,7 +15828,7 @@ under these conditions: fork code never reaches them, no job state persists
 between jobs, and the VMs cannot reach private networks. Setup, sizing and
 remaining risks are in [Self-hosted CI runners](ci-runners.md).
 
-## D577 — Curves-load SQL and API latency optimizations (branch `perf/curves-load-optimization`)
+## D584 — Curves-load SQL and API latency optimizations (branch `perf/curves-load-optimization`)
 
 Status: implemented and locally verified on branch
 `perf/curves-load-optimization` (migration
@@ -15927,9 +15927,7 @@ idempotency and D426 limited-calendar denial isolation:
   (pre-validating `RateDateList` up front, sharing one `SAVEPOINT` and one
   `KnowledgeResolver.Source`/`Retained` + `ReadCut.Bind`).
 - **Bounded observation and close reads.**
-  `PreviewDatabase.ReadFrameObservations(FactHistory)` uses
-  `security.read_observation_pins` + `security.read_observation_facts` with an
-  initial `authority_until` deadline guard; `MarketBundle.RequireObservationPins`
+  `MarketBundle.RequireObservationPins`
   uses `security.read_observation_pins`; `AsyncReadVisibility` reads native
   `Guid` directly; `SelectedClose` skips redundant `market_close_visible` when
   `f.id = s.id`; `MarketInputSelection` drops duplicate `ReadObservationPins`

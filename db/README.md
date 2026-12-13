@@ -30,7 +30,7 @@ Recent schema groups and their contracts (541 contiguous migrations `0001`–`05
   reads without bypassing RLS: set-based `security.certify_market_publications`,
   a pure-read fast path in `security.finish_operation_read`, deduplicated
   current-mode catalogue batches and bounded set-based market-close summary
-  readers, behind the D560 pre-upgrade tamper-attestation guard (D577,
+  readers, behind the D560 pre-upgrade tamper-attestation guard (D584,
   `-- module: core`).
 Recent schema groups and their contracts (541 contiguous migrations `0001`–`0541` on `master`):
 
