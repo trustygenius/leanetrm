@@ -114,7 +114,10 @@ const gasContractualMeasure='gas_contractual_present_value',gasLifecycleMeasure=
 const gasStoragePlanMeasure='gas_storage_plan_present_value',gasStorageExtrinsicMeasure='gas_storage_extrinsic_present_value';
 const lifecycleOf=(g:{instrumentType?:unknown;measure?:unknown})=>g.instrumentType==='physical_gas'&&g.measure===gasLifecycleMeasure;
 const extrinsicStorageOf=(g:{instrumentType?:unknown;measure?:unknown})=>g.instrumentType==='gas_storage'&&g.measure===gasStorageExtrinsicMeasure;
-const valueLabel=(g:{instrumentType?:unknown;measure?:unknown})=>lifecycleOf(g)?'Unrealized + realized unsettled' as const:extrinsicStorageOf(g)?'Extrinsic PV' as const:instrument(g.instrumentType).label;
+type MeasuredGroup={instrumentType?:unknown;measure?:unknown};
+const moduleGroups=(g:MeasuredGroup)=>typeof g.instrumentType==='string'?hostProductModules.instrumentTypesByCode.get(g.instrumentType)?.measureGroups:undefined;
+const moduleVariant=(g:MeasuredGroup)=>moduleGroups(g)?.variants.find(v=>v.code===g.measure);
+const valueLabel=(g:MeasuredGroup)=>lifecycleOf(g)?'Unrealized + realized unsettled':extrinsicStorageOf(g)?'Extrinsic PV':moduleVariant(g)?.label??instrument(g.instrumentType).label;
 
 /** The start of each id, at least eight characters and never cut at a separator, that no other id of the set starts with. */
 function shortIds(ids:Iterable<string>):Map<string,string>{
@@ -185,7 +188,10 @@ const rawExtraTileSpecs:ExtraTileSpec[]=[
   {key:'crudePv',instrumentType:'physical_crude',order:120,matches:g=>g.instrumentType==='physical_crude'},
   {key:'lngPv',instrumentType:'physical_lng',order:130,matches:g=>g.instrumentType==='physical_lng'},
   {key:'optionPv',instrumentType:'futures_option',order:140,matches:g=>g.instrumentType==='futures_option'},
-  ...hostProductModules.instrumentTypes.map(spec=>({key:spec.tileKey,instrumentType:spec.code,order:spec.tileOrder,matches:(g:PivotGroup)=>g.instrumentType===spec.code})),
+  ...hostProductModules.instrumentTypes.flatMap(spec=>[spec,...(spec.measureGroups?.variants??[])].map((tile,i)=>({
+    key:tile.tileKey,instrumentType:spec.code,order:spec.tileOrder+i,
+    matches:(g:PivotGroup)=>g.instrumentType===spec.code&&(moduleVariant(g)?.tileKey??spec.tileKey)===tile.tileKey,
+  }))),
 ];
 const extraTileSpecs:readonly ExtraTileSpec[]=[...rawExtraTileSpecs].sort((a,b)=>a.order-b.order||byText(a.key,b.key));
 const tileInstrumentType:Readonly<Record<string,string>>={
@@ -199,7 +205,7 @@ export function summaryTiles(summaries:readonly Summary[]):Tile[]{
   const extra=extraTileSpecs.filter(spec=>types.some(spec.matches)).map(spec=>spec.key);
   return ['swapPv','futuresPnl',...extra].map(key=>{
     const type=tileInstrumentType[key],{measure,plural}=instrument(type);
-    const ofTile=(g:PivotGroup)=>instrument(g.instrumentType)===instrument(type)&&lifecycleOf(g)===(key==='gasLifecycleValue')&&extrinsicStorageOf(g)===(key==='gasStorageExtrinsicPv');
+    const ofTile=extraTileSpecs.find(spec=>spec.key===key)?.matches??((g:PivotGroup)=>instrument(g.instrumentType)===instrument(type));
     const own=types.filter(ofTile);
     const rows=own.map(group=>{
       const currencyKey=referenceKey(group.currencyReference),{value:total,excluded,note}=statedTotal(group,measure);
@@ -242,7 +248,8 @@ const orderedTileLabels:[string,string,number][]=[
   ['optionPv','Option value excluding settled premium',120],
   ['gasStoragePv','Storage plan PV',160],
   ['gasStorageExtrinsicPv','Storage extrinsic PV',161],
-  ...hostProductModules.instrumentTypes.map(spec=>[spec.tileKey,spec.tileLabel,spec.stripOrder??spec.tileOrder] as [string,string,number]),
+  ...hostProductModules.instrumentTypes.flatMap(spec=>[spec,...(spec.measureGroups?.variants??[])].map((tile,i)=>
+    [tile.tileKey,tile.tileLabel,(spec.stripOrder??spec.tileOrder)+i] as [string,string,number])),
 ];
 export const tileLabels:Readonly<Record<string,string>>=Object.fromEntries(
   orderedTileLabels.sort((a,b)=>a[2]-b[2]||byText(a[0],b[0])).map(([key,label])=>[key,label]),
@@ -370,10 +377,16 @@ const pvChartTypes:readonly string[]=[
   ...hostProductModules.instrumentTypes.filter(spec=>spec.pvChartOrder!==undefined).map(spec=>({code:spec.code,order:spec.pvChartOrder!})),
 ].sort((a,b)=>a.order-b.order||byText(a.code,b.code)).map(item=>item.code);
 export function pvChartPanels(summaries:readonly Summary[],colors:ReadonlyMap<string,string>,format:(value:string)=>string):ChartSpec[]{
-  return pvChartTypes.flatMap(type=>type==='gas_storage'?[
-    ...pvPanelsFor(summaries,colors,format,'gas_storage',g=>!extrinsicStorageOf(g),'Storage plan PV'),
-    ...pvPanelsFor(summaries,colors,format,'gas_storage',extrinsicStorageOf,'Storage extrinsic PV'),
-  ]:pvPanelsFor(summaries,colors,format,type));
+  return pvChartTypes.flatMap(type=>{
+    if(type==='gas_storage')return [
+      ...pvPanelsFor(summaries,colors,format,type,g=>!extrinsicStorageOf(g),'Storage plan PV'),
+      ...pvPanelsFor(summaries,colors,format,type,extrinsicStorageOf,'Storage extrinsic PV'),
+    ];
+    const spec=hostProductModules.instrumentTypesByCode.get(type);
+    if(!spec?.measureGroups)return pvPanelsFor(summaries,colors,format,type);
+    return [spec,...spec.measureGroups.variants].flatMap(tile=>pvPanelsFor(summaries,colors,format,type,
+      g=>(moduleVariant(g)?.tileKey??spec.tileKey)===tile.tileKey,tile.tileLabel));
+  });
 }
 function pvPanelsFor(summaries:readonly Summary[],colors:ReadonlyMap<string,string>,format:(value:string)=>string,type:string,filter?:(g:PivotGroup)=>boolean,seriesLabel?:string):ChartSpec[]{
   const markets=groupsOf(summaries,byMarket),totals=groupsOf(summaries,byType),labels=marketLabels(markets);
@@ -420,17 +433,23 @@ export function positionChartPanels(summaries:readonly Summary[],holdings:readon
     if(measure!==gasStoragePlanMeasure&&measure!==gasStorageExtrinsicMeasure)throw Error(inconsistent);
     return measure;
   };
-  const gasMeasures=new Map<string,Set<string>>(),storageMeasures=new Map<string,Set<string>>();
+  const positionMeasure=(group:PivotGroup)=>{
+    if(group.instrumentType==='physical_gas')return gasMeasure(group);
+    if(group.instrumentType==='gas_storage')return storageMeasure(group);
+    const measures=moduleGroups(group);
+    if(!measures)return null;
+    if(group.measure===measures.primary)return measures.primary;
+    const variant=moduleVariant(group);
+    if(!variant)throw Error(inconsistent);
+    return variant.code;
+  };
+  const measureSets=new Map<string,Set<string>>();
   for(const group of markets){
-    if(group.instrumentType==='physical_gas'){
-      const market=marketKey(text(group,'market'),text(group,'definitionRevisionId')),unit=referenceKey(group.quantitySpecification);
-      const key=JSON.stringify([market,unit]),measures=gasMeasures.get(key)??new Set<string>();
-      measures.add(gasMeasure(group));gasMeasures.set(key,measures);
-    }else if(group.instrumentType==='gas_storage'){
-      const market=marketKey(text(group,'market'),text(group,'definitionRevisionId')),unit=referenceKey(group.quantitySpecification);
-      const key=JSON.stringify([market,unit]),measures=storageMeasures.get(key)??new Set<string>();
-      measures.add(storageMeasure(group));storageMeasures.set(key,measures);
-    }
+    const measure=positionMeasure(group);
+    if(measure===null)continue;
+    const market=marketKey(text(group,'market'),text(group,'definitionRevisionId')),unit=referenceKey(group.quantitySpecification);
+    const key=JSON.stringify([group.instrumentType,market,unit]),measures=measureSets.get(key)??new Set<string>();
+    measures.add(measure);measureSets.set(key,measures);
   }
   // The directions the swaps of each market, unit and currency state, and which of them hold a swap without a single quantity, from one
   // pass over the positions.
@@ -445,9 +464,8 @@ export function positionChartPanels(summaries:readonly Summary[],holdings:readon
   for(const group of markets){
     const market=marketKey(text(group,'market'),text(group,'definitionRevisionId')),type=instrument(group.instrumentType),unit=referenceKey(group.quantitySpecification),currency=referenceKey(group.currencyReference);
     const quantity=amount(group,'quantity');
-    // Products can share the GAS badge, and physical gas / gas storage can have separate measure groups.
-    const measure=type===instruments.physical_gas?gasMeasure(group):type===instruments.gas_storage?storageMeasure(group):null;
-    const split=measure!==null&&((type===instruments.physical_gas?gasMeasures:storageMeasures).get(JSON.stringify([market,unit]))?.size??0)>1;
+    const measure=positionMeasure(group);
+    const split=measure!==null&&((measureSets.get(JSON.stringify([group.instrumentType,market,unit]))?.size??0)>1);
     const point:ChartPoint={x:[market,text(group,'instrumentType'),...(measure?[measure]:[])].join('|'),
       label:`${labels.get(market)} · ${type.plural}${split?` · ${valueLabel(group)}`:''}`,y:quantity,color:colors.get(commodityOf(group).code)};
     // A market's swaps have no single quantity where one of them is scheduled by period, which a held swap without one shows; a future
@@ -522,7 +540,7 @@ const notes:Readonly<Record<string,string>>={
   'Settlement lifecycle':'Valued by its settlement lifecycle, which states no single curve price.',
   'Premium cash':'The premium paid up front is cash in its currency, with no market price of its own.',
   'Plan value':'Valued on its injection and withdrawal plan at each gas day\'s forward price, net of charges: no one market price is its mark.',
-  'Extrinsic model':'Valued under an explicit stochastic storage model from its forward curve and monthly volatility term structure, net of charges: no one market price is its mark.',
+  'Extrinsic model':'Valued under an explicit stochastic facility optimization model from its forward curves, volatility term structures and correlations, net of fees and policy charges: no single market price is its mark.',
   'No open lots':'Every lot of this option was exercised, assigned or expired, so it holds no lots to mark.',
   'FX table':'Valued from the selected observed FX table under the instrument’s explicit valuation policy.',
   ...Object.fromEntries(hostProductModules.markNoteDescriptions),

@@ -32,6 +32,10 @@ export type InstrumentTypeSpec = {
   tileOrder: number;
   stripOrder?: number;
   pvChartOrder?: number;
+  measureGroups?: {
+    primary: string;
+    variants: readonly { code: string; label: string; tileKey: string; tileLabel: string }[];
+  };
   suppressExportPriceUnit?: boolean;
   amendRefusal?: string;
   positionSummaryFacts?: (holding: Record<string, unknown>, formats: { money: (value: string) => string }) => PositionFactEntry[];
@@ -211,6 +215,14 @@ export class ProductModuleRegistry {
       for (const spec of [...(mod.instrumentTypes ?? [])].sort((a, b) => byOrdinal(a.code, b.code))) {
         addUnique(byCode, spec.code, spec, 'instrument type');
         addUnique(byTileKey, spec.tileKey, spec, 'summary tile key');
+        if (spec.measureGroups) {
+          const seen = new Set([spec.measureGroups.primary]);
+          for (const variant of spec.measureGroups.variants) {
+            if (!variant.code || seen.has(variant.code)) throw Error('Invalid or duplicate measure group.');
+            seen.add(variant.code);
+            addUnique(byTileKey, variant.tileKey, spec, 'summary tile key');
+          }
+        }
       }
       for (const [noteKey, description] of Object.entries(mod.markNoteDescriptions ?? {}).sort((a, b) => byOrdinal(a[0], b[0]))) {
         addUnique(markNotes, noteKey, description, 'mark note description');
@@ -325,6 +337,7 @@ export type PositionDetailContext<TApi = unknown, THolding = unknown> = {
   zone?: () => string;
   recorded?: () => void;
   working?: boolean;
+  canAmend?: boolean;
   openCurve?: (curve: string, id: string | null, definition?: string) => void;
   manage?: (product: string, tradeId: string) => void;
 };

@@ -331,6 +331,11 @@ internal static class ProductModuleRegistryChecks
             throw new Exception("HostProductModules.Default is missing expected Power CLI commands.");
         if (!host.TryGetCustomCurveOperator("power_intervals", out _))
             throw new Exception("HostProductModules.Default is missing the power_intervals custom curve operator.");
+        if (!host.CurveMarkConventions.Contains(TradingBlotter.Convention) ||
+            !host.TryGetMeasureLabel(OperatingPositions.Measure, out var planLabel) || planLabel != OperatingPositions.MeasureLabel ||
+            !host.TryGetMeasureLabel(OperatingPositions.ExtrinsicMeasure, out var thermalLabel) || thermalLabel != OperatingPositions.ExtrinsicMeasureLabel ||
+            !host.TryGetMeasureLabel(OperatingPositions.BatteryExtrinsicMeasure, out var batteryLabel) || batteryLabel != OperatingPositions.BatteryExtrinsicMeasureLabel)
+            throw new Exception("Expected the operating-right curve mark convention and all three operating-right measures.");
         if (!host.TryGetBlotter("ppa", out _) || !host.TryGetBlotter(OperatingPositions.Type, out _) ||
             !host.TryGetBlotter(RecPositions.Type, out _) || !host.TryGetBlotter(HeatRateCallPositions.Type, out _) ||
             !host.TryGetBlotter(IsoFtrPositions.Type, out _) || !host.TryGetBlotter(IsoFtrOptionPositions.Type, out _) ||

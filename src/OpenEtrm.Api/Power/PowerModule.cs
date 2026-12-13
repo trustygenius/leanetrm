@@ -80,6 +80,23 @@ internal sealed class PowerModule : IProductModule
 
     public (int Status, string Code, string Message)? TryMapError(Exception error, PathString apiPath, HttpContext context) => error switch
     {
+        PostgresException p when p.MessageText.StartsWith("thermal_toll_", StringComparison.Ordinal)
+            => (p.SqlState == "42501" ? 403 : p.MessageText.Contains("conflict", StringComparison.Ordinal) || p.MessageText.Contains("stale", StringComparison.Ordinal) ? 409 : 422,
+                p.MessageText, ThermalTollExtrinsicStore.Refusal(p.MessageText)),
+        PostgresException p when p.MessageText.StartsWith("battery_", StringComparison.Ordinal)
+            => (p.SqlState == "42501" ? 403 : p.MessageText.Contains("conflict", StringComparison.Ordinal) || p.MessageText.Contains("stale", StringComparison.Ordinal) ? 409 : 422,
+                p.MessageText, BatteryExtrinsicStore.Refusal(p.MessageText)),
+        PostgresException p when p.SqlState == "P0001" && p.MessageText == "operating_delivery_lifecycle" && apiPath.StartsWithSegments("/api/physical/power-trades/valuation-policy")
+            => (422, p.MessageText, ThermalTollExtrinsicStore.Refusal("operating_delivery_lifecycle")),
+        PostgresException p when p.SqlState == "P0001" && p.MessageText == "operating_delivery_lifecycle" && apiPath.StartsWithSegments("/api/physical/power-trades/battery/valuation-policy")
+            => (422, p.MessageText, BatteryExtrinsicStore.Refusal("operating_delivery_lifecycle")),
+        PostgresException p when p.SqlState == "42501" && p.MessageText == "operating_position_unavailable" && apiPath.StartsWithSegments("/api/physical/power-trades/battery")
+            => (403, p.MessageText, BatteryExtrinsicStore.Refusal("operating_position_unavailable")),
+        PostgresException p when p.SqlState == "42501" && p.MessageText == "operating_position_unavailable" &&
+            (apiPath.StartsWithSegments("/api/physical/power-trades/valuation-policy") || apiPath.StartsWithSegments("/api/physical/power-trades/extrinsic"))
+            => (403, p.MessageText, ThermalTollExtrinsicStore.Refusal("operating_position_unavailable")),
+        MarketDataException m when m.Code == "operating_position_unavailable"
+            => (403, m.Code, m.Message),
         MarketDataException m when m.Code is "rec_request_conflict" or "rec_generation_conflict" or "rec_trade_conflict" or "rec_forward_request_conflict" or "rec_forward_revision_conflict"
             => (409, m.Code, m.Message),
         PostgresException p when p.SqlState == "P0001" && p.MessageText is "rec_request_conflict" or "rec_generation_conflict" or "rec_trade_conflict" or "rec_forward_request_conflict" or "rec_forward_revision_conflict"
@@ -140,6 +157,10 @@ internal sealed class PowerModule : IProductModule
 
     public (int Status, string Code, string Message)? TryMapFallbackError(Exception error, HttpContext context) => error switch
     {
+        Exception when context.Items.ContainsKey("thermal_toll_attempted") && error is (NpgsqlException and not PostgresException) or OperationCanceledException
+            => (503, "thermal_toll_outcome_unknown", "The thermal toll valuation policy outcome could not be confirmed. Check status or retry the exact retained request identity."),
+        Exception when context.Items.ContainsKey("battery_attempted") && error is (NpgsqlException and not PostgresException) or OperationCanceledException
+            => (503, "battery_outcome_unknown", "The battery valuation policy outcome could not be confirmed. Check status or retry the exact retained request identity."),
         Exception when context.Items.ContainsKey("rec_inventory_attempted") && error is NpgsqlException or OperationCanceledException
             => (503, "rec_inventory_outcome_unknown", "The certificate evidence outcome is unknown. Recover the original command before retrying."),
         Exception when context.Items.ContainsKey("rec_trade_attempted") && error is NpgsqlException or OperationCanceledException
@@ -186,7 +207,14 @@ internal sealed class OperatingRightFamily : IProductFamily
     public string DisplayName => "Operating right";
     public string ModuleId => PowerModule.ModuleKey;
     public string? MeasureCode => OperatingPositions.Measure;
-    public string? MeasureLabel => "Supplied operating-right PV";
+    public string? MeasureLabel => OperatingPositions.MeasureLabel;
+    public ImmutableArray<(string Code, string Label)> AdditionalMeasures { get; } =
+    [
+        (OperatingPositions.ExtrinsicMeasure, OperatingPositions.ExtrinsicMeasureLabel),
+        (OperatingPositions.BatteryExtrinsicMeasure, OperatingPositions.BatteryExtrinsicMeasureLabel)
+    ];
+    public string? TradingConvention => TradingBlotter.Convention;
+    public bool SupportsCurveMarks => true;
     public IProductBlotterContribution? Blotter { get; } = new OperatingBlotterContribution();
     public IProductPositionContribution? Positions { get; } = new OperatingPositionContribution();
     public IProductValuationContribution? Valuation { get; } = new OperatingValuationContribution();
@@ -559,11 +587,21 @@ internal sealed class OperatingValuationContribution : IProductValuationContribu
     {
         var operating = await OperatingPortfolio.Prepare(context.Connection, context.Database, context.Frame,
             await OperatingPositions.Read(context.Connection, context.Database.Manifest, context.BookIds, [], ct, trades: context.Selection?.Ids),
-            MarketInputSelection.WithRoot(context.Data, context.Frame, context.Supplemental), context.RequireRetainedGraphs, ct);
+            MarketInputSelection.WithRoot(context.Data, context.Frame, context.Supplemental), context.RequireRetainedGraphs, ct,
+            context.Policy.FuturesOptions, context.WorkerVolSurfaces, context.WorkerCurveVolBindings);
         if (operating.IsEmpty) return null;
+        var boundSurfaces = ImmutableDictionary.CreateBuilder<Guid, BoundVolSurface>();
+        foreach (var contract in operating)
+            foreach (var (id, surface) in contract.BoundVolSurfaces)
+                boundSurfaces[id] = surface;
         return new(
-            [.. operating.Select(m => new PortfolioProductSource(m.Data, m.Frame, m.Snapshot, m.Portfolio, OperatingPositions.Measure))],
-            [.. operating.SelectMany(m => m.Evidence)]);
+            [.. operating.Select(m => new PortfolioProductSource(m.Data, m.Frame, m.Snapshot, m.Portfolio, m.Measure))],
+            [.. operating.SelectMany(m => m.Evidence)])
+        {
+            VolSurfaceBindings = [.. operating.SelectMany(m => m.VolSurfaceBindings)],
+            BoundVolSurfaces = boundSurfaces.ToImmutable(),
+            CurveVolBindings = [.. operating.SelectMany(m => m.CurveVolBindings)]
+        };
     }
 }
 

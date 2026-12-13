@@ -318,6 +318,14 @@ a point's pricing curve. Every valuation through that setup, from ticket preview
 and booking to the Blotter, is then refused with `custom_projection`, and the
 ticket's forecast choice does not offer it.
 
+A gas point's forecast curve must cover only the days whose prices a valuation
+still reads from it (D366, amended 2026-12-10). A curve that selects contract
+positions under the context rolls forward as contracts expire. Once a held
+trade's gas days have ended and their payments no longer need a forecast, the
+curve may roll past them, or run out of live contracts, and the trade still
+values. A day that still reads the forecast and falls outside its outputs
+refuses with `custom_projection`.
+
 
 ## Published outputs in booked projections
 

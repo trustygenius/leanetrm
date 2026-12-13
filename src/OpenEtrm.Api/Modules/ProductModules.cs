@@ -14,6 +14,7 @@ internal interface IProductFamily
     string ModuleId { get; }
     string? MeasureCode => null;
     string? MeasureLabel => null;
+    ImmutableArray<(string Code, string Label)> AdditionalMeasures => [];
     string? TradingConvention => null;
     bool SupportsCurveMarks => false;
     IProductBlotterContribution? Blotter => null;
@@ -124,14 +125,18 @@ internal sealed class ProductModuleRegistry
                     throw new InvalidOperationException($"Duplicate product family '{family.Code}'.");
                 families.Add(family.Code, family);
 
-                if (!string.IsNullOrWhiteSpace(family.MeasureCode))
+                void RegisterMeasure(string code, string? label)
                 {
-                    if (string.IsNullOrWhiteSpace(family.MeasureLabel))
-                        throw new InvalidOperationException($"Family '{family.Code}' measure '{family.MeasureCode}' requires a display label.");
-                    if (measures.ContainsKey(family.MeasureCode))
-                        throw new InvalidOperationException($"Duplicate measure code '{family.MeasureCode}'.");
-                    measures.Add(family.MeasureCode, family.MeasureLabel);
+                    if (string.IsNullOrWhiteSpace(code) || string.IsNullOrWhiteSpace(label))
+                        throw new InvalidOperationException($"Family '{family.Code}' measure '{code}' requires a display label.");
+                    if (measures.ContainsKey(code))
+                        throw new InvalidOperationException($"Duplicate measure code '{code}'.");
+                    measures.Add(code, label);
                 }
+                if (!string.IsNullOrWhiteSpace(family.MeasureCode))
+                    RegisterMeasure(family.MeasureCode, family.MeasureLabel);
+                foreach (var (code, label) in family.AdditionalMeasures)
+                    RegisterMeasure(code, label);
                 if (!string.IsNullOrWhiteSpace(family.TradingConvention))
                 {
                     if (!tradingConventions.Add(family.TradingConvention))

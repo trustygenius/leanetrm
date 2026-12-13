@@ -15,6 +15,13 @@ export const powerWebModule: WebProductModule = {
       price: 'fixedPrice',
       priceLabel: 'Side',
       tileKey: 'operatingPv',
+      measureGroups: {
+        primary: 'operating_contractual_present_value',
+        variants: [
+          { code: 'thermal_toll_extrinsic_present_value', label: 'Extrinsic PV', tileKey: 'operatingExtrinsicPv', tileLabel: 'Thermal toll extrinsic PV' },
+          { code: 'battery_extrinsic_present_value', label: 'Battery extrinsic PV', tileKey: 'batteryExtrinsicPv', tileLabel: 'Battery extrinsic PV' },
+        ],
+      },
       tileLabel: 'Operating-right PV',
       tileOrder: 10,
       stripOrder: 130,
@@ -27,7 +34,8 @@ export const powerWebModule: WebProductModule = {
           suppressPriceUnit: true,
           quantityNote: h.quantity === null ? 'By side' : null,
           priceNote: 'By side',
-          markNote: 'Independent side schedules',
+          markNote: h.measure === 'thermal_toll_extrinsic_present_value' || h.measure === 'battery_extrinsic_present_value'
+            ? 'Extrinsic model' : 'Independent side schedules',
         };
       },
     },

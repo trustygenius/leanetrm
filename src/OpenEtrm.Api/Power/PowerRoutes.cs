@@ -83,7 +83,8 @@ internal static class PowerRoutes
         api.MapPost("/physical/power-facilities/catalog", (HttpContext c, PhysicalPowerCatalogRequest body) =>
             PhysicalPowerOperation(c, body.SnapshotId, "ReadPhysical", false, async (connection, data, frame, _, current, ct) =>
                 Results.Ok(StructuredPowerPreview.Catalog(data, current && await PreviewDatabase.HasPermission(connection, "ManagePhysicalSetup", ct),
-                    await PreviewDatabase.HasPermission(connection, "RunScenario", ct)) with { PriceContracts = StructuredPowerTradeCatalog.Prices(data, frame) })));
+                    await PreviewDatabase.HasPermission(connection, "RunScenario", ct)) with
+                { PriceContracts = StructuredPowerTradeCatalog.Prices(data, frame) })));
         api.MapPost("/physical/power-trades/catalog", (HttpContext c, PhysicalPowerCatalogRequest body) =>
             PhysicalPowerOperation(c, body.SnapshotId, "ReadTrades", false, async (connection, data, frame, context, current, ct) =>
                 Results.Ok(await StructuredPowerTradeCatalog.Read(connection, data, frame, context!.KnownAt, current, ct))));
@@ -113,6 +114,80 @@ internal static class PowerRoutes
                 !await PreviewDatabase.HasPermission(connection, "ReadMarketData", ct) ||
                 !await PreviewDatabase.HasPermission(connection, "ReadTrades", ct)) throw new PreviewDeniedException();
         }
+        var thermalTollExtrinsic = new ThermalTollExtrinsicStore(database);
+        Task<IResult> OperatingRead(HttpContext c, FuturesReadRequest context, string inputCode, Func<NpgsqlConnection, PreviewData, InputFrame, CancellationToken, Task<object>> work) => host.TradingRead(c,
+            context ?? throw new MarketDataException(inputCode, "Select the shared trading workspace context."), async (connection, view, ct) =>
+            {
+                using var visibility = new AsyncReadVisibility(); var frame = view.CalculationFrame;
+                var result = await tradeReads.ReadBound(connection, view, async () =>
+                    await work(connection, await MarketInputSelection.Root(database, connection, frame, ct, referenceScope: ReferenceReadScope.AllVisible), frame, ct), ct);
+                await visibility.Seal().Require(connection, ct); return result;
+            }, expectedConvention: TradingBlotter.Convention, sourceAdmission: (connection, ct) => OperatingSideReadAdmission.Capture(connection, database, ct));
+        api.MapPost("/physical/power-trades/extrinsic", (HttpContext c, ThermalTollExtrinsicRequest body) => OperatingRead(c, body.Context, "thermal_toll_input",
+            (connection, data, frame, ct) => thermalTollExtrinsic.EvaluateExtrinsic(connection, data, frame, body, ct)));
+        api.MapPost("/physical/power-trades/valuation-policy", (HttpContext c, ThermalTollValuationPolicyRecordRequest body) => host.Locked(c, async session => Results.Ok(
+            await host.TradingWrite(c, session, body.Context, "BookTrade",
+                async (connection, data, frame, ct) =>
+                {
+                    await RequireOperatingTradeAuthority(connection, ct);
+                    var replayed = await thermalTollExtrinsic.PreparePolicy(connection, data, frame, body, ct);
+                    await RequireOperatingTradeAuthority(connection, ct);
+                    return Tuple.Create(replayed);
+                },
+                async (connection, frame, replayed, ct) =>
+                {
+                    await RequireOperatingTradeAuthority(connection, ct);
+                    c.Items["thermal_toll_attempted"] = true;
+                    var outcome = ((Tuple<ThermalTollValuationPolicyReceipt?>)replayed).Item1 ?? await thermalTollExtrinsic.SavePolicy(connection, frame, body, ct);
+                    await RequireOperatingTradeAuthority(connection, ct);
+                    return outcome;
+                },
+                beforeBind: RequireOperatingTradeAuthority))));
+        api.MapPost("/physical/power-trades/valuation-policy/history", (HttpContext c, ThermalTollValuationPolicyHistoryRequest body) => OperatingRead(c, body.Context, "thermal_toll_input",
+            async (connection, _, _, ct) => await thermalTollExtrinsic.PolicyHistory(connection, body, ct)));
+        api.MapPost("/physical/power-trades/valuation-policy/status", (HttpContext c, ThermalTollValuationPolicyStatusRequest body) => host.Locked(c, session =>
+            database.WithIdentity(host.Profile(session), "ReadTrades", async (connection, ct) =>
+            {
+                if (host.Pin(session, null).Context is not null) throw new MarketDataException("historical_read_only", "Recover request outcomes from current working data.");
+                await RequireOperatingTradeAuthority(connection, ct);
+                var result = await thermalTollExtrinsic.PolicyStatus(connection, body, ct);
+                await RequireOperatingTradeAuthority(connection, ct);
+                return Results.Ok(result);
+            }, c.RequestAborted)));
+
+        var batteryExtrinsic = new BatteryExtrinsicStore(database);
+        api.MapPost("/physical/power-trades/battery/extrinsic", (HttpContext c, BatteryExtrinsicRequest body) => OperatingRead(c, body.Context, "battery_extrinsic_input",
+            (connection, data, frame, ct) => batteryExtrinsic.EvaluateExtrinsic(connection, data, frame, body, ct)));
+        api.MapPost("/physical/power-trades/battery/valuation-policy", (HttpContext c, BatteryValuationPolicyRecordRequest body) => host.Locked(c, async session => Results.Ok(
+            await host.TradingWrite(c, session, body.Context, "BookTrade",
+                async (connection, data, frame, ct) =>
+                {
+                    await RequireOperatingTradeAuthority(connection, ct);
+                    var replayed = await batteryExtrinsic.PreparePolicy(connection, data, frame, body, ct);
+                    await RequireOperatingTradeAuthority(connection, ct);
+                    return Tuple.Create(replayed);
+                },
+                async (connection, frame, replayed, ct) =>
+                {
+                    await RequireOperatingTradeAuthority(connection, ct);
+                    c.Items["battery_attempted"] = true;
+                    var outcome = ((Tuple<BatteryValuationPolicyReceipt?>)replayed).Item1 ?? await batteryExtrinsic.SavePolicy(connection, frame, body, ct);
+                    await RequireOperatingTradeAuthority(connection, ct);
+                    return outcome;
+                },
+                beforeBind: RequireOperatingTradeAuthority))));
+        api.MapPost("/physical/power-trades/battery/valuation-policy/history", (HttpContext c, BatteryValuationPolicyHistoryRequest body) => OperatingRead(c, body.Context, "battery_extrinsic_input",
+            async (connection, _, _, ct) => await batteryExtrinsic.PolicyHistory(connection, body, ct)));
+        api.MapPost("/physical/power-trades/battery/valuation-policy/status", (HttpContext c, BatteryValuationPolicyStatusRequest body) => host.Locked(c, session =>
+            database.WithIdentity(host.Profile(session), "ReadTrades", async (connection, ct) =>
+            {
+                if (host.Pin(session, null).Context is not null) throw new MarketDataException("historical_read_only", "Recover request outcomes from current working data.");
+                await RequireOperatingTradeAuthority(connection, ct);
+                var result = await batteryExtrinsic.PolicyStatus(connection, body, ct);
+                await RequireOperatingTradeAuthority(connection, ct);
+                return Results.Ok(result);
+            }, c.RequestAborted)));
+
         api.MapPost("/physical/power-trades/status", (HttpContext c, StructuredPowerTradeStatusRequest body) => host.Locked(c, session =>
             database.WithIdentity(host.Profile(session), "BookTrade", async (connection, ct) =>
             {

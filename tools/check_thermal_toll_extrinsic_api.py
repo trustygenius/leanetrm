@@ -1,0 +1,1129 @@
+"""End-to-end HTTP + PostgreSQL 19 + RiskWorker qualification for extrinsic thermal power tolling (D577).
+
+Verifies:
+- Floating power (local_power_all_in) + floating fuel (local_gas) 24-hour combined-cycle thermal toll
+  booking with access fee, variable O&M, unit-commitment, min up/down, startup lead, ramp and start cap,
+- Strict refusal (422 thermal_toll_extrinsic_marks) when power/fuel curve vols or correlation are absent,
+  and strict refusal (422 thermal_toll_extrinsic_kind) on non-thermal operating rights (battery),
+- Interactive /physical/power-trades/extrinsic evaluation (with Power/Fuel Delta/Gamma & monthly vega ladder)
+  across all three stochastic models (2F Correlated Lattice DP, 2F Correlated Antithetic LSMC, and
+  1F Spark-Spread Lattice DP), plus retained-context includeGreeks=true parity,
+- Authorized /physical/power-trades/valuation-policy persistence, viewer 403, D238 replay/conflict/status,
+  same-head no-op, optimistic concurrency 409, paged history, and explicit reversion to
+  thermal_toll_supplied_plan_v1,
+- /physical/power-trades/get, /trading/position, and /trading/blotter reflection of
+  thermal_toll_extrinsic_present_value (Thermal toll extrinsic PV),
+- Shared Portfolio Risk (/portfolio/risk/catalog, /portfolio/risk) delivering Power/Fuel Delta/Gamma,
+  monthly Power & Fuel Vegas, Joint Vanna & Volga, and bit-for-bit RiskWorker replay parity.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from copy import deepcopy
+from fractions import Fraction
+from typing import Any
+from uuid import uuid4
+
+from preview_client import PreviewClient, initial_frame
+from preview_fixture import trade_booking
+
+TIMEOUT = 180
+
+
+def run_standalone(
+    url: str,
+    query: Callable[[str], str],
+    manifest: dict[str, Any],
+    *,
+    run_worker: Callable[[], object],
+) -> None:
+    """Run live HTTP + PostgreSQL + RiskWorker extrinsic thermal power tolling checks."""
+    del query  # Verified via HTTP API + RiskWorker parity; native SQL checks cover DB internals.
+
+    def check(name: str, condition: bool, actual: object = None) -> None:
+        assert condition, f"{name}: {actual}"
+        print("PASS " + name, flush=True)
+
+    client = PreviewClient(url)
+    client.bootstrap()
+    client.call("profile", {"profile": "editor"})
+    client.call("market/current", {})
+
+    frame = initial_frame(client.call("workspace"), "2020-12-15")["id"]
+    workspace = {
+        "snapshotId": frame,
+        "convention": "trading_workspace_v1",
+        "knowledgeMode": "current",
+        "contextId": None,
+    }
+    book_id = "d1000000-0000-0000-0000-000000000001"
+
+    fac_catalog = client.call(
+        "physical/power-facilities/catalog", {"snapshotId": frame}, timeout=TIMEOUT
+    )
+
+    def one(rows: list[dict[str, Any]], code: str) -> dict[str, Any]:
+        matches = [row for row in rows if row["code"] == code]
+        assert len(matches) == 1, f"Expected exact reference {code}: {matches}"
+        return matches[0]
+
+    power_quote = one(fac_catalog["quotes"], "test_power_outright")
+    gas_quote = one(fac_catalog["quotes"], "test_gas_outright")
+    right_qty = one(fac_catalog["rightQuantities"], "test_resource_right_quantity")
+
+    jan_power_contract = next(
+        row["contractId"]
+        for row in fac_catalog["priceContracts"]
+        if row["curveCode"] == "local_power_all_in"
+        and row["deliveryFrom"] == "2021-01-01"
+    )
+    jan_gas_contract = next(
+        row["contractId"]
+        for row in fac_catalog["priceContracts"]
+        if row["curveCode"] == "local_gas" and row["deliveryFrom"] == "2021-01-01"
+    )
+
+    # 1. Save synthetic combined-cycle thermal facility and a battery facility (for kind-refusal check).
+    thermal_facility_id = str(uuid4())
+    thermal_terms: dict[str, object] = {
+        **fac_catalog["pins"],
+        "kind": "thermal",
+        "facilityCode": "test_facility_a",
+        "clockCode": "test_utc",
+        "intervalMinutes": 60,
+        "powerQuantityCode": "test_power_megawatt",
+        "energyQuantityCode": "test_power_quantity",
+        "fuelQuantityCode": "test_gas_quantity",
+        "battery": None,
+        "thermal": {
+            "minimumOutputMw": "40",
+            "maximumOutputMw": "100",
+            "rampUpMwPerHour": "60",
+            "rampDownMwPerHour": "60",
+            "startupMaximumOutputMw": "60",
+            "shutdownMaximumOutputMw": "60",
+            "minimumUpMinutes": 120,
+            "minimumDownMinutes": 120,
+            "startupLeadMinutes": 60,
+            "maximumStarts": 3,
+            "consumptionHeatRate": "8.5",
+            "consumptionNoLoadFuelPerHour": "10",
+            "consumptionStartupFuel": "40",
+        },
+        "solar": None,
+        "implementation": "structured_power_facility_v1",
+    }
+    thermal_facility: dict[str, object] = {
+        "id": thermal_facility_id,
+        "version": 1,
+        "effectiveFrom": "2020-01-01T00:00:00Z",
+        "effectiveTo": "2022-01-01T00:00:00Z",
+        "terms": thermal_terms,
+    }
+    fac_save = client.call(
+        "physical/power-facilities/save",
+        {
+            "snapshotId": frame,
+            "requestId": str(uuid4()),
+            "expectedVersion": 0,
+            "facility": thermal_facility,
+        },
+        timeout=TIMEOUT,
+    )
+    assert fac_save["changed"] is True
+
+    battery_facility_id = str(uuid4())
+    battery_terms: dict[str, object] = deepcopy(thermal_terms)
+    battery_terms.update(
+        kind="battery",
+        fuelQuantityCode=None,
+        thermal=None,
+        battery={
+            "maximumChargeMw": "10",
+            "maximumDischargeMw": "10",
+            "minimumStoredMwh": "0",
+            "maximumStoredMwh": "10",
+            "chargeEfficiency": "0.9",
+            "dischargeEfficiency": "0.9",
+            "meterBoundary": "grid_side_ac",
+            "lossPolicy": "zero_auxiliary_and_self_discharge",
+            "capacityPolicy": "fixed",
+            "simultaneousPolicy": "prohibited",
+            "chargingOrigin": "grid",
+            "throughputPolicy": "uncapped",
+            "maximumThroughputMwh": None,
+        },
+    )
+    battery_facility: dict[str, object] = {
+        "id": battery_facility_id,
+        "version": 1,
+        "effectiveFrom": "2020-01-01T00:00:00Z",
+        "effectiveTo": "2022-01-01T00:00:00Z",
+        "terms": battery_terms,
+    }
+    client.call(
+        "physical/power-facilities/save",
+        {
+            "snapshotId": frame,
+            "requestId": str(uuid4()),
+            "expectedVersion": 0,
+            "facility": battery_facility,
+        },
+        timeout=TIMEOUT,
+    )
+
+    # 2. Book floating thermal toll right (24h in 2021-01-10) and a battery right as trader.
+    client.call("profile", {"profile": "trader"})
+    trade_catalog = client.call(
+        "physical/power-trades/catalog", {"snapshotId": frame}, timeout=TIMEOUT
+    )
+    payment_rule = {
+        "frequency": "monthly",
+        "rule": "days_after_period_end",
+        "days": 20,
+        "dayOfMonth": None,
+        "dayBasis": "calendar_days",
+        "shortMonth": None,
+        "adjustment": "unadjusted",
+        "calendar": None,
+        "implementation": fac_catalog["paymentImplementation"],
+    }
+    thermal_plan = {
+        "snapshotId": frame,
+        "facilityId": thermal_facility_id,
+        "facilityVersion": 1,
+        "grid": {"operatingDate": "2021-01-10", "firstInterval": 1},
+        "batteryState": None,
+        "batteryDispatch": [],
+        "thermalState": {
+            "at": "2021-01-10T00:00:00Z",
+            "commitment": "offline",
+            "elapsedMinutes": 180,
+            "previousOutputMw": "0",
+            "startsUsed": 0,
+            "guaranteedHeatRate": "8.5",
+            "guaranteedNoLoadFuelPerHour": "10",
+            "guaranteedStartupFuel": "40",
+            "terminalPolicy": "require_minimum_times_satisfied",
+            "numericalPolicy": "thermal_exact_elapsed_quantity_v1",
+        },
+        # Suboptimal supplied baseline: stays offline all 24h (operating PV = 0, access fee = -250).
+        "thermalDispatch": [
+            {
+                "commitment": "offline",
+                "outputMw": "0",
+                "availableMw": "100",
+                "startupInstructionAt": None,
+            }
+            for _ in range(24)
+        ],
+        "solarRight": None,
+        "solarDispatch": [],
+        "valuation": {
+            "perspective": "resource_right_holder_v1",
+            "measure": "remaining_operating_value_v1",
+            "currencyCode": power_quote["currencyCode"],
+            "rightQuantityCode": right_qty["code"],
+            "discounting": False,
+            "paymentRule": payment_rule,
+            "energyPrice": {
+                "mode": "selected_contract_flat_v1",
+                "quoteCode": power_quote["code"],
+                "fixedPrice": None,
+                "curveCode": "local_power_all_in",
+                "contractId": jan_power_contract,
+            },
+            "chargingPrice": None,
+            "fuelPrice": {
+                "mode": "selected_contract_flat_v1",
+                "quoteCode": gas_quote["code"],
+                "fixedPrice": None,
+                "curveCode": "local_gas",
+                "contractId": jan_gas_contract,
+            },
+            "fuelQuantityBasis": "guaranteed",
+            "accessQuoteCode": None,
+            "accessPrice": None,
+            "accessFeeBasis": None,
+            "variablePrice": "0.5",
+            "variableQuantityBasis": "energy_output",
+            "startupQuoteCode": None,
+            "startupPrice": None,
+            "startupFeeBasis": None,
+        },
+    }
+    # Check if an access quote exists on right_qty in the synthetic reference catalog.
+    right_quotes = [
+        q
+        for q in fac_catalog["quotes"]
+        if q["quantityCode"] == right_qty["code"]
+        and q["currencyCode"] == power_quote["currencyCode"]
+    ]
+    expected_access_fee = Fraction(0)
+    if right_quotes:
+        thermal_plan["valuation"].update(
+            accessQuoteCode=right_quotes[0]["code"],
+            accessPrice="250",
+            accessFeeBasis="preview_horizon_once_v1",
+        )
+        expected_access_fee = Fraction(-250) * Fraction(right_quotes[0]["multiplier"])
+
+    book_req = {
+        "operationId": str(uuid4()),
+        "tradeId": None,
+        "expectedRevision": 0,
+        "bookId": book_id,
+        **trade_booking(),
+        "reason": "Synthetic 24h floating combined-cycle thermal toll right",
+        "convention": trade_catalog["convention"],
+        "plan": thermal_plan,
+    }
+    booked = client.call("physical/power-trades/book", book_req, timeout=TIMEOUT)
+    trade_id = booked["tradeId"]
+    binding_id = booked["bindingId"]
+    revision = booked["revision"]
+
+    battery_plan = {
+        "snapshotId": frame,
+        "facilityId": battery_facility_id,
+        "facilityVersion": 1,
+        "grid": {"operatingDate": "2021-01-11", "firstInterval": 1},
+        "batteryState": {
+            "at": "2021-01-11T00:00:00Z",
+            "storedMwh": "0",
+            "cumulativeGridThroughputMwh": "0",
+            "terminalMinimumMwh": "0",
+            "terminalMaximumMwh": "0",
+        },
+        "batteryDispatch": [
+            {"chargeMw": "10", "dischargeMw": "0", "availablePowerFraction": "1"},
+            {"chargeMw": "0", "dischargeMw": "8.1", "availablePowerFraction": "1"},
+        ],
+        "thermalState": None,
+        "thermalDispatch": [],
+        "solarRight": None,
+        "solarDispatch": [],
+        "valuation": {
+            "perspective": "resource_right_holder_v1",
+            "measure": "remaining_operating_value_v1",
+            "currencyCode": power_quote["currencyCode"],
+            "rightQuantityCode": right_qty["code"],
+            "discounting": False,
+            "paymentRule": payment_rule,
+            "energyPrice": {
+                "mode": "fixed",
+                "quoteCode": power_quote["code"],
+                "fixedPrice": "100",
+                "curveCode": None,
+                "contractId": None,
+            },
+            "chargingPrice": {
+                "mode": "fixed",
+                "quoteCode": power_quote["code"],
+                "fixedPrice": "20",
+                "curveCode": None,
+                "contractId": None,
+            },
+            "fuelPrice": None,
+            "fuelQuantityBasis": None,
+            "accessQuoteCode": None,
+            "accessPrice": None,
+            "accessFeeBasis": None,
+            "variablePrice": None,
+            "variableQuantityBasis": None,
+            "startupQuoteCode": None,
+            "startupPrice": None,
+            "startupFeeBasis": None,
+        },
+    }
+    battery_booked = client.call(
+        "physical/power-trades/book",
+        {
+            **book_req,
+            "operationId": str(uuid4()),
+            "reason": "Synthetic battery right for kind refusal check",
+            "plan": battery_plan,
+        },
+        timeout=TIMEOUT,
+    )
+    battery_trade_id = battery_booked["tradeId"]
+
+    # 3. Pre-policy baseline: no fabricated policy, 4 model descriptors exposed, static supplied-plan measure.
+    initial = client.call(
+        "physical/power-trades/get",
+        {"snapshotId": frame, "tradeId": trade_id},
+        timeout=TIMEOUT,
+    )
+    initial_pos = client.call(
+        "trading/position",
+        {
+            "context": workspace,
+            "tradeId": trade_id,
+            "bindingId": binding_id,
+            "revision": revision,
+            "instrumentType": "operating_right",
+        },
+        timeout=TIMEOUT,
+    )["holding"]
+    check(
+        "booked thermal toll exposes 4 extrinsic model descriptors and retains supplied-plan baseline without fabricated policy",
+        initial.get("valuationPolicy") is None
+        and initial.get("extrinsicValuation") is None
+        and initial.get("extrinsicRefusal") is None
+        and len(initial["extrinsicModels"]) == 4
+        and initial_pos["measure"] == "operating_contractual_present_value"
+        and Fraction(initial_pos["presentValue"]) == expected_access_fee,
+        (initial.get("valuationPolicy"), initial.get("extrinsicModels"), initial_pos),
+    )
+
+    # 4. Zero silent default: refusal on non-thermal kind and before curve vols / correlations exist.
+    dp2f_params = {
+        "powerMeanReversionRate": "2.5",
+        "fuelMeanReversionRate": "1.25",
+        "dispatchLevels": 5,
+    }
+    kind_err = client.call(
+        "physical/power-trades/extrinsic",
+        {
+            "context": workspace,
+            "tradeId": battery_trade_id,
+            "model": "thermal_toll_2f_lattice_dp_v1",
+            "parameters": dp2f_params,
+            "includeGreeks": False,
+        },
+        expected=422,
+        timeout=TIMEOUT,
+    )
+    missing_vols = client.call(
+        "physical/power-trades/extrinsic",
+        {
+            "context": workspace,
+            "tradeId": trade_id,
+            "model": "thermal_toll_2f_lattice_dp_v1",
+            "parameters": dp2f_params,
+            "includeGreeks": False,
+        },
+        expected=422,
+        timeout=TIMEOUT,
+    )
+    check(
+        "extrinsic evaluation refuses non-thermal kinds and missing curve volatility marks cleanly",
+        kind_err["code"] == "thermal_toll_extrinsic_kind"
+        and missing_vols["code"] == "thermal_toll_extrinsic_marks",
+        (kind_err, missing_vols),
+    )
+
+    # 5. Record monthly curve vols on local_power_all_in and local_gas (editor), verify missing correlation still refuses.
+    client.call("profile", {"profile": "editor"})
+    for curve, vol in (("local_power_all_in", "0.55"), ("local_gas", "0.40")):
+        rec_v = client.call(
+            "volatility-marks/record",
+            {
+                "context": workspace,
+                "operationId": str(uuid4()),
+                "definitionRevisionId": manifest["revisionId"],
+                "curve": curve,
+                "reason": f"Synthetic Jan 2021 volatility mark on {curve}",
+                "marks": [
+                    {"month": "2021-01", "expectedRevision": 0, "volatility": vol}
+                ],
+            },
+            timeout=TIMEOUT,
+        )
+        assert rec_v["marks"][0]["changed"] is True
+
+    client.call("profile", {"profile": "trader"})
+    missing_corr = client.call(
+        "physical/power-trades/extrinsic",
+        {
+            "context": workspace,
+            "tradeId": trade_id,
+            "model": "thermal_toll_2f_lattice_dp_v1",
+            "parameters": dp2f_params,
+            "includeGreeks": False,
+        },
+        expected=422,
+        timeout=TIMEOUT,
+    )
+    check(
+        "extrinsic evaluation refuses cleanly with thermal_toll_extrinsic_marks when cross-curve correlation is still absent",
+        missing_corr["code"] == "thermal_toll_extrinsic_marks",
+        missing_corr,
+    )
+
+    # Record cross-curve correlation between local_gas and local_power_all_in.
+    client.call("profile", {"profile": "editor"})
+    corr_rec = client.call(
+        "correlation-marks/record",
+        {
+            "context": workspace,
+            "operationId": str(uuid4()),
+            "definitionRevisionId": manifest["revisionId"],
+            "firstCurve": "local_gas",
+            "secondCurve": "local_power_all_in",
+            "reason": "Synthetic Jan 2021 power-gas correlation for extrinsic thermal toll",
+            "marks": [
+                {"month": "2021-01", "expectedRevision": 0, "correlation": "0.35"}
+            ],
+        },
+        timeout=TIMEOUT,
+    )
+    check(
+        "editor records monthly volatility marks on both curves and cross-curve power-fuel correlation",
+        corr_rec["marks"][0]["changed"] is True,
+        corr_rec,
+    )
+    client.call("profile", {"profile": "trader"})
+
+    # 6. Evaluate ALL THREE stochastic models via /physical/power-trades/extrinsic (+ retained-context includeGreeks regression).
+    dp2f_eval = client.call(
+        "physical/power-trades/extrinsic",
+        {
+            "context": workspace,
+            "tradeId": trade_id,
+            "model": "thermal_toll_2f_lattice_dp_v1",
+            "parameters": dp2f_params,
+            "includeGreeks": True,
+        },
+        timeout=TIMEOUT,
+    )
+    dp2f_total = Fraction(dp2f_eval["totalPresentValueExact"])
+    dp2f_intr = Fraction(dp2f_eval["intrinsicPresentValueExact"])
+    dp2f_ext = Fraction(dp2f_eval["extrinsicValueExact"])
+    dp2f_intr_op = Fraction(dp2f_eval["intrinsicOperatingPresentValueExact"])
+    dp2f_sup_op = Fraction(dp2f_eval["suppliedOperatingPresentValueExact"])
+    dp2f_fee = Fraction(dp2f_eval["accessFeePresentValueExact"])
+    curve_greeks = {g["role"]: g for g in dp2f_eval["greeks"]["curves"]}
+    p_delta = Fraction(curve_greeks["power"]["delta"])
+    f_delta = Fraction(curve_greeks["fuel"]["delta"])
+    p_gamma = Fraction(curve_greeks["power"]["gamma"])
+    f_gamma = Fraction(curve_greeks["fuel"]["gamma"])
+    par_vegas = {
+        v["curve"]: Fraction(v["vega"]) for v in dp2f_eval["greeks"]["parallelVegas"]
+    }
+    month_vegas = [Fraction(v["vega"]) for v in dp2f_eval["greeks"]["monthlyVegas"]]
+    check(
+        "2F correlated lattice DP returns exact decomposition, 24 hourly intervals, Power/Fuel Delta/Gamma and positive Vegas",
+        dp2f_ext > 0
+        and dp2f_total == dp2f_intr + dp2f_ext
+        and dp2f_intr_op > dp2f_sup_op
+        and dp2f_fee == expected_access_fee
+        and len(dp2f_eval["expectedIntervals"]) == 24
+        and len(dp2f_eval["volatilitySources"]) == 2
+        and len(dp2f_eval["correlationSources"]) == 1
+        and p_delta > 0
+        and f_delta < 0
+        and p_gamma >= 0
+        and f_gamma >= 0
+        and len(par_vegas) == 2
+        and all(v > 0 for v in par_vegas.values())
+        and len(month_vegas) == 2
+        and all(v > 0 for v in month_vegas),
+        {
+            "total": str(dp2f_total),
+            "intr": str(dp2f_intr),
+            "ext": str(dp2f_ext),
+            "pDelta": str(p_delta),
+            "fDelta": str(f_delta),
+            "parVegas": {k: str(v) for k, v in par_vegas.items()},
+        },
+    )
+
+    # Retained-context includeGreeks=true regression test!
+    retained_ctx = {
+        **workspace,
+        "knowledgeMode": "retained",
+        "contextId": dp2f_eval["context"]["contextId"],
+    }
+    dp2f_retained = client.call(
+        "physical/power-trades/extrinsic",
+        {
+            "context": retained_ctx,
+            "tradeId": trade_id,
+            "model": "thermal_toll_2f_lattice_dp_v1",
+            "parameters": dp2f_params,
+            "includeGreeks": True,
+        },
+        timeout=TIMEOUT,
+    )
+    check(
+        "retained-context extrinsic evaluation with includeGreeks=true succeeds and reproduces exact PV and Greeks",
+        dp2f_retained["totalPresentValueExact"] == dp2f_eval["totalPresentValueExact"]
+        and dp2f_retained["greeks"] == dp2f_eval["greeks"],
+        (
+            dp2f_retained.get("totalPresentValueExact"),
+            dp2f_eval.get("totalPresentValueExact"),
+        ),
+    )
+
+    lsmc_params = {
+        "powerMeanReversionRate": "2.5",
+        "fuelMeanReversionRate": "1.25",
+        "dispatchLevels": 5,
+        "pathCount": 512,
+        "seed": 42,
+        "basisOrder": 2,
+    }
+    lsmc_1 = client.call(
+        "physical/power-trades/extrinsic",
+        {
+            "context": workspace,
+            "tradeId": trade_id,
+            "model": "thermal_toll_2f_lsmc_v1",
+            "parameters": lsmc_params,
+            "includeGreeks": False,
+        },
+        timeout=TIMEOUT,
+    )
+    lsmc_2 = client.call(
+        "physical/power-trades/extrinsic",
+        {
+            "context": workspace,
+            "tradeId": trade_id,
+            "model": "thermal_toll_2f_lsmc_v1",
+            "parameters": lsmc_params,
+            "includeGreeks": False,
+        },
+        timeout=TIMEOUT,
+    )
+    lsmc_total = Fraction(lsmc_1["totalPresentValueExact"])
+    lsmc_ext = Fraction(lsmc_1["extrinsicValueExact"])
+    check(
+        "2F correlated antithetic LSMC is bit-for-bit seed-repeatable and tracks 2F lattice DP closely",
+        lsmc_1["totalPresentValueExact"] == lsmc_2["totalPresentValueExact"]
+        and lsmc_1["expectedIntervals"] == lsmc_2["expectedIntervals"]
+        and lsmc_ext > 0
+        and abs(lsmc_total - dp2f_total)
+        <= max(dp2f_total * Fraction(15, 100), Fraction(500)),
+        {"lsmc": str(lsmc_total), "dp2f": str(dp2f_total), "lsmcExt": str(lsmc_ext)},
+    )
+
+    spark1f_params = {"meanReversionRate": "2.0", "dispatchLevels": 5}
+    spark1f_eval = client.call(
+        "physical/power-trades/extrinsic",
+        {
+            "context": workspace,
+            "tradeId": trade_id,
+            "model": "thermal_toll_1f_spark_lattice_dp_v1",
+            "parameters": spark1f_params,
+            "includeGreeks": True,
+        },
+        timeout=TIMEOUT,
+    )
+    spark_ext = Fraction(spark1f_eval["extrinsicValueExact"])
+    spark_curves = {g["role"]: g for g in spark1f_eval["greeks"]["curves"]}
+    check(
+        "1F spark-spread arithmetic OU lattice DP produces positive extrinsic value and directional Power/Fuel Greeks",
+        spark_ext > 0
+        and Fraction(spark_curves["power"]["delta"]) > 0
+        and Fraction(spark_curves["fuel"]["delta"]) < 0
+        and all(
+            Fraction(v["vega"]) > 0 for v in spark1f_eval["greeks"]["parallelVegas"]
+        ),
+        {
+            "sparkTotal": spark1f_eval["totalPresentValueExact"],
+            "sparkExt": str(spark_ext),
+            "curves": spark_curves,
+        },
+    )
+
+    bad_policy = client.call(
+        "physical/power-trades/extrinsic",
+        {
+            "context": workspace,
+            "tradeId": trade_id,
+            "model": "thermal_toll_2f_lattice_dp_v1",
+            "parameters": {
+                "powerMeanReversionRate": "2.5",
+                "fuelMeanReversionRate": "1.25",
+                "dispatchLevels": 99,
+            },
+            "includeGreeks": False,
+        },
+        expected=422,
+        timeout=TIMEOUT,
+    )
+    check(
+        "out-of-range extrinsic parameters refuse cleanly with thermal_toll_extrinsic_policy",
+        bad_policy["code"] == "thermal_toll_extrinsic_policy",
+        bad_policy,
+    )
+
+    # 7. Persist valuation policy rev 1 (2F Lattice DP): viewer 403, D238 replay/status/conflict, no-op, stale 409.
+    policy_cmd = {
+        "context": workspace,
+        "operationId": str(uuid4()),
+        "tradeId": trade_id,
+        "expectedRevision": 0,
+        "reason": "Adopt 2F correlated lattice DP for combined-cycle thermal toll",
+        "model": "thermal_toll_2f_lattice_dp_v1",
+        "parameters": dp2f_params,
+    }
+    client.call("profile", {"profile": "viewer"})
+    client.call(
+        "physical/power-trades/valuation-policy",
+        policy_cmd,
+        expected=403,
+        timeout=TIMEOUT,
+    )
+    client.call("profile", {"profile": "trader"})
+
+    rec1 = client.call(
+        "physical/power-trades/valuation-policy", policy_cmd, timeout=TIMEOUT
+    )
+    rec1_replay = client.call(
+        "physical/power-trades/valuation-policy", policy_cmd, timeout=TIMEOUT
+    )
+    rec1_status = client.call(
+        "physical/power-trades/valuation-policy/status",
+        {"operationId": policy_cmd["operationId"]},
+        timeout=TIMEOUT,
+    )
+    conflict_cmd = {**policy_cmd, "reason": "Conflicting retry payload"}
+    conflict_err = client.call(
+        "physical/power-trades/valuation-policy",
+        conflict_cmd,
+        expected=409,
+        timeout=TIMEOUT,
+    )
+    noop_cmd = {**policy_cmd, "operationId": str(uuid4()), "expectedRevision": 1}
+    rec1_noop = client.call(
+        "physical/power-trades/valuation-policy", noop_cmd, timeout=TIMEOUT
+    )
+    stale_cmd = {
+        **policy_cmd,
+        "operationId": str(uuid4()),
+        "expectedRevision": 0,
+        "model": "thermal_toll_1f_spark_lattice_dp_v1",
+        "parameters": spark1f_params,
+    }
+    stale_err = client.call(
+        "physical/power-trades/valuation-policy",
+        stale_cmd,
+        expected=409,
+        timeout=TIMEOUT,
+    )
+    check(
+        "valuation policy enforces viewer 403, D238 replay/status/conflict 409, same-head no-op and optimistic concurrency 409",
+        rec1["changed"] is True
+        and rec1["revision"] == 1
+        and rec1_replay == rec1
+        and rec1_status == rec1
+        and conflict_err["code"] == "thermal_toll_request_conflict"
+        and rec1_noop["changed"] is False
+        and rec1_noop["policyId"] == rec1["policyId"]
+        and stale_err["code"] == "thermal_toll_policy_stale",
+        (rec1, conflict_err, rec1_noop, stale_err),
+    )
+
+    # 8. /physical/power-trades/get, /trading/position, and /trading/blotter reflect thermal_toll_extrinsic_present_value!
+    after_get = client.call(
+        "physical/power-trades/get",
+        {"snapshotId": frame, "tradeId": trade_id},
+        timeout=TIMEOUT,
+    )
+    pos_read = client.call(
+        "trading/position",
+        {
+            "context": workspace,
+            "tradeId": trade_id,
+            "bindingId": binding_id,
+            "revision": revision,
+            "instrumentType": "operating_right",
+        },
+        timeout=TIMEOUT,
+    )["holding"]
+    blotter = client.call(
+        "trading/blotter",
+        {
+            "context": workspace,
+            "view": {
+                "mode": "trades",
+                "bookIds": [book_id],
+                "portfolioIds": [],
+                "groupBy": [],
+                "measures": [],
+                "pivotConvention": None,
+            },
+        },
+        timeout=TIMEOUT,
+    )
+    blotter_row = next(r for r in blotter["holdings"] if r["tradeId"] == trade_id)
+    check(
+        "/physical/power-trades/get, /trading/position and /trading/blotter reflect thermal_toll_extrinsic_present_value identically",
+        after_get["valuationPolicy"]["revision"] == 1
+        and after_get["valuationPolicy"]["model"] == "thermal_toll_2f_lattice_dp_v1"
+        and after_get["extrinsicValuation"] is not None
+        and Fraction(after_get["extrinsicValuation"]["totalPresentValueExact"])
+        == dp2f_total
+        and pos_read["measure"] == "thermal_toll_extrinsic_present_value"
+        and pos_read["measureLabel"] == "Thermal toll extrinsic PV"
+        and Fraction(pos_read["presentValue"]) == dp2f_total
+        and blotter_row["measure"] == "thermal_toll_extrinsic_present_value"
+        and blotter_row["measureLabel"] == "Thermal toll extrinsic PV"
+        and blotter_row["valuationModel"] == "thermal_toll_2f_lattice_dp_v1"
+        and blotter_row["valuationPolicyRevision"] == "1"
+        and Fraction(blotter_row["presentValue"]) == dp2f_total,
+        (after_get.get("valuationPolicy"), pos_read, blotter_row),
+    )
+
+    # 9. Record explicit direct_curve_marks_v1 bindings on both curves, then run Shared Portfolio Risk + queued RiskWorker bit-for-bit parity!
+    client.call("profile", {"profile": "approver"})
+    for curve_code in ("local_power_all_in", "local_gas"):
+        owner = {
+            "catalogId": manifest["catalogId"],
+            "definitionRevisionId": manifest["revisionId"],
+            "curveCode": curve_code,
+        }
+        b_setup = client.call(
+            "curve-vol-surface-bindings/setup",
+            {"snapshotId": frame, "owners": [owner]},
+            timeout=TIMEOUT,
+        )
+        b_rec = client.call(
+            "curve-vol-surface-bindings/record",
+            {
+                "context": b_setup["context"],
+                "asOf": b_setup["asOf"],
+                "command": {
+                    "requestId": str(uuid4()),
+                    "owner": owner,
+                    "expectedRevision": 0,
+                    "sourceMode": "direct_curve_marks_v1",
+                    "product": None,
+                    "coordinateRule": None,
+                    "sliceMatchingRule": None,
+                    "effectiveAt": None,
+                    "reason": f"Explicit direct curve volatility marks for {curve_code} thermal toll",
+                },
+            },
+            timeout=TIMEOUT,
+        )
+        assert b_rec["changed"] and b_rec["sourceMode"] == "direct_curve_marks_v1", (
+            b_rec
+        )
+
+    client.call("profile", {"profile": "risk"})
+    risk_scope = {
+        "context": workspace,
+        "bookIds": [book_id],
+        "portfolioIds": [],
+        "tradeIds": [trade_id],
+    }
+    risk_cat = client.call("portfolio/risk/catalog", risk_scope, timeout=TIMEOUT)
+    cv_targets = {t["curveCode"]: t for t in risk_cat.get("curveVolTargets", [])}
+    power_cv = cv_targets.get("local_power_all_in")
+    gas_cv = cv_targets.get("local_gas")
+    check(
+        "portfolio/risk/catalog discovers both local_power_all_in and local_gas curve_vol targets and thermal_toll_extrinsic_present_value measure",
+        power_cv is not None
+        and gas_cv is not None
+        and any(b["month"] == "2021-01" for b in power_cv["buckets"])
+        and any(b["month"] == "2021-01" for b in gas_cv["buckets"])
+        and any(
+            m["measure"] == "thermal_toll_extrinsic_present_value"
+            for m in risk_cat.get("measures", [])
+        ),
+        (cv_targets, risk_cat.get("measures")),
+    )
+    assert power_cv is not None and gas_cv is not None
+
+    risk_retained = {
+        **workspace,
+        "knowledgeMode": "retained",
+        "contextId": risk_cat["context"]["contextId"],
+    }
+    power_factor = next(
+        f
+        for f in risk_cat["factors"]
+        if f["factor"]["target"]["curve"]["code"] == "local_power_all_in"
+        and f["deliveryFrom"] == "2021-01-01"
+    )
+    # local_gas is a spread curve derived from future + bridge_basis + gas_basis; bumping gas_basis shocks local_gas 1:1.
+    gas_factor = next(
+        f
+        for f in risk_cat["factors"]
+        if f["factor"]["target"]["curve"]["code"] == "gas_basis"
+        and f["deliveryFrom"] == "2021-01-01"
+    )
+    power_jan_bucket = next(b for b in power_cv["buckets"] if b["month"] == "2021-01")
+    gas_jan_bucket = next(b for b in gas_cv["buckets"] if b["month"] == "2021-01")
+    joint_caps = risk_cat["joint"]
+    tol = {"absolute": "250", "relative": "0.5"}
+
+    base_risk_req = {
+        "context": risk_retained,
+        "bookIds": [book_id],
+        "portfolioIds": [],
+        "tradeIds": [trade_id],
+        "detail": "holdings",
+        "convention": risk_cat["convention"],
+        "numericalPolicy": risk_cat["numericalPolicy"],
+        "pricingPolicy": risk_cat["pricingPolicy"],
+        "stress": [],
+    }
+    sens_req = {
+        **base_risk_req,
+        "bumps": [
+            {
+                "factor": power_factor["factor"],
+                "size": "0.5",
+                "convention": risk_cat["bumpConvention"],
+            },
+            {
+                "factor": gas_factor["factor"],
+                "size": "0.05",
+                "convention": risk_cat["bumpConvention"],
+            },
+        ],
+        "volatilityBumps": [
+            {
+                "target": power_jan_bucket["target"],
+                "basis": "absolute",
+                "size": "0.01",
+                "convention": risk_cat["volatilityBumpConventions"]["absolute"],
+            },
+            {
+                "target": gas_jan_bucket["target"],
+                "basis": "absolute",
+                "size": "0.01",
+                "convention": risk_cat["volatilityBumpConventions"]["absolute"],
+            },
+        ],
+    }
+    joint_req = {
+        **base_risk_req,
+        "bumps": [],
+        "volatilityBumps": [],
+        "joint": {
+            "convention": joint_caps["convention"],
+            "scenarios": None,
+            "derivatives": {
+                "convention": joint_caps["derivativeConvention"],
+                "axes": [
+                    {
+                        "id": "pwr_jan_px",
+                        "bump": {
+                            "factor": power_factor["factor"],
+                            "size": "0.5",
+                            "convention": joint_caps["bumpConvention"],
+                        },
+                        "deltaTolerance": tol,
+                        "gammaTolerance": tol,
+                    },
+                    {
+                        "id": "pwr_jan_vol",
+                        "volatilityBump": {
+                            "target": power_jan_bucket["target"],
+                            "basis": "absolute",
+                            "size": "0.01",
+                            "convention": joint_caps["volatilityBumpConventions"][
+                                "absolute"
+                            ],
+                        },
+                        "deltaTolerance": tol,
+                        "gammaTolerance": tol,
+                    },
+                ],
+                "mixed": [
+                    {
+                        "id": "pwr_jan_vanna",
+                        "firstAxis": "pwr_jan_px",
+                        "secondAxis": "pwr_jan_vol",
+                        "tolerance": tol,
+                    }
+                ],
+            },
+        },
+    }
+    report = client.call("portfolio/risk", sens_req, timeout=TIMEOUT)
+    p_tot = report["factors"][0]["totals"][0]
+    g_tot = report["factors"][1]["totals"][0]
+    pv_tot = report["volatilityFactors"][0]["totals"][0]
+    gv_tot = report["volatilityFactors"][1]["totals"][0]
+
+    joint_report = client.call("portfolio/risk", joint_req, timeout=TIMEOUT)
+    derivs = {(d["id"], d["formula"]): d for d in joint_report["joint"]["derivatives"]}
+    volga_d = derivs.get(("pwr_jan_vol", "central_diagonal_second_difference_v1"))
+    vanna_d = derivs.get(("pwr_jan_vanna", "central_mixed_second_difference_v1"))
+    check(
+        "portfolio/risk delivers Power/Fuel Delta/Gamma, Power & Fuel monthly Vegas, and Joint Vanna & Volga on extrinsic thermal toll",
+        p_tot["measure"] == "thermal_toll_extrinsic_present_value"
+        and p_tot["measureLabel"] == "Thermal toll extrinsic PV"
+        and Fraction(p_tot["values"]["base"]) == dp2f_total
+        and Fraction(p_tot["values"]["delta"]) > 0
+        and Fraction(g_tot["values"]["delta"]) < 0
+        and Fraction(pv_tot["values"]["vega"]) > 0
+        and Fraction(gv_tot["values"]["vega"]) > 0
+        and volga_d is not None
+        and volga_d["measure"] == "volga"
+        and vanna_d is not None
+        and vanna_d["measure"] == "vanna",
+        (p_tot, g_tot, pv_tot, gv_tot, sorted(derivs.keys())),
+    )
+
+    sens_job = client.call(
+        "portfolio/risk/jobs",
+        {"requestId": str(uuid4()), "request": sens_req},
+        timeout=TIMEOUT,
+    )
+    run_worker()
+    joint_job = client.call(
+        "portfolio/risk/jobs",
+        {"requestId": str(uuid4()), "request": joint_req},
+        timeout=TIMEOUT,
+    )
+    run_worker()
+    sens_done = client.call(f"portfolio/risk/jobs/{sens_job['id']}", timeout=TIMEOUT)
+    joint_done = client.call(f"portfolio/risk/jobs/{joint_job['id']}", timeout=TIMEOUT)
+    joint_done_data = {
+        k: v for k, v in joint_done["result"]["joint"].items() if k != "partitions"
+    }
+    joint_live_data = {
+        k: v for k, v in joint_report["joint"].items() if k != "partitions"
+    }
+    check(
+        "queued RiskWorker reproduces extrinsic thermal toll factors, Power/Fuel vegas and Joint Vanna/Volga bit-for-bit",
+        sens_done["state"] == "completed"
+        and sens_done["result"]["factors"] == report["factors"]
+        and sens_done["result"]["volatilityFactors"] == report["volatilityFactors"]
+        and joint_done["state"] == "completed"
+        and joint_done_data == joint_live_data,
+        (
+            sens_done.get("state"),
+            sens_done.get("error"),
+            joint_done.get("state"),
+            joint_done.get("error"),
+        ),
+    )
+
+    # 10. Switch to 2F LSMC (rev 2), 1F Spark DP (rev 3), back to 2F Lattice DP (rev 4), then revert to supplied plan (rev 5).
+    client.call("profile", {"profile": "trader"})
+    rec2 = client.call(
+        "physical/power-trades/valuation-policy",
+        {
+            "context": workspace,
+            "operationId": str(uuid4()),
+            "tradeId": trade_id,
+            "expectedRevision": 1,
+            "reason": "Switch thermal toll valuation to 2F correlated LSMC",
+            "model": "thermal_toll_2f_lsmc_v1",
+            "parameters": lsmc_params,
+        },
+        timeout=TIMEOUT,
+    )
+    after_lsmc = client.call(
+        "trading/position",
+        {
+            "context": workspace,
+            "tradeId": trade_id,
+            "bindingId": binding_id,
+            "revision": revision,
+            "instrumentType": "operating_right",
+        },
+        timeout=TIMEOUT,
+    )["holding"]
+    check(
+        "policy rev 2 switches contract PV immediately to 2F correlated LSMC",
+        rec2["revision"] == 2 and Fraction(after_lsmc["presentValue"]) == lsmc_total,
+        (rec2, after_lsmc),
+    )
+
+    rec3 = client.call(
+        "physical/power-trades/valuation-policy",
+        {
+            "context": workspace,
+            "operationId": str(uuid4()),
+            "tradeId": trade_id,
+            "expectedRevision": 2,
+            "reason": "Switch thermal toll valuation to 1F spark-spread lattice DP",
+            "model": "thermal_toll_1f_spark_lattice_dp_v1",
+            "parameters": spark1f_params,
+        },
+        timeout=TIMEOUT,
+    )
+    after_1f = client.call(
+        "trading/position",
+        {
+            "context": workspace,
+            "tradeId": trade_id,
+            "bindingId": binding_id,
+            "revision": revision,
+            "instrumentType": "operating_right",
+        },
+        timeout=TIMEOUT,
+    )["holding"]
+    check(
+        "policy rev 3 switches contract PV immediately to 1F spark-spread lattice DP",
+        rec3["revision"] == 3
+        and Fraction(after_1f["presentValue"])
+        == Fraction(spark1f_eval["totalPresentValueExact"]),
+        (rec3, after_1f),
+    )
+
+    rec4 = client.call(
+        "physical/power-trades/valuation-policy",
+        {
+            "context": workspace,
+            "operationId": str(uuid4()),
+            "tradeId": trade_id,
+            "expectedRevision": 3,
+            "reason": "Revert A->B->C->A back to 2F correlated lattice DP at same snapshot",
+            "model": "thermal_toll_2f_lattice_dp_v1",
+            "parameters": dp2f_params,
+        },
+        timeout=TIMEOUT,
+    )
+    check(
+        "policy rev 4 allows A->B->C->A reversion back to 2F lattice DP at same snapshot",
+        rec4["changed"] is True
+        and rec4["revision"] == 4
+        and rec4["policyId"] != rec1["policyId"],
+        rec4,
+    )
+
+    rec5 = client.call(
+        "physical/power-trades/valuation-policy",
+        {
+            "context": workspace,
+            "operationId": str(uuid4()),
+            "tradeId": trade_id,
+            "expectedRevision": 4,
+            "reason": "Revert explicitly to booked supplied-plan valuation",
+            "model": "thermal_toll_supplied_plan_v1",
+            "parameters": None,
+        },
+        timeout=TIMEOUT,
+    )
+    hist = client.call(
+        "physical/power-trades/valuation-policy/history",
+        {"context": workspace, "tradeId": trade_id, "offset": 0, "limit": 10},
+        timeout=TIMEOUT,
+    )
+    after_revert_get = client.call(
+        "physical/power-trades/get",
+        {"snapshotId": frame, "tradeId": trade_id},
+        timeout=TIMEOUT,
+    )
+    after_revert_pos = client.call(
+        "trading/position",
+        {
+            "context": workspace,
+            "tradeId": trade_id,
+            "bindingId": binding_id,
+            "revision": revision,
+            "instrumentType": "operating_right",
+        },
+        timeout=TIMEOUT,
+    )["holding"]
+    check(
+        "policy rev 5 reverts cleanly to thermal_toll_supplied_plan_v1 and history returns revisions [5, 4, 3, 2, 1]",
+        rec5["revision"] == 5
+        and [r["revision"] for r in hist["revisions"]] == [5, 4, 3, 2, 1]
+        and after_revert_get.get("extrinsicValuation") is None
+        and after_revert_pos["measure"] == "operating_contractual_present_value"
+        and Fraction(after_revert_pos["presentValue"]) == expected_access_fee,
+        (rec5, hist, after_revert_pos),
+    )
+    print("Thermal toll extrinsic HTTP + RiskWorker checks passed.", flush=True)

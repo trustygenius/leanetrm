@@ -129,6 +129,17 @@ export const powerAppModule: WebAppModule = {
       trading: {
         available: () => s.can('ReadTrades'),
         canHedge: () => s.can('RunScenario'),
+        extrinsicContext: () => {
+          if (s.contextDirty()) throw Error('Apply the changed market context first.');
+          const retained = s.historicalContext();
+          const readContext = {
+            snapshotId: s.frame().id,
+            convention: 'trading_workspace_v1',
+            knowledgeMode: retained ? 'retained' : 'current',
+            ...(retained ? s.retainedKnowledge(retained) : {}),
+          };
+          return { readContext, workingContext: retained ? null : readContext };
+        },
         openTrade: async (tradeId, revision) => {
           if (s.busy() || !(await s.mayLeave('page'))) return;
           await s.act(async () => {

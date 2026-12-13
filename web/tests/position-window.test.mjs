@@ -83,6 +83,6 @@ test('detached schedule views admit pivot reads while continuing to refuse write
  const source=await readFile(new URL('../src/position-window.ts',import.meta.url),'utf8');
  const expression=source.match(/const operations=(new Set\(\[.*?\]\));/s)[1];
  const operations=Function('hostPositionModules','return '+expression)(hostPositionModules);
- for(const path of ['trading/side-schedules/pivot','ppa/schedules/pivot'])assert.ok(operations.has(path),path+' is a read needed by the schedule view');
- for(const path of ['ppa/book','gas/operations/record','trading/amend'])assert.equal(operations.has(path),false);
+ for(const path of ['trading/side-schedules/pivot','ppa/schedules/pivot','physical/power-trades/extrinsic','physical/power-trades/valuation-policy/history','physical/power-trades/battery/extrinsic','physical/power-trades/battery/valuation-policy/history'])assert.ok(operations.has(path),path+' is a read needed by the schedule view');
+ for(const path of ['ppa/book','gas/operations/record','trading/amend','physical/power-trades/valuation-policy','physical/power-trades/battery/valuation-policy'])assert.equal(operations.has(path),false);
 });

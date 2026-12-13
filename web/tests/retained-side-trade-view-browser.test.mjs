@@ -12,11 +12,12 @@ const fixture=`(async()=>{
  window.calls=[];window.api=async(path,body)=>{calls.push({path,body:structuredClone(body)});return detail;};
 })()`;
 for(const type of ['operating_right','rec_forward'])test(type+' opens exact retained Sides without prices or current-knowledge recapture',browser,()=>withBrowserPage('<div id="host"></div>',async evaluate=>{
- await evaluate(fixture);await evaluate(`(async()=>{holding.instrumentType='${type}';window.opened=await read(api,context,holding);opened.view('America/Chicago').termsContent(document.querySelector('#host'));})()`);
+ await evaluate(fixture);await evaluate(`(async()=>{holding.instrumentType='${type}';if(holding.instrumentType==='operating_right')holding.unavailableReason='missing_observation';window.opened=await read(api,context,holding);opened.view('America/Chicago').termsContent(document.querySelector('#host'));})()`);
  assert.equal(await evaluate("document.querySelectorAll('[data-instrument-side-slot]').length"),2);
  assert.match(await evaluate("document.querySelector('#host').textContent"),/Company receives proceeds.*Company pays/s);
  assert.match(await evaluate("document.querySelector('#host').textContent"),/CST/);
- assert.equal(await evaluate('holding.unavailableReason'),'Required price is missing.');
+ assert.equal(await evaluate('holding.unavailableReason'),type==='operating_right'?'missing_observation':'Required price is missing.');
+ if(type==='operating_right')assert.match(await evaluate("JSON.stringify(opened.view('America/Chicago').terms)"),/Missing curve price at this close/);
  assert.equal(await evaluate('calls.length'),1);
  const request=await evaluate('calls[0]');assert.equal(request.path,type==='operating_right'?'physical/power-trades/get':'rec/trades/get');
  assert.equal(request.body.context.contextId,'selected-cut');assert.equal(request.body.context.knowledgeMode,'retained');assert.equal(request.body.tradeId,'native-trade');
@@ -40,4 +41,22 @@ test('foreign source/target or missing composition refuses rather than retrying 
   assert.equal(await evaluate(`(async()=>{const candidate=structuredClone(detail);${mutation};try{await read(async(path,body)=>{calls.push({path,body});return candidate;},context,holding);return false;}catch{return true;}})()`),true,mutation);
  }
  assert.equal(await evaluate('calls.length'),7);assert.equal(await evaluate("document.querySelector('#host').children.length"),0);
+}));
+
+test('the registered ISO virtual detail offers DART determination only in an authorized working view',browser,()=>withBrowserPage('<div></div>',async evaluate=>{
+ const visible=await evaluate(`(async()=>{
+  const {hostPositionModules}=await import('/host-position-modules.js');
+  const holding={instrumentType:'iso_virtual',tradeId:'trade',bindingId:'binding',revision:'1',tradeReference:'TR000003',instrumentReference:'IN000003',book:'Synthetic book',currency:'USD',executedAt:'2032-01-01T12:00:00Z',booking:{}};
+  const api=async()=>({instrument:{payment_at:'2032-02-02T12:00:00Z'},head:{},account:{},hours:[],determinations:[],members:[],valuation:{netDartPnl:'1'}});
+  const zone=()=> 'America/Chicago';
+  const results=[];
+  for(const [working,canAmend] of [[true,true],[true,false],[false,true],[false,false]]){
+   const detail=await hostPositionModules.readPositionDetail(holding.instrumentType,{api,holding,context:{},inspectionContext:{},zone,working,canAmend});
+   const box=document.createElement('div');
+   detail.view(zone()).termsContent(box);
+   results.push(!!box.querySelector('[data-action="blotter-record-virtual-determination"]'));
+  }
+  return results;
+ })()`);
+ assert.deepEqual(visible,[true,false,false,false]);
 }));

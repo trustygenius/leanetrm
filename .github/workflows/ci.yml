@@ -55,7 +55,10 @@ jobs:
       fail-fast: false
       matrix:
         group: ${{ fromJSON(needs.impact.outputs.groups) }}
-    runs-on: ubuntu-24.04
+    # With CI_SELF_HOSTED=true, trusted events run on the repository's ephemeral
+    # self-hosted VMs (docs/ci-runners.md). Pull requests from forks never do:
+    # they stay on GitHub-hosted runners, as does every other job.
+    runs-on: ${{ (vars.CI_SELF_HOSTED == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","linux","x64","leanetrm-ci"]') || 'ubuntu-24.04' }}
     # Include preparation and numerical/browser workload variation on shared runners.
     timeout-minutes: 90
     env:
