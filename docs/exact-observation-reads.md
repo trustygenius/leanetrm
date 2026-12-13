@@ -185,11 +185,12 @@ or D426 limited-calendar denial boundary:
   `market_close_batch_visible`, `market_close_batch_authority` and
   `exact_market_closes_policy()`, preserving exact RLS behavior (including
   unlisted close sessions) and exact SHA-256 scalar-drift fallback.
-- **Additional exact-reader consumer.**
-  `MarketBundle.RequireObservationPins` routes through
-  `security.read_observation_pins`. `PreviewDatabase.ReadFrameObservations(FactHistory)`
-  keeps its direct read: routing it through the exact readers turned a history
-  request's revision-policy validation error (422) into a permission refusal (403).
+- **No additional exact-reader consumers.**
+  `PreviewDatabase.ReadFrameObservations(FactHistory)` and
+  `MarketBundle.RequireObservationPins` keep their direct reads. Routing them
+  through the exact readers turned validation errors (422: a history request's
+  revision policy, an observation pin hidden by row-level security) into
+  permission refusals (403).
 
 See [D584](decisions.md#d577--curves-load-sql-and-api-latency-optimizations-branch-perfcurves-load-optimization)
 and [verification](verification.md#curves-load-performance-optimizations-d577-perfcurves-load-optimization-branch).

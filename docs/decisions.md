@@ -15927,8 +15927,7 @@ idempotency and D426 limited-calendar denial isolation:
   (pre-validating `RateDateList` up front, sharing one `SAVEPOINT` and one
   `KnowledgeResolver.Source`/`Retained` + `ReadCut.Bind`).
 - **Bounded observation and close reads.**
-  `MarketBundle.RequireObservationPins`
-  uses `security.read_observation_pins`; `AsyncReadVisibility` reads native
+  `AsyncReadVisibility` reads native
   `Guid` directly; `SelectedClose` skips redundant `market_close_visible` when
   `f.id = s.id`; `MarketInputSelection` drops duplicate `ReadObservationPins`
   when `source == own`; `MarketDates`/`MarketDateInputs` skip `calendar_days`,
