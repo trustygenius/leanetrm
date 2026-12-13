@@ -432,7 +432,7 @@
     <polygon points="513.0,761 519.0,765 513.0,769" fill="#7c869e" />
     <rect x="519.0" y="732" width="216" height="66" rx="8" fill="#11223e" stroke="#2d528a" stroke-width="1.2" />
     <text x="531.0" y="752" font-size="12" font-weight="700" fill="#7eb2ff">Upcoming Roadmap</text>
-    <text x="531.0" y="771" font-size="12" fill="#d9e0f0">FTRs, WACOG, NGLs, IM</text>
+    <text x="531.0" y="771" font-size="12" fill="#d9e0f0">WACOG, NGLs, IM, OTC Vol</text>
     <text x="531.0" y="788" font-size="12" fill="#9aa3b9">Written contract &amp; oracle</text>
     <line x1="739.0" y1="765" x2="753.5" y2="765" stroke="#7c869e" stroke-width="1.5" />
     <polygon points="753.5,761 759.5,765 753.5,769" fill="#7c869e" />

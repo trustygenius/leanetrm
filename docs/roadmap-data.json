@@ -682,7 +682,7 @@
       "stage": "capture",
       "status": "built",
       "title": "ISO Virtuals & Convergence Bids — INC/DEC, PJM UTC & ERCOT DAM PTP (Slice 4)",
-      "built": "D417/D516 two-Side operating-day virtual strips (IsoVirtualInstrument) covering 7-ISO INC/DEC, PJM UTC (explicit congestion-only vs. congestion+loss toggle) and ERCOT DAM PTP Obligation; exact 23h/24h/25h DST + fixed-EST MISO slot compilation; 12x5m == 60m RT LMP equivalence & conflict/ambiguity refusal, ERCOT 4x15m SPP and CAISO 4x15m FMM settlement; bounded 1 MB CSV/JSON daily award intake, atomic multi-strip booking, immutable SHA-256 DART determinations and Blotter / Virtuals & UTC / Virtual award intake tabs (D574, local branch).",
+      "built": "D417/D516 two-Side operating-day virtual strips (IsoVirtualInstrument) covering 7-ISO INC/DEC, PJM UTC (explicit congestion-only vs. congestion+loss toggle) and ERCOT DAM PTP Obligation; exact 23h/24h/25h DST + fixed-EST MISO slot compilation; 12x5m == 60m RT LMP equivalence & conflict/ambiguity refusal, ERCOT 4x15m SPP and CAISO 4x15m FMM settlement; bounded 1 MB CSV/JSON daily award intake, atomic multi-strip booking, immutable SHA-256 DART determinations and Blotter / Virtuals & UTC / Virtual award intake tabs (D574, PR #560).",
       "gap": "Virtual uplift/make-whole charge-code reconciliation (Slice 5), virtual bid collateral adders and live external ISO portal submission remain future work.",
       "doc": "docs/iso-virtuals-and-utc.md"
     },
@@ -732,7 +732,7 @@
       "stage": "pricing",
       "status": "built",
       "title": "FTR Nodal/MTA, Bachelier Spread-Option & Intraday Virtual/UTC Pricing",
-      "built": "Slice 1 auction clearing price normalizer, exact TOU hour counters and signed path spreads; Slice 2 nodal, mark-to-auction (MTA) and path-spread FTR Obligation valuation, DST-aware DA fixing rules and participant-account funding proration (D561); Slice 3 deterministic 30-digit Bachelier spread-option engine (path normal vol or nodal vols + correlation), option MTA, certified ERCOT §7.9.1.2 RN derating and remaining-MW ARR valuation (D567); Slice 4 intraday RT forward and uniform DART = DA - RT spread-mark valuation across 23h-25h DST, 12x5m==60m RT LMPs, ERCOT 4x15m SPP and CAISO 4x15m FMM (D574, local branch).",
+      "built": "Slice 1 auction clearing price normalizer, exact TOU hour counters and signed path spreads; Slice 2 nodal, mark-to-auction (MTA) and path-spread FTR Obligation valuation, DST-aware DA fixing rules and participant-account funding proration (D561); Slice 3 deterministic 30-digit Bachelier spread-option engine (path normal vol or nodal vols + correlation), option MTA, certified ERCOT §7.9.1.2 RN derating and remaining-MW ARR valuation (D567); Slice 4 intraday RT forward and uniform DART = DA - RT spread-mark valuation across 23h-25h DST, 12x5m==60m RT LMPs, ERCOT 4x15m SPP and CAISO 4x15m FMM (D574, PR #560).",
       "gap": "ERCOT Option with Refund cap modeling and wiring persisted FTR trades to the P48D SoA / binary64 kernel remain upcoming.",
       "doc": "docs/iso-ftr-options-arrs-credit.md"
     },
@@ -742,7 +742,7 @@
       "stage": "risk",
       "status": "built",
       "title": "PPA, HRCO, ISO FTR/Option/Virtuals, Credit & Operating-Right Hedge Risk",
-      "built": "Interactive and queued portfolio risk for PPAs, HRCOs, ISO FTR obligations (D561), Bachelier FTR/CRR options (positive Gamma & durable async worker parity) and ARRs (D567), plus daily ISO Virtuals & UTC (open-hour RT Delta, PJM UTC loss-toggle separation, uniform DART spread isolation & worker parity; D574, local branch) with D516 cross-book/Side reuse, plus clean-room PJM FTR Credit and ERCOT CRR Credit InternalEstimate assessments in Risk -> Margin, joint price/volatility risk and side-by-side hedge comparisons.",
+      "built": "Interactive and queued portfolio risk for PPAs, HRCOs, ISO FTR obligations (D561), Bachelier FTR/CRR options (positive Gamma & durable async worker parity) and ARRs (D567), plus daily ISO Virtuals & UTC (open-hour RT Delta, PJM UTC loss-toggle separation, uniform DART spread isolation & worker parity; D574, PR #560) with D516 cross-book/Side reuse, plus clean-room PJM FTR Credit and ERCOT CRR Credit InternalEstimate assessments in Risk -> Margin, joint price/volatility risk and side-by-side hedge comparisons.",
       "gap": "Operating plans stay fixed during hedge comparison; wiring persisted FTR portfolios to the SoA / binary64 kernel and persisted historical ISO credit runs arrive in follow-on P48 work.",
       "doc": "docs/iso-ftr-options-arrs-credit.md"
     },
@@ -782,7 +782,7 @@
       "stage": "settlement",
       "status": "planned",
       "title": "ISO Settlement Statements, Charge Codes & Disputes (Slice 5)",
-      "built": "Modular design defined for billing determinants, estimates and official statement versioning; Slice 2 adds participant accounts (settlement_data.iso_accounts), hourly FTR congestion funding determinations from certified DA LMPs and period excess allocations (D561); Slice 3 adds certified ERCOT §7.9.1.2 hourly billing determinants (D567); Slice 4 adds immutable SHA-256 virtual/UTC DART settlement determination receipts (D574, local branch).",
+      "built": "Modular design defined for billing determinants, estimates and official statement versioning; Slice 2 adds participant accounts (settlement_data.iso_accounts), hourly FTR congestion funding determinations from certified DA LMPs and period excess allocations (D561); Slice 3 adds certified ERCOT §7.9.1.2 hourly billing determinants (D567); Slice 4 adds immutable SHA-256 virtual/UTC DART settlement determination receipts (D574, PR #560).",
       "gap": "ISO multi-charge-code statement processing (energy/deviation, virtual uplift/make-whole, ancillary, transmission/congestion, capacity), resettlements, disputes and cash reconciliation (Slice 5).",
       "doc": "docs/iso-settlement-charges.md"
     },
