@@ -461,18 +461,18 @@ additionally supports Gatheral Raw SVI (`smile_svi_raw_v1`) with five shockable
 parameters (`a`, `b`, `rho`, `m`, `sigma`), sticky-moneyness and ATM (`k = 0`)
 evaluation in exact `LatticeDecimal`, and explicit static-arbitrage policy
 enforcement (`report` | `refuse`) across fit, bound reads and worker replay.
-On branch `vol-surface-otc-coordinates`
+Merged in PR #563
 ([D575](decisions.md#d575--off-anchor--otc-volatility-surface-coordinates-increment-7),
-Increment 7 of D512; pending review, merge and deployment),
+Increment 7 of D512; deployment qualification remains separate),
 `VolSurfaceCoordinates`, `ConnectedScenario`, `VolSurfaceTransport` and
 `SensitivityInputs` additionally support `SurfaceCoordinateKind.OffAnchor` and
 `SurfaceTimeBracketTransport` (strictly same-underlying linear total-variance
 time bracketing, `total_variance_linear_v1` / `residual_cubic_spline_v1` strike
 interpolation, explicit wing extrapolation policies, slice-additive parallel and
 model-parameter shifts, cross-slice mixed derivatives, and Base PV wing refusal
-under `sticky_moneyness_model_v1`). On branch `gas-storage-extrinsic-8b`
+under `sticky_moneyness_model_v1`). Merged in PR #564
 ([D576](decisions.md#d576--extrinsic-commercial-gas-storage-valuation-and-policy-governance-increment-8-slice-8b),
-Increment 8 Slice 8B of D512; pending review, merge and deployment),
+Increment 8 Slice 8B of D512; deployment qualification remains separate),
 `GasStorageExtrinsicInstrument` and its concrete `GasStorageExtrinsicSide`
 consume Slice 8A `PortfolioVolatilityMarket` monthly curve-volatility buckets
 (`GasDayCalendar` and explicit per-contract stochastic policies

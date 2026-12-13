@@ -24,7 +24,7 @@
 > ([iso-ftr-options-arrs-credit.md](iso-ftr-options-arrs-credit.md), D567, PR #554),
 > and daily operating-day ISO Virtuals & UTC (`IsoVirtualInstrument`,
 > `IsoVirtualDaAwardSide`, `IsoVirtualEnergySide`, `IsoVirtualPathSide`) are
-> implemented locally on branch `iso-slice-4-virtuals-and-utc` (Slice 4,
+> merged in PR #560 (Slice 4,
 > [iso-virtuals-and-utc.md](iso-virtuals-and-utc.md), D574).
 > Persisted low-rank MC job receipts,
 > API/worker wiring to load persisted slabs and booked FTR trades into `FtrSoaEngine`, distributed sharding,

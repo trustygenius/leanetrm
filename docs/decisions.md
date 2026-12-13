@@ -31,8 +31,8 @@ The synthetic F0 scope and 56 acceptance cases are retained with explicit edge
 cases. This design correction is merged and grants no live financial authority.
 D544 records merged F1–F2 (PR #518); D554 records merged F3 (PR #531,
 deployment qualification remains separate); D566 records merged F4 (PR #554,
-migration `0532`; deployment qualification remains separate); D573 records F5 implemented on branch
-`crude-parcel-cost-f5`, pending integration. F6–F11 remain planned.
+migration `0532`; deployment qualification remains separate); D573 records merged F5 (PR #565,
+migrations `0536`–`0537`; deployment qualification remains separate). F6–F11 remain planned.
 The older F0 record below remains history where this correction supersedes it.
 
 ## Parcel and shared accounting F0 — selections approved, 2026-12-05
@@ -14372,8 +14372,7 @@ bumps; silently picking one root when Quick Delta is non-monotonic.
 Remaining limitations: Increment 8 Slices 8B–8C (extrinsic gas storage and
 thermal tolling `Side` pricers), SABR/local/stochastic volatility models, and
 hosted production deployment remain separate work; Increment 7 (off-anchor /
-OTC volatility surface coordinates) is implemented on branch
-`vol-surface-otc-coordinates` under
+OTC volatility surface coordinates) is merged in PR #563 under
 [D575](#d575--off-anchor--otc-volatility-surface-coordinates-increment-7).
 
 ## D560 — Bounded trading and reference visibility, single-pass lifecycle authorization and per-trade futures margin discovery
@@ -15306,7 +15305,7 @@ and attested bundle through `.github/workflows/ci.yml`, and installed
 
 ## D573 — Operational landed-cost workspace components and assistant parity (F5)
 
-Status: implemented on branch `crude-parcel-cost-f5`, pending integration (2026-12-08).
+Status: implemented 2026-12-08 on branch `crude-parcel-cost-f5`; merged to `master` in PR #565 (2026-12-09). Deployment qualification remains separate.
 Additive migrations `0536_crude_parcel_cost_workspace.sql` (`-- module: crude`) and
 `0537_crude_parcels_assistant_page.sql` (`-- module: core`).
 
@@ -15489,8 +15488,8 @@ Rejected:
 
 Implemented on branch `vol-surface-otc-coordinates` (Increment 7 of
 [D512](decisions.md#d512--volatility-surfaces-as-priced-market-objects),
-migration `0539_vol_surface_otc_coordinates.sql`; pending review, merge and
-deployment). Adds explicit, versioned off-anchor strike interpolation, strike
+migration `0539_vol_surface_otc_coordinates.sql`) and merged to `master` in
+PR #563 (2026-12-10); deployment qualification remains separate. Adds explicit, versioned off-anchor strike interpolation, strike
 extrapolation and strictly same-underlying time interpolation policies on
 volatility surface definitions, pure 30-place `LatticeDecimal` coordinate
 resolution (`VolSurfaceCoordinates`), shared `ConnectedScenario` /
@@ -15618,7 +15617,7 @@ recorded in [D576](#d576--extrinsic-commercial-gas-storage-valuation-and-policy-
 ## D576 — Extrinsic commercial gas storage valuation and policy governance (Increment 8, Slice 8B)
 
 Date: 2026-12-08
-Status: Decided and implemented on branch `gas-storage-extrinsic-8b` (pending review, merge and deployment).
+Status: Decided and implemented on branch `gas-storage-extrinsic-8b`; merged to `master` in PR #564 (2026-12-10). Deployment qualification remains separate.
 Context: D432/D433 established commercial gas storage booking, opening-band
 ratchets, in-kind fuel, terminal inventory bounds and exact deterministic
 intrinsic plan valuation (`GasStorageInstrument`, measure

@@ -419,7 +419,7 @@ def render_svg(data: dict[str, Any]) -> str:
         ),
         (
             "Upcoming Roadmap",
-            "FTRs, WACOG, NGLs, IM",
+            "WACOG, NGLs, IM",
             "Written contract & oracle",
             "#7eb2ff",
             "#11223e",

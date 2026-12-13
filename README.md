@@ -132,8 +132,8 @@ linked guide defines the supported contract and limits.
   obligations ([D561](docs/iso-ftr-obligations.md)), capability-gated ISO
   FTR/CRR options and LSE Auction Revenue Rights (ARRs)
   ([D567](docs/iso-ftr-options-arrs-credit.md)), daily operating-day ISO Virtuals &
-  Convergence Bids (`INC`, `DEC`, PJM `UTC`, ERCOT `DAM PTP`; locally on branch
-  `iso-slice-4-virtuals-and-utc`, [D574](docs/iso-virtuals-and-utc.md)), and bookable FX Forwards and
+  Convergence Bids (`INC`, `DEC`, PJM `UTC`, ERCOT `DAM PTP`;
+  [D574](docs/iso-virtuals-and-utc.md), merged in PR #560), and bookable FX Forwards and
   FX Swaps (D565) with exact party references and
   retained history. **New trade** groups
   instruments by product family. From a supported
@@ -293,9 +293,9 @@ linked guide defines the supported contract and limits.
 - **Gas storage.** Book capacity with inventory limits, daily injection and
   withdrawal ratchets, fuel and charges. Value a recorded plan before the term
   starts, or compare it with a plan proposed from daily forward prices. Recording
-  the proposal makes it available for valuation. On branch
-  `gas-storage-extrinsic-8b` ([D576](docs/decisions.md#d576--extrinsic-commercial-gas-storage-valuation-and-policy-governance-increment-8-slice-8b),
-  pending review, merge and deployment), contracts can also adopt an explicit
+  the proposal makes it available for valuation. Merged in PR #564
+  ([D576](docs/decisions.md#d576--extrinsic-commercial-gas-storage-valuation-and-policy-governance-increment-8-slice-8b);
+  deployment qualification remains separate), contracts can also adopt an explicit
   versioned stochastic valuation policy (1-factor mean-reverting trinomial
   lattice, 2-factor Least-Squares Monte Carlo, or rolling intrinsic plus
   calendar spread option basket) consuming Slice 8A curve-volatility term
@@ -408,7 +408,7 @@ linked guide defines the supported contract and limits.
   and incurred freight adoption, sale/stock allocations, invoice-void evidence
   repair, [retained operational cost statements](docs/crude-parcel-cost.md),
   and reviewed replacement freight revisions with relational adjustment bridges
-  preserving earlier statements; F5 on branch `crude-parcel-cost-f5` (pending integration, D573) embeds the
+  preserving earlier statements; F5 (D573, merged in PR #565) embeds the
   presentation-only operational cost panel inside **Parcels & movements**
   (strictly hidden from native operators without `ReadParcelCosts`) and enables
   operating-date `crude_parcels` assistant operations; cost-phase qualification,
@@ -595,7 +595,7 @@ statement reconciliation and financial-accounting work for each.
   methodologies in **Risk → Margin**, and presentation-only **Bid portfolios**,
   **ARRs & conversions**, and **FTR options & ERCOT §7.9.1.2** workflows. See
   [ISO FTR / CRR options, ARRs, auction bid staging, and ISO credit assessment](docs/iso-ftr-options-arrs-credit.md).
-- **ISO Virtuals & Convergence Bids — INC, DEC, PJM UTC & ERCOT DAM PTP (D574, local branch `iso-slice-4-virtuals-and-utc`, migration `0538_iso_virtuals_and_utc.sql`):**
+- **ISO Virtuals & Convergence Bids — INC, DEC, PJM UTC & ERCOT DAM PTP (D574, merged in PR #560, migration `0538_iso_virtuals_and_utc.sql`):**
   D417/D516 two-Side `IsoVirtualInstrument` (`IsoVirtualDaAwardSide` +
   `IsoVirtualEnergySide` / `IsoVirtualPathSide`) covering single-node Virtual
   Supply (`INC`) and Virtual Demand (`DEC`) across all seven sealed ISOs,
@@ -914,9 +914,9 @@ implemented inventory above and do not establish deployed capabilities.
   valuation (`gas_storage_1f_trinomial_dp_v1`, `gas_storage_2f_lsmc_v1`, and
   `gas_storage_rolling_intrinsic_cso_v1` consuming Slice 8A curve-volatility
   term structures through shared `ConnectedScenario` Delta, Gamma, Vega and
-  Joint Risk) is implemented on branch `gas-storage-extrinsic-8b`
-  ([D576](docs/decisions.md#d576--extrinsic-commercial-gas-storage-valuation-and-policy-governance-increment-8-slice-8b),
-  pending review, merge and deployment); multi-curve/smile-surface storage
+  Joint Risk) is merged on `master` in PR #564
+  ([D576](docs/decisions.md#d576--extrinsic-commercial-gas-storage-valuation-and-policy-governance-increment-8-slice-8b);
+  deployment qualification remains separate); multi-curve/smile-surface storage
   extensions and in-term dynamic re-optimization remain open. See
   [storage model scope](docs/gas-storage-contract.md#extrinsic-valuation-d576).
 - **Heat-rate/toll extrinsic modeling (Slice 8C):** broader stochastic operating
@@ -949,8 +949,8 @@ Slice 4 daily operating-day ISO virtuals and convergence bids (`INC`, `DEC`,
 PJM `UTC`, ERCOT `DAM PTP`) with 23h/24h/25h DST + fixed-EST MISO compilation,
 12×5m == 60m RT LMP equivalence, ERCOT 4×15m SPP, CAISO 4×15m FMM, generic
 `RiskEngine` & worker parity, bounded 1 MB CSV/JSON award intake, and immutable
-DART determinations is implemented locally on branch
-`iso-slice-4-virtuals-and-utc` (D574, migration `0538`; see
+DART determinations is merged on `master` in PR #560
+(D574, migration `0538`; deployment qualification remains separate; see
 [ISO virtuals and convergence bids](docs/iso-virtuals-and-utc.md)). ISO charge-code
 settlement reconciliation (Slice 5), capacity/ancillary products (Slice 6) and
 DA/RT physical schedules/IBTs (Slice 7) remain outside current product coverage.
@@ -974,8 +974,8 @@ measurement and many-to-many trade allocations
 (cost calculator, accounting-book enrollment, reviewed acquisition/freight
 adoption, immutable operational cost statements and late freight replacement
 bridges; [D544, D554, D566](docs/crude-parcel-cost.md)) are merged on `master`;
-F5 shared workspace components and assistant parity (D573) are implemented on
-branch `crude-parcel-cost-f5`, pending integration.
+F5 shared workspace components and assistant parity (D573) are merged on
+`master` in PR #565 (deployment qualification remains separate).
 Parcel combinations, full in-transit/terminal inventory, pipeline apportionment
 and linefill, tank blending, shared finance UI, accruals/AP/AR/journals/COGS/close
 (F6–F11), voyage/charter charges, laytime/demurrage, LNG heel/boil-off and
@@ -1029,15 +1029,15 @@ Off-anchor / OTC volatility surface coordinates (explicit
 strike interpolation, strike extrapolation, strictly same-underlying time
 interpolation, shared time-bracketed scenario risk and
 `POST /api/vol-surfaces/coordinate` inspection/pricing) (Increment 7) are
-implemented on branch `vol-surface-otc-coordinates`
-([D575](docs/decisions.md#d575--off-anchor--otc-volatility-surface-coordinates-increment-7),
-pending review, merge and deployment). Extrinsic commercial gas storage
+merged on `master` in PR #563
+([D575](docs/decisions.md#d575--off-anchor--otc-volatility-surface-coordinates-increment-7);
+deployment qualification remains separate). Extrinsic commercial gas storage
 valuation (`gas_storage_1f_trinomial_dp_v1`, `gas_storage_2f_lsmc_v1`,
 `gas_storage_rolling_intrinsic_cso_v1`, shared `ConnectedScenario` risk and
 `gas_storage_extrinsic_present_value` measure) (Increment 8 Slice 8B) is
-implemented on branch `gas-storage-extrinsic-8b`
-([D576](docs/decisions.md#d576--extrinsic-commercial-gas-storage-valuation-and-policy-governance-increment-8-slice-8b),
-pending review, merge and deployment). Extrinsic thermal tolling `Side` pricers
+merged on `master` in PR #564
+([D576](docs/decisions.md#d576--extrinsic-commercial-gas-storage-valuation-and-policy-governance-increment-8-slice-8b);
+deployment qualification remains separate). Extrinsic thermal tolling `Side` pricers
 (Increment 8 Slice 8C), and fuller vomma, skew-slope, correlation and
 non-parallel rate effects in P&L explain remain planned increments in
 [D512](docs/decisions.md#d512--volatility-surfaces-as-priced-market-objects).

@@ -127,7 +127,7 @@ Security and data integrity guarantees:
 - Writes isolate temporary context binding inside rolled-back `PZ343` subtransactions so `security.current_write_context()` stays `TRUE` through commit admission, serialize on advisory lock `730849102`, recheck authority before/after locking and at transaction commit (`authority_until`), verify forward-effective monotonicity (`observedAt <= effectiveAt`, cross-entity effective-time ordering), enforce closed JSON key schemas plus SQL-level measurement integrity fences, and enforce D238 idempotency (exact retry returns first outcome with `changed: false`; conflicting `operationId` returns `409`; identical semantic `fact` with a new `operationId` returns the existing visible historical fact with `changed: false`, even after correction, release or cancellation; it never reactivates that fact).
 - Bidirectional triggers on `trading.crude_receipts` and `trading.crude_inventory_allocations` enforce combined trade-capacity conservation and refuse backdated legacy inserts whenever a parcel referencing the trade holds a later allocation plan or release.
 - Historical views filter every parcel, stage, split, measurement, governing selection, allocation plan, competing trade allocation, and `hasFutureHeads` check by exact `(context_id, known_at, trading_as_of)` (D375, never leaking post-cutoff writes) and refuse writes (`historical_read_only`).
-- The `crude_parcels` page identity is registered in `assistant.prompt_panel_scopes` (D562, migration `0528`, replacing `assistant.is_prompt_page(text)`) and, with D573 (`0537_crude_parcels_assistant_page.sql`, branch `crude-parcel-cost-f5`, pending integration), is a supported non-navigable operating-date workspace page in `PageReports` (`businessDate` + optional `parcelId`, refusing undated or close/frame-mixed turns). Assistant operations expose native parcel directory/detail reads and, only when `ReadParcelCosts` and the matching cost-write permissions are held, cost-scope reads, previews and user-confirmed command proposals.
+- The `crude_parcels` page identity is registered in `assistant.prompt_panel_scopes` (D562, migration `0528`, replacing `assistant.is_prompt_page(text)`) and, with D573 (`0537_crude_parcels_assistant_page.sql`, branch `crude-parcel-cost-f5`, deployment qualification remains separate), is a supported non-navigable operating-date workspace page in `PageReports` (`businessDate` + optional `parcelId`, refusing undated or close/frame-mixed turns). Assistant operations expose native parcel directory/detail reads and, only when `ReadParcelCosts` and the matching cost-write permissions are held, cost-scope reads, previews and user-confirmed command proposals.
 
 ## Next increment: landed costs through shared accounting close
 
@@ -143,7 +143,7 @@ source-visibility/void-repair contracts; implementation qualification remains op
 D533 is the merged physical baseline; F1–F4 operational landed-cost phases (D544,
 D554, D566; migrations `0492`, `0522`, `0532`) are merged on `master` (deployment
 qualification remains separate), F5 shared workspace components and assistant parity (D573) are
-implemented on branch `crude-parcel-cost-f5` (pending integration), while F6–F11
+merged in PR #565 (deployment qualification remains separate), while F6–F11
 (accruals, AP/AR, journals, COGS, inventory measurement and financial close)
 remain unimplemented.
 
@@ -156,7 +156,7 @@ remain unimplemented.
 - Partial native-event fulfillment, cross-parcel receipt splitting/reassignment, release or retargeting of fulfilled sources, and correction of adopted receipts.
 - Automatic generation of cash invoices from parcel allocations (cash continues through native trade cash contracts).
 
-## Cost-scope integration (D544, D554 and D566 merged; D573 pending integration)
+## Cost-scope integration (D544, D554, D566 and D573 merged)
 
 The [F1–F2 cost scope](crude-parcel-cost.md#f1f2-implementation-boundary-d544)
 reuses this parcel, plan and native fulfillment. It creates no second physical
@@ -167,7 +167,7 @@ existing behavior. D554 (merged in PR #531) adds reviewed cost adoption, retaine
 statements and typed acquisition invoice/void participation; D566 (merged on
 `master` in PR #554, migration `0532`) adds reviewed replacement freight revisions
 and relational adjustment bridges without changing earlier statements or native
-dispatch rules. D573 on branch `crude-parcel-cost-f5` (pending integration)
+dispatch rules. D573 merged in PR #565 (deployment qualification remains separate)
 embeds the presentation-only operational cost panel inside **Parcels &
 movements** for callers holding `ReadParcelCosts` (keeping native operators
 without `ReadParcelCosts` free of cost UI and `/cost-scope/` calls) and enables

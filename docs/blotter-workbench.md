@@ -149,8 +149,7 @@ The default arrangement, top to bottom:
   adjustment), booked LSE ARRs appear with the `ARR` badge and `ISO ARR PV`
   strip tile (showing remaining cash ARR MW, zero PV once fully converted, and
   linked zero-cost FTR conversion history), and the ISO FTR/CRR ticket adds a
-  capability-gated Obligation vs. Option right-kind switch. On
-  branch `iso-slice-4-virtuals-and-utc` ([D574](iso-virtuals-and-utc.md)),
+  capability-gated Obligation vs. Option right-kind switch. Merged in PR #560 ([D574](iso-virtuals-and-utc.md)),
   booked daily ISO virtual and convergence strips (`INC`, `DEC`, PJM `UTC`,
   ERCOT `DAM PTP`) appear with the `VIRTUAL` badge, half-open `[operatingDate,
   operatingDate + 1d)` delivery range, `ISO virtual DART P&L` summary strip

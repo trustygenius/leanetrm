@@ -6,8 +6,8 @@ Deterministic commercial gas storage booking, supplied plans and exact intrinsic
 plan search (D432, D433) are merged on `master`. **Extrinsic commercial gas
 storage valuation and per-contract valuation-policy governance** (Increment 8,
 Slice 8B, [D576](decisions.md#d576--extrinsic-commercial-gas-storage-valuation-and-policy-governance-increment-8-slice-8b),
-migration `0540_gas_storage_extrinsic_valuation.sql`) are **implemented on
-branch `gas-storage-extrinsic-8b`** (pending review, merge and deployment).
+migration `0540_gas_storage_extrinsic_valuation.sql`) are **merged on
+`master` in PR #564** (deployment qualification remains separate).
 
 Open **New trade → Structured → Gas storage** to book a contract. In its
 Blotter detail:
@@ -246,8 +246,8 @@ API. The ticket and both drawings report their own assistant page identity
 
 ## Extrinsic valuation (D576)
 
-Implemented on branch `gas-storage-extrinsic-8b` (pending review, merge and
-deployment), commercial gas storage supports opt-in stochastic extrinsic
+Merged on `master` in PR #564 (deployment qualification remains separate),
+commercial gas storage supports opt-in stochastic extrinsic
 valuation with **zero silent model or parameter default**. Existing and newly
 booked contracts carry zero backfilled valuation-policy rows and remain valued
 by their deterministic plan in force (`gas_storage_plan_present_value`,
@@ -315,7 +315,7 @@ refusal (`gas_storage_started`), and head-only D238 same-fact idempotency so
 nineteen checks on supplied plans and deterministic proposals (historical
 baseline on `master`).
 
-On branch `gas-storage-extrinsic-8b`:
+Merged in PR #564 (branch `gas-storage-extrinsic-8b`):
 
 - `dotnet run --project tests/OpenEtrm.MarketData.Checks -- --gas-storage-extrinsic`
   verifies zero-volatility collapse across all 3 stochastic models, single-day

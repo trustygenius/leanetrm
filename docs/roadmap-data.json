@@ -569,11 +569,11 @@
       "id": "g-prc-3",
       "asset": "gas",
       "stage": "pricing",
-      "status": "active",
-      "title": "Stochastic Extrinsic Gas Storage Optimization (Slice 8B)",
-      "built": "Intrinsic forward-lattice plan search and shared volatility risk plumbing (Slice 8A) are complete.",
-      "gap": "Explicitly selectable stochastic extrinsic storage Side pricers (LSMC / multi-factor models enforcing ratchets and inventory bounds) and rolling re-optimization are in flight.",
-      "doc": "docs/superpowers/specs/2026-12-05-increment-8-curve-vol-and-extrinsic-design.md"
+      "status": "built",
+      "title": "Stochastic Extrinsic Gas Storage Valuation (Slice 8B)",
+      "built": "Opt-in per-contract stochastic extrinsic valuation policies (1-factor trinomial lattice, 2-factor LSMC, rolling intrinsic plus calendar spread option basket) enforcing ratchets and inventory bounds, consuming Slice 8A curve-volatility term structures with shared Delta, Gamma and Vega risk.",
+      "gap": "Multi-curve and smile-surface storage extensions and in-term dynamic re-optimization remain open.",
+      "doc": "docs/gas-storage-contract.md"
     },
     {
       "id": "g-rsk-1",
@@ -723,7 +723,7 @@
       "status": "active",
       "title": "HRCO Pricing & Extrinsic Thermal / Battery Optimization (Slice 8C)",
       "built": "Daily HRCO spread-call valuation with unified curve vol/correlation marks and ATM surface bindings; supplied-plan thermal, battery and solar feasibility valuation.",
-      "gap": "Stochastic extrinsic thermal tolling (Slice 8C) is in flight; optimized battery dispatch, degradation modeling and ancillary co-optimization remain upcoming.",
+      "gap": "Stochastic extrinsic thermal tolling (Slice 8C) is planned; optimized battery dispatch, degradation modeling and ancillary co-optimization remain upcoming.",
       "doc": "docs/superpowers/specs/2026-12-05-increment-8-curve-vol-and-extrinsic-design.md"
     },
     {

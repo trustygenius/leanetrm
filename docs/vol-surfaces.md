@@ -81,11 +81,9 @@ required on Raw SVI, zero backfill on pre-0525 quadratic definitions), running
 discrete strike monotonicity/butterfly, European OTM parity and continuous
 `g(k)` / Roger Lee wing checks (never on American CRR), and strictly
 same-underlying calendar monotonicity checks enforced across fitting, SQL
-admission, pricing reads, worker replay and Workbench UI. On branch
-`vol-surface-otc-coordinates`
+admission, pricing reads, worker replay and Workbench UI. Merged in PR #563
 ([D575](decisions.md#d575--off-anchor--otc-volatility-surface-coordinates-increment-7),
-Increment 7, migration `0539_vol_surface_otc_coordinates.sql`; pending review,
-merge and deployment), surface definitions additionally support explicit
+Increment 7, migration `0539_vol_surface_otc_coordinates.sql`; deployment qualification remains separate), surface definitions additionally support explicit
 nullable off-anchor strike interpolation (`none`, `total_variance_linear_v1`,
 `residual_cubic_spline_v1`), strike extrapolation (`refuse`, `flat_variance_v1`,
 `model_continuation_v1`) and strictly same-underlying time interpolation
@@ -151,8 +149,7 @@ deployed); Increment 6 Raw SVI and static-arbitrage policies (D559, migration
 `0525_vol_surface_svi_and_arbitrage.sql`) is merged on `master` (PR #554;
 deployment qualification remains separate); Increment 7 off-anchor / OTC
 coordinates (D575, migration `0539_vol_surface_otc_coordinates.sql`) is
-implemented on branch `vol-surface-otc-coordinates` (pending review, merge and
-deployment), verified as recorded in
+merged in PR #563 (deployment qualification remains separate), verified as recorded in
 [D575 verification](verification.md#off-anchor--otc-volatility-surface-coordinates-d575),
 [D559 verification](verification.md#raw-svi-smile-model-and-static-arbitrage-policies-d559),
 [D537 verification](verification.md#curve-volatility-term-structures-opt-in-atm-surface-bindings-and-joint-volatility-risk-d537),
@@ -199,7 +196,7 @@ surface pinning, and Joint Risk volatility axes & `surfaceVolatility` scenarios;
 Gatheral Raw SVI (`smile_svi_raw_v1`), five shockable SVI parameters and
 explicit `report` | `refuse` static-arbitrage enforcement;
 [D575](decisions.md#d575--off-anchor--otc-volatility-surface-coordinates-increment-7)
-(implemented on branch `vol-surface-otc-coordinates`, Increment 7 of D512) adds
+(merged in PR #563, Increment 7 of D512) adds
 explicit off-anchor strike interpolation, strike extrapolation, strictly
 same-underlying time interpolation, shared time-bracketed scenario risk and
 `POST /api/vol-surfaces/coordinate` inspection/pricing.
@@ -1030,9 +1027,8 @@ remains separate):
 
 ## Off-anchor / OTC volatility surface coordinates (D575)
 
-Implemented on branch `vol-surface-otc-coordinates` (Increment 7 of D512,
-migration `0539_vol_surface_otc_coordinates.sql`; pending review, merge and
-deployment):
+Merged in PR #563 (Increment 7 of D512,
+migration `0539_vol_surface_otc_coordinates.sql`; deployment qualification remains separate):
 
 - **Explicit nullable policies (zero backfill on pre-0539 rows).** Surface
   definitions optionally declare:
@@ -1105,7 +1101,7 @@ reads scenario-resolved volatilities through `PricingInputs.Volatility(Guid)`.
 | **Listed futures options** (`FuturesOptionInstrument`) | Extrinsic American CRR / European Black-76 | `option_implied_volatility_held_v1` (default) or opt-in `vol_surface_bound_v1` | Wired end-to-end on `master`: certified bindings, parallel/per-slice/model-parameter vegas, sticky moneyness, P&L vol attribution, Joint Vanna/Volga (D513–D537), plus Raw SVI & static-arbitrage policies (D559, PR #554), plus off-anchor / OTC coordinates & `POST /api/vol-surfaces/coordinate` on `vol-surface-otc-coordinates` (D575) |
 | **Heat-rate call options** (D431, `HeatRateCallSchedule` / `KirkSpreadCall`) | Extrinsic daily European spark-spread calls | Published pair-specific spread marks; portfolio Risk can explicitly select unified monthly curve marks or opted-in `listed_surface_atm_v1` | Merged on `master` (D537): curve-vol whole-curve & monthly-bucket vegas, opt-in ATM surface binding (including Raw SVI surfaces under D559), Joint Vanna/Volga/Cross-volga |
 | **Gas exercise & swing rights** (D448 / D457, `HolderChoice` / `gas_swing_one_factor_lognormal_v1`) | Extrinsic Black-76/Kirk & 1-factor trinomial lattice (zero mean reversion) | Monthly `trading.volatility_marks` (`CurveMarkStore`, or opt-in `listed_surface_atm_v1` ATM `k = 0`) | Merged on `master` (D537): curve-vol whole-curve & monthly-bucket vegas, opt-in ATM surface binding (including Raw SVI surfaces under D559), Joint Vanna/Volga |
-| **Commercial gas storage** (D432 / D433 / D576, `GasStorageInstrument`, `GasStorageExtrinsicInstrument`) | Supplied plan, deterministic intrinsic lattice search (`gas_storage_inventory_range_search_v2`), or explicit per-contract stochastic extrinsic policy (`gas_storage_1f_trinomial_dp_v1`, `gas_storage_2f_lsmc_v1`, `gas_storage_rolling_intrinsic_cso_v1`) | Monthly `trading.volatility_marks` (`direct_curve_marks_v1`) or opt-in `listed_surface_atm_v1` ATM `k = 0` via `PortfolioVolatilityMarket` | Implemented on branch `gas-storage-extrinsic-8b` (D576, pending review, merge and deployment): curve-vol whole-curve & monthly-bucket vegas, opt-in ATM surface binding, Joint Vanna/Volga, separate `gas_storage_extrinsic_present_value` measure |
+| **Commercial gas storage** (D432 / D433 / D576, `GasStorageInstrument`, `GasStorageExtrinsicInstrument`) | Supplied plan, deterministic intrinsic lattice search (`gas_storage_inventory_range_search_v2`), or explicit per-contract stochastic extrinsic policy (`gas_storage_1f_trinomial_dp_v1`, `gas_storage_2f_lsmc_v1`, `gas_storage_rolling_intrinsic_cso_v1`) | Monthly `trading.volatility_marks` (`direct_curve_marks_v1`) or opt-in `listed_surface_atm_v1` ATM `k = 0` via `PortfolioVolatilityMarket` | Merged in PR #564 (D576, deployment qualification remains separate): curve-vol whole-curve & monthly-bucket vegas, opt-in ATM surface binding, Joint Vanna/Volga, separate `gas_storage_extrinsic_present_value` measure |
 | **Power tolling & batteries** (D412 / D417, `ThermalToll`, `BatteryOperatingPlans`) | Supplied plan (`SidedInstrument` with shared operating plan) | None (`Volatility = []`) | Planned Slice 8C (3 explicit models: `thermal_toll_2f_lattice_dp_v1`, `thermal_toll_2f_lsmc_v1`, `thermal_toll_1f_spark_lattice_dp_v1`) |
 
 ### How volatility surfaces and curve volatility models become available to power tolling and gas storage
@@ -1115,7 +1111,7 @@ Increment 7 (D575) and Increment 8 Slice 8B (D576) keep
 `SurfaceSliceKey`, `CurveVolatilityTermStructures`, `IVolModel`,
 `VolatilityShift` and `ConnectedScenario` instrument-agnostic, any structured
 extrinsic `Side` (HRCO, gas rights/swing on `master`, extrinsic commercial gas
-storage on branch `gas-storage-extrinsic-8b`, and planned extrinsic thermal-toll
+storage merged in PR #564, and planned extrinsic thermal-toll
 `Side`s in Slice 8C) whose `VolatilityInput` binds
 to either a curve volatility term structure, an ATM-bound listed option surface,
 or an off-anchor OTC surface coordinate automatically reprices alongside
@@ -1136,11 +1132,9 @@ Status of D512 increments beyond Increment 5 (with zero silent inference from li
    `g(k) ≥ 0` / Roger Lee wing checks (European only), and strictly
    same-underlying calendar monotonicity enforced under `refuse` across fit,
    persistence, pricing reads and worker replay.
-2. **Increment 7 — Off-anchor / OTC coordinates (implemented on branch
-   `vol-surface-otc-coordinates`,
+2. **Increment 7 — Off-anchor / OTC coordinates (merged in PR #563,
    [D575](decisions.md#d575--off-anchor--otc-volatility-surface-coordinates-increment-7),
-   migration `0539_vol_surface_otc_coordinates.sql`; pending review, merge and
-   deployment):** adds explicit off-anchor strike interpolation (`none`,
+   migration `0539_vol_surface_otc_coordinates.sql`; deployment qualification remains separate):** adds explicit off-anchor strike interpolation (`none`,
    `total_variance_linear_v1`, `residual_cubic_spline_v1`), strike extrapolation
    (`refuse`, `flat_variance_v1`, `model_continuation_v1`), strictly
    same-underlying time interpolation (`none`, `total_variance_linear_v1`)
@@ -1177,11 +1171,9 @@ Status of D512 increments beyond Increment 5 (with zero silent inference from li
      forward-curve correlation** (`ρ_t1,t2`), and **intertemporal dynamics**
      (mean reversion `α`, Samuelson decay) as separate explicit typed inputs—never
      inferred from single-expiry option smiles.
-4. **Increment 8 Slice 8B — Extrinsic Commercial Gas Storage (implemented on
-   branch `gas-storage-extrinsic-8b`,
+4. **Increment 8 Slice 8B — Extrinsic Commercial Gas Storage (merged in PR #564,
    [D576](decisions.md#d576--extrinsic-commercial-gas-storage-valuation-and-policy-governance-increment-8-slice-8b),
-   migration `0540_gas_storage_extrinsic_valuation.sql`; pending review, merge
-   and deployment).** `GasStorageExtrinsicInstrument` composes concrete
+   migration `0540_gas_storage_extrinsic_valuation.sql`; deployment qualification remains separate).** `GasStorageExtrinsicInstrument` composes concrete
    `GasStorageExtrinsicSide` and `GasStorageCapacityChargeSide` within D417,
    consuming `PricingInputs.Volatility` (direct monthly curve marks and
    certified ATM `k = 0` listed-surface bindings via `PortfolioVolatilityMarket`),
@@ -1225,12 +1217,10 @@ migration `0489_curve_volatility_term_structures.sql`) are **merged on
 OTC strike and strictly same-underlying time interpolation, shared
 time-bracketed scenario risk and `POST /api/vol-surfaces/coordinate`,
 [D575](decisions.md#d575--off-anchor--otc-volatility-surface-coordinates-increment-7),
-migration `0539_vol_surface_otc_coordinates.sql`) is **implemented on branch
-`vol-surface-otc-coordinates`** and **Increment 8 Slice 8B** (extrinsic
+migration `0539_vol_surface_otc_coordinates.sql`) is **merged in PR #563** and **Increment 8 Slice 8B** (extrinsic
 commercial gas storage valuation and policy governance,
 [D576](decisions.md#d576--extrinsic-commercial-gas-storage-valuation-and-policy-governance-increment-8-slice-8b),
-migration `0540_gas_storage_extrinsic_valuation.sql`) is **implemented on branch
-`gas-storage-extrinsic-8b`** (both pending review, merge and deployment). Default
+migration `0540_gas_storage_extrinsic_valuation.sql`) is **merged in PR #564** (deployment qualification remains separate for both). Default
 Risk, close automation and lifecycle projections continue to use
 `option_implied_volatility_held_v1`; bookable OTC option instruments consuming
 `VolSurfaceCoordinates` directly on trade booking and Increment 8 Slice 8C

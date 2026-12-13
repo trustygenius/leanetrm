@@ -114,9 +114,9 @@ live merit-order reconciliation (`IsoAuctionBidReconciler`), and clean-room
 `IsoPjmFtrCredit` (`pjm_ftr_credit_v1`) and `IsoErcotCrrCredit`
 (`ercot_crr_credit_v1`) `InternalEstimate` methodologies in `Risk → Margin`; see [ISO FTR / CRR options, ARRs, auction bid staging, and ISO credit assessment](iso-ftr-options-arrs-credit.md).
 
-D574, implemented locally on branch `iso-slice-4-virtuals-and-utc` (migration
-`0538_iso_virtuals_and_utc.sql`, `-- module: power`; pending review, merge and
-deployment), implements Slice 4: daily cleared operating-day virtual and
+D574, merged in PR #560 (migration
+`0538_iso_virtuals_and_utc.sql`, `-- module: power`; deployment qualification remains separate),
+implements Slice 4: daily cleared operating-day virtual and
 convergence strips (`IsoVirtualInstrument` composing immutable
 `IsoVirtualDaAwardSide` + `IsoVirtualEnergySide` or `IsoVirtualPathSide` under
 D417/D516) covering single-node `INC` (`virtual_supply`) and `DEC`
@@ -213,8 +213,8 @@ participation. PR #531 merged F3: source adoption, invoice/void participation,
 equal evidence repair and retained cost statements (deployment qualification
 remains separate). PR #554 merged F4: late freight revisions and adjustment
 bridges (D566, migration 0532). F5 shared operational landed-cost workspace components and
-`crude_parcels` assistant parity (D573, migrations 0536–0537) are implemented on
-branch `crude-parcel-cost-f5`, pending integration. Cost-phase qualification,
+`crude_parcels` assistant parity (D573, migrations 0536–0537) are merged on
+`master` in PR #565 (deployment qualification remains separate). Cost-phase qualification,
 journals and close remain F6–F11 work. The named synthetic book, account map, authority and exception
 boundaries are approved design selections; production-book applicability and
 activation remain separate gates. PR #511 merged #499's F0 design, and PR #492
@@ -368,7 +368,7 @@ adjustment bridges over one current dispatch manifest, immutable cumulative
 statement adjustment history, 10,000 lifetime multi-claim revision bounds and
 pre-commit 16 MiB statement wire enforcement, without inventing F3 revision-1
 metadata or changing earlier retained statements.
-D573 (**implemented on branch `crude-parcel-cost-f5`, pending integration**;
+D573 (**merged in PR #565**;
 migrations `0536`–`0537`) adds the bounded, catalog-scoped
 `security.read_crude_cost_workspace` / `/api/crude/parcels/cost-scope/workspace`
 read, embeds the presentation-only operational landed-cost panel inside
@@ -618,8 +618,8 @@ with PR #448 integrated; not yet deployed):
   [§ Raw SVI](#raw-svi-smile-model-and-static-arbitrage-policy-boundary-d559)).
 Default booked-option valuation remains `option_implied_volatility_held_v1`;
 Increment 7 (off-anchor / OTC coordinates, D575) and Increment 8 Slice 8B
-(extrinsic commercial gas storage, D576) are implemented on feature branches
-pending review, merge and deployment, and Increment 8 Slice 8C (extrinsic
+(extrinsic commercial gas storage, D576) are merged on `master` (PRs #563 and #564;
+deployment qualification remains separate), and Increment 8 Slice 8C (extrinsic
 thermal power tolling) remains planned work. See
 [D512](decisions.md#d512--volatility-surfaces-as-priced-market-objects),
 [volatility surfaces](vol-surfaces.md) and
@@ -4251,8 +4251,8 @@ backend and are enforced through SQL admission, pricing reads and worker replay.
 
 ### Off-anchor / OTC volatility surface coordinate boundary (D575)
 
-Implemented on branch `vol-surface-otc-coordinates` (pending review, merge and
-deployment), [volatility surfaces](vol-surfaces.md#off-anchor--otc-volatility-surface-coordinates-d575)
+Merged on `master` in PR #563 (deployment qualification remains separate),
+[volatility surfaces](vol-surfaces.md#off-anchor--otc-volatility-surface-coordinates-d575)
 add explicit nullable `strike_interpolation_policy` (`none`,
 `total_variance_linear_v1`, `residual_cubic_spline_v1`),
 `strike_extrapolation_policy` (`refuse`, `flat_variance_v1`,
@@ -4271,8 +4271,8 @@ derivatives, P&L volatility movement, and authorized
 
 ### Extrinsic commercial gas storage (D576)
 
-Implemented on branch `gas-storage-extrinsic-8b` (pending review, merge and
-deployment), [commercial gas storage](gas-storage-contract.md#extrinsic-valuation-d576)
+Merged on `master` in PR #564 (deployment qualification remains separate),
+[commercial gas storage](gas-storage-contract.md#extrinsic-valuation-d576)
 adds opt-in per-contract stochastic extrinsic valuation governed by append-only
 `trading.gas_storage_valuation_policies` (migration
 `0540_gas_storage_extrinsic_valuation.sql`, `-- module: gas`, zero backfilled
