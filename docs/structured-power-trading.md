@@ -206,6 +206,12 @@ remain valued by their supplied feasible operating plan
 (`operating_contractual_present_value`, `Supplied operating-right PV`) until an
 authorized actor records an explicit stochastic valuation policy.
 
+The dispatch ladder keeps the opening output available in every interval
+where capacity allows it. This matters for a unit that cannot ramp or shut
+down. Startup lead time extends the minimum offline period before a start.
+The optimizer observes prices at the start of the dispatch interval. It does
+not model a binding notice decision at an earlier time.
+
 ### Selectable versioned models
 
 | Model identifier | Numerical policy | Required explicit parameters |
