@@ -318,6 +318,9 @@ of memory, using Python 3.13.18, PostgreSQL 19.0, .NET SDK 10.0.402 and Node
   19. The gas source ancestry check prepared the template through 0261.
   The lifecycle actions check copied it. Both passed their own remaining
   upgrade probes and fixture assertions.
+- The preview interruption test reaches `initdb` and removes its private
+  directory with either a `+VERSION` timezone marker or a `tzdata.zi` file
+  alone. Only the required binaries and build outputs are simulated.
 - A clean release build produced the web assets, API and worker. Injected
   failures at install, build, restore and publish each failed the build step.
 
