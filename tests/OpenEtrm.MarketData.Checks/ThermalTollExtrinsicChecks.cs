@@ -503,6 +503,20 @@ internal static class ThermalTollExtrinsicChecks
         if (ToDouble(ancRes.TotalPresentValue) < ToDouble(ancRes.SuppliedPlanPresentValue) - 1e-6)
             throw new Exception($"Anchored ladder must be feasible and at least as valuable as supplied plan: got {ancRes.TotalPresentValue} vs {ancRes.SuppliedPlanPresentValue}.");
 
+        // The opening 53 MW is the only feasible output in every hour, including after the first transition.
+        var fixedTerms = env.BuildTerms(minOut: "40", maxOut: "100", rampUp: "0", rampDown: "0",
+            startupMax: "47", shutdownMax: "47", minUpHours: 1, minDownHours: 1, leadHours: 0, maxStarts: 2,
+            heatRate: "8", noLoad: "0", startupFuel: "0");
+        var (fixedSpecs, fixedPlan, fixedState) = env.BuildHorizon(4,
+            initialCommitment: ThermalCommitment.Online, elapsedMinutes: 120, previousOutput: "53",
+            suppliedFn: _ => (ThermalCommitment.Online, "53", false));
+        var fixedResult = env.Evaluate(ThermalTollExtrinsicInstrument.Compose(
+            Guid.NewGuid(), fixedTerms, fixedState, fixedPlan, env.RightSpec, env.PowerQuote, env.FuelQuote,
+            "guaranteed", default, fixedSpecs, [], ThermalTollExtrinsicPolicy.ForOneFactorSparkLattice(new(D("2"), 2)), env.Marks("0", "0", "0.2")));
+        Near(4 * 53 * (44 - 8 * 5), ToDouble(fixedResult.TotalPresentValue), 1e-6, "Four hours of fixed output at the opening level");
+        foreach (var hour in fixedResult.ExpectedIntervals)
+            Near(53, ToDouble(hour.ExpectedOutputMw), 1e-9, "Zero ramp must preserve opening output");
+
         // Forced outage at hours 4 & 5 (Available = 0 MW < MinimumOutput 40 MW).
         var (outageSpecs, outageSupplied, outageInit) = env.BuildHorizon(12, elapsedMinutes: 480,
             availableMw: h => h is 4 or 5 ? "0" : "100");

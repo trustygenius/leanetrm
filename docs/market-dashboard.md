@@ -283,25 +283,41 @@ sessions: the dashboard checks open none of their own.
 `tools/benchmark_pages.py` seeds the Risk Analyst's dashboard and measures
 opening it, as it measures the other pages. Workload: the benchmark's standard
 synthetic fixture (12,420 observations, 92 contracts, 12 curves, 24 trades of
-which 16 swaps, 10,189 reference rows) and a saved Board layout of three
+which 16 swaps, 10,264 reference rows) and a saved Board layout of three
 widgets, one of each kind: Latest levels of the 10 non-rate curves the
 navigation lists, a Price chart of `local_power`'s front contract, and Positions
 by month of one definition (2 books, Shock every held contract, 2 price units,
-65 held contract targets). That definition has 1 completed run of 5 parts,
-made by Run now at the 2020-12-18 close and run by an owned risk worker before
-measurement; no scenario is evaluated on open. The Dashboard is ready when its
-level tiles, chart canvas and ladder rows are drawn with no widget refusal.
+65 held contract targets). The definition states Sticky strike (v1) as its
+option volatility dynamics, as every save does (D522). It has 1 completed run of
+5 parts, made by Run now at the 2020-12-18 close and run by an owned risk worker
+before measurement; no scenario is evaluated on open. A widget starts its reads
+once it is on screen, so the layout places all three on the benchmark's
+1440 × 1050 screen: the levels across the top, the chart and the positions side
+by side below. The Dashboard is ready when its level tiles, chart canvas and
+ladder rows are drawn with no widget refusal.
 
-Five samples, 40 ms browser latency, 10 MiB/s down and 5 MiB/s up, on macOS
+On 2026-12-09, five samples with 40 ms browser latency, 10 MiB/s down and
+5 MiB/s up, on macOS 27.2.1 arm64, .NET 10.0.402, stock PostgreSQL 19.0 and
+Chrome for Testing 158.0.8127.88, from the working tree of
+`claude/page-benchmark-setup` over `master` `ac0313fa`, measured the Dashboard
+at p50 420 ms, p95 487 ms and maximum 487 ms. Opening it read the layout, the
+definition's latest run, the curve shapes and the chart's history. Every other
+page stayed under the budget (the slowest, Admin, at a p95 of 450 ms; curve
+pricing p95 192 ms), but initial readiness took 1,471 ms, over it. API resident
+memory was 735,792 KiB at the reporting instant, not a peak. The full record is
+in [verification](verification.md#page-benchmark-setup-repaired-claudepage-benchmark-setup-pr-branch).
+
+Earlier, on 2026-10-30, with the three widgets stacked down the board before
+widgets waited to be on screen: five samples with the same throttling, on macOS
 26.6.2 arm64, .NET 10.0.402, stock PostgreSQL 16.14 and Chrome 156.0.8078.74,
-from this branch's working tree on 2026-10-30:
+from that branch's working tree:
 
 | Dashboard | p50 | p95 | Maximum |
 |---|---|---|---|
 | Before (each widget read on its own) | 1,065 ms | 1,090 ms | 1,090 ms |
 | After | 754 ms | 847 ms | 847 ms |
 
-Opening the page now makes, in sequence on the session: the layout, one
+Opening the page then made, in sequence on the session: the layout, one
 curve-shapes read for the ten configured curves (the chart's among them), the latest run (which names
 the definition, about 100 to 130 ms to headers), the market calendar and the
 chart's `history` (the slowest, 516 to 639 ms to headers). Before, it also read

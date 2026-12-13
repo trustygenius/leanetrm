@@ -4,8 +4,10 @@ import {browserAvailable,browserTestTimeout,withBrowserPage} from './browser-pag
 
 const settings={skip:!browserAvailable,timeout:browserTestTimeout};
 const page='<meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/app.css"><main id="details"></main>';
-const proposal={implementation:'gas_storage_inventory_range_search_v2',inventoryStep:'10',objective:'100',presentValue:'80',currency:'USD',path:[
- {gasDay:'2031-01-01',injection:'0',withdrawal:'10',opening:'10',closing:'0',band:0,injectionFuel:'0',withdrawalFuel:'0',openingExact:'10',closingExact:'0'}]};
+const proposal={implementation:'gas_storage_inventory_range_search_v2',inventoryStep:'10',objective:'100',objectiveBasis:'forward_net_of_commodity_charges_undiscounted_v1',
+ presentValue:'80',currency:'USD',path:[
+ {gasDay:'2031-01-01',injection:'0',withdrawal:'10',opening:'10',closing:'0',band:0,injectionFuel:'0',withdrawalFuel:'0',openingExact:'10',closingExact:'0'}],
+ prices:[{gasDay:'2031-01-01',injectionCost:'3.25',withdrawalValue:'13.75'}]};
 const read={position:{tradeId:'trade',bindingId:'binding',instrumentType:'gas_storage',measureLabel:'Planned value',unavailableReason:null},
  terms:{unit:'MMBtu',currency:'USD',commodity:'gas',injection_curve_code:'supply',withdrawal_curve_code:'supply',minimum_inventory:'0',maximum_inventory:'100',
   injection_fuel:'0',withdrawal_fuel:'0',ratchet_basis:'bands',flow_policy:'single',fuel_basis:'in_kind',opening_inventory:'10',terminal_minimum:'0',terminal_maximum:'0',
@@ -98,4 +100,18 @@ test('a plan confirmed while History is open refreshes when its Contract returns
  assert.equal(await evaluate('view.unsaved()'),false);
  await evaluate("view.view('UTC').termsContent(document.getElementById('details'));new Promise(resolve=>setTimeout(resolve,0))");
  assert.equal(await evaluate('window.recorded'),1);
+}));
+
+test('a proposal shows its objective, its prices and its flows beside the recorded plan in force',settings,()=>withBrowserPage(page,async evaluate=>{
+ const held=[{gasDay:'2031-01-01',injection:'0',withdrawal:'4',opening:'10',closing:'6',band:0,injectionFuel:'0',withdrawalFuel:'0',openingExact:'10',closingExact:'6',maximumDailyInjection:'100',maximumDailyWithdrawal:'100'}];
+ const planned=setup.replace(`return ${JSON.stringify(read)};`,`return ${JSON.stringify({...read,plan:{revision:1,source:'supplied',inventory_step:null,effective_at:'2030-01-01T00:00:00Z'},path:held})};`);
+ await evaluate(`(async()=>{${planned}})()`);
+ const text=await evaluate("document.querySelector('.storage-adoption').innerText");
+ assert.match(text,/Search objective: 100 USD \(Forward prices net of commodity charges, undiscounted\)/);
+ assert.ok(!text.includes('forward_net_of_commodity_charges_undiscounted_v1'));
+ assert.match(text,/Proposed and recorded plan by gas day/);
+ for(const header of ['Injection cost · USD/MMBtu','Withdrawal value · USD/MMBtu','Proposed closing · MMBtu','Recorded withdrawal · MMBtu','Recorded closing · MMBtu'])assert.ok(text.includes(header),header);
+ assert.match(text,/3\.25/);assert.match(text,/13\.75/);
+ assert.equal(await evaluate("!!document.querySelector('.storage-plan-compare canvas')&&!!document.querySelector('.storage-plan-prices canvas')"),true);
+ assert.match(await evaluate("document.querySelector('.storage-plan-compare').innerText"),/Proposed plan against the plan in force/);
 }));

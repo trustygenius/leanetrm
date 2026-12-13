@@ -128,7 +128,8 @@ const string malformed="The request is incomplete or malformed.";
         =>(422,p.MessageText,BatteryExtrinsicStore.Refusal("operating_delivery_lifecycle")),
     PostgresException p when p.SqlState=="42501" && p.MessageText=="operating_position_unavailable" && apiPath.StartsWithSegments("/api/physical/power-trades/battery")
         =>(403,p.MessageText,BatteryExtrinsicStore.Refusal("operating_position_unavailable")),
-    PostgresException p when p.SqlState=="42501" && p.MessageText=="operating_position_unavailable"
+    PostgresException p when p.SqlState=="42501" && p.MessageText=="operating_position_unavailable" &&
+        (apiPath.StartsWithSegments("/api/physical/power-trades/valuation-policy") || apiPath.StartsWithSegments("/api/physical/power-trades/extrinsic"))
         =>(403,p.MessageText,ThermalTollExtrinsicStore.Refusal("operating_position_unavailable")),
     MarketDataException m when m.Code=="operating_position_unavailable"
         =>(403,m.Code,m.Message),

@@ -332,7 +332,7 @@ test('Operating Facilities mounts prefixed battery extrinsic panel, disables swi
    zone:()=>'UTC',
    api:async(path,body)=>{
     if(path==='physical/power-trades/catalog')return {snapshotId:'s',contextId:${JSON.stringify(ctxUuid)},books:[{id:'b',name:'Power Desk'}],legalEntities:[{id:'e',revision:1,name:'Entity'}],counterparties:[{id:'p',revision:1,name:'Party'}],convention:'supplied_operating_right_trade_v1',canBook:true};
-    if(path==='physical/power-trades/directory')return {trades:[{tradeId:${JSON.stringify(tradeUuid)},tradeReference:'OP-BATT-1',facilityName:'Synthetic BESS',resourceKind:'battery',revision:1}],total:1,nextOffset:null};
+    if(path==='physical/power-trades/directory')return {trades:[{tradeId:${JSON.stringify(tradeUuid)},tradeReference:'OP-BATT-1',facilityName:'Synthetic BESS',resourceKind:'battery',revision:1,book:'Power Desk',facilityVersion:1,effectiveAt:'2020-12-15T16:00:00Z'}],total:1,nextOffset:null};
     if(path==='physical/power-trades/get')return {
      tradeId:${JSON.stringify(tradeUuid)},revision:1,instrumentId:${JSON.stringify(bindingUuid)},bindingId:${JSON.stringify(bindingUuid)},
      bookId:'b',facilityId:'f',facilityVersion:1,effectiveAt:'2020-12-15T16:00:00Z',
@@ -358,13 +358,14 @@ test('Operating Facilities mounts prefixed battery extrinsic panel, disables swi
   const selByLabel=title=>[...host.querySelectorAll('label')].find(l=>l.firstChild.textContent===title).querySelector('select');
   const filterSel=selByLabel('Saved operating trade book');
   filterSel.value='b';
-  [...host.querySelectorAll('button')].find(b=>b.textContent==='Show operating trades').click();
+  filterSel.dispatchEvent(new Event('change',{bubbles:true}));
   await last;
-  const tradeSel=selByLabel('Saved operating trade');
-  window.opFacOptionLabel=tradeSel.options[1]?.textContent||'';
-  tradeSel.value=${JSON.stringify(tradeUuid)};
-  tradeSel.dispatchEvent(new Event('change',{bubbles:true}));
-  await last;
+  const directory=host.querySelector('.operating-trade-directory');
+  let row;
+  for(let i=0;i<100&&!(row=directory.querySelector('.tabulator-row[data-row-key="${tradeUuid}"]'));i++)await new Promise(r=>setTimeout(r,20));
+  if(!row)throw Error('The booked battery was not listed.');
+  window.opFacRowLabel=row.textContent;
+  row.click();await new Promise(r=>setTimeout(r,0));await last;
   window.opFacHasPrefixedPanel=!!host.querySelector('#opfac-battery-extrinsic-panel');
   window.opFacHasBarePanel=!!host.querySelector('#battery-extrinsic-panel');
   window.opFacHasWaterfall=!!host.querySelector('#opfac-battery-extrinsic-panel .extrinsic-waterfall');
@@ -380,12 +381,12 @@ test('Operating Facilities mounts prefixed battery extrinsic panel, disables swi
   document.getElementById('opfac-battery-extrinsic-record').click();
   await new Promise(r=>setTimeout(r,100));
   window.opFacPending=widget.unconfirmed();
-  window.opFacTradeDisabled=tradeSel.disabled;
+  window.opFacTradeDisabled=directory.inert;
   window.opFacFilterDisabled=filterSel.disabled;
   widget.reset();
   window.opFacCleared=!host.querySelector('#opfac-battery-extrinsic-panel');
  })()`);
- assert.ok((await evaluate('window.opFacOptionLabel')).includes('Battery storage'));
+ assert.ok((await evaluate('window.opFacRowLabel')).includes('Battery storage'));
  assert.equal(await evaluate('window.opFacHasPrefixedPanel'),true);
  assert.equal(await evaluate('window.opFacHasBarePanel'),false);
  assert.equal(await evaluate('window.opFacHasWaterfall'),true);
@@ -421,6 +422,7 @@ test('Operating Facilities mounts prefixed battery extrinsic panel, disables swi
    tradeId:${JSON.stringify(tradeUuid)},
    unit:'MMBtu',currency:'USD',zone:'UTC',
    drawing:{minimum:'0',maximum:'50000',edges:['25000'],unit:'MMBtu',per:'day'},
+   bands:[],planPath:null,
    days:[{gas_day:'2021-01-01'},{gas_day:'2021-01-02'}],
    activePolicy:null,
    activeValuation:storageView,
@@ -428,6 +430,7 @@ test('Operating Facilities mounts prefixed battery extrinsic panel, disables swi
    models:[],
    onRecorded:()=>{},
   });
+  host.querySelector('.storage-day-inspection summary').click();
   host.querySelectorAll('.storage-extrinsic-chart .extrinsic-crosshair-hit')[0]?.dispatchEvent(new MouseEvent('click',{bubbles:true}));
  })()`);
  assert.equal(await evaluate("!!document.querySelector('#storage-extrinsic-panel .extrinsic-waterfall')"),true);

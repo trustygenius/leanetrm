@@ -76,6 +76,13 @@ existing workflows that no change touches remains planned; do not build
 duplicate commodity screens or a second demo suite.
 See [feature evidence and remote follow-up](feature-evidence.md).
 
+Documentation check (D578, implemented on its pull request branch, not yet
+merged): pull requests that change `src/`, `db/`, `web/src/`, `deploy/` or
+`tools/` list the Markdown files they update, each confirmed in the diff, or
+state `Not applicable:` with a reason, and state remaining limitations. Pull
+requests opened before the check are not checked. Making it a required status
+check is the maintainer's choice.
+
 `master` includes Desk Perspectives Phase 1 (PR #532, D545) and Phase 2A (D562)
 with contiguous migrations through `0535_assistant_workspace_history.sql`.
 Deployment qualification remains separate. Built-in desk presets include
@@ -437,8 +444,8 @@ explicit. Planned delivery areas include:
   `NativeScenarioScan`, `LocalSpanRiskArray` and `BcbsIoscoSchedule` under
   `InternalEstimate` provenance and certified D375 `known_from` cutoffs; and
   D567 (merged in PR #554) adds `IsoPjmFtrCredit` and `IsoErcotCrrCredit`.
-  Persisted bilateral/cleared margin sets, calls, collateral and official
-  clearing conformance remain planned.
+  Persisted bilateral/cleared margin sets, calls and collateral remain
+  planned; certified official CME SPAN 2, ICE IRM and ISDA SIMM conformance depends on licensed exchange and ISDA materials and is outside this repository's plan; the adapters call an installation's own licensed engine.
 - [Settlements view](#settlements-view-d507) (D507, P47): one cross-product read
   of determined obligations and recorded cash in P46's Settlements group, then
   agent-proposed extraction from received documents and futures broker statements.
@@ -817,6 +824,16 @@ and back-navigation to Trades and volumes or the position view. The designs are
 [Scheduling by desk](superpowers/specs/2026-11-27-scheduling-workspace-design.md)
 and [product scope and desks](superpowers/specs/2026-11-27-product-scope-and-desks-design.md).
 
+Facility figures (on branch `assets/facility`, pending): Trades and volumes
+draws ratchets and meter days, the facility day draws its allocation bar and tiles,
+trade tracks summarize each Side by day and facility overviews list breaches and
+explain missing charts. Left for later: a read of the booked trades a commercial
+profile accepts, so linking picks a trade instead of taking its identifier (the
+eligibility rules live in the shared `desk.attribute` with gas and power branches,
+so a listing needs a module-boundary design); a per-day reported/allocated series
+for a facility's ledgers; and shared tables in place of the facility-day and
+booked-delivery drop-downs on Quantities & allocations.
+
 D459 implements [daily gas entry billing and scoped processing](gas-cash-billing.md):
 retained shares, daily bands/shortfalls and payment dates; exact reconciliation;
 gas-native one-off lifecycle work; and bounded recurring book/date assessment
@@ -961,6 +978,13 @@ confirmation references. Current-month gas days and monthly forward windows
 use the retained local delivery intervals. The selected commercial entitlement
 supplies its own interval rates and headroom. Open the Gas delivery workbench
 for route allocations and submitted nomination batches.
+On branch `assets/transport` (pending, not merged), the outlook adds window
+total tiles and gross volume and capacity charts, Transport capacity charts
+chosen against maximum rate, route plans and the Gas delivery workbench draw a
+route picture, and the workbench shows assigned deliveries by gas day. Fuel and
+imbalance by gas day are not yet in the outlook read, so they are not charted.
+The workbench delivery calendar reads each target trade's complete heads once
+per read; bounding that query to the assigned gas days remains to be done.
 Hourly operator nominations, automatic submissions to a pipeline and automatic
 attribution of all point activity to a capacity lease remain outside this profile.
 
@@ -2965,6 +2989,9 @@ measures startup, all navigation views and curve pricing with explicit network
 latency, retained observation counts, contracts and booked positions. It can
 enforce that budget separately from ordinary correctness checks. Broader
 concurrency and larger reference/contract workloads still require qualification.
+On 2026-12-09 every page it opens stayed under the target on its standard
+fixture, but initial readiness took 1,471 ms, over it
+([verification](verification.md#page-benchmark-setup-repaired-claudepage-benchmark-setup-pr-branch)).
 Startup requests identity metadata without the unused frame projection; the
 default full bootstrap remains available. An explicit initial access projection
 can supply fresh navigation permissions for the verified account in that same

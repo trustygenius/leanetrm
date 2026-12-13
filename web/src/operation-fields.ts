@@ -82,7 +82,11 @@ export function mountOperationFields(root:HTMLElement,fields:OperationField[],o:
    if(field.kind==='select'||field.kind==='reference'){
     const choices=field.choices!,input=select(box,field.name,[...(field.nullable?[{id:'@null',label:'Not applicable'}]:[]),...choices]);
     references.push({label:field.label,input});
+    // The backend lists only choices valid for the earlier selections; an empty required list is stated, not offered.
+    const none=!choices.length&&!field.nullable?`No ${field.label.toLocaleLowerCase()} is available for this record.`:'';
+    if(none){input.options[0].text='None available';input.disabled=true;const help=node('p',none);help.className='field-help';box.append(help);}
     return async()=>{
+     if(none)throw Error(none);
      if(input.value==='@null'&&field.nullable)return field.kind==='reference'?Object.fromEntries(field.members!.map(key=>[key,null])):{[field.name]:null};
      const choice=choices.find(c=>c.id===input.value);if(!choice)throw Error('Choose '+field.label+'.');
      const value=cloneRead(choice.value===undefined?choice.id:choice.value);

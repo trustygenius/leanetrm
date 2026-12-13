@@ -37,6 +37,19 @@ targets with the shared searchable multi-select, check quantities, and save a fu
 replacement allocation plan. The separate limits role configures or withdraws a
 native-period maximum. Effective time and evidence must be entered explicitly.
 
+An opened facility day shows tiles for the reported, allocated and unallocated
+quantities, the operating limit and the operating assessment, all as the backend
+states them. Beneath them one bar lays each saved allocation end to end, then the
+unallocated remainder, with the reported quantity and limit marked on the same
+scale; the list beside it repeats each figure exactly. Allocations above a
+corrected report mark the negative unallocated tile in red and leave the bar’s
+allocations beyond the reported mark. Revision history stays in its tables.
+
+A trade's ticket and Operations delivery view show each physical Side's planned
+allocation by delivery day as columns, accepted final inputs marked, with counts of
+planned, accepted and removed days and the exact daily values under **Daily
+values**. They show only that trade's own quantities.
+
 The compact shared header selects the business date and knowledge context.
 Working reads use current knowledge; applying an As known on selection gives a
 read-only historical view. This profile explicitly selects

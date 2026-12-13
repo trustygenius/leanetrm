@@ -62,7 +62,37 @@ public sealed partial class DeliveryWorkbenchStore
             rows=Rows(state,"history").Select(p=>new[]{p.GetProperty("revision").GetInt32().ToString(System.Globalization.CultureInfo.InvariantCulture),p.Text("kind"),p.Text("effective_at"),p.Id("route_plan_id").ToString(),p.OptionalId("previous_id")?.ToString()??"None",p.Text("evidence")}).ToArray()});
         return new{profile=GasProfile,ownerId=await Owner(c,true,ct),context=scope.Context,at=scope.At,historical=!scope.Working,scopeId=route,facts=state,forms,configuration=Empty,
             canRecord=scope.Working&&forms.Count!=0&&await PreviewDatabase.HasPermission(c,"RecordGasOperations",ct),canConfigure=false,assessment,
-            assessmentQuantityLabel=assessment is null?null:await GasUnit(c,facts,ct),nominationBatch,overviewSections=overview.ToArray(),tables=tables.ToArray()};
+            assessmentQuantityLabel=assessment is null?null:await GasUnit(c,facts,ct),nominationBatch,deliveryCalendar=await GasCalendar(c,facts,applicablePlans,ct),routeDiagram=visible?GasTransportRoutePresentation.Diagram(facts,assessments,await GasUnit(c,facts,ct)):null,overviewSections=overview.ToArray(),tables=tables.ToArray()};
+    }
+    // Each current assignment's route quantity beside the booked obligation's
+    // own nominated and scheduled heads for that gas day. Rows keep their route
+    // plan stream: two streams assigning one obligation day stay two labelled
+    // rows. Heads keep their native status; an absent head stays null.
+    private async Task<object[]> GasCalendar(NpgsqlConnection c,JsonElement facts,IEnumerable<JsonElement> plans,CancellationToken ct)
+    {
+        var rows=new List<(string Day,string Trade,string Plan,object Row)>();var quantities=new GasDailyQuantities(database);var references=new Dictionary<Guid,string>();
+        var heads=new Dictionary<Guid,ILookup<(Guid,DateOnly),JsonElement>>();var routePlans=Rows(facts,"plans");
+        foreach(var allocation in plans)
+        {
+            var header=allocation.GetProperty("plan");var routePlanId=header.Id("route_plan_id");
+            var plan=routePlans.SingleOrDefault(p=>p.Id("id")==routePlanId);
+            if(plan.ValueKind!=JsonValueKind.Object)throw new MarketDataException("delivery_workbench_source","Each current assignment needs its exact source route plan. Refresh the route.");
+            var label=plan.Text("business_key")+" · assignment revision "+header.GetProperty("revision").GetInt32().ToString(System.Globalization.CultureInfo.InvariantCulture);
+            foreach(var target in DeliveryNominationBatchStore.Targets(allocation))
+            {
+                if(!heads.TryGetValue(target.Trade,out var held))
+                {
+                    held=heads[target.Trade]=(await quantities.QuantityRows(c,target.Trade,"heads",false,ct)).ToLookup(h=>(h.Id("obligation_id"),DateWorkspace.Date(h.Text("day"))));
+                    references[target.Trade]=await DeliveryNominationBatchStore.TradeReference(c,Catalog,target.Trade,ct);
+                }
+                var stage=held[(target.Obligation,DateWorkspace.Date(target.Day))].ToDictionary(h=>h.Text("kind"));
+                object? Head(string kind)=>stage.TryGetValue(kind,out var head)?new{status=head.Text("status"),quantity=head.OptionalText("quantity")}:null;
+                rows.Add((target.Day,references[target.Trade],label,new{day=target.Day,trade=references[target.Trade],tradeRevision=target.Revision,plan=label,
+                    assigned=target.Quantity.ToString(),nominated=Head("nominated"),scheduled=Head("scheduled"),
+                    audit=new{allocationPlanId=header.Id("id"),routePlanId,obligationId=target.Obligation,tradeId=target.Trade}}));
+            }
+        }
+        return [..rows.OrderBy(r=>r.Day,StringComparer.Ordinal).ThenBy(r=>r.Trade,StringComparer.Ordinal).ThenBy(r=>r.Plan,StringComparer.Ordinal).Select(r=>r.Row)];
     }
     private static ImmutableDictionary<string,FacilityOperationForm> GasForms(JsonElement facts,JsonElement[] allocations,JsonElement choices,GasTransportRouteAssessmentRead[] assessments)
     {

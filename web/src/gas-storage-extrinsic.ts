@@ -1,14 +1,26 @@
 import {emptyGridLayout,renderDataGrid} from './data-grid.js';
 import {
  attachSvgCrosshair,
+ type CrosshairDatum,
  createModelComparisonBoard,
  formatRefusalTarget,
  parseVisualNumber,
  renderFacilitySpecRibbon,
  renderValueWaterfall,
- type CrosshairDatum,
 } from './extrinsic-visuals.js';
-import {drawPath} from './gas-storage-charts.js';
+import {drawPath,type RatchetBand} from './gas-storage-charts.js';
+import {
+ clearStorageChart,
+ csoBasketChart,
+ expectedFlowChart,
+ renderInventoryComparison,
+ renderStorageChart,
+ storageValueChart,
+ storageValueRows,
+ valuationComparisonRows,
+ vegaLadderChart,
+} from './gas-storage-insight.js';
+import type {StoragePathDay} from './gas-storage-path.js';
 import {
  basketPairingNames,
  buildPolicyPayload,
@@ -28,6 +40,7 @@ import {
 } from './gas-storage-extrinsic-model.js';
 import {curveName,displayInstant,friendly,publicText} from './market-view.js';
 import {PendingCommand} from './pending-command.js';
+import {renderRegularTable} from './regular-table.js';
 import {userTime,userZone} from './user-time-display.js';
 import {valuationReason,type ValuationReason} from './valuation-status.js';
 
@@ -80,6 +93,10 @@ export type MountExtrinsicOptions={
  currency:string;
  zone:string;
  drawing:{minimum:string;maximum:string;edges:string[];unit:string;per:'day'};
+ /** The contract's ratchet bands, drawn behind expected inventory. */
+ bands:readonly RatchetBand[];
+ /** The recorded plan in force's daily path, which expected inventory is drawn against; null when none is in force. */
+ planPath:readonly StoragePathDay[]|null;
  days:readonly {gas_day:string}[];
  activePolicy:ActiveValuationPolicy|null;
  activeValuation:ExtrinsicValuationView|null;
@@ -135,6 +152,11 @@ export function mountGasStorageExtrinsic(host:HTMLElement,opts:MountExtrinsicOpt
  // Result area (reused for active valuation on initial read and interactive runs).
  const compareHost=el('div','extrinsic-compare-host');
  const resultHost=el('div','storage-extrinsic-results');
+ type Shown={view:ExtrinsicValuationView;isPreview:boolean};
+ const resultLabel=(shown:Shown)=>`${shown.isPreview?'Interactive evaluation':'Recorded valuation'} · ${storageModelLabel(shown.view.model)}`;
+ // What the result area shows now, so the next evaluation can be compared with it.
+ let shown:Shown|null=null;
+ const chartHost=()=>{const host=el('div','storage-extrinsic-chart');resultDisposers.push(()=>clearStorageChart(host));return host;};
 
  const comparisonBoard=createModelComparisonBoard<{view:ExtrinsicValuationView;isPreview:boolean}>(compareHost,{
   title:'Session model comparison',
@@ -164,6 +186,8 @@ export function mountGasStorageExtrinsic(host:HTMLElement,opts:MountExtrinsicOpt
    });
   }
 
+  const previous=shown;
+  shown={view,isPreview};
   clearDisposers(resultDisposers);
   resultHost.replaceChildren();
   resultHost.append(
@@ -213,20 +237,29 @@ export function mountGasStorageExtrinsic(host:HTMLElement,opts:MountExtrinsicOpt
   });
   resultHost.append(waterfallHost);
 
-  // 1. Value decomposition summary cards.
+  // 1. Valuation summary: the backend's decomposition as figures, a breakdown chart, and the previous result beside it.
+  const summary=el('div','storage-value-summary');
   const kpis=el('div','storage-extrinsic-kpis');
-  const card=(label:string,value:string,accent?:boolean)=>{
-   const c=el('div',accent?'storage-extrinsic-kpi storage-extrinsic-kpi-accent':'storage-extrinsic-kpi');
+  const accented=new Set(['Total storage PV','Extrinsic option value']);
+  for(const [label,value] of storageValueRows(view)){
+   const c=el('div',accented.has(label)?'storage-extrinsic-kpi storage-extrinsic-kpi-accent':'storage-extrinsic-kpi');
    c.append(el('span','storage-extrinsic-kpi-label',label),el('strong','storage-extrinsic-kpi-value',value));
-   return c;
-  };
-  kpis.append(
-   card('Total storage PV',`${view.totalPresentValue} ${view.currency}`,true),
-   card('Intrinsic PV',`${view.intrinsicPresentValue} ${view.currency}`),
-   card('Extrinsic option value',`${view.extrinsicValue} ${view.currency}`,true),
-   card('Monthly capacity charge',`${view.capacityChargePresentValue} ${view.currency}`),
-  );
-  resultHost.append(kpis);
+   kpis.append(c);
+  }
+  const breakdown=chartHost();
+  summary.append(kpis,breakdown);
+  resultHost.append(summary);
+  renderStorageChart(breakdown,storageValueChart(view));
+  if(previous){
+   const compareBox=el('div','storage-extrinsic-block storage-extrinsic-compare');
+   compareBox.append(el('h4','storage-extrinsic-subhead','Compared with the previous result'));
+   const compareHost=el('div');
+   compareBox.append(compareHost);
+   renderRegularTable(compareHost,`storage-extrinsic-compare-${opts.tradeId}`,'storage-extrinsic-compare',
+    ['Value',`${resultLabel(previous)} · ${previous.view.currency}`,`${resultLabel(shown)} · ${view.currency}`],
+    valuationComparisonRows(previous.view,view),[1,2],()=>false);
+   resultHost.append(compareBox);
+  }
 
   // 2. Active volatility sources table.
   const volRows:string[][]=[];
@@ -311,6 +344,9 @@ export function mountGasStorageExtrinsic(host:HTMLElement,opts:MountExtrinsicOpt
     );
     resultDisposers.push(()=>vGrid.destroy());
    }
+   const ladder=vegaLadderChart(g,curveLabel);
+   const ladderHost=ladder?chartHost():null;
+   if(ladderHost)gBox.append(ladderHost);
    if(g.refusals?.length){
     const rHost=el('div');
     gBox.append(el('p','field-help storage-extrinsic-refusal','Some sensitivity bumps were refused by the market boundary:'),rHost);
@@ -328,12 +364,15 @@ export function mountGasStorageExtrinsic(host:HTMLElement,opts:MountExtrinsicOpt
     resultDisposers.push(()=>rGrid.destroy());
    }
    resultHost.append(gBox);
+   if(ladder&&ladderHost)renderStorageChart(ladderHost,ladder);
   }
 
   // 4. CSO Replicating Basket (for Rolling Intrinsic + CSO).
   if(view.csoBasket.length){
    const csoBox=el('div','storage-extrinsic-block');
    csoBox.append(el('h4','storage-extrinsic-subhead','Calendar spread option replicating basket'));
+   const csoChart=chartHost();
+   csoBox.append(csoChart);
    const csoHost=el('div');
    csoBox.append(csoHost);
    let csoLayout=emptyGridLayout();
@@ -352,24 +391,32 @@ export function mountGasStorageExtrinsic(host:HTMLElement,opts:MountExtrinsicOpt
    );
    resultDisposers.push(()=>csoGrid.destroy());
    resultHost.append(csoBox);
+   renderStorageChart(csoChart,csoBasketChart(view));
   }
 
   // 5. Expected daily inventory & flow profile chart + table.
   if(view.expectedDays.length){
    const pathBox=el('div','storage-extrinsic-block');
-   pathBox.append(el('h4','storage-extrinsic-subhead','Expected inventory and daily flow profile'));
+   pathBox.append(el('h4','storage-extrinsic-subhead','Expected inventory and daily flow profile'),
+    el('p','field-help',opts.planPath
+     ?'Expected closing inventory under the model, drawn against the recorded plan in force, inside the contracted range and its ratchet bands.'
+     :'Expected closing inventory under the model inside the contracted range and its ratchet bands. No plan is in force to compare with.'));
+   const inventoryHost=chartHost(),flowHost=chartHost();
+   pathBox.append(inventoryHost,flowHost);
    const chartWrap=el('div','thermal-dispatch-chart storage-extrinsic-chart');
    const hudHost=el('div','extrinsic-hud-host');
-   const chartHost=el('div');
-   chartWrap.append(hudHost,chartHost);
-   pathBox.append(chartWrap);
-   drawPath(chartHost,{
+   const pathChart=el('div');
+   chartWrap.append(hudHost,pathChart);
+   const inspection=el('details','storage-day-inspection');
+   inspection.append(el('summary',undefined,'Inspect daily inventory, flows, forward prices and volatility'),chartWrap);
+   pathBox.append(inspection);
+   drawPath(pathChart,{
     ...opts.drawing,
     interactive:false,
     title:'Expected inventory and daily flows',
     steps:view.expectedDays.map(d=>({label:d.gasDay,opening:d.opening,closing:d.closing,injection:d.injection,withdrawal:d.withdrawal,band:null})),
    });
-   const pathSvg=chartHost.querySelector('svg');
+   const pathSvg=pathChart.querySelector('svg');
    if(pathSvg&&view.expectedDays.length){
     const W=640,left=64,right=92,top=30,flowBottom=296;
     const step=(W-left-right)/view.expectedDays.length;
@@ -409,6 +456,12 @@ export function mountGasStorageExtrinsic(host:HTMLElement,opts:MountExtrinsicOpt
    );
    resultDisposers.push(()=>dayGrid.destroy());
    resultHost.append(pathBox);
+   renderInventoryComparison(inventoryHost,{
+    title:opts.planPath?'Expected inventory against the plan in force':'Expected inventory',
+    unit:view.unit,minimum:opts.drawing.minimum,maximum:opts.drawing.maximum,bands:opts.bands,
+    series:[...(opts.planPath?[{name:'Plan in force',style:'solid' as const,days:opts.planPath}]:[]),{name:'Expected under the model',style:'dashed' as const,days:view.expectedDays}],
+   });
+   renderStorageChart(flowHost,expectedFlowChart(view));
   }
 
   // 6. Collapsible Audit & technical details (verbatim UUIDs, exact rationals, numerical policy, work counters).
@@ -435,7 +488,6 @@ export function mountGasStorageExtrinsic(host:HTMLElement,opts:MountExtrinsicOpt
   row('Exact total PV',view.totalPresentValueExact);
   row('Exact intrinsic PV',view.intrinsicPresentValueExact);
   row('Exact extrinsic PV',view.extrinsicValueExact);
-  row('Operating PV (before capacity charge)',`${view.operatingPresentValue} ${view.currency}`);
   row('Solver work',workParts.join(' · '));
   row('Trade ID',view.tradeId,true);
   if(opts.activePolicy)row('Active policy ID',opts.activePolicy.policyId,true);

@@ -14,7 +14,7 @@ catalog.valuationFieldGroups=operatingFieldLayouts;
 test('the operating workspace preserves the selected display zone in its saved Side terms',{skip:!browserAvailable,timeout:browserTestTimeout},()=>withBrowserPage(markup,async evaluate=>{
  const result=await evaluate(`(async()=>{
   const {setupStructuredPower}=await import('/structured-power-view.js');const host=document.getElementById('physical-power-page');host.hidden=false;let last=Promise.resolve();
-  const booked={tradeId:'native-trade',instrumentId:'native-binding',bindingId:'native-binding',revision:1,tradeReference:'TR000001',book:'Synthetic book',facilityName:'Synthetic facility',facilityVersion:1,resourceKind:'battery',
+  const booked={tradeId:'native-trade',instrumentId:'native-binding',bindingId:'native-binding',revision:1,tradeReference:'TR000001',book:'Synthetic book',facilityName:'Synthetic facility',facilityVersion:1,resourceKind:'battery',effectiveAt:'2031-01-01T00:00:00Z',
    sideGroups:[{instrumentId:'native-binding',bindingId:'native-binding',label:'Retained operating composition',sides:[{slot:0,sideId:'native-side',label:'Contract output',roleLabel:'Operating-right payment',directionLabel:'Company receives proceeds',overviewSections:[{label:'Terms',values:[{label:'Through',value:'2032-02-01T12:00:00Z',kind:'instant'}]}]}]}]};
   const api=async path=>{
    if(path==='physical/power-facilities/catalog')return ${JSON.stringify(catalog)};
@@ -26,8 +26,9 @@ test('the operating workspace preserves the selected display zone in its saved S
   };
   const widget=setupStructuredPower(host,{api,act:work=>last=work(),busy:()=>false,source:()=>({snapshotId:'frame',contextKey:'working'}),identity:()=> 'synthetic:alpha',zone:()=> 'America/Chicago',trading:{available:()=>true,canHedge:()=>false,openTrade:async()=>{}}});await widget.load();
   const field=title=>[...host.querySelectorAll('label')].find(n=>n.firstChild.textContent===title).querySelector('select');
-  field('Saved operating trade book').value='all';[...host.querySelectorAll('button')].find(n=>n.textContent==='Show operating trades').click();await last;
-  const choice=field('Saved operating trade');choice.value='native-trade';choice.dispatchEvent(new Event('change',{bubbles:true}));await last;
+  const scope=field('Saved operating trade book');scope.value='all';scope.dispatchEvent(new Event('change',{bubbles:true}));await last;
+  let row;for(let i=0;i<100&&!(row=host.querySelector('.operating-trade-directory .tabulator-row[data-row-key="native-trade"]'));i++)await new Promise(r=>setTimeout(r,20));
+  row.click();await new Promise(r=>setTimeout(r,0));await last;
   const saved=host.querySelector('[data-operating-side-composition]');return {text:saved.textContent,raw:saved.querySelector('[title="2032-02-01T12:00:00Z"]')?.title};
  })()`);
  assert.match(result.text,/CST|America\/Chicago/,'the parent workspace must forward its selected zone to saved Side rendering');

@@ -3,7 +3,9 @@ import {drawPath,drawRatchets,type PathStep,type RatchetBand} from './gas-storag
 import {displayInstant,publicText} from './market-view.js';
 import type {DetailRead,TermSection} from './position-panel.js';
 import {valuationReason,type ValuationReason} from './valuation-status.js';
-import {storagePathTable,storageSearchNames,type StoragePathDay,type StorageProposal} from './gas-storage-path.js';
+import {storageDayDetail,storagePathTable,storageSearchNames,type StoragePathDay,type StorageProposal} from './gas-storage-path.js';
+import {clearStorageChart,planComparison,proposalPriceChart,renderInventoryComparison,renderStorageChart,storageObjectiveBasisNames} from './gas-storage-insight.js';
+import {emptyGridLayout,renderDataGrid} from './data-grid.js';
 import {
  createExtrinsicCommandState,
  mountGasStorageExtrinsic,
@@ -93,6 +95,8 @@ export async function readGasStorageView(api:Api,context:Record<string,unknown>,
      currency:t.currency,
      zone,
      drawing,
+     bands:bands(read.ratchets),
+     planPath:read.path,
      days:read.days,
      activePolicy,
      activeValuation:read.extrinsicValuation??null,
@@ -109,16 +113,34 @@ export async function readGasStorageView(api:Api,context:Record<string,unknown>,
     const working=host.working;
     if(working===null){root.append(el('p','field-help','Propose and record a plan from the Blotter in the main window.'));box.append(root);return()=>{disposeExtrinsic();disposeDaily();root.remove();};}
     // Propose a plan at this close's forwards, review its path, and record it as the plan in force.
-    const search=el('select'),step=el('input'),propose=el('button','secondary','Propose plan'),proposed=el('div'),proposedRows=el('div'),summary=el('p','field-help'),why=el('input'),adopt=el('button',undefined,'Record as plan'),said=el('p','field-help');
+    const search=el('select'),step=el('input'),propose=el('button','secondary','Propose plan'),proposed=el('div'),compared=el('div','storage-plan-compare'),prices=el('div','storage-plan-prices'),proposedRows=el('div'),summary=el('p','field-help'),why=el('input'),adopt=el('button',undefined,'Record as plan'),said=el('p','field-help');
     search.id='storage-plan-search';search.append(new Option('Choose…',''),...(read.planSearches??[]).map(code=>new Option(storageSearchNames[code]??code,code)));
     step.id='storage-plan-step';step.inputMode='decimal';why.id='storage-plan-reason';propose.type=adopt.type='button';propose.id='storage-propose';adopt.id='storage-adopt';said.setAttribute('role','status');
     const searchLabel=el('label',undefined,'Plan search');searchLabel.htmlFor=search.id;
     const stepLabel=el('label',undefined,`Inventory step · ${t.unit}`);stepLabel.htmlFor=step.id;const whyLabel=el('label',undefined,'Reason');whyLabel.htmlFor=why.id;
     const stepRow=el('div','option-row'),whyRow=el('div','option-row');stepRow.append(stepLabel,step);whyRow.append(whyLabel,why);
-    const adoption=el('div','storage-adoption');adoption.hidden=true;adoption.append(summary,proposed,proposedRows,whyRow,adopt);
+    const adoption=el('div','storage-adoption');adoption.hidden=true;adoption.append(summary,proposed,compared,prices,proposedRows,whyRow,adopt);
     root.append(el('h3','option-section-title','Propose a plan'),el('p','field-help','Searches plans that move inventory in whole steps from the opening inventory, at this close\'s forward prices net of the commodity charges. A smaller step searches more plans.'),
      searchLabel,search,stepRow,propose,adoption,said);
     let proposal:Proposal|undefined,alive=true,disposeProposed:(()=>void)|undefined;
+    // The proposal's prices and flows beside the recorded plan, by gas day; the selected day opens its exact path below.
+    const showProposal=(result:Proposal)=>{
+     disposeProposed?.();
+     const basis=storageObjectiveBasisNames[result.objectiveBasis]??result.objectiveBasis;
+     summary.textContent=publicText(`Planned contract value: ${result.presentValue} ${result.currency}, including capacity charges, on a step of ${result.inventoryStep} ${t.unit}. `+
+      `Search objective: ${result.objective} ${result.currency} (${basis}).`);
+     drawPath(proposed,{...drawing,title:'Proposed inventory and daily flows',steps:steps(result.path)});
+     if(read.path)renderInventoryComparison(compared,{title:'Proposed plan against the plan in force',unit:t.unit,minimum:t.minimum_inventory,maximum:t.maximum_inventory,
+      bands:bands(read.ratchets),series:[{name:'Plan in force',style:'solid',days:read.path},{name:'Proposed plan',style:'dashed',days:result.path}]});
+     renderStorageChart(prices,proposalPriceChart({currency:t.currency,prices:result.prices},t.unit));
+     const table=planComparison(result,read.path,t.unit,t.currency),grid=el('div'),detail=el('div');
+     proposedRows.append(el('h4','storage-extrinsic-subhead',read.path?'Proposed and recorded plan by gas day':'Proposed plan by gas day'),grid,detail);
+     let layout=emptyGridLayout();
+     const handle=renderDataGrid(grid,'storage-proposed-'+h.tradeId,read.path?'storage-plan-compare':'storage-plan-proposed',table.headers,table.rows,table.headers.map((_,i)=>i).slice(1),()=>false,
+      {keys:table.headers.map((_,i)=>'c'+i),rowKeys:result.path.map(d=>d.gasDay),layout,onLayout:value=>layout=value,pageSize:31,
+       onRowOpen:index=>{const d=result.path[index];storageDayDetail(detail,'storage-proposed-detail-'+h.tradeId,d);}});
+     disposeProposed=()=>{handle.destroy();clearStorageChart(compared);clearStorageChart(prices);proposedRows.replaceChildren();};
+    };
     const abort=new AbortController();
     const sync=()=>{
      propose.disabled=search.disabled=step.disabled=why.disabled=busy||!!pending.command;
@@ -127,7 +149,7 @@ export async function readGasStorageView(api:Api,context:Record<string,unknown>,
     syncMounted=sync;
     const invalidate=()=>{
      if(pending.command)return;
-     proposal=undefined;adoption.hidden=true;disposeProposed?.();disposeProposed=undefined;proposed.replaceChildren();proposedRows.replaceChildren();summary.textContent='';said.textContent='';sync();
+     proposal=undefined;adoption.hidden=true;disposeProposed?.();disposeProposed=undefined;proposed.replaceChildren();summary.textContent='';said.textContent='';sync();
     };
     search.addEventListener('change',invalidate);step.addEventListener('input',invalidate);step.addEventListener('change',invalidate);
     propose.onclick=()=>void(async()=>{
@@ -136,9 +158,7 @@ export async function readGasStorageView(api:Api,context:Record<string,unknown>,
      try{
       const result=await api<Proposal>('gas-storage/proposal',{...selected,search:{implementation:search.value,inventoryStep:step.value.trim()}},abort.signal);if(!alive)return;
       proposal=result;adoption.hidden=false;said.textContent='';
-      summary.textContent=publicText(`Planned contract value: ${result.presentValue} ${result.currency}, including capacity charges, on a step of ${result.inventoryStep} ${t.unit}. Undiscounted.`);
-      drawPath(proposed,{...drawing,title:'Proposed inventory and daily flows',steps:steps(result.path)});
-      disposeProposed?.();disposeProposed=storagePathTable(proposedRows,'storage-proposed-'+h.tradeId,result.path,t.unit);
+      showProposal(result);
      }catch(error){if(alive){adoption.hidden=true;proposal=undefined;said.textContent=`No plan was proposed: ${reason(error)}`;}}
      finally{busy=false;syncMounted?.();}
     })();

@@ -1,5 +1,57 @@
 # Local verification and continuous integration
 
+## Page benchmark setup repaired (`claude/page-benchmark-setup`, PR branch)
+
+Verified on 9 December 2026 from the working tree of branch
+`claude/page-benchmark-setup` over `master` `ac0313fa`; pending review and merge.
+`tools/benchmark_pages.py` had stopped before measuring any page. It applied the
+migrations without `db/bootstrap.sql`, so migration 0185 refused; with the
+bootstrap, its raw market load was refused with `read_inputs_required` when it
+recorded a contract-date version; and the API it started could not find the
+process limits file it reads at startup. It now seeds as the standard preview
+does: the bootstrap, the migrations, the reference data, the phased market
+loader that records each contract-date version with the read inputs admitting
+it, the trading fixture and the catalogue fixture, with
+`deploy/process-limits.example.json` as the API's process limits. Two browser
+steps had drifted from the page. Reference Data now opens from its sidebar
+areas, so the benchmark opens Locations & delivery, whose first table is
+Locations, the table its 4,000 added locations enlarge. Dashboard widgets have
+started their reads only once on screen since 4 November, so the seeded
+Positions widget, placed below the first screen, never loaded; the seeded layout
+now places all three widgets on the 1440 × 1050 screen. A page that never
+becomes ready is now reported with its visible alerts and status lines.
+
+The run used the benchmark's defaults: five samples, 40 ms browser latency,
+10 MiB/s down and 5 MiB/s up, one client, and the one-second budget reported but
+not enforced. Environment: macOS 27.2.1 arm64, .NET 10.0.402, stock PostgreSQL
+19.0 over a local Unix socket with runtime row-level security, Chrome for Testing
+158.0.8127.88, 538 migrations through `0538_iso_virtuals_and_utc.sql`.
+
+- **Workload:** 12,420 observations, 12,000 of them added copies that no frame
+  selects, 111 series, 92 unique contracts, 12 curves, 24 trades (16 swaps), 10,264
+  reference rows including 4,000 added locations, 2,000 added futures series
+  and 4,000 added futures milestones, and 160 unique pinned inputs. No scenario
+  is evaluated on opening a page; the API's curve evaluation evaluates 54
+  constituents. The Dashboard holds one Latest levels widget of 10 curves, one
+  Price chart and one Positions widget of a saved risk definition (2 books, 2
+  price units, 65 held contract targets) that states Sticky strike (v1) as its
+  option volatility dynamics, with 1 completed run of 5 parts.
+- **API:** the workspace read took p50 20.8 ms and p95 28.9 ms (213,053
+  decoded bytes); curve evaluation p50 29.1 ms and p95 42.1 ms; each
+  200-row page of the reference inspector 8.9 to 16.5 ms, over Locations
+  (4,018 rows) and futures series (2,007 rows).
+- **Pages, p95:** Dashboard 487 ms, Admin 450 ms, Power 284 ms, Delivery 236
+  ms, Parties 199 ms, Schedules 190 ms, Custom curves 142 ms, Market 134 ms,
+  Reference 119 ms, Jobs 109 ms, Futures 76 ms, Configuration 47 ms; curve
+  pricing 192 ms. Initial readiness took 1,471 ms over nine requests, over the
+  one-second budget, so the report's budget check fails.
+- **Memory:** the API's resident set was 735,792 KiB at the reporting instant,
+  not a peak.
+
+`uv run --locked ruff check` and `ty check` report nothing on the changed lines
+of `tools/benchmark_pages.py`; the import-order finding and two
+`not-subscriptable` diagnostics they report in it are on `master` too.
+
 ## Versioned releases, frozen migrations and in-place upgrade reconciliation (D572, PR #555)
 
 Verified on 8 December 2026 on PR branch `feat/versioned-releases-upgrade-path`

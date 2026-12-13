@@ -11,6 +11,23 @@ internal static class GasTransportCapacityPresentation
     internal static object[] Tables(GasTransportCapacityAssessment? assessment,JsonElement? facts,JsonElement? command)
     {
         if(assessment is null)return [];
+        return [new{label="Gross capacity by interval",
+            columns=new[]{"Capacity scope","Point or path","From","Through","Chosen / hour","Maximum / hour","Assessment","Chosen plans","Remaining / hour"},
+            rows=Labelled(assessment,facts,command).Select(r=>new[]{r.Axis,r.Scope,LifecycleNative.Instant(r.Interval.From),LifecycleNative.Instant(r.Interval.Through),
+                r.Interval.UsedPerHour.ToExactString(),r.Interval.MaximumPerHour.ToExactString(),r.Interval.WithinLimit?"Within limit":"Capacity exceeded",r.Contributors,r.Remaining}).ToArray(),instantColumns=new[]{2,3}}];
+    }
+
+    // The same assessed intervals as typed values, for the chosen-against-maximum
+    // chart. Every amount is the managed assessment's exact text.
+    internal static object[] Profile(GasTransportCapacityAssessment? assessment,JsonElement? facts)
+    {
+        if(assessment is null)return [];
+        return [..Labelled(assessment,facts,null).Select(r=>new{scope=r.Axis,label=r.Scope,from=LifecycleNative.Instant(r.Interval.From),through=LifecycleNative.Instant(r.Interval.Through),
+            chosenPerHour=r.Interval.UsedPerHour.ToExactString(),maximumPerHour=r.Interval.MaximumPerHour.ToExactString(),remainingPerHour=r.Remaining,withinLimit=r.Interval.WithinLimit})];
+    }
+
+    static (GasTransportCapacityInterval Interval,string Axis,string Scope,string Contributors,string Remaining)[] Labelled(GasTransportCapacityAssessment assessment,JsonElement? facts,JsonElement? command)
+    {
         try
         {
             if(assessment.Intervals.IsDefault)throw Source();
@@ -48,11 +65,8 @@ internal static class GasTransportCapacityPresentation
             };
             string Contributors(GasTransportCapacityInterval interval)=>string.Join(", ",interval.Uses.Select(id=>
                 claims.TryGetValue(id,out var owner)?owner:throw Source()).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal));
-            return [new{label="Gross capacity by interval",
-                columns=new[]{"Capacity scope","Point or path","From","Through","Chosen / hour","Maximum / hour","Assessment","Chosen plans","Remaining / hour"},
-                rows=assessment.Intervals.Select(i=>new[]{i.Axis switch{"agreement"=>"Agreement","receipt"=>"Receipt point","delivery"=>"Delivery point","route"=>"Path",_=>throw Source()},
-                    Scope(i),LifecycleNative.Instant(i.From),LifecycleNative.Instant(i.Through),i.UsedPerHour.ToExactString(),i.MaximumPerHour.ToExactString(),
-                    i.WithinLimit?"Within limit":"Capacity exceeded",Contributors(i),i.MaximumPerHour.Add(i.UsedPerHour.Scale(ExactDecimal.Parse("-1"))).ToExactString()}).ToArray(),instantColumns=new[]{2,3}}];
+            return [..assessment.Intervals.Select(i=>(i,i.Axis switch{"agreement"=>"Agreement","receipt"=>"Receipt point","delivery"=>"Delivery point","route"=>"Path",_=>throw Source()},
+                Scope(i),Contributors(i),i.MaximumPerHour.Add(i.UsedPerHour.Scale(ExactDecimal.Parse("-1"))).ToExactString()))];
         }
         catch(Exception error)when(error is KeyNotFoundException or InvalidOperationException or FormatException or ArgumentException)
         {throw new MarketDataException("gas_transport_capacity_source","Retain exact path references and complete claim-to-plan memberships before displaying capacity.",error);}

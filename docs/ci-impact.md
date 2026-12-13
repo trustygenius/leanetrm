@@ -39,10 +39,20 @@ target the default branch. A change of target runs no CI, so a pull request to
 any other branch selects everything. A selection is exact for the merge result
 it tested; whether that result is the one merged depends on the repository's
 up-to-date merge requirement. Either way the master push runs the full gate
-unless every change since the last verified push is documentation. Missing revisions, empty
-diffs and unexpected events select everything. NUL-delimited paths preserve
+unless every change since the last verified push is documentation or the merge
+queue already passed the exact pushed commit. Missing revisions, empty diffs and
+unexpected events select everything. NUL-delimited paths preserve
 unusual filenames; disabled rename detection includes old and new paths. Selection
 failure cannot pass the stable required aggregate check.
+
+## Merge queue pushes
+
+A successful merge-group run of this workflow identifies the commit it verified.
+When a subsequent master push names that exact commit, the impact job selects no
+verification matrix groups and admits publication without a second master gate.
+The listing is limited to successful `merge_group` runs of `ci.yml`; push
+events, failures, other repositories and other workflows do not qualify. Missing,
+unreadable or ambiguous listings remain conservative and run the full gate.
 
 ## Verified documentation pushes
 

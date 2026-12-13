@@ -76,3 +76,16 @@ test('ISO markets console entry and assistant page reports stay closed and consi
  assert.deepEqual(pageReport({page:'iso-markets'}),{panels:[{panelId:'main',kind:'iso_markets',selection:{}}],focusedPanelId:'main'});
  assert.deepEqual(pageReport({page:'iso-auctions'}),{panels:[{panelId:'main',kind:'iso_auctions',selection:{}}],focusedPanelId:'main'});
 });
+
+test('ISO dependent choices offer only the chosen market and every market when none is chosen',async()=>{
+ const {rowsForMarket}=await import('../dist/iso-markets-model.js');
+ const models=[
+  {id:'m1',isoMarketCode:'pjm',modelCode:'PJM 2026-06'},
+  {id:'m2',isoMarketCode:'miso',modelCode:'MISO 2026-06'},
+  {id:'m3',isoMarketCode:'pjm',modelCode:'PJM 2026-09'},
+ ];
+ assert.deepEqual(rowsForMarket(models,'pjm').map(m=>m.id),['m1','m3']);
+ assert.deepEqual(rowsForMarket(models,'miso').map(m=>m.id),['m2']);
+ assert.deepEqual(rowsForMarket(models,'ercot'),[]);
+ assert.deepEqual(rowsForMarket(models,'').map(m=>m.id),['m1','m2','m3']);
+});

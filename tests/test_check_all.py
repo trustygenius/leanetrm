@@ -1544,12 +1544,18 @@ class CheckAllTests(unittest.TestCase):
         self.assertIn('    if: always()\n', aggregate)
         self.assertIn('IMPACT_RESULT: ${{ needs.impact.result }}', aggregate)
         self.assertIn('VERIFICATION_RESULT: ${{ needs.verification.result }}', aggregate)
-        command = re.search(r'^        run: (.*)$', aggregate, re.MULTILINE).group(1)
+        self.assertIn('QUEUE_VERIFIED: ${{ needs.impact.outputs.queue_verified }}', aggregate)
+        # The step's block script, run the way Actions runs it (bash -e).
+        block = aggregate.split('        run: |\n', 1)[1]
+        command = ''.join(line[10:] + '\n' for line in block.splitlines() if line.startswith('          '))
         for impact in ('success', 'failure', 'cancelled', 'skipped', ''):
             for verification in ('success', 'failure', 'cancelled', 'skipped', ''):
-                result = subprocess.run(['bash', '-c', command], env={**os.environ,
-                    'IMPACT_RESULT': impact, 'VERIFICATION_RESULT': verification})
-                self.assertEqual(result.returncode == 0, impact == verification == 'success')
+                for queued in ('true', 'false', ''):
+                    result = subprocess.run(['bash', '-e', '-c', command], env={**os.environ,
+                        'IMPACT_RESULT': impact, 'VERIFICATION_RESULT': verification, 'QUEUE_VERIFIED': queued})
+                    # Only a merge-queue-verified master push may pass with the matrix skipped.
+                    expected = impact == 'success' and verification == ('skipped' if queued == 'true' else 'success')
+                    self.assertEqual(result.returncode == 0, expected, (impact, verification, queued))
         publish = workflow.split('  publish:\n', 1)[1]
         self.assertIn('    needs: [impact, checks]\n', publish)
         # Publication follows the selection's own admission: the complete gate, or

@@ -136,7 +136,7 @@ internal static class ThermalTollExtrinsicSolvers
             AddLevel(avail);
             AddLevel(startupMax);
             AddLevel(shutdownMax);
-            if (t == 0 && initial.Commitment == ThermalCommitment.Online)
+            if (initial.Commitment == ThermalCommitment.Online)
                 AddLevel(initial.PreviousOutput.Amount);
             list.Sort((a, b) => a.CompareTo(b));
             onlineLevels[t] = [.. list];

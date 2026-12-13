@@ -129,6 +129,23 @@ export const marginExclusionReasonLabels:Readonly<Record<string,string>>={
  market_inputs_missing:'Booked market inputs are unavailable at this close',
 };
 
+// Supplied-plan quantities, operating resources and value terms of an operating facility, as the backend names them.
+export const operatingQuantityLabels:Readonly<Record<string,string>>={
+ grid_charge:'Grid charge',grid_discharge:'Grid discharge',opening_stored_energy:'Opening stored energy',closing_stored_energy:'Closing stored energy',
+ cumulative_grid_throughput:'Cumulative grid throughput',stored_energy:'Stored energy',energy_output:'Energy output',guaranteed_fuel:'Guaranteed fuel',
+ consumption_fuel:'Modeled consumption fuel',previous_output:'Previous output',physical_energy:'Physical energy',payment_energy:'Payment energy',
+ delivery_obligation:'Delivery obligation',replacement_energy:'Replacement energy',surplus_energy:'Surplus energy',eligible_actual_energy:'Eligible actual energy',
+};
+export const operatingResourceKindLabels:Readonly<Record<string,string>>={battery:'Battery storage',thermal:'Thermal generation',solar:'Solar output'};
+export const operatingValueTermLabels:Readonly<Record<string,string>>={
+ remaining_operating_value_v1:'Remaining operating value',resource_right_holder_v1:'Holder of the complete operating right',
+ online:'Online',offline:'Offline',
+};
+
+// Facility quantity ledger: the operating assessment of a facility day and the state of a trade's own allocation.
+export const facilityConstraintLabels:Readonly<Record<string,string>>={within_limit:'Within limit',breached:'Limit breached',unassessed:'Unassessed'};
+export const facilityAllocationStateLabels:Readonly<Record<string,string>>={planned:'Planned',no_current_allocation:'Removed from plan'};
+
 export const instrumentKindLabel=(code:string|null|undefined)=>lookup(instrumentKindLabels,code);
 export const accountClassLabel=(code:string|null|undefined)=>lookup(accountClassLabels,code);
 export const marginComponentLabel=(code:string|null|undefined)=>lookup(marginComponentLabels,code);
@@ -145,6 +162,8 @@ export const intakeKindLabel=(code:string|null|undefined)=>lookup(intakeKindLabe
 export const connectorLabel=(code:string|null|undefined)=>lookup(connectorLabels,code);
 export const clearingMethodLabel=(code:string|null|undefined)=>lookup(clearingMethodLabels,code);
 export const clearingProgramLabel=(code:string|null|undefined)=>lookup(clearingProgramLabels,code);
+export const facilityConstraintLabel=(code:string|null|undefined)=>lookup(facilityConstraintLabels,code);
+export const facilityAllocationStateLabel=(code:string|null|undefined)=>lookup(facilityAllocationStateLabels,code);
 
 export function marginExclusionReasonLabel(code:string):string{
  if(Object.hasOwn(marginExclusionReasonLabels,code))return marginExclusionReasonLabels[code];
@@ -410,5 +429,6 @@ export const fxInstrumentKindLabel=(code:string|null|undefined)=>lookup(fxInstru
 export const fxValuationPolicyLabel=(code:string|null|undefined)=>lookup(fxValuationPolicyLabels,code);
 export const fxMeasureLabel=(code:string|null|undefined)=>lookup(fxMeasureLabels,code);
 export const fxBumpConventionLabel=(code:string|null|undefined)=>lookup(fxBumpConventionLabels,code);
-
-
+export const operatingQuantityLabel=(code:string|null|undefined)=>lookup(operatingQuantityLabels,code);
+export const operatingResourceKindLabel=(code:string|null|undefined)=>lookup(operatingResourceKindLabels,code);
+export const operatingValueTermLabel=(code:string|null|undefined)=>lookup(operatingValueTermLabels,code);

@@ -9,7 +9,7 @@ test('historical graphics preserve backend histogram, loss, VaR/ES and allocatio
  assert.ok(charts.some(c=>c.title.includes('distribution')));assert.ok(charts.some(c=>c.title.includes('allocation')));
  for(const c of charts)assert.doesNotThrow(()=>chartOptions(c));
  const losses=charts.find(c=>c.title.includes('Historical losses'));
- assert.equal(losses.series[0].points[1].y,'10');assert.equal(losses.reference.value,'10');
+ assert.equal(losses.series[0].points[1].y,'10');assert.equal(losses.references[0].value,'10');
 });
 test('historical reader refuses missing native holdings, sample PV cells, mixed methods and altered capture',()=>{
  for(const edit of [r=>r.historical.matrix.rows.pop(),r=>r.historical.matrix.columns=[],r=>r.historical.matrix.rows[0].scenarioValues=[],r=>r.historical.result.partitions[0].samples.pop(),r=>r.historical.exposures=[],r=>r.historical.result.partitions=[],r=>r.historical.result.partitions[0].books=[],r=>r.historical.history.id='b'.repeat(64),r=>r.historical.request.policy={...r.historical.request.policy,confidence:'0.99'},r=>r.parametric={},r=>r.factors=[],r=>r.inputs.positions.push({...r.inputs.positions[0],bindingId:'missing'})]){

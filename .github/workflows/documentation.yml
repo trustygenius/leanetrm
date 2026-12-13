@@ -1,0 +1,33 @@
+name: Documentation
+
+# Reruns in seconds when the description is edited, without repeating CI.
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened, ready_for_review]
+  # Reports the check on queued merges, so it can be a required status check.
+  merge_group:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: documentation-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  documentation:
+    name: Documentation statement for application changes
+    # A closed pull request's description can still be edited.
+    if: github.event_name == 'merge_group' || github.event.pull_request.state == 'open'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check out complete comparison history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check the documentation rules
+        run: python3 -m unittest discover -s tests -p test_documentation_check.py
+      - name: Require listed documentation or a stated reason
+        run: python3 tools/check_documentation.py
