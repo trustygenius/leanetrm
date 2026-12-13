@@ -580,7 +580,7 @@ def run_checks(
         suite="database",
     )
     check(
-        "native extrinsic thermal tolling valuation policies (0541)",
+        "native extrinsic thermal tolling valuation policies (0542)",
         [
             sys.executable,
             "tools/check_thermal_toll_extrinsic.py",
@@ -590,7 +590,7 @@ def run_checks(
         suite="database",
     )
     check(
-        "native extrinsic battery valuation policies (0542)",
+        "native extrinsic battery valuation policies (0543)",
         [
             sys.executable,
             "tools/check_battery_extrinsic.py",

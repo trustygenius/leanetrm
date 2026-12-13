@@ -192,7 +192,7 @@ pending review, merge and deployment), `GasStorageExtrinsicInstrument`
 ATM listed-surface vegas, Joint Vanna/Volga, and `RiskWorker` queued replay.
 On branch `power-tolling-extrinsic-8c`
 ([D577](decisions.md#d577--extrinsic-thermal-power-tolling-valuation-and-policy-governance-increment-8-slice-8c),
-Increment 8 Slice 8C, migration `0541_thermal_tolling_extrinsic_valuation.sql`;
+Increment 8 Slice 8C, migration `0542_thermal_tolling_extrinsic_valuation.sql`;
 pending review, merge and deployment), `ThermalTollExtrinsicInstrument`
 (`ThermalTollExtrinsicSide` + optional `ThermalTollAccessFeeSide`, distinct
 measure `thermal_toll_extrinsic_present_value`) likewise participates directly
@@ -200,7 +200,7 @@ in shared `ConnectedScenario` Power and upstream Fuel Delta/Gamma, whole-curve
 and monthly-bucket Vegas, ATM listed-surface vegas, Joint Vanna/Volga, and
 `RiskWorker` queued replay. On branch `battery-storage-extrinsic-8d`
 ([D579](decisions.md#d579--extrinsic-battery-storage-optimization-cycling-degradation-and-policy-governance-increment-8-slice-8d),
-Increment 8 Slice 8D, migration `0542_battery_extrinsic_valuation.sql`;
+Increment 8 Slice 8D, migration `0543_battery_extrinsic_valuation.sql`;
 pending review, merge and deployment), `BatteryExtrinsicInstrument`
 (`BatteryExtrinsicSide` + optional `BatteryAccessFeeSide`, distinct measure
 `battery_extrinsic_present_value`, with explicit cycling degradation policies)

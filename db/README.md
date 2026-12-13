@@ -24,8 +24,20 @@ about what an individual migration lacks describe that checkpoint, not the whole
 application. See [current implementation](../docs/implementation.md) and
 [verification](../docs/verification.md) for consumers and qualification.
 
-Recent schema groups and their contracts (540 contiguous migrations `0001`–`0540` on `master`):
+Recent schema groups and their contracts (543 contiguous migrations on this branch):
 
+- [0543](migrations/0543_battery_extrinsic_valuation.sql) adds versioned
+  battery valuation and cycling policies. Existing trades keep their supplied
+  dispatch plan until an explicit policy change (D579).
+- [0542](migrations/0542_thermal_tolling_extrinsic_valuation.sql) adds versioned
+  valuation policies for thermal tolls. Existing trades keep their supplied
+  dispatch plan until an explicit policy change (D577).
+- [0541](migrations/0541_curves_load_performance.sql) speeds up curves-load
+  reads without bypassing RLS: set-based `security.certify_market_publications`,
+  a pure-read fast path in `security.finish_operation_read`, deduplicated
+  current-mode catalogue batches and bounded set-based market-close summary
+  readers, behind the D560 pre-upgrade tamper-attestation guard (D584,
+  `-- module: core`).
 - [0540](migrations/0540_gas_storage_extrinsic_valuation.sql) adds immutable,
   revisable per-contract extrinsic gas storage valuation policies with D238
   idempotency, D375 visibility and risk-worker read admission; existing

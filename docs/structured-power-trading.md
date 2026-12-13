@@ -250,9 +250,9 @@ commingled with `Supplied operating-right PV` — and participate natively in
 Vegas, Joint Vanna/Volga, and `RiskWorker` queued replay with pinned
 `curveVolSurfaceBindings`.
 
-### Valuation-policy persistence and endpoints (`0541_thermal_tolling_extrinsic_valuation.sql`)
+### Valuation-policy persistence and endpoints (`0542_thermal_tolling_extrinsic_valuation.sql`)
 
-Migration `0541_thermal_tolling_extrinsic_valuation.sql` (`-- module: power`)
+Migration `0542_thermal_tolling_extrinsic_valuation.sql` (`-- module: power`)
 creates closed, RLS-enforced, owner-immutable append-only tables
 `trading.thermal_toll_valuation_policies` and
 `trading.thermal_toll_valuation_policy_requests` (including `effective_at` for
@@ -360,9 +360,9 @@ and discharge Power Delta/Gamma, whole-curve and monthly-bucket Vegas, Joint
 Vanna/Volga, and `RiskWorker` queued replay with pinned
 `curveVolSurfaceBindings`.
 
-### Valuation-policy persistence and endpoints (`0542_battery_extrinsic_valuation.sql`)
+### Valuation-policy persistence and endpoints (`0543_battery_extrinsic_valuation.sql`)
 
-Migration `0542_battery_extrinsic_valuation.sql` (`-- module: power`) creates
+Migration `0543_battery_extrinsic_valuation.sql` (`-- module: power`) creates
 closed, RLS-enforced, owner-immutable append-only tables
 `trading.battery_valuation_policies` and
 `trading.battery_valuation_policy_requests` (including `effective_at` for D238
