@@ -69,7 +69,7 @@ const reasons:Readonly<Record<string,Readonly<Partial<Record<ValuationReason,str
    thermal_toll_extrinsic_numeric:'The stochastic thermal tolling solver exceeded its finite numerical range for the selected inputs',
    thermal_toll_extrinsic_work:'The selected dispatch ladder, path count or horizon exceeds the thermal tolling valuation work budget',
    battery_extrinsic_marks:'Monthly power volatility marks (or certified ATM surface bindings) and cross-curve correlation marks (when charge and discharge curves differ) are unavailable for part of the term',
-   battery_extrinsic_price:'A forward power price is non-positive under the selected lognormal spread option model; use the Bachelier normal spread model or lattice/LSMC models for negative power prices',
+   battery_extrinsic_price:'All three battery models require positive forward power prices on every floating interval under relative volatility marks',
    battery_extrinsic_policy:'The active stochastic battery storage valuation policy or cycling degradation policy is incomplete or unsupported',
    battery_extrinsic_terms:'Booked operating terms are outside the floating power battery storage extrinsic contract shape',
    battery_extrinsic_kind:'Extrinsic battery storage valuation applies only to battery operating rights',

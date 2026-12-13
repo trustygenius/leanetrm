@@ -1414,6 +1414,20 @@ internal static class BatteryExtrinsicSolvers
         var degDeltaContributions = new List<double>();
         var expIntDeg = (double[])intrinsic.IntervalDegradationCost.Clone();
 
+        var charge = (double[])intrinsic.ChargeMwh.Clone();
+        var discharge = (double[])intrinsic.DischargeMwh.Clone();
+        void RecordActivity(CandidateSpreadPair pair, double allocation)
+        {
+            // Matched cycles are already in the intrinsic plan. Residual cycles start at zero.
+            var probabilityChange = pair.ExerciseProb - pair.IntrinsicHit;
+            var delta = allocation * probabilityChange;
+            charge[pair.ChargeIdx] += delta / input.EtaCharge;
+            discharge[pair.DischargeIdx] += delta * input.EtaDischarge;
+            degDeltaContributions.Add(allocation * (pair.DegChargeUnit + pair.DegDischargeUnit) * probabilityChange);
+            expIntDeg[pair.ChargeIdx] += allocation * pair.DegChargeUnit * probabilityChange;
+            expIntDeg[pair.DischargeIdx] += allocation * pair.DegDischargeUnit * probabilityChange;
+        }
+
         for (var i = 0; i < unwindCandidates.Count; i++)
         {
             var c = unwindCandidates[i];
@@ -1430,11 +1444,8 @@ internal static class BatteryExtrinsicSolvers
             for (var k = lo; k <= hi; k++) env[k] = Math.Max(0.0, env[k] - allocInt);
 
             var contrib = allocInt * c.ExtrinsicUnit;
-            var probDelta = c.ExerciseProb - 1.0;
             extrContributions.Add(contrib);
-            degDeltaContributions.Add(allocInt * (c.DegChargeUnit + c.DegDischargeUnit) * probDelta);
-            expIntDeg[c.ChargeIdx] += allocInt * c.DegChargeUnit * probDelta;
-            expIntDeg[c.DischargeIdx] += allocInt * c.DegDischargeUnit * probDelta;
+            RecordActivity(c, allocInt);
 
             legs.Add(new BatterySpreadBasketLeg(
                 c.ChargeIdx,
@@ -1502,9 +1513,7 @@ internal static class BatteryExtrinsicSolvers
 
             var contrib = allocInt * c.ExtrinsicUnit;
             extrContributions.Add(contrib);
-            degDeltaContributions.Add(allocInt * (c.DegChargeUnit + c.DegDischargeUnit) * c.ExerciseProb);
-            expIntDeg[c.ChargeIdx] += allocInt * c.DegChargeUnit * c.ExerciseProb;
-            expIntDeg[c.DischargeIdx] += allocInt * c.DegDischargeUnit * c.ExerciseProb;
+            RecordActivity(c, allocInt);
 
             legs.Add(new BatterySpreadBasketLeg(
                 c.ChargeIdx,
@@ -1526,8 +1535,22 @@ internal static class BatteryExtrinsicSolvers
                 DoubleToExact(contrib)));
         }
 
+        var openingSoc = new double[n];
+        var closingSoc = new double[n];
+        var throughput = new double[n];
+        var soc = input.OpeningSoc;
+        var totalCharge = 0.0;
+        var totalDischarge = 0.0;
         for (var t = 0; t < n; t++)
+        {
             if (expIntDeg[t] < 0.0 && expIntDeg[t] > -1e-10) expIntDeg[t] = 0.0;
+            openingSoc[t] = soc;
+            totalCharge += charge[t];
+            totalDischarge += discharge[t];
+            soc += charge[t] * input.EtaCharge - discharge[t] / input.EtaDischarge;
+            closingSoc[t] = soc;
+            throughput[t] = input.OpeningThroughput + totalCharge + totalDischarge;
+        }
 
         var basketExtrinsic = extrContributions.Count == 0
             ? 0.0
@@ -1549,15 +1572,15 @@ internal static class BatteryExtrinsicSolvers
             intrinsic.OperatingPv,
             expectedDegradation,
             intrinsic.DegradationCost,
-            intrinsic.TotalChargeMwh,
-            intrinsic.TotalDischargeMwh,
-            intrinsic.TotalThroughputMwh,
-            intrinsic.ClosingSocMwh,
-            intrinsic.ChargeMwh,
-            intrinsic.DischargeMwh,
-            intrinsic.OpeningSocMwh,
-            intrinsic.ClosingSocMwhArray,
-            intrinsic.CumulativeThroughputMwh,
+            totalCharge,
+            totalDischarge,
+            totalCharge + totalDischarge,
+            soc,
+            charge,
+            discharge,
+            openingSoc,
+            closingSoc,
+            throughput,
             expIntDeg,
             legs.ToImmutable(),
             work);

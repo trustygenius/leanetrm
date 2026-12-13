@@ -559,6 +559,14 @@ internal static class BatteryExtrinsicChecks
         Equal(false, rbEval.SpreadBasket[0].IsReverseCycle, "Forward cycle leg");
         Near(10.0, ToDouble(rbEval.SpreadBasket[0].InternalEnergyMwh), 1e-9, "Leg volume matches 10 MWh battery envelope");
 
+        // A symmetric at-the-money spread exercises half the time, even when the intrinsic plan is idle.
+        Near(5, ToDouble(rbEval.ExpectedTotalChargeMwh), 1e-6, "Expected charge for a 10 MWh at-the-money spread");
+        Near(5, ToDouble(rbEval.ExpectedTotalDischargeMwh), 1e-6, "Expected discharge for the paired leg");
+        Near(10, ToDouble(rbEval.ExpectedTotalThroughputMwh), 1e-6, "Both grid transfers count toward throughput");
+        Near(5, ToDouble(rbEval.ExpectedIntervals[0].ExpectedClosingSocMwh), 1e-6, "Expected stored energy after charging");
+        Near(5, ToDouble(rbEval.ExpectedIntervals[1].ExpectedOpeningSocMwh), 1e-6, "Expected energy carries into discharge");
+        Near(0, ToDouble(rbEval.ExpectedClosingSocMwh), 1e-6, "The pair preserves terminal energy");
+
         // Analytical ATM Discharge Gamma parity via RiskEngine on Rolling Kirk:
         var build = spEnv.Model.Build(spEnv.Snapshot, rollKirk.Dependencies);
         var disc = new ExplicitDiscounting(D("1"), DiscountFactorSource.Undiscounted);

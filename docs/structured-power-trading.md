@@ -294,6 +294,13 @@ authorized actor records an explicit stochastic valuation policy.
 | `battery_rolling_intrinsic_spread_v1` | `battery_rolling_intrinsic_spread_exact_v1` | `socLevels`, `throughputLevels`, `spreadOptionModel` (`bachelier_normal_v1 \| kirk_lognormal_v1`), `correlationDecayRate` ($\lambda \ge 0$ per hour under `exponential_decay_v1`), `pairingPolicy` (`intraday_greedy_envelope_v1`), and explicit `degradation`. Exact deterministic intrinsic DP baseline plus a physically capacity-conserving two-phase spread option replicating basket (Phase A matched intrinsic unwind options + Phase B residual cycles strictly within remaining power, SoC headroom, efficiency $\eta_c, \eta_d$, terminal bounds, and remaining grid-throughput capacity). |
 | `battery_supplied_plan_v1` | — (`parameters: null`) | Explicit reversion back to static supplied-plan valuation. |
 
+The spread basket reports expected grid energy and state of charge using the
+same exercise probabilities as expected degradation. A matched cycle replaces
+its scheduled energy with the probability-weighted amount. A residual cycle
+adds the probability-weighted amount. Grid throughput includes both metered
+legs. Interval balances include opening throughput, while the horizon total
+counts only transfers within the horizon.
+
 Every stochastic battery policy requires an explicit `degradation` block:
 - `none_v1`: zero marginal cycling wear beyond any booked `grid_throughput`
   variable fee Side (`costPerMwh`, `basis`, and `valuationMode` all null).
