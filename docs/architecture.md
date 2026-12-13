@@ -4295,7 +4295,7 @@ Implemented on branch `power-tolling-extrinsic-8c` (pending review, merge and
 deployment), [extrinsic thermal tolling](structured-power-trading.md#extrinsic-thermal-tolling-valuation-d577)
 adds opt-in per-contract stochastic extrinsic valuation governed by append-only
 `trading.thermal_toll_valuation_policies` (migration
-`0541_thermal_tolling_extrinsic_valuation.sql`, `-- module: power`, zero
+`0542_thermal_tolling_extrinsic_valuation.sql`, `-- module: power`, zero
 backfilled rows, zero silent model or parameter defaults).
 `ThermalTollExtrinsicInstrument` composes `ThermalTollExtrinsicSide` (`+1`) and
 optional `ThermalTollAccessFeeSide` (`+1`, `ValueTimingKind.UtcPaymentDay`)

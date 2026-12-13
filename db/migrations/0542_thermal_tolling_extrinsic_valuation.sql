@@ -2,7 +2,7 @@
 -- Extrinsic thermal power tolling valuation policies (D512 Increment 8 Slice 8C / D577):
 -- immutable revisable stochastic model selection per booked thermal operating right with zero
 -- silent defaults, D238 request-id and same-fact idempotency, D375 commit-certified visibility,
--- and risk-worker read admission. Existing pre-0541 booked thermal rights retain their static
+-- and risk-worker read admission. Existing pre-0542 booked thermal rights retain their static
 -- supplied-plan valuation unchanged unless a valuation policy revision is explicitly recorded.
 BEGIN;
 SET LOCAL search_path=pg_catalog;

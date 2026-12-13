@@ -192,7 +192,7 @@ pending review, merge and deployment), `GasStorageExtrinsicInstrument`
 ATM listed-surface vegas, Joint Vanna/Volga, and `RiskWorker` queued replay.
 On branch `power-tolling-extrinsic-8c`
 ([D577](decisions.md#d577--extrinsic-thermal-power-tolling-valuation-and-policy-governance-increment-8-slice-8c),
-Increment 8 Slice 8C, migration `0541_thermal_tolling_extrinsic_valuation.sql`;
+Increment 8 Slice 8C, migration `0542_thermal_tolling_extrinsic_valuation.sql`;
 pending review, merge and deployment), `ThermalTollExtrinsicInstrument`
 (`ThermalTollExtrinsicSide` + optional `ThermalTollAccessFeeSide`, distinct
 measure `thermal_toll_extrinsic_present_value`) likewise participates directly

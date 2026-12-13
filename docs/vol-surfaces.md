@@ -1196,7 +1196,7 @@ Status of D512 increments beyond Increment 5 (with zero silent inference from li
 5. **Increment 8 Slice 8C — Extrinsic Thermal Power Tolling (implemented on
    branch `power-tolling-extrinsic-8c`,
    [D577](decisions.md#d577--extrinsic-thermal-power-tolling-valuation-and-policy-governance-increment-8-slice-8c),
-   migration `0541_thermal_tolling_extrinsic_valuation.sql`; pending review,
+   migration `0542_thermal_tolling_extrinsic_valuation.sql`; pending review,
    merge and deployment).** `ThermalTollExtrinsicInstrument` composes concrete
    `ThermalTollExtrinsicSide` and optional `ThermalTollAccessFeeSide` within
    D417 (preserving non-double-counting of power, fuel and fee Sides in
@@ -1244,7 +1244,7 @@ migration `0540_gas_storage_extrinsic_valuation.sql`) is **implemented on branch
 `gas-storage-extrinsic-8b`**, and **Increment 8 Slice 8C** (extrinsic thermal
 power tolling valuation and policy governance,
 [D577](decisions.md#d577--extrinsic-thermal-power-tolling-valuation-and-policy-governance-increment-8-slice-8c),
-migration `0541_thermal_tolling_extrinsic_valuation.sql`) is **implemented on
+migration `0542_thermal_tolling_extrinsic_valuation.sql`) is **implemented on
 branch `power-tolling-extrinsic-8c`** (all three pending review, merge and
 deployment). Default Risk, close automation and lifecycle projections continue
 to use `option_implied_volatility_held_v1`; bookable OTC option instruments
