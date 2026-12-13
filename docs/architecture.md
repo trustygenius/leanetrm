@@ -1512,7 +1512,9 @@ gate of the last verified push whose runtime inputs it shares. Integration jobs 
 D571 (merged on `master`) runs a job's checks in concurrent lanes; each lane builds
 and runs in its own copy of the checkout. D597 lets compatible checks in that
 job copy a stopped, migrated PostgreSQL cluster before loading their own data.
-Each check keeps its own writable files, socket and server. See
+Each check keeps its own writable files, socket and server. Lifecycle runs
+as two independently scheduled jobs. Its upgrade probes share only the
+migration prefix that precedes their first SQL operation. See
 [verification setup](../tools/README.md#migrated-database-copies).
 
 A neutral default public page and `robots.txt` live in `site/` (D385, D520),

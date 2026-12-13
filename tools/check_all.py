@@ -244,6 +244,26 @@ GROUPS = ('workspace', 'reference', 'standard', 'exchange', 'assistant', 'risk',
           'portfolio', 'settlement', 'ppa', 'recovery')
 SHARED_GROUPS = ('repository', 'frontend', 'managed', 'database')
 ALL_GROUPS = (*SHARED_GROUPS, *GROUPS)
+LIFECYCLE_JOBS = ("lifecycle-actions", "lifecycle-delivery")
+INTEGRATION_JOBS = (*GROUPS, *LIFECYCLE_JOBS)
+
+
+def matrix_groups(groups: Sequence[str]) -> list[str]:
+    """Expand the selected lifecycle group only at the CI scheduling boundary."""
+    return [
+        job
+        for group in groups
+        for job in (LIFECYCLE_JOBS if group == "lifecycle" else (group,))
+    ]
+
+
+def lifecycle_job(command: Sequence[str]) -> str:
+    """Keep margin, physical delivery and gas checks together, including browsers."""
+    helper = Path(command[1]).stem
+    delivery = helper.startswith(
+        ("check_futures_", "check_physical_", "check_selected_physical_", "check_gas_")
+    ) or ("--kind" in command and command[command.index("--kind") + 1] == "physical")
+    return "lifecycle-delivery" if delivery else "lifecycle-actions"
 
 
 def copy_checkout(destination: Path, *, source: Path = ROOT) -> None:
@@ -393,7 +413,7 @@ def run_checks(
     checkout: Callable[[Path], object] = copy_checkout,
 ) -> None:
     """Run the selected verification group sequentially or in concurrent lanes."""
-    if group not in ("all", *ALL_GROUPS):
+    if group not in ("all", *ALL_GROUPS, *LIFECYCLE_JOBS):
         raise ValueError(f"Unknown verification group: {group}")
     if jobs < 1:
         raise ValueError("--jobs must be at least 1.")
@@ -423,6 +443,8 @@ def run_checks(
         prepares: bool = False,
     ) -> None:
         """Select a command; `prepares` marks setup each concurrent lane repeats."""
+        if group in LIFECYCLE_JOBS and suite == "lifecycle":
+            suite = lifecycle_job(command)
         if group == "all" or suite == group:
             selected.append((prepares, label, command))
 
@@ -442,7 +464,7 @@ def run_checks(
     check('hosted diagnostic request guards', ['node', '--test', 'tests/browser/hosted-benchmark.test.mjs', 'tests/browser/hosted-fence.test.mjs'])
     # Each integration checkout builds its own assets; shared behavior checks
     # execute only in their named groups.
-    if group in ('database', *GROUPS):
+    if group in ('database', *INTEGRATION_JOBS):
         check('locked frontend install', ['npm', 'ci', '--prefix', 'web', '--ignore-scripts'], suite=group, prepares=True)
         check('frontend build', ['npm', 'run', 'build', '--prefix', 'web'], suite=group, prepares=True)
         for project in (
@@ -1122,12 +1144,15 @@ def run_checks(
     # Each check still owns a private cluster. Only this invocation's stopped,
     # migrated templates are visible across lanes, including during failure cleanup.
     environment.pop("OPENETRM_TEST_TEMPLATES", None)
+    environment.pop("OPENETRM_LIFECYCLE_PROBES", None)
     with ExitStack() as resources:
         if sum("--pg-bin" in command for _, command in checks) > 1:
             templates = resources.enter_context(
                 tempfile.TemporaryDirectory(prefix="openetrm-templates-")
             )
             environment["OPENETRM_TEST_TEMPLATES"] = str(Path(templates).resolve())
+            if group in ("lifecycle", *LIFECYCLE_JOBS):
+                environment["OPENETRM_LIFECYCLE_PROBES"] = "1"
         if min(jobs, len(checks)) > 1:
             run_lanes(
                 preparation, checks, min(jobs, len(checks)), environment, run, checkout
@@ -1161,7 +1186,7 @@ def main() -> int:
     )
     parser.add_argument(
         "--group",
-        choices=("all", *ALL_GROUPS),
+        choices=("all", *ALL_GROUPS, *LIFECYCLE_JOBS),
         default="all",
         help="CI partition; integration groups build assets without repeating shared checks",
     )
@@ -1176,7 +1201,7 @@ def main() -> int:
         p.resolve() for p in (args.pg_bin, args.dotnet, args.browser)
     )
     binaries = [dotnet, browser]
-    if args.group in ("all", "database", *GROUPS):
+    if args.group in ("all", "database", *INTEGRATION_JOBS):
         binaries.extend(pg_bin / name for name in ("initdb", "pg_ctl", "psql"))
     for binary in binaries:
         if not binary.is_file():

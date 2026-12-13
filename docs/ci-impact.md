@@ -107,7 +107,11 @@ checkout. D597 adds two concurrent frontend test workers and reuses managed
 check binaries. Compatible database checks in the same job copy a
 [stopped cluster](../tools/README.md#migrated-database-copies) before seeding.
 The release build overlaps the web and .NET work and requires both to succeed.
-Selection, groups and the required aggregate check are unchanged.
+The selector continues to report 20 logical groups for a full run. When
+`lifecycle` is selected, the workflow receives two independently scheduled
+jobs, `lifecycle-actions` and `lifecycle-delivery`, in its place. Both use
+two lanes. This gives a full matrix 21 verification jobs and keeps each job
+within the per-runner concurrency limit. Both must pass the aggregate gate.
 
 Three lanes passed one hosted full run and timed out four checks in
 another; with two lanes one hosted full run passed all 20 groups in 48 minutes

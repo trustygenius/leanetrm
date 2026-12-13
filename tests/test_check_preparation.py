@@ -17,6 +17,58 @@ import check_all
 
 
 class CheckPreparationTests(unittest.TestCase):
+    def test_lifecycle_matrix_preserves_every_command_and_prepares_both_jobs(
+        self,
+    ) -> None:
+        def commands(group: str) -> list[tuple[str, ...]]:
+            recorded: list[tuple[str, ...]] = []
+            with redirect_stdout(io.StringIO()):
+                check_all.run_checks(
+                    Path("/pg"),
+                    Path("/sdk"),
+                    Path("/browser"),
+                    group=group,
+                    run=lambda cmd, **kw: recorded.append(tuple(cmd)),
+                )
+            return recorded
+
+        whole = commands("lifecycle")
+        preparation = [cmd for cmd in whole if "--pg-bin" not in cmd]
+        checks = [cmd for cmd in whole if "--pg-bin" in cmd]
+        combined = []
+        for group in ("lifecycle-actions", "lifecycle-delivery"):
+            job = commands(group)
+            self.assertEqual(job[: len(preparation)], preparation)
+            assigned = job[len(preparation) :]
+            self.assertGreaterEqual(len(assigned), len(checks) // 3)
+            self.assertTrue(any("--browser" in cmd for cmd in assigned))
+            combined.extend(assigned)
+        self.assertCountEqual(combined, checks)
+
+    def test_only_lifecycle_jobs_enable_shared_upgrade_prefixes(self) -> None:
+        for group in (
+            "database",
+            "all",
+            "lifecycle",
+            "lifecycle-actions",
+            "lifecycle-delivery",
+        ):
+            settings = set()
+            with (
+                patch.dict(os.environ, OPENETRM_LIFECYCLE_PROBES="1"),
+                redirect_stdout(io.StringIO()),
+            ):
+                check_all.run_checks(
+                    Path("/pg"),
+                    Path("/sdk"),
+                    Path("/browser"),
+                    group=group,
+                    run=lambda command, **kw: settings.add(
+                        kw["env"].get("OPENETRM_LIFECYCLE_PROBES")
+                    ),
+                )
+            self.assertEqual(settings, {"1" if group.startswith("lifecycle") else None})
+
     def test_db_lanes_share_one_private_directory_for_just_one_run(self) -> None:
         directories: set[Path] = set()
         for _ in range(2):

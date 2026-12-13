@@ -7,6 +7,7 @@ import sys
 import tempfile
 import threading
 import unittest
+from collections.abc import Callable, Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest.mock import patch
@@ -23,7 +24,11 @@ class TemplateTests(unittest.TestCase):
         self.templates = self.root / "templates"
         self.templates.mkdir()
         self.enterContext(
-            patch.dict(os.environ, OPENETRM_TEST_TEMPLATES=str(self.templates))
+            patch.dict(
+                os.environ,
+                OPENETRM_TEST_TEMPLATES=str(self.templates),
+                OPENETRM_LIFECYCLE_PROBES="",
+            )
         )
         self.bootstrap = self.root / "bootstrap.sql"
         self.bootstrap.write_text("bootstrap")
@@ -32,7 +37,14 @@ class TemplateTests(unittest.TestCase):
             path.write_text(path.stem)
         self.builds: list[str] = []
 
-    def build(self, name: str, kind: str | None = "native", *, fail: str = "") -> Path:
+    def build(
+        self,
+        name: str,
+        kind: str | None = "native",
+        *,
+        fail: str = "",
+        probe: check_schema.MigrationHook | None = None,
+    ) -> Path:
         data = self.root / name
         pid = data / "postmaster.pid"
         relation = data / "relation"
@@ -55,16 +67,30 @@ class TemplateTests(unittest.TestCase):
             with relation.open("a") as file:
                 file.write(sql + "\n")
 
-        for migration in check_schema.start_cluster(
-            data,
-            self.bootstrap,
-            self.chain,
-            kind=kind,
-            pg_bin=Path("/pg"),
-            start=start,
-            stop=stop,
-            query=query,
-        ):
+        def prepare(paths: Sequence[Path], schema: str | None) -> Iterator[Path]:
+            return check_schema.start_cluster(
+                data,
+                self.bootstrap,
+                paths,
+                kind=schema,
+                pg_bin=Path("/pg"),
+                start=start,
+                stop=stop,
+                query=query,
+            )
+
+        if probe is None:
+            migrations = ((path, None) for path in prepare(self.chain, kind))
+        else:
+            migrations = check_schema.native_migrations(
+                self.chain,
+                prepare,
+                before_migration=probe,
+                custom=False,
+            )
+        for migration, hook in migrations:
+            if hook is not None:
+                hook(query, migration)
             if fail == "migration":
                 raise RuntimeError("failed migration")
             query(migration.read_text())
@@ -99,6 +125,51 @@ class TemplateTests(unittest.TestCase):
         self.bootstrap.write_text("changed bootstrap")
         self.assertIn("changed bootstrap", self.build("bootstrap").read_text())
         self.assertEqual(len(self.builds), 4)
+
+    def test_lifecycle_probes_run_once_with_private_sql_from_0262(self) -> None:
+        self.enterContext(patch.dict(os.environ, OPENETRM_LIFECYCLE_PROBES="1"))
+        self.chain = [
+            self.root / f"{number:04}_upgrade.sql" for number in range(260, 264)
+        ]
+        for path in self.chain:
+            path.write_text(path.stem)
+        for name in ("first", "second"):
+            calls = []
+
+            def probe(query: Callable[[str], object], migration: Path) -> None:
+                calls.append(migration)
+                if migration.name.startswith("0262"):
+                    query(name)
+
+            relation = self.build(name, "native", probe=probe)
+            self.assertEqual(calls, self.chain)
+            self.assertEqual(
+                relation.read_text().splitlines(),
+                [
+                    "bootstrap",
+                    "0260_upgrade",
+                    "0261_upgrade",
+                    name,
+                    "0262_upgrade",
+                    "0263_upgrade",
+                ],
+            )
+        self.assertEqual(self.builds, ["first"])
+
+        def early(query: Callable[[str], object], path: Path) -> None:
+            query("early")
+
+        with self.assertRaisesRegex(AssertionError, "0260"):
+            self.build("early", probe=early)
+
+    def test_migration_hooks_outside_lifecycle_still_get_a_fresh_database(self) -> None:
+        def probe(query: Callable[[str], object], path: Path) -> None:
+            query("before " + path.stem)
+
+        for name in ("one", "two"):
+            relation = self.build(name, probe=probe)
+            self.assertIn("before 0001_first", relation.read_text())
+        self.assertEqual(self.builds, ["one", "two"])
 
     def test_custom_and_standalone_runs_always_start_fresh(self) -> None:
         self.build("native")

@@ -16405,10 +16405,17 @@ copy the files into their own private directories and start their own servers.
 
 Native and preview probes differ. Even standard previews exercise different
 retained inputs with and without fixing frames. Keep these templates separate
-and run customized upgrade chains independently. Each job owns its templates
+and run customized upgrade chains independently after any proven common
+prefix. Lifecycle hooks need the live database starting at 0262. Enforce
+that boundary on every run and share a separate template through 0261.
+Each job owns its templates
 for its lifetime, avoiding cross-run provenance and PostgreSQL portability
 requirements. [The tools guide](../tools/README.md#migrated-database-copies)
 describes eligibility and cleanup.
+
+Schedule lifecycle actions and delivery as separate jobs so that each still
+uses at most two lanes on a runner. Keep the complete local group and require
+the two jobs to cover it exactly once.
 
 Managed verification invokes compiled checks without another build. Frontend
 test files use two workers after a single build. Release packaging waits for

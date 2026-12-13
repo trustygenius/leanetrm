@@ -1,6 +1,7 @@
 """Immutable metadata edits and explicit display activation in an owned fixture."""
 import json
 import time
+from collections.abc import Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from uuid import uuid4
 
@@ -214,7 +215,7 @@ def main(checks=run_checks, before_migration=None, fixture_factory=None, argumen
     import shutil
     import subprocess
     import tempfile
-    from check_schema import start_cluster
+    from check_schema import native_migrations, start_cluster
     from preview_fixture import fixture
 
     if not __debug__ or os.environ.get('PYTHONOPTIMIZE') not in (None, '', '0'):
@@ -289,20 +290,24 @@ def main(checks=run_checks, before_migration=None, fixture_factory=None, argumen
 
     try:
         try:
-            custom = (
-                before_migration is not None
-                or through_migration is not None
-                or server_settings
-            )
-            for migration in start_cluster(
-                data,
-                root / "db/bootstrap.sql",
+
+            def prepare(paths: Sequence[Path], kind: str | None) -> Iterator[Path]:
+                return start_cluster(
+                    data,
+                    root / "db/bootstrap.sql",
+                    paths,
+                    kind=kind,
+                    pg_bin=binaries,
+                    start=start,
+                    stop=stop,
+                    query=query,
+                )
+
+            for migration, hook in native_migrations(
                 sorted((root / "db/migrations").glob("*.sql")),
-                kind=None if custom else "native",
-                pg_bin=binaries,
-                start=start,
-                stop=stop,
-                query=query,
+                prepare,
+                before_migration=before_migration,
+                custom=through_migration is not None or bool(server_settings),
             ):
                 if through_migration is not None and migration.name[:4]>through_migration:break
                 if migration.name in('0223_bounded_fact_anchor_reads.sql','0225_bounded_observation_matching.sql'):
@@ -350,7 +355,8 @@ def main(checks=run_checks, before_migration=None, fixture_factory=None, argumen
                 if migration.name=='0224_reference_display_close_validation.sql':
                     from check_reference_display_scale import upgrade_checks
                     upgrade_checks(query,migration)
-                if before_migration is not None:before_migration(query,migration)
+                if hook is not None:
+                    hook(query, migration)
                 query(migration.read_text())
             from native_read_transport import NativeReadTransport
             native_inputs=directory/'native-read-inputs.json'

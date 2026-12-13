@@ -2010,8 +2010,10 @@ longest single checks and narrower path selection remain future work.
 D597 (implemented on this branch) shares stopped PostgreSQL templates across
 compatible checks in one job, reuses the built managed check projects, runs
 two frontend test files at a time and builds web assets alongside the release
-binaries. Independent jobs still prepare their own inputs. The effect on
-hosted full-run duration remains to be measured.
+binaries. CI splits lifecycle between two jobs with two lanes each. Its
+upgrade checks can copy a common database through migration 0261 before
+running their own remaining probes. Independent jobs still prepare their
+own inputs. The effect on hosted full-run duration remains to be measured.
 
 The default public page, `robots.txt` and hosted gateway route contract are
 available separately from the authenticated workspace (D163, D520), including

@@ -310,6 +310,14 @@ of memory, using Python 3.13.18, PostgreSQL 19.0, .NET SDK 10.0.402 and Node
   and the other copied it. The populated index upgrade stopped at its own
   migration and passed. The reference import preview prepared the standard
   template and the PPA preview passed on its own copy.
+- The managed group passed with all 124 managed runs. The lifecycle split
+  covered the original 39 commands once each, 18 in actions and 21 in
+  delivery. The full local Python suite passed with 504 tests. All 52
+  impact tests passed after adding a partial-matrix case.
+- Two concurrent native checks exercised the shared prefix on PostgreSQL
+  19. The gas source ancestry check prepared the template through 0261.
+  The lifecycle actions check copied it. Both passed their own remaining
+  upgrade probes and fixture assertions.
 - A clean release build produced the web assets, API and worker. Injected
   failures at install, build, restore and publish each failed the build step.
 

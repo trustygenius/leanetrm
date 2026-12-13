@@ -165,8 +165,13 @@ migration names and contents, and which probes run. Native checks using
 previews have one each with and without fixing frames. The runner removes
 templates after all lanes finish, including after a failed check.
 
-- A native check with a migration callback, an earlier stopping point or
-  custom server settings always builds from scratch.
+- Native checks with earlier stopping points or custom server settings start
+  fresh. Migration callbacks also require a fresh build outside lifecycle.
+- Lifecycle checks with migration callbacks share a separate template through
+  0261. The runner calls each earlier hook with a guard that fails on SQL
+  access, even on a template hit. From 0262 onward the check runs every
+  migration and hook on its own live copy. Shorten the shared prefix if a
+  lifecycle check needs an earlier database state.
 - A preview with custom migration logic or different upgrade probe inputs
   also builds from scratch. When adding such a scenario, update
   `CUSTOM_PREVIEWS` and the [eligibility checks](../tests/test_check_schema.py).
@@ -200,6 +205,14 @@ further check starts, and the runner exits with the failure.
 
 A new restore, install or build that later checks rely on must be marked
 `prepares=True`, or only one lane will have it.
+
+The local `--group lifecycle` still runs the whole group. CI schedules
+`lifecycle-actions` for scheduling, booking, expiry, cash valuation and
+related checks, and `lifecycle-delivery` for margin, delivery, physical
+valuation and gas. Each includes browser checks. Use either name with
+`--group` to reproduce a single job. The two jobs can use four lanes in total
+on separate runners. A contract test compares their combined commands with
+the whole group, including arguments and multiplicity.
 
 CI uses two lanes for `database` and the integration groups. `repository`,
 `frontend` and `managed` keep one checkout. The frontend suite builds once and

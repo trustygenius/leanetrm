@@ -1,4 +1,4 @@
-"""Reuse stopped, fully migrated PostgreSQL clusters within one verification run."""
+"""Reuse stopped, migrated PostgreSQL clusters within one verification run."""
 
 import argparse
 import fcntl
@@ -67,6 +67,47 @@ def preview_kind(args: argparse.Namespace, *, fixing_frames: bool) -> str | None
     ):
         return None
     return "preview-fixings" if fixing_frames else "preview"
+
+
+MigrationHook = Callable[[Callable[..., object], Path], None]
+
+
+def native_migrations(
+    migrations: Sequence[Path],
+    prepare: Callable[[Sequence[Path], str | None], Iterator[Path]],
+    *,
+    before_migration: MigrationHook | None,
+    custom: bool,
+) -> Iterator[tuple[Path, MigrationHook | None]]:
+    """Yield the migrations and live probes needed in this private database."""
+    if (
+        custom
+        or before_migration is None
+        or not os.environ.get("OPENETRM_TEST_TEMPLATES")
+        or os.environ.get("OPENETRM_LIFECYCLE_PROBES") != "1"
+    ):
+        kind = "native" if not custom and before_migration is None else None
+        for path in prepare(migrations, kind):
+            yield path, before_migration
+        return
+
+    # Lifecycle hooks first need SQL at 0262. Invoke each earlier hook even
+    # on a cache hit so an earlier dependency cannot be silently skipped.
+    def reject_sql(*args: object, **kwargs: object) -> None:
+        raise AssertionError(
+            f"Lifecycle probe needs SQL before {path.name}. Shorten the shared prefix."
+        )
+
+    split = 0
+    for path in migrations:
+        if path.name[:4] >= "0262":
+            break
+        before_migration(reject_sql, path)
+        split += 1
+    for path in prepare(migrations[:split], "native-through-0261"):
+        yield path, None
+    for path in migrations[split:]:
+        yield path, before_migration
 
 
 def _key(kind: str, pg_bin: Path, bootstrap: Path, chain: Sequence[Path]) -> str:
