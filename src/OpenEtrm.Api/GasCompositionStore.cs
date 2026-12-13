@@ -415,9 +415,18 @@ public sealed class GasCompositionStore(PreviewDatabase database)
   // has its own held lifecycle from booking, including an already owed lump sum.
   if(!allowStarted)PhysicalLifecycle.RequireUnstarted(programs.Where(p=>members[p.Slot].Owned is null).Select(p=>p.Program),snapshot.ValuationAt);
   var dated=programs.SelectMany(p=>BookedScheduleLookups.Dated(data,p.Program)).Distinct().ToImmutableArray();
-  foreach(var group in dated.Where(lookup=>lookup.CustomProjection is not null).GroupBy(lookup=>lookup.CustomProjection!))
-   await CustomCurves.RequireProjection(c,database,data,frame,CustomCurveProjectionInput.FromBinding(group.Key),PriceUnit.FromQuote(group.First().Quote),[..group.Select(lookup=>lookup.ForecastDelivery)],ct,savedVersions);
   return(unit,programs,knowledge,snapshot,dated);
+ }
+ // A forecast curve qualifies for the lookups a valuation prices from it (priced), or for every lookup when nothing is
+ // valued. An ended gas day reads no forecast, so a curve whose front position has rolled past it, or run out, stays the
+ // trade's binding.
+ async Task QualifyForecasts(NpgsqlConnection c,PreviewData data,InputFrame frame,ImmutableArray<IndexPriceLookup> dated,
+  IReadOnlySet<CurveRequest>? priced,CustomCurves.SavedVersions? savedVersions,CancellationToken ct)
+ {
+  foreach(var group in dated.Where(lookup=>lookup.CustomProjection is not null&&(priced is null||priced.Contains(lookup.ProjectionRequest)))
+   .GroupBy(lookup=>lookup.CustomProjection!))
+   await CustomCurves.RequireProjection(c,database,data,frame,CustomCurveProjectionInput.FromBinding(group.Key),PriceUnit.FromQuote(group.First().Quote),
+    [..group.Select(lookup=>lookup.ForecastDelivery)],ct,savedVersions);
  }
  sealed record PreparedGas(string Unit,ImmutableArray<RetainedSideProgram> Programs,ImmutableArray<ExerciseRight> Rights,
   PhysicalCashState? State,RetainedGasInstrument Instrument,CustomCurves.PreparedMarket Market)
@@ -470,6 +479,7 @@ public sealed class GasCompositionStore(PreviewDatabase database)
   var peers=state?.SwingPeers.Select(p=>p.Instrument).ToArray()??[];
   var deps=PhysicalLifecycle.PriceDependencies(programs.Select(p=>p.Program),dated,snapshot).Concat(peers.SelectMany(p=>
    PhysicalLifecycle.PriceDependencies(p.Members.Select(m=>m.Program),p.PriceLookups,snapshot))).Distinct().ToImmutableArray();
+  await QualifyForecasts(c,data,frame,dated,deps.ToHashSet(),savedVersions,ct);
   var prepared=await CustomCurves.PrepareMarket(c,database,data,frame,snapshot,knowledge,[],deps,CustomCurves.MarketPreparation.ValuationDependencies,ct,
    activePrices:[..PhysicalLifecycle.ActivePrices(programs.Select(p=>p.Program),dated).Concat(peers.SelectMany(p=>p.ActivePrices)).Distinct()],
    preparationScope:preparationScope,savedVersions:savedVersions);
@@ -650,6 +660,7 @@ public sealed class GasCompositionStore(PreviewDatabase database)
   else
   {
    var schedules=await PrepareSchedules(c,data,pinned,d.Members,d.Instrument,null,inTerm,null,ct);
+   await QualifyForecasts(c,data,pinned,schedules.Dated,null,null,ct);
    _=GasCompositionExecution.BuildInstrument(d.Instrument.Id,d.Members,schedules.Programs,schedules.Dated,d.Instrument.ResolveRights(),d.Instrument.QuantityRight is {} selected ? [selected] : [],d.Instrument.SwingPricingBindings);
   }
   return new RetainedScheduleTerms(data.DefinitionRevision,data.ReferenceRevision,d.Instrument);},ct,physicalMarket:PhysicalMarketSelection.Gas,physicalTrade:body.TradeId);

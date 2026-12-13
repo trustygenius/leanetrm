@@ -33,6 +33,7 @@ public sealed partial class GasTransportRouteStore
         return new{routeId=request.RouteId,ownerId=await Owner(c,ct),context=scope.Context,at=scope.At,facts,forms=forms.Forms,configuration=forms.Configuration,
             canRecord=scope.Working&&forms.Forms.Count!=0&&await PreviewDatabase.HasPermission(c,"RecordGasOperations",ct),
             canConfigure=scope.Working&&forms.Configuration.Count!=0&&await PreviewDatabase.HasPermission(c,"ConfigureGasServices",ct),historical=!scope.Working,
+            routeDiagram=visible?GasTransportRoutePresentation.Diagram(facts,assessments,await DeliveryWorkbenchStore.GasUnit(c,facts,ct)):null,
             overviewSections=Overview(facts,assessments),tables=visible?GasTransportRoutePresentation.GraphTables(facts).Concat(assessments.SelectMany(a=>a.Assessment is not null?
                 GasTransportRoutePresentation.Tables(a.Assessment,facts,null):GasTransportRoutePresentation.RecordedTables(facts,facts.GetProperty("plans").EnumerateArray().Single(p=>p.Id("id")==a.PlanId)))).ToArray():[]};
     }

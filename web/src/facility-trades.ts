@@ -2,6 +2,8 @@ import {renderRegularTable} from './regular-table.js';
 import {friendly} from './market-view.js';
 import {zonedField} from './user-time.js';
 import {pricingLabel,type FacilityProfile} from './facility-profile.js';
+import {drawRatchets,type RatchetBand} from './gas-storage-charts.js';
+import {drawMeterDays} from './facility-figure-view.js';
 import type {setupFacilityQuantities} from './facility-quantities-view.js';
 
 type Options=Parameters<typeof setupFacilityQuantities>[0]&{permission:(name:string)=>boolean};
@@ -16,6 +18,7 @@ function el<K extends keyof HTMLElementTagNameMap>(tag:K,text?:string){const n=d
 function field<T extends HTMLElement>(root:HTMLElement,text:string,n:T){const label=el('label',text);label.append(n);root.append(label);return n;}
 function input(type:string,value=''){const n=el('input');n.type=type;n.value=value;return n;}
 function select<T>(rows:T[],key:(r:T)=>string,label:(r:T)=>string,placeholder?:string){const n=el('select');if(placeholder!==undefined){n.add(new Option(placeholder,''));n.required=true;}for(const r of rows)n.add(new Option(label(r),key(r)));return n;}
+const basis=(m:Meter)=>m.currentSource===null?'Awaiting allocation':m.currentSource?'Current meter':'Earlier meter revision';
 function button(text:string,handler:()=>void){const b=el('button',text);b.type='button';b.className='secondary';b.onclick=handler;return b;}
 
 export function setupFacilityTrades(root:HTMLElement,o:Options){
@@ -26,7 +29,8 @@ export function setupFacilityTrades(root:HTMLElement,o:Options){
   const g=++generation,context=o.context();root.replaceChildren();effectiveControl=undefined;dirty=false;
   const d=await o.api<Directory>('desk/facilities',{context});if(g!==generation)return;directory=d;
   const bar=el('div');bar.className='schedule-fields';root.append(el('h2','Facility trades and volumes'),bar);
-  const picker=field(bar,'Facility profile',select(d.profiles,p=>p.id,p=>p.name+' · '+friendly(p.kind)));
+  const several=d.profiles.length>1&&!d.profiles.some(p=>p.id===(profileId??active));
+  const picker=field(bar,'Facility profile',select(d.profiles,p=>p.id,p=>p.name+' · '+friendly(p.kind),several?'Choose a facility profile…':undefined));
   if(profileId!==undefined)active=profileId;
   if(active)picker.value=active;
   const first=field(bar,'Volume window from',input('date',from||context.effectiveOn.slice(0,7)+'-01')),end=field(bar,'To (exclusive)',input('date',to||context.effectiveOn));
@@ -36,31 +40,57 @@ export function setupFacilityTrades(root:HTMLElement,o:Options){
   end.addEventListener('input',syncWindowDates);end.addEventListener('change',syncWindowDates);
   syncWindowDates();
   const details=el('div'),forms=el('div');root.append(details,forms);
-  const table=(title:string,headers:string[],rows:(string|HTMLElement)[][])=>{details.append(el('h3',title));const target=el('div');details.append(target);renderRegularTable(target,'facility-'+title.replaceAll(' ','-'),JSON.stringify([active,from,to,g]),headers,rows,[],o.busy);};
+  const heading=(title:string,help?:string)=>{details.append(el('h3',title));if(help){const n=el('p',help);n.className='field-help';details.append(n);}};
+  const table=(title:string,headers:string[],rows:(string|HTMLElement)[][],parent:HTMLElement=details)=>{const target=el('div');parent.append(target);renderRegularTable(target,'facility-'+title.replaceAll(' ','-'),JSON.stringify([active,from,to,g]),headers,rows,[],o.busy);};
+  const figure=()=>{const n=el('figure');n.className='facility-chart';details.append(n);return n;};
   const run=()=>o.act(report);
+  // Ratchets drawn as flow limits against inventory, with the exact band values kept in a table beneath.
+  function ratchets(title:string,help:string,bands:RatchetBand[],per:'day'|'hour',unit:string,headers:string[]){
+   heading(title,help);const host=figure(),chart=el('div');host.append(chart);
+   try{drawRatchets(chart,{bands,unit,per,opening:null,terminal:null});}catch{chart.replaceChildren(el('p','The ratchet chart is unavailable because a band value is not an exact figure.'));}
+   const values=el('details'),summary=el('summary','Band values');values.append(summary);host.append(values);
+   table(title,headers,bands.map(b=>[b.lower,b.upper,b.injection,b.withdrawal]),values);
+  }
   async function report(){
    const request=++reportGeneration,p=d.profiles.find(x=>x.id===picker.value);details.replaceChildren();
-   if(!p){details.append(el('p',active?'This facility profile is unavailable for the selected business date.':'No commercial profiles are available for this business date.'));return;}
+   if(!p){details.append(el('p',active?'This facility profile is unavailable for the selected business date.':d.profiles.length?'Choose a facility profile to read its pricing, ratchets, volumes and linked trades.':'No commercial profiles are available for this business date.'));return;}
    active=p.id;from=first.value;to=end.value;syncWindowDates();if(!from||!to||from>=to)throw Error('Choose an end date after the start date.');
    const result=await o.api<Report>('desk/facility-activity',{context,profileId:p.id,from,to});if(g!==generation||request!==reportGeneration)return;
    details.append(el('p',pricingLabel(p.inputLocation,p.inputCurve,p.inputAdjustment)+'  /  '+pricingLabel(p.outputLocation,p.outputCurve,p.outputAdjustment)));
-   if(p.hourlyRatchets)table('Physical ratchets per elapsed hour',['From inventory','To inventory','Injection','Withdrawal'],
-    p.hourlyRatchets.map(r=>[r.lower,r.upper,r.injectionPerHour,r.withdrawalPerHour]));
-   if(p.ratchets)table('Commercial ratchets per gas day',['From inventory','To inventory','Injection','Withdrawal'],
-    p.ratchets.map(r=>[r.lower,r.upper,r.maximumDailyInjection,r.maximumDailyWithdrawal]));
+   if(p.hourlyRatchets?.length)ratchets('Physical ratchets per elapsed hour','The physical facility’s operating limits against total physical inventory.',
+    p.hourlyRatchets.map(r=>({lower:r.lower,upper:r.upper,injection:r.injectionPerHour,withdrawal:r.withdrawalPerHour})),'hour',p.quantity,['From inventory','To inventory','Injection per hour','Withdrawal per hour']);
+   if(p.ratchets?.length)ratchets('Commercial ratchets per gas day','The commercial entitlement’s limits against working inventory.',
+    p.ratchets.map(r=>({lower:r.lower,upper:r.upper,injection:r.maximumDailyInjection,withdrawal:r.maximumDailyWithdrawal})),'day',p.quantity,['From inventory','To inventory','Daily injection','Daily withdrawal']);
+   heading('Volume by source');
    table('Volume by source',['Measure','Quantity','Unit'],result.totals.map(t=>[t.stage,t.denominator==='1'?t.numerator:t.numerator+'/'+t.denominator,t.unit]));
    if(!result.totals.some(t=>t.stage.startsWith('Measured')))details.append(el('p','No measured volume reported for this window.'));
-   if(result.meters.length)table('Meter allocations',['Gas day','Point','Unit','Metered','Allocated','Unallocated','Allocation basis'],result.meters.map(m=>[
-    m.day,m.point,m.unit,m.measured,m.allocated??'Unreported',m.unallocated??'Unreported',m.currentSource===null?'Awaiting allocation':m.currentSource?'Current meter':'Earlier meter revision']));
-   table('Linked trades',['Trade','Revision','Product','Book','Agreement','Confirmation'],result.trades.map(t=>[
+   heading('Meter allocations',result.meters.length?'Reported quantity by gas day, split into allocated and unallocated as recorded. A corrected report can leave an earlier allocation above it.':undefined);
+   if(result.meters.length){
+    for(const series of [...new Set(result.meters.map(m=>m.point+'\u0000'+m.unit))]){
+     const days=result.meters.filter(m=>m.point+'\u0000'+m.unit===series),host=figure();
+     host.append(el('figcaption',`${days[0].point} · ${days[0].unit}`));const chart=el('div');host.append(chart);
+     drawMeterDays(chart,days.map(m=>({...m,sourceNote:basis(m)})),`Reported and allocated quantity at ${days[0].point}`);
+    }
+    table('Meter allocations',['Gas day','Point','Unit','Metered','Allocated','Unallocated','Allocation basis'],result.meters.map(m=>[
+     m.day,m.point,m.unit,m.measured,m.allocated??'Unreported',m.unallocated??'Unreported',basis(m)]));
+   }else details.append(el('p','No facility quantities are reported for these gas days. Reported quantities and their allocations appear here once recorded under Quantities & allocations.'));
+   heading('Linked trades');
+   if(result.trades.length)table('Linked trades',['Trade','Revision','Product','Book','Agreement','Confirmation'],result.trades.map(t=>[
     button(String(t.reference),()=>{const reason=o.tradeInspection();if(reason)void o.act(async()=>{throw Error(reason);});else void o.openTrade(t.tradeId,t.revision);}),
     String(t.revision),friendly(t.product),t.book,t.agreement??'Unrecorded',friendly(t.confirmation)]));
+   else details.append(el('p','No trades are linked to this facility yet.'));
    if(d.working&&o.permission('BookTrade')){
-    const form=el('form'),id=field(form,'Trade ID',input('text'));id.required=true;const save=el('button','Link trade');save.type='submit';form.append(save);
-    form.onsubmit=e=>{e.preventDefault();void o.act(async()=>{await o.api('desk/attribute',{profileId:p.id,tradeId:id.value.trim()});await report();});};details.append(form);
+    // No read lists the trades a profile accepts, so the booked trade is named by its identifier; the backend refuses an ineligible one.
+    const form=el('form'),id=field(form,'Trade ID',input('text'));id.required=true;id.autocomplete='off';
+    const help=el('p','Enter the booked trade’s identifier. A trade links to one facility profile; the desk refuses a trade this profile does not accept.');help.className='field-help';
+    const save=el('button','Link trade');save.type='submit';form.append(help,save);
+    form.onsubmit=e=>{e.preventDefault();void o.act(async()=>{await o.api('desk/attribute',{profileId:p.id,tradeId:id.value.trim()});await report();});};
+    heading('Link a trade to this facility');details.append(form);
    }
   }
-  bar.append(button('Refresh volumes',()=>void run()));picker.onchange=()=>void run();await report();
+  bar.append(button('Refresh volumes',()=>void run()));picker.onchange=()=>void run();
+  for(const n of [first,end])n.addEventListener('change',()=>{if(first.value&&end.value>first.value)void run();});
+  await report();
   if(d.setup)forms.append(button('Configure commercial profile',()=>configure(forms,d,d.setup!)));
  }
  function configure(parent:HTMLElement,d:Directory,setup:Setup){

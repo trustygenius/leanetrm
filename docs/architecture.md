@@ -797,6 +797,15 @@ total unavailable. A reported zero contributes zero. Service balances use the
 statement policy and accepted movements for that account and gas day.
 Selected entitlements expose their own claims, maxima and remaining rates on
 native elapsed-time intervals.
+The report also returns `totals`: one gross row per pipeline, product,
+direction and unit over the whole window, with the same stage coverage. The
+Volumes view shows them as tiles (named by pipeline, product and quantity,
+numbered when a reference revision is the only difference; incomplete stages
+count booked Side days, not calendar days) above a bar chart of contracted and scheduled
+receipts and deliveries by period; a period without a complete schedule is a
+gap, and receipts and deliveries are never netted. The capacity view charts the
+selected entitlement's `profile` (chosen against maximum rate per interval)
+above its table.
 
 D439 lets a forward PPA amendment end later than the trade did; earlier periods keep
 their exact terms. D441 amends a scheduled swap that has started from a later month forward

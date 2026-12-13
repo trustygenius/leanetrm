@@ -48,5 +48,24 @@ internal static class GasTransportRoutePresentationChecks
         var recorded=historical[0].GetProperty("rows").EnumerateArray().Single(row=>row[0].GetString()=="ah");
         if(recorded[1].GetString()!="100"||recorded[2].GetString()!="2"||recorded[4].GetString()!="98")
             throw new Exception("Unavailable current assessment must not erase the independently accepted original receipt/fuel/delivery evidence.");
+        var named=GasTransportRouteAdapterChecks.Facts(define);named["plans"]=new System.Text.Json.Nodes.JsonArray(GasTransportRouteAdapterChecks.Obj(new{id=GasTransportRouteAdapterChecks.Id(20),business_key="synthetic chosen route"}),
+            GasTransportRouteAdapterChecks.Obj(new{id=GasTransportRouteAdapterChecks.Id(21),business_key="synthetic stale route"}));
+        var diagram=JsonSerializer.SerializeToElement(GasTransportRoutePresentation.Diagram(GasTransportRouteAdapterChecks.E(named),
+            [new(GasTransportRouteAdapterChecks.Id(20),assessment,null),new(GasTransportRouteAdapterChecks.Id(21),null,"Source capacity changed.")],"MMBtu · gross"));
+        var nodes=diagram.GetProperty("nodes").EnumerateArray().ToArray();var links=diagram.GetProperty("segments").EnumerateArray().ToArray();
+        if(diagram.GetProperty("unit").GetString()!="MMBtu · gross"||nodes.Length!=6||links.Length!=7||nodes.Single(n=>n.GetProperty("key").GetString()=="a").GetProperty("kind").GetString()!="receipt"||
+            nodes.Single(n=>n.GetProperty("key").GetString()=="h").GetProperty("kind").GetString()!="transit")
+            throw new Exception("The route picture needs every saved node with its receipt, transit or delivery role and the quantity label.");
+        var link=links.Single(l=>l.GetProperty("key").GetString()=="ah");
+        if(link.GetProperty("from").GetString()!="a"||link.GetProperty("to").GetString()!="h"||link.GetProperty("fuelFraction").GetString()!="1/50"||link.GetProperty("lossFraction").GetString()!="0")
+            throw new Exception("Each drawn segment joins its saved node references with its saved fuel fraction.");
+        var chosen=diagram.GetProperty("plans")[0];var leg=chosen.GetProperty("segments").EnumerateArray().Single(l=>l.GetProperty("key").GetString()=="ah");
+        if(chosen.GetProperty("plan").GetString()!="synthetic chosen route"||leg.GetProperty("receipt").GetString()!="100"||leg.GetProperty("fuel").GetString()!="2"||leg.GetProperty("delivery").GetString()!="98"||!leg.GetProperty("conserved").GetBoolean()||!leg.GetProperty("timingAligned").GetBoolean())
+            throw new Exception("A chosen plan's legs carry the assessed receipt, fuel and delivery exactly.");
+        var stale=diagram.GetProperty("plans")[1];
+        if(stale.GetProperty("segments").ValueKind!=JsonValueKind.Null||stale.GetProperty("unavailableReason").GetString()!="Source capacity changed.")
+            throw new Exception("An unassessed plan states why and draws no invented quantities.");
+        if(diagram.GetRawText().Contains(GasTransportRouteAdapterChecks.Id(20).ToString(),StringComparison.OrdinalIgnoreCase))
+            throw new Exception("The route picture names plans by business reference, not identity.");
     }
 }

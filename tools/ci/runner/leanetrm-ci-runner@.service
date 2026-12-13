@@ -1,0 +1,15 @@
+[Unit]
+Description=leanETRM ephemeral CI runner slot %i
+After=network-online.target incus.service
+Wants=network-online.target
+Requires=incus.service
+
+[Service]
+Environment=GITHUB_REPOSITORY=trustygenius/leanetrm
+Environment=GITHUB_TOKEN_FILE=/etc/leanetrm-ci/github-token
+ExecStart=/opt/leanetrm-ci/runner-slot.sh %i
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

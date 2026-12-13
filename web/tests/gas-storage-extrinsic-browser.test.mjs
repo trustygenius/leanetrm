@@ -240,3 +240,50 @@ test('unconfirmed extrinsic policy command survives panel remount and history su
  assert.equal(await evaluate("window.detail.unsaved()"),false);
  assert.equal(await evaluate("window.recordedCount"),1);
 }));
+
+test('the valuation summary, its charts and the previous result stay visible when a new evaluation is shown',settings,()=>withBrowserPage(page,async evaluate=>{
+ const held=[
+  {gasDay:'2041-01-01',injection:'1000',withdrawal:'0',opening:'29000',closing:'29990',band:0,injectionFuel:'10',withdrawalFuel:'0',openingExact:'29000',closingExact:'29990',maximumDailyInjection:'2000',maximumDailyWithdrawal:'2000'},
+  {gasDay:'2041-02-01',injection:'0',withdrawal:'990',opening:'29990',closing:'29000',band:0,injectionFuel:'0',withdrawalFuel:'0',openingExact:'29990',closingExact:'29000',maximumDailyInjection:'2000',maximumDailyWithdrawal:'2000'}];
+ const activeRead={
+  ...readResponse,plan:{revision:1,source:'supplied',inventory_step:null,effective_at:'2040-11-01T00:00:00Z'},path:held,
+  valuationPolicy:{policyId:policyUuid,revision:1,model:'gas_storage_1f_trinomial_dp_v1',parameters:{inventoryStep:'495',meanReversionRate:'1.5'},reason:'Desk model',effectiveAt:'2040-12-01T15:00:00Z',publicationOrder:1},
+  extrinsicValuation:{...extrinsicResponse,model:'gas_storage_1f_trinomial_dp_v1',totalPresentValue:'17000.00',extrinsicValue:'5800.00',csoBasket:[]},
+ };
+ await evaluate(`(async()=>{
+  const {readGasStorageView}=await import('/gas-storage-view.js');
+  const {setCurveNames}=await import('/market-view.js');
+  setCurveNames([{code:'local_gas',name:'Local Gas Hub'}]);
+  const view=await readGasStorageView(async(path)=>{
+   if(path==='gas-storage/get')return ${JSON.stringify(activeRead)};
+   if(path==='gas-storage/extrinsic')return ${JSON.stringify(extrinsicResponse)};
+   if(path==='gas-storage/valuation-policy/history')return {tradeId:${JSON.stringify(tradeUuid)},instrumentId:'i1',revisions:[],hasMore:false};
+   throw Error('Unexpected path: '+path);
+  },{snapshotId:'cut'},{instrumentType:'gas_storage',tradeId:${JSON.stringify(tradeUuid)},bindingId:'binding-ext',tradeReference:'STOR-10',instrumentReference:'INST-10',book:'Gas Desk',revision:'1',executedAt:'2040-11-01T00:00:00Z',booking:{}},
+  {working:{snapshotId:'cut'},recorded:()=>{}});
+  view.view('UTC').termsContent(document.getElementById('details'));
+ })()`);
+ await evaluate('new Promise(r=>setTimeout(r,100))');
+ const summary=await evaluate("document.querySelector('.storage-value-summary').innerText");
+ for(const figure of ['17000.00 USD','11200.00 USD','5800.00 USD','19500.25 USD','12200.00 USD','1000.00 USD'])assert.ok(summary.includes(figure),figure);
+ assert.match(summary,/Operating PV before capacity charge/i);assert.match(summary,/Intrinsic operating PV/i);assert.match(summary,/Value breakdown/);
+ assert.equal(await evaluate("!!document.querySelector('.storage-value-summary canvas')"),true);
+ const expected=await evaluate("[...document.querySelectorAll('.storage-extrinsic-results .chart-toolbar strong')].map(n=>n.textContent)");
+ assert.ok(expected.includes('Expected inventory against the plan in force'),expected.join());
+ assert.ok(expected.includes('Expected daily flows'));assert.ok(expected.includes('Monthly vega ladder'));
+ assert.equal(await evaluate("!!document.querySelector('.storage-extrinsic-compare')"),false);
+
+ await evaluate(`(()=>{
+  const set=(id,val)=>{const c=document.getElementById(id);c.value=val;c.dispatchEvent(new Event('input',{bubbles:true}));c.dispatchEvent(new Event('change',{bubbles:true}));};
+  set('storage-extrinsic-model','gas_storage_rolling_intrinsic_cso_v1');set('storage-extrinsic-step','495');set('storage-extrinsic-spread','kirk_lognormal_v1');
+  set('storage-extrinsic-corr-policy','exponential_decay_v1');set('storage-extrinsic-decay','1.5');set('storage-extrinsic-basket','monthly_greedy_capacity_v1');
+  document.getElementById('storage-extrinsic-evaluate').click();
+ })()`);
+ await evaluate('new Promise(r=>setTimeout(r,150))');
+ const compared=await evaluate("document.querySelector('.storage-extrinsic-compare').innerText");
+ assert.match(compared,/Recorded valuation · 1-Factor mean-reverting trinomial lattice/);
+ assert.match(compared,/Interactive evaluation · Rolling intrinsic \+ calendar spread option basket/);
+ assert.ok(compared.includes('17000.00')&&compared.includes('18500.25'),compared);
+ const charts=await evaluate("[...document.querySelectorAll('.storage-extrinsic-results .chart-toolbar strong')].map(n=>n.textContent)");
+ assert.ok(charts.includes('Extrinsic value by calendar spread leg'),charts.join());
+}));

@@ -23,6 +23,22 @@ is merged.
   document gives no one a vote over licensing. Licensing rights are those of
   the copyright holders under their contribution terms.
 
+## Open-source commitments
+
+The Maintainer makes these commitments to everyone who uses the Project:
+
+- Everything released in this repository under the Apache License, Version 2.0
+  stays available under that license. The Maintainer will not relicense the
+  Project under a source-available or proprietary license.
+- A feature released in this repository is never removed in order to offer it
+  only under separate terms.
+- Work the [roadmap](docs/roadmap.md) plans for this repository stays planned
+  for it. If a plan changes, the change is made in public, in
+  [roadmap-data.json](docs/roadmap-data.json), with its reason.
+- The Maintainer may offer separately licensed extensions, services and
+  support. They build on the Project and never replace a feature it already
+  ships. Security fixes to the Project are never withheld from it.
+
 ## Core contributors
 
 The Maintainer designates core contributors in writing before granting commit

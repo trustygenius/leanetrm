@@ -1,10 +1,14 @@
 # Front-to-back practitioner coverage
 
-Product scope: an open source ETRM spanning power, gas, crude, LNG and NGLs,
-with multiple currencies, from trade capture through physical operations, risk,
-settlements and accounting. This is the intended product scope, not a claim
-that every workflow is implemented. Coverage below was reviewed against this
-source tree and its [feature inventory](../README.md#feature-inventory) on 2026-12-08.
+Product scope: an open source ETRM spanning power, gas, crude, LNG, NGLs, and
+environmental, carbon and renewable-fuel markets, with multiple currencies, from
+trade capture through operational telemetry/metering, physical operations, risk,
+settlements, regulatory reporting and accounting. This is the intended product
+scope, not a claim that every workflow is implemented. Coverage below was
+reviewed against this source tree and its
+[feature inventory](../README.md#feature-inventory) on 2026-12-08, with
+operational telemetry, practitioner desk terminology and third-party disclaimers
+expanded on 2026-12-09 (D580).
 
 **Implemented** means a bounded executable consumer exists; its owning guide
 defines qualification and deployment limits. **Partial** means some stages work.
@@ -22,13 +26,15 @@ For a visual front-to-back overview across **Built Today**, **In Flight**,
 
 | Desk responsibility | Current coverage | Remaining front-to-back work |
 | --- | --- | --- |
-| Trade capture and commercial control | Supported commodity products, ISO FTR obligations/options and ARRs (D561, D567), bookable FX Forward and FX Swap hedges (D565), agreements, confirmations, credit clearance, amendments and retained terms | Broader product coverage, FX maturity cash-settlement lifecycle, general novation/termination and legal netting eligibility |
-| Pricing and market risk | Curves, currency-specific discounting, user-supplied FX tables, persisted `fx_convert` conversion, reporting-currency translation and FX Delta/Gamma (D552), durable worker FX table pinning (D563), cross-currency FX hedge pricing and Base/Quote Rate Rho (D565), scenario repricing, Greeks, governed volatility surfaces with Raw SVI and static-arbitrage checks (D513–D559), covariance, VaR/ES and retained jobs | Cross-currency commodity settlement, quanto/compo/cross-currency HRCO payoffs (Phase 4A), complete P&L explain, broader lifecycle continuation and stochastic operating flexibility |
-| Physical scheduling and quantity accounting | Gas nominations/allocations, facilities, crude receipt lots/dispatch and parcels/API MPMS 11.1 measurement (D533), LNG certificates and REC ownership within their contracts | External operator interfaces, full voyage/terminal/tank accounting, NGL processing and richer movement reconciliation |
+| Trade capture and commercial control | Supported commodity products, ISO FTR obligations/options and ARRs (D561, D567), bookable FX Forward and FX Swap hedges (D565), persisted CME STP FIXML / ICE FIX 4.4 futures intake (D519, D529, D543), agreements, manual confirmations, credit clearance, amendments and retained terms | Broader product coverage, STP booking for options/swaps, block trades, EFP/EFS, TAS (Trade at Settlement), MOC (Market on Close), give-ups/recaps, FX maturity cash-settlement lifecycle, general novation/termination, legal netting eligibility, electronic confirmation matching (ICE eConfirm, FpML and industry e-confirm protocols) and master-agreement clause/annex engines (ISDA/CSA, NAESB, EEI, EFET) |
+| Operational data, metering and market feeds | Audited interval series with CSV import (metered energy, forecasts, shapes, EPEX SPOT 60m/15m DST import), database meter-finality prerequisite, manual facility/gas daily quantity ledgers, crude API MPMS 11.1 tickets and LNG certificates, pilot PJM/ERCOT DA/RT LMP collection, and persisted CME/ICE and AECO/NBP/TTF/EEX settlement intake | SCADA/RTU/EMS and plant/operational time-series historian connectors (such as AVEVA PI System / OSIsoft PI, OPC UA and historian APIs), MDMS and VEE (Validation, Estimation and Editing) quality flags, SQMD and check-vs-revenue meter reconciliation, field custody feeds (EFM, gas chromatographs, LACT meters, run tickets, ATG, CTMS), outage/curtailment/battery-SoC telemetry, live licensed exchange (CME, ICE, EEX, Nodal), market-data/PRA (Bloomberg, LSEG, S&P Global Commodity Insights / Platts, Argus), broker and FX feeds, and weather (HDD/CDD, irradiance, wind) / load-generation forecasts |
+| Pricing and market risk | Curves, currency-specific discounting, user-supplied FX tables, persisted `fx_convert` conversion, reporting-currency translation and FX Delta/Gamma (D552), durable worker FX table pinning (D563), cross-currency FX hedge pricing and Base/Quote Rate Rho (D565), scenario repricing, Greeks, governed volatility surfaces with Raw SVI and static-arbitrage checks (D513–D559), covariance, VaR/ES and retained jobs | Cross-currency commodity settlement, quanto/compo/cross-currency HRCO payoffs (Phase 4A), complete P&L explain, broader lifecycle continuation, intrinsic/extrinsic and stochastic operating flexibility (real-options dispatch), risk/VaR/position limits and breach monitoring, VaR backtesting, CFaR/EaR and real-time intraday position/P&L |
+| Physical scheduling and quantity accounting | Gas nominations (before-flow, intraday and retro / after-flow imbalance transfers), allocations, facilities, transport routes, crude receipt lots/dispatch and parcels/API MPMS 11.1 measurement (D533), LNG certificates and manual REC serial-range ownership within their contracts | External operator connectivity (NAESB WGQ EDI/EBB pipelines, power e-Tag / OATI webTag and OASIS transmission reservations, ISO/RTO bid/offer and outage portals, regional REC/GO/I-REC registries), gas OBA/PDA/OFOs, full voyage/terminal/tank accounting (book/in-tank transfers, circle-outs, B/L, NOR/SOF, inspector certificates), NGL processing and richer movement reconciliation |
 | Settlement operations | Gas final billing; crude purchase/sales cash; certified LNG cash; ISO FTR acquisition billing and participant-account funding (D561); native futures VM and swap cash; cross-trade swap payment netting | Numbered counterparty invoices and cash application ([designed](superpowers/specs/2026-12-02-counterparty-statements-design.md); the gas [statement read and its screens](settlement-statements.md) are merged under D515 and [issued gas invoices and net statements](settlement-documents.md) are merged under D523), one cross-product view of determined obligations and recorded cash ([designed, not built](plan.md#settlements-view-d507)), full physical statement/shadow reconciliation, PPA accepted cash, ISO charge-code processing and wider cross-trade netting |
-| Credit, margin and collateral | Booking credit checks, native futures variation-margin lifecycle, live `Risk → Margin` internal estimates (`NativeScenarioScan`, `LocalSpanRiskArray`, `BcbsIoscoSchedule`, `IsoPjmFtrCredit`, `IsoErcotCrrCredit`) and clearing-statement reconciliation (D519, D527, D532, D567) | Certified official IM conformance, persisted bilateral CSAs and margin calls, collateral eligibility/custody and cross-margin programs |
-| Inventory and cost accounting | Physical quantity ownership and commercial cash retained separately, plus crude parcel landed-cost stages F1–F4 (cost calculator, book coverage, reviewed acquisition/freight adoption, operational cost statements and late freight replacement bridges; D544, D554, D566) | Shared finance UI (F5), WACOG and broader inventory-cost methods, COGS recognition, in-transit cost and cost-based realised margins |
-| Financial accounting and treasury | Economic value/cash evidence, crude operational cost statements and proposed accounting-policy boundary | Journals, subledger-to-GL reconciliation, AP/AR close, functional-currency FX journals, hedge accounting, period control and qualified financial reporting |
+| Credit, margin and collateral | Booking credit checks, native futures variation-margin lifecycle, live `Risk → Margin` internal estimates (`NativeScenarioScan`, `LocalSpanRiskArray`, `BcbsIoscoSchedule`, `IsoPjmFtrCredit`, `IsoErcotCrrCredit`) and clearing-statement reconciliation (D519, D527, D532, D567) | Counterparty/parent credit limits and breach monitoring, PFE (Potential Future Exposure), CVA, LCs (Letters of Credit) and PCGs (Parent Company Guarantees), certified official IM conformance, persisted bilateral CSAs and margin calls, collateral eligibility/custody and cross-margin programs |
+| Inventory and cost accounting | Physical quantity ownership and commercial cash retained separately, plus crude parcel landed-cost stages F1–F4 (cost calculator, book coverage, reviewed acquisition/freight adoption, operational cost statements and late freight replacement bridges; D544, D554, D566) | Shared finance UI (F5), WACOG, FIFO, LIFO and broader inventory-cost methods, COGS recognition, in-transit cost and cost-based realised margins |
+| Financial accounting and treasury | Economic value/cash evidence, crude operational cost statements and proposed accounting-policy boundary | Journals, subledger-to-GL reconciliation, ERP/GL connectors (such as SAP and Oracle ERP), AP/AR close, functional-currency FX journals, qualified US GAAP (ASC 815 / NPNS) and IFRS 9 (Own Use / hedge accounting) policies, commodity taxes (VAT, GST, excise, severance/royalties), period control, cash forecasting, bank reconciliation and payment rails (ACH, wire, ISO 20022) |
+| Regulatory reporting and compliance | Immutable audit history, RBAC/PostgreSQL RLS and separate human/AI-agent authority | Jurisdiction-specific reporting regimes (CFTC Part 43/45 SDR, Large Trader, speculative position limits; FERC EQR, Form 552; REMIT; EMIR/MiFID II), trade surveillance (wash-trade/spoofing monitoring), KYC/sanctions screening and SOX / Segregation of Duties reporting controls |
 
 Trade date, delivery/service period, custody transfer, title transfer, pricing
 fixing, document date, payment due date, bank value date and accounting period
@@ -39,21 +45,44 @@ A final quantity does not make a price final; a bill does not prove payment.
 
 | Commodity | Implemented foundations | Practitioner workflows still to deliver |
 | --- | --- | --- |
-| Gas | Fixed/indexed purchases and sales (with exercise/swing rights and D508 shared swing budgets across running amendments); nominations, confirmations, scheduled/allocated quantities; imbalance statements/cash-out; transport capacity/routes, park-and-loan, custody, storage and owned gas | Operator statement matching, WACOG, inventory/imbalance cost reconciliation, complete shadow P&L, pipeline connectivity and broader storage/transport financial close |
-| Power | Physical/virtual PPAs, capacity agreements, shaped energy, captured DA/RT prices, thermal/battery/solar rights, heat-rate calls and REC quantities; Slice 1 7-ISO market contracts, versioned pricing nodes, exact-rational node remaps, multi-component LMP validation/spreads and unit-basis-aware auction clearing normalization (D548; [ISO topology and LMPs](iso-topology-and-lmp.md)); Slice 2 FTR/CRR/TCR/TCC obligation booking, D417/D516 nodal/path-spread/MTA valuation, generic scenario risk, acquisition billing/payments, CSV/JSON award intake and participant-account operating-hour funding (D561, `0527`; [ISO FTR obligations](iso-ftr-obligations.md)); and Slice 3 capability-gated FTR/CRR options (30-digit Bachelier spread-option engine, option MTA, ERCOT Hub/LZ vs. §7.9.1.2 RN derating), LSE ARRs with atomic self-schedule conversion, pre-auction bid staging with merit-order reconciliation, and PJM/ERCOT credit estimates in `Risk → Margin` (D567, `0533`; [ISO FTR options, ARRs and credit](iso-ftr-options-arrs-credit.md)); plus Slice 4 daily operating-day ISO virtuals & convergence bids (7-ISO INC/DEC, PJM UTC congestion-only vs. +loss, ERCOT DAM PTP 4×15m SPP, CAISO 4×15m FMM, 23h–25h DST + fixed-EST MISO, generic risk/worker parity, 1 MB CSV/JSON daily award intake and immutable DART determinations) implemented locally on branch `iso-slice-4-virtuals-and-utc` (D574, migration `0538`; see [ISO virtuals & UTC](iso-virtuals-and-utc.md)) | ISO settlement statements, transmission/admin/virtual-uplift charge codes and resettlements/disputes (Slice 5), capacity/ancillary products (Slice 6), and DA/RT physical schedules/dispatch/IBTs (Slice 7) |
-| Crude | Certified standard-volume receipts, title, owned receipt lots, reservations/dispatch to sales, fixed cash and assessment-indexed provisional/final purchase cash; Slice 1 independent marine/landborne parcels, monotonic scheduling stages, parent-to-child splits, API MPMS Ch. 11.1-2004 Ad2 observed-to-60°F custody measurement, discrepancy tracking, governing quantity bases and many-to-many trade/owned-inventory allocations (D533; [crude parcels and measurement](crude-parcels-and-measurement.md)); plus landed-cost stages F1–F4 (cost calculator, book coverage, reviewed acquisition/freight adoption, operational cost statements and late freight replacement bridges; D544, D554, D566; [crude parcel cost](crude-parcel-cost.md)) | Parcel combinations, full tank and in-transit inventory accounting, pipeline carrier cycles/apportionment/linefill/tolls, commingling/blending, quality differentials, shared finance UI/accruals/journals/COGS/close (F5–F11), voyages/charters, laytime/demurrage and cost-based realised margins |
-| LNG | Forecast cargo terms, separate load/discharge certificates, explicit energy conversion, fixed certified cash, freight/handling, documents and allocated payments | Cargo/parcel splits, heel and boil-off accounting, gas-up/cool-down, ship/shore and energy reconciliation, terminal inventory, send-out/regasification, diversion/reload, voyage costs and cargo cost/P&L |
-| NGLs | Non-executable publication placeholder and proposed physical-lifecycle extension points | Qualified Y-grade/purity-product booking, component measurement, processing/fractionation yields, residue gas/fuel/shrinkage allocation, storage/movements, settlement and inventory accounting |
+| Gas | Baseload/indexed purchases and sales (with basis, BALMO recipes, exercise/swing rights and D508 shared swing budgets across running amendments); manual before-flow, intraday and retro nominations, confirmations, scheduled/allocated quantities; imbalance statements, paired after-flow imbalance transfers and cash-out; transport capacity/routes, park-and-loan, custody, storage, owned gas and printable counterparty invoices | Standalone "yesterday's gas" (prior-day / retroactive physical trades), next-day/intraday/weekend cash deals, bidweek / FOM (First-of-Month) vs Gas Daily workflows, peaking and citygate/burnertip delivery, NAESB WGQ nomination cycles (Timely, Evening, ID1–ID3) and EDI/EBB pipeline connectivity, OBA/PDA, OFOs (Operational Flow Orders) and penalties, pooling/title transfer tracking, capacity release, AMAs (Asset Management Agreements), take-or-pay / make-up, linepack / pack-and-draft, EFM/gas chromatograph (Btu)/LDC meter allocation feeds, operator statement matching, WACOG, inventory/imbalance cost reconciliation, complete shadow P&L and broader storage/transport financial close |
+| Power | Physical/virtual PPAs (including hub/node basis), capacity agreements, peak/off-peak/5x16/7x24 (ATC) shaped energy, captured DA/RT prices, CSV interval meters and DB meter-finality prerequisite, thermal/battery (BESS)/solar rights, heat-rate swaps/calls (HRCO) and manual REC inventory; Slice 1 7-ISO market contracts, versioned pricing nodes, exact-rational node remaps, multi-component LMP validation/spreads and unit-basis-aware auction clearing normalization (D548; [ISO topology and LMPs](iso-topology-and-lmp.md)); Slice 2 FTR/CRR/TCR/TCC obligation booking, D417/D516 nodal/path-spread/MTA valuation, generic scenario risk, acquisition billing/payments, CSV/JSON award intake and participant-account operating-hour funding (D561, `0527`; [ISO FTR obligations](iso-ftr-obligations.md)); Slice 3 capability-gated FTR/CRR options (30-digit Bachelier spread-option engine, option MTA, ERCOT Hub/LZ vs. §7.9.1.2 RN derating), LSE ARRs with atomic self-schedule conversion, pre-auction bid staging with merit-order reconciliation, and PJM/ERCOT credit estimates in `Risk → Margin` (D567, `0533`; [ISO FTR options, ARRs and credit](iso-ftr-options-arrs-credit.md)); and Slice 4 daily operating-day ISO virtuals & convergence bids (7-ISO INC/DEC, PJM UTC congestion-only vs. +loss, ERCOT DAM PTP 4×15m SPP, CAISO 4×15m FMM, 23h–25h DST + fixed-EST MISO, generic risk/worker parity, 1 MB CSV/JSON daily award intake and immutable DART determinations; D574, `0538`; [ISO virtuals & UTC](iso-virtuals-and-utc.md)) | Bilateral firm/LD and next-day/balance-of-day physical power, slice-of-system/full-requirements/load-following, firming and shaping, proxy/deemed generation, economic vs instructed curtailment and negative-price suspension/floors, spark/dark spread optimized dispatch, e-Tag (OATI webTag) and OASIS transmission reservations, SCADA and plant time-series historians (such as AVEVA PI System / OSIsoft PI, OPC UA), MDMS/SQMD metering with VEE and check-vs-revenue tie-out, outage/curtailment and battery-SoC telemetry, ISO settlement statements, transmission/admin/virtual-uplift charge codes and resettlements/disputes (Slice 5), capacity/ancillary products (Slice 6), and DA/RT physical schedules/dispatch/IBTs (Slice 7) |
+| Crude | Certified standard-volume receipts, title, owned receipt lots, reservations/dispatch to sales, fixed cash and CMA/assessment-indexed provisional/final purchase cash; Slice 1 independent marine/landborne parcels, monotonic scheduling stages, parent-to-child splits, API MPMS Ch. 11.1-2004 Ad2 observed-to-60°F custody measurement, discrepancy tracking, governing quantity bases and many-to-many trade/owned-inventory allocations (D533; [crude parcels and measurement](crude-parcels-and-measurement.md)); plus landed-cost stages F1–F4 (cost calculator, book coverage, reviewed acquisition/freight adoption, operational cost statements and late freight replacement bridges; D544, D554, D566; [crude parcel cost](crude-parcel-cost.md)) | Parcel combinations, book transfers, in-tank transfers (ITT), circle-outs / daisy chains / flash title, LACT meters, run tickets, ATG feeds, B/L and independent inspector/surveyor certificates, full tank/in-transit inventory accounting, tank bottoms, pipeline carrier cycles/apportionment/linefill/tolls, pumpovers and commingling/blending, quality differentials (API gravity, sulfur, BS&W), shared finance UI/accruals/journals/COGS/close (F5–F11), FOB/CIF/DES/DAP marine economics, laycan, voyages/time charters, bunkers, Worldscale freight, laytime/demurrage/despatch/deadfreight (NOR/SOF), crack spreads and cost-based realised margins |
+| LNG | Forecast cargo terms (with Incoterms such as FOB/DES), separate load/discharge certificates, explicit energy conversion, fixed certified cash, freight/handling, documents and allocated payments | Cargo/parcel splits, CTMS and GIIGNL composition/heating-value custody calculations, B/L, laycan, NOR/SOF, demurrage, heel and BOG (boil-off gas) accounting, gas-up/cool-down, ship/shore and energy reconciliation, terminal inventory and slots, regasification/send-out, diversion/reload/STS (ship-to-ship transfer), time charters, voyage costs and cargo cost/P&L |
+| NGLs | Non-executable publication placeholder and proposed physical-lifecycle extension points | Qualified Y-grade (raw mix), E/P mix and purity-product (ethane, propane, normal butane, isobutane, natural gasoline) booking, component assay/chromatograph measurement, frac spreads, keep-whole / POP (percent-of-proceeds) / fee-based processing and fractionation yields, ethane rejection/recovery elections, residue gas and fuel/shrink (shrinkage) allocation, cavern storage/pipeline movements, processor statements, settlement and inventory accounting |
+| Environmental, carbon and renewable fuels | Manual serial-range REC inventory (receipts, reservations, transfers, retirements) and standalone REC forwards (pre-delivery valuation only) | Automatic issuance and regional REC/GO/REGO/I-REC registry connectivity, compliance vs voluntary markets, carbon and emissions allowances (EU ETS / EUAs, UKAs, RGGI, California CCAs, voluntary carbon offsets), renewable fuel credits (RINs, LCFS), vintage and compliance-period obligation tracking, settlement cash lifecycles and inventory costing |
 
 These remaining terms describe the coverage to specify, not executable contract
-defaults. Crude receipt allocation, Slice 1 physical parcel scheduling and
-F1–F4 operational cost statements are not yet full financial COGS or book close.
-LNG certificates do not create terminal stock or infer voyage loss. NGL product
-names in a catalog do not supply composition, conversion or processing economics. See
+defaults or live connectors. Crude receipt allocation, Slice 1 physical parcel
+scheduling and F1–F4 operational cost statements are not yet full financial COGS
+or book close. LNG certificates do not create terminal stock or infer voyage
+loss. NGL product names in a catalog do not supply composition, conversion or
+processing economics. Manual REC serial ranges do not connect to external
+registries or implement carbon/renewable-fuel markets. See
 [crude parcels and measurement](crude-parcels-and-measurement.md),
 [crude parcel cost](crude-parcel-cost.md),
 [parcel, cargo and NGL accounting](parcel-cargo-accounting.md) and
 [Scheduling contributions](scheduling-roadmap.md).
+
+## Operational telemetry, metering and historian boundary
+
+LeanETRM **consumes** operational telemetry and meter actuals; it does not
+replace a real-time SCADA/EMS control system or a high-frequency plant
+time-series historian (such as AVEVA PI System / OSIsoft PI). Sub-second tags,
+PLC/AGC control loops and raw telemetry storage remain in SCADA and operational
+historians.
+
+The intended ETRM boundary is audited interval, daily or custody-ticket
+ingestion with explicit source lineage, measurement/quality state (VEE flags,
+check-meter versus revenue-meter reconciliation, SQMD, EFM, LACT, run tickets,
+ATG, API MPMS, CTMS), operational status (forced outages, curtailment, battery
+SoC) and separate effective, finality and knowledge timestamps. Today only CSV
+[interval series](interval-data.md), the database
+[meter-finality prerequisite](meter-finality.md), manual
+[facility quantities](facility-quantity-ledger.md) and manual/API MPMS delivery
+certificates are implemented; live/scheduled SCADA, historian, OPC UA, MDMS and
+field-measurement connectors remain planned. Unknown or suspect telemetry must
+never silently become zero or overwrite earlier knowledge views.
 
 ## Shadow P&L and physical statements
 
@@ -120,8 +149,8 @@ determinants, formulas, versions and source rights differ by market and method.
   in hosted mode); D532 (PR #490) adds the hosted-safe `Risk → Margin` analytics
   workbench across `NativeScenarioScan`, `LocalSpanRiskArray` and
   `BcbsIoscoSchedule`; and D567 (PR #554) adds `IsoPjmFtrCredit` and
-  `IsoErcotCrrCredit` `InternalEstimate` methodologies. Persisted margin calls,
-  collateral and official clearing conformance remain planned.
+  `IsoErcotCrrCredit` `InternalEstimate` methodologies. Persisted margin calls
+  and collateral remain planned; certified official CME SPAN 2, ICE IRM and ISDA SIMM conformance depends on licensed exchange and ISDA materials and is outside this repository's plan; the adapters call an installation's own licensed engine.
 - [Parcel and cost consumers](parcel-cargo-accounting.md): reuse ownership,
   quantities and documented cash where their contracts fit, then qualify the
   selected movement, costing and accounting policies independently.
@@ -179,3 +208,28 @@ Market data, proprietary methods and externally provided artifacts require their
 own access/distribution rights; open source application code does not grant them.
 The [PR documentation requirement](../CONTRIBUTING.md#documentation-is-part-of-every-pr)
 keeps this coverage record and the owning guides aligned with shipped behavior.
+
+## Third-party trademarks, copyrights and disclaimers
+
+All third-party company, product, exchange, clearinghouse, market-data vendor,
+market-operator, standards-body, protocol and methodology names mentioned in
+this document or elsewhere in this repository—including CME, SPAN, SPAN 2, ICE,
+ICE eConfirm, ICE IRM, EEX, Nodal, EPEX SPOT, Bloomberg, LSEG, S&P Global
+Commodity Insights (Platts), Argus, AVEVA PI System / OSIsoft PI, OPC UA, OATI
+webTag, OASIS, SAP, Oracle, ISDA, SIMM, NAESB, EEI, EFET, FpML, API MPMS,
+GIIGNL, and ISO/RTO names—are trademarks, registered trademarks or copyrights
+of their respective owners.
+
+They are referenced strictly for neutral, descriptive identification of public
+markets, open standards and planned interoperability boundaries (D556, D580).
+LeanETRM is an independent open source project and is not affiliated with,
+sponsored by, certified by or endorsed by any of those organizations.
+
+No third-party software, logos, proprietary SDKs, schemas, parameter files,
+copyrighted standards text or licensed market/operational data are distributed
+with LeanETRM. Any reference to an external system, protocol, registry,
+methodology or regulatory/accounting framework is scope documentation only—not
+a claim of implemented integration, standards compliance or
+legal/accounting/regulatory advice. Connecting LeanETRM to any external system,
+feed, registry or licensed methodology requires the installation's own executed
+agreements, software and data licenses, entitlements and credentials.

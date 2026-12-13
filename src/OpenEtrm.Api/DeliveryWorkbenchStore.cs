@@ -112,7 +112,7 @@ public sealed partial class DeliveryWorkbenchStore(PreviewDatabase database)
             var claim=flow.GetProperty("claim");return new GasTransportRouteFlow(flow.Id("id"),flow.Id("segment_id"),At(claim,"receipt_from"),At(claim,"receipt_to"),Q(claim,"receipt_quantity"),At(claim,"delivery_from"),At(claim,"delivery_to"),Q(claim,"delivery_quantity"));
         })],[..assessment.Capacities.Select(c=>c.Assessment)]);
     }
-    private async Task<string> GasUnit(NpgsqlConnection c,JsonElement facts,CancellationToken ct)
+    internal static async Task<string> GasUnit(NpgsqlConnection c,JsonElement facts,CancellationToken ct)
     {
         var route=facts.GetProperty("route");await using var q=ScheduleStore.Command(c,"""
             SELECT u.symbol||' · '||q.basis_code FROM ref_data.quantity_specifications q
