@@ -1,6 +1,6 @@
 # LeanETRM Core Contributor Agreement
 
-Version 1.2, October 2026
+Version 1.3, December 2026
 
 Thank you for contributing to LeanETRM (the "Project"), maintained by Trusty Genius LLC, a Texas limited liability company ("Maintainer").
 
@@ -28,6 +28,8 @@ The following are **not** Contributions:
 You grant the Maintainer a perpetual, worldwide, non-exclusive, royalty-free, irrevocable license to reproduce, prepare derivative works of, publicly display, publicly perform and distribute your Contributions and derivative works of them, and to sublicense these rights.
 
 This includes the right to distribute your Contributions under any license terms the Maintainer chooses, including the Project's current open source license, other open source licenses, and commercial or proprietary licenses.
+
+The Maintainer will keep every Contribution accepted into the Project available as part of the Project under the Apache License, Version 2.0.
 
 Recipients of software distributed by the Maintainer receive their rights through the license that applies to that distribution, not directly through this agreement.
 

@@ -108,7 +108,11 @@ governing ratchet bands with their revision, the measured path's intervals
 (exact levels, flow per hour, violation codes and the breach in the reader's
 terms) and the chosen plan's witnessed path, each path with the range and band
 edges of the revision it was assessed under. The page draws tiles, both paths
-with breached intervals marked, and the ratchets with the closing level.
+with breached intervals marked, and the ratchets with the closing level. Each
+path's breached intervals are also listed in words under its chart, in the
+reader's time zone. When no measured activity or chosen plan is recorded, when
+only the plan exists, or when the rule revision has no ratchet bands, the page
+says so in place of the missing chart.
 
 ## Transaction admission
 

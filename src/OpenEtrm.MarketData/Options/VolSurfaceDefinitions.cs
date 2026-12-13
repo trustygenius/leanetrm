@@ -132,15 +132,120 @@ public static class VolSurfaceDynamics
         dynamics == StickyMoneynessModel ? FixedMoneynessVega : FixedStrikeVega;
 }
 
-/// <summary>Draft terms of a versioned volatility surface definition (D512, Increment 1; wing rule Increment 3; arbitrage policy Increment 6).</summary>
+/// <summary>Supported off-anchor strike interpolation policies on a volatility surface definition (D512 Increment 7 / D575).</summary>
+public static class VolStrikeInterpolationPolicies
+{
+    public const string None = "none";
+    public const string TotalVarianceLinear = "total_variance_linear_v1";
+    public const string ResidualCubicSpline = "residual_cubic_spline_v1";
+    public static readonly ImmutableArray<string> Supported = [None, TotalVarianceLinear, ResidualCubicSpline];
+
+    public static string? ValidateOptional(string? policy)
+    {
+        if (policy is null) return null;
+        if (policy is None or TotalVarianceLinear or ResidualCubicSpline) return policy;
+        throw new MarketDataException("vol_surface_definition",
+            "Unsupported strike interpolation policy; choose listed anchors only, linear total variance, or residual cubic spline.");
+    }
+
+    public static bool InterpolatesOffAnchor(string? policy) => policy is TotalVarianceLinear or ResidualCubicSpline;
+}
+
+/// <summary>Supported off-anchor strike extrapolation policies when strike interpolation is enabled (D512 Increment 7 / D575).</summary>
+public static class VolStrikeExtrapolationPolicies
+{
+    public const string Refuse = "refuse";
+    public const string FlatVariance = "flat_variance_v1";
+    public const string ModelContinuation = "model_continuation_v1";
+    public static readonly ImmutableArray<string> Supported = [Refuse, FlatVariance, ModelContinuation];
+
+    public static string? ValidateOptional(string? policy)
+    {
+        if (policy is null) return null;
+        if (policy is Refuse or FlatVariance or ModelContinuation) return policy;
+        throw new MarketDataException("vol_surface_definition",
+            "Unsupported strike extrapolation policy; choose refuse out-of-range strikes, flat total variance, or smooth model continuation.");
+    }
+}
+
+/// <summary>Supported same-underlying time interpolation policies on a volatility surface definition (D512 Increment 7 / D575).</summary>
+public static class VolTimeInterpolationPolicies
+{
+    public const string None = "none";
+    public const string TotalVarianceLinear = "total_variance_linear_v1";
+    public static readonly ImmutableArray<string> Supported = [None, TotalVarianceLinear];
+
+    public static string? ValidateOptional(string? policy)
+    {
+        if (policy is null) return null;
+        if (policy is None or TotalVarianceLinear) return policy;
+        throw new MarketDataException("vol_surface_definition",
+            "Unsupported time interpolation policy; choose listed expiries only or same-underlying linear total variance.");
+    }
+
+    public static bool InterpolatesOffAnchor(string? policy) => policy == TotalVarianceLinear;
+}
+
+/// <summary>Cross-field validation for Increment 7 off-anchor coordinate policies and the D512 arbitrage=refuse guardrail.</summary>
+public static class VolCoordinatePolicies
+{
+    public static (string? StrikeInterpolation, string? StrikeExtrapolation, string? TimeInterpolation) Validate(
+        string? arbitragePolicy,
+        string? strikeInterpolation,
+        string? strikeExtrapolation,
+        string? timeInterpolation)
+    {
+        var strike = VolStrikeInterpolationPolicies.ValidateOptional(strikeInterpolation);
+        var extrap = VolStrikeExtrapolationPolicies.ValidateOptional(strikeExtrapolation);
+        var time = VolTimeInterpolationPolicies.ValidateOptional(timeInterpolation);
+
+        if (VolStrikeInterpolationPolicies.InterpolatesOffAnchor(strike))
+        {
+            if (extrap is null)
+                throw new MarketDataException("vol_strike_extrapolation_required",
+                    "Off-anchor strike interpolation requires an explicit strike extrapolation policy (refuse out-of-range strikes, flat total variance, or smooth model continuation).");
+        }
+        else if (extrap is not null)
+        {
+            throw new MarketDataException("vol_surface_definition",
+                "Strike extrapolation may only be configured when off-anchor strike interpolation is enabled.");
+        }
+
+        if (VolTimeInterpolationPolicies.InterpolatesOffAnchor(time) && strike is null)
+        {
+            throw new MarketDataException("vol_surface_definition",
+                "Same-underlying time interpolation requires an explicit strike interpolation policy (listed anchors only, linear total variance, or residual cubic spline).");
+        }
+
+        if (VolStrikeInterpolationPolicies.InterpolatesOffAnchor(strike) || VolTimeInterpolationPolicies.InterpolatesOffAnchor(time))
+        {
+            if (arbitragePolicy is null)
+                throw new MarketDataException("vol_arbitrage_policy_required",
+                    "Off-anchor strike or time interpolation requires the static-arbitrage policy to refuse violations.");
+            if (arbitragePolicy != VolArbitragePolicies.Refuse)
+                throw new MarketDataException("vol_surface_definition",
+                    "Off-anchor strike or time interpolation requires the static-arbitrage policy to refuse violations rather than only report them.");
+        }
+
+        return (strike, extrap, time);
+    }
+}
+
+/// <summary>Draft terms of a versioned volatility surface definition (D512, Increment 1; wing rule Increment 3; arbitrage policy Increment 6; OTC coordinate policies Increment 7).</summary>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record VolSurfaceDefinitionDraft(string? Code, string? Name, string? ProductCode, string? ModelId, string? SolverPolicy,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? TransportWingRule = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ArbitragePolicy = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ArbitragePolicy = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? StrikeInterpolationPolicy = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? StrikeExtrapolationPolicy = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? TimeInterpolationPolicy = null);
 
 /// <summary>Exact published surface definition reference retained on a fitted surface revision.</summary>
 public sealed record SurfaceDefinitionRef(Guid Id, int Version, string Code, string Name, string? TransportWingRule = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ArbitragePolicy = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ArbitragePolicy = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? StrikeInterpolationPolicy = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? StrikeExtrapolationPolicy = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? TimeInterpolationPolicy = null);
 
 /// <summary>Exact dated shock-default revision retained on a fitted surface revision.</summary>
 public sealed record SurfaceShockDefaultRef(Guid RevisionId, int Revision, string Basis, ExactDecimal Amount);
@@ -166,6 +271,18 @@ public sealed record BoundVolSurface(
     /// <summary>Optional explicit static-arbitrage check policy from the published surface definition (D512 Increment 6). Null on pre-0525 quadratic definitions.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? ArbitragePolicy { get; init; }
+
+    /// <summary>Optional explicit off-anchor strike interpolation policy from the published surface definition (D512 Increment 7). Null on pre-0539 definitions.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? StrikeInterpolationPolicy { get; init; }
+
+    /// <summary>Optional explicit off-anchor strike extrapolation policy from the published surface definition (D512 Increment 7). Null on pre-0539 definitions or strike=none.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? StrikeExtrapolationPolicy { get; init; }
+
+    /// <summary>Optional explicit same-underlying time interpolation policy from the published surface definition (D512 Increment 7). Null on pre-0539 definitions.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? TimeInterpolationPolicy { get; init; }
 }
 
 public static partial class VolSurfaceDefinitions
@@ -206,7 +323,10 @@ public static partial class VolSurfaceDefinitions
             throw Invalid($"Select solver policy '{expectedSolver}' for exercise style '{exerciseStyle}'.");
         var wingRule = VolTransportWingRules.ValidateOptional(draft.TransportWingRule);
         var arbitragePolicy = VolArbitragePolicies.ValidateForModel(model.Id, draft.ArbitragePolicy);
-        return new(code, name, product, model.Id, expectedSolver, wingRule, arbitragePolicy);
+        var (strikeInterpolation, strikeExtrapolation, timeInterpolation) = VolCoordinatePolicies.Validate(
+            arbitragePolicy, draft.StrikeInterpolationPolicy, draft.StrikeExtrapolationPolicy, draft.TimeInterpolationPolicy);
+        return new(code, name, product, model.Id, expectedSolver, wingRule, arbitragePolicy,
+            strikeInterpolation, strikeExtrapolation, timeInterpolation);
     }
 
     private static MarketDataException Invalid(string message) => new("vol_surface_definition", message);

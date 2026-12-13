@@ -138,10 +138,8 @@ internal sealed class GasPipelineOutlookStore(PreviewDatabase database)
             var start=new DateTimeOffset(first.ToDateTime(TimeOnly.MinValue,DateTimeKind.Utc));var end=new DateTimeOffset(last.ToDateTime(TimeOnly.MinValue,DateTimeKind.Utc));
             if(assessment is not null)assessment=assessment with{Intervals=[..assessment.Intervals.Where(i=>i.From<end&&i.Through>start)]};
             var entitlement=facts.GetProperty("entitlement");
-            await using var unit=ScheduleStore.Command(c,"SELECT u.symbol FROM ref_data.quantity_specifications q JOIN ref_data.units u ON(u.catalog_id,u.revision_id,u.code)=(q.catalog_id,q.revision_id,q.unit_code) WHERE(q.catalog_id,q.revision_id,q.code)=($1,$2,$3)",
-                entitlement.Id("reference_catalog_id"),entitlement.Id("reference_revision_id"),entitlement.Text("quantity_code"));
-            capacity=new{ready,unit=await unit.ExecuteScalarAsync(ct) as string??throw new MarketDataException("gas_outlook_source","The entitlement requires its exact quantity unit."),
-                tables=GasTransportCapacityPresentation.Tables(assessment,facts,null)};
+            capacity=new{ready,unit=await GasTransportCapacityStore.Unit(c,entitlement,"gas_outlook_source",ct),
+                tables=GasTransportCapacityPresentation.Tables(assessment,facts,null),profile=GasTransportCapacityPresentation.Profile(assessment,facts)};
         }
         var balances=await Balances(c,from,to,scope.At,operatingDays,ct);
         // Display metadata is separate from GasOutlookPath, whose equality defines financial aggregation.
@@ -150,7 +148,7 @@ internal sealed class GasPipelineOutlookStore(PreviewDatabase database)
             pipeline=m.Text("pipeline_code"),zone=m.Text("zone_code"),point=m.Text("point_code"),product=m.Text("product_code"),
             pipelineName=m.Text("pipeline_name"),zoneName=m.Text("zone_name"),pointName=m.Text("point_name"),productName=m.Text("product_name")}).Distinct().ToArray();
         var pivotResult=pivot is null?null:await SchedulePivotLabels.Read(c,pivot.Finish(),ct);
-        return new{pivot=pivotResult,context=scope.Context,scope.At,balances,pathLabels,entitlements,capacity,pipelines=GasPipelineOutlook.Summarize(rows,request.Period,byPipeline:true),rows=GasPipelineOutlook.Summarize(rows,request.Period),sources};
+        return new{pivot=pivotResult,context=scope.Context,scope.At,balances,pathLabels,entitlements,capacity,pipelines=GasPipelineOutlook.Summarize(rows,request.Period,byPipeline:true),totals=GasPipelineOutlook.Window(rows,from),rows=GasPipelineOutlook.Summarize(rows,request.Period),sources};
     }
     async Task<List<object>> Balances(NpgsqlConnection c,DateOnly from,DateOnly to,DateTimeOffset at,HashSet<(Guid Obligation,DateOnly Day)> operatingDays,CancellationToken ct)
     {

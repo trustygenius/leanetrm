@@ -110,8 +110,8 @@ test('a chart draws its text, lines and grounds in the tokens of the shared styl
  // Every colour a line, bar or heatmap option states is one of those tokens (some at an alpha), a palette entry or a ramp step.
  const known=new Set([...Object.values(chartTokens),...palette,'#132643','#305a9a','#3f1916','#93332e']);
  const stated=value=>typeof value==='string'?(/^#[0-9a-f]{6,8}$/i.test(value)?[value.slice(0,7)]:[]):value&&typeof value==='object'?Object.values(value).flatMap(stated):[];
- const spec={title:'t',subtitle:'s',axis:'category',unit:'USD',colorBySign:true,marked:['a'],reference:{value:'1',label:'r'},series:[{name:'a',points:[{x:'a',y:'1',text:'+1'},{x:'b',y:'-2',text:'−2'}]},{name:'b',points:[{x:'a',y:'3'}]}]};
- for(const option of [chartOptions(spec),chartOptions({...spec,kind:'bar',orientation:'horizontal',reference:undefined}),chartOptions({...spec,kind:'heatmap'}),chartOptions({...spec,kind:'heatmap',positiveTone:'loss',series:[spec.series[1]],marked:[]})])
+ const spec={title:'t',subtitle:'s',axis:'category',unit:'USD',colorBySign:true,marked:['a'],references:[{value:'1',label:'r'}],series:[{name:'a',points:[{x:'a',y:'1',text:'+1'},{x:'b',y:'-2',text:'−2'}]},{name:'b',points:[{x:'a',y:'3'}]}]};
+ for(const option of [chartOptions(spec),chartOptions({...spec,kind:'bar',orientation:'horizontal',references:undefined}),chartOptions({...spec,kind:'heatmap'}),chartOptions({...spec,kind:'heatmap',positiveTone:'loss',series:[spec.series[1]],marked:[]})])
   assert.deepEqual([...new Set(stated(option))].filter(colour=>!known.has(colour)),[]);
 });
 test('a diverging axis keeps zero in the middle between round ends',()=>{
@@ -123,17 +123,22 @@ test('a diverging axis keeps zero in the middle between round ends',()=>{
 });
 test('a line chart emphasizes the points it marks and draws a reference line at an exact value, which its value axis then includes',()=>{
  const spec={title:'Gas forward',axis:'delivery',unit:'USD/MMBtu (IT)',kind:'line',series:[{name:'Curve',points:[{x:'jan',label:'Jan 2021',y:'3.1'},{x:'feb',label:'Feb 2021',y:'3.15'},{x:'mar',label:'Mar 2021',y:null}]}],
-  marked:['feb'],reference:{value:'3.5',label:'Fixed 3.500 USD/MMBtu (IT)'}};
+  marked:['feb'],references:[{value:'3.5',label:'Fixed 3.500 USD/MMBtu (IT)'}]};
  const o=chartOptions(spec),[jan,feb,mar]=o.series[0].data;
  assert.equal(jan,3.1,'a point that is not marked stays a plain value');assert.equal(mar,null,'a gap stays a gap');
  assert.equal(feb.value,3.15);assert.ok(feb.symbolSize>o.series[0].symbolSize,'a marked point is drawn larger');
  const line=o.series[0].markLine;
- assert.deepEqual(line.data,[{yAxis:3.5}]);assert.equal(line.label.formatter,'Fixed 3.500 USD/MMBtu (IT)');assert.equal(line.symbol,'none');
+ assert.deepEqual(line.data,[{yAxis:3.5,label:{formatter:'Fixed 3.500 USD/MMBtu (IT)'}}]);assert.equal(line.symbol,'none');
  // The axis holds the data and the line with a little room beyond them, whichever side the line is on.
  const reaching=(range,low,high)=>{const [min,max]=[o.yAxis.min(range),o.yAxis.max(range)],room=(high-low)*.1;return min<=low&&min>low-room&&max>=high&&max<high+room;};
  assert.ok(reaching({min:3.1,max:3.15},3.1,3.5));
  assert.ok(reaching({min:3.8,max:4},3.5,4));
  assert.ok(o.yAxis.max({min:3.5,max:3.5})>o.yAxis.min({min:3.5,max:3.5}),'a line on the only value still has room around it');
+});
+test('several reference lines are each drawn with their own label, and the value axis reaches the farthest of them',()=>{
+ const o=chartOptions({title:'Stored energy',axis:'delivery',unit:'MWh',kind:'line',series:[{name:'Stored',points:[{x:'a',y:'5'},{x:'b',y:'6'}]}],references:[{value:'2',label:'Minimum stored energy'},{value:'20',label:'Maximum stored energy'}]});
+ assert.deepEqual(o.series[0].markLine.data.map(d=>[d.yAxis,d.label.formatter]),[[2,'Minimum stored energy'],[20,'Maximum stored energy']]);
+ assert.ok(o.yAxis.min({min:5,max:6})<=2&&o.yAxis.max({min:5,max:6})>=20);
 });
 test('a chart without marks or a reference line draws neither, and its axis is the data axis',()=>{
  const o=chartOptions({title:'Gas forward',axis:'delivery',unit:'USD/MMBtu (IT)',kind:'line',series:[{name:'Curve',points:[{x:'jan',y:'3.1'},{x:'feb',y:'3.15'}]}]});
@@ -144,12 +149,12 @@ test('a chart without marks or a reference line draws neither, and its axis is t
 test('a chart marks only points it draws, and a reference line needs an exact value',()=>{
  const spec={title:'t',axis:'delivery',unit:'USD',kind:'line',series:[{name:'a',points:[{x:'jan',y:'3.1'}]}]};
  assert.throws(()=>chartOptions({...spec,marked:['feb']}),{message:'A chart can only mark points it draws.'});
- assert.throws(()=>chartOptions({...spec,reference:{value:'three',label:'x'}}),{message:'A plot needs exact finite decimal or rational strings.'});
+ assert.throws(()=>chartOptions({...spec,references:[{value:'three',label:'x'}]}),{message:'A plot needs exact finite decimal or rational strings.'});
 });
 test('a reference line given as a rational is placed by its ratio, and its label stays text',()=>{
- const o=chartOptions({title:'t',axis:'delivery',unit:'USD',kind:'line',series:[{name:'a',points:[{x:'jan',y:'1'}]}],reference:{value:'7/2',label:'Fixed 3.5 {not|rich}'}});
+ const o=chartOptions({title:'t',axis:'delivery',unit:'USD',kind:'line',series:[{name:'a',points:[{x:'jan',y:'1'}]}],references:[{value:'7/2',label:'Fixed 3.5 {not|rich}'}]});
  // Plot coordinates place pixels only: the ratio is within rounding of its exact value.
- assert.equal(o.series[0].markLine.data.length,1);assert.ok(Math.abs(o.series[0].markLine.data[0].yAxis-3.5)<1e-9);assert.equal(o.series[0].markLine.label.formatter,'Fixed 3.5 notrich');
+ assert.equal(o.series[0].markLine.data.length,1);assert.ok(Math.abs(o.series[0].markLine.data[0].yAxis-3.5)<1e-9);assert.equal(o.series[0].markLine.data[0].label.formatter,'Fixed 3.5 notrich');
 });
 // The muted text of the desk's rows and group headers, on every background it sits on, hovered rows and headers included.
 test('the muted text of the desk meets AA contrast on the rows and group headers it sits on, hovered or not',()=>{

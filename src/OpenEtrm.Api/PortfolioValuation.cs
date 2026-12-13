@@ -578,10 +578,11 @@ public sealed class PortfolioValuation(PreviewDatabase database)
         }
         var gasStorage=await GasStoragePortfolio.Prepare(connection,database,frame,
             await GasStoragePositions.Read(connection,database.Manifest,bookIds,[],ct,trades:selection?.Ids),
-            MarketInputSelection.WithRoot(data,frame,supplemental),retainedGraphs is not null,ct);
+            MarketInputSelection.WithRoot(data,frame,supplemental),retainedGraphs is not null,ct,
+            policy.FuturesOptions,workerVolSurfaces,workerCurveVolBindings);
         foreach(var market in gasStorage)
         {
-            materialized.Add(new(market.Data,market.Frame,market.Snapshot,market.Portfolio,GasStoragePositions.Measure));
+            materialized.Add(new(market.Data,market.Frame,market.Snapshot,market.Portfolio,market.Measure));
             evidence.AddRange(market.Evidence);
         }
         var isoFtr=await IsoFtrPortfolio.Prepare(connection,database,frame,
@@ -830,7 +831,7 @@ public sealed class PortfolioValuation(PreviewDatabase database)
         if(retainedGraphs is not null&&retainedGraphs.Value.Length!=markets.Count)
             throw new MarketDataException("risk_graph_manifest","The admitted graph set differs from the held projection set.");
         var mergedCurveBindings=new Dictionary<(Guid,string),RetainedCurveVolSurfaceBinding>();
-        foreach(var cb in gas.SelectMany(g=>g.CurveVolBindings).Concat(heatRateCalls.SelectMany(h=>h.CurveVolBindings)))
+        foreach(var cb in gas.SelectMany(g=>g.CurveVolBindings).Concat(heatRateCalls.SelectMany(h=>h.CurveVolBindings)).Concat(gasStorage.SelectMany(s=>s.CurveVolBindings)))
         {
             var key=(cb.DefinitionRevisionId,cb.CurveCode);
             if(mergedCurveBindings.TryGetValue(key,out var prior)&&prior!=cb)
@@ -857,6 +858,7 @@ public sealed class PortfolioValuation(PreviewDatabase database)
         }
         foreach(var g in gas)MergeSurfaces(g.VolSurfaceBindings,g.BoundVolSurfaces);
         foreach(var h in heatRateCalls)MergeSurfaces(h.VolSurfaceBindings,h.BoundVolSurfaces);
+        foreach(var s in gasStorage)MergeSurfaces(s.VolSurfaceBindings,s.BoundVolSurfaces);
         var hasAtmCurveBindings=mergedCurveBindings.Values.Any(b=>b.SourceMode==CurveVolatilityTermStructures.ListedSurfaceAtmMode);
         if(volatilityDynamics is not null&&policy.FuturesOptions?.ScenarioPolicy!=FuturesOptionPricing.SurfaceBoundScenarioPolicy&&
             (!hasAtmCurveBindings||optionMarkets.Count>0))

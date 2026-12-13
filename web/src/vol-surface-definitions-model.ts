@@ -5,6 +5,9 @@ export type VolSurfaceProductRef={referenceCatalogId:string;referenceRevisionId:
 export type VolSurfaceShockBasis='absolute'|'relative'|'volatility_points';
 export type VolTransportWingRule='model_continuation_v1'|'refuse';
 export type VolArbitragePolicy='report'|'refuse';
+export type VolStrikeInterpolationPolicy='none'|'total_variance_linear_v1'|'residual_cubic_spline_v1';
+export type VolStrikeExtrapolationPolicy='refuse'|'flat_variance_v1'|'model_continuation_v1';
+export type VolTimeInterpolationPolicy='none'|'total_variance_linear_v1';
 export type VolSurfaceShockDefault={basis:VolSurfaceShockBasis;amount:string;stability?:{first:string;second:string}};
 export type VolSurfaceShockOwner={catalogId:string;definitionId:string;version:number};
 export type VolSurfaceShockDefaultRevision={id:string;owner?:VolSurfaceShockOwner;revision:number;previousId?:string|null;default:VolSurfaceShockDefault;effectiveAt:string|null;knownAt:string;reason:string};
@@ -14,11 +17,20 @@ export type VolSurfaceDefinitionVersion={
  product:VolSurfaceProductRef;model:string;solverPolicy:string;
  transportWingRule?:VolTransportWingRule|null;
  arbitragePolicy?:VolArbitragePolicy|null;
+ strikeInterpolationPolicy?:VolStrikeInterpolationPolicy|null;
+ strikeExtrapolationPolicy?:VolStrikeExtrapolationPolicy|null;
+ timeInterpolationPolicy?:VolTimeInterpolationPolicy|null;
  publicationOrder:number|null;publishedAt:string|null;knownFrom:string|null;
  activeShockDefault?:VolSurfaceShockDefaultRevision|null;
 };
 export type VolSurfaceDefinitionSelection={id:string;version:number};
-export type VolSurfaceBindingDefinitionSummary={id:string;version:number;code:string;name:string;model:string;solverPolicy:string;transportWingRule?:VolTransportWingRule|null;arbitragePolicy?:VolArbitragePolicy|null};
+export type VolSurfaceBindingDefinitionSummary={
+ id:string;version:number;code:string;name:string;model:string;solverPolicy:string;
+ transportWingRule?:VolTransportWingRule|null;arbitragePolicy?:VolArbitragePolicy|null;
+ strikeInterpolationPolicy?:VolStrikeInterpolationPolicy|null;
+ strikeExtrapolationPolicy?:VolStrikeExtrapolationPolicy|null;
+ timeInterpolationPolicy?:VolTimeInterpolationPolicy|null;
+};
 export type VolSurfaceBindingRevision={
  id:string;product:VolSurfaceProductRef;revision:number;previousId?:string|null;
  definition:VolSurfaceBindingDefinitionSummary;effectiveAt:string|null;knownAt:string;reason:string;
@@ -45,6 +57,31 @@ const WING_RULE_LABELS:Record<string,string>={
 const ARBITRAGE_POLICY_LABELS:Record<string,string>={
  report:'Report violations',
  refuse:'Refuse violations',
+};
+const STRIKE_INTERPOLATION_LABELS:Record<string,string>={
+ none:'None (listed OTM anchors only)',
+ total_variance_linear_v1:'Linear in total variance',
+ residual_cubic_spline_v1:'Residual cubic spline (C²)',
+};
+const STRIKE_EXTRAPOLATION_LABELS:Record<string,string>={
+ refuse:'Refuse wings',
+ flat_variance_v1:'Flat total variance',
+ model_continuation_v1:'Model continuation',
+};
+const TIME_INTERPOLATION_LABELS:Record<string,string>={
+ none:'None (listed expiries only)',
+ total_variance_linear_v1:'Same-underlying linear total variance',
+};
+const COORDINATE_STRIKE_MODE_LABELS:Record<string,string>={
+ exact_otm_anchor:'Exact listed OTM anchor',
+ total_variance_linear_v1:'Linear in total variance',
+ residual_cubic_spline_v1:'Residual cubic spline (C²)',
+ extrapolated_flat_variance_v1:'Extrapolated · flat total variance',
+ extrapolated_model_continuation_v1:'Extrapolated · model continuation',
+};
+const COORDINATE_TIME_MODE_LABELS:Record<string,string>={
+ exact_slice:'Exact listed expiry',
+ total_variance_linear_v1:'Same-underlying linear total variance',
 };
 const ARBITRAGE_STATUS_LABELS:Record<string,string>={
  clean:'Clean (no violations)',
@@ -85,6 +122,49 @@ export function arbitragePolicyLabel(policy:string|null|undefined):string{
  if(policy==null||policy==='')return 'Not configured';
  if(!Object.hasOwn(ARBITRAGE_POLICY_LABELS,policy))throw Error(`Unsupported arbitrage check policy '${policy}'.`);
  return ARBITRAGE_POLICY_LABELS[policy];
+}
+
+export function strikeInterpolationLabel(policy:string|null|undefined):string{
+ if(policy==null||policy==='')return 'Not configured';
+ if(!Object.hasOwn(STRIKE_INTERPOLATION_LABELS,policy))throw Error(`Unsupported strike interpolation policy '${policy}'.`);
+ return STRIKE_INTERPOLATION_LABELS[policy];
+}
+
+export function strikeExtrapolationLabel(policy:string|null|undefined):string{
+ if(policy==null||policy==='')return 'Not applicable';
+ if(!Object.hasOwn(STRIKE_EXTRAPOLATION_LABELS,policy))throw Error(`Unsupported strike extrapolation policy '${policy}'.`);
+ return STRIKE_EXTRAPOLATION_LABELS[policy];
+}
+
+export function timeInterpolationLabel(policy:string|null|undefined):string{
+ if(policy==null||policy==='')return 'Not configured';
+ if(!Object.hasOwn(TIME_INTERPOLATION_LABELS,policy))throw Error(`Unsupported time interpolation policy '${policy}'.`);
+ return TIME_INTERPOLATION_LABELS[policy];
+}
+
+export function coordinateStrikeModeLabel(mode:string):string{
+ if(!Object.hasOwn(COORDINATE_STRIKE_MODE_LABELS,mode))throw Error(`Unsupported coordinate strike mode '${mode}'.`);
+ return COORDINATE_STRIKE_MODE_LABELS[mode];
+}
+
+export function coordinateTimeModeLabel(mode:string):string{
+ if(!Object.hasOwn(COORDINATE_TIME_MODE_LABELS,mode))throw Error(`Unsupported coordinate time mode '${mode}'.`);
+ return COORDINATE_TIME_MODE_LABELS[mode];
+}
+
+/** Concise plain-language summary of a definition's off-anchor OTC coordinate policies. */
+export function otcCoordinatePolicySummary(def:{
+ strikeInterpolationPolicy?:string|null;
+ strikeExtrapolationPolicy?:string|null;
+ timeInterpolationPolicy?:string|null;
+}):string{
+ const s=def.strikeInterpolationPolicy??null,e=def.strikeExtrapolationPolicy??null,t=def.timeInterpolationPolicy??null;
+ if(!s&&!e&&!t)return 'Not configured';
+ const parts:string[]=[];
+ if(s)parts.push(strikeInterpolationLabel(s));
+ if(e)parts.push(strikeExtrapolationLabel(e));
+ if(t)parts.push(timeInterpolationLabel(t));
+ return parts.join(' · ');
 }
 
 export function arbitrageStatusLabel(status:string):string{
@@ -169,6 +249,7 @@ export function volSurfaceDefinitionRows(
    solverPolicyLabel(def.solverPolicy),
    transportWingRuleLabel(def.transportWingRule),
    arbitragePolicyLabel(def.arbitragePolicy),
+   otcCoordinatePolicySummary(def),
    friendly(def.state),
    String(def.version),
    shock,

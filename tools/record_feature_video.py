@@ -205,12 +205,15 @@ def iso_flow_fixture(
     Returns the extra curve definition revisions to publish and an optional
     step that runs against the started API before the browser opens.
     """
-    if flow != "iso-virtuals":
+    if flow not in ("iso-markets-ui", "iso-virtuals"):
         return [], None
     from check_iso_ftr import prepare_iso_ftr_fixture
     from check_iso_virtuals import run_checks as iso_virtuals_checks
 
     iso = prepare_iso_ftr_fixture(query, manifest)
+    if flow == "iso-markets-ui":
+        # Its network models are registered through the page during the recording.
+        return [iso["definitionRevisionId"]], None
 
     def book_positions(url: str) -> None:
         """Record the acceptance checks' nodes, actuals and positions the flow shows."""

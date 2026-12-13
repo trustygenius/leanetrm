@@ -17,7 +17,7 @@ public sealed record ScenarioFactorUnit(string Dimension,PriceUnit? Price)
     public static ScenarioFactorUnit VolatilitySkewRotation{get;}=new("dimensionless_skew_rotation",null);
     public static ScenarioFactorUnit LogMoneyness{get;}=new("log_moneyness",null);
 }
-internal readonly record struct SensitivityCoordinate(string Family,int Node,Guid Input,CurveKey? Curve=null);
+internal readonly record struct SensitivityCoordinate(string Family,int Node,Guid Input,CurveKey? Curve=null,SurfaceSliceKey? Slice=null);
 
 // Axes produce typed edits. Sampling, PV, differentiation and stability are shared.
 public abstract record SensitivityInput
@@ -29,6 +29,28 @@ public abstract record SensitivityInput
     internal abstract (ImmutableArray<CurveShift> Prices,ImmutableArray<VolatilityShift> Volatility) Edits(ExactDecimal size);
     internal virtual ImmutableArray<ParallelRateShift> RateEdits(ExactDecimal size)=>[];
     public static implicit operator SensitivityInput(ConnectedRiskBump bump)=>new PriceSensitivityInput(bump);
+
+    internal static void AddVolatilityCoordinates(HashSet<SensitivityCoordinate> set,Trading.VolatilityInput input,SurfaceSliceKey? targetedSlice=null)
+    {
+        if(input.Transport?.TimeBracket is {} bracket)
+        {
+            if(targetedSlice is {} slice)
+            {
+                if(bracket.First.Slice==slice)set.Add(new("volatility",0,input.Id,Slice:bracket.First.Slice));
+                if(bracket.Second.Slice==slice)set.Add(new("volatility",0,input.Id,Slice:bracket.Second.Slice));
+            }
+            else
+            {
+                set.Add(new("volatility",0,input.Id,Slice:bracket.First.Slice));
+                set.Add(new("volatility",0,input.Id,Slice:bracket.Second.Slice));
+            }
+            return;
+        }
+        set.Add(new("volatility",0,input.Id));
+    }
+
+    internal static bool IsValidSlice(SurfaceSliceKey? slice)=>
+        slice is null||slice.ExpiryAt!=default&&!string.IsNullOrWhiteSpace(slice.UnderlyingCode)&&slice.UnderlyingCode.Trim()==slice.UnderlyingCode;
 }
 public sealed record ParallelRateSensitivityInput(CurveKey Curve,ExactDecimal BumpSize,string Policy):SensitivityInput
 {
@@ -69,10 +91,12 @@ public sealed record VolatilitySensitivityInput(ImmutableArray<VolatilityWeight>
         Targets.Select(t=>t.InputId).Distinct().Count()==Targets.Length;
     internal override HashSet<SensitivityCoordinate> Coordinates(PreparedConnectedPortfolioRisk prepared,CancellationToken cancellation)
     {
-        var declared=prepared.Contracts.SelectMany(g=>g).SelectMany(c=>c.Volatility).Select(v=>v.Id).ToHashSet();
-        if(Targets.Any(t=>!declared.Contains(t.InputId)))throw new MarketDataException("risk_dependency","The selected volatility axis is outside the declared input closure.");
+        var declaredById=prepared.Contracts.SelectMany(g=>g).SelectMany(c=>c.Volatility).GroupBy(v=>v.Id).ToDictionary(g=>g.Key,g=>g.First());
+        if(Targets.Any(t=>!declaredById.ContainsKey(t.InputId)))throw new MarketDataException("risk_dependency","The selected volatility axis is outside the declared input closure.");
         cancellation.ThrowIfCancellationRequested();
-        return Targets.Select(t=>new SensitivityCoordinate("volatility",0,t.InputId)).ToHashSet();
+        var coords=new HashSet<SensitivityCoordinate>();
+        foreach(var t in Targets)AddVolatilityCoordinates(coords,declaredById[t.InputId]);
+        return coords;
     }
     internal override (ImmutableArray<CurveShift>,ImmutableArray<VolatilityShift>) Edits(ExactDecimal size)=>
         ([],[..Targets.Select(t=>new VolatilityShift(t.InputId,size*t.Weight,VolatilityShift.ParentAdditive))]);
@@ -88,18 +112,20 @@ public sealed record ParallelVolatilitySensitivityInput(Guid SurfaceId,ExactDeci
     public override ScenarioFactorUnit Unit=>Basis==VolSurfaceShockDefault.Relative
         ?ScenarioFactorUnit.RelativeVolatility:ScenarioFactorUnit.AnnualizedVolatility;
     internal override bool Valid=>Policy==Convention&&SurfaceId!=Guid.Empty&&Size.CompareTo(default)>0&&
-        (Slice is null||!string.IsNullOrWhiteSpace(Slice.UnderlyingCode))&&
+        IsValidSlice(Slice)&&
         (BucketMonth is null||Slice is null&&BucketMonth.Value!=default&&BucketMonth.Value.Day==1&&BucketMonth.Value>=new DateOnly(1901,1,1)&&BucketMonth.Value<new DateOnly(2200,1,1))&&
         (Basis==VolSurfaceShockDefault.Absolute&&Size.CompareTo(One)<0||
          Basis==VolSurfaceShockDefault.Relative&&Size.CompareTo(Half)<0);
     internal override HashSet<SensitivityCoordinate> Coordinates(PreparedConnectedPortfolioRisk prepared,CancellationToken cancellation)
     {
         var matching=prepared.Contracts.SelectMany(g=>g).SelectMany(c=>c.Volatility)
-            .Where(v=>v.SurfaceId==SurfaceId&&(Slice is null||v.Transport?.Slice==Slice)&&(BucketMonth is null||v.BucketMonth==BucketMonth))
-            .Select(v=>v.Id).Distinct().ToArray();
+            .Where(v=>v.SurfaceId==SurfaceId&&(Slice is null||v.Transport?.MatchesSlice(Slice)==true)&&(BucketMonth is null||v.BucketMonth==BucketMonth))
+            .ToArray();
         if(matching.Length==0)throw new MarketDataException("risk_dependency","The selected volatility surface axis is outside the declared input closure.");
         cancellation.ThrowIfCancellationRequested();
-        return matching.Select(id=>new SensitivityCoordinate("volatility",0,id)).ToHashSet();
+        var coords=new HashSet<SensitivityCoordinate>();
+        foreach(var v in matching)AddVolatilityCoordinates(coords,v,Slice);
+        return coords;
     }
     internal override (ImmutableArray<CurveShift>,ImmutableArray<VolatilityShift>) Edits(ExactDecimal size)=>
         ([],[new VolatilityShift(SurfaceId,size,Basis==VolSurfaceShockDefault.Relative
@@ -115,8 +141,7 @@ public sealed record ModelParameterVolatilitySensitivityInput(Guid SurfaceId,str
     {
         get
         {
-            if(Policy!=Convention||SurfaceId==Guid.Empty||Size.CompareTo(default)<=0||
-                Slice is not null&&string.IsNullOrWhiteSpace(Slice.UnderlyingCode))return false;
+            if(Policy!=Convention||SurfaceId==Guid.Empty||Size.CompareTo(default)<=0||!IsValidSlice(Slice))return false;
             try
             {
                 var spec=VolModels.Require(ModelId).RequireParameter(Parameter);
@@ -128,11 +153,13 @@ public sealed record ModelParameterVolatilitySensitivityInput(Guid SurfaceId,str
     internal override HashSet<SensitivityCoordinate> Coordinates(PreparedConnectedPortfolioRisk prepared,CancellationToken cancellation)
     {
         var matching=prepared.Contracts.SelectMany(g=>g).SelectMany(c=>c.Volatility)
-            .Where(v=>v.SurfaceId==SurfaceId&&(Slice is null||v.Transport?.Slice==Slice))
-            .Select(v=>v.Id).Distinct().ToArray();
+            .Where(v=>v.SurfaceId==SurfaceId&&(Slice is null||v.Transport?.MatchesSlice(Slice)==true))
+            .ToArray();
         if(matching.Length==0)throw new MarketDataException("risk_dependency","The selected volatility surface parameter axis is outside the declared input closure.");
         cancellation.ThrowIfCancellationRequested();
-        return matching.Select(id=>new SensitivityCoordinate("volatility",0,id)).ToHashSet();
+        var coords=new HashSet<SensitivityCoordinate>();
+        foreach(var v in matching)AddVolatilityCoordinates(coords,v,Slice);
+        return coords;
     }
     internal override (ImmutableArray<CurveShift>,ImmutableArray<VolatilityShift>) Edits(ExactDecimal size)=>
         ([],[new VolatilityShift(SurfaceId,size,VolatilityShift.ModelParameterAdditive){ParallelSurface=true,Slice=Slice,ModelParameter=Parameter}]);
@@ -146,10 +173,12 @@ public sealed record RelativeVolatilitySensitivityInput(Guid InputId,ExactDecima
     internal override bool Valid=>Policy==Convention&&InputId!=Guid.Empty&&Size.CompareTo(default)>0&&Size.CompareTo(Half)<0;
     internal override HashSet<SensitivityCoordinate> Coordinates(PreparedConnectedPortfolioRisk prepared,CancellationToken cancellation)
     {
-        var declared=prepared.Contracts.SelectMany(g=>g).SelectMany(c=>c.Volatility).Select(v=>v.Id).ToHashSet();
-        if(!declared.Contains(InputId))throw new MarketDataException("risk_dependency","The selected volatility axis is outside the declared input closure.");
+        var match=prepared.Contracts.SelectMany(g=>g).SelectMany(c=>c.Volatility).FirstOrDefault(v=>v.Id==InputId);
+        if(match is null)throw new MarketDataException("risk_dependency","The selected volatility axis is outside the declared input closure.");
         cancellation.ThrowIfCancellationRequested();
-        return [new SensitivityCoordinate("volatility",0,InputId)];
+        var coords=new HashSet<SensitivityCoordinate>();
+        AddVolatilityCoordinates(coords,match);
+        return coords;
     }
     internal override (ImmutableArray<CurveShift>,ImmutableArray<VolatilityShift>) Edits(ExactDecimal size)=>
         ([],[new VolatilityShift(InputId,size,VolatilityShift.ParentMultiplicative)]);

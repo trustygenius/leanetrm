@@ -24,8 +24,16 @@ about what an individual migration lacks describe that checkpoint, not the whole
 application. See [current implementation](../docs/implementation.md) and
 [verification](../docs/verification.md) for consumers and qualification.
 
-Recent schema groups and their contracts (538 contiguous migrations `0001`–`0538` on `master`):
+Recent schema groups and their contracts (540 contiguous migrations `0001`–`0540` on `master`):
 
+- [0540](migrations/0540_gas_storage_extrinsic_valuation.sql) adds immutable,
+  revisable per-contract extrinsic gas storage valuation policies with D238
+  idempotency, D375 visibility and risk-worker read admission; existing
+  contracts keep their plan-in-force valuation (D576, `-- module: gas`).
+- [0539](migrations/0539_vol_surface_otc_coordinates.sql) adds explicit nullable
+  off-anchor / OTC strike interpolation, strike extrapolation and time
+  interpolation policies to volatility surface definitions with zero synthetic
+  backfill (D575, `-- module: core`).
 - [0538](migrations/0538_iso_virtuals_and_utc.sql) adds Slice 4 ISO virtuals
   and convergence bids (INC, DEC, PJM UTC, ERCOT DAM PTP): D516 deduplicated
   instrument storage, 23h/24h/25h DST operating-day slots, bounded daily award

@@ -20,7 +20,8 @@ from uuid import uuid4
 from owned_process import stop_owned_group
 from preview_client import PreviewClient, initial_frame
 from check_risk_jobs_db import provision_worker
-from preview_fixture import fixture, trading_fixture
+from preview_fixture import catalogue_fixture, fixture, trading_fixture
+from seed_fixture_market import load_market
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -46,7 +47,8 @@ def seed_dashboard(
     """Seed the risk persona's saved dashboard.
 
     It holds one Latest levels widget of up to twelve curves, one Price chart and one Positions widget whose definition shocks
-    every held contract, with one completed run at the newest close.
+    every held contract, with one completed run at the newest close. A widget loads once it is on screen, so all three are
+    placed on the benchmark's first screen: the levels across the top, the chart and the positions side by side below.
     """
     risk = PreviewClient(url)
     risk.bootstrap()
@@ -118,25 +120,32 @@ def seed_dashboard(
     )["curves"][0]
 
     def widget(
-        kind: str, config: dict[str, object], y: int, h: int
+        kind: str, config: dict[str, object], board: dict[str, int], order: int
     ) -> dict[str, object]:
         return {
             "id": str(uuid4()),
             "kind": kind,
             "config": config,
-            "board": {"x": 0, "y": y, "w": 12, "h": h},
-            "morning": {"section": "prices_positions", "order": y},
+            "board": board,
+            "morning": {"section": "prices_positions", "order": order},
         }
 
     widgets = [
-        widget("latest_levels", {"curves": curves}, 0, 4),
+        widget(
+            "latest_levels", {"curves": curves}, {"x": 0, "y": 0, "w": 12, "h": 4}, 0
+        ),
         widget(
             "price_chart",
             {"curve": "local_power", "contractId": chart["front"]["contractId"]},
-            4,
-            6,
+            {"x": 0, "y": 4, "w": 6, "h": 6},
+            1,
         ),
-        widget("positions", {"definitionId": definition["definitionId"]}, 10, 6),
+        widget(
+            "positions",
+            {"definitionId": definition["definitionId"]},
+            {"x": 6, "y": 4, "w": 6, "h": 6},
+            2,
+        ),
     ]
     risk.call(
         "dashboard/layout",
@@ -211,6 +220,8 @@ def main():
              shlex.join(['-k', str(temporary), '-h', '', '-p', '55439', '-c', 'track_commit_timestamp=on']), 'start'])
         if Path(query('SHOW data_directory')).resolve() != data:
             raise RuntimeError('Owned database directory does not match; refusing to seed.')
+        bootstrap = (ROOT / "db/bootstrap.sql").read_bytes()
+        query(bootstrap.decode())
         migrations = sorted((ROOT/'db/migrations').glob('[0-9][0-9][0-9][0-9]_*.sql'))
         applied_migrations = []
         for migration in migrations:
@@ -241,12 +252,20 @@ def main():
         market = market.replace('UPDATE ref_data.revisions SET', extra_locations+extra_futures+'UPDATE ref_data.revisions SET', 1)
         from swap_fixture import fixture as swap_fixture
         swap_market, swap_manifest = swap_fixture()
-        for sql in [reference, market, swap_market, security, trading_fixture(manifest['catalogId'], swap_defaults=True)]:
-            query(sql)
+        # Seed as the standard preview does: its phased loader records each
+        # contract-date version with the read inputs that admit it.
+        query(reference)
+        security = load_market(query, market, security, manifest)
+        load_market(query, swap_market, "", manifest)
+        if security:
+            query(security)
+        query(trading_fixture(manifest["catalogId"], swap_defaults=True))
+        query(catalogue_fixture(manifest, "https://preview.invalid"))
         manifest['inputMarkets'] = [swap_manifest]
         (temporary/'manifest.json').write_text(json.dumps(manifest))
         shutil.copytree(ROOT/'web/dist', temporary/'web')
         shutil.copytree(dll.parent, temporary/'api')
+        shutil.copyfile(ROOT/'deploy/process-limits.example.json', temporary/'process-limits.json')
         source_identity = {
             'commit': run(['git', 'rev-parse', 'HEAD']).stdout.strip(),
             'dirty': bool(run(['git', 'status', '--porcelain']).stdout),
@@ -372,6 +391,7 @@ def main():
                                   'postgres': run([bins['psql'], '--version']).stdout.strip(),
                                   'browser': run([args.browser, '--version']).stdout.strip(),
                                   'source': source_identity,
+                                  'databaseBootstrapSha256': hashlib.sha256(bootstrap).hexdigest(),
                                   'databaseMigrations': applied_migrations,
                                   'apiFilesSha256': artifact_hash(temporary/'api'),
                                   'webFilesSha256': artifact_hash(temporary/'web'),

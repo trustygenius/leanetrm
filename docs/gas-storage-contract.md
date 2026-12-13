@@ -1,21 +1,37 @@
-# Commercial gas storage contract (D432, D433)
+# Commercial gas storage contract (D432, D433, D576)
 
-## Extrinsic modeling in progress
+## Scope and status
 
-Storage extrinsic modeling is in progress as of 2026-11-30. Current implementation
-values supplied plans and proposes a deterministic intrinsic plan using an exact
-inventory lattice. It does not yet qualify stochastic re-optimization or option
-value above that intrinsic plan. Model/calibration choices, exercise behavior and
-independent numerical/performance qualification belong to the new workstream;
-this status adds no executable pricing policy.
+Deterministic commercial gas storage booking, supplied plans and exact intrinsic
+plan search (D432, D433) are merged on `master`. **Extrinsic commercial gas
+storage valuation and per-contract valuation-policy governance** (Increment 8,
+Slice 8B, [D576](decisions.md#d576--extrinsic-commercial-gas-storage-valuation-and-policy-governance-increment-8-slice-8b),
+migration `0540_gas_storage_extrinsic_valuation.sql`) are **implemented on
+branch `gas-storage-extrinsic-8b`** (pending review, merge and deployment).
 
 Open **New trade → Structured → Gas storage** to book a contract. In its
-Blotter detail, **Propose plan** searches at the selected forward prices.
-Review the inventory path and choose **Record as plan** to use it for valuation.
-The API also accepts a supplied plan. Managed, database and HTTP checks cover
-these operations. The ticket, charts and proposal workflow have had a manual
-browser check. Facility allocation, discounting, measured flows and settlement
-remain open. See [verification](#verification) and [remaining work](#remaining-work).
+Blotter detail:
+
+- **Propose plan** searches deterministic plans at the selected forward prices;
+  **Record as plan** saves the chosen plan as the plan in force (`Storage plan PV`).
+- **Extrinsic valuation and stochastic models** evaluates any of three explicit
+  versioned stochastic models (`gas_storage_1f_trinomial_dp_v1`,
+  `gas_storage_2f_lsmc_v1`, `gas_storage_rolling_intrinsic_cso_v1`) with a
+  valuation summary (Total PV, Intrinsic PV, Extrinsic option value, Operating
+  PV before capacity charge, Intrinsic operating PV, Capacity charge PV) and a
+  value breakdown chart, deterministic repricing Greeks with a charted monthly
+  bucket vega ladder, CSO replicating basket with a chart of each leg's
+  extrinsic contribution (when selected), and the expected daily inventory and
+  flow schedule. Each new evaluation is shown with the previous result
+  (recorded or interactive) beside it, value by value. **Record valuation policy** persists an explicit
+  policy revision (or reverts explicitly to `gas_storage_plan_v1`) with zero
+  silent default, switching the contract's portfolio valuation and Risk measure
+  to `gas_storage_extrinsic_present_value` (`Storage extrinsic PV`).
+
+Facility allocation, measured in-term storage flows/settlement, correlation
+shocks and hosted production deployment remain open. See
+[extrinsic valuation](#extrinsic-valuation-d576), [verification](#verification)
+and [remaining work](#remaining-work).
 
 ## Contract and facility
 
@@ -206,60 +222,162 @@ explicit zeros. The backend validates the booked terms.
 
 A booked contract's Details draw the ratchets and, when a plan is in force, its
 inventory through the term against capacity and the band edges with each day's
-flow beneath. Propose plan runs the search for a stated inventory step and draws
-the proposed path with its objective; Record as plan records it as the next
-plan revision with a reason. A plan written by the desk is recorded through the
+flow beneath. Propose plan runs the search for a stated inventory step and shows
+the planned contract value, the search objective with its basis in words
+(forward prices net of commodity charges, undiscounted), the proposed path, a
+chart of the injection cost and withdrawal value each gas day was searched at
+and, when a plan is in force, the proposed closing inventory drawn against the
+recorded plan's over the contracted range and ratchet bands. One paged grid
+lists each gas day's prices, proposed flows and closing inventory and, when a
+plan is in force, the recorded plan's flows and closing inventory beside them;
+selecting a day opens its exact proposed path fields. Record as plan records
+the proposal as the next plan revision with a reason.
+
+An extrinsic result draws the expected closing inventory under the model against
+the recorded plan in force (when there is one) over the contracted range and the
+ratchet bands taken from the contract's terms, and charts the expected daily
+injection above zero and withdrawal below it. The paged daily grid lists
+expected opening, injection, withdrawal and closing inventory with each day's
+forward prices and volatilities. The backend returns no monthly totals of the
+expected schedule, so none is shown. All figures, labels and charts are the
+backend's values; the page computes no total, difference or roll-up. A plan written by the desk is recorded through the
 API. The ticket and both drawings report their own assistant page identity
 (`blotter_new_gas_storage`, migration `0371_gas_storage_entry_page.sql`).
+
+## Extrinsic valuation (D576)
+
+Implemented on branch `gas-storage-extrinsic-8b` (pending review, merge and
+deployment), commercial gas storage supports opt-in stochastic extrinsic
+valuation with **zero silent model or parameter default**. Existing and newly
+booked contracts carry zero backfilled valuation-policy rows and remain valued
+by their deterministic plan in force (`gas_storage_plan_present_value`,
+`Storage plan PV`) until an authorized user records an explicit stochastic
+valuation policy.
+
+### Selectable versioned models
+
+| Model identifier | Numerical policy | Required explicit parameters |
+| --- | --- | --- |
+| `gas_storage_1f_trinomial_dp_v1` | `gas_storage_1f_trinomial_dp_exact_v1` | `inventoryStep`, `meanReversionRate` ($\alpha \in [0, 50]$). 1-factor Clewlow–Strickland / Hull–White OU trinomial lattice DP with high-$\alpha$ sub-stepping ($\alpha\Delta t_{\text{sub}} \le 0.02$), $\pm 10\sigma$ reflecting outer boundary, $O(1)$-per-day martingale-normalized forward matching, exact zero-vol collapse, and strict refusal (`gas_storage_extrinsic_policy`) when distinct injection/withdrawal curves have cross-curve correlation $\rho < 1$. |
+| `gas_storage_2f_lsmc_v1` | `gas_storage_2f_lsmc_antithetic_v1` | `inventoryStep`, `meanReversionRate`, `shortFactorWeight`, `longFactorWeight`, `shortLongCorrelation`, even `pathCount` (`64..16384`), JS-safe integer `seed` (`±9,007,199,254,740,991`), `basisOrder` (`1 \| 2`). 2-factor Schwartz–Smith seeded antithetic Boogert–de Jong LSMC with active-factor basis pruning, rank-revealing column-pivoted Householder QR, cross-curve correlation support, and independent out-of-sample forward evaluation. |
+| `gas_storage_rolling_intrinsic_cso_v1` | `gas_storage_cso_lattice_decimal_v1` | `inventoryStep`, `spreadOptionModel` (`kirk_lognormal_v1 \| bachelier_normal_v1`), `correlationPolicy` (`exponential_decay_v1` with `correlationDecayRate` and `pairCorrelations: null`, or `explicit_matrix_v1` with Cholesky-verified PSD `pairCorrelations` and `correlationDecayRate: null`), `basketPairingPolicy` (`monthly_greedy_capacity_v1`). Combines exact deterministic intrinsic PV with a monthly capacity- and single-direction-day-budget-conserving calendar spread option basket respecting the continuous forward/backward physical inventory envelope and per-leg exact discounting. |
+| `gas_storage_plan_v1` | — (`parameters: null`) | Explicit reversion back to deterministic plan-in-force valuation. |
+
+### Instrument composition, volatility market & risk integration
+
+`GasStorageExtrinsicInstrument` composes two concrete `ValueSide`s under D417:
+
+- `+1` `GasStorageExtrinsicSide`: stochastic operating cash flows net of in-kind
+  fuel and injection/withdrawal charges.
+- `-1` `GasStorageCapacityChargeSide`: monthly contracted capacity charges under
+  `ValueTimingKind.UtcPaymentDay` and `PricingInputs.Discounts`.
+
+Volatilities are resolved exclusively through Slice 8A
+`PortfolioVolatilityMarket` (`direct_curve_marks_v1` monthly curve marks in
+`trading.volatility_marks`, or certified `listed_surface_atm_v1` ATM $k=0$
+surface bindings in `trading.curve_vol_surface_bindings`) plus cross-curve
+correlations (`trading.correlation_marks`), and enter the pricer strictly
+through `PricingInputs.Volatility`. Economic parameters carry
+`[EconomicDefinition]` / `[IdentityField]` while volatility/correlation bindings
+sit in `PricingBindingIdentity`. Active extrinsic contracts report distinct
+measure `gas_storage_extrinsic_present_value` (`Storage extrinsic PV`) across
+Blotter rows, KPI tiles, charts, `/trading/position`, `/gas-storage/get` and
+Portfolio Risk — never commingled with `Storage plan PV` — and participate
+directly in `RiskEngine` curve Delta/Gamma, whole-curve and monthly-bucket
+Vegas, Joint Vanna/Volga, and `RiskWorker` queued replay with pinned
+`curveVolSurfaceBindings`.
+
+### Valuation-policy persistence & endpoints (`0540_gas_storage_extrinsic_valuation.sql`)
+
+Migration `0540_gas_storage_extrinsic_valuation.sql` (`-- module: gas`) creates
+closed, RLS-enforced, owner-immutable append-only tables
+`trading.gas_storage_valuation_policies` and
+`trading.gas_storage_valuation_policy_requests`, with five `SECURITY DEFINER`
+functions (`record_gas_storage_valuation_policy`,
+`gas_storage_valuation_policy_replay`, `gas_storage_valuation_policy_status`,
+`gas_storage_valuation_policy_history`, and
+`read_gas_storage_valuation_policies` granted to both `openetrm_runtime` and
+`openetrm_risk_worker`). Policy recording enforces `BookTrade` authority,
+`expectedRevision` optimistic concurrency, monotonic `effective_at`, started-term
+refusal (`gas_storage_started`), and head-only D238 same-fact idempotency so
+`A -> B -> A` reversion at the same snapshot appends a new revision cleanly.
+
+| Route | Authority | Behavior |
+| --- | --- | --- |
+| `POST /gas-storage/extrinsic` | `ReadTrades` | Evaluates one of the three stochastic models per request without mutating state (the Details show each result beside the previous one), returning value decomposition, volatility sources, optional deterministic repricing Greeks & monthly vega ladder (with per-target refusal isolation), CSO replicating basket, expected daily inventory/flow profile, and solver work counters. |
+| `POST /gas-storage/valuation-policy` | `BookTrade` | Persists an explicit valuation-policy revision (stochastic model or `gas_storage_plan_v1` reversion) with D238 idempotency and `503 gas_storage_outcome_unknown` recovery tagging. |
+| `POST /gas-storage/valuation-policy/history` | `ReadTrades` | Returns paged D375-visible valuation-policy revisions (`offset`, `limit`, `hasMore`). |
+| `POST /gas-storage/valuation-policy/status` | `ReadTrades` | Returns the recorded first outcome for a policy `operationId`. |
 
 ## Verification
 
 `dotnet run --project tests/OpenEtrm.MarketData.Checks -- --gas-storage` runs
-nineteen checks. Eight cover supplied plans, including inventory and in-kind fuel,
-opening-band limits, capacity and terminal bounds, one direction per day, grid
-and contract validation, and valuation of the admitted resource right. The
-hand-worked plan is worth −8,150 and moves to −8,400 and −7,900 under a ±0.1 gas
-shock. Eleven cover proposals, including the hand-worked 1,100 objective, idle
-and required-flow plans, chronological ties, exact fuel and ratchet transitions,
-infeasibility and both legacy size bounds. A separate exhaustive listing ranks
-complete paths in four small cases and checks the objective and every selected
-day flow. Each path is replayed through the supplied-plan operation.
+nineteen checks on supplied plans and deterministic proposals (historical
+baseline on `master`).
 
-`python3 tools/check_gas_storage_contract_storage.py --pg-bin <PostgreSQL 19 bin>`
-runs eight checks on booking and plan storage. They cover authority, closed
-tables, malformed commands, policies, capacity, ratchet coverage and reference terms,
-gas-day order and contract coverage, replay and the same-fact no-op, plan
-coverage, revision order and replay, immutability, and reads of the contract
-and the plan in force by knowledge time.
+On branch `gas-storage-extrinsic-8b`:
 
-`python3 tools/run_preview.py --check --structured-power-check` includes three
-HTTP checks: the catalog, booking through the managed gas days with replay and
-refusals, and an unplanned contract listed as unpriced; a plan the ratchets
-refuse recording nothing, and an admitted plan valued exactly at its flows and
-charges from the snapshot forward with its inventory path returned; and the
-proposed plan as the lattice optimum, refused for a step its fuel does not suit,
-adopted as the plan in force and revaluing the ordinary position.
-
-`web/tests/gas-storage-ticket.test.mjs` runs five checks on the ticket's state.
-No automated check draws the charts.
+- `dotnet run --project tests/OpenEtrm.MarketData.Checks -- --gas-storage-extrinsic`
+  verifies zero-volatility collapse across all 3 stochastic models, single-day
+  Black-76 analytical parity, Kirk and Bachelier CSO analytical oracles (12+
+  digits) and multi-month capacity/day-budget conservation, 2F LSMC convergence
+  and deterministic seed repeatability, volatility/mean-reversion/correlation
+  monotonicity and DST gas days, shared `ConnectedScenario` / `RiskEngine`
+  monthly-bucket vega additivity, ATM $k=0$ surface parity and Joint Vanna/Volga,
+  cross-curve correlation sensitivity and 1F DP refusal for $\rho < 1$, non-unit
+  discounting, forced-fill / reverse-cycling physical envelopes, high-$\alpha$
+  sub-stepping, 3-year $\alpha = 0$ stability, and D417 identity/refusal gates.
+- `dotnet run --project tests/OpenEtrm.Api.Checks -- --gas-storage-extrinsic`
+  verifies closed policy parsing, safe-integer seed bounds, refusal/unpriced
+  mappings, measure separation, and strict JSON deserialization.
+- `python3 tools/check_gas_storage_extrinsic.py --pg-bin <PostgreSQL 19 bin>`
+  verifies migration `0540` RLS, immutability, ACLs, zero backfilled rows, all 4
+  policy modes, head-only D238 idempotency, `A -> B -> A` reversion, D375
+  historical isolation, and paged history.
+- `python3 tools/run_preview.py --check --gas-storage-extrinsic-check` verifies
+  live HTTP booking, `422 gas_storage_extrinsic_marks` without vol marks,
+  interactive `/gas-storage/extrinsic` across all 3 models, `/gas-storage/valuation-policy`
+  governance and reversion, Blotter/position `Storage extrinsic PV` updates,
+  `/portfolio/risk` monthly bucket Vegas and Joint Vanna/Volga, and bit-for-bit
+  `RiskWorker` replay parity.
+- `web/tests/gas-storage-extrinsic.test.mjs` and
+  `web/tests/gas-storage-extrinsic-browser.test.mjs` verify zero silent defaults,
+  plain practitioner labels, real solver work counters, verbatim audit UUIDs,
+  Greek refusal rendering, hoisted `PendingCommand` remount recovery, paginated
+  policy history, live display-timezone refresh, the six-figure valuation
+  summary with its breakdown, vega ladder, basket and expected-inventory charts,
+  and the previous result kept beside a new evaluation.
+- `web/tests/gas-storage-insight.test.mjs` verifies that the summary, breakdown,
+  inventory comparison (contract range and ratchet bands, gaps for missing
+  days), proposal price, proposed-versus-recorded grid, expected flow, vega
+  ladder, basket and valuation comparison presentations carry backend strings
+  verbatim and compute nothing; `web/tests/gas-storage-view-browser.test.mjs`
+  verifies a proposal's objective, basis, prices and recorded-plan columns.
+- `tests/browser/gas-storage-extrinsic-flow.mjs` (feature video flow
+  `gas-storage-extrinsic`) proposes and records a plan through the Details,
+  then checks the summary, the expected inventory drawn against the plan in
+  force, and the previous evaluation kept beside the next.
 
 ## Remaining work
 
 1. A plan editor for a desk-written plan, and an automated browser check of
-   the ticket and drawings.
+   the booking ticket.
 2. A link from a contract to the facility it is held in, with allocation of the
    contract's flows to facility activity.
 3. Value or return terms for inventory held at the end of the plan, and a cost
    for opening inventory.
-4. A retained discount binding, so payments are discounted, and the same
-   discounting in the proposal's objective.
+4. Retained currency-default discount curve wiring in booked storage portfolio
+   valuation (the domain `GasStorageExtrinsicInstrument` and
+   `GasStorageCapacityChargeSide` already consume `PricingInputs.Discounts`;
+   booked portfolio execution currently passes explicit undiscounted setup).
 5. Measured flows, inventory actuals and settlement cash, so a started term is
    valued. Until then a contract stops being valued when its first gas day
    begins.
 6. A dedicated HTTP risk-run integration check over a booked gas storage
    contract (booked contracts are already wired into `RiskTradeScope`,
-   `PortfolioValuation` and `PortfolioRiskPreview`); rolling re-optimization and
-   stochastic extrinsic option value above intrinsic (Vol Increment 8 Slice 8B),
-   each with its own decision.
+   `PortfolioValuation` and `PortfolioRiskPreview`); in-term rolling
+   re-optimization; and explicit correlation-matrix shock axes in `RiskEngine`
+   for CSO and cross-curve storage vega/correlation risk, each with its own
+   decision.
 7. Interpolated or percentage ratchets, cash fuel, simultaneous nominations,
    overrun charges, written (sold) capacity and amendment.

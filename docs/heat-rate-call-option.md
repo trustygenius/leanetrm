@@ -13,8 +13,11 @@ Open **New trade → Structured → Heat-rate call option** to book the daily st
 Record pair-specific spread marks through the API (or unified monthly curve
 volatility and correlation marks through **Markets → Volatility & correlation**),
 then open the booked trade in the Blotter to inspect its exercises and valuation.
-Select an exercise delivery day under **Underlying contracts** to open its
-retained power or fuel contract in Curves & prices. Managed, database and HTTP
+The Terms tab shows the strip's present value when it is valued, and lists the
+exercise days in the shared filterable table with a chart of each day's retained
+energy per capacity unit. Select an exercise day's row to open its retained power
+or fuel contract in Curves & prices. The read returns the strip's total value
+only; values and exercise determinations by delivery day are not returned. Managed, database and HTTP
 checks cover the model, booking and risk paths. A dedicated pair-specific
 spread-marks editor, premium and capacity-payment cash, exercise determination
 and settlement remain open. See [verification](#verification) and
@@ -171,7 +174,7 @@ backend's words. A request whose outcome is unknown is retained per person and
 can be checked or retried as sent, never edited. Premium, capacity payment and
 discounting are drawn as Coming soon and send nothing. The ticket does not
 preview the expanded exercise days before booking; the booked option's detail
-view lists them. While the ticket is open the assistant is told a heat-rate
+view lists them in a table. While the ticket is open the assistant is told a heat-rate
 call option is being entered (page identity `blotter_new_heat_rate_call`,
 migration `0369_heat_rate_call_entry_page.sql`) and reads none of it.
 

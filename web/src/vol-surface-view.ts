@@ -15,6 +15,7 @@ import {
  type VolSurfaceDefinitionSelection,type VolSurfaceDefinitionVersion,
 } from './vol-surface-definitions-model.js';
 import {setupVolSurfaceSweepBoard} from './vol-surface-sweep-board.js';
+import {setupVolSurfaceCoordinatePanel} from './vol-surface-coordinate-panel.js';
 import {prepareOptionRiskSettings,inspectOptionRiskSettings,type OptionPriceOffer} from './option-risk-settings.js';
 import {renderRegularTable} from './regular-table.js';
 import {riskSettingsReceipts,type PriceRiskReceipt} from './risk-settings-receipts.js';
@@ -35,7 +36,11 @@ export type SurfaceSeries={series:{code:string;right:Right;strike:string;expiryA
  logMoneyness:string|null;fitted:string|null;richCheap:string|null;fitPoint:boolean;inTheMoney:boolean|null;analytics:SeriesAnalytics|null;axisValue:string|null};
 export type AxisPoint={id:string;value:string;label:string};
 export type AxisPolicy={id:string;label:string;unit:string;preset:{name:string;points:AxisPoint[]};reversed:boolean};
-export type SurfaceDefinitionRef={id:string;version:number;code:string;name:string;transportWingRule?:string|null;arbitragePolicy?:string|null};
+export type SurfaceDefinitionRef={
+ id:string;version:number;code:string;name:string;
+ transportWingRule?:string|null;arbitragePolicy?:string|null;
+ strikeInterpolationPolicy?:string|null;strikeExtrapolationPolicy?:string|null;timeInterpolationPolicy?:string|null;
+};
 export type SurfaceShockDefaultRef={revisionId:string;revision:number;basis:'absolute'|'relative';amount:string;effectiveAt?:string|null};
 export type SurfaceArbitrageViolation={kind:string;underlyingCode:string;expiryAt:string;laterExpiryAt?:string|null;right?:Right|null;strikes?:string[]|null;logMoneyness?:string|null;metricValue:string;boundValue:string;detail:string};
 export type SurfaceArbitrageReport={policy:string;status:string;discreteButterflyChecked:boolean;continuousButterflyChecked:boolean;sameUnderlyingCalendarPairsChecked:number;violationCount:number;violations:SurfaceArbitrageViolation[]};
@@ -411,8 +416,19 @@ export function setupVolSurfaces(o:{api:Api;context:()=>FuturesReadRequest;histo
  term.append(termHead,termChart,strip);
  // Static-arbitrage diagnostics receipt rendered directly from backend check results when an arbitrage policy is configured.
  const arbitrageCard=el('section','vol-card vol-arbitrage');arbitrageCard.id='vol-arbitrage';arbitrageCard.hidden=true;
+ const coordinatePanel=setupVolSurfaceCoordinatePanel({
+  api:o.api,
+  zone:o.zone,
+  context:o.context,
+  requestMeta:()=>{
+   const activeDef=shown?.surfaceDefinition
+    ?{id:shown.surfaceDefinition.id,version:shown.surfaceDefinition.version}
+    :selectedSurfaceDef;
+   return {product,model,definitionRevisionId:requireDefinition(),surfaceDefinition:activeDef};
+  },
+ });
  const smiles=el('section','vol-smiles');smiles.id='vol-smiles';
- const views=el('div','vol-views');views.append(heat,readout,surface3d,term,arbitrageCard,smiles);
+ const views=el('div','vol-views');views.append(heat,readout,surface3d,term,arbitrageCard,coordinatePanel.element,smiles);
  const expiryLabel=(e:{expiryAt:string})=>new Intl.DateTimeFormat('en',{month:'short',day:'numeric',year:'numeric',timeZone:o.zone()}).format(new Date(e.expiryAt));
  const sweepBoard=setupVolSurfaceSweepBoard({api:o.api,zone:o.zone,identity:o.identity,openJobs:o.openJobs,expiryLabel,formatRms:points});
  detail.append(placeholder,productHead,status,riskSettings,overridePanel,closes,missing,axesForm,views,sweepBoard.element);
@@ -470,11 +486,12 @@ export function setupVolSurfaces(o:{api:Api;context:()=>FuturesReadRequest;histo
   error.textContent=publicText(messageOf(cause));
   views.hidden=true;clearViews();
  }
- function clearViews(){
+ function clearViews(preserveCoordinate=false){
   riskSettings.replaceChildren();
   for(const view of drawn)view.dispose();view3d?.dispose();drawn=[];view3d=undefined;cells=[];drawnFor=undefined;drawnRevision='';link.set(null);
   smiles.replaceChildren();strip.replaceChildren();scale.replaceChildren();canvasHost.replaceChildren();levelScale.replaceChildren();
   arbitrageCard.replaceChildren();arbitrageCard.hidden=true;
+  if(!preserveCoordinate)coordinatePanel.reset();
   renderReadout(null);
   sweepBoard.clearCoverage();
  }
@@ -612,6 +629,7 @@ export function setupVolSurfaces(o:{api:Api;context:()=>FuturesReadRequest;histo
  }
  defSelect.onchange=()=>{
   selectedSurfaceDef=parseSurfaceDefinitionValue(defSelect.value);pending.clear();clearOverrides();fitMessage='';
+  shown=undefined;coordinatePanel.reset();
   if(axisOffer?.requiresRefit){void readProduct(true);return;}
   const number=++generation;stop();drawnRevision='';
   void Promise.all([read(number),readTimeline(number)]).catch(cause=>{if(number===generation)failed(cause);});
@@ -646,7 +664,7 @@ export function setupVolSurfaces(o:{api:Api;context:()=>FuturesReadRequest;histo
   moreProducts.hidden=nextProductOffset===null;moreProducts.disabled=false;renderShelf();
  }
  async function refresh(){
-  const number=restart();publishedDefinition=undefined;publishedProducts.hidden=definitionRevisionId===undefined;root.dataset.state='loading';error.hidden=true;nextProductOffset=null;moreProducts.hidden=true;showHere();sweepBoard.refresh();
+  const number=restart();publishedDefinition=undefined;publishedProducts.hidden=definitionRevisionId===undefined;root.dataset.state='loading';error.hidden=true;nextProductOffset=null;moreProducts.hidden=true;showHere();sweepBoard.refresh();coordinatePanel.refresh();
   cards.replaceChildren(el('p','vol-empty-shelf','Reading the library…'));renderDetail();
   try{
    o.context(); // an unapplied context reads nothing
@@ -880,7 +898,7 @@ export function setupVolSurfaces(o:{api:Api;context:()=>FuturesReadRequest;histo
   function drawSurface(listed:VolSurfaceResult,revision:string){
    const projectionKey=revision+JSON.stringify(listed.projection);
    if(drawnRevision===projectionKey)return;
-   const keep=link.current();clearViews();const {surface,expired}=liveSurface(listed);drawnFor=surface;drawnRevision=projectionKey;
+   const keep=link.current();clearViews(true);const {surface,expired}=liveSurface(listed);drawnFor=surface;drawnRevision=projectionKey;
    const totalFitPoints=surface.expiries.filter(e=>e.status==='fitted').reduce((sum,e)=>sum+(e.points??0),0);
    sweepBoard.updateCoverage(surface.expiries,expired.length,totalFitPoints);
    cells=heatCells(surface);
@@ -921,6 +939,7 @@ export function setupVolSurfaces(o:{api:Api;context:()=>FuturesReadRequest;histo
     return card;
    }));
    renderArbitrage(listed.arbitrage,revision);
+   coordinatePanel.update(surface,shown?.surfaceDefinition??listed.surfaceDefinition,revision);
    for(const expiry of surface.expiries){
     const members=surface.series.filter(s=>s.series.expiryAt===expiry.expiryAt),card=el('article','vol-card vol-smile');card.dataset.expiry=expiry.expiryAt;
     const head=el('header','vol-smile-head'),title=el('h4',undefined,expiryLabel(expiry)),sub=el('p','vol-smile-sub',expiry.futures===null?'No futures settlement':`Futures settlement ${trimmed(expiry.futures)}`);
@@ -977,9 +996,14 @@ export function setupVolSurfaces(o:{api:Api;context:()=>FuturesReadRequest;histo
  };
 
  function selectProduct(code:string,definition?:string){product=code;definitionRevisionId=definition;}
+ function refreshDisplay(){
+  showHere();renderShelf();sweepBoard.refresh();
+  if(shown){drawnRevision='';render();}
+  coordinatePanel.refresh();
+ }
  showHere();renderShelf();renderDetail();
  return {
-  refresh,selectProduct,
+  refresh,refreshDisplay,selectProduct,
   /** Shows a product's surface, with one of its series highlighted across the views where it is named. */
   async open(code:string,definition?:string,series?:string){
    selectProduct(code,definition);await refresh();

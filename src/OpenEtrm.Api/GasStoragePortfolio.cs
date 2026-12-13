@@ -4,6 +4,7 @@ using System.Text.Json;
 using Npgsql;
 using OpenEtrm.MarketData;
 using OpenEtrm.MarketData.Gas;
+using OpenEtrm.MarketData.Options;
 using OpenEtrm.MarketData.Power;
 using OpenEtrm.MarketData.Risk;
 using OpenEtrm.MarketData.Trading;
@@ -11,18 +12,27 @@ using OpenEtrm.MarketData.Trading;
 namespace OpenEtrm.Api;
 
 internal sealed record GasStoragePortfolioInput(PreviewData Data,InputFrame Frame,MarketSnapshot Snapshot,
-    ValuationPortfolio Portfolio,ImmutableArray<PortfolioPositionEvidence> Evidence);
+    ValuationPortfolio Portfolio,ImmutableArray<PortfolioPositionEvidence> Evidence,string Measure=GasStoragePositions.Measure)
+{
+    internal ImmutableArray<RetainedCurveVolSurfaceBinding> CurveVolBindings{get;init;}=[];
+    internal ImmutableArray<RetainedVolSurfaceBinding> VolSurfaceBindings{get;init;}=[];
+    internal ImmutableDictionary<Guid,BoundVolSurface> BoundVolSurfaces{get;init;}=ImmutableDictionary<Guid,BoundVolSurface>.Empty;
+}
 // The retained contract as its managed terms: everything a plan is checked against and valued with.
 internal sealed record GasStorageContract(GasStorageEntitlement Entitlement,GasStorageState Opening,GasStorageTerminal Terminal,QuoteSpecification Quote,
     PaymentRule Payment,GasStorageCharges Charges,ImmutableArray<GasStorageContractDay> Days);
 
-// A booked contract becomes a GasStorageInstrument from its retained rows and the plan in force under the selected
-// context. Every retained physical term is used here: the entitlement admits the plan before any Side values it.
+// A booked contract becomes a GasStorageInstrument (plan mode) or GasStorageExtrinsicInstrument (when an active
+// stochastic valuation policy is recorded) from its retained rows under the selected context.
 internal static class GasStoragePortfolio
 {
-    // A contract with no plan, with a plan its ratchets no longer admit, or already flowing is listed with that reason and no value.
+    // A contract with no plan, missing extrinsic marks, invalid/infeasible terms, or already flowing is listed with that reason and no value.
     internal static bool Unpriced(MarketDataException error)=>error.Code is "gas_storage_plan" or "gas_storage_started" or "gas_storage_ratchet"
-        or "gas_storage_inventory" or "gas_storage_terminal" or "gas_storage_direction";
+        or "gas_storage_inventory" or "gas_storage_terminal" or "gas_storage_direction"
+        or "gas_storage_extrinsic_marks" or "gas_storage_extrinsic_price" or "gas_storage_extrinsic_policy"
+        or "gas_storage_extrinsic_correlation" or "gas_storage_extrinsic_numeric" or "gas_storage_infeasible" or "gas_storage_step" or "gas_storage_work"
+        or "vol_surface_binding_missing" or "vol_surface_missing" or "vol_surface_slice_missing" or "vol_surface_slice_ambiguous"
+        or "vol_surface_atm_unfitted" or "vol_surface_atm_nonpositive" or "vol_surface_stale" or "vol_surface_arbitrage_refused";
     internal static GasStorageContract Contract(PreviewData data,GasStoragePosition position)
     {
         // The contract's curves, contracts and quote are those of the revision it was booked on: another revision's data cannot stand in for it.
@@ -62,14 +72,59 @@ internal static class GasStoragePortfolio
         var plan=Plan(contract,position.Plan.GetProperty("flows").EnumerateArray().Select(f=>(f[0].GetString()!,f[1].GetString()!)));
         return GasStorageInstrument.Compose(position.Binding,contract.Entitlement,contract.Opening,contract.Terminal,contract.Quote,contract.Payment,contract.Charges,contract.Days,plan);
     }
+    internal static GasStorageExtrinsicMarks? BuildExtrinsicMarks(
+        DefinitionRevision revision,
+        GasStorageContract contract,
+        ResolvedPortfolioVolatilityMarket resolved)
+    {
+        var volRequests=contract.Days
+            .SelectMany(d=>
+            {
+                var month=new DateOnly(d.GasDay.OperatingDate.Year,d.GasDay.OperatingDate.Month,1);
+                return new[]{(Curve:d.Injection.Curve.Code,Month:month),(Curve:d.Withdrawal.Curve.Code,Month:month)};
+            })
+            .Distinct()
+            .OrderBy(r=>r.Curve,StringComparer.Ordinal)
+            .ThenBy(r=>r.Month)
+            .ToArray();
+        var volMarks=ImmutableArray.CreateBuilder<GasStorageMonthlyVolatilityMark>(volRequests.Length);
+        foreach(var (curve,month) in volRequests)
+        {
+            if(!resolved.Volatilities.TryGetValue((curve,month),out var input))return null;
+            volMarks.Add(new GasStorageMonthlyVolatilityMark(new CurveKey(revision,curve),month,input));
+        }
+        var crossReqs=contract.Days
+            .Where(d=>d.Injection.Curve!=d.Withdrawal.Curve)
+            .Select(d=>
+            {
+                var (first,second)=PortfolioVolatilityMarket.CanonicalPair(d.Injection.Curve.Code,d.Withdrawal.Curve.Code);
+                return (First:first,Second:second,Month:new DateOnly(d.GasDay.OperatingDate.Year,d.GasDay.OperatingDate.Month,1));
+            })
+            .Distinct()
+            .OrderBy(p=>p.First,StringComparer.Ordinal).ThenBy(p=>p.Second,StringComparer.Ordinal).ThenBy(p=>p.Month)
+            .ToArray();
+        var corrMarks=ImmutableArray.CreateBuilder<GasStorageCrossCurveCorrelationMark>(crossReqs.Length);
+        foreach(var req in crossReqs)
+        {
+            if(!resolved.Correlations.TryGetValue(req,out var corr))return null;
+            corrMarks.Add(new GasStorageCrossCurveCorrelationMark(new CurveKey(revision,req.First),new CurveKey(revision,req.Second),req.Month,corr.Correlation,corr.MarkId));
+        }
+        return new GasStorageExtrinsicMarks(volMarks.MoveToImmutable(),corrMarks.MoveToImmutable(),ExerciseMarks.HeldLogReturn);
+    }
     internal static async Task<ImmutableArray<GasStoragePortfolioInput>> Prepare(NpgsqlConnection connection,
         PreviewDatabase database,InputFrame frame,ImmutableArray<GasStoragePosition> positions,
-        ImmutableArray<(PreviewData Data,InputFrame Frame)> supplied,bool requirePinnedSources,CancellationToken ct)
+        ImmutableArray<(PreviewData Data,InputFrame Frame)> supplied,bool requirePinnedSources,CancellationToken ct,
+        FuturesOptionValuationPolicy? optionPolicy=null,
+        ImmutableDictionary<(Guid DefinitionRevisionId,VolSurfaceProductRef Product),WorkerBoundVolSurface>? workerVolSurfaces=null,
+        ImmutableDictionary<(Guid DefinitionRevisionId,string CurveCode),WorkerCurveVolBinding>? workerCurveVolBindings=null,
+        ImmutableDictionary<Guid,RetainedGasStorageValuationPolicy>? activePolicies=null)
     {
         if(positions.IsDefault||supplied.IsDefault||frame.ContextId is not {} contextId)
             throw Invalid("Select exact storage holdings and admitted sources under a certified context.");
         if(positions.IsEmpty)return [];
         var context=PinnedContext.Exact((await new KnowledgeResolver(database.Manifest.CatalogId).Read(connection,contextId,ct)).Context);
+        var businessDate=PublishedSchedules.ContextDate(context);
+        var policies=activePolicies??await GasStorageExtrinsicStore.ReadActivePolicies(connection,database.Manifest.CatalogId,positions.Select(p=>p.Binding),ct);
         var result=ImmutableArray.CreateBuilder<GasStoragePortfolioInput>();
         foreach(var group in positions.GroupBy(p=>p.Definition).OrderBy(g=>g.Key))
         {
@@ -77,19 +132,65 @@ internal static class GasStoragePortfolio
             var source=await MarketInputSelection.Resolve(database,connection,frame,new(group.Key,references[0].CatalogId,references[0].RevisionId),supplied,requirePinnedSources,ct);
             MarketInputSelection.Require(source,frame,new(group.Key,references[0].CatalogId,references[0].RevisionId));
             var snapshot=MarketSnapshotBinding.Bind(source.Data.Snapshot(source.Frame),contextId,SchedulePreview.ParseAt(context.KnownAt));
-            var trades=ImmutableArray.CreateBuilder<Trade>();var evidence=ImmutableArray.CreateBuilder<PortfolioPositionEvidence>();
+            var planPositions=new List<GasStoragePosition>();
+            var extrinsicPositions=new List<(GasStoragePosition Position,RetainedGasStorageValuationPolicy Policy)>();
             foreach(var position in group)
             {
-                var instrument=Instrument(source.Data,position);var quantity=instrument.UnitQuantity;var book=position.Book.Id("id");
-                trades.Add(new(position.Trade,book,[new(position.Binding,instrument,quantity)]));
-                evidence.Add(new(position.Trade,int.Parse(position.Head.Text("revision"),CultureInfo.InvariantCulture),position.Binding,position.Binding,position.Binding,book,
-                    GasStoragePositions.Measure,group.Key,int.Parse(position.Head.Text("publication_order"),CultureInfo.InvariantCulture),quantity)
-                    {TradeReference=TradingReference.Trade(position.Head),InstrumentReference=TradingReference.Instrument(position.Head),InstrumentType=GasStoragePositions.Type});
+                if(policies.TryGetValue(position.Binding,out var pol)&&pol.IsExtrinsic)extrinsicPositions.Add((position,pol));
+                else planPositions.Add(position);
             }
-            // No discount binding is retained with the contract yet: cash is valued undiscounted, stated here rather than assumed downstream.
-            var portfolio=ValuationPortfolio.FromTrades(trades.ToImmutable(),new(ValuationMeasure.PresentValue,
-                ImmutableDictionary<Guid,FuturesMarketBinding>.Empty,new ExplicitDiscounting(ExactDecimal.Parse("1"),DiscountFactorSource.Undiscounted)));
-            result.Add(new(source.Data,source.Frame,snapshot,portfolio,evidence.ToImmutable()));
+            if(planPositions.Count>0)
+            {
+                var trades=ImmutableArray.CreateBuilder<Trade>();var evidence=ImmutableArray.CreateBuilder<PortfolioPositionEvidence>();
+                foreach(var position in planPositions)
+                {
+                    var instrument=Instrument(source.Data,position);var quantity=instrument.UnitQuantity;var book=position.Book.Id("id");
+                    trades.Add(new(position.Trade,book,[new(position.Binding,instrument,quantity)]));
+                    evidence.Add(new(position.Trade,int.Parse(position.Head.Text("revision"),CultureInfo.InvariantCulture),position.Binding,position.Binding,position.Binding,book,
+                        GasStoragePositions.Measure,group.Key,int.Parse(position.Head.Text("publication_order"),CultureInfo.InvariantCulture),quantity)
+                        {TradeReference=TradingReference.Trade(position.Head),InstrumentReference=TradingReference.Instrument(position.Head),InstrumentType=GasStoragePositions.Type});
+                }
+                // No discount binding is retained with the contract yet: cash is valued undiscounted, stated here rather than assumed downstream.
+                var portfolio=ValuationPortfolio.FromTrades(trades.ToImmutable(),new(ValuationMeasure.PresentValue,
+                    ImmutableDictionary<Guid,FuturesMarketBinding>.Empty,new ExplicitDiscounting(ExactDecimal.Parse("1"),DiscountFactorSource.Undiscounted)));
+                result.Add(new(source.Data,source.Frame,snapshot,portfolio,evidence.ToImmutable(),GasStoragePositions.Measure));
+            }
+            if(extrinsicPositions.Count>0)
+            {
+                var compiled=extrinsicPositions.Select(item=>(item.Position,item.Policy,Contract:Contract(source.Data,item.Position))).ToArray();
+                var anyCrossCurve=compiled.Any(x=>x.Contract.Days.Any(d=>d.Injection.Curve!=d.Withdrawal.Curve));
+                var volRequests=compiled
+                    .SelectMany(x=>x.Contract.Days.SelectMany(d=>
+                    {
+                        var month=new DateOnly(d.GasDay.OperatingDate.Year,d.GasDay.OperatingDate.Month,1);
+                        return new[]{(d.Injection.Curve.Code,month),(d.Withdrawal.Curve.Code,month)};
+                    }))
+                    .Distinct()
+                    .ToImmutableArray();
+                var resolved=await PortfolioVolatilityMarket.Resolve(connection,database.Manifest.CatalogId,source.Data,source.Frame,snapshot,businessDate,
+                    volRequests,includeCorrelations:anyCrossCurve,optionPolicy,workerVolSurfaces,workerCurveVolBindings,ct);
+                var trades=ImmutableArray.CreateBuilder<Trade>();var evidence=ImmutableArray.CreateBuilder<PortfolioPositionEvidence>();
+                foreach(var (position,activePolicy,contract) in compiled)
+                {
+                    var parsedPolicy=GasStorageExtrinsicStore.ParseExtrinsicPolicy(activePolicy.Model,activePolicy.Parameters);
+                    var marks=BuildExtrinsicMarks(source.Data.DefinitionRevision,contract,resolved);
+                    var instrument=GasStorageExtrinsicInstrument.Compose(position.Binding,contract.Entitlement,contract.Opening,contract.Terminal,
+                        contract.Quote,contract.Payment,contract.Charges,contract.Days,parsedPolicy,marks);
+                    var quantity=instrument.UnitQuantity;var book=position.Book.Id("id");
+                    trades.Add(new(position.Trade,book,[new(position.Binding,instrument,quantity)]));
+                    evidence.Add(new(position.Trade,int.Parse(position.Head.Text("revision"),CultureInfo.InvariantCulture),position.Binding,position.Binding,position.Binding,book,
+                        GasStoragePositions.ExtrinsicMeasure,group.Key,int.Parse(position.Head.Text("publication_order"),CultureInfo.InvariantCulture),quantity)
+                        {TradeReference=TradingReference.Trade(position.Head),InstrumentReference=TradingReference.Instrument(position.Head),InstrumentType=GasStoragePositions.Type});
+                }
+                var portfolio=ValuationPortfolio.FromTrades(trades.ToImmutable(),new(ValuationMeasure.PresentValue,
+                    ImmutableDictionary<Guid,FuturesMarketBinding>.Empty,new ExplicitDiscounting(ExactDecimal.Parse("1"),DiscountFactorSource.Undiscounted)));
+                result.Add(new(source.Data,source.Frame,snapshot,portfolio,evidence.ToImmutable(),GasStoragePositions.ExtrinsicMeasure)
+                {
+                    CurveVolBindings=resolved.CurveVolBindings,
+                    VolSurfaceBindings=resolved.VolSurfaceBindings,
+                    BoundVolSurfaces=resolved.BoundVolSurfaces
+                });
+            }
         }
         return result.ToImmutable();
     }
@@ -100,9 +201,13 @@ internal static class GasStoragePortfolio
         return CustomCurves.PrepareMarket(connection,database,group.Data,group.Frame,group.Snapshot,context,
             group.Portfolio.Instruments,dependencies,CustomCurves.MarketPreparation.ValuationDependencies,ct,activePrices:[]);
     }
-    internal static async Task<ExactMoney> Value(NpgsqlConnection connection,PreviewDatabase database,InputFrame frame,GasStoragePosition position,CancellationToken ct)
+    internal static async Task<ExactMoney> Value(NpgsqlConnection connection,PreviewDatabase database,InputFrame frame,GasStoragePosition position,CancellationToken ct,
+        RetainedGasStorageValuationPolicy? activePolicy=null)
     {
-        var group=(await Prepare(connection,database,frame,[position],[],false,ct)).Single();
+        var overridePolicies=activePolicy is null
+            ? (ImmutableDictionary<Guid,RetainedGasStorageValuationPolicy>?)null
+            : ImmutableDictionary<Guid,RetainedGasStorageValuationPolicy>.Empty.Add(position.Binding,activePolicy);
+        var group=(await Prepare(connection,database,frame,[position],[],false,ct,activePolicies:overridePolicies)).Single();
         var context=PinnedContext.Exact((await new KnowledgeResolver(database.Manifest.CatalogId).Read(connection,frame.ContextId!.Value,ct)).Context);
         var market=await PrepareMarket(connection,database,group,context,ct);
         var prepared=RiskEngine.PrepareConnected(market.Valuation,market.Bindings,[group.Portfolio],market.Authority,ct);

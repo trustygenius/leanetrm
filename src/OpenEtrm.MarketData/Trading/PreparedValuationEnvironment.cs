@@ -62,8 +62,8 @@ public abstract class PreparedValuationEnvironment
         var shiftedSlices=ShiftedVolatilitySlices;
         if(!shiftedSlices.IsEmpty)
         {
-            var slices=declared.Values.Where(v=>v.SurfaceId.HasValue&&v.Transport?.Slice is not null)
-                .Select(v=>(v.SurfaceId!.Value,v.Transport!.Slice!)).ToHashSet();
+            var slices=declared.Values.Where(v=>v.SurfaceId.HasValue&&v.Transport is not null)
+                .SelectMany(v=>v.Transport!.AffectedSlices().Select(slice=>(v.SurfaceId!.Value,slice))).ToHashSet();
             foreach(var slice in shiftedSlices)
                 if(!slices.Contains(slice))
                     throw new MarketDataException("risk_dependency","The volatility surface slice is outside the declared valuation closure.");
@@ -120,7 +120,8 @@ public abstract class PreparedValuationEnvironment
                 {
                     if(!bySurface.TryGetValue(sid,out var list))bySurface.Add(sid,list=[]);
                     list.Add(vol);
-                    if(vol.Transport?.Slice is {} slice)slices.Add((sid,slice));
+                    if(vol.Transport is not null)
+                        foreach(var slice in vol.Transport.AffectedSlices())slices.Add((sid,slice));
                     if(vol.BucketMonth is {} month)buckets.Add((sid,month));
                 }
                 if(vol.Transport is {Underlying: {} underlying}&&parent.TryGetDependencyNode(underlying,out var node))

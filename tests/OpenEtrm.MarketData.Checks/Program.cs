@@ -15,6 +15,7 @@ if(args is ["--vol-surface-sticky-moneyness"]){VolSurfaceStickyMoneynessChecks.R
 if(args is ["--vol-surface-model-slice-vegas"]){VolSurfaceModelSliceChecks.Run();return;}
 if(args is ["--curve-vol-term-structures"]){VolSurfaceCurveTermStructureChecks.Run();return;}
 if(args is ["--vol-surface-svi-arbitrage"]){VolSurfaceSviArbitrageChecks.Run();return;}
+if(args is ["--vol-surface-otc-coordinates"]){VolSurfaceOtcCoordinatesChecks.Run();return;}
 if(args is ["--interval-parallel"]){IntervalParallelChecks.Run();return;}
 if(args is ["--phase0-performance"]){Phase0PerformanceChecks.Run();return;}
 if(args is ["--p48c-csr-dispatch"]){InvertedCsrRiskDispatchChecks.Run();return;}
@@ -110,6 +111,7 @@ if(args is ["--power-product-averages"]){PowerProductChecks.Run();return;}
 if(args is ["--generic-schedules"]){GenericScheduleChecks.Run();return;}
 if(args is ["--storage-facility"]){StorageFacilityChecks.Run();return;}
 if(args is ["--gas-storage"]){GasStoragePlanChecks.Run();return;}
+if(args is ["--gas-storage-extrinsic"]){GasStorageExtrinsicChecks.Run();return;}
 if(args is ["--gas-storage-benchmark"]){GasStoragePlanChecks.Benchmark();return;}
 if(args is ["--facility-quantities"]){FacilityQuantityChecks.Run();return;}
 

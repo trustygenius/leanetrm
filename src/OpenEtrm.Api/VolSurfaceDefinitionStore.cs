@@ -13,7 +13,7 @@ public sealed record VolSurfaceProductRef(
     [property: JsonRequired] Guid ReferenceRevisionId,
     [property: JsonRequired] string Code);
 
-/// <summary>Immutable whole-term settings of a volatility surface definition version (D512, Increment 1; D522 transport wing rule; D559 arbitrage policy).</summary>
+/// <summary>Immutable whole-term settings of a volatility surface definition version (D512, Increment 1; D522 transport wing rule; D559 arbitrage policy; D575 OTC coordinate policies).</summary>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record VolSurfaceDefinitionTerms(
     [property: JsonRequired] string Code,
@@ -22,7 +22,10 @@ public sealed record VolSurfaceDefinitionTerms(
     [property: JsonRequired] string Model,
     [property: JsonRequired] string SolverPolicy,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? TransportWingRule = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ArbitragePolicy = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ArbitragePolicy = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? StrikeInterpolationPolicy = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? StrikeExtrapolationPolicy = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? TimeInterpolationPolicy = null);
 
 /// <summary>Request to save a new draft (version 1), edit an existing draft, or branch a new draft from a published version.</summary>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
@@ -93,7 +96,10 @@ internal sealed class VolSurfaceDefinitionStore(PreviewDatabase database)
             _ => throw new MarketDataException("vol_surface_definition", "Select a supported option solver policy for the product's exercise style.")
         };
         var validated = VolSurfaceDefinitions.Validate(
-            new VolSurfaceDefinitionDraft(code, name, productCode, model.Id, terms.SolverPolicy, terms.TransportWingRule, terms.ArbitragePolicy),
+            new VolSurfaceDefinitionDraft(
+                code, name, productCode, model.Id, terms.SolverPolicy,
+                terms.TransportWingRule, terms.ArbitragePolicy,
+                terms.StrikeInterpolationPolicy, terms.StrikeExtrapolationPolicy, terms.TimeInterpolationPolicy),
             exerciseStyle);
         return body with
         {
@@ -102,7 +108,10 @@ internal sealed class VolSurfaceDefinitionStore(PreviewDatabase database)
                 terms.Product with { Code = validated.ProductCode! },
                 validated.ModelId!, validated.SolverPolicy!,
                 validated.TransportWingRule,
-                validated.ArbitragePolicy)
+                validated.ArbitragePolicy,
+                validated.StrikeInterpolationPolicy,
+                validated.StrikeExtrapolationPolicy,
+                validated.TimeInterpolationPolicy)
         };
     }
 
@@ -156,8 +165,23 @@ internal sealed class VolSurfaceDefinitionStore(PreviewDatabase database)
         "vol_surface_definition_ambiguous" => "Multiple volatility surfaces exist for this product at this close. Select an explicit surface definition.",
         "vol_surface_definition_source" => "Select a published volatility surface definition that is visible and known at the selected context.",
         "vol_surface_definition_mismatch" => "The selected volatility surface definition does not match this product, model and solver policy.",
-        "vol_arbitrage_policy_required" => "Select an explicit arbitrage check policy ('report' or 'refuse') for Raw SVI volatility surface definitions.",
+        "vol_arbitrage_policy_required" => "Select an explicit arbitrage check policy (report violations or refuse violations) for Raw SVI or off-anchor volatility surface definitions.",
+        "vol_strike_extrapolation_required" => "Select an explicit strike extrapolation policy (refuse out-of-range strikes, flat total variance, or smooth model continuation) when off-anchor strike interpolation is enabled.",
         "vol_surface_arbitrage_refused" => "The fitted volatility surface failed static-arbitrage checks under its definition's refuse policy.",
+        "vol_surface_strike_interpolation_unconfigured" => "This volatility surface definition does not configure a strike interpolation policy.",
+        "vol_surface_strike_interpolation_none" => "This volatility surface definition disables off-anchor strike interpolation; only exact listed out-of-the-money strikes can be resolved.",
+        "vol_surface_strike_extrapolation_refused" => "The requested strike lies outside the listed out-of-the-money strike range and this definition refuses wing extrapolation.",
+        "vol_surface_time_interpolation_unconfigured" => "This volatility surface definition does not configure a same-underlying time interpolation policy.",
+        "vol_surface_time_interpolation_none" => "This volatility surface definition disables time interpolation; only exact listed expiries can be resolved.",
+        "vol_surface_time_extrapolation_refused" => "Time extrapolation before the first expiry or after the last expiry of the same underlying is not permitted.",
+        "vol_surface_time_bracket_missing" => "No bracketing expiry slices sharing the exact same underlying futures contract cover the requested expiry.",
+        "vol_surface_calendar_arbitrage" => "The bracketing slices violate calendar total-variance monotonicity at this strike.",
+        "vol_surface_coord_input" => "Supply a valid underlying futures series, strictly positive strike, and expiry instant.",
+        "vol_surface_coord_expired" => "Target expiry must lie strictly after the surface valuation instant.",
+        "vol_surface_coord_nonpositive" => "The resolved off-anchor volatility or total variance is not positive.",
+        "vol_surface_coord_unfitted" => "One or more expiry slices needed for this off-anchor coordinate lack a fitted smile or enough solved out-of-the-money anchors.",
+        "vol_surface_slice_missing" => "The stored volatility surface has no slice for the requested underlying futures contract.",
+        "vol_surface_slice_ambiguous" => "The stored volatility surface contains duplicate slices for the requested underlying expiry.",
         _ => "Supply a valid code, name, exact listed option product, volatility model and matching solver policy."
     };
 }

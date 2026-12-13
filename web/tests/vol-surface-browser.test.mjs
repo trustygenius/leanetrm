@@ -282,3 +282,143 @@ test('a covered singleton is visible without any market stalk', {skip:!browserAv
    errors:[],
   });
  }));
+
+test('Off-anchor / OTC coordinate panel evaluates unlisted strikes and intermediate expiries via zonedField, prices synthetic OTC Call with slice vegas, refreshes timezone live, and shows zero raw wire enums',{skip:!browserAvailable,timeout:browserTestTimeout},()=>withBrowserPage(page,async evaluate=>{
+  const result=await evaluate(`(async()=>{
+   const {setupVolSurfaces}=await import('/vol-surface-view.js');
+   const {refreshUserTimes}=await import('/user-time-display.js');
+   const calls=[],errors=[];
+   let zone='UTC';
+   addEventListener('unhandledrejection',e=>errors.push(String(e.reason)));addEventListener('error',e=>errors.push(String(e.error)));
+   const defId='77777777-7777-4777-8777-777777777777';
+   const defSummary={
+    id:defId,version:1,code:'nymex_on_otc',name:'NYMEX ON OTC Surface',
+    transportWingRule:'model_continuation_v1',arbitragePolicy:'refuse',
+    strikeInterpolationPolicy:'residual_cubic_spline_v1',strikeExtrapolationPolicy:'flat_variance_v1',timeInterpolationPolicy:'total_variance_linear_v1',
+   };
+   const axes=[{id:'strike_v1',label:'Strike',unit:'USD/MMBtu',preset:{name:'Strikes',points:[{id:'3',value:'3.25',label:'3.25'}]},reversed:false}];
+   const exp1={expiryAt:'2026-11-06T19:30:00Z',underlyingCode:'nymex_ng_20261201',futures:'3.50',status:'fitted',
+    parameters:{a:'0.008',b:'0.010',rho:'-0.3',m:'0.01',sigma:'0.25'},points:7,rmsResidual:'0.001',maxAbsResidual:'0.002',
+    grid:[{strike:'3.25',logMoneyness:'-0.074',fitted:'0.39'}],atTheMoneyStrike:'3.50',atTheMoneyVolatility:'0.3900',
+    daysToExpiry:'21',yearFraction:'0.057534',timeLabel:'21d',nodes:[{pointId:'3',axisValue:'3.25',label:'3.25',logMoneyness:'-0.074',strike:'3.25',fitted:'0.39',covered:true,reason:null}]};
+   const exp2={...exp1,expiryAt:'2026-11-24T19:30:00Z',daysToExpiry:'39',yearFraction:'0.106849',timeLabel:'39d',atTheMoneyVolatility:'0.4100'};
+   const api=async(path,body)=>{
+    calls.push({path,body});
+    if(path.startsWith('reference/catalog'))return {definitionRevisionId:'d',rows:[{code:'nymex_on',name:'NYMEX Henry Hub Natural Gas Option'}],hasMore:false};
+    if(path==='vol-surfaces/library')return {definitionRevisionId:'d',snapshotId:'s',model:body.model,product:body.product??null,offset:0,pageSize:48,surfaces:[],hasMore:false,canFit:false};
+    if(path==='vol-surfaces/axes')return {definitionRevisionId:'d',snapshotId:'s',model:body.model,initialAxis:'strike_v1',axes,requiresRefit:false,canFit:false,job:null,
+     definitions:[],selectedDefinition:null,sensitivities:{offered:null,clocks:[],clockRequired:false}};
+    if(path==='vol-surfaces/read')return {definitionRevisionId:'d',snapshotId:'s',model:body.model,state:'fitted',
+     revision:{id:'otc-rev',knownFrom:'2026-10-16T16:00:00Z',inputsRevised:false},job:null,canFit:false,
+     surfaceDefinition:defSummary,
+     shockDefault:{revisionId:'88888888-8888-4888-8888-888888888888',revision:1,basis:'absolute',amount:'0.01',effectiveAt:null},
+     definitions:[],selectedDefinition:null,sensitivities:{offered:null,clocks:[],clockRequired:false},
+     surface:{modelId:body.model,strikeAxis:['3.25'],expiries:[exp1,exp2],series:[],sensitivities:null,surfaceDefinition:defSummary,
+      projection:{numericalPolicy:'p',normalImplementation:'n',tolerance:'0.0001',axes,
+       x:{...axes[0],ticks:axes[0].preset.points},
+       depth:{id:'t',label:'Time',unit:'years',ticks:[{id:'0.05',value:'0.05',label:'21d'}],reversed:false},
+       height:{id:'v',label:'Vol',unit:'%',ticks:[{id:'0.3',value:'0.3',label:'30'},{id:'0.5',value:'0.5',label:'50'}],reversed:false}},
+      arbitrage:{policy:'refuse',status:'clean',discreteButterflyChecked:true,continuousButterflyChecked:false,sameUnderlyingCalendarPairsChecked:1,violationCount:0,violations:[]}}};
+    if(path==='time/inspect')return {candidates:[{instant:'2026-11-15T19:30:00Z',offset:'+00:00'}]};
+    if(path==='vol-surfaces/coordinate')return {
+     snapshotId:'s',definitionRevisionId:'d',product:'nymex_on',model:body.model,solverPolicy:'american_futures_option_crr_v1',
+     surfaceRevisionId:'otc-rev',valuationAt:'2026-10-16T16:00:00Z',
+     coordinate:{
+      underlyingCode:'nymex_ng_20261201',strike:'3.37',expiryAt:'2026-11-15T19:30:00Z',futures:'3.50',yearFraction:'0.082192',
+      logMoneyness:'-0.037849',volatility:'0.4025',totalVariance:'0.013316',
+      strikeMode:'residual_cubic_spline_v1',extrapolated:false,bracketingStrikes:['3.25','3.50'],
+      timeMode:'total_variance_linear_v1',
+      bracketingSlices:[
+       {expiryAt:'2026-11-06T19:30:00Z',underlyingCode:'nymex_ng_20261201',yearFraction:'0.057534',volatility:'0.3910',totalVariance:'0.008796',strikeMode:'residual_cubic_spline_v1',extrapolated:false,bracketingStrikes:['3.25','3.50']},
+       {expiryAt:'2026-11-24T19:30:00Z',underlyingCode:'nymex_ng_20261201',yearFraction:'0.106849',volatility:'0.4115',totalVariance:'0.018093',strikeMode:'residual_cubic_spline_v1',extrapolated:false,bracketingStrikes:['3.25','3.50']},
+      ],
+     },
+     policies:{transportWingRule:'model_continuation_v1',arbitragePolicy:'refuse',strikeInterpolationPolicy:'residual_cubic_spline_v1',strikeExtrapolationPolicy:'flat_variance_v1',timeInterpolationPolicy:'total_variance_linear_v1'},
+     option:{
+      right:'call',exerciseStyle:'american',solverPolicy:'american_futures_option_crr_v1',dynamics:'sticky_moneyness_model_v1',
+      discountFactor:'0.9965',priceUnit:'USD/MMBtu',value:'0.2418',priceBump:'0.001',
+      deltaMeasure:'sticky_moneyness_delta',delta:'0.6184',gammaMeasure:'sticky_moneyness_gamma',gamma:'0.9412',
+      vegaMeasure:'fixed_moneyness_vega',vega:'0.003812',relativeVega:'0.001534',shockBasis:'absolute',shockAmount:'0.01',
+      sliceVegas:[
+       {expiryAt:'2026-11-06T19:30:00Z',underlyingCode:'nymex_ng_20261201',vega:'0.001420',relativeVega:'0.000572'},
+       {expiryAt:'2026-11-24T19:30:00Z',underlyingCode:'nymex_ng_20261201',vega:'0.002392',relativeVega:'0.000963'},
+      ],
+      calibrationTreePrices:0,
+     },
+    };
+    throw Error('Unexpected '+path);
+   };
+   const view=setupVolSurfaces({api,context:()=>({snapshotId:'s',convention:'futures_option_premium_v1',knowledgeMode:'current'}),historical:()=>false,zone:()=>zone,
+    frames:{here:()=>({at:'2026-10-16T16:00:00Z',close:null,closeId:null}),sessionName:s=>s,offered:()=>null,open:()=>{}},chain:()=>{}});
+   const $=s=>document.querySelector(s),tick=()=>new Promise(r=>setTimeout(r,30));
+   await view.open('nymex_on');await tick();await tick();
+   const cardVisible=!$('#vol-otc-card').hidden;
+   const chipText=$('#vol-otc-policy-chip').textContent;
+
+   // Select underlying -> shows 2 listed expiry chips; submitting without dynamics for Call refuses locally.
+   $('#vol-otc-underlying').value='nymex_ng_20261201';
+   $('#vol-otc-underlying').dispatchEvent(new Event('change'));
+   const listedChipCount=document.querySelectorAll('.vol-otc-expiry-chip').length;
+   $('#vol-otc-strike').value='3.37';
+   $('#vol-otc-expiry').value='2026-11-15T19:30:00';
+   $('#vol-otc-option-right').value='call';
+   $('#vol-otc-option-right').dispatchEvent(new Event('change'));
+   $('#vol-otc-evaluate').click();await tick();
+   const missingDynamicsCalls=calls.filter(c=>c.path==='vol-surfaces/coordinate').length;
+   const missingDynamicsErr=/volatility dynamics/i.test($('#vol-otc-error').textContent);
+
+   // Select Sticky moneyness and evaluate.
+   $('#vol-otc-option-dynamics').value='sticky_moneyness_model_v1';
+   $('#vol-otc-evaluate').click();await tick();await tick();
+   const coordCall=calls.find(c=>c.path==='vol-surfaces/coordinate');
+   const resultText=$('#vol-otc-result').textContent;
+
+   // Switch display timezone live -> refreshDisplay + refreshUserTimes updates instants with zero extra calls and keeps result intact.
+   const callsBeforeZone=calls.length;
+   zone='America/New_York';
+   view.refreshDisplay();
+   refreshUserTimes(document,zone);await tick();
+   const resultAfterZone=$('#vol-otc-result').textContent;
+   const extraCallsOnZone=calls.length-callsBeforeZone;
+   const pageText=$('#vol-otc-card').innerText;
+   view.leave();
+   return {
+    cardVisible,
+    chipHasPlainPolicy:chipText==='Residual cubic spline (C²) · Flat total variance · Same-underlying linear total variance',
+    listedChipCount,
+    missingDynamicsCalls,
+    missingDynamicsErr,
+    sentStrike:coordCall?.body?.strike,
+    sentExpiry:coordCall?.body?.expiryAt,
+    sentOption:coordCall?.body?.option,
+    showsVolPts:resultText.includes('40.25 vol pts'),
+    showsStrikeMode:resultText.includes('Residual cubic spline (C²)'),
+    showsWingStatus:resultText.includes('Within anchor range'),
+    showsTimeMode:resultText.includes('Same-underlying linear total variance'),
+    showsOtcOption:resultText.includes('Synthetic OTC Call valuation')&&resultText.includes('Sticky-moneyness delta')&&resultText.includes('Bracketing slice vega decomposition'),
+    zoneUpdated:resultText!==resultAfterZone&&/(?:2:30|14:30).*EST/.test(resultAfterZone)&&!resultAfterZone.includes('2026-11-15T19:30:00Z'),
+    extraCallsOnZone,
+    hasRawEnums:/residual_cubic_spline_v1|flat_variance_v1|total_variance_linear_v1|sticky_moneyness_model_v1|sticky_moneyness_delta|nymex_ng_20261201/.test(pageText),
+    errors,
+   };
+  })()`);
+  assert.deepEqual(result,{
+   cardVisible:true,
+   chipHasPlainPolicy:true,
+   listedChipCount:2,
+   missingDynamicsCalls:0,
+   missingDynamicsErr:true,
+   sentStrike:'3.37',
+   sentExpiry:'2026-11-15T19:30:00Z',
+   sentOption:{right:'call',dynamics:'sticky_moneyness_model_v1'},
+   showsVolPts:true,
+   showsStrikeMode:true,
+   showsWingStatus:true,
+   showsTimeMode:true,
+   showsOtcOption:true,
+   zoneUpdated:true,
+   extraCallsOnZone:0,
+   hasRawEnums:false,
+   errors:[],
+  });
+ }));

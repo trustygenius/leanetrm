@@ -92,3 +92,10 @@ test('evidenceText formats expanded UTC instant keys in the user timezone while 
  const exact=evidenceText(receipt,{exactValues:true,timeZone:'America/Chicago'});
  assert.match(exact,/"2026-01-01T00:30:00Z"/);
 });
+
+test('display-labels names facility assessments and allocation states in plain terms',async()=>{
+ const {facilityConstraintLabel,facilityAllocationStateLabel}=await import('../dist/display-labels.js');
+ assert.equal(facilityConstraintLabel('breached'),'Limit breached');
+ assert.equal(facilityConstraintLabel('unassessed'),'Unassessed');
+ assert.equal(facilityAllocationStateLabel('no_current_allocation'),'Removed from plan');
+});

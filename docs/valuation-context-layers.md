@@ -461,9 +461,27 @@ additionally supports Gatheral Raw SVI (`smile_svi_raw_v1`) with five shockable
 parameters (`a`, `b`, `rho`, `m`, `sigma`), sticky-moneyness and ATM (`k = 0`)
 evaluation in exact `LatticeDecimal`, and explicit static-arbitrage policy
 enforcement (`report` | `refuse`) across fit, bound reads and worker replay.
-OTC off-anchor strike/time interpolation (Increment 7) and extrinsic gas
-storage / thermal tolling `Side` pricers (Increment 8 Slices 8B–8C) remain
-planned increments in D512
+On branch `vol-surface-otc-coordinates`
+([D575](decisions.md#d575--off-anchor--otc-volatility-surface-coordinates-increment-7),
+Increment 7 of D512; pending review, merge and deployment),
+`VolSurfaceCoordinates`, `ConnectedScenario`, `VolSurfaceTransport` and
+`SensitivityInputs` additionally support `SurfaceCoordinateKind.OffAnchor` and
+`SurfaceTimeBracketTransport` (strictly same-underlying linear total-variance
+time bracketing, `total_variance_linear_v1` / `residual_cubic_spline_v1` strike
+interpolation, explicit wing extrapolation policies, slice-additive parallel and
+model-parameter shifts, cross-slice mixed derivatives, and Base PV wing refusal
+under `sticky_moneyness_model_v1`). On branch `gas-storage-extrinsic-8b`
+([D576](decisions.md#d576--extrinsic-commercial-gas-storage-valuation-and-policy-governance-increment-8-slice-8b),
+Increment 8 Slice 8B of D512; pending review, merge and deployment),
+`GasStorageExtrinsicInstrument` and its concrete `GasStorageExtrinsicSide`
+consume Slice 8A `PortfolioVolatilityMarket` monthly curve-volatility buckets
+(`GasDayCalendar` and explicit per-contract stochastic policies
+`gas_storage_1f_trinomial_dp_v1`, `gas_storage_2f_lsmc_v1`, and
+`gas_storage_rolling_intrinsic_cso_v1`) through shared `ConnectedScenario`
+shocks (`RiskEngine` and queued `RiskWorker`), emitting the separate
+`gas_storage_extrinsic_present_value` measure without mutating booked plans or
+silently substituting a stochastic model. Extrinsic thermal tolling `Side`
+pricers (Increment 8 Slice 8C) remain planned in D512
 ([design](superpowers/specs/2026-12-01-vol-surface-market-objects-design.md)).
 Recalibration from shocked market quotes is another explicit
 dependency path with its own cost and failure policy; it must not silently replace

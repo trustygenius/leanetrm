@@ -4,12 +4,11 @@ import {facilityDirectoryRows,facilityVersionKey,renderOperatingFacilityInsight}
 import {referenceName,friendly,distinctChoices,displayExactInstant} from './market-view.js';
 import {operatingQuoteLabel} from './operating-price-labels.js';
 import {zonedField} from './user-time.js';
-import {userTime,valueDate} from './user-time-display.js';
 import {setupStructuredPowerTrades} from './structured-power-trades-view.js';
-import {entryFacts,facilityActivityButton,operatingPlanValue,type FacilityActivity} from './structured-entry.js';
+import {entryFacts,facilityActivityButton,type FacilityActivity} from './structured-entry.js';
 import {setupOperatingSideCards,type OperatingCompositionCatalog} from './structured-power-sides-view.js';
-import {amountText,prepareAmountDisplay} from './amount-display.js';
 import {mountFieldGroupLayout,type FieldGroupLayout} from './field-group-layout.js';
+import {operatingPlanResultView,type OperatingPlanResult} from './operating-plan-result.js';
 
 import {StructuredPowerPendingStore,comingSoonFields,facilityTerms,operatingParameterFields,structuredPreviewRequest,type OperatingField,type OperatingPriceContract,type StructuredPowerKind,type StructuredPowerPins,type StructuredPowerVersion} from './structured-power-model.js';
 
@@ -19,17 +18,9 @@ type LocationChoice=Choice&{clockCode?:string|null};
 type QuantityChoice=Choice&{commodityCode:string;unitCode:string;dimensionCode:string};
 type QuoteChoice=Choice&{quantityCode:string;currencyCode:string;multiplier:string};
 type Catalog=OperatingCompositionCatalog&{valuationFieldGroups:Record<string,FieldGroupLayout>;pins:StructuredPowerPins;locations:LocationChoice[];clocks:Choice[];kinds:(Choice&{intervalMinutes:number[]})[];powerQuantities:QuantityChoice[];energyQuantities:QuantityChoice[];fuelQuantities:QuantityChoice[];rightQuantities:QuantityChoice[];currencies:Choice[];quotes:QuoteChoice[];priceContracts?:OperatingPriceContract[];operatingBookingClockCodes?:string[];paymentImplementation:string;canSave:boolean;canPreview:boolean};
-type Fraction={numerator:string;denominator:string};
-type Quantity=Fraction&{specification:{code:string}};
-type Money=Fraction&{currency:{code:string}};
-type Interval={start:string;end:string;operatingDate:string;hourBeginning:number;minute:number;occurrence:number};
-type Preview={previewId:string;kind:string;clockFingerprint:string;knownAt:string;intervals:{interval:Interval;quantities:{name:string;quantity:Quantity}[]}[];
- closingState:{at:string;commitment:string|null;elapsedMinutes:number|null;startsUsed:number|null;quantities:{name:string;quantity:Quantity}[]}|null;
- valuation:{measure:string;perspective:string;currency:{code:string};currencyLabel?:string;value:Money;sides:{id:string;name:string;coefficient:string;quote:{code:string};grossValue:Money;contribution:Money;rows:{interval:Interval;paymentAt:string;valueTiming:'Instant'|'UtcPaymentDay';quantity:Quantity;price:Fraction&{unit:unknown};priceUnitLabel:string;amount:Money;presentValue:Money;state:number;evidenceId:string|null;knownAt:string|null}[]}[]}|null;limitations:string[]};
 type Receipt={requestId:string;changed:boolean;facility:StructuredPowerVersion};
 type Options={api:Api;busy:()=>boolean;act:(work:()=>Promise<void>)=>Promise<void>;source:()=>{snapshotId:string;contextKey:string};identity:()=>string;zone:()=>string;facilityActivity?:FacilityActivity;trading?:{available?:()=>boolean;canHedge?:()=>boolean;openTrade:(tradeId:string,revision:number)=>Promise<void>}};
 const prefix='physical/power-facilities/';
-const fraction=(value:Fraction)=>value.denominator==='1'?value.numerator:`${value.numerator}/${value.denominator}`;
 const label=(value:string)=>value.replace(/_/g,' ');
 const decimal=(key:string,title:string):OperatingField=>({key,label:title,type:'decimal'});
 const integer=(key:string,title:string):OperatingField=>({key,label:title,type:'integer'});
@@ -118,8 +109,13 @@ export function setupStructuredPower(host:HTMLElement,o:Options){
  priceControls.set('sideDefinitions',sidesHost);
  const previewButton=el('button','Preview');previewButton.type='submit';previewForm.append(previewButton);
  const output=card('Preview result');output.hidden=true;
+ const quantityLabel=(code:string)=>referenceName(catalog&&[...catalog.powerQuantities,...catalog.energyQuantities,...catalog.fuelQuantities,...catalog.rightQuantities].find(q=>q.code===code)?.label,code);
+ const quoteLabel=(code:string)=>{const quote=catalog?.quotes.find(q=>q.code===code);return quote?operatingQuoteLabel(quote,quantityLabel(quote.quantityCode)):friendly(code);};
+ const savedParameters=(result:OperatingPlanResult)=>{const version=versions.find(v=>v.id===result.facilityId&&v.version===result.facilityVersion);return version?version.terms[version.terms.kind]??undefined:undefined;};
+ const resultHost=el('div');output.append(resultHost);
+ const resultView=operatingPlanResultView(resultHost,{api:o.api,zone:o.zone,identity:o.identity,busy:o.busy,quantityLabel,quoteLabel,parameters:savedParameters});
  function showFacility(){
-  renderOperatingFacilityInsight(insight,dirty?undefined:saved,catalog,o.zone());
+  renderOperatingFacilityInsight(insight,dirty?undefined:saved,catalog,o.zone(),versions);
   facilitySummary.replaceChildren();facilitySummary.hidden=!saved||dirty;
   if(!saved||dirty)return;
   const t=saved.terms,header=el('header');
@@ -137,8 +133,8 @@ export function setupStructuredPower(host:HTMLElement,o:Options){
   planActivity.sync();header.append(planActivity.button);facilitySummary.append(header,entryFacts(facts));
  }
  let displayZone=o.zone();
- function sync(){if(displayZone!==o.zone()){displayZone=o.zone();drawDirectory();}tradeWorkspace?.sync();planActivity.sync();host.inert=o.busy();saveButton.disabled=!catalog?.canSave||!!pending.command;add.disabled=!catalog?.canSave||!!pending.command;previewButton.disabled=!catalog?.canPreview||!saved||dirty;enterPlan.hidden=previewButton.disabled;recovery.hidden=!pending.command;refresh.disabled=false;}
- function clearResult(){generation++;tradeWorkspace?.invalidate();output.hidden=true;output.replaceChildren(el('h3','Preview result'));}
+ function sync(){if(displayZone!==o.zone()){displayZone=o.zone();drawDirectory();resultView.refresh();tradeWorkspace?.refresh();}tradeWorkspace?.sync();planActivity.sync();host.inert=o.busy();saveButton.disabled=!catalog?.canSave||!!pending.command;add.disabled=!catalog?.canSave||!!pending.command;previewButton.disabled=!catalog?.canPreview||!saved||dirty;enterPlan.hidden=previewButton.disabled;recovery.hidden=!pending.command;refresh.disabled=false;}
+ function clearResult(){generation++;tradeWorkspace?.invalidate();output.hidden=true;resultView.clear();}
  function selectedKind():StructuredPowerKind|undefined{return ['battery','thermal','solar'].includes(kind.value)?kind.value as StructuredPowerKind:undefined;}
  function renderFields(parent:HTMLElement,map:Map<string,HTMLInputElement|HTMLSelectElement>,fields:readonly OperatingField[],values:Record<string,unknown>={}){
   parent.replaceChildren();map.clear();for(const descriptor of fields){let control:HTMLInputElement|HTMLSelectElement;
@@ -212,20 +208,12 @@ export function setupStructuredPower(host:HTMLElement,o:Options){
   const current=resolutionFence(),state=capture(stateControls,dynamic[saved.terms.kind]),input={snapshotId:o.source().snapshotId,facilityId:saved.id,facilityVersion:saved.version,kind:saved.terms.kind,operatingDate:operatingDate.value,firstInterval:Number(firstInterval.value),state,plan:plan.value,valuation:null,composition:composition()};
   if(stateTime)state.at=await stateTime.instant();current();return structuredPreviewRequest(input);
  }
- previewForm.onsubmit=event=>{event.preventDefault();void o.act(async()=>{const source=o.source(),token=++generation,request=await planRequest();const result=await o.api<Preview>(prefix+'preview',request);if(token!==generation||source.contextKey!==o.source().contextKey)return;await renderResult(result,token,source.contextKey);});};
+ previewForm.onsubmit=event=>{event.preventDefault();void o.act(async()=>{const source=o.source(),token=++generation,request=await planRequest();const result=await o.api<OperatingPlanResult>(prefix+'preview',request);if(token!==generation||source.contextKey!==o.source().contextKey)return;await renderResult(result,token,source.contextKey);});};
  previewForm.oninput=previewForm.onchange=()=>{previewDirty=true;clearResult();};
- function table(parent:HTMLElement,headers:string[],rows:(string|HTMLElement)[][]){const wrap=el('div');wrap.className='table-wrap';const node=el('table'),head=el('thead'),heading=el('tr');for(const title of headers)heading.append(el('th',title));head.append(heading);node.append(head);const body=el('tbody');for(const values of rows){const row=el('tr');for(const text of values){const cell=el('td');cell.append(text);row.append(cell);}body.append(row);}node.append(body);wrap.append(node);parent.append(wrap);}
- const quantityLabel=(code:string)=>referenceName(catalog&&[...catalog.powerQuantities,...catalog.energyQuantities,...catalog.fuelQuantities,...catalog.rightQuantities].find(q=>q.code===code)?.label,code);
- const quoteLabel=(code:string)=>{const quote=catalog?.quotes.find(q=>q.code===code);return quote?operatingQuoteLabel(quote,quantityLabel(quote.quantityCode)):friendly(code);};
- async function renderResult(result:Preview,token:number,contextKey:string){const value=result.valuation;const display={presentValue:value?fraction(value.value):'',sides:value?.sides.map(side=>({presentValue:fraction(side.grossValue),contribution:fraction(side.contribution),rows:side.rows.map(row=>({quantity:fraction(row.quantity),price:fraction(row.price),cashAmount:fraction(row.amount)}))})),quantities:[...result.intervals.flatMap(row=>row.quantities.map(q=>({quantity:fraction(q.quantity)}))),...(result.closingState?.quantities??[]).map(q=>({quantity:fraction(q.quantity)}))]};
-  await prepareAmountDisplay(display,body=>o.api<string[]>('amounts/display',body));
+ async function renderResult(result:OperatingPlanResult,token:number,contextKey:string){
+  await resultView.prepare(result);
   if(token!==generation||contextKey!==o.source().contextKey)return;
-  output.replaceChildren(el('h3','Preview result'));output.hidden=false;
-  if(value){output.append(operatingPlanValue(amountText(fraction(value.value),'money'),value.currencyLabel??friendly(value.currency.code)));table(output,['Side','Sign','Gross value','Signed contribution'],value.sides.map(side=>[label(side.name),side.coefficient,amountText(fraction(side.grossValue),'money'),amountText(fraction(side.contribution),'money')]));
-   for(const side of value.sides){const details=el('details');details.append(el('summary',`${label(side.name)} · ${quoteLabel(side.quote.code)} · gross side schedule`));table(details,['Interval start','Interval end','Value date','Quantity','Native quantity','Price','Gross amount'],side.rows.map(row=>[userTime(row.interval.start,o.zone()),userTime(row.interval.end,o.zone()),valueDate(row.paymentAt,row.valueTiming,o.zone()),amountText(fraction(row.quantity),'quantity'),quantityLabel(row.quantity.specification.code),amountText(fraction(row.price),'price')+' '+row.priceUnitLabel,amountText(fraction(row.amount),'money')]));output.append(details);}}
-  table(output,['Interval start','Interval end','Quantity','Value','Native quantity'],result.intervals.flatMap(row=>row.quantities.map(q=>[userTime(row.interval.start,o.zone()),userTime(row.interval.end,o.zone()),label(q.name),amountText(fraction(q.quantity),'quantity'),quantityLabel(q.quantity.specification.code)])));
-  if(result.closingState){const state=result.closingState;note(output,'').append(userTime(state.at,o.zone(),'Closing state at ',state.commitment?` · ${state.commitment} · elapsed ${state.elapsedMinutes} minutes · starts used ${state.startsUsed}`:''));table(output,['Closing state quantity','Value','Native quantity'],state.quantities.map(q=>[label(q.name),amountText(fraction(q.quantity),'quantity'),quantityLabel(q.quantity.specification.code)]));}
-  for(const text of result.limitations)note(output,text);
+  output.hidden=false;resultView.draw(result);
  }
  function discardPlan(){previewDirty=false;previewForm.reset();sideCards.reset();tradeWorkspace?.reset();clearResult();}
  async function mayChoose(){
@@ -269,6 +257,6 @@ export function setupStructuredPower(host:HTMLElement,o:Options){
   for(const control of [location,kind,clock,minutes,power,energy,fuel,right,currency])control.replaceChildren();
   for(const control of host.querySelectorAll<HTMLInputElement|HTMLTextAreaElement>('input,textarea'))control.value='';
   sideCards.reset();priceEnabled.value='';showPricing();sync();status.textContent='Load operating facilities under the selected context.';}
- if(o.trading){const target=card('Saved operating-right trades');tradeWorkspace=setupStructuredPowerTrades(target,{api:o.api,act:o.act,busy:o.busy,source:o.source,identity:o.identity,zone:o.zone,plan:planRequest,facility:()=>dirty?undefined:saved,profileHost,profileChanged:()=>{sideCards.refresh();showFacility();clearResult();},changed:()=>sync(),available:o.trading.available,canHedge:o.trading.canHedge,admission:()=>({available:!!saved&&!dirty&&!!catalog?.operatingBookingClockCodes?.includes(saved.terms.clockCode),reason:!saved||dirty?'Select an exact saved facility for operating-right booking.':'Saved operating-right booking for this clock · Coming soon.'}),committed:()=>{previewDirty=false;},openTrade:o.trading.openTrade});}
+ if(o.trading){const target=card('Saved operating-right trades');tradeWorkspace=setupStructuredPowerTrades(target,{api:o.api,act:o.act,busy:o.busy,source:o.source,identity:o.identity,zone:o.zone,plan:planRequest,facility:()=>dirty?undefined:saved,profileHost,profileChanged:()=>{sideCards.refresh();showFacility();clearResult();},changed:()=>sync(),available:o.trading.available,canHedge:o.trading.canHedge,admission:()=>({available:!!saved&&!dirty&&!!catalog?.operatingBookingClockCodes?.includes(saved.terms.clockCode),reason:!saved||dirty?'Select an exact saved facility for operating-right booking.':'Saved operating-right booking for this clock · Coming soon.'}),committed:()=>{previewDirty=false;},openTrade:o.trading.openTrade,result:{quantityLabel,quoteLabel,parameters:savedParameters}});}
  showPricing();sync();return {load,sync,selectedTrade:()=>tradeWorkspace?.selected(),plan:planRequest,reset:contextChanged,contextChanged,unconfirmed:()=>{bindIdentity();return !!pending.command||!!tradeWorkspace?.unconfirmed();},unsaved:()=>{bindIdentity();return !!pending.command||dirty||previewDirty||!!tradeWorkspace?.unsaved();},open:async(locationCode?:string)=>{await load();if(locationCode)location.value=locationCode;host.scrollIntoView({block:'start'});}};
 }

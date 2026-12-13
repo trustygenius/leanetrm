@@ -25,15 +25,32 @@ public sealed record SurfaceSliceKey
     public string UnderlyingCode { get; init; }
 }
 
-/// <summary>Coordinate rule on a volatility surface slice: listed option anchor strike K or ATM forward (k = 0).</summary>
+/// <summary>Coordinate rule on a volatility surface slice: listed option anchor strike K, ATM forward (k = 0), or off-anchor OTC coordinate (K, T).</summary>
 public enum SurfaceCoordinateKind
 {
     ListedAnchor = 0,
     AtmForward = 1,
+    OffAnchor = 2,
 }
 
+/// <summary>One same-underlying bracketing slice behind a time-interpolated off-anchor OTC volatility coordinate (D512 Increment 7 / D575).</summary>
+public sealed record SurfaceTimeBracketEndpoint(
+    SurfaceSliceKey Slice,
+    LatticeDecimal YearFraction,
+    LatticeDecimal BaseVolatility,
+    string ExpiryStatus,
+    SmileParameters? Parameters,
+    LatticeDecimal? MinFittedLogMoneyness,
+    LatticeDecimal? MaxFittedLogMoneyness);
+
+/// <summary>Two strictly same-underlying bracketing slices (T1 &lt; T &lt; T2) for linear total-variance time interpolation and smooth scenario shifts (D512 Increment 7 / D575).</summary>
+public sealed record SurfaceTimeBracketTransport(
+    SurfaceTimeBracketEndpoint First,
+    SurfaceTimeBracketEndpoint Second,
+    LatticeDecimal TargetYearFraction);
+
 /// <summary>
-/// Scenario-owned smooth smile-transport and slice metadata attached to a surface-backed volatility input (D512 Increment 3 / D522; Increment 5 / D528; Increment 6 SVI; Increment 8A / D537).
+/// Scenario-owned smooth smile-transport and slice metadata attached to a surface-backed volatility input (D512 Increment 3 / D522; Increment 5 / D528; Increment 6 SVI; Increment 7 OTC; Increment 8A / D537).
 /// Kept invisible to instruments (Principle 1): pricers read only PricingInputs.Volatility while ConnectedScenario performs transport and model-parameter shifts.
 /// </summary>
 public sealed record SurfaceSliceTransport(
@@ -51,10 +68,34 @@ public sealed record SurfaceSliceTransport(
     public SurfaceCoordinateKind CoordinateKind { get; init; } = SurfaceCoordinateKind.ListedAnchor;
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public LatticeDecimal? YearFraction { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SurfaceTimeBracketTransport? TimeBracket { get; init; }
+
+    public bool MatchesSlice(SurfaceSliceKey slice) =>
+        Slice == slice || (TimeBracket is { } bracket && (bracket.First.Slice == slice || bracket.Second.Slice == slice));
+
+    public IEnumerable<SurfaceSliceKey> AffectedSlices()
+    {
+        if (Slice is { } single) yield return single;
+        if (TimeBracket is { } bracket)
+        {
+            if (bracket.First.Slice != Slice) yield return bracket.First.Slice;
+            if (bracket.Second.Slice != Slice && bracket.Second.Slice != bracket.First.Slice) yield return bracket.Second.Slice;
+        }
+    }
+
+    internal SurfaceSliceTransport ForEndpoint(SurfaceTimeBracketEndpoint endpoint) =>
+        new(Underlying, BaseFutures, Strike, ModelId, endpoint.ExpiryStatus, endpoint.Parameters,
+            endpoint.MinFittedLogMoneyness, endpoint.MaxFittedLogMoneyness, WingRule)
+        {
+            Slice = endpoint.Slice,
+            CoordinateKind = SurfaceCoordinateKind.OffAnchor,
+            YearFraction = endpoint.YearFraction,
+        };
 }
 
 /// <summary>
-/// Smooth sticky-moneyness smile transport, model-parameter shift evaluation, and fixed-strike / fixed-moneyness P&amp;L volatility movement helpers (D512 Increment 3 / D522; Increment 5 / D528; Increment 6 SVI; Increment 8A / D537).
+/// Smooth sticky-moneyness smile transport, model-parameter shift evaluation, time-bracketed OTC blending, and fixed-strike / fixed-moneyness P&amp;L volatility movement helpers (D512 Increments 3, 5, 6, 7, 8A).
 /// </summary>
 public static class VolSurfaceTransport
 {
@@ -69,19 +110,25 @@ public static class VolSurfaceTransport
     {
         if (transport is null)
             throw new MarketDataException("vol_surface_shock_policy",
-                "Model-parameter volatility surface shifts require surface-backed valuation (vol_surface_bound_v1).");
+                "Model-parameter volatility surface shifts require surface-backed valuation.");
         var model = VolModels.Require(transport.ModelId);
         var spec = model.RequireParameter(parameter);
+        if (transport.TimeBracket is { } bracket)
+        {
+            _ = RequireModelParameter(transport.ForEndpoint(bracket.First), parameter);
+            _ = RequireModelParameter(transport.ForEndpoint(bracket.Second), parameter);
+            return (transport, model, spec);
+        }
         if (transport.ExpiryStatus != "fitted" || transport.Parameters is null)
             throw new MarketDataException("vol_model_param_unfitted",
-                $"The targeted volatility surface expiry is not fitted ('{transport.ExpiryStatus}'); model-parameter shifts refuse gap expiries without fallback.");
+                "The targeted volatility surface expiry is not fitted; model-parameter shifts refuse unfitted expiries without fallback.");
         if (!model.HasValidParameters(transport.Parameters))
             throw new MarketDataException("vol_surface_stale",
-                $"The stored smile parameters do not match volatility model '{model.Id}'.");
+                "The stored smile parameters do not match the volatility surface model.");
         if (model.RequiresYearFraction && (transport.YearFraction is not { } yf || yf.CompareTo(Zero) <= 0))
             throw new MarketDataException("vol_surface_stale",
-                $"Volatility model '{model.Id}' requires a positive stored expiry year fraction for model-parameter shifts.");
-        if (transport.CoordinateKind == SurfaceCoordinateKind.ListedAnchor &&
+                "The volatility surface model requires a positive stored expiry year fraction for model-parameter shifts.");
+        if (transport.CoordinateKind is SurfaceCoordinateKind.ListedAnchor or SurfaceCoordinateKind.OffAnchor &&
             (transport.BaseFutures.CompareTo(Zero) <= 0 || transport.Strike.CompareTo(default) <= 0))
             throw new MarketDataException("scenario_volatility",
                 "Model-parameter volatility surface shifts require positive base futures and strike coordinates.");
@@ -91,7 +138,7 @@ public static class VolSurfaceTransport
     /// <summary>
     /// Computes one model-parameter shift increment sigma_hat(k_eval; p') - sigma_hat(k_eval; p) in exact rational arithmetic.
     /// For AtmForward coordinates, evaluates at exact k = 0.
-    /// For ListedAnchor coordinates, evaluates at k' = ln(K / F') when scenarioFutures is supplied (sticky_moneyness_model_v1), otherwise at k_0 = ln(K / F_0).
+    /// For ListedAnchor and OffAnchor coordinates, evaluates at k' = ln(K / F') when scenarioFutures is supplied (sticky_moneyness_model_v1), otherwise at k_0 = ln(K / F_0).
     /// </summary>
     public static SignedRatio ModelParameterDelta(
         SurfaceSliceTransport? transport,
@@ -131,48 +178,68 @@ public static class VolSurfaceTransport
 
     /// <summary>
     /// Validates that a volatility input can participate in sticky_moneyness_model_v1.
-    /// Refuses missing surface provenance, missing definition wing rule, and unfitted/gap expiries even at base PV.
+    /// Refuses missing surface provenance, missing definition wing rule, unfitted/gap expiries, and out-of-range
+    /// OffAnchor/AtmForward coordinates under wing rule 'refuse' even at base PV.
+    /// For time-bracketed OTC coordinates, validates both same-underlying bracketing slices.
     /// </summary>
     public static SurfaceSliceTransport RequireStickyMoneyness(SurfaceSliceTransport? transport)
     {
         if (transport is null)
             throw new MarketDataException("vol_dynamics_policy",
-                "Sticky-moneyness volatility dynamics requires surface-backed option valuation (vol_surface_bound_v1).");
+                "Sticky-moneyness volatility dynamics require surface-backed option valuation.");
+        if (transport.TimeBracket is { } bracket)
+        {
+            if (transport.Underlying is null || transport.BaseFutures.CompareTo(Zero) <= 0 || transport.Strike.CompareTo(default) <= 0)
+                throw new MarketDataException("scenario_volatility",
+                    "Sticky-moneyness smile transport requires positive base futures and option strike prices.");
+            _ = RequireStickyMoneyness(transport.ForEndpoint(bracket.First));
+            _ = RequireStickyMoneyness(transport.ForEndpoint(bracket.Second));
+            return transport;
+        }
         if (transport.WingRule is null)
             throw new MarketDataException("vol_dynamics_wing_rule_missing",
-                "The bound volatility surface definition does not declare a transport wing rule; configure model_continuation_v1 or refuse before using sticky_moneyness_model_v1.");
+                "The bound volatility surface definition does not declare a transport wing rule; configure model continuation or refuse out-of-range before using sticky-moneyness dynamics.");
         if (transport.WingRule is not (VolTransportWingRules.ModelContinuation or VolTransportWingRules.Refuse))
             throw new MarketDataException("vol_dynamics_wing_rule_missing",
-                $"Unsupported transport wing rule '{transport.WingRule}' on bound volatility surface definition.");
+                "The bound volatility surface definition carries an unsupported transport wing rule.");
         if (transport.ExpiryStatus != "fitted" || transport.Parameters is null ||
             transport.MinFittedLogMoneyness is null || transport.MaxFittedLogMoneyness is null ||
             transport.MinFittedLogMoneyness.Value.CompareTo(transport.MaxFittedLogMoneyness.Value) > 0)
             throw new MarketDataException("vol_dynamics_unfitted",
-                $"The bound volatility surface expiry is not fitted ('{transport.ExpiryStatus}'); sticky_moneyness_model_v1 does not fall back to sticky strike.");
+                "The bound volatility surface expiry is not fitted; sticky-moneyness dynamics do not fall back to sticky strike.");
         if (transport.CoordinateKind == SurfaceCoordinateKind.AtmForward)
         {
             if (transport.WingRule == VolTransportWingRules.Refuse &&
                 (Zero.CompareTo(transport.MinFittedLogMoneyness.Value) < 0 || Zero.CompareTo(transport.MaxFittedLogMoneyness.Value) > 0))
                 throw new MarketDataException("vol_dynamics_wing_refused",
-                    "The ATM forward log-moneyness (k = 0) lies outside the expiry's fitted strike range under the definition's refuse transport wing rule.");
+                    "The ATM forward log-moneyness lies outside the expiry's fitted strike range under the definition's refuse transport wing rule.");
         }
-        else if (transport.Underlying is null || transport.BaseFutures.CompareTo(Zero) <= 0 || transport.Strike.CompareTo(default) <= 0)
+        else
         {
-            throw new MarketDataException("scenario_volatility",
-                "Sticky-moneyness smile transport requires positive base futures and option strike prices.");
+            if (transport.Underlying is null || transport.BaseFutures.CompareTo(Zero) <= 0 || transport.Strike.CompareTo(default) <= 0)
+                throw new MarketDataException("scenario_volatility",
+                    "Sticky-moneyness smile transport requires positive base futures and option strike prices.");
+            if (transport.CoordinateKind == SurfaceCoordinateKind.OffAnchor && transport.WingRule == VolTransportWingRules.Refuse)
+            {
+                var kBase = (LatticeDecimal.From(transport.Strike) / transport.BaseFutures).Ln();
+                if (kBase.CompareTo(transport.MinFittedLogMoneyness.Value) < 0 || kBase.CompareTo(transport.MaxFittedLogMoneyness.Value) > 0)
+                    throw new MarketDataException("vol_dynamics_wing_refused",
+                        "The off-anchor strike lies outside the expiry's fitted strike range under the definition's refuse transport wing rule.");
+            }
         }
         var model = VolModels.Require(transport.ModelId);
         if (!model.HasValidParameters(transport.Parameters))
             throw new MarketDataException("vol_surface_stale",
-                $"The stored smile parameters do not match volatility model '{model.Id}'.");
+                "The stored smile parameters do not match the volatility surface model.");
         if (model.RequiresYearFraction && (transport.YearFraction is not { } yf || yf.CompareTo(Zero) <= 0))
             throw new MarketDataException("vol_surface_stale",
-                $"Volatility model '{model.Id}' requires a positive stored expiry year fraction for sticky-moneyness transport.");
+                "The volatility surface model requires a positive stored expiry year fraction for sticky-moneyness transport.");
         return transport;
     }
 
     /// <summary>
     /// Computes the smooth smile transport increment delta_hat = sigma_hat(k') - sigma_hat(k) for a scenario futures price F'.
+    /// For time-bracketed OTC coordinates, transports both endpoints smoothly and returns the blended volatility change.
     /// Returns 0 for AtmForward coordinates (k' = k_0 = 0) and when F' == F_0 (after validating the slice is fitted and has a wing rule).
     /// </summary>
     public static LatticeDecimal SmileSlide(SurfaceSliceTransport transport, LatticeDecimal scenarioFutures)
@@ -183,6 +250,18 @@ public static class VolSurfaceTransport
             throw new MarketDataException("scenario_volatility",
                 "Sticky-moneyness smile transport requires a positive scenario underlying futures price.");
         if (scenarioFutures == valid.BaseFutures) return Zero;
+
+        if (valid.TimeBracket is { } bracket)
+        {
+            var s1 = bracket.First.BaseVolatility + SmileSlide(valid.ForEndpoint(bracket.First), scenarioFutures);
+            var s2 = bracket.Second.BaseVolatility + SmileSlide(valid.ForEndpoint(bracket.Second), scenarioFutures);
+            if (s1.CompareTo(Zero) <= 0 || s2.CompareTo(Zero) <= 0)
+                throw new MarketDataException("vol_dynamics_nonpositive",
+                    "Sticky-moneyness smile transport produced a non-positive bracketing volatility at the shocked futures price.");
+            var baseBlended = LatticeDecimal.Parse(BlendTimeBracketRatio(bracket, bracket.First.BaseVolatility, bracket.Second.BaseVolatility).Format(30, MidpointRounding.ToEven));
+            var shockedBlended = LatticeDecimal.Parse(BlendTimeBracketRatio(bracket, s1, s2).Format(30, MidpointRounding.ToEven));
+            return shockedBlended - baseBlended;
+        }
 
         var model = VolModels.Require(valid.ModelId);
         var strike = LatticeDecimal.From(valid.Strike);
@@ -206,12 +285,26 @@ public static class VolSurfaceTransport
 
     /// <summary>
     /// Computes the transported anchor volatility sigma_base + sigma_hat(k') - sigma_hat(k) in exact rational arithmetic.
+    /// For time-bracketed OTC coordinates, transports both same-underlying slices smoothly and blends their total implied variances linearly in T.
     /// </summary>
     public static SignedRatio TransportVolatility(VolatilityInput input, LatticeDecimal scenarioFutures)
     {
         ArgumentNullException.ThrowIfNull(input);
         var transport = RequireStickyMoneyness(input.Transport);
         if (transport.CoordinateKind == SurfaceCoordinateKind.AtmForward) return input.Ratio;
+        if (transport.TimeBracket is { } bracket)
+        {
+            if (scenarioFutures.CompareTo(Zero) <= 0)
+                throw new MarketDataException("scenario_volatility",
+                    "Sticky-moneyness smile transport requires a positive scenario underlying futures price.");
+            if (scenarioFutures == transport.BaseFutures) return input.Ratio;
+            var s1 = bracket.First.BaseVolatility + SmileSlide(transport.ForEndpoint(bracket.First), scenarioFutures);
+            var s2 = bracket.Second.BaseVolatility + SmileSlide(transport.ForEndpoint(bracket.Second), scenarioFutures);
+            if (s1.CompareTo(Zero) <= 0 || s2.CompareTo(Zero) <= 0)
+                throw new MarketDataException("vol_dynamics_nonpositive",
+                    "Sticky-moneyness smile transport produced a non-positive bracketing volatility at the shocked futures price.");
+            return BlendTimeBracketRatio(bracket, s1, s2);
+        }
         var slide = SmileSlide(transport, scenarioFutures);
         if (slide == Zero) return input.Ratio;
         if (!SignedRatio.TryParse(slide.ToString(), out var slideRatio))
@@ -224,9 +317,38 @@ public static class VolSurfaceTransport
     }
 
     /// <summary>
+    /// Blends two same-underlying bracketing slice volatilities (sigma1 at T1, sigma2 at T2) linearly in total implied variance
+    /// w(T) = w1 + ((T - T1) / (T2 - T1)) * (w2 - w1), returning sigma(T) = sqrt(w(T) / T) as an exact 30-place SignedRatio.
+    /// </summary>
+    public static SignedRatio BlendTimeBracketRatio(SurfaceTimeBracketTransport bracket, LatticeDecimal sigma1, LatticeDecimal sigma2)
+    {
+        if (sigma1.CompareTo(Zero) <= 0 || sigma2.CompareTo(Zero) <= 0)
+            throw new MarketDataException("scenario_volatility",
+                "A shifted bracketing slice volatility must remain strictly positive.");
+        var t1 = bracket.First.YearFraction;
+        var t2 = bracket.Second.YearFraction;
+        var t = bracket.TargetYearFraction;
+        if (t1.CompareTo(Zero) <= 0 || t.CompareTo(t1) <= 0 || t2.CompareTo(t) <= 0)
+            throw new MarketDataException("vol_surface_stale",
+                "Time-bracketed volatility transport requires strictly increasing positive year fractions.");
+        var w1 = sigma1 * sigma1 * t1;
+        var w2 = sigma2 * sigma2 * t2;
+        var alpha = (t - t1) / (t2 - t1);
+        var w = w1 + alpha * (w2 - w1);
+        if (w.CompareTo(Zero) <= 0)
+            throw new MarketDataException("scenario_volatility",
+                "Interpolated total implied variance became non-positive under the volatility scenario.");
+        var sigma = (w / t).Sqrt();
+        if (sigma.CompareTo(Zero) <= 0 || !SignedRatio.TryParse(sigma.ToString(), out var ratio) || ratio.Numerator.Sign <= 0)
+            throw new MarketDataException("scenario_volatility",
+                "Unable to represent the time-interpolated scenario volatility as a positive exact decimal.");
+        return ratio;
+    }
+
+    /// <summary>
     /// Computes a continuing option series' exact volatility movement for P&amp;L attribution under the selected volatility dynamics.
     /// Under sticky_strike_v1: sigma_close - sigma_open (fixed strike).
-    /// Under sticky_moneyness_model_v1: sigma_close - (sigma_open + sigma_hat_open(k_close) - sigma_hat_open(k_open)) (fixed moneyness).
+    /// Under sticky_moneyness_model_v1: sigma_close - TransportVolatility(opening, closingFutures) (fixed moneyness, supporting single-slice and time-bracketed OTC coordinates).
     /// </summary>
     public static PnlVolatilityMovement VolatilityMovement(
         string axis,
@@ -258,16 +380,10 @@ public static class VolSurfaceTransport
         if (closingFutures is not { } fClose)
             return new(axis, opening.Id, selected, opening.Value, sigmaClose.ToString(), null, null, TradingPnlAttribution.ClosingPriceUnavailable);
 
-        var transport = RequireStickyMoneyness(opening.Transport);
-        var slide = SmileSlide(transport, fClose);
-        if (!SignedRatio.TryParse(slide.ToString(), out var slideRatio))
-            throw new MarketDataException("scenario_volatility", "Unable to represent the opening smile slide as an exact rational.");
-        var transported = opening.Ratio + slideRatio;
-        if (transported.Numerator.Sign <= 0)
-            throw new MarketDataException("vol_dynamics_nonpositive",
-                "Sticky-moneyness smile transport produced a non-positive opening transported volatility at the closing futures price.");
+        var transported = TransportVolatility(opening, fClose);
+        var slideRatio = transported - opening.Ratio;
         var effective = closeRatio - transported;
-        return new(axis, opening.Id, selected, opening.Value, sigmaClose.ToString(), slide.ToString(), FormatExactDelta(effective), null);
+        return new(axis, opening.Id, selected, opening.Value, sigmaClose.ToString(), FormatExactDelta(slideRatio), FormatExactDelta(effective), null);
     }
 
     private static string FormatExactDelta(SignedRatio value) =>

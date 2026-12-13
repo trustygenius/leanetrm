@@ -10,6 +10,7 @@ public sealed record VolatilityInput
     public const string Annualized="annualized_decimal_volatility_exact_series_v1";
     public const string CurveTermStructureSource="curve_term_structure_v1";
     public const string SurfaceAtmForwardSource="surface_atm_forward_v1";
+    public const string SurfaceOffAnchorSource="surface_off_anchor_v1";
     private readonly Guid? surfaceId;
     private readonly DateOnly? bucketMonth;
     private readonly string? sourceKind;
@@ -43,7 +44,7 @@ public sealed record VolatilityInput
         get=>sourceKind;
         init
         {
-            if(value is not null and not CurveTermStructureSource and not SurfaceAtmForwardSource)
+            if(value is not null and not CurveTermStructureSource and not SurfaceAtmForwardSource and not SurfaceOffAnchorSource)
                 throw new MarketDataException("volatility_input",$"Unsupported volatility input source kind '{value}'.");
             sourceKind=value;
         }

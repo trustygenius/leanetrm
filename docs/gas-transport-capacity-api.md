@@ -119,6 +119,14 @@ the read has a capacity-revision form and chosen-plan form. Configuration and
 plan rights are independent. Tables identify instant columns for user-zone
 formatting; TypeScript does no capacity arithmetic.
 
+Read also returns `capacityUnit` (the entitlement's quantity unit symbol) and
+`capacityProfile`: the assessed intervals as typed values
+`{scope, label, from, through, chosenPerHour, maximumPerHour, remainingPerHour,
+withinLimit}`, labelled exactly as the table and empty when no assessment is
+available. Transport capacity draws one chart per scope of chosen against
+maximum rate by interval, in the user's time zone, above the evidence tables;
+an exceeded interval is drawn in the loss colour and says so.
+
 Preview returns `ownerId`, `operationId`, `entitlementId`, `kind`, normalized
 `command`, `effectiveAt`, resolved `context`, `at`, `overviewSections` and
 `tables`, plus mandatory `acknowledgement`. An authenticated existing-fact
