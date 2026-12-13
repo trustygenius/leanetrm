@@ -151,7 +151,33 @@ static class IsoFtrApiChecks
             """{"requestId":"11111111-1111-1111-1111-111111111111","extraField":1}""", jsonOpts),
             "RecordIsoVirtualDeterminationRequest must reject unmapped JSON fields");
 
-        Console.WriteLine("PASS ISO FTR API intake parser, trimming, billing guard, 1 MB cap, Slice 2/3/4 closed DTO contracts, ISO credit registration, and page report classification");
+        // 10. Staged virtual external_strip_id bounding (<= 128 chars while preserving trailing 16-hex hash)
+        var shortKey = "PJM-VIRT-01|2020-11-01|virtual_supply|NODE_A||energy_da_rt_spread_v1|intraday_rt_forward_mark_v1|15eb0cde44defd21";
+        Require(IsoVirtualStore.BoundExternalStripId($"  {shortKey}  ") == shortKey,
+            "Strip keys <= 128 chars must pass through trimmed and unchanged");
+        var longErcot = "ERCOT-DEMO-VRT-01|2026-11-01|dam_ptp_obligation|HB_WEST|HB_HOUSTON|ercot_dam_ptp_spp_v1|intraday_rt_forward_mark_v1|6ca1804e568cf5f8";
+        var longPjmCong = "PJM-DEMO-VRT-01|2026-11-01|up_to_congestion|PJM_WESTERN_HUB|PJM_EASTERN_HUB|pjm_utc_congestion_only_v1|intraday_rt_forward_mark_v1|1e9d1f12866756ea";
+        var longPjmLoss = "PJM-DEMO-VRT-01|2026-11-01|up_to_congestion|PJM_WESTERN_HUB|PJM_EASTERN_HUB|pjm_utc_congestion_plus_loss_v1|intraday_rt_forward_mark_v1|9c19af50d6ae03f9";
+        var longCaiso = "CAISO-DEMO-VRT-01|2026-11-01|virtual_demand|TH_NP15_GEN-APND||energy_da_rt_spread_v1|intraday_rt_forward_mark_v1|5926345b84a3d67d";
+        foreach (var k in new[] { longErcot, longPjmCong, longPjmLoss, longCaiso })
+        {
+            Require(k.Length > IsoVirtualStore.MaxExternalStripIdLength, $"Test fixture key must exceed 128 chars: {k.Length}");
+            var bounded = IsoVirtualStore.BoundExternalStripId(k);
+            Require(bounded.Length is >= 1 and <= IsoVirtualStore.MaxExternalStripIdLength, $"Bounded key must fit 1..128 chars (got {bounded.Length})");
+            Require(bounded == bounded.Trim(), "Bounded external_strip_id must have no leading or trailing whitespace");
+            Require(bounded.EndsWith(k[^17..], StringComparison.Ordinal), "Bounded external_strip_id must preserve trailing |16-hex intake hash");
+            Require(IsoVirtualStore.BoundExternalStripId(k) == bounded, "BoundExternalStripId must be deterministic");
+        }
+        var sharedPrefixA = new string('x', 120) + "|a|0123456789abcdef";
+        var sharedPrefixB = new string('x', 120) + "|b|fedcba9876543210";
+        Require(IsoVirtualStore.BoundExternalStripId(sharedPrefixA) != IsoVirtualStore.BoundExternalStripId(sharedPrefixB),
+            "Overlong strip keys sharing a 111-char prefix must remain distinct via their trailing hash");
+        var customOverlong = new string('z', 200);
+        var boundedCustom = IsoVirtualStore.BoundExternalStripId(customOverlong);
+        Require(boundedCustom.Length == IsoVirtualStore.MaxExternalStripIdLength && boundedCustom[111] == '|',
+            "Overlong keys without an intake hash suffix must hash deterministically to 128 chars");
+
+        Console.WriteLine("PASS ISO FTR API intake parser, trimming, billing guard, 1 MB cap, Slice 2/3/4 closed DTO contracts, external_strip_id bounding, ISO credit registration, and page report classification");
     }
 
     private static void Require(bool condition, string message)

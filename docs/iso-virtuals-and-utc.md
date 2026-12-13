@@ -63,6 +63,7 @@ Zero silent defaults are allowed; every policy must align with the sealed `IsoMa
 
 - Closed-schema CSV and JSON parser bounded to **1 MB (`1,048,576` bytes)** and **10,000 rows per batch** (`iso_virtual_payload_too_large` / `iso_virtual_row_limit`), requiring explicit UTC `'Z'` or numeric timezone offsets on hourly timestamps and rejecting duplicate or colliding JSON keys, including repeated top-level `rows` properties. A duplicate wrapper never silently selects one award array.
 - Validates every row against the sealed ISO market clock and policies (including exact path DA spread consistency $(P^{\text{DA}}_{\text{sink}} - P^{\text{DA}}_{\text{source}}) \cdot s = S^{\text{DA}}$ when both source and sink DA prices are provided), rejects unknown columns/fields and intra-batch duplicate external award IDs, and deterministically groups rows into bounded collision-free operating-day strip keys encoding `(externalAccountId, operatingDate, virtualKind, sourceNodeCode, sinkNodeCode, settlementPolicy, rtSourcePolicy, valuationPolicy, currencyCode)`.
+- When booking staged strips via `POST /api/iso/virtuals/awards/book`, `trading.iso_virtual_award_rows.strip_key` and `trading.iso_virtual_award_bookings.strip_key` retain the exact up-to-256-character strip key, while `trading.iso_virtual_trade_revisions.external_strip_id` is deterministically bounded to `<= 128` characters preserving the trailing 16-hex strip hash so realistic ISO hub/node codes never hit the 128-character trade reference check constraint.
 
 ## 3. Database persistence, security, D238 and D375
 

@@ -1431,6 +1431,59 @@ def run_checks(
         utc_booked_det
     )
 
+    # Staged stripKey values longer than 128 chars (up to 256 in award_rows) must book cleanly
+    # with external_strip_id bounded to <= 128 chars while preserving the trailing 16-hex hash.
+    long_csv_lines = [csv_lines[0]]
+    for idx, h in enumerate(pjm_fallback["hours"]):
+        long_csv_lines.append(
+            f"AWD-UTC-LOSS-{idx:02d},PJM-VIRT-01,2020-11-01,up_to_congestion,NODE_A,NODE_C,"
+            f"{h['hourStartUtc']},{h['hourEndUtc']},{h['hourBeginning']},{h['dstOccurrence']},"
+            f"1,5.00,5.00,10.00,pjm_utc_congestion_plus_loss_v1,hourly_integrated_rt_lmp_v1,"
+            f"intraday_rt_forward_mark_v1,usd"
+        )
+    long_imp = editor.call(
+        "iso/virtuals/awards/import",
+        {
+            **imp_req,
+            "requestId": str(uuid4()),
+            "fileContent": "\n".join(long_csv_lines) + "\n",
+        },
+    )
+    assert long_imp["insertedRows"] == 25 and long_imp["insertedStrips"] == 1, long_imp
+    long_batches = trader.call("iso/virtuals/awards/batches?iso=pjm")
+    long_strip = next(
+        s for s in long_batches["strips"] if s["batchId"] == long_imp["batchId"]
+    )
+    assert len(long_strip["stripKey"]) > 128, long_strip["stripKey"]
+    long_book_req = {
+        "requestId": str(uuid4()),
+        "snapshotId": snap_id,
+        "definitionRevisionId": def_rev,
+        "tradeDate": "2020-10-31",
+        "paymentAtUtc": "2020-11-08T18:00:00Z",
+        "strips": [
+            {
+                "batchId": long_strip["batchId"],
+                "stripKey": long_strip["stripKey"],
+                "accountMappingId": pjm_map["mappingId"],
+            }
+        ],
+        "memo": "Synthetic >128-char stripKey intake booking regression",
+    }
+    long_booked = trader.call("iso/virtuals/awards/book", long_book_req)
+    assert len(long_booked["bookings"]) == 1, long_booked
+    assert long_booked["bookings"][0]["stripKey"] == long_strip["stripKey"], long_booked
+    persisted_ext_strip = query(
+        "SELECT external_strip_id FROM trading.iso_virtual_trade_revisions "
+        f"WHERE catalog_id='{manifest['catalogId']}' "
+        f"AND trade_id='{long_booked['bookings'][0]['tradeId']}' AND revision=1;"
+    ).strip()
+    assert 1 <= len(persisted_ext_strip) <= 128, persisted_ext_strip
+    assert persisted_ext_strip.endswith(long_strip["stripKey"][-17:]), (
+        persisted_ext_strip,
+        long_strip["stripKey"],
+    )
+
     # 10. Immutable DART determination recording + idempotent second call
     det_req = {
         "requestId": str(uuid4()),

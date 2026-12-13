@@ -1,5 +1,7 @@
 using System.Collections.Immutable;
 using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using Npgsql;
 using OpenEtrm.MarketData;
@@ -834,7 +836,7 @@ internal sealed class IsoVirtualStore(PreviewDatabase database)
                 slots,
                 sel.Curves,
                 "1",
-                sel.StripKey.Trim(),
+                BoundExternalStripId(sel.StripKey),
                 request.Memo);
 
             var booked = await BookVirtual(connection, bookReq, executedAt, ct);
@@ -1051,5 +1053,35 @@ internal sealed class IsoVirtualStore(PreviewDatabase database)
         if (!TradingInstant.IsSupported(utc))
             throw new MarketDataException(code, $"Timestamp is outside supported range ({code}).");
         return utc;
+    }
+
+    internal const int MaxExternalStripIdLength = 128;
+
+    internal static string BoundExternalStripId(string stripKey)
+    {
+        var trimmed = (stripKey ?? "").Trim();
+        if (trimmed.Length <= MaxExternalStripIdLength)
+            return trimmed;
+        const int hashLength = 16;
+        var suffix = HasTrailingKeyHash(trimmed)
+            ? trimmed[^hashLength..]
+            : Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(trimmed)))[..hashLength];
+        var maxPrefixLength = MaxExternalStripIdLength - 1 - hashLength;
+        var prefix = trimmed[..maxPrefixLength].TrimEnd().TrimEnd('|').TrimEnd();
+        return string.IsNullOrEmpty(prefix) ? suffix : $"{prefix}|{suffix}";
+    }
+
+    private static bool HasTrailingKeyHash(string value)
+    {
+        const int suffixWidth = 17; // '|' + 16 lowercase hex chars
+        if (value.Length < suffixWidth || value[^suffixWidth] != '|')
+            return false;
+        for (var i = value.Length - 16; i < value.Length; i++)
+        {
+            var c = value[i];
+            if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')))
+                return false;
+        }
+        return true;
     }
 }
