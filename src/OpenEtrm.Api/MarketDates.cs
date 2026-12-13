@@ -79,11 +79,11 @@ public static class MarketDates
         CataloguePublication? catalogue=null;
         PreviewData data;
         if(pin.Frame is {} anchorFrame)
-            data=await MarketInputSelection.Root(database,connection,anchorFrame,ct,observationIds:[],includeCalendarDays:request.Definition is null);
+            data=await MarketInputSelection.Root(database,connection,anchorFrame,ct,observationIds:[],includeCalendarDays:false);
         else
         {
             catalogue=await new CatalogueStore(database.Manifest.CatalogId).ReadBound(connection,ct);
-            data=await database.Read(connection,ct,ppaBundle:catalogue.RequireRole("primary"),observationIds:[],includeCalendarDays:request.Definition is null);
+            data=await database.Read(connection,ct,ppaBundle:catalogue.RequireRole("primary"),observationIds:[],includeCalendarDays:false);
         }
         var inputs=new MarketDateInputs(database,connection,MarketDateRead.Calendar);
         if(request.Curve is {} code&&!data.IsRateCurve(code))
@@ -218,9 +218,10 @@ public static class MarketDates
         {
             var candidates=pin.Context is {} retained?frames.Where(f=>Day(f)==DateWorkspace.Date(retained.EffectiveOn)).ToImmutableArray():frames;
             await inputs.Prepare(candidates,request.Curve is {} requestedCode?[requestedCode]:null,data,request.MaximumDates is null,ct);
+            var anyOnly=request.Curve is null;
             qualify=async(frame,cancellation)=>
             {
-                var qualified=await inputs.Qualified(frame,request.Curve is {} selected?[selected]:null,cancellation);
+                var qualified=await inputs.Qualified(frame,request.Curve is {} selected?[selected]:null,cancellation,anyOnly:anyOnly);
                 if(qualified.IsEmpty)throw new MarketDataException("market_data_unavailable","No complete selected curve can be evaluated from this exact snapshot.");
             };
         }
@@ -326,9 +327,12 @@ public static class MarketDates
     // How many visible recorded closes each business day of the session has beyond its close in force.
     static async Task<Dictionary<string,int>> ReplacedCounts(NpgsqlConnection connection,Guid catalog,string session,CancellationToken ct)
     {
-        var rows=await PreviewDatabase.Rows(connection,"SELECT json_build_object('day',business_date,'replaced',count(*)-1)::text FROM market_data.market_closes "+
-            "WHERE catalog_id=$1 AND session_code=$2 GROUP BY business_date",[catalog,session],ct);
-        return rows.ToDictionary(row=>row.Text("day"),row=>int.Parse(row.Text("replaced"),CultureInfo.InvariantCulture),StringComparer.Ordinal);
+        await using var command=ScheduleStore.Command(connection,"SELECT business_date,replaced FROM security.read_market_close_replaced_counts($1,$2)",catalog,session);
+        await using var reader=await command.ExecuteReaderAsync(ct);
+        var result=new Dictionary<string,int>(StringComparer.Ordinal);
+        while(await reader.ReadAsync(ct))
+            result[reader.GetFieldValue<DateOnly>(0).ToString("yyyy-MM-dd",CultureInfo.InvariantCulture)]=reader.GetInt32(1);
+        return result;
     }
     static async Task<string[]> HiddenDays(NpgsqlConnection connection,Guid catalog,string session,CancellationToken ct)
     {
@@ -351,18 +355,24 @@ public static class MarketDates
             if(!frames.IsEmpty)
             {
                 // Matrix facts are immutable and were reattested in execution.
-                // Header RLS rechecks every close's complete source authority;
-                // do not move another full matrix payload through the gate.
-                var rows=await PreviewDatabase.Rows(current,"SELECT json_build_object('id',id,'at',at,'day',business_date,'session',session_code,'version',session_version,"+
-                    "'current',security.close_in_force(catalog_id,session_code,business_date))::text FROM market_data.market_closes WHERE catalog_id=$1 AND id=ANY($2::uuid[])",
-                    [database.Manifest.CatalogId,frames.Select(f=>f.OriginCloseId!.Value).Distinct().ToArray()],cancellation);
-                var headers=rows.ToDictionary(row=>row.Id("id"));
+                // Header checks reverify every close's complete source authority
+                // via bounded batch visibility without moving another full matrix payload.
+                var headers=new Dictionary<Guid,(DateTimeOffset At,DateOnly Day,string Session,int Version,Guid? Current)>();
+                await using(var command=ScheduleStore.Command(current,
+                    "SELECT id,at,business_date,session_code,session_version,current_close_id FROM security.read_market_close_header_checks($1,$2::uuid[])",
+                    database.Manifest.CatalogId,frames.Select(f=>f.OriginCloseId!.Value).Distinct().ToArray()))
+                await using(var reader=await command.ExecuteReaderAsync(cancellation))
+                {
+                    while(await reader.ReadAsync(cancellation))
+                        headers.Add(reader.GetGuid(0),(reader.GetFieldValue<DateTimeOffset>(1),reader.GetFieldValue<DateOnly>(2),
+                            reader.GetString(3),reader.GetInt32(4),reader.IsDBNull(5)?null:reader.GetGuid(5)));
+                }
                 foreach(var frame in frames)
                 {
-                    if(!headers.TryGetValue(frame.OriginCloseId!.Value,out var row)||row.OptionalId("current") is null)throw new PreviewDeniedException();
-                    if(row.Id("current")!=frame.OriginCloseId)throw new MarketDataException("close_replaced","A recorded close has been replaced. Reload the calendar's exact choices.");
-                    if(row.Instant("at")!=frame.At||DateWorkspace.Date(row.Text("day"))!=frame.Time.Date||row.Text("session")!=frame.Close!.Session||
-                        int.Parse(row.Text("version"),CultureInfo.InvariantCulture)!=frame.Close.SessionVersion)throw new PreviewDeniedException();
+                    if(!headers.TryGetValue(frame.OriginCloseId!.Value,out var row)||row.Current is null)throw new PreviewDeniedException();
+                    if(row.Current!=frame.OriginCloseId)throw new MarketDataException("close_replaced","A recorded close has been replaced. Reload the calendar's exact choices.");
+                    if(row.At!=frame.At||row.Day!=frame.Time.Date||row.Session!=frame.Close!.Session||
+                        row.Version!=frame.Close.SessionVersion)throw new PreviewDeniedException();
                 }
             }
             if(hidden is {} days&&!days.Order(StringComparer.Ordinal).SequenceEqual((await HiddenDays(current,database.Manifest.CatalogId,session,cancellation)).Order(StringComparer.Ordinal)))
@@ -377,7 +387,9 @@ public static class MarketDates
             database.Manifest.CatalogId,source.DefinitionRevisionId,source.ReferenceCatalogId,source.ReferenceRevisionId);
         if(!Equals(await command.ExecuteScalarAsync(ct),true))throw new PreviewDeniedException();
     }
-    internal static void QualifyCurve(PreviewData data,InputFrame frame,string code,IReadOnlyDictionary<string,RateTenorSource> rateSources)
+    internal static void QualifyCurve(PreviewData data,InputFrame frame,string code,IReadOnlyDictionary<string,RateTenorSource> rateSources)=>
+        QualifyCurve(data,null,frame,code,rateSources);
+    internal static void QualifyCurve(PreviewData data,MarketSnapshot? snapshot,InputFrame frame,string code,IReadOnlyDictionary<string,RateTenorSource> rateSources)
     {
         if(data.IsRateCurve(code))
         {
@@ -388,7 +400,8 @@ public static class MarketDates
         {
             var requests=CurveDisplay.LiveRequests(data,frame,code);
             if(requests.IsEmpty)throw new MarketDataException("market_data_unavailable","This exact snapshot has no eligible live output points.");
-            var(build,_)=ValuationStatus.BuildValued(set=>data.Model.Build(data.Snapshot(frame),set),requests);
+            var resolved=snapshot??data.Snapshot(frame);
+            var(build,_)=ValuationStatus.BuildValued(set=>data.Model.Build(resolved,set),requests);
             if(build is null||build.Values.IsEmpty)throw new MarketDataException("market_data_unavailable","This exact snapshot has no priced live output points.");
         }
     }

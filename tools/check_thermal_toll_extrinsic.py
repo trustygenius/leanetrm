@@ -1,4 +1,4 @@
-"""Independent PostgreSQL 19 native checks for extrinsic thermal tolling valuation policies (0541 / D577)."""
+"""Independent PostgreSQL 19 native checks for extrinsic thermal tolling valuation policies (0542 / D577)."""
 
 from __future__ import annotations
 
@@ -32,7 +32,7 @@ def _literal(value: object) -> str:
 
 
 def run_checks(query: Callable[..., str], manifest: dict[str, object]) -> None:
-    """Exercise migration 0541 tables, RLS, immutability, D238 idempotency, D375 visibility and worker reads."""
+    """Exercise migration 0542 tables, RLS, immutability, D238 idempotency, D375 visibility and worker reads."""
     catalog = str(manifest["catalogId"])
     tenant = str(manifest["tenantId"])
     workspace = str(manifest["workspaceId"])
@@ -140,7 +140,7 @@ def run_checks(query: Callable[..., str], manifest: dict[str, object]) -> None:
             assert "openetrm_runtime=X/openetrm_security_owner" in row[4], row
             assert "openetrm_risk_worker" not in row[4], row
     print(
-        "PASS 0541 thermal toll: closed tables, RLS, security_owner, and exact runtime/worker ACLs verified",
+        "PASS 0542 thermal toll: closed tables, RLS, security_owner, and exact runtime/worker ACLs verified",
         flush=True,
     )
 
@@ -269,7 +269,7 @@ def run_checks(query: Callable[..., str], manifest: dict[str, object]) -> None:
     assert query("SELECT count(*) FROM trading.thermal_toll_valuation_policies;") == "0"
     assert read_policies([thermal_inst], as_of=BOOKED_AT) == []
     print(
-        "PASS 0541 thermal toll: booked thermal rights carry zero fabricated default valuation policies",
+        "PASS 0542 thermal toll: booked thermal rights carry zero fabricated default valuation policies",
         flush=True,
     )
 
@@ -386,7 +386,7 @@ def run_checks(query: Callable[..., str], manifest: dict[str, object]) -> None:
 
     assert query("SELECT count(*) FROM trading.thermal_toll_valuation_policies;") == "0"
     print(
-        "PASS 0541 thermal toll: authority, kind, lifecycle, and strict parameter refusals verified",
+        "PASS 0542 thermal toll: authority, kind, lifecycle, and strict parameter refusals verified",
         flush=True,
     )
 
@@ -522,7 +522,7 @@ def run_checks(query: Callable[..., str], manifest: dict[str, object]) -> None:
         and r5["model"] == "thermal_toll_supplied_plan_v1"
     ), r5
     print(
-        "PASS 0541 thermal toll: D238 replay, conflict, same-head no-op, optimistic lock, and 5-revision lifecycle verified",
+        "PASS 0542 thermal toll: D238 replay, conflict, same-head no-op, optimistic lock, and 5-revision lifecycle verified",
         flush=True,
     )
 
@@ -629,7 +629,7 @@ def run_checks(query: Callable[..., str], manifest: dict[str, object]) -> None:
             )
 
     print(
-        "PASS 0541 thermal toll: D375 cutoffs, paged history, facility RPC, immutability triggers, and worker ACL fence verified",
+        "PASS 0542 thermal toll: D375 cutoffs, paged history, facility RPC, immutability triggers, and worker ACL fence verified",
         flush=True,
     )
 

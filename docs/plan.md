@@ -118,6 +118,23 @@ matched trade so D493 close-triggered `futures.margin` sweeps stay inside
 [D560](decisions.md#d560--bounded-trading-and-reference-visibility-single-pass-lifecycle-authorization-and-per-trade-futures-margin-discovery)
 and [verification](verification.md#bounded-trading-visibility-and-lifecycle-authorization-d560).
 
+D584 (implemented and locally verified on branch
+`perf/curves-load-optimization`; PR review, merge, full multi-group CI and
+deployment qualification remain separate): migration
+`0541_curves_load_performance.sql` (`-- module: core`) replaces row-by-row
+market publication certification with set-based `certify_market_publications`,
+adds a transaction-scoped `pg_locks` pure-read fast path to
+`security.finish_operation_read()`, deduplicates current-mode
+`read_request_catalogues` per winning publication, and adds bounded set-based
+`read_market_close_replaced_counts` and `read_market_close_header_checks`
+readers, while `OpenEtrm.Api` and `OpenEtrm.MarketData` batch single-transaction
+definition/reference/unit/curve-shape/rate-date reads, route remaining
+curves-load observation reads through the exact bounded readers, and cache
+installed IANA tzif parses and bounded JSON buffers without cross-transaction
+database row caching or UI changes. See
+[D584](decisions.md#d584--curves-load-sql-and-api-latency-optimizations-branch-perfcurves-load-optimization)
+and [verification](verification.md#curves-load-performance-optimizations-d584-perfcurves-load-optimization-branch).
+
 Gas portfolio preparation reuses bounded composition reads within each resolved
 source, preserving exact binding revisions, retained cutoffs and per-binding
 authority. This removes repeated header and term queries from immediate and
@@ -3988,7 +4005,7 @@ curves that have none. Related increments and remaining scope:
    - **Increment 8, Slice 8C — Extrinsic thermal power tolling (implemented on
      branch `power-tolling-extrinsic-8c`,
      [D577](decisions.md#d577--extrinsic-thermal-power-tolling-valuation-and-policy-governance-increment-8-slice-8c),
-     migration `0541_thermal_tolling_extrinsic_valuation.sql`; pending review,
+     migration `0542_thermal_tolling_extrinsic_valuation.sql`; pending review,
      merge and deployment):** three explicit versioned stochastic models
      selectable with zero silent default (`thermal_toll_2f_lattice_dp_v1`,
      `thermal_toll_2f_lsmc_v1`, `thermal_toll_1f_spark_lattice_dp_v1`) plus
@@ -4004,7 +4021,7 @@ curves that have none. Related increments and remaining scope:
    - **Increment 8, Slice 8D — Extrinsic battery storage optimization
      (implemented on branch `battery-storage-extrinsic-8d`,
      [D579](decisions.md#d579--extrinsic-battery-storage-optimization-cycling-degradation-and-policy-governance-increment-8-slice-8d),
-     migration `0542_battery_extrinsic_valuation.sql`; pending review, merge
+     migration `0543_battery_extrinsic_valuation.sql`; pending review, merge
      and deployment):** three explicit versioned stochastic models selectable
      with zero silent default (`battery_1f_ou_lattice_dp_v1`,
      `battery_2f_lsmc_v1`, `battery_rolling_intrinsic_spread_v1`) plus explicit

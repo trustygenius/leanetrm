@@ -1,4 +1,4 @@
-"""Independent PostgreSQL 19 native checks for extrinsic battery valuation policies (0542 / D579)."""
+"""Independent PostgreSQL 19 native checks for extrinsic battery valuation policies (0543 / D579)."""
 
 from __future__ import annotations
 
@@ -33,7 +33,7 @@ def _literal(value: object) -> str:
 
 
 def run_checks(query: Callable[..., str], manifest: dict[str, object]) -> None:
-    """Exercise migration 0542 tables, RLS, immutability, degradation checks, D238, D375 and worker reads."""
+    """Exercise migration 0543 tables, RLS, immutability, degradation checks, D238, D375 and worker reads."""
     catalog = str(manifest["catalogId"])
     tenant = str(manifest["tenantId"])
     workspace = str(manifest["workspaceId"])
@@ -141,7 +141,7 @@ def run_checks(query: Callable[..., str], manifest: dict[str, object]) -> None:
             assert "openetrm_runtime=X/openetrm_security_owner" in row[4], row
             assert "openetrm_risk_worker" not in row[4], row
     print(
-        "PASS 0542 battery: closed tables, RLS, security_owner, and exact runtime/worker ACLs verified",
+        "PASS 0543 battery: closed tables, RLS, security_owner, and exact runtime/worker ACLs verified",
         flush=True,
     )
 
@@ -270,7 +270,7 @@ def run_checks(query: Callable[..., str], manifest: dict[str, object]) -> None:
     assert query("SELECT count(*) FROM trading.battery_valuation_policies;") == "0"
     assert read_policies([battery_inst], as_of=BOOKED_AT) == []
     print(
-        "PASS 0542 battery: booked battery rights carry zero fabricated default valuation policies",
+        "PASS 0543 battery: booked battery rights carry zero fabricated default valuation policies",
         flush=True,
     )
 
@@ -448,13 +448,13 @@ def run_checks(query: Callable[..., str], manifest: dict[str, object]) -> None:
 
     assert query("SELECT count(*) FROM trading.battery_valuation_policies;") == "0"
     migration_sql = (
-        ROOT / "db/migrations/0542_battery_extrinsic_valuation.sql"
+        ROOT / "db/migrations/0543_battery_extrinsic_valuation.sql"
     ).read_text(encoding="utf-8")
     assert "730849102" in migration_sql and "730849103" not in migration_sql, (
-        "0542 must serialize trading.publications with advisory lock 730849102"
+        "0543 must serialize trading.publications with advisory lock 730849102"
     )
     print(
-        "PASS 0542 battery: authority, kind, lifecycle, degradation and strict parameter refusals verified",
+        "PASS 0543 battery: authority, kind, lifecycle, degradation and strict parameter refusals verified",
         flush=True,
     )
 
@@ -614,7 +614,7 @@ def run_checks(query: Callable[..., str], manifest: dict[str, object]) -> None:
         and r5["model"] == "battery_supplied_plan_v1"
     ), r5
     print(
-        "PASS 0542 battery: D238 replay, conflict, same-head no-op, optimistic lock, and 5-revision lifecycle verified",
+        "PASS 0543 battery: D238 replay, conflict, same-head no-op, optimistic lock, and 5-revision lifecycle verified",
         flush=True,
     )
 
@@ -726,7 +726,7 @@ def run_checks(query: Callable[..., str], manifest: dict[str, object]) -> None:
             )
 
     print(
-        "PASS 0542 battery: D375 cutoffs, paged history, facility RPC, immutability triggers, and worker ACL fence verified",
+        "PASS 0543 battery: D375 cutoffs, paged history, facility RPC, immutability triggers, and worker ACL fence verified",
         flush=True,
     )
 

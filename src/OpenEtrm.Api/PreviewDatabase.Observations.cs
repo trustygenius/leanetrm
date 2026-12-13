@@ -69,10 +69,12 @@ public sealed partial class PreviewDatabase
         await using var reader=await command.ExecuteReaderAsync(CommandBehavior.SequentialAccess,ct);
         var rows=ImmutableArray.CreateBuilder<JsonElement>();
         var buffer=new ArrayBufferWriter<byte>(512);
+        using var writer=new Utf8JsonWriter(buffer);
         while(await reader.ReadAsync(ct))
         {
             buffer.ResetWrittenCount();
-            rows.Add(WriteObservationRowJson(buffer,
+            writer.Reset(buffer);
+            rows.Add(WriteObservationRowJson(buffer,writer,
                 reader.GetGuid(0),reader.GetGuid(1),reader.GetGuid(2),reader.GetGuid(3),
                 reader.GetGuid(4),reader.GetGuid(5),reader.GetString(6),reader.GetString(7),
                 reader.GetString(8),reader.GetString(9),reader.GetString(10),
@@ -86,40 +88,42 @@ public sealed partial class PreviewDatabase
         Guid catalogId,Guid id,Guid definitionRevisionId,Guid seriesId,
         Guid referenceCatalogId,Guid referenceRevisionId,string sourceCode,string sourceEventId,
         string sourceRevisionId,string role,string publicationState,
-        DateTimeOffset observedAt,DateTimeOffset receivedAt,string valueText,Guid? correctsId)=>
-        WriteObservationRowJson(new ArrayBufferWriter<byte>(512),
+        DateTimeOffset observedAt,DateTimeOffset receivedAt,string valueText,Guid? correctsId)
+    {
+        var buffer=new ArrayBufferWriter<byte>(512);
+        using var writer=new Utf8JsonWriter(buffer);
+        return WriteObservationRowJson(buffer,writer,
             catalogId,id,definitionRevisionId,seriesId,referenceCatalogId,referenceRevisionId,
             sourceCode,sourceEventId,sourceRevisionId,role,publicationState,
             observedAt,receivedAt,valueText,correctsId);
+    }
 
     private static JsonElement WriteObservationRowJson(
-        ArrayBufferWriter<byte> buffer,
+        ArrayBufferWriter<byte> buffer,Utf8JsonWriter writer,
         Guid catalogId,Guid id,Guid definitionRevisionId,Guid seriesId,
         Guid referenceCatalogId,Guid referenceRevisionId,string sourceCode,string sourceEventId,
         string sourceRevisionId,string role,string publicationState,
         DateTimeOffset observedAt,DateTimeOffset receivedAt,string valueText,Guid? correctsId)
     {
-        using(var writer=new Utf8JsonWriter(buffer))
-        {
-            writer.WriteStartObject();
-            writer.WriteString("catalog_id",catalogId);
-            writer.WriteString("id",id);
-            writer.WriteString("definition_revision_id",definitionRevisionId);
-            writer.WriteString("series_id",seriesId);
-            writer.WriteString("reference_catalog_id",referenceCatalogId);
-            writer.WriteString("reference_revision_id",referenceRevisionId);
-            writer.WriteString("source_code",sourceCode);
-            writer.WriteString("source_event_id",sourceEventId);
-            writer.WriteString("source_revision_id",sourceRevisionId);
-            writer.WriteString("role",role);
-            writer.WriteString("publication_state",publicationState);
-            writer.WriteString("observed_at",FormatPgUtcInstant(observedAt));
-            writer.WriteString("received_at",FormatPgUtcInstant(receivedAt));
-            writer.WriteString("value",valueText);
-            if(correctsId is {} prior)writer.WriteString("corrects_id",prior);
-            else writer.WriteNull("corrects_id");
-            writer.WriteEndObject();
-        }
+        writer.WriteStartObject();
+        writer.WriteString("catalog_id",catalogId);
+        writer.WriteString("id",id);
+        writer.WriteString("definition_revision_id",definitionRevisionId);
+        writer.WriteString("series_id",seriesId);
+        writer.WriteString("reference_catalog_id",referenceCatalogId);
+        writer.WriteString("reference_revision_id",referenceRevisionId);
+        writer.WriteString("source_code",sourceCode);
+        writer.WriteString("source_event_id",sourceEventId);
+        writer.WriteString("source_revision_id",sourceRevisionId);
+        writer.WriteString("role",role);
+        writer.WriteString("publication_state",publicationState);
+        writer.WriteString("observed_at",FormatPgUtcInstant(observedAt));
+        writer.WriteString("received_at",FormatPgUtcInstant(receivedAt));
+        writer.WriteString("value",valueText);
+        if(correctsId is {} prior)writer.WriteString("corrects_id",prior);
+        else writer.WriteNull("corrects_id");
+        writer.WriteEndObject();
+        writer.Flush();
         using var document=JsonDocument.Parse(buffer.WrittenMemory);
         return document.RootElement.Clone();
     }

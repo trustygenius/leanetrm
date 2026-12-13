@@ -9,14 +9,18 @@ namespace OpenEtrm.MarketData.Power;
 // historical rule selection must retain this payload, not resolve its name again.
 public sealed partial class PowerClock
 {
+    private static readonly Lock TzCacheGate=new();
+    private static (string Directory,string Version)? cachedTzdbKey;
+    private static readonly Dictionary<string,(DateTime LastWriteUtc,long Length,TimeZoneInfo Zone)> cachedZones=new(StringComparer.Ordinal);
+    private volatile string? rules;
+    private volatile string? fingerprint;
     private TimeZoneInfo? Zone { get; }
     public string Id => captured?.Id??Zone!.Id;
-    public string Rules { get; }
-    public string Fingerprint { get; }
+    public string Rules => rules ??= Zone!.ToSerializedString();
+    public string Fingerprint => fingerprint ??= Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(Rules)));
     private PowerClock(TimeZoneInfo zone)
     {
-        Zone=zone; Rules=zone.ToSerializedString();
-        Fingerprint=Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Rules))).ToLowerInvariant();
+        Zone=zone;
     }
     public DateTimeOffset StartOfDay(DateOnly date) => AtLocal(date,TimeOnly.MinValue);
     public DateOnly OperatingDate(DateTimeOffset instant)=>DateOnly.FromDateTime(LocalAt(instant).DateTime);
@@ -48,14 +52,59 @@ public sealed partial class PowerClock
                 var before=source.Version();
                 if(before!=rule.TzdbVersion)
                     throw new MarketDataException("clock_tzdb",$"Clock rule {rule.Code} declares tzdb {rule.TzdbVersion}; the installed rules are {before}.");
-                // Drop cached zones so the loaded rules come from the release just verified.
-                TimeZoneInfo.ClearCachedData();
-                PowerClock clock;
-                try { clock=Capture(TimeZoneInfo.FindSystemTimeZoneById(zone)); }
-                catch(Exception e) when(e is TimeZoneNotFoundException or InvalidTimeZoneException) { throw new MarketDataException("clock_rule",$"Clock rule {rule.Code} names an unreadable IANA zone."); }
-                if(source.Version()!=before)
-                    throw new MarketDataException("clock_tzdb","The installed time-zone database changed while loading the clock; try again.");
-                return clock;
+                TimeZoneInfo resolved;
+                lock(TzCacheGate)
+                {
+                    var activeDir=source.InstalledDirectory is {} dir&&dir==TimeZoneDatabase.Directory(Environment.GetEnvironmentVariable("TZDIR"))?dir:null;
+                    if(activeDir is null)
+                    {
+                        TimeZoneInfo.ClearCachedData();
+                        cachedZones.Clear();
+                        cachedTzdbKey=null;
+                        try { resolved=TimeZoneInfo.FindSystemTimeZoneById(zone); }
+                        catch(Exception e) when(e is TimeZoneNotFoundException or InvalidTimeZoneException) { throw new MarketDataException("clock_rule",$"Clock rule {rule.Code} names an unreadable IANA zone."); }
+                        if(source.Version()!=before)
+                            throw new MarketDataException("clock_tzdb","The installed time-zone database changed while loading the clock; try again.");
+                        return Capture(resolved);
+                    }
+                    var file=new FileInfo(Path.Combine(activeDir,zone));
+                    if(!file.Exists)
+                        throw new MarketDataException("clock_rule",$"Clock rule {rule.Code} does not name an installed IANA zone.");
+                    var stamp=(file.LastWriteTimeUtc,file.Length);
+                    var key=(activeDir,before);
+                    if(cachedTzdbKey!=key)
+                    {
+                        // Drop cached zones so the loaded rules come from the release just verified.
+                        TimeZoneInfo.ClearCachedData();
+                        cachedZones.Clear();
+                        cachedTzdbKey=null;
+                    }
+                    if(cachedZones.TryGetValue(zone,out var entry)&&entry.LastWriteUtc==stamp.LastWriteTimeUtc&&entry.Length==stamp.Length)
+                    {
+                        resolved=entry.Zone;
+                    }
+                    else
+                    {
+                        if(cachedZones.ContainsKey(zone))
+                        {
+                            TimeZoneInfo.ClearCachedData();
+                            cachedZones.Clear();
+                            cachedTzdbKey=null;
+                        }
+                        try { resolved=TimeZoneInfo.FindSystemTimeZoneById(zone); }
+                        catch(Exception e) when(e is TimeZoneNotFoundException or InvalidTimeZoneException) { throw new MarketDataException("clock_rule",$"Clock rule {rule.Code} names an unreadable IANA zone."); }
+                    }
+                    if(source.Version()!=before)
+                    {
+                        TimeZoneInfo.ClearCachedData();
+                        cachedZones.Clear();
+                        cachedTzdbKey=null;
+                        throw new MarketDataException("clock_tzdb","The installed time-zone database changed while loading the clock; try again.");
+                    }
+                    cachedTzdbKey=key;
+                    cachedZones[zone]=(stamp.LastWriteTimeUtc,stamp.Length,resolved);
+                }
+                return Capture(resolved);
             default:
                 throw new MarketDataException("clock_rule",$"Clock rule {rule.Code} is not a complete fixed-offset or IANA rule.");
         }
