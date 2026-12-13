@@ -295,6 +295,34 @@ hardening in `check_frozen_migrations.py`, detached candidate worktree, and
 
 Remaining limits noted explicitly: the seeded trial book is small (35 trades across futures, monthly/daily swaps, heat-rate swaps, and GBP/EUR/CAD discounted swaps) and does not yet cover listed options, PPAs, physical gas/crude/LNG, FX trades, ISO FTRs, or large-book scale; `README.md` is intentionally unchanged until `v0.1.0` is actually tagged; adding `Frozen released migrations` to the `master` branch ruleset and tagging `v0.1.0` remain pending.
 
+## Reusing migrated clusters and build outputs (D597, 13 December 2026)
+
+Local branch checks on macOS 27.2.1 arm64, 14 logical processors and 48 GiB
+of memory, using Python 3.13.18, PostgreSQL 19.0, .NET SDK 10.0.402 and Node
+24.22.0. These results cover the local change before integration.
+
+- All 500 Python tests passed. The frontend suite ran with two workers and
+  Chrome enabled. All 2,985 tests passed with zero skips.
+- Recording the commands before and after the change matched all 397 entries
+  in the complete gate, including their order and membership in the 20 groups.
+  The 124 managed runs used `--no-build` in place of `--no-restore`.
+- Two concurrent index display checks passed. One prepared the native template
+  and the other copied it. The populated index upgrade stopped at its own
+  migration and passed. The reference import preview prepared the standard
+  template and the PPA preview passed on its own copy.
+- A clean release build produced the web assets, API and worker. Injected
+  failures at install, build, restore and publish each failed the build step.
+
+In a separate timing sample, the native harness stopped at fixture loading.
+The first start including bootstrap, 540 migrations, upgrade probes, snapshot
+and restart took 26.950 s. The next two starts in separate data directories
+took 1.630 s and 1.895 s, with zero migrations replayed. No contracts or
+valuation scenarios were evaluated in this sample. Peak resident memory was
+33.5 MiB for the harness and 56.25 MiB for the largest waited child. These
+figures exclude the detached database server. Other checks were running on
+the machine. This measures setup only. A full hosted matrix and deployment
+remain unverified.
+
 ## Concurrent verification lanes (D571, PR #474 branch)
 
 Verified on 3 December 2026 on local branch `test-cleanup`, for decision

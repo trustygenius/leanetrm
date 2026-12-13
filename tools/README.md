@@ -149,6 +149,30 @@ That isolation does not extend to build outputs. Many checks rebuild, run or
 publish `OpenEtrm.Api.Checks` or the worker from the checkout they run in, so
 two checks cannot safely run at once in the same tree.
 
+## Migrated database copies
+
+For a queue of database checks, `check_all.py` gives all lanes one private
+temporary directory. [The cluster helper](check_schema.py) builds a template
+on first use. The first check runs bootstrap, migrations and the usual upgrade
+probes. It waits for a clean shutdown, copies the cluster and publishes the
+completed directory by rename. It then restarts its own cluster. Other checks
+with matching inputs start private copies. Each loads its own fixtures after
+that point. Logs say `Prepared` or `Copied` for each use.
+
+The template key covers the PostgreSQL binary directory, bootstrap, ordered
+migration names and contents, and which probes run. Native checks using
+`check_reference_editing.main` have their own template. Standard checked
+previews have one each with and without fixing frames. The runner removes
+templates after all lanes finish, including after a failed check.
+
+- A native check with a migration callback, an earlier stopping point or
+  custom server settings always builds from scratch.
+- A preview with custom migration logic or different upgrade probe inputs
+  also builds from scratch. When adding such a scenario, update
+  `CUSTOM_PREVIEWS` and the [eligibility checks](../tests/test_check_schema.py).
+- Standalone runs and interactive previews still build their own clusters.
+  A check that fails during migration, shutdown or copying fails its group.
+
 ## Concurrent lanes
 
 With `--jobs N` above one, the runner starts up to N lanes, never more than the
@@ -178,8 +202,14 @@ A new restore, install or build that later checks rely on must be marked
 `prepares=True`, or only one lane will have it.
 
 CI uses two lanes for `database` and the integration groups. `repository`,
-`frontend` and `managed` keep one checkout, because lanes repeat the preparation
-and those groups have no queue of database checks to gain from it.
+`frontend` and `managed` keep one checkout. The frontend suite builds once and
+runs up to two test files concurrently. Managed modes use `dotnet run --no-build`
+after the locked restore and build of each check project.
+
+For release packaging, [build_release.py](build_release.py) runs the web build
+alongside the API and worker builds. The .NET projects share intermediate
+files, so the API builds first and the worker follows. Both branches must
+succeed before packaging can start.
 
 ## Rules the runner enforces
 
