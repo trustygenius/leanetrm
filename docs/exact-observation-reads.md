@@ -192,5 +192,5 @@ or D426 limited-calendar denial boundary:
   revision policy, an observation pin hidden by row-level security) into
   permission refusals (403).
 
-See [D584](decisions.md#d577--curves-load-sql-and-api-latency-optimizations-branch-perfcurves-load-optimization)
-and [verification](verification.md#curves-load-performance-optimizations-d577-perfcurves-load-optimization-branch).
+See [D584](decisions.md#d584--curves-load-sql-and-api-latency-optimizations-branch-perfcurves-load-optimization)
+and [verification](verification.md#curves-load-performance-optimizations-d584-perfcurves-load-optimization-branch).

@@ -15862,9 +15862,10 @@ the API process:
    `PreviewDatabase` issued 21 separate definition queries, ~44 reference
    queries and 6 unit-catalog queries per request.
 5. `PreviewDatabase.ReadFrameObservations(FactHistory)` and
-   `MarketBundle.RequireObservationPins` queried `market_data.observations`
-   under full RLS enumeration rather than the bounded exact readers (`D336`/
-   `D354`).
+   `MarketBundle.RequireObservationPins` query `market_data.observations`
+   under full RLS enumeration. They stay that way: the bounded exact readers
+   (`D336`/`D354`) refuse a hidden pin with a permission error, where these
+   reads must report it as missing (422).
 6. `CurveDisplay.Shape` shaped each curve with fresh `calendar_days` reads and
    per-call `JsonSerializerOptions`; `RateCurveResolver` resolved rate dates
    individually; `PowerHours`/`TimeZoneDatabase` re-read IANA tzif files from
@@ -15961,6 +15962,6 @@ Remaining limitations: full 20-group `tools/check_all.py`, PR review/merge and
 hosted deployment qualification remain separate gates. Local disposable
 PostgreSQL 19.0 benchmarks establish synthetic single-user API latency and SQL
 round-trip reductions rather than a general production latency SLA. See
-[exact observation reads](exact-observation-reads.md#curves-load-batching-certification-and-operation-finalization-d577),
-[historical context](context.md#curves-load-batching-and-pure-read-finalization-d577)
-and [verification](verification.md#curves-load-performance-optimizations-d577-perfcurves-load-optimization-branch).
+[exact observation reads](exact-observation-reads.md#curves-load-batching-certification-and-operation-finalization-d584),
+[historical context](context.md#curves-load-batching-and-pure-read-finalization-d584)
+and [verification](verification.md#curves-load-performance-optimizations-d584-perfcurves-load-optimization-branch).

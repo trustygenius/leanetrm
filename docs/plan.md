@@ -118,8 +118,8 @@ definition/reference/unit/curve-shape/rate-date reads, route remaining
 curves-load observation reads through the exact bounded readers, and cache
 installed IANA tzif parses and bounded JSON buffers without cross-transaction
 database row caching or UI changes. See
-[D584](decisions.md#d577--curves-load-sql-and-api-latency-optimizations-branch-perfcurves-load-optimization)
-and [verification](verification.md#curves-load-performance-optimizations-d577-perfcurves-load-optimization-branch).
+[D584](decisions.md#d584--curves-load-sql-and-api-latency-optimizations-branch-perfcurves-load-optimization)
+and [verification](verification.md#curves-load-performance-optimizations-d584-perfcurves-load-optimization-branch).
 
 Gas portfolio preparation reuses bounded composition reads within each resolved
 source, preserving exact binding revisions, retained cutoffs and per-binding

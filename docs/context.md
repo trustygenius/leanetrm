@@ -601,10 +601,10 @@ guarantee and D426 limited-calendar denial boundary unchanged:
   with exact RLS parity (including unlisted sessions) and SHA-256 scalar-drift
   fallback.
 - `OpenEtrm.Api` batches single-transaction definition/reference/unit/curve-shape/
-  rate-date reads and routes `ReadFrameObservations(FactHistory)` and
-  `MarketBundle.RequireObservationPins` through the bounded exact observation
-  readers (`D336`/`D354`).
+  rate-date reads. `ReadFrameObservations(FactHistory)` and
+  `MarketBundle.RequireObservationPins` keep their direct reads, which report
+  a missing pin as a validation error rather than a permission refusal.
 
-See [D584](decisions.md#d577--curves-load-sql-and-api-latency-optimizations-branch-perfcurves-load-optimization),
-[exact observation reads](exact-observation-reads.md#curves-load-batching-certification-and-operation-finalization-d577)
-and [verification](verification.md#curves-load-performance-optimizations-d577-perfcurves-load-optimization-branch).
+See [D584](decisions.md#d584--curves-load-sql-and-api-latency-optimizations-branch-perfcurves-load-optimization),
+[exact observation reads](exact-observation-reads.md#curves-load-batching-certification-and-operation-finalization-d584)
+and [verification](verification.md#curves-load-performance-optimizations-d584-perfcurves-load-optimization-branch).
