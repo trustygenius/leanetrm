@@ -145,6 +145,7 @@ public sealed partial class PreviewDatabase : IAsyncDisposable
     private readonly bool ownsSources=true;
     private readonly string runtimeLogin;
     private readonly Func<string>? hostedSession;
+    private volatile int hasFxCurves=-1,hasIsoMarkets=-1;
     internal int RecipePreviewBudget{get;}=OpenEtrm.MarketData.CustomCurves.RecipeEngine.MaximumSampleReferences;
     public PreviewManifest Manifest { get; }
     internal Func<AssistantInvocation?>? AssistantRequest {get;set;}
@@ -508,7 +509,8 @@ public sealed partial class PreviewDatabase : IAsyncDisposable
 
     public async Task<PreviewData> Read(NpgsqlConnection connection, CancellationToken ct,Guid? selectedRevision=null,PreviewData? sharedReferences=null,ImmutableArray<Guid>? observationIds=null,
         ReferenceReadScope referenceScope=ReferenceReadScope.DefinitionClosure,bool includeCalendarDays=true,
-        ObservationReadScope observationScope=ObservationReadScope.FactHistory,CatalogueSource? ppaBundle=null,string? dependencyCurve=null)
+        ObservationReadScope observationScope=ObservationReadScope.FactHistory,CatalogueSource? ppaBundle=null,string? dependencyCurve=null,
+        ImmutableArray<JsonElement>? prefetchedExactPins=null)
     {
         // Logical-head resolution and exact retained reads are distinct. Native
         // visibility and exact FK coordinates authorize either; deployment-local
@@ -518,12 +520,14 @@ public sealed partial class PreviewDatabase : IAsyncDisposable
             ppaBundle=(await new CatalogueStore(Manifest.CatalogId).ReadBound(connection,ct)).RequireRole("primary");
         if(ppaBundle is {} p && (p.DefinitionRevisionId==Guid.Empty || p.ReferenceCatalogId==Guid.Empty || p.ReferenceRevisionId==Guid.Empty))throw new PreviewDeniedException();
         var selectedManifest=ppaBundle is {} bundle?Manifest with {RevisionId=bundle.DefinitionRevisionId,ReferenceCatalogId=bundle.ReferenceCatalogId,ReferenceRevisionId=bundle.ReferenceRevisionId}:selectedRevision is {} id?Manifest with {RevisionId=id}:Manifest;
-        ImmutableArray<JsonElement>? exactScopedPins=null;
+        if(prefetchedExactPins is not null&&observationScope!=ObservationReadScope.ExactPins)
+            throw new InvalidOperationException("Prefetched exact pins apply only to exact-pin observation reads.");
+        ImmutableArray<JsonElement>? exactScopedPins=prefetchedExactPins;
         if(dependencyCurve is not null)
         {
             if(observationScope!=ObservationReadScope.ExactPins||observationIds is null||referenceScope!=ReferenceReadScope.DefinitionClosure)
                 throw new InvalidOperationException("A dependency read requires exact observation pins and reference closure.");
-            exactScopedPins=await ReadObservationPins(connection,selectedManifest,observationIds.Value,ct);
+            exactScopedPins??=await ReadObservationPins(connection,selectedManifest,observationIds.Value,ct);
         }
         var definitions=dependencyCurve is null
             ? await ReadDefinitions(connection,selectedManifest,ct)
@@ -552,7 +556,7 @@ public sealed partial class PreviewDatabase : IAsyncDisposable
         }
         await MarketBundle.RequireReferenceVisibility(connection,selectedManifest,ct);
         await RequireSharedReferenceAccess();
-        references=await ReadReferences(connection,selectedManifest,definitions,referenceScope,includeCalendarDays,sharedReferences,ct,groupCompleteTables:dependencyCurve is not null);
+        references=await ReadReferences(connection,selectedManifest,definitions,referenceScope,includeCalendarDays,sharedReferences,ct);
         var observations = exactScopedPins??await (observationScope switch
         {
             ObservationReadScope.ExactPins => ReadObservationPins(connection,selectedManifest,
@@ -567,21 +571,22 @@ public sealed partial class PreviewDatabase : IAsyncDisposable
         return new PreviewData(selectedManifest, definitions, references, observations,Calculations,dependencyCurve is null?SealedCurveModels:null){CalendarDaysRead=includeCalendarDays};
     }
 
-    private static async Task<IReadOnlyDictionary<string,ImmutableArray<JsonElement>>> ReadReferences(NpgsqlConnection connection,
+    private async Task<bool> HasIsoMarkets(NpgsqlConnection connection,CancellationToken ct)
+    {
+        if(hasIsoMarkets==1)return true;
+        await using var cmd=ScheduleStore.Command(connection,"SELECT to_regclass('ref_data.iso_markets') IS NOT NULL");
+        var present=Equals(await cmd.ExecuteScalarAsync(ct),true);
+        if(present)hasIsoMarkets=1;
+        return present;
+    }
+
+    private async Task<IReadOnlyDictionary<string,ImmutableArray<JsonElement>>> ReadReferences(NpgsqlConnection connection,
         PreviewManifest manifest,IReadOnlyDictionary<string,ImmutableArray<JsonElement>> definitions,
-        ReferenceReadScope scope,bool includeCalendarDays,PreviewData? sharedReferences,CancellationToken ct,bool groupCompleteTables=false)
+        ReferenceReadScope scope,bool includeCalendarDays,PreviewData? sharedReferences,CancellationToken ct)
     {
         var loaded=new Dictionary<string,ImmutableArray<JsonElement>>();
         var bounded=new HashSet<string>(["futures_series","futures_products","futures_milestones","futures_lot_resolutions",
             "futures_product_terms","futures_basis_settlements","futures_execution_policies","product_evidence","locations","commodity_locations","calendar_days","pipeline_zones","pipeline_delivery_points","gas_delivery_conventions","gas_meter_assignments"]);
-        bool? hasIsoMarkets=null;
-        async Task<bool> HasIsoMarkets()
-        {
-            if(hasIsoMarkets is {} cached)return cached;
-            await using var cmd=ScheduleStore.Command(connection,"SELECT to_regclass('ref_data.iso_markets') IS NOT NULL");
-            hasIsoMarkets=(bool)(await cmd.ExecuteScalarAsync(ct))!;
-            return hasIsoMarkets.Value;
-        }
         async Task<ImmutableArray<JsonElement>> ReadTable(string table,string? column=null,IEnumerable<string>? codes=null)
         {
             // These immutable tables are complete in every read scope. Reuse
@@ -589,7 +594,7 @@ public sealed partial class PreviewDatabase : IAsyncDisposable
             // resolve against this definition's own explicit relationships.
             if(column is null&&!bounded.Contains(table)&&sharedReferences is not null)
                 return sharedReferences.References[table];
-            if(table=="iso_markets"&&!await HasIsoMarkets())
+            if(table=="iso_markets"&&!await HasIsoMarkets(connection,ct))
                 return ImmutableArray<JsonElement>.Empty;
             var parameters=new object[]{manifest.ReferenceCatalogId,manifest.ReferenceRevisionId};
             var predicate="";
@@ -604,21 +609,49 @@ public sealed partial class PreviewDatabase : IAsyncDisposable
                 predicate+=" AND milestone IN ('first_trading','last_trading')";
             return await Rows(connection,$"SELECT row_to_json(t)::text FROM(SELECT * FROM ref_data.{table} WHERE catalog_id=$1 AND revision_id=$2{predicate} ORDER BY {ReferenceKey(table)})t",parameters,ct);
         }
+        async Task ReadGroupedFilter(string[] tables,string[] columns,string[] selectedCodes)
+        {
+            if(selectedCodes.Length==0)
+            {
+                foreach(var table in tables)loaded[table]=ImmutableArray<JsonElement>.Empty;
+                return;
+            }
+            var statements=tables.Select((table,index)=>
+            {
+                var extra=scope==ReferenceReadScope.TradeValuation&&table=="futures_milestones"
+                    ?" AND milestone IN ('first_trading','last_trading')":"";
+                return (table,ReferenceKey(table),
+                    $"SELECT * FROM ref_data.{table} WHERE catalog_id=$1 AND revision_id=$2 AND {columns[index]}=ANY($3::text[]){extra}");
+            });
+            var batch=await ReadDefinitionGroups(connection,"",statements,[manifest.ReferenceCatalogId,manifest.ReferenceRevisionId,selectedCodes],ct);
+            foreach(var table in tables)loaded[table]=batch[table];
+        }
         if(scope==ReferenceReadScope.AllVisible)
         {
-            foreach(var table in ReferenceTables)loaded[table]=await ReadTable(table);
+            var isoPresent=await HasIsoMarkets(connection,ct);
+            var tablesToRead=ReferenceTables.Where(t=>(isoPresent||t!="iso_markets")&&(bounded.Contains(t)||sharedReferences is null)).ToArray();
+            if(tablesToRead.Length>0)
+            {
+                var statements=tablesToRead.Select(table=>(table,ReferenceKey(table),
+                    $"SELECT * FROM ref_data.{table} WHERE catalog_id=$1 AND revision_id=$2"));
+                loaded=await ReadDefinitionGroups(connection,"",statements,[manifest.ReferenceCatalogId,manifest.ReferenceRevisionId],ct);
+            }
+            if(sharedReferences is not null)
+                foreach(var table in ReferenceTables.Where(t=>!bounded.Contains(t)&&(isoPresent||t!="iso_markets")))
+                    loaded[table]=sharedReferences.References[table];
+            if(!isoPresent)loaded["iso_markets"]=ImmutableArray<JsonElement>.Empty;
             return loaded;
         }
         var completeTables=ReferenceTables.Where(t=>!bounded.Contains(t));
-        if(groupCompleteTables&&sharedReferences is null)
+        if(sharedReferences is null)
         {
-            var isoPresent=await HasIsoMarkets();
+            var isoPresent=await HasIsoMarkets(connection,ct);
             var statements=(isoPresent?completeTables:completeTables.Where(t=>t!="iso_markets")).Select(table=>(table,ReferenceKey(table),
                 $"SELECT * FROM ref_data.{table} WHERE catalog_id=$1 AND revision_id=$2"));
             loaded=await ReadDefinitionGroups(connection,"",statements,[manifest.ReferenceCatalogId,manifest.ReferenceRevisionId],ct);
             if(!isoPresent)loaded["iso_markets"]=ImmutableArray<JsonElement>.Empty;
         }
-        else foreach(var table in completeTables)loaded[table]=await ReadTable(table);
+        else foreach(var table in completeTables)loaded[table]=sharedReferences.References[table];
 
         // Options and basis settlements name exact-version futures. Their
         // reference terms are visible even without a market contract for that future.
@@ -632,24 +665,26 @@ public sealed partial class PreviewDatabase : IAsyncDisposable
         while(pending.Count>0)
         {
             var batch=pending.ToArray();seen.UnionWith(batch);
-            series.AddRange(await ReadTable("futures_series","code",batch));
-            var links=await ReadTable("futures_basis_settlements","series_code",batch);
+            var step=await ReadDefinitionGroups(connection,"",[
+                ("futures_series",ReferenceKey("futures_series"),"SELECT * FROM ref_data.futures_series WHERE catalog_id=$1 AND revision_id=$2 AND code=ANY($3::text[])"),
+                ("futures_basis_settlements",ReferenceKey("futures_basis_settlements"),"SELECT * FROM ref_data.futures_basis_settlements WHERE catalog_id=$1 AND revision_id=$2 AND series_code=ANY($3::text[])")
+            ],[manifest.ReferenceCatalogId,manifest.ReferenceRevisionId,batch],ct);
+            series.AddRange(step["futures_series"]);
+            var links=step["futures_basis_settlements"];
             basis.AddRange(links);
             pending=Codes(links,"benchmark_series_code").Where(code=>!seen.Contains(code)).ToHashSet();
         }
         loaded["futures_series"]=series.ToImmutable();
         loaded["futures_basis_settlements"]=basis.ToImmutable();
         var products=Codes(loaded["futures_series"],"product_code").ToArray();
-        loaded["futures_products"]=await ReadTable("futures_products","code",products);
-        foreach(var table in new[]{"futures_product_terms","product_evidence"})loaded[table]=await ReadTable(table,"product_code",products);
-        foreach(var table in new[]{"futures_milestones","futures_lot_resolutions","futures_execution_policies"})loaded[table]=await ReadTable(table,"series_code",seen);
+        await ReadGroupedFilter(["futures_products","futures_product_terms","product_evidence"],["code","product_code","product_code"],products);
+        await ReadGroupedFilter(["futures_milestones","futures_lot_resolutions","futures_execution_policies"],["series_code","series_code","series_code"],seen.ToArray());
         var locations=Codes(definitions["curves"],"location_code")
             .Concat(Codes(definitions["generation_assets"],"location_code"))
             .Concat(Codes(definitions["location_valuation_assignments"],"location_code"))
             .Concat(Codes(loaded["futures_products"],"location_code"))
             .Concat(Codes(loaded["price_index_definitions"],"location_code")).Distinct().ToArray();
-        loaded["locations"]=await ReadTable("locations","code",locations);
-        loaded["commodity_locations"]=await ReadTable("commodity_locations","location_code",locations);
+        await ReadGroupedFilter(["locations","commodity_locations"],["code","location_code"],locations);
         // Network relationships have explicit authorized consumers; ordinary curve pricing does not load a whole physical network.
         loaded["pipeline_zones"]=ImmutableArray<JsonElement>.Empty;
         loaded["pipeline_delivery_points"]=ImmutableArray<JsonElement>.Empty;
@@ -915,10 +950,10 @@ public sealed partial class PreviewDatabase : IAsyncDisposable
         var visible=await Rows(connection,"SELECT row_to_json(t)::text FROM(SELECT reference_catalog_id,reference_revision_id FROM market_data.revisions WHERE catalog_id=$1 AND id=$2 AND state='sealed')t",[Manifest.CatalogId,configured.DefinitionRevisionId],ct);
         if(visible.Length!=1 || visible[0].Id("reference_catalog_id")!=revision.CatalogId || visible[0].Id("reference_revision_id")!=revision.RevisionId)
             throw new MarketDataException("unit_catalog","The exact configured unit catalog is unavailable in this context.");
-        var references=ImmutableDictionary.CreateBuilder<string,ImmutableArray<JsonElement>>();
-        foreach(var table in UnitTables)
-            references.Add(table,await Rows(connection,$"SELECT row_to_json(t)::text FROM(SELECT * FROM ref_data.{table} WHERE catalog_id=$1 AND revision_id=$2 ORDER BY {ReferenceKey(table)})t",[revision.CatalogId,revision.RevisionId],ct));
-        return new(revision,references.ToImmutable());
+        var grouped=await ReadDefinitionGroups(connection,"",
+            UnitTables.Select(table=>(table,ReferenceKey(table),$"SELECT * FROM ref_data.{table} WHERE catalog_id=$1 AND revision_id=$2")),
+            [revision.CatalogId,revision.RevisionId],ct);
+        return new(revision,grouped.ToImmutableDictionary());
     }
 
     public async Task<ImmutableArray<(PreviewData Data,InputFrame Frame)>> ReadInputMarkets(NpgsqlConnection connection,InputFrame selected,CancellationToken ct,PreviewData? sharedReferences=null,
@@ -1162,7 +1197,8 @@ public sealed class PreviewData
                 DateOnly.ParseExact(series.Text("delivery_from"),"yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture),DateOnly.ParseExact(series.Text("delivery_to"),"yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture),lastTrading,Quantity(product.Text("lot_unit_code")),product.Number("contract_size"),
                 product.Text("lot_basis") switch {"fixed_total"=>LotBasis.FixedTotal,"per_delivery_day"=>LotBasis.PerDeliveryDay,"per_delivery_hour"=>LotBasis.PerDeliveryHour,_=>throw Unsupported()},first.OptionalText("event_at") is null?null:SchedulePreview.RequiredMilestoneInstant(first),product.Text("settlement_method"),resolved,basisSettlement);
         }).ToImmutableArray();
-        FuturesOptionSeries=[..contracts.Where(c=>c.Kind==ContractKind.FutureOption).Select(c=>OptionSeries(c,closes))];
+        var futuresByKey=FuturesSeries.ToLookup(f=>f.Key);
+        FuturesOptionSeries=[..contracts.Where(c=>c.Kind==ContractKind.FutureOption).Select(c=>OptionSeries(c,closes,futuresByKey))];
         Model=sealedCurveModels is not null&&SealedCurveModelCache.TryReadRevisionGeneration(revisionRow,out var generation)
             ?sealedCurveModels.GetOrAdd(new(manifest.CatalogId,manifest.RevisionId,generation,reference.CatalogId,reference.RevisionId),revisionRow.Text("state"),BuildModel)
             :BuildModel();
@@ -1223,7 +1259,7 @@ public sealed class PreviewData
     public static ObservationRole ParseRole(string role) => role switch {"trader_mark"=>ObservationRole.TraderMark,"daily_settlement"=>ObservationRole.DailySettlement,"final_contract_settlement"=>ObservationRole.FinalContractSettlement,"parameter"=>ObservationRole.Parameter,"index_fixing"=>ObservationRole.IndexFixing,_=>throw Unsupported()};
     // An option series' terms from its exact series and product rows; its expiry is the product's configured close on the
     // series' expiry date, which the stored series and contract must both carry.
-    private FuturesOptionSeriesSpecification OptionSeries(MarketContract contract,ConfiguredCloses closes)
+    private FuturesOptionSeriesSpecification OptionSeries(MarketContract contract,ConfiguredCloses closes,ILookup<ReferenceKey,FuturesSeriesSpecification> futuresByKey)
     {
         var series=Single(ReferenceRows("futures_option_series","code",contract.FuturesSeries!.Value.Code));
         var product=Single(ReferenceRows("futures_option_products","code",series.Text("product_code")));
@@ -1234,7 +1270,7 @@ public sealed class PreviewData
         var multiplier=(product.TryGetProperty("multiplier_basis",out var basis)?basis.GetString():null) switch
         {
             null or "fixed" => product.Number("multiplier"),
-            "underlying_lot" => new FuturesContract(Single(FuturesSeries.Where(f=>f.Key==R(series.Text("underlying_series_code"))))).OptionPremiumMultiplier(quote),
+            "underlying_lot" => new FuturesContract(Single(futuresByKey[R(series.Text("underlying_series_code"))])).OptionPremiumMultiplier(quote),
             _ => throw Unsupported()
         };
         return new(contract.FuturesSeries!.Value,R(product.Text("code")),R(series.Text("underlying_series_code")),

@@ -37,7 +37,7 @@ public static class SelectedClose
     // close in force; one this reader cannot see is refused rather than answered with the close it replaced.
     public static async Task RequireInForce(NpgsqlConnection connection,Guid catalog,Guid close,CancellationToken ct)
     {
-        await using var command=ScheduleStore.Command(connection,"SELECT f.id,security.market_close_visible($1,f.id) FROM market_data.market_closes s "+
+        await using var command=ScheduleStore.Command(connection,"SELECT f.id,CASE WHEN f.id=s.id THEN true ELSE security.market_close_visible($1,f.id) END FROM market_data.market_closes s "+
             "CROSS JOIN LATERAL(SELECT security.close_in_force(s.catalog_id,s.session_code,s.business_date) id)f WHERE(s.catalog_id,s.id)=($1,$2)",catalog,close);
         await using var reader=await command.ExecuteReaderAsync(ct);
         if(!await reader.ReadAsync(ct))throw new PreviewDeniedException();

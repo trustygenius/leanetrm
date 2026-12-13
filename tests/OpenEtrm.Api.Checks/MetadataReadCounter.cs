@@ -15,7 +15,9 @@ internal sealed class MetadataReadCounter:ILoggerProvider
             if(state is not IEnumerable<KeyValuePair<string,object?>> values)return;
             foreach(var value in values)
                 if(value.Key=="CommandText"&&value.Value is string sql&&
-                    sql.StartsWith("SELECT row_to_json(t)::text FROM (SELECT * FROM market_data.curves WHERE",StringComparison.Ordinal))
+                    (sql.StartsWith("SELECT row_to_json(t)::text FROM (SELECT * FROM market_data.curves WHERE",StringComparison.Ordinal)||
+                     // Definition tables are read together in one grouped statement (D584).
+                     sql.Contains("(SELECT 'curves' AS group_name,row_to_json(t)::text FROM (SELECT * FROM market_data.curves WHERE catalog_id=$1 AND revision_id=$2 ORDER BY",StringComparison.Ordinal)))
                     owner.Curves++;
         }
     }

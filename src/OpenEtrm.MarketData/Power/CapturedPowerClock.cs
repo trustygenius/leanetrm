@@ -19,8 +19,8 @@ public sealed partial class PowerClock
     private PowerClock(GridClock captured,string? publishedRules=null)
     {
         this.captured=captured;
-        Rules=publishedRules??JsonSerializer.Serialize(captured);
-        Fingerprint=Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(Rules)));
+        rules=publishedRules??JsonSerializer.Serialize(captured);
+        fingerprint=Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(rules)));
     }
     // Captures the complete finest supported native grid, then compresses equal
     // offsets. No timezone rule projection is deserialized or inferred on replay.
