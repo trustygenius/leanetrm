@@ -262,8 +262,10 @@ public sealed partial class PortfolioRiskPreview
         var comparison=RunHistoricalComparison(prepared,run,studyId,ct);
         var normal=comparison?["report"] is {} report?report["result"].Deserialize<ParametricRiskReport>(RiskJobs.Json)
             ??throw new MarketDataException("risk_historical_comparison","The matching comparison returned no report."):null;
+        // Like the report, the summary names the options' volatility dynamics wherever the choice would apply to the books (D522).
         return Shown(new{asOf=frame.At,contextId=portfolio.Context.ContextId,historyId=manifest.Id,studyId,run.Result.Available,run.Result.UnavailableReasons,
-            policy=run.Spec.Policy,samples=run.Result.Samples,history=new{run.Spec.History.Calendar,run.Spec.History.From,run.Spec.History.To,run.Spec.History.Policy},
+            policy=run.Spec.Policy,volatilityDynamics=ResultVolatilityDynamics(prepared.Request,portfolio),samples=run.Result.Samples,
+            history=new{run.Spec.History.Calendar,run.Spec.History.From,run.Spec.History.To,run.Spec.History.Policy},
             coverage=SummaryCoverage(manifest,portfolio),excludedPositions=portfolio.Excluded,
             books=prepared.Books.Where(b=>prepared.BookIds.Contains(b.Id("id"))).Select(b=>new{id=b.Id("id"),name=b.Text("name")}),
             trades=run.Exposures.Where(e=>e.Owner.Kind==AccountingOwnerKind.Trade).GroupBy(e=>e.Owner).Select(g=>(Exposure:g.First(),Evidence:evidence[(g.Key,g.First().BindingId)]))
@@ -301,6 +303,7 @@ public sealed partial class PortfolioRiskPreview
         var evidence=prepared.Portfolio.Positions.ToDictionary(p=>(p.Owner,p.BindingId));
         var days=manifest.DayPrices.IsDefault?null:manifest.DayPrices.ToDictionary(d=>d.At);
         return Shown(new{historyId=manifest.Id,studyId=HistoricalStudyId(prepared,run),sample=change.Id,from=dates[change.From.At],to=dates[change.To.At],
+            volatilityDynamics=ResultVolatilityDynamics(prepared.Request,prepared.Portfolio),
             moves=change.Changes.Select((v,i)=>new{factor=i,from=change.From.Marks[i]!.Value,to=change.To.Marks[i]!.Value,move=v,
                 fromPriceType=days?[change.From.At].Choices[i].SelectedType,toPriceType=days?[change.To.At].Choices[i].SelectedType}),
             partitions=run.Result.Partitions.Select(p=>(Partition:p,Loss:p.Samples.Single(x=>x.Id==change.Id).Loss))

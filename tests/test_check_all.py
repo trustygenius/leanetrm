@@ -2898,6 +2898,63 @@ class CheckAllTests(unittest.TestCase):
                 group,
             )
 
+    def test_option_volatility_dynamics_previews_run_once_in_risk(self) -> None:
+        for group in ("all", *ALL_GROUPS):
+            commands: list[list[str]] = []
+            with redirect_stdout(io.StringIO()):
+                run_checks(
+                    Path("/pg"),
+                    Path("/sdk"),
+                    Path("/browser"),
+                    group=group,
+                    run=lambda command, **options: commands.append(command),
+                )
+            for flag in ("--vol-surface-valuation-check", "--vol-dynamics-http-check"):
+                with self.subTest(group=group, flag=flag):
+                    self.assertEqual(
+                        [command[-1] for command in commands if flag in command],
+                        [flag] if group in ("all", "risk") else [],
+                    )
+
+    def test_volatility_dynamics_preview_runs_alone_on_the_standard_fixture(
+        self,
+    ) -> None:
+        for extra, message in (
+            (
+                ["--gas-exercise-check"],
+                "runs alone; run --gas-exercise-check separately",
+            ),
+            (
+                ["--vol-surface-valuation-check"],
+                "runs alone; run --vol-surface-valuation-check separately",
+            ),
+            (
+                ["--physical-gas-check"],
+                "runs alone; run --physical-gas-check separately",
+            ),
+            (["--example", "mixed-gas"], "requires the standard fixture"),
+        ):
+            with self.subTest(extra=extra):
+                result = subprocess.run(
+                    [
+                        sys.executable,
+                        "tools/run_preview.py",
+                        "--pg-bin",
+                        "/unused-pg",
+                        "--dotnet",
+                        "/unused-dotnet",
+                        "--check",
+                        "--vol-dynamics-http-check",
+                        *extra,
+                    ],
+                    cwd=ROOT,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertIn(f"--vol-dynamics-http-check {message}", result.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

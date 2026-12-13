@@ -196,8 +196,10 @@ public sealed partial class PortfolioRiskPreview
         var column=manifest.Columns.Select((c,i)=>(c.Id,i)).ToDictionary(c=>c.Id,c=>c.i,StringComparer.Ordinal);
         SignedRatio Size(string value)=>SignedRatio.TryParse(value,out var r)?r.CompareTo(SignedRatio.Zero)<0?SignedRatio.Zero-r:r:
             throw new MarketDataException("risk_parametric_numeric","Expected plain backend Gaussian output.");
+        // Like the report, the summary names the options' volatility dynamics wherever the choice would apply to the books (D522).
         var summary=Shown(new{asOf=frame.At,contextId=portfolio.Context.ContextId,historyId=manifest.Id,run.Result.Available,run.Result.UnavailableReasons,
-            policy=run.Spec.Policy,history=new{run.Spec.History.Calendar,run.Spec.History.From,run.Spec.History.To,run.Spec.History.Policy},
+            policy=run.Spec.Policy,volatilityDynamics=ResultVolatilityDynamics(prepared.Request,portfolio),
+            history=new{run.Spec.History.Calendar,run.Spec.History.From,run.Spec.History.To,run.Spec.History.Policy},
             coverage=SummaryCoverage(manifest,portfolio),
             excludedPositions=portfolio.Excluded,
             books=prepared.Books.Where(b=>prepared.BookIds.Contains(b.Id("id"))).Select(b=>new{id=b.Id("id"),name=b.Text("name")}),

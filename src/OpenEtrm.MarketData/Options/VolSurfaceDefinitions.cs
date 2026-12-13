@@ -119,17 +119,18 @@ public static class VolSurfaceDynamics
         ValidateOptional(dynamics) ?? throw new MarketDataException("vol_dynamics",
             $"Choose explicit option volatility dynamics ('{StickyStrike}' or '{StickyMoneynessModel}').");
 
+    // A measure is named after the dynamics it was taken under, which must be stated and supported.
     public static string DeltaMeasure(string? dynamics) =>
-        dynamics == StickyMoneynessModel ? StickyMoneynessDelta : StickyStrikeDelta;
+        Require(dynamics) == StickyMoneynessModel ? StickyMoneynessDelta : StickyStrikeDelta;
 
     public static string GammaMeasure(string? dynamics) =>
-        dynamics == StickyMoneynessModel ? StickyMoneynessGamma : StickyStrikeGamma;
+        Require(dynamics) == StickyMoneynessModel ? StickyMoneynessGamma : StickyStrikeGamma;
 
     public static string MixedGammaMeasure(string? dynamics) =>
-        dynamics == StickyMoneynessModel ? StickyMoneynessMixedGamma : StickyStrikeMixedGamma;
+        Require(dynamics) == StickyMoneynessModel ? StickyMoneynessMixedGamma : StickyStrikeMixedGamma;
 
     public static string VegaMeasure(string? dynamics) =>
-        dynamics == StickyMoneynessModel ? FixedMoneynessVega : FixedStrikeVega;
+        Require(dynamics) == StickyMoneynessModel ? FixedMoneynessVega : FixedStrikeVega;
 }
 
 /// <summary>Supported off-anchor strike interpolation policies on a volatility surface definition (D512 Increment 7 / D575).</summary>
