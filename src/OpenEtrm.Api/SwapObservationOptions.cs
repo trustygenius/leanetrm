@@ -81,8 +81,14 @@ public sealed partial class SwapStore
             var custom = projection?.ToBinding();
             var references = SwapObservationCompatibility.PreviewReferences(bundle,curve,
                 settlement,quote,start,end,mode,calendar,custom);
-            if (projection is not null && references.Fixings.All(fixing => fixing.FixingAt <= selectedFrame.At))
-                await CustomCurves.RequireFixedProjection(connection,database,bundle,selectedFrame,projection,PriceUnit.FromQuote(quote),references.Observations,ct);
+            // A projection prices only the observations whose fixing is not yet due (PeriodPriceSelector.ProjectionAt), so only
+            // those must fall inside its published outputs: a curve over contract positions rolls past fixed ones (D366). With
+            // every fixing due it prices nothing, but the reference itself must still be a visible published version with the
+            // contractual unit and output position under the context.
+            var open = references.Observations.Where((_, ordinal) => selectedFrame.At < references.Fixings[ordinal].FixingAt)
+                .Select(observation => new ProjectionDelivery(observation.From, observation.To)).ToImmutableArray();
+            if (projection is not null && open.IsEmpty)
+                await CustomCurves.RequireProjection(connection,database,bundle,selectedFrame,projection,PriceUnit.FromQuote(quote),[],ct);
             else if (projection is not null)
             {
                 var revision = bundle.DefinitionRevision.RevisionId;
@@ -92,7 +98,7 @@ public sealed partial class SwapStore
                     publishedByRevision.Add(revision,published);
                 }
                 if (!published.Any(choice => choice.Reference == projection && choice.Unit == PriceUnit.FromQuote(quote) &&
-                    choice.Covers(references.Observations.Select(observation=>new ProjectionDelivery(observation.From,observation.To)))))
+                    choice.Covers(open)))
                     throw Error("custom_projection", "The exact published projection is unavailable or does not cover this observation plan.");
             }
             RequireObservationInputs(bundle,selectedFrame,references,settlement,custom is not null,ct);

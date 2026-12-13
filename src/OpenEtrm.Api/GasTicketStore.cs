@@ -86,13 +86,15 @@ public sealed class GasTicketStore(PreviewDatabase database)
    var probe=GasTicket.PriceProbe(body.Draft,body.Side!,await Catalog(c,data,frame,ct),frame.Id,data.DefinitionRevision.RevisionId);
    var physical=probe.Source;var metadata=await gas.Metadata(c,data,probe.Selection,ct,probe.SwingCoverage,physical.Code);
    var from=DateWorkspace.Date(physical.DeliveryFrom);var to=DateWorkspace.Date(physical.DeliveryTo);
-   var days=Enumerable.Range(0,to.DayNumber-from.DayNumber).Select(n=>new ProjectionDelivery(from.AddDays(n),from.AddDays(n+1)));
+   // A forecast prices only gas days not yet ended (D360), so a curve that has rolled past ended days still serves the term.
+   var days=Enumerable.Range(0,to.DayNumber-from.DayNumber).Select(from.AddDays).Where(day=>metadata.Clock.Boundary(day.AddDays(1))>frame.At)
+    .Select(day=>new ProjectionDelivery(day,day.AddDays(1))).ToArray();
    var choices=await CustomCurves.ProjectionChoices(c,database,data,frame,ct);
    var eligible=choices.Where(choice=>choice.Reference.Selection==CustomCurveProjectionBinding.ContainingDeliverySelection&&
     choice.Unit==PriceUnit.FromQuote(metadata.Assignments[0].Quote)&&choice.Covers(days)).ToArray();
    if((body.Field=="forecast_curve"||body.Draft.Sides.Single(s=>s.Code==body.Side).Values.GetValueOrDefault("floating_pricing")=="point_publications"&&metadata.Mapping.GetProperty("settlement_periods").GetArrayLength()>0)&&GasPointPricing.Configured(database.Manifest.CatalogId,metadata.Mapping) is {} configured)
    {
-    var selected=eligible.SingleOrDefault(choice=>choice.Reference==configured)??throw new MarketDataException("gas_location_curve_unavailable","The point's exact pricing curve must be visible and cover this delivery term in the required price unit.");
+    var selected=eligible.SingleOrDefault(choice=>choice.Reference==configured)??throw new MarketDataException("gas_location_curve_unavailable","The point's exact pricing curve must be visible and cover every gas day of this term not yet ended, in the required price unit.");
     return GasTicket.ChoiceSet(body.Draft,body.Side,body.Field,[new TicketChoice(GasTicket.ForecastValue(selected.Reference),selected.Label)]);
    }
    return GasTicket.ChoiceSet(body.Draft,body.Side,body.Field,[GasTicket.AssignedForecastChoice,..eligible.Select(choice=>new TicketChoice(GasTicket.ForecastValue(choice.Reference),choice.Label))]);

@@ -1366,6 +1366,17 @@ allocated-quantity basis, invoices and true-ups, cash/P&L reconciliation, crude
 and LNG adapters, business-day payment adjustment, payment-date discounting for
 compositions, and a payment recording API and screen.
 
+Owner decision to raise (2026-12-10, not implemented): whether a
+`custom_projection` refusal that comes from one held trade's own forecast
+binding should be position-specific (D220). Today `ValuationStatus.PositionSpecific`
+and the gas Blotter's list of trade refusals do not include it, so one
+trade whose retained curve no longer covers a day it still prices fails the
+Blotter read for every user of the workspace. Making it position-specific would
+show that trade as **Not valued** with its reason and exclude it from totals,
+as `source_expired` is. A `custom_projection` refusal that is not about one
+trade's binding, such as a setup-wide pricing curve that reads contract
+observation terms, would need a separate code to keep failing the read.
+
 D355 follows exact selected gas billing metadata links without reordering the
 authorized chain around unrelated curves. The owned physical assistant consumer
 checks pinned native result/order and per-relation work before and after unrelated
