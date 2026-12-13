@@ -159,6 +159,17 @@ until balancing price Sides are supported. Opening storage supplies usable
 future energy without an inferred historical cost basis. Access fees use the
 explicit once-per-horizon basis.
 
+Under **Inspect saved operating trades**, choosing a book (or all authorized
+books) lists its saved operating trades at once in the shared filterable table;
+**More operating trades** adds the directory's next page. An empty book says
+"No operating trades in" that book. Selecting a row opens the trade's retained
+Sides; the opened trade stays selected while it is still listed. **Reprice saved
+operating trade** remains an explicit action because it runs a valuation. Its
+result uses the same presentation as the supplied-plan preview: value summary,
+signed contribution by Side, gross present value by interval, interval-flow and
+stored-energy charts, and the interval quantities table. Stored-energy limits are
+drawn only when the trade's exact facility version is in the facility table.
+
 `/physical/power-trades` exposes catalog, preview, book, status, directory, get,
 valuation and hedges operations. New booking prepares and seals owned programs,
 then rechecks current authority and selected sources at final admission. Ordinary

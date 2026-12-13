@@ -43,6 +43,7 @@ WORKFLOW = 'ci.yml'
 # Enough recent master runs to pass over cancelled and failed pushes. When none
 # of them is in the pushed history, the push takes the full gate.
 VERIFIED_PUSH_CANDIDATES = 30
+VERIFIED_QUEUE_CANDIDATES = 30
 
 
 def consumers(path):
@@ -83,14 +84,18 @@ def release_neutral(path):
         or (len(parts) == 2 and parts[0] == 'tests' and parts[1].startswith('test_') and path.endswith('.py')))
 
 
-def plan(paths, *, event, verified=False):
+def plan(paths, *, event, verified=False, queue_verified=False):
     """`verified` states that `paths` are every change since the last
     successfully verified master push, as `verified_push_paths` returns them."""
     selected = {'repository'}
     reason = 'Selected the union of declared path consumers.'
-    documentation_push = (event == 'push' and verified and bool(paths)
+    queue_push = event == 'push' and queue_verified
+    documentation_push = (not queue_push and event == 'push' and verified and bool(paths)
                           and all(release_neutral(path) for path in paths))
-    if documentation_push:
+    if queue_push:
+        selected.clear()
+        reason = 'The merge queue already passed this commit, so it needs no master rerun.'
+    elif documentation_push:
         # The runtime inputs are those of that verified push, so its gate stands
         # for them and this head may be published.
         reason = 'Every change since the last verified master push is documentation the release does not read.'
@@ -102,7 +107,8 @@ def plan(paths, *, event, verified=False):
             selected.update(consumers(path))
     groups = [group for group in ALL_GROUPS if group in selected]
     full = groups == list(ALL_GROUPS)
-    return {'groups': groups, 'full': full, 'publish': full or documentation_push, 'reason': reason}
+    return {'groups': groups, 'full': full, 'publish': full or documentation_push or queue_push,
+            'reason': reason, 'queue_verified': queue_push}
 
 
 def _git(root, *arguments):
@@ -154,6 +160,35 @@ def successful_master_pushes(branch, *, environ=os.environ, opener=_open):
             runs = json.loads(response.read())['workflow_runs']
         return [run['head_sha'] for run in runs if isinstance(run, dict)
                 and run.get('event') == 'push' and run.get('head_branch') == branch
+                and run.get('status') == 'completed' and run.get('conclusion') == 'success'
+                and run.get('path') == '.github/workflows/' + WORKFLOW
+                and (run.get('repository') or {}).get('full_name') == repository
+                and isinstance(run.get('head_sha'), str)]
+    except Exception:
+        return []
+
+
+def successful_merge_group_commits(*, environ=os.environ, opener=_open):
+    """Head commits of successful merge-group runs of this workflow.
+
+    A matching master push is the merge result the merge queue already verified,
+    so it must not repeat the complete gate. An unreadable listing or any
+    ambiguity names no commit and leaves the push on the full gate.
+    """
+    try:
+        token = environ.get('GH_TOKEN') or environ.get('GITHUB_TOKEN')
+        repository = environ.get('GITHUB_REPOSITORY', '')
+        if not token or not re.fullmatch(r'[\w.-]+/[\w.-]+', repository):
+            return []
+        query = urllib.parse.urlencode({'event': 'merge_group', 'status': 'success',
+                                        'per_page': VERIFIED_QUEUE_CANDIDATES})
+        url = f"{environ.get('GITHUB_API_URL', 'https://api.github.com')}/repos/{repository}/actions/workflows/{WORKFLOW}/runs?{query}"
+        request = urllib.request.Request(url, headers={'Authorization': 'Bearer ' + token,
+                                                       'Accept': 'application/vnd.github+json'})
+        with opener(request, timeout=20) as response:
+            runs = json.loads(response.read())['workflow_runs']
+        return [run['head_sha'] for run in runs if isinstance(run, dict)
+                and run.get('event') == 'merge_group'
                 and run.get('status') == 'completed' and run.get('conclusion') == 'success'
                 and run.get('path') == '.github/workflows/' + WORKFLOW
                 and (run.get('repository') or {}).get('full_name') == repository
@@ -243,6 +278,7 @@ def changed_paths(
 def main():
     event = os.environ.get('GITHUB_EVENT_NAME', '')
     verified = False
+    queue_verified = False
     try:
         payload = json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text())
         paths = None
@@ -254,17 +290,23 @@ def main():
                 # Narrowing is an optimisation. Its failure is the full gate.
                 paths = None
             verified = paths is not None
+            try:
+                after = payload['after']
+                queue_verified = after in successful_merge_group_commits()
+            except Exception:
+                queue_verified = False
         if paths is None:
             paths = changed_paths(Path.cwd(), event, payload)
     except (AttributeError, KeyError, ValueError, OSError):
         paths, verified = None, False
-    result = plan(paths, event=event, verified=verified)
+    result = plan(paths, event=event, verified=verified, queue_verified=queue_verified)
     print(json.dumps(result))
     if output := os.environ.get('GITHUB_OUTPUT'):
         with Path(output).open('a') as stream:
             stream.write('groups=' + json.dumps(result['groups'], separators=(',', ':')) + '\n')
             stream.write('full=' + str(result['full']).lower() + '\n')
             stream.write('publish=' + str(result['publish']).lower() + '\n')
+            stream.write('queue_verified=' + str(result['queue_verified']).lower() + '\n')
 
 
 if __name__ == '__main__':

@@ -16,11 +16,14 @@ Blotter detail:
   **Record as plan** saves the chosen plan as the plan in force (`Storage plan PV`).
 - **Extrinsic valuation and stochastic models** evaluates any of three explicit
   versioned stochastic models (`gas_storage_1f_trinomial_dp_v1`,
-  `gas_storage_2f_lsmc_v1`, `gas_storage_rolling_intrinsic_cso_v1`) side-by-side
-  with value decomposition (Total PV, Intrinsic PV, Extrinsic option value,
-  Monthly capacity charge), deterministic repricing Greeks and monthly bucket
-  vega ladder, CSO replicating basket (when selected), and expected daily
-  inventory/flow profile. **Record valuation policy** persists an explicit
+  `gas_storage_2f_lsmc_v1`, `gas_storage_rolling_intrinsic_cso_v1`) with a
+  valuation summary (Total PV, Intrinsic PV, Extrinsic option value, Operating
+  PV before capacity charge, Intrinsic operating PV, Capacity charge PV) and a
+  value breakdown chart, deterministic repricing Greeks with a charted monthly
+  bucket vega ladder, CSO replicating basket with a chart of each leg's
+  extrinsic contribution (when selected), and the expected daily inventory and
+  flow schedule. Each new evaluation is shown with the previous result
+  (recorded or interactive) beside it, value by value. **Record valuation policy** persists an explicit
   policy revision (or reverts explicitly to `gas_storage_plan_v1`) with zero
   silent default, switching the contract's portfolio valuation and Risk measure
   to `gas_storage_extrinsic_present_value` (`Storage extrinsic PV`).
@@ -219,9 +222,25 @@ explicit zeros. The backend validates the booked terms.
 
 A booked contract's Details draw the ratchets and, when a plan is in force, its
 inventory through the term against capacity and the band edges with each day's
-flow beneath. Propose plan runs the search for a stated inventory step and draws
-the proposed path with its objective; Record as plan records it as the next
-plan revision with a reason. A plan written by the desk is recorded through the
+flow beneath. Propose plan runs the search for a stated inventory step and shows
+the planned contract value, the search objective with its basis in words
+(forward prices net of commodity charges, undiscounted), the proposed path, a
+chart of the injection cost and withdrawal value each gas day was searched at
+and, when a plan is in force, the proposed closing inventory drawn against the
+recorded plan's over the contracted range and ratchet bands. One paged grid
+lists each gas day's prices, proposed flows and closing inventory and, when a
+plan is in force, the recorded plan's flows and closing inventory beside them;
+selecting a day opens its exact proposed path fields. Record as plan records
+the proposal as the next plan revision with a reason.
+
+An extrinsic result draws the expected closing inventory under the model against
+the recorded plan in force (when there is one) over the contracted range and the
+ratchet bands taken from the contract's terms, and charts the expected daily
+injection above zero and withdrawal below it. The paged daily grid lists
+expected opening, injection, withdrawal and closing inventory with each day's
+forward prices and volatilities. The backend returns no monthly totals of the
+expected schedule, so none is shown. All figures, labels and charts are the
+backend's values; the page computes no total, difference or roll-up. A plan written by the desk is recorded through the
 API. The ticket and both drawings report their own assistant page identity
 (`blotter_new_gas_storage`, migration `0371_gas_storage_entry_page.sql`).
 
@@ -285,7 +304,7 @@ refusal (`gas_storage_started`), and head-only D238 same-fact idempotency so
 
 | Route | Authority | Behavior |
 | --- | --- | --- |
-| `POST /gas-storage/extrinsic` | `ReadTrades` | Evaluates any of the three stochastic models side-by-side without mutating state, returning value decomposition, volatility sources, optional deterministic repricing Greeks & monthly vega ladder (with per-target refusal isolation), CSO replicating basket, expected daily inventory/flow profile, and solver work counters. |
+| `POST /gas-storage/extrinsic` | `ReadTrades` | Evaluates one of the three stochastic models per request without mutating state (the Details show each result beside the previous one), returning value decomposition, volatility sources, optional deterministic repricing Greeks & monthly vega ladder (with per-target refusal isolation), CSO replicating basket, expected daily inventory/flow profile, and solver work counters. |
 | `POST /gas-storage/valuation-policy` | `BookTrade` | Persists an explicit valuation-policy revision (stochastic model or `gas_storage_plan_v1` reversion) with D238 idempotency and `503 gas_storage_outcome_unknown` recovery tagging. |
 | `POST /gas-storage/valuation-policy/history` | `ReadTrades` | Returns paged D375-visible valuation-policy revisions (`offset`, `limit`, `hasMore`). |
 | `POST /gas-storage/valuation-policy/status` | `ReadTrades` | Returns the recorded first outcome for a policy `operationId`. |
@@ -325,7 +344,19 @@ On branch `gas-storage-extrinsic-8b`:
   `web/tests/gas-storage-extrinsic-browser.test.mjs` verify zero silent defaults,
   plain practitioner labels, real solver work counters, verbatim audit UUIDs,
   Greek refusal rendering, hoisted `PendingCommand` remount recovery, paginated
-  policy history, and live display-timezone refresh.
+  policy history, live display-timezone refresh, the six-figure valuation
+  summary with its breakdown, vega ladder, basket and expected-inventory charts,
+  and the previous result kept beside a new evaluation.
+- `web/tests/gas-storage-insight.test.mjs` verifies that the summary, breakdown,
+  inventory comparison (contract range and ratchet bands, gaps for missing
+  days), proposal price, proposed-versus-recorded grid, expected flow, vega
+  ladder, basket and valuation comparison presentations carry backend strings
+  verbatim and compute nothing; `web/tests/gas-storage-view-browser.test.mjs`
+  verifies a proposal's objective, basis, prices and recorded-plan columns.
+- `tests/browser/gas-storage-extrinsic-flow.mjs` (feature video flow
+  `gas-storage-extrinsic`) proposes and records a plan through the Details,
+  then checks the summary, the expected inventory drawn against the plan in
+  force, and the previous evaluation kept beside the next.
 
 ## Remaining work
 

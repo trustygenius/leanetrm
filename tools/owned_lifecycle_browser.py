@@ -29,7 +29,7 @@ def build_assets(dotnet):
     subprocess.run(['npm','run','build','--prefix','web'],cwd=ROOT,check=True,timeout=120)
 
 
-def run(query,manifest,dotnet,browser,children,fixture,script,*,worker_enabled=True,timeout=240,artifacts=(),api_bin=None):
+def run(query,manifest,dotnet,browser,children,fixture,script,*,worker_enabled=True,timeout=240,artifacts=(),api_bin=None,prepare=None):
     api_source=api_artifact(ROOT/'src/OpenEtrm.Api/bin/Debug/net10.0' if api_bin is None else api_bin)
     root=Path(query('SHOW unix_socket_directories;')).resolve()
     run_id=str(uuid4());(root/'.openetrm-preview').write_text(run_id)
@@ -68,6 +68,8 @@ def run(query,manifest,dotnet,browser,children,fixture,script,*,worker_enabled=T
                     time.sleep(.1)
             if worker_enabled:
                 worker=subprocess.Popen([str(dotnet),str(root/'worker/OpenEtrm.Worker.dll')],cwd=ROOT,env=worker_environment,stdout=worker_log,stderr=subprocess.STDOUT,start_new_session=True);children.append(worker)
+            # A flow can need records that only the running API creates, such as an acceptance check's bookings.
+            if prepare is not None:prepare(url)
             chrome=subprocess.Popen(['node',str(ROOT/script),str(target),str(browser)],cwd=ROOT,env=environment,start_new_session=True);children.append(chrome)
             if chrome.wait(timeout=timeout):
                 diagnostic='\n'.join(line for line in (root/'postgres.log').read_text().splitlines() if 'ERROR:' in line or 'CONTEXT:' in line or line.startswith('\tPL/pgSQL function') or line.startswith('\tSQL statement'))

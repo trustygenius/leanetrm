@@ -220,6 +220,26 @@ export async function runGasStorageExtrinsicFlow(browser,{tradeId,rowKey},step=a
  );
  await step('Open Contract details: no stochastic model is assumed by default until explicitly selected.','#storage-extrinsic-panel');
 
+ // Propose a plan at this close's forwards, compare it with its prices, and record it as the plan in force.
+ await set('#storage-plan-search','gas_storage_inventory_range_search_v2');
+ await set('#storage-plan-step','495');
+ await click('#storage-propose',30000);
+ await wait(`!document.querySelector('.storage-adoption').hidden&&!!document.querySelector('.storage-plan-prices canvas')&&${idle}`,45000);
+ await check(
+  'a proposal states its search objective and basis in plain words and shows its prices by gas day',
+  "(()=>{const t=document.querySelector('.storage-adoption').innerText;return t.includes('Search objective:')&&t.includes('Forward prices net of commodity charges, undiscounted')&&!t.includes('forward_net_of')&&t.includes('Injection cost · ')&&t.includes('Withdrawal value · ')&&t.includes('Proposed closing · ');})()",
+  "document.querySelector('.storage-adoption')?.innerText?.slice(0,600)",
+ );
+ await step('Propose plan: the search objective, the prices it was searched at, and the proposed flows by gas day.','.storage-plan-prices');
+ await set('#storage-plan-reason','Synthetic Q1 plan from the 2020-12-15 forwards');
+ await click('#storage-adopt',30000);
+ await wait(`(()=>{const t=document.querySelector('.storage-panel')?.textContent??'';return t.includes('Plan in force · revision 1')||t.includes('Plan refused')||t.includes('not confirmed');})()&&${idle}`,45000);
+ await check(
+  'the recorded plan is in force and its daily path is shown',
+  "document.querySelector('.storage-panel').textContent.includes('Plan in force · revision 1')",
+  "[...document.querySelectorAll('.storage-panel [role=status]')].map(n=>n.textContent).join(' | ')",
+ );
+
  // 1. Evaluate 1-Factor mean-reverting trinomial lattice with Greeks and monthly vega ladder.
  await set('#storage-extrinsic-model','gas_storage_1f_trinomial_dp_v1');
  await set('#storage-extrinsic-step','495');
@@ -230,10 +250,11 @@ export async function runGasStorageExtrinsicFlow(browser,{tradeId,rowKey},step=a
  await wait(`!document.querySelector('#storage-extrinsic-evaluate').disabled&&!document.querySelector('#storage-extrinsic-status').textContent.includes('Evaluating')&&${idle}`,45000);
  await check(
   '1F trinomial DP renders exact decomposition cards, volatility sources, curve Delta/Gamma, monthly vegas and expected inventory chart',
-  "(()=>{const t=document.querySelector('#storage-extrinsic-panel').innerText,lo=t.toLowerCase();return !!document.querySelector('.storage-extrinsic-kpis')&&t.includes('Price sensitivities and monthly vega ladder')&&document.querySelector('#storage-extrinsic-status').textContent===''&&lo.includes('total storage pv')&&lo.includes('intrinsic pv')&&lo.includes('extrinsic option value')&&t.includes('Regional gas forwards')&&t.includes('2021-01')&&t.includes('2021-02')&&!t.includes('gas_storage_1f_trinomial_dp_v1')&&!!document.querySelector('.storage-extrinsic-results svg');})()",
+  "(()=>{const t=document.querySelector('#storage-extrinsic-panel').innerText,lo=t.toLowerCase();return !!document.querySelector('.storage-extrinsic-kpis')&&t.includes('Price sensitivities and monthly vega ladder')&&document.querySelector('#storage-extrinsic-status').textContent===''&&lo.includes('total storage pv')&&lo.includes('intrinsic pv')&&lo.includes('extrinsic option value')&&t.includes('Regional gas forwards')&&t.includes('2021-01')&&t.includes('2021-02')&&!t.includes('gas_storage_1f_trinomial_dp_v1')&&lo.includes('operating pv before capacity charge')&&lo.includes('intrinsic operating pv')&&[...document.querySelectorAll('.storage-extrinsic-results .chart-toolbar strong')].some(n=>n.textContent==='Expected inventory against the plan in force')&&!!document.querySelector('.storage-value-summary canvas');})()",
   "({status:document.querySelector('#storage-extrinsic-status')?.textContent,kpis:!!document.querySelector('.storage-extrinsic-kpis'),text:document.querySelector('#storage-extrinsic-panel')?.innerText?.slice(0,800)})",
  );
- await step('1-Factor DP decomposes Total, Intrinsic and Extrinsic PV using monthly curve volatilities.','.storage-extrinsic-kpis');
+ await step('1-Factor DP decomposes Total, Intrinsic and Extrinsic PV using monthly curve volatilities.','.storage-value-summary');
+ await step('Expected inventory under the model is drawn against the recorded plan in force and the ratchet bands.','heading:Expected inventory');
  await step('Deterministic market repricing computes curve Delta, Gamma, parallel Vega and monthly bucket Vegas.','heading:Price sensitivities');
 
  // 2. Switch to Rolling intrinsic + calendar spread option basket and evaluate.
@@ -251,6 +272,12 @@ export async function runGasStorageExtrinsicFlow(browser,{tradeId,rowKey},step=a
   "({status:document.querySelector('#storage-extrinsic-status')?.textContent,text:document.querySelector('#storage-extrinsic-panel')?.innerText?.slice(0,500)})",
  );
  await step('Rolling intrinsic plus calendar spread option basket prices the monthly replicating spread legs.','heading:Calendar spread option');
+ await check(
+  'the previous evaluation stays visible beside the new one',
+  "(()=>{const t=document.querySelector('.storage-extrinsic-compare')?.innerText??'';return t.includes('Interactive evaluation · 1-Factor mean-reverting trinomial lattice')&&t.includes('Interactive evaluation · Rolling intrinsic + calendar spread option basket');})()",
+  "document.querySelector('.storage-extrinsic-compare')?.innerText",
+ );
+ await step('The previous evaluation stays beside the new one, value by value.','.storage-extrinsic-compare');
 
  // 3. Record valuation policy Revision 1 and verify history + hidden UUIDs.
  await set('#storage-extrinsic-reason','Adopt 2021 winter gas storage extrinsic CSO valuation');

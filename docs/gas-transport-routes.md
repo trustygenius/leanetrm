@@ -100,7 +100,15 @@ fabricated successful zero-flow plan.
 
 The endpoint prefix is `gas/transport/routes`, with directory, read, preview,
 record and status operations. Reads carry the explicit operating context and
-route ID. Writes carry context, owner, operation ID, effective time and a closed
+route ID. A visible route's read returns `routeDiagram`: the saved nodes
+(`kind` receipt, transit or delivery, with role, pipeline and point), segments
+(from, to, saved fuel and loss fractions), the route quantity unit, and per
+plan either its assessed leg quantities (receipt, fuel, loss, delivery,
+whether the leg conserves and, separately, whether its transit timing aligns)
+or the reason it has no current assessment. Fractions use the same reduced
+exact formatter as the evidence tables. Route
+plans and the gas delivery workbench draw it as a route picture, receipt to
+delivery, beside the evidence tables. The browser only lays the nodes out. Writes carry context, owner, operation ID, effective time and a closed
 canonical command. Status uses original owner/operation identity.
 
 A definition supplies exact owner/reference/native-basis fields, all selected

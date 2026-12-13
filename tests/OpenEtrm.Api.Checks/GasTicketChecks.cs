@@ -611,6 +611,13 @@ internal static class GasTicketChecks
             Equal("2000",totals.Single(r=>r.Path.Direction=="receive").Contracted,"gross receipts across two points");
             Equal("1500",totals.Single(r=>r.Path.Direction=="receive").Scheduled.Quantity,"two scheduled receipt Sides");
             Equal("1000",totals.Single(r=>r.Path.Direction=="deliver").Contracted,"independent delivery quantity");
+            var window=GasPipelineOutlook.Window([occurrences[0],occurrences[0] with{Day=day.AddDays(1),Side="next"},otherPoint,delivery],day);
+            Equal(2,window.Length,"window totals keep receipts and deliveries apart");
+            var receipts=window.Single(r=>r.Path.Direction=="receive");
+            Equal(day,receipts.Period,"window totals are dated at the first gas day");
+            Equal("3000",receipts.Contracted,"window receipts across days and points");
+            Equal("2250",receipts.Scheduled.Quantity,"window scheduled receipts");
+            Equal(3,receipts.Occurrences,"every booked receipt day");
             Equal("1/3",GasPipelineOutlook.Summarize([occurrences[0] with{ContractNumerator="1",ContractDenominator="3"}],"day").Single().Contracted,"exact equal-days fraction");
         });
         Check("published setup choices preserve the exact source tuple and reject incomplete metadata",()=>

@@ -10,7 +10,7 @@ namespace OpenEtrm.Api;
 // Projection only: every number and interval comes from the managed assessment.
 internal static class GasTransportRoutePresentation
 {
-    internal static object[] GraphTables(JsonElement facts)=>Project(()=>{
+    internal static object[] GraphTables(JsonElement facts)=>Project<object[]>(()=>{
         var nodes=Rows(facts,"nodes");var names=nodes.ToDictionary(n=>n.Id("id"),n=>Label(n,"node_key"));
         var capacities=Rows(facts,"sourceCapacities").ToDictionary(c=>c.GetProperty("entitlement").Id("id"));
         return [new{label="Saved route nodes",columns=new[]{"Node","Role","Pipeline","Zone","Point"},
@@ -23,7 +23,24 @@ internal static class GasTransportRoutePresentation
                 }).ToArray()}];
     });
 
-    internal static object[] RecordedTables(JsonElement facts,JsonElement plan)=>Project(()=>{
+    // The saved graph and each chosen plan's per-segment quantities as typed
+    // values for the route picture. Node order, roles, fractions and every
+    // quantity are the saved facts and managed assessment, not browser math.
+    internal static object Diagram(JsonElement facts,IEnumerable<GasTransportRouteAssessmentRead> assessments,string unit)=>Project<object>(()=>{
+        var nodes=Rows(facts,"nodes");var names=nodes.ToDictionary(n=>n.Id("id"),n=>Label(n,"node_key"));
+        var segments=Rows(facts,"segments");var segmentNames=segments.ToDictionary(s=>s.Id("id"),s=>Label(s,"segment_key"));
+        var plans=Rows(facts,"plans");
+        return new{unit,
+            nodes=nodes.Select(n=>new{key=Label(n,"node_key"),kind=n.Text("role") switch{GasTransportRouteNode.Source=>"receipt",GasTransportRouteNode.Sink=>"delivery",_=>"transit"},role=Role(n.Text("role")),pipeline=Label(n,"pipeline_code"),point=Label(n,"point_code")}).ToArray(),
+            segments=segments.Select(s=>new{key=Label(s,"segment_key"),from=names[s.Id("from_node_id")],to=names[s.Id("to_node_id")],
+                fuelFraction=Exact(s.Text("fuel_n"),s.Text("fuel_d")),lossFraction=Exact(s.Text("loss_n"),s.Text("loss_d"))}).ToArray(),
+            plans=assessments.Select(a=>new{plan=Label(plans.Single(p=>p.Id("id")==a.PlanId),"business_key"),
+                unavailableReason=a.Assessment is null?a.UnavailableReason??"No current assessment":null,
+                segments=a.Assessment is {} current?current.Route.Segments.Select(x=>new{key=segmentNames[x.SegmentId],receipt=x.ReceiptQuantity.ToExactString(),
+                    fuel=x.FuelQuantity.ToExactString(),loss=x.LossQuantity.ToExactString(),delivery=x.DeliveryQuantity.ToExactString(),conserved=x.Conserved,timingAligned=x.TimingAligned}).ToArray():null}).ToArray()};
+    });
+
+    internal static object[] RecordedTables(JsonElement facts,JsonElement plan)=>Project<object[]>(()=>{
         if(plan.Text("kind")!="plan")return [];
         var segments=Rows(facts,"segments").ToDictionary(s=>s.Id("id"),s=>Label(s,"segment_key"));
         var nodes=Rows(facts,"nodes").ToDictionary(n=>n.Id("id"),n=>Label(n,"node_key"));
@@ -83,16 +100,16 @@ internal static class GasTransportRoutePresentation
     }
     static MarketDataException Invalid()=>new("gas_transport_route_source","Retain exact saved route, node, segment and plan references before displaying the assessment.");
     static string Role(string value)=>value switch{GasTransportRouteNode.Source=>"External receipt",GasTransportRouteNode.Transit=>"Transit without storage",GasTransportRouteNode.Sink=>"External delivery",_=>throw Invalid()};
-    static string Exact(JsonElement value)
+    static string Exact(JsonElement value)=>Exact(value.Text("n"),value.Text("d"));
+    static string Exact(string n,string d)
     {
-        var n=value.Text("n");var d=value.Text("d");
         if(n.Length is <1 or >1235||d.Length is <1 or >1234)throw Invalid();
         var numerator=BigInteger.Parse(n,CultureInfo.InvariantCulture);var denominator=BigInteger.Parse(d,CultureInfo.InvariantCulture);
         if(numerator.ToString(CultureInfo.InvariantCulture)!=n||denominator.ToString(CultureInfo.InvariantCulture)!=d||denominator<=0||
             numerator.GetBitLength()>4096||denominator.GetBitLength()>4096||BigInteger.GreatestCommonDivisor(numerator,denominator)!=1)throw Invalid();
         return d=="1"?n:n+"/"+d;
     }
-    static object[] Project(Func<object[]> projection)
+    static T Project<T>(Func<T> projection)
     {
         try{return projection();}
         catch(Exception error)when(error is KeyNotFoundException or InvalidOperationException or FormatException or ArgumentException)

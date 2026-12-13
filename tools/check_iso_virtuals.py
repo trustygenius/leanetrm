@@ -128,8 +128,15 @@ def run_checks(
     query: Callable[[str], str],
     manifest: dict[str, Any],
     run_worker: Callable[[], None] | None = None,
+    *,
+    bookings_only: bool = False,
 ) -> None:
-    """Run live PostgreSQL 19 + HTTP + Blotter + RiskEngine + Worker E2E checks for Slice 4 ISO Virtuals & UTC."""
+    """Run live PostgreSQL 19 + HTTP + Blotter + RiskEngine + Worker E2E checks for Slice 4 ISO Virtuals & UTC.
+
+    With ``bookings_only`` it stops once the nodes, accounts, actuals and virtual
+    positions are recorded (sections 1-6), before the valuation, Blotter and risk
+    checks that need recorded session closes.
+    """
     from preview_client import PreviewClient, initial_frame
 
     fixture_info = manifest.get("isoFtrFixture")
@@ -1018,6 +1025,9 @@ def run_checks(
             "memo": "Synthetic MISO fixed-EST 24h DEC",
         },
     )
+
+    if bookings_only:
+        return
 
     # 7. Verify exact valuations, 12x5m == 60m equivalence, signed hourly sums, and Blotter summary tiles
     d_pjm1 = trader.call(

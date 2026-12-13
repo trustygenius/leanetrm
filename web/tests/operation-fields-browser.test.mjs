@@ -35,3 +35,14 @@ test('editing facility fields during clock resolution cannot produce a mixed ope
  assert.match((await evaluate('result')).error,/changed|current/i);
  assert.equal(await evaluate("document.querySelector('[name=upper]').value"),'9');
 }));
+
+test('a required choice with nothing to choose says so instead of offering an empty list',browser,()=>withBrowserPage('<div id="fields"></div>',async evaluate=>{
+ const result=await evaluate(`(async()=>{
+  const {mountOperationFields}=await import('/operation-fields.js');
+  const editor=mountOperationFields(document.querySelector('#fields'),[{name:'claim',label:'Exact segment and native claim',kind:'reference',nullable:false,members:['segmentId','claimId'],choices:[]}],{zone:()=>'UTC',current:()=>true,changed(){},act:async work=>work(),api:async()=>({})});
+  const input=document.querySelector('[name=claim]');let error='';try{await editor.read();}catch(e){error=e.message;}
+  return {options:[...input.options].map(o=>o.text),disabled:input.disabled,help:document.querySelector('#fields .field-help')?.textContent,error};})()`);
+ assert.deepEqual(result.options,['None available']);assert.equal(result.disabled,true);
+ assert.match(result.help,/No exact segment and native claim is available for this record/);
+ assert.match(result.error,/No exact segment and native claim is available/);
+}));

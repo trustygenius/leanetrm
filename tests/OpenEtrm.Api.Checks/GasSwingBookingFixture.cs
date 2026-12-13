@@ -15,6 +15,8 @@ internal static class GasSwingBookingFixture
             authenticator.Username!="preview_authenticator" || runtime.Username!="preview_runtime" || runtime.Database is not ("postgres" or "preview_swing_0402" or "preview_swing_fresh") || runtime.Host!=root || !File.Exists(Path.Combine(root,".openetrm-preview")))
             throw new InvalidOperationException("Require an owned gas swing fixture database of this preview.");
         authenticator.Timezone = runtime.Timezone = "UTC";
+        // The 1200-day program seal takes 12-54 s on a shared two-lane CI runner; the 30 s driver default is a hang guard, not a budget.
+        authenticator.CommandTimeout = runtime.CommandTimeout = 150;
         var manifest = JsonSerializer.Deserialize<PreviewManifest>(await File.ReadAllTextAsync(Path.Combine(root,"manifest.json")),JsonSerializerOptions.Web)!;
         var body = JsonSerializer.Deserialize<GasCompositionRequest>(await File.ReadAllTextAsync(input),JsonSerializerOptions.Web)!;
         if(runtime.Database!="postgres" && body.SwingRights is {Length:>0})throw new InvalidOperationException("Use ordinary published terms for predecessor setup.");
@@ -25,7 +27,7 @@ internal static class GasSwingBookingFixture
     {
         var (manifest,authenticator,runtime,body)=await Load(root,input);
         await using var database = new PreviewDatabase(manifest,authenticator,runtime);
-        using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(180));
         var frame=await database.WithIdentity("trader",null,(connection,ct)=>
             MarketCloses.Frame(connection,database.Manifest.CatalogId,body.SnapshotId,null,ct),timeout.Token);
         var receipt=await new GasCompositionStore(database).Book("trader",frame,body,false,timeout.Token);

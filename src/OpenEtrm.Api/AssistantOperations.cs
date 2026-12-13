@@ -194,6 +194,8 @@ internal static class AssistantOperations
         return !operation.RequiresApproval?operation:throw new ToolRefusal("approval_required");
     }
     private static readonly string[] CrudeCostWritePermissions=["ProposeAccountingPolicy","ApproveAccountingPolicy","EnrollParcelCosts","RecordParcelCosts"];
+    // Every permission some operation can require, including command-specific crude cost permissions.
+    internal static IEnumerable<string> AllPermissions=>Catalog.SelectMany(o=>o.Permissions).Concat(CrudeCostWritePermissions).Distinct();
     public static bool Permitted(AssistantOperation operation,string[] permissions,JsonObject? body=null)
     {
         if(!operation.Permissions.All(permissions.Contains))return false;

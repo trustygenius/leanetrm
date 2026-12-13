@@ -222,7 +222,7 @@ static class AssistantWorkspaceChecks
         {
             enumerations++;return ((IEndpointRouteBuilder)app).DataSources.SelectMany(source=>source.Endpoints);
         },new HttpContextAccessor());
-        var permissions=AssistantOperations.Catalog.SelectMany(o=>o.Permissions).Distinct().ToArray();
+        var permissions=AssistantOperations.AllPermissions.ToArray();
         var result=workspace.DiscoverOperations("all",null,permissions,CancellationToken.None);
         if(result.Count!=AssistantOperations.Catalog.Count||!result.Select(o=>o!["id"]!.GetValue<string>()).SequenceEqual(AssistantOperations.Catalog.Select(o=>o.Id)))
             throw new Exception("Full discovery lost or changed an authorized operation.");
@@ -294,7 +294,7 @@ static class AssistantWorkspaceChecks
         try
         {
             var workspace=new AssistantWorkspace(null!,"api","/api",app.Services,AssistantWorkspace.Routes(app.Services),new HttpContextAccessor());
-            var permissions=AssistantOperations.Catalog.SelectMany(o=>o.Permissions).Distinct().ToArray();
+            var permissions=AssistantOperations.AllPermissions.ToArray();
             var before=built;
             for(var read=0;read<3;read++)
                 if(!workspace.DiscoverOperations("all",null,permissions,CancellationToken.None).Select(o=>o!["id"]!.GetValue<string>()).SequenceEqual(AssistantOperations.Catalog.Select(o=>o.Id)))

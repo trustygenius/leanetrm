@@ -110,3 +110,17 @@ test('future-source admission refusal creates no reviewed claim or write and bac
  assert.match(await evaluate("document.querySelector('[data-transport-capacity=inspection]').textContent"),/Latest source is future-effective/);
  assert.equal(await evaluate("calls.some(call=>call.path.endsWith('/record'))"),false);
 }));
+
+test('an opened entitlement charts chosen against maximum per scope in the display zone and redraws on refresh',browser,()=>withBrowserPage('<link rel="stylesheet" href="/app.css"><div id="host" style="width:900px"></div>',async evaluate=>{
+ await evaluate(setup);
+ const result=await evaluate(`(async()=>{
+  view.capacityUnit='MMBtu';view.capacityProfile=[{scope:'Agreement',label:'Whole entitlement',from:'2032-03-14T08:00:00.000000Z',through:'2032-03-14T09:00:00.000000Z',chosenPerHour:'110',maximumPerHour:'100',remainingPerHour:'-10',withinLimit:false},
+   {scope:'Receipt point',label:'synthetic_receipt',from:'2032-03-14T08:00:00.000000Z',through:'2032-03-14T09:00:00.000000Z',chosenPerHour:'40',maximumPerHour:'60',remainingPerHour:'20',withinLimit:true}];
+  await capacity.load('synthetic-entitlement');const titles=()=>[...document.querySelectorAll('.transport-insight .chart-toolbar strong')].map(t=>t.textContent);
+  const first=titles(),units=[...document.querySelectorAll('.transport-insight .chart')].map(c=>c.dataset.chartUnit);
+  zone='America/Chicago';capacity.refresh();const after=titles();
+  view.capacityProfile=[];await capacity.load('synthetic-entitlement');const empty=document.querySelector('.transport-insight').textContent;
+  return {first,units,after,empty};})()`);
+ assert.deepEqual(result.first,['Agreement · Whole entitlement','Receipt point · synthetic_receipt']);assert.deepEqual(result.units,['MMBtu / hour','MMBtu / hour']);
+ assert.deepEqual(result.after,result.first);assert.match(result.empty,/No assessed capacity intervals/);
+}));

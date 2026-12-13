@@ -6,7 +6,7 @@ The product scope spans **power, gas, crude, LNG and NGLs, in multiple currencie
 trade capture, physical operations, valuation and risk, settlements, inventory
 costing and financial accounting. Current implementation covers bounded parts
 of that workflow. NGL operations, full parcel/cargo accounting, ISO charge
-reconciliation and official margin conformance remain planned, alongside
+reconciliation remain planned, alongside
 the accounting gaps below. See the [practitioner coverage map](docs/front-to-back-coverage.md).
 
 LeanETRM runs on a standard, unmodified PostgreSQL database. Exact quantity and
@@ -1053,8 +1053,7 @@ call or collateral account. Clean-room `MarginAssessment` adapters, synthetic
 loopback proxies and the live **`Risk → Margin`** workbench (`NativeScenarioScan`,
 `LocalSpanRiskArray`, `BcbsIoscoSchedule`, `IsoPjmFtrCredit`, `IsoErcotCrrCredit`)
 produce explicitly labelled `InternalEstimate` results alongside clearing-statement
-reconciliation (D519, D527, D532, D567). Certified official CME SPAN 2, ICE IRM
-and ISDA SIMM conformance, persisted bilateral CSA agreements, thresholds/MTAs,
+reconciliation (D519, D527, D532, D567). Persisted bilateral CSA agreements, thresholds/MTAs,
 broker add-ons, operational margin calls, cash/security collateral custody and
 collateral reconciliation are not implemented. See the
 [design](docs/cross-trade-netting-margin-design.md),
@@ -1294,7 +1293,26 @@ Copyright (c) 2026 Trusty Genius LLC.
 
 Licensed under the [Apache License, Version 2.0](LICENSE).
 
+LeanETRM is software, not trading, financial, legal or accounting advice. As
+sections 7 and 8 of the license state, it is provided "as is", without
+warranties, and the copyright holder and contributors are not liable for how it
+is used. You remain responsible for your own trading decisions, valuations,
+reports, and anything you submit to an exchange, ISO, regulator or
+counterparty, including drafts an assistant prepares for your approval. Paid
+services are governed by their own written agreement.
+
 The local frontend uses pinned public presentation dependencies for its trading
 grid and analytical charts. The build serves their assets locally and includes
 required license notices under `web/dist/vendor`. Business calculations remain
 in the managed backend; see [implemented capabilities](docs/implementation.md).
+
+All third-party company, product, exchange, clearinghouse, market-data vendor,
+market-operator, standards-body, protocol and methodology names referenced in
+this repository are trademarks, registered trademarks or copyrights of their
+respective owners and are used strictly for descriptive identification of public
+markets, open standards and planned interoperability scope (D556, D580).
+LeanETRM is not affiliated with, sponsored by, certified by or endorsed by any
+of those organizations, ships no third-party software, logos, copyrighted
+standards text or licensed data, and live integration requires the
+installation's own agreements, licenses and credentials. See
+[third-party disclaimers](docs/front-to-back-coverage.md#third-party-trademarks-copyrights-and-disclaimers).

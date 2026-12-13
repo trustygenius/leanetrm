@@ -5,6 +5,9 @@ import {actorTransport,PendingCommand,restoreTradeRequest,type RequestCommand} f
 import {trackEdits} from './edit-tracking.js';
 import {setupMultiSelect} from './scope-picker.js';
 import type {Context} from './date-editor.js';
+import {facilityTile} from './facility-insight.js';
+import {drawShareBar,type ShareSegment} from './facility-figure-view.js';
+import {facilityConstraintLabel} from './display-labels.js';
 
 type Api=<T>(path:string,body?:unknown,signal?:AbortSignal)=>Promise<T>;
 export type FacilityContext={effectiveOn:string;knowledgeMode:'current'|'retained';retained:Context|null;convention:'facility_business_date_end_utc_v1'};
@@ -36,7 +39,7 @@ export function setupFacilityQuantities(o:{api:Api;act:(work:()=>Promise<void>)=
  const createKey=(c:Choice)=>c.obligationId+'|'+c.day;
  const choiceText=(c:Choice)=>`${c.point} · ${c.day} · ${c.commodity} · ${c.direction} · ${c.counterparty} · ${c.book} · ${c.sideCode}`;
  function store(){transport.write(pending.command);}
- function clearView(){view=undefined;amounts.clear();get('facility-editor').hidden=true;get('facility-balance').replaceChildren();get('facility-allocation-table').replaceChildren();select('facility-targets').replaceChildren();for(const id of ['facility-source-history','facility-plan-history','facility-limit-history'])get(id).replaceChildren();for(const id of ['facility-source-quantity','facility-source-evidence','facility-limit-quantity','facility-limit-evidence','facility-plan-evidence','facility-adoption-evidence'])input(id).value='';for(const id of ['facility-title','facility-period','facility-preview-result','facility-exception','facility-adoption-state'])set(id,'');document.querySelectorAll<HTMLElement>('[data-facility-unit]').forEach(n=>n.textContent='');}
+ function clearView(){view=undefined;amounts.clear();get('facility-editor').hidden=true;get('facility-balance').replaceChildren();get('facility-share').replaceChildren();get('facility-allocation-table').replaceChildren();select('facility-targets').replaceChildren();for(const id of ['facility-source-history','facility-plan-history','facility-limit-history'])get(id).replaceChildren();for(const id of ['facility-source-quantity','facility-source-evidence','facility-limit-quantity','facility-limit-evidence','facility-plan-evidence','facility-adoption-evidence'])input(id).value='';for(const id of ['facility-title','facility-period','facility-preview-result','facility-exception','facility-adoption-state'])set(id,'');document.querySelectorAll<HTMLElement>('[data-facility-unit]').forEach(n=>n.textContent='');}
  function withhold(){clearView();directory=undefined;select('facility-ledger').replaceChildren(new Option('Choose a ledger…',''));select('facility-create-target').replaceChildren(new Option('Choose a booked delivery…',''));set('facility-context','');}
  function sync(){
   const blocked=o.busy()||!!pending.command;
@@ -91,6 +94,15 @@ export function setupFacilityQuantities(o:{api:Api;act:(work:()=>Promise<void>)=
    }),[],o.busy);
   targetPicker.sync();
  }
+ /** The facility day as one bar: each saved allocation, then the unallocated remainder, against the reported quantity and limit. */
+ function drawLedgerShare(facts:Facts,balance:Balance){
+  const host=get('facility-share'),unit=facts.labels.unit;
+  if(!facts.source&&!facts.allocations.length){host.replaceChildren(Object.assign(document.createElement('p'),{className:'field-help',textContent:'No reported quantity or allocation plan is recorded for this facility day yet. Record a reported quantity to draw the allocation split.'}));return;}
+  const segments:ShareSegment[]=facts.allocations.map(a=>({key:'allocated',value:a.quantity,label:`${a.counterparty} · ${a.sideCode}`}));
+  if(balance.available!==null&&!balance.available.startsWith('-'))segments.push({key:'unallocated',value:balance.available,label:'Unallocated'});
+  const marks:ShareSegment[]=[...(facts.source?.quantity?[{key:'reported',value:facts.source.quantity,label:'Reported'}]:[]),...(facts.limit?.quantity?[{key:'limit',value:facts.limit.quantity,label:'Operating limit'}]:[])];
+  drawShareBar(host,segments,marks,unit,`Allocation of ${facts.labels.facility} · ${facts.labels.day}`);
+ }
  function renderView(){
   if(!view)return;
   const {facts,balance}=view,labels=facts.labels;
@@ -98,9 +110,14 @@ export function setupFacilityQuantities(o:{api:Api;act:(work:()=>Promise<void>)=
   set('facility-title',`${labels.facility} · ${labels.day}`);
   set('facility-period',`${labels.commodity} · ${labels.legalEntity} · ${displayInstant(facts.ledger.native_from,o.zone())} – ${displayInstant(facts.ledger.native_to,o.zone())}`);
   document.querySelectorAll<HTMLElement>('[data-facility-unit]').forEach(n=>n.textContent=labels.unit);
-  get('facility-balance').replaceChildren(...[['Reported',facts.source?.quantity??'Not recorded'],['Allocated',balance.allocated],['Unallocated',balance.available??'Unassessed']].map(([label,value])=>{
-   const cell=document.createElement('div'),caption=document.createElement('span'),amount=document.createElement('strong');caption.textContent=label;amount.textContent=`${value} ${labels.unit}`;cell.append(caption,amount);return cell;
-  }));
+  const unit=labels.unit,over=balance.available?.startsWith('-')??false;
+  get('facility-balance').replaceChildren(
+   facilityTile('Reported',facts.source?.quantity??'Not recorded',facts.source?undefined:'warn',undefined,facts.source?unit:undefined),
+   facilityTile('Allocated',balance.allocated,undefined,undefined,unit),
+   facilityTile('Unallocated',balance.available??'Unassessed',over?'danger':balance.available===null?'warn':undefined,over?'Allocations exceed the current reported quantity.':undefined,balance.available===null?undefined:unit),
+   facilityTile('Operating limit',facts.limit?.quantity??'Not configured',undefined,undefined,facts.limit?.quantity?unit:undefined),
+   facilityTile('Operating assessment',facilityConstraintLabel(balance.constraint),balance.constraint==='breached'?'danger':balance.constraint==='within_limit'?'gain':'warn'));
+  drawLedgerShare(facts,balance);
   const exception=get('facility-exception');exception.hidden=false;exception.dataset.state=balance.constraint;
   exception.textContent=balance.constraint==='breached'?`Operating limit breached by ${balance.excess} ${labels.unit}. The reported quantity is retained.`:
    balance.constraint==='unassessed'?'Operating limit unassessed · a reported quantity and an explicit limit are required.':'Reported quantity is within the configured native-period maximum.';

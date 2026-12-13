@@ -17,7 +17,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
 from check_all import ALL_GROUPS, GROUPS
 import ci_impact
-from ci_impact import changed_paths, plan, successful_master_pushes, verified_push_paths
+from ci_impact import (changed_paths, plan, successful_master_pushes,
+                       successful_merge_group_commits, verified_push_paths)
 
 
 class ImpactTests(unittest.TestCase):
@@ -97,6 +98,13 @@ class ImpactTests(unittest.TestCase):
                 self.assertEqual(result['groups'], ['repository'])
                 self.assertFalse(result['full'])
                 self.assertTrue(result['publish'])
+
+    def test_merge_group_verified_push_skips_the_master_rerun(self):
+        result = plan(['src/runtime.cs'], event='push', verified=True, queue_verified=True)
+        self.assertEqual(result['groups'], [])
+        self.assertFalse(result['full'])
+        self.assertTrue(result['publish'])
+        self.assertTrue(result['queue_verified'])
 
     def test_verified_push_with_any_other_consumer_runs_everything(self):
         for paths in (['docs/plan.md', 'src/OpenEtrm.Api/Program.cs'], ['web/tests/grid.test.mjs'],
@@ -494,6 +502,26 @@ class GitChangesTests(DisposableRepository):
                 self.assertIn('full=' + full + '\n', written)
                 self.assertIn('publish=' + publish + '\n', written)
 
+    def test_cli_skips_a_push_whose_commit_the_merge_queue_verified(self):
+        self.write('src/queued.cs', 'synthetic queued commit')
+        after = self.commit()
+        event_file = self.repo / 'event.json'
+        event_file.write_text(json.dumps(self.pushed(self.base, after)))
+        output = self.repo / 'output'
+        environment = {'GITHUB_EVENT_NAME': 'push', 'GITHUB_EVENT_PATH': str(event_file), 'GITHUB_OUTPUT': str(output)}
+        output.write_text('')
+        with mock.patch.dict(os.environ, environment), \
+                mock.patch.object(ci_impact, 'successful_master_pushes', return_value=[]), \
+                mock.patch.object(ci_impact, 'successful_merge_group_commits', return_value=[after]), \
+                mock.patch('pathlib.Path.cwd', return_value=self.repo), \
+                contextlib.redirect_stdout(io.StringIO()):
+            ci_impact.main()
+        written = output.read_text()
+        self.assertIn('groups=[]\n', written)
+        self.assertIn('full=false\n', written)
+        self.assertIn('publish=true\n', written)
+        self.assertIn('queue_verified=true\n', written)
+
 
 class VerifiedPushSourceTests(unittest.TestCase):
     ENVIRONMENT = {'GH_TOKEN': 'synthetic-token', 'GITHUB_REPOSITORY': 'example/openetrm',
@@ -533,6 +561,26 @@ class VerifiedPushSourceTests(unittest.TestCase):
         result, requests = self.fetch({'workflow_runs': [self.run_record('a' * 40)]},
                                       environment={'GITHUB_REPOSITORY': 'example/openetrm'})
         self.assertEqual((result, requests), ([], []))
+
+    def test_lists_only_successful_merge_group_commits(self):
+        requests = []
+
+        def opener(request, timeout):
+            requests.append((request, timeout))
+            return io.BytesIO(json.dumps({'workflow_runs': [
+                self.run_record('a' * 40, event='merge_group'),
+                self.run_record('b' * 40, event='push'),
+                self.run_record('c' * 40, event='merge_group', conclusion='failure'),
+                self.run_record('d' * 40, event='merge_group',
+                                repository={'full_name': 'someone/else'}),
+            ]}).encode())
+
+        result = successful_merge_group_commits(environ=self.ENVIRONMENT, opener=opener)
+        self.assertEqual(result, ['a' * 40])
+        request, timeout = requests[0]
+        self.assertIn('event=merge_group', request.full_url)
+        self.assertIn('status=success', request.full_url)
+        self.assertLessEqual(timeout, 30)
 
     def test_unreadable_or_unexpected_answers_know_no_verified_push(self):
         for body in (b'not json', {}, {'workflow_runs': 'nothing'}, {'workflow_runs': [None, 7, {}]}, []):

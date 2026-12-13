@@ -264,6 +264,38 @@ internal static class GasStorageExtrinsicChecks
         }
     }
 
+    /// <summary>Supplies one composed extrinsic contract to the shared Instrument schedule contract check.</summary>
+    internal static void InspectSchedules(Action<SidedInstrument, SideValuationContext> inspect)
+    {
+        var env = StorageEnv.Create(ImmutableDictionary<DateOnly, string>.Empty
+            .Add(JanMonth, "3.10")
+            .Add(FebMonth, "3.65"));
+        var entitlement = new GasStorageEntitlement(
+            env.Fixture.Revision, "schedule_storage", env.Unit, env.Q("0"), env.Q("10000"),
+            [new GasStorageRatchet(env.Q("0"), env.Q("10000"), env.Q("2000"), env.Q("2000"))],
+            D("0.01"), D("0.02"),
+            GasStorageEntitlement.OpeningInventoryBand, GasStorageEntitlement.SingleDirection, GasStorageEntitlement.InKindAtPoint);
+        var days = env.BuildDays(new DateOnly(2041, 1, 30), new DateOnly(2041, 2, 3));
+        var instrument = GasStorageExtrinsicInstrument.Compose(
+            Guid.NewGuid(), entitlement,
+            new GasStorageState(days[0].GasDay.Start, ExactQuantity.FromQuantity(env.Q("2000"))),
+            new GasStorageTerminal(env.Q("0"), env.Q("3000")),
+            env.Quote, env.PaymentRule,
+            new GasStorageCharges(new(D("0.02"), env.Quote), new(D("0.03"), env.Quote), new(D("0.005"), env.Quote)),
+            days,
+            GasStorageExtrinsicPolicy.ForOneFactorTrinomial(new GasStorageOneFactorTrinomialParameters(D("990"), D("2.5"))),
+            env.DirectMarks(ImmutableDictionary<DateOnly, string>.Empty.Add(JanMonth, "0.4").Add(FebMonth, "0.4")));
+        var setup = new ValuationSetup(
+            ValuationMeasure.PresentValue,
+            ImmutableDictionary<Guid, FuturesMarketBinding>.Empty,
+            new ExplicitDiscounting(D("1"), DiscountFactorSource.Undiscounted));
+        var portfolio = ValuationPortfolio.FromTrades(
+            [new Trade(Guid.NewGuid(), Guid.NewGuid(), [new TradeInstrument(Guid.NewGuid(), instrument, instrument.UnitQuantity)])],
+            setup);
+        var prepared = RiskEngine.Prepare(env.Model, env.Snapshot, [portfolio]);
+        inspect(instrument, new UnitValuationContext(env.Snapshot, setup, prepared.Market.Pricing, prepared.Contracts[0][0]).SideContext());
+    }
+
     private static void ZeroVolatilityCollapseAcrossAllThreeModels()
     {
         var env = StorageEnv.Create(ImmutableDictionary<DateOnly, string>.Empty

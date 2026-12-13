@@ -254,7 +254,8 @@ test('a grid hidden and shown again below the fold at the same dimensions redraw
    const grid=renderDataGrid(host,'hidden-below-fold','synthetic',['Factor','Unit'],rows,[],()=>false,
     {keys:['factor','unit'],rowKeys:rows.map((_,i)=>'f-'+i),layout:emptyGridLayout(),onLayout(){},pageSize:25,onRowOpen:()=>true});${ready}
    const before=host.querySelectorAll('.openable-row').length;
-   wrap.hidden=true;await new Promise(r=>setTimeout(r,150));
+   wrap.hidden=true;
+   for(let i=0;i<100&&host.querySelectorAll('.openable-row').length>0;i++)await new Promise(r=>setTimeout(r,20));
    const whileHidden=host.querySelectorAll('.openable-row').length;
    spacer.hidden=false;wrap.hidden=false;
    for(let i=0;i<50&&host.querySelectorAll('.openable-row').length===0;i++)await new Promise(r=>setTimeout(r,20));
