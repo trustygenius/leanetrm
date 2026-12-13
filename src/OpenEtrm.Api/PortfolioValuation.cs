@@ -208,7 +208,8 @@ public sealed class PortfolioValuation(PreviewDatabase database)
         internal GasOwnedPortfolioRead? OwnedGas{get;init;}
         internal PortfolioOpeningScope? OpeningScope{get;init;}
         internal ImmutableArray<IntervalValuationReceiptSummary> IntervalReceipts{get;init;}=[];
-        internal ImmutableArray<PortfolioDiscountEvidence> IntervalDiscountInputs{get;init;}=[];
+        internal ImmutableArray<Func<ImmutableArray<PortfolioDiscountEvidence>>> IntervalDiscountReaders{get;init;}=[];
+        internal ImmutableArray<PortfolioDiscountEvidence> IntervalDiscountInputs=>[..IntervalDiscountReaders.SelectMany(read=>read())];
         internal long IntervalWorkRows{get;init;}
         internal ImmutableHashSet<Guid> IntervalValuationIds{get;init;}=ImmutableHashSet<Guid>.Empty;
         internal ImmutableArray<Guid> IntervalReadContexts{get;init;}=[];
@@ -824,7 +825,7 @@ public sealed class PortfolioValuation(PreviewDatabase database)
         return new(snapshot.Id,exact,policy,markets.ToImmutable(),evidence.ToImmutable(),discountInputs,excluded)
             {MaterializationWork=materializationWork,MaterializationScenarioCount=materializationScenarios,
              IntervalReceipts=[..preparedModules.SelectMany(m=>m.IntervalReceipts)],
-             IntervalDiscountInputs=[..preparedModules.SelectMany(m=>m.DiscountInputs)],
+             IntervalDiscountReaders=[..preparedModules.SelectMany(m=>m.DiscountReaders)],
              IntervalWorkRows=preparedModules.Sum(m=>m.IntervalWorkRows),
              IntervalValuationIds=preparedModules.SelectMany(m=>m.IntervalValuationIds).ToImmutableHashSet(),
              IntervalReadContexts=[..preparedModules.SelectMany(m=>m.IntervalReadContexts)],

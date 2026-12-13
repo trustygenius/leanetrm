@@ -507,7 +507,7 @@ internal sealed class PpaValuationContribution : IProductValuationContribution
         var ppaScope = await PpaPortfolio.Scope(context.Connection, context.Database.Manifest.CatalogId, context.Frame, context.Context, context.BookIds, ct, context.Selection?.For("ppa"));
         var sources = ImmutableArray.CreateBuilder<PortfolioProductSource>();
         var evidence = ImmutableArray.CreateBuilder<PortfolioPositionEvidence>();
-        var discounts = ImmutableArray.CreateBuilder<PortfolioDiscountEvidence>();
+        var discounts = ImmutableArray.CreateBuilder<Func<ImmutableArray<PortfolioDiscountEvidence>>>();
         var receipts = ImmutableArray.CreateBuilder<IntervalValuationReceiptSummary>();
         var valuationIds = ImmutableHashSet.CreateBuilder<Guid>();
         var readContexts = ImmutableArray.CreateBuilder<Guid>();
@@ -526,7 +526,9 @@ internal sealed class PpaValuationContribution : IProductValuationContribution
             var selected = MarketSnapshotBinding.Bind(source.Data.Snapshot(source.Frame), context.ExactContext.ContextId!.Value, context.KnownAt);
             sources.Add(new(source.Data, source.Frame, selected, preparedPpa.Portfolio, PortfolioValuation.PpaMeasure));
             evidence.AddRange(preparedPpa.Evidence);
-            discounts.AddRange(PpaReads.DiscountInputs(preparedPpa.Portfolio.Setup.InstrumentDiscounting));
+            // Side pricing populates these providers. Read their evidence only after valuation.
+            var providers = preparedPpa.Portfolio.Setup.InstrumentDiscounting;
+            discounts.Add(() => PpaReads.DiscountInputs(providers));
             rows += preparedPpa.Rows;
             readContexts.AddRange(preparedPpa.ReadContexts);
             foreach (var pos in preparedPpa.Portfolio.Positions)
@@ -537,7 +539,7 @@ internal sealed class PpaValuationContribution : IProductValuationContribution
         if (sources.Count == 0) return null;
         return new(sources.ToImmutable(), evidence.ToImmutable())
         {
-            DiscountInputs = discounts.ToImmutable(),
+            DiscountReaders = discounts.ToImmutable(),
             IntervalReceipts = receipts.ToImmutable(),
             IntervalWorkRows = rows,
             IntervalValuationIds = valuationIds.ToImmutable(),

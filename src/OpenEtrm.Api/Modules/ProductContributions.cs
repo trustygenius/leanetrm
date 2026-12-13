@@ -108,7 +108,7 @@ internal sealed record ProductPortfolioPreparation(
     ImmutableArray<PortfolioProductSource> Sources,
     ImmutableArray<PortfolioPositionEvidence> Evidence)
 {
-    public ImmutableArray<PortfolioDiscountEvidence> DiscountInputs { get; init; } = [];
+    public ImmutableArray<Func<ImmutableArray<PortfolioDiscountEvidence>>> DiscountReaders { get; init; } = [];
     public ImmutableArray<IntervalValuationReceiptSummary> IntervalReceipts { get; init; } = [];
     public long IntervalWorkRows { get; init; }
     public ImmutableHashSet<Guid> IntervalValuationIds { get; init; } = ImmutableHashSet<Guid>.Empty;
