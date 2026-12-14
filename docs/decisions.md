@@ -4127,8 +4127,29 @@ whose payment no longer needs a forecast reads none, so a curve that has rolled
 past that day, or has no live contract left, remains the trade's binding. Before
 this, a gas Blotter read failed for the whole workspace with `custom_projection`
 as soon as one held trade's earliest month left its curve. Undelivered days,
-fixed or not (D360), and payment days whose fixing is not yet due still need
-coverage; booking without a valuation still qualifies every day.
+fixed or not (D360), and payment days whose fixing is not yet published in the
+context still need coverage; booking without a valuation still qualifies every
+day.
+
+The same rule applies to the two other places that qualified a forecast over
+its whole term. Swap observation options qualify a custom projection only for
+the observations whose fixing is not yet due at the context, as the price
+selector reads them. When every fixing is due the projection prices nothing:
+options then still qualify the reference itself under the context (a visible
+published version, its outputs' unit and any single output position) but not
+its delivery coverage, so an absent or malformed reference is still refused.
+The gas ticket's forecast choice requires coverage only for the gas days of
+the term not yet ended at the context, for the physical forecast and for an
+indexed payment's forecast alike. The ticket does not read payment fixings, so
+for an indexed payment this is an approximation in both directions: an ended
+day whose fixing is not yet published is left to the preview or booking that
+values it, which refuses with `custom_projection` if the curve does not cover
+it, and an undelivered day whose fixing is already published is still required.
+Neither direction can price from outside a curve's outputs. A curve with no
+published output left under the context is not a projection choice and is not
+offered. An administrator's in-term load of a composition with exercise or
+quantity rights books without a valuation, so it still qualifies every day and
+refuses a curve that has rolled past an ended one.
 
 ## D367 — Sidebar groups are named for the desks that use them
 
@@ -5353,7 +5374,8 @@ unchanged.
   tree price takes 1.3 to 1.4 times the rebuilt tree's, and the live check's
   report took 2.1 to 2.2 s against 1.6 to 1.9 s on the rebuilt tree.
 - **Reading a run.** A report that values options states in its heading the
-  option valuation policy its run selected, in the backend's identifiers. A
+  option valuation policy its run selected, in plain labels since 2026-12-09
+  (D522; until then in the backend's identifiers). A
   full read of a job says whether its run was valued under the pricing policy
   the catalog states now. The Risk page opens a retained run as a scope's
   current report only then; any other run is opened from Reports and runs. The
@@ -11728,6 +11750,18 @@ choice (D266, migration 0503); every version saved before records sticky strike,
 which is how its runs were valued. This breaking change adds no required stop;
 its prerequisite and interval behaviour are in the
 [pilot operations guide](hosted-pilot.md#removed-compatibility-entry-points).
+
+Amended 2026-12-09 to complete that amendment. A measure is named only after
+dynamics that are stated and supported: the measure names refuse a missing or
+unsupported dynamics with `vol_dynamics`, so nothing stands in for an omitted
+choice. The assistant's parametric and historical summaries and its historical
+scenario read state `volatilityDynamics` by the same rule as the statistical
+results, which also name the measures; the assistant reads Monte Carlo from a
+queued job's result, which already names both. The option valuation policy in a
+risk report's heading (D396) is given in plain labels, pricing method,
+volatility source, calibration fallback and option prices, with the dynamics
+where the report states them, instead of the backend's identifiers. Values and
+stored data are unchanged.
 
 ## D523 — Counterparty document series, billing details and issued documents
 

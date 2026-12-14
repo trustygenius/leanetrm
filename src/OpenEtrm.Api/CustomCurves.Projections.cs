@@ -19,13 +19,6 @@ public static partial class CustomCurves
             catch(MarketDataException error)when(error.Code=="curve_coverage"){return false;}
         }
     }
-    // Once every contractual fixing is due, the forecast is retained metadata,
-    // not a demand for historical forecast samples. Still qualify its exact
-    // published shape, quote and mapping under the current authorized context.
-    internal static Task RequireFixedProjection(NpgsqlConnection connection,PreviewDatabase database,
-        PreviewData data,InputFrame frame,CustomCurveProjectionInput projection,PriceUnit unit,
-        ImmutableArray<FloatingObservation> observations,CancellationToken ct)=>
-        RequireProjection(connection,database,data,frame,projection,unit,[..observations.Select(observation=>new ProjectionDelivery(observation.From,observation.To))],ct);
     internal static async Task RequireProjection(NpgsqlConnection connection,PreviewDatabase database,
         PreviewData data,InputFrame frame,CustomCurveProjectionInput projection,PriceUnit unit,ImmutableArray<ProjectionDelivery> queries,CancellationToken ct,
         SavedVersions? savedVersions=null)

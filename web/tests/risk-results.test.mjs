@@ -93,28 +93,30 @@ test('a factor shows the book measures it moves: an unmoved total draws no row o
 });
 
 const optionPolicy={observationRole:'daily_settlement',numericalPolicy:'american_futures_option_crr_v1',scenarioPolicy:'option_implied_volatility_held_v1',calibrationFallback:'option_settlement_at_intrinsic_v1'};
-const stated=policy=>`Option valuation · numerical policy ${policy.numericalPolicy} · scenario policy ${policy.scenarioPolicy} · calibration fallback ${policy.calibrationFallback} · observation role ${policy.observationRole}`;
+// The lines a person reads for that policy and for the strike-centred tree without a fallback: each member by its plain label.
+const stated='Option valuation · Pricing method: Cox–Ross–Rubinstein tree · Version 1 · Volatility source: Held implied volatilities · Version 1 · Calibration fallback: Settlement at intrinsic value · Version 1 · Option prices: Daily settlement';
+const statedCentred='Option valuation · Pricing method: Leisen–Reimer tree · Version 1 · Volatility source: Held implied volatilities · Version 1 · Calibration fallback: None · Option prices: Daily settlement';
 // A report that values options carries their scenario policy; the policy its request selected is among its inputs.
 const valuingOptions=(policy,o={})=>report([factor('jan',[total()])],{scenarioPolicy:'option_implied_volatility_held_v1',optionCalibrations:[{mode:'solved'}],inputs:{positions:[],markets:[],pricingPolicy:{futuresOptions:policy}},...o});
-test('a report that values options states the option valuation policy its run selected, in the backend’s own identifiers',()=>{
- assert.deepEqual(optionValuation(run([valuingOptions(optionPolicy)])),[stated(optionPolicy)]);
+test('a report that values options states the option valuation policy its run selected, by plain labels',()=>{
+ assert.deepEqual(optionValuation(run([valuingOptions(optionPolicy)])),[stated]);
  const centred={...optionPolicy,numericalPolicy:'american_futures_option_leisen_reimer_v1',calibrationFallback:'none'};
- assert.deepEqual(optionValuation(run([valuingOptions(centred)])),[stated(centred)],'another policy is shown as the run names it');
- assert.deepEqual(optionValuation(run([valuingOptions(optionPolicy),valuingOptions(optionPolicy,{factors:[factor('feb',[total()])]})])),[stated(optionPolicy)],'parts under one policy state it once');
- assert.deepEqual(optionValuation(run([valuingOptions(optionPolicy),valuingOptions(centred,{factors:[factor('feb',[total()])]})])),[stated(optionPolicy),stated(centred)],'parts under different policies state each');
+ assert.deepEqual(optionValuation(run([valuingOptions(centred)])),[statedCentred],'another policy is shown by its own labels');
+ assert.deepEqual(optionValuation(run([valuingOptions(optionPolicy),valuingOptions(optionPolicy,{factors:[factor('feb',[total()])]})])),[stated],'parts under one policy state it once');
+ assert.deepEqual(optionValuation(run([valuingOptions(optionPolicy),valuingOptions(centred,{factors:[factor('feb',[total()])]})])),[stated,statedCentred],'parts under different policies state each');
 });
 test('a report that values no option states no option policy, and one that values options without stating theirs says so',()=>{
  assert.deepEqual(optionValuation(run([report([factor('jan',[total()])])])),[]);
  assert.deepEqual(optionValuation(run([report([factor('jan',[total()])],{scenarioPolicy:null,optionCalibrations:[],inputs:{positions:[],markets:[],pricingPolicy:{futuresOptions:optionPolicy}}})])),[],'a selected policy alone is no option holding');
  const waiting=run([valuingOptions(optionPolicy)]);waiting.parts.push({unknown:false,unlisted:true});
- assert.deepEqual(optionValuation(waiting),[stated(optionPolicy)],'a part without a report states nothing');
+ assert.deepEqual(optionValuation(waiting),[stated],'a part without a report states nothing');
  for(const missing of [undefined,null,{...optionPolicy,numericalPolicy:undefined},{...optionPolicy,calibrationFallback:''}])
   assert.deepEqual(optionValuation(run([valuingOptions(missing)])),['Option valuation policy not recorded'],'nothing stands in for a policy the report does not state in full');
  assert.deepEqual(optionValuation(run([valuingOptions(optionPolicy,{inputs:undefined})])),['Option valuation policy not recorded']);
  // A policy that also names a model for European series states it after the members that govern American series.
  const european={numericalPolicy:'european_futures_option_black76_v1',calibrationFallback:'option_settlement_at_discounted_intrinsic_v1'};
  assert.deepEqual(optionValuation(run([valuingOptions({...optionPolicy,european})])),
-  [`${stated(optionPolicy)} · European series: numerical policy ${european.numericalPolicy} · calibration fallback ${european.calibrationFallback}`]);
+  [`${stated} · European series pricing method: Black 76 · Version 1 · European series calibration fallback: Settlement at discounted intrinsic value · Version 1`]);
  for(const partial of [{numericalPolicy:european.numericalPolicy},{...european,calibrationFallback:''},'european_futures_option_black76_v1',[]])
   assert.deepEqual(optionValuation(run([valuingOptions({...optionPolicy,european:partial})])),['Option valuation policy not recorded'],'nothing stands in for a European member the report does not state in full');
  const surfaceOptPolicy={...optionPolicy,scenarioPolicy:'vol_surface_bound_v1'};
@@ -123,7 +125,10 @@ test('a report that values no option states no option policy, and one that value
   {mode:'option_settlement_at_intrinsic_v1',surface:{bindingId:'b1',definitionId:'d1',definitionVersion:1,surfaceRevisionId:'s1'}},
  ];
  assert.deepEqual(optionValuation(run([valuingOptions(surfaceOptPolicy,{scenarioPolicy:'vol_surface_bound_v1',optionCalibrations:surfaceCalibrations})])),
-  [`${stated(surfaceOptPolicy)} · bound surface: 2 series across 1 surface revision`]);
+  ['Option valuation · Pricing method: Cox–Ross–Rubinstein tree · Version 1 · Volatility source: Bound volatility surfaces · Version 1 · Calibration fallback: Settlement at intrinsic value · Version 1 · Option prices: Daily settlement · Bound surface: 2 series across 1 surface revision']);
+ // No member is shown by its wire identifier.
+ for(const line of optionValuation(run([valuingOptions({...surfaceOptPolicy,european},{scenarioPolicy:'vol_surface_bound_v1',optionCalibrations:surfaceCalibrations})])))
+  assert.doesNotMatch(line,/\b[a-z0-9]+_[a-z0-9_]+\b/);
 });
 test('a retained run opens as the scope’s current report only at the selected close and under the pricing policy the backend says is the stated one',()=>{
  const read=o=>job('read',{result:report([factor('jan',[total()])]),underStatedPricingPolicy:true,...o});
@@ -198,7 +203,7 @@ test('dynamics-named Delta and Gamma labels distinguish sticky moneyness from st
  assert.equal(ssDelta.volatilityDynamics,'sticky_strike_v1');
  assert.match(ssDelta.charts[0].spec.title,/Sticky-strike delta/);
  // The dynamics read by their name, never their identifier.
- assert.match(optionValuation(run([stickyMoneyness]))[0],/ · volatility dynamics Sticky moneyness \(model v1\)$/);
+ assert.match(optionValuation(run([stickyMoneyness]))[0],/ · Volatility dynamics: Sticky moneyness \(model v1\)$/);
  assert.doesNotMatch(optionValuation(run([stickyStrike]))[0],/sticky_strike_v1/);
  assert.throws(()=>reportPresentation(run([stickyMoneyness,stickyStrike]),'delta'),/do not share one option volatility dynamics model/i);
  assert.throws(()=>reportPresentation(run([{...stickyMoneyness,volatilityDynamics:'sticky_delta_v1'}]),'delta'),/Unsupported option volatility dynamics/);

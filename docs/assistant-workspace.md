@@ -301,7 +301,10 @@ assistant uses `portfolio/risk/statistical/setup`, `portfolio/risk/parametric/su
 `portfolio/risk/historical/summary` and `portfolio/risk/historical/sample` (D306):
 the same capabilities and calculations, projected to exact estimates shown as
 `{value, display}` at money display precision, coverage, per-session price types, allocations, the
-tail scenarios and one scenario's factor moves and holding losses. They grow
+tail scenarios and one scenario's factor moves and holding losses. Like the
+reports, the two summaries and the scenario read name the options' volatility
+dynamics, sticky strike, wherever the choice would apply to the books (D522).
+They grow
 with the scope: at the baseline result bounds, roughly 150 trades in a measure, a 95% tail of 2,048 samples
 over three measures, or about 150 holdings in one scenario exceed the bound and
 refuse as usual after the calculation.

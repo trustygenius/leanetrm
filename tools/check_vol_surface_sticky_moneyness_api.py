@@ -1,4 +1,5 @@
-"""End-to-end HTTP + risk-worker checks for D512 Increment 3 (D522 — Sticky Moneyness):
+"""End-to-end HTTP + risk-worker checks for D512 Increment 3 (D522 — Sticky Moneyness).
+
 - Surface definition transportWingRule authoring/validation/echo (None, model_continuation_v1, refuse, 422 invalid),
 - Risk catalog volatilityDynamicsChoices & transportWingRule under vol_surface_bound_v1 vs empty under held IV,
 - Sensitivity under sticky_moneyness_model_v1 vs sticky_strike_v1: identical base PV, distinct Delta/Gamma,
@@ -7,9 +8,20 @@
 - Queued worker replay pinning for sticky_moneyness_model_v1 with bit-for-bit parity & CalibrationTreePrices == 0,
 - Refusals: vol_dynamics (unknown, or omitted where the catalog offers the choice), vol_dynamics_policy,
   vol_dynamics_wing_rule_missing, vol_dynamics_wing_refused,
-- P&L Explain fixed-strike vs fixed-moneyness option volatility attribution + saved P&L bound-surface reauthorization."""
+- P&L Explain fixed-strike vs fixed-moneyness option volatility attribution + saved P&L bound-surface reauthorization,
+- Parametric, historical and Monte Carlo evaluate a surface-bound book and name sticky strike, their fixed dynamics,
+  in results, the assistant's summaries and a queued Monte Carlo result, name nothing at held IV and refuse a choice.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping
 from decimal import Decimal
+from typing import TYPE_CHECKING
 from uuid import uuid4
+
+if TYPE_CHECKING:
+    from preview_client import PreviewClient
 
 MODEL = 'smile_quadratic_log_moneyness_v1'
 CRR = 'american_futures_option_crr_v1'
@@ -468,4 +480,208 @@ def run_checks(*, risk, trader, editor, approver, refresh_risk_client, run_worke
           and any(r['id'] == pnl_sm['report']['id'] for r in listed_sm['reports']),
           (saved_sm.get('name'), reloaded_sm.get('name'), len(listed_sm.get('reports', []))))
 
+    check_statistical_methods(
+        refresh_risk_client,
+        run_worker,
+        check,
+        book_on=book_on,
+        product_on=product_on,
+        base_policy=base_policy,
+        surface_policy=surface_policy,
+    )
     return b_restore['revision']
+
+
+def check_statistical_methods(
+    refresh_risk_client: Callable[
+        [], tuple[PreviewClient, dict[str, object], dict[str, str]]
+    ],
+    run_worker: Callable[[], object],
+    check: Callable[..., None],
+    *,
+    book_on: str,
+    product_on: Mapping[str, str],
+    base_policy: Mapping[str, object],
+    surface_policy: Mapping[str, object],
+) -> None:
+    """Check that each statistical method names sticky strike exactly where the dynamics choice applies.
+
+    Parametric, historical and Monte Carlo value options from bound surfaces under sticky strike, a fixed term of
+    theirs (D522). Over a book of options priced from a bound surface each method evaluates and its result names
+    sticky strike and the sticky-strike measures. The assistant's summaries and scenario read name sticky strike, as
+    does the queued Monte Carlo result it reads instead; at held implied volatilities they name nothing. A request
+    that states a choice is refused. History spans the fixture's four daily settlements, at the catalog's defaults.
+    """
+    risk, _, retained = refresh_risk_client()
+    scope = {"context": retained, "bookIds": [book_on], "portfolioIds": []}
+    catalog = risk.call(
+        "portfolio/risk/catalog",
+        {**scope, "pricingPolicy": surface_policy},
+        timeout=TIMEOUT,
+    )
+    normal, historical, simulated = (
+        catalog["parametric"],
+        catalog["historical"],
+        catalog["monteCarlo"],
+    )
+    calendar = {
+        "revision": {
+            "catalogId": product_on["referenceCatalogId"],
+            "revisionId": product_on["referenceRevisionId"],
+        },
+        "code": "source_business_days",
+    }
+
+    def statistical_requests(
+        pricing_policy: Mapping[str, object],
+    ) -> tuple[dict, dict[str, dict]]:
+        history = risk.call(
+            "portfolio/risk/history",
+            {
+                "scope": scope,
+                "pricingPolicy": pricing_policy,
+                "policy": {**catalog["history"]["profile"], "minimumSamples": 2},
+                "calendar": calendar,
+                "from": "2026-10-13",
+                "to": "2026-10-17",
+                "closeTime": "16:00:00",
+                "ambiguousTime": "reject",
+                "invalidTime": "reject",
+            },
+            timeout=TIMEOUT,
+        )
+        return history, {
+            "parametric": {
+                "history": history["request"],
+                "policy": {
+                    **normal["profile"],
+                    "drift": normal["defaults"]["drift"],
+                    "confidence": normal["defaults"]["confidence"],
+                },
+                "finiteDifference": {
+                    "convention": normal["finiteDifference"],
+                    "tradingTicks": normal["defaults"]["tradingTicks"],
+                    "deltaTolerance": normal["defaults"]["deltaTolerance"],
+                },
+            },
+            "historical": {
+                "history": history["request"],
+                "policy": {
+                    **historical["profile"],
+                    "confidence": historical["defaults"]["confidence"],
+                },
+            },
+            "Monte Carlo": {
+                "history": history["request"],
+                "policy": {
+                    **simulated["profile"],
+                    **simulated["defaults"],
+                    "paths": 64,
+                    "seed": "42",
+                },
+            },
+        }
+
+    def summary_dynamics(history: dict, bodies: dict[str, dict]) -> dict[str, object]:
+        sample = {
+            "request": bodies["historical"],
+            "sample": history["manifest"]["samples"][0]["id"],
+        }
+        summaries = {
+            "parametric": risk.call(
+                "portfolio/risk/parametric/summary",
+                bodies["parametric"],
+                timeout=TIMEOUT,
+            ),
+            "historical": risk.call(
+                "portfolio/risk/historical/summary",
+                bodies["historical"],
+                timeout=TIMEOUT,
+            ),
+            "historical scenario": risk.call(
+                "portfolio/risk/historical/sample", sample, timeout=TIMEOUT
+            ),
+        }
+        return {method: s.get("volatilityDynamics") for method, s in summaries.items()}
+
+    history, bound = statistical_requests(surface_policy)
+    routes = {
+        "parametric": ("parametric", "parametric"),
+        "historical": ("historical", "historical"),
+        "Monte Carlo": ("monte-carlo", "monteCarlo"),
+    }
+    reports = {
+        method: risk.call(f"portfolio/risk/{route}", bound[method], timeout=TIMEOUT)
+        for method, (route, _) in routes.items()
+    }
+    results = {
+        method: reports[method][member]["result"]
+        for method, (_, member) in routes.items()
+    }
+    check(
+        "parametric, historical and Monte Carlo evaluate a book of options priced from a bound surface",
+        all(r["available"] for r in results.values()),
+        {method: r.get("unavailableReasons") for method, r in results.items()},
+    )
+    named = {
+        method: (
+            r.get("volatilityDynamics"),
+            r.get("deltaMeasure"),
+            r.get("gammaMeasure"),
+        )
+        for method, r in reports.items()
+    }
+    check(
+        "their results name sticky strike and its measures",
+        set(named.values())
+        == {("sticky_strike_v1", "sticky_strike_delta", "sticky_strike_gamma")},
+        named,
+    )
+
+    queued = risk.call(
+        "portfolio/risk/monte-carlo/jobs",
+        {"requestId": str(uuid4()), "request": bound["Monte Carlo"]},
+        timeout=TIMEOUT,
+    )
+    run_worker()
+    simulated_job = risk.call(f"portfolio/risk/jobs/{queued['jobId']}", timeout=TIMEOUT)
+    completed = simulated_job["state"] == "completed"
+    stated = summary_dynamics(history, bound)
+    stated["queued Monte Carlo"] = completed and simulated_job["result"].get(
+        "volatilityDynamics"
+    )
+    held_history, held = statistical_requests(base_policy)
+    unstated = summary_dynamics(held_history, held)
+    check(
+        "the assistant's statistical summaries, its scenario read and a queued Monte Carlo result name sticky strike "
+        "over bound surfaces and nothing at held implied volatilities",
+        set(stated.values()) == {"sticky_strike_v1"}
+        and set(unstated.values()) == {None},
+        (stated, unstated),
+    )
+
+    # A stated choice is refused on the shared request path, which takes each method as a member.
+    shared = {
+        **scope,
+        "bumps": [],
+        "stress": [],
+        "convention": catalog["convention"],
+        "numericalPolicy": catalog["numericalPolicy"],
+        "pricingPolicy": surface_policy,
+        "detail": "books",
+        "volatilityDynamics": "sticky_strike_v1",
+    }
+    refused = {
+        method: risk.call(
+            "portfolio/risk",
+            {**shared, member: bound[method]},
+            expected=422,
+            timeout=TIMEOUT,
+        )["code"]
+        for method, (_, member) in routes.items()
+    }
+    check(
+        "a parametric, historical or Monte Carlo request that states volatility dynamics is refused (vol_dynamics_policy)",
+        set(refused.values()) == {"vol_dynamics_policy"},
+        refused,
+    )

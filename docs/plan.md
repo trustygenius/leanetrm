@@ -1389,6 +1389,17 @@ allocated-quantity basis, invoices and true-ups, cash/P&L reconciliation, crude
 and LNG adapters, business-day payment adjustment, payment-date discounting for
 compositions, and a payment recording API and screen.
 
+Owner decision to raise (2026-12-10, not implemented): whether a
+`custom_projection` refusal that comes from one held trade's own forecast
+binding should be position-specific (D220). Today `ValuationStatus.PositionSpecific`
+and the gas Blotter's list of trade refusals do not include it, so one
+trade whose retained curve no longer covers a day it still prices fails the
+Blotter read for every user of the workspace. Making it position-specific would
+show that trade as **Not valued** with its reason and exclude it from totals,
+as `source_expired` is. A `custom_projection` refusal that is not about one
+trade's binding, such as a setup-wide pricing curve that reads contract
+observation terms, would need a separate code to keep failing the read.
+
 D355 follows exact selected gas billing metadata links without reordering the
 authorized chain around unrelated curves. The owned physical assistant consumer
 checks pinned native result/order and per-relation work before and after unrelated
@@ -3916,7 +3927,19 @@ curves that have none. Related increments and remaining scope:
      historical and Monte Carlo methods and price-only P&L keep sticky strike as
      a fixed term their results name, the Risk and saved risk definition forms
      start the selector at sticky strike, and saved risk definitions record the
-     choice.
+     choice. On branch `claude/vol-dynamics-followups` (not yet merged), the
+     measure names refuse a missing dynamics, the assistant's parametric and
+     historical summaries name sticky strike, and the Risk page's option
+     valuation line uses plain labels. The branch's HTTP checks
+     (`run_preview.py --vol-dynamics-http-check`) cover the two remaining entry
+     points over a gas exercise right whose location volatility is the
+     at-the-money volatility of a fitted listed option surface, a holding where
+     the choice applies under every pricing policy: `/api/v1/risk/calculate`
+     and `/api/v1/risk/jobs` refuse an omitted choice with `vol_dynamics` and
+     name a stated one in their results, and a saved risk definition's run
+     queues parts that each state the definition's choice and name it once
+     complete. `check_all.py` runs these and the bound-surface HTTP checks
+     (`run_preview.py --vol-surface-valuation-check`) in its risk suite.
    - **Increment 5 (merged on `master`,
      [D528](decisions.md#d528--model-parameter-and-per-slice-volatility-surface-vegas),
      migration `0479_vol_surface_slice_and_model_shocks.sql`; not yet deployed):**

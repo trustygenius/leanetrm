@@ -55,8 +55,8 @@ contractual state, known fixings, rates and current solved option calibration
 contract roll, volatility recalibration, covariance scaling or implicit proxy is
 introduced. Under `vol_surface_bound_v1` each listed option takes its
 volatility from its product's bound fitted surface, held at the option's strike
-in every sample: sticky strike is a fixed term of this method, which its result
-names ([D522](decisions.md#d522--sticky-moneyness-volatility-dynamics-transport-wing-rules-dynamics-named-greeks-and-pl-option-volatility-attribution), amended 2026-12-06).
+in every sample: sticky strike is a fixed term of this method, which its result,
+the assistant's summary and its scenario read name ([D522](decisions.md#d522--sticky-moneyness-volatility-dynamics-transport-wing-rules-dynamics-named-greeks-and-pl-option-volatility-attribution), amended 2026-12-06).
 A historical sample outside a pricing domain fails the whole run; no sample is
 dropped, clipped or replaced. All-zero rows and repeated vectors retain distinct
 sample identities and their full equal probability mass.
