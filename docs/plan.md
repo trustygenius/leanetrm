@@ -71,30 +71,21 @@ Merged on `master` (deployment qualification remains separate). External
 headline collection, arbitrary custom renderers and additional delivery policies
 remain unimplemented.
 
-Feature evidence workflow (D558, merged on `master`): a reusable
-viewport recorder shares frontend acceptance flows (`party-revision`,
-`dashboard-widgets`, `issue-reports`) and packages a
-captioned 30–90 second video, saved-result image and source manifest. A separate
-CI workflow retains completed artifacts without adding a required merge gate.
-Frontend business PRs include a video or explain applicability; backend-only
-changes use ordinary test evidence. Initial macOS and Linux recordings passed;
-the Linux bundle's clean tested merge revision and media hashes were verified
-(see the dated verification record). A subsequent bounded Cloud follow-up on
-draft PR #535 verified the expected branch head, repository write access,
-Actions/review access and an ordinary push dry run in an isolated checkout.
-Independent review found no actionable defects; four additional publication
-failure regressions passed. Current-head CI status is recorded on the PR, not
-inferred from earlier runs. Human acceptance of the recording format remains.
-The initial failed Cloud launch remains historical evidence. Each new or changed
-GUI workflow can now add its own flow (`--flow`); the Feature video workflow
-records the flows a pull request's diff touches, and every flow when `web/src/`
-or the recorder changes, and keeps an unzipped MP4 of each. The Feature evidence
-check requires, when `web/src/` changes, a stated reason or a link to a
-successful recording run of the pull request's branch, which it confirms with
-GitHub. Recording
-existing workflows that no change touches remains planned; do not build
-duplicate commodity screens or a second demo suite.
-See [feature evidence and remote follow-up](feature-evidence.md).
+PR #535 introduced the feature evidence workflow (D558).
+For each new or materially changed GUI workflow, reuse the acceptance flow
+across assets and markets. Record related actions in one captioned 30–90 second
+clip with a saved result and source manifest. On GitHub, Feature video records
+changed flows or all flows for shared GUI or recorder changes. Feature evidence
+checks PRs touching `web/src/` for a successful recording on the branch or a
+`Not applicable:` reason. Backend-only work uses behavioral checks.
+
+One local writer follows the exact PR head through CI and review, reproduces
+findings and verifies fixes before requesting publication. The
+[local follow-up procedure](feature-evidence.md#local-pr-follow-up) replaces
+the original Cloud pilot. Keep post-merge runs separate from PR results.
+Remaining work includes human evaluation of readability and upkeep, and
+coverage of older workflows as they change. See the
+[verification record](verification.md) for the pilot and final PR checks.
 
 Documentation check (D578, merged on `master` in PR #566): pull requests that change `src/`, `db/`, `web/src/`, `deploy/` or
 `tools/` list the Markdown files they update, each confirmed in the diff, or

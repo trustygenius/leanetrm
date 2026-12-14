@@ -20,8 +20,9 @@ records shared frontend acceptance flows against newly owned synthetic
 API/database/browser resources. It adds no product UI or alternative business
 operation. Videos carry source identity and supplement correctness checks; a
 pull request that changes `web/src/` links one or states why none applies.
-Remote PR follow-up has an explicit single-writer handoff and requires verified
-Cloud repository/CI access; no autonomous merge or deployment is added.
+One local writer owns each PR branch. Hosted checks report on a specific
+revision. Follow-up changes require local verification and separate approval
+for publication.
 
 D570 (**Stage 0 merged on `master` in PR #543 / #554; Stage 1 Power pilot
 merged on `master` in PR #557; Stages 2–6

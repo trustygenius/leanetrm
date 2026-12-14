@@ -615,6 +615,24 @@ repository `global.json` remains untouched at `10.0.402`).
 
 Remaining limits noted explicitly: database, live HTTP API, worker, browser, arm64 cross-architecture, and pinned SDK `10.0.402` CI checks were not run on this branch; API/database job-receipt persistence for `low_rank_factor_mc_binary64_v1` and first-class FTR `Side` definitions remain planned work.
 
+## Feature evidence follow-up — 2026-12-14
+
+[PR #535](https://github.com/trustygenius/leanetrm/pull/535) merged on
+7 December. At final head `e1392b19`, [CI](https://github.com/trustygenius/leanetrm/actions/runs/47879241515)
+passed all 20 verification groups and the aggregate. DCO,
+[Feature video](https://github.com/trustygenius/leanetrm/actions/runs/47879241233)
+and [Feature evidence](https://github.com/trustygenius/leanetrm/actions/runs/47896577695)
+passed. Hosted release publication was skipped on the PR.
+
+The two push runs on merge `efc2bd9e` showed
+[queued](https://github.com/trustygenius/leanetrm/actions/runs/47899893532)
+and [startup failure](https://github.com/trustygenius/leanetrm/actions/runs/47908606252)
+with zero jobs each at inspection. The
+[next master run](https://github.com/trustygenius/leanetrm/actions/runs/47923250344)
+passed with unchanged `ci.yml`. The cause of the earlier statuses is unknown.
+The Cloud checks below describe the original pilot. Current work follows
+[local PR follow-up](feature-evidence.md#local-pr-follow-up).
+
 ## Feature evidence requirement and per-flow recording — 2026-12-07
 
 Commits `712258f` and `cb89e84`, after `ca491206` on PR #535's branch, make the
@@ -731,7 +749,7 @@ the browser executable. This follow-up did not rerun the full database/party
 integration suite locally; the existing recording and hosted CI identify that
 evidence separately.
 
-The [current starting-head video run](https://github.com/zerodrift/leanetrm/actions/runs/47839462538)
+The [pilot starting-head video run](https://github.com/zerodrift/leanetrm/actions/runs/47839462538)
 passed against clean merge `3a329afb2bfdbbad60d19c23526468801e973dc6`, whose
 parents are base `777f2cee` and PR head `6023ba67`. The downloaded
 [bundle](https://github.com/zerodrift/leanetrm/actions/runs/47839462538/artifacts/16068173723)

@@ -14290,7 +14290,7 @@ compo payoffs, and market-data vendor interfaces.
 - This decision designs and implements none of them. Each needs its design, a
   named consumer and independent oracles before implementation.
 
-## D558 — Short synthetic feature evidence and bounded remote PR follow-up
+## D558 — Short synthetic feature evidence and local PR follow-up
 
 New or materially changed frontend business workflows link a short recording
 under the PR's Feature evidence heading, or state there on a line beginning
@@ -14298,28 +14298,27 @@ under the PR's Feature evidence heading, or state there on a line beginning
 statement for changes under `web/src/` and reruns when the description is
 edited, without repeating CI. It confirms with GitHub that a linked run is a
 successful Feature video run of the PR's branch that still keeps its video.
-Related actions share one
-clip; backend-only changes use behavioral checks. Record actual UI operations
-against owned synthetic resources, reusing acceptance flows across assets and
-markets. Use factual captions and preserve elapsed time, saved outcomes and
-source identity. Keep generated media out of Git. Video supplements required
-tests and never proves deployment or financial qualification on its own.
+Related actions share one clip. Backend-only changes use behavioral checks.
+Record actual UI operations against owned synthetic resources, reusing
+acceptance flows across assets and markets. Use factual captions and preserve
+elapsed time, saved outcomes and source identity. Keep generated media out
+of Git. Video supplements required tests and never proves deployment or
+financial qualification on its own.
 
-Merged on `master` (PR #554); the initial recordings cover party name revisions
-and retained history, dashboard widgets and issue reports. Each flow has its own
-recording script; the
-Feature video workflow records the flows a pull request adds or edits, and
+PR #535 introduced the party revision recording. Subsequent flows include
+dashboard widgets and issue reports. Each flow has its own recording script.
+The Feature video workflow records the flows a pull request adds or edits, and
 every flow when the GUI under `web/src/` or the recorder changes, and keeps an
 unzipped copy of each video. Recording stays supplemental, not a required
 gate. Recording existing workflows that no change touches remains planned, not
 implemented. The guide defines retention and regeneration.
 
-Remote PR follow-up uses a separate Cloud checkout only after repository, branch
-and Actions access are verified. One writer owns the PR branch, with bounded
-scope, relevant checks, signed commits and ordinary pushes. Merging, deployment,
-force-pushes, weakening checks and changing branch protections are excluded.
-Cloud follow-up reduces local waiting without changing the required CI gate.
-See [the operational contract](feature-evidence.md).
+The Cloud pilot concluded. Keep one local writer per branch so the checkout,
+reviewed revision and fixes stay together. Hosted CI continues to run against
+pushed revisions. Check the head before acting on feedback, sign off verified
+changes and keep them local until publication is authorized. Follow-up grants
+no authority to merge or deploy. See
+[local PR follow-up](feature-evidence.md#local-pr-follow-up).
 
 ## D559 — Raw SVI volatility smile model and explicit static-arbitrage check policies (Increment 6)
 
