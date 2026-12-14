@@ -33,7 +33,7 @@ public static class RetainedSideSchedules
             if(definition.SideId!=side.Id||definition.EconomicIdentity!=DefinitionIdentity.For(side).Canonical||
                 definition.PricingBindingIdentity!=(side.PricingBindingIdentity?.Canonical??""))
                 throw Error("A retained schedule must belong to the exact side economic definition and pricing bindings.");
-            var family=side switch{FixedSide=>"fixed",FloatingSide=>"floating",PowerPhysicalSide=>"power",CertificateDeliverySide=>"certificate",CapacityDeliverySide=>"capacity",_=>throw Error("The side family has no retained schedule adapter.")};
+            var family=side.IsNativeIntervalSide || side is FixedSide or FloatingSide ? side.ScheduleFamily : throw Error("The side family has no retained schedule adapter.");
             if(definition.Family!=family)throw Error("A retained schedule cannot reinterpret the side family.");
             var key=new PlanKey(side.Id,definition.EconomicIdentity,definition.PricingBindingIdentity,definition.Manifest);
             RetainedSideSchedule plan;
@@ -44,10 +44,9 @@ public static class RetainedSideSchedules
             }
             return side with{RetainedSchedule=definition,RetainedPlan=plan};
         });
-        if(instrument is PpaInstrument agreement)RetainedSideSchedule.RequireSiblingRoots(agreement,retained);
-        SidedInstrument result=instrument with{Sides=[..instrument.Sides.Select(m=>m with{Side=retained[m.Side.Id]})]};
-        if(result is PpaInstrument ppa)result=ppa with{Memberships=[..ppa.Memberships.Select(m=>m with{Side=retained[m.Side.Id]})]};
-        return (T)result;
+        var siblingSlots=instrument.RetainedSiblingSlots.ToArray();
+        if(siblingSlots.Length>0)RetainedSideSchedule.RequireSiblingRoots(siblingSlots,retained);
+        return (T)instrument.WithRetainedSides(retained);
     }
     internal static PpaSideTerms Terms(Side side)=>side.RetainedPlan?.NativeTerms??side.Terms;
     internal static MarketDataException Error(string message)=>new("side_schedule_definition",message);
@@ -108,7 +107,7 @@ internal sealed partial class RetainedSideSchedule
         if(obligations.Length==0)throw Error("A retained side requires explicit obligation roots.");
         if(obligations.Select(n=>definition.Rows[n]).Any(row=>row.Operation!="output_guard"||row.Currency is null||row.PaymentOrdinal is null or <0||
             row.ValueAt is null||!TradingInstant.IsSupported(row.ValueAt.Value)))throw Error("Retained obligations require exact supported currency, payment identity and value instant.");
-        var native=side is IntervalPhysicalSide||side is FixedSide{IntervalDefinition:not null}||side is FloatingSide{IntervalDefinition:not null};
+        var native=side.IsNativeIntervalSide;
         if(native&&definition.Grids.Any(grid=>grid.Clock!=side.Terms.Delivery.Clock))
             throw Error("Every retained native output and auxiliary grid must bind the exact clock of this side's pinned delivery contract.");
         if(obligations.Any(n=>(definition.Rows[n].Grid is not null)!=native))throw Error("The retained delivery window kind must match the side's exact contract family.");
@@ -139,9 +138,9 @@ internal sealed partial class RetainedSideSchedule
                 .Select(Decimal).Distinct().ToArray();
             CapacityEntitlementFactor=factors.Length==1?factors[0]:throw Error("A retained capacity side requires one explicit supported daily entitlement factor.");
         }
-        if(side is CertificateDeliverySide)
+        if(side.NativeQuantityTransform is {} transform)
         {
-            var conversions=definition.Rows.Where(row=>activeQuantityRows.Contains(row.Ordinal)&&row.Operation=="quantity_transform"&&row.Parameters["implementation"]=="certificate_per_energy_v1")
+            var conversions=definition.Rows.Where(row=>activeQuantityRows.Contains(row.Ordinal)&&row.Operation=="quantity_transform"&&row.Parameters["implementation"]==transform.Implementation)
                 .Select(Decimal).Distinct().ToArray();
             CertificateConversion=conversions.Length==1?conversions[0]:throw Error("A retained certificate side requires one explicit supported conversion.");
         }
@@ -343,11 +342,7 @@ internal sealed partial class RetainedSideSchedule
         if(outputUnit.Currency!=side.Terms.Currency||outputUnit.Quantity!=side.Terms.ScheduleQuantity||outputUnit.Multiplier!=PpaErrors.One)
             throw Error("A physical retained price lookup explicitly returns its exact currency and native quantity in canonical quote units.");
         var location=Binding(row.Ordinal,"location");
-        var(kind,attribute)=side switch
-        {
-            PowerPhysicalSide=>("location","energy"),CertificateDeliverySide=>("quantity_source","certificate"),
-            CapacityDeliverySide=>("asset","capacity"),_=>throw Error("This native side family requires an explicit curve price lookup.")
-        };
+        var(kind,attribute)=side.NativePhysicalPriceBinding ?? throw Error("This native side family requires an explicit curve price lookup.");
         if(row.Parameters["selection"]!="interval_attribute_lookup_v1"||location.Kind!=kind||location.Coordinate!=attribute)
             throw Error("A retained physical price lookup must select its supported interval policy and exact family attribute and source kind.");
         return location.Kind switch

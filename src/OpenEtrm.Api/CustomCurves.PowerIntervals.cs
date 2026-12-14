@@ -8,7 +8,7 @@ namespace OpenEtrm.Api;
 
 public static partial class CustomCurves
 {
-    static async Task<CurveRead> PowerIntervalPreview(NpgsqlConnection connection,PreviewDatabase database,PinnedContext pin,
+    internal static async Task<CurveRead> PowerIntervalPreview(NpgsqlConnection connection,PreviewDatabase database,PinnedContext pin,
         CustomCurvePreviewRequest body,PreviewData terms,CancellationToken ct)
     {
         var context=pin.Context!;

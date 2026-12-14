@@ -1,3 +1,4 @@
+import {hostProductModules} from './host-modules.js';
 import type {StatusTopic,WidgetKind} from './dashboard-layout.js';
 
 export const widgetCatalog:readonly {kind:WidgetKind;name:string;category:string;description:string;icon:string}[]=[
@@ -11,14 +12,5 @@ export const widgetCatalog:readonly {kind:WidgetKind;name:string;category:string
  {kind:'positions',name:'Positions by month',category:'Risk',description:'Review a saved risk definition’s monthly delta ladder.',icon:'▥'},
 ];
 export const widgetInfo=(kind:WidgetKind)=>widgetCatalog.find(item=>item.kind===kind)!;
-export const powerTools=[
- {id:'market',name:'Curves & prices',description:'Power curves in the shared market workspace'},
- {id:'delivery',name:'Delivery prices',description:'Prices for explicit delivery periods'},
- {id:'interval-series',name:'Interval data',description:'Meter and interval observations'},
- {id:'interval-curves',name:'Interval curves',description:'Shapes and interval pricing'},
- {id:'power',name:'Power TOUs',description:'Time-of-use products and calendars'},
- {id:'ppa',name:'PPA bookings',description:'Physical power agreements'},
- {id:'physical-power',name:'Operating facilities',description:'Generation, storage and operating plans'},
- {id:'rec-inventory',name:'REC inventory',description:'Renewable certificate holdings'},
-] as const;
+export const powerTools=hostProductModules.dashboardToolItems('power_tools');
 export const statusTopics:readonly {id:StatusTopic;name:string}[]=[{id:'market',name:'Market close'},{id:'context',name:'Workspace context'},{id:'headlines',name:'External headlines'}];

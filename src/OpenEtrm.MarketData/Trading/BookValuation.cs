@@ -13,7 +13,7 @@ public sealed record ValuationSetup(ValuationMeasure Measure,
 {
     // Providers belong to instruments: two instruments can share the same side
     // while selecting different retained discounting terms.
-    public IntervalValuationInputs? Interval{get;init;}
+    public IIntervalValuationInputs? Interval{get;init;}
     public ImmutableDictionary<Guid,OperatingQuantityInputs> OperatingQuantities{get;init;}=ImmutableDictionary<Guid,OperatingQuantityInputs>.Empty;
     public ImmutableDictionary<Guid,ISideDiscounting> InstrumentDiscounting{get;init;}=ImmutableDictionary<Guid,ISideDiscounting>.Empty;
     public ImmutableDictionary<MeasureBinding,IBindingValuationState> BindingStates{get;init;}=ImmutableDictionary<MeasureBinding,IBindingValuationState>.Empty;
@@ -224,7 +224,7 @@ public sealed class UnitValuationContext
             throw new MarketDataException("valuation_measures","Companion measures require one exact declared unit valuation.");
         Measures=measures;
     }
-    public IntervalValuationSession? IntervalSession{get;}
+    public IIntervalValuationSession? IntervalSession{get;}
     private ISideDiscounting? BindingDiscounting=>BindingState is {} state?Setup.BindingDiscounting.GetValueOrDefault(new(state.Owner,state.BindingId)):null;
     public ISideDiscounting PaymentDiscounting(Guid instrument)=>BindingDiscounting??Setup.Discounting??Setup.InstrumentDiscounting.GetValueOrDefault(instrument)??
         throw new MarketDataException("side_context","Supply this instrument's explicit payment discount inputs.");
@@ -238,7 +238,7 @@ public sealed class UnitValuationContext
         Setup.PhysicalOptionValueBindings.GetValueOrDefault(binding):null;
     internal FuturesOptionCashValueBinding? CashOptionValue()=>PricingBinding is {} binding?
         Setup.CashOptionValueBindings.GetValueOrDefault(binding):null;
-    internal UnitValuationContext(MarketSnapshot snapshot,ValuationSetup setup,PreparedValuationEnvironment? market=null,UnitPricingContract? declaration=null,CancellationToken cancellation=default,DeliveryCoverage? coverage=null,IntervalValuationSession? intervalSession=null,
+    internal UnitValuationContext(MarketSnapshot snapshot,ValuationSetup setup,PreparedValuationEnvironment? market=null,UnitPricingContract? declaration=null,CancellationToken cancellation=default,DeliveryCoverage? coverage=null,IIntervalValuationSession? intervalSession=null,
         SideValuationContexts? sideContexts=null,IBindingValuationState? bindingState=null,DateTimeOffset? calculationAt=null,MeasureBinding? pricingBinding=null)
     {
         if(market is not null&&declaration is null&&(setup.Discounting??setup.InstrumentDiscounting.Values.FirstOrDefault()) is {} provider)
@@ -353,12 +353,12 @@ public sealed class PortfolioValue
     public int SkippedCancellations{get;init;}
     public int IndexedSideHits{get;init;}
     internal SideValuationContexts? BaseSideContexts{get;init;}
-    public IntervalValuationSession? IntervalSession{get;}
+    public IIntervalValuationSession? IntervalSession{get;}
     internal ValuationPortfolio Owner{get;}
     internal PreparedValuationEnvironment Market{get;}
     internal ImmutableArray<UnitPricingContract> Declarations{get;}
     internal PortfolioValue(ValuationPortfolio owner,PreparedValuationEnvironment market,ImmutableArray<UnitPricingContract> declarations,
-        ImmutableArray<ExactMoney> positions,ImmutableArray<BookCurrencyValue> totals,ImmutableArray<ExactMoney> units,int calls,int quantityApplications,IntervalValuationSession? intervalSession,ImmutableArray<BookValueMeasures> baseMeasures,int sideCalculations)
+        ImmutableArray<ExactMoney> positions,ImmutableArray<BookCurrencyValue> totals,ImmutableArray<ExactMoney> units,int calls,int quantityApplications,IIntervalValuationSession? intervalSession,ImmutableArray<BookValueMeasures> baseMeasures,int sideCalculations)
     {Owner=owner;Market=market;Declarations=declarations;Positions=positions;Totals=totals;UnitValues=units;UnitValuations=calls;QuantityApplications=quantityApplications;IntervalSession=intervalSession;BaseMeasures=baseMeasures;SideCalculations=sideCalculations;}
 }
 
@@ -670,7 +670,7 @@ public sealed class ValuationPortfolio
         })];
     }
     internal readonly record struct SparseBookValuation(ImmutableArray<BookCurrencyValue> Totals,int UnitValuations,int QuantityApplications,
-        int SideCalculations,IntervalValuationSession? IntervalSession,int SkippedCancellations=0,int IndexedSideHits=0);
+        int SideCalculations,IIntervalValuationSession? IntervalSession,int SkippedCancellations=0,int IndexedSideHits=0);
 
     // Strictly owned by one sequential caller or worker thread at a time; never shared concurrently.
     internal sealed class ScopeFilterScratch(int scopeCount,int sideCount=0,int nodeCount=0)
@@ -764,8 +764,7 @@ public sealed class ValuationPortfolio
         internal ReadOnlySpan<Book.BookHoldingTarget> HoldingsForScope(int scope)
             =>scopeHoldings.AsSpan(scopeHoldingOffsets[scope],scopeHoldingOffsets[scope+1]-scopeHoldingOffsets[scope]);
 
-        private static bool IsIntervalSide(Side side)=>
-            side is IntervalPhysicalSide||side is FixedSide{IntervalDefinition:not null}||side is FloatingSide{IntervalDefinition:not null};
+        private static bool IsIntervalSide(Side side)=>side.IsNativeIntervalSide;
 
         private static IndexedSideKey MakeSideKey(Side side)=>
             side.TryEconomicIdentity(out var economics)
@@ -1191,7 +1190,7 @@ public sealed class ValuationPortfolio
         }
         if(Setup.Interval is not null&&market.NativeIntervalScenario is null)
             throw Error("ppa_context","This interval consumer requires its exact native quote scenario; connected output overlays are unsupported.");
-        var session=Setup.Interval?.Session(market.NativeIntervalScenario??throw Error("ppa_context","Interval valuation requires an exact native market scenario."),baseValue.IntervalSession);
+        var session=Setup.Interval?.CreateSession(market.NativeIntervalScenario??throw Error("ppa_context","Interval valuation requires an exact native market scenario."),baseValue.IntervalSession);
         var indexedSideHits=scratch.AffectedSides.Count;
         var candidates=scratch.CandidateScopes;
         if(candidates.Count==0)return new(baseValue.Totals,0,0,0,session,0,indexedSideHits);
@@ -1279,7 +1278,7 @@ public sealed class ValuationPortfolio
             throw Error("instrument_context","Unit reuse requires complete declarations and the same pinned base inputs.");
         if(Setup.Interval is not null && market.NativeIntervalScenario is null)
             throw Error("ppa_context","This interval consumer requires its exact native quote scenario; connected output overlays are unsupported.");
-        var session=Setup.Interval?.Session(market.NativeIntervalScenario??throw Error("ppa_context","Interval valuation requires an exact native market scenario."),baseValue?.IntervalSession);
+        var session=Setup.Interval?.CreateSession(market.NativeIntervalScenario??throw Error("ppa_context","Interval valuation requires an exact native market scenario."),baseValue?.IntervalSession);
         var context=new UnitValuationContext(market.Snapshot,Setup,market,cancellation:ct,intervalSession:session);
         ImmutableArray<ExactMoney> units;
         var calls=0;

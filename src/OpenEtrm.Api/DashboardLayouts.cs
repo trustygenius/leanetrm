@@ -66,22 +66,25 @@ public static class DashboardLayouts
                 Exactly(config,"desk");
                 if(config.GetProperty("desk").GetString() is not("gas" or "crude" or "lng"))throw Invalid();
                 break;
-            case "power_tools":
-                Exactly(config,"items");
-                Choices(config.GetProperty("items"),["market","delivery","interval-series","interval-curves","power","ppa","physical-power","rec-inventory"]);
-                break;
             case "system_status":
                 Exactly(config,"topics");
                 Choices(config.GetProperty("topics"),["market","context","headlines"]);
                 break;
-            default: throw Invalid();
+            default:
+                if(OpenEtrm.Api.Modules.HostProductModules.Default.TryGetDashboardWidget(kind,out var widget))
+                {
+                    Exactly(config,"items");
+                    Choices(config.GetProperty("items"),widget.AllowedItems);
+                    break;
+                }
+                throw Invalid();
         }
     }
-    private static void Choices(JsonElement value,string[] allowed)
+    private static void Choices(JsonElement value,IReadOnlyList<string> allowed)
     {
         if(value.ValueKind!=JsonValueKind.Array)throw Invalid();
         var selected=value.EnumerateArray().Select(v=>v.GetString()??throw Invalid()).ToArray();
-        if(selected.Length==0||selected.Length>allowed.Length||selected.Distinct().Count()!=selected.Length||selected.Any(v=>!allowed.Contains(v)))throw Invalid();
+        if(selected.Length==0||selected.Length>allowed.Count||selected.Distinct().Count()!=selected.Length||selected.Any(v=>!allowed.Contains(v)))throw Invalid();
     }
     private static void Dock(JsonElement dock,HashSet<string> ids)
     {
@@ -155,16 +158,18 @@ public static class DashboardLayouts
         arrangements=Arrangements,sections=Sections,
         workflow="Read dashboard/layout for expectedVersion. Choose an exact widget configuration from this catalog. Propose dashboard/widgets/put to add or replace one widget without overwriting others. The user reviews and authorizes assistant changes. Reload Dashboard after applying.",
         placement=new{board=new{x="0..11",y="0..199",w="1..12; x+w <= 12",h="1..12"},morning=new{section=Sections,order="0..63"}},
-        widgets=new object[]{
-            new{kind="curve_browser",name="Market data",config=new{},description="Searchable authorized curve list with contract details. No curve is selected automatically."},
-            new{kind="trades",name="Trades",config=new{},description="Paged booked positions across all readable books; select a row for terms. No valuation."},
-            new{kind="flows",name="Delivery schedule",config=new{desk=new[]{"gas","crude","lng"}},description="Choose exactly one desk. Paged physical trades and native delivery tracks."},
-            new{kind="power_tools",name="Power tools",config=new{items=new[]{"market","delivery","interval-series","interval-curves","power","ppa","physical-power","rec-inventory"}},description="Select one or more workspace identifiers, without duplicates."},
-            new{kind="system_status",name="News & status",config=new{topics=new[]{"market","context","headlines"}},description="Select one or more topics. Headlines displays collection unavailable; no external news is fetched."},
-            new{kind="latest_levels",name="Latest levels",config=new{curves="1..12 unique curve codes from workspace/navigation, excluding rates"},description="Front prices at the selected close."},
-            new{kind="price_chart",name="Price chart",config=new{curve="curve code",contractId="exact contract UUID from market/curve-shapes"},description="An exact contract's retained price history."},
-            new{kind="positions",name="Positions by month",config=new{definitionId="existing risk definition UUID"},description="The existing definition's completed monthly delta ladder."}
-        },
+        widgets=new (int Order,string Kind,object Entry)[]{
+            (10,"curve_browser",new{kind="curve_browser",name="Market data",config=new{},description="Searchable authorized curve list with contract details. No curve is selected automatically."}),
+            (20,"trades",new{kind="trades",name="Trades",config=new{},description="Paged booked positions across all readable books; select a row for terms. No valuation."}),
+            (30,"flows",new{kind="flows",name="Delivery schedule",config=new{desk=new[]{"gas","crude","lng"}},description="Choose exactly one desk. Paged physical trades and native delivery tracks."}),
+            (50,"system_status",new{kind="system_status",name="News & status",config=new{topics=new[]{"market","context","headlines"}},description="Select one or more topics. Headlines displays collection unavailable; no external news is fetched."}),
+            (60,"latest_levels",new{kind="latest_levels",name="Latest levels",config=new{curves="1..12 unique curve codes from workspace/navigation, excluding rates"},description="Front prices at the selected close."}),
+            (70,"price_chart",new{kind="price_chart",name="Price chart",config=new{curve="curve code",contractId="exact contract UUID from market/curve-shapes"},description="An exact contract's retained price history."}),
+            (80,"positions",new{kind="positions",name="Positions by month",config=new{definitionId="existing risk definition UUID"},description="The existing definition's completed monthly delta ladder."})
+        }
+        .Concat(OpenEtrm.Api.Modules.HostProductModules.Default.DashboardWidgets.Select(w=>(Order:w.CatalogOrder,Kind:w.Kind,Entry:(object)new{kind=w.Kind,name=w.Name,config=new{items=w.AllowedItems},description=w.Description})))
+        .OrderBy(item=>item.Order).ThenBy(item=>item.Kind,StringComparer.Ordinal)
+        .Select(item=>item.Entry).ToArray(),
         limits="No HTML, JavaScript, SQL, arbitrary URLs, credentials, dates or financial results. Widget reads use current authority and the user's selected page context. Arbitrary report queries and new renderer types require application implementation."
     };
 

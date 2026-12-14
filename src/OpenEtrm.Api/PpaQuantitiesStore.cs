@@ -166,22 +166,9 @@ public sealed class PpaQuantitiesStore(MarketReads reads,TouProductStore product
             row.Instant("effective_from"),row.Instant("effective_to"),new(data.DefinitionRevision,code),PriceUnit.FromQuote(data.QuoteRows(curve.Text("quote_code")).Single()),row.Number("adjustment"));
     })];
     private static object Assignment(LocationAssignment value,string asset)=>new {asset,code=value.Code,location=value.Location.Code,attribute=Name(value.Attribute),curve=value.Curve.Code,unit=value.Unit,adjustment=value.Adjustment.ToString(),from=value.From,to=value.To};
-    internal static QuantitySpecification Quantity(PreviewData data,string code)
-    {
-        var q=One(data.References["quantity_specifications"],code);var r=data.ReferenceRevision;
-        return new(new(r,code),new(r,q.Text("commodity_code")),new(r,q.Text("basis_code")),new(r,q.Text("unit_code")),new(r,q.Text("dimension_code")));
-    }
-    internal static PowerClock Clock(PreviewData data,string code)=>PublishedClocks.Resolve(data,code);
-    internal static string GasClockRules(PreviewData data,string code)
-    {
-        var rule=ReferenceClockJson.Read(One(data.References["clock_rules"],code));
-        return rule.Kind switch
-        {
-            "fixed_offset" => PowerClock.FromRule(rule,TimeZoneDatabase.Installed()).Rules,
-            "iana" => PublishedClocks.Resolve(data,code).Rules,
-            _ => throw new MarketDataException("gas_day_clock","Select a fixed-offset or published captured IANA gas-day clock.")
-        };
-    }
+    internal static QuantitySpecification Quantity(PreviewData data,string code)=>ReferenceLookups.Quantity(data,code);
+    internal static PowerClock Clock(PreviewData data,string code)=>ReferenceLookups.Clock(data,code);
+    internal static string GasClockRules(PreviewData data,string code)=>ReferenceLookups.GasClockRules(data,code);
     private static PowerInterval[] Window(PowerClock clock,int minutes,DateTimeOffset from,DateTimeOffset to)
     {
         if(from>=to || (to-from).TotalDays>365 || minutes is not(15 or 60))throw Invalid("Choose an aligned UTC window of at most 365 days at 15 or 60 minutes.");

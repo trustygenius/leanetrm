@@ -82,7 +82,7 @@ public static partial class CustomCurves
 
         public async Task ValidateRoot(CustomCurveVersion version,CancellationToken ct)
         {
-            if(RecipeEngine.PowerIntervalOutput(version.Definition) is not null)return; // Its dedicated typed publication guard validates the native grid.
+            if(RecipeEngine.HasOutputExtension(version.Definition))return; // Its dedicated typed publication guard validates the native grid.
             var parents=new Dictionary<string,RecipeTopology>();
             foreach(var node in version.Definition.Nodes.Where(n=>n.Kind=="published_source"))parents.Add(node.Id,await Topology(node.PublishedSource!,ct));
             var metadata=await Inputs(connection,database,version.Definition,data,frame,version.Sources,version.Calendars,version.Schedules,context,ct,topologyOnly:true,calendarReads:calendarReads,publishedVersions:versions,workerFxTables:workerFxTables);

@@ -37,10 +37,6 @@ public static class IsoIntakeParsers
     public const int MaxLmpRows = 5_000;
     public const int MaxAuctionRows = 2_000;
 
-    private static readonly Regex ExplicitOffsetPattern = new(
-        @"(?:Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])$",
-        RegexOptions.Compiled | RegexOptions.CultureInvariant);
-
     private static readonly HashSet<string> AllowedLmpFields = new(StringComparer.OrdinalIgnoreCase)
     {
         "starts_at_utc",
@@ -196,14 +192,8 @@ public static class IsoIntakeParsers
     public static string ComputeUtf8Sha256(string content) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(content))).ToLowerInvariant();
 
-    internal static DateTimeOffset ParseExplicitUtcInstant(string raw, string code)
-    {
-        var trimmed = raw.Trim();
-        if (!ExplicitOffsetPattern.IsMatch(trimmed) ||
-            !DateTimeOffset.TryParse(trimmed, CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed))
-            throw new MarketDataException(code, $"Timestamp '{raw}' must include an explicit UTC offset or Z suffix.");
-        return parsed.ToUniversalTime();
-    }
+    internal static DateTimeOffset ParseExplicitUtcInstant(string raw, string code) =>
+        ReferenceLookups.ParseExplicitUtcInstant(raw, code);
 
     private static (string Normalized, string Sha256) ValidatePayload(string content, string code)
     {

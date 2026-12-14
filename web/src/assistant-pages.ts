@@ -1,3 +1,4 @@
+import {hostProductModules} from './host-modules.js';
 import {cloneRead} from './read-references.js';
 import {tradingInstrumentTypes,type TradingInstrumentType} from './trading-instrument-types.js';
 // The pages as the assistant panel sees them (docs/ai-assistant.md §7.3, §8, §10.1, D191): the report an ask sends for
@@ -26,8 +27,6 @@ export type BlotterSelection={mode:'trades'|'pivot';bookIds:string[];portfolioId
 export type TradeShown={tradeId:string;instrumentType:TradingInstrumentType;revision:number;reference:string};
 /** A new trade being entered in the Blotter's panel: of its product, or of none until the person chooses one. */
 export type EntryShown={product:NewProduct|null};
-/** What PPA bookings shows: the inspected trade's revision, else the book whose PPA trades it lists, else neither. */
-export type PpaShown={trade:{tradeId:string;revision:number}|null;book:string|null};
 // What a web page shows, as the page's own state names it.
 export type WorkspaceSelection={operation:string;inputJson:string};
 // The physical instrument and tab Physical operations shows and, on a selected gas delivery row, its day, delivery side and stage.
@@ -38,9 +37,9 @@ export type PageState=(
   {page:'market';curve:string|null;tab:'prices'|'dependencies'|'inputs'}|{page:'power';frame:boolean}|{page:'configuration'}|{page:'schedules';scheduleView?:ScheduleView}
   |{page:'reference';table:string;search:string}|{page:'parties';kind:string}
   |({page:'futures';risk:boolean;trade:TradeShown|null;entry:EntryShown|null;lens:'values'|'risk';view:BlotterSelection}&BlotterLayoutShown)
-  |{page:'jobs';job:string|null}|({page:'ppa'}&PpaShown)|{page:'custom-curves';curve:string|null;unsaved:boolean}
+  |{page:'jobs';job:string|null}|{page:'custom-curves';curve:string|null;unsaved:boolean}
   |{page:'physical-operations';physical?:PhysicalShown;desk?:PhysicalDesk}|{page:'lifecycle'}|{page:'risk';view:RiskView}
-  |{page:'rec-inventory'|'physical-power'|'facilities'|'dashboard'|'crude-setup'|'gas-setup'|'iso-markets'|'iso-auctions'|'gas'|'crude'|'delivery'|'interval-series'|'interval-curves'|'curve-definitions'|'vol-surface-definitions'|'curve-marks'|'vol-surfaces'|'options'|'admin'|'ai'})&{assistant?:WorkspaceSelection;digestView?:BlotterDigestView;focus?:PageFocus;businessDate?:string;facilityLedger?:string|null;parcelId?:string|null;facilitySection?:FacilitySection};
+  |{page:string;poppedOut?:undefined;[key:string]:unknown})&{assistant?:WorkspaceSelection;digestView?:BlotterDigestView;focus?:PageFocus;businessDate?:string;facilityLedger?:string|null;parcelId?:string|null;facilitySection?:FacilitySection};
 // The knowledge a page shows: working data, with its As of frame once one is chosen; the selected historical view; or a
 // historical selection not yet applied, which pins nothing.
 export type PageContext={mode:'current';frameId:string|null;frameLabel:string|null;businessDate?:string}
@@ -52,21 +51,29 @@ export function focusedPanel(report:PageReport):PanelReport{
   if(!panel)throw inconsistent();
   return panel;
 }
-const unsupported:Record<string,string>={'rec-inventory':'rec_inventory','physical-power':'physical_power',facilities:'facility_quantities',dashboard:'dashboard','crude-setup':'crude_setup','gas-setup':'gas_setup','iso-markets':'iso_markets','iso-auctions':'iso_auctions',gas:'physical_gas',crude:'physical_crude',delivery:'delivery_prices','interval-series':'interval_series',
+const unsupported:Record<string,string>={facilities:'facility_quantities',dashboard:'dashboard','crude-setup':'crude_setup','gas-setup':'gas_setup',gas:'physical_gas',crude:'physical_crude',delivery:'delivery_prices','interval-series':'interval_series',
   'interval-curves':'interval_curves','curve-marks':'curve_marks','vol-surfaces':'vol_surfaces',options:'options',admin:'users_access',ai:'settings_ai'};
 // Pages the assistant reads but Navigate does not open (D250).
-const unopened:readonly string[]=['ppa','vol_surface_definitions'];
+const unopened:readonly string[]=['vol_surface_definitions',...hostProductModules.assistantPages.filter(p=>p.unopened).map(p=>p.reportPage)];
 const noBlotter={mode:null,portfolioIds:null,groupBy:null,measures:null};
 const facilityPages:Record<Exclude<FacilitySection,'quantities'>,string>={outlook:'facility_outlook',trades:'facility_trades',definitions:'facility_definitions',activity:'facility_activity',transport:'transport_capacity',route:'transport_route_plans','gas-delivery':'delivery_workbench_gas','crude-delivery':'delivery_workbench_crude','crude-parcels':'crude_parcels'};
 export const facilityReportSection=(page:string)=>(Object.keys(facilityPages) as (keyof typeof facilityPages)[]).find(section=>facilityPages[section]===page);
 
 // The page a trade being entered is reported as: one id per product, and one while none is chosen. The assistant reads none of them.
-const entryPages={rec:'blotter_new_rec',ftr:'blotter_new_ftr',none:'blotter_new_trade',futures:'blotter_new_future',swaps:'blotter_new_swap',fx:'blotter_new_fx',ppa:'blotter_new_ppa',gas:'blotter_new_gas','gas-locations':'blotter_new_gas',transport:'blotter_new_transport','park-loan':'blotter_new_park_loan',crude:'blotter_new_crude',lng:'blotter_new_lng',options:'blotter_new_option',toll:'blotter_new_heat_rate_call',storage:'blotter_new_gas_storage'} as const;
-
+const entryPages:Readonly<Record<string,string>>={
+  none:'blotter_new_trade',futures:'blotter_new_future',swaps:'blotter_new_swap',fx:'blotter_new_fx',gas:'blotter_new_gas','gas-locations':'blotter_new_gas',transport:'blotter_new_transport','park-loan':'blotter_new_park_loan',crude:'blotter_new_crude',lng:'blotter_new_lng',options:'blotter_new_option',storage:'blotter_new_gas_storage',
+  ...Object.fromEntries([...hostProductModules.assistantEntryPagesByProduct].map(([product,spec])=>[product,spec.pageId])),
+};
+// The report an ask sends: a read page's selection is its read tool's input for the view the page shows; any other
+// page's is empty. Blotter trade rows name no grouping, which the Blotter keeps for when its totals are shown again. What the
+// Blotter's panel holds comes first, its risk report, a new trade or a position; then its trade rows under the Risk lens, whose
+// risk results the assistant does not read (D222), or the rows and totals it reads.
 function singlePanel(state:PageState):Omit<PanelReport,'panelId'>{
+  const modPage=hostProductModules.assistantPagesByWebPage.get(state.page);
+  if(modPage)return modPage.buildReport?modPage.buildReport(state as Record<string,unknown>,noBlotter):{kind:modPage.reportPage,selection:state.assistant??{}};
   switch(state.page){
     case 'lifecycle':return {kind:'lifecycle',selection:{}};
-    case 'physical-operations':return {kind:'physical_operations',...(state.businessDate?{businessDate:state.businessDate}:{}),selection:{...(state.desk?{desk:state.desk}:{}),...state.physical}};
+    case 'physical-operations':return {kind:'physical_operations',...(state.businessDate?{businessDate:state.businessDate}:{}),selection:{...(state.desk?{desk:state.desk}:{}),...(state.physical as PhysicalShown|undefined)}};
     case 'facilities':return state.facilitySection==='crude-parcels'
       ?{kind:'crude_parcels',selection:state.businessDate?{parcelId:state.parcelId??null}:{},...(state.businessDate?{businessDate:state.businessDate}:{})}
       :state.facilitySection&&state.facilitySection!=='quantities'?{kind:facilityPages[state.facilitySection],selection:{}}:
@@ -74,7 +81,7 @@ function singlePanel(state:PageState):Omit<PanelReport,'panelId'>{
     case 'curve-definitions':return {kind:'curve_definitions',selection:{}};
     case 'vol-surface-definitions':return {kind:'vol_surface_definitions',selection:{}};
     // Risk names the view it shows, and Reports the retained report open there (D392), P&L explain the saved report it shows (D536).
-    case 'risk':return {kind:'risk_jobs',selection:{view:riskReportViews[state.view],...((state.view==='risk'||state.view==='risk-pnl')&&state.assistant?state.assistant:{})}};
+    case 'risk':return {kind:'risk_jobs',selection:{view:riskReportViews[state.view as RiskView],...((state.view==='risk'||state.view==='risk-pnl')&&state.assistant?state.assistant:{})}};
     case 'market':return {kind:'curves',selection:state.curve===null?{view:'curves',curve:null}:{view:state.tab==='inputs'?'observations':'curve',curve:state.curve}};
     case 'power':return {kind:'power_tous',selection:{view:state.frame?'power_hours':'tou_products'}};
     // Contract pricing and Publications have no assistant read contract; the panel stays unavailable on those views.
@@ -84,22 +91,25 @@ function singlePanel(state:PageState):Omit<PanelReport,'panelId'>{
     case 'schedules':return state.scheduleView==='contracts'?{kind:'contract_definitions',selection:{view:'contract_definitions',curve:null}}:{kind:'schedules',selection:{view:'library'}};
     case 'reference':return {kind:'reference_data',selection:{table:state.table,search:state.search}};
     case 'parties':return {kind:'parties',selection:{kind:state.kind}};
-    // An inspected PPA is the Blotter's trade view of it; a listed book is its PPA trades. Before either there is no
-    // book to report, which Looking at says, and nothing is asked from.
-    case 'ppa':return {kind:'ppa',selection:state.trade?{view:'trade',...noBlotter,bookIds:null,tradeId:state.trade.tradeId,instrumentType:'ppa',revision:state.trade.revision}
-      :{view:'ppa_book',...noBlotter,bookIds:state.book?[state.book]:[],tradeId:null,instrumentType:null,revision:null}};
     // The page's own directory also lists jobs others own for a job manager, which the assistant does not read, so the list it
     // reports is always the first page of the person's own jobs.
     case 'jobs':return {kind:'jobs',selection:state.job?{view:'history',job:state.job,page:null,before:null}:{view:'jobs',job:null,page:0,before:null}};
     case 'futures':{
-      const layout:BlotterLayoutShown={pane:{...state.pane},poppedOut:state.poppedOut};
+      const f=state as Extract<PageState,{page:'futures'}>;
+      const layout:BlotterLayoutShown={pane:{...f.pane},poppedOut:f.poppedOut};
       const pointers={...(state.digestView?{view:cloneRead(state.digestView)}:{}),...(state.focus?{focus:cloneRead(state.focus)}:{})};
-      if(state.risk)return {kind:'blotter_risk',selection:state.assistant??{},layout,...pointers};
-      if(state.entry)return {kind:entryPages[state.entry.product??'none'],selection:state.entry.product==='rec'||state.entry.product==='ftr'||state.entry.product==='fx'?{}:state.assistant??{},layout,...pointers};
-      if(!state.trade&&state.lens==='risk')return {kind:'blotter_risk_lens',selection:state.assistant??{},layout,...pointers};
-      const t=state.trade,v=state.view,pivot=v.mode==='pivot';
-      if(t?.instrumentType==='operating_right'||t?.instrumentType==='rec_forward'||t?.instrumentType==='iso_ftr_obligation'||t?.instrumentType==='iso_ftr_option'||t?.instrumentType==='iso_arr'||t?.instrumentType==='iso_virtual'||t?.instrumentType==='fx_forward'||t?.instrumentType==='fx_swap')
-        return {kind:t.instrumentType==='operating_right'?'blotter_operating_right':t.instrumentType==='rec_forward'?'blotter_rec_forward':t.instrumentType==='fx_forward'||t.instrumentType==='fx_swap'?'blotter_fx_trade':'blotter_iso_ftr',selection:{},layout,...pointers};
+      if(f.risk)return {kind:'blotter_risk',selection:state.assistant??{},layout,...pointers};
+      if(f.entry){
+        const entryProduct=f.entry.product;
+        const entrySpec=entryProduct?hostProductModules.assistantEntryPagesByProduct.get(entryProduct):undefined;
+        return {kind:entryPages[entryProduct??'none'],selection:entryProduct==='fx'||entrySpec?.emptySelection?{}:state.assistant??{},layout,...pointers};
+      }
+      if(!f.trade&&f.lens==='risk')return {kind:'blotter_risk_lens',selection:state.assistant??{},layout,...pointers};
+      const t=f.trade,v=f.view,pivot=v.mode==='pivot';
+      if(t?.instrumentType==='fx_forward'||t?.instrumentType==='fx_swap')
+        return {kind:'blotter_fx_trade',selection:{},layout,...pointers};
+      const modTradePage=t?hostProductModules.assistantBlotterTradePages.get(t.instrumentType):undefined;
+      if(modTradePage)return {kind:modTradePage.reportPage,selection:{},layout,...pointers};
       return {kind:'blotter',layout,...pointers,selection:t?{view:'trade',mode:null,bookIds:null,portfolioIds:null,groupBy:null,measures:null,tradeId:t.tradeId,instrumentType:t.instrumentType,revision:t.revision}
         :{view:'blotter',mode:v.mode,bookIds:[...v.bookIds],portfolioIds:[...v.portfolioIds],groupBy:pivot?[...v.groupBy]:[],measures:pivot?[...v.measures]:[],
           tradeId:null,instrumentType:null,revision:null}};
@@ -123,10 +133,13 @@ export function askKnowledge(context:PageContext){
 }
 
 const pageNames:Record<string,string>={lifecycle:'Lifecycle',physical_operations:'Physical operations',gas_setup:'Gas delivery setup',crude_setup:'Crude delivery setup',facility_quantities:'Facilities',facility_definitions:'Facility definitions',facility_activity:'Physical facility activity',transport_capacity:'Transport capacity',transport_route_plans:'Transport route plans',delivery_workbench_gas:'Gas delivery workbench',delivery_workbench_crude:'Crude delivery workbench',crude_parcels:'Crude parcels and movements',curves:'Curves & prices',contract_definitions:'Contract definitions',schedules:'Schedules',power_tous:'Power TOUs',
-  reference_data:'Reference data',parties:'Entities & counterparties',blotter:'Blotter',blotter_operating_right:'Blotter',blotter_rec_forward:'Blotter',blotter_fx_trade:'Blotter',blotter_iso_ftr:'Blotter',blotter_risk:'Blotter',blotter_risk_lens:'Blotter',blotter_new_rec:'New trade',blotter_new_ftr:'New trade',blotter_new_trade:'New trade',blotter_new_future:'New trade',blotter_new_swap:'New trade',blotter_new_fx:'New trade',blotter_new_ppa:'New trade',blotter_new_gas:'New trade',blotter_new_transport:'New trade',blotter_new_park_loan:'New trade',blotter_new_option:'New trade',blotter_new_crude:'New trade',blotter_new_lng:'New trade',blotter_new_heat_rate_call:'New trade',blotter_new_gas_storage:'New trade',delivery_prices:'Delivery prices',
+  reference_data:'Reference data',parties:'Entities & counterparties',blotter:'Blotter',blotter_fx_trade:'Blotter',blotter_risk:'Blotter',blotter_risk_lens:'Blotter',blotter_new_trade:'New trade',blotter_new_future:'New trade',blotter_new_swap:'New trade',blotter_new_fx:'New trade',blotter_new_gas:'New trade',blotter_new_transport:'New trade',blotter_new_park_loan:'New trade',blotter_new_option:'New trade',blotter_new_crude:'New trade',blotter_new_lng:'New trade',blotter_new_gas_storage:'New trade',delivery_prices:'Delivery prices',
   custom_curves:'Curve builder',interval_series:'Interval data',interval_curves:'Curves & prices · Hourly / sub-hourly',jobs:'Jobs',users_access:'Users & access',
-  rec_inventory:'REC inventory',physical_power:'Operating facilities',risk_jobs:'Risk',settings_ai:'AI',dashboard:'Dashboard',physical_gas:'Physical gas bookings',physical_crude:'Physical crude bookings',ppa:'PPA bookings',vol_surfaces:'Vol surfaces',options:'Options',
-  facility_outlook:'Gas day position',facility_trades:'Trades and volumes',curve_definitions:'Curve definitions',vol_surface_definitions:'Surface definitions',iso_markets:'ISO markets & nodes',iso_auctions:'ISO LMPs & auctions'};
+  risk_jobs:'Risk',settings_ai:'AI',dashboard:'Dashboard',physical_gas:'Physical gas bookings',physical_crude:'Physical crude bookings',vol_surfaces:'Vol surfaces',options:'Options',
+  facility_outlook:'Gas day position',facility_trades:'Trades and volumes',curve_definitions:'Curve definitions',vol_surface_definitions:'Surface definitions',
+  ...Object.fromEntries(hostProductModules.assistantPages.map(p=>[p.reportPage,p.name])),
+  ...Object.fromEntries([...hostProductModules.assistantEntryPagesByReportPage].map(([pageId,spec])=>[pageId,spec.title])),
+};
 // The label catalog is checked against server admission by the owned browser fixture.
 export const reportedPages:readonly string[]=Object.freeze(Object.keys(pageNames));
 export function pageLabel(page:string):string{
@@ -141,6 +154,10 @@ export type Names={curve:(code:string)=>string;table:(code:string)=>string};
 
 const unsent='The assistant can inspect available terms, preview explicit drafts and prepare changes for your authorization.';
 function shows(panel:PanelReport,names:Names,trade?:string){
+  const modPage=hostProductModules.assistantPagesByReportPage.get(panel.kind);
+  if(modPage?.shows)return modPage.shows(panel);
+  const modEntry=hostProductModules.assistantEntryPagesByReportPage.get(panel.kind);
+  if(modEntry)return modEntry.shows;
   const s=panel.selection;
   switch(panel.kind){
     case 'curves':return s.view==='curves'?'Curve directory':`${s.view==='observations'?'Inputs':'Prices'} of ${names.curve(String(s.curve))}`;
@@ -157,25 +174,14 @@ function shows(panel:PanelReport,names:Names,trade?:string){
       return `${s.mode==='pivot'?`Totals by ${joined((s.groupBy as string[]).map(d=>dimensions[d]))}`:'Trade rows'} · ${scope}`;
     }
     case 'jobs':return s.view==='history'?'The history of the job whose details are open':'Your jobs. Other people’s jobs are not sent.';
-    case 'ppa':return `${s.view==='trade'?`Inspected PPA trade, revision ${s.revision}`:(s.bookIds as string[]).length?'PPA trades of the selected book'
-      :'No PPA trades are listed yet: load a book’s PPA trades to ask about them'}. Read at the As of date and knowledge cutoff of the context below, not this page’s own.`;
     case 'blotter_risk':return 'Risk operations and calculations under the pinned context.';
     case 'blotter_risk_lens':return 'Risk operations for the trade rows under the pinned context.';
     case 'blotter_new_trade':return `A new trade is being started: no product is chosen yet. ${unsent}`;
     case 'blotter_new_future':return `A new future is being entered. ${unsent}`;
     case 'blotter_new_swap':return `A new swap is being entered. ${unsent}`;
     case 'blotter_new_fx':return 'A new FX forward or FX swap is being entered. The assistant does not read a trade being entered.';
-    case 'blotter_new_ppa':return 'A new PPA is being entered. The assistant does not read a trade being entered.';
-    case 'blotter_operating_right':return 'A saved operating right is open. The assistant does not read this trade.';
-    case 'blotter_rec_forward':return 'A saved REC forward is open. The assistant does not read this trade.';
-    case 'blotter_iso_ftr':return 'A saved ISO FTR/CRR obligation is open. The assistant does not read this trade.';
     case 'blotter_fx_trade':return 'A saved FX forward or FX swap is open. The assistant does not read this trade.';
-    case 'rec_inventory':return 'Certificate inventory and standalone forwards. The assistant does not read this page.';
-    case 'physical_power':return 'Operating facilities and supplied plans. The assistant does not read this page.';
-    case 'blotter_new_rec':return 'A qualified REC forward is being entered. The assistant does not read a trade being entered.';
-    case 'blotter_new_ftr':return 'A new ISO FTR/CRR obligation is being entered. The assistant does not read a trade being entered.';
     case 'blotter_new_lng':return 'A new physical LNG cargo is being entered. The assistant does not read a trade being entered.';
-    case 'blotter_new_heat_rate_call':return 'A new heat-rate call option is being entered. The assistant does not read a trade being entered.';
     case 'blotter_new_gas_storage':return 'A new gas storage contract is being entered. The assistant does not read a trade being entered.';
     case 'blotter_new_crude':return 'A new physical crude trade is being entered. The assistant does not read a trade being entered.';
     case 'blotter_new_option':return 'A new futures option is being entered. The assistant can read the listed series and fill the terms you state. Booking stays with you.';
@@ -217,9 +223,12 @@ function riskViewName(panel:PanelReport){
 export function lookingAt(report:PageReport,context:PageContext,names:Names,extra:{trade?:string}={}){
   const panel=focusedPanel(report);
   if(!Object.hasOwn(pageNames,panel.kind))throw inconsistent();
-  // A page whose report names no selection yet, Reference data before it shows a table or PPA bookings before it lists a
-  // book, has nothing to be asked from.
-  const named=report.panels.every(p=>!(p.kind==='reference_data'&&p.selection.table===''||p.kind==='ppa'&&p.selection.view==='ppa_book'&&!(p.selection.bookIds as string[]).length));
+  // A page whose report names no selection yet has nothing to be asked from.
+  const named=report.panels.every(p=>{
+    if(p.kind==='reference_data'&&p.selection.table==='')return false;
+    const modPage=hostProductModules.assistantPagesByReportPage.get(p.kind);
+    return modPage?.isNamed?modPage.isNamed(p):true;
+  });
   const others=report.panels.length>1?` · ${counted(report.panels.length,'open panel')}`:'';
   return {page:panel.kind==='risk_jobs'?`${pageNames.risk_jobs} · ${riskViewName(panel)}`:pageNames[panel.kind],shows:shows(panel,names,extra.trade)+(panel.focus?.tradeIds.length?` · ${counted(panel.focus.tradeIds.length,'selected position')}`:panel.focus?.pivotCell?' · Selected pivot cell':'')+others,...(panel.layout?{layout:layoutLine(panel.layout)}:{}),context:contextLine(context),supported:!unreadTrade(panel)&&(readPages.includes(panel.kind)||unopened.includes(panel.kind)),
     askable:named&&askKnowledge(context)!==undefined};

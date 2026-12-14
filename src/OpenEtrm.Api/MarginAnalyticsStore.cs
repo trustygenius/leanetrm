@@ -259,27 +259,8 @@ internal sealed class MarginAnalyticsStore(PreviewDatabase database, FuturesStor
             throw new MarketDataException("margin_request", "Select an explicit margin methodology.");
 
         var exactContext = PinnedContext.Exact(knowledgeContext);
-        if (request.Methodology is "IsoPjmFtrCredit" or "IsoErcotCrrCredit")
-        {
-            return await new IsoFtrSlice3Store(database).EvaluateIsoFtrCredit(
-                connection,
-                frame,
-                exactContext,
-                new EvaluateIsoFtrCreditRequest(
-                    request.Context,
-                    request.Methodology,
-                    request.IsoMarketCode,
-                    request.BookIds,
-                    request.PortfolioIds,
-                    request.IsoAccountId,
-                    request.ParameterSetVersion,
-                    request.MinimumPerMwhFloor,
-                    request.UndiversifiedAdderPerMwh,
-                    request.ForwardAuctionExposureMultiplier,
-                    request.NegativeObligationBufferMultiplier,
-                    request.PostedCreditLimit),
-                ct);
-        }
+        if (OpenEtrm.Api.Modules.HostProductModules.Default.TryGetMarginMethodology(request.Methodology, out var moduleMethodology))
+            return await moduleMethodology.EvaluateAsync(database, connection, frame, exactContext, request, ct);
 
         var snap = await futuresStore.ReadValuedPositions(
             connection, data, frame,

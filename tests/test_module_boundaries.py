@@ -626,6 +626,33 @@ class ModuleBoundaryEngineTests(unittest.TestCase):
             self.assertTrue(any("shared/op/" in e for e in errors), errors)
             self.assertTrue(any('id="dup"' in e for e in errors), errors)
 
+    def test_host_layer_files_may_compose_modules_without_flagging_core(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            files = base_synthetic_files()
+            files["src/OpenEtrm.Api/HostModules.cs"] = (
+                "namespace OpenEtrm.Api;\n"
+                "public static class HostModules { public static LngStore Make() => new(); }\n"
+            )
+            files["web/src/host-modules.ts"] = "import './lng-view.js';\n"
+            write_files(root, files)
+            ownership = synthetic_map()
+            ownership["hostBackendFiles"] = ["src/OpenEtrm.Api/HostModules.cs"]
+            ownership["hostWebFiles"] = ["web/src/host-modules.ts"]
+            self.assertEqual(boundaries.validate_ownership_map(root, ownership), [])
+            report = boundaries.analyze_repository(root, ownership)
+            self.assertEqual(boundaries.check_violations(report, ownership), [])
+            self.assertEqual(boundaries.check_require_zero(report, "lng"), [])
+            # Missing or overlapping host files are rejected by validate_ownership_map.
+            bad = synthetic_map()
+            bad["hostBackendFiles"] = [
+                "src/OpenEtrm.Api/LngStore.cs",
+                "src/OpenEtrm.Api/MissingHost.cs",
+            ]
+            bad_errors = boundaries.validate_ownership_map(root, bad)
+            self.assertTrue(any("LngStore.cs" in e for e in bad_errors), bad_errors)
+            self.assertTrue(any("MissingHost.cs" in e for e in bad_errors), bad_errors)
+
 
 class RepositoryModuleBoundaryTests(unittest.TestCase):
     def test_repository_ownership_map_is_valid_and_complete(self) -> None:

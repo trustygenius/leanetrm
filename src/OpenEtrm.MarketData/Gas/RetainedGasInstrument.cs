@@ -27,8 +27,8 @@ public sealed record RetainedGasMember : IRetainedProgramMember
     int? IRetainedProgramMember.ValuationSourceSlot => SourceSlot;
     string? IRetainedProgramMember.ValuationQuantityPolicy => QuantityPolicy;
     QuantityPart? IRetainedProgramMember.ValuationPart => Part;
-    OwnedQuantity? IRetainedProgramMember.ValuationOwned => Owned;
-    ReportedBalanceFollow? IRetainedProgramMember.ValuationBalance => Balance;
+    bool IRetainedProgramMember.HasOwnedQuantity => Owned is not null;
+    bool IRetainedProgramMember.HasReportedBalance => Balance is not null;
 
     public RetainedGasMember(Guid sideId, ExactDecimal direction, ExactRatio ratio, BookedSideProgram program,
         int? sourceSlot = null, string? quantityPolicy = null, QuantityPart? part = null, OwnedQuantity? owned = null, ReportedBalanceFollow? balance = null)
@@ -434,7 +434,7 @@ public sealed record RetainedGasInstrument : RetainedProgramInstrument<RetainedG
             if (PhysicalSources[slot] is not {} owner)
                 return owned ??= PhysicalLifecycle.PrepareGeometry(null, Members.Select((member, index) => (member, index))
                     .Where(entry => entry.member.Owned is not null)
-                    .Select(entry => (entry.index, entry.member.Program, entry.member.Owned!)), context.Snapshot, cash.Coverage);
+                    .Select(entry => (entry.index, entry.member.Program, (Func<DateOnly, DateTimeOffset>)entry.member.Owned!.Clock.Boundary)), context.Snapshot, cash.Coverage);
             if (!owners.TryGetValue(owner, out var geometry))
                 owners.Add(owner, geometry = PhysicalLifecycle.PrepareGeometry(Members[owner].Program, [], context.Snapshot, cash.Coverage));
             return geometry;

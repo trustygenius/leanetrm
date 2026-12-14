@@ -12,6 +12,17 @@ public sealed record PowerIntervalSettlement(Guid PublicationId,int PublicationV
 
 public sealed record PowerIntervalTerms(Guid ProductId,int ProductVersion,string Profile,string Market,DateOnly From,DateOnly To,DateOnly? Cutover);
 
+internal sealed class PowerIntervalRecipeExtension : IRecipeNodeExtension
+{
+    public string Kind => RecipeEngine.PowerIntervals;
+    public bool AcceptsAsOutputInput => true;
+    public ImmutableArray<string> Parameters => RecipeEngine.PowerIntervalParameters;
+    public ImmutableDictionary<string, string> Ports(RecipeNode node) => RecipeEngine.PowerIntervalPorts(node);
+    public void ValidateSettings(RecipeNode node) => _ = RecipeEngine.PowerIntervalSettings(node);
+    public string TopologyRefusalCode => "recipe_interval_output";
+    public string TopologyRefusalMessage => "Use the typed power interval consumer for this graph output.";
+}
+
 public static partial class RecipeEngine
 {
     public const string PowerIntervals="power_intervals";

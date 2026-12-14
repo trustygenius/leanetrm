@@ -295,7 +295,7 @@ public sealed partial class SideValuationContext
         BindingState is null&&value.Context.BindingState is null&&
         RetainedPrograms is null&&value.Context.RetainedPrograms is null&&
         operatingQuantities is null&&value.Context.operatingQuantities is null&&
-        Interval is null&&value.Context.Interval is null&&
+        IntervalEvaluator is null&&value.Context.IntervalEvaluator is null&&
         GasExecution is null&&value.Context.GasExecution is null&&
         CrudeExecution is null&&value.Context.CrudeExecution is null&&
         LngExecution is null&&value.Context.LngExecution is null&&
@@ -307,7 +307,7 @@ public sealed partial class SideValuationContext
     {
         if(sharedSides is null||sharedDeclaration is null||unitEvaluation is null||
             BindingState is not null||RetainedPrograms is not null||operatingQuantities is not null||
-            Interval is not null||GasExecution is not null||CrudeExecution is not null||LngExecution is not null||
+            IntervalEvaluator is not null||GasExecution is not null||CrudeExecution is not null||LngExecution is not null||
             side is Gas.GasTransportDirectRightsSide||!side.TryEconomicIdentity(out economics))
         {economics=null!;return false;}
         return true;

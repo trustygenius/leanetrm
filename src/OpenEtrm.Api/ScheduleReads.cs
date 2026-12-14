@@ -92,17 +92,19 @@ public sealed class ScheduleReads
     }
 
     // Each TOU product's latest published version, resolved to its market clock.
-    public async Task<PowerPreview.ProductSet> PublishedProducts(NpgsqlConnection connection,PinnedContext pin,CancellationToken ct)
+    public async Task<object> PublishedProducts(NpgsqlConnection connection,PinnedContext pin,CancellationToken ct)
     {
-        RequireCurrent(pin);
-        return PowerPreview.Products(TouProductStore.Published(await products.Read(connection,ct)),await products.Clocks(connection,ct));
+        var preview=OpenEtrm.Api.Modules.HostProductModules.Default.SingleSchedulePreview()
+            ??throw new MarketDataException("schedule_preview","No power schedule preview module is enabled.");
+        return await preview.ReadPublishedProductsAsync(connection,products,pin,ct);
     }
 
     // The power hours offered in the pinned frame: published products, their masks and the frame's single-index contracts.
     public async Task<object> PowerCatalog(NpgsqlConnection connection,PinnedContext pin,CancellationToken ct)
     {
-        var frame=RequireCurrent(pin).RequireFrame();
-        return PowerPreview.Catalog(await database.Read(connection,ct,observationIds:[]),frame,await PublishedProducts(connection,pin,ct));
+        var preview=OpenEtrm.Api.Modules.HostProductModules.Default.SingleSchedulePreview()
+            ??throw new MarketDataException("schedule_preview","No power schedule preview module is enabled.");
+        return await preview.ReadCatalogAsync(connection,database,products,pin,ct);
     }
 
     // Current definitions are read with no market context bound: row security hides TOU products

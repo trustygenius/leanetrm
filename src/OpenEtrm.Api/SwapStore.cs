@@ -597,7 +597,7 @@ public sealed partial class SwapStore(PreviewDatabase database)
    throw TradePositionSelection.Unavailable();
   return new(this,connection,data,frame,books,rows);
  }
- internal sealed class SwapBlotterRun(SwapStore store,NpgsqlConnection connection,PreviewData data,InputFrame frame,ImmutableArray<JsonElement> books,JsonElement[] rows):IBlotterProductRun
+ internal sealed class SwapBlotterRun(SwapStore store,NpgsqlConnection connection,PreviewData data,InputFrame frame,ImmutableArray<JsonElement> books,JsonElement[] rows):IWorkerBoundedBlotterRun
  {
   public int Positions=>rows.Length;
   // Known once Units completes.
@@ -607,7 +607,7 @@ public sealed partial class SwapStore(PreviewDatabase database)
   internal ImmutableArray<(JsonElement Row,string Reason)> Unvalued{get;private set;}=[];
   // Each held trade is one unit, in the order of its rows; the run's caches are shared by its trades.
   public IAsyncEnumerable<ImmutableArray<JsonObject>> Units(CancellationToken ct)=>Units(ct,null);
-  internal async IAsyncEnumerable<ImmutableArray<JsonObject>> Units([EnumeratorCancellation]CancellationToken ct,int? workers)
+  public async IAsyncEnumerable<ImmutableArray<JsonObject>> Units([EnumeratorCancellation]CancellationToken ct,int? workers)
   {
    var work=new Work();
    await foreach(var unit in store.Value(connection,data,frame,books,rows,work,ct,workers).WithCancellation(ct))

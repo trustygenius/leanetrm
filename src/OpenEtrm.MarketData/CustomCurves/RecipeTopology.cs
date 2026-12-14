@@ -38,8 +38,8 @@ public static partial class RecipeEngine
         CancellationToken cancellation=default)
     {
         var references=ImmutableDictionary.CreateBuilder<CurvePointKey,(PublishedRecipeReference,RecipeDelivery)>();
-        if(PowerIntervalOutput(definition) is not null)
-            throw new MarketDataException("recipe_interval_output","Use the typed power interval consumer for this graph output.");
+        if(TryGetOutputExtension(definition) is {} outputExtension)
+            throw new MarketDataException(outputExtension.TopologyRefusalCode,outputExtension.TopologyRefusalMessage);
         var sources=new Dictionary<string,PanelSource>();
         foreach(var (node,topology) in publishedSources)
         {

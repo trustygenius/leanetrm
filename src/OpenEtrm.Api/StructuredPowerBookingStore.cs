@@ -188,7 +188,7 @@ public sealed partial class StructuredPowerBookingStore
             TradingReference.Trade(p.Head),kind,p.Physical.Text("facility_code"),p.Physical.Text("facility_name"),p.Book.Text("name"),
             p.Head.GetProperty("request").Deserialize<StructuredPowerBookRequest>(Json)!,sides)
             {
-                SideGroups=[RetainedInstrumentSidePresentation.Operating(p,programs)],
+                SideGroups=[PowerSidePresentation.Operating(p,programs)],
                 ValuationPolicy=valuationPolicy,
                 ExtrinsicValuation=extrinsicValuation,
                 ExtrinsicRefusal=extrinsicRefusal,

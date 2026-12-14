@@ -4,15 +4,22 @@ using OpenEtrm.MarketData.Risk;
 
 namespace OpenEtrm.MarketData.Trading;
 
+[EconomicDefinition("ppa_member_v1")]
+public sealed record PpaMembership([property:IdentityField]SideSlot Slot,[property:IdentityField]Side Side,[property:IdentityField]ExactDecimal Coefficient);
+
 [EconomicDefinition("ppa_instrument_v2")]
-public sealed record PpaInstrument:SidedInstrument
+public sealed record PpaInstrument:SidedInstrument,IEconomicContractVersionProvider
 {
     public const string Implementation="ppa_instrument_v2";
     public const string ComposedImplementation="ppa_composed_instrument_v1";
     public string TermImplementation { get; }
+    string IEconomicContractVersionProvider.EconomicContractVersion => TermImplementation;
     [IdentityField]public DefinitionRevision Definitions { get; }
     [IdentityField]public ReferenceRevision Reference { get; }
     [IdentityField]public ImmutableArray<PpaMembership> Memberships { get; internal init; }
+    internal override IEnumerable<(SideSlot Slot,Guid SideId)> RetainedSiblingSlots => Memberships.Select(m => (m.Slot, m.Side.Id));
+    internal override SidedInstrument WithRetainedSides(IReadOnlyDictionary<Guid,Side> retained) =>
+        this with { Sides = [..Sides.Select(m => m with { Side = retained[m.Side.Id] })], Memberships = [..Memberships.Select(m => m with { Side = retained[m.Side.Id] })] };
     public PpaNormalization Normalization=>Memberships[0].Side.Terms.Normalization;
     public ImmutableArray<AssetKey> NormalizationAssets=>Normalization.Assets;
     [IdentityField]public bool Discounting { get; }
@@ -25,7 +32,7 @@ public sealed record PpaInstrument:SidedInstrument
         if(coverage is null||quantity.Amount.CompareTo(default)<=0)
             throw new MarketDataException("ppa_segment_coverage","PPA bindings require explicit coverage and positive MW; memberships retain direction.");
     }
-    public override long WorkRows(UnitValuationContext context)=>context.Setup.Interval is {} inputs&&context.Coverage is {} coverage
+    public override long WorkRows(UnitValuationContext context)=>context.Setup.Interval is IntervalValuationInputs inputs&&context.Coverage is {} coverage
         ?Memberships.Sum(m=>(long)inputs.Rows(this,m.Side,coverage).Length):0;
     public PpaInstrument(Guid id,DefinitionRevision definitions,ReferenceRevision reference,ImmutableArray<PpaMembership> memberships,
         bool discounting,string implementation):base(id,Members(memberships))
@@ -41,13 +48,13 @@ public sealed record PpaInstrument:SidedInstrument
     }
     public override UnitPricingContract Declare(UnitValuationContext context)
     {
-        if(context.Measure!=ValuationMeasure.PresentValue || context.Setup.Interval is not {} inputs || context.Coverage is not {} coverage)
+        if(context.Measure!=ValuationMeasure.PresentValue || context.Setup.Interval is not IntervalValuationInputs inputs || context.Coverage is not {} coverage)
             throw PpaErrors.Error("ppa_context","valuation","Select prepared interval inputs, explicit coverage and present-value measurement.");
         return new(Id,"ppa_interval_leg_pv_v1",inputs.Dependencies(this,coverage),UnitQuantity.Specification,Currency) { Time = ValuationTimeDependency.Pinned };
     }
     public override ExactMoney Value(UnitValuationContext context)
     {
-        if(context.IntervalSession is not {} session || context.Coverage is not {} coverage)
+        if(context.IntervalSession is not IntervalValuationSession session || context.Coverage is not {} coverage)
             throw PpaErrors.Error("ppa_context","valuation","Use one prepared request session and explicit coverage.");
         var value=session.Value(this,coverage,context.DiscountProvider,context.Cancellation);
         context.RecordMeasures(ValueMeasures.From(value));
@@ -57,7 +64,7 @@ public sealed record PpaInstrument:SidedInstrument
 
 public static class PpaCapabilities
 {
-    public const string Version="ppa_capabilities_v1";
+    public const string Version=PpaErrors.CapabilitiesVersion;
     public const int MaximumSlotOrdinal=7;
     internal static string Validate(PpaInstrument instrument)
     {

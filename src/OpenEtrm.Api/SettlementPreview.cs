@@ -32,7 +32,7 @@ public sealed record PaymentLineagesReadRequest([property:JsonRequired]Guid Snap
 public sealed record SettlementPreviewRequest([property:JsonRequired]Guid SnapshotId,[property:JsonRequired]Guid LineageId,[property:JsonRequired]int ExpectedRevision,
     [property:JsonRequired]string Month,[property:JsonRequired]string KnownAt);
 
-internal sealed class SettlementPreview(PreviewDatabase database,PpaStore trades)
+internal sealed class PpaSettlementPreview(PreviewDatabase database,PpaStore trades)
 {
     internal static readonly JsonSerializerOptions JsonOptions=new(JsonSerializerDefaults.Web){Converters={new ExactDecimalJsonConverter()}};
     internal const int MaximumResponseBytes=16*1024*1024;
@@ -113,7 +113,7 @@ internal sealed class SettlementPreview(PreviewDatabase database,PpaStore trades
             if(terms.NormalizationAssets.Length is <1 or >MonthlyGrossPreview.MaximumAssets)throw Error("incompatible","Declare one through four normalization assets explicitly.");
             var sideIds=envelope.GetProperty("sideIds").EnumerateArray().ToDictionary(s=>new SideSlot(PpaCompiler.Role(s.Text("role")),s.GetProperty("ordinal").GetInt32()),s=>s.Id("sideId"));
             var programs=await retained.LoadPrograms(connection,id,context,frame.At,ct);
-            terms=SideCalendarPolicies.Retain(terms,slot=>programs.Single(p=>p.SideId==sideIds[slot]).Identity.EconomicIdentity);
+            terms=PpaCompiler.RetainCalendarPolicies(terms,slot=>programs.Single(p=>p.SideId==sideIds[slot]).Identity.EconomicIdentity);
             var schedules=await retained.Load(connection,id,context,frame.At,ct);
             var instrument=PpaCompiler.Compile(data,terms,[],await PpaCompiler.ReadQuantityTypes(connection,data,terms,ct),id,sideIds);
             instrument=retainedSides.Attach(instrument,schedules);clocks.Add(id,terms.RetainedClock!);

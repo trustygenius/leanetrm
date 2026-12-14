@@ -165,7 +165,7 @@ public sealed class PhysicalGasStore(PreviewDatabase database)
     new(new(new(data.DefinitionRevision,row.Text("curve_code")),contract.Key),contract),fixing,new(ExactDecimal.Parse(row.Text("adjustment")),quote)));
   }
   var clockCode=row.Text("clock_code");
-  var clock=new GasDayClock(R(clockCode),PpaQuantitiesStore.GasClockRules(data,clockCode),int.Parse(row.Text("day_start_minute"),CultureInfo.InvariantCulture));
+  var clock=new GasDayClock(R(clockCode),ReferenceLookups.GasClockRules(data,clockCode),int.Parse(row.Text("day_start_minute"),CultureInfo.InvariantCulture));
   return(assignments.ToImmutable(),clock,row);
  }
  // A swing day consumes exactly one native daily or calendar-month point. Other gas profiles retain monthly pricing.

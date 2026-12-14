@@ -120,7 +120,9 @@ public sealed class IntervalCurvesStore(MarketReads reads,TouProductStore produc
         var snapshot=data.Snapshot(frame);
         var isShaped=IntervalCurveDefinitions.IsShaped(data,request.Curve);
         var (sourceId,rule)=await ActualRule(connection,data,request.Curve,isShaped,ct);
-        var source=await PowerHistory.Source(connection,sourceId,ct);
+        var actualProvider=OpenEtrm.Api.Modules.HostProductModules.Default.SingleActualPriceSource()
+            ??throw new MarketDataException("interval_actual","No interval actual-price module is enabled.");
+        var source=await actualProvider.ReadSourceAsync(connection,sourceId,ct);
         PriceCurve curve;PowerClock clock;string clockCode;int minutes;
         object? shapeSeries=null;IReadOnlyList<SeriesCell> cells=[];var frozenContexts=new List<Guid>();
         if(isShaped)
@@ -142,12 +144,12 @@ public sealed class IntervalCurvesStore(MarketReads reads,TouProductStore produc
             curve=IntervalCurveDefinitions.PriceCurve(data,definition,rule);
             clock=definition.Clock;clockCode=definition.ClockCode;minutes=definition.IntervalMinutes;
         }
-        if(source.Clock.Code!=clockCode || source.Minutes!=minutes)
+        if(source.ClockCode!=clockCode || source.Minutes!=minutes)
             throw new MarketDataException("interval_actual","The curve's collected-price source must share its clock and interval length.");
         var actuals=new List<IntervalActual>();var contexts=new List<Guid>();
         foreach(var (first,last) in Chunks(from,to,ActualReadWindow))
         {
-            var history=await PowerHistory.ReadPrices(connection,sourceId,first,last,knownAt,ct);
+            var history=await actualProvider.ReadPricesAsync(connection,sourceId,first,last,knownAt,ct);
             actuals.AddRange(history.Rows);contexts.Add(history.ContextId);
         }
         var prepared=PreparedCurve.Prepare(curve,[(from,to)],cells,actuals,snapshot.ValuationAt,knownAt);

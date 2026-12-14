@@ -45,7 +45,7 @@ internal static class GasStoragePortfolio
             [..position.Ratchets.EnumerateArray().Select(b=>new GasStorageRatchet(Amount(b,"lower"),Amount(b,"upper"),Amount(b,"maximum_daily_injection"),Amount(b,"maximum_daily_withdrawal")))],
             ExactDecimal.Parse(terms.Text("injection_fuel")),ExactDecimal.Parse(terms.Text("withdrawal_fuel")),terms.Text("ratchet_basis"),terms.Text("flow_policy"),terms.Text("fuel_basis"));
         var pay=terms.GetProperty("payment_rule");
-        var payment=StructuredPowerPreview.OperatingPayment(new(pay.Text("frequency"),pay.Text("rule"),Whole(pay,"days"),Whole(pay,"day_of_month"),pay.OptionalText("day_basis"),
+        var payment=ReferenceLookups.OperatingPayment(new(pay.Text("frequency"),pay.Text("rule"),Whole(pay,"days"),Whole(pay,"day_of_month"),pay.OptionalText("day_basis"),
             pay.OptionalText("short_month"),pay.Text("adjustment"),pay.OptionalText("calendar_code"),pay.Text("implementation")));
         var minute=int.Parse(terms.Text("day_start_minute"),CultureInfo.InvariantCulture);
         var days=position.Days.EnumerateArray().Select(row=>

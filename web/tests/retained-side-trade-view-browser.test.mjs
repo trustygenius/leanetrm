@@ -42,3 +42,21 @@ test('foreign source/target or missing composition refuses rather than retrying 
  }
  assert.equal(await evaluate('calls.length'),7);assert.equal(await evaluate("document.querySelector('#host').children.length"),0);
 }));
+
+test('the registered ISO virtual detail offers DART determination only in an authorized working view',browser,()=>withBrowserPage('<div></div>',async evaluate=>{
+ const visible=await evaluate(`(async()=>{
+  const {hostPositionModules}=await import('/host-position-modules.js');
+  const holding={instrumentType:'iso_virtual',tradeId:'trade',bindingId:'binding',revision:'1',tradeReference:'TR000003',instrumentReference:'IN000003',book:'Synthetic book',currency:'USD',executedAt:'2032-01-01T12:00:00Z',booking:{}};
+  const api=async()=>({instrument:{payment_at:'2032-02-02T12:00:00Z'},head:{},account:{},hours:[],determinations:[],members:[],valuation:{netDartPnl:'1'}});
+  const zone=()=> 'America/Chicago';
+  const results=[];
+  for(const [working,canAmend] of [[true,true],[true,false],[false,true],[false,false]]){
+   const detail=await hostPositionModules.readPositionDetail(holding.instrumentType,{api,holding,context:{},inspectionContext:{},zone,working,canAmend});
+   const box=document.createElement('div');
+   detail.view(zone()).termsContent(box);
+   results.push(!!box.querySelector('[data-action="blotter-record-virtual-determination"]'));
+  }
+  return results;
+ })()`);
+ assert.deepEqual(visible,[true,false,false,false]);
+}));

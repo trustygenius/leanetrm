@@ -24,7 +24,7 @@ public sealed partial class PortfolioRiskPreview
         var from=DateWorkspace.Date(calendar.Text("coverage_from"));var to=DateWorkspace.Date(calendar.Text("coverage_to"));
         object[] windows=[];string? setupError=null;
         try{
-            var clock=PpaQuantitiesStore.Clock(data,calendar.Text("clock_code"));
+            var clock=ReferenceLookups.Clock(data,calendar.Text("clock_code"));
             var cutoff=portfolio.Markets.Min(m=>m.Snapshot.MarketCutoff);
             var end=DateOnly.FromDateTime(cutoff.UtcDateTime);
             while(clock.StartOfDay(end).ToUniversalTime()>cutoff)end=end.AddDays(-1);
@@ -98,7 +98,7 @@ public sealed partial class PortfolioRiskPreview
         var calendar=new RiskHistoryCalendar(reference,from,to,[..DateWorkspace.Calendar(cropped).Dates]);
         var calendarRow=calendarData.References["calendars"].Single(c=>c.Text("code")==reference.Code);
         var clockCode=calendarRow.Text("clock_code");
-        var clock=FactorHistory.CaptureClock(calendar,new(reference.Revision,clockCode),PpaQuantitiesStore.Clock(calendarData,clockCode),body.CloseTime,body.AmbiguousTime,body.InvalidTime);
+        var clock=FactorHistory.CaptureClock(calendar,new(reference.Revision,clockCode),ReferenceLookups.Clock(calendarData,clockCode),body.CloseTime,body.AmbiguousTime,body.InvalidTime);
         var context=portfolio.Context;var contextId=context.ContextId!.Value;
         int marketPrefix;
         await using(var prefix=ScheduleStore.Command(connection,"SELECT known_through FROM security.operation_markets WHERE catalog_id=$1 AND context_id=$2",database.Manifest.CatalogId,contextId))

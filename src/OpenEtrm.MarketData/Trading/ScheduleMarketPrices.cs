@@ -161,7 +161,7 @@ public sealed partial class ScheduleMarketSources
                 throw new MarketDataException("ppa_cadence","Capacity pricing requires one exact whole-month contract.");
         }
         if(matchesPrice.Length!=1)throw Invalid("The price must cover exactly the stored interval or its selected whole-period contract.");
-        var resolved=matchesPrice[0];var price=PpaPriceGraphCompiler.Required(resolved);
+        var resolved=matchesPrice[0];var price=resolved.RequiredPrice();
         var state=resolved.State switch{IntervalPriceState.Actual=>SchedulePriceFacts.Actual,IntervalPriceState.PublishedFixing=>SchedulePriceFacts.PublishedFixing,
             IntervalPriceState.Modeled=>SchedulePriceFacts.Modeled,IntervalPriceState.Unresolved=>SchedulePriceFacts.Estimated,_=>SchedulePriceFacts.Projected};
         if(prepared.Curve is PeriodContractCurve&&family!="certificate"&&interval.End<=context.ValuationAt&&state==SchedulePriceFacts.Projected)state=SchedulePriceFacts.Estimated;

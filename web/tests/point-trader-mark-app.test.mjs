@@ -45,7 +45,7 @@ test('explicit edited-input application selects the attested working frame only 
 });
 
 test('leaving the ordinary market page asks about an unpublished value before giving up its source',async()=>{
- let leaves=0;const context={page:'market',pointTraderMark:{leave:async()=>{leaves++;return false;}},futures:{windowEdits:()=>false}};
+ let leaves=0;const context={page:'market',pointTraderMark:{leave:async()=>{leaves++;return false;}},futures:{windowEdits:()=>false},appModules:{mayLeave:()=>undefined}};
  const leave=await entry('mayLeave',context);assert.equal(await leave('closes'),false);assert.equal(leaves,1);
  assert.equal(await leave('keeps'),true);assert.equal(leaves,1,'display-only changes keep the value edits');
 });
@@ -67,7 +67,7 @@ test('sample price navigation uses the same unsaved-source leave gate before cle
 });
 
 test('page-assistant navigation remains blocked by unpublished values or an uncertain publication',async()=>{
- let edited=true,pending=false;const context={page:'market',pointTraderMark:{unsaved:()=>edited,pending:()=>pending}};
+ let edited=true,pending=false;const context={page:'market',pointTraderMark:{unsaved:()=>edited,pending:()=>pending},appModules:{unsaved:()=>undefined}};
  const unsaved=await entry('unsaved',context);assert.equal(unsaved(),true);
  edited=false;pending=true;assert.equal(unsaved(),true);
  pending=false;assert.equal(unsaved(),false);

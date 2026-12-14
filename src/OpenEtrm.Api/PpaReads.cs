@@ -210,7 +210,7 @@ internal sealed class PpaReads
         requireWork?.Invoke(bindings);
         var market=data.Model.Build(snapshot,dependencies);
         if(closeRiskInputs)
-            CloseRiskAdmission.RequireRowScenarios(CloseRiskAdmission.FutureVolumeWork(bindings,reference,curves,
+            CloseRiskAdmission.RequireRowScenarios(PpaCloseRisk.FutureVolumeWork(bindings,reference,curves,
                 requestedBindings,bindingSelections,market,data.Model.QuoteFactors(snapshot)),0);
         // All refused trades have now been removed. Quantities and the valuation graph
         // are prepared exactly once for the remaining whole trades, never as probes.

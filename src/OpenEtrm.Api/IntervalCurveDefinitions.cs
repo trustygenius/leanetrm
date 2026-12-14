@@ -53,7 +53,7 @@ public static class IntervalCurveDefinitions
         var blocks=codes.Select(curve=>Block(data,curve,tou)).ToImmutableArray();
         var calendar=data.References["calendars"].Single(c=>c.Text("code")==profile.Text("calendar_code"));
         ImmutableArray<DateOnly> holidays=[..blocks.SelectMany(b=>b.Definition.Contracts).Select(c=>(c.DeliveryFrom,c.DeliveryTo)).Distinct()
-            .SelectMany(p=>PowerPreview.Holidays(data,calendar,p.DeliveryFrom,p.DeliveryTo)).Distinct().Order()];
+            .SelectMany(p=>ReferenceLookups.Holidays(data,calendar,p.DeliveryFrom,p.DeliveryTo)).Distinct().Order()];
         var method=shaped.Text("method") switch {"additive"=>ShapeMethod.Additive,"multiplicative"=>ShapeMethod.Multiplicative,
             _=>throw new MarketDataException("interval_shape","Choose the additive or multiplicative method.")};
         return new(new(code,method,shaped.Text("calibration_policy"),shaped.Text("operator_version"),shaped.Id("shape_series_id"),
@@ -89,7 +89,7 @@ public static class IntervalCurveDefinitions
     private static (IntervalBlockDefinition Definition,ShapedCurveBlock Summary) Block(PreviewData data,string code,IReadOnlyCollection<TouProductVersion> tou)
     {
         var row=data.DefinitionRows("curve_blocks","curve_code",code).Single();
-        var membership=PowerPreview.Membership(row.Text("membership"));
+        var membership=ReferenceLookups.Membership(row.Text("membership"));
         var version=membership==BlockMembership.All?null:tou.SingleOrDefault(v=>v.Id==row.Id("tou_product_id") &&
             v.Version==int.Parse(row.Text("tou_version"),CultureInfo.InvariantCulture) && v.State=="published")??
             throw new MarketDataException("interval_block","The block's published TOU product version is unavailable.");

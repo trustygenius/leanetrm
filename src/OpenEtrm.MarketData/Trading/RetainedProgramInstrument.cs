@@ -1,5 +1,4 @@
 using System.Collections.Immutable;
-using OpenEtrm.MarketData.Gas;
 using OpenEtrm.MarketData.Risk;
 using OpenEtrm.Shared.Numerics;
 
@@ -15,8 +14,8 @@ public interface IRetainedProgramMember
     int? ValuationSourceSlot { get; }
     string? ValuationQuantityPolicy { get; }
     QuantityPart? ValuationPart { get; }
-    OwnedQuantity? ValuationOwned { get; }
-    ReportedBalanceFollow? ValuationBalance { get; }
+    bool HasOwnedQuantity => false;
+    bool HasReportedBalance => false;
 }
 
 // Published Members remain the canonical contract. Sides are a checked,
@@ -146,7 +145,7 @@ internal class RetainedInstrumentSchedule<TMember> : InstrumentSchedule where TM
         retained.RequireRetainedSides();
         if(context is null) throw new MarketDataException("side_context", "Supply the exact retained Side valuation context.");
         var hasQuantityTerms = retained.Members.Any(m => m.ValuationQuantityPolicy is not null || m.ValuationPart is not null);
-        var hasReportedQuantities = retained.Members.Any(m => m.ValuationBalance is not null);
+        var hasReportedQuantities = retained.Members.Any(m => m.HasReportedBalance);
         if((hasQuantityTerms || hasReportedQuantities || !retained.Rights.IsEmpty || retained.HasSwing) && context.BindingState is not PhysicalCashState)
             throw PhysicalDeliveryQuantities.Invalid("An instrument with quantity terms requires its complete held owner-day inputs.");
         if(context.BindingState is PhysicalCashState state)
@@ -168,12 +167,12 @@ internal class RetainedInstrumentSchedule<TMember> : InstrumentSchedule where TM
                 var factor = quantity * new SignedRatio(member.ValuationCoefficient.ScaledValue, ExactDecimal.WorkingScale) *
                     (member.ValuationRatio is {} ratio ? new SignedRatio(ratio.Numerator, ratio.Denominator) : new SignedRatio(1, 1));
                 if(inputs.HeldFactors[slot] != factor ||
-                    inputs.Geometries[slot].OwnedDays.ContainsKey(slot) != (member.ValuationOwned is not null)) throw LifecycleContext();
+                    inputs.Geometries[slot].OwnedDays.ContainsKey(slot) != member.HasOwnedQuantity) throw LifecycleContext();
                 if (!inputs.ReportedDays.IsDefault)
                 {
                     var reported = inputs.ReportedDays[slot];
                     var geometry = inputs.Geometries[slot].Days;
-                    if (member.ValuationBalance is null ? !reported.IsDefault : reported.IsDefault || reported.Length != geometry.Count ||
+                    if (!member.HasReportedBalance ? !reported.IsDefault : reported.IsDefault || reported.Length != geometry.Count ||
                         reported.Any(day => day is null || day.SourceSlot != member.ValuationSourceSlot ||
                             day.Quantity is {} native && native.Specification != state.Quantity.Specification ||
                             !geometry.TryGetValue(day.Day, out var delivery) ||

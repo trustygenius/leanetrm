@@ -5,7 +5,7 @@ using OpenEtrm.MarketData.Power;
 namespace OpenEtrm.MarketData.Trading;
 
 // One scenario evaluates immutable schedule graph roots; native rows are materialized only for selected detail.
-public sealed class IntervalValuationSession
+public sealed class IntervalValuationSession : IIntervalValuationSession
 {
     public IntervalValuationInputs Inputs { get; }
     public IntervalPriceResolver Resolver { get; }
@@ -21,6 +21,10 @@ public sealed class IntervalValuationSession
     private readonly Dictionary<(Guid,DeliveryCoverage),List<CachedValue>> cache=[];
     public long GraphEvaluatedNodes { get; private set; }
     public long GraphReusedReads { get; private set; }
+    int IIntervalValuationSession.ResolvedPrices => Resolver.Resolved;
+    int IIntervalValuationSession.ReusedPriceMonths => Resolver.ReusedMonths;
+    int IIntervalValuationSession.CalibratedPriceBlocks => Resolver.CalibratedBlocks;
+    int IIntervalValuationSession.ReusedPriceBlocks => Resolver.ReusedBlocks;
     private readonly IntervalValuationSession? basis;
     internal IntervalValuationSession(IntervalValuationInputs inputs,CurveBuild scenario,IntervalValuationSession? basis)
     {
@@ -58,7 +62,7 @@ public sealed class IntervalValuationSession
         if(retained is not null){graph=retained.Graph;values=graph.SessionFor(Scenario,retained.Values,cancellation);}
         else{graph=PpaScheduleGraph.Compile(Inputs,instrument,coverage,Scenario,factors,Resolver,FrozenResolver,cancellation);values=graph.SessionFor(Scenario,cancellation:cancellation);}
         var graphBefore=retained is not null&&ReferenceEquals(values,retained.Values)?values.Work:default;
-        var context=new SideValuationContext(Scenario,new ResolvedDiscounting(byKey)){Interval=new(this,instrument,coverage,graph,values,factors,cancellation)};
+        var context=new SideValuationContext(Scenario,new ResolvedDiscounting(byKey)){IntervalEvaluator=new IntervalSideContext(this,instrument,coverage,graph,values,factors,cancellation)};
         // The common SidedInstrument path owns delegation, signs and the exact sum.
         var result=instrument.PV(context);
         if(!cache.TryGetValue(key,out prior))cache[key]=prior=[];
@@ -94,8 +98,7 @@ public sealed class IntervalValuationSession
     {
         var slot=instrument.Memberships.SingleOrDefault(m=>ReferenceEquals(m.Side,side))?.Slot
             ??throw PpaErrors.Error("ppa_context","side","This side is not a member of the selected instrument.");
-        var scope=context.Interval;
-        if(scope is null||!ReferenceEquals(scope.Session,this)||!ReferenceEquals(scope.Instrument,instrument)||scope.Coverage!=coverage||
+        if(context.IntervalEvaluator is not IntervalSideContext scope||!ReferenceEquals(scope.Session,this)||!ReferenceEquals(scope.Instrument,instrument)||scope.Coverage!=coverage||
             !scope.Graph.Sides.TryGetValue(side.Id,out var linked))
             throw PpaErrors.Error("ppa_context","schedule_graph","The side requires this exact linked graph and instrument scope.");
         var before=scope.Values.Work;var total=new MeasureAccumulator(instrument.Currency);

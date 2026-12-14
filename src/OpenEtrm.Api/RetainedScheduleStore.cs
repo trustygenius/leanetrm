@@ -51,30 +51,10 @@ internal sealed record RetainedScheduleTerms(DefinitionRevision Definitions,Refe
             outputs.Add(new(0,"quantity",certifiedLng.UnitQuantity.Specification,DefinitionIdentity.For(certifiedLng.Cargo).Canonical));
         if(Instrument is OpenEtrm.MarketData.Gas.GasCompositionInstrument composition)
             for(var n=0;n<composition.Physical.Length;n++)outputs.Add(new(n,"quantity",composition.UnitQuantity.Specification,DefinitionIdentity.For(composition.Physical[n].Side.Quantities).Canonical));
-        if(Instrument is PpaInstrument ppa)
-        {
-            for(var slot=0;slot<ppa.Memberships.Length;slot++)
-            {
-                var terms=ppa.Memberships[slot].Side.Terms;
-                outputs.Add(new(slot,"quantity",terms.ScheduleQuantity,DefinitionIdentity.For(terms.Schedule).Canonical));
-                foreach(var port in definitions[slot].Ports)
-                {
-                    var source=ppa.Memberships.Select((m,n)=>(m,n)).Single(p=>p.m.Slot==port.Slot).n;
-                    var exported=ppa.Memberships[source].Side.Terms;
-                    if(port.Unit!=exported.ScheduleQuantity||port.ShapeIdentity!=DefinitionIdentity.For(exported.Schedule).Canonical)
-                        throw new MarketDataException("side_schedule_port","A quantity port must bind an exact output unit and structural schedule.");
-                    var required=definitions[slot].Bindings.Where(b=>b.Kind=="sibling_quantity"&&b.Coordinate==port.Name)
-                        .Select(b=>Grid(definitions[slot],b.Row));
-                    var supplied=definitions[source].Roots.Where(r=>r.Measure=="schedule_quantity").Select(r=>Grid(definitions[source],r.Row));
-                    ScheduleDefinitionGrid.RequireCoverage(required,supplied);
-                    inputs.Add(new(slot,port.Name,source,"quantity"));
-                }
-            }
-        }
+        foreach(var contributor in OpenEtrm.Api.Modules.HostProductModules.Default.RetainedSchedules)
+            if(contributor.TryCollectPorts(Instrument,definitions,outputs,inputs))break;
         cancellation.ThrowIfCancellationRequested();return new(Definitions,Reference,definitions,outputs,inputs);
     }
-    private static ScheduleDefinitionGrid Grid(ScheduleDefinition definition,int row)=>definition.Rows[row].Grid is {} grid
-        ?definition.Grids[grid]:throw new MarketDataException("side_schedule_port","A quantity input and output must retain explicit vector geometry.");
 }
 internal sealed record RetainedScheduleStage(Guid RequestId,ImmutableArray<Guid> Schedules);
 
@@ -317,12 +297,12 @@ internal sealed partial class RetainedScheduleStore
         if(recoverMissing)await Savepoint("SAVEPOINT "+savepoint);
         T result;
         try{result=await read();}
-        catch(PostgresException error)when(error.SqlState=="P0001"&&PpaBlotterAdmission.NeedsRebooking(error.MessageText))
+        catch(PostgresException error)when(error.SqlState=="P0001"&&BlotterUnavailableReasons.RequiresRebooking(error.MessageText))
         {
             if(recoverMissing){await Savepoint("ROLLBACK TO SAVEPOINT "+savepoint);await Savepoint("RELEASE SAVEPOINT "+savepoint);}
             throw Rebooking(error.MessageText);
         }
-        catch(MarketDataException error)when(recoverMissing&&PpaBlotterAdmission.NeedsRebooking(error.Code))
+        catch(MarketDataException error)when(recoverMissing&&BlotterUnavailableReasons.RequiresRebooking(error.Code))
         {await Savepoint("RELEASE SAVEPOINT "+savepoint);throw;}
         if(recoverMissing)await Savepoint("RELEASE SAVEPOINT "+savepoint);
         return result;

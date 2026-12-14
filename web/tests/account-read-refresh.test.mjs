@@ -40,6 +40,7 @@ test('permission refresh retires pending reads before temporarily clearing accou
   'curveDefinitions','volSurfaceDefinitions','administration','aiSettings','agentGrants','referenceNavigation','marketCalendar','accessPolicy','assistantPolicy','issueReportPolicy','issueReports'])
   context[name]={reset:noop,invalidate:noop,clear:noop};
  for(const name of ['exchangeIntake','fxWorkspace','isoMarkets','isoAuctions','marginWorkbench','recInventory','structuredPower','optionChains','volSurfaceDefinitions'])context[name]={reset:()=>productResets.push(name),leave:()=>{}};
+ context.appModules={resetAll:hidePage=>{for(const [name,id] of [['recInventory','rec-inventory-page'],['isoMarkets','iso-markets-page'],['isoAuctions','iso-auctions-page'],['structuredPower','physical-power-page'],['deliveryPrices','delivery-page'],['ppa','ppa-page'],['power','power-page']]){context[name].reset();hidePage(id);}context.touProducts.reset();}};
  let stream,submitted,accessReads=0,denyAccess;
  const heldAccess=new Promise((resolve,reject)=>{denyAccess=reject;});
  context.api=async path=>{assert.equal(path,'access');return ++accessReads===1?{permissions:['ReadMarketData','ReadTrading']}:heldAccess;};

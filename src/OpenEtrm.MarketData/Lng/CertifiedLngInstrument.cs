@@ -112,8 +112,6 @@ public sealed record RetainedCertifiedLngMember : IRetainedProgramMember
     int? IRetainedProgramMember.ValuationSourceSlot=>null;
     string? IRetainedProgramMember.ValuationQuantityPolicy=>null;
     QuantityPart? IRetainedProgramMember.ValuationPart=>null;
-    Gas.OwnedQuantity? IRetainedProgramMember.ValuationOwned=>null;
-    Gas.ReportedBalanceFollow? IRetainedProgramMember.ValuationBalance=>null;
     public RetainedCertifiedLngMember(Guid side,ExactDecimal coefficient,BookedSideProgram program,ExactRatio? ratio)
     {Member=new(side,coefficient,program);Ratio=ratio;}
 }

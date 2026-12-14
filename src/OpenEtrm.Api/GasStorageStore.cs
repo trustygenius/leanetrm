@@ -135,8 +135,8 @@ public sealed class GasStorageStore(PreviewDatabase database)
             return new(amount,quote);
         }
         var charges=new GasStorageCharges(Charge(t.InjectionCharge),Charge(t.WithdrawalCharge),Charge(t.MonthlyCapacityCharge));
-        var payment=StructuredPowerPreview.OperatingPayment(t.PaymentRule);
-        var clock=new GasDayClock(new(data.ReferenceRevision,t.Clock),PpaQuantitiesStore.GasClockRules(data,t.Clock),t.DayStartMinute);
+        var payment=ReferenceLookups.OperatingPayment(t.PaymentRule);
+        var clock=new GasDayClock(new(data.ReferenceRevision,t.Clock),ReferenceLookups.GasClockRules(data,t.Clock),t.DayStartMinute);
         ImmutableArray<MarketContract> Contracts(string curve)=>
             [..data.Requests(frame,curve).Select(r=>data.ContractRows(r.Contract.Id).ToArray() is [var contract]?contract:throw Invalid("Every curve contract needs one exact definition."))];
         var injection=Contracts(t.InjectionCurve);var withdrawal=Contracts(t.WithdrawalCurve);

@@ -1,9 +1,9 @@
 using System.Collections.Immutable;
 using System.Text.Json;
 using Npgsql;
+using OpenEtrm.Api.Modules;
 using OpenEtrm.MarketData;
 using OpenEtrm.MarketData.Risk;
-using OpenEtrm.MarketData.Power;
 using OpenEtrm.MarketData.Trading;
 
 namespace OpenEtrm.Api;
@@ -18,7 +18,7 @@ public sealed record ClosePortfolioValuationResult(Guid SnapshotId,ScheduleConte
 {
     public JsonElement? PriceSettings{get;init;}
     public ImmutableArray<PortfolioDiscountEvidence> DiscountInputs{get;init;}=[];
-    public ValuationReceipt? PpaReceipt{get;init;}
+    public CloseReportIntervalReceipt? PpaReceipt{get;init;}
     public ImmutableArray<BookValueMeasures> PpaMeasures{get;init;}=[];
 }
 
@@ -45,7 +45,7 @@ public static class PilotCloseReports
         var risk=result.Risk.Select(r=>new CloseFactorRisk(r.Measure,r.BookId,r.Currency,factors[byId[r.Factor]].Factor.Input,
             r.Up,r.Down,r.UpPnl,r.DownPnl,r.Delta,r.Gamma)).ToImmutableArray();
         return new ClosePortfolioValuationResult(result.SnapshotId,result.Context,result.Policy,result.ModelContracts,
-            result.Positions,factors,result.Totals,risk,result.Work){PriceSettings=result.PriceSettings,DiscountInputs=result.DiscountInputs,PpaReceipt=result.PpaReceipts.SingleOrDefault(),PpaMeasures=result.PpaMeasures};
+            result.Positions,factors,result.Totals,risk,result.Work){PriceSettings=result.PriceSettings,DiscountInputs=result.DiscountInputs,PpaReceipt=result.PpaReceipts.SingleOrDefault()?.CloseReport,PpaMeasures=result.PpaMeasures};
     }
     public static async Task<Guid> Publish(NpgsqlConnection connection,Guid runId,ClosePortfolioValuationResult result,CancellationToken ct)
     {
@@ -112,11 +112,11 @@ public static class PilotCloseReports
             input_use=inputUses![p.Observation]==InputUse.Variable?"variable":"frozen",maturity=p.Maturity,annual_rate=p.DecimalRate.ToString(),factor=p.DiscountFactor,days=p.Days}));
         var ppa=result.PpaReceipt;
         object? ppaReceipt=ppa is null?null:new{ppa.KnownAt,ppa.KnowledgeContext,ppa.Coverage,
-            pendingActuals=ppa.Pending==PendingActualsPolicy.RequireActuals?"require_actuals_v1":"estimate_until_actual_v1",
+            pendingActuals=ppa.PendingActuals,
             quantities=ppa.QuantityRevisions.Select(q=>new{series=q.Series,revision=q.Revision,known_at=q.KnownAt,context=q.Context}),
-            shapes=ppa.Shapes.Select(q=>new{curve=q.Curve.Code,series=q.Series,revision=q.Revision}),
+            shapes=ppa.Shapes.Select(q=>new{curve=q.CurveCode,series=q.Series,revision=q.Revision}),
             actuals=ppa.Actuals.Select(q=>new{batch=q.Batch,revision=q.Revision,known_at=q.KnownAt}),
-            assets=ppa.AssetVersions.Select(q=>new{asset=q.Asset.Code,effective_from=q.From})};
+            assets=ppa.AssetVersions.Select(q=>new{asset=q.AssetCode,effective_from=q.EffectiveFrom})};
         var payload=new{ppaReceipt,
             ppaBalances=result.PpaMeasures.Select(m=>new{book=m.BookId,currency=m.Currency.Code,
                 known_n=m.Measures.OverdueKnownBalance.Numerator,known_d=m.Measures.OverdueKnownBalance.Denominator,

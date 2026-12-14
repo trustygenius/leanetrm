@@ -177,8 +177,8 @@ public static class CurveGridSlabRoutes
 
                     var businessDate = ParseRequiredDate(request.BusinessDate, "curve_grid_slab_input");
                     var role = ParseRequiredRole(request.Role, "curve_grid_slab_input");
-                    var observedAt = IsoIntakeParsers.ParseExplicitUtcInstant(request.ObservedAt, "curve_grid_slab_input");
-                    var receivedAt = IsoIntakeParsers.ParseExplicitUtcInstant(request.ReceivedAt, "curve_grid_slab_input");
+                    var observedAt = ReferenceLookups.ParseExplicitUtcInstant(request.ObservedAt, "curve_grid_slab_input");
+                    var receivedAt = ReferenceLookups.ParseExplicitUtcInstant(request.ReceivedAt, "curve_grid_slab_input");
                     var payloadBytes = DecodeBase64(request.PayloadBase64, MaxDecodedSlabBytes, "curve_grid_slab_payload",
                         "Supply a valid non-empty base64-encoded curve-grid slab payload within the allowed size limit.");
                     var expectedSha = ParseRequiredSha256(request.PayloadSha256, "curve_grid_slab_payload");
@@ -238,7 +238,7 @@ public static class CurveGridSlabRoutes
                     string knowledgeMode;
                     if (knownAtRaw is not null)
                     {
-                        var parsed = IsoIntakeParsers.ParseExplicitUtcInstant(knownAtRaw, "curve_grid_read_input");
+                        var parsed = ReferenceLookups.ParseExplicitUtcInstant(knownAtRaw, "curve_grid_read_input");
                         var dbNow = await CurveGridSlabStore.ReadDatabaseClock(connection, ct);
                         if (parsed > dbNow)
                             throw new MarketDataException("curve_grid_read_input", "The historical knowledge cutoff cannot be in the future.");
@@ -309,7 +309,7 @@ public static class CurveGridSlabRoutes
                     var knownAtRaw = SingleParam(q, "knownAt", "curve_grid_read_input");
                     if (knownAtRaw is not null)
                     {
-                        var parsed = IsoIntakeParsers.ParseExplicitUtcInstant(knownAtRaw, "curve_grid_read_input");
+                        var parsed = ReferenceLookups.ParseExplicitUtcInstant(knownAtRaw, "curve_grid_read_input");
                         var dbNow = await CurveGridSlabStore.ReadDatabaseClock(connection, ct);
                         if (parsed > dbNow)
                             throw new MarketDataException("curve_grid_read_input", "The historical knowledge cutoff cannot be in the future.");

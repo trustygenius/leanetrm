@@ -75,7 +75,6 @@ public sealed partial class TradingBlotter(PreviewDatabase database,FuturesStore
   await using var command=ScheduleStore.Command(connection,"""
    SELECT EXISTS(SELECT 1 FROM trading.trade_revisions WHERE catalog_id=$1)
        OR EXISTS(SELECT 1 FROM trading.swap_trade_revisions WHERE catalog_id=$1)
-       OR EXISTS(SELECT 1 FROM trading.ppa_trade_revisions WHERE catalog_id=$1)
        OR EXISTS(SELECT 1 FROM trading.gas_trade_revisions WHERE catalog_id=$1)
        OR EXISTS(SELECT 1 FROM trading.trades t WHERE t.catalog_id=$1 AND security.gas_park_loan_trade_head(t.catalog_id,t.id))
        OR EXISTS(SELECT 1 FROM trading.trades t WHERE t.catalog_id=$1 AND security.gas_park_custody_trade_head(t.catalog_id,t.id))
@@ -83,17 +82,18 @@ public sealed partial class TradingBlotter(PreviewDatabase database,FuturesStore
        OR EXISTS(SELECT 1 FROM trading.lng_trade_revisions WHERE catalog_id=$1)
        OR EXISTS(SELECT 1 FROM trading.crude_trade_revisions WHERE catalog_id=$1)
        OR EXISTS(SELECT 1 FROM trading.futures_option_trade_revisions WHERE catalog_id=$1)
-       OR EXISTS(SELECT 1 FROM jsonb_array_elements(security.operating_position_scope($1,ARRAY[]::uuid[],ARRAY[]::uuid[],NULL)))
-       OR EXISTS(SELECT 1 FROM jsonb_array_elements(security.rec_forward_position_scope($1,ARRAY[]::uuid[],ARRAY[]::uuid[],NULL)))
-       OR EXISTS(SELECT 1 FROM jsonb_array_elements(security.heat_rate_call_position_scope($1,ARRAY[]::uuid[],ARRAY[]::uuid[],NULL)))
        OR EXISTS(SELECT 1 FROM jsonb_array_elements(security.gas_storage_position_scope($1,ARRAY[]::uuid[],ARRAY[]::uuid[],NULL)))
-       OR EXISTS(SELECT 1 FROM jsonb_array_elements(security.iso_ftr_position_scope($1,ARRAY[]::uuid[],ARRAY[]::uuid[],NULL)))
        OR EXISTS(SELECT 1 FROM jsonb_array_elements(security.fx_trade_position_scope($1,ARRAY[]::uuid[],ARRAY[]::uuid[],NULL)))
-       OR EXISTS(SELECT 1 FROM jsonb_array_elements(security.iso_ftr_option_position_scope($1,ARRAY[]::uuid[],ARRAY[]::uuid[],NULL)))
-       OR EXISTS(SELECT 1 FROM jsonb_array_elements(security.iso_arr_position_scope($1,ARRAY[]::uuid[],ARRAY[]::uuid[],NULL)))
-       OR EXISTS(SELECT 1 FROM jsonb_array_elements(security.iso_virtual_position_scope($1,ARRAY[]::uuid[],ARRAY[]::uuid[],NULL)))
    """,manifest.CatalogId);
   var hasRevisions=(bool)(await command.ExecuteScalarAsync(ct)??throw new PreviewDeniedException());
+  if(!hasRevisions)
+  {
+   foreach(var contribution in OpenEtrm.Api.Modules.HostProductModules.Default.BlotterContributions)
+   {
+    if(await contribution.HasVisibleRevisionsAsync(connection,manifest.CatalogId,ct))
+    {hasRevisions=true;break;}
+   }
+  }
   if(hasRevisions)return null;
   ValidateView(view);ValidateSummaries(view,summaries);
   var books=await futures.Books(connection,ct);
@@ -110,9 +110,12 @@ public sealed partial class TradingBlotter(PreviewDatabase database,FuturesStore
   // Every product's positions are selected from the one book directory this bound read lists.
   using var directory=BookScope.Share(connection);
   var tradeView=view with {Mode="trades",GroupBy=[],Measures=[],PivotConvention=null,PriceNumericalPolicy=null};
+  var blotterContext=new OpenEtrm.Api.Modules.BlotterRunContext(database,connection,data,frame,view.BookIds,view.PortfolioIds);
   var futuresRun=await futures.BlotterRun(connection,data,frame,tradeView,ct);
   var swapRun=await swaps.BlotterRun(connection,data,frame,view.BookIds,view.PortfolioIds,ct);
-  var ppaRun=await PpaBlotter.Run(connection,database,data,frame,view.BookIds,view.PortfolioIds,ct);
+  var preGas=ImmutableArray.CreateBuilder<IBlotterProductRun>();
+  foreach(var contribution in OpenEtrm.Api.Modules.HostProductModules.Default.BlotterContributions.Where(c=>c.Order<50))
+   if(await contribution.BeginRunAsync(blotterContext,ct) is {} moduleRun)preGas.Add(moduleRun);
   var gasRun=await GasBlotter.Run(connection,database,frame,view.BookIds,view.PortfolioIds,ct);
   var parkLoanRun=await GasParkLoanBlotter.Run(connection,database,frame,view.BookIds,view.PortfolioIds,ct);
   var custodyRun=await GasParkCustodyBlotter.Run(connection,database,frame,view.BookIds,view.PortfolioIds,ct);
@@ -120,17 +123,13 @@ public sealed partial class TradingBlotter(PreviewDatabase database,FuturesStore
   var crudeRun=await CrudeBlotter.Run(connection,database,frame,view.BookIds,view.PortfolioIds,ct);
   var lngRun=await LngBlotter.Run(connection,database,frame,view.BookIds,view.PortfolioIds,ct);
   var optionRun=await FuturesOptionBlotter.Run(connection,database,data,frame,view.BookIds,view.PortfolioIds,ct);
-  var operatingRun=await OperatingBlotter.Run(connection,database,frame,view.BookIds,view.PortfolioIds,ct);
-  var recRun=await RecBlotter.Run(connection,database,frame,view.BookIds,view.PortfolioIds,ct);
-  var heatRateCallRun=await HeatRateCallBlotter.Run(connection,database,frame,view.BookIds,view.PortfolioIds,ct);
-  var gasStorageRun=await GasStorageBlotter.Run(connection,database,frame,view.BookIds,view.PortfolioIds,ct);
-  var isoFtrRun=await IsoFtrBlotter.Run(connection,database,frame,view.BookIds,view.PortfolioIds,ct);
-  var fxRun=await FxTradeBlotter.Run(connection,database,data,frame,view.BookIds,view.PortfolioIds,fxValuation,ct);
-  var isoFtrOptionRun=await IsoFtrOptionBlotter.Run(connection,database,frame,view.BookIds,view.PortfolioIds,ct);
-  var isoArrRun=await IsoArrBlotter.Run(connection,database,frame,view.BookIds,view.PortfolioIds,ct);
-  var isoVirtualRun=await IsoVirtualBlotter.Run(connection,database,frame,view.BookIds,view.PortfolioIds,ct);
+  var additional=ImmutableArray.CreateBuilder<IBlotterProductRun>();
+  foreach(var contribution in OpenEtrm.Api.Modules.HostProductModules.Default.BlotterContributions.Where(c=>c.Order>=50))
+   if(await contribution.BeginRunAsync(blotterContext,ct) is {} moduleRun)additional.Add(moduleRun);
+  additional.Add(await GasStorageBlotter.Run(connection,database,frame,view.BookIds,view.PortfolioIds,ct));
+  additional.Add(await FxTradeBlotter.Run(connection,database,data,frame,view.BookIds,view.PortfolioIds,fxValuation,ct));
   var formats=await DealAmountFormats.All(connection,manifest.CatalogId,ct);
-  return new(view,summaries,futuresRun,swapRun,ppaRun,formats,sideSchedules,gasRun,crudeRun,optionRun,lngRun,parkLoanRun,custodyRun,transportRun,[operatingRun,recRun,heatRateCallRun,gasStorageRun,isoFtrRun,fxRun,isoFtrOptionRun,isoArrRun,isoVirtualRun]);
+  return new(view,summaries,futuresRun,swapRun,formats,sideSchedules,gasRun,crudeRun,optionRun,lngRun,parkLoanRun,custodyRun,transportRun,preGas.ToImmutable(),additional.ToImmutable());
  }
  // The report of a view and, grouped from the same valuation, each requested summary in request order.
  public sealed record BlotterRead(object Blotter,ImmutableArray<Summary> Summaries);
@@ -185,7 +184,7 @@ public sealed partial class TradingBlotter(PreviewDatabase database,FuturesStore
    if(byQuantity)group["groupId"]=Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes("blotter-group-v1:"+partition.Key)));
    // A healthy subtotal cannot be the complete value of a group whose retained
    // schedules need rebooking. Its individual healthy positions remain valued.
-   var needsRebooking=partition.Any(row=>Text(row,"unavailableReason")==PpaBlotter.NeedsRebooking);
+   var needsRebooking=partition.Any(row=>Text(row,"unavailableReason")==BlotterUnavailableReasons.NeedsRebooking);
    foreach(var d in view.GroupBy)
    {
     var field=dimensions[d];group[field=="curve"?"market":field]=(field=="curve"?first["marketKey"]??first[field]:first[field])?.DeepClone();
@@ -219,7 +218,7 @@ public sealed partial class TradingBlotter(PreviewDatabase database,FuturesStore
    group["unvaluedPositions"]=Unvalued(partition);
    var unassessed=partition.Sum(row=>row["unassessedDays"]?.GetValue<int>()??0);
    if(unassessed!=0){group["unassessedDays"]=unassessed;group["incomplete"]=true;}
-   if(needsRebooking)group["valuationUnavailableReason"]=PpaBlotter.NeedsRebooking;
+   if(needsRebooking)group["valuationUnavailableReason"]=BlotterUnavailableReasons.NeedsRebooking;
    groups.Add(group);
   }
   return groups;

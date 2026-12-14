@@ -10,7 +10,7 @@ internal static class PriceSettlementInputs
 {
     internal static ImmutableArray<PriceSettlementIndexChoice> CompatibleIndices(PreviewData data,QuoteSpecification quote,IndexDisplayNames names)
     {
-        var quantity=PpaQuantitiesStore.Quantity(data,quote.Quantity.Code);
+        var quantity=ReferenceLookups.Quantity(data,quote.Quantity.Code);
         return [..data.References["price_index_definitions"].Where(row=>Matches(row,quote,quantity))
             .Where(row=>data.Definitions["index_fixing_observations"].Any(fixing=>fixing.Text("index_code")==row.Text("code")&&
                 fixing.Text("implementation")==IndexFixing.SupportedImplementation))
@@ -30,7 +30,7 @@ internal static class PriceSettlementInputs
             _=>throw Error("Supply the exact selected mode, index and projection policy; no settlement selection is inferred.")
         };
         var definitions=data.ReferenceRows("price_index_definitions","code",selection.SelectedIndex.Code).ToArray();
-        var quantity=PpaQuantitiesStore.Quantity(data,quote.Quantity.Code);
+        var quantity=ReferenceLookups.Quantity(data,quote.Quantity.Code);
         if(definitions.Length!=1 || !Matches(definitions[0],quote,quantity))
             throw Error("The selected pinned index must have the curve quote's exact commodity, unit, currency and multiplier.");
         return selection;

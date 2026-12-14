@@ -183,7 +183,7 @@ public sealed partial class PortfolioRiskPreview
             Detail=RiskDetail.Holdings,BasePositions=[..basis.Select(v=>new PortfolioHoldingValue(v.Key.Measure,v.Value))],
             ConnectedScenarios=[..run.Partitions.Select(p=>new PortfolioConnectedScenario(p.Market.Snapshot.Definitions,p.Run.BaseScenario.ManifestId,p.Run.BaseScenario.Id,
                 p.Run.BaseScenario.ParentId,p.Run.BaseScenario.Depth,p.Run.GraphWork,p.Market.Preparation))],
-            DiscountInputs=prepared.Portfolio.DiscountInputs,PpaReceipts=[..prepared.Portfolio.Ppas.Select(p=>p.Receipt)],
+            DiscountInputs=prepared.Portfolio.DiscountInputs,PpaReceipts=prepared.Portfolio.IntervalReceipts,
             PpaMeasures=[..run.Partitions.SelectMany(p=>p.Run.Groups.SelectMany((g,i)=>p.Market.Measures[i]==PortfolioValuation.PpaMeasure?g.Measures:ImmutableArray<OpenEtrm.MarketData.Trading.BookValueMeasures>.Empty))]
         };
         return new(exposures,observations,nominal);

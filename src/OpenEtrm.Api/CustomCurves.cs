@@ -25,10 +25,6 @@ public static partial class CustomCurves
     {
         var store=new CustomCurvesStore(database);
         var activations=new CurveActivations(database.Manifest.CatalogId);
-        api.MapPost("/power-location-bindings",(HttpContext c,PowerLocationBindingRequest body)=>operation(c,"SealMarketDefinitions",null,async(connection,pin,ct)=>
-            Results.Ok(await PowerLocationGraphs.Publish(connection,database.Manifest.CatalogId,body,ct))));
-        api.MapPost("/power-location-bindings/history",(HttpContext c,PowerLocationHistoryRequest body)=>operation(c,"SealMarketDefinitions",null,async(connection,pin,ct)=>
-            Results.Ok(await PowerLocationGraphs.PublishHistory(connection,database.Manifest.CatalogId,body,ct))));
         api.MapPost("/custom-curves/compose",(HttpContext c,CustomCurveCompositionRequest body)=>operation(c,"ReadMarketData",body.SnapshotId,async(connection,pin,ct)=>
         {
             var definition=RecipeComposition.Build(body.Composition);Validate(definition);
@@ -56,7 +52,7 @@ public static partial class CustomCurves
 
             var data=await database.Read(connection,ct,selectedRevision:revision,observationIds:[],includeCalendarDays:false);
             await store.RequirePublishedSource(connection,new(data.DefinitionRevision.CatalogId,saved.Id,saved.Version,saved.Definition.Output),data.DefinitionRevision.RevisionId,ct);
-            if(RecipeEngine.PowerIntervalOutput(saved.Definition) is not null)
+            if(RecipeEngine.HasOutputExtension(saved.Definition))
                 return Results.Ok(new{activation=plan,interval=segment,recipe=saved,
                     preview=(await PreviewRead(connection,database,pin,new(saved.Definition,frame.Id,saved.Id,saved.Version),ct)).Value});
             var calculated=await EvaluateDefinition(connection,database,saved.Definition,data,frame,saved.Sources,saved.Calendars,saved.Schedules,context,ct,versions:versions);
@@ -118,7 +114,9 @@ public static partial class CustomCurves
         if(!System.Text.RegularExpressions.Regex.IsMatch(definition.Code,@"\A[a-z][a-z0-9_]{0,31}\z")||definition.Name.Length>80||definition.Nodes.Length>32||definition.Nodes.Any(n=>!System.Text.RegularExpressions.Regex.IsMatch(n.Id,@"\A[a-z][a-z0-9_]{0,31}\z")))throw Invalid("Use stable lowercase codes, at most 32 nodes and an 80-character name.");
         foreach(var node in definition.Nodes)
         {
-            var allowed=node.Kind switch{"source"=>new[]{"curve"},"published_source"=>new[]{"selection"},"select" when node.Parameters["mode"]=="positions"=>new[]{"mode","binding","first","count"},"select"=>new[]{"mode","binding"},"mean"=>new[]{"axis"},"weighted_contracts"=>new[]{"aggregation"},"weighted_panels"=>new[]{"aggregation","alignment"},"splice"=>new[]{"from","cutover","to","implementation"},"lookup"=>new[]{"axis","method","maxGapDays","leftBoundary","rightBoundary","implementation","output"},RecipeEngine.FxConvert=>new[]{"targetCurrency","targetQuantity","targetMultiplier","fxSource","fxDateBasis","conversionPolicy"},RecipeEngine.PowerIntervals=>RecipeEngine.PowerIntervalParameters.ToArray(),RecipeEngine.ContractObservations=>RecipeEngine.ObservationParametersOf(node).ToArray(),"dates"=>node.Parameters.Keys.ToArray(),_=>Array.Empty<string>()};
+            var allowed=OpenEtrm.Api.Modules.HostProductModules.Default.TryGetCustomCurveOperator(node.Kind,out var customOp)
+                ?customOp.AllowedParameters(node).ToArray()
+                :node.Kind switch{"source"=>new[]{"curve"},"published_source"=>new[]{"selection"},"select" when node.Parameters["mode"]=="positions"=>new[]{"mode","binding","first","count"},"select"=>new[]{"mode","binding"},"mean"=>new[]{"axis"},"weighted_contracts"=>new[]{"aggregation"},"weighted_panels"=>new[]{"aggregation","alignment"},"splice"=>new[]{"from","cutover","to","implementation"},"lookup"=>new[]{"axis","method","maxGapDays","leftBoundary","rightBoundary","implementation","output"},RecipeEngine.FxConvert=>new[]{"targetCurrency","targetQuantity","targetMultiplier","fxSource","fxDateBasis","conversionPolicy"},RecipeEngine.ContractObservations=>RecipeEngine.ObservationParametersOf(node).ToArray(),"dates"=>node.Parameters.Keys.ToArray(),_=>Array.Empty<string>()};
             if(node.Parameters.Keys.Any(key=>!allowed.Contains(key)))throw Invalid("A node contains unsupported settings for its selected operator.");
         }
         if(definition.Nodes.Any(n=>n.Kind==RecipeEngine.ContractObservations&&n.Parameters.GetValueOrDefault("days")==RecipeEngine.BusinessDays&&!n.Parameters.ContainsKey("calendar")))
@@ -172,21 +170,7 @@ public static partial class CustomCurves
         object When(params string[] modes)=>new{key="mode",values=modes};
         object Port(string name,string type)=>new{name,label=name,type,required=true};
         object Operator(string kind,string label,string output,object[] fields,params object[] ports)=>new{kind,label,outputType=output,fields,inputPorts=ports};
-        return [Operator(RecipeEngine.PowerIntervals,"Compose power intervals","power_intervals",[
-                Field("implementation","Forward policy","select",[Option("flat_forward_only_v1","Flat forwards · whole undelivered contracts"),Option(RecipeEngine.DailyThenMonthlyForward,"Daily futures then monthly futures · flat products"),Option(RecipeEngine.SavedProductForwards,"Lookup from saved peak/off-peak product curves")]),
-                Field("product","Published TOU product","power_product"),Field("productVersion","Exact TOU version","integer"),Field("profile","Output delivery profile","power_profile"),
-                Field("profileMapping","Source grid alignment","select",[Option("exact_native_grid_terms_v1","Match every native grid term")]),
-                Field("market","Output market","select",[Option("DA","Day ahead"),Option("RT","Real time")]),
-                Field("from","Delivery from (YYYY-MM-DD)","text"),Field("cutover","Monthly section starts (YYYY-MM-DD)","text",when:new{key="implementation",values=new[]{RecipeEngine.DailyThenMonthlyForward}}),Field("to","Delivery to exclusive (YYYY-MM-DD)","text"),
-                Field("shapePolicy","Hourly price construction","select",[Option(RecipeEngine.DailyAdditiveShape,"Additive shape on daily 16/8 blocks; monthly remains flat")],required:false),
-                Field("shapeSeries","Hourly price shape","power_shape",when:new{key="shapePolicy",values=new[]{RecipeEngine.DailyAdditiveShape}}),
-                Field("settlementPolicy","Physical settlement","select",[Option(PowerIntervalSettlement.Captured,"Captured LMPs · corrections as known · required for ended hours"),Option(PowerIntervalSettlement.PjmDayAheadReplay,"PJM DA replay · normal D−1 13:30 EPT availability · corrections as known")],required:false),
-                Field("settlementPublication","Settlement publication","power_publication",when:new{key="settlementPolicy",values=new[]{PowerIntervalSettlement.Captured,PowerIntervalSettlement.PjmDayAheadReplay}}),
-                Field("settlementVersion","Exact publication version","integer",when:new{key="settlementPolicy",values=new[]{PowerIntervalSettlement.Captured,PowerIntervalSettlement.PjmDayAheadReplay}}),
-                Field("settlementIndex","Settlement index","power_settlement_index",when:new{key="settlementPolicy",values=new[]{PowerIntervalSettlement.Captured,PowerIntervalSettlement.PjmDayAheadReplay}}),
-                Field("settlementSource","Captured hourly source","power_source",when:new{key="settlementPolicy",values=new[]{PowerIntervalSettlement.Captured,PowerIntervalSettlement.PjmDayAheadReplay}}),
-                Field("projectionPolicy","Unfixed hours","select",[Option(OpenEtrm.MarketData.Power.FlatIntervalCurve.ReplaceActuals,"Keep native futures + basis forecast · refuse expired unfixed anchors")],when:new{key="settlementPolicy",values=new[]{PowerIntervalSettlement.Captured,PowerIntervalSettlement.PjmDayAheadReplay}})
-                ],Port("peak","curve|panel"),Port("offPeak","curve|panel"),new{name="dailyPeak",label="Daily HE08–23",type="curve",required=false},new{name="dailyOffPeak",label="Daily HE01–07,24",type="curve",required=false}),
+        return [..OpenEtrm.Api.Modules.HostProductModules.Default.CustomCurveOperators.Select(op=>op.OperatorDescriptor()),
             Operator("source","Source curve","curve",[Field("curve","Curve","curve")]),
             Operator("published_source","Published custom curve","panel",[Field("publishedSource","Published version/output","published_source"),Field("selection","Output selection","select",[Option("all_output_points_v1","All points under the selected context")])]),
             Operator("select","Select contracts","selection",[Field("mode","Contract selection","select",[Option("positions","Relative positions"),Option("daily_delivery","Daily delivery periods")]),Field("first","First position","integer",when:When("positions")),Field("count","Number of positions","integer",when:When("positions")),Field("binding","Resolve contracts","select",[Option("each_sample","At each sampling instant"),Option("context","Once at context instant")])],Port("source","curve")),
@@ -679,8 +663,7 @@ public static partial class CustomCurves
             var output=definition.Nodes.Single(n=>n.Id==definition.Output);
             var splice=output.Inputs.TryGetValue("values",out var source)?definition.Nodes.SingleOrDefault(n=>n.Id==source&&n.Kind=="splice"):null;
             if(splice is null)return false;
-            try{_=RecipeEngine.PowerProductSplice(definition,DateWorkspace.Date(splice.Parameters["from"]),DateWorkspace.Date(splice.Parameters["to"]));return true;}
-            catch(MarketDataException error)when(error.Code=="recipe_definition"){return false;} // Generic splices retain their generic presentation.
+            return OpenEtrm.Api.Modules.HostProductModules.Default.CustomCurveOperators.Any(op=>op.IsDedicatedProductSplice(definition,splice));
         }
         var deliverySplice=NativeProductSplice();
         MarketContract Delivery(RecipePoint point)=>data.ContractRows(point.Contracts.Single().Id).Single();

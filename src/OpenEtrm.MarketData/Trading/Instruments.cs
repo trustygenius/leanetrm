@@ -32,6 +32,16 @@ public abstract record Side
     public virtual ImmutableArray<CurveRequest> DependenciesAt(MarketSnapshot snapshot) => Dependencies;
     public abstract SideSchedule GenerateSchedule();
     public abstract SideValuation PV(SideValuationContext context);
+    internal virtual IntervalSchedulePrice IntervalSchedulePrice => throw PpaErrors.Error("ppa_side", "schedule", "The side has no declared schedule price reference.");
+    internal virtual string ScheduleFamily => throw ScheduleDefinition.Error("Unknown Side family.");
+    internal virtual bool IsNativeIntervalSide => false;
+    internal virtual string NativeScheduleLifecycle(ScheduleLifecycleSelection selection) => "interval_delivery_v1";
+    internal virtual bool IsSingleAmountNativeColumn => false;
+    internal virtual bool AllowsAccreditedCapacity => false;
+    internal virtual bool UsesSourcePerComponentLookup => false;
+    internal virtual (string BindingKind, string Attribute)? NativePhysicalPriceBinding => null;
+    internal virtual ReferenceKey? PhysicalLocation => null;
+    internal virtual (ReferenceKey OutputQuantity, ExactDecimal Conversion, string Implementation)? NativeQuantityTransform => null;
 
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Side, DefinitionIdentity> identities = new();
     public DefinitionIdentity EconomicIdentity => identities.GetValue(this, static side => DefinitionIdentity.For(side));
@@ -223,5 +233,8 @@ public abstract record SidedInstrument : Instrument
     public sealed override InstrumentValuation PV(SideValuationContext context) => GenerateSchedule().Evaluate(context);
     protected internal virtual void RequireBeforeValuation(SideValuationContext context) { }
     protected internal virtual void RequireAfterValuation(InstrumentValuation value) { }
+    internal virtual IEnumerable<(SideSlot Slot, Guid SideId)> RetainedSiblingSlots => [];
+    internal virtual SidedInstrument WithRetainedSides(IReadOnlyDictionary<Guid, Side> retained) =>
+        this with { Sides = [.. Sides.Select(m => m with { Side = retained[m.Side.Id] })] };
 
 }

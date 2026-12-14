@@ -42,6 +42,8 @@ public sealed record IntervalPriceResolution(DeliveryInterval Interval,IntervalP
     public string Publication { get; init; } = "mark";
     public PriceUnavailable? Reason { get; init; }
     public string LiveMarketRiskCoverage { get; init; } = "live_anchor";
+    internal ExactUnitPrice RequiredPrice() => Price ?? Estimate
+        ?? throw Trading.PpaErrors.Error("interval_estimate_unavailable", "price", "The bound resolver supplies no eligible price or estimate.");
 }
 
 // An explicit duration-weighted mean over native intervals that keeps every constituent.

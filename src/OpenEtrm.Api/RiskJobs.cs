@@ -99,7 +99,7 @@ public static class RiskJobs
             pinnedFrame["fxTablePins"]=JsonSerializer.SerializeToNode(fxTablePins,Json);
         if(prepared.Economic is {} economic)
             pinnedFrame["economicLifecycle"]=EconomicFrame(economic);
-        var ppaSources=prepared.Portfolio.Ppas.SelectMany(p=>p.ReadContexts).Distinct().Order().ToImmutableArray();
+        var ppaSources=prepared.Portfolio.IntervalReadContexts.Distinct().Order().ToImmutableArray();
         pinnedFrame["ppaReadContexts"]=JsonSerializer.SerializeToNode(ppaSources,Json);
         // The books and portfolios the run was asked for, as chosen: its results are shown only against a read of the same (D222).
         pinnedFrame["scope"]=ScopeFrame(body.Request.BookIds,body.Request.PortfolioIds,body.Request.TradeIds);
@@ -134,7 +134,8 @@ public static class RiskJobs
 
     internal static async Task<object?> Replay(NpgsqlConnection connection,Guid catalog,SubmitPortfolioRiskJob body,CancellationToken ct)
     {
-        if(body.Request?.PricingPolicy is {} policy)PortfolioValuation.ValidateHeatRateSource(policy);
+        if(body.Request?.PricingPolicy is {} policy)
+            foreach(var valuation in OpenEtrm.Api.Modules.HostProductModules.Default.ValuationContributions)valuation.ValidatePolicy(policy);
         await using var command=ScheduleStore.Command(connection,"SELECT risk.replay_submission($1,$2,$3::jsonb)",catalog,body.RequestId,JsonSerializer.Serialize(body,Json));
         var existing=await command.ExecuteScalarAsync(ct);
         return existing is Guid id?await Read(connection,catalog,id,ct):null;

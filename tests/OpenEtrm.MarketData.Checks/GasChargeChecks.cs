@@ -133,7 +133,7 @@ internal static class GasChargeChecks
         var unchanged = new RetainedGasInstrument(saved.Id, saved.Members.Add(
             new RetainedGasMember(capacity.Side.Id, Number("-1"), ExactRatio.One, program)), saved.Assignments, [0, 0, 0]);
         var held = Keep(owned);
-        Require(held.Members[^1].Owned == owned && ((IRetainedProgramMember)held.Members[^1]).ValuationOwned == owned &&
+        Require(held.Members[^1].Owned == owned && ((IRetainedProgramMember)held.Members[^1]).HasOwnedQuantity &&
             held.EconomicIdentity != unchanged.EconomicIdentity &&
             held.RetainedScheduleIdentity != unchanged.RetainedScheduleIdentity &&
             held.EconomicIdentity != Keep(owned with { DailyQuantity = new(4000, 1) }).EconomicIdentity &&

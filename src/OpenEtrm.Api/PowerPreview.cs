@@ -38,13 +38,7 @@ public static class PowerPreview
     // Suggested index classification labels; any explicit label up to 40 characters is accepted.
     private static readonly string[] PriceTypes=["Test","Official"],Timings=["End of day","Intraday"];
     // The stored and requested TOU memberships: all hours, on-peak or off-peak.
-    internal static BlockMembership Membership(string block) => block switch
-    {
-        "all"=>BlockMembership.All,
-        "peak"=>BlockMembership.Peak,
-        "off"=>BlockMembership.OffPeak,
-        _=>throw new MarketDataException("tou_grid","Choose all hours, on-peak or off-peak.")
-    };
+    internal static BlockMembership Membership(string block) => ReferenceLookups.Membership(block);
     private static TimeOfUse Mask(Product p,string block,int minutes) => IntervalBlocks.Mask(Membership(block),minutes,p.Peak);
     internal static TimeOfUse PublishedMask(Product product,string block,int minutes,string nonHolidays,string holidays)
     {
@@ -67,15 +61,8 @@ public static class PowerPreview
     internal static JsonElement Index(PreviewData data,string code)=>data.References["price_index_definitions"].Single(i=>i.Text("code")==code);
     internal static JsonElement Calendar(PreviewData data,JsonElement index)=>data.References["calendars"].Single(c=>c.Text("code")==index.Text("calendar_code"));
     // Closed dates inside [from,to) from the index calendar; the calendar must cover the whole period.
-    internal static DateOnly[] Holidays(PreviewData data,JsonElement calendar,DateOnly from,DateOnly to)
-    {
-        var code=calendar.Text("code");
-        if(!data.CalendarDaysRead)throw new InvalidOperationException("Holidays need a read that includes calendar days.");
-        if(DateWorkspace.Date(calendar.Text("coverage_from"))>from || DateWorkspace.Date(calendar.Text("coverage_to"))<to)
-            throw new MarketDataException("power_calendar",$"Calendar {code} does not cover the whole delivery period.");
-        return data.References["calendar_days"].Where(d=>d.Text("calendar_code")==code && d.Text("is_business_day")=="false")
-            .Select(d=>DateWorkspace.Date(d.Text("business_date"))).Where(d=>d>=from && d<to).Order().ToArray();
-    }
+    internal static DateOnly[] Holidays(PreviewData data,JsonElement calendar,DateOnly from,DateOnly to) =>
+        ReferenceLookups.Holidays(data,calendar,from,to);
     internal static bool PerMwhOutright(PreviewData data,JsonElement c)
     {
         var quote=data.References["quote_specifications"].Single(q=>q.Text("code")==c.Text("quote_code"));

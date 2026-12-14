@@ -5,12 +5,6 @@ using OpenEtrm.MarketData.Power;
 
 namespace OpenEtrm.MarketData.Trading;
 
-public sealed record IntervalReferenceData(DefinitionRevision Definitions,ReferenceRevision Reference,
-    ImmutableDictionary<ReferenceKey,PowerClock> Clocks,ImmutableDictionary<ReferenceKey,QuantitySpecification> Quantities,
-    ImmutableDictionary<AssetKey,GenerationAsset> Assets,ImmutableDictionary<VolumeSourceKey,VolumeSourceDefinition> Sources,
-    ImmutableArray<LocationAssignment> Assignments);
-public enum IntervalKnowledgePolicy { ResolvedCutoff = 1, ValuationInstant }
-public sealed record IntervalReadData(ImmutableDictionary<Guid,QuantitySeries> Series,ImmutableDictionary<CurveKey,PreparedCurve> Curves);
 internal sealed record PreparedPriceBinding(ExactQuantity Quantity,CurveKey Curve,ExactDecimal Multiplier,UnitPrice Adder,PriceSettlementSelection? Settlement,AssetKey? Asset=null);
 internal sealed record PreparedRowInputs(ScheduleRow Schedule,PreparedQuantityRow Quantity,ImmutableArray<PreparedPriceBinding> Prices)
 { internal DateTimeOffset ValueAt=>Schedule.PaymentAt; }
@@ -35,7 +29,7 @@ public sealed record ValuationReceipt(DefinitionRevision Definitions,ReferenceRe
 }
 
 // Inputs are owned by one authorized calculation. No global cache or implicit current-data read exists.
-public sealed class IntervalValuationInputs
+public sealed class IntervalValuationInputs : IIntervalValuationInputs
 {
     public IntervalReferenceData Reference { get; }
     public IntervalReadData Read { get; }
@@ -56,6 +50,13 @@ public sealed class IntervalValuationInputs
     private int priceDependencyResolutions;
     public int PriceDependencyResolutions=>Volatile.Read(ref priceDependencyResolutions);
     internal CurveBuild BaseMarket { get; }
+    CurveBuild IIntervalValuationInputs.BaseMarket => BaseMarket;
+    IIntervalValuationSession IIntervalValuationInputs.CreateSession(CurveBuild scenario, IIntervalValuationSession? basis)
+    {
+        if (basis is not null and not IntervalValuationSession)
+            throw PpaErrors.Error("ppa_context", "scenario", "Reuse requires the same prepared request and immutable base inputs.");
+        return Session(scenario, (IntervalValuationSession?)basis);
+    }
     private readonly ImmutableDictionary<Guid,PpaInstrument> instruments;
     private readonly Dictionary<(Guid Instrument,Guid Side),ImmutableArray<PreparedRowInputs>> rows=[];
     private readonly Dictionary<(Guid Instrument,Guid Side),IntervalSideSchedule> schedules=[];

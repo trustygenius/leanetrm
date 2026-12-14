@@ -262,7 +262,7 @@ public sealed record HeatRateCallSide : ValueSide
 }
 
 [EconomicDefinition("heat_rate_call_instrument_v1")]
-public sealed record HeatRateCallInstrument : SidedInstrument
+public sealed record HeatRateCallInstrument : SidedInstrument, IBinary64CompilableInstrument
 {
     public const string ModelVersion = "heat_rate_call_daily_strip_kirk_side_pv_v1";
     public HeatRateCallSide CallSide => (HeatRateCallSide)Sides[0].Side;
@@ -290,4 +290,8 @@ public sealed record HeatRateCallInstrument : SidedInstrument
     internal Func<PreparedValuationEnvironment, CancellationToken, double> CompileBinary64(
         UnitPricingContract contract,
         PreparedValuationEnvironment baseMarket) => CallSide.CompileBinary64(contract, baseMarket);
+    Func<PreparedValuationEnvironment, CancellationToken, double> IBinary64CompilableInstrument.CompileBinary64(
+        UnitPricingContract contract,
+        UnitValuationContext unitContext,
+        PreparedValuationEnvironment baseMarket) => CompileBinary64(contract, baseMarket);
 }

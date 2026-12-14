@@ -97,43 +97,21 @@ public sealed partial class TradeReads
     public Task<object> SwapTrade(NpgsqlConnection connection,TradingView view,Guid tradeId,int? revision,CancellationToken ct)=>
         Read(connection,view,data=>swaps.Editor(connection,data,view.CalculationFrame,tradeId,revision,ct),ct);
 
-    public Task<object> PpaTrade(NpgsqlConnection connection,TradingView view,Guid tradeId,int? revision,CancellationToken ct)=>
-        Read(connection,view,async data=>
-        {
-            var manifest=database.Manifest;
-            var editor=JsonSerializer.SerializeToNode(await Ppa().Editor(connection,view.CalculationFrame,new(view.Frame.Id,tradeId,PpaCutoff(view)),ct,Bound(view)),PpaStore.Json)!.AsObject();
-            var head=editor["head"]!.AsObject();var selected=head["revision"]!.GetValue<int>();
-            if(revision is {} requested&&requested!=selected)
-                throw new MarketDataException("ppa_revision","Select the historical context of the requested PPA revision; this context retains its current head and complete visible history.");
-            var references=await PreviewDatabase.Rows(connection,"SELECT json_build_object('trade_reference',reference_number)::text FROM trading.trade_references WHERE catalog_id=$1 AND trade_id=$2",[manifest.CatalogId,tradeId],ct);
-            if(references.Length!=1)throw new MarketDataException("ppa_trade","The retained PPA trade reference is unavailable.");
-            return new{state=new{tradeId,revision=selected,tradeReference=TradingReference.Trade(references[0]),head,
-                bindings=editor["bindings"]!.DeepClone(),instruments=editor["instruments"]!.DeepClone()},history=editor["history"]!.DeepClone()};
-        },ct);
+    public Task<object> ModuleTrade(NpgsqlConnection connection,TradingView view,string instrumentType,Guid tradeId,int? revision,CancellationToken ct)=>
+        Read(connection,view,data=>
+            (OpenEtrm.Api.Modules.HostProductModules.Default.TryGetTradeRead(instrumentType,out var reader)
+                ?reader:throw new MarketDataException("instrument_type","The selected instrument type has no enabled trade reader."))
+            .ReadTradeAsync(new(database,connection,view,data),tradeId,revision,ct),ct);
 
-    // The PPA trades booked in one book, as PPA bookings lists them, with their bindings: the whole book in one directory
-    // read, rechecking the book's scope as the page's read does.
-    public Task<object> PpaBook(NpgsqlConnection connection,TradingView view,Guid book,CancellationToken ct)=>
-        Read(connection,view,async data=>
-        {
-            var store=Ppa();
-            var directory=await store.Directory(connection,view.CalculationFrame,new(view.Frame.Id,[book],PpaCutoff(view),0,PpaBookLimit),ct,Bound(view));
-            await store.RecheckScope(connection,view.CalculationFrame,PpaCutoff(view),"books",[book],store.ReferenceFor(view.CalculationFrame),ct,Bound(view));
-            return directory;
-        },ct);
+    public Task<object> ModuleBook(NpgsqlConnection connection,TradingView view,string operationId,Guid book,CancellationToken ct)=>
+        Read(connection,view,data=>
+            (OpenEtrm.Api.Modules.HostProductModules.Default.TryGetBookReadByOperation(operationId,out var reader)
+                ?reader:throw new MarketDataException("trade_book","The selected book view has no enabled reader."))
+            .ReadBookAsync(new(database,connection,view,data),book,ct)
+            ??throw new MarketDataException("trade_book","The selected book view has no enabled reader."),ct);
+
     // The most trades one directory read lists.
     internal const int PpaBookLimit=64;
-
-    PpaStore Ppa()
-    {
-        var manifest=database.Manifest;
-        return new(database,new TouProductStore(manifest.CatalogId,manifest.ReferenceCatalogId,manifest.ReferenceRevisionId));
-    }
-    // The context a PPA read binds: the view's, which Read bound exactly, so the read captures none (D184).
-    static Guid Bound(TradingView view)=>view.Context.ContextId??throw new InvalidOperationException("A trading view binds no context.");
-    // A PPA read's knowledge cutoff: the view's, in the form the PPA reads take.
-    static string PpaCutoff(TradingView view)=>
-        SchedulePreview.ParseAt(view.Context.KnownAt).ToString("yyyy-MM-dd'T'HH:mm:ss.ffffff'Z'",System.Globalization.CultureInfo.InvariantCulture);
 
     // The one trading read path: a read of the view's frame under its cutoff and trading context. A
     // read that can answer without the frame's market data goes first, and falls back with null.

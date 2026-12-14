@@ -31,20 +31,9 @@ internal static class RetainedScheduleLimits
     internal static void RequireGeometry(SidedInstrument instrument,CancellationToken cancellation)
     {
         cancellation.ThrowIfCancellationRequested();
-        if(instrument is not PpaInstrument ppa)return;
-        var clock=ppa.Memberships[0].Side.Terms.Schedule.Clock;
-        var coverage=new DeliveryCoverage(clock.StartOfDay(ppa.Delivery.From).ToUniversalTime(),clock.StartOfDay(ppa.Delivery.To).ToUniversalTime());
-        // Count the complete stored term before materializing its UTC columns.
-        // A short trade binding cannot reduce the side's retained definition.
-        PpaCompiler.Work([(ppa,coverage)],[],_=>clock);
+        foreach(var contributor in OpenEtrm.Api.Modules.HostProductModules.Default.RetainedSchedules)
+            contributor.RequireGeometry(instrument,cancellation);
         cancellation.ThrowIfCancellationRequested();
-    }
-    internal static void RequireFullPreparation(PpaTermsInput terms,PowerClock clock)
-    {
-        var first=clock.StartOfDay(PpaCompiler.Day(terms.Delivery.From)).ToUniversalTime();
-        var last=clock.StartOfDay(PpaCompiler.Day(terms.Delivery.To)).ToUniversalTime();
-        const string utc="yyyy-MM-dd'T'HH:mm:ss.ffffff'Z'";
-        PpaCompiler.PreflightWork([(terms,first.ToString(utc,CultureInfo.InvariantCulture),last.ToString(utc,CultureInfo.InvariantCulture),"retained_full_term")]);
     }
     internal static void Require(long entities)
     {

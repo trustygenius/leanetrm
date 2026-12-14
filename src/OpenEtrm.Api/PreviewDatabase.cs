@@ -145,7 +145,9 @@ public sealed partial class PreviewDatabase : IAsyncDisposable
     private readonly bool ownsSources=true;
     private readonly string runtimeLogin;
     private readonly Func<string>? hostedSession;
-    private volatile int hasFxCurves=-1,hasIsoMarkets=-1;
+    private volatile int hasFxCurves=-1;
+    // Cache only the presence of registered schema tables. Retry absent tables after an upgrade.
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string,byte> presentOptionalTables=new(StringComparer.Ordinal);
     internal int RecipePreviewBudget{get;}=OpenEtrm.MarketData.CustomCurves.RecipeEngine.MaximumSampleReferences;
     public PreviewManifest Manifest { get; }
     internal Func<AssistantInvocation?>? AssistantRequest {get;set;}
@@ -172,7 +174,9 @@ public sealed partial class PreviewDatabase : IAsyncDisposable
         ("futures_execution_policies","series_code,implementation"), ("futures_milestones","series_code,milestone"),
         ("futures_lot_resolutions","series_code"), ("futures_product_terms","product_code"), ("futures_basis_settlements","series_code"),
         ("futures_option_rules","code"), ("futures_option_products","code"), ("trading_close_times","code"), ("futures_option_series","code"),
-        ("iso_markets","code")];
+        ..OpenEtrm.Api.Modules.HostProductModules.Default.ReferenceTables.Select(t=>(t.Table,t.KeyColumn))];
+    private static readonly ImmutableHashSet<string> OptionalLegacyReferenceTables =
+        [..OpenEtrm.Api.Modules.HostProductModules.Default.ReferenceTables.Where(t=>t.OptionalInLegacyCatalogs).Select(t=>t.Table)];
     public static readonly string[] ReferenceTables = [..ReferenceKeys.Select(r=>r.Table)];
     private static readonly (string Table,string Key)[] DefinitionTables = [("revisions","id"), ("contracts","id"), ("curves","code"), ("series","id"),
         ("curve_members","curve_code,contract_id"), ("curve_inputs","curve_code,slot"), ("constituent_mappings","curve_code,slot,target_contract_id"),
@@ -571,12 +575,12 @@ public sealed partial class PreviewDatabase : IAsyncDisposable
         return new PreviewData(selectedManifest, definitions, references, observations,Calculations,dependencyCurve is null?SealedCurveModels:null){CalendarDaysRead=includeCalendarDays};
     }
 
-    private async Task<bool> HasIsoMarkets(NpgsqlConnection connection,CancellationToken ct)
+    private async Task<bool> HasOptionalTable(NpgsqlConnection connection,string table,CancellationToken ct)
     {
-        if(hasIsoMarkets==1)return true;
-        await using var cmd=ScheduleStore.Command(connection,"SELECT to_regclass('ref_data.iso_markets') IS NOT NULL");
+        if(presentOptionalTables.ContainsKey(table))return true;
+        await using var cmd=ScheduleStore.Command(connection,"SELECT to_regclass($1) IS NOT NULL","ref_data."+table);
         var present=Equals(await cmd.ExecuteScalarAsync(ct),true);
-        if(present)hasIsoMarkets=1;
+        if(present)presentOptionalTables.TryAdd(table,0);
         return present;
     }
 
@@ -594,7 +598,7 @@ public sealed partial class PreviewDatabase : IAsyncDisposable
             // resolve against this definition's own explicit relationships.
             if(column is null&&!bounded.Contains(table)&&sharedReferences is not null)
                 return sharedReferences.References[table];
-            if(table=="iso_markets"&&!await HasIsoMarkets(connection,ct))
+            if(OptionalLegacyReferenceTables.Contains(table)&&!await HasOptionalTable(connection,table,ct))
                 return ImmutableArray<JsonElement>.Empty;
             var parameters=new object[]{manifest.ReferenceCatalogId,manifest.ReferenceRevisionId};
             var predicate="";
@@ -626,10 +630,13 @@ public sealed partial class PreviewDatabase : IAsyncDisposable
             var batch=await ReadDefinitionGroups(connection,"",statements,[manifest.ReferenceCatalogId,manifest.ReferenceRevisionId,selectedCodes],ct);
             foreach(var table in tables)loaded[table]=batch[table];
         }
+        var missingOptional=new HashSet<string>(StringComparer.Ordinal);
+        if(scope==ReferenceReadScope.AllVisible||sharedReferences is null)
+            foreach(var table in OptionalLegacyReferenceTables)
+                if(!await HasOptionalTable(connection,table,ct))missingOptional.Add(table);
         if(scope==ReferenceReadScope.AllVisible)
         {
-            var isoPresent=await HasIsoMarkets(connection,ct);
-            var tablesToRead=ReferenceTables.Where(t=>(isoPresent||t!="iso_markets")&&(bounded.Contains(t)||sharedReferences is null)).ToArray();
+            var tablesToRead=ReferenceTables.Where(t=>!missingOptional.Contains(t)&&(bounded.Contains(t)||sharedReferences is null)).ToArray();
             if(tablesToRead.Length>0)
             {
                 var statements=tablesToRead.Select(table=>(table,ReferenceKey(table),
@@ -637,19 +644,18 @@ public sealed partial class PreviewDatabase : IAsyncDisposable
                 loaded=await ReadDefinitionGroups(connection,"",statements,[manifest.ReferenceCatalogId,manifest.ReferenceRevisionId],ct);
             }
             if(sharedReferences is not null)
-                foreach(var table in ReferenceTables.Where(t=>!bounded.Contains(t)&&(isoPresent||t!="iso_markets")))
+                foreach(var table in ReferenceTables.Where(t=>!bounded.Contains(t)&&!missingOptional.Contains(t)))
                     loaded[table]=sharedReferences.References[table];
-            if(!isoPresent)loaded["iso_markets"]=ImmutableArray<JsonElement>.Empty;
+            foreach(var table in missingOptional)loaded[table]=ImmutableArray<JsonElement>.Empty;
             return loaded;
         }
         var completeTables=ReferenceTables.Where(t=>!bounded.Contains(t));
         if(sharedReferences is null)
         {
-            var isoPresent=await HasIsoMarkets(connection,ct);
-            var statements=(isoPresent?completeTables:completeTables.Where(t=>t!="iso_markets")).Select(table=>(table,ReferenceKey(table),
+            var statements=completeTables.Where(t=>!missingOptional.Contains(t)).Select(table=>(table,ReferenceKey(table),
                 $"SELECT * FROM ref_data.{table} WHERE catalog_id=$1 AND revision_id=$2"));
             loaded=await ReadDefinitionGroups(connection,"",statements,[manifest.ReferenceCatalogId,manifest.ReferenceRevisionId],ct);
-            if(!isoPresent)loaded["iso_markets"]=ImmutableArray<JsonElement>.Empty;
+            foreach(var table in missingOptional)loaded[table]=ImmutableArray<JsonElement>.Empty;
         }
         else foreach(var table in completeTables)loaded[table]=sharedReferences.References[table];
 
@@ -704,9 +710,9 @@ public sealed partial class PreviewDatabase : IAsyncDisposable
         var builder=ImmutableDictionary.CreateBuilder<string,ReferenceSourceSelection>();
         foreach(var table in ReferenceTables)
         {
-            // Catalogues published before 0505 do not declare reference:iso_markets; keep
-            // existing workspaces readable while ReferenceScope still requires it explicitly.
-            if(table=="iso_markets"&&!catalogue.Roles.ContainsKey("reference:iso_markets"))continue;
+            // Catalogues published before a module's reference table migration do not declare its role;
+            // keep existing workspaces readable while ReferenceScope still requires declared tables explicitly.
+            if(OptionalLegacyReferenceTables.Contains(table)&&!catalogue.Roles.ContainsKey("reference:"+table))continue;
             var source=catalogue.RequireRole("reference:"+table);
             builder.Add(table,new ReferenceSourceSelection(new(source.ReferenceCatalogId,source.ReferenceRevisionId),source.DefinitionRevisionId));
         }

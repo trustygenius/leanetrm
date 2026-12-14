@@ -311,7 +311,7 @@ public static class PhysicalLifecycle
     // quantity and end, which a payment over several days needs to state the governed days' share of it.
     // The geometry of one physical source, or of the charges that own their quantities.
     internal static PhysicalLifecycleGeometry PrepareGeometry(BookedSideProgram? physical,
-        IEnumerable<(int Slot, BookedSideProgram Program, OwnedQuantity Quantity)> owningEntries, MarketSnapshot snapshot, DeliveryDayCoverage? coverage = null)
+        IEnumerable<(int Slot, BookedSideProgram Program, Func<DateOnly, DateTimeOffset> DayBoundary)> owningEntries, MarketSnapshot snapshot, DeliveryDayCoverage? coverage = null)
     {
         var at=snapshot.ValuationAt;
         var days=new Dictionary<DateOnly,DeliveryState>();
@@ -325,16 +325,16 @@ public static class PhysicalLifecycle
             quantities[day.OperatingDate]=day.Quantity;
         }
         var ownedDays = ImmutableDictionary.CreateBuilder<int,ImmutableDictionary<DateOnly,DeliveryState>>();
-        foreach (var (slot, program, owned) in owningEntries)
+        foreach (var (slot, program, dayBoundary) in owningEntries)
         {
             var entryDays = ImmutableDictionary.CreateBuilder<DateOnly,DeliveryState>();
             foreach (var instruction in program.Document.Instructions.Where(i => i.Output.Operation == "output_guard"))
             {
                 var (from, to, _) = CashTerm(instruction.Output);
-                var start = owned.Clock.Boundary(from);
+                var start = dayBoundary(from);
                 for (var day = from; day < to; day = day.AddDays(1))
                 {
-                    var end = owned.Clock.Boundary(day.AddDays(1));
+                    var end = dayBoundary(day.AddDays(1));
                     if (coverage?.Contains(day) != false) entryDays[day] = DeliveryAt(start, end, at);
                     start = end;
                 }

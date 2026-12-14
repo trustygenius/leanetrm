@@ -21,7 +21,7 @@ internal sealed partial class RetainedSideSchedule
             throw Error("The retained side PV must sum every declared obligation exactly once in schedule order.");
         if(Definition.Roots.Count!=1+obligations.Length*(native?3:2))
             throw Error("A retained schedule can expose only its side PV, obligation cash/PV and native quantity roots.");
-        var lifecycle=native?side switch{CertificateDeliverySide=>"certificate_holding_v1",FixedSide or FloatingSide=>"interval_payment_v1",_=>"interval_delivery_v1"}:"undue_payment_v1";
+        var lifecycle=native?side.NativeScheduleLifecycle(ScheduleLifecycleSelection.FutureDelivery):"undue_payment_v1";
         var nativePaymentRule=native?DefinitionIdentity.CanonicalTerm(side.Terms.DateRule):null;
         var datedTerms=native?[]:side switch
         {
@@ -140,9 +140,9 @@ internal sealed partial class RetainedSideSchedule
             if(root.Unit!=terms.ScheduleQuantity)throw Error("A retained quantity output must preserve its exact declared native unit.");
             RequireGrid(root,grid,guard);
             var cash=Definition.Rows[One(native.Root,"amount")];var components=cash.Operation=="sum"?Many(cash.Ordinal,"input"):[cash.Ordinal];
-            if((side is FixedSide or FloatingSide or PowerPhysicalSide)&&components.Length!=1)
+            if(side.IsSingleAmountNativeColumn&&components.Length!=1)
                 throw Error("A retained fixed, floating or power column requires one amount consuming its complete quantity output.");
-            if(terms.Quantity is AccreditedQuantity&&side is not CapacityDeliverySide)
+            if(terms.Quantity is AccreditedQuantity&&!side.AllowsAccreditedCapacity)
                 throw Error("Only a capacity delivery can consume the supported accredited-capacity topology.");
             var quantities=components.Select(component=>One(component,"quantity")).ToArray();
             var declared=root.Operation=="quantity_add"&&components.Length>1?Many(root.Ordinal,"input"):[root.Ordinal];
@@ -164,7 +164,7 @@ internal sealed partial class RetainedSideSchedule
                     foreach(var source in componentSources)if(!sources.Add(source))throw Error("A retained obligation cannot repeat a source contribution across amounts.");
                     var price=Definition.Rows[One(component,"price")];
                     foreach(var node in Closure(price.Ordinal))if(Definition.Rows[node].Operation!="constant_price")RequireGrid(Definition.Rows[node],grid,guard);
-                    if(side is CertificateDeliverySide&&terms.Quantity is VolumeQuantity)
+                    if(side.UsesSourcePerComponentLookup&&terms.Quantity is VolumeQuantity)
                     {
                         Require(price,"price_lookup");
                         if(componentSources.Count!=1||Source(Binding(price.Ordinal,"location"))!=componentSources.Single())
@@ -180,10 +180,10 @@ internal sealed partial class RetainedSideSchedule
     private HashSet<VolumeSourceKey> RequireIntervalQuantity(int node,int grid,ScheduleDefinitionRow obligation,HashSet<string> ports)
     {
         var terms=NativeTerms!;var value=Definition.Rows[node];RequireGrid(value,grid,obligation);
-        if(side is CertificateDeliverySide)
+        if(side.NativeQuantityTransform is {} transform)
         {
             Require(value,"quantity_transform");
-            if(value.Parameters["implementation"]!="certificate_per_energy_v1"||value.Unit!=terms.ScheduleQuantity)
+            if(value.Parameters["implementation"]!=transform.Implementation||value.Unit!=terms.ScheduleQuantity)
                 throw Error("A retained certificate quantity requires its explicit supported conversion and output unit.");
             node=One(node,"input");value=Definition.Rows[node];RequireGrid(value,grid,obligation);
         }
@@ -263,15 +263,17 @@ internal sealed partial class RetainedSideSchedule
         if(input.Unit!=terms.Normalization.Basis||input.Parameters["measure"]!="accredited_capacity_v1")throw Error("A capacity component must consume its exact asset's accredited capacity on every retained day.");
         return Asset(Binding(input.Ordinal,"asset"));
     }
-    internal static void RequireSiblingRoots(PpaInstrument instrument,IReadOnlyDictionary<Guid,Side> retained)
+    internal static void RequireSiblingRoots(IEnumerable<(SideSlot Slot,Guid SideId)> memberships,IReadOnlyDictionary<Guid,Side> retained)
     {
-        foreach(var membership in instrument.Memberships)
+        var slots=memberships.ToArray();
+        foreach(var membership in slots)
         {
-            var plan=retained[membership.Side.Id].RetainedPlan!;
+            var plan=retained[membership.SideId].RetainedPlan!;
             foreach(var port in plan.Definition.Ports)
             {
-                var target=instrument.Memberships.SingleOrDefault(member=>member.Slot==port.Slot)??throw Error("A retained typed port requires an explicitly bound instrument membership.");
-                var source=retained[target.Side.Id].RetainedPlan!;
+                var target=slots.SingleOrDefault(member=>member.Slot==port.Slot);
+                if(target.SideId==Guid.Empty)throw Error("A retained typed port requires an explicitly bound instrument membership.");
+                var source=retained[target.SideId].RetainedPlan!;
                 if(source.nativeTemplates.Any(row=>source.Definition.Rows[row.Quantity].Unit!=port.Unit))
                     throw Error("A retained sibling quantity must preserve the port's exact unit.");
                 ScheduleDefinitionGrid.RequireCoverage(plan.nativeBlocks.Select(block=>block.Grid),source.nativeBlocks.Select(block=>block.Grid));

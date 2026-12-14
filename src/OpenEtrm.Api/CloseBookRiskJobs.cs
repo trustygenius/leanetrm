@@ -33,8 +33,10 @@ public static class CloseBookRiskJobs
         if(definition is null||definition.CloseId==Guid.Empty||definition.BookIds.IsDefaultOrEmpty||definition.BookIds.Length>128||
             definition.BookIds.Any(id=>id==Guid.Empty)||definition.BookIds.Distinct().Count()!=definition.BookIds.Length||
             definition.KnownAtPolicy!="valuation_instant_v1"||definition.PendingActuals is not("require_actuals_v1" or "estimate_until_actual_v1")||
-            definition.CoveragePolicy!="ppa_coverage_v1"||definition.RevisionPolicy!="exact_bundle_whole_operation_v1"||definition.PpaImplementation!=PpaCapabilities.Version)
+            definition.CoveragePolicy!="ppa_coverage_v1"||definition.RevisionPolicy!="exact_bundle_whole_operation_v1"||string.IsNullOrWhiteSpace(definition.PpaImplementation))
             throw new MarketDataException("pilot_close_inputs","Select an existing close, complete books and every explicit PPA policy.");
+        foreach(var valuation in OpenEtrm.Api.Modules.HostProductModules.Default.ValuationContributions)
+            valuation.ValidateCloseDefinition(definition);
         if(definition.ValuationPolicy is null)
             throw new MarketDataException("pilot_close_inputs","Select every supported valuation and symmetric bump policy explicitly.");
         if(definition.ValuationPolicy.FuturesOptions?.ScenarioPolicy==FuturesOptionPricing.SurfaceBoundScenarioPolicy)
@@ -116,7 +118,7 @@ public static class CloseBookRiskJobs
         CloseRiskAdmission.RequireRowScenarios(rowScenarios,bumps.Length);
         var inputs=ImmutableArray.CreateBuilder<ScheduleContext>();
         var resolver=new KnowledgeResolver(database.Manifest.CatalogId);
-        foreach(var id in prepared.Ppas.SelectMany(p=>p.ReadContexts).Distinct().Order())
+        foreach(var id in prepared.IntervalReadContexts.Distinct().Order())
             inputs.Add((await resolver.Read(connection,id,ct)).Context);
         return new(prepared,bumps,rowsCount,rowScenarios,inputs.ToImmutable()){PriceSettings=settings};
     }
@@ -132,7 +134,7 @@ public static class CloseBookRiskJobs
     }
     internal static void RequirePowerWorkerEvidence(PortfolioValuation.Prepared prepared)
     {
-        if(prepared.Ppas.Any(p=>!p.PowerLocations.IsEmpty))
+        if(prepared.IntervalReceipts.Any(r=>r.HasLocationEvidence))
             throw new MarketDataException("power_location_worker_unsupported","Power location graphs require complete retained assignment and settlement evidence before worker admission.");
     }
     internal static object FactorPins(ClosePortfolioPreparation preparation,bool includeSettings=false)=>preparation.Factors.OrderBy(f=>f.Factor.Input.Series.Id).Select(f=>

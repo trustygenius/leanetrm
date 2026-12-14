@@ -1,3 +1,4 @@
+import {hostProductModules} from './host-modules.js';
 import {commissionFacts} from './execution-commissions.js';
 import {renderPhysicalSections} from './physical-instrument.js';
 import {replaceChangedChildren} from './view-updates.js';
@@ -91,7 +92,7 @@ export function positionSummary(h:Holding,row:DeskRow,formats:HoldingFormats):Po
     ...(row.mark!==null?[{label:row.pill==='OPT'?'Settlement price':'Mark',text:minus(formats.mark(row.mark)),unit:row.priceUnit}]:row.markNote!==null?[{label:'Mark',text:row.markNote,unit:null}]:[]),
     ]),
     {label:'Quantity',text:quantityText(row,formats.quantity),unit:row.unit},
-    ...(h.instrumentType==='ppa'&&h.unavailableReason===null?[{label:'Complete PV',text:h.completePv===null?'Unavailable while cash is overdue':formats.money(h.completePv??h.presentValue!),unit:h.currency},{label:'Overdue known',text:formats.money(h.overdueKnown!),unit:h.currency},{label:'Overdue estimated',text:formats.money(h.overdueEstimated!),unit:h.currency}]:[]),
+    ...hostProductModules.positionSummaryFacts(h,formats),
     ...(typeof h.settlement==='string'&&row.pill!=='OPT'?[{label:'Settlement',text:settlementText(h.settlement),unit:null}]:[]),
     // The trade's commissions, beside its value and never part of it (D496).
     ...(h.commissions?commissionFacts(h.commissions,formats.money):[]),
@@ -140,10 +141,9 @@ export function amendNote(accountCanAmend:boolean,revision:AmendState|undefined)
   if(!accountCanAmend)return 'This account cannot amend trades in this market context.';
   return revision&&!revision.allowed?`This position cannot be amended: ${revision.reason}`:null;
 }
-/** Why a position cannot be amended from the Blotter, or null: a PPA is amended in PPA bookings; another as the head's note says, from the
- *  revision once it is read. */
+/** Why a position cannot be amended from the Blotter, or null: product-owned refusal first, else `amendNote`. */
 export const amendRefusal=(instrumentType:string,accountCanAmend:boolean,revision:AmendState|undefined)=>
-  instrumentType==='ppa'?'PPA amendments and terminations are made in PPA bookings.':amendNote(accountCanAmend,revision);
+  hostProductModules.amendRefusal(instrumentType)??amendNote(accountCanAmend,revision);
 /**
  * The head's amendment control: Amend while there is nothing against it, none, with the reason in view, when there is, and Close
  * editor for as long as the form is open, which can always be closed.

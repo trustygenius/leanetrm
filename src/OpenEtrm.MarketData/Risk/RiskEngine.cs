@@ -425,7 +425,7 @@ public static partial class RiskEngine
             {
                 QuantityApplications=selected.Sum(n=>calculation.Applications[n]),PreparationScenarioCount=prepared.PreparationScenarioCount,
                 UniqueInstruments=selected.Sum(n=>prepared.Portfolios[n].Instruments.Length),
-                VolumeComputations=selected.Select(n=>prepared.Portfolios[n].Setup.Interval).OfType<IntervalValuationInputs>().Distinct(ReferenceEqualityComparer.Instance).Cast<IntervalValuationInputs>().Sum(i=>i.VolumeComputations),
+                VolumeComputations=selected.Select(n=>prepared.Portfolios[n].Setup.Interval).OfType<IIntervalValuationInputs>().Distinct(ReferenceEqualityComparer.Instance).Cast<IIntervalValuationInputs>().Sum(i=>i.VolumeComputations),
                 UniqueSideCalculations=intervals.Sum(w=>w.Sides),RowEvaluations=intervals.Sum(w=>w.Rows),
                 ScheduleGraphEvaluatedNodes=intervals.Sum(w=>w.GraphNodes),ScheduleGraphReusedReads=intervals.Sum(w=>w.GraphReused),
                 ResolvedCurveMonths=intervals.Sum(w=>w.Resolved),ReusedCurveMonths=intervals.Sum(w=>w.Reused),

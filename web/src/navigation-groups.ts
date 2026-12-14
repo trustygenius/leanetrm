@@ -1,3 +1,4 @@
+import {hostProductModules} from './host-modules.js';
 import {aiTabs} from './agent-settings.js';
 import {facilityViewAvailable,isFacilityView} from './facilities-views.js';
 
@@ -18,9 +19,9 @@ export const schedulingDesks:readonly Desk[]=[
  {id:'crude',label:'Crude',pages:['physical-operations','facilities-crude']},
  {id:'lng',label:'LNG',pages:['physical-operations']},
 ];
-export const navigationGroups:readonly NavigationGroup[]=[
+const baseNavigationGroups:readonly NavigationGroup[]=[
  {id:'overview',label:'Overview',pages:['dashboard']},
- {id:'trading',label:'Trading',pages:['new-trade','futures','options','lifecycle','physical-power'],opened:['ppa','gas','crude']},
+ {id:'trading',label:'Trading',pages:['new-trade','futures','options','lifecycle','physical-power'],opened:['gas','crude']},
  {id:'markets',label:'Markets',pages:['market','fx-markets','delivery','interval-series','exchange-intake','iso-auctions','curve-marks','vol-surfaces','interval-curves']},
  {id:'risk',label:'Risk',pages:['risk','risk-pnl','risk-scenarios','risk-var','margin','risk-runs']},
  {id:'scheduling',label:'Scheduling',pages:['facilities-position','physical-operations','facilities-transport','facilities','facilities-crude','rec-inventory']},
@@ -28,6 +29,13 @@ export const navigationGroups:readonly NavigationGroup[]=[
  {id:'reference',label:'Reference Data',pages:['reference'],opened:['curve-definitions','vol-surface-definitions','custom-curves','configuration','schedules','power','parties','gas-setup','crude-setup','iso-markets']},
  {id:'administration',label:'Administration',pages:['end-of-day','jobs','admin','ai']},
 ];
+export const navigationGroups:readonly NavigationGroup[]=baseNavigationGroups.map(group=>{
+ const extras=hostProductModules.navigationPages.filter(p=>p.groupId===group.id);
+ if(!extras.length)return group;
+ const extraPages=extras.filter(p=>!p.openedOnly).map(p=>p.page);
+ const extraOpened=extras.filter(p=>p.openedOnly).map(p=>p.page);
+ return {...group,pages:[...group.pages,...extraPages],...(group.opened||extraOpened.length?{opened:[...extraOpened,...(group.opened??[])]}:{})};
+});
 
 const unknownPage=()=>Error('This page could not load. Please refresh.');
 export function pageGroup(page:string):string{
@@ -41,11 +49,13 @@ export function pageAvailable(page:string,permissions:string[]):boolean{
  const has=(...needed:string[])=>needed.every(permission=>permissions.includes(permission));
  // A view of Facilities is listed when one of its sections may be opened, by the rule the workspace's tabs use.
  if(isFacilityView(page))return facilityViewAvailable(page,has);
+ const modPage=hostProductModules.navigationPagesByName.get(page);
+ if(modPage)return has(...modPage.permissions);
  switch(page){
   case 'rec-inventory':return has('ReadMarketData','ReadTrades');
   case 'physical-power':return has('ReadMarketData','ReadPhysical');
   // Options and Vol surfaces read option products, which trade readers see.
-  case 'lifecycle':case 'physical-operations':case 'new-trade':case 'futures':case 'options':case 'ppa':case 'gas':case 'crude':case 'vol-surfaces':return has('ReadMarketData','ReadTrades');
+  case 'lifecycle':case 'physical-operations':case 'new-trade':case 'futures':case 'options':case 'gas':case 'crude':case 'vol-surfaces':return has('ReadMarketData','ReadTrades');
   case 'dashboard':case 'market':case 'fx-markets':case 'exchange-intake':case 'iso-auctions':case 'curve-marks':case 'custom-curves':case 'curve-definitions':case 'vol-surface-definitions':case 'delivery':case 'interval-series':case 'interval-curves':
   case 'configuration':case 'schedules':case 'power':case 'gas-setup':case 'crude-setup':case 'iso-markets':case 'reference':return has('ReadMarketData');
   case 'parties':return has('ReadMarketData','ReadTradeParties');

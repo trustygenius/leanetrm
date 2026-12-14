@@ -69,8 +69,7 @@ SELECT v.curve_id,v.version,v.generation,v.state,c.code,v.name,v.output_node,v.l
  coalesce((SELECT jsonb_agg(jsonb_build_object('id',n.node_id,'kind',n.kind,'parameters',n.parameters
  ||coalesce((SELECT jsonb_build_object('curve',s.source_curve_code) FROM market_data.custom_curve_node_sources s WHERE(s.catalog_id,s.curve_id,s.version,s.node_id)=(n.catalog_id,n.curve_id,n.version,n.node_id)),'{}'::jsonb)
  ||coalesce((SELECT jsonb_build_object('calendar',s.calendar_code) FROM market_data.custom_curve_node_calendars s WHERE(s.catalog_id,s.curve_id,s.version,s.node_id)=(n.catalog_id,n.curve_id,n.version,n.node_id)),'{}'::jsonb)
- ||coalesce((SELECT jsonb_build_object('schedule',s.schedule_id::text||':'||s.schedule_version::text) FROM market_data.custom_curve_node_schedules s WHERE(s.catalog_id,s.curve_id,s.version,s.node_id)=(n.catalog_id,n.curve_id,n.version,n.node_id)),'{}'::jsonb)
- ||market_data.read_power_interval_terms(n.catalog_id,n.curve_id,n.version,n.node_id),
+ ||coalesce((SELECT jsonb_build_object('schedule',s.schedule_id::text||':'||s.schedule_version::text) FROM market_data.custom_curve_node_schedules s WHERE(s.catalog_id,s.curve_id,s.version,s.node_id)=(n.catalog_id,n.curve_id,n.version,n.node_id)),'{}'::jsonb),
  'publishedSource',(SELECT jsonb_build_object('catalogId',s.source_catalog_id,'curveId',s.source_curve_id,'version',s.source_version,'outputNode',s.source_output_node) FROM market_data.custom_curve_node_published_sources s WHERE(s.catalog_id,s.curve_id,s.version,s.node_id)=(n.catalog_id,n.curve_id,n.version,n.node_id)),
  'contractWeights',coalesce((SELECT jsonb_agg(jsonb_build_object('outputPosition',w.output_position,'sourcePort',w.source_port,'contractId',w.contract_id,'weight',w.weight::text) ORDER BY w.output_position,w.source_port,w.contract_id) FROM market_data.custom_curve_contract_weights w WHERE(w.catalog_id,w.curve_id,w.version,w.node_id)=(n.catalog_id,n.curve_id,n.version,n.node_id)),'[]'::jsonb),
  'contractTerms',market_data.read_custom_curve_price_terms(n.catalog_id,n.curve_id,n.version,n.node_id),
@@ -87,16 +86,26 @@ SELECT v.curve_id,v.version,v.generation,v.state,c.code,v.name,v.output_node,v.l
  WHERE v.catalog_id=$1 ORDER BY c.code,v.version
 """,catalog);
         var result=ImmutableArray.CreateBuilder<CustomCurveVersion>();
-        await using var reader=await command.ExecuteReaderAsync(ct);
-        while(await reader.ReadAsync(ct))result.Add(new(reader.GetGuid(0),reader.GetInt32(1),reader.GetInt32(2),reader.GetString(3),
-            new(reader.GetString(4),reader.GetString(5),JsonSerializer.Deserialize<ImmutableArray<RecipeNode>>(reader.GetString(11),Json),reader.GetString(6)),
-            JsonSerializer.Deserialize<ImmutableDictionary<string,CurveNodePosition>>(reader.GetString(7),Json)!,reader.IsDBNull(8)?null:reader.GetInt32(8),reader.IsDBNull(9)?null:reader.GetFieldValue<DateTimeOffset>(9),
-            JsonSerializer.Deserialize<ImmutableDictionary<string,CurveSourceReference>>(reader.GetString(12),Json)!,
-            JsonSerializer.Deserialize<ImmutableDictionary<string,CalendarReference>>(reader.GetString(13),Json)!,
-            JsonSerializer.Deserialize<ImmutableDictionary<string,CurveScheduleReference>>(reader.GetString(14),Json)!,
-            new(reader.IsDBNull(15)?null:reader.GetString(15)),
-            reader.GetString(10)));
+        await using(var reader=await command.ExecuteReaderAsync(ct))
+        {
+            while(await reader.ReadAsync(ct))result.Add(new(reader.GetGuid(0),reader.GetInt32(1),reader.GetInt32(2),reader.GetString(3),
+                new(reader.GetString(4),reader.GetString(5),JsonSerializer.Deserialize<ImmutableArray<RecipeNode>>(reader.GetString(11),Json),reader.GetString(6)),
+                JsonSerializer.Deserialize<ImmutableDictionary<string,CurveNodePosition>>(reader.GetString(7),Json)!,reader.IsDBNull(8)?null:reader.GetInt32(8),reader.IsDBNull(9)?null:reader.GetFieldValue<DateTimeOffset>(9),
+                JsonSerializer.Deserialize<ImmutableDictionary<string,CurveSourceReference>>(reader.GetString(12),Json)!,
+                JsonSerializer.Deserialize<ImmutableDictionary<string,CalendarReference>>(reader.GetString(13),Json)!,
+                JsonSerializer.Deserialize<ImmutableDictionary<string,CurveScheduleReference>>(reader.GetString(14),Json)!,
+                new(reader.IsDBNull(15)?null:reader.GetString(15)),
+                reader.GetString(10)));
+        }
         var versions=result.ToImmutable();
+        foreach(var op in OpenEtrm.Api.Modules.HostProductModules.Default.CustomCurveOperators)
+        {
+            if(!versions.Any(v=>v.Definition.Nodes.Any(n=>n.Kind==op.Kind)))continue;
+            var extra=await op.ReadNodeParametersAsync(connection,catalog,ct);
+            if(extra.IsEmpty)continue;
+            versions=[..versions.Select(v=>v with{Definition=v.Definition with{Nodes=[..v.Definition.Nodes.Select(n=>
+                extra.TryGetValue((v.Id,v.Version,n.Id),out var parameters)?n with{Parameters=n.Parameters.SetItems(parameters)}:n)]}})];
+        }
         return [..versions.Select(v=>v with{MarketRevisionId=CurveVersionInputs.SavedRevision(v,versions)})];
     }
     internal async Task Lock(NpgsqlConnection connection,CancellationToken ct)
@@ -200,7 +209,9 @@ INSERT INTO market_data.custom_curve_requests(catalog_id,actor_id,request_id,ope
         {
             await using var update=ScheduleStore.Command(connection,"UPDATE market_data.custom_curve_versions SET generation=$4,name=$5,output_node=$6,layout=$7::jsonb WHERE(catalog_id,curve_id,version)=($1,$2,$3)",Catalog,id,version,generation,body.Definition.Name,body.Definition.Output,JsonSerializer.Serialize(body.Layout,Json));
             await update.ExecuteNonQueryAsync(ct);
-            foreach(var table in new[]{"power_price_shapes","power_settlements","node_power_intervals","price_terms","price_mappings","panel_weights","contract_weights","observation_terms","edges","node_published_sources","node_sources","node_calendars","node_schedules","nodes"})
+            var tables=OpenEtrm.Api.Modules.HostProductModules.Default.CustomCurveOperators.SelectMany(op=>op.NodeChildTables)
+                .Concat(["price_terms","price_mappings","panel_weights","contract_weights","observation_terms","edges","node_published_sources","node_sources","node_calendars","node_schedules","nodes"]);
+            foreach(var table in tables)
             {
                 await using var delete=ScheduleStore.Command(connection,$"DELETE FROM market_data.custom_curve_{table} WHERE(catalog_id,curve_id,version)=($1,$2,$3)",Catalog,id,version);
                 await delete.ExecuteNonQueryAsync(ct);
@@ -213,30 +224,17 @@ INSERT INTO market_data.custom_curve_requests(catalog_id,actor_id,request_id,ope
         }
         foreach(var node in body.Definition.Nodes)
         {
-            var scalars=node.Parameters.RemoveRange(node.Kind==RecipeEngine.PowerIntervals?["product","productVersion","profile","settlementPublication","settlementVersion","settlementIndex","settlementSource","shapeSeries"]:["curve","calendar","schedule"]);
+            var excluded=OpenEtrm.Api.Modules.HostProductModules.Default.TryGetCustomCurveOperator(node.Kind,out var customOp)
+                ?customOp.NonScalarParameters
+                :["curve","calendar","schedule"];
+            var scalars=node.Parameters.RemoveRange(excluded);
             await using var insert=ScheduleStore.Command(connection,"INSERT INTO market_data.custom_curve_nodes VALUES($1,$2,$3,$4,$5,$6::jsonb)",Catalog,id,version,node.Id,node.Kind,JsonSerializer.Serialize(scalars,Json));
             await insert.ExecuteNonQueryAsync(ct);
         }
         foreach(var node in body.Definition.Nodes)
         {
-            if(node.Kind==RecipeEngine.PowerIntervals)
-            {
-                var terms=RecipeEngine.PowerIntervalSettings(node);
-                await using var power=ScheduleStore.Command(connection,"INSERT INTO market_data.custom_curve_node_power_intervals VALUES($1,$2,$3,$4,$1,$5,$6,$7,$8,$9)",
-                    Catalog,id,version,node.Id,terms.ProductId,terms.ProductVersion,data.ReferenceRevision.CatalogId,data.ReferenceRevision.RevisionId,terms.Profile);
-                await power.ExecuteNonQueryAsync(ct);
-                if(RecipeEngine.PowerShapeSettings(node) is {} shape)
-                {
-                    await using var binding=ScheduleStore.Command(connection,"INSERT INTO market_data.custom_curve_power_price_shapes VALUES($1,$2,$3,$4,$5,$6)",Catalog,id,version,node.Id,shape.Series,shape.Policy);
-                    await binding.ExecuteNonQueryAsync(ct);
-                }
-                if(RecipeEngine.PowerSettlementSettings(node) is {} settlement)
-                {
-                    await using var binding=ScheduleStore.Command(connection,"INSERT INTO market_data.custom_curve_power_settlements VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",
-                        Catalog,id,version,node.Id,data.ReferenceRevision.CatalogId,data.ReferenceRevision.RevisionId,settlement.PublicationId,settlement.PublicationVersion,settlement.Index,settlement.SourceId);
-                    await binding.ExecuteNonQueryAsync(ct);
-                }
-            }
+            if(OpenEtrm.Api.Modules.HostProductModules.Default.TryGetCustomCurveOperator(node.Kind,out var customOp))
+                await customOp.PersistNodeAsync(connection,Catalog,id,version,data,node,ct);
             if(node.Kind==RecipeEngine.ContractObservations)
             foreach(var term in node.ObservationTerms)
             {
@@ -355,8 +353,8 @@ INSERT INTO market_data.custom_curve_generation_savers(catalog_id,curve_id,versi
         try{await command.ExecuteScalarAsync(ct);}
         catch(PostgresException error)when(error.SqlState=="P0001"&&error.MessageText=="recipe_units")
         {throw new MarketDataException("recipe_units","Derived prices require compatible exact currencies, quantities and quote multipliers on every combined output.");}
-        catch(PostgresException error)when(error.SqlState=="P0001"&&error.MessageText.StartsWith("power_interval_",StringComparison.Ordinal))
-        {throw new MarketDataException(error.MessageText,"The exact power interval graph has incompatible policies, source units, grid terms or port bindings.");}
+        catch(PostgresException error)when(OpenEtrm.Api.Modules.HostProductModules.Default.CustomCurveOperators.Select(op=>op.TranslatePublishError(error)).FirstOrDefault(e=>e is not null) is {} translated)
+        {throw translated;}
         await CurveShockDefaultStore.PublishInitial(connection,Catalog,new OpenEtrm.MarketData.Risk.CustomCurveShockOwner(Catalog,body.Id,body.Version),shock,body.RequestId,ct);
         var result=(await Read(connection,ct)).Single(v=>v.Id==body.Id&&v.Version==body.Version);
         await Record(connection,body.RequestId,"publish",payload,result,"SealMarketDefinitions",ct);
@@ -397,12 +395,11 @@ INSERT INTO market_data.custom_curve_generation_savers(catalog_id,curve_id,versi
             if(!data.DefinitionRows("curve_members","curve_code",source.Code).Any(m=>m.Id("contract_id")==weight.ContractId))
                 throw Invalid("Every mapped contract must belong to its declared exact source curve.");
         }
-        if(RecipeEngine.PowerIntervalOutput(definition) is not null)
-        {
-            var power=PowerIntervalCurves.Read(data,definition,await PowerIntervalCurves.Products(connection,data,ct),versions:await ReadVersions(connection,Catalog,ct));
-            await PowerIntervalCurves.ValidateSettlement(connection,data,power,ct);
-            await PowerIntervalCurves.ValidateShape(connection,data,power,ct);
-        }
+        var outputNode=definition.Nodes.SingleOrDefault(n=>n.Id==definition.Output);
+        if(outputNode is not null&&outputNode.Inputs.TryGetValue("values",out var upstreamId)&&
+            definition.Nodes.SingleOrDefault(n=>n.Id==upstreamId) is {} upstream&&
+            OpenEtrm.Api.Modules.HostProductModules.Default.TryGetCustomCurveOperator(upstream.Kind,out var customOp))
+            await customOp.ValidateBeforeSaveAsync(connection,Catalog,data,definition,()=>ReadVersions(connection,Catalog,ct),ct);
         await new ContractPriceTermsStore(database).Validate(connection,definition,data,ct);
         return(sources.ToImmutable(),calendars.ToImmutable(),schedules.ToImmutable());
     }
