@@ -235,3 +235,16 @@ export function buildThermalPolicyPayload(
 
  return {ok:false,message:'Select a supported thermal tolling valuation model.'};
 }
+
+export function summarizeThermalParameters(model:string,params:Record<string,unknown>|null):string{
+ if(!params||model==='thermal_toll_supplied_plan_v1')return 'Static booked dispatch schedule';
+ const parts:string[]=[];
+ if(model==='thermal_toll_2f_lattice_dp_v1'){
+  parts.push(`αP=${String(params.powerMeanReversionRate??'—')}/yr`,`αF=${String(params.fuelMeanReversionRate??'—')}/yr`,`${String(params.dispatchLevels??'—')} levels`);
+ }else if(model==='thermal_toll_2f_lsmc_v1'){
+  parts.push(`αP=${String(params.powerMeanReversionRate??'—')}/yr`,`αF=${String(params.fuelMeanReversionRate??'—')}/yr`,`${String(params.pathCount??'—')} paths`,`${String(params.dispatchLevels??'—')} levels`);
+ }else if(model==='thermal_toll_1f_spark_lattice_dp_v1'){
+  parts.push(`αS=${String(params.meanReversionRate??'—')}/yr`,`${String(params.dispatchLevels??'—')} levels`);
+ }
+ return parts.join(' · ');
+}

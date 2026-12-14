@@ -7,12 +7,27 @@ import {operatingResourceKindLabel} from './display-labels.js';
 import {operatingPlanResultView,type OperatingPlanResult} from './operating-plan-result.js';
 import {operatingBooking,unchangedOperatingReview,type OperatingParty} from './structured-power-trades-model.js';
 import {requireBoundInstrumentSides,renderInstrumentSides,type InstrumentSideGroup} from './instrument-sides.js';
+import type {ValuationReason} from './valuation-status.js';
+import {
+ createThermalExtrinsicCommandState,
+ mountThermalTollExtrinsic,
+ type ThermalActiveValuationPolicy,
+ type ThermalExtrinsicModelDescriptor,
+ type ThermalExtrinsicValuationView,
+} from './thermal-toll-extrinsic.js';
+import {
+ createBatteryExtrinsicCommandState,
+ mountBatteryExtrinsic,
+ type BatteryActiveValuationPolicy,
+ type BatteryExtrinsicModelDescriptor,
+ type BatteryExtrinsicValuationView,
+} from './battery-extrinsic.js';
 
-type Api=<T>(path:string,body?:unknown)=>Promise<T>;
+type Api=<T>(path:string,body?:unknown,signal?:AbortSignal)=>Promise<T>;
 type Receipt={operationId:string;tradeId:string;revision:number;instrumentId:string;bindingId:string;changed:boolean};
-type Booked={tradeId:string;revision:number;instrumentId:string;bindingId:string;bookId:string;facilityId:string;facilityVersion:number;effectiveAt:string;tradeReference:string;resourceKind:string;facilityCode:string;facilityName:string;book:string;terms:ReturnType<typeof operatingBooking>;sides:{slot:number;name:string;coefficient:string;scheduleId:string}[];sideGroups:InstrumentSideGroup[]};
+type Booked={tradeId:string;revision:number;instrumentId:string;bindingId:string;bookId:string;facilityId:string;facilityVersion:number;effectiveAt:string;tradeReference:string;resourceKind:string;facilityCode:string;facilityName:string;book:string;terms:ReturnType<typeof operatingBooking>;sides:{slot:number;name:string;coefficient:string;scheduleId:string}[];sideGroups:InstrumentSideGroup[];valuationPolicy?:ThermalActiveValuationPolicy|BatteryActiveValuationPolicy|null;extrinsicValuation?:ThermalExtrinsicValuationView|BatteryExtrinsicValuationView|null;extrinsicRefusal?:ValuationReason|null;extrinsicModels?:ThermalExtrinsicModelDescriptor[]|BatteryExtrinsicModelDescriptor[]};
 type Catalog={facilityProfiles?:FacilityProfile[];snapshotId:string;contextId:string;books:{id:string;name:string}[];legalEntities:OperatingParty[];counterparties:OperatingParty[];convention:string;canBook:boolean};
-type Options={api:Api;act:(work:()=>Promise<void>)=>Promise<void>;busy:()=>boolean;source:()=>{snapshotId:string;contextKey:string};identity:()=>string;plan:()=>unknown;facility?:()=>{id:string;version:number}|undefined;profileHost?:HTMLElement;profileChanged?:()=>void;changed:()=>void;zone:()=>string;available?:()=>boolean;canHedge?:()=>boolean;admission?:()=>{available:boolean;reason?:string};committed?:()=>void;openTrade?:(tradeId:string,revision:number)=>Promise<void>;
+type Options={api:Api;act:(work:()=>Promise<void>)=>Promise<void>;busy:()=>boolean;source:()=>{snapshotId:string;contextKey:string};extrinsicContext?:()=>{readContext:Record<string,unknown>;workingContext:Record<string,unknown>|null};identity:()=>string;plan:()=>unknown;facility?:()=>{id:string;version:number}|undefined;profileHost?:HTMLElement;profileChanged?:()=>void;changed:()=>void;zone:()=>string;available?:()=>boolean;canHedge?:()=>boolean;admission?:()=>{available:boolean;reason?:string};committed?:()=>void;openTrade?:(tradeId:string,revision:number)=>Promise<void>;
  /** How the parent workspace names quantities and quotes, and the saved parameters of a result's facility version. */
  result:Pick<Parameters<typeof operatingPlanResultView>[1],'quantityLabel'|'quoteLabel'|'parameters'>};
 const prefix='physical/power-trades/';
@@ -28,6 +43,9 @@ export function setupStructuredPowerTrades(host:HTMLElement,o:Options){
  const button=(text:string,work:()=>Promise<void>)=>{const value=el('button',text);value.type='button';value.onclick=()=>void o.act(work);return value;};
  const note=(parent:HTMLElement,text:string)=>{const value=el('p',text);value.className='field-help';parent.append(value);return value;};
  let hedgeWorkspace:ReturnType<typeof setupStructuredPowerHedges>|undefined;
+ let disposeExtrinsic:(()=>void)|undefined,disposeSides:(()=>void)|undefined,extrinsicPending=()=>false,extrinsicBusy=false;
+ function clearExtrinsic(){disposeExtrinsic?.();disposeExtrinsic=undefined;extrinsicPending=()=>false;extrinsicBusy=false;}
+ function clearDetail(){clearExtrinsic();disposeSides?.();disposeSides=undefined;detail.replaceChildren();}
  const canRead=()=>o.available?.()??true;
  let lastOwner=o.identity(),lastReadable=canRead();
  let catalog:Catalog|undefined,selected:Booked|undefined,generation=0,edited=false,review:{request:ReturnType<typeof operatingBooking>;scope:string}|undefined;
@@ -72,7 +90,7 @@ export function setupStructuredPowerTrades(host:HTMLElement,o:Options){
  const listActions=el('div');listActions.className='schedule-actions';list.append(listActions);
  const valuation=el('div');valuation.className='operating-trade-valuation';
  const reprice=button('Reprice saved operating trade',async()=>{if(!selected)throw Error('Inspect a saved operating trade first.');invalidate();const source=o.source(),token=++generation,trade=selected,result=await o.api<OperatingPlanResult>(prefix+'valuation',{snapshotId:source.snapshotId,tradeId:trade.tradeId});if(token!==generation||source.contextKey!==o.source().contextKey)return;await valuationView.prepare(result);if(token!==generation||source.contextKey!==o.source().contextKey||selected!==trade)return;valuationView.draw(result);valuation.prepend(el('h4',`${trade.tradeReference} · valuation`));});listActions.append(reprice);
- const open=button('Open operating trade in Blotter',async()=>{if(selected&&o.openTrade)await o.openTrade(selected.tradeId,selected.revision);});listActions.append(open);open.onclick=()=>{if(selected&&o.openTrade)void o.openTrade(selected.tradeId,selected.revision);};list.append(valuation);
+ const open=button('Open operating trade in Blotter',async()=>{if(selected&&o.openTrade)await o.openTrade(selected.tradeId,selected.revision);});listActions.append(open);open.onclick=()=>{if(selected&&o.openTrade&&!extrinsicBusy&&!extrinsicPending())void o.openTrade(selected.tradeId,selected.revision);};list.append(valuation);
  const resultOptions={api:o.api,zone:o.zone,identity:o.identity,busy:o.busy,...o.result};
  const reviewView=operatingPlanResultView(reviewResult,{...resultOptions,compact:true}),valuationView=operatingPlanResultView(valuation,resultOptions);
  async function request(operationId:string){if(!entry.reportValidity())throw Error('Complete the operating-trade booking fields.');const e=catalog?.legalEntities.find(row=>JSON.stringify([row.id,row.revision])===entity.value)??null,c=catalog?.counterparties.find(row=>JSON.stringify([row.id,row.revision])===party.value)??null;const p=selectedProfile(),token=generation,owner=o.identity(),scope=o.source().contextKey;const plan=await o.plan();if(token!==generation||owner!==o.identity()||scope!==o.source().contextKey)throw Error('The operating trade changed while resolving its plan. Review it again.');if(p&&((plan as {facilityId:string}).facilityId!==p.facilityId||(plan as {facilityVersion:number}).facilityVersion!==p.version))throw Error('Choose the pricing profile for the facility version in the operating plan.');return {...(p?{facilityProfileId:p.id}:{}),...operatingBooking(operationId,{bookId:book.value,legalEntity:e,counterparty:c,reason:reason.value,convention:convention.value},plan)};}
@@ -84,7 +102,7 @@ export function setupStructuredPowerTrades(host:HTMLElement,o:Options){
  const bookName=()=>filter.value==='all'?'any authorized book':filter.selectedOptions[0]?.textContent??'this book';
  // Choosing a book lists its trades at once; a later page is added to the rows already listed. The opened trade stays open
  // while it is still listed.
- async function readDirectory(at:number){if(!filter.value){directoryRows=[];nextOffset=null;drawDirectory();directoryStatus.textContent='Choose a book to list its saved operating trades.';return;}const source=o.source(),token=++generation,scope=filter.value,result=await o.api<{trades:Booked[];total:number;nextOffset:number|null}>(prefix+'directory',{snapshotId:source.snapshotId,bookIds:scope==='all'?[]:[scope],offset:at,limit:50});if(token!==generation||source.contextKey!==o.source().contextKey||scope!==filter.value)return;
+ async function readDirectory(at:number){if(extrinsicBusy||extrinsicPending())throw Error('Resolve the active extrinsic valuation policy request before switching trades.');if(!filter.value){directoryRows=[];nextOffset=null;drawDirectory();directoryStatus.textContent='Choose a book to list its saved operating trades.';return;}const source=o.source(),token=++generation,scope=filter.value,result=await o.api<{trades:Booked[];total:number;nextOffset:number|null}>(prefix+'directory',{snapshotId:source.snapshotId,bookIds:scope==='all'?[]:[scope],offset:at,limit:50});if(token!==generation||source.contextKey!==o.source().contextKey||scope!==filter.value)return;
   directoryRows=at===0?result.trades:[...directoryRows,...result.trades.filter(row=>!directoryRows.some(seen=>seen.tradeId===row.tradeId))];nextOffset=result.nextOffset;
   if(selected&&!directoryRows.some(row=>row.tradeId===selected!.tradeId))closeTrade();
   drawDirectory();directoryStatus.textContent=result.total?`${directoryRows.length} of ${result.total} saved operating trades in ${bookName()}. Select a row to open it.`:`No operating trades in ${bookName()}.`;sync();}
@@ -99,8 +117,68 @@ export function setupStructuredPowerTrades(host:HTMLElement,o:Options){
   directoryGrid.selectRow(selected?directoryRows.findIndex(row=>row.tradeId===selected!.tradeId):null);
  }
  async function openTrade(row:Booked){let opened=false;await o.act(async()=>{await readTrade(row.tradeId);opened=selected?.tradeId===row.tradeId;});return opened;}
- function closeTrade(){selected=undefined;hedgeWorkspace?.reset();detail.replaceChildren();valuationView.clear();}
- async function readTrade(id:string){invalidate();const source=o.source(),token=++generation,result=await o.api<Booked>(prefix+'get',{snapshotId:source.snapshotId,tradeId:id});if(token!==generation||source.contextKey!==o.source().contextKey)return;if(result.tradeId!==id)throw Error('The operating contract reply does not match its selected trade.');const groups=requireBoundInstrumentSides(result.sideGroups,result.bindingId);selected=result;hedgeWorkspace?.reset();detail.replaceChildren(el('h4',`${result.tradeReference} · ${result.facilityName}`));note(detail,`${operatingResourceKindLabel(result.resourceKind)} · ${result.book} · trade revision ${result.revision} · facility version ${result.facilityVersion}`);renderInstrumentSides(detail,groups,{zone:o.zone(),retained:true});directoryGrid?.selectRow(directoryRows.findIndex(row=>row.tradeId===id));sync();}
+ function closeTrade(){selected=undefined;hedgeWorkspace?.reset();clearDetail();valuationView.clear();}
+ async function readTrade(id:string){
+  if(extrinsicBusy||extrinsicPending())throw Error('Resolve the active extrinsic valuation policy request before switching trades.');
+  invalidate();
+  const source=o.source(),token=++generation,result=await o.api<Booked>(prefix+'get',{snapshotId:source.snapshotId,tradeId:id});
+  if(token!==generation||source.contextKey!==o.source().contextKey)return;
+  if(result.tradeId!==id)throw Error('The operating contract reply does not match its selected trade.');
+  const groups=requireBoundInstrumentSides(result.sideGroups,result.bindingId);
+  clearDetail();
+  selected=result;hedgeWorkspace?.reset();
+  detail.replaceChildren(el('h4',`${result.tradeReference} · ${result.facilityName}`));
+  note(detail,`${operatingResourceKindLabel(result.resourceKind)} · ${result.book} · trade revision ${result.revision} · facility version ${result.facilityVersion}`);
+  if((result.resourceKind==='thermal'||result.resourceKind==='battery')&&Array.isArray(result.extrinsicModels)&&result.extrinsicModels.length>0){
+   const ctx=o.extrinsicContext?.()??{readContext:{snapshotId:source.snapshotId,convention:'trading_workspace_v1',knowledgeMode:'current'},workingContext:null};
+   const extHost=el('div');
+   extHost.className=result.resourceKind==='battery'?'thermal-extrinsic-host battery-extrinsic-host':'thermal-extrinsic-host';
+   extHost.dataset.ownControls='';
+   detail.append(extHost);
+   if(result.resourceKind==='thermal'){
+    const cmdState=createThermalExtrinsicCommandState();
+    extrinsicPending=()=>!!cmdState.pending.command;
+    const unmount=mountThermalTollExtrinsic(extHost,{
+     api:o.api,
+     readContext:ctx.readContext,
+     workingContext:ctx.workingContext,
+     tradeId:result.tradeId,
+     zone:o.zone(),
+     activePolicy:(result.valuationPolicy??null) as ThermalActiveValuationPolicy|null,
+     activeValuation:(result.extrinsicValuation??null) as ThermalExtrinsicValuationView|null,
+     activeRefusal:result.extrinsicRefusal??null,
+     models:result.extrinsicModels as ThermalExtrinsicModelDescriptor[],
+     onRecorded:()=>void o.act(async()=>{await readTrade(result.tradeId);}),
+     commandState:cmdState,
+     onBusyChange:busy=>{extrinsicBusy=busy;sync();o.changed();},
+     idPrefix:'opfac-',
+    });
+    disposeExtrinsic=()=>{unmount();extHost.remove();};
+   }else{
+    const cmdState=createBatteryExtrinsicCommandState();
+    extrinsicPending=()=>!!cmdState.pending.command;
+    const unmount=mountBatteryExtrinsic(extHost,{
+     api:o.api,
+     readContext:ctx.readContext,
+     workingContext:ctx.workingContext,
+     tradeId:result.tradeId,
+     zone:o.zone(),
+     activePolicy:(result.valuationPolicy??null) as BatteryActiveValuationPolicy|null,
+     activeValuation:(result.extrinsicValuation??null) as BatteryExtrinsicValuationView|null,
+     activeRefusal:result.extrinsicRefusal??null,
+     models:result.extrinsicModels as BatteryExtrinsicModelDescriptor[],
+     onRecorded:()=>void o.act(async()=>{await readTrade(result.tradeId);}),
+     commandState:cmdState,
+     onBusyChange:busy=>{extrinsicBusy=busy;sync();o.changed();},
+     idPrefix:'opfac-',
+    });
+    disposeExtrinsic=()=>{unmount();extHost.remove();};
+   }
+  }
+  disposeSides=renderInstrumentSides(detail,groups,{zone:o.zone(),retained:true});
+  directoryGrid?.selectRow(directoryRows.findIndex(row=>row.tradeId===id));
+  sync();
+ }
  filter.onchange=()=>void o.act(async()=>readDirectory(0));
  async function load(){sync();if(!canRead())return;const source=o.source(),owner=o.identity(),token=++generation,result=await o.api<Catalog>(prefix+'catalog',{snapshotId:source.snapshotId});if(token!==generation||owner!==o.identity()||!canRead()||source.contextKey!==o.source().contextKey)return;catalog=result;refreshProfiles();choices(book,result.books.map(row=>({value:row.id,label:displayName(row.name??'Name unavailable')})),book.value);choices(entity,result.legalEntities.map(row=>({value:JSON.stringify([row.id,row.revision]),label:`${displayName(row.name??'Name unavailable')} · revision ${row.revision}`})),entity.value);choices(party,result.counterparties.map(row=>({value:JSON.stringify([row.id,row.revision]),label:`${displayName(row.name??'Name unavailable')} · revision ${row.revision}`})),party.value);choices(convention,[{value:result.convention,label:'One complete supplied operating right'}],convention.value);const scope=filter.value;choices(filter,[{value:'all',label:'All authorized books'},...result.books.map(row=>({value:row.id,label:displayName(row.name??'Name unavailable')}))],scope);if(filter.value)await readDirectory(0);else sync();}
  function sync(){
@@ -110,8 +188,19 @@ export function setupStructuredPowerTrades(host:HTMLElement,o:Options){
   }
   host.hidden=!readable;
   if(o.profileHost)o.profileHost.hidden=host.hidden||!applicableProfiles().length;
-  hedgeHost.hidden=!!o.canHedge&&!o.canHedge();hedgeWorkspace?.sync();host.inert=o.busy();const pending=!!bank().pending.command,profile=o.admission?.();admission.textContent=profile&&!profile.available?profile.reason??'This booking profile · Coming soon.':'';previewButton.disabled=!catalog?.canBook||!!profile&&!profile.available||pending;bookButton.disabled=!catalog?.canBook||!!profile&&!profile.available||!review||pending;recovery.hidden=!pending;reprice.disabled=!selected;open.disabled=!selected||!o.openTrade;}
- function reset(){hedgeWorkspace?.reset();generation++;catalog=undefined;selected=undefined;review=undefined;edited=false;entry.reset();profile.replaceChildren();profile.required=false;profile.parentElement!.hidden=true;describeProfile();for(const control of [book,entity,party,convention,filter])control.replaceChildren();reason.value='';detail.replaceChildren();reviewView.clear();valuationView.clear();directoryRows=[];nextOffset=null;drawDirectory();directoryStatus.textContent='Choose a book to list its saved operating trades.';status.textContent='Load operating trades under the selected context.';sync();}
+  hedgeHost.hidden=!!o.canHedge&&!o.canHedge();hedgeWorkspace?.sync();host.inert=o.busy();
+  const pending=!!bank().pending.command,extLocked=extrinsicBusy||extrinsicPending(),profile=o.admission?.();
+  admission.textContent=profile&&!profile.available?profile.reason??'This booking profile · Coming soon.':'';
+  previewButton.disabled=!catalog?.canBook||!!profile&&!profile.available||pending||extLocked;
+  bookButton.disabled=!catalog?.canBook||!!profile&&!profile.available||!review||pending||extLocked;
+  recovery.hidden=!pending;
+  filter.disabled=extLocked;
+  directoryHost.inert=extLocked;
+  more.disabled=extLocked;
+  reprice.disabled=!selected||extLocked;
+  open.disabled=!selected||!o.openTrade||extLocked;
+ }
+ function reset(){hedgeWorkspace?.reset();generation++;catalog=undefined;selected=undefined;review=undefined;edited=false;entry.reset();profile.replaceChildren();profile.required=false;profile.parentElement!.hidden=true;describeProfile();for(const control of [book,entity,party,convention,filter])control.replaceChildren();reason.value='';clearDetail();reviewView.clear();valuationView.clear();directoryRows=[];nextOffset=null;drawDirectory();directoryStatus.textContent='Choose a book to list its saved operating trades.';status.textContent='Load operating trades under the selected context.';sync();}
  const hedgeHost=el('div');host.append(hedgeHost);hedgeWorkspace=setupStructuredPowerHedges(hedgeHost,{zone:o.zone,api:o.api,act:o.act,busy:o.busy,source:o.source,selected:()=>selected});
- sync();return {load,sync,reset,refresh(){reviewView.refresh();valuationView.refresh();if(directoryRows.length)drawDirectory();},refreshProfiles,selectedProfile,contextChanged:reset,invalidate,selected:()=>selected,unsaved:()=>edited||!!bank().pending.command,unconfirmed:()=>!!bank().pending.command};
+ sync();return {load,sync,reset,refresh(){reviewView.refresh();valuationView.refresh();if(directoryRows.length)drawDirectory();},refreshProfiles,selectedProfile,contextChanged:reset,invalidate,selected:()=>selected,unsaved:()=>edited||!!bank().pending.command||extrinsicPending(),unconfirmed:()=>!!bank().pending.command||extrinsicPending()};
 }

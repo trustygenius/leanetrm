@@ -44,7 +44,8 @@ internal sealed record OperatingPosition(JsonElement Head,JsonElement Book,JsonE
 internal static class OperatingPositions
 {
     internal const string Type="operating_right",Measure="operating_contractual_present_value",MeasureLabel="Supplied operating-right PV",
-        ExtrinsicMeasure="thermal_toll_extrinsic_present_value",ExtrinsicMeasureLabel="Thermal toll extrinsic PV";
+        ExtrinsicMeasure="thermal_toll_extrinsic_present_value",ExtrinsicMeasureLabel="Thermal toll extrinsic PV",
+        BatteryExtrinsicMeasure="battery_extrinsic_present_value",BatteryExtrinsicMeasureLabel="Battery extrinsic PV";
     private static MarketDataException Missing()=>new("position_facts","Every operating position needs complete exact facility, party, booking and retained source metadata.");
     internal static async Task<ImmutableArray<OperatingPosition>> Read(NpgsqlConnection connection,PreviewManifest manifest,
         ImmutableArray<Guid> bookIds,ImmutableArray<Guid> portfolioIds,CancellationToken ct,TradePositionSelection? position=null,Guid? trade=null,ImmutableHashSet<Guid>? trades=null)

@@ -721,9 +721,9 @@
       "asset": "power",
       "stage": "pricing",
       "status": "active",
-      "title": "HRCO Pricing & Extrinsic Thermal / Battery Optimization (Slice 8C)",
-      "built": "Daily HRCO spread-call valuation with unified curve vol/correlation marks and ATM surface bindings; supplied-plan thermal, battery and solar feasibility valuation; plus Slice 8C extrinsic thermal power tolling (2F correlated lattice DP, 2F antithetic out-of-sample LSMC, 1F arithmetic OU spark-spread lattice DP, explicit supplied-plan reversion, shared ConnectedScenario/RiskWorker Greeks and monthly Vegas, and append-only policy governance; D577 on branch power-tolling-extrinsic-8c, pending review/merge).",
-      "gap": "Optimized battery dispatch, degradation modeling, ancillary co-optimization and started-term metered thermal dispatch lifecycle remain upcoming.",
+      "title": "HRCO Pricing & Extrinsic Thermal / Battery Optimization (Slices 8C–8D)",
+      "built": "Daily HRCO spread-call valuation with unified curve vol/correlation marks and ATM surface bindings; supplied-plan thermal, battery and solar feasibility valuation; Slice 8C extrinsic thermal power tolling (2F correlated lattice DP, 2F antithetic out-of-sample LSMC, 1F arithmetic OU spark-spread lattice DP; D577 on branch power-tolling-extrinsic-8c); plus Slice 8D extrinsic battery storage optimization (1F arithmetic OU lattice DP, 2F short/long antithetic out-of-sample LSMC, Rolling Intrinsic + capacity-conserving spread option basket, explicit cycling degradation policy, shared ConnectedScenario/RiskWorker Greeks and monthly Vegas, append-only policy governance, and interactive extrinsic facility UI; D579 on branch battery-storage-extrinsic-8d, pending review/merge).",
+      "gap": "ISO ancillary reserve co-optimization (coupled to ISO Slice 6), non-linear battery cycle-life fade and started-term metered thermal/battery dispatch lifecycles remain upcoming.",
       "doc": "docs/structured-power-trading.md"
     },
     {

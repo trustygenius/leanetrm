@@ -372,9 +372,21 @@ linked guide defines the supported contract and limits.
 - **Battery and solar rights:** battery plans enforce stored-energy and power
   limits, separate charge/discharge efficiencies, terminal energy and optional
   throughput budgets. Solar rights use an explicit production plan and entitlement.
-  Supported future rights can be booked and valued; optimized dispatch, degradation,
-  ancillary services and measured operating performance remain open. See
-  [operating-right trading](docs/structured-power-trading.md).
+  On branch `battery-storage-extrinsic-8d`
+  ([D579](docs/decisions.md#d579--extrinsic-battery-storage-optimization-cycling-degradation-and-policy-governance-increment-8-slice-8d),
+  pending review, merge and deployment), booked battery operating rights can also
+  adopt an explicit versioned stochastic optimization and cycling degradation
+  policy (1-factor arithmetic OU lattice DP, 2-factor short/long deterministic
+  antithetic out-of-sample LSMC, or rolling intrinsic + capacity-conserving
+  spread option basket, with explicit `none_v1` or `linear_throughput_v1`
+  cycling wear in `deduct_from_pv` or `dispatch_hurdle_only` mode) consuming
+  Slice 8A curve-volatility term structures through shared `ConnectedScenario`
+  Delta, Gamma, Vega and Joint Risk while retaining the separate
+  `battery_extrinsic_present_value` measure and an explicit revert back to
+  supplied-plan valuation. ISO ancillary reserve co-optimization (coupled to ISO
+  Slice 6), non-linear cycle-life fade and measured operating performance remain
+  open. See
+  [operating-right trading](docs/structured-power-trading.md#extrinsic-battery-storage-optimization-d579).
 - **Heat-rate call options.** Book a daily strip of calls on power against fuel
   at a contractual heat rate. Booked valuation uses both forwards and recorded
   volatility and correlation marks. Exercise determination and settlement remain
@@ -930,18 +942,25 @@ implemented inventory above and do not establish deployed capabilities.
   pending review, merge and deployment); multi-curve/smile-surface storage
   extensions and in-term dynamic re-optimization remain open. See
   [storage model scope](docs/gas-storage-contract.md#extrinsic-valuation-d576).
-- **Heat-rate/toll extrinsic modeling (Slice 8C):** Slice 8C extrinsic thermal
-  power tolling (`thermal_toll_2f_lattice_dp_v1`, `thermal_toll_2f_lsmc_v1`,
-  and `thermal_toll_1f_spark_lattice_dp_v1` consuming Slice 8A curve-volatility
-  term structures and cross-curve correlations through shared
-  `ConnectedScenario` Power/Fuel Delta, Gamma, Vega and Joint Risk) is
-  implemented on branch `power-tolling-extrinsic-8c`
-  ([D577](docs/decisions.md#d577--extrinsic-thermal-power-tolling-valuation-and-policy-governance-increment-8-slice-8c),
-  pending review, merge and deployment); battery stochastic dispatch
-  optimization and started-term metered thermal dispatch lifecycle remain open.
-  Existing daily heat-rate calls remain their separate European spread-call
-  strip product. See
+- **Heat-rate/toll & battery extrinsic modeling (Slices 8C–8D):** Slice 8C
+  extrinsic thermal power tolling (`thermal_toll_2f_lattice_dp_v1`,
+  `thermal_toll_2f_lsmc_v1`, and `thermal_toll_1f_spark_lattice_dp_v1`
+  consuming Slice 8A curve-volatility term structures and cross-curve
+  correlations through shared `ConnectedScenario` Power/Fuel Delta, Gamma, Vega
+  and Joint Risk) is implemented on branch `power-tolling-extrinsic-8c`
+  ([D577](docs/decisions.md#d577--extrinsic-thermal-power-tolling-valuation-and-policy-governance-increment-8-slice-8c)),
+  and Slice 8D extrinsic battery storage optimization
+  (`battery_1f_ou_lattice_dp_v1`, `battery_2f_lsmc_v1`, and
+  `battery_rolling_intrinsic_spread_v1` with explicit cycling degradation and
+  interactive Workbench visuals across Battery, Thermal, Gas Storage, and
+  Operating Facilities) is implemented on branch `battery-storage-extrinsic-8d`
+  ([D579](docs/decisions.md#d579--extrinsic-battery-storage-optimization-cycling-degradation-and-policy-governance-increment-8-slice-8d),
+  both pending review, merge and deployment); ISO ancillary reserve
+  co-optimization (coupled to ISO Slice 6) and started-term metered
+  thermal/battery dispatch lifecycles remain open. Existing daily heat-rate
+  calls remain their separate European spread-call strip product. See
   [extrinsic thermal tolling](docs/structured-power-trading.md#extrinsic-thermal-tolling-valuation-d577),
+  [extrinsic battery storage](docs/structured-power-trading.md#extrinsic-battery-storage-optimization-d579),
   [heat-rate scope](docs/heat-rate-call-option.md#extrinsic-modeling-scope)
   and [operating rights](docs/operating-facilities.md).
 - **Compute-grid & FTR-scale wiring:** P48A–D kernels and persisted `binary64`
@@ -1062,8 +1081,14 @@ valuation (`thermal_toll_2f_lattice_dp_v1`, `thermal_toll_2f_lsmc_v1`,
 `thermal_toll_extrinsic_present_value` measure) (Increment 8 Slice 8C) is
 implemented on branch `power-tolling-extrinsic-8c`
 ([D577](docs/decisions.md#d577--extrinsic-thermal-power-tolling-valuation-and-policy-governance-increment-8-slice-8c),
-pending review, merge and deployment). Battery stochastic dispatch
-optimization, and fuller vomma, skew-slope, correlation and non-parallel rate
+pending review, merge and deployment). Extrinsic battery storage optimization
+(`battery_1f_ou_lattice_dp_v1`, `battery_2f_lsmc_v1`,
+`battery_rolling_intrinsic_spread_v1`, explicit cycling degradation policy,
+shared `ConnectedScenario` risk and `battery_extrinsic_present_value` measure)
+(Increment 8 Slice 8D) is implemented on branch `battery-storage-extrinsic-8d`
+([D579](docs/decisions.md#d579--extrinsic-battery-storage-optimization-cycling-degradation-and-policy-governance-increment-8-slice-8d),
+pending review, merge and deployment). ISO ancillary reserve co-optimization
+for batteries, and fuller vomma, skew-slope, correlation and non-parallel rate
 effects in P&L explain remain planned increments in
 [D512](docs/decisions.md#d512--volatility-surfaces-as-priced-market-objects).
 See [currency scope](docs/currency-and-price-units.md),

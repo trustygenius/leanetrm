@@ -490,8 +490,20 @@ policies (`thermal_toll_2f_lattice_dp_v1`, `thermal_toll_2f_lsmc_v1`, and
 `thermal_toll_1f_spark_lattice_dp_v1`) through shared `ConnectedScenario` shocks
 (`RiskEngine` and queued `RiskWorker`), emitting the separate
 `thermal_toll_extrinsic_present_value` measure without mutating booked supplied
-plans or silently substituting a stochastic model. Battery stochastic dispatch
-optimization remains planned work.
+plans or silently substituting a stochastic model. On branch
+`battery-storage-extrinsic-8d`
+([D579](decisions.md#d579--extrinsic-battery-storage-optimization-cycling-degradation-and-policy-governance-increment-8-slice-8d),
+Increment 8 Slice 8D of D512; pending review, merge and deployment),
+`BatteryExtrinsicInstrument` and its concrete `BatteryExtrinsicSide` consume
+Slice 8A `PortfolioVolatilityMarket` monthly curve-volatility buckets and
+optional distinct charge/discharge curve correlations under explicit
+per-contract stochastic and cycling-degradation policies
+(`battery_1f_ou_lattice_dp_v1`, `battery_2f_lsmc_v1`, and
+`battery_rolling_intrinsic_spread_v1`) through shared `ConnectedScenario` shocks
+(`RiskEngine` and queued `RiskWorker`), emitting the separate
+`battery_extrinsic_present_value` measure without mutating booked supplied plans
+or silently substituting a stochastic model. ISO ancillary reserve
+co-optimization for batteries remains planned work.
 Recalibration from shocked market quotes is another explicit
 dependency path with its own cost and failure policy; it must not silently replace
 held-IV risk. Neither path requires an option branch in the risk engine.

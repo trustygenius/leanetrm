@@ -8,7 +8,7 @@ export type RatchetBand={lower:string;upper:string;injection:string;withdrawal:s
 export type RatchetDrawing={bands:readonly RatchetBand[];unit:string;per:'day'|'hour';opening:string|null;openingLabel?:string;terminal:readonly [string,string]|null};
 // A step of the path: a gas day, or an assessed interval named by its caller. breach: the constraint it breached, if any.
 export type PathStep={label:string;detail?:string;injection:string;withdrawal:string;opening:string;closing:string;band:number|null;breach?:string|null};
-export type PathDrawing={steps:readonly PathStep[];minimum:string;maximum:string;edges:readonly string[];unit:string;per:'day'|'hour';title:string};
+export type PathDrawing={steps:readonly PathStep[];minimum:string;maximum:string;edges:readonly string[];unit:string;per:'day'|'hour';title:string;interactive?:boolean};
 
 const NS='http://www.w3.org/2000/svg',W=640,left=64,right=92,injection='#5893ee',withdrawal='#e26d28',breached='#d64545';
 const period=(per:'day'|'hour')=>per==='day'?'a day':'an hour';
@@ -26,7 +26,7 @@ function frame(host:HTMLElement,height:number,title:string){
   host.classList.add('storage-chart-host');host.replaceChildren(svg,tip);
   const show=(event:MouseEvent,lines:string[])=>{
     tip.replaceChildren(...lines.map(line=>{const row=document.createElement('div');row.textContent=line;return row;}));tip.hidden=false;
-    const box=host.getBoundingClientRect();tip.style.left=`${Math.min(event.clientX-box.left+12,box.width-190)}px`;tip.style.top=`${event.clientY-box.top+12}px`;
+    const box=host.getBoundingClientRect();tip.style.left=`${Math.min(event.clientX-box.left+12,box.width-190)}px`;tip.style.top=`${Math.min(event.clientY-box.top+12,box.height-96)}px`;
   };
   return {svg,show,hide:()=>{tip.hidden=true;}};
 }
@@ -99,6 +99,7 @@ export function drawPath(host:HTMLElement,drawing:PathDrawing){
   for(const index of days.length<=2?[0,days.length-1]:[0,Math.floor(days.length/2),days.length-1])svg.append(label(x(index)+step/2,H-10,days[index].day,'middle'));
   svg.append(node('rect',{x:W-right+8,y:flowTop,width:10,height:10,rx:2,fill:injection}),label(W-right+22,flowTop+9,'Injected','start','var(--text-2)'),
     node('rect',{x:W-right+8,y:flowTop+18,width:10,height:10,rx:2,fill:withdrawal}),label(W-right+22,flowTop+27,'Withdrawn','start','var(--text-2)'));
+  if(drawing.interactive===false)return;
   const guide=node('line',{x1:0,x2:0,y1:top,y2:flowBottom,stroke:'var(--text-3)','stroke-dasharray':'2 3',visibility:'hidden'});svg.append(guide);
   days.forEach((d,i)=>{
     const target=node('rect',{x:x(i),y:top,width:step,height:flowBottom-top,fill:'transparent'});

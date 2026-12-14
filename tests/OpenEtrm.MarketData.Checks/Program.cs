@@ -113,6 +113,7 @@ if(args is ["--storage-facility"]){StorageFacilityChecks.Run();return;}
 if(args is ["--gas-storage"]){GasStoragePlanChecks.Run();return;}
 if(args is ["--gas-storage-extrinsic"]){GasStorageExtrinsicChecks.Run();return;}
 if(args is ["--thermal-toll-extrinsic"]){ThermalTollExtrinsicChecks.Run();return;}
+if(args is ["--battery-extrinsic"]){BatteryExtrinsicChecks.Run();return;}
 if(args is ["--gas-storage-benchmark"]){GasStoragePlanChecks.Benchmark();return;}
 if(args is ["--facility-quantities"]){FacilityQuantityChecks.Run();return;}
 

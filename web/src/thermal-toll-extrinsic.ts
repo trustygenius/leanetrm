@@ -1,8 +1,18 @@
 import {emptyGridLayout,renderDataGrid} from './data-grid.js';
+import {
+ attachSvgCrosshair,
+ createModelComparisonBoard,
+ formatRefusalTarget,
+ parseVisualNumber,
+ renderFacilitySpecRibbon,
+ renderValueWaterfall,
+ type CrosshairDatum,
+} from './extrinsic-visuals.js';
 import {curveName,displayInstant,friendly,publicText} from './market-view.js';
 import {PendingCommand} from './pending-command.js';
 import {
  buildThermalPolicyPayload,
+ summarizeThermalParameters,
  thermalCurveRoleNames,
  thermalDayCountNames,
  thermalFuelBasisNames,
@@ -18,7 +28,7 @@ import {
 import {userTime,userZone} from './user-time-display.js';
 import {valuationReason,type ValuationReason} from './valuation-status.js';
 
-export {thermalModelLabel};
+export {summarizeThermalParameters,thermalModelLabel};
 export type {ThermalActiveValuationPolicy,ThermalExtrinsicModelDescriptor,ThermalExtrinsicValuationView};
 
 type Api=<T>(path:string,body?:unknown,signal?:AbortSignal)=>Promise<T>;
@@ -77,14 +87,14 @@ function svgEl<K extends keyof SVGElementTagNameMap>(tag:K,attrs:Record<string,s
 const curveLabel=(code:string)=>{try{return curveName(code);}catch{return friendly(code);}};
 const reasonText=(error:unknown)=>error instanceof Error?error.message:String(error);
 
-function drawDispatchChart(host:HTMLElement,intervals:readonly ThermalExtrinsicExpectedInterval[]):void{
+function drawDispatchChart(host:HTMLElement,intervals:readonly ThermalExtrinsicExpectedInterval[],zone:string):void{
  host.replaceChildren();
  if(!intervals.length)return;
- const w=720,h=210,padL=52,padR=48,padT=20,padB=34;
+ const w=720,h=216,padL=52,padR=48,padT=20,padB=34;
  const plotW=w-padL-padR,plotH=h-padT-padB;
- const outputs=intervals.map(r=>Math.max(0,Number(r.expectedOutputMw)||0));
- const avails=intervals.map(r=>Math.max(0,Number(r.availableMw)||0));
- const probs=intervals.map(r=>Math.max(0,Math.min(1,Number(r.expectedOnlineProbability)||0)));
+ const outputs=intervals.map(r=>Math.max(0,parseVisualNumber(r.expectedOutputMw)));
+ const avails=intervals.map(r=>Math.max(0,parseVisualNumber(r.availableMw)));
+ const probs=intervals.map(r=>Math.max(0,Math.min(1,parseVisualNumber(r.expectedOnlineProbability))));
  const maxMw=Math.max(1,...outputs,...avails);
  const svg=svgEl('svg',{class:'thermal-dispatch-svg',viewBox:`0 0 ${w} ${h}`,role:'img','aria-label':'Expected hourly dispatch output and online probability'});
 
@@ -102,41 +112,43 @@ function drawDispatchChart(host:HTMLElement,intervals:readonly ThermalExtrinsicE
 
  const n=intervals.length;
  const slotW=plotW/n;
- const barW=Math.max(2,Math.min(22,slotW*0.66));
+ const barW=Math.min(slotW,Math.max(0.5,Math.min(22,slotW*0.66)));
 
  // Expected output MW bars.
  for(let i=0;i<n;i++){
   const x=padL+i*slotW+(slotW-barW)/2;
   const barH=(outputs[i]/maxMw)*plotH;
   const y=padT+plotH-barH;
-  const rect=svgEl('rect',{x:x.toFixed(1),y:y.toFixed(1),width:barW.toFixed(1),height:Math.max(0.5,barH).toFixed(1),rx:1.5,class:'thermal-dispatch-bar'});
+  const rect=svgEl('rect',{x:x.toFixed(1),y:y.toFixed(1),width:barW.toFixed(2),height:Math.max(0.5,barH).toFixed(1),rx:Math.min(1.5,barW/2),class:'thermal-dispatch-bar'});
   const tip=svgEl('title');
   tip.textContent=`${intervals[i].operatingDate} H${String(intervals[i].hourBeginning).padStart(2,'0')}:${String(intervals[i].minute).padStart(2,'0')} · Exp. ${intervals[i].expectedOutputMw} MW / Avail. ${intervals[i].availableMw} MW · Online ${(probs[i]*100).toFixed(1)}%`;
   rect.append(tip);
   svg.append(rect);
  }
 
- // Available capacity dashed step line.
+ // Available capacity dashed step line and online probability line.
  const availPts:string[]=[];
  const probPts:string[]=[];
+ const yOut=(v:number)=>padT+plotH-(v/maxMw)*plotH;
+ const yProb=(p:number)=>padT+plotH-p*plotH;
  for(let i=0;i<n;i++){
   const cx=padL+(i+0.5)*slotW;
-  const ay=padT+plotH-(avails[i]/maxMw)*plotH;
-  const py=padT+plotH-probs[i]*plotH;
-  availPts.push(`${cx.toFixed(1)},${ay.toFixed(1)}`);
-  probPts.push(`${cx.toFixed(1)},${py.toFixed(1)}`);
+  availPts.push(`${cx.toFixed(1)},${yOut(avails[i]).toFixed(1)}`);
+  probPts.push(`${cx.toFixed(1)},${yProb(probs[i]).toFixed(1)}`);
  }
  if(availPts.length>1){
   svg.append(svgEl('polyline',{points:availPts.join(' '),class:'thermal-dispatch-avail'}));
   svg.append(svgEl('polyline',{points:probPts.join(' '),class:'thermal-dispatch-prob'}));
  }
 
- // Sparse X-axis interval labels.
- const stepX=Math.max(1,Math.ceil(n/8));
+ // Sparse X-axis interval labels (include MM-DD prefix when horizon spans multiple operating dates).
+ const multiDay=intervals[0].operatingDate!==intervals[n-1].operatingDate;
+ const stepX=Math.max(1,Math.ceil(n/(multiDay?6:8)));
  for(let i=0;i<n;i+=stepX){
   const cx=padL+(i+0.5)*slotW;
   const lbl=svgEl('text',{x:cx.toFixed(1),y:h-10,'text-anchor':'middle',class:'thermal-dispatch-axis'});
-  lbl.textContent=`H${String(intervals[i].hourBeginning).padStart(2,'0')}`;
+  const hh=`H${String(intervals[i].hourBeginning).padStart(2,'0')}`;
+  lbl.textContent=multiDay?`${intervals[i].operatingDate.slice(5)} ${hh}`:hh;
   svg.append(lbl);
  }
 
@@ -146,6 +158,34 @@ function drawDispatchChart(host:HTMLElement,intervals:readonly ThermalExtrinsicE
  const pctTitle=svgEl('text',{x:w-padR,y:12,'text-anchor':'end',class:'thermal-dispatch-axis-title'});
  pctTitle.textContent='Online %';
  svg.append(mwTitle,pctTitle);
+
+ const hudHost=el('div','extrinsic-hud-host');
+ const crosshairData:CrosshairDatum[]=intervals.map((iv,i)=>({
+  index:i,
+  xCenter:padL+(i+0.5)*slotW,
+  xLeft:padL+i*slotW,
+  width:slotW,
+  title:`${displayInstant(iv.start,zone)} · ${iv.operatingDate} H${String(iv.hourBeginning).padStart(2,'0')}:${String(iv.minute).padStart(2,'0')}`,
+  metrics:[
+   {label:'Exp. output',value:`${iv.expectedOutputMw} MW`,tone:'discharge'},
+   {label:'Available',value:`${iv.availableMw} MW`},
+   {label:'Online prob.',value:`${(probs[i]*100).toFixed(1)}%`,tone:'soc'},
+   {label:'Start prob.',value:`${(Math.max(0,parseVisualNumber(iv.expectedStartProbability))*100).toFixed(1)}%`},
+   {label:'Power fwd',value:iv.forwardPowerPrice},
+   {label:'Fuel fwd',value:iv.forwardFuelPrice},
+   {label:'Spark spread',value:iv.forwardSparkSpread},
+  ],
+  markers:[
+   {y:yOut(outputs[i]),className:'extrinsic-marker-price'},
+   {y:yProb(probs[i]),className:'extrinsic-marker-soc'},
+  ],
+ }));
+ attachSvgCrosshair(svg,hudHost,{
+  plotTop:padT,
+  plotBottom:padT+plotH,
+  emptyHint:'Hover, focus or click any interval on the chart to inspect expected output MW, online probability and spark spread',
+  data:crosshairData,
+ });
 
  const legend=el('div','thermal-dispatch-legend');
  const item=(cls:string,text:string)=>{
@@ -158,7 +198,7 @@ function drawDispatchChart(host:HTMLElement,intervals:readonly ThermalExtrinsicE
   item('thermal-legend-avail','Available capacity (MW)'),
   item('thermal-legend-prob','Online probability (%)'),
  );
- host.append(svg,legend);
+ host.append(hudHost,svg,legend);
 }
 
 export type MountThermalExtrinsicOptions={
@@ -174,6 +214,7 @@ export type MountThermalExtrinsicOptions={
  onRecorded:()=>void;
  commandState?:ThermalExtrinsicCommandState;
  onBusyChange?:(busy:boolean,pending:boolean)=>void;
+ idPrefix?:string;
 };
 
 /**
@@ -183,8 +224,9 @@ export type MountThermalExtrinsicOptions={
  */
 export function mountThermalTollExtrinsic(host:HTMLElement,opts:MountThermalExtrinsicOptions):()=>void{
  const state=opts.commandState??createThermalExtrinsicCommandState();
+ const domId=(suffix:string)=>`${opts.idPrefix??''}${suffix}`;
  const root=el('section','storage-extrinsic-panel thermal-extrinsic-panel');
- root.id='thermal-toll-extrinsic-panel';
+ root.id=domId('thermal-toll-extrinsic-panel');
  root.dataset.userTimeEvidence='';
  const zoneMarker=userZone(opts.zone);
  zoneMarker.hidden=true;
@@ -198,10 +240,13 @@ export function mountThermalTollExtrinsic(host:HTMLElement,opts:MountThermalExtr
    document.createTextNode(`${thermalModelLabel(opts.activePolicy.model)} · Revision ${opts.activePolicy.revision} · Effective `),
    userTime(opts.activePolicy.effectiveAt,currentZone),
   );
+  const activeSummary=summarizeThermalParameters(opts.activePolicy.model,opts.activePolicy.parameters);
+  if(activeSummary)activeBox.append(activeLine,el('p','field-help',`Active policy settings: ${activeSummary}`));
+  else activeBox.append(activeLine);
  }else{
   activeLine.textContent='Active valuation policy: Supplied dispatch plan (no stochastic policy recorded).';
+  activeBox.append(activeLine);
  }
- activeBox.append(activeLine);
  if(opts.activeRefusal){
   activeBox.append(el('p','field-help storage-extrinsic-refusal',`Extrinsic valuation unavailable: ${valuationReason(opts.activeRefusal,'operating_right')}`));
  }
@@ -214,16 +259,88 @@ export function mountThermalTollExtrinsic(host:HTMLElement,opts:MountThermalExtr
  let lastView:ThermalExtrinsicValuationView|null=null;
  let lastIsPreview=false;
 
+ const compareHost=el('div','extrinsic-compare-host');
  const resultHost=el('div','storage-extrinsic-results');
- const renderResult=(view:ThermalExtrinsicValuationView,isPreview:boolean)=>{
+
+ const comparisonBoard=createModelComparisonBoard<{view:ThermalExtrinsicValuationView;isPreview:boolean}>(compareHost,{
+  title:'Session model comparison',
+  onSelect:entry=>renderResult(entry.view.view,entry.view.isPreview,false),
+ });
+
+ const renderResult=(view:ThermalExtrinsicValuationView,isPreview:boolean,recordComparison=true,paramSummaryOverride?:string)=>{
   lastView=view;
   lastIsPreview=isPreview;
+  if(recordComparison){
+   const summaryText=paramSummaryOverride??(
+    !isPreview&&opts.activePolicy
+     ? summarizeThermalParameters(opts.activePolicy.model,opts.activePolicy.parameters)
+     : `${view.work.dispatchLevels} dispatch levels · ${view.work.intervals} intervals`
+   );
+   const key=`${view.model}|${summaryText}|${view.totalPresentValueExact}`;
+   comparisonBoard.record({
+    key,
+    modelLabel:thermalModelLabel(view.model),
+    parameterSummary:summaryText,
+    totalDisplay:view.totalPresentValue,
+    intrinsicDisplay:view.intrinsicPresentValue,
+    extrinsicDisplay:view.extrinsicValue,
+    currency:view.currency,
+    extraMetricLabel:'Expected starts',
+    extraMetricValue:view.expectedTotalStarts,
+    activeRecorded:!isPreview,
+    view:{view,isPreview},
+   });
+  }
+
   clearDisposers(resultDisposers);
   resultHost.replaceChildren();
   resultHost.append(
    el('p','field-help storage-extrinsic-banner',
     `${isPreview?'Interactive evaluation (not yet recorded)':'Active recorded valuation'} · ${thermalModelLabel(view.model)}`),
   );
+
+  // 0. Thermal facility specification ribbon and value decomposition waterfall.
+  const specHost=el('div','extrinsic-spec-host');
+  renderFacilitySpecRibbon(specHost,[
+   {label:'Heat rate',value:view.heatRate},
+   {label:'Variable O&M',value:`${view.variableCostPerMwh} ${view.powerUnit}`},
+   {label:'Fuel basis',value:thermalFuelBasisNames[view.fuelQuantityBasis]??friendly(view.fuelQuantityBasis)},
+   {label:'Price units',value:`${view.powerUnit} / ${view.fuelUnit}`},
+   {label:'Horizon',value:`${view.work.intervals} intervals · ${view.work.dispatchLevels} dispatch levels`},
+  ]);
+  resultHost.append(specHost);
+
+  const waterfallHost=el('div','extrinsic-waterfall-host');
+  renderValueWaterfall(waterfallHost,{
+   title:'Thermal toll PV decomposition',
+   totalLabel:'Total thermal toll PV',
+   totalDisplayValue:view.totalPresentValue,
+   currency:view.currency,
+   segments:[
+    {
+     id:'intrinsic',
+     label:'Intrinsic optimal operating PV',
+     displayValue:view.intrinsicOperatingPresentValue,
+     numericValue:parseVisualNumber(view.intrinsicOperatingPresentValue),
+     tone:'intrinsic',
+    },
+    {
+     id:'extrinsic',
+     label:'Extrinsic option value',
+     displayValue:view.extrinsicValue,
+     numericValue:parseVisualNumber(view.extrinsicValue),
+     tone:'extrinsic',
+    },
+    {
+     id:'access',
+     label:'Horizon access fee PV',
+     displayValue:view.accessFeePresentValue,
+     numericValue:parseVisualNumber(view.accessFeePresentValue),
+     tone:'fee',
+    },
+   ],
+  });
+  resultHost.append(waterfallHost);
 
   // 1. Value decomposition and expected dispatch summary cards.
   const kpis=el('div','storage-extrinsic-kpis');
@@ -357,7 +474,7 @@ export function mountThermalTollExtrinsic(host:HTMLElement,opts:MountThermalExtr
      `thermal-toll-extrinsic-greek-refusals-${opts.tradeId}`,
      'thermal-toll-extrinsic-greek-refusals',
      ['Target','Sensitivity','Reason'],
-     g.refusals.map(r=>[curveLabel(r.target),friendly(r.kind),publicText(r.message)]),
+     g.refusals.map(r=>[formatRefusalTarget(r.target,curveLabel),friendly(r.kind),publicText(r.message)]),
      [],
      ()=>false,
      {keys:['target','kind','reason'],layout:rLayout,onLayout:v=>rLayout=v,pageSize:10},
@@ -373,7 +490,7 @@ export function mountThermalTollExtrinsic(host:HTMLElement,opts:MountThermalExtr
    dispBox.append(el('h4','storage-extrinsic-subhead','Expected hourly dispatch and commitment profile'));
    const chartHost=el('div','thermal-dispatch-chart');
    dispBox.append(chartHost);
-   drawDispatchChart(chartHost,view.expectedIntervals);
+   drawDispatchChart(chartHost,view.expectedIntervals,currentZone);
    const tableHost=el('div');
    dispBox.append(tableHost);
    let intLayout=emptyGridLayout();
@@ -442,7 +559,7 @@ export function mountThermalTollExtrinsic(host:HTMLElement,opts:MountThermalExtr
  // Interactive model & parameter form (zero silent default when no policy is recorded!).
  const form=el('div','storage-extrinsic-form');
  const modelSelect=el('select');
- modelSelect.id='thermal-toll-extrinsic-model';
+ modelSelect.id=domId('thermal-toll-extrinsic-model');
  modelSelect.append(new Option('Choose…',''));
  const modelList=opts.models.length
   ? opts.models.map(m=>m.model)
@@ -476,13 +593,13 @@ export function mountThermalTollExtrinsic(host:HTMLElement,opts:MountThermalExtr
   return {wrap,sel};
  };
 
- const powerAlphaField=makeField('thermal-toll-extrinsic-power-alpha','Power mean reversion rate (per year)');
- const fuelAlphaField=makeField('thermal-toll-extrinsic-fuel-alpha','Fuel mean reversion rate (per year)');
- const sparkAlphaField=makeField('thermal-toll-extrinsic-spark-alpha','Spark-spread mean reversion rate (per year)');
- const dispatchLevelsField=makeField('thermal-toll-extrinsic-levels','Discrete dispatch levels (2–9)','numeric');
- const pathCountField=makeField('thermal-toll-extrinsic-paths','Antithetic path count (even, 64–16,384)','numeric');
- const seedField=makeField('thermal-toll-extrinsic-seed','Deterministic seed','numeric');
- const basisSelect=makeSelect('thermal-toll-extrinsic-basis','Regression basis order',[['1','Linear (order 1)'],['2','Quadratic (order 2)']]);
+ const powerAlphaField=makeField(domId('thermal-toll-extrinsic-power-alpha'),'Power mean reversion rate (per year)');
+ const fuelAlphaField=makeField(domId('thermal-toll-extrinsic-fuel-alpha'),'Fuel mean reversion rate (per year)');
+ const sparkAlphaField=makeField(domId('thermal-toll-extrinsic-spark-alpha'),'Spark-spread mean reversion rate (per year)');
+ const dispatchLevelsField=makeField(domId('thermal-toll-extrinsic-levels'),'Discrete dispatch levels (2–9)','numeric');
+ const pathCountField=makeField(domId('thermal-toll-extrinsic-paths'),'Antithetic path count (even, 64–16,384)','numeric');
+ const seedField=makeField(domId('thermal-toll-extrinsic-seed'),'Deterministic seed','numeric');
+ const basisSelect=makeSelect(domId('thermal-toll-extrinsic-basis'),'Regression basis order',[['1','Linear (order 1)'],['2','Quadratic (order 2)']]);
  const planNote=el('p','field-help','Reverts the thermal toll back to static supplied-plan valuation; takes no stochastic parameters.');
 
  const paramsGrid=el('div','storage-extrinsic-params');
@@ -500,7 +617,7 @@ export function mountThermalTollExtrinsic(host:HTMLElement,opts:MountThermalExtr
 
  const reasonRow=el('div','option-row');
  const reasonInput=el('input');
- reasonInput.id='thermal-toll-extrinsic-reason';
+ reasonInput.id=domId('thermal-toll-extrinsic-reason');
  const reasonLabel=el('label',undefined,'Policy reason');
  reasonLabel.htmlFor=reasonInput.id;
  reasonRow.append(reasonLabel,reasonInput);
@@ -508,12 +625,12 @@ export function mountThermalTollExtrinsic(host:HTMLElement,opts:MountThermalExtr
  const actions=el('div','storage-extrinsic-actions');
  const evaluateBtn=el('button','secondary','Value extrinsic');
  evaluateBtn.type='button';
- evaluateBtn.id='thermal-toll-extrinsic-evaluate';
+ evaluateBtn.id=domId('thermal-toll-extrinsic-evaluate');
  const recordBtn=el('button',undefined,'Record valuation policy');
  recordBtn.type='button';
- recordBtn.id='thermal-toll-extrinsic-record';
+ recordBtn.id=domId('thermal-toll-extrinsic-record');
  const statusLine=el('p','field-help');
- statusLine.id='thermal-toll-extrinsic-status';
+ statusLine.id=domId('thermal-toll-extrinsic-status');
  statusLine.setAttribute('role','status');
  actions.append(evaluateBtn);
  if(opts.workingContext!==null){
@@ -523,13 +640,13 @@ export function mountThermalTollExtrinsic(host:HTMLElement,opts:MountThermalExtr
   form.append(el('p','field-help','Record or change valuation policies from the Blotter in the main working window.'));
  }
  form.append(actions,statusLine);
- root.append(form,resultHost);
+ root.append(form,compareHost,resultHost);
 
  // Policy revision history section.
  const historyBox=el('div','storage-extrinsic-block');
  historyBox.append(el('h4','storage-extrinsic-subhead','Valuation policy history'));
  const historyContent=el('div','storage-extrinsic-history');
- historyContent.id='thermal-toll-extrinsic-history';
+ historyContent.id=domId('thermal-toll-extrinsic-history');
  historyBox.append(historyContent);
  root.append(historyBox);
 
@@ -614,12 +731,14 @@ export function mountThermalTollExtrinsic(host:HTMLElement,opts:MountThermalExtr
    },abort.signal);
    if(!alive)return;
    statusLine.textContent='';
-   renderResult(result,true);
+   renderResult(result,true,true,summarizeThermalParameters(built.model,built.parameters));
   }catch(error){
    if(alive)statusLine.textContent=`Extrinsic valuation refused: ${reasonText(error)}`;
   }finally{
-   state.evaluating=false;
-   state.syncMounted?.();
+   if(alive){
+    state.evaluating=false;
+    state.syncMounted?.();
+   }
   }
  })();
 
@@ -712,7 +831,7 @@ export function mountThermalTollExtrinsic(host:HTMLElement,opts:MountThermalExtr
   if(hasMoreHistory){
    const moreBtn=el('button','secondary','Load more revisions');
    moreBtn.type='button';
-   moreBtn.id='thermal-toll-extrinsic-history-more';
+   moreBtn.id=domId('thermal-toll-extrinsic-history-more');
    moreBtn.disabled=historyLoading;
    moreBtn.onclick=()=>void loadHistoryPage(loadedRevisions.length);
    historyContent.append(moreBtn);
@@ -722,7 +841,7 @@ export function mountThermalTollExtrinsic(host:HTMLElement,opts:MountThermalExtr
  const loadHistoryPage=async(offset:number)=>{
   if(historyLoading)return;
   historyLoading=true;
-  const moreBtn=historyContent.querySelector<HTMLButtonElement>('#thermal-toll-extrinsic-history-more');
+  const moreBtn=historyContent.querySelector<HTMLButtonElement>(`#${domId('thermal-toll-extrinsic-history-more')}`);
   if(moreBtn)moreBtn.disabled=true;
   try{
    const hist=await opts.api<PolicyHistoryResponse>('physical/power-trades/valuation-policy/history',{
@@ -753,7 +872,7 @@ export function mountThermalTollExtrinsic(host:HTMLElement,opts:MountThermalExtr
   if(next&&next!==currentZone){
    currentZone=next;
    if(loadedRevisions.length)renderHistory();
-   if(lastView)renderResult(lastView,lastIsPreview);
+   if(lastView)renderResult(lastView,lastIsPreview,false);
   }
  };
  root.addEventListener('user-time-change',onZoneChange);

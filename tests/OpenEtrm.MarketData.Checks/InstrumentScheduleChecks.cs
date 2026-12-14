@@ -49,6 +49,7 @@ internal static class InstrumentScheduleChecks
         GasStoragePlanChecks.Run(Inspect);
         GasStorageExtrinsicChecks.InspectSchedules(Inspect);
         ThermalTollExtrinsicChecks.InspectSchedules(Inspect);
+        BatteryExtrinsicChecks.InspectSchedules(Inspect);
         GasRightsSideChecks.Run(Inspect);
         GasHoldingSideChecks.Run(Inspect);
         GasUnfixedDeliveryChecks.Run(Inspect);
