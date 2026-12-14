@@ -14,7 +14,7 @@ publication enablement/environment controls.
 | `web/tests/` | Frontend |
 | Rates/Shared managed test projects | Managed |
 | Explicitly mapped browser scenarios | Every declared consumer, including frontend startup consumers |
-| `web/src/` | Frontend, database and all sixteen integration groups |
+| `web/src/` | Frontend, database and all nineteen integration groups |
 | Managed runtime, API/MarketData check projects, shared fixtures, SQL, dependencies, build/tooling, workflow, deployment, unknown paths/helpers | Every group |
 
 The browser map is deliberately bounded. Update `BROWSER_GROUPS` when a scenario
@@ -118,9 +118,16 @@ cash-out and swing previews with their native assertions and retained-worker
 checks. `gas` owns the remaining gas preview workflows. The swing command moves
 as a whole; its arguments, assertions and deadlines are unchanged. This separates
 the queue that reached the 90-minute job limit without extending that limit.
-The dynamic matrix and full-gate indicator still include all twenty groups;
+The dynamic matrix and full-gate indicator still include all twenty-three groups;
 every behavior command runs exactly once across a complete matrix, and the
 complete local command order is unchanged.
+
+Lifecycle qualification runs in four jobs, `lifecycle-1` to `lifecycle-4`,
+balanced on measured durations (D585, proposed on a local branch). Their lanes
+copy one database migrated per run instead of migrating in every check; the
+migration and its listed step checks run once per job. Selection treats the
+four parts like any other integration group, so a change that selects
+integration groups selects all four.
 
 Local qualification covers disposable Git histories, union/unknown path selection,
 merge-result and stale-checkout handling, verified documentation pushes against a

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Run the synthetic verification suites with explicitly supplied local tools."""
 import argparse
+import contextlib
 import os
 import shutil
 import subprocess
@@ -12,6 +13,8 @@ from collections import deque
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
+
+from migrated_database import CACHE as DATABASE_CACHE
 
 ROOT = Path(__file__).resolve().parents[1]
 CHECK_PROJECTS = (
@@ -222,9 +225,79 @@ CHECK_PROJECTS = (
 )
 
 
-GROUPS = ('workspace', 'reference', 'standard', 'exchange', 'assistant', 'risk',
-          'trading', 'lifecycle', 'physical', 'gas', 'gas-native', 'gas-browser',
-          'portfolio', 'settlement', 'ppa', 'recovery')
+# Lifecycle checks run as four groups of about equal time, balanced on the
+# hosted-runner durations of the December 2026 merge-queue runs. A new lifecycle
+# check joins the part with the least time once its duration is measured.
+LIFECYCLE_PARTS = {
+    "lifecycle-1": (
+        "run_preview --scheduler-check",
+        "check_gas_quantity_reconciliation_batches",
+        "check_cross_trade_netting",
+        "check_gas_lifecycle_agents",
+        "check_lifecycle_option_expiries",
+        "check_retained_swap_schedule_reads",
+        "check_lifecycle_scheduled_bookings",
+        "check_lifecycle_option_scheduling",
+        "check_physical_delivery_authority",
+    ),
+    "lifecycle-2": (
+        "check_lifecycle_swaps",
+        "check_physical_option_value",
+        "check_lifecycle_valuation_browser --kind cash",
+        "check_gas_cashout_projection",
+        "check_futures_margin_adoption",
+        "check_lifecycle_actions",
+        "check_gas_principal_carrying",
+        "check_european_option",
+        "check_physical_margin_qualification",
+        "check_trading_business_date",
+    ),
+    "lifecycle-3": (
+        "check_lifecycle_valuation_browser --kind physical",
+        "check_gas_mixed_quantity_browser",
+        "check_gas_owned_quantity_choices",
+        "check_selected_physical_authority",
+        "check_gas_source_ancestors",
+        "check_gas_physical_known",
+        "check_futures_margin_projection_sources",
+        "check_futures_physical_delivery",
+        "check_risk_fit_authority",
+        "check_futures_delivery_settings",
+    ),
+    "lifecycle-4": (
+        "check_close_sweeps",
+        "check_gas_accepted_projection",
+        "check_gas_mixed_quantity_reconciliation",
+        "check_lifecycle_browser",
+        "check_gas_quantity_reconciliation",
+        "check_lifecycle_scheduling",
+        "check_end_of_day",
+        "check_lifecycle_dispatch",
+        "check_cash_accumulation",
+        "check_futures_margin_sources",
+    ),
+}
+LIFECYCLE = {name: part for part, names in LIFECYCLE_PARTS.items() for name in names}
+GROUPS = (
+    "workspace",
+    "reference",
+    "standard",
+    "exchange",
+    "assistant",
+    "risk",
+    "trading",
+    *LIFECYCLE_PARTS,
+    "physical",
+    "gas",
+    "gas-native",
+    "gas-browser",
+    "portfolio",
+    "settlement",
+    "ppa",
+    "recovery",
+)
+# Groups whose checks copy one database migrated per run (migrated_database.py).
+MIGRATED_ONCE = tuple(LIFECYCLE_PARTS)
 SHARED_GROUPS = ('repository', 'frontend', 'managed', 'database')
 ALL_GROUPS = (*SHARED_GROUPS, *GROUPS)
 
@@ -481,8 +554,32 @@ def run_checks(
     worker_project='src/OpenEtrm.Worker/OpenEtrm.Worker.csproj'
     check('locked worker restore',[str(dotnet),'restore',worker_project,'--locked-mode'], suite='managed', prepares=True)
     check('independent worker build',[str(dotnet),'build',worker_project,'--no-restore'], suite='managed', prepares=True)
-    check('running lifecycle schedulers and explicit demo policies',
-          [sys.executable,'tools/run_preview.py','--pg-bin',str(pg_bin),'--dotnet',str(dotnet),'--no-build','--scheduler-check'],suite='lifecycle')
+    if group in MIGRATED_ONCE:
+        check(
+            "database migrated once for this run",
+            [
+                sys.executable,
+                "tools/prepare_migrated_database.py",
+                "--pg-bin",
+                str(pg_bin),
+            ],
+            suite=group,
+            prepares=True,
+        )
+    check(
+        "running lifecycle schedulers and explicit demo policies",
+        [
+            sys.executable,
+            "tools/run_preview.py",
+            "--pg-bin",
+            str(pg_bin),
+            "--dotnet",
+            str(dotnet),
+            "--no-build",
+            "--scheduler-check",
+        ],
+        suite=LIFECYCLE["run_preview --scheduler-check"],
+    )
     check('isolated database login boundaries',[sys.executable,'tools/check_database_login_boundaries.py',
           '--pg-bin',str(pg_bin),'--dotnet',str(dotnet),'--no-build'], suite='database')
     check('managed automation contracts',[str(dotnet),'run','--no-restore','--project','tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj','--','--automation'], suite='managed')
@@ -697,8 +794,17 @@ def run_checks(
     )
     # The projection-source qualifier also runs the complete native journal.
     for part in ('sources','adoption','projection_sources'):
-        check('owned futures margin '+part,[sys.executable,f'tools/check_futures_margin_{part}.py','--pg-bin',str(pg_bin)],suite='lifecycle')
-    check('explicit trading business dates and command source admission',[sys.executable,'tools/check_trading_business_date.py','--pg-bin',str(pg_bin)],suite='lifecycle')
+        check(
+            "owned futures margin " + part,
+            [
+                sys.executable,
+                f"tools/check_futures_margin_{part}.py",
+                "--pg-bin",
+                str(pg_bin),
+            ],
+            suite=LIFECYCLE["check_futures_margin_" + part],
+        )
+    check('explicit trading business dates and command source admission',[sys.executable,'tools/check_trading_business_date.py','--pg-bin',str(pg_bin)],suite=LIFECYCLE['check_trading_business_date'])
     for helper,label in (
         ('check_lifecycle_actions','shared lifecycle actions and native option history'),
         ('check_lifecycle_swaps','shared swap settlement, netting and exact task sources'),
@@ -730,7 +836,7 @@ def run_checks(
         ('check_gas_principal_carrying','saved delivery principal carrying and exact residual curve demand'),
         ('check_risk_fit_authority','volatility fitting actor and delegated worker authority'),
         ('check_retained_swap_schedule_reads','retained swap hydration and original worker read admission')):
-        check(label,[sys.executable,f'tools/{helper}.py','--pg-bin',str(pg_bin)],suite='lifecycle')
+        check(label,[sys.executable,f'tools/{helper}.py','--pg-bin',str(pg_bin)],suite=LIFECYCLE[helper])
     for helper,label in (
         ('check_lifecycle_risk_jobs','economic lifecycle custody and native worker scope'),
         ('check_lifecycle_risk_scope','consumer-specific gas authority in risk jobs'),
@@ -775,7 +881,7 @@ def run_checks(
         ('check_gas_operator_ordinary_value','ordinary and zero operator corrections retain exact owners through economic workers'),
         ('check_gas_known_cashout','source-known future cashouts retain exact commodity and independent cash owners')):
         check(label,[sys.executable,f'tools/{helper}.py','--pg-bin',str(pg_bin),'--dotnet',str(dotnet),'--no-build'],suite='portfolio')
-    for helper,suite in (('check_gas_park_loan_browser','gas-browser'),('check_gas_balance_fee_browser','gas-browser'),('check_gas_park_custody_browser','gas-browser'),('check_gas_transport_financial_browser','gas-browser'),('check_point_trader_marks_browser','gas-browser'),('check_gas_mixed_quantity_browser','lifecycle'),('check_lifecycle_browser','lifecycle'),('check_gas_fee_browser','gas-browser'),
+    for helper,suite in (('check_gas_park_loan_browser','gas-browser'),('check_gas_balance_fee_browser','gas-browser'),('check_gas_park_custody_browser','gas-browser'),('check_gas_transport_financial_browser','gas-browser'),('check_point_trader_marks_browser','gas-browser'),('check_gas_mixed_quantity_browser',LIFECYCLE['check_gas_mixed_quantity_browser']),('check_lifecycle_browser',LIFECYCLE['check_lifecycle_browser']),('check_gas_fee_browser','gas-browser'),
                          ('check_gas_loan_quantity_browser','gas-browser'),('check_gas_operator_quantity_browser','gas-browser'),('check_lifecycle_economic_browser','portfolio'),
                          ('check_agent_operating_settings','assistant')):
         check(helper,[sys.executable,f'tools/{helper}.py','--pg-bin',str(pg_bin),'--dotnet',str(dotnet),
@@ -892,8 +998,23 @@ def run_checks(
             suite="physical",
         )
     for kind in ("physical", "cash"):
-        check('native '+kind+' option models in the application',[sys.executable,'tools/check_lifecycle_valuation_browser.py',
-            '--pg-bin',str(pg_bin),'--dotnet',str(dotnet),'--browser',str(browser),'--kind',kind,'--no-build'],suite='lifecycle')
+        check(
+            "native " + kind + " option models in the application",
+            [
+                sys.executable,
+                "tools/check_lifecycle_valuation_browser.py",
+                "--pg-bin",
+                str(pg_bin),
+                "--dotnet",
+                str(dotnet),
+                "--browser",
+                str(browser),
+                "--kind",
+                kind,
+                "--no-build",
+            ],
+            suite=LIFECYCLE["check_lifecycle_valuation_browser --kind " + kind],
+        )
     for flag in ('--lifecycle-actions','--economic-risk-contract','--lifecycle-schedule-contract','--gas-billing-operating','--gas-billing-enrollment','--gas-owned-setup',
         '--shared-native-markets','--derivative-methods','--gas-accepted-order','--lifecycle-residual-currencies','--gas-operator-contract'):
         check('managed lifecycle '+flag,[str(dotnet),'run','--no-restore','--project',
@@ -1074,15 +1195,24 @@ def run_checks(
         (label, command) for prepares, label, command in selected if prepares
     ]
     checks = [(label, command) for prepares, label, command in selected if not prepares]
-    # A single check gains nothing from a second checkout.
-    if min(jobs, len(checks)) > 1:
-        run_lanes(
-            preparation, checks, min(jobs, len(checks)), environment, run, checkout
-        )
-    else:
-        for _, label, command in selected:
-            print(f"CHECK {label}", flush=True)
-            run(command, cwd=ROOT, env=environment, check=True)
+    # Only groups that prepare the run's migrated database may copy it.
+    environment.pop(DATABASE_CACHE, None)
+    with contextlib.ExitStack() as stack:
+        if group in MIGRATED_ONCE:
+            environment[DATABASE_CACHE] = stack.enter_context(
+                tempfile.TemporaryDirectory(
+                    prefix="openetrm-database-", ignore_cleanup_errors=True
+                )
+            )
+        # A single check gains nothing from a second checkout.
+        if min(jobs, len(checks)) > 1:
+            run_lanes(
+                preparation, checks, min(jobs, len(checks)), environment, run, checkout
+            )
+        else:
+            for _, label, command in selected:
+                print(f"CHECK {label}", flush=True)
+                run(command, cwd=ROOT, env=environment, check=True)
     message = (
         "All synthetic verification suites passed."
         if group == "all"

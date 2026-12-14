@@ -37,7 +37,7 @@ flowchart LR
   subgraph matrix["verification matrix: one runner per group"]
     direction TB
     shared["repository · frontend · managed · database"]
-    integration["16 integration groups"]
+    integration["19 integration groups"]
   end
   matrix --> checks["checks<br/>requires every job to succeed"]
   checks --> publish["publish<br/>master: full gate or doc-only push"]
@@ -70,7 +70,7 @@ The four shared groups own checks that need no per-scenario application:
 | `managed` | The .NET check executables, one invocation per flag, plus independent numerical references | No |
 | `database` | Schema, migration-upgrade, login-boundary and temporal-read checks against a disposable cluster | Yes |
 
-The sixteen integration groups each cover one area of the product end to end:
+The nineteen integration groups each cover one area of the product end to end:
 
 | Group | Owns |
 | --- | --- |
@@ -81,7 +81,7 @@ The sixteen integration groups each cover one area of the product end to end:
 | `assistant` | Page assistant, agent settings, panel-scoped prompts, issue reports |
 | `risk` | Risk jobs and workers; Monte Carlo, historical and parametric risk; factor history; margin workbench; binary64 receipts and curve grid slabs |
 | `trading` | Swap authoring, FX hedges, booking workflow, demo instruments, close-out, execution commissions |
-| `lifecycle` | Native lifecycle, margin, option expiry and gas correction helpers; lifecycle browsers; schedulers |
+| `lifecycle-1` to `lifecycle-4` | Native lifecycle, margin, option expiry and gas correction helpers; lifecycle browsers; schedulers. `LIFECYCLE_PARTS` names the part of each check |
 | `physical` | Facilities, storage, transport capacity and routes, delivery workbench, structured power, crude parcels & costs, LNG |
 | `gas` | Remaining gas preview workflows: operations, billing, charges, amendments, indexed and in-term |
 | `gas-native` | Gas native, populated-upgrade and retained-worker helpers |
@@ -99,7 +99,8 @@ reuse those outputs, though some helpers still rebuild or publish inside their
 own checkout tree.
 
 Groups exist to bound wall-clock time, so they are sized by duration, not by
-subject alone. The three `gas` groups are one area split by kind of check, and
+subject alone. The four `lifecycle` parts are one area balanced on measured
+durations, the three `gas` groups are one area split by kind of check, and
 `settlement` and `exchange` each hold one long workflow (while `recovery` holds
 both the PostgreSQL major-upgrade check and the close-risk lease-recovery
 workflow).
@@ -145,6 +146,18 @@ results, and none uses an existing application.
 
 All data is synthetic.
 
+The lifecycle parts share one exception (D585): a database migrated once per
+run. `check_all.py` gives those groups a cache directory, and each lane's
+preparation runs `prepare_migrated_database.py`, which migrates from scratch
+once, runs the shared upgrade checks and the migration step checks it lists,
+and stores the stopped data folder. A native helper that would migrate an empty
+cluster copies that folder into its own temporary directory instead, so checks
+still never share a running database. A helper migrates from scratch as before
+when it stops at a migration, adds server settings, or has a migration step
+check that the stored database did not run. `migrated_database.py` explains the
+rules, and `prepare_migrated_database.py` lists the steps it runs and why the
+others stay with their checks.
+
 That isolation does not extend to build outputs. Many checks rebuild, run or
 publish `OpenEtrm.Api.Checks` or the worker from the checkout they run in, so
 two checks cannot safely run at once in the same tree.
@@ -153,7 +166,7 @@ two checks cannot safely run at once in the same tree.
 
 With `--jobs N` above one, the runner starts up to N lanes, never more than the
 group has checks. `--jobs` above one is supported only for lane-capable groups
-(`frontend`, `managed`, `database` and the sixteen integration groups);
+(`frontend`, `managed`, `database` and the nineteen integration groups);
 `--group all` and `--group repository` reject `--jobs > 1` so the complete gate
 keeps its single-checkout build order and repository checks keep `.git`
 metadata. Each lane:

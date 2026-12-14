@@ -16,8 +16,8 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
-from check_all import ALL_GROUPS, GROUPS, run_checks
 import check_all
+from check_all import ALL_GROUPS, GROUPS, LIFECYCLE, LIFECYCLE_PARTS, run_checks
 
 LIFECYCLE_NATIVE={f'tools/{name}.py' for name in (
     'check_lifecycle_actions','check_lifecycle_swaps','check_cross_trade_netting','check_futures_physical_delivery','check_futures_delivery_settings',
@@ -190,7 +190,7 @@ class CheckAllTests(unittest.TestCase):
             "--browser",
             "/selected browser",
         ]
-        self.assertEqual(len(ALL_GROUPS), 20)
+        self.assertEqual(len(ALL_GROUPS), 23)
         for group in ("all", *ALL_GROUPS):
             calls: list[tuple[list[str], dict]] = []
             with self.subTest(group=group), redirect_stdout(io.StringIO()):
@@ -1027,48 +1027,91 @@ class CheckAllTests(unittest.TestCase):
 
     def test_native_margin_consumers_use_selected_sdk_in_lifecycle_partition(self):
         helpers={f'tools/check_futures_margin_{name}.py' for name in ('sources','adoption','projection_sources')}|{'tools/check_trading_business_date.py'}
-        for group in ('lifecycle','trading','standard'):
-            selected=[]
-            def run(command,**options):
-                if helpers.intersection(command):
-                    self.assertEqual(options['env']['DOTNET'],'/selected sdk/dotnet')
-                    selected.append(command)
-            with patch.dict(os.environ,{'DOTNET':'/unrelated sdk/dotnet'}):
-                run_checks(Path('/pg'),Path('/selected sdk/dotnet'),Path('/browser'),group=group,run=run)
-            self.assertEqual({value for command in selected for value in command if value in helpers},helpers if group=='lifecycle' else set())
-            self.assertEqual(len(selected),4 if group=='lifecycle' else 0)
+        selected = []
+        for group in (*LIFECYCLE_PARTS, "trading", "standard"):
 
-    def test_native_lifecycle_consumers_run_once_in_lifecycle_with_the_selected_sdk(self):
-        for group in ('lifecycle','trading','standard'):
-            selected=[]
-            def run(command,**options):
-                if LIFECYCLE_NATIVE.intersection(command):
-                    self.assertEqual(options['env']['DOTNET'],'/selected sdk/dotnet')
-                    self.assertEqual(command[command.index('--pg-bin')+1],'/stock pg')
+            def run(command, **options):
+                if helpers.intersection(command):
+                    self.assertEqual(options["env"]["DOTNET"], "/selected sdk/dotnet")
+                    self.assertIn(group, LIFECYCLE_PARTS)
                     selected.append(command)
-            with patch.dict(os.environ,{'DOTNET':'/unrelated sdk/dotnet'}):
-                run_checks(Path('/stock pg'),Path('/selected sdk/dotnet'),Path('/browser'),group=group,run=run)
-            actual=[value for command in selected for value in command if value in LIFECYCLE_NATIVE]
-            self.assertEqual(set(actual),LIFECYCLE_NATIVE if group=='lifecycle' else set())
-            self.assertEqual(len(actual),len(LIFECYCLE_NATIVE) if group=='lifecycle' else 0)
+
+            with patch.dict(os.environ, {"DOTNET": "/unrelated sdk/dotnet"}):
+                run_checks(
+                    Path("/pg"),
+                    Path("/selected sdk/dotnet"),
+                    Path("/browser"),
+                    group=group,
+                    run=run,
+                )
+        self.assertEqual(
+            {value for command in selected for value in command if value in helpers},
+            helpers,
+        )
+        self.assertEqual(len(selected), 4)
+
+    def test_native_lifecycle_consumers_run_once_in_lifecycle_with_the_selected_sdk(
+        self,
+    ):
+        selected = []
+        for group in (*LIFECYCLE_PARTS, "trading", "standard"):
+
+            def run(command, **options):
+                if LIFECYCLE_NATIVE.intersection(command):
+                    self.assertEqual(options["env"]["DOTNET"], "/selected sdk/dotnet")
+                    self.assertEqual(
+                        command[command.index("--pg-bin") + 1], "/stock pg"
+                    )
+                    self.assertIn(group, LIFECYCLE_PARTS)
+                    selected.append(command)
+
+            with patch.dict(os.environ, {"DOTNET": "/unrelated sdk/dotnet"}):
+                run_checks(
+                    Path("/stock pg"),
+                    Path("/selected sdk/dotnet"),
+                    Path("/browser"),
+                    group=group,
+                    run=run,
+                )
+        actual = [
+            value
+            for command in selected
+            for value in command
+            if value in LIFECYCLE_NATIVE
+        ]
+        self.assertEqual(set(actual), LIFECYCLE_NATIVE)
+        self.assertEqual(len(actual), len(LIFECYCLE_NATIVE))
 
     def test_each_option_model_is_qualified_once_in_lifecycle_with_selected_tools(self):
-        helper='tools/check_lifecycle_valuation_browser.py'
+        helper = "tools/check_lifecycle_valuation_browser.py"
+        selected = []
         for group in GROUPS:
-            selected=[]
-            def run(command,**options):
+
+            def run(command, **options):
                 if helper in command:
-                    self.assertEqual(options['env']['DOTNET'],'/selected sdk')
+                    self.assertEqual(options["env"]["DOTNET"], "/selected sdk")
+                    self.assertIn(group, LIFECYCLE_PARTS)
                     selected.append(command)
-            run_checks(Path('/stock pg'),Path('/selected sdk'),Path('/selected browser'),group=group,run=run)
-            self.assertEqual(len(selected),2 if group=='lifecycle' else 0)
-            if selected:
-                self.assertEqual({command[command.index('--kind')+1] for command in selected},{'physical','cash'})
-                for command in selected:
-                    self.assertEqual(command[command.index('--pg-bin')+1],'/stock pg')
-                    self.assertEqual(command[command.index('--dotnet')+1],'/selected sdk')
-                    self.assertEqual(command[command.index('--browser')+1],'/selected browser')
-                    self.assertIn('--no-build',command)
+
+            run_checks(
+                Path("/stock pg"),
+                Path("/selected sdk"),
+                Path("/selected browser"),
+                group=group,
+                run=run,
+            )
+        self.assertEqual(len(selected), 2)
+        self.assertEqual(
+            sorted(command[command.index("--kind") + 1] for command in selected),
+            ["cash", "physical"],
+        )
+        for command in selected:
+            self.assertEqual(command[command.index("--pg-bin") + 1], "/stock pg")
+            self.assertEqual(command[command.index("--dotnet") + 1], "/selected sdk")
+            self.assertEqual(
+                command[command.index("--browser") + 1], "/selected browser"
+            )
+            self.assertIn('--no-build',command)
 
     def test_normal_agent_settings_and_gas_approval_run_once_in_assistant_with_selected_tools(self):
         for group in ('assistant','standard','trading'):
@@ -1083,9 +1126,93 @@ class CheckAllTests(unittest.TestCase):
                 self.assertEqual(command[command.index('--browser')+1],'/selected browser')
                 self.assertIn('--no-build',command)
 
-    def test_economic_workers_and_real_browsers_keep_selected_tools_and_partitions(self):
-        browsers={'tools/check_gas_mixed_quantity_browser.py':'lifecycle','tools/check_lifecycle_browser.py':'lifecycle','tools/check_lifecycle_economic_browser.py':'portfolio'}
-        for group in ('portfolio','lifecycle','trading','standard'):
+    def test_each_lifecycle_check_runs_in_the_one_part_that_names_it(self) -> None:
+        def name(command: list[str]) -> str:
+            if "--scheduler-check" in command:
+                return "run_preview --scheduler-check"
+            script = next(
+                Path(part).stem for part in command if part.startswith("tools/")
+            )
+            return script + (
+                " --kind " + command[command.index("--kind") + 1]
+                if "--kind" in command
+                else ""
+            )
+
+        named = []
+        for part, names in LIFECYCLE_PARTS.items():
+            commands = []
+            with redirect_stdout(io.StringIO()):
+                run_checks(
+                    Path("/pg"),
+                    Path("/dotnet"),
+                    Path("/browser"),
+                    group=part,
+                    run=lambda command, **options: commands.append(command),
+                )
+            checks = [
+                command
+                for command in commands
+                if any(value.startswith("tools/") for value in command)
+                and "tools/prepare_migrated_database.py" not in command
+            ]
+            self.assertEqual(sorted(map(name, checks)), sorted(names), part)
+            named += names
+        self.assertEqual(len(named), len(set(named)))
+
+    def test_only_lifecycle_parts_prepare_and_copy_one_migrated_database(self) -> None:
+        preparation = [
+            sys.executable,
+            "tools/prepare_migrated_database.py",
+            "--pg-bin",
+            "/pg",
+        ]
+        for group in ("all", "database", *GROUPS):
+            commands = []
+
+            def run(
+                command: list[str], *, env: dict[str, str], **options: object
+            ) -> None:
+                commands.append(command)
+                if group in LIFECYCLE_PARTS:
+                    self.assertTrue(Path(env[check_all.DATABASE_CACHE]).is_dir())
+                else:
+                    self.assertNotIn(check_all.DATABASE_CACHE, env)
+
+            with (
+                self.subTest(group=group),
+                redirect_stdout(io.StringIO()),
+                patch.dict(os.environ, {check_all.DATABASE_CACHE: "/inherited cache"}),
+            ):
+                run_checks(
+                    Path("/pg"), Path("/dotnet"), Path("/browser"), group=group, run=run
+                )
+            if group not in LIFECYCLE_PARTS:
+                self.assertNotIn(preparation, commands)
+                continue
+            # Prepared before the first check that could copy it.
+            first_check = next(
+                index
+                for index, command in enumerate(commands)
+                if any(
+                    value.startswith("tools/check_") or value == "tools/run_preview.py"
+                    for value in command
+                )
+            )
+            self.assertEqual(commands.count(preparation), 1)
+            self.assertLess(commands.index(preparation), first_check)
+
+    def test_economic_workers_and_real_browsers_keep_selected_tools_and_partitions(
+        self,
+    ):
+        browsers = {
+            "tools/check_gas_mixed_quantity_browser.py": LIFECYCLE[
+                "check_gas_mixed_quantity_browser"
+            ],
+            "tools/check_lifecycle_browser.py": LIFECYCLE["check_lifecycle_browser"],
+            "tools/check_lifecycle_economic_browser.py": "portfolio",
+        }
+        for group in ('portfolio',*LIFECYCLE_PARTS,'trading','standard'):
             selected=[]
             def run(command,**options):
                 if LIFECYCLE_PORTFOLIO.intersection(command):selected.append(command)
@@ -1610,7 +1737,12 @@ class CheckAllTests(unittest.TestCase):
         self,
     ) -> None:
         def prepares(command: tuple[str, ...]) -> bool:
-            return "restore" in command or "build" in command or "ci" in command
+            return (
+                "restore" in command
+                or "build" in command
+                or "ci" in command
+                or "tools/prepare_migrated_database.py" in command
+            )
 
         for group in ("frontend", "managed", "database", *GROUPS):
             with self.subTest(group=group), redirect_stdout(io.StringIO()):
@@ -1701,7 +1833,7 @@ class CheckAllTests(unittest.TestCase):
                     redirect_stdout(output),
                     self.assertRaises(type(raised)) as failure,
                 ):
-                    self.concurrent("lifecycle", 2, run)
+                    self.concurrent("lifecycle-1", 2, run)
                 if isinstance(raised, subprocess.CalledProcessError):
                     self.assertIsInstance(
                         failure.exception, subprocess.CalledProcessError
@@ -1711,7 +1843,7 @@ class CheckAllTests(unittest.TestCase):
                 self.assertLessEqual(len(started), 2)
                 self.assertIn("FAIL ", output.getvalue())
                 self.assertNotIn(
-                    "verification group lifecycle passed", output.getvalue()
+                    "verification group lifecycle-1 passed", output.getvalue()
                 )
 
     def test_concurrent_interrupt_takes_precedence_over_command_failure(self) -> None:
@@ -1736,8 +1868,8 @@ class CheckAllTests(unittest.TestCase):
             redirect_stdout(output),
             self.assertRaises(KeyboardInterrupt),
         ):
-            self.concurrent("lifecycle", 2, run)
-        self.assertNotIn("verification group lifecycle passed", output.getvalue())
+            self.concurrent("lifecycle-1", 2, run)
+        self.assertNotIn("verification group lifecycle-1 passed", output.getvalue())
 
     def test_concurrent_checkout_failure_stops_group_without_claiming_completion(
         self,
@@ -1761,14 +1893,14 @@ class CheckAllTests(unittest.TestCase):
                 Path("/pg"),
                 Path("/dotnet"),
                 Path("/browser"),
-                group="lifecycle",
+                group="lifecycle-1",
                 jobs=2,
                 run=run,
                 checkout=failing_checkout,
             )
         self.assertEqual(started, [])
         self.assertIn("FAIL checkout", output.getvalue())
-        self.assertNotIn("verification group lifecycle passed", output.getvalue())
+        self.assertNotIn("verification group lifecycle-1 passed", output.getvalue())
 
     def test_concurrent_checks_print_their_output_whole(self) -> None:
         def run(

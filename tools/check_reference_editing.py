@@ -1,7 +1,10 @@
 """Immutable metadata edits and explicit display activation in an owned fixture."""
 import json
 import time
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from types import FunctionType
 from uuid import uuid4
 
 from authority_wait import lock_holder
@@ -205,8 +208,21 @@ def run_checks(query, manifest):
     check_display_scale(query,manifest)
 
 
-def main(checks=run_checks, before_migration=None, fixture_factory=None, arguments=None, cleanup_ready=None, through_migration=None,
-         server_settings=()):
+def main(
+    checks: Callable[[Callable[[str], str], dict], object] = run_checks,
+    before_migration: FunctionType | None = None,
+    fixture_factory: Callable[[Path], tuple] | None = None,
+    arguments: list[str] | None = None,
+    cleanup_ready: Callable[[], bool] | None = None,
+    through_migration: str | None = None,
+    server_settings: tuple[str, ...] = (),
+    store_migrated: Callable[[Path], None] | None = None,
+) -> None:
+    """Migrate a disposable cluster, load the fixture and run `checks` against it.
+
+    With `store_migrated`, stop after the migrations and pass the stopped data folder to it instead. When the runner
+    names a database cache and the run's migrated database covers `before_migration`, copy it instead of migrating.
+    """
     import argparse
     import os
     from pathlib import Path
@@ -244,15 +260,45 @@ def main(checks=run_checks, before_migration=None, fixture_factory=None, argumen
         result=raw_query(transport.prepare(sql) if transport is not None else sql,timeout)
         return transport.receive(result) if transport is not None else result
     query.raw=raw_query
+    from migrated_database import MigratedDatabase
+
+    # The run's database is migrated with the default server settings, through the last migration.
+    migrated = None
+    if store_migrated is None and through_migration is None and not server_settings:
+        migrated = MigratedDatabase.for_run(root, binaries)
+        if migrated is not None and not migrated.covers(before_migration):
+            migrated = None
+    running = False
     try:
-        run([binaries/'initdb','-D',directory/'data','--auth-local=trust','--auth-host=reject','--locale=C','--encoding=UTF8','--username=preview_owner'])
+        if migrated is None:
+            run(
+                [
+                    binaries / "initdb",
+                    "-D",
+                    directory / "data",
+                    "--auth-local=trust",
+                    "--auth-host=reject",
+                    "--locale=C",
+                    "--encoding=UTF8",
+                    "--username=preview_owner",
+                ]
+            )
+        else:
+            migrated.copy_to(directory / "data")
+            print(
+                "Copied the database migrated once for this run"
+                + (", where its migration step checks ran" if before_migration else ""),
+                flush=True,
+            )
         try:
             safe_to_remove=False
+            running = True
             run([binaries/'pg_ctl','-D',directory/'data','-l',directory/'postgres.log','-w','-o',
                  shlex.join(['-k',str(directory),'-h','','-p','55439',
                              *(part for setting in ('track_commit_timestamp=on',*server_settings) for part in ('-c',setting))]),'start'])
-            query((root / 'db/bootstrap.sql').read_text())
-            for migration in sorted((root/'db/migrations').glob('*.sql')):
+            if migrated is None:
+                query((root / "db/bootstrap.sql").read_text())
+            for migration in [] if migrated is not None else sorted((root/'db/migrations').glob('*.sql')):
                 if through_migration is not None and migration.name[:4]>through_migration:break
                 if migration.name in('0223_bounded_fact_anchor_reads.sql','0225_bounded_observation_matching.sql'):
                     from check_fact_anchor_upgrade import run_checks as check_fact_upgrade
@@ -301,6 +347,21 @@ def main(checks=run_checks, before_migration=None, fixture_factory=None, argumen
                     upgrade_checks(query,migration)
                 if before_migration is not None:before_migration(query,migration)
                 query(migration.read_text())
+            if store_migrated is not None:
+                run(
+                    [
+                        binaries / "pg_ctl",
+                        "-D",
+                        directory / "data",
+                        "-w",
+                        "-m",
+                        "fast",
+                        "stop",
+                    ]
+                )
+                running = False
+                store_migrated(directory / "data")
+                return
             from native_read_transport import NativeReadTransport
             native_inputs=directory/'native-read-inputs.json'
             if query("SELECT to_regprocedure('security.resolve_operation_context(uuid,date,timestamptz)') IS NOT NULL;")=='t':
@@ -314,7 +375,8 @@ def main(checks=run_checks, before_migration=None, fixture_factory=None, argumen
             if security:query(security)
             checks(query,manifest)
         finally:
-            run([binaries/'pg_ctl','-D',directory/'data','-w','-m','fast','stop'])
+            if running:
+                run([binaries/'pg_ctl','-D',directory/'data','-w','-m','fast','stop'])
             safe_to_remove=True
     finally:
         if previous_native_inputs is None:os.environ.pop('OPENETRM_NATIVE_CHECK_INPUTS',None)

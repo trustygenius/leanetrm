@@ -15999,3 +15999,34 @@ round-trip reductions rather than a general production latency SLA. See
 [exact observation reads](exact-observation-reads.md#curves-load-batching-certification-and-operation-finalization-d584),
 [historical context](context.md#curves-load-batching-and-pure-read-finalization-d584)
 and [verification](verification.md#curves-load-performance-optimizations-d584-perfcurves-load-optimization-branch).
+
+## D585 — One migrated database per lifecycle verification run
+
+Status: proposed on a local branch; not yet run in CI.
+
+Released migrations are frozen (D572), so a check that migrates an empty cluster
+from scratch always reaches the same database. The 37 native checks of the
+`lifecycle` group each did that, repeating every migration and the shared upgrade
+checks for migrations 0223 to 0333 about forty times in one job of about 50
+minutes. D585 amends D405 for that group:
+
+- `lifecycle` runs as `lifecycle-1` to `lifecycle-4`, balanced on the measured
+  durations of the December 2026 merge-queue runs. `tools/check_all.py` names the
+  part of each lifecycle check, and an unnamed lifecycle check fails selection.
+- Those groups get a cache directory for the run. Each lane first runs
+  `tools/prepare_migrated_database.py`: the first lane migrates from scratch,
+  runs the shared upgrade checks and the migration step checks it lists, and
+  stores the stopped data folder; later lanes reuse it. A check then copies the
+  folder instead of migrating. A copied data folder keeps roles, privileges and
+  function settings, which a SQL dump would leave out or need more steps for.
+- A check still migrates from scratch when it stops at a migration, adds server
+  settings, or has a migration step check that did not run while the database was
+  built. Eight lifecycle steps stay with their checks, because each records
+  function identities or creates objects that its check reads after the
+  migrations. The build fails if the steps for a migration leave a relation,
+  function, schema, role or database behind.
+- Groups other than the lifecycle parts, `--group all` and checks run directly
+  migrate in every check as before.
+
+Remaining work: measure the parts in CI and rebalance them; extend the cache to
+other groups once a CI run shows the copied database passes there.
