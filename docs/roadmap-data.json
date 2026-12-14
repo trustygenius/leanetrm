@@ -1,6 +1,6 @@
 {
   "schemaVersion": "1",
-  "sourceAuditDate": "2026-12-08",
+  "sourceAuditDate": "2026-12-14",
   "statusNote": "Capabilities reflect the audited source tree, delivery plan and owning technical guides. Hosted deployment qualification and installation-specific production approval remain separate gates.",
   "statuses": [
     {
@@ -215,8 +215,8 @@
       "stage": "capture",
       "status": "active",
       "title": "Modular Core, Activatable Product Modules & Versioned Releases",
-      "built": "Core + Product Modules Stage 0 ownership map and boundary guards (D570), plus monthly SemVer release procedures, frozen released migrations check and nightly in-place upgrade reconciliation (D572) are merged.",
-      "gap": "Stages 1–6 compile-time module isolation so desks activate only their commodities, full private-copy release rehearsal, tagging v0.1.0 and external SSO / OIDC federation remain upcoming.",
+      "built": "Core + Product Modules Stage 0 ownership map and boundary guards (D570, PR #543 / #554) and Stage 1 Power module extraction behind Core backend and web registries (D570, PR #557), plus monthly SemVer release procedures, frozen released migrations check and nightly in-place upgrade reconciliation (D572) are merged.",
+      "gap": "Stages 2–6 compile-time module isolation (LNG, Crude, installation activation, Gas, optional project split) so desks activate only their commodities, full private-copy release rehearsal, tagging v0.1.0 and external SSO / OIDC federation remain upcoming.",
       "doc": "docs/superpowers/specs/2026-12-05-core-and-product-modules-design.md"
     },
     {
@@ -245,9 +245,9 @@
       "asset": "common",
       "stage": "pricing",
       "status": "built",
-      "title": "Governed Volatility Surfaces, SVI Smiles & Curve Vol Term Structures",
-      "built": "Calibrated quadratic and Gatheral Raw SVI log-moneyness smiles with explicit report/refuse static-arbitrage checks (D559), 3D and rich/cheap heat maps, versioned surface definitions, certified product bindings, close-triggered fitting sweeps, sticky-moneyness dynamics and monthly curve-vol term structures with ATM surface bindings.",
-      "gap": "OTC off-anchor strike/time interpolation (Increment 7) remains upcoming.",
+      "title": "Governed Volatility Surfaces, SVI Smiles, OTC Coordinates & Curve Vol",
+      "built": "Calibrated quadratic and Gatheral Raw SVI log-moneyness smiles with explicit report/refuse static-arbitrage checks (D559), 3D and rich/cheap heat maps, versioned surface definitions, certified product bindings, close-triggered fitting sweeps, sticky-moneyness dynamics, monthly curve-vol term structures with ATM surface bindings (D537), and off-anchor / OTC strike and same-underlying time-bracketed surface coordinates with POST /api/vol-surfaces/coordinate (D575, PR #563).",
+      "gap": "Bookable OTC option trades consuming off-anchor coordinates directly, SABR/local/stochastic vol models and default surface-backed adoption remain upcoming.",
       "doc": "docs/vol-surfaces.md"
     },
     {
@@ -275,9 +275,9 @@
       "asset": "common",
       "stage": "pricing",
       "status": "planned",
-      "title": "OTC Vol Interpolation, Cross-Expiry Strategies & LTD Options",
-      "built": "Surface-backed option valuation, curve vol term structures and Raw SVI smiles with static-arbitrage checks (Increments 1–6 & 8A) are complete.",
-      "gap": "OTC off-anchor strike/time vol interpolation (Increment 7), cross-expiry option strategies and LTD/margined-premium option styles.",
+      "title": "Bookable OTC Options, Cross-Expiry Strategies & LTD Options",
+      "built": "Surface-backed option valuation, curve vol term structures, Raw SVI smiles with static-arbitrage checks (Increments 1–6 & 8A) and off-anchor / OTC strike and same-underlying time-bracketed surface coordinates (Increment 7, D575, PR #563) are merged.",
+      "gap": "Bookable OTC option trades consuming off-anchor coordinates directly, cross-expiry option strategies and LTD/margined-premium option styles.",
       "doc": "docs/vol-surfaces.md"
     },
     {
@@ -490,7 +490,7 @@
       "stage": "accounting",
       "status": "active",
       "title": "Shared Back-Office Subledger & Financial Close Engine (F6-F11)",
-      "built": "Approved F0 contract plus merged F1-F4: accounting-book coverage, parcel cost enrollment, reviewed acquisition/freight adoption, void repair, immutable operational cost statements and late freight replacement bridges (D544, D554, D566); F5 shared workspace components and assistant parity implemented on branch (D573).",
+      "built": "Approved F0 contract plus merged F1-F5: accounting-book coverage, parcel cost enrollment, reviewed acquisition/freight adoption, void repair, immutable operational cost statements, late freight replacement bridges, shared workspace cost panel and assistant parity (D544, D554, D566, D573 / PR #565).",
       "gap": "F6 cost-phase qualification and F7-F11 shared accruals, AP/AR matching, double-entry journals, control-based revenue/COGS, NRV/interim inventory measurement, fiscal rollover and controlled book close across asset classes.",
       "doc": "docs/accounting-policy-boundary.md"
     },
@@ -569,11 +569,11 @@
       "id": "g-prc-3",
       "asset": "gas",
       "stage": "pricing",
-      "status": "active",
-      "title": "Stochastic Extrinsic Gas Storage Optimization (Slice 8B)",
-      "built": "Intrinsic forward-lattice plan search and shared volatility risk plumbing (Slice 8A) are complete.",
-      "gap": "Explicitly selectable stochastic extrinsic storage Side pricers (LSMC / multi-factor models enforcing ratchets and inventory bounds) and rolling re-optimization are in flight.",
-      "doc": "docs/superpowers/specs/2026-12-05-increment-8-curve-vol-and-extrinsic-design.md"
+      "status": "built",
+      "title": "Stochastic Extrinsic Gas Storage Valuation (Slice 8B)",
+      "built": "Opt-in per-contract stochastic extrinsic valuation policies (1-factor trinomial lattice, 2-factor LSMC, rolling intrinsic plus calendar spread option basket) enforcing ratchets and inventory bounds, consuming Slice 8A curve-volatility term structures with shared Delta, Gamma and Vega risk (D576, PR #564).",
+      "gap": "Multi-curve and smile-surface storage extensions and in-term dynamic re-optimization remain open.",
+      "doc": "docs/gas-storage-contract.md"
     },
     {
       "id": "g-rsk-1",
@@ -720,9 +720,9 @@
       "id": "p-prc-3",
       "asset": "power",
       "stage": "pricing",
-      "status": "active",
+      "status": "built",
       "title": "HRCO Pricing & Extrinsic Thermal / Battery Optimization (Slices 8C–8D)",
-      "built": "Daily HRCO spread-call valuation with unified curve vol/correlation marks and ATM surface bindings; supplied-plan thermal, battery and solar feasibility valuation; Slice 8C extrinsic thermal power tolling (2F correlated lattice DP, 2F antithetic out-of-sample LSMC, 1F arithmetic OU spark-spread lattice DP; D577 on branch power-tolling-extrinsic-8c); plus Slice 8D extrinsic battery storage optimization (1F arithmetic OU lattice DP, 2F short/long antithetic out-of-sample LSMC, Rolling Intrinsic + capacity-conserving spread option basket, explicit cycling degradation policy, shared ConnectedScenario/RiskWorker Greeks and monthly Vegas, append-only policy governance, and interactive extrinsic facility UI; D579 on branch battery-storage-extrinsic-8d, pending review/merge).",
+      "built": "Daily HRCO spread-call valuation with unified curve vol/correlation marks and ATM surface bindings; supplied-plan thermal, battery and solar feasibility valuation; Slice 8C extrinsic thermal power tolling (2F correlated lattice DP, 2F antithetic out-of-sample LSMC, 1F arithmetic OU spark-spread lattice DP; D577, PR #572); plus Slice 8D extrinsic battery storage optimization (1F arithmetic OU lattice DP, 2F short/long antithetic out-of-sample LSMC, Rolling Intrinsic + capacity-conserving spread option basket, explicit cycling degradation policy, shared ConnectedScenario/RiskWorker Greeks and monthly Vegas, append-only policy governance, and interactive extrinsic facility UI; D579, PR #573).",
       "gap": "ISO ancillary reserve co-optimization (coupled to ISO Slice 6), non-linear battery cycle-life fade and started-term metered thermal/battery dispatch lifecycles remain upcoming.",
       "doc": "docs/structured-power-trading.md"
     },
@@ -894,7 +894,7 @@
       "stage": "accounting",
       "status": "active",
       "title": "Parcel Landed Cost, COGS & First Shared Financial Close (F1-F11)",
-      "built": "F0 design approved; F1-F4 merged on master: exact landed-cost calculator, accounting-book enrollment, reviewed acquisition and inbound freight adoption, sale/stock cost allocation, invoice-void evidence repair, immutable operational cost statements and late freight replacement true-ups / adjustment bridges (D544, D554, D566). F5 (D573) implemented on branch: shared Parcels & movements operational cost panel, reload recovery, visibility separation and assistant parity.",
+      "built": "F0 design approved; F1-F5 merged on master: exact landed-cost calculator, accounting-book enrollment, reviewed acquisition and inbound freight adoption, sale/stock cost allocation, invoice-void evidence repair, immutable operational cost statements, late freight replacement true-ups / adjustment bridges, and shared Parcels & movements operational cost panel, reload recovery, visibility separation and assistant parity (D544, D554, D566, D573 / PR #565).",
       "gap": "F6 cost-phase qualification and F7-F11 active roadmap: accruals, AP/AR matching, control-based revenue/COGS journals, NRV/interim measurement, fiscal rollover and controlled book close.",
       "doc": "docs/crude-parcel-plan.md"
     },

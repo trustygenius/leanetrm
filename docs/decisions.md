@@ -31,8 +31,8 @@ The synthetic F0 scope and 56 acceptance cases are retained with explicit edge
 cases. This design correction is merged and grants no live financial authority.
 D544 records merged F1–F2 (PR #518); D554 records merged F3 (PR #531,
 deployment qualification remains separate); D566 records merged F4 (PR #554,
-migration `0532`; deployment qualification remains separate); D573 records F5 implemented on branch
-`crude-parcel-cost-f5`, pending integration. F6–F11 remain planned.
+migration `0532`; deployment qualification remains separate); D573 records merged F5 (PR #565,
+migrations `0536`–`0537`; deployment qualification remains separate). F6–F11 remain planned.
 The older F0 record below remains history where this correction supersedes it.
 
 ## Parcel and shared accounting F0 — selections approved, 2026-12-05
@@ -608,7 +608,7 @@ remaining bounds are recorded with the executable consumers in the linked contra
 
 | D418 | Publish ordinary final point TraderMarks independently of trade adoption | Exact source/point, business and knowledge coordinates, explicit signed values and predecessor controls. Genuine observations and native receipts implement D238; optional input reconstruction cannot prevent or undo publication. [Contract](point-trader-marks.md). The combined facility, certificate and financial Transport baseline passes native, managed, populated-upgrade and actual browser checks. Subsequent Side alignment and release remain open. |
 | D541 | One current implementation, explicit upgrade paths and preserved business meaning | Owner requirement, 2026-12-05. `master` keeps one current implementation: a change removes what it replaces, in the same change by default or in a release it names, and an earlier financial contract version or implementation stays only as a listed supported version; earlier versions that predate D541 stay on the plan's list until a change of their own deals with them. Each breaking change ships its transition, or its release declares the transition unsupported and says what an installation does instead. A migration or one-time upgrade tool converts stored data where the old contract establishes the answer, preserving terms, identities, effective times and knowledge history, and otherwise refuses with a path to resolve it. Evidence stays as recorded. Supported transitions that affect stored business data are checked on populated disposable databases. Only the latest release receives fixes today, and a tag preserves source, not maintenance. Retained results stay unchanged. [Details](#d541--one-current-implementation-explicit-upgrade-paths-and-preserved-business-meaning) |
-| D570 | Structure products as compile-time modules behind one core contract, one schema and one release; enforce Stage 0 boundary guards and Stage 1 Power module extraction | Owner direction, 2026-12-07; Stage 0 merged on `master` in PR #543 / #554, Stage 1 Power pilot implemented on branch `feat/core-product-modules-stage1-power` (Stages 2–6 remain pending). Adopts Approach B of [core and product modules](superpowers/specs/2026-12-05-core-and-product-modules-design.md): four compile-time modules (`lng`, `crude`, `power` including RECs and ISO topology/LMP/auctions/FTR/ARR, `gas`) built into one host, one version, one schema and one release; two activation states only (an inactive module registers no readers and refuses startup if it holds booked trades); delivery order updated by owner on 2026-12-07 to Stage 0 guard -> Stage 1 Power pilot (ahead of remaining ISO slices) -> Stage 2 LNG -> Stage 3 Crude (before F5–F11) -> Stage 4 Activation -> Stage 5 Gas -> Stage 6 project split only when an outside-repo module is needed. Stage 0 checks in `docs/module-ownership.json`, `tools/check_module_boundaries.py` and `tests/test_module_boundaries.py` enforce `OpenEtrm.Shared` isolation, host composition boundaries, migration `-- module:` headers (`> 0534`), SQL direction rules, and non-rising coupling baselines; Stage 1 extracts all 10 Power families behind the Core backend and web `ProductModuleRegistry` contracts with `power` baselines ratcheted to `0 / 0 / 0 / 0`. [Details](#d570--core-and-product-modules-one-host-contract-one-schema-and-stage-0-boundary-guards) |
+| D570 | Structure products as compile-time modules behind one core contract, one schema and one release; enforce Stage 0 boundary guards and Stage 1 Power module extraction | Owner direction, 2026-12-07; Stage 0 merged on `master` in PR #543 / #554, Stage 1 Power pilot merged on `master` in PR #557 (Stages 2–6 remain pending). Adopts Approach B of [core and product modules](superpowers/specs/2026-12-05-core-and-product-modules-design.md): four compile-time modules (`lng`, `crude`, `power` including RECs and ISO topology/LMP/auctions/FTR/ARR, `gas`) built into one host, one version, one schema and one release; two activation states only (an inactive module registers no readers and refuses startup if it holds booked trades); delivery order updated by owner on 2026-12-07 to Stage 0 guard -> Stage 1 Power pilot (ahead of remaining ISO slices) -> Stage 2 LNG -> Stage 3 Crude (before F5–F11) -> Stage 4 Activation -> Stage 5 Gas -> Stage 6 project split only when an outside-repo module is needed. Stage 0 checks in `docs/module-ownership.json`, `tools/check_module_boundaries.py` and `tests/test_module_boundaries.py` enforce `OpenEtrm.Shared` isolation, host composition boundaries, migration `-- module:` headers (`> 0534`), SQL direction rules, and non-rising coupling baselines; Stage 1 extracts all 10 Power families behind the Core backend and web `ProductModuleRegistry` contracts with `power` baselines ratcheted to `0 / 0 / 0 / 0`. [Details](#d570--core-and-product-modules-one-host-contract-one-schema-and-stage-0-boundary-guards) |
 
 ### Nested custom-curve previews (D193 and D302)
 
@@ -14424,12 +14424,17 @@ underlyings; floating-point `double` calibration or third-party numerical
 solvers; marking Raw SVI `a` collinear with parallel `absolute` volatility
 bumps; silently picking one root when Quick Delta is non-monotonic.
 
-Remaining limitations: Increment 8 Slices 8B–8C (extrinsic gas storage and
-thermal tolling `Side` pricers), SABR/local/stochastic volatility models, and
-hosted production deployment remain separate work; Increment 7 (off-anchor /
-OTC volatility surface coordinates) is implemented on branch
-`vol-surface-otc-coordinates` under
-[D575](#d575--off-anchor--otc-volatility-surface-coordinates-increment-7).
+Remaining limitations: SABR/local/stochastic volatility models and hosted
+production deployment remain separate work. Subsequent increments merged on
+`master` (deployment qualification separate): Increment 7 (off-anchor / OTC
+volatility surface coordinates, PR #563) under
+[D575](#d575--off-anchor--otc-volatility-surface-coordinates-increment-7), and
+Increment 8 Slices 8B–8D (extrinsic gas storage, thermal tolling, and battery
+storage; PRs #564, #572, #573) under
+[D576](#d576--extrinsic-commercial-gas-storage-valuation-and-policy-governance-increment-8-slice-8b),
+[D577](#d577--extrinsic-thermal-power-tolling-valuation-and-policy-governance-increment-8-slice-8c)
+and
+[D579](#d579--extrinsic-battery-storage-optimization-cycling-degradation-and-policy-governance-increment-8-slice-8d).
 
 ## D560 — Bounded trading and reference visibility, single-pass lifecycle authorization and per-trade futures margin discovery
 
@@ -15173,8 +15178,8 @@ custom renderers and headline collection remain future work. See
 ## D570 — Core and product modules: one host contract, one schema and Stage 0 boundary guards
 
 Status: owner direction, 2026-12-07; Stage 0 merged on `master` in PR #543 /
-#554, Stage 1 Power pilot implemented on branch
-`feat/core-product-modules-stage1-power`; Stages 2–6 remain pending and
+#554, Stage 1 Power pilot merged on `master` in PR #557 (2026-12-14; deployment
+qualification remains separate); Stages 2–6 remain pending and
 unimplemented. Supersedes the non-goal of separate assemblies at Stage 6 in
 [product scope and desks](superpowers/specs/2026-11-27-product-scope-and-desks-design.md).
 
@@ -15221,10 +15226,9 @@ Adopts Approach B of
   frozen in `docs/module-ownership.json`.
 - **Delivery order (updated by owner on 2026-12-07).** Stage 0 (Record and
   guard, merged on `master` in PR #543 / #554) -> Stage 1 (`power` pilot, moved
-  first ahead of remaining ISO slices; implemented on branch
-  `feat/core-product-modules-stage1-power`) -> Stage 2 (`lng`) -> Stage 3
-  (`crude`, ahead of remaining F5–F11 landed-cost work; F1–F4 already landed in
-  migrations `0492`, `0522` and `0532`) -> Stage 4 (Installation activation and
+  first ahead of remaining ISO slices; merged on `master` in PR #557) -> Stage 2 (`lng`) -> Stage 3
+  (`crude`, ahead of remaining F6–F11 landed-cost work; F1–F5 already landed in
+  migrations `0492`, `0522`, `0532`, `0536` and `0537`) -> Stage 4 (Installation activation and
   with-trades startup enforcement) -> Stage 5 (`gas`) -> Stage 6 (separate
   `.csproj` assemblies and outside-repo module support only when an external
   consumer needs one, amending D405).
@@ -15249,7 +15253,7 @@ Stage 0 checks in `docs/module-ownership.json`,
   new shared-table product columns/FKs or shared SQL function module branches
   are admitted.
 
-Stage 1 (`feat/core-product-modules-stage1-power`) introduces the Core backend
+Stage 1 (merged on `master` in PR #557) introduces the Core backend
 registry (`src/OpenEtrm.Api/Modules/`, `src/OpenEtrm.MarketData/HostMarketDataModules.cs`)
 and Core web registries (`web/src/product-modules.ts`, `web/src/host-*.ts`)
 with deterministic ordinal ordering and duplicate refusal, extracts all 10 Power
@@ -15381,7 +15385,7 @@ and attested bundle through `.github/workflows/ci.yml`, and installed
 
 ## D573 — Operational landed-cost workspace components and assistant parity (F5)
 
-Status: implemented on branch `crude-parcel-cost-f5`, pending integration (2026-12-08).
+Status: implemented 2026-12-08 on branch `crude-parcel-cost-f5`; merged to `master` in PR #565 (2026-12-09). Deployment qualification remains separate.
 Additive migrations `0536_crude_parcel_cost_workspace.sql` (`-- module: crude`) and
 `0537_crude_parcels_assistant_page.sql` (`-- module: core`).
 
@@ -15562,10 +15566,10 @@ Rejected:
 
 ## D575 — Off-anchor / OTC volatility surface coordinates (Increment 7)
 
-Implemented on branch `vol-surface-otc-coordinates` (Increment 7 of
+Status: merged on `master` in PR #563 (2026-12-10; Increment 7 of
 [D512](decisions.md#d512--volatility-surfaces-as-priced-market-objects),
-migration `0539_vol_surface_otc_coordinates.sql`; pending review, merge and
-deployment). Adds explicit, versioned off-anchor strike interpolation, strike
+migration `0539_vol_surface_otc_coordinates.sql`; deployment qualification
+remains separate). Adds explicit, versioned off-anchor strike interpolation, strike
 extrapolation and strictly same-underlying time interpolation policies on
 volatility surface definitions, pure 30-place `LatticeDecimal` coordinate
 resolution (`VolSurfaceCoordinates`), shared `ConnectedScenario` /
@@ -15684,16 +15688,20 @@ interpolation instead of smooth fitted-model transport.
 Remaining limitations: First-class bookable OTC option trades/instruments
 consuming `VolSurfaceCoordinates` directly on trade booking (currently OTC
 coordinates are exposed through `VolSurfaceCoordinates`, `ConnectedScenario`,
-`POST /api/vol-surfaces/coordinate`, and the Workbench inspector), Increment 8
-Slice 8C (thermal tolling `Side` pricers),
+`POST /api/vol-surfaces/coordinate`, and the Workbench inspector),
 SABR/local/stochastic volatility models, and hosted production deployment
-remain separate work. Increment 8 Slice 8B (extrinsic commercial gas storage) is
-recorded in [D576](#d576--extrinsic-commercial-gas-storage-valuation-and-policy-governance-increment-8-slice-8b).
+remain separate work. Increment 8 Slices 8B–8D are merged on `master` in
+[D576](#d576--extrinsic-commercial-gas-storage-valuation-and-policy-governance-increment-8-slice-8b)
+(PR #564),
+[D577](#d577--extrinsic-thermal-power-tolling-valuation-and-policy-governance-increment-8-slice-8c)
+(PR #572) and
+[D579](#d579--extrinsic-battery-storage-optimization-cycling-degradation-and-policy-governance-increment-8-slice-8d)
+(PR #573).
 
 ## D576 — Extrinsic commercial gas storage valuation and policy governance (Increment 8, Slice 8B)
 
 Date: 2026-12-08
-Status: Decided and implemented on branch `gas-storage-extrinsic-8b` (pending review, merge and deployment).
+Status: Decided 2026-12-08 and merged to `master` in PR #564 (2026-12-10). Deployment qualification remains separate.
 Context: D432/D433 established commercial gas storage booking, opening-band
 ratchets, in-kind fuel, terminal inventory bounds and exact deterministic
 intrinsic plan valuation (`GasStorageInstrument`, measure
@@ -15819,7 +15827,7 @@ thermal power tolling) is recorded in
 ## D577 — Extrinsic thermal power tolling valuation and policy governance (Increment 8, Slice 8C)
 
 Date: 2026-12-08
-Status: Decided and implemented on branch `power-tolling-extrinsic-8c` (pending review, merge and deployment).
+Status: Decided 2026-12-08 and merged to `master` in PR #572 (2026-12-14). Deployment qualification remains separate.
 Context: D412 and D417 established versioned thermal generation operating
 facilities (minimum/maximum output, ramp up/down rates, startup/shutdown output
 caps, minimum up/down times, startup lead notice, start budgets, guaranteed vs.
@@ -15981,13 +15989,15 @@ degradation / ancillary co-optimization, explicit correlation-shock axes in
 `RiskEngine`, multi-curve / smile-surface non-ATM tolling dynamics, and hosted
 production deployment remain separate work.
 The battery stochastic dispatch optimization and linear cycling degradation
-portion is now decided and implemented locally in
-[D579](#d579--extrinsic-battery-storage-optimization-cycling-degradation-and-policy-governance-increment-8-slice-8d).
+portion is merged on `master` in PR #573 under
+[D579](#d579--extrinsic-battery-storage-optimization-cycling-degradation-and-policy-governance-increment-8-slice-8d)
+(deployment qualification remains separate).
 
 
 ## D578 — Documentation statement check for application pull requests
 
-Implemented on this pull request's branch; not yet merged or a required check.
+Status: merged on `master` in PR #566 (2026-12-09); branch-protection
+enforcement remains a maintainer choice.
 The "Documentation in every pull request" rule in `AGENTS.md` was reviewed by
 hand only, and application changes merged without their documentation, which
 then needed a separate reconcile pull request. A fast Documentation workflow
@@ -16022,10 +16032,10 @@ adds it to branch protection.
 
 ## D579 — Extrinsic battery storage optimization, cycling degradation and policy governance (Increment 8, Slice 8D)
 
-Status: implemented on branch `battery-storage-extrinsic-8d` (builds on
-`power-tolling-extrinsic-8c` / D577; pending review, merge, and deployment).
-Migration `0543_battery_extrinsic_valuation.sql` (`-- module: power`, provisional
-until release numbering) is purely additive on top of `0542`.
+Status: merged on `master` in PR #573 (2026-12-14, building on D577 / PR #572;
+deployment qualification remains separate).
+Migration `0543_battery_extrinsic_valuation.sql` (`-- module: power`) is purely
+additive on top of `0542`.
 
 Context: D412 and D417 delivered booked battery operating rights
 (`BatteryOperatingPlans`, `OperatingRightInstrument`,
@@ -16238,7 +16248,8 @@ owner's request, extending D556 and D557.
 
 ## D582 — Ephemeral self-hosted VMs for trusted verification jobs
 
-Status: proposed on a pull request branch; not yet merged or operated.
+Status: merged on `master` in PR #584 (2026-12-10); operating self-hosted runners
+remains gated on repository variable `CI_SELF_HOSTED` and host provisioning.
 
 The verification matrix waits 40 to 100 minutes for GitHub-hosted runners while
 its checks take about 45 minutes. D582 lets the repository add capacity without
@@ -16257,10 +16268,8 @@ remaining risks are in [Self-hosted CI runners](ci-runners.md).
 
 ## D584 — Curves-load SQL and API latency optimizations (branch `perf/curves-load-optimization`)
 
-Status: implemented and locally verified on branch
-`perf/curves-load-optimization` (migration
-`0541_curves_load_performance.sql`); PR review, merge, full multi-group CI and
-deployment qualification remain separate gates.
+Status: merged on `master` in PR #562 (2026-12-13, migration
+`0541_curves_load_performance.sql`); deployment qualification remains separate.
 
 End-to-end curves-load requests (`/api/market/dates`, `/api/market/last-closes`,
 `/api/market/curve-shapes`, `/api/workspace/catalog`, `/api/market/evaluate`
