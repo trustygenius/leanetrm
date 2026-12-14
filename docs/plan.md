@@ -48,7 +48,7 @@ web (`--require-zero power`). Remaining baselines: `lng`: 25 shared backend /
 SQL function exceptions. Updated delivery order: Stage 0 (guard, merged on
 `master` in PR #543 / #554) -> Stage 1 (`power` pilot, implemented on branch
 `feat/core-product-modules-stage1-power`) -> Stage 2 (`lng`) -> Stage 3
-(`crude`, ahead of remaining F5–F11 landed-cost work) -> Stage 4 (explicit
+(`crude`, ahead of remaining F7–F11 accounting work) -> Stage 4 (explicit
 module activation, with-trades startup check, and static HTML/nav/desk/build
 gating for inactive modules) -> Stage 5 (`gas`) -> Stage 6 (separate `.csproj`
 assemblies only when an outside-repo module is required, amending D405).
@@ -240,7 +240,7 @@ the presentation-only **Scheduling → Crude → Receipts & dispatches → Parce
 movements** workspace. See [crude parcels and measurement](crude-parcels-and-measurement.md).
 Remaining follow-on slices: marine charterparties/voyages/port calls/laytime/demurrage,
 pipeline carrier cycle calendars/apportionment/linefill/tariffs, parcel
-landed-cost/COGS accounting (beyond F1–F4), multi-grade tank blending, and automatic invoice
+landed-cost/COGS accounting (beyond operational F1–F5 / F6), multi-grade tank blending, and automatic invoice
 generation from parcel allocations.
 
 ## Next crude parcel increment — costs, back office and financial close
@@ -256,13 +256,15 @@ native dispatch participation. F3 merged in PR #531 (deployment qualification
 remains separate): source adoption, invoice/void participation, equal evidence
 repair and immutable cost statements (D554). F4 merged in PR #554 (deployment
 qualification remains separate): late freight revisions and adjustment bridges
-(D566, migration `0532`). F5 shared workspace components and operating-date
-`crude_parcels` assistant parity (D573, migrations `0536`–`0537`) are
-implemented on branch `crude-parcel-cost-f5`, pending integration. F6–F11
-remain planned. PR #511 merged #499's F0
-design. PR #492 integrated the earlier #493 design. F0 selections are approved
-for the explicit synthetic book/profile, account map and roles. Runtime
-qualification and live-book activation remain separate gates.
+(D566, migration `0532`). F5 merged in PR #565 (deployment qualification remains
+separate): shared workspace components and operating-date `crude_parcels`
+assistant parity (D573, migrations `0536`–`0537`). F6 operational cost-phase
+qualification (D599, CP01–CP26, populated `0491`→`HEAD` upgrade preservation,
+live `crude_parcels` assistant E2E and CI routing) is implemented on branch
+`codex/parcel-f6-20261214`, pending integration. F7–F11 remain planned. PR #511
+merged #499's F0 design. PR #492 integrated the earlier #493 design. F0
+selections are approved for the explicit synthetic book/profile, account map and
+roles. Runtime qualification and live-book activation remain separate gates.
 
 | Gate | Required outcome |
 | --- | --- |
@@ -270,8 +272,8 @@ qualification and live-book activation remain separate gates.
 | F1–F2 | Merged (PR #518, D544): preserve D533/native baselines; pin explicit accounting/trading-book coverage, enroll the owned receipt and sequence each native dispatch ID without duplicate physical facts or added scheduler finance rights. |
 | F3 | Merged (PR #531, D554; deployment qualification remains separate): reviewed acquisition/freight adoption, exact retained costs, native void participation and equal acquisition evidence repair. |
 | F4 | Merged (PR #554, D566; deployment qualification remains separate): replacement freight revisions, relational adjustment bridges over one complete current quantity manifest, immutable statement adjustment history and lifetime revision/wire bounds while preserving earlier statements. |
-| F5 | Implemented on branch `crude-parcel-cost-f5`, pending integration (D573, migrations `0536`–`0537`): bounded catalog-scoped cost workspace SQL/API read, presentation-only operational cost panel embedded in **Parcels & movements** with `ReadParcelCosts` visibility separation and reload recovery, operating-date `crude_parcels` assistant parity, and shared `crude-parcel-costs` feature-evidence recording flow. |
-| F6 | Qualify the complete operational cost phase through CP01–CP26 and CI routing. This alone is not back-office completion. |
+| F5 | Merged (PR #565, D573, migrations `0536`–`0537`; deployment qualification remains separate): bounded catalog-scoped cost workspace SQL/API read, presentation-only operational cost panel embedded in **Parcels & movements** with `ReadParcelCosts` visibility separation and reload recovery, operating-date `crude_parcels` assistant parity, and shared `crude-parcel-costs` feature-evidence recording flow. |
+| F6 | Implemented on branch `codex/parcel-f6-20261214`, pending integration (D599): qualifies the complete operational cost phase across CP01–CP26, populated `0491`→`HEAD` upgrade preservation, live `crude_parcels` assistant E2E, UI reload-recovery/historical-cutoff hardening, independent adversarial review and CI routing (`tools/check_crude_parcel_cost_f6.py`, `tools/check_all.py`, `tests/test_ci_impact.py`). This alone is not back-office completion. |
 | F7 | Extend F2 book coverage with journals/accruals and fresh openings; deliver required P46 C/P47 shared typed adapter/read contracts and native source participation once. |
 | F8 | Deliver shared P46 C/D/E open items, cash and matching; qualify service-vendor/native grain, accrual clearing and AP/accrual reconciliation for acquisition void/evidence repair. |
 | F9 | Extend common journals with control-based revenue/COGS, unbilled-to-billed AR including void/reissue and explicit fiscal corrections. Qualify whole-sale cash rounding separately from parcel costs. |
@@ -416,7 +418,9 @@ explicit. Planned delivery areas include:
 
 - [Parcel/cargo accounting](parcel-cargo-accounting.md): shared physical identity
   and allocations (Slice 1 D533 merged), custody/title, inventory cost and
-  landed-cost true-ups (F1–F4 D544/D554/D566 merged; F5–F11 planned), realised
+  landed-cost true-ups (F1–F5 D544/D554/D566/D573 merged through PR #565; F6
+  qualification D599 implemented on branch `codex/parcel-f6-20261214`, pending
+  integration; F7–F11 planned), realised
   margin, and commodity-specific LNG balance and NGL processing consumers.
 - [Counterparty statements and invoices](superpowers/specs/2026-12-02-counterparty-statements-design.md)
   (P46): effective-dated settlement terms per agreement, monthly statements over
@@ -565,7 +569,7 @@ Power already has distinct overdue/delivered valuation measures and fixed/indexe
 physical PPA cash previews, but no accepted PPA cash/payment or ISO statement
 reconciliation workflow. Crude and certified LNG already have commercial
 documents, payment allocation and correction balances. Inventory costing/COGS
-(beyond Crude F1–F4 operational landed cost statements), in-term crude/LNG
+(beyond the F1–F5 operational landed-cost workspace), in-term crude/LNG
 valuation, full shadow P&L-to-statement reconciliation and financial-accounting
 postings remain open. The
 [commodity coverage matrix](accounting-policy-boundary.md#power-crude-and-lng-accounting-coverage)
@@ -839,7 +843,7 @@ accrued value remain separate.
 
 D462 adds a desk-specific **Planned workflows** panel and the
 [Scheduling contribution roadmap](scheduling-roadmap.md). Crude parcels Slice 1
-(D533) and landed costs F1–F4 (D544, D554, D566) have since merged on `master`;
+(D533) and landed costs F1–F5 (D544, D554, D566, D573) have since merged on `master`;
 marine voyages/charters/laytime/demurrage, pipeline carrier apportionment/linefill,
 multi-grade tank blending, and the remaining Gas, Power and LNG gaps remain
 TBD. Desk buttons fit one row and Scheduling labels wrap in the rail.

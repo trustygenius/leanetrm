@@ -31,8 +31,10 @@ The synthetic F0 scope and 56 acceptance cases are retained with explicit edge
 cases. This design correction is merged and grants no live financial authority.
 D544 records merged F1–F2 (PR #518); D554 records merged F3 (PR #531,
 deployment qualification remains separate); D566 records merged F4 (PR #554,
-migration `0532`; deployment qualification remains separate); D573 records F5 implemented on branch
-`crude-parcel-cost-f5`, pending integration. F6–F11 remain planned.
+migration `0532`; deployment qualification remains separate); D573 records merged
+F5 (PR #565, migrations `0536`–`0537`; deployment qualification remains separate);
+D599 records F6 operational cost-phase qualification implemented on branch
+`codex/parcel-f6-20261214`, pending integration. F7–F11 remain planned.
 The older F0 record below remains history where this correction supersedes it.
 
 ## Parcel and shared accounting F0 — selections approved, 2026-12-05
@@ -15381,7 +15383,7 @@ and attested bundle through `.github/workflows/ci.yml`, and installed
 
 ## D573 — Operational landed-cost workspace components and assistant parity (F5)
 
-Status: implemented on branch `crude-parcel-cost-f5`, pending integration (2026-12-08).
+Status: merged on `master` in PR #565 (2026-12-09; deployment qualification remains separate).
 Additive migrations `0536_crude_parcel_cost_workspace.sql` (`-- module: crude`) and
 `0537_crude_parcels_assistant_page.sql` (`-- module: core`).
 
@@ -16392,3 +16394,29 @@ round-trip reductions rather than a general production latency SLA. See
 [exact observation reads](exact-observation-reads.md#curves-load-batching-certification-and-operation-finalization-d584),
 [historical context](context.md#curves-load-batching-and-pure-read-finalization-d584)
 and [verification](verification.md#curves-load-performance-optimizations-d584-perfcurves-load-optimization-branch).
+
+## D599 — Operational landed-cost qualification and recovery (F6)
+
+Implemented on the F6 branch, pending integration (2026-12-14). No migration
+or accounting policy changes. [The cost contract](crude-parcel-cost.md#f6-operational-cost-phase-qualification-d599)
+covers CP01–CP26 for the operational phase through F5 (PR #565).
+
+- Reconcile an uncertain cost command with the owner, operation ID and working
+  date saved on the original request. Historical views disable status checks
+  and retries. Returning to current knowledge preserves the pending request.
+  Withdrawing book coverage stops new statement retention. Existing statements
+  remain readable under current authority.
+- Keep the parcel state version from migration 0485 independent of enrollment.
+  Changing its digest would invalidate existing determinations (D541).
+  Enrollment advances `costStructure.constraintRevision`. Migration 0492
+  rejects incompatible proposals, and an outdated parcel version still fails.
+  The unique index `crude_freight_revisions_actual_doc_key_uidx` prevents reuse
+  of an actual freight line across supplier and document revisions.
+- Run SQL, browser and populated upgrade checks in the physical group.
+  Use a separate clean fixture for concurrent requests and dated assistant
+  operations. Upgrade from 0491 through all later migrations, comparing the
+  trade ledger, parcel history, fixed and indexed balances, command outcomes
+  and earlier knowledge views. No parcel may enroll automatically.
+
+F7–F11 still own accruals, matching, journals, inventory measurement and
+financial close. Live book activation requires separate approval.

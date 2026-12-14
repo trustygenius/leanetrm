@@ -4,15 +4,18 @@ Status: F0 selections and review corrections merged through PR #514; F1–F2 mer
 in PR #518 (D544, migration 0492); F3 merged in PR #531 (D554, migration 0522;
 deployment qualification remains separate).
 F4 late freight revisions and adjustment bridges (D566, migration `0532`) merged
-in PR #554 (deployment qualification remains separate); F5 shared workspace components and assistant parity (D573, migrations
-`0536`–`0537`) are implemented on branch `crude-parcel-cost-f5`, pending
-integration; F6–F11 remain planned.
+in PR #554 (deployment qualification remains separate); F5 shared workspace
+components and assistant parity (D573, migrations `0536`–`0537`) merged in PR
+#565 (deployment qualification remains separate); F6 operational cost-phase
+qualification (D599, CP01–CP26, populated `0491`→`HEAD` upgrade preservation,
+live `crude_parcels` assistant E2E and CI routing) is implemented on branch
+`codex/parcel-f6-20261214`, pending integration; F7–F11 remain planned.
 PR #511 merged the F0 design from PR #499; both #499 and the earlier #493 are
 closed as superseded. PR #514 resolved the five #499 review gaps.
 PR #492 integrated the design from #493; D533 physical identity, measurement and
 fulfillment were merged through PR #490 (migration 0485). PR #485 is superseded.
-The F1–F5 implementation boundaries and explicit limits are in the
-[cost contract](crude-parcel-cost.md#f1f2-implementation-boundary-d544). This plan does not
+The F1–F6 implementation and qualification boundaries and explicit limits are in
+the [cost contract](crude-parcel-cost.md#f1f2-implementation-boundary-d544). This plan does not
 publish a runtime policy, grant access or approve a production accounting book.
 The [cost contract](crude-parcel-cost.md) and
 [shared accounting-close contract](accounting-close.md) define the delivery.
@@ -161,10 +164,13 @@ finance budget cannot reject an otherwise valid native dispatch/void: its bounde
 source participation still commits and financial completeness stays pending.
 
 F0 is complete as a design selection. F1–F2 merged in PR #518, F3 merged in
-PR #531, and F4 late freight revisions and adjustment bridges merged in PR #554
-(D566, migration `0532`; deployment qualification remains separate). Branch
-`crude-parcel-cost-f5` implements F5 shared workspace components and assistant
-parity, pending integration. Full financial qualification continues through F11.
+PR #531, F4 late freight revisions and adjustment bridges merged in PR #554
+(D566, migration `0532`; deployment qualification remains separate), and F5
+shared workspace components and operating-date `crude_parcels` assistant parity
+merged in PR #565 (D573, migrations `0536`–`0537`; deployment qualification
+remains separate). Branch `codex/parcel-f6-20261214` implements F6 operational
+cost-phase qualification (D599), pending integration. Full financial
+qualification continues through F7–F11.
 Runtime qualification, production-book applicability/onboarding and activation
 remain mandatory and are not implied by this approval or a merged design PR.
 
@@ -300,15 +306,16 @@ Exit: S1 remains exact; a newer statement explains +8,000/+7,000/+5,000 from the
 
 ### F5 — Deliver costs through shared workspace components
 
-Implemented on branch `crude-parcel-cost-f5`, pending integration (D573,
-migrations `0536_crude_parcel_cost_workspace.sql` and
-`0537_crude_parcels_assistant_page.sql`). The
+Merged on `master` in PR #565 (D573, migrations
+`0536_crude_parcel_cost_workspace.sql` and
+`0537_crude_parcels_assistant_page.sql`; deployment qualification remains
+separate). The
 [F5 workspace contract](crude-parcel-cost.md#f5-shared-workspace-components-and-assistant-parity-d573)
 documents `/api/crude/parcels/cost-scope/workspace`, the embedded presentation-only
 cost panel inside **Parcels & movements**, reload recovery, `ReadParcelCosts`
 visibility separation, operating-date `crude_parcels` assistant parity and the
 `crude-parcel-costs` feature-evidence recording flow. This is not financial-close
-qualification; F6–F11 remain planned.
+qualification; F7–F11 remain planned.
 
 - Use the shared filterable paged parcel table; row selection opens quantity,
   title, sales allocations, costs, corrections and retained statements.
@@ -333,6 +340,14 @@ Exit: the complete flow is usable through the application, with backend totals
 and no quantity/cost duplication after retries.
 
 ### F6 — Qualify the cost phase and preserve the integration boundary
+
+Implemented on branch `codex/parcel-f6-20261214`, pending integration (D599; no new
+database migrations). The
+[F6 qualification summary](crude-parcel-cost.md#f6-operational-cost-phase-qualification-d599)
+and [verification record](verification.md) document the executed CP01–CP26 SQL/
+HTTP/concurrency/UI/assistant checks, populated `0491`→`HEAD` upgrade
+preservation, existing baseline regression runs, independent adversarial review
+resolutions and CI routing.
 
 - Use a disposable unmodified PostgreSQL database and original synthetic fixtures.
 - Additive migration after the merged baseline must preserve D533 parcels,
@@ -506,13 +521,20 @@ are visible. No implementation is qualified by this planning review alone.
 | CP26 | Claim/revision and complete-result budgets | Accept 100 lifetime claims and 10,000 total freight revisions (initial and unchanged actualization included); next accepted claim/revision refuses. Retry/no-op/rollback does not consume capacity. Financial manifest/work/byte limits refuse the whole result; otherwise-valid native dispatch/void still commits bounded pending participation. |
 
 The [financial acceptance matrix](accounting-close.md#financial-acceptance-matrix)
-adds AC01–AC30 for shared back office, accounting and close. All cases are future
-implementation evidence gates, not claims of executed application checks.
+adds AC01–AC30 for shared back office, accounting and close. CP01–CP26 are
+qualified for the operational cost phase on branch `codex/parcel-f6-20261214`
+(D599, pending integration; see [verification](verification.md)); AC01–AC30
+remain future F7–F11 implementation evidence gates, not claims of executed
+application checks. Note on CP24: `0485`'s `trading.crude_parcel_state_version`
+intentionally excludes `trading.crude_parcel_cost_enrollments` to preserve
+`sourceVersion` across upgrades (D541), while enrollment advances
+`costStructure.constraintRevision` (`null` → `enrollmentId`) and `0492`
+triggers refuse incompatible pre-enrollment proposals (`422
+crude_cost_structure`).
 
 ## Existing verification and implementation touchpoints
 
 Use the existing test orchestration rather than inventing flags claimed to exist.
-The following are existing anchors, not claims that new cost checks have run:
 
 - [D533 parcel contract](crude-parcels-and-measurement.md),
   [parcel domain checks](../tests/OpenEtrm.MarketData.Checks/CrudeParcelChecks.cs),
@@ -520,7 +542,16 @@ The following are existing anchors, not claims that new cost checks have run:
   [native/browser qualifier](../tools/check_crude_parcels.py),
   [fulfillment browser flow](../tests/browser/crude-parcel-fulfillment.mjs) and
   [merged migration 0485](../db/migrations/0485_crude_parcels_and_measurement.sql).
-
+- [F1–F6 cost contract](crude-parcel-cost.md),
+  [cost domain checks](../tests/OpenEtrm.MarketData.Checks/CrudeParcelCostChecks.cs),
+  [cost API checks](../tests/OpenEtrm.Api.Checks/CrudeParcelCostApiChecks.cs),
+  [cost suite & upgrade qualifier](../tools/check_crude_parcel_costs.py),
+  [F6 live CP09–CP26 & assistant qualifier](../tools/check_crude_parcel_cost_f6.py),
+  [F6 SQL/HTTP/concurrency suite](../tools/crude_parcel_cost_f6_qualification.py),
+  [F6 populated 0491→HEAD upgrade checker](../tools/crude_parcel_cost_f6_upgrade.py),
+  [F6 live assistant E2E checker](../tools/check_crude_parcel_cost_assistant.py),
+  [shared UI acceptance & recording flow](../tests/browser/crude-parcel-costs-flow.mjs)
+  and merged migrations `0492`, `0522`, `0532`, `0536` and `0537`.
 - [Crude inventory domain checks](../tests/OpenEtrm.MarketData.Checks/CrudeInventorySalesChecks.cs)
   and [receipt cash checks](../tests/OpenEtrm.MarketData.Checks/CrudeReceiptCashChecks.cs).
 - [Crude lifecycle API checks](../tests/OpenEtrm.Api.Checks/CrudeLifecycleChecks.cs),
@@ -529,11 +560,14 @@ The following are existing anchors, not claims that new cost checks have run:
 - [Crude lifecycle store](../src/OpenEtrm.Api/CrudeLifecycleStore.cs),
   [receipt schema](../db/migrations/0154_crude_receipt_cash.sql) and
   [inventory-sales schema](../db/migrations/0157_crude_inventory_sales.sql).
-- [Delivery workbench contract](delivery-workbench.md) and
-  [check registry](../tools/check_all.py). Existing preview selectors include
-  --crude-lifecycle-check and --indexed-crude-check, with the documented native
-  browser options. Add the new cost checks to the appropriate registry during
-  implementation; preserve existing `--crude-parcels` checks.
+- [Delivery workbench contract](delivery-workbench.md),
+  [check registry](../tools/check_all.py) and
+  [CI impact routing tests](../tests/test_ci_impact.py). Existing preview
+  selectors include `--crude-lifecycle-check` and `--indexed-crude-check`, with
+  the documented native browser options; `tools/check_all.py` runs both
+  `tools/check_crude_parcel_costs.py` (including `--upgrade`) and
+  `tools/check_crude_parcel_cost_f6.py` in the `physical` CI group while
+  preserving existing `--crude-parcels` checks.
 
 ## Definition of completion
 

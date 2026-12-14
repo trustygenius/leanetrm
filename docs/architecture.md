@@ -215,10 +215,13 @@ cost allocation, accepted accounting-book coverage, enrollment and native dispat
 participation. PR #531 merged F3: source adoption, invoice/void participation,
 equal evidence repair and retained cost statements (deployment qualification
 remains separate). PR #554 merged F4: late freight revisions and adjustment
-bridges (D566, migration 0532). F5 shared operational landed-cost workspace components and
-`crude_parcels` assistant parity (D573, migrations 0536–0537) are implemented on
-branch `crude-parcel-cost-f5`, pending integration. Cost-phase qualification,
-journals and close remain F6–F11 work. The named synthetic book, account map, authority and exception
+bridges (D566, migration 0532). PR #565 merged F5: shared operational landed-cost
+workspace components and `crude_parcels` assistant parity (D573, migrations
+0536–0537; deployment qualification remains separate). F6 operational cost-phase
+qualification (D599, CP01–CP26, populated `0491`→`HEAD` upgrade preservation,
+live `crude_parcels` assistant E2E and CI routing) is implemented on branch
+`codex/parcel-f6-20261214`, pending integration. Shared accruals, AP/AR, journals,
+inventory measurement and financial close remain F7–F11 work. The named synthetic book, account map, authority and exception
 boundaries are approved design selections; production-book applicability and
 activation remain separate gates. PR #511 merged #499's F0 design, and PR #492
 integrated the earlier #493 design.
@@ -347,7 +350,7 @@ presentation-only shared-table **Scheduling → Crude → Receipts & dispatches 
 Parcels & movements** workspace. Native receipt, title, stock and cash ledgers
 remain authoritative through the explicit fulfillment boundary above. Marine
 voyages/charters/laytime/demurrage, pipeline carrier
-apportionment/linefill/tariffs, landed-cost/COGS accounting (beyond F1–F4), and multi-grade
+apportionment/linefill/tariffs, landed-cost/COGS accounting (beyond operational F1–F5 / F6), and multi-grade
 blending remain follow-on slices. See
 [D533](decisions.md#d533--physical-crude-and-liquids-parcels-api-mpms-111-custody-measurement-splits-and-many-to-many-trade-allocations)
 and [crude parcels and measurement](crude-parcels-and-measurement.md).
@@ -371,16 +374,23 @@ adjustment bridges over one current dispatch manifest, immutable cumulative
 statement adjustment history, 10,000 lifetime multi-claim revision bounds and
 pre-commit 16 MiB statement wire enforcement, without inventing F3 revision-1
 metadata or changing earlier retained statements.
-D573 (**implemented on branch `crude-parcel-cost-f5`, pending integration**;
+D573 (**merged on `master`**, PR #565, deployment qualification remains separate;
 migrations `0536`–`0537`) adds the bounded, catalog-scoped
 `security.read_crude_cost_workspace` / `/api/crude/parcels/cost-scope/workspace`
 read, embeds the presentation-only operational landed-cost panel inside
 **Parcels & movements** with `ReadParcelCosts` visibility separation and reload
 recovery, and admits operating-date `crude_parcels` assistant page reports and
 explicit-permission operations.
+D599 (**implemented on branch `codex/parcel-f6-20261214`, pending integration**; no
+new migrations) qualifies the F1–F5 operational landed-cost phase end-to-end
+across CP01–CP26, populated `0491`→`HEAD` upgrade preservation across D533,
+fixed crude and indexed crude histories, live dated `crude_parcels` assistant
+E2E, UI reload-recovery and historical-cutoff fixes, and CI routing in
+`tools/check_all.py` and `tests/test_ci_impact.py`.
 See the [F3 boundary](crude-parcel-cost.md#f3-source-adoption-and-statements-d554),
 [F4 boundary](crude-parcel-cost.md#f4-late-freight-revisions-and-adjustment-bridges-d566),
-[F5 boundary](crude-parcel-cost.md#f5-shared-workspace-components-and-assistant-parity-d573)
+[F5 boundary](crude-parcel-cost.md#f5-shared-workspace-components-and-assistant-parity-d573),
+[F6 qualification](crude-parcel-cost.md#f6-operational-cost-phase-qualification-d599)
 and [remaining phases](crude-parcel-plan.md).
 
 D531 (**merged on master in PR #484**, with token-management and OpenAPI 3.1 UI

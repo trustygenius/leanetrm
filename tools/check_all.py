@@ -927,6 +927,19 @@ def run_checks(
             ],
             suite="physical",
         )
+    check(
+        "F6 crude parcel cost live invariants and assistant E2E",
+        [
+            sys.executable,
+            "tools/check_crude_parcel_cost_f6.py",
+            "--pg-bin",
+            str(pg_bin),
+            "--dotnet",
+            str(dotnet),
+            "--no-build",
+        ],
+        suite="physical",
+    )
     for kind in ("physical", "cash"):
         check('native '+kind+' option models in the application',[sys.executable,'tools/check_lifecycle_valuation_browser.py',
             '--pg-bin',str(pg_bin),'--dotnet',str(dotnet),'--browser',str(browser),'--kind',kind,'--no-build'],suite='lifecycle')

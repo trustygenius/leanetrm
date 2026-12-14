@@ -854,7 +854,10 @@ export function setupCrudeParcels(root:HTMLElement,o:DescribedOperationsOptions)
   sync,
   edited:()=>dirty||!!pending.command||costs.edited(),
   unconfirmed:()=>!!pending.command||costs.unconfirmed(),
-  leave(){const ok=!pending.command&&!costs.unconfirmed()&&confirmDiscard();if(ok)clearAllCharts();return ok;},
+  leave(returningToWorking=false){
+   if(pending.command||(!returningToWorking&&costs.unconfirmed())||!confirmDiscard())return false;
+   clearAllCharts();return true;
+  },
   refresh(){drawDirectory();drawDetail();drawContext();costs.refresh();sync();},
   reset(){generation++;clearAllCharts();directory=undefined;detail=undefined;selectedId='';clearEditor();detailHost.replaceChildren();get('directory').replaceChildren();get('message').textContent='';costs.reset();sync();},
  };

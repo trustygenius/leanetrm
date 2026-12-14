@@ -64,7 +64,7 @@ recorded in [the plan](docs/plan.md).
 
 Scoped API access (`D531`), bounded market reads (`D530`, `D560`), exchange file
 intake and live `Risk → Margin` views (`D532`), crude parcels and custody
-measurement (`D533`), landed-cost stages F1–F4 (`D544`, `D554`, `D566`), ISO
+measurement (`D533`), landed-cost stages F1–F5 (`D544`, `D554`, `D566`, `D573`), ISO
 topology/LMPs and FTR/CRR obligations, options, ARRs and credit (`D548`, `D561`,
 `D567`), Raw SVI volatility surfaces with static-arbitrage checks (`D559`), and
 timezone presentation are merged on `master`. Margin estimates retain exact
@@ -425,17 +425,20 @@ linked guide defines the supported contract and limits.
   movements**; see [crude parcels and measurement](docs/crude-parcels-and-measurement.md).
   See [the contract](docs/physical-crude.md) and [operations](docs/physical-crude-operations.md).
   Marine voyages/laytime/demurrage, pipeline apportionment/linefill, tank
-  blending, COGS and cost-based realised margins remain open. F1–F4 (D544, D554,
-  D566) provide an exact landed-cost/correction calculator, explicit receipt
-  enrollment with pending native dispatch participation, reviewed acquisition
-  and incurred freight adoption, sale/stock allocations, invoice-void evidence
-  repair, [retained operational cost statements](docs/crude-parcel-cost.md),
-  and reviewed replacement freight revisions with relational adjustment bridges
-  preserving earlier statements; F5 on branch `crude-parcel-cost-f5` (pending integration, D573) embeds the
-  presentation-only operational cost panel inside **Parcels & movements**
-  (strictly hidden from native operators without `ReadParcelCosts`) and enables
-  operating-date `crude_parcels` assistant operations; cost-phase qualification,
-  financial journals and book close remain F6–F11 work.
+  blending, COGS and cost-based realised margins remain open. F1–F5 (D544, D554,
+  D566, D573; merged through PR #565) provide an exact landed-cost/correction
+  calculator, explicit receipt enrollment with pending native dispatch
+  participation, reviewed acquisition and incurred freight adoption, sale/stock
+  allocations, invoice-void evidence repair,
+  [retained operational cost statements](docs/crude-parcel-cost.md), reviewed
+  replacement freight revisions with relational adjustment bridges preserving
+  earlier statements, the presentation-only operational cost panel embedded
+  inside **Parcels & movements** (strictly hidden from native operators without
+  `ReadParcelCosts`) and operating-date `crude_parcels` assistant operations;
+  F6 operational cost-phase qualification (D599, CP01–CP26, populated
+  `0491`→`HEAD` upgrade preservation, live assistant E2E and CI routing) is
+  implemented on branch `codex/parcel-f6-20261214`, pending integration; accruals,
+  AP/AR matching, financial journals and book close remain F7–F11 work.
 - **Physical LNG:** future cargo booking with separate loading/discharge terms,
   explicit discharge-energy quantity or retained mass-to-energy conversion,
   Incoterms and fixed consideration. Retained trading views and interactive/queued
@@ -1008,16 +1011,20 @@ cash are separate capabilities; none is established by an LMP feed alone.
 **Crude parcel and LNG cargo accounting:** receipt lots and certified cash,
 Slice 1 independent crude/liquids parcels, splits, API MPMS 11.1 custody
 measurement and many-to-many trade allocations
-([D533](docs/crude-parcels-and-measurement.md)), and landed-cost stages F1–F4
+([D533](docs/crude-parcels-and-measurement.md)), and landed-cost stages F1–F5
 (cost calculator, accounting-book enrollment, reviewed acquisition/freight
-adoption, immutable operational cost statements and late freight replacement
-bridges; [D544, D554, D566](docs/crude-parcel-cost.md)) are merged on `master`;
-F5 shared workspace components and assistant parity (D573) are implemented on
-branch `crude-parcel-cost-f5`, pending integration.
+adoption, immutable operational cost statements, late freight replacement
+bridges, embedded **Parcels & movements** operational cost UI and operating-date
+`crude_parcels` assistant parity;
+[D544, D554, D566, D573](docs/crude-parcel-cost.md), merged through PR #565)
+are merged on `master`; F6 operational cost-phase qualification (D599, CP01–CP26,
+populated `0491`→`HEAD` upgrade preservation, live assistant E2E and CI routing)
+is implemented on branch `codex/parcel-f6-20261214`, pending integration.
 Parcel combinations, full in-transit/terminal inventory, pipeline apportionment
-and linefill, tank blending, shared finance UI, accruals/AP/AR/journals/COGS/close
-(F6–F11), voyage/charter charges, laytime/demurrage, LNG heel/boil-off and
-LNG cargo landed-cost/inventory allocation remain open. See
+and linefill, tank blending, accruals/AP/AR/journals/COGS/close and consolidated
+cross-asset settlement/close UI (F7–F11), voyage/charter charges,
+laytime/demurrage, LNG heel/boil-off and LNG cargo landed-cost/inventory
+allocation remain open. See
 [parcel and cargo accounting](docs/parcel-cargo-accounting.md) and the
 [crude parcel delivery plan](docs/crude-parcel-plan.md).
 
@@ -1114,11 +1121,14 @@ separate identities; an IM result is not proof of collateral movement.
 
 **Inventory costing and financial accounting:** WACOG means **weighted
 average cost of gas**. Owned-gas quantity lots exist, but WACOG cost pools,
-withdrawal/COGS allocation and cost-based realized margins do not. Crude F1–F4
-delivers operational parcel landed-cost allocation and late freight revision
-bridges, while accrual accounting journals, AP/AR matching, COGS recognition,
-accounting-period close (F5–F11), financial statements and qualified
-US GAAP/FASB or hedge-accounting policies are not implemented. Full shadow P&L
+withdrawal/COGS allocation and cost-based realized margins do not. Crude F1–F5
+(merged through PR #565, with F6 cost-phase qualification D599 on branch
+`codex/parcel-f6-20261214`, pending integration) delivers operational parcel
+landed-cost allocation, late freight revision bridges, embedded workspace UI and
+operating-date assistant parity, while accrual accounting journals, AP/AR
+matching, COGS recognition, accounting-period close (F7–F11), financial
+statements and qualified US GAAP/FASB or hedge-accounting policies are not
+implemented. Full shadow P&L
 reconciliation against anticipated and received physical statements remains open,
 including monetary differences caused by settled quantities differing from
 booked notionals. See [accounting scope](docs/accounting-policy-boundary.md#current-gas-accounting-coverage).

@@ -156,6 +156,49 @@ class ImpactTests(unittest.TestCase):
             with self.subTest(event=event, path=path):
                 self.assertTrue(gas_jobs.issubset(self.groups(path, event=event)))
 
+    def test_crude_parcel_cost_changes_route_to_required_ci_groups(self) -> None:
+        """Verify crude parcel cost migrations, backend, browser, and tool edits require the full gate and web edits cover physical/assistant/frontend."""
+        for path in (
+            "db/migrations/0492_crude_parcel_cost_scopes.sql",
+            "db/migrations/0522_crude_parcel_cost_sources.sql",
+            "db/migrations/0532_crude_parcel_freight_corrections.sql",
+            "db/migrations/0536_crude_parcel_cost_workspace.sql",
+            "db/migrations/0537_crude_parcels_assistant_page.sql",
+            "src/OpenEtrm.MarketData/Crude/CrudeParcelCosts.cs",
+            "src/OpenEtrm.Api/CrudeParcelCostSources.cs",
+            "src/OpenEtrm.Api/CrudeParcelCostStore.cs",
+            "tests/OpenEtrm.MarketData.Checks/CrudeParcelCostChecks.cs",
+            "tests/OpenEtrm.Api.Checks/CrudeParcelCostApiChecks.cs",
+            "tools/check_crude_parcel_costs.py",
+            "tools/check_crude_parcel_cost_f6.py",
+            "tools/check_crude_parcel_cost_upgrade.py",
+            "tools/check_crude_parcel_cost_assistant.py",
+            "tools/crude_parcel_cost_f6_qualification.py",
+            "tools/crude_parcel_cost_f6_upgrade.py",
+            "tests/browser/crude-parcel-costs.mjs",
+            "tests/browser/crude-parcel-costs-ui.mjs",
+            "tests/browser/crude-parcel-costs-flow.mjs",
+            "tests/browser/record-crude-parcel-costs.mjs",
+        ):
+            with self.subTest(path=path):
+                self.assertEqual(self.groups(path), list(ALL_GROUPS))
+        for path in (
+            "web/src/crude-parcel-costs-model.ts",
+            "web/src/crude-parcel-costs-view.ts",
+        ):
+            with self.subTest(path=path):
+                selected = self.groups(path)
+                self.assertEqual(
+                    selected, ["repository", "frontend", "database", *GROUPS]
+                )
+                self.assertTrue(
+                    {"frontend", "physical", "assistant"}.issubset(selected)
+                )
+        self.assertEqual(
+            self.groups("web/tests/crude-parcel-costs-browser.test.mjs"),
+            ["repository", "frontend"],
+        )
+
     def test_missing_or_empty_diff_runs_everything(self):
         for paths in (None, []):
             self.assertEqual(plan(paths, event='pull_request')['groups'], list(ALL_GROUPS))

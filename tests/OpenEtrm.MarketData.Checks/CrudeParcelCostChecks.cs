@@ -25,6 +25,16 @@ internal static class CrudeParcelCostChecks
     public static void Run()
     {
         var acquisition = Component(CrudeParcelCostKind.Acquisition, "7000000", CrudeParcelCostState.Actual);
+        // CP20: managed signed invoice allocation produces -7,000,000 for a 100,000 bbl x $70 purchase (direction -1);
+        // negating once yields +7,000,000 acquisition cost without another sign multiplication.
+        var managedInvoice = CrudeReceiptCash.AllocateInvoice(
+            new UnitPrice(D("70"), new PriceUnit(Currency, Barrel, D("1"))),
+            D("-1"),
+            Q("0"),
+            Q("100000"),
+            new CrudeCashRounding("currency_minor_units_to_even_v1", 2, CashTieRule.ToEven));
+        Equal(managedInvoice.Amount, M("-7000000"), "managed signed acquisition invoice cash");
+        Equal(new Money(-managedInvoice.Amount.Amount, Currency), acquisition.Amount, "managed signed cash to acquisition cost parity");
         var freight = Component(CrudeParcelCostKind.Freight, "100000");
         var manifest = Manifest("100000", "0", "40000", "35000");
         var cost = CrudeParcelCosts.Assess(Policy, manifest, CrudeFreightCoverage.SelectedClaims, [acquisition, freight]);
