@@ -4,7 +4,8 @@ export type ValuationReason='discount_coverage'|'discount_curve'|'option_settlem
  'financial_state_unavailable'|'financial_state_future'|'rights_mark_required'|'rights_mark_future'|'rights_mark_corrected'|'expiry_transition_required'|'gas_transport_financial_unpriced'|'heat_rate_call_marks'|'heat_rate_call_exercise'|'spread_option_inputs'|'gas_storage_market_context'|'gas_storage_plan'|'gas_storage_started'|'gas_storage_ratchet'|'gas_storage_inventory'|'gas_storage_terminal'|'gas_storage_direction'|'gas_storage_extrinsic_marks'|'gas_storage_extrinsic_price'|'gas_storage_extrinsic_policy'|'gas_storage_extrinsic_correlation'|'gas_storage_extrinsic_numeric'|'gas_storage_infeasible'|'gas_storage_step'|'gas_storage_work'|'market_inputs_missing'|
  'vol_surface_binding_missing'|'vol_surface_missing'|'vol_surface_slice_missing'|'vol_surface_slice_ambiguous'|'vol_surface_atm_unfitted'|'vol_surface_atm_nonpositive'|'vol_surface_stale'|'vol_surface_arbitrage_refused'|
  'fx_table_not_selected'|'fx_delivery_due'|'fx_table_coverage'|'fx_path'|'fx_bundle'|
- 'iso_virtual_actual_missing'|'iso_virtual_rt_source_conflict'|'iso_virtual_rt_source_ambiguous'|'iso_lmp_incomplete_hour'|'iso_lmp_data_invalid';
+ 'iso_virtual_actual_missing'|'iso_virtual_rt_source_conflict'|'iso_virtual_rt_source_ambiguous'|'iso_lmp_incomplete_hour'|'iso_lmp_data_invalid'|
+ 'operating_delivery_lifecycle'|'thermal_toll_extrinsic_marks'|'thermal_toll_extrinsic_price'|'thermal_toll_extrinsic_policy'|'thermal_toll_extrinsic_terms'|'thermal_toll_extrinsic_kind'|'thermal_toll_extrinsic_infeasible'|'thermal_toll_extrinsic_numeric'|'thermal_toll_extrinsic_work';
 const fxReasons:Readonly<Partial<Record<ValuationReason,string>>>={
  fx_table_not_selected:'No FX valuation table selected',
  fx_delivery_due:'Value date is earlier than the valuation date; explicit FX settlement lifecycle is required',
@@ -56,6 +57,17 @@ const reasons:Readonly<Record<string,Readonly<Partial<Record<ValuationReason,str
    gas_storage_infeasible:'No admissible daily schedule satisfies the ratchets, fuel and terminal bounds',
    gas_storage_step:'The inventory step is incompatible with the contract capacity, ratchets or fuel',
    gas_storage_work:'The requested inventory grid or path count exceeds the storage valuation work budget'},
+  operating_right:{...atmSurfaceReasons,
+   operating_delivery_lifecycle:'The operating horizon has started; extrinsic valuation applies only to unstarted horizons',
+   thermal_toll_extrinsic_marks:'Monthly power and fuel volatility marks (or certified ATM surface bindings) and power–fuel correlation marks are unavailable for part of the term',
+   thermal_toll_extrinsic_price:'A forward power or fuel price is non-positive under the selected relative volatility marks; strictly positive forwards are required (negative spark spreads are supported natively)',
+   thermal_toll_extrinsic_policy:'The active stochastic thermal tolling valuation policy is incomplete or unsupported',
+   thermal_toll_extrinsic_terms:'Booked operating terms are outside the floating power and floating fuel thermal tolling extrinsic contract shape',
+   thermal_toll_extrinsic_kind:'Extrinsic thermal tolling valuation applies only to thermal power operating rights',
+   thermal_toll_extrinsic_infeasible:'No physically admissible schedule on the dispatch ladder satisfies facility constraints and terminal rules',
+   thermal_toll_extrinsic_numeric:'The stochastic thermal tolling solver exceeded its finite numerical range for the selected inputs',
+   thermal_toll_extrinsic_work:'The selected dispatch ladder, path count or horizon exceeds the thermal tolling valuation work budget',
+   source_expired:'Past marking cutoff',missing_observation:'Missing curve price at this close'},
   ppa:{other_definition_versions:'Booked market inputs are unavailable at this close',unpriced_delivery:'No price for part of its delivery at this close',needs_rebooking:'Needs rebooking'},
   fx_forward:fxReasons,
   fx_swap:fxReasons,

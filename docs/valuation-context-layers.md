@@ -480,9 +480,18 @@ consume Slice 8A `PortfolioVolatilityMarket` monthly curve-volatility buckets
 `gas_storage_rolling_intrinsic_cso_v1`) through shared `ConnectedScenario`
 shocks (`RiskEngine` and queued `RiskWorker`), emitting the separate
 `gas_storage_extrinsic_present_value` measure without mutating booked plans or
-silently substituting a stochastic model. Extrinsic thermal tolling `Side`
-pricers (Increment 8 Slice 8C) remain planned in D512
-([design](superpowers/specs/2026-12-01-vol-surface-market-objects-design.md)).
+silently substituting a stochastic model. On branch `power-tolling-extrinsic-8c`
+([D577](decisions.md#d577--extrinsic-thermal-power-tolling-valuation-and-policy-governance-increment-8-slice-8c),
+Increment 8 Slice 8C of D512; pending review, merge and deployment),
+`ThermalTollExtrinsicInstrument` and its concrete `ThermalTollExtrinsicSide`
+consume Slice 8A `PortfolioVolatilityMarket` monthly curve-volatility buckets
+and explicit power/fuel correlations under explicit per-contract stochastic
+policies (`thermal_toll_2f_lattice_dp_v1`, `thermal_toll_2f_lsmc_v1`, and
+`thermal_toll_1f_spark_lattice_dp_v1`) through shared `ConnectedScenario` shocks
+(`RiskEngine` and queued `RiskWorker`), emitting the separate
+`thermal_toll_extrinsic_present_value` measure without mutating booked supplied
+plans or silently substituting a stochastic model. Battery stochastic dispatch
+optimization remains planned work.
 Recalibration from shocked market quotes is another explicit
 dependency path with its own cost and failure policy; it must not silently replace
 held-IV risk. Neither path requires an option branch in the risk engine.

@@ -126,10 +126,10 @@ public sealed partial class StructuredPowerBookingStore
         if(frame.ContextId is null||books.IsDefault||offset<0||limit is <1 or >100)throw Invalid("Select an explicit certified directory scope and bounded page.");
         var positions=await OperatingPositions.Read(connection,database.Manifest,books,[],ct);
         var result=ImmutableArray.CreateBuilder<StructuredPowerBookedTrade>();
-        foreach(var p in positions.Skip(offset).Take(limit))result.Add(await Project(connection,frame,p,ct));
+        foreach(var p in positions.Skip(offset).Take(limit))result.Add(await Project(connection,frame,p,ct,includeExtrinsic:false));
         return new(result.ToImmutable(),positions.Length,offset+result.Count<positions.Length?offset+result.Count:null);
     }
-    private async Task<StructuredPowerBookedTrade> Project(NpgsqlConnection connection,InputFrame frame,OperatingPosition p,CancellationToken ct)
+    private async Task<StructuredPowerBookedTrade> Project(NpgsqlConnection connection,InputFrame frame,OperatingPosition p,CancellationToken ct,bool includeExtrinsic=true)
     {
         var programs=await new RetainedScheduleStore(database).LoadPrograms(connection,p.Binding,frame.ContextId,frame.At,ct);
         var members=p.Head.GetProperty("members").EnumerateArray().ToArray();
@@ -140,11 +140,40 @@ public sealed partial class StructuredPowerBookingStore
             if(m.Id("sideId")!=x.SideId)throw Invalid("A retained schedule must belong to its saved membership.");
             return new StructuredPowerBookedSide(x.Slot,x.SideId,x.ScheduleId,m.Text("name"),m.Text("coefficient"),x.Program.Document.ScheduleManifest);
         }).ToImmutableArray();
+        var kind=p.Physical.Text("kind");
+        object? valuationPolicy=null,extrinsicValuation=null,extrinsicModels=null;
+        string? extrinsicRefusal=null;
+        if(kind=="thermal")
+        {
+            extrinsicModels=ThermalTollExtrinsicStore.ModelDescriptors();
+            var policies=await ThermalTollExtrinsicStore.ReadActivePolicies(connection,Catalog,[p.Binding],ct);
+            if(policies.TryGetValue(p.Binding,out var active))
+            {
+                valuationPolicy=active.ToView();
+                if(includeExtrinsic&&active.IsExtrinsic)
+                {
+                    try
+                    {
+                        extrinsicValuation=await new ThermalTollExtrinsicStore(database).TryReadActiveExtrinsicView(connection,frame,p,active,ct);
+                    }
+                    catch(MarketDataException ex)when(OperatingPortfolio.Unpriced(ex))
+                    {
+                        extrinsicRefusal=ex.Code;
+                    }
+                }
+            }
+        }
         return new(p.Trade,int.Parse(p.Head.Text("revision"),CultureInfo.InvariantCulture),p.Binding,p.Binding,p.Book.Id("id"),
             p.Head.Id("facility_id"),int.Parse(p.Head.Text("facility_version"),CultureInfo.InvariantCulture),p.Head.Text("effective_at"),
-            TradingReference.Trade(p.Head),p.Physical.Text("kind"),p.Physical.Text("facility_code"),p.Physical.Text("facility_name"),p.Book.Text("name"),
+            TradingReference.Trade(p.Head),kind,p.Physical.Text("facility_code"),p.Physical.Text("facility_name"),p.Book.Text("name"),
             p.Head.GetProperty("request").Deserialize<StructuredPowerBookRequest>(Json)!,sides)
-            {SideGroups=[RetainedInstrumentSidePresentation.Operating(p,programs)]};
+            {
+                SideGroups=[RetainedInstrumentSidePresentation.Operating(p,programs)],
+                ValuationPolicy=valuationPolicy,
+                ExtrinsicValuation=extrinsicValuation,
+                ExtrinsicRefusal=extrinsicRefusal,
+                ExtrinsicModels=extrinsicModels
+            };
     }
     public async Task<StructuredPowerPreviewResult> Value(NpgsqlConnection connection,InputFrame frame,Guid trade,CancellationToken ct)
     {

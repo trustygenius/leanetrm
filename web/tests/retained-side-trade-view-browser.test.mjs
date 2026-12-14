@@ -12,11 +12,12 @@ const fixture=`(async()=>{
  window.calls=[];window.api=async(path,body)=>{calls.push({path,body:structuredClone(body)});return detail;};
 })()`;
 for(const type of ['operating_right','rec_forward'])test(type+' opens exact retained Sides without prices or current-knowledge recapture',browser,()=>withBrowserPage('<div id="host"></div>',async evaluate=>{
- await evaluate(fixture);await evaluate(`(async()=>{holding.instrumentType='${type}';window.opened=await read(api,context,holding);opened.view('America/Chicago').termsContent(document.querySelector('#host'));})()`);
+ await evaluate(fixture);await evaluate(`(async()=>{holding.instrumentType='${type}';if(holding.instrumentType==='operating_right')holding.unavailableReason='missing_observation';window.opened=await read(api,context,holding);opened.view('America/Chicago').termsContent(document.querySelector('#host'));})()`);
  assert.equal(await evaluate("document.querySelectorAll('[data-instrument-side-slot]').length"),2);
  assert.match(await evaluate("document.querySelector('#host').textContent"),/Company receives proceeds.*Company pays/s);
  assert.match(await evaluate("document.querySelector('#host').textContent"),/CST/);
- assert.equal(await evaluate('holding.unavailableReason'),'Required price is missing.');
+ assert.equal(await evaluate('holding.unavailableReason'),type==='operating_right'?'missing_observation':'Required price is missing.');
+ if(type==='operating_right')assert.match(await evaluate("JSON.stringify(opened.view('America/Chicago').terms)"),/Missing curve price at this close/);
  assert.equal(await evaluate('calls.length'),1);
  const request=await evaluate('calls[0]');assert.equal(request.path,type==='operating_right'?'physical/power-trades/get':'rec/trades/get');
  assert.equal(request.body.context.contextId,'selected-cut');assert.equal(request.body.context.knowledgeMode,'retained');assert.equal(request.body.tradeId,'native-trade');

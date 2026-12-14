@@ -23,4 +23,11 @@ public sealed record StructuredPowerBookedSide(int Slot,Guid SideId,Guid Schedul
 public sealed record StructuredPowerBookedTrade(Guid TradeId,int Revision,Guid InstrumentId,Guid BindingId,Guid BookId,
     Guid FacilityId,int FacilityVersion,string EffectiveAt,string TradeReference,string ResourceKind,string FacilityCode,string FacilityName,
     string Book,StructuredPowerBookRequest Terms,ImmutableArray<StructuredPowerBookedSide> Sides)
-{public ImmutableArray<InstrumentSideGroup> SideGroups{get;init;}=[];public RetainedSideSource? RetainedSource{get;init;}}
+{
+    public ImmutableArray<InstrumentSideGroup> SideGroups{get;init;}=[];
+    public RetainedSideSource? RetainedSource{get;init;}
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public object? ValuationPolicy{get;init;}
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public object? ExtrinsicValuation{get;init;}
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public object? ExtrinsicRefusal{get;init;}
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public object? ExtrinsicModels{get;init;}
+}

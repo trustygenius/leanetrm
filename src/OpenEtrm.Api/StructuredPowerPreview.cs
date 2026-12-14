@@ -21,7 +21,7 @@ public static partial class StructuredPowerPreview
     public const int MaximumPreviewIntervals=1024;
 
     public static StructuredPowerResolvedTerms ResolveTerms(PreviewData data,StructuredPowerFacilityTerms terms,
-        DateTimeOffset effectiveFrom,DateTimeOffset effectiveTo)
+        DateTimeOffset effectiveFrom,DateTimeOffset effectiveTo,bool locationVerified=false,string? verifiedLocationClock=null)
     {
         ArgumentNullException.ThrowIfNull(data);
         if(terms is null||terms.Implementation!=FacilityImplementation)throw Error("structured_power_policy","Select a supported explicit facility implementation.");
@@ -30,9 +30,18 @@ public static partial class StructuredPowerPreview
             throw Error("structured_power_pin","The facility must retain the exact authorized market and reference versions.");
         if(!Utc(effectiveFrom)||!Utc(effectiveTo)||effectiveFrom>=effectiveTo)
             throw Error("structured_power_time","Supply distinct ordered UTC effective bounds.");
-        var location=Reference(data,"locations",terms.FacilityCode);
+        string? locationClock;
+        if(locationVerified)
+        {
+            locationClock=verifiedLocationClock;
+        }
+        else
+        {
+            var location=Reference(data,"locations",terms.FacilityCode);
+            locationClock=location.OptionalText("clock_code");
+        }
         var clock=Reference(data,"clock_rules",terms.ClockCode);
-        if(location.OptionalText("clock_code") is {} locationClock&&locationClock!=terms.ClockCode)
+        if(locationClock is not null&&locationClock!=terms.ClockCode)
             throw Error("structured_power_reference","The selected operating clock must match the retained facility location clock.");
         var operatingClock=PowerClock.FromRule(ReferenceClockJson.Read(clock),TimeZoneDatabase.Installed());
         if(terms.Kind=="solar"?terms.PowerQuantityCode is not null:terms.PowerQuantityCode is null)throw Union();

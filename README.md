@@ -354,8 +354,19 @@ linked guide defines the supported contract and limits.
   budgets and fuel consumption. Guaranteed and modeled fuel remain separate.
   Book the supported right and inspect its independent economic Sides. Search
   exact facility versions and inspect battery/thermal/solar diagrams of saved
-  operating limits; live telemetry and optimization remain separate. See
-  [operating constraints](docs/operating-facilities.md).
+  operating limits; live telemetry remains separate. On branch
+  `power-tolling-extrinsic-8c`
+  ([D577](docs/decisions.md#d577--extrinsic-thermal-power-tolling-valuation-and-policy-governance-increment-8-slice-8c),
+  pending review, merge and deployment), booked thermal tolls can also adopt an
+  explicit versioned stochastic valuation policy (2-factor correlated power/fuel
+  lattice DP, 2-factor deterministic antithetic out-of-sample LSMC, or 1-factor
+  arithmetic OU spark-spread lattice DP) consuming Slice 8A curve-volatility
+  term structures and cross-curve correlations through shared
+  `ConnectedScenario` Power/Fuel Delta, Gamma, Vega and Joint Risk while
+  retaining the separate `thermal_toll_extrinsic_present_value` measure and an
+  explicit revert back to supplied-plan valuation. See
+  [operating constraints](docs/operating-facilities.md) and
+  [extrinsic thermal tolling](docs/structured-power-trading.md#extrinsic-thermal-tolling-valuation-d577).
   Booked operating-right valuation is pre-delivery only; started delivery needs
   further lifecycle support.
 - **Battery and solar rights:** battery plans enforce stored-energy and power
@@ -919,11 +930,19 @@ implemented inventory above and do not establish deployed capabilities.
   pending review, merge and deployment); multi-curve/smile-surface storage
   extensions and in-term dynamic re-optimization remain open. See
   [storage model scope](docs/gas-storage-contract.md#extrinsic-valuation-d576).
-- **Heat-rate/toll extrinsic modeling (Slice 8C):** broader stochastic operating
-  flexibility is in progress. Existing daily heat-rate calls already have option
-  time value from their spread-call model; this is distinct from an optimized
-  constrained thermal toll. See
-  [heat-rate scope](docs/heat-rate-call-option.md#extrinsic-modeling-in-progress)
+- **Heat-rate/toll extrinsic modeling (Slice 8C):** Slice 8C extrinsic thermal
+  power tolling (`thermal_toll_2f_lattice_dp_v1`, `thermal_toll_2f_lsmc_v1`,
+  and `thermal_toll_1f_spark_lattice_dp_v1` consuming Slice 8A curve-volatility
+  term structures and cross-curve correlations through shared
+  `ConnectedScenario` Power/Fuel Delta, Gamma, Vega and Joint Risk) is
+  implemented on branch `power-tolling-extrinsic-8c`
+  ([D577](docs/decisions.md#d577--extrinsic-thermal-power-tolling-valuation-and-policy-governance-increment-8-slice-8c),
+  pending review, merge and deployment); battery stochastic dispatch
+  optimization and started-term metered thermal dispatch lifecycle remain open.
+  Existing daily heat-rate calls remain their separate European spread-call
+  strip product. See
+  [extrinsic thermal tolling](docs/structured-power-trading.md#extrinsic-thermal-tolling-valuation-d577),
+  [heat-rate scope](docs/heat-rate-call-option.md#extrinsic-modeling-scope)
   and [operating rights](docs/operating-facilities.md).
 - **Compute-grid & FTR-scale wiring:** P48A–D kernels and persisted `binary64`
   receipts are merged; wiring persisted FTR and FX portfolios into
@@ -1037,9 +1056,15 @@ valuation (`gas_storage_1f_trinomial_dp_v1`, `gas_storage_2f_lsmc_v1`,
 `gas_storage_extrinsic_present_value` measure) (Increment 8 Slice 8B) is
 implemented on branch `gas-storage-extrinsic-8b`
 ([D576](docs/decisions.md#d576--extrinsic-commercial-gas-storage-valuation-and-policy-governance-increment-8-slice-8b),
-pending review, merge and deployment). Extrinsic thermal tolling `Side` pricers
-(Increment 8 Slice 8C), and fuller vomma, skew-slope, correlation and
-non-parallel rate effects in P&L explain remain planned increments in
+pending review, merge and deployment). Extrinsic thermal power tolling
+valuation (`thermal_toll_2f_lattice_dp_v1`, `thermal_toll_2f_lsmc_v1`,
+`thermal_toll_1f_spark_lattice_dp_v1`, shared `ConnectedScenario` risk and
+`thermal_toll_extrinsic_present_value` measure) (Increment 8 Slice 8C) is
+implemented on branch `power-tolling-extrinsic-8c`
+([D577](docs/decisions.md#d577--extrinsic-thermal-power-tolling-valuation-and-policy-governance-increment-8-slice-8c),
+pending review, merge and deployment). Battery stochastic dispatch
+optimization, and fuller vomma, skew-slope, correlation and non-parallel rate
+effects in P&L explain remain planned increments in
 [D512](docs/decisions.md#d512--volatility-surfaces-as-priced-market-objects).
 See [currency scope](docs/currency-and-price-units.md),
 [FX curves and reporting-currency P&L](docs/fx-reporting-design.md),

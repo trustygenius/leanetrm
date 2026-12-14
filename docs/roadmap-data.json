@@ -722,9 +722,9 @@
       "stage": "pricing",
       "status": "active",
       "title": "HRCO Pricing & Extrinsic Thermal / Battery Optimization (Slice 8C)",
-      "built": "Daily HRCO spread-call valuation with unified curve vol/correlation marks and ATM surface bindings; supplied-plan thermal, battery and solar feasibility valuation.",
-      "gap": "Stochastic extrinsic thermal tolling (Slice 8C) is in flight; optimized battery dispatch, degradation modeling and ancillary co-optimization remain upcoming.",
-      "doc": "docs/superpowers/specs/2026-12-05-increment-8-curve-vol-and-extrinsic-design.md"
+      "built": "Daily HRCO spread-call valuation with unified curve vol/correlation marks and ATM surface bindings; supplied-plan thermal, battery and solar feasibility valuation; plus Slice 8C extrinsic thermal power tolling (2F correlated lattice DP, 2F antithetic out-of-sample LSMC, 1F arithmetic OU spark-spread lattice DP, explicit supplied-plan reversion, shared ConnectedScenario/RiskWorker Greeks and monthly Vegas, and append-only policy governance; D577 on branch power-tolling-extrinsic-8c, pending review/merge).",
+      "gap": "Optimized battery dispatch, degradation modeling, ancillary co-optimization and started-term metered thermal dispatch lifecycle remain upcoming.",
+      "doc": "docs/structured-power-trading.md"
     },
     {
       "id": "p-prc-4",
