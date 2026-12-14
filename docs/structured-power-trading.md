@@ -196,6 +196,123 @@ A supplied-plan price shock holds the plan fixed; it does not measure weather,
 outage, redispatch or unexercised flexibility. Financial hedges create no physical
 delivery, fuel requirement, stored energy or certificates.
 
+## Scenario tolls and dark spreads
+
+These read-only Power previews use an authorized trading workspace. Both require
+the same `context` as the operating-right valuation screen and the current
+physical, market data and trade read permissions. Prices and scenario weights
+are supplied for analysis. They create no trade, valuation policy, market mark,
+settlement instruction, risk position or operating schedule.
+
+### Thermal dispatch with binding notice
+
+POST `/api/physical/power-trades/extrinsic/scenarios` with `context`, a booked
+`tradeId` and `inputs`. The model `thermal_toll_binding_notice_tree_v1` values
+an eligible, pre-delivery thermal right on its retained 15- or 60-minute grid.
+The example shows the inputs for a two-hour horizon. For a longer booking,
+supply every native interval in ascending order.
+
+```json
+{
+  "dispatchLevels": 5,
+  "startupCost": 80,
+  "shutdownCost": 10,
+  "rampUpMinutes": 90,
+  "rampDownMinutes": 120,
+  "steps": [
+    {
+      "start": "2041-02-01T00:00:00Z",
+      "powerDiscount": 0.99, "fuelDiscount": 0.99,
+      "powerLossFraction": 0.02, "fuelTransportFraction": 0.01, "fuelAdder": 0.2,
+      "nodes": [{"parent": -1, "probability": 1, "powerPerMwh": 30, "fuelPerUnit": 4}]
+    },
+    {
+      "start": "2041-02-01T01:00:00Z",
+      "powerDiscount": 0.99, "fuelDiscount": 0.99,
+      "powerLossFraction": 0.02, "fuelTransportFraction": 0.01, "fuelAdder": 0.2,
+      "nodes": [
+        {"parent": 0, "probability": 0.4, "powerPerMwh": -5, "fuelPerUnit": 3},
+        {"parent": 0, "probability": 0.6, "powerPerMwh": 95, "fuelPerUnit": 5}
+      ]
+    }
+  ]
+}
+```
+
+Every node is an information state observed at the start of that interval.
+Children reference the previous interval's zero-based node index. Root nodes
+use `-1`. Conditional pricing weights must be positive and sum to one for each
+parent. Keep indistinguishable histories together until new information is
+available. The caller supplies the joint distribution and discounts.
+
+Backward induction compares feasible actions at each observed node. A start
+requires a binding instruction a whole number of intervals in advance. The
+unit remains offline until the start, which is mandatory in every descendant
+of that instruction. Startup output can respond to the price then observed.
+There is no outstanding notice at inception. Minimum downtime precedes notice.
+With zero downtime, a stop can also issue a new notice. The optimizer can run
+through a loss when avoiding a shutdown and subsequent restart is worth more.
+
+The plant retains its opening condition, availability, minimum up/down times,
+start budget, output limits and terminal obligations. Optional positive
+`rampUpMinutes` and `rampDownMinutes` specify minimum full traversal times
+between minimum and maximum online targets in each direction. Both the
+facility rate and each supplied duration must permit a move. Startup and
+shutdown have their own boundary caps. Dispatch uses 2–9 requested ladder
+levels plus physical anchors. Coarse ladders can omit feasible intermediate
+outputs. Targets are interval averages without a continuous startup trajectory.
+
+Operating PV discounts delivered power after transmission loss, less variable
+cost on generated MWh and cash start/stop costs, using the power discount.
+Fuel PV uses the selected guaranteed or consumption basis, including no-load
+and startup fuel, times one plus transport fraction, times the sum of commodity
+price and fuel adder, times the fuel discount. All cash amounts use the booked
+currency. The result excludes fixed access fees. Compare operating PV with
+intrinsic PV from the same optimizer on unconditional mean prices. The signed
+difference is extrinsic PV. Expected MWh, delivered MWh, purchased fuel, starts
+and stops are probability-weighted totals.
+
+The shared physical graph tests exact ramp inequalities. Physical flows enter
+the decimal valuation from that graph's binary64 quantities. The preview
+rejects partial grids, invalid probabilities, probabilities below decimal
+precision, more than 2,976 intervals, more than 65,536 price nodes or more
+than one million combinations of nodes, physical states and notice counters.
+The existing graph limits also apply.
+
+### Dark spread and clean dark spread products
+
+POST `/api/physical/power-trades/dark-spread/preview` with `context` and
+`trade`. The model `dark_spread_joint_cases_v1` supports a single cash fixing
+on the coal-to-power margin. This example is the `trade` object.
+
+```json
+{
+  "kind": "CleanDark", "payoff": "Call", "currency": "EUR",
+  "signedMwh": 2, "strikePerMwh": 0, "discountFactor": 1,
+  "thermalMwhPerTonne": 5, "efficiency": 0.4, "tonnesCo2PerMwh": 1,
+  "cases": [
+    {"probability": 1, "powerPerMwh": 100, "coalPerTonne": 120, "carbonPerTonneCo2": 30}
+  ]
+}
+```
+
+- `Dark` subtracts delivered coal cost per electric MWh from power. Divide the
+  coal price per metric tonne by thermal MWh per tonne times net electrical
+  efficiency. Omit carbon terms.
+- `CleanDark` also deducts the carbon allowance price times tonnes of CO2 per
+  electric MWh. In the example the spread is 100 − 60 − 30 = 10 EUR/MWh
+  and the two-MWh call pays EUR 20.
+- `Swap` pays the spread less strike, `Call` pays the positive part of that
+  difference, and `Put` pays the positive part of the reverse difference.
+  Evaluate each case before weighting. Scale by signed MWh and the discount
+  factor. A negative quantity represents a short position.
+
+Supply 1–16,384 joint cases with positive pricing probabilities summing to one.
+Convert all prices into one currency before calling. There is no implicit FX
+or freight conversion. The result includes average coal and carbon costs,
+forward spread, expected payoff, PV, and the split between payoff on the
+forward spread and incremental option value, all before premium.
+
 ## Extrinsic thermal tolling valuation (D577)
 
 Implemented on branch `power-tolling-extrinsic-8c` (pending review, merge and

@@ -1,5 +1,11 @@
 # Delivery plan and acceptance criteria
 
+On this branch the [Power previews](structured-power-trading.md#scenario-tolls-and-dark-spreads)
+support binding startup notice and ramp durations for thermal scenarios, plus
+dark and clean dark spread swaps and options. Remaining work includes scenario
+calibration, screen entry, persisted policy selection, spread booking and
+settlement, portfolio risk integration and independent numerical qualification.
+
 Versioned releases and tested upgrades (D572, merged on `master` in PR #555;
 tagging `v0.1.0` and branch-ruleset protection remain pending): adds monthly
 SemVer release procedures ([RELEASING.md](../RELEASING.md)), initial release

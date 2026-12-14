@@ -349,6 +349,12 @@ linked guide defines the supported contract and limits.
   The result is an unsaved calculation, not an accepted settlement or payment.
   See [interval delivery value](docs/power-preview.md#collected-interval-delivery-value).
 
+- [Thermal dispatch and dark spread previews](docs/structured-power-trading.md#scenario-tolls-and-dark-spreads)
+  value binding startup notices, ramp times and overnight restart decisions
+  on a supplied price tree. Coal-fired dark spread and clean dark spread
+  swaps, calls and puts support joint power, coal and carbon scenarios.
+  Both previews are read-only API calculations on this branch.
+
 - **Thermal tolls:** supplied-plan feasibility covers minimum/maximum output,
   ramps, startup/shutdown limits, minimum up/down times, startup notice, start
   budgets and fuel consumption. Guaranteed and modeled fuel remain separate.

@@ -4304,6 +4304,15 @@ curve volatility marks or certified ATM $k=0$ listed-option surfaces via
 repricing, `RiskEngine` curve Delta/Gamma, whole-curve and monthly-bucket Vegas,
 Joint Vanna/Volga, and `RiskWorker` queued replay.
 
+### Thermal scenarios and coal spreads
+
+The [read-only Power previews](structured-power-trading.md#scenario-tolls-and-dark-spreads)
+use managed valuation functions. Thermal scenarios resolve the booked facility
+and plan in the selected context and add a binding notice countdown to the
+commitment graph. Dark spread products price joint cases on explicit coal
+conversion and optional carbon terms. User-supplied scenarios have no authority
+to alter pinned marks or the portfolio valuation policy.
+
 ### Extrinsic thermal power tolling (D577)
 
 Implemented on branch `power-tolling-extrinsic-8c` (pending review, merge and
