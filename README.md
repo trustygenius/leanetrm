@@ -797,9 +797,9 @@ statement reconciliation and financial-accounting work for each.
   listed futures options and heat-rate calls alongside default exact-rational
   repricing) and `SealedCurveModelCache`, Side-level sparse CSR dispatch with
   intra-hub spread cancellation skipping, `LowRankFactorMonteCarlo`, and the
-  `.NET 10` SoA curve DAG and FTR compute kernel (`FtrSoaEngine`; wiring
-  persisted FTR/FX trades to `CalculateBinary64` and `FtrSoaEngine` remains
-  in flight). Specific multi-minute, two-node synthetic workloads are qualified;
+  `.NET 10` SoA curve DAG and FTR compute kernel (`FtrSoaEngine`; further
+  ultra-scale persistence wiring, distributed sharding and native kernels are
+  outside this repository's plan beyond baseline exact-rational risk). Specific multi-minute, two-node synthetic workloads are qualified;
   general capacity remains unqualified.
   See [risk execution](docs/risk-engine.md),
   [FTR-scale architecture](docs/ftr-scale-architecture-design.md),
@@ -928,10 +928,6 @@ statement reconciliation and financial-accounting work for each.
 Development status as of **2026-12-08**; these workstreams are separate from the
 implemented inventory above and do not establish deployed capabilities.
 
-- **Assistant/agent browser and Python terminal:** execution tools are in progress,
-  separate from the existing page reads, typed navigation and reviewed business
-  proposals. Execution boundaries and qualification remain in the
-  [assistant tools design](docs/assistant-tools-design.md).
 - **Storage extrinsic modeling (Slice 8B):** Slice 8B commercial gas storage extrinsic
   valuation (`gas_storage_1f_trinomial_dp_v1`, `gas_storage_2f_lsmc_v1`, and
   `gas_storage_rolling_intrinsic_cso_v1` consuming Slice 8A curve-volatility
@@ -962,12 +958,6 @@ implemented inventory above and do not establish deployed capabilities.
   [extrinsic battery storage](docs/structured-power-trading.md#extrinsic-battery-storage-optimization-d579),
   [heat-rate scope](docs/heat-rate-call-option.md#extrinsic-modeling-scope)
   and [operating rights](docs/operating-facilities.md).
-- **Compute-grid & FTR-scale wiring:** P48A–D kernels and persisted `binary64`
-  receipts are merged; wiring persisted FTR and FX portfolios into
-  `CalculateBinary64` and `FtrSoaEngine`, persisted low-rank MC jobs, and
-  multi-node workload measurement remain in progress. See
-  [FTR-scale architecture](docs/ftr-scale-architecture-design.md) and
-  [managed risk workers](docs/managed-risk-pool.md).
 
 ## What's not built yet
 

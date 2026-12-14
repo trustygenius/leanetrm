@@ -396,8 +396,9 @@ with `403`), and a stateless cookie-free `/api/v1/*` read/risk surface covering
 deterministic context resolution, closes, curve evaluation/shapes/history,
 trading directory/positions/blotter/trade reads, portfolio risk catalog/calculate,
 idempotent durable risk jobs and an OpenAPI 3.1.0 contract at `GET /api/v1/schema`.
-Write/booking/amendment endpoints, `security.access_audit`
-unioning and external OIDC/OAuth federation remain future work. See
+Write/booking/amendment endpoints and `security.access_audit`
+unioning remain future work; external OIDC/OAuth / enterprise SSO federation is
+outside this repository's plan. See
 [D531](decisions.md#d531--scoped-programmatic-api-tokens-stateless-temporal-readrisk-surface-and-openapi-31-contract)
 and [programmatic API (v1)](programmatic-api.md).
 

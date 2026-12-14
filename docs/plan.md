@@ -209,8 +209,9 @@ stateless read/risk endpoints and machine-readable OpenAPI 3.1.0 schema
 ([programmatic API](programmatic-api.md)). Dedicated `Users & access` token
 management and OpenAPI 3.1 contract browsing (`web/src/api-tokens-view.ts`,
 `GET /api/admin/tokens/schema`) are merged on `master` (PR #496). Remaining: `security.access_audit` export
-union, external OIDC/OAuth workload federation, and any future explicitly
-scoped programmatic write endpoints.
+union and any future explicitly scoped programmatic write endpoints. External
+enterprise SSO / OIDC / OAuth federation is outside this repository's plan;
+built-in accounts, roles and scoped bearer tokens cover core authentication.
 
 D533 corrections developed in PR #485 and merged through PR #490 add exact
 native receipt/reservation fulfillment,
@@ -451,11 +452,11 @@ explicit. Planned delivery areas include:
   staging/promotion, AECO/NBP/TTF/EEX parsers and EPEX DST power import.
   Reviewed STP booking for options/swaps, scheduled polling workers, persistent
   FIX sessions and live venue qualification remain planned.
-- Market-data vendor interfaces (D556, D557): clean-room connectors for
-  Bloomberg, LSEG, S&P Global Commodity Insights (Platts) and Argus terminals,
-  APIs and end-of-day files, mapping each vendor series to an explicit curve
-  input with its publication time and revisions. No connector exists yet; each
-  installation brings its own license and entitlements
+- Market-data vendor interfaces (D556, revised 2026-12-14): direct connectors
+  for licensed commercial market-data vendors (Bloomberg, LSEG, S&P Global
+  Commodity Insights / Platts, Argus) depend on each installation's vendor
+  licenses and entitlements and are outside this repository's plan; CSV and
+  retained settlement-file intake handle exported feeds
   ([licensing boundary](exchange-connectors.md#licensing-and-clean-room-boundary)).
 - [Margin method integration](margin-adapters.md)
   ([plan](cross-trade-netting-margin-plan.md)): D519, merged in PR #468,
@@ -531,11 +532,12 @@ explicit. Planned delivery areas include:
   `IsoVirtualDaAwardSide`, `IsoVirtualEnergySide`, `IsoVirtualPathSide`) are
   **merged on `master` via PR #560** under D574 (deployment qualification
   remains separate).
-  Persisted P48C
-  job-receipt storage/API wiring, wiring `RiskEngine.CalculateBinary64` and
-  `FtrSoaEngine` to persisted FTR/FX trades and slabs, reverse-mode AAD,
-  distributed sharding, paged 20k+ curve UI tables, arm64 cross-arch CI, and
-  production qualification remain planned/pending.
+  Further ultra-scale acceleration beyond the merged worker pool and C# kernels
+  (persisted P48C job-receipt storage/API wiring, wiring
+  `RiskEngine.CalculateBinary64` and `FtrSoaEngine` to persisted FTR/FX trades
+  and slabs, multi-node throughput tuning, reverse-mode AAD, distributed
+  sharding and native/Rust kernels) is outside this repository's plan (revised
+  2026-12-14) so the core stays focused on baseline ETRM functionality.
 
 The remaining proposed delivery boundaries do not imply implemented modules
 or committed completion dates. First contracts, markets, methods and accounting
@@ -543,12 +545,13 @@ policies must be selected with independent synthetic acceptance cases.
 
 ## Active modeling and compute workstreams
 
-As of 2026-11-30, storage extrinsic and heat-rate/toll extrinsic modeling,
-assistant/agent browser and Python-terminal tools, and further Swarm mini-grid
-performance/refinement are in progress. See the [README workstreams](../README.md#in-progress)
-and their linked contracts. These statuses are separate from merged capabilities
-and the open PR inventory; no new algorithm, deployment or performance result is
-selected by this roadmap update.
+Storage extrinsic (D576, PR #564), heat-rate/toll extrinsic (D577, PR #572) and
+battery extrinsic (D579, PR #573) are merged on `master` (deployment
+qualification remains separate). Sandboxed browser and Python-terminal tools
+for assistants/agents and further ultra-scale compute-grid acceleration beyond
+the merged worker pool and kernels are outside this repository's plan (revised
+2026-12-14). See the [README workstreams](../README.md#in-progress) and their
+linked contracts.
 
 Gas quantity accounting, selected-quantity valuation/accruals, final billing and
 payment records are implemented within their product contracts. WACOG (weighted
@@ -800,8 +803,8 @@ D468 corrects [assistant page reports](assistant-workspace.md#page-identity-and-
 and refresh notifications, with explicit digest coverage and question-time
 provenance. Physical page reader composition, typed delivery controls with
 completion receipts and installed-release application help remain the active
-P45 work. Browser and Python-terminal execution is now a separate in-progress
-workstream (status updated 2026-11-30); its proposed contracts are not runtime qualification.
+P45 work. Sandboxed browser and Python-terminal execution is outside this
+repository's plan (revised 2026-12-14).
 
 D467 adds [issue reports](issue-reports.md): a signed-in person sends a reviewed
 report to the installation's one configured tracker and receives the issue's
@@ -2909,9 +2912,9 @@ P45 focuses on [responsive page assistance and application knowledge](assistant-
 D468 fixes incorrect identity, selection and refresh reporting. Next compose
 physical-delivery reads under the existing question context, add observed typed
 actions with completion receipts, and supply release-bound application help.
-Browser/Python-terminal execution is in progress as a separate workstream as of
-2026-11-30. The design records proposed boundaries; no merged or enabled external
-tool is established by this status update.
+Sandboxed browser/Python-terminal execution is outside this repository's plan
+(revised 2026-12-14); the design retains the historical boundary notes without
+establishing a runtime capability.
 
 The bounded model-administration extension D213 adds explicit fixed/alias policy
 on immutable capability versions. Alias support keeps exact served-identifier
