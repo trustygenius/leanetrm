@@ -1,5 +1,40 @@
 # Local verification and continuous integration
 
+## Feature recordings through a page reload (`fix/feature-video-capture-across-reload`)
+
+Verified on 15 December 2026 on branch `fix/feature-video-capture-across-reload`
+(over `master` at `9c14fc42`; pending review and merge), on macOS 27.2.1 (arm64,
+14 cores) with stock PostgreSQL `19.0`, .NET SDK `10.0.402`, Node `24.22.3`,
+Python `3.13.18`, ffmpeg `9.1`, Chrome for Testing `158.0.8127.88` and Google
+Chrome `159.0.8154.59`, against isolated disposable PostgreSQL 19 clusters and
+synthetic data. Nothing below ran on Linux or on a GitHub runner.
+
+The `Record dashboard-widgets` and `Record crude-parcel-costs` jobs of the
+Feature video workflow had failed intermittently since each flow was first
+recorded. In the workflow's 86 runs from 7 to 15 December 2026,
+`dashboard-widgets` failed in screenshot capture 23 times against 43 successes
+and `crude-parcel-costs` 15 times against 39: 21 times with `Not attached to an
+active page` and 17 times with `Browser command timed out:
+Page.captureScreenshot`. The job logs place every one of the failed captures
+within seconds of the flow's reload of its page. The other seven flows, which
+do not replace their page's document while recorded, succeeded 257 times and
+never failed in capture.
+
+| Check | Result |
+|---|---|
+| Recorder checks (`node --test tests/browser/feature-video.test.mjs`) | 9 of 9 passed with each browser. Against the recorder at `9c14fc42`, the four new checks of a capture that meets a navigation fail with the two errors above, the real-browser one at the driver's 20-second deadline; the check that a refused capture with no navigation behind it fails the recording passes before and after. Without the recorder's own `Page.enable`, the real-browser check fails. |
+| The same file, 100 runs with each browser | 200 of 200 runs passed. In every run five captures met one of the five reloads and got no picture from the browser, and the recorder left them out. |
+| Recordings before the change (`tools/record_feature_video.py --flow dashboard-widgets` and `--flow crude-parcel-costs` at `9c14fc42`, 20 each, four at a time, Chrome for Testing 158) | `dashboard-widgets`: 18 recorded, 2 failed in capture. `crude-parcel-costs`: 15 recorded, 4 failed in capture, 1 failed on a 60-second page wait while unrelated work overloaded the machine. |
+| Recordings with the change (same commands, counts and browser, from a clean checkout) | All 40 recorded. In 3 of them, 2 of `crude-parcel-costs` and 1 of `dashboard-widgets`, the browser left one capture unanswered at the reload; each of those recordings completed. |
+| Flow selection and recording failure paths (`python3 -m unittest discover -s tests -p test_feature_video.py`) | 18 passed. |
+
+The recordings ran through a local wrapper around
+`tools/record_feature_video.py` that skips the tool's Node version comparison
+(installed `24.22.3`, pinned `24.22.0`) and builds the tree once for each batch.
+The count of captures the browser refused or left unanswered comes from a local
+observer of the debugger connection, loaded for the recordings with the change.
+`tools/check_all.py` was not run.
+
 ## Startup within the page target (D428, `claude/startup-readiness` branch)
 
 Verified on 14 December 2026 on branch `claude/startup-readiness` over `master`

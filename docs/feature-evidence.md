@@ -113,7 +113,25 @@ user namespace; files keep their ownership:
 
 The browser samples the actual 1440×1000 viewport about five times per second.
 The encoder preserves elapsed capture time, including API waits and reading
-pauses; it does not speed up operations. Output contains:
+pauses; it does not speed up operations.
+
+A flow may reload or leave its page while it is recorded, as `dashboard-widgets`
+and `crude-parcel-costs` do. The browser has no picture of a document it is
+replacing: a capture that meets the replacement is refused or left without an
+answer. The recorder hears the page's navigation from the browser
+(`Page.frameNavigated` for the main frame), leaves that sample out and takes the
+next one from the new document, so the last view before the reload stays on
+screen for that moment. A capture can fail just before its navigation is
+announced, so a failed capture waits up to five seconds for the announcement. A
+capture that fails with no navigation of the page behind it still fails the
+recording, and the opening and closing views are sampled until the page gives
+one. `tests/browser/feature-video.test.mjs` checks this with scripted browser
+answers and by reloading a synthetic page under the recorder in the browser
+`CHROME_BIN` names; that check is skipped where no browser is found.
+`tools/check_all.py` runs the file in its repository group and each recording
+job runs it first, each with the browser it was given.
+
+Output contains:
 
 - `feature.mp4`: H.264 video with an English caption track. Turn on captions in
   the player if it does not select the default track.
