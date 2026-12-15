@@ -254,6 +254,9 @@ test('a grid hidden and shown again below the fold at the same dimensions redraw
    const grid=renderDataGrid(host,'hidden-below-fold','synthetic',['Factor','Unit'],rows,[],()=>false,
     {keys:['factor','unit'],rowKeys:rows.map((_,i)=>'f-'+i),layout:emptyGridLayout(),onLayout(){},pageSize:25,onRowOpen:()=>true});${ready}
    const before=host.querySelectorAll('.openable-row').length;
+   // Tabulator clears a hidden grid's rows only once its own visibility observer has first reported, which a busy browser does after the
+   // frames awaited above. An observer made after the grid's reports after it, so its first report says the grid's has arrived.
+   await new Promise(resolve=>{const reported=new IntersectionObserver(()=>{reported.disconnect();resolve();});reported.observe(host.querySelector('.tabulator'));});
    wrap.hidden=true;
    for(let i=0;i<100&&host.querySelectorAll('.openable-row').length>0;i++)await new Promise(r=>setTimeout(r,20));
    const whileHidden=host.querySelectorAll('.openable-row').length;

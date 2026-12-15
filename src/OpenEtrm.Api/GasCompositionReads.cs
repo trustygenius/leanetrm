@@ -29,6 +29,8 @@ internal sealed class GasCompositionReads(NpgsqlConnection connection, InputFram
         return new(c, frame, heads, members);
     }
 
+    // The wanted trade and instrument keys are repeated on their own tables: the joins already imply them, and stated there they
+    // let each table be read by key, not scanned across the catalog under its row policies once per trade.
     internal static Task<ImmutableArray<JsonElement>> Headers(NpgsqlConnection c, Guid catalog, IReadOnlyCollection<GasPosition> selected, CancellationToken ct) =>
         PreviewDatabase.Rows(c, """
             SELECT row_to_json(x)::text FROM (
@@ -40,7 +42,8 @@ internal sealed class GasCompositionReads(NpgsqlConnection connection, InputFram
               JOIN trading.gas_trade_revisions r ON r.catalog_id=$1
                 AND (r.trade_id,r.instrument_id,r.revision)=(wanted.trade_id,wanted.instrument_id,wanted.revision)
               JOIN trading.gas_instruments i ON (i.catalog_id,i.instrument_id)=(r.catalog_id,r.instrument_id)
-              JOIN trading.trades t ON (t.catalog_id,t.id)=(r.catalog_id,r.trade_id)
+                AND i.instrument_id=ANY($3::uuid[])
+              JOIN trading.trades t ON (t.catalog_id,t.id)=(r.catalog_id,r.trade_id) AND t.id=ANY($2::uuid[])
               LEFT JOIN trading.gas_amendment_commands a ON
                 (a.catalog_id,a.operation_id,a.trade_id,a.result_revision,a.changed)=(r.catalog_id,r.operation_id,r.trade_id,r.revision,true)
               WHERE i.composition

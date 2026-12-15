@@ -905,8 +905,7 @@ def _check_freight_history_budget(
         )
         doc_rev_expr = "repeat('V',120)" if oversized_reason else "'1'"
         line_expr = "repeat('L',120)" if oversized_reason else "'1'"
-        # 120 s guards a hang. The probe takes 5-27 s on CI and timed out at 25 s
-        # whenever the runner's second lane was busy.
+        # 120 s guards a hang; the probe takes 6-11 s on CI.
         sql = f"""
             BEGIN;SET LOCAL statement_timeout='120s';SELECT pg_advisory_xact_lock(730849102);
             CREATE TEMP TABLE f4_hist_base ON COMMIT DROP AS
@@ -968,6 +967,11 @@ def _check_freight_history_budget(
             SELECT b.catalog_id,v.id,b.enrollment_id,'{claim_a}'::uuid,v.prev_rev_id,v.id,
               0,0,0,0,0,0,b.effective_at,v.pub_order
             FROM f4_hist_vals v CROSS JOIN f4_hist_base b ORDER BY v.n;
+            -- A vacuum that runs before these rows commit counts only the few committed ones, and the
+            -- statement read then joins the history by catalog alone: 10000 x 10000 rows. Statistics of the
+            -- loaded history are what a real one has, and the lock keeps autovacuum off until the rollback.
+            ANALYZE accounting.crude_cost_determinations,accounting.crude_cost_components,
+              accounting.crude_freight_revisions,accounting.crude_freight_adjustments;
             CREATE TEMP TABLE f4_hist_probe ON COMMIT DROP AS
               SELECT d.id AS head_id,d.source_version,d.result,
                 jsonb_build_object(
