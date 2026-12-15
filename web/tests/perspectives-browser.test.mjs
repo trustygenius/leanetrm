@@ -307,6 +307,25 @@ for (const failure of ['reply', 'refresh']) {
 }
 
 
+test('an opening hands over the catalog it already requested', browser, () =>
+  withBrowserPage(sidebarHtml, async evaluate => {
+    await evaluate(`(async()=>{
+      ${mockCatalogScript}
+      window.requested = [];
+      const {setupPerspectives} = await import('/perspectives-view.js');
+      window.perspectives = setupPerspectives({
+        api: async path => { requested.push(path); return structuredClone(catalog); },
+        act: async work => { await work(); }, busy: () => false,
+        mayLeave: async () => true, openPage: async () => {}, openBlotterView: async () => {},
+        currentState: () => ({page: 'futures', entering: false, blotterView: null,
+          riskView: 'risk', facilityView: 'facilities', inReference: false}),
+      });
+      await perspectives.load(async () => ({...structuredClone(catalog), selection: {...catalog.selection, presetCode: 'power'}}));
+    })()`);
+    assert.deepEqual(await evaluate('requested'), []);
+    assert.equal(await evaluate("document.getElementById('perspective-select').value"), 'preset:power');
+  }));
+
 test('a stale background catalog cannot replace a committed perspective selection', browser, () =>
   withBrowserPage(sidebarHtml, async evaluate => {
     await evaluate(`(async()=>{

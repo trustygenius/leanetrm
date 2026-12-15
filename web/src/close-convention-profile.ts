@@ -15,9 +15,9 @@ export function closeConventionProfile(api:Api){
  }
  return {
   invalidate(){current=undefined;},
-  async load(identity:string){
+  async load(identity:string,read:Api=api){
    const owner:Owner={identity,session:null,conventions:[],loaded:false,queue:Promise.resolve()};current=owner;
-   const [catalog,choice]=await Promise.all([api<{sessions:CloseConvention[]}>('close-sessions/catalog'),api<{session:string|null}>('close-sessions/choice')]);
+   const [catalog,choice]=await Promise.all([read<{sessions:CloseConvention[]}>('close-sessions/catalog'),read<{session:string|null}>('close-sessions/choice')]);
    if(current!==owner)throw changed();
    if(choice.session!==null&&typeof choice.session!=='string')throw Error('The default close convention could not be read.');
    owner.session=choice.session;owner.conventions=catalog.sessions.filter(s=>s.state==='published');owner.loaded=true;

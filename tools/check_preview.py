@@ -14,6 +14,9 @@ def run_checks(url,query,manifest,direct_reads,after_browser):
         print('PASS '+name,flush=True)
     c=Client();boot=c.bootstrap()
     check('synthetic preview boundary is explicit',boot['mode']=='local-synthetic-preview' and boot['profile'] is None)
+    from check_site_files import run_checks as check_site_files
+
+    check_site_files(c.opener, url, check)
     startup=c.call('bootstrap?includeFrames=false&includeAccess=true')
     check('anonymous bootstrap explicitly has no selected-profile access projection',startup['access'] is None and startup['profile'] is None)
     compact=c.call('bootstrap?includeFrames=false')

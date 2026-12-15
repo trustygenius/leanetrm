@@ -22,6 +22,8 @@ from check_hosted_access_log import run_checks as check_access_log
 from check_hosted_access_review import run_checks as check_access_review
 from check_provider_tests import HOLDERS, released
 from check_request_refusals import is_refusal, one_message_per_code, unreadable
+from check_site_files import BROWSER
+from check_site_files import run_checks as check_site_files
 from fake_model_provider import FakeProvider, Trap
 
 
@@ -168,6 +170,12 @@ def run_checks(root, manifest, query, dotnet, dll, environment, browser=None, co
         auth_html, auth_headers = anonymous.call('/auth')
         assert '<meta name="robots" content="noindex, nofollow">' in auth_html, 'Hosted sign-in page must stay out of search indexes.'
         assert auth_headers.get('X-Robots-Tag') == 'noindex, nofollow', 'Hosted responses must send X-Robots-Tag: noindex, nofollow.'
+        with anonymous.opener.open(
+            Request(origin + "/auth", headers={"Accept-Encoding": BROWSER}), timeout=10
+        ) as page:
+            assert page.headers["Content-Encoding"] is None, (
+                "The sign-in page carries a form token, so it stays uncompressed."
+            )
         for _ in range(15):
             anonymous.call('/auth');anonymous.call('/auth/script.js');anonymous.call('/auth/style.css')
         first = provision('invalid', ['trader', 'market_data_editor', 'access_administrator'])
@@ -189,6 +197,15 @@ def run_checks(root, manifest, query, dotnet, dll, environment, browser=None, co
         client.call('/auth/login', {'login': 'second_human', 'password': password,
             '__RequestVerificationToken': client.form_token()}, form=True,
             headers={'Origin': 'https://untrusted.invalid'}, expected=403)
+
+        def signed_in(name: str, condition: bool) -> None:
+            assert condition, name
+
+        check_site_files(client.opener, origin, signed_in)
+        print(
+            "PASS hosted mode sends a signed-in browser the workspace files compressed and intact",
+            flush=True,
+        )
         compact, _ = client.call('/api/bootstrap?includeFrames=false')
         assert compact['frames'] == [] and compact['profile'] == first and compact['profiles'] == boot['profiles'] and 'access' not in compact
         startup, _ = client.call('/api/bootstrap?includeFrames=false&includeAccess=true')

@@ -60,6 +60,7 @@ import {setupRiskWorkspace} from './risk-workspace.js';
 import {AsyncReadError,asyncReadRequest,createAsyncReadClient} from './async-read-client.js';
 import {workspaceReadyMarker} from './workspace-ready.js';
 import {setupStartupScreen,startupPageName,type StartupScreenController} from './startup-screen.js';
+import {startReads} from './start-reads.js';
 import {riskAddress,riskReportAddress} from './risk-results.js';
 import {setupJobs} from './jobs-view.js';
 import {setupEndOfDay} from './end-of-day.js';
@@ -221,7 +222,7 @@ async function persist(confirmZone=false):Promise<boolean>{
  try{await savedPreferences.save(prefs,confirmZone);return true;}
  catch(error){notice(error instanceof Error?error.message:'Your preferences could not be saved.');return false;}
 }
-async function loadProfile(){clearTableFilters();prefs=await savedPreferences.load(administrationScope+':'+exampleId+':'+currentProfile,Intl.DateTimeFormat().resolvedOptions().timeZone);}
+async function loadProfile(read=api){clearTableFilters();prefs=await savedPreferences.load(administrationScope+':'+exampleId+':'+currentProfile,Intl.DateTimeFormat().resolvedOptions().timeZone,read);}
 function syncControls(){
   renderWorkspaceMode();
   // A view that keeps its controls' states itself (data-own-controls: the deal ticket, coming-soon entries) is left as it drew them.
@@ -1202,8 +1203,8 @@ function readWorkspaceCatalog(signal?:AbortSignal){
   return api<Workspace>(`workspace/catalog?${parameters}`,undefined,signal);
 }
 // Only an explicitly saved, still-published default initializes a new view.
-async function loadCloseSessions(){
- const choice=await closeConventionDefaults.load(preferenceIdentity());
+async function loadCloseSessions(read=api){
+ const choice=await closeConventionDefaults.load(preferenceIdentity(),read);
  const published=new Map(choice.conventions.map(s=>[s.code,s.name]));closeSessionNames=published;
  closeSession=choice.session!==null&&published.has(choice.session)?choice.session:null;
  const withdrawn=choice.session!==null&&closeSession===null;
@@ -1231,13 +1232,13 @@ async function showCloseHistory(){
  host.hidden=!history.replaced.length;
 }
 let navigationSnapshot='';
-async function loadNavigation(snapshot=''){
+async function loadNavigation(snapshot='',read=api){
   cancelCurveRead();pageRead?.controller.abort();pageRead=undefined;readClient.reset();
   riskJobs.contextChanged();
   if(!nativeCurveInspector.element.hidden){nativeCurveInspector.element.hidden=true;curveDefinitions.element.hidden=false;}
   const started=++marketGeneration,profile=currentProfile,scope=administrationScope;
   workspace=undefined;navigation=undefined;clearReference();referenceNavigation.clear();setCurveNames([]);$('curves').replaceChildren();
-  const next=validateMarketNavigation(await api<MarketNavigation>(`workspace/navigation${snapshot?`?snapshotId=${encodeURIComponent(snapshot)}`:''}`));
+  const next=validateMarketNavigation(await read<MarketNavigation>(`workspace/navigation${snapshot?`?snapshotId=${encodeURIComponent(snapshot)}`:''}`));
   if(started!==marketGeneration||currentProfile!==profile||administrationScope!==scope||next.profile!==profile||contextDirty)
     throw Error('The account or market selection changed. Reload before continuing.');
   navigation=next;navigationSnapshot=snapshot;setCurveNames(next.curveNames);if(next.live)connectLive(next.live);else stopLive();
@@ -1375,7 +1376,10 @@ async function loadIdentity(initialAccess?:unknown,startup?:StartupScreenControl
     startup.configureMarket(can('ReadMarketData'));
     startup.startStep('preferences','Loading display preferences and perspectives…');
   }
-  await loadProfile();renderTimeZones();assistant.reset();
+  // These reads need nothing from each other, so they start together; each is applied in its turn below.
+  const openingRead=startReads(api,['settings/preferences',...(permissions.length>0?['perspectives/catalog']:[]),
+    ...(can('ReadMarketData')?['workspace/navigation','close-sessions/catalog','close-sessions/choice']:[])]);
+  await loadProfile(openingRead);renderTimeZones();assistant.reset();
   // Navigation follows current permissions; the backend still authorizes every operation.
   const read=can('ReadMarketData'),author=read&&(can('WriteMarketDefinitions')||can('SealMarketDefinitions'));
   for(const group of sidebarGroups){
@@ -1384,7 +1388,7 @@ async function loadIdentity(initialAccess?:unknown,startup?:StartupScreenControl
   }
   // Scheduling then lists the entries of one desk.
   desks.start();
-  if(permissions.length>0)await perspectives.load();
+  if(permissions.length>0)await perspectives.load(openingRead);
   if(startup?.active())startup.finishStep('preferences',prefs.timeZone);
   $('schedule-inspector').hidden=true;
   const remembered=restoredPage(()=>sessionStorage,administrationScope+':'+exampleId+':'+currentProfile,permissions);
@@ -1396,7 +1400,7 @@ async function loadIdentity(initialAccess?:unknown,startup?:StartupScreenControl
   let opening:CloseChoice={kind:'none'};
   if(read){
     if(startup?.active())startup.startStep('market','Loading market directory and close conventions…');
-    await loadNavigation();await loadCloseSessions();curveCloses=undefined;renderFrames('');renderContext();
+    await loadNavigation('',openingRead);await loadCloseSessions(openingRead);curveCloses=undefined;renderFrames('');renderContext();
     if(startup?.active()){
       const currentNav=directory();
       const curveCount=currentNav.curves.length,convCount=closeSessionNames.size;

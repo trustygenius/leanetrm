@@ -4,16 +4,26 @@ import vm from 'node:vm';
 import {readFile} from 'node:fs/promises';
 import {transform} from 'esbuild';
 import {createAsyncReadClient} from '../dist/async-read-client.js';
+import {closeConventionProfile} from '../dist/close-convention-profile.js';
+import {preferenceSession} from '../dist/preference-session.js';
+import {newPreferences} from '../dist/preferences.js';
+import {startReads} from '../dist/start-reads.js';
 
 // Execute the actual account-refresh entry points while access is pending. The
 // isolated view stubs have no account or database; SSE uses the real dispatcher.
 const source=await readFile(new URL('../src/app.ts',import.meta.url),'utf8');
-const functions=['cancelCurveRead','openProfile','loadIdentity'].map(name=>{
+const entryPoint=name=>{
  const match=source.match(new RegExp(`(?:async )?function ${name}\\([^\\n]*?\\{[^]*?\\n\\}`));
- if(name==='cancelCurveRead')return source.match(/function cancelCurveRead\(\)\{[^\n]+\}/)[0];
+ if(['cancelCurveRead','loadProfile'].includes(name))return source.match(new RegExp(`(?:async )?function ${name}\\([^\\n]+\\}`))[0];
  assert.ok(match,`Missing account entry point ${name}`);return match[0];
-});
-const script=(await transform(functions.join('\n'),{loader:'ts',target:'es2022'})).code;
+};
+const compiled=async names=>(await transform(names.map(entryPoint).join('\n'),{loader:'ts',target:'es2022'})).code;
+const script=await compiled(['cancelCurveRead','openProfile','loadIdentity']);
+// The views an account change resets.
+const views=['endOfDay','recInventory','settlementStatements','settlementDocuments','exchangeIntake','fxWorkspace','isoMarkets','isoAuctions','marginWorkbench','structuredPower','closeConventionDefaults','lifecycle','physicalOperations','deliverySetup','referenceConsole','curveWorkspace','customCurves',
+ 'volSurfaces','optionChains','riskJobs','riskViewsNav','facilities','facilityViewsNav','jobs','dashboard','deliveryPrices','intervalSeries','intervalCurves','ppa','gas','crude',
+ 'lng','gasSetup','crudeSetup','referenceEditor','parties','unitConverter','futures','power','touProducts','schedules','dateEditor','priceSetup',
+ 'curveDefinitions','volSurfaceDefinitions','administration','aiSettings','agentGrants','referenceNavigation','marketCalendar','accessPolicy','assistantPolicy','issueReportPolicy','issueReports'];
 const switchScript=(await transform([
  source.match(/^function renderProfileIdentity[^\n]+/m)?.[0],
  source.match(/^async function profileChoices[^\n]+/m)?.[0],
@@ -34,10 +44,7 @@ test('permission refresh retires pending reads before temporarily clearing accou
   permissions:['ReadMarketData'],marketGeneration:0,curveRead:curveController,pageRead:{controller:pageController},schedulingRoadmap:{show:desk=>{roadmapShown=desk;}},perspectives:{reset(){perspectiveResets++;}},lastListedBlotterViews:'[]',
   $:node,select:node,choose:noop,clearPrices:noop,clearReference:noop,setCurveNames:noop,renderBlotterViews:noop,scheduleWorkspace:undefined,
   gasLocations:{reset(){locationResets++;}},parkLoan:{reset(){parkLoanResets++;}},transportTicket:{reset(){transportResets++;}},pointTraderMark:{reset(){pointResets++;}},curveMarks:{reset(){markResets++;}}};
- for(const name of ['endOfDay','recInventory','settlementStatements','settlementDocuments','exchangeIntake','fxWorkspace','isoMarkets','isoAuctions','marginWorkbench','structuredPower','closeConventionDefaults','lifecycle','physicalOperations','deliverySetup','referenceConsole','curveWorkspace','customCurves',
-  'volSurfaces','optionChains','riskJobs','riskViewsNav','facilities','facilityViewsNav','jobs','dashboard','deliveryPrices','intervalSeries','intervalCurves','ppa','gas','crude',
-  'lng','gasSetup','crudeSetup','referenceEditor','parties','unitConverter','futures','power','touProducts','schedules','dateEditor','priceSetup',
-  'curveDefinitions','volSurfaceDefinitions','administration','aiSettings','agentGrants','referenceNavigation','marketCalendar','accessPolicy','assistantPolicy','issueReportPolicy','issueReports'])
+ for(const name of views)
   context[name]={reset:noop,invalidate:noop,clear:noop};
  for(const name of ['exchangeIntake','fxWorkspace','isoMarkets','isoAuctions','marginWorkbench','recInventory','structuredPower','optionChains','volSurfaceDefinitions'])context[name]={reset:()=>productResets.push(name),leave:()=>{}};
  context.appModules={resetAll:hidePage=>{for(const [name,id] of [['recInventory','rec-inventory-page'],['isoMarkets','iso-markets-page'],['isoAuctions','iso-auctions-page'],['structuredPower','physical-power-page'],['deliveryPrices','delivery-page'],['ppa','ppa-page'],['power','power-page']]){context[name].reset();hidePage(id);}context.touProducts.reset();}};
@@ -84,6 +91,54 @@ test('permission refresh retires pending reads before temporarily clearing accou
  }finally{
   context.readClient.close();denyAccess(Error('Synthetic access read ended'));await refreshing;
  }
+});
+
+// Opens a synthetic account whose reads are answered by hand, recording what each one's answer changes.
+async function opening(permissions=['ReadMarketData']){
+ const nodes=new Map(),node=id=>{if(!nodes.has(id))nodes.set(id,{dataset:{},hidden:false,value:'',replaceChildren(){},closest(){return this;}});return nodes.get(id);};
+ const noop=()=>{},asked=new Map(),applied=[];
+ const api=path=>new Promise((resolve,reject)=>{assert.ok(!asked.has(path),`${path} is read once`);asked.set(path,{resolve,reject});});
+ const context={api,startReads,currentProfile:'synthetic-reader',administrationScope:'synthetic-run:tenant:workspace',exampleId:'standard',permissions:[],marketGeneration:0,contextDirty:false,curveRead:undefined,pageRead:undefined,scheduleWorkspace:undefined,
+  viewHistory:[],inspectedContexts:new Map(),lastListedBlotterViews:'',$:node,select:node,hostedPilot:false,openedLink:null,sidebarGroups:[],location:{hash:''},sessionStorage:{},closeSessionNames:new Map(),nativeCurveInspector:{element:{hidden:true}},
+  can:permission=>context.permissions.includes(permission),pageAvailable:()=>true,restoredPage:()=>null,firstPage:()=>'market',startupPageName:page=>page,riskAddress:()=>false,isRiskView:()=>false,isFacilityView:()=>false,historicalContext:()=>false,
+  clearTableFilters:noop,renderTimeZones:()=>applied.push('time zone '+context.prefs.timeZone),renderFrames:noop,renderContext:noop,renderWorkspaceMode:noop,stopLive:noop,initializeContext:noop,selectNewestClose:async()=>({kind:'none'}),loadLastCloses:async()=>{},
+  preferenceIdentity:()=>'synthetic-reader',validateMarketNavigation:value=>value,setCurveNames:names=>{if(names.length)applied.push('curves '+names);},
+  choose:(id,options)=>{if(id==='close-session')applied.push('close conventions '+(options.length-1));},showPage:async page=>{applied.push('page '+page);},
+  perspectives:{reset:noop,landing:()=>null,async load(read){applied.push('perspectives '+(await read('perspectives/catalog')).length);}}};
+ for(const name of ['schedulingRoadmap','clearPrices','clearReference','renderBlotterViews','gasLocations','parkLoan','transportTicket','pointTraderMark','curveMarks','assistant','desks','appModules','readClient'])
+  context[name]=Object.assign(()=>{},{show:noop,reset:noop,start:noop,resetAll:noop});
+ for(const name of views)context[name]={reset:noop,invalidate:noop,clear:noop,contextChanged:noop,views:async()=>{}};
+ context.savedPreferences=preferenceSession(api,noop);context.closeConventionDefaults=closeConventionProfile(api);
+ vm.createContext(context);vm.runInContext(await compiled(['cancelCurveRead','loadProfile','loadNavigation','loadCloseSessions','loadIdentity']),context);
+ const opened=context.loadIdentity({profile:'synthetic-reader',permissions});
+ await flush();
+ return {asked,applied,opened};
+}
+const openingReads=['close-sessions/catalog','close-sessions/choice','perspectives/catalog','settings/preferences','workspace/navigation'];
+
+test('the reads that open an account start together, and their answers apply in turn however they arrive',async()=>{
+ const {asked,applied,opened}=await opening();
+ assert.deepEqual([...asked.keys()].sort(),openingReads,'every read must be on its way before any is answered');
+ for(const [path,answer] of [['close-sessions/choice',{session:'synthetic-close'}],['close-sessions/catalog',{sessions:[{code:'synthetic-close',name:'Synthetic close',state:'published'}]}],
+  ['workspace/navigation',{profile:'synthetic-reader',curveNames:['synthetic_gas']}],['perspectives/catalog',['Synthetic view']]]){asked.get(path).resolve(answer);await flush();}
+ assert.deepEqual(applied,[],'nothing is shown before the preferences it is shown in');
+ asked.get('settings/preferences').resolve({ownerId:'synthetic-owner',current:{version:1,preferences:{...newPreferences('UTC'),timeZone:'Europe/Oslo'}}});
+ await opened;
+ assert.deepEqual(applied,['time zone Europe/Oslo','perspectives 1','curves synthetic_gas','close conventions 1','page market']);
+});
+
+test('an account asks only for what its permissions cover',async()=>{
+ assert.deepEqual([...(await opening(['BookTrade'])).asked.keys()].sort(),['perspectives/catalog','settings/preferences']);
+ assert.deepEqual([...(await opening([])).asked.keys()],['settings/preferences']);
+});
+
+test('an opening that fails reports its first refusal and drops the answers it no longer needs',async()=>{
+ const {asked,applied,opened}=await opening();
+ const refused=assert.rejects(opened,/^Error: Synthetic preferences refusal$/);
+ asked.get('workspace/navigation').reject(Error('Synthetic directory refusal'));await flush();
+ asked.get('settings/preferences').reject(Error('Synthetic preferences refusal'));await refused;
+ asked.get('perspectives/catalog').reject(Error('Synthetic late refusal'));await flush();
+ assert.deepEqual(applied,[]);
 });
 
 for(const admitted of [true,false])test(admitted?'an accepted actor is named even when its selected market context cannot load':'a refused actor switch keeps the original identity',async()=>{

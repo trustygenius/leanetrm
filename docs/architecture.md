@@ -3511,7 +3511,10 @@ and label together. The PPA page reads none of the catalog or inspection the
 Blotter would hide, and reads its catalog again before any read at its cutoff.
 
 D428 applies negotiated gzip to an explicit allowlist of existing JSON HTTP/SSE
-reads and reuses compact completion JSON at SSE publication. Financial projections,
+reads and reuses compact completion JSON at SSE publication. The workspace's own
+pages, scripts and styles, which are the same for every visitor, are compressed
+too, with Brotli where the browser accepts it; no other response is. Financial
+projections,
 exact context, limits and fresh publication authorization retain their owners.
 See [the transport decision](decisions.md#d428--compress-named-json-reads-and-reuse-serialized-results).
 
@@ -3537,6 +3540,9 @@ authorized data. Measure initial application readiness separately from subsequen
 page navigation, and include price rows, charts and populated grids rather than
 only the document shell. Record the workload, network conditions and measured
 distribution; a fast synthetic run does not establish an unlimited data envelope.
+Once an opening account's access is known, the browser requests its preferences,
+perspectives, market directory and close conventions together, and applies the
+answers in that order however they arrive.
 
 Navigation uses an authorized catalog read without observation history.
 Evaluation can explicitly request the selected frame's source observations and

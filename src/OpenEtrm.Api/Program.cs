@@ -3710,8 +3710,7 @@ api.MapGet("/portfolio/risk/statistical/archive",(Func<HttpContext,Task<IResult>
 var asyncReads=new AsyncReads(database,app.Lifetime.ApplicationStopping,hosted is not null,app.Logger,TimeSpan.FromSeconds(processLimits.RequestSeconds));
 asyncReadServices.Add(asyncReads);asyncReads.Map(api,Session,PrepareRead);
 }
-app.UseDefaultFiles(new DefaultFilesOptions {FileProvider=files});
-app.UseStaticFiles(new StaticFileOptions {FileProvider=files});
+SiteFiles.Use(app,files);
 app.Lifetime.ApplicationStarted.Register(()=>Console.WriteLine($"PREVIEW_READY http://127.0.0.1:{port}"));
 try{await app.RunAsync();}
 finally{foreach(var asyncReads in asyncReadServices)await asyncReads.DisposeAsync();}

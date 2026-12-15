@@ -1,9 +1,68 @@
 # Local verification and continuous integration
 
+## Startup within the page target (D428, `claude/startup-readiness` branch)
+
+Verified on 14 December 2026 on branch `claude/startup-readiness` over `master`
+`3e35321a`; not merged or deployed. On macOS 27.2.1 (arm64) with stock
+PostgreSQL `19.0`, .NET SDK `10.0.402`, Node `24.22.3`, Chrome for Testing
+`158.0.8127.88`, Python `3.13.18` and the `uv`-locked `ruff 0.17.6` and
+`ty 1.0.0`, against isolated disposable PostgreSQL 19 clusters with 543
+migrations and synthetic data.
+
+A first visit took about 1.3 seconds. The workspace's own pages, scripts and
+styles were sent uncompressed, 8.45 MB of them, which takes about 800 ms at the
+benchmark's 10 MiB/s; the API now sends them with Brotli, or gzip for a client
+that does not accept it. Once access was known, the preferences, perspectives,
+market directory and close conventions were also requested one after another, each
+waiting on the network for the one before. They are now requested together and
+applied in the same order as before.
+
+`tools/benchmark_pages.py` measured startup once per run. It now opens the
+workspace five times, each time from an emptied browser with no cached file,
+stored state or session, judges the 95th percentile against the budget as it does
+for every other page, and records what each start downloads.
+
+| Startup, five first visits per run | Before (one run) | Reads together, files in the reads' gzip (four runs) | Reads together, files in Brotli (four runs) |
+|---|---|---|---|
+| Ready, p50 | 1,330 ms | 732 to 738 ms | 618 to 657 ms |
+| Ready, p95, which is the first visit after the API starts | 1,504 ms | 845 to 858 ms | 765 to 774 ms |
+| Until the page's script had been read and run | 944 to 1,054 ms | 444 to 550 ms | 336 to 458 ms |
+| From then until ready | 376 to 450 ms | 281 to 311 ms | 274 to 325 ms |
+| Files sent | 8.45 MB | 3.12 MB | 2.03 MB |
+
+The last column is the branch as it stands, and each of its runs met the
+one-second budget, enforced. With the reads' gzip and the reads still one after
+another, one of five runs missed it, at 1,040 ms.
+
+The workload, throttling and fixture are those of the [repaired
+benchmark](#page-benchmark-setup-repaired-claudepage-benchmark-setup-pr-branch):
+five samples, 40 ms browser latency, 10 MiB/s down, 5 MiB/s up and one client,
+over 12,420 observations, 92 unique contracts, 12 curves, 24 trades and 10,264
+reference rows, with no scenario evaluated on opening a page. No other page's
+reads changed. The slowest page, the Dashboard, had a p95 of 474 ms before and
+497 to 836 ms after; the highest is from the fourth run, when other work on the
+machine slowed most pages. Sending a visit's nine files in Brotli took the API
+75 ms of processor time, against 14 ms to send them as they are: medians of four
+sets of 40 visits on loopback.
+
+| Check | Result |
+|---|---|
+| Standard HTTP and browser checks (`tools/run_preview.py --check --browser-check`, Debug API) | 3,005 checks passed, 17 of them new. Two pages, a style sheet, the application script and a chart library each reach a browser in Brotli, and a client that only accepts gzip in gzip, with the same content; a client that asks for no compression receives them as they are. A requested part of a file is exactly that part, uncompressed, and the startup answer that carries the form token stays uncompressed. The compressed page failed first. Of two runs of the final code, one stopped at a step this change does not touch, where a click on a risk ladder row opened nothing; the next passed. |
+| Hosted sign-in and browser checks (`tools/run_preview.py --check --hosted-check --browser-check`) | 156 checks passed. The same 17 hold for a signed-in session over TLS, the sign-in page stays uncompressed, and an administration-only account still opens without any market read. With compression applied to every request, the sign-in page failed. |
+| Web suite (`npm test`, installed Google Chrome) | 3,012 of 3,012 passed. New: the five opening reads are all requested before any is answered, and answers that arrive in reverse order are shown in the original order; an opening that fails reports its first refusal and drops the rest; and the helper that starts them hands each answer to the first request for its path. With `loadIdentity` unchanged, only the preferences had been requested. Also new: an account asks only for what its permissions cover, and an opening shows the perspectives catalog it already requested, which failed when the catalog was requested again. |
+| Managed API checks (`OpenEtrm.Api.Checks -c Release -- --async-reads`) | Passed, including the JSON read compression allowlist. New: a workspace file reaches a browser in Brotli with the same content, a page that a route answers is not compressed, and a file cut short at the request deadline is broken off. That last file looked whole first. |
+| Python lint and types | `ruff check`, `ruff format --check` and `ty check` clean on the new `tools/check_site_files.py`; no finding on the added lines of `tools/check_preview.py` and `tools/check_hosted_http.py`. |
+
+Limits: one machine, one client and one network speed. Hosted responses are all
+sent `no-store`, so a hosted visitor downloads the files again on every visit;
+hosted startup was not measured.
+`tools/check_all.py` itself was not run: it refuses to start on this machine,
+whose Node `24.22.3` differs from the `24.22.0` that `.node-version` pins.
+
 ## Volatility dynamics follow-ups (`claude/vol-dynamics-followups`, PR branch)
 
 Verified on 9 December 2026 on branch `claude/vol-dynamics-followups` (based
-on `master` at `ac0313fa`; pending review and merge, not deployed), on macOS 27.2.1
+on `master` at `ac0313fa`; since merged in PR #580), on macOS 27.2.1
 (arm64) with stock PostgreSQL `19.0`, .NET SDK `10.0.402`, Node `24.22.3`,
 Python `3.13.18` and the `uv`-locked `ruff 0.17.6` and `ty 1.0.0`, against
 isolated disposable PostgreSQL 19 clusters and synthetic data.
@@ -18,8 +77,8 @@ isolated disposable PostgreSQL 19 clusters and synthetic data.
 
 ### The choice on `/api/v1` and saved risk definition runs
 
-Verified on 9 December 2026 on the same branch (pending review and merge, not
-deployed), on macOS 27.2.1 (arm64) with Homebrew PostgreSQL `18.7`, .NET SDK
+Verified on 9 December 2026 on the same branch (since merged in the same PR),
+on macOS 27.2.1 (arm64) with Homebrew PostgreSQL `18.7`, .NET SDK
 `10.0.402`, Node `24.22.3`, Python `3.13.18` and the `uv`-locked `ruff 0.17.6`
 and `ty 1.0.0`, against isolated disposable PostgreSQL 18 clusters and
 synthetic data. PostgreSQL 19 was not available on the machine for these runs.
@@ -36,7 +95,7 @@ whose Node `24.22.3` differs from the `24.22.0` that `.node-version` pins.
 ## Page benchmark setup repaired (`claude/page-benchmark-setup`, PR branch)
 
 Verified on 9 December 2026 from the working tree of branch
-`claude/page-benchmark-setup` over `master` `ac0313fa`; pending review and merge.
+`claude/page-benchmark-setup` over `master` `ac0313fa`; since merged in PR #581.
 `tools/benchmark_pages.py` had stopped before measuring any page. It applied the
 migrations without `db/bootstrap.sql`, so migration 0185 refused; with the
 bootstrap, its raw market load was refused with `read_inputs_required` when it

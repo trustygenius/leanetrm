@@ -7057,6 +7057,27 @@ hydration advantage for the tested Protobuf candidates over gzip JSON; see the
 measurements do not establish a production latency guarantee. Broader transport,
 projection-size or deployment changes require separate qualification.
 
+Amended 2026-12-14 to shorten a first visit towards the page target (D142). The
+workspace's own pages, scripts and styles are compressed as well: with Brotli, or
+with gzip for a client that does not accept it, each at its default level. The
+reads keep gzip at `Fastest`. A visit downloads each file whole, so here a smaller
+answer is worth more processor time: Brotli sends a visit's files in 2.03 MB, the
+reads' gzip in 3.12 MB. A content delivery network in front of an installation can
+also pass a compressed answer on as it received it, so an encoding weaker than the
+one it would have applied itself would lengthen the download.
+
+This applies only where no route answers the request and the file itself is sent,
+so an API route, a sign-in page, a bootstrap token or a command never gains
+compression from it. These files are the same for every visitor and hold no
+session or business data. A requested part of a file is sent uncompressed. A
+compressed answer states no length, so a file cut short at the request deadline is
+broken off rather than ended as if it were whole. The API compresses a file each
+time it sends it, so the build, the release bundle and the gateway configuration
+do not change. Minifying the script bundle would shorten the download further, but
+a browser error would then no longer name the code it came from, so it is left
+out. See the
+[measurements](verification.md#startup-within-the-page-target-d428-claudestartup-readiness-branch).
+
 
 ## D547 — Separate curve catalog hydration and bound read serialization
 
