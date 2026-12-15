@@ -264,7 +264,9 @@ const string malformed="The request is incomplete or malformed.";
     PostgresException p when apiPath.StartsWithSegments("/api/fx") && (p.SqlState is "40001" or "23505"
         || (p.SqlState=="P0001" && p.MessageText is "fx_table_request_conflict" or "fx_table_stale" or "fx_fixing_request_conflict" or "fx_fixing_conflict" or "currency_discount_request_conflict"))
         => (409,p.MessageText.StartsWith("fx_",StringComparison.Ordinal)||p.MessageText.StartsWith("currency_discount_",StringComparison.Ordinal)?p.MessageText:"fx_conflict",FxWorkspaceStore.Refusal(p.MessageText)),
-    PostgresException p when apiPath.StartsWithSegments("/api/fx") && (p.SqlState is "P0001" or "22023" or "23514" or "23503" or "23502" or "22P02" or "22P05" or "22003" or "22007" or "22008" or "55000")
+    PostgresException p when apiPath.StartsWithSegments("/api/fx")
+        && !(p.SqlState == "P0001" && p.MessageText is "knowledge_coverage" or "knowledge_clock" or "knowledge_tracking" or "knowledge_retention" or "knowledge_timeline" or "read_inputs_required" or "temporal_context")
+        && (p.SqlState is "P0001" or "22023" or "23514" or "23503" or "23502" or "22P02" or "22P05" or "22003" or "22007" or "22008" or "55000")
         => (422,p.MessageText.StartsWith("fx_",StringComparison.Ordinal)||p.MessageText.StartsWith("currency_discount_",StringComparison.Ordinal)?p.MessageText:"fx_input",FxWorkspaceStore.Refusal(p.MessageText)),
     PostgresException p when p.SqlState=="P0001" && p.MessageText.StartsWith("side_schedule_",StringComparison.Ordinal) && p.MessageText.Contains("conflict",StringComparison.Ordinal)
         => (409,p.MessageText,"The request, retained content or trade revision changed. Reconcile the original operation or reload its current revision."),

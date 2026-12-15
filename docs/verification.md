@@ -94,6 +94,22 @@ hosted startup was not measured.
 `tools/check_all.py` itself was not run: it refuses to start on this machine,
 whose Node `24.22.3` differs from the `24.22.0` that `.node-version` pins.
 
+## FX workspace permissions, historical/close context and shell visibility (`fix/fx-workspace-permissions-and-context`, PR branch)
+
+Verified on 14 December 2026 on branch `fix/fx-workspace-permissions-and-context`
+(based on `origin/master` at `3e35321a`; pending review, merge and deployment) on
+macOS arm64 with stock PostgreSQL `19.0`, .NET SDK `10.0.402`, Node `24.22.3`,
+Python `3.13.18` and Google Chrome, against isolated disposable PostgreSQL 19
+clusters and synthetic data.
+
+| Check | Result |
+|---|---|
+| Live HTTP API + PostgreSQL 19 + durable `risk-worker` FX workspace suite (`tools/run_preview.py --pg-bin /opt/homebrew/opt/postgresql@19/bin --dotnet ~/.dotnet/dotnet --no-build --fx-workspace-check`, Debug API) | Passed (exit 0): full upgrade-guard matrix + all 9 live FX groups. Baseline TDD checks reproduced `editor` receiving all-`False` write flags before `PinnedContext.BindExact` ordering was fixed and `POST /api/fx/tables/convert` leaking Rev 2 in a historical session; post-fix checks pass for `editor`/`approver`/`viewer` working permissions, unified historical-session isolation across `/api/fx/workspace`, `/tables/convert`, `/tables/paths` and `/dated-cash`, replaced-close `422 close_replaced` refusal, forward/split `effectiveOn` `422 temporal_context` refusal, `403` precedence for unauthorized historical writes, parent-bound sub-cutoff reads without `certify_knowledge`, duplicate/invalid query-parameter refusals, recorded-close hydration, and durable `risk-worker` parity. Disposable cluster removed. |
+| Headless Google Chrome browser checks (`web/tests/fx-workspace-browser.test.mjs`, `web/tests/fx-trade-browser.test.mjs`, `web/tests/pnl-view-browser.test.mjs`) | Passed (`64/64`, `0` failed, `0` skipped): includes TDD-reproduced empty-table selector placeholders (`No FX tables available`), fail-closed conversion, permission-gated authoring forms, `cash-table` selection sync, and reload reconciliation without `reset()`. |
+| Focused frontend unit checks (`web/tests/fx-workspace-app.test.mjs`, `account-read-refresh.test.mjs`, `navigation-groups.test.mjs`, `live-context.test.mjs`, `readable-labels.test.mjs`, `risk-scenarios.test.mjs`) | Passed (`64/64`, `0` failed): includes TDD-reproduced `app.ts` shell checks for `#fx-markets-page` visibility in `setPage`, `pageStatus`, `refreshLiveScreen`, and `returnToWorking` fallback reloads. |
+
+Remaining gaps: full repository CI (`tools/check_all.py`) and hosted deployment qualification were not run in this bounded pass.
+
 ## Volatility dynamics follow-ups (`claude/vol-dynamics-followups`, PR branch)
 
 Verified on 9 December 2026 on branch `claude/vol-dynamics-followups` (based
