@@ -78,3 +78,33 @@ test('a position without Side schedules has no Side schedules tab, and the tab k
  assert.deepEqual(result,{types:['financial_swap','future'],withSides:['Terms','Side schedules*','Risk','History'],without:['Terms*','Risk','History'],refused:'Choose an available position tab.',
   back:['Terms','Side schedules*','Risk','History']},'the tab a trader chose comes back on the next position that has it');
 }));
+
+test('updating a position with a changed deal amountFormat reloads Terms instead of keeping stale formatting',{skip:!browserAvailable,timeout:browserTestTimeout},()=>withBrowserPage('<div id="host"><div id="head"></div><div id="tabs"></div><div id="body"><div id="view"></div></div></div>',async evaluate=>{
+ const result=await evaluate(`(async()=>{
+  const {setupPositionPanel}=await import('/position-panel.js'),{positionRows}=await import('/desk-model.js'),{setCurveNames}=await import('/market-view.js');
+  const fixture=${JSON.stringify(fixture)};setCurveNames(fixture.curveNames);
+  const base=fixture.holdings[0],reads=[];
+  const makeInput=(money)=>{
+   const holding={...base,amountFormat:{money,price:4,quantity:3,factor:6}};
+   const formats=Object.fromEntries(['money','quantity','price','mark','markMinusPrice'].map(k=>[k,v=>k==='money'?'dp'+money+':'+v:v]));
+   return {holding,row:positionRows([holding])[0],formats,color:'#123456',risk:{state:'none'}};
+  };
+  const panel=setupPositionPanel({element:part=>document.querySelector('#'+part),form(){},reveal(){},focusForm(){}},{
+   zone:()=>'UTC',busy:()=>false,canAmend:()=>false,curveListed:()=>false,context:()=>'same',
+   read:async(h,formats)=>{reads.push(h.amountFormat.money);return {amend:{allowed:false,reason:'read-only'},view:()=>({terms:[{title:'Settlement lifecycle',rows:[['Remaining contractual value',formats.money('1/3')+' USD']]}],history:[]})};},
+   amendment:{shown:()=>false,open(){},close:async()=>{}},onDenied(){throw Error('Unexpected denial');},
+  });
+  const tick=()=>new Promise(r=>setTimeout(r,0));
+  panel.show(makeInput(3),'terms');await tick();
+  const initial=document.querySelector('#view').textContent;
+  panel.update(makeInput(3));await tick();
+  const afterSame=reads.length;
+  panel.update(makeInput(2));await tick();
+  const updated=document.querySelector('#view').textContent;
+  return {reads,afterSame,initial,updated};
+ })()`);
+ assert.deepEqual(result.reads,[3,2]);
+ assert.equal(result.afterSame,1);
+ assert.ok(result.initial.includes('dp3:1/3 USD'));
+ assert.ok(result.updated.includes('dp2:1/3 USD'));
+}));

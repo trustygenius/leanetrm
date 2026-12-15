@@ -87,5 +87,5 @@ export async function swapLifecycleFixture(driver,name,{net=false,shared=false}=
   await click(root+' [data-lifecycle="retry"]',60000);await wait(`document.querySelector(${q(root+' [data-lifecycle="pending"]')}).hidden&&${idle}`,60000);
   await check('receipt-first retry preserves the accepted financial version and records no second cash movement',q((await inspect()).settlement.version===version));
  }
- return{...selected,openingFrame:dates[0].id,action,field,observedTime,review,record,determine,inspect,lifecycle,legacy,lostReply,root,panel};
+ return{...selected,openingFrame:dates[0].id,openingDate:dates[0],closingDate:dates[1],atDate:async date=>{await blotterAt({set,wait,click},date);await scopeBook();},action,field,observedTime,review,record,determine,inspect,lifecycle,legacy,lostReply,root,panel};
 }

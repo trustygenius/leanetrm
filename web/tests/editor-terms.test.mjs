@@ -5,6 +5,8 @@ import {readFileSync} from 'node:fs';
 import {tradeTerms,tradeHistory,tradeDetailView,tradeAmendState,readTradeView,holdsBinding,tradeAtPosition} from '../dist/trade-editor.js';
 import {futuresDraftMarkets} from '../dist/futures-booking.js';
 import {swapTerms,swapHistory,swapDetailView,swapAmendState,readSwapView,retainedIndex,sideTitle,holdsInstrument,swapAtPosition,valuationLine,valuationFacts,sideFacts,swapDraftMarkets} from '../dist/swap-editor.js';
+import {holdingFormats} from '../dist/desk-model.js';
+import {selectDisplayPrecision,initialDisplayPrecision} from '../dist/amount-display.js';
 import {setCurveNames} from '../dist/market-view.js';
 const details=JSON.parse(readFileSync(new URL('./fixtures/trade-details.json',import.meta.url),'utf8'));
 setCurveNames([{code:'future',name:'Gas future'},{code:'daily_gas',name:'Daily gas'},{code:'daily_power',name:'Daily power'}]);
@@ -356,6 +358,102 @@ test('a swap valued by its settlement lifecycle shows its terms, sides from its 
  assert.deepEqual(view.actions.map(a=>[a.id,a.label]),[['side-panel-settlement','Settlement and P&L']]);
  view.actions[0].run();assert.deepEqual(settle,['settle']);
  assert.deepEqual(read.amend,{allowed:false,reason:settled.amendUnavailableReason});
+});
+
+test('a settled swap prepares and renders its rational and high-precision lifecycle measures in Terms using the holding format even when trade-formats differs',async()=>{
+ selectDisplayPrecision(initialDisplayPrecision());
+ const settled=clone(details.settledSwap);
+ const fraction='111559817144503455859/497000000000000000';
+ const longDecimal='-1836.68237404654315';
+ settled.settlementValuation.remainingValue=fraction;
+ settled.settlementValuation.unrealized=longDecimal;
+ settled.settlementValuation.estimatedRemainingPv='-1/3';
+ const formatted=new Map([[fraction,'224.47'],[longDecimal,'-1,836.68'],['-1/3','-0.33'],['-50','-50.00'],['0','0.00'],['50','50.00'],['100','100.00']]);
+ const displayRequests=[];
+ // Simulate a holding row whose amountFormat (2dp) differs from a later trade-formats/read (4dp):
+ // Terms renders with holdingFormats(holding), so readSwapView must prepare under holding.amountFormat.
+ const holding={...heldSwap(),instrumentType:'financial_swap',amountFormat:{money:2,price:4,quantity:3,factor:6},fixedAmountFormat:{money:2,price:4,quantity:3,factor:6}};
+ const api=async(path,body)=>{
+  if(path==='trade-formats/read')return {roles:['trade','fixed','floating'].map(role=>({role,revision:2,format:{money:4,price:4,quantity:3,factor:6}}))};
+  if(path==='amounts/display'){displayRequests.push(...body);return body.map(r=>formatted.get(r.value)??r.value);}
+  return settled;
+ };
+ const read=await readSwapView(api,{},holding,holdingFormats(holding),{busy:()=>false,act:async work=>work(),settle:()=>{}});
+ const lifecycle=rowsOf(read.view('UTC').terms,'Settlement lifecycle');
+ for(const value of [fraction,longDecimal,'-1/3']){
+  assert.ok(displayRequests.some(r=>r.value===value&&r.decimalPlaces===2&&r.trimTrailingZeros===false),`expected 2dp amounts/display request for ${value}`);
+ }
+ assert.equal(lifecycle['Remaining contractual value'],'224.47 USD');
+ assert.equal(lifecycle['Unrealized trading P&L'],'−1,836.68 USD');
+ assert.equal(lifecycle['Estimated remaining PV'],'−0.33 USD');
+ assert.equal(lifecycle['Determined outstanding'],'−50.00 USD');
+ assert.ok(!Object.values(lifecycle).some(v=>v.includes('/497000000000000000')||v.includes('1836.68237404654315')));
+ // Changing display precision clears the shared render cache; a retained Terms read must not fall back to raw rationals on repaint.
+ selectDisplayPrecision({...initialDisplayPrecision(),money:6});
+ const repainted=rowsOf(read.view('UTC').terms,'Settlement lifecycle');
+ assert.equal(repainted['Remaining contractual value'],'224.47 USD');
+ assert.equal(repainted['Unrealized trading P&L'],'−1,836.68 USD');
+ assert.equal(repainted['Estimated remaining PV'],'−0.33 USD');
+});
+
+test('an ordinary-valuation swap prepares and renders Terms and History quantities and fixed price under the holding format even when trade-formats differs',async()=>{
+ selectDisplayPrecision(initialDisplayPrecision());
+ const swap=clone(details.swap);
+ swap.state.quantity='1000/3';
+ swap.state.terms.fixed.price='7/3';
+ swap.valuation.quantity='1000/3';
+ swap.valuation.sides[0].payments=[{resets:[{price:'7/3'}]}];
+ swap.history=[{...clone(swap.state),revision:1,kind:'booked',quantity:'250/3'},{...clone(swap.state),revision:2,kind:'amended',quantity:'1000/3'}];
+ const holding={...heldSwap(),instrumentType:'financial_swap',priceTick:'0.05',amountFormat:{money:2,price:4,quantity:2,factor:6},fixedAmountFormat:{money:2,price:3,quantity:2,factor:6}};
+ const formatted=new Map([['1000/3:2:null:true','333.33'],['250/3:2:null:true','83.33'],['7/3:3:0.05:true','2.35']]);
+ const displayRequests=[];
+ const api=async(path,body)=>{
+  if(path==='trade-formats/read')return {roles:['trade','fixed','floating'].map(role=>({role,revision:2,format:{money:4,price:5,quantity:5,factor:6}}))};
+  if(path==='amounts/display'){displayRequests.push(...body);return body.map(r=>formatted.get(`${r.value}:${r.decimalPlaces}:${r.tick}:${r.trimTrailingZeros}`)??r.value);}
+  return swap;
+ };
+ const read=await readSwapView(api,{},holding,holdingFormats(holding),{busy:()=>false,act:async work=>work(),settle:()=>{}});
+ const view=read.view('UTC');
+ assert.ok(displayRequests.some(r=>r.value==='1000/3'&&r.decimalPlaces===2&&r.tick===null&&r.trimTrailingZeros===true));
+ assert.ok(displayRequests.some(r=>r.value==='250/3'&&r.decimalPlaces===2&&r.tick===null&&r.trimTrailingZeros===true));
+ assert.ok(displayRequests.some(r=>r.value==='7/3'&&r.decimalPlaces===3&&r.tick==='0.05'&&r.trimTrailingZeros===true));
+ assert.equal(rowsOf(view.terms,'Structure').Quantity,'333.33 MMBtu (IT)');
+ assert.equal(rowsOf(view.terms,'Fixed side · Pay')['Fixed price'],'2.35 USD/MMBtu (IT)');
+ assert.equal(rowsOf(view.history,'Revision 1 · Booked').Quantity,'83.33 MMBtu (IT)');
+ assert.equal(rowsOf(view.history,'Revision 2 · Amended').Quantity,'333.33 MMBtu (IT)');
+ selectDisplayPrecision({...initialDisplayPrecision(),quantity:6,price:6});
+ const repainted=read.view('UTC');
+ assert.equal(rowsOf(repainted.terms,'Structure').Quantity,'333.33 MMBtu (IT)');
+ assert.equal(rowsOf(repainted.terms,'Fixed side · Pay')['Fixed price'],'2.35 USD/MMBtu (IT)');
+ assert.equal(rowsOf(repainted.history,'Revision 1 · Booked').Quantity,'83.33 MMBtu (IT)');
+});
+
+test('a scheduled swap prepares period and contract-total quantities as quantity and fixed prices under the holding format',async()=>{
+ selectDisplayPrecision(initialDisplayPrecision());
+ const scheduled=clone(details.scheduledSwap);
+ scheduled.state.terms.scheduled.first.basis='contract_total';
+ scheduled.state.terms.scheduled.first.allocation='calendar_days';
+ scheduled.state.terms.scheduled.first.amount='3000/7';
+ scheduled.state.terms.scheduled.first.periods[0].amount=null;
+ scheduled.state.terms.scheduled.first.periods[1].amount=null;
+ scheduled.state.terms.scheduled.first.periods[0].fixed.price='10/3';
+ scheduled.state.terms.scheduled.second.periods[0].amount='500/3';
+ const holding={...heldSwap(),contractId:scheduled.state.instrumentId,instrumentType:'financial_swap',amountFormat:{money:2,price:4,quantity:2,factor:6},fixedAmountFormat:{money:2,price:3,quantity:2,factor:6}};
+ const formatted=new Map([['3000/7:2:null:true','428.57'],['500/3:2:null:true','166.67'],['10/3:3:null:true','3.333'],['3.2:3:null:true','3.2'],['100:2:null:true','100']]);
+ const displayRequests=[];
+ const api=async(path,body)=>{
+  if(path==='trade-formats/read')return {roles:['trade','fixed','floating'].map(role=>({role,revision:2,format:{money:4,price:5,quantity:5,factor:6}}))};
+  if(path==='amounts/display'){displayRequests.push(...body);return body.map(r=>formatted.get(`${r.value}:${r.decimalPlaces}:${r.tick}:${r.trimTrailingZeros}`)??r.value);}
+  return scheduled;
+ };
+ const read=await readSwapView(api,{},holding,holdingFormats(holding),{busy:()=>false,act:async work=>work(),settle:()=>{}});
+ const terms=read.view('UTC').terms;
+ assert.ok(displayRequests.some(r=>r.value==='3000/7'&&r.decimalPlaces===2&&r.trimTrailingZeros===true));
+ assert.ok(displayRequests.some(r=>r.value==='500/3'&&r.decimalPlaces===2&&r.trimTrailingZeros===true));
+ assert.ok(displayRequests.some(r=>r.value==='10/3'&&r.decimalPlaces===3&&r.trimTrailingZeros===true));
+ assert.equal(rowsOf(terms,'First side · Pay')['Contract total'],'428.57 MMBtu (IT) · Proportion to calendar days in each monthly period');
+ assert.equal(rowsOf(terms,'First side · Pay')['Jan 2021'],'fixed 3.333 USD/MMBtu (IT)');
+ assert.equal(rowsOf(terms,'Second side · Receive')['Jan 2021'],'166.67 MMBtu (IT) · Price · Daily gas');
 });
 
 // D207: every swap's two memberships hold opposite directions, which the backend states; the page never works one out from the terms.

@@ -17,6 +17,7 @@ import {draftValuation} from './draft-valuation.js';
 import type {DraftMarket} from './curve-shapes.js';
 import {bookingAllowed} from './new-trade.js';
 import {mountSwapSideEditor,mountFirstFloatingEditor,arrangeSwapSections} from './swap-side-editor.js';
+import {displayPrecision,prepareAmountDisplay} from './amount-display.js';
 import {dealFormatEditor,dealFormats,type DealFormats} from './deal-format-editor.js';
 import {tradeAnnotations,bookingRows,historyBooking,type PartyCatalog,type Trader,type Annotation} from './trade-annotations.js';
 import {createScheduleDatePicker} from './schedule-date-picker.js';
@@ -294,15 +295,31 @@ export type SwapReadOptions={busy:()=>boolean;act:(work:()=>Promise<void>)=>Prom
  * terms, and a swap valued by its settlement lifecycle (D215), which has no pure valuation, lists that lifecycle's measures with them.
  * Every swap's Terms offer its settlement and P&L view.
  */
-export async function readSwapView(api:Api,context:Record<string,unknown>,h:Pick<Holding,'tradeId'|'contractId'|'revision'>,formats:HoldingFormats,o:SwapReadOptions):Promise<DetailRead>{
+export async function readSwapView(api:Api,context:Record<string,unknown>,h:Pick<Holding,'tradeId'|'contractId'|'revision'>&Partial<Pick<Holding,'amountFormat'|'fixedAmountFormat'|'priceTick'|'instrumentType'>>,formats:HoldingFormats,o:SwapReadOptions):Promise<DetailRead>{
  const detail=await readSwapDetail(api,context,h.tradeId,Number(h.revision));
  holdsInstrument(detail,h);
  const deal=dealFormats(api),display=await deal.read(h.tradeId,{...context,convention});deal.use(display);
  const valuation=detail.valuation,scheduled=detail.state.terms.scheduled;
+ const format=(body:unknown)=>api<string[]>('amounts/display',body);
+ const tradePolicy=h.amountFormat?displayPrecision(h.amountFormat):deal.policy('trade');
+ const pricePolicy=h.instrumentType==='financial_swap'?(h.fixedAmountFormat?displayPrecision(h.fixedAmountFormat):tradePolicy):h.amountFormat?tradePolicy:deal.policy('fixed');
+ const termsQuantities=[
+  ...(scheduled?[scheduled.first.amount,scheduled.second.amount,...scheduled.first.periods.map(p=>p.amount),...scheduled.second.periods.map(p=>p.amount)]:[detail.state.quantity]),
+  ...detail.history.filter(s=>!s.terms.scheduled).map(s=>s.quantity),
+ ].filter((quantity):quantity is string=>typeof quantity==='string'&&quantity.length>0).map(quantity=>({quantity}));
+ const termsPrices=(scheduled?[...scheduled.first.periods,...scheduled.second.periods].map(p=>p.fixed?.price):[detail.state.terms.fixed?.price])
+  .filter((price):price is string=>typeof price==='string'&&price.length>0).map(price=>({price}));
  if(valuation){await deal.prepare(valuation);for(const side of valuation.sides)await deal.prepare(side,side.kind);}
+ if(termsQuantities.length||detail.settlementValuation)await prepareAmountDisplay({termsQuantities,settlementValuation:detail.settlementValuation},format,undefined,tradePolicy);
+ if(termsPrices.length)await prepareAmountDisplay(termsPrices,format,h.priceTick,pricePolicy);
+ const snap=(values:Iterable<string>,render:HoldingFormats['money'])=>new Map([...values].map(value=>[value,render(value)]));
+ const quantities=snap(termsQuantities.map(x=>x.quantity),formats.quantity);
+ const prices=snap(termsPrices.map(x=>x.price),formats.price);
+ const monies=detail.settlementValuation?snap(lifecycleMeasures.map(([,field])=>detail.settlementValuation![field]).filter((value):value is string=>typeof value==='string'),formats.money):undefined;
+ const shown:HoldingFormats={...formats,quantity:value=>quantities.get(value)??formats.quantity(value),price:value=>prices.get(value)??formats.price(value),...(monies?{money:value=>monies.get(value)??formats.money(value)}:{})};
  const actions=[{id:'side-panel-settlement',label:'Settlement and P&L',run:o.settle}];
 
- return {amend:swapAmendState(detail),view:zone=>({...swapDetailView(detail,zone,formats),actions,
+ return {amend:swapAmendState(detail),view:zone=>({...swapDetailView(detail,zone,shown),actions,
   scheduleKey:JSON.stringify([valuation,detail.quantityInputs,detail.state.terms,detail.catalog.indices,display,zone,scheduled?.first.power||scheduled?.second.power?detail.catalog.context:null])})};
 }
 type Position=Pick<Holding,'tradeId'|'contractId'|'revision'>;

@@ -26,6 +26,7 @@ export async function runningTicketChecks(){
   if(path==='swaps/scheduled-periods')return{periods:months(body.from,body.to)};
   if(path==='swaps/observation-options')return{indices:[index],samplings:[mode],selectedSampling:mode,choices:[],observations:[{}],observationCalendars:calendars.map(c=>({...c,name:c.code})),availability:null,customProjectionUnavailableReason:null};
   if(path==='trade-formats/read')return{roles:[]};
+  if(path==='amounts/display')return body.map(r=>({'111559817144503455859/497000000000000000':'224.466','-1836.68237404654315':'-1,836.682','0':'0.000'}[r.value]??r.value));
   if(path==='swaps/scheduled-price'){captured=body.terms;throw Error('Synthetic preview payload captured.');}
   throw Error('Unexpected request: '+path);
  },act:work=>{const pending=work();jobs.push(pending);return pending;},busy:()=>false,zone:()=>'UTC',context:()=>({}),queue:async()=>{throw Error('No writes');},pending:()=>undefined,onDenied(){},host:()=>host,unsavedChanged(){},reopen(){},onSettlement(){},ask:async()=>{asked++;return true;}});
@@ -51,8 +52,9 @@ export async function runningTicketChecks(){
  }
  const booked=structuredClone((await submit()).scheduled);
  scheduled.reset();
- const lifecycle={remainingValue:'25',determinedOutstanding:'0',determinedPv:'0',dueBalance:'0',realized:'0',unrealized:'25',netCash:'0',corrections:'0',roundingEffect:'0',estimatedRemainingPv:'25',
-  payments:[{membershipOrdinal:0,deliveryFrom:'2031-11-01',deliveryTo:'2031-12-01',state:'Paid',remainingValue:'0'},{membershipOrdinal:1,deliveryFrom:'2031-12-01',deliveryTo:'2032-01-01',state:'Projected',remainingValue:'25'}]};
+ const fraction='111559817144503455859/497000000000000000',longDecimal='-1836.68237404654315';
+ const lifecycle={remainingValue:fraction,determinedOutstanding:'0',determinedPv:'0',dueBalance:'0',realized:'0',unrealized:longDecimal,netCash:'0',corrections:'0',roundingEffect:'0',estimatedRemainingPv:fraction,
+  payments:[{membershipOrdinal:0,deliveryFrom:'2031-11-01',deliveryTo:'2031-12-01',state:'Paid',remainingValue:'0'},{membershipOrdinal:1,deliveryFrom:'2031-12-01',deliveryTo:'2032-01-01',state:'Projected',remainingValue:longDecimal}]};
  await scheduled.openDetail({state:{tradeId:'00000000-0000-0000-0000-00000000000a',revision:1,tradeReference:'TR-SYNTHETIC',
    terms:{scheduled:booked,bookId:'book',discounting:false,commodity:'power',firstCoefficient:'-1',definitionRevisionId:'definition'}},history:[{revision:1,kind:'booked'}],catalog,valuation:null,
   settlementValuation:lifecycle,lockedPeriods:[{deliveryFrom:'2031-11-01',deliveryTo:'2031-12-01',reason:'settled'}],canAmend:true,asOf:'2031-11-15T00:00:00Z',context:catalog.context,amendUnavailableReason:null});
@@ -63,7 +65,11 @@ export async function runningTicketChecks(){
  check('A later month stays editable',sides().every(side=>!periods(side)[1].querySelector('[data-role=period-amount]').disabled)&&!periods(sides()[0])[1].querySelector('[data-role=fixed-price]').disabled);
  check('A running swap keeps its delivery start, quantity basis and unit',sides().every(side=>['delivery-from','quantity-basis','quantity-unit'].every(role=>side.querySelector(`[data-role=${role}]`).disabled)&&!side.querySelector('[data-role=delivery-to]').disabled));
  check('A running swap keeps its product, market, direction, pricing mode and discounting',['scheduled-kind','scheduled-commodity','scheduled-market','scheduled-direction','scheduled-price-mode','scheduled-discounting'].every(id=>document.getElementById(id).disabled));
- check('A running swap opens on its lifecycle value',host.textContent.includes('Value under the settlement lifecycle')&&host.textContent.includes('Remaining contractual value'));
+ const lifecycleCells=[...host.querySelectorAll('#scheduled-swap-editor tbody td')].map(td=>({text:td.textContent,title:td.title}));
+ check('A running swap opens on its formatted lifecycle value without raw fractions or 15-decimal strings',
+  host.textContent.includes('Value under the settlement lifecycle')&&host.textContent.includes('Remaining contractual value')&&
+  lifecycleCells.some(c=>c.text==='224.466'&&c.title===fraction)&&lifecycleCells.some(c=>c.text==='-1,836.682'&&c.title===longDecimal)&&
+  !lifecycleCells.some(c=>c.text.includes('/497000000000000000')||c.text.includes('-1836.68237404654315')));
  periods(sides()[0])[1].querySelector('[data-role=fixed-price]').value='2.75';
  for(const side of sides()){side.querySelector('[data-role=delivery-to]').value='2032-02-01';[...side.querySelectorAll('button')].find(b=>b.textContent==='Generate monthly period rows').click();await flush();}
  check('Extending the term keeps every entered month without asking to replace them',asked===0&&sides().every(side=>periods(side).length===3)&&

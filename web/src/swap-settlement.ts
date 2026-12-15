@@ -1,4 +1,6 @@
+import {amountText,displayPrecision,initialDisplayPrecision,prepareAmountDisplay} from './amount-display.js';
 import {evidenceText,evidenceView} from './evidence-display.js';
+import {exactNumber} from './exact-number.js';
 import {retainedKnowledge} from './read-references.js';
 import {contractDateEvidence,displayPaymentDate} from './payment-date.js';
 import {renderRegularTable} from './regular-table.js';
@@ -44,39 +46,81 @@ export function setupSwapSettlement(options:{api:Api;act:(work:()=>Promise<void>
   navigate.disabled=options.busy()||!!options.pending();refresh.disabled=options.busy();baseline.disabled=!detail||selectedKey!==key()||options.busy();
   reconcile.disabled=!detail||selectedKey!==key()||!opening||opening.tradeId!==tradeId||options.busy();
  }
+ function clearView(){
+  detail=undefined;selectedKey='';
+  title.textContent='Settlement and P&L';status.textContent='';openingLabel.textContent='';
+  summary.replaceChildren();payments.replaceChildren();balances.replaceChildren();cashHistory.replaceChildren();
+  evidence.replaceChildren();bridge.replaceChildren();
+ }
  function invalidate(){generation++;evidence.replaceChildren();bridge.replaceChildren();sync();}
- async function run(work:()=>Promise<void>,keep=false){await options.act(async()=>{error.textContent='';try{await work();}catch(e){if(!keep)invalidate();error.textContent=(e as Error).message;}});sync();}
+ async function run(work:()=>Promise<void>,keep=false){await options.act(async()=>{error.textContent='';try{await work();}catch(e){if(!keep){invalidate();clearView();}error.textContent=(e as Error).message;}});sync();}
  function contributionName(report:Detail,id:string){const b=report.balances.find(b=>b.determinationId===id);return b?`Side ${b.membershipOrdinal+1} · ${b.deliveryFrom} to ${b.deliveryTo} · ${b.ordinal===1?'original':'adjustment '+String(b.ordinal-1)}`:id;}
- function allocationEvidence(report:Detail,allocations:Cash['allocations']){const details=node('details'),summary=node('summary',allocations.map(a=>`${contributionName(report,a.determinationId)}: ${a.amount}`).join('; ')),raw=node('pre');raw.className='swap-evidence';raw.textContent=evidenceText(allocations,{timeZone:options.zone()});details.append(summary,raw);return details;}
+ function allocationEvidence(report:Detail,allocations:Cash['allocations'],money:(value:string)=>string){const details=node('details'),summary=node('summary',allocations.map(a=>`${contributionName(report,a.determinationId)}: ${money(a.amount)} ${report.currencyLabel}`).join('; ')),raw=node('pre');raw.className='swap-evidence';raw.textContent=evidenceText(allocations,{timeZone:options.zone()});details.append(summary,raw);return details;}
  // Offers a select new choices, keeping the one chosen while it is still offered.
  function offer(select:HTMLSelectElement,...choices:HTMLOptionElement[]){const chosen=select.value;select.replaceChildren(...choices);select.value=choices.some(o=>o.value===chosen)?chosen:'';}
+ // Format exact settlement values on the backend using the trade's explicit currency precision; never round in the browser or mutate raw responses.
+ async function prepareMoney(values:Iterable<string>,decimalPlaces:number){
+  if(!Number.isInteger(decimalPlaces)||decimalPlaces<0||decimalPlaces>18)throw Error('The settlement read did not state a supported currency display precision.');
+  const policy=displayPrecision({...initialDisplayPrecision(),money:decimalPlaces});
+  const unique=[...new Set(values)].filter(value=>exactNumber(value)!==null);
+  if(unique.length)await prepareAmountDisplay(unique.map(amount=>({amount})),body=>options.api<string[]>('amounts/display',body),undefined,policy);
+  return (value:string)=>amountText(value,'money',undefined,policy);
+ }
  // A column that stacks several facts of a row (`stacked`) has no column filter: its rows' text is searched instead.
- function table(host:HTMLElement,id:string,headers:string[],rows:(string|HTMLElement)[][],numeric:number[]=[],stacked:number[]=[]){host.replaceChildren();renderRegularTable(host,id,JSON.stringify(detail?.context),headers,rows,numeric,options.busy,{noColumnFilter:stacked});}
+ function table(host:HTMLElement,id:string,headers:string[],rows:(string|HTMLElement)[][],numeric:number[]=[],stacked:number[]=[],displayRows?:string[][]){host.replaceChildren();renderRegularTable(host,id,JSON.stringify(detail?.context),headers,rows,numeric,options.busy,{noColumnFilter:stacked,...(displayRows?{displayRows}:{})});}
  async function load(){
-  if(!tradeId)return;invalidate();const version=generation,scope=key();const result=await options.api<Detail>('swaps/settlement/inspect',{context:context(),tradeId,revision:null,duePolicy,recognitionPolicy});
-  if(version!==generation||scope!==key())return;detail=result;selectedKey=scope;title.textContent=`Settlement and P&L · ${result.state.tradeReference}`;
-  status.textContent=`As of ${displayInstant(result.asOf,options.zone())}. ${result.canAmend?'Working view.':'Read only historical view.'} Currency: ${result.currencyLabel}. Contractual precision: ${result.decimalPlaces} decimal places, ties to even.`;
-  summary.replaceChildren();
-  table(summary,'swap-settlement-summary',['Measure','Amount'],lifecycleMeasures.map(([name,field])=>[name,String(result.valuation[field])]),[1]);
-  summary.append(node('p','Amounts retain the contractual currency. Determined PV is included in remaining value; due cash is part of outstanding. Corrections and rounding are overlapping detail. Payments do not recognize profit again.'));
-  // The panel has no room for a column per fact (D221): what identifies a payment or a contribution is read together, with a payment's
-  // action, beside the figures.
-  table(payments,'swap-settlement-payments',['Payment',`Signed cash · ${result.currencyLabel}`,`Remaining PV · ${result.currencyLabel}`],
-   result.valuation.payments.map(p=>{
-    const occurrence=node('div');occurrence.className='swap-settlement-stack';
-    occurrence.append(node('strong',`Side ${p.membershipOrdinal+1} · ${p.deliveryFrom} to ${p.deliveryTo}, end exclusive`),node('span',`${friendly(p.state)} · ${p.realized?'P&L realized':'P&L not realized'}`),
-     node('span',`Delivery completes ${displayInstant(p.completionAt,options.zone())} · payment ${displayPaymentDate(p.paymentAt)}`));
-    return[occurrence,p.contractualAmount,p.remainingValue];}),[1,2],[0]);
-  table(balances,'swap-settlement-balances',['Contribution','Determined','Outstanding'],result.balances.map(b=>{const contribution=node('div');contribution.className='swap-settlement-stack';
-   contribution.append(node('strong',`Side ${b.membershipOrdinal+1} · ${b.deliveryFrom} · ${b.ordinal===1?'original':'adjustment'}`),node('span',`Due ${b.ordinal===1?displayPaymentDate(b.dueAt):displayInstant(b.dueAt,options.zone())} · applied ${b.applied}`));return[contribution,b.amount,b.outstanding];}),[1,2],[0]);
-  table(cashHistory,'swap-settlement-cash',['Cash movement','Signed cash'],result.cashMovements.map(p=>{const movement=node('div');movement.className='swap-settlement-stack';
-   movement.append(node('strong',p.reference),node('span',`${displayInstant(p.effectiveAt,options.zone())} · ${p.groupSettlementId?'Cross-trade payment allocation':p.recordKind==='zero_net_discharge_v1'?'Noncash zero-net discharge':'Cash movement'}`),allocationEvidence(result,p.allocations));return[movement,p.amount];}),[1],[0]);
-  const lineage=node('details'),caption=node('summary','Accepted settlement and fixing evidence'),raw=evidenceView(contractDateEvidence(result.settlement),options.zone);raw.className='swap-evidence';lineage.append(caption,raw);evidence.append(lineage);
-  const workspace=await options.api<{frames:{id:string;at:string}[]}>('workspace/navigation');
-  if(version!==generation||scope!==key())return;
-  offer(openingSnapshot,new Option('Choose…',''),...workspace.frames.map(f=>new Option(displayInstant(f.at,options.zone()),f.id)));
-  openingLabel.textContent=opening&&opening.tradeId===tradeId?`Opening: ${displayInstant(opening.asOf,options.zone())} · retained knowledge context.`:'Capture a view, then select the closing financial context and refresh.';
-  sync();
+  if(!tradeId)return;invalidate();clearView();sync();const version=generation,scope=key();
+  const staleContext=()=>{
+   if(version!==generation)return true;
+   if(scope===key())return false;
+   clearView();
+   if(mounted())status.textContent='Financial context changed. Refresh settlement before continuing.';
+   sync();
+   return true;
+  };
+  try{
+   const result=await options.api<Detail>('swaps/settlement/inspect',{context:context(),tradeId,revision:null,duePolicy,recognitionPolicy});
+   if(staleContext())return;
+   const money=await prepareMoney([
+    ...lifecycleMeasures.map(([,field])=>result.valuation[field]).filter((value):value is string=>typeof value==='string'),
+    ...result.valuation.payments.flatMap(p=>[p.contractualAmount,p.remainingValue]),
+    ...result.balances.flatMap(b=>[b.amount,b.applied,b.outstanding]),
+    ...result.cashMovements.flatMap(p=>[p.amount,...p.allocations.map(a=>a.amount)]),
+   ],result.decimalPlaces);
+   if(staleContext())return;detail=result;selectedKey=scope;title.textContent=`Settlement and P&L · ${result.state.tradeReference}`;
+   status.textContent=`As of ${displayInstant(result.asOf,options.zone())}. ${result.canAmend?'Working view.':'Read only historical view.'} Currency: ${result.currencyLabel}. Contractual precision: ${result.decimalPlaces} decimal places, ties to even.`;
+   summary.replaceChildren();
+   const summaryRows=lifecycleMeasures.map(([name,field])=>[name,String(result.valuation[field])]);
+   table(summary,'swap-settlement-summary',['Measure',`Amount · ${result.currencyLabel}`],summaryRows,[1],[],summaryRows.map(([name,raw])=>[name,money(raw)]));
+   summary.append(node('p','Amounts retain the contractual currency. Determined PV is included in remaining value; due cash is part of outstanding. Corrections and rounding are overlapping detail. Payments do not recognize profit again.'));
+   // The panel has no room for a column per fact (D221): what identifies a payment or a contribution is read together, with a payment's
+   // action, beside the figures.
+   const paymentRows=result.valuation.payments.map(p=>{
+     const occurrence=node('div');occurrence.className='swap-settlement-stack';
+     occurrence.append(node('strong',`Side ${p.membershipOrdinal+1} · ${p.deliveryFrom} to ${p.deliveryTo}, end exclusive`),node('span',`${friendly(p.state)} · ${p.realized?'P&L realized':'P&L not realized'}`),
+      node('span',`Delivery completes ${displayInstant(p.completionAt,options.zone())} · payment ${displayPaymentDate(p.paymentAt)}`));
+     return[occurrence,p.contractualAmount,p.remainingValue] as [HTMLElement,string,string];});
+   table(payments,'swap-settlement-payments',['Payment',`Signed cash · ${result.currencyLabel}`,`Remaining PV · ${result.currencyLabel}`],
+    paymentRows,[1,2],[0],paymentRows.map(([occurrence,cash,rem])=>[occurrence.textContent??'',money(cash),money(rem)]));
+   const balanceRows=result.balances.map(b=>{const contribution=node('div');contribution.className='swap-settlement-stack';
+    const due=node('span',`Due ${b.ordinal===1?displayPaymentDate(b.dueAt):displayInstant(b.dueAt,options.zone())} · applied `);
+    const applied=node('span',`${money(b.applied)} ${result.currencyLabel}`);applied.title=b.applied;due.append(applied);
+    contribution.append(node('strong',`Side ${b.membershipOrdinal+1} · ${b.deliveryFrom} · ${b.ordinal===1?'original':'adjustment'}`),due);return[contribution,b.amount,b.outstanding] as [HTMLElement,string,string];});
+   table(balances,'swap-settlement-balances',['Contribution',`Determined · ${result.currencyLabel}`,`Outstanding · ${result.currencyLabel}`],balanceRows,[1,2],[0],
+    balanceRows.map(([contribution,amount,outstanding])=>[contribution.textContent??'',money(amount),money(outstanding)]));
+   const cashRows=result.cashMovements.map(p=>{const movement=node('div');movement.className='swap-settlement-stack';
+    movement.append(node('strong',p.reference),node('span',`${displayInstant(p.effectiveAt,options.zone())} · ${p.groupSettlementId?'Cross-trade payment allocation':p.recordKind==='zero_net_discharge_v1'?'Noncash zero-net discharge':'Cash movement'}`),allocationEvidence(result,p.allocations,money));return[movement,p.amount] as [HTMLElement,string];});
+   table(cashHistory,'swap-settlement-cash',['Cash movement',`Signed cash · ${result.currencyLabel}`],cashRows,[1],[0],cashRows.map(([movement,amount])=>[movement.textContent??'',money(amount)]));
+   const lineage=node('details'),caption=node('summary','Accepted settlement and fixing evidence'),raw=evidenceView(contractDateEvidence(result.settlement),options.zone);raw.className='swap-evidence';lineage.append(caption,raw);evidence.append(lineage);
+   const workspace=await options.api<{frames:{id:string;at:string}[]}>('workspace/navigation');
+   if(staleContext())return;
+   offer(openingSnapshot,new Option('Choose…',''),...workspace.frames.map(f=>new Option(displayInstant(f.at,options.zone()),f.id)));
+   openingLabel.textContent=opening&&opening.tradeId===tradeId?`Opening: ${displayInstant(opening.asOf,options.zone())} · retained knowledge context.`:'Capture a view, then select the closing financial context and refresh.';
+   sync();
+  }catch(e){
+   if(version===generation){invalidate();clearView();}
+   throw e;
+  }
  }
  // A bridge is of the opening and the contractual-change policy it was reconciled under; choosing either again removes it.
  const dropBridge=()=>bridge.replaceChildren();
@@ -86,15 +130,26 @@ export function setupSwapSettlement(options:{api:Api;act:(work:()=>Promise<void>
  reconcile.onclick=()=>void run(async()=>{const report=current();dropBridge();if(!contractPolicy.value)throw Error('Choose the explicit contractual-change valuation policy.');if(!opening||opening.tradeId!==tradeId)throw Error('Capture the opening view first.');const version=generation,scope=key(),policy=contractPolicy.value;
   const value=await options.api<{report:{trades:{bridge:Record<string,string>;transitions:{membershipOrdinal:number;deliveryFrom:string;deliveryTo:string;openingState:string;closingState:string;forecastToFinal:boolean;openingPv:string;closingPv:string}[]}[];overlaps:string}}>('swaps/settlement/pnl',{opening:opening.context,closing:{...context(),...retainedKnowledge(report.context)},tradeIds:[tradeId],bookIds:[],contractChanges:contractPolicy.value,duePolicy,recognitionPolicy});
   if(version!==generation||scope!==key()||policy!==contractPolicy.value)return;
+  const trade=value.report.trades[0];
+  const money=await prepareMoney([...Object.values(trade.bridge),...trade.transitions.flatMap(p=>[p.openingPv,p.closingPv])],report.decimalPlaces);
+  if(version!==generation||scope!==key()||policy!==contractPolicy.value)return;
   const labels:Record<string,string>={newTradeEconomics:'New-trade economics at closing',contractualAmendment:'Impact of amendments',continuingEconomics:'Continuing economics under prior terms',economicPnl:'Economic P&L',remainingValueMovement:'Change in remaining value',netCashMovement:'Change in cumulative contractual cash',periodCashReceived:'Contractual cash received during the period',priorCashKnowledgeAdjustment:'Prior cash · change in knowledge',realizedTransfer:'Realized trading transfer',unrealizedMovement:'Change in unrealized trading P&L',contractualCashMovement:'Change in contractual cash',discountEffectMovement:'Change in discount effect',correctionsMovement:'Correction movement · overlapping detail',roundingEffectMovement:'Rounding movement · overlapping detail'};
-  table(bridge,'swap-settlement-bridge',['Bridge measure',`Amount · ${report.currencyLabel}`],Object.entries(value.report.trades[0].bridge).map(([key,amount])=>[labels[key]??key,amount]),[1]);bridge.append(node('p',value.report.overlaps));
+  const bridgeRows=Object.entries(trade.bridge).map(([key,amount])=>[labels[key]??key,amount]);
+  table(bridge,'swap-settlement-bridge',['Bridge measure',`Amount · ${report.currencyLabel}`],bridgeRows,[1],[],bridgeRows.map(([name,amount])=>[name,money(amount)]));bridge.append(node('p',value.report.overlaps));
   const transitions=node('div');bridge.append(node('h3','Period transitions'),transitions);
-  table(transitions,'swap-settlement-transitions',['Period','Opening PV','Closing PV'],value.report.trades[0].transitions.map(p=>{const period=node('div');period.className='swap-settlement-stack';
-   period.append(node('strong',`Side ${p.membershipOrdinal+1} · ${p.deliveryFrom} to ${p.deliveryTo}, end exclusive`),node('span',`Opening ${friendly(p.openingState)} · closing ${friendly(p.closingState)}${p.forecastToFinal?' · forecast became final':''}`));return[period,p.openingPv,p.closingPv];}),[1,2],[0]);},true);
+  const transitionRows=trade.transitions.map(p=>{const period=node('div');period.className='swap-settlement-stack';
+   period.append(node('strong',`Side ${p.membershipOrdinal+1} · ${p.deliveryFrom} to ${p.deliveryTo}, end exclusive`),node('span',`Opening ${friendly(p.openingState)} · closing ${friendly(p.closingState)}${p.forecastToFinal?' · forecast became final':''}`));return[period,p.openingPv,p.closingPv] as [HTMLElement,string,string];});
+  table(transitions,'swap-settlement-transitions',['Period',`Opening PV · ${report.currencyLabel}`,`Closing PV · ${report.currencyLabel}`],transitionRows,[1,2],[0],transitionRows.map(([period,openPv,closePv])=>[period.textContent??'',money(openPv),money(closePv)]));},true);
  refresh.onclick=()=>{if(!options.busy())void run(load);};
- return {async open(id:string){if(tradeId!==id){contractPolicy.value='';openingSnapshot.value='';if(opening?.tradeId!==id)opening=undefined;}tradeId=id;error.textContent='';detail=undefined;await load();if(detail&&tradeId===id&&!mounted()){options.host().append(root);root.hidden=false;}},
-  reset(){invalidate();detail=undefined;tradeId=undefined;contractPolicy.value='';openingSnapshot.value='';shelf.append(root);root.hidden=true;},sync,
-  refresh(){invalidate();if(mounted()){detail=undefined;status.textContent='Financial context changed. Refresh settlement before continuing.';}},
+ return {async open(id:string){
+   if(tradeId!==id){contractPolicy.value='';openingSnapshot.value='';if(opening?.tradeId!==id)opening=undefined;}
+   tradeId=id;error.textContent='';
+   try{await load();}
+   catch(e){if(tradeId===id&&!detail){shelf.append(root);root.hidden=true;}throw e;}
+   if(detail&&tradeId===id&&!mounted()){options.host().append(root);root.hidden=false;}
+  },
+  reset(){invalidate();clearView();tradeId=undefined;contractPolicy.value='';openingSnapshot.value='';shelf.append(root);root.hidden=true;},sync,
+  refresh(){detail=undefined;invalidate();if(mounted())status.textContent='Financial context changed. Refresh settlement before continuing.';},
   async liveRefresh(_settled?:string){if(mounted())await load();},isOpen:mounted,unsaved:()=>false,
   revision:()=>mounted()?detail?.state.revision:undefined};
 }

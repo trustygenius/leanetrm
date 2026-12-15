@@ -216,7 +216,7 @@ export function setupPositionPanel(shell:Pick<SidePanel,'element'|'form'|'reveal
   const view=()=>shell.element('view');
   const positionKey=(at:PositionInput)=>JSON.stringify([at.holding.tradeId,at.holding.bindingId,at.holding.revision,at.holding.instrumentType]);
   const positionOf=(h:Holding)=>`${h.tradeId}:${h.bindingId}`;
-  const key=(at:PositionInput)=>JSON.stringify([positionKey(at),o.context()]);
+  const key=(at:PositionInput)=>JSON.stringify([positionKey(at),o.context(),at.holding.amountFormat,at.holding.fixedAmountFormat,at.holding.priceTick]);
   const bookedKey=(at:BookedInput)=>JSON.stringify(['booked',at.fact.tradeId,at.fact.bindingId,at.fact.revision,at.fact.instrumentType]);
   // What the Terms and History tabs read: the valued position's trade revision, or a booked one's at its facts' cutoff.
   function subject():{key:string;position:string;read:()=>Promise<DetailRead>}|undefined{
