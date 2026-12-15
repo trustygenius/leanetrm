@@ -220,6 +220,211 @@ def run_checks(query,manifest):
     assert active['revision']==3 and active['flows'][0]==['1900','0']
     print('PASS gas storage storage: re-recording a superseded plan returns its original revision and preserves the active plan',flush=True)
 
+    # The storage statement has its own commercial balance. A capacity claim,
+    # inventory plan or forecast cannot stand in for the reported quantities.
+    query(
+        "INSERT INTO security.role_permissions SELECT id,p FROM security.roles CROSS JOIN "
+        "unnest(ARRAY['ReadGasOperations','RecordGasOperations'])p WHERE code='trader' ON CONFLICT DO NOTHING;"
+    )
+    assert query(
+        "SELECT string_agg(permission, ',' ORDER BY permission) FROM security.role_permissions "
+        "WHERE role_id=(SELECT id FROM security.roles WHERE code='gas_storage_settler');"
+    ) == "PostGasStorageSettlements,ReadGasOperations,ReadMarketData,ReadTrades"
+    trade = first["tradeId"]
+    at = "2021-02-04T00:00:00Z"
+
+    def activity(body: dict[str, object]) -> str:
+        return f"SELECT security.record_gas_storage_activity('{catalog}','{literal(body)}'::jsonb);"
+
+    def command(kind: str, **values: object) -> dict[str, object]:
+        return dict(
+            kind=kind,
+            operationId=str(uuid4()),
+            tradeId=trade,
+            expectedRevision=0,
+            evidence="Synthetic operator record",
+            effectiveAt=at,
+            **values,
+        )
+
+    def capture() -> str:
+        return runtime(
+            f"SELECT security.resolve_operation_context('{catalog}','2021-02-04',NULL);"
+        )
+
+    def ledger(context: str) -> dict:
+        return json.loads(
+            runtime(
+                f"SELECT security.use_market_context('{catalog}','{context}');"
+                f"SELECT security.use_trading_context('{catalog}','{at}');"
+                f"SELECT security.read_gas_storage_activity('{catalog}','{trade}',NULL,NULL);"
+            )
+        )
+
+    rows = [
+        {
+            "gasDay": "2021-02-01",
+            "injection": "1000",
+            "withdrawal": "0",
+            "closing": "29990",
+            "injectionPrice": "3",
+            "withdrawalPrice": None,
+        },
+        {
+            "gasDay": "2021-02-02",
+            "injection": "0",
+            "withdrawal": "500",
+            "closing": "29490",
+            "injectionPrice": None,
+            "withdrawalPrice": "4",
+        },
+        {
+            "gasDay": "2021-02-03",
+            "injection": "0",
+            "withdrawal": "0",
+            "closing": "29490",
+            "injectionPrice": None,
+            "withdrawalPrice": None,
+        },
+    ]
+    statement = {
+        "convention": "gas_storage_all_in_statement_v1",
+        "instrumentId": first["instrumentId"],
+        "planId": active["plan_id"],
+        "quantity": "test_gas_quantity",
+        "currency": one[0]["terms"]["currency_code"],
+        "opening": "29000",
+        "days": rows,
+    }
+    original = command("actuals", statement=statement)
+    empty_cut = capture()
+    assert ledger(empty_cut)["actuals"] is None
+    reject(activity(original), "42501", "viewer")
+    reject(
+        activity(dict(original, effectiveAt="2021-02-03T23:59:59Z")),
+        "gas_storage_statement",
+    )
+    reject(
+        activity(dict(original, statement=dict(statement, planId=str(uuid4())))),
+        "gas_storage_actuals_stale",
+    )
+    reject(
+        activity(dict(original, statement=dict(statement, days=rows[::-1]))),
+        "gas_storage_statement",
+    )
+    reject(
+        activity(
+            dict(
+                original,
+                statement=dict(statement, days=[dict(rows[0], injection=1000)]),
+            )
+        ),
+        "gas_storage_input",
+    )
+    reject(activity(dict(original, unexpected=True)), "gas_storage_input")
+    accepted = json.loads(runtime(activity(original)))
+    assert (
+        accepted["changed"]
+        and accepted["revision"] == 1
+        and ledger(empty_cut)["actuals"] is None
+    )
+    assert json.loads(runtime(activity(original))) == accepted
+    before_repeat = capture()
+    duplicate = command("actuals", statement=dict(statement, opening="29000.00"))
+    assert not json.loads(runtime(activity(duplicate)))["changed"]
+    assert (
+        runtime(
+            f"SELECT security.use_market_context('{catalog}','{before_repeat}');"
+            f"SELECT security.use_trading_context('{catalog}','{at}');"
+            f"SELECT security.gas_storage_activity_status('{catalog}','{duplicate['operationId']}',NULL) IS NULL;"
+        )
+        == "t"
+    )
+    reject(
+        activity(dict(original, evidence="different")), "gas_storage_request_conflict"
+    )
+    settle = command(
+        "settlement",
+        actualsId=accepted["id"],
+        month="2021-02-01",
+        currency=statement["currency"],
+        convention="gas_storage_monthly_exact_v1",
+        expectedNet="-1535",
+    )
+    reject(activity(settle), "42501")
+    query(
+        "INSERT INTO security.role_permissions SELECT id,'PostGasStorageSettlements' FROM security.roles WHERE code='trader';"
+    )
+    reject(activity(dict(settle, expectedNet="-1500")), "gas_storage_settlement_value")
+    posted = json.loads(runtime(activity(settle)))
+    assert posted["net"] == posted["change"] == "-1535" and posted["revision"] == 1
+    assert json.loads(runtime(activity(settle))) == posted
+    old = capture()
+    assert ledger(old)["actuals"]["id"] == accepted["id"]
+    correction = command(
+        "actuals",
+        statement=dict(
+            statement, days=[dict(rows[0], injectionPrice="3.01"), *rows[1:]]
+        ),
+    )
+    reject(activity(correction), "gas_storage_actuals_stale")
+    corrected = json.loads(runtime(activity(dict(correction, expectedRevision=1))))
+    assert ledger(capture())["settlements"][0]["requiresReview"]
+    assert not ledger(old)["settlements"][0]["requiresReview"]
+    adjustment = dict(
+        settle, actualsId=corrected["id"], expectedNet="-1545", operationId=str(uuid4())
+    )
+    reject(activity(adjustment), "gas_storage_settlement_stale")
+    revised = json.loads(runtime(activity(dict(adjustment, expectedRevision=1))))
+    assert (
+        revised["net"] == "-1545"
+        and revised["change"] == "-10"
+        and revised["revision"] == 2
+    )
+    assert not json.loads(runtime(activity(dict(settle, operationId=str(uuid4())))))[
+        "changed"
+    ]
+    reject(
+        activity(dict(settle, month="2021-02-02", operationId=str(uuid4()))),
+        "gas_storage_input",
+    )
+    reject(
+        activity(dict(settle, expectedNet="-1545", operationId=str(uuid4()))),
+        "gas_storage_settlement_value",
+    )
+    assert ledger(old)["settlements"][0]["net"] == "-1535"
+    assert ledger(capture())["settlements"][0]["net"] == "-1545"
+    assert json.loads(runtime(activity(settle))) == posted
+    assert not json.loads(
+        runtime(activity(dict(original, operationId=str(uuid4()), expectedRevision=2)))
+    )["changed"]
+    assert ledger(capture())["actuals"]["id"] == corrected["id"]
+    # A later publication may correct a pre-term plan. The comparison
+    # must still use the plan against which the statement was captured.
+    new_plan = dict(
+        deepcopy(plan),
+        operationId=str(uuid4()),
+        expectedRevision=3,
+        days=[flow(1, "1800", "0"), flow(2, "1500", "0"), flow(3, "0", "1000")],
+    )
+    assert json.loads(runtime(record(new_plan, LATER)))["revision"] == 4
+    pinned = ledger(capture())["actuals"]["plan"]
+    assert pinned["plan_id"] == active["plan_id"] and pinned["flows"] == active["flows"]
+    assert not json.loads(runtime(activity(dict(original, operationId=str(uuid4())))))[
+        "changed"
+    ]
+    for table in (
+        "gas_storage_actuals",
+        "gas_storage_actual_days",
+        "gas_storage_settlements",
+        "gas_storage_activity_requests",
+    ):
+        reject(f"SELECT count(*) FROM trading.{table};", "permission denied")
+    print(
+        "PASS storage actuals native, exact balances and cash corrections, idempotency, permissions and retained knowledge",
+        flush=True,
+    )
+
 
 if __name__=='__main__':
     main(checks=run_checks,fixture_factory=lambda root:fixture(root))

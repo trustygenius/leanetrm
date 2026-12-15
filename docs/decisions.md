@@ -16371,3 +16371,18 @@ round-trip reductions rather than a general production latency SLA. See
 [exact observation reads](exact-observation-reads.md#curves-load-batching-certification-and-operation-finalization-d584),
 [historical context](context.md#curves-load-batching-and-pure-read-finalization-d584)
 and [verification](verification.md#curves-load-performance-optimizations-d584-perfcurves-load-optimization-branch).
+
+## D600 — Measured commercial gas storage and reviewed monthly settlement
+
+The statement belongs to a booked storage entitlement. Persist each report
+against its exact D432 plan and gas days. A valid measured breach is evidence.
+Keep it visible and block settlement until the operator supplies a reconciled
+revision. A plan variance alone can reflect genuine operating decisions.
+
+Under `gas_storage_monthly_exact_v1` the caller confirms the signed, undiscounted
+amount in contract currency. Each posting binds a single statement revision and
+a delivery month. Correcting a statement leaves existing obligations in force
+until a separately authorized review posts the difference. This preserves both
+the known obligation at an earlier cutoff and the sum of subsequent adjustments.
+There is no inferred payment, accounting policy or shared facility allocation.
+See [the storage contract](gas-storage-contract.md#recorded-actuals-and-settlement).

@@ -68,7 +68,7 @@ internal sealed record GasStorageCompiled(GasStoragePrepared Prepared,GasStorage
 
 // Booking resolves the contract's reference terms once, expands its gas days with their curve contracts and payment
 // instants, and hands both to the native operation. A plan is admitted by the managed entitlement before it is retained.
-public sealed class GasStorageStore(PreviewDatabase database)
+public sealed partial class GasStorageStore(PreviewDatabase database)
 {
     public const string Convention="gas_storage_trade_v1",PlanConvention="gas_storage_plan_v1";
     private static readonly string[] PlanSearches=[GasStoragePlanProposals.Implementation,GasStoragePlanProposals.RangeImplementation];
@@ -77,7 +77,13 @@ public sealed class GasStorageStore(PreviewDatabase database)
     private static MarketDataException Invalid(string message)=>new("gas_storage_terms",message);
     // One sentence a trader can act on for each native refusal; an unlisted code keeps the general wording.
     internal static string Refusal(string code)=>code switch{
-        "gas_storage_denied"=>"This account may not book or plan gas storage contracts here.",
+        "gas_storage_denied"=>"This account lacks authority for the selected storage operation.",
+        "gas_storage_actuals_stale"=>"Refresh the statement and its plan. A revision cannot discard already reported days or precede the current statement.",
+        "gas_storage_settlement_stale"=>"Refresh the monthly posting and confirm its current revision.",
+        "gas_storage_statement"=>"Supply the exact booked gas days, completed in order, with nonnegative measured flows.",
+        "gas_storage_settlement_balance"=>"Resolve the opening, inventory, fuel, flow or terminal exceptions through the selected month.",
+        "gas_storage_settlement_incomplete"=>"Complete the selected contract month and supply prices for all active flows.",
+        "gas_storage_settlement_value"=>"Review the exact signed amount for this month and currency before posting.",
         "gas_storage_request_conflict"=>"This request identity was already used for a different command. Recover its outcome or send a new request.",
         "gas_storage_policy"=>"Select the supported ratchet, flow and fuel policy versions.",
         "gas_storage_terms"=>"Supply a coherent inventory range, opening and terminal inventory inside it, fuel fractions below one, nonnegative charges and two outright curves priced in the contract's quantity.",
@@ -267,12 +273,7 @@ public sealed class GasStorageStore(PreviewDatabase database)
     {
         var position=await Position(c,request.TradeId,ct);
         var statement=request.Statement;
-        if(statement is null||statement.Convention!="gas_storage_all_in_statement_v1"||statement.InstrumentId!=position.Binding||
-            !position.Planned||statement.PlanId!=position.Plan.Id("plan_id")||statement.Quantity!=position.Quantity.Code||
-            statement.Currency!=position.Currency.Code)throw StatementError();
-        var contract=GasStoragePortfolio.Contract(data,position);
-        var plan=GasStoragePortfolio.Instrument(data,position).Plan;
-        var reconciliation=Reconcile(contract,plan,frame.At,statement.Opening,statement.Days);
+        var reconciliation=CompareStatement(data,frame,position,statement);
         return new{request.TradeId,statement.InstrumentId,statement.PlanId,statement.Convention,statement.Quantity,statement.Currency,
             frame.ContextId,asOf=Instant(frame.At),preview=true,reconciliation};
     }

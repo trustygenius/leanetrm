@@ -294,8 +294,11 @@ linked guide defines the supported contract and limits.
   withdrawal ratchets, fuel and charges. Value a recorded plan before the term
   starts, or compare it with a plan proposed from daily forward prices. The
   [statement preview](docs/gas-storage-contract.md#statement-preview) reconciles
-  completed days and shows monthly charges and cash without posting them. Recording
-  the proposal makes it available for valuation. On branch
+  completed days and shows monthly charges and cash. The
+  [storage API](docs/gas-storage-contract.md#recorded-actuals-and-settlement)
+  retains reported balances, posts reviewed monthly obligations and shows
+  each correction alongside its cash adjustment. Recording the proposed plan
+  makes it available for pre-term valuation. On branch
   `gas-storage-extrinsic-8b` ([D576](docs/decisions.md#d576--extrinsic-commercial-gas-storage-valuation-and-policy-governance-increment-8-slice-8b),
   pending review, merge and deployment), contracts can also adopt an explicit
   versioned stochastic valuation policy (1-factor mean-reverting trinomial

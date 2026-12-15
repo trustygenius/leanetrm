@@ -1056,8 +1056,11 @@ registers the entry page for the assistant. Managed routes book and value
 contracts, record plans and propose them. New trade has a graphical ticket.
 The statement preview compares completed gas days with a selected plan, reports
 inventory variances and calculates monthly charges and all-in commodity cash.
-Facility allocation, discounting, retained measurement revisions, posted
-settlement, started-term valuation and a booking browser check remain open.
+The [storage activity API](gas-storage-contract.md#recorded-actuals-and-settlement)
+on this branch retains statement revisions and posts exact monthly obligations
+with explicit review and signed adjustments (D600). Facility allocation,
+discounting, started-term valuation, accounting and payment execution, a
+statement entry screen and a booking browser check remain open.
 
 D431 adds managed valuation and risk for a [heat-rate call option](heat-rate-call-option.md):
 a daily strip of spread calls with explicit volatility and correlation marks.

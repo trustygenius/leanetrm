@@ -29,9 +29,9 @@ Blotter detail:
   to `gas_storage_extrinsic_present_value` (`Storage extrinsic PV`).
 
 A [statement preview](#statement-preview) compares supplied measurements with
-a booked plan and calculates monthly cash. Facility allocation, retained
-measurements, settlement posting, correlation
-shocks and hosted production deployment remain open. See
+a booked plan and calculates monthly cash. [Recorded actuals and settlement](#recorded-actuals-and-settlement)
+retain the operator's statement and separately approved monthly amounts.
+Facility allocation, correlation shocks and hosted production deployment remain open. See
 [extrinsic valuation](#extrinsic-valuation-d576), [verification](#verification)
 and [remaining work](#remaining-work).
 
@@ -125,6 +125,56 @@ to coverage of the contract days in the month. Payment dates come from the
 booked rule. Amounts are exact, undiscounted comparisons before cash rounding.
 No measurement, settlement, accounting entry, revised plan or valuation is
 written. The ordinary started-term valuation refusal remains in force.
+
+## Recorded actuals and settlement
+
+D600 adds two explicit writes. Both take the working financial `context`,
+`tradeId`, a new `operationId`, nonblank `evidence` (up to 1,024 characters)
+and `expectedRevision`. Use zero for a first revision. The selected business
+instant supplies the effective time. Activity requires current `ReadMarketData`,
+`ReadTrades` and `ReadGasOperations` access. The write permissions are separate.
+The new `gas_storage_settler` role can read and post. Assign it explicitly.
+
+1. **Record actuals.** Send the [preview statement](#statement-preview) to
+   `POST /gas-storage/actuals` with the current statement revision. Supply
+   the entire measured series from the first gas day, including idle days.
+   Only completed days are eligible. Correct by replacing the series without
+   shortening it or moving its effective time backwards. Each revision binds
+   the exact plan in force and retains the daily measurements and all-in prices.
+   Later plan corrections leave that comparison intact.
+2. **Review.** Call `POST /gas-storage/activity` with `context` and `tradeId`.
+   The response includes the selected actuals, reconciliation, `currentRevision`,
+   latest visible settlement per month and up to 50 history entries, newest
+   first. Use `actualsId` to inspect a prior statement. Pass
+   `nextBeforePublication` as `beforePublication` for the next history page.
+   Use the same retained `contextId` across pages. Selecting an older statement
+   leaves the obligations at the requested knowledge cutoff in view.
+3. **Post one month.** Send `actualsId`, `month` (first calendar day of the
+   delivery month), `convention` = `gas_storage_monthly_exact_v1`, `currency`
+   and `expectedNet` to `POST /gas-storage/settle`. Here `expectedRevision`
+   refers to that month's posting. Confirm the exact signed amount as a decimal
+   or fraction. Positive means receivable, negative payable. The booked payment
+   date, commodity amount and three charges are retained without rounding.
+   The current statement must cover every contract day that month, price every
+   active flow in it and reconcile the opening and all balances and operating
+   constraints through month end. A difference from the plan alone is allowed.
+
+New actuals flag prior postings with `requiresReview`. Until reviewed, the
+original net remains in force. A new posting stores the revised `net` and the
+signed `change` from the previous net, including zero for a reconfirmation.
+For example, correcting a payable from 500 to 510 records a change of −10.
+Sum the changes or use the latest net. Summing every version's net double counts
+the obligation.
+
+Retry an identical command with its original ID to recover its first outcome.
+A different command under that ID conflicts. Repeating the same fact under a
+new ID returns `changed=false` and leaves the head intact. After an uncertain
+response, use `POST /gas-storage/activity/status` with `operationId` in working
+data. The actor still needs permission for that operation. Historical reads
+honor both effective time and publication knowledge. Historical writes refuse.
+
+These are commercial obligations. Facility movements, invoices, bank transfers,
+ledger entries and started-term valuation remain separate.
 
 ## Proposed plan (D433)
 
@@ -239,6 +289,11 @@ operation's, applied before a plan is recorded and again whenever it is valued.
 | `POST /gas-storage/propose` | `ReadTrades` | Runs the lattice search at the selected snapshot's forwards: injection cost is the forward plus the injection charge, withdrawal value the forward less the withdrawal charge, undiscounted. Returns the plan's path and objective. It records nothing. |
 | `POST /gas-storage/get` | `ReadTrades` | The contract as the blotter lists it, with its ratchets, gas days and, when a plan is in force, that plan's day-by-day inventory path; valued, or with the reason it is not. |
 | `POST /gas-storage/status` | `ReadTrades` | The outcome of a booking or plan command. |
+| `POST /gas-storage/reconcile` | `ReadTrades` | Preview a statement against the visible plan. |
+| `POST /gas-storage/actuals` | `RecordGasOperations` | Retain a statement revision. |
+| `POST /gas-storage/activity` | `ReadGasOperations` | Read reported quantities, reconciliation, monthly obligations and history. |
+| `POST /gas-storage/settle` | `PostGasStorageSettlements` | Post or revise one reviewed delivery month. |
+| `POST /gas-storage/activity/status` | Original write permission | Recover the actor's activity receipt. |
 
 A booked contract is an ordinary position under instrument type `gas_storage`
 and measure `gas_storage_plan_present_value`: it is in position facts, the
@@ -359,6 +414,12 @@ expected inventory/flow chart, and side-by-side session model comparison board).
 
 ## Verification
 
+- `dotnet run --project tests/OpenEtrm.Api.Checks -- --gas-storage-draft` checks
+  the statement arithmetic and settlement refusals.
+- `python3 tools/check_gas_storage_contract_storage.py --pg-bin <PostgreSQL 19 bin>`
+  exercises native recording, access, corrections, replay, historical visibility
+  and plan selection after a late revision.
+
 `dotnet run --project tests/OpenEtrm.MarketData.Checks -- --gas-storage` runs
 nineteen checks on supplied plans and deterministic proposals (historical
 baseline on `master`).
@@ -418,9 +479,8 @@ On branch `gas-storage-extrinsic-8b`:
    valuation (the domain `GasStorageExtrinsicInstrument` and
    `GasStorageCapacityChargeSide` already consume `PricingInputs.Discounts`;
    booked portfolio execution currently passes explicit undiscounted setup).
-5. Retaining measured flows and inventory revisions, posting settlement
-   cash and valuing a started term. The statement preview alone leaves
-   portfolio valuation unavailable once the first gas day begins.
+5. A statement entry and review screen, accounting and payment execution,
+   and valuation once the first gas day begins.
 6. A dedicated HTTP risk-run integration check over a booked gas storage
    contract (booked contracts are already wired into `RiskTradeScope`,
    `PortfolioValuation` and `PortfolioRiskPreview`); in-term rolling

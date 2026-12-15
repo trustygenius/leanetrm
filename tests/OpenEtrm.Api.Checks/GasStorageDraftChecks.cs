@@ -48,6 +48,20 @@ static class GasStorageDraftChecks
         Reject("gas_storage_statement",()=>GasStorageStore.Reconcile(contractWithFuel,plan,end,"100",[second]));
         Reject("gas_storage_statement",()=>GasStorageStore.Reconcile(contractWithFuel,plan,end,"100",[first,first]));
         Reject("gas_storage_statement",()=>GasStorageStore.Reconcile(contractWithFuel,plan,end,"100",[first with{Injection="-1"}]));
+        Reject("gas_storage_settlement_incomplete",()=>GasStorageStore.Settlement(statement,"2040-02-01","-37",contract.Quote.Currency));
+        var full=GasStorageStore.Reconcile(contractWithFuel,plan,contract.Days[29].GasDay.End,"100",term);
+        Require(GasStorageStore.Settlement(full,"2040-02-01","-37.0",contract.Quote.Currency).Net=="-37",
+            "Only a complete month with the reviewed signed amount can be posted.");
+        foreach(var invalid in new[]{"37","unknown","1/0",""})
+            Reject("gas_storage_settlement_value",()=>GasStorageStore.Settlement(full,"2040-02-01",invalid,contract.Quote.Currency));
+        Require(GasStorageStore.Settlement(full,"2040-02-01","-74/2",contract.Quote.Currency).Net=="-37",
+            "Exact fractional review amounts must match the signed cash without rounding.");
+        Reject("gas_storage_settlement_incomplete",()=>GasStorageStore.Settlement(full,"2040-03-01","-50",contract.Quote.Currency));
+        var wrongClose=GasStorageStore.Reconcile(contractWithFuel,plan,contract.Days[29].GasDay.End,"100",term.SetItem(0,first with{Closing="201"}));
+        Reject("gas_storage_settlement_balance",()=>GasStorageStore.Settlement(wrongClose,"2040-02-01","-37",contract.Quote.Currency));
+        var missing=GasStorageStore.Reconcile(contractWithFuel,plan,contract.Days[29].GasDay.End,"100",term.SetItem(1,second with{WithdrawalPrice=null}));
+        Reject("gas_storage_settlement_incomplete",()=>GasStorageStore.Settlement(missing,"2040-02-01","-37",contract.Quote.Currency));
+        Console.WriteLine("PASS storage settlement admission requires complete, balanced, priced and reviewed monthly cash");
         Console.WriteLine("PASS storage statements, fuel, ratchets, reported variances, monthly charge and price completeness");
     }
     internal static void Run()

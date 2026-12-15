@@ -786,6 +786,7 @@
         "src/OpenEtrm.Api/GasStoragePortfolio.cs",
         "src/OpenEtrm.Api/GasStoragePositions.cs",
         "src/OpenEtrm.Api/GasStorageStore.cs",
+        "src/OpenEtrm.Api/GasStorageStore.Settlement.cs",
         "src/OpenEtrm.Api/GasSwingAction.cs",
         "src/OpenEtrm.Api/GasSwingBooking.cs",
         "src/OpenEtrm.Api/GasSwingBookingFrame.cs",

@@ -2136,6 +2136,27 @@ api.MapPost("/gas-storage/get",(HttpContext c,GasStorageReadRequest body)=>GasSt
     (connection,data,frame,ct)=>gasStorage.Read(connection,data,frame,body.TradeId,ct)));
 api.MapPost("/gas-storage/reconcile",(HttpContext c,GasStorageStatementRequest body)=>GasStorageRead(c,body.Context,
     (connection,data,frame,ct)=>gasStorage.Statement(connection,data,frame,body,ct)));
+api.MapPost("/gas-storage/activity",(HttpContext c,GasStorageActivityRequest body)=>GasStorageRead(c,body.Context,
+    (connection,data,frame,ct)=>gasStorage.Activity(connection,data,frame,body,ct)));
+api.MapPost("/gas-storage/actuals",(HttpContext c,GasStorageActualsRequest body)=>Locked(c,async session=>Results.Ok(
+    await TradingWrite(c,session,body.Context,"RecordGasOperations",
+        (connection,data,frame,ct)=>gasStorage.PrepareActuals(connection,data,frame,body,ct),
+        (connection,frame,prepared,ct)=>SaveStorageActivity(c,connection,prepared,ct)))));
+api.MapPost("/gas-storage/settle",(HttpContext c,GasStorageSettlementRequest body)=>Locked(c,async session=>Results.Ok(
+    await TradingWrite(c,session,body.Context,"PostGasStorageSettlements",
+        (connection,data,frame,ct)=>gasStorage.PrepareSettlement(connection,data,frame,body,ct),
+        (connection,frame,prepared,ct)=>SaveStorageActivity(c,connection,prepared,ct)))));
+Task<JsonElement> SaveStorageActivity(HttpContext c,NpgsqlConnection connection,string prepared,CancellationToken ct)
+{
+    c.Items["gas_storage_attempted"]=true;
+    return gasStorage.SaveActivity(connection,prepared,ct);
+}
+api.MapPost("/gas-storage/activity/status",(HttpContext c,GasStorageStatusRequest body)=>Locked(c,session=>
+    database.WithIdentity(Profile(session),"ReadGasOperations",async(connection,ct)=>
+    {
+        if(Pin(session).Context is not null)throw new MarketDataException("historical_read_only","Recover request outcomes from current working data.");
+        return Results.Ok(await gasStorage.ActivityStatus(connection,body.OperationId,null,ct));
+    },c.RequestAborted)));
 api.MapPost("/gas-storage/propose",(HttpContext c,GasStorageProposeRequest body)=>GasStorageRead(c,body.Context,
     (connection,data,frame,ct)=>gasStorage.Propose(connection,data,frame,body,ct)));
 api.MapPost("/gas-storage/proposal",(HttpContext c,GasStorageProposalRequest body)=>GasStorageRead(c,body.Context,
