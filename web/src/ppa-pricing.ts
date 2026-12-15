@@ -2,7 +2,7 @@ import {evidenceText} from './evidence-display.js';
 import {friendly,displayName,displayExactInstant} from './market-view.js';
 import {contractDateEvidence} from './payment-date.js';
 import {exactText,scheduleValueDate,type Exact,type Reference} from './ppa-view.js';
-import {palette} from './chart-view.js';
+import {seriesRoles} from './chart-view.js';
 export type Price=Exact&{unit:{currency:Reference;quantity:Reference;multiplier:string}};
 export type PricingPeriod={sideRole?:string;slot:{role:number;ordinal:number};month:string;kind:string;quantityState:string;economicClass:string;coverage:string;valueAt:string;coefficient:string;quantity:Exact&{specification:Reference};amount:Exact;presentValue:Exact|null;effectivePrice:Price|null};
 export type PricingResult={label:string;measure:string;measureDefinition:string;price:Price;sensitivity:Exact;inputValue:Exact;quote:string;quoteResidual:Exact;quoteIsExact:boolean;exactPriceEnterable:boolean;quantity:string;coverage:{from:string;to:string};profileDefinition:string;profiles:{periods:PricingPeriod[];valueCurve:{label:string;strike:Price;value:Exact}[]};receipt:unknown;exclusions:unknown;assumptions:unknown};
@@ -37,7 +37,7 @@ function chart(host:HTMLElement,title:string,unit:string,series:Series[],numeric
  for(const v of [ymin,ymax])el('text',{x:65,y:y(v)+4,'text-anchor':'end','font-size':11},v.toPrecision(4));
  const xlabel=(v:number)=>numericX?v.toPrecision(5):new Date(v).toISOString().slice(0,7);
  for(const v of [points[0].x,points.at(-1)!.x])el('text',{x:x(v),y:267,'text-anchor':'middle','font-size':11},xlabel(v));
- series.forEach((s,i)=>{const color=palette[i%palette.length];let path='';for(const p of s.points){const v=plotNumber(p.value);if(v===null||p.x===null||!Number.isFinite(p.x)){path='';continue;}const px=x(p.x),py=y(v);if(!Number.isFinite(px)||!Number.isFinite(py)){path='';continue;}if(path)el('line',{x1:path.split(',')[0],y1:path.split(',')[1],x2:px,y2:py,stroke:color,'stroke-width':2});path=`${px},${py}`;
+ series.forEach((s,i)=>{const color='var(--'+seriesRoles[i%seriesRoles.length]+')';let path='';for(const p of s.points){const v=plotNumber(p.value);if(v===null||p.x===null||!Number.isFinite(p.x)){path='';continue;}const px=x(p.x),py=y(v);if(!Number.isFinite(px)||!Number.isFinite(py)){path='';continue;}if(path)el('line',{x1:path.split(',')[0],y1:path.split(',')[1],x2:px,y2:py,stroke:color,'stroke-width':2});path=`${px},${py}`;
    const circle=el('circle',{cx:px,cy:py,r:p.label.startsWith('Model break-even')?7:4,fill:color,tabindex:0});const tooltip=document.createElementNS(ns,'title');tooltip.textContent=`${s.name} · ${p.label}: ${exactText(p.value)} ${unit}`;circle.append(tooltip);}
  });
  const legend=document.createElement('p');legend.className='field-help';legend.textContent=series.map(s=>s.name).join(' • ');card.append(legend);host.append(card);

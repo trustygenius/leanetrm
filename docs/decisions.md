@@ -4622,7 +4622,18 @@ reviewed gateway operation of D163.
 
 ## D383 · One dark theme, stated as tokens
 
-Decided by the owner (2026-11-12): the application takes a dark look and the
+**Amended 2026-12-15.** The owner selected three free workbench themes,
+Daybreak Grid (default, dark), Foundry Daybreak (initially light) and Energy
+Grid (initially dark). This replaces the single-theme restriction and the
+absence of a stored choice below. Keep one component tree and one set of
+screen behaviours. The base palette and named root overrides provide the
+same semantic tokens in all six combinations. Repaint mounted charts from
+their existing data. Preserve the original contrast, sign and print rules.
+Only the theme and per-theme modes are stored in this browser. Other same-origin
+windows follow the selection. Pre-authentication sign-in keeps its separate
+base palette.
+
+**Original decision (2026-11-12).** The application takes a dark look and the
 light theme is removed, not kept as a choice. There is no theme switch and no
 saved theme preference. This supersedes the notes in D259
 and [markets-desk.md](markets-desk.md) that a dark scheme would follow later.

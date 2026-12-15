@@ -1,3 +1,4 @@
+import './appearance.js';
 import {hostPositionModules} from './host-position-modules.js';
 import {attachReadReferences,readReferenceHeaders} from './read-references.js';
 import {onWorkspaceLeave,releaseView,workspaceDocument} from './workspace-view.js';

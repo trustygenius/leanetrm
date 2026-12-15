@@ -26,6 +26,10 @@ generated footage or edited-in outcomes. Video supplements behavioral checks;
 it does not prove accounting correctness, authorization, performance or release
 qualification by itself.
 
+The `appearance` flow opens a synthetic dashboard, switches among the three
+themes, changes light and dark modes and reloads to verify the stored choice.
+It shares `tests/browser/appearance-flow.mjs` with the dashboard acceptance suite.
+
 The dashboard workspace flow (`dashboard-widgets`) reuses
 `tests/browser/dashboard-widgets-flow.mjs` from its acceptance checks. It adds
 market, trade, delivery, selected power and status widgets, moves/resizes a card,

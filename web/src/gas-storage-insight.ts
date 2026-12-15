@@ -1,4 +1,4 @@
-import {chartTokens,clearChart,init,palette,renderChart,type Chart,type ChartSpec} from './chart-view.js';
+import {chartTokens,clearChart,init,onAppearanceChange,seriesPalette as palette,renderChart,type Chart,type ChartSpec} from './chart-view.js';
 import type {RatchetBand} from './gas-storage-charts.js';
 import type {ExtrinsicGreeks,ExtrinsicValuationView} from './gas-storage-extrinsic-model.js';
 import type {StoragePathDay,StorageProposal} from './gas-storage-path.js';
@@ -70,10 +70,10 @@ export function inventoryComparisonOptions(c:InventoryComparison){
  };
 }
 
-const drawn=new WeakMap<HTMLElement,{chart:Chart;resize:ResizeObserver}>();
+const drawn=new WeakMap<HTMLElement,{chart:Chart;resize:ResizeObserver;unsubscribe:()=>void}>();
 /** Removes a chart drawn by this module or by the shared chart view. */
 export function clearStorageChart(host:HTMLElement){
- const existing=drawn.get(host);if(existing){existing.resize.disconnect();existing.chart.dispose();drawn.delete(host);}
+ const existing=drawn.get(host);if(existing){existing.unsubscribe();existing.resize.disconnect();existing.chart.dispose();drawn.delete(host);}
  clearChart(host);
 }
 /** Draws closing inventory paths over the contract's bands, with a caption naming the chart. */
@@ -84,8 +84,9 @@ export function renderInventoryComparison(host:HTMLElement,c:InventoryComparison
  const plot=document.createElement('div');plot.className='storage-compare-plot';plot.setAttribute('role','img');
  plot.setAttribute('aria-label',publicText(`${c.title}: ${c.series.map(s=>s.name).join(', ')}, in ${c.unit}`));
  host.classList.add('storage-compare-chart');host.append(toolbar,plot);
- const chart=init(plot,undefined,{renderer:'canvas'});chart.setOption(inventoryComparisonOptions(c));
- const resize=new ResizeObserver(()=>chart.resize());resize.observe(plot);drawn.set(host,{chart,resize});
+ const chart=init(plot,undefined,{renderer:'canvas'});
+ const repaint=()=>chart.setOption(inventoryComparisonOptions(c));repaint();
+ const resize=new ResizeObserver(()=>chart.resize());resize.observe(plot);drawn.set(host,{chart,resize,unsubscribe:onAppearanceChange(repaint)});
 }
 /** Draws a shared chart, or says why it could not be drawn, rather than losing the rest of the panel. */
 export function renderStorageChart(host:HTMLElement,spec:ChartSpec){

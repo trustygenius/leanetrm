@@ -1,5 +1,10 @@
 # Delivery plan and acceptance criteria
 
+Implemented on this branch — workspace appearance (D383, amended). A shared
+theme picker offers Daybreak Grid by default, Foundry Daybreak and Energy Grid
+in light and dark modes. Preferences stay in the browser. The workbench and
+both pop-out windows share the selected palette.
+
 Versioned releases and tested upgrades (D572, merged on `master` in PR #555;
 tagging `v0.1.0` and branch-ruleset protection remain pending): adds monthly
 SemVer release procedures ([RELEASING.md](../RELEASING.md)), initial release

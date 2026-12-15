@@ -6,6 +6,14 @@ import {pricedReport} from './parametric-fixture.mjs';
 import {historicalReport} from './historical-fixture.mjs';
 import {hybridMonteCarloReport} from './hybrid-monte-carlo-fixture.mjs';
 
+async function checkSkins(evaluate){
+  for(const skin of ['daybreak','energy','foundry'])for(const tone of ['light','dark']){
+   await evaluate(`Object.assign(document.documentElement.dataset,{skin:'${skin}',tone:'${tone}'})`);
+   assert.deepEqual(await evaluate(`${themeAudit}(document.body,1).text`),[],skin+' '+tone);
+  }
+  await evaluate("delete document.documentElement.dataset.skin;delete document.documentElement.dataset.tone");
+}
+
 // A disposable browser and static server draw synthetic rows in the real grid dependency, whose own stylesheet is a light one.
 const page='<link rel="stylesheet" href="/vendor/tabulator.css"><link rel="stylesheet" href="/app.css"><div class="table-workspace"><div id="grouped" style="width:900px"></div></div><div id="paged" style="width:900px"></div><div id="empty" style="width:900px"></div>';
 // A computed colour of the theme: what a probe wearing the token computes to.
@@ -29,10 +37,12 @@ test('a grid draws its rows, headers, groups, totals, pages and empty state in t
   for(const part of ['.tabulator-header .tabulator-col','.tabulator-row.tabulator-group','.tabulator-row.openable-row','.tabulator-footer .tabulator-calcs-holder .tabulator-cell','.tabulator-paginator .tabulator-page','.tabulator-placeholder-contents','.grid-soon-tag'])
    assert.ok(await evaluate(`document.querySelectorAll(${JSON.stringify(part)}).length>0`),`the grids draw no ${part}`);
   assert.deepEqual(await evaluate(`${themeAudit}(document.body)`),{grounds:[],text:[]});
+  await checkSkins(evaluate);
   // The open row of a workspace grid is marked on the accent's soft ground and keeps its text readable.
   await evaluate("document.querySelector('#grouped .tabulator-row.openable-row').classList.add('open-row','selected-row')");
   assert.equal(await evaluate("getComputedStyle(document.querySelector('#grouped .open-row')).backgroundColor"),await evaluate(tokenColour('--accent-soft')));
   assert.deepEqual(await evaluate(`${themeAudit}(document.body)`),{grounds:[],text:[]});
+  await checkSkins(evaluate);
  });
 });
 test('native controls take the dark scheme, and a dialog the theme\'s surface rather than the browser\'s own',{skip:!browserAvailable,timeout:browserTestTimeout},async()=>{
@@ -40,6 +50,7 @@ test('native controls take the dark scheme, and a dialog the theme\'s surface ra
   assert.equal(await evaluate("getComputedStyle(document.documentElement).colorScheme"),'dark');
   assert.equal(await evaluate("getComputedStyle(document.querySelector('dialog')).backgroundColor"),await evaluate(tokenColour('--surface')));
   assert.deepEqual(await evaluate(`${themeAudit}(document.body)`),{grounds:[],text:[]});
+  await checkSkins(evaluate);
  });
 });
 // The real VaR report views, drawn from the synthetic reports of their own tests, with every collapsed section opened.
@@ -59,5 +70,6 @@ test('parametric, historical and Monte Carlo VaR reports are drawn in the dark t
   })()`);
   for(const report of ['#parametric','#historical','#hybrid'])assert.ok(await evaluate(`document.querySelector('${report}').innerText.length>200`),`${report} draws no report`);
   assert.deepEqual(await evaluate(`${themeAudit}(document.body)`),{grounds:[],text:[]});
+  await checkSkins(evaluate);
  });
 });
