@@ -69,6 +69,11 @@ Delayed visual reads belong to their account, directory, selected close and
 context. Replaced or hidden content releases its observers, and obsolete replies
 cannot dispatch dependent history reads or publish into the current view. A new
 load can retry a failed shape; one generation does not retry itself indefinitely.
+The Dashboard clears its widgets before it reads its saved layout, holds their
+space until that read settles and keeps each widget's height until its own read is
+shown or refused, also while a changed context waits to be applied. A page that
+became shorter would scroll, leave unread a widget that was on screen and read
+others that were not.
 A failed Blotter refresh preserves completed shapes and ends unresolved cells'
 waits with a reason. Models and Providers share one directory attempt per page
 load; switching tabs retains a failure until an explicit refresh or page reload.

@@ -194,14 +194,15 @@ export function setupPositions(api:Api){
   const runs=new Map<string,PendingCommand>();
   const pendingRun=(definitionId:string)=>runs.get(definitionId)??runs.set(definitionId,new PendingCommand(code=>!!code&&knownRejections.has(code))).get(definitionId)!;
 
-  /** The widget's body, and what stops it following a queued run. */
-  function body(config:Extract<WidgetContent,{kind:'positions'}>['config'],market:DashboardMarket):{body:HTMLElement;dispose:()=>void}{
+  /** The widget's body, what stops it following a queued run, and `shown`, which settles once the latest run is drawn. */
+  function body(config:Extract<WidgetContent,{kind:'positions'}>['config'],market:DashboardMarket):{body:HTMLElement;shown:Promise<void>;dispose:()=>void}{
     const host=node('div','positions'),content=node('div'),status=node('p','field-help'),run=node('button','secondary dashboard-edit','Run now') as HTMLButtonElement;
     status.setAttribute('role','status');run.type='button';run.hidden=!runNowOffered(market.historical);
     host.append(content,status,run);
     let definition:DefinitionName|undefined,disposed=false,following:ReturnType<typeof setTimeout>|undefined;
     // Each read replaces the one before; a run chosen from a tie is shown until the next read.
-    let reading=0;
+    let reading=0,drawn!:()=>void;
+    const shown=new Promise<void>(resolve=>{drawn=resolve;});
     async function load(runId?:string){
       const current=++reading;
       content.replaceChildren(node('p','muted','Reading the latest run…'));
@@ -212,6 +213,7 @@ export function setupPositions(api:Api){
         content.replaceChildren(node('h4','',definition.name),viewElement(positionsView(latest,market.historical),market.zone,tied=>void load(tied.runId)));
         if(runId)content.append(node('p','positions-note','You chose this run from those sharing the latest valuation time. Reload to choose again.'));
       }catch(error){if(current===reading)content.replaceChildren(refusalNote(error));}
+      finally{if(current===reading)drawn();}
     }
     // A queued run's parts are read, less often as time passes, until each has finished; then the widget reads its latest run again. A run
     // still unfinished when the waits run out is left for the person to Reload.
@@ -250,7 +252,7 @@ export function setupPositions(api:Api){
     };
     const reload=node('button','secondary','Reload') as HTMLButtonElement;reload.type='button';reload.onclick=()=>void load();host.append(reload);
     void load();
-    return {body:host,dispose:()=>{disposed=true;clearTimeout(following);}};
+    return {body:host,shown,dispose:()=>{disposed=true;clearTimeout(following);}};
   }
 
   /**
