@@ -1142,11 +1142,11 @@ export function setupPerspectives(o: {
 
   manageBtn.onclick = () => openEditor();
 
-  async function refresh(applyLanding = false): Promise<boolean> {
+  async function refresh(applyLanding = false, read: Api = o.api): Promise<boolean> {
     const opGen = generation;
     const readGen = ++catalogGeneration;
     try {
-      const nextCatalog = await o.api<PerspectiveCatalog>('perspectives/catalog');
+      const nextCatalog = await read<PerspectiveCatalog>('perspectives/catalog');
       if (opGen !== generation || readGen !== catalogGeneration || editorSaving) return false;
       const previousKey = current ? (current.kind === 'personal' ? `personal:${current.id}` : `preset:${current.code}`) : null;
       catalog = nextCatalog;
@@ -1203,7 +1203,7 @@ export function setupPerspectives(o: {
   }
 
   return {
-    load: () => refresh(false),
+    load: (read?: Api) => refresh(false, read),
     refresh,
     reset,
     sync,

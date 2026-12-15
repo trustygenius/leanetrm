@@ -34,11 +34,11 @@ export function preferenceSession(api:Api,warn:(message:string)=>void){
  }
  return {
   invalidate(){current=undefined;},
-  async load(identity:string,zone:string):Promise<Preferences>{
+  async load(identity:string,zone:string,read:Api=api):Promise<Preferences>{
    const owner:Owner={ownerId:'',identity,version:0,queue:Promise.resolve(),blocked:false,loaded:false,needsZoneChoice:false};current=owner;
-   const read=await api<{ownerId:string;current:Saved|null}>('settings/preferences');
-   if(!read||typeof read.ownerId!=='string'||!read.ownerId)throw Error('The preference owner is missing. Reload your profile.');
-   const saved=read.current;owner.ownerId=read.ownerId;
+   const stored=await read<{ownerId:string;current:Saved|null}>('settings/preferences');
+   if(!stored||typeof stored.ownerId!=='string'||!stored.ownerId)throw Error('The preference owner is missing. Reload your profile.');
+   const saved=stored.current;owner.ownerId=stored.ownerId;
    if(current!==owner)throw changed();
    if(saved!==null&&(!saved||!Number.isInteger(saved.version)||saved.version<1))throw Error('The saved preference version is invalid. Reload your profile.');
    const {preferences,warning}=saved===null?{preferences:newPreferences(zone)}:shown(saved.preferences,zone);

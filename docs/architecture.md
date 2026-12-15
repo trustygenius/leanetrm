@@ -3540,6 +3540,9 @@ authorized data. Measure initial application readiness separately from subsequen
 page navigation, and include price rows, charts and populated grids rather than
 only the document shell. Record the workload, network conditions and measured
 distribution; a fast synthetic run does not establish an unlimited data envelope.
+Once an opening account's access is known, the browser requests its preferences,
+perspectives, market directory and close conventions together, and applies the
+answers in that order however they arrive.
 
 Navigation uses an authorized catalog read without observation history.
 Evaluation can explicitly request the selected frame's source observations and
