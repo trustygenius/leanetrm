@@ -95,8 +95,9 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --no-install-recommends -y ffmpeg
+      # CHROME_BIN lets the check that reloads a page under the recorder use the browser that records.
       - name: Check browser capture failure paths
-        run: node --test tests/browser/feature-video.test.mjs
+        run: CHROME_BIN="$(command -v google-chrome)" node --test tests/browser/feature-video.test.mjs
       - name: Record the synthetic business flow
         run: |
           python3 tools/record_feature_video.py --flow "$FLOW" \
