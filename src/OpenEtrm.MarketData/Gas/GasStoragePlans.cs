@@ -78,7 +78,7 @@ public static class GasStoragePlans
             new(days[^1].GasDay.End, inventory));
     }
 
-    private static (ExactQuantity Closing, ExactQuantity InjectionFuel, ExactQuantity WithdrawalFuel)
+    internal static (ExactQuantity Closing, ExactQuantity InjectionFuel, ExactQuantity WithdrawalFuel)
         Movement(GasStorageEntitlement entitlement, ExactQuantity opening, GasStorageDay day)
     {
         var injection = ExactQuantity.FromQuantity(day.Injection);

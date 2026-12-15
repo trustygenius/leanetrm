@@ -8,7 +8,7 @@ export type RatchetBand={lower:string;upper:string;injection:string;withdrawal:s
 export type RatchetDrawing={bands:readonly RatchetBand[];unit:string;per:'day'|'hour';opening:string|null;openingLabel?:string;terminal:readonly [string,string]|null};
 // A step of the path: a gas day, or an assessed interval named by its caller. breach: the constraint it breached, if any.
 export type PathStep={label:string;detail?:string;injection:string;withdrawal:string;opening:string;closing:string;band:number|null;breach?:string|null};
-export type PathDrawing={steps:readonly PathStep[];minimum:string;maximum:string;edges:readonly string[];unit:string;per:'day'|'hour';title:string;interactive?:boolean};
+export type PathDrawing={steps:readonly PathStep[];minimum:string;maximum:string;edges:readonly string[];unit:string;per:'day'|'hour';title:string;interactive?:boolean;splitAt?:number;splitLabel?:string};
 
 const NS='http://www.w3.org/2000/svg',W=640,left=64,right=92,injection='#5893ee',withdrawal='#e26d28',breached='#d64545';
 const period=(per:'day'|'hour')=>per==='day'?'a day':'an hour';
@@ -84,8 +84,21 @@ export function drawPath(host:HTMLElement,drawing:PathDrawing){
   for(const tick of [from,(from+to)/2,to])svg.append(node('line',{x1:left,x2:W-right,y1:y(tick),y2:y(tick),stroke:'var(--border)'}),label(left-8,y(tick)+4,short(tick),'end'));
   for(const [edge,name] of [[low,'Minimum'],[high,'Capacity'],...drawing.edges.map(number).filter(e=>e>low&&e<high).map(e=>[e,'Ratchet'] as [number,string])] as [number,string][])
     if(edge>=from&&edge<=to)svg.append(node('line',{x1:left,x2:W-right,y1:y(edge),y2:y(edge),stroke:'var(--border-strong)','stroke-dasharray':'4 4'}),label(W-right+8,y(edge)+4,`${name} ${short(edge)}`));
-  const line=levels.map((level,i)=>`${i?'L':'M'}${x(i)},${y(level)}`).join(' ');
-  svg.append(node('path',{d:line,fill:'none',stroke:'var(--accent-text)','stroke-width':2,'stroke-linejoin':'round'}),
+  const split=typeof drawing.splitAt==='number'&&drawing.splitAt>0&&drawing.splitAt<days.length?drawing.splitAt:null;
+  if(split!==null){
+    const sx=x(split);
+    const actualLine=levels.slice(0,split+1).map((level,i)=>`${i?'L':'M'}${x(i)},${y(level)}`).join(' ');
+    const forwardLine=levels.slice(split).map((level,i)=>`${i?'L':'M'}${x(split+i)},${y(level)}`).join(' ');
+    svg.append(
+      node('line',{x1:sx,x2:sx,y1:top,y2:flowBottom,stroke:'var(--text-2)','stroke-width':1,'stroke-dasharray':'3 3',class:'storage-split-line'}),
+      label(Math.min(sx+4,W-right-4),top+10,drawing.splitLabel??'Forward','start','var(--text-2)'),
+      node('path',{d:actualLine,fill:'none',stroke:'var(--accent-text)','stroke-width':2,'stroke-linejoin':'round'}),
+      node('path',{d:forwardLine,fill:'none',stroke:'var(--accent-text)','stroke-width':2,'stroke-dasharray':'6 4','stroke-linejoin':'round'}));
+  }else{
+    const line=levels.map((level,i)=>`${i?'L':'M'}${x(i)},${y(level)}`).join(' ');
+    svg.append(node('path',{d:line,fill:'none',stroke:'var(--accent-text)','stroke-width':2,'stroke-linejoin':'round'}));
+  }
+  svg.append(
     node('circle',{cx:x(levels.length-1),cy:y(levels[levels.length-1]),r:4,fill:'var(--accent-text)',stroke:'var(--surface)','stroke-width':2}),
     label(Math.min(x(levels.length-1)+8,W-right+8),y(levels[levels.length-1])-8,`Ends ${short(levels[levels.length-1])}`,'start','var(--text-2)'));
   svg.append(node('line',{x1:left,x2:W-right,y1:flowZero,y2:flowZero,stroke:'var(--border-strong)'}),label(left-8,flowTop+8,`In ${short(peak)}`,'end'),label(left-8,flowBottom,`Out ${short(peak)}`,'end'));

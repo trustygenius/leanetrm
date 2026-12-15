@@ -291,22 +291,24 @@ linked guide defines the supported contract and limits.
   See [capacity](docs/gas-transport.md), [routes](docs/gas-transport-routes.md) and
   [delivery workbench](docs/delivery-workbench.md).
 - **Gas storage.** Book capacity with inventory limits, daily injection and
-  withdrawal ratchets, fuel and charges. Value a recorded plan before the term
-  starts, or compare it with a plan proposed from daily forward prices. The
-  [statement preview](docs/gas-storage-contract.md#statement-preview) reconciles
-  completed days and shows monthly charges and cash. The
-  [storage API](docs/gas-storage-contract.md#recorded-actuals-and-settlement)
-  retains reported balances, posts reviewed monthly obligations and shows
-  each correction alongside its cash adjustment. Recording the proposed plan
-  makes it available for pre-term valuation. On branch
-  `gas-storage-extrinsic-8b` ([D576](docs/decisions.md#d576--extrinsic-commercial-gas-storage-valuation-and-policy-governance-increment-8-slice-8b),
-  pending review, merge and deployment), contracts can also adopt an explicit
-  versioned stochastic valuation policy (1-factor mean-reverting trinomial
-  lattice, 2-factor Least-Squares Monte Carlo, or rolling intrinsic plus
-  calendar spread option basket) consuming Slice 8A curve-volatility term
-  structures through shared `ConnectedScenario` Delta, Gamma, Vega and Joint
-  Risk while retaining the separate `gas_storage_extrinsic_present_value`
-  measure and an explicit revert back to deterministic plan valuation. See the
+  withdrawal ratchets, fuel and charges. Value a recorded plan or compare it with
+  a plan proposed from daily forward prices. On branch
+  `feat/gas-storage-in-term-ops` (pending review, merge and deployment), the
+  [statement preview](docs/gas-storage-contract.md#statement-preview),
+  [storage activity API and Workbench UI](docs/gas-storage-contract.md#recorded-actuals-and-settlement)
+  (D600, [D601](docs/decisions.md#d601--service-fee-volumetric-gas-storage-statements-and-workbench-activity-ui))
+  support both volumetric lease service-fee statements and bundled statements
+  with reviewed monthly obligations and signed prior-period adjustments, and
+  [started-term valuation and daily rolling re-optimization](docs/gas-storage-contract.md#started-term-valuation-and-in-term-plans-d602)
+  ([D602](docs/decisions.md#d602--started-term-commercial-gas-storage-valuation-rolling-re-optimization-and-d603-capacity-handoff))
+  slice completed actuals, locked in-progress days, uncompleted monthly capacity
+  periods (D603) and remaining forward days across deterministic and stochastic
+  ([D576](docs/decisions.md#d576--extrinsic-commercial-gas-storage-valuation-and-policy-governance-increment-8-slice-8b))
+  models (1-factor mean-reverting trinomial lattice, 2-factor Least-Squares Monte
+  Carlo, and rolling intrinsic plus calendar spread option basket) consuming
+  Slice 8A curve-volatility term structures through shared `ConnectedScenario`
+  Delta, Gamma, Vega and Joint Risk while retaining the separate
+  `gas_storage_extrinsic_present_value` measure. See the
   [gas storage contract](docs/gas-storage-contract.md).
 - **Storage asset operations:** versioned physical inventory bounds and ratchets,
   opening inventory evidence, chosen activities, complete-window actuals and

@@ -4,7 +4,10 @@ import {renderRegularTable} from './regular-table.js';
 export type StoragePathDay={gasDay:string;injection:string;withdrawal:string;opening:string;closing:string;band:number;
  injectionFuel:string;withdrawalFuel:string;openingExact:string;closingExact:string};
 export type StorageDayPrice={gasDay:string;injectionCost:string;withdrawalValue:string};
-export type StorageProposal={implementation:string;inventoryStep:string;objective:string;objectiveBasis:string;presentValue:string;currency:string;path:StoragePathDay[];prices:StorageDayPrice[]};
+export type StorageProposal={implementation:string;inventoryStep:string;objective:string;objectiveBasis:string;presentValue:string;currency:string;
+ inTerm?:boolean;planConvention?:string;actualsId?:string|null;actualsRevision?:number|null;completedDayCount?:number;inProgressDayCount?:number;
+ firstForwardGasDay?:string|null;reconciledOpeningInventory?:string|null;reconciledOpeningInventoryExact?:string|null;
+ path:StoragePathDay[];prices:StorageDayPrice[]};
 export const storageSearchNames:Readonly<Record<string,string>>={
  gas_storage_inventory_lattice_search_v1:'Original exact inventory search',
  gas_storage_inventory_range_search_v2:'Exact inventory search for annual terms'};

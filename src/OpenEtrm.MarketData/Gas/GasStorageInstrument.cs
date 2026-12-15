@@ -30,7 +30,8 @@ public sealed record GasStorageInstrument : SidedInstrument
     }
 
     public static GasStorageInstrument Compose(Guid id, GasStorageEntitlement entitlement, GasStorageState opening, GasStorageTerminal terminal,
-        QuoteSpecification quote, PaymentRule payment, GasStorageCharges charges, ImmutableArray<GasStorageContractDay> days, ImmutableArray<GasStorageDay> plan)
+        QuoteSpecification quote, PaymentRule payment, GasStorageCharges charges, ImmutableArray<GasStorageContractDay> days, ImmutableArray<GasStorageDay> plan,
+        ImmutableArray<GasStorageContractDay>? capacityDays = null)
     {
         if (quote is null || charges is null || payment is null || days.IsDefaultOrEmpty || plan.IsDefault || days.Length != plan.Length ||
             quote.Quantity != entitlement?.Quantity || days.Zip(plan).Any(p => p.First is null || p.Second is null || p.First.GasDay != p.Second.GasDay))
@@ -47,8 +48,8 @@ public sealed record GasStorageInstrument : SidedInstrument
                     return new LocationalOperatingSidePeriod(day.GasDay,day.PaymentFrom,day.PaymentTo,amount,projection(day),adjustment(day));
                 return new OperatingSidePeriod(day.GasDay,day.PaymentFrom,day.PaymentTo,amount,projection?.Invoke(day));
             });
-        // Capacity is charged once for each payment month the term touches, on that month's first gas day.
-        var months = CapacityDays(days)
+        // Capacity is charged once for each uncompleted payment month the term touches, on that month's first gas day.
+        var months = CapacityDays(capacityDays is { IsDefaultOrEmpty: false } cd ? cd : days)
             .Select(day => new OperatingSidePeriod(day.GasDay, day.PaymentFrom, day.PaymentTo, new(null, entitlement.MaximumInventory), null));
         Guid Side(int n) => OperationIdentity.For("gas_storage_side_v1", id, n);
         var one = ExactDecimal.Parse("1"); var minus = ExactDecimal.Parse("-1");

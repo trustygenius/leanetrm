@@ -1,4 +1,4 @@
-# Commercial gas storage contract (D432, D433, D576)
+# Commercial gas storage contract (D432, D433, D576, D600, D601, D602)
 
 ## Scope and status
 
@@ -6,8 +6,14 @@ Deterministic commercial gas storage booking, supplied plans and exact intrinsic
 plan search (D432, D433) are merged on `master`. **Extrinsic commercial gas
 storage valuation and per-contract valuation-policy governance** (Increment 8,
 Slice 8B, [D576](decisions.md#d576--extrinsic-commercial-gas-storage-valuation-and-policy-governance-increment-8-slice-8b),
-migration `0540_gas_storage_extrinsic_valuation.sql`) are **implemented on
-branch `gas-storage-extrinsic-8b`** (pending review, merge and deployment).
+migration `0540_gas_storage_extrinsic_valuation.sql`), **recorded operator actuals
+and monthly settlements** ([D600](decisions.md#d600--measured-commercial-gas-storage-and-reviewed-monthly-settlement),
+migration `0544`), **service-fee volumetric lease statements and Workbench
+activity UI** ([D601](decisions.md#d601--service-fee-volumetric-gas-storage-statements-and-workbench-activity-ui),
+migration `0545`), and **started-term valuation with daily rolling
+re-optimization** ([D602](decisions.md#d602--started-term-commercial-gas-storage-valuation-rolling-re-optimization-and-d603-capacity-handoff),
+migration `0546`) are **implemented on branch `feat/gas-storage-in-term-ops`**
+(pending review, merge and deployment).
 
 Open **New trade → Structured → Gas storage** to book a contract. In its
 Blotter detail:
@@ -29,9 +35,15 @@ Blotter detail:
   to `gas_storage_extrinsic_present_value` (`Storage extrinsic PV`).
 
 A [statement preview](#statement-preview) compares supplied measurements with
-a booked plan and calculates monthly cash. [Recorded actuals and settlement](#recorded-actuals-and-settlement)
-retain the operator's statement and separately approved monthly amounts.
-Facility allocation, correlation shocks and hosted production deployment remain open. See
+a booked plan and calculates monthly cash for either volumetric lease statements
+(`gas_storage_volume_statement_v1`) or bundled statements
+(`gas_storage_all_in_statement_v1`). [Recorded actuals and settlement](#recorded-actuals-and-settlement)
+retain the operator's statement and separately approved monthly obligations in
+both API and Workbench UI. [Started-term valuation and in-term plans](#started-term-valuation-and-in-term-plans-d602)
+value remaining forward days from reconciled actual inventory across deterministic
+and stochastic models and support daily rolling re-optimization.
+Facility allocation, Owned Gas Holdings linkage, P46 invoices, WACOG GL accounting,
+correlation shocks and hosted production deployment remain open. See
 [extrinsic valuation](#extrinsic-valuation-d576), [verification](#verification)
 and [remaining work](#remaining-work).
 
@@ -95,7 +107,7 @@ time and knowledge cutoff determine the visible contract and plan. Supply a
 
 | Field | Meaning |
 | --- | --- |
-| `convention` | `gas_storage_all_in_statement_v1` |
+| `convention` | `gas_storage_volume_statement_v1` (service-fee-only volumetric lease statement; daily prices must be `null`) or `gas_storage_all_in_statement_v1` (bundled commodity + fees statement) |
 | `instrumentId`, `planId` | Exact instrument and plan in force |
 | `quantity`, `currency` | Contract quantity and currency codes |
 | `opening` | Reported opening inventory at the first day |
@@ -117,14 +129,18 @@ Both stay visible alongside simultaneous flow, ratchet, inventory and terminal
 exceptions. An opening outside the entitlement has no applicable band.
 
 Each payment period shows signed injection and withdrawal charges on point
-volumes and the contracted monthly capacity charge once. Commodity cash is
-withdrawal proceeds less injection cost. An unpriced active flow leaves the
-month's commodity and net amounts null. An incomplete month shows activity
-through the last supplied day with `complete=false`. Completion refers only
-to coverage of the contract days in the month. Payment dates come from the
-booked rule. Amounts are exact, undiscounted comparisons before cash rounding.
-No measurement, settlement, accounting entry, revised plan or valuation is
-written. The ordinary started-term valuation refusal remains in force.
+volumes and the contracted monthly capacity charge once. For
+`gas_storage_volume_statement_v1` (D601), `commodity` is exact zero (`0`), `net`
+equals total service charges, and any supplied commodity price is refused with
+`gas_storage_statement` rather than silently discarded. For
+`gas_storage_all_in_statement_v1` (D600), commodity cash is withdrawal proceeds
+less injection cost and an unpriced active flow leaves the month's commodity and
+net amounts null. An incomplete month shows activity through the last supplied
+day with `complete=false`. Completion refers only to coverage of the contract
+days in the month. Payment dates come from the booked rule. Amounts include exact
+undiscounted strings alongside backend-formatted money display fields via
+`DealAmountFormats`. No measurement, settlement, accounting entry, revised plan
+or valuation is written.
 
 ## Recorded actuals and settlement
 
@@ -150,14 +166,19 @@ The new `gas_storage_settler` role can read and post. Assign it explicitly.
    Use the same retained `contextId` across pages. Selecting an older statement
    leaves the obligations at the requested knowledge cutoff in view.
 3. **Post one month.** Send `actualsId`, `month` (first calendar day of the
-   delivery month), `convention` = `gas_storage_monthly_exact_v1`, `currency`
-   and `expectedNet` to `POST /gas-storage/settle`. Here `expectedRevision`
-   refers to that month's posting. Confirm the exact signed amount as a decimal
-   or fraction. Positive means receivable, negative payable. The booked payment
-   date, commodity amount and three charges are retained without rounding.
-   The current statement must cover every contract day that month, price every
-   active flow in it and reconcile the opening and all balances and operating
-   constraints through month end. A difference from the plan alone is allowed.
+   delivery month), `convention` (`gas_storage_monthly_service_fees_v1` paired
+   1-to-1 with `gas_storage_volume_statement_v1`, or `gas_storage_monthly_exact_v1`
+   paired 1-to-1 with `gas_storage_all_in_statement_v1`), `currency` and
+   `expectedNet` to `POST /gas-storage/settle`. Here `expectedRevision` refers to
+   that month's posting. Statement and settlement conventions are locked
+   contract-wide across all revisions and delivery months
+   (`gas_storage_settlement_convention`). Confirm the exact signed amount as a
+   decimal or fraction. Positive means receivable, negative payable. The booked
+   payment date, commodity amount (`0` for service-fee leases) and three charges
+   are retained without rounding. The current statement must cover every contract
+   day that month, price every active flow in it (bundled convention only) and
+   reconcile the opening and all balances and operating constraints through month
+   end. A difference from the plan alone is allowed.
 
 New actuals flag prior postings with `requiresReview`. Until reviewed, the
 original net remains in force. A new posting stores the revised `net` and the
@@ -173,8 +194,61 @@ response, use `POST /gas-storage/activity/status` with `operationId` in working
 data. The actor still needs permission for that operation. Historical reads
 honor both effective time and publication knowledge. Historical writes refuse.
 
-These are commercial obligations. Facility movements, invoices, bank transfers,
-ledger entries and started-term valuation remain separate.
+These are commercial obligations. Facility movements, counterparty invoices, bank
+transfers and accounting ledger entries remain separate. In the Workbench, booked
+contract Details include the presentation-only **Operator statements & monthly
+settlement** panel (`web/src/gas-storage-activity.ts`) for statement paste
+preview, immutable actuals recording, reviewed monthly settlement posting,
+`requiresReview` warnings, paged history and `PendingCommand` remount recovery.
+
+## Started-term valuation and in-term plans (D602)
+
+Once a booked storage contract begins (`valuationAt >= days[0].starts_at`),
+`GasStorageInTerm.Slice` slices the remaining term cleanly instead of blocking
+with `gas_storage_started`:
+
+1. **Completed gas days (`ends_at <= valuationAt`)** must be covered by a
+   breach-free D600 actuals head visible under the certified D375 knowledge
+   cutoff (`security.read_gas_storage_actuals_heads`, granted to
+   `openetrm_runtime` and `openetrm_risk_worker`, returning volumetric fields
+   only). Missing actuals refuse with `gas_storage_actuals_missing`; any opening,
+   balance, fuel, direction, ratchet, capacity, terminal or trailing future-day
+   exception refuses with `gas_storage_actuals_breach`.
+2. **In-progress gas day (`starts_at <= valuationAt < ends_at`)** is locked from
+   the active plan revision using exact rational fuel movement
+   (`GasStoragePlans.Movement`). Missing plans refuse with `gas_storage_plan`;
+   inadmissible flows from actual closing inventory refuse with
+   `gas_storage_in_term_plan_breach`.
+3. **Uncompleted payment months (D603)** keep fixed monthly capacity charges in
+   remaining forward PV until every gas day in that month completes and becomes
+   settleable in D600, eliminating month-end valuation gaps and double-counting.
+   Posted monthly settlements remain separate from forward PV.
+4. **Strictly forward gas days (`starts_at > valuationAt`)** value through both
+   `GasStorageInstrument` (`Storage plan PV`) and `GasStorageExtrinsicInstrument`
+   (`Storage extrinsic PV` across 1F DP, 2F LSMC and Rolling Intrinsic + CSO,
+   with `GasStorageInTerm.ProjectPolicyForRemainingTerm` projecting validated
+   full-term `explicit_matrix_v1` correlation pairs onto the remaining delivery
+   months' principal submatrix).
+
+Migration `0546_gas_storage_in_term_valuation_and_plans.sql` adds nullable
+`actual_revision` on `trading.gas_storage_plans` (referencing
+`trading.gas_storage_actuals`) and extends `security.record_gas_storage_plan`
+with explicit convention `gas_storage_in_term_plan_v1` (carrying `actualsId` and
+enforcing verbatim immutability of completed gas days, while pre-term
+`gas_storage_plan_v1` continues refusing started terms with
+`gas_storage_started`). `POST /gas-storage/proposal` and `POST /gas-storage/propose`
+re-optimize strictly forward gas days from reconciled inventory and return the
+full stitched path (actuals + locked in-progress day + optimal forward days) with
+remaining forward PV. The Workbench Details draw an Actual/Forward divider line
+on the path chart and pass `convention: 'gas_storage_in_term_plan_v1'` +
+`actualsId` automatically when recording an in-term proposal. In
+`PortfolioValuation`, started-term lifecycle statuses (`gas_storage_matured`,
+`gas_storage_actuals_missing`, `gas_storage_actuals_breach`,
+`gas_storage_in_term_plan_breach`) are admitted as D220 `ExcludedPosition`s so
+matured or pending-actuals storage contracts do not block portfolio valuation or
+risk for active trades in the same book. Direct unsliced `GasStorageInstrument` /
+`GasStorageExtrinsicInstrument` and unsaved `/gas-storage/preview` drafts still
+enforce `gas_storage_started`.
 
 ## Proposed plan (D433)
 
@@ -424,68 +498,68 @@ expected inventory/flow chart, and side-by-side session model comparison board).
 nineteen checks on supplied plans and deterministic proposals (historical
 baseline on `master`).
 
-On branch `gas-storage-extrinsic-8b`:
+On branch `feat/gas-storage-in-term-ops`:
 
-- `dotnet run --project tests/OpenEtrm.MarketData.Checks -- --gas-storage-extrinsic`
-  verifies zero-volatility collapse across all 3 stochastic models, single-day
-  Black-76 analytical parity, Kirk and Bachelier CSO analytical oracles (12+
-  digits) and multi-month capacity/day-budget conservation, 2F LSMC convergence
-  and deterministic seed repeatability, volatility/mean-reversion/correlation
-  monotonicity and DST gas days, shared `ConnectedScenario` / `RiskEngine`
-  monthly-bucket vega additivity, ATM $k=0$ surface parity and Joint Vanna/Volga,
-  cross-curve correlation sensitivity and 1F DP refusal for $\rho < 1$, non-unit
-  discounting, forced-fill / reverse-cycling physical envelopes, high-$\alpha$
-  sub-stepping, 3-year $\alpha = 0$ stability, and D417 identity/refusal gates.
-- `dotnet run --project tests/OpenEtrm.Api.Checks -- --gas-storage-extrinsic`
-  verifies closed policy parsing, safe-integer seed bounds, refusal/unpriced
-  mappings, measure separation, and strict JSON deserialization.
+- `dotnet run --project tests/OpenEtrm.MarketData.Checks -- --gas-storage-in-term`
+  verifies pre-term passthrough, fail-closed `gas_storage_actuals_missing`,
+  `gas_storage_actuals_breach`, `gas_storage_in_term_plan_breach`, Day 0 locking,
+  exact rational mid-day withdrawal fuel math, BalMo-to-prompt mid-term bit-for-bit
+  parity against fresh remaining-term contracts across deterministic PV, range
+  search, 1F DP, 2F LSMC and Rolling Intrinsic + CSO, D603 Feb 28 -> Mar 1
+  month-boundary capacity charge handoff, final-day `HasForwardDays` vs `Matured`
+  distinction, trailing future-actuals / non-contiguous grid refusal, and CSO
+  `explicit_matrix_v1` principal-submatrix projection.
+- `dotnet run --project tests/OpenEtrm.MarketData.Checks -- --gas-storage` and
+  `--gas-storage-extrinsic` verify all deterministic plan/proposal and extrinsic
+  stochastic invariants.
+- `dotnet run --project tests/OpenEtrm.Api.Checks -- --gas-storage-draft` and
+  `--gas-storage-extrinsic` verify D600/D601 volumetric service-fee vs bundled
+  reconciliation, `DealAmountFormats` money display, D602 `ValidateInTermPlan`
+  and refusal wording, and closed extrinsic policy parsing.
+- `python3 tools/check_gas_storage_contract_storage.py --pg-bin <PostgreSQL 19 bin>`
+  verifies migrations `0370`..`0546` on native PostgreSQL 19: D600 actuals and
+  bundled settlement, D601 volumetric statements, fee-only monthly settlement,
+  volume PPA deltas and contract-wide convention locks, and D602
+  `read_gas_storage_actuals_heads` D375 cutoff isolation, worker ACLs,
+  `gas_storage_in_term_plan_v1` recording, completed-day immutability and
+  maturity guards.
 - `python3 tools/check_gas_storage_extrinsic.py --pg-bin <PostgreSQL 19 bin>`
   verifies migration `0540` RLS, immutability, ACLs, zero backfilled rows, all 4
   policy modes, head-only D238 idempotency, `A -> B -> A` reversion, D375
   historical isolation, and paged history.
-- `python3 tools/run_preview.py --check --gas-storage-extrinsic-check` verifies
-  live HTTP booking, `422 gas_storage_extrinsic_marks` without vol marks,
-  interactive `/gas-storage/extrinsic` across all 3 models, `/gas-storage/valuation-policy`
-  governance and reversion, Blotter/position `Storage extrinsic PV` updates,
-  `/portfolio/risk` monthly bucket Vegas and Joint Vanna/Volga, and bit-for-bit
-  `RiskWorker` replay parity.
-- `web/tests/gas-storage-extrinsic.test.mjs` and
-  `web/tests/gas-storage-extrinsic-browser.test.mjs` verify zero silent defaults,
-  plain practitioner labels, real solver work counters, verbatim audit UUIDs,
-  Greek refusal rendering, hoisted `PendingCommand` remount recovery, paginated
-  policy history, live display-timezone refresh, the six-figure valuation
-  summary with its breakdown, vega ladder, basket and expected-inventory charts,
-  and the previous result kept beside a new evaluation.
-- `web/tests/gas-storage-insight.test.mjs` verifies that the summary, breakdown,
-  inventory comparison (contract range and ratchet bands, gaps for missing
-  days), proposal price, proposed-versus-recorded grid, expected flow, vega
-  ladder, basket and valuation comparison presentations carry backend strings
-  verbatim and compute nothing; `web/tests/gas-storage-view-browser.test.mjs`
-  verifies a proposal's objective, basis, prices and recorded-plan columns.
-- `tests/browser/gas-storage-extrinsic-flow.mjs` (feature video flow
-  `gas-storage-extrinsic`) proposes and records a plan through the Details,
-  then checks the summary, the expected inventory drawn against the plan in
-  force, and the previous evaluation kept beside the next.
+- `python3 tools/check_module_boundaries.py` verifies module ownership across all
+  touched migrations, C# files and frontend modules.
+- `npm --prefix web run build` and `node --test` on
+  `web/tests/gas-storage-activity.test.mjs`, `gas-storage-extrinsic.test.mjs`,
+  `gas-storage-insight.test.mjs`, `gas-storage-ticket.test.mjs`, and
+  `valuation-status.test.mjs` (42/42 passing), plus headless Chrome browser tests
+  `web/tests/gas-storage-activity-browser.test.mjs`,
+  `gas-storage-view-browser.test.mjs`, and
+  `gas-storage-extrinsic-browser.test.mjs` (14/14 passing) verify statement paste
+  parsing, in-place reconciliation preview, actuals recording unlock + host
+  refresh, uncertain monthly settlement remount recovery, D602 status wording,
+  and all pre-existing extrinsic/proposal browser flows.
 
 ## Remaining work
 
-1. A plan editor for a desk-written plan, and an automated browser check of
-   the booking ticket.
-2. A link from a contract to the facility it is held in, with allocation of the
-   contract's flows to facility activity.
+1. A manual plan editor in the Workbench (including curing an inadmissible
+   in-progress gas day without using the API directly), and an automated browser
+   check of the booking ticket.
+2. Phase 3: linking commercial storage contracts to physical facility quantity
+   ledgers (`StorageFacilityStore`) and `Owned Gas Holdings` working-gas title.
 3. Value or return terms for inventory held at the end of the plan, and a cost
    for opening inventory.
 4. Retained currency-default discount curve wiring in booked storage portfolio
    valuation (the domain `GasStorageExtrinsicInstrument` and
    `GasStorageCapacityChargeSide` already consume `PricingInputs.Discounts`;
    booked portfolio execution currently passes explicit undiscounted setup).
-5. A statement entry and review screen, accounting and payment execution,
-   and valuation once the first gas day begins.
-6. A dedicated HTTP risk-run integration check over a booked gas storage
-   contract (booked contracts are already wired into `RiskTradeScope`,
-   `PortfolioValuation` and `PortfolioRiskPreview`); in-term rolling
-   re-optimization; and explicit correlation-matrix shock axes in `RiskEngine`
-   for CSO and cross-curve storage vega/correlation risk, each with its own
-   decision.
+5. Phase 4: P46 counterparty statements / received-invoice matching, payment
+   execution, and F5–F11 WACOG inventory costing and GL accounting close.
+6. Started-term valuation-policy governance revisions (policy changes currently
+   remain pre-term only), a dedicated HTTP risk-run integration check over a
+   started-term booked gas storage contract, and explicit correlation-matrix
+   shock axes in `RiskEngine` for CSO and cross-curve storage risk, each with
+   its own decision.
 7. Interpolated or percentage ratchets, cash fuel, simultaneous nominations,
-   overrun charges, written (sold) capacity and amendment.
+   overrun charges, written (sold) storage capacity, base/cushion gas PP&E and
+   contract amendment.

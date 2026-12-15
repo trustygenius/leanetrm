@@ -113,6 +113,9 @@ const string malformed="The request is incomplete or malformed.";
     PostgresException p when p.MessageText.StartsWith("gas_storage_",StringComparison.Ordinal)
         =>(p.SqlState=="42501"?403:p.MessageText.Contains("conflict",StringComparison.Ordinal)||p.MessageText.Contains("stale",StringComparison.Ordinal)?409:422,
             p.MessageText,GasStorageStore.Refusal(p.MessageText)),
+    MarketDataException m when m.Code.StartsWith("gas_storage_",StringComparison.Ordinal)
+        =>(m.Code.Contains("conflict",StringComparison.Ordinal)||m.Code.Contains("stale",StringComparison.Ordinal)?409:422,
+            m.Code,m.Message),
     TicketFieldException {Code:"swing_payload"} => (413,"swing_payload","The election command exceeds 4 MiB."),
     PostgresException p when p.MessageText=="swing_booking_frame" => (422,p.MessageText,"Select the owned booking frame and its exact valuation instant."),
     PostgresException p when p.MessageText=="swing_election_conflict" => (409,p.MessageText,"Reload the trade and the current revision for every swing day."),
@@ -2172,7 +2175,7 @@ api.MapPost("/gas-storage/book",(HttpContext c,GasStorageBookRequest body)=>Lock
         async(connection,frame,prepared,ct)=>{c.Items["gas_storage_attempted"]=true;return prepared.Receipt??await gasStorage.Save(connection,frame,body,prepared.Prepared!,ct);}))));
 api.MapPost("/gas-storage/plan",(HttpContext c,GasStoragePlanRequest body)=>Locked(c,async session=>Results.Ok(
     await TradingWrite(c,session,body.Context,"BookTrade",
-        (connection,data,frame,ct)=>gasStorage.PreparePlan(connection,data,body,ct),
+        (connection,data,frame,ct)=>gasStorage.PreparePlan(connection,data,frame,body,ct),
         async(connection,frame,replayed,ct)=>{c.Items["gas_storage_attempted"]=true;return replayed??await gasStorage.SavePlan(connection,frame,body,ct);}))));
 api.MapPost("/gas-storage/valuation-policy",(HttpContext c,GasStorageValuationPolicyRecordRequest body)=>Locked(c,async session=>Results.Ok(
     await TradingWrite(c,session,body.Context,"BookTrade",

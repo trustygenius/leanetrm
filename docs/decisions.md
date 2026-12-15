@@ -16386,3 +16386,79 @@ until a separately authorized review posts the difference. This preserves both
 the known obligation at an earlier cutoff and the sum of subsequent adjustments.
 There is no inferred payment, accounting policy or shared facility allocation.
 See [the storage contract](gas-storage-contract.md#recorded-actuals-and-settlement).
+
+## D601 — Service-fee volumetric gas storage statements and Workbench activity UI
+
+Standard leased gas storage agreements settle monthly service fees (capacity,
+injection and withdrawal charges) with the storage operator while commodity gas
+cash settles separately on physical purchase and sale trades. Bundled or virtual
+storage contracts settle commodity cash and fees together on one statement.
+
+Migration `0545_gas_storage_service_fee_settlement.sql` adds the explicit
+volumetric statement convention `gas_storage_volume_statement_v1` (daily
+`injectionPrice` and `withdrawalPrice` must be `null`; supplied commodity prices
+are refused with `gas_storage_statement` rather than silently dropped) and the
+paired fee-only monthly settlement convention `gas_storage_monthly_service_fees_v1`
+(enforcing `commodity = 0` and `net = injection_charge + withdrawal_charge + capacity_charge`
+at both table CHECK and function level). Each convention pairs 1-to-1 with its
+statement basis and is locked contract-wide across all actuals revisions and
+delivery months (`gas_storage_settlement_convention`) to prevent mixed-basis
+contracts or settlement review deadlocks.
+
+API responses (`/gas-storage/reconcile` and `/gas-storage/activity`) retain exact
+decimal strings alongside backend-formatted money display strings via
+`DealAmountFormats`. The presentation-only Workbench panel
+(`web/src/gas-storage-activity.ts`, `web/src/gas-storage-activity-model.ts`)
+supports statement paste preview, immutable actuals recording, monthly settlement
+review with `requiresReview` alerts, signed prior-period adjustment history and
+`PendingCommand` remount recovery.
+
+## D602 — Started-term commercial gas storage valuation, rolling re-optimization and D603 capacity handoff
+
+Once a booked gas storage contract reaches its first gas day (`valuationAt >= days[0].starts_at`),
+`GasStorageInTerm.Slice` partitions the contract into four explicit regions:
+
+1. **Completed gas days** (`ends_at <= valuationAt`): reconciled strictly against
+   the latest D375-visible D600 operator actuals head (`security.read_gas_storage_actuals_heads`,
+   granted to `openetrm_runtime` and `openetrm_risk_worker` with volumetric fields
+   only). Missing coverage refuses with `gas_storage_actuals_missing`; any
+   opening, balance, fuel, direction, ratchet, capacity, terminal or trailing
+   future-day exception refuses fail-closed with `gas_storage_actuals_breach` —
+   never falling back to planned flows.
+2. **In-progress gas day** (`starts_at <= valuationAt < ends_at`): locked from
+   the active plan revision using exact rational movement (`GasStoragePlans.Movement`);
+   missing plans refuse with `gas_storage_plan` and flows rendered inadmissible
+   by actual closing inventory refuse with `gas_storage_in_term_plan_breach`.
+3. **Uncompleted payment months (D603 capacity handoff)**: remaining monthly
+   capacity charges derive from all uncompleted gas days (`days[completedCount..]`)
+   rather than strictly forward days, so a delivery month's capacity fee leaves
+   forward PV at the exact instant (`ends_at <= valuationAt`) that month becomes
+   settleable in D600 — preventing both 24-hour month-end drops and double-counting.
+   Posted monthly settlements remain separate from unrealized forward PV.
+4. **Strictly forward gas days** (`starts_at > valuationAt`): sliced into
+   `GasStorageInstrument` (plan mode) and `GasStorageExtrinsicInstrument` (all
+   three D576 stochastic models, projecting validated full-term `explicit_matrix_v1`
+   CSO correlation pairs onto the remaining delivery months' principal submatrix
+   via `GasStorageInTerm.ProjectPolicyForRemainingTerm`).
+
+Migration `0546_gas_storage_in_term_valuation_and_plans.sql` adds a nullable
+`actual_revision` foreign key on `trading.gas_storage_plans` and extends
+`security.record_gas_storage_plan` with explicit convention
+`gas_storage_in_term_plan_v1` (pinning `actualsId` and enforcing verbatim
+immutability of completed days while preserving `gas_storage_started` refusal on
+pre-term `gas_storage_plan_v1`). Both `/gas-storage/proposal` and
+`/gas-storage/propose` optimize remaining forward days from reconciled actual
+inventory and stitch actuals + locked in-progress day + optimal forward days
+for desk review and recording. In `PortfolioValuation`, started-term lifecycle
+unavailability (`gas_storage_matured`, `gas_storage_actuals_missing`,
+`gas_storage_actuals_breach`, `gas_storage_in_term_plan_breach`) participates in
+D220 per-position exclusions so one matured or pending-actuals storage deal never
+blocks portfolio valuation or risk for the rest of the book.
+
+Shared multi-asset seam: this four-stage operating-horizon partition (completed
+actuals reconciliation, locked in-progress interval, uncompleted fixed-fee
+periods and remaining-horizon state-carried valuation/re-optimization) is kept
+cleanly separated from gas-storage ratchet/fuel physics so future started-term
+consumers (thermal tolling, battery storage, LNG voyages) can extract a proven
+shared operating-horizon abstraction once a second consumer is built.
+

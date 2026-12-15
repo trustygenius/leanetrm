@@ -27,12 +27,12 @@ public sealed partial class GasStorageStore
     private static GasStorageReconciliation CompareStatement(PreviewData data,InputFrame frame,GasStoragePosition position,
         GasStorageStatementInput statement)
     {
-        if(statement is null||statement.Convention!="gas_storage_all_in_statement_v1"||statement.InstrumentId!=position.Binding||
+        if(statement is null||!IsSupportedStatementConvention(statement.Convention)||statement.InstrumentId!=position.Binding||
             !position.Planned||statement.PlanId!=position.Plan.Id("plan_id")||statement.Quantity!=position.Quantity.Code||
             statement.Currency!=position.Currency.Code)throw StatementError();
         var contract=GasStoragePortfolio.Contract(data,position);
         var plan=GasStoragePortfolio.Instrument(data,position).Plan;
-        return Reconcile(contract,plan,frame.At,statement.Opening,statement.Days);
+        return Reconcile(contract,plan,frame.At,statement.Opening,statement.Days,statement.Convention);
     }
 
     private async Task<JsonElement> Ledger(NpgsqlConnection c,Guid trade,Guid? actuals,int? before,CancellationToken ct)
@@ -49,16 +49,56 @@ public sealed partial class GasStorageStore
         return CompareStatement(data,frame,position with{Plan=actuals.GetProperty("plan")},statement);
     }
 
+    private static string? FormatExactMoney(string? exact,ReferenceKey currency,AmountFormat format)=>
+        exact is null?null:ExactMoney.Parse(exact,currency).Format(format);
+
+    private static object FormatReconciliation(GasStorageReconciliation rec,ReferenceKey currency,AmountFormat moneyFormat)=>new{
+        rec.OpeningVariance,
+        rec.Days,
+        payments=rec.Payments.Select(p=>new{
+            p.From,p.ThroughExclusive,p.PaymentAt,p.Complete,
+            p.InjectionCharge,injectionChargeDisplay=FormatExactMoney(p.InjectionCharge,currency,moneyFormat),
+            p.WithdrawalCharge,withdrawalChargeDisplay=FormatExactMoney(p.WithdrawalCharge,currency,moneyFormat),
+            p.Capacity,capacityDisplay=FormatExactMoney(p.Capacity,currency,moneyFormat),
+            p.Charges,chargesDisplay=FormatExactMoney(p.Charges,currency,moneyFormat),
+            p.Commodity,commodityDisplay=FormatExactMoney(p.Commodity,currency,moneyFormat),
+            p.Net,netDisplay=FormatExactMoney(p.Net,currency,moneyFormat),
+        }).ToArray(),
+    };
+
     internal async Task<object> Activity(NpgsqlConnection c,PreviewData data,InputFrame frame,GasStorageActivityRequest request,CancellationToken ct)
     {
         var position=await Position(c,request.TradeId,ct);
         var ledger=await Ledger(c,request.TradeId,request.ActualsId,request.BeforePublication,ct);
+        var formats=(await DealAmountFormats.All(c,Catalog,ct)).GetValueOrDefault(request.TradeId);
+        var moneyFormat=new AmountFormat(DealAmountFormats.Resolve(formats,"trade").Money,CashTieRule.ToEven,true,true);
         var actuals=ledger.GetProperty("actuals");
-        var reconciliation=actuals.ValueKind==JsonValueKind.Null?null:CompareRetained(data,frame,position,actuals);
-        return new{request.TradeId,instrumentId=position.Binding,quantity=position.Quantity.Code,currency=position.Currency.Code,
+        var reconciliation=actuals.ValueKind==JsonValueKind.Null?null:FormatReconciliation(CompareRetained(data,frame,position,actuals),position.Currency,moneyFormat);
+        var settlements=ledger.GetProperty("settlements").EnumerateArray().Select(s=>new{
+            id=s.Text("id"),month=s.Text("month"),revision=s.GetProperty("revision").GetInt32(),
+            actualsId=s.Text("actualsId"),requiresReview=s.GetProperty("requiresReview").GetBoolean(),
+            convention=s.Text("convention"),effectiveAt=s.Text("effectiveAt"),paymentAt=s.Text("paymentAt"),
+            commodity=s.Text("commodity"),commodityDisplay=FormatExactMoney(s.Text("commodity"),position.Currency,moneyFormat),
+            capacity=s.Text("capacity"),capacityDisplay=FormatExactMoney(s.Text("capacity"),position.Currency,moneyFormat),
+            injectionCharge=s.Text("injectionCharge"),injectionChargeDisplay=FormatExactMoney(s.Text("injectionCharge"),position.Currency,moneyFormat),
+            withdrawalCharge=s.Text("withdrawalCharge"),withdrawalChargeDisplay=FormatExactMoney(s.Text("withdrawalCharge"),position.Currency,moneyFormat),
+            net=s.Text("net"),netDisplay=FormatExactMoney(s.Text("net"),position.Currency,moneyFormat),
+            change=s.Text("change"),changeDisplay=FormatExactMoney(s.Text("change"),position.Currency,moneyFormat),
+        }).ToArray();
+        var history=ledger.GetProperty("history").EnumerateArray().Select(h=>new{
+            kind=h.Text("kind"),id=h.Text("id"),revision=h.GetProperty("revision").GetInt32(),
+            actorId=h.Text("actorId"),evidence=h.Text("evidence"),publicationOrder=h.GetProperty("publicationOrder").GetInt32(),
+            effectiveAt=h.Text("effectiveAt"),actualsId=h.Text("actualsId"),
+            month=h.OptionalText("month"),
+            net=h.OptionalText("net"),netDisplay=FormatExactMoney(h.OptionalText("net"),position.Currency,moneyFormat),
+            change=h.OptionalText("change"),changeDisplay=FormatExactMoney(h.OptionalText("change"),position.Currency,moneyFormat),
+        }).ToArray();
+        return new{request.TradeId,instrumentId=position.Binding,planId=position.Planned?position.Plan.Id("plan_id"):(Guid?)null,
+            quantity=position.Quantity.Code,currency=position.Currency.Code,
             frame.ContextId,asOf=Instant(frame.At),actuals,reconciliation,currentRevision=ledger.GetProperty("currentRevision"),
-            settlements=ledger.GetProperty("settlements"),history=ledger.GetProperty("history"),
-            nextBeforePublication=ledger.GetProperty("nextBeforePublication")};
+            settlements,history,nextBeforePublication=ledger.GetProperty("nextBeforePublication"),
+            statementConventions=new[]{VolumeStatementConvention,AllInStatementConvention},
+            settlementConventions=new[]{ServiceFeeSettlementConvention,BundledSettlementConvention}};
     }
 
     internal Task<JsonElement?> ActivityStatus(NpgsqlConnection c,Guid operation,string? command,CancellationToken ct)=>
@@ -84,9 +124,14 @@ public sealed partial class GasStorageStore
         return command;
     }
 
-    internal static GasStorageStatementPayment Settlement(GasStorageReconciliation statement,string month,string expectedNet,ReferenceKey currency)
+    internal static GasStorageStatementPayment Settlement(GasStorageReconciliation statement,string month,string expectedNet,ReferenceKey currency,
+        string settlementConvention=BundledSettlementConvention,string statementConvention=AllInStatementConvention)
     {
         static MarketDataException Failure(string code)=>new(code,Refusal(code));
+        if(!IsSupportedSettlementConvention(settlementConvention)||!IsSupportedStatementConvention(statementConvention))
+            throw Failure("gas_storage_settlement_convention");
+        if(ExpectedSettlementConvention(statementConvention)!=settlementConvention)
+            throw Failure("gas_storage_settlement_convention");
         var payment=statement.Payments.SingleOrDefault(p=>p.From==month);
         if(payment is not {Complete:true,Net:not null})
             throw Failure("gas_storage_settlement_incomplete");
@@ -112,11 +157,13 @@ public sealed partial class GasStorageStore
         var prior=await ActivityStatus(c,request.OperationId,command,ct);
         if(prior is not null)return command;
         var position=await Position(c,request.TradeId,ct);
-        if(request.Convention!="gas_storage_monthly_exact_v1"||request.Currency!=position.Currency.Code)
-            throw Invalid("Confirm the monthly exact settlement convention and the contract currency.");
+        if(!IsSupportedSettlementConvention(request.Convention)||request.Currency!=position.Currency.Code)
+            throw Invalid("Confirm the monthly settlement convention and the contract currency.");
         var ledger=await Ledger(c,request.TradeId,request.ActualsId,null,ct);
-        var statement=CompareRetained(data,frame,position,ledger.GetProperty("actuals"));
-        _=Settlement(statement,request.Month,request.ExpectedNet,position.Currency);
+        var actuals=ledger.GetProperty("actuals");
+        var statementConvention=actuals.GetProperty("statement").Text("convention");
+        var statement=CompareRetained(data,frame,position,actuals);
+        _=Settlement(statement,request.Month,request.ExpectedNet,position.Currency,request.Convention,statementConvention);
         return command;
     }
 

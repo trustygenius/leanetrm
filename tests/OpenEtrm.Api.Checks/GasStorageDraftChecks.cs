@@ -61,8 +61,36 @@ static class GasStorageDraftChecks
         Reject("gas_storage_settlement_balance",()=>GasStorageStore.Settlement(wrongClose,"2040-02-01","-37",contract.Quote.Currency));
         var missing=GasStorageStore.Reconcile(contractWithFuel,plan,contract.Days[29].GasDay.End,"100",term.SetItem(1,second with{WithdrawalPrice=null}));
         Reject("gas_storage_settlement_incomplete",()=>GasStorageStore.Settlement(missing,"2040-02-01","-37",contract.Quote.Currency));
+
+        // D601: Service-fee volumetric lease statements omit commodity prices and settle only capacity + injection + withdrawal charges.
+        var volFirst=first with{InjectionPrice=null,WithdrawalPrice=null};
+        var volSecond=second with{InjectionPrice=null,WithdrawalPrice=null};
+        var volTerm=contract.Days.Take(30).Select((d,i)=>i==0?volFirst:i==1?volSecond:
+            new GasStorageStatementDayInput(d.GasDay.OperatingDate.ToString("yyyy-MM-dd"),"0","0","99",null,null)).ToImmutableArray();
+        var volFull=GasStorageStore.Reconcile(contractWithFuel,plan,contract.Days[29].GasDay.End,"100",volTerm,GasStorageStore.VolumeStatementConvention);
+        Require(volFull.Payments[0] is {Complete:true,Capacity:"-50",InjectionCharge:"-20",WithdrawalCharge:"-27",Charges:"-97",Commodity:"0",Net:"-97"}&&
+            volFull.Payments[1] is {Complete:false,Capacity:"-50",Charges:"-50",Commodity:"0",Net:"-50"},
+            "Volumetric service lease statement settles only storage fees with zero commodity cash.");
+        // Volumetric statements refuse commodity prices rather than silently dropping them.
+        Reject("gas_storage_statement",()=>GasStorageStore.Reconcile(contractWithFuel,plan,end,"100",[first,volSecond],GasStorageStore.VolumeStatementConvention));
+        Reject("gas_storage_statement",()=>GasStorageStore.Reconcile(contractWithFuel,plan,end,"100",[volFirst,second],GasStorageStore.VolumeStatementConvention));
+        // Service-fee settlement requires exact fee net and rejects cross-convention mismatches.
+        Require(GasStorageStore.Settlement(volFull,"2040-02-01","-97",contract.Quote.Currency,
+            GasStorageStore.ServiceFeeSettlementConvention,GasStorageStore.VolumeStatementConvention).Net=="-97",
+            "Complete breach-free service lease month posts exact fee-only net.");
+        Reject("gas_storage_settlement_value",()=>GasStorageStore.Settlement(volFull,"2040-02-01","-37",contract.Quote.Currency,
+            GasStorageStore.ServiceFeeSettlementConvention,GasStorageStore.VolumeStatementConvention));
+        Reject("gas_storage_settlement_convention",()=>GasStorageStore.Settlement(volFull,"2040-02-01","-97",contract.Quote.Currency,
+            GasStorageStore.BundledSettlementConvention,GasStorageStore.VolumeStatementConvention));
+        Reject("gas_storage_settlement_convention",()=>GasStorageStore.Settlement(full,"2040-02-01","-97",contract.Quote.Currency,
+            GasStorageStore.ServiceFeeSettlementConvention,GasStorageStore.AllInStatementConvention));
+        var volWrongClose=GasStorageStore.Reconcile(contractWithFuel,plan,contract.Days[29].GasDay.End,"100",
+            volTerm.SetItem(0,volFirst with{Closing="201"}),GasStorageStore.VolumeStatementConvention);
+        Reject("gas_storage_settlement_balance",()=>GasStorageStore.Settlement(volWrongClose,"2040-02-01","-97",contract.Quote.Currency,
+            GasStorageStore.ServiceFeeSettlementConvention,GasStorageStore.VolumeStatementConvention));
         Console.WriteLine("PASS storage settlement admission requires complete, balanced, priced and reviewed monthly cash");
         Console.WriteLine("PASS storage statements, fuel, ratchets, reported variances, monthly charge and price completeness");
+        Console.WriteLine("PASS D601 service-fee volumetric storage statements settle fees only and reject price or convention mismatches");
     }
     internal static void Run()
     {
@@ -93,6 +121,26 @@ static class GasStorageDraftChecks
             Reject("gas_storage_step",()=>GasStorageDraft.Price(data,f.Frame,compiled.Contract,id,new(GasStoragePlanProposals.RangeImplementation,step!),default));
         Reject("gas_storage_started",()=>GasStorageDraft.Price(data,f.Frame with{At=compiled.Contract.Opening.At},compiled.Contract,id,new(GasStoragePlanProposals.RangeImplementation,"10"),default));
         Reject("gas_storage_contract",()=>GasStorageStore.Compile(data,f.Frame,terms with{TermTo="2041-03-01"},id,default,default));
+        // D602 in-term plan validation & structured refusal wording checks.
+        foreach(var code in new[]{"gas_storage_actuals_missing","gas_storage_actuals_breach","gas_storage_in_term_plan_breach","gas_storage_matured","gas_storage_settlement_convention"})
+        {
+            var msg=GasStorageStore.Refusal(code);
+            Require(msg!="Supply the complete, exact gas storage command."&&!msg.Contains("Coming soon",StringComparison.OrdinalIgnoreCase),"distinct trader-facing refusal for "+code);
+        }
+        var unit=compiled.Contract.Entitlement.Quantity;
+        var day0=compiled.Contract.Days[0].GasDay;
+        var day1=compiled.Contract.Days[1].GasDay;
+        var actDay0=new GasStorageActualDay(day0,new(ExactDecimal.Parse("50"),unit),new(ExactDecimal.Parse("0"),unit),ExactQuantity.FromQuantity(new(ExactDecimal.Parse("150"),unit)));
+        var actRec=new GasStorageActualsRecord(Guid.NewGuid(),1,compiled.Contract.Opening.Inventory,[actDay0]);
+        var validInTerm=compiled.Contract.Days.Select((d,i)=>i switch{
+            0=>new GasStorageDay(d.GasDay,new(ExactDecimal.Parse("50"),unit),new(ExactDecimal.Parse("0"),unit)),
+            2=>new GasStorageDay(d.GasDay,new(ExactDecimal.Parse("0"),unit),new(ExactDecimal.Parse("150"),unit)),
+            _=>new GasStorageDay(d.GasDay,new(ExactDecimal.Parse("0"),unit),new(ExactDecimal.Parse("0"),unit))}).ToImmutableArray();
+        var validated=GasStorageInTerm.ValidateInTermPlan(compiled.Contract.Entitlement,compiled.Contract.Opening,compiled.Contract.Terminal,compiled.Contract.Days,day1.Start,actRec,validInTerm);
+        Require(validated.Days.Length==compiled.Contract.Days.Length-1&&validated.Opening.Inventory.ToExactString()=="150","D602 ValidateInTermPlan admits remaining days from actual closing");
+        var alteredDay0=validInTerm.SetItem(0,new GasStorageDay(day0,new(ExactDecimal.Parse("40"),unit),new(ExactDecimal.Parse("0"),unit)));
+        Reject("gas_storage_in_term_plan_breach",()=>GasStorageInTerm.ValidateInTermPlan(compiled.Contract.Entitlement,compiled.Contract.Opening,compiled.Contract.Terminal,compiled.Contract.Days,day1.Start,actRec,alteredDay0));
         Console.WriteLine("PASS storage draft: complete annual daily/monthly coverage, exact Side PV and explicit search; missing coverage and started legacy terms refuse");
+        Console.WriteLine("PASS D602 in-term plan admission and trader-facing refusal coverage");
     }
 }

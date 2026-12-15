@@ -861,6 +861,8 @@
         "web/src/gas-payments.ts",
         "web/src/gas-retained-days.ts",
         "web/src/gas-setup-editor.ts",
+        "web/src/gas-storage-activity-model.ts",
+        "web/src/gas-storage-activity.ts",
         "web/src/gas-storage-charts.ts",
         "web/src/gas-storage-extrinsic-model.ts",
         "web/src/gas-storage-extrinsic.ts",
