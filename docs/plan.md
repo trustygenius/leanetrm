@@ -3031,9 +3031,12 @@ measures startup, all navigation views and curve pricing with explicit network
 latency, retained observation counts, contracts and booked positions. It can
 enforce that budget separately from ordinary correctness checks. Broader
 concurrency and larger reference/contract workloads still require qualification.
-On 2026-12-09 every page it opens stayed under the target on its standard
-fixture, but initial readiness took 1,471 ms, over it
-([verification](verification.md#page-benchmark-setup-repaired-claudepage-benchmark-setup-pr-branch)).
+On 2026-12-14 startup and every page it opens stayed under the target on its
+standard fixture: startup's p95 fell from 1,504 ms to between 765 and 774 ms over
+four runs, once the workspace's own files were sent compressed (D428) and the
+reads that open an account were requested together
+([verification](verification.md#startup-within-the-page-target-d428-claudestartup-readiness-branch)).
+Startup over a slower network and against a hosted installation is not measured.
 Startup requests identity metadata without the unused frame projection; the
 default full bootstrap remains available. An explicit initial access projection
 can supply fresh navigation permissions for the verified account in that same
