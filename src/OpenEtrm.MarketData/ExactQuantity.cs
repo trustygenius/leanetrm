@@ -29,6 +29,8 @@ public sealed record ExactQuantity
  {if(!value.IsInline)RequireRange(value.Numerator,value.Denominator);this.value=value;Specification=specification;}
  internal static void RequireRange(BigInteger numerator,BigInteger denominator)
  {if(numerator.GetBitLength()>4096||denominator.GetBitLength()>4096)throw new MarketDataException("numeric_range","The exact quantity exceeds its supported bound.");}
+ public static ExactQuantity Parse(string value,ReferenceKey specification)
+ {var(n,d)=ExactNumberText.Parse(value);return new(n,d,specification);}
  public static ExactQuantity FromQuantity(Quantity value)=>
   value.Amount.TryGetScaledInt128(out var fast)
    ?new(new SignedRatio(fast,ExactDecimal.WorkingScaleInt64),value.Specification)

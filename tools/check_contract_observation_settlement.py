@@ -31,7 +31,8 @@ def run(
     partial = at("2021-01-15T08:00:00")
     clone = deepcopy(body)
     clone["operationId"] = str(uuid4())
-    trade = c.call("swaps/book", clone)["tradeId"]
+    booked = c.call("swaps/book", clone)
+    trade = booked["tradeId"]
     currency = c.call(
         "swaps/editor", {"context": close, "tradeId": trade, "revision": None}
     )["valuation"]["currency"]
@@ -156,6 +157,110 @@ def run(
     assert (
         replay["valuation"] == paid["valuation"]
         and replay["settlement"] == paid["settlement"]
+    )
+    # Inspect Side schedules on the settled dated-observation trade produced by the real SettlementValue writer
+    # at both current (post-correction, 817 / paid 816 / PV 1) and earlier retained (pre-correction, 816 / paid 816 / PV 0) cutoffs.
+    def check_dated_schedule(
+        selected: dict[str, Any],
+        *,
+        expected_amount: int,
+        expected_paid: int,
+        expected_outstanding: int,
+        expected_pv: int,
+        expected_cash: str,
+        expected_day3_price: int,
+        expected_day3_obs_id: str,
+        expected_ordinals: list[int],
+    ) -> None:
+        pos = {
+            "context": {**selected, "convention": "trading_workspace_v1"},
+            "tradeId": booked["tradeId"],
+            "bindingId": booked["bindingId"],
+            "revision": booked["revision"],
+            "instrumentType": "financial_swap",
+        }
+        directory = c.call(
+            "trading/side-schedules",
+            {"position": pos, "sideSlot": None, "contribution": None, "offset": 0, "limit": 128},
+        )
+        assert len(directory["sides"]) == 2, directory
+        pos["context"] = {**pos["context"], "knowledgeMode": "retained", "contextId": directory["contextId"]}
+        fixed_page = c.call(
+            "trading/side-schedules",
+            {"position": pos, "sideSlot": 0, "contribution": None, "offset": 0, "limit": 128, "totals": True},
+        )["page"]
+        assert len(fixed_page["rows"]) == 1, fixed_page
+        f_row = fixed_page["rows"][0]
+        assert f_row["lifecycle"]["unavailableReason"] is None and f_row["lifecycle"]["cash"] == "NoAmountDue", f_row
+        assert [Fraction(f_row[k]) for k in ("quantity", "price", "amount", "paid", "outstanding", "presentValue")] == [
+            Fraction(-31), Fraction(0), Fraction(0), Fraction(0), Fraction(0), Fraction(0)
+        ], f_row
+        float_page = c.call(
+            "trading/side-schedules",
+            {"position": pos, "sideSlot": 1, "contribution": None, "offset": 0, "limit": 128, "totals": True},
+        )["page"]
+        assert len(float_page["rows"]) == 1, float_page
+        row = float_page["rows"][0]
+        assert row["lifecycle"]["unavailableReason"] is None, row
+        assert row["lifecycle"]["cash"] == expected_cash, row
+        assert row["price"] is None and row["priceStates"] == ["Actual"], row
+        assert [Fraction(row[k]) for k in ("quantity", "amount", "paid", "outstanding", "presentValue")] == [
+            Fraction(31), Fraction(expected_amount), Fraction(expected_paid), Fraction(expected_outstanding), Fraction(expected_pv)
+        ], row
+        assert Fraction(float_page["totals"]["presentValue"]) == Fraction(expected_pv), float_page["totals"]
+        detail = c.call(
+            "trading/side-schedules",
+            {"position": pos, "sideSlot": 1, "contribution": row["key"], "offset": 0, "limit": 128},
+        )["page"]
+        assert detail["valueBasis"] == "unit_side_v1" and len(detail["rows"]) == detail["total"], detail
+        by_key = {step["key"]: step for step in detail["rows"]}
+        scale = Fraction(detail["tradeQuantityScale"])
+        for idx in range(31):
+            reset = by_key[f"reset:{idx}"]
+            assert reset["operation"] == "price_lookup" and reset["priceStates"] == ["Actual"], reset
+            assert len(reset["lineage"]) == 1, reset
+            assert any(b.get("market", {}).get("curve", {}).get("code") == "future" for b in reset["bindings"]), reset
+        day3 = by_key["reset:2"]
+        assert Fraction(day3["value"]) == Fraction(expected_day3_price), day3
+        assert day3["lineage"][0]["id"] == expected_day3_obs_id, day3
+        assert Fraction(by_key["amount"]["value"]) * scale == Fraction(expected_amount), by_key["amount"]
+        assert Fraction(by_key["paid"]["value"]) * scale == Fraction(expected_paid), by_key["paid"]
+        assert Fraction(by_key["outstanding"]["value"]) * scale == Fraction(expected_outstanding), by_key["outstanding"]
+        assert Fraction(by_key["pv"]["value"]) * scale == Fraction(expected_pv), by_key["pv"]
+        if len(expected_ordinals) > 1:
+            assert Fraction(by_key["rounded_total"]["value"]) * scale == Fraction(expected_amount), by_key["rounded_total"]
+            assert by_key["determination:1"]["inputs"] == [], by_key["determination:1"]
+            assert [(i["port"], i["key"]) for i in by_key["determination:2"]["inputs"]] == [
+                ("rounded_total", "rounded_total"), ("prior_determination", "determination:1")
+            ], by_key["determination:2"]
+            assert [(i["port"], i["key"]) for i in by_key["pv"]["inputs"]] == [
+                ("contribution_pv", f"pv:{o}") for o in expected_ordinals
+            ], by_key["pv"]
+            assert sum(Fraction(by_key[f"pv:{o}"]["value"]) for o in expected_ordinals) == Fraction(by_key["pv"]["value"]), by_key
+
+    current_lifecycle = inspect(close)
+    assert current_lifecycle["valuation"]["remainingValue"] == "1", current_lifecycle["valuation"]
+    check_dated_schedule(
+        close,
+        expected_amount=817,
+        expected_paid=816,
+        expected_outstanding=1,
+        expected_pv=1,
+        expected_cash="PartPaid",
+        expected_day3_price=14,
+        expected_day3_obs_id=correction,
+        expected_ordinals=[1, 2],
+    )
+    check_dated_schedule(
+        pinned,
+        expected_amount=816,
+        expected_paid=816,
+        expected_outstanding=0,
+        expected_pv=0,
+        expected_cash="Paid",
+        expected_day3_price=13,
+        expected_day3_obs_id=identity("7", 8700003),
+        expected_ordinals=[1],
     )
     assert (
         query(

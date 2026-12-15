@@ -3563,8 +3563,12 @@ New implementers supply their native values and normal storage integration;
 they do not implement a separate schedule API or UI. Instrument/Side pricing and
 generic immutable-scenario risk remain unchanged. Unsupported native profiles
 show retained dates, null values and an explicit reason. Recorded swap binding
-cash remains plan-only in this inspector; its existing settlement/P&L operation
-remains authoritative. No universal ledger or new lifecycle admission is implied.
+cash originally remained plan-only in this inspector (superseded on branch
+`fix/swap-lifecycle-schedule-inspection`, which inspects through the native
+`SwapSettlementInputs` lifecycle evaluator and frozen determination evidence
+without substituting ordinary reusable Side PV); its existing settlement/P&L
+operation remains authoritative for cash movements and reversals. No universal
+ledger or new lifecycle admission is implied.
 
 Local qualification includes a new synthetic instrument with no product dispatch,
 repeated Side memberships, exact signed scaling, base-scenario fencing, native
