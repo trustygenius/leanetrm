@@ -101,7 +101,7 @@ import {setupIssueReportPolicy,setupIssueReports} from './issue-reports.js';
 import {setupShortcutEditor} from './shortcut-view.js';
 import {apiRefusal,readRefusal} from './api-refusal.js';
 import {validateMarketNavigation,navigationGroups,navigationCategories,navigationCurveKind,curveConfigurationAction,type MarketNavigation,type FrameSummary,type CurveConfiguration} from './market-navigation.js';
-import {navigationGroups as sidebarGroups,schedulingDesks,pageGroup,pageAvailable,firstPage,type DeskId} from './navigation-groups.js';
+import {navigationGroups as sidebarGroups,schedulingDesks,pageGroup,pageAvailable,accountsDirectoryAvailable,firstPage,type DeskId} from './navigation-groups.js';
 import {setupFacilityViews,facilityViewNames,facilityViews,isFacilityView} from './facilities-views.js';
 import {setupSchedulingDesks} from './scheduling-desks.js';
 import {setupSchedulingRoadmap} from './scheduling-roadmap.js';
@@ -1579,7 +1579,11 @@ const curveMarks=setupCurveMarks($('curve-marks-page'),{api,zone:()=>prefs.timeZ
   }
   return sources;
  },changed:()=>{if(initialWorkspaceReady)syncUnloadQuestion();}});
-const administration=setupAdministration(act,api,()=>busy,()=>prefs.timeZone,()=>administrationScope+':'+currentProfile,profileChoices);
+// Users & access and the agent editor open each other: an agent's account opens its agent, and a permission a tool needs opens the
+// roles that grant it. Each link is offered only to a person who may open the other page, and leaves this one as the sidebar does.
+const administration=setupAdministration(act,api,()=>busy,()=>prefs.timeZone,()=>administrationScope+':'+currentProfile,profileChoices,
+  {available:()=>aiTabs(permissions).includes('agents'),
+   open:name=>void leaving(async()=>{aiSettings.startOnAgents();await showPage('ai');aiSettings.openAgent(name);},'page')});
 // A person's own agent grants, in the profile dialog (docs/ai-assistant.md §7.1).
 const agentGrants=setupAgentGrants({api,act,busy:()=>busy,zone:()=>prefs.timeZone,identity:()=>administrationScope+':'+currentProfile});
 $('profile-dialog').addEventListener('close',agentGrants.hide);
@@ -1590,7 +1594,9 @@ const issueReportPolicy=setupIssueReportPolicy($('issue-report-policy-page'),{ap
 // Report an issue is reachable from every page, so it is a dialog and not a page of its own.
 // Local database reporting works without an installation tracker connection.
 const issueReports=setupIssueReports($('issue-report-dialog') as HTMLDialogElement,$('issue-report-open') as HTMLButtonElement,{api,zone:()=>prefs.timeZone,identity:()=>administrationScope+':'+currentProfile,can:()=>can('SubmitIssueReports')});
-const aiSettings=setupAiSettings({api,act,busy:()=>busy,zone:()=>prefs.timeZone,identity:()=>administrationScope+':'+currentProfile,tabs:()=>aiTabs(permissions),onAgentsChanged:()=>assistant.refreshAgents()});
+const aiSettings=setupAiSettings({api,act,busy:()=>busy,zone:()=>prefs.timeZone,identity:()=>administrationScope+':'+currentProfile,tabs:()=>aiTabs(permissions),onAgentsChanged:()=>assistant.refreshAgents(),
+  permissionRoles:{available:()=>accountsDirectoryAvailable(permissions),
+   open:permission=>void leaving(async()=>{await showPage('admin');administration.showPermission(permission);},'page')}});
 // Curve definitions preview at the header's selected close.
 const curveDefinitions=setupCurveDefinitionEditor(api,act,()=>{if(contextDirty)throw Error('Apply the changed market context first.');return select('snapshot').value;},
   ()=>prefs.timeZone,()=>busy,()=>contextDirty?'Apply the changed market context first.':historicalContext()?'Historical view is read-only. Return to current knowledge to edit.':null);
