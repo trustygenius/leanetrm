@@ -264,7 +264,8 @@ positions and native booking operations remain in the common Blotter.
   the dock with Details without changing its saved arrangement or remounting
   the editor. Collapse or reset restores the arrangement.
 - Amendment and close-out forms open in the details pane; the unsaved-edit
-  guard applies before it shows another position or collapses. A new trade is
+  guard applies before it shows another position or collapses, and its question
+  is withdrawn once a save or a risk run has taken the edits. A new trade is
   entered on New trade's page (D421), which shows this same pane alone, filling
   the dock, with the Blotter's read kept behind it; a booked trade is followed
   here, where its position opens. The pop-out Blotter, which has no sidebar,

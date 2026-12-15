@@ -239,6 +239,49 @@ test('a booking action may explicitly await its write and holdings refresh beyon
   assert.equal(elapsed,11000);
 });
 
+// A page with a form and two table rows. While it is busy its controls are disabled, its rows are inert, or are gone until they are drawn
+// again, and it refuses whatever it is asked, as the application does. It records what is taken, and when.
+function busyPage({idleFrom,disabledWhenIdle=false}){
+  let elapsed=0;
+  const taken=[],busy=()=>elapsed<idleFrom,take=kind=>{if(!busy())taken.push([kind,elapsed]);};
+  const control={type:'submit',matches:selector=>selector===':disabled'&&(busy()||disabledWhenIdle),closest:()=>null,
+    click:()=>{if(!disabledWhenIdle)take('click');},dispatchEvent:event=>take(event.type)};
+  const form={elements:[control],matches:()=>false,closest:()=>null,requestSubmit:()=>take('submit')};
+  const row={matches:()=>false,closest:selector=>selector==='[inert]'&&busy()?{}:null,click:()=>take('row')};
+  const document={body:{getAttribute:()=>String(busy())},querySelector:selector=>({'#control':control,'#form':form,'#row':row,'#redrawn-row':busy()?null:row})[selector]??null};
+  const actions=browserPageActions(async expression=>new Function('document',`return ${expression}`)(document),{pause:async ms=>{elapsed+=ms;},now:()=>elapsed});
+  return {actions,taken,elapsed:()=>elapsed};
+}
+
+test('an action on a page that has just turned busy waits until it can be taken and is then made once',async()=>{
+  for(const [act,...kinds] of [[actions=>actions.click('#control'),'click'],[actions=>actions.click('#row'),'row'],[actions=>actions.click('#redrawn-row'),'row'],
+    [actions=>actions.set('#control','1'),'input','change'],[actions=>actions.submit('#form'),'submit']]){
+    const {actions,taken}=busyPage({idleFrom:700});
+    await act(actions);
+    assert.deepEqual(taken,kinds.map(kind=>[kind,700]),`a busy page refuses a ${kinds.at(-1)} without an error, so it would be lost`);
+  }
+});
+
+test('an action that a busy page never takes fails within its budget and names its target',async()=>{
+  for(const target of ['#control','#row','#redrawn-row']){
+    const {actions,taken,elapsed}=busyPage({idleFrom:Infinity});
+    await assert.rejects(actions.click(target,2000),new RegExp(`Timed out after 2000ms: .*${target}`));
+    assert.equal(elapsed(),2000);assert.deepEqual(taken,[]);
+  }
+});
+
+test('an action on what an idle page does not have fails at once',async()=>{
+  const {actions,elapsed}=busyPage({idleFrom:0});
+  await assert.rejects(actions.click('#absent'),/null/);
+  assert.equal(elapsed(),0);
+});
+
+test('an action on a control that an idle page keeps disabled is made at once, and takes nothing',async()=>{
+  const {actions,taken,elapsed}=busyPage({idleFrom:0,disabledWhenIdle:true});
+  await actions.click('#control');
+  assert.equal(elapsed(),0);assert.deepEqual(taken,[]);
+});
+
 test('ordinary page readiness keeps its short bound when the page never becomes idle',async()=>{
   let elapsed=0,polls=0;
   const actions=browserPageActions(async expression=>{assert.equal(expression,idle);polls++;return false;},

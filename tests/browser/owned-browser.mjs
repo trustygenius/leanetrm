@@ -201,9 +201,17 @@ export function browserPageActions(evaluate,{pause=delay,now=()=>performance.now
   const navigated=error=>/"Inspected target navigated or closed"/.test(error.message);
   const poll=async expression=>{try{return await evaluate(expression);}catch(error){if(navigated(error))return false;throw error;}};
   async function wait(expression,milliseconds){const duration=budget(milliseconds),until=now()+duration;while(now()<until){if(await poll(expression))return;await pause(Math.max(0,Math.min(50,until-now())));}throw Error('Timed out after '+duration+'ms: '+expression);}
-  async function click(selector,milliseconds){const duration=budget(milliseconds);await evaluate(`document.querySelector(${JSON.stringify(selector)}).click()`);await wait(idle,duration);}
-  async function set(selector,value){await evaluate(`(()=>{const n=document.querySelector(${JSON.stringify(selector)});n.value=${JSON.stringify(value)};n.dispatchEvent(new Event('input',{bubbles:true}));n.dispatchEvent(new Event('change',{bubbles:true}));})()`);}
-  async function submit(selector,milliseconds){const duration=budget(milliseconds);await evaluate(`document.querySelector(${JSON.stringify(selector)}).requestSubmit()`);await wait(idle,duration);}
+  // While it is busy the page disables its controls, makes its rows inert or draws them again, and refuses what is asked of either without an
+  // error; and an update from the server can make it busy at any moment after a poll. So an action waits until its target, a form's being the
+  // control that submits it, is within reach, and is made in the evaluation that finds it so. That wait is for other work to end, so what
+  // the action starts has the whole budget again. What an idle page lacks or keeps out of reach is not waited for.
+  async function perform(selector,action,duration){
+    const until=now()+duration,expression=`(()=>{const n=document.querySelector(${JSON.stringify(selector)}),target=[...n?.elements??[]].find(e=>e.type==='submit')??n;if(document.body.getAttribute('aria-busy')==='true'&&(!target||target.matches(':disabled')||target.closest('[inert]')))return false;${action}})()`;
+    while(await evaluate(expression)===false){if(now()>=until)throw Error(`Timed out after ${duration}ms: the busy page kept ${selector} out of reach`);await pause(50);}
+  }
+  async function click(selector,milliseconds){const duration=budget(milliseconds);await perform(selector,'n.click();',duration);await wait(idle,duration);}
+  async function set(selector,value){await perform(selector,`n.value=${JSON.stringify(value)};n.dispatchEvent(new Event('input',{bubbles:true}));n.dispatchEvent(new Event('change',{bubbles:true}));`,actionWait);}
+  async function submit(selector,milliseconds){const duration=budget(milliseconds);await perform(selector,'n.requestSubmit();',duration);await wait(idle,duration);}
   return {wait,click,set,submit};
 }
 

@@ -32,6 +32,9 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
   const runReports=count=>`window.__riskReads.filter(r=>r.path==='/api/portfolio/risk').slice(-${count}).map(r=>r.data)`;
   const lensCell=(row,field)=>`${row}.querySelector('[tabulator-field=${field}]')`;
   const choose=async report=>{await click(`input[name=risk-choice][value=${report}]`);};
+  // Leaves the Blotter for Markets, giving up the setup's edits when the panel asks about them.
+  const asksToLeave="!document.querySelector('#position-details-prompt').hidden",onMarkets="!document.querySelector('#market-page').hidden";
+  const leaveForMarkets=async()=>{await click('#nav-market');await wait(`${onMarkets}||${asksToLeave}`);if(await evaluate(asksToLeave))await click('#position-details-prompt button:not(.secondary)');await wait(`${onMarkets}&&${idle}`);};
   // A person presses a row they can see: the grid's first position row (of a kind), scrolled into view, whose cells are wholly within the
   // grid's view, not one the grid draws beyond it. An open row's details below its cells may run past the view.
   const pressRow=async(kind='')=>{const key=await evaluate(`(async()=>{const holder=document.querySelector('#desk-positions .tabulator-tableholder'),frames=()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))),rows=()=>[...document.querySelectorAll('#desk-positions .tabulator-row:not(.tabulator-group)${kind}')];
@@ -69,7 +72,7 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
   await check('Shock every held contract refuses to run when curves lack defaults and no factor overrides are entered',
     "document.querySelector('#risk-progress').textContent.includes('Configure ')&&document.querySelector('#risk-progress').textContent.includes('or enter its explicit factor override.')",
     "document.querySelector('#risk-progress').textContent");
-  await click('#nav-market');if(await evaluate("!document.querySelector('#position-details-prompt').hidden"))await click('#position-details-prompt button:not(.secondary)');await wait(idle);
+  await leaveForMarkets();
 
   // D506/D551: an account with curve-edit authority (WriteMarketDefinitions) reviews and records first defaults for those curves.
   await persona('admin');
@@ -102,7 +105,7 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
       &&document.querySelector('#risk-defaults-preview').hidden&&(document.querySelector('#risk-defaults-backfill').hidden||document.querySelector('#risk-defaults-backfill-status').textContent.startsWith(\`Recorded \${review.reply.wouldRecord.length} first default\`));})()`,
     "[document.querySelector('#risk-defaults-backfill').hidden,document.querySelector('#risk-defaults-backfill-status').textContent]");
   await evaluate("window.fetch=window.__beforeFirstDefaults;delete window.__beforeFirstDefaults;delete window.__firstDefaults");
-  await click('#nav-market');if(await evaluate("!document.querySelector('#position-details-prompt').hidden"))await click('#position-details-prompt button:not(.secondary)');await wait(idle);
+  await leaveForMarkets();
 
   // Back as Risk Analyst: curves now carry their configured defaults at this close.
   await persona('risk');
@@ -112,7 +115,12 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
     `(()=>{const targets=${heldTargets};return !document.querySelector('#risk-preset').hidden&&document.querySelector('#risk-custom').hidden&&targets.length>0&&targets.every(t=>t.shockDefault?.status==='configured'&&!!t.shockDefault.size);})()`);
   await shot('risk-held-desktop');
   const requestsBefore=await evaluate('window.__riskRequests.length');
+  // The person asks to switch user, then runs the report instead of answering the question about the setup's edits.
+  await click('#profile-open');await set('#profile','viewer');await click('#open');await wait(asksToLeave);
   await submit('#risk-form',60000);await wait(inline+'&&'+idle,60000);
+  await check('a run takes the setup\'s edits, so the panel withdraws its unanswered question about them, and the page says that the user was not switched',
+    `!(${asksToLeave})&&${panelRisk}&&document.querySelector('#profile-label').textContent==='Risk Analyst'&&(${notice})==='The user was not switched, because you stayed in the Blotter.'`,
+    `[document.querySelector('#position-details-prompt').textContent,document.querySelector('#position-details').dataset.mode,document.querySelector('#profile-label').textContent,${notice}]`);
   await check('the run admits every held contract target atomically under configured_curve_risk_v1 at the catalog\'s one retained context',
     `(()=>{const c=${catalog},targets=${heldTargets},sent=window.__riskRequests.slice(${requestsBefore});return sent.length===1&&sent[0].bumps.length===targets.length&&sent[0].stress.length===0&&sent[0].context.knowledgeMode==='retained'&&sent[0].context.contextId===c.context.contextId&&sent[0].convention===c.convention&&JSON.stringify(sent[0].pricingPolicy)===JSON.stringify(c.pricingPolicy)&&sent[0].priceSettings?.version==='configured_curve_risk_v1'&&sent[0].priceSettings.overrides.length===0&&JSON.stringify(sent[0].bumps.map(b=>b.factor))===JSON.stringify(targets.map(t=>t.factor))&&sent[0].bumps.every(b=>b.convention===c.bumpConvention);})()`);
   await check('the run comes back inline: the run bar says what ran, at which close and knowledge, and the panel keeps the setup and shows no results',
@@ -151,7 +159,7 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
     `[...${ladderRows}[0].querySelectorAll('[tabulator-field] span')].map(s=>s.title)`);
   await click('[data-ladder-value=upPnl]');await wait(`document.querySelector('[data-ladder-value=upPnl]').getAttribute('aria-pressed')==='true'&&`+idle);
   await check('Up P&L shows each total\'s change if its factor moves up, in its currency',ladderCells('upPnl'),`[...${ladderRows}[0].querySelectorAll('[tabulator-field] span')].map(s=>s.title)`);
-  await evaluate(`${ladderRows}[0].click()`);await wait("document.querySelector('#position-details').dataset.mode==='contract'&&"+idle);
+  await click('#desk-positions .tabulator-row:not(.tabulator-group)');await wait("document.querySelector('#position-details').dataset.mode==='contract'&&"+idle);
   await check('a ladder row opens its Contract panel, which lists each position its shock moves as the server values it',
     `(()=>{const f=${firstFactor},moved=f.positions.filter(p=>!${zeroText}.test(p.values.upPnl)),items=[...document.querySelectorAll('#position-details-view .contract-positions li')];
       return document.querySelector('#position-details').getAttribute('aria-label')==='Contract'&&document.querySelector('#side-panel-title').textContent.includes(' · ')&&items.length===moved.length&&moved.every(p=>items.some(li=>li.textContent.startsWith(p.tradeReference+' · ')));})()`,
@@ -503,7 +511,7 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
   // After a reload the job history still lists the queued split run as one run, and the run bar shows its parts as one, made at the
   // context it was captured at.
   // The setup the races left edited is given up first, so that the reload asks nothing.
-  await click('#nav-market');if(await evaluate("!document.querySelector('#position-details-prompt').hidden"))await click('#position-details-prompt button:not(.secondary)');await wait(idle);
+  await leaveForMarkets();
   const replaced=await evaluate('performance.timeOrigin');await command('Page.reload');await wait(`performance.timeOrigin!==${replaced}&&document.querySelector('#profile-label')?.textContent==='Risk Analyst'&&${idle}`);
   await evaluate(hook);await setupTradingReplies(evaluate);
   await set('#snapshot',frame);await wait(idle);await click('#nav-futures');await wait("document.querySelector('#desk-positions .tabulator-row:not(.tabulator-group)')&&!document.querySelector('#blotter-risk').disabled");

@@ -337,7 +337,7 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
   // other modes, so its results stay while a position is looked at; a new read of the Blotter clears it. Asked for from a position's
   // details, it is for that one trade of those books, until the toolbar's Run risk asks for the books again: the desk holds one run.
   let riskTrade:{tradeId:string;reference:string}|null=null;
-  const risk=setupRisk({api,act,busy,failed:options.failed,failureCleared:options.failureCleared,zone:options.zone,profile:options.profile,canRun:()=>options.canRunRisk()&&!!holdings,canRecordShockDefaults:options.canRecordShockDefaults,onDenied:clear,onChange:riskChanged,edited:options.unsavedChanged,scopeNote:()=>riskTrade?tradeScopeNote({tradeIds:[riskTrade.tradeId]},()=>riskTrade?.reference):null,scope:()=>{
+  const risk=setupRisk({api,act,busy,failed:options.failed,failureCleared:options.failureCleared,zone:options.zone,profile:options.profile,canRun:()=>options.canRunRisk()&&!!holdings,canRecordShockDefaults:options.canRecordShockDefaults,onDenied:clear,onChange:riskChanged,edited:unsavedChanged,scopeNote:()=>riskTrade?tradeScopeNote({tradeIds:[riskTrade.tradeId]},()=>riskTrade?.reference):null,scope:()=>{
     if(!lastReadRequest)throw Error('Load the blotter before running risk.');
     // A trade the read on screen no longer holds is refused once, by name, and given up: the next report is asked for anew.
     const trade=riskTrade;
@@ -378,14 +378,14 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
   }
   const tie=options.window.kind==='main'&&options.window.example?tieMainWindow({source:location.href,example:options.window.example,grace:3000,session:()=>crypto.randomUUID(),
     channel:openBlotterChannel,open:options.window.open,context:popoutContext,returned:cameBack,reported:()=>{options.reported();options.unsavedChanged();},ask:askAbout,askInPlace:kind=>options.assistant.inPlace?.(kind)}):undefined;
-  const editor=setupTradeEditor({api,act,busy,zone:options.zone,context:readContext,pending:()=>pending.command,onDenied:clear,host:()=>panel.element('form'),leave:()=>panel.leave(),unsavedChanged:options.unsavedChanged,
+  const editor=setupTradeEditor({api,act,busy,zone:options.zone,context:readContext,pending:()=>pending.command,onDenied:clear,host:()=>panel.element('form'),leave:()=>panel.leave(),unsavedChanged,
     queue:async command=>{takeHanded();if(pending.command)throw Error('Reconcile the retained request before submitting another command.');pending.command=cloneRead(command);uncertain=false;store();sync();await send(command);}});
 
-  const swapEditor=setupSwapEditor({api,act,busy,zone:options.zone,context:readContext,pending:()=>pending.command,onDenied:clear,host:()=>panel.element('form'),leave:()=>panel.leave(),unsavedChanged:options.unsavedChanged,shape:market=>drafts.shape(market),lifecycle:options.lifecycle,
+  const swapEditor=setupSwapEditor({api,act,busy,zone:options.zone,context:readContext,pending:()=>pending.command,onDenied:clear,host:()=>panel.element('form'),leave:()=>panel.leave(),unsavedChanged,shape:market=>drafts.shape(market),lifecycle:options.lifecycle,
     ask:question=>detailsPane.ask(question),
     queue:async command=>{takeHanded();if(pending.command)throw Error('Reconcile the retained request first.');pending.command=cloneRead(command);uncertain=false;store();sync();await send(command);}});
   // The form of a new future, which the panel hosts as it hosts the forms of the amendments. What it books is kept as the request it was first sent as.
-  const booking=setupFuturesBooking({api,act,busy,zone:options.zone,context:readContext,catalog:()=>futuresCatalog??catalog,pending:()=>pending.command,onDenied:clear,host:()=>panel.element('form'),unsavedChanged:options.unsavedChanged,shape:market=>drafts.shape(market),
+  const booking=setupFuturesBooking({api,act,busy,zone:options.zone,context:readContext,catalog:()=>futuresCatalog??catalog,pending:()=>pending.command,onDenied:clear,host:()=>panel.element('form'),unsavedChanged,shape:market=>drafts.shape(market),
     book:async body=>{takeHanded();const command=pending.begin('futures/book',body,undefined,'New futures trade');store();sync();await send(command);}});
   // The details below the positions: a position's curve, terms, risk and history, and the form of its amendment, a new trade or the risk
   // report. Opening a row opens it; Amend puts the amendment's form in the Terms tab, and a new trade has the whole pane, its form beneath a
@@ -397,6 +397,9 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
     collapsed:()=>{if(presentation==='desk'&&!deskPanel.closed())focusSelected();},expand:()=>{dock.reveal('details');makeRoom();fitRoom();},changed:modeChanged,
     rest:()=>presentation==='entry'?newTrade:null});
   const panel=detailsPane.shell;
+  // A form of the details started or stopped holding unsaved edits: the page asks before it is left while one does, and the details take
+  // back their own question once none does.
+  function unsavedChanged(){options.unsavedChanged();detailsPane.editsChanged();}
   placeDock();
   // A request whose outcome is not known is kept with its Check status and Retry in a card on the page, above the panes, whatever the details
   // show, so that nothing leaves the person with no way to find out what became of it.
@@ -510,7 +513,7 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
   // Gives the forms the panel hosts up, without asking, and updates the panel's controls for what it then shows.
   // The leave guard must read the final state after every editor has reset.
   // A product ticket closed with a request whose outcome is not known leaves it to be reconciled from the page at once.
-  function resetForms(){options.tickets.detach();editor.reset();swapEditor.reset();booking.reset();futuresCatalog=undefined;risk.dropEdits();panel.place();syncProductPending();syncNewTrade();queueMicrotask(options.unsavedChanged);}
+  function resetForms(){options.tickets.detach();editor.reset();swapEditor.reset();booking.reset();futuresCatalog=undefined;risk.dropEdits();panel.place();syncProductPending();syncNewTrade();queueMicrotask(unsavedChanged);}
   // Gives the panel's forms up without asking, for a page that is left on the person's word, so that no form stays held that they cannot return to.
   // A new trade has nothing but its form, so the panel it was in is closed with it.
   function dropForms(){resetForms();closeNew();options.reported();}

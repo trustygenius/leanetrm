@@ -828,11 +828,14 @@ made as ever. Escape or Keep editing leaves everything as it was, and puts back 
 changed: the As of select was never moved, the time controls' date and knowledge time go back
 exactly, and the sidebar's example select goes back to the example the page is. Keeping the
 amendment over a route that closed the profile dialog (Save preferences, another user, signing out)
-leaves the dialog closed and says what was not done. A reload, closing the tab and going back leave
-the page without the panel's question, so the browser asks (`beforeunload`) while the panel holds
-the form of an amendment or a new trade with edits: the listener is on from the first edit and off
-once the edits are saved or given up. A page that is left on the person's word without the panel's
-question, as by the assistant's Go anyway, gives the forms up as it goes, so that no form stays held
+leaves the dialog closed and says what was not done. The question stands only while there are edits
+to lose. When a run of the risk report or a save takes them while it is open, the panel withdraws it
+and takes the next request. The move it was asked for is not made, and a route that closed the
+profile dialog says so. A reload, closing the tab and going back leave the page without the panel's
+question, so the browser asks (`beforeunload`) while the panel holds the form of an amendment or a
+new trade with edits: the listener is on from the first edit and off once the edits are saved or
+given up. A page that is left on the person's word without the panel's question, as by the
+assistant's Go anyway, gives the forms up as it goes, so that no form stays held
 that nothing can return to. A session that has ended cannot send what the form holds, and is not
 asked about. A chart's image export that fails reports the error and leaves the Blotter as
 it is, unless the failure is a denial of access, which clears it as it does for every read. The
@@ -1016,9 +1019,10 @@ only it could move, a run with no results and one that moves nothing, results pr
 does not place the panel again, the prefilled sizes, which a refused run does not change, what a preset
 leaves out in its setup, results and download, the catalogs and results that do not say what they leave
 out, a rational change and its exact amount, a pivot's note, the question asked before the setup's edits
-are left, the notes a Refresh, another book scope and another close leave, the retained submissions and
-the job history before and after a reload; and, in a historical view with two closes of one date, a run
-from the job history made at the other close, which is made elsewhere, the same run at its own close, and a
+are left and its withdrawal by a run that takes them, the notes a Refresh, another book scope and another
+close leave, the retained submissions and the job history before and after a reload; and, in a historical
+view with two closes of one date, a run from the job history made at the other close, which is made
+elsewhere, the same run at its own close, and a
 part the job history no longer lists. The settlement netting check settles a retained record from its card
 while the setup holds typed sizes, and the valuation-status check reads the positions a close cannot value
 in the setup, the run bar, the lens, its book headers, the tile and the change chart.

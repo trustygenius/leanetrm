@@ -82,7 +82,7 @@ sets of 40 visits on loopback.
 
 | Check | Result |
 |---|---|
-| Standard HTTP and browser checks (`tools/run_preview.py --check --browser-check`, Debug API) | 3,005 checks passed, 17 of them new. Two pages, a style sheet, the application script and a chart library each reach a browser in Brotli, and a client that only accepts gzip in gzip, with the same content; a client that asks for no compression receives them as they are. A requested part of a file is exactly that part, uncompressed, and the startup answer that carries the form token stays uncompressed. The compressed page failed first. Of two runs of the final code, one stopped at a step this change does not touch, where a click on a risk ladder row opened nothing; the next passed. |
+| Standard HTTP and browser checks (`tools/run_preview.py --check --browser-check`, Debug API) | 3,005 checks passed, 17 of them new. Two pages, a style sheet, the application script and a chart library each reach a browser in Brotli, and a client that only accepts gzip in gzip, with the same content; a client that asks for no compression receives them as they are. A requested part of a file is exactly that part, uncompressed, and the startup answer that carries the form token stays uncompressed. The compressed page failed first. Of two runs of the final code, one stopped at a step this change does not touch, where a click on a risk ladder row opened nothing ([cause and correction](#browser-actions-on-a-busy-page)); the next passed. |
 | Hosted sign-in and browser checks (`tools/run_preview.py --check --hosted-check --browser-check`) | 156 checks passed. The same 17 hold for a signed-in session over TLS, the sign-in page stays uncompressed, and an administration-only account still opens without any market read. With compression applied to every request, the sign-in page failed. |
 | Web suite (`npm test`, installed Google Chrome) | 3,012 of 3,012 passed. New: the five opening reads are all requested before any is answered, and answers that arrive in reverse order are shown in the original order; an opening that fails reports its first refusal and drops the rest; and the helper that starts them hands each answer to the first request for its path. With `loadIdentity` unchanged, only the preferences had been requested. Also new: an account asks only for what its permissions cover, and an opening shows the perspectives catalog it already requested, which failed when the catalog was requested again. |
 | Managed API checks (`OpenEtrm.Api.Checks -c Release -- --async-reads`) | Passed, including the JSON read compression allowlist. New: a workspace file reaches a browser in Brotli with the same content, a page that a route answers is not compressed, and a file cut short at the request deadline is broken off. That last file looked whole first. |
@@ -10523,6 +10523,76 @@ next steps use, and that unrelated startup failures fail the missing-directory
 check, under the injected timings in Chrome 155. Each fault held one parser
 position or answered one request; other positions, delays and browsers remain
 unchecked, and waits in other checks were not fault-tested.
+
+## Browser actions on a busy page
+
+On 14 December 2026 a complete standard run stopped in the risk scenario. A press
+on the first ladder row should have opened its Contract panel; 10 s later the
+details still showed the risk setup and its question about unsaved changes. Two
+faults had met:
+
+- **The scenario had lost an earlier click.** Recording curves' first default
+  shocks changes what the Blotter shows, so the server reports an update a few
+  milliseconds after the recording ends, and the page is busy again while it
+  applies it. The harness saw the page idle between the two and then clicked
+  Markets, whose button the busy page had just disabled. Such a click does
+  nothing and reports no error, and the scenario did not check that it had left
+  the Blotter. Its next step, another user, made the details ask about the risk
+  setup's edits, and nothing answered.
+- **The question outlived the edits it asked about.** Running the report takes the
+  setup's edits, but the question stayed open, and the details refuse every other
+  request while one is open, without saying so. A person who runs the report
+  instead of answering met the same.
+
+Both are corrected. The details withdraw their question about unsaved edits once
+there are none to lose, and the page says that the move it was asked for was not
+made, without claiming that edits were kept. The harness's click, field change and
+submission wait while a busy page keeps their target out of reach, and are made in
+the evaluation that finds it within reach. The risk scenario checks that it reached
+Markets, presses the ladder row through the harness, and has a new step that asks to
+switch user and runs the report instead of answering. One step of the PPA scenario
+edits a field that a held read keeps disabled; it now makes that edit directly.
+
+The original scenario, stopped after its click on Markets, lost that click in 1 of
+21 runs on an otherwise idle machine, where the update followed the recording by a
+median of 6 ms (5–54 ms), and in 4 of 20 runs with 14 CPU-bound processes competing
+on 14 cores (median 16 ms, 7–89 ms). With the update held and released just before
+the click, so that the click always met the busy page:
+
+| Page | Scenario and harness | Result |
+| --- | --- | --- |
+| before | before | stopped at the ladder row, as on 14 December |
+| before | after | the new step failed: the question was still open after the run |
+| after | before | the ladder row opened; a later step stopped, as the user had not been switched |
+| after | after | all 111 checks of the scenario passed |
+
+Beside four lanes of other checks, 30 of 30 runs of the changed scenario opened the
+ladder row; in 5 of them the click on Markets met the busy page and waited. Run
+against the code before the change, 3 of the 16 checks of the details pane and 2 of
+the 35 of the harness failed; all pass after it.
+
+On 15 December 2026 the complete web suite passed (3,008 checks). The complete
+runner requires Node 24.22.0, which this machine does not have, so all 81 of its
+commands that drive a browser were run from its own list, in four concurrent
+checkouts on a machine busy with other work. 72 passed, among them the standard run
+(2,989 checks), the durable PPA bookings (384) and the isolated risk suite (432). Of
+the other nine, three had passed every check and then could not confirm in time that
+Chrome had exited, and six stopped at a time limit. Rerun two at a time, eight of the
+nine passed. The ninth, the context header's suite, stops at times where it recovers
+from a failed Apply, and did so before this change: in alternating runs
+`origin/master` stopped there in 4 of 8 and the change in 4 of 7.
+
+Those runs were over `master` `9c14fc42`. Over `88ee016e`, which changes how the
+workspace opens, the web suite (3,015 checks), the standard run (3,006) and the
+isolated risk suite (432) passed on the same day.
+
+Environment: macOS 27.2.1 arm64 with 14 cores, .NET SDK 10.0.402, Node 24.22.3,
+stock PostgreSQL 19.0 and Chrome for Testing 158.0.8127.88; the web suite used
+Google Chrome 159.0.8154.59.
+
+The forced order holds one answer of the server at one moment. An action that a
+scenario makes through its own evaluation does not wait, and other browsers remain
+unchecked.
 
 ## Audited interval series
 
