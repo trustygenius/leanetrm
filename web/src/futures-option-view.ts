@@ -254,9 +254,10 @@ export function setupOptionTicket(o:{api:Api;source:()=>{snapshotId:string};hist
 type Outcome={eventId:string;kind:string;lots:string|null;remainingLots:string;futuresTradeId:string|null;futuresTradeReference?:string|null;businessAt:string;outcome?:string|null};
 type HoldingRead={tradeId:string;lots:string;openLots:string;events:Outcome[];commissions:Commission[]};
 const eventNames:Record<string,string>={exercise:'Exercise',assignment:'Assignment',expiry:'Expiry',exercise_instruction:'Exercise at expiry instruction',abandon_instruction:'Abandon instruction'};
-/** What an option view needs of its host: what opens a product's volatility surface, null where the host has no Vol surfaces
- *  page; what opens a series in its option chain; and what opens Lifecycle, where the host has it. */
-export type OptionHost={surface:((product:string,definitionRevisionId:string)=>void)|null;chain?:(product:string,expiry:string,series:string,definition:string)=>void;lifecycle?:()=>void};
+/** What an option view needs of its host: whether its page is busy, when it opens nothing; what opens a product's volatility
+ *  surface, null where the host has no Vol surfaces page; what opens a series in its option chain; and what opens Lifecycle,
+ *  where the host has it. */
+export type OptionHost={busy:()=>boolean;surface:((product:string,definitionRevisionId:string)=>void)|null;chain?:(product:string,expiry:string,series:string,definition:string)=>void;lifecycle?:()=>void};
 
 /**
  * An option trade's Details: its series, lots, settlement and value per contract from the Blotter row, its recorded events and
@@ -291,10 +292,10 @@ export async function readOptionView(api:Api,context:Record<string,unknown>&{sna
 
 // Exercise, assignment and expiry are reviewed and recorded in the policy-bound Lifecycle workspace.
 function lifecycle(host:HTMLElement,o:OptionHost){
- const box=section('Lifecycle');box.classList.add('option-lifecycle');box.dataset.ownControls='';host.append(box);
+ const box=section('Lifecycle');box.classList.add('option-lifecycle');host.append(box);
  box.append(el('p','field-help','Review exercise, assignment and expiry with the saved action policies in Trading → Lifecycle.'));
  const opener=o.lifecycle;
- if(opener){const open=el('button','secondary','Open Lifecycle');open.id='option-open-lifecycle';open.type='button';open.onclick=()=>opener();box.append(open);}
+ if(opener){const open=el('button','secondary','Open Lifecycle');open.id='option-open-lifecycle';open.type='button';open.disabled=o.busy();open.onclick=()=>opener();box.append(open);}
  else box.append(el('p','field-help','Open Lifecycle under Trading in the main workspace.'));
  return ()=>box.remove();
 }

@@ -15287,3 +15287,42 @@ synthetic data, with statement and plan logging added for the measurement only:
 No new automated check: the registered check above is the one that fails, and
 only under runner load. Not run: hosted CI, `OpenEtrm.Api.Checks`, and the other
 groups. The header read still runs six times in one catalog request.
+
+### Risk runs and Open Lifecycle under a server update — 2026-12-15
+
+An update from the server dropped two things a person had asked for in the
+Blotter, without saying so. Both were shown first on the unchanged client, in
+Chrome 158 against a disposable preview (PostgreSQL 19.0, synthetic data, macOS
+on Apple silicon):
+
+- **A risk run still being calculated.** The run's answer was held while another
+  account's roles were changed, which the server reports as an update. The page
+  read the new values, gave the run up and emptied its setup, and showed no
+  message. A message already on the page was hidden by the next update.
+- **Open Lifecycle.** While the update's values were read, this button stayed on
+  in an option's details and every other one was off. A press did nothing, and
+  the page said nothing.
+
+Checks, each seen to fail without the part of the change it covers and to pass
+with it:
+
+- `tests/browser/risk.mjs`: an update stops the run, says so and gives its setup
+  back; the next update leaves the message, and the late answer draws nothing;
+  the setup runs again and takes the message away; Refresh stops a run and says so.
+- `tests/browser/futures-options.mjs`: Open Lifecycle is off during an update and
+  on after it.
+- `tests/browser/blotter-popout.mjs`: an update leaves the window's last message.
+- Web tests for the report's state, the refresh plan and the button.
+
+During a held update, the details of one position of each kind in the two examples
+(future, futures option, option premium, financial swap, heat rate and physical
+gas) were read on every tab. The only controls left on were the tabs, filters and
+pager of a gas schedule's own table, which ask nothing of the page.
+
+The complete web suite passed (3,008 tests, none skipped). `--blotter-updates`,
+which no automatic run includes, stops at its retry check with and without this
+change: an update whose read fails once is not read again until the next change
+or Refresh.
+
+Not run to the end on this change: the complete standard, exchange, risk-job and
+assistant browser suites, hosted CI, and an independent review.

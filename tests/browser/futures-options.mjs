@@ -7,6 +7,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {newTrade} from './new-trade.mjs';
 import {newTarget,press} from './blotter-window.mjs';
+import {sideSession} from './side-session.mjs';
 import {setupWorkspaceProbe} from './workspace-probe.mjs';
 
 const q=value=>JSON.stringify(value);
@@ -22,11 +23,12 @@ export async function run({command,evaluate,wait,click,set,persona,check,idle,ur
  async function openBlotter(){
   await command('Page.navigate',{url:url+'/?example=exchange'});await wait("document.querySelectorAll('.curve-button').length>0&&"+idle);
   await setupWorkspaceProbe(evaluate);
-  // Every option request and its answer, the workspace reads' rows, and a switch that loses the next booking's response after the
-  // backend has answered it, as a dropped connection would.
+  // Every option request and its answer, the workspace reads' rows, and two switches: one loses the next booking's response after the
+  // backend has answered it, as a dropped connection would; the other holds the next workspace read until `showUpdate` is called.
   await evaluate(`(()=>{const send=window.fetch;window.optionCalls=[];window.surfaceReads=[];window.blotterRows=null;window.loseNextBooking=false;
    window.fetch=window.__workspaceProbe(send,async(input,init,send)=>{const path=String(input);const response=await send(input,init);
     if(path.endsWith('/trading/workspace')&&response.ok)window.blotterRows=(await response.clone().json()).blotter.holdings;
+    if(path.endsWith('/trading/workspace')&&window.holdUpdate){window.holdUpdate=false;await new Promise(resolve=>{window.showUpdate=resolve;});}
     if(/[/]vol-surfaces[/]read$/.test(path))window.surfaceReads.push({body:JSON.parse(init.body),status:response.status});
     const option=/[/]options[/]([a-z]+)$/.exec(path);
     if(option){const body=init?.body?JSON.parse(init.body):null,answer=await response.clone().json().catch(()=>null);window.optionCalls.push({path:option[1],body,status:response.status,answer});
@@ -158,6 +160,17 @@ export async function run({command,evaluate,wait,click,set,persona,check,idle,ur
  await check('working Details sends new exercise, assignment and expiry actions to the saved-policy workspace',
   "!!document.querySelector('#option-open-lifecycle')&&!document.querySelector('#option-exercise')&&!document.querySelector('#option-exercise-lots')&&document.querySelector('.option-lifecycle').textContent.includes('Trading → Lifecycle')");
  await picture({command},'option-blotter');
+ // A server update keeps the page busy while its values are read, and a busy page opens nothing: Open Lifecycle is off for as long, as the
+ // panel's other buttons are, so that no press is lost. The update is an account made in an administrator's own session, which changes no
+ // value here, and its read is held so that the page is looked at during it.
+ const authority=await sideSession(url);await evaluate('window.holdUpdate=true');
+ await authority.call('admin/create',{operationId:crypto.randomUUID(),login:'synthetic_option_reader_'+Date.now(),name:'Synthetic option reader',kind:'human',roles:['viewer']});
+ await wait("typeof window.showUpdate==='function'&&document.body.getAttribute('aria-busy')==='true'",30000);
+ const offered="({lifecycle:!document.querySelector('#option-open-lifecycle').disabled,chain:!document.querySelector('#option-trade-chain').disabled})";
+ await check('while the page reads a server update, Open Lifecycle is off as the panel\'s other buttons are',
+  `(()=>{const offered=${offered};return !offered.lifecycle&&!offered.chain;})()`,offered);
+ await evaluate('window.showUpdate()');await wait(idle,60000);
+ await check('and is offered again once the updated values are shown',`(()=>{const offered=${offered};return offered.lifecycle&&offered.chain;})()`,offered);
  // A switched account selects no market date by default (D334), so it opens the same example inputs.
  // A role without booking authority reads the same holding with every lifecycle action off, and the backend's reason why.
  await evaluate('window.blotterRows=null');await persona('risk');await click('#example');await click('#nav-futures');await wait("!!window.blotterRows&&"+idle,60000);await find(receipt.tradeId);await details(row);await terms();
@@ -203,7 +216,9 @@ export async function run({command,evaluate,wait,click,set,persona,check,idle,ur
   await post('lifecycle/options/configure',{operationId:crypto.randomUUID(),tradeId:${q(receipt.tradeId)},action:'option.exercise',expectedRevision:0,policyId:policies[0],policyRevision:1,marginPolicyId:margin.id,marginPolicyRevision:margin.revision,futureMarkCurve:source.curve_code,expiryCurve:null});
   window.lifecycleOptionWrites=[];window.lifecycleOptionReads=[];const send=window.fetch;window.loseLifecycleOptionReply=true;window.fetch=async(...args)=>{const response=await send(...args);if(String(args[0]).endsWith('/lifecycle/view'))window.lifecycleOptionReads.push({status:response.status,value:await response.clone().json()});if(String(args[0]).endsWith('/lifecycle/execute')){window.lifecycleOptionWrites.push({body:JSON.parse(args[1].body),status:response.status,answer:await response.clone().json()});if(response.ok&&window.loseLifecycleOptionReply){window.loseLifecycleOptionReply=false;throw new TypeError('Synthetic lifecycle reply lost after commit');}}return response;};
  })()`);
- await find(receipt.tradeId);await details(row);await terms();await click('#option-open-lifecycle');await wait("!document.querySelector('#lifecycle-page').hidden&&"+idle,60000);
+ await find(receipt.tradeId);await details(row);await terms();
+ // A server update can make the page busy at any moment, so the button is pressed once the page offers it, in one step.
+ await wait("(()=>{const open=document.querySelector('#option-open-lifecycle');if(!open||open.disabled)return false;open.click();return true;})()",60000);await wait("!document.querySelector('#lifecycle-page').hidden&&"+idle,60000);
  const exerciseRow=`[...document.querySelectorAll('#lifecycle-page .tabulator-row[data-row-key]')].find(r=>{const k=JSON.parse(r.dataset.rowKey);return k[1]===${q(receipt.tradeId)}&&k[3]==='option.exercise';})`;
  await wait("!!document.querySelector('#lifecycle-page [data-lifecycle=rows] .table-search')&&"+idle,60000);
  await set('#lifecycle-page [data-lifecycle=rows] .table-search',option.tradeReference);

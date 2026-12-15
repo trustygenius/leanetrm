@@ -26,7 +26,7 @@ import {setupTradeEditor,readTradeView} from './trade-editor.js';
 import {type FuturesContract as Contract} from './futures-contract.js';
 import {PendingCommand,restoreTradeRequest,type RequestCommand} from './pending-command.js';
 import {releasesRetained,retainedText,retryAllowed,isLifecycleCommand,isCrudeOperation,tradeStatusPath} from './trade-requests.js';
-import {setupRisk,riskDenied,type RunView} from './risk-view.js';
+import {setupRisk,riskDenied,type RunState,type RunView} from './risk-view.js';
 import {setupRiskResults} from './risk-results-view.js';
 import {validateHistorical} from './historical-risk.js';
 import {validateParametric} from './parametric-risk.js';
@@ -89,9 +89,13 @@ const valuesOnly=new Set<string>(deskColumns.flatMap(([key])=>riskColumns.some((
 const riskKeys=riskColumns.flatMap(([key])=>key.startsWith('risk')?[key]:[]);
 // What a new read of the Blotter says of the risk run it clears (D222): changing the close, the context or the book scope says so in the
 // design's words; any other new read, a Refresh, another Display or pivot, or the Blotter opened again, says it was read again, each
-// read at current knowledge being made at a context of its own.
-const readNotes={inputs:'Risk results cleared · the close or books changed',read:'Risk results cleared · the Blotter was read again',away:'Risk results cleared · the Blotter opened in a window of its own'} as const;
-type ReadCause=keyof typeof readNotes;
+// read at current knowledge being made at a context of its own. A run still being calculated has no results yet, and is said to be stopped.
+type ReadCause='inputs'|'read'|'away';
+const readNotes:Readonly<Record<ReadCause,Readonly<Record<RunState,string>>>>={
+  inputs:{shown:'Risk results cleared · the close or books changed',making:'Risk run stopped before it finished · the close or books changed'},
+  read:{shown:'Risk results cleared · the Blotter was read again',making:'Risk run stopped before it finished · the Blotter was read again'},
+  away:{shown:'Risk results cleared · the Blotter opened in a window of its own',making:'Risk run stopped before it finished · the Blotter opened in a window of its own'},
+};
 // The knowledge a read is made at, as the run bar says a run made on it was: working data, a historical view or live corrections.
 const knowledgeWords={working:'current knowledge',historical:'historical view',live:'live corrections'} as const;
 // What the risk tile calls the report a run was set up as; a retained run does not record one.
@@ -109,15 +113,15 @@ const rowGroupLabels:Readonly<Record<NonNullable<RowGroup>,string>>={book:'Book'
 const rowGroupLabel=(group:RowGroup)=>group===null?'None':rowGroupLabels[group];
 // The trade fields an export of trade rows states, beside the desk's own: money is in its currency.
 const numericFields=['tradeCount','lots','quantity','executionPrice','mark','executionPnl','fixedPrice','presentValue','revision'];
-export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketFills;api:Api;stream:(body:BlotterStreamRequest,handlers:BlotterStreamHandlers,signal:AbortSignal)=>Promise<void>;act:(work:()=>Promise<void>)=>Promise<void>;busy:()=>boolean;updatesBlocked:()=>boolean;canRunRisk:()=>boolean;canRecordShockDefaults:()=>boolean;bookingUnavailableReason:()=>string;zone:()=>string;profile:()=>string;onReadContext:(at:string,known:string)=>void;
+export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketFills;api:Api;stream:(body:BlotterStreamRequest,handlers:BlotterStreamHandlers,signal:AbortSignal)=>Promise<void>;act:(work:()=>Promise<void>,options?:{keepNotice?:boolean})=>Promise<void>;busy:()=>boolean;updatesBlocked:()=>boolean;canRunRisk:()=>boolean;canRecordShockDefaults:()=>boolean;bookingUnavailableReason:()=>string;zone:()=>string;profile:()=>string;onReadContext:(at:string,known:string)=>void;
   riskReportUrl?:(id:string)=>string;
   // Opens an option product's volatility surface; null in a window with no Vol surfaces page.
   volSurface:((product:string,definitionRevisionId:string)=>void)|null;
   optionChain?:(product:string,expiry:string,series:string,definition:string)=>void;
   lifecycle?:()=>void;
   // Says why work that does not run under act failed: a read in the background, or an action the person took that was refused; and
-  // takes that away again once the person acts anew.
-  failed:(error:unknown)=>void;failureCleared:()=>void;notice:(message:string)=>void;
+  // takes that away again once the person acts anew. `noticeCleared` takes the last notice away, for an action that act does not clear it for.
+  failed:(error:unknown)=>void;failureCleared:()=>void;notice:(message:string)=>void;noticeCleared:()=>void;
   // The definition revision of the curves the selected close prices; positions of another revision get no shape from it.
   // The saved views the person lists in the sidebar, and the one the Blotter shows, whenever the saved views are read or the shown one changes.
   onViews:(listed:string[],shown:string|null)=>void;
@@ -144,7 +148,7 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
   const {api,act,busy}=options;
   // A completed read stays in this window only. Its server version was sampled before the read began.
   let cachedRead:{key:string;version:string}|undefined,stopUpdates=()=>{};
-  let patchValues=false,retryUpdatesAt=0,pendingRiskNotice:string|undefined;
+  let patchValues=false,retryUpdatesAt=0;
   const get=<T extends HTMLElement=HTMLElement>(id:string)=>document.getElementById(id) as T;
   const field=(id:string)=>get<HTMLInputElement|HTMLSelectElement>(id);
   const text=(id:string,value:string)=>{const node=get(id),shown=publicText(value);if(node.textContent!==shown)node.textContent=shown;};
@@ -337,7 +341,7 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
   // other modes, so its results stay while a position is looked at; a new read of the Blotter clears it. Asked for from a position's
   // details, it is for that one trade of those books, until the toolbar's Run risk asks for the books again: the desk holds one run.
   let riskTrade:{tradeId:string;reference:string}|null=null;
-  const risk=setupRisk({api,act,busy,failed:options.failed,failureCleared:options.failureCleared,zone:options.zone,profile:options.profile,canRun:()=>options.canRunRisk()&&!!holdings,canRecordShockDefaults:options.canRecordShockDefaults,onDenied:clear,onChange:riskChanged,edited:unsavedChanged,scopeNote:()=>riskTrade?tradeScopeNote({tradeIds:[riskTrade.tradeId]},()=>riskTrade?.reference):null,scope:()=>{
+  const risk=setupRisk({api,act,busy,failed:options.failed,failureCleared:()=>{options.failureCleared();options.noticeCleared();},zone:options.zone,profile:options.profile,canRun:()=>options.canRunRisk()&&!!holdings,canRecordShockDefaults:options.canRecordShockDefaults,onDenied:clear,onChange:riskChanged,edited:unsavedChanged,scopeNote:()=>riskTrade?tradeScopeNote({tradeIds:[riskTrade.tradeId]},()=>riskTrade?.reference):null,scope:()=>{
     if(!lastReadRequest)throw Error('Load the blotter before running risk.');
     // A trade the read on screen no longer holds is refused once, by name, and given up: the next report is asked for anew.
     const trade=riskTrade;
@@ -452,7 +456,7 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
         zone:options.zone,recorded:()=>void act(load),canAmend:!!catalog?.canAmendTrades,working:!stale&&options.window.kind==='main'&&options.knowledge()==='working',
         openCurve:!stale&&options.window.kind==='main'?(curve,id,definition)=>asked(()=>options.openCurve(curve,id,definition)):undefined,
         manage:(product,tradeId)=>void manage(product,tradeId)});
-      const read=await(moduleDetail??((h.instrumentType==='fx_forward'||h.instrumentType==='fx_swap')?readFxTradeView(api,inspectionContext,h):h.instrumentType==='gas_storage'?readGasStorageView(api,inspectionContext,h,{recorded:()=>void act(load),working:context}):h.instrumentType==='futures_option'?readOptionView(api,context,h,{surface:options.volSurface,chain:!stale&&h.expiryAt&&holdings&&Date.parse(h.expiryAt)>Date.parse(holdings.asOf)?options.optionChain:undefined,lifecycle:options.lifecycle}):h.instrumentType==='physical_gas_transport'?readTransportView(api,inspectionContext,h,{actor:options.profile,lifecycle:options.window.kind==='main'?options.lifecycle:undefined}):(h.instrumentType==='physical_gas_park_loan'||h.instrumentType==='physical_gas_park_custody')?readParkLoanView(api,inspectionContext,h,{actor:options.profile,lifecycle:options.window.kind==='main'?options.lifecycle:undefined}):h.instrumentType==='physical_lng'?readLngView(api,context,h):h.instrumentType==='physical_crude'?readCrudeView(api,context,h):h.instrumentType==='physical_gas'?readGasView(api,context,h,{zone:options.zone,onDenied:clear,actor:options.profile,readOnly:stale,allowExercise:options.window.kind==='main',amend:options.window.kind==='main'?()=>void perform({kind:'amend',key:rowKey(h)}):undefined}):(h.instrumentType==='financial_swap'||h.instrumentType==='heat_rate')?readSwapView(api,context,h,formats,{busy,act,settle:()=>settle(h)}):h.instrumentType==='future'?readTradeView(api,context,h,formats):genericPositionView(h)));
+      const read=await(moduleDetail??((h.instrumentType==='fx_forward'||h.instrumentType==='fx_swap')?readFxTradeView(api,inspectionContext,h):h.instrumentType==='gas_storage'?readGasStorageView(api,inspectionContext,h,{recorded:()=>void act(load),working:context}):h.instrumentType==='futures_option'?readOptionView(api,context,h,{busy,surface:options.volSurface,chain:!stale&&h.expiryAt&&holdings&&Date.parse(h.expiryAt)>Date.parse(holdings.asOf)?options.optionChain:undefined,lifecycle:options.lifecycle}):h.instrumentType==='physical_gas_transport'?readTransportView(api,inspectionContext,h,{actor:options.profile,lifecycle:options.window.kind==='main'?options.lifecycle:undefined}):(h.instrumentType==='physical_gas_park_loan'||h.instrumentType==='physical_gas_park_custody')?readParkLoanView(api,inspectionContext,h,{actor:options.profile,lifecycle:options.window.kind==='main'?options.lifecycle:undefined}):h.instrumentType==='physical_lng'?readLngView(api,context,h):h.instrumentType==='physical_crude'?readCrudeView(api,context,h):h.instrumentType==='physical_gas'?readGasView(api,context,h,{zone:options.zone,onDenied:clear,actor:options.profile,readOnly:stale,allowExercise:options.window.kind==='main',amend:options.window.kind==='main'?()=>void perform({kind:'amend',key:rowKey(h)}):undefined}):(h.instrumentType==='financial_swap'||h.instrumentType==='heat_rate')?readSwapView(api,context,h,formats,{busy,act,settle:()=>settle(h)}):h.instrumentType==='future'?readTradeView(api,context,h,formats):genericPositionView(h)));
 
       // Details kept on screen while the Blotter is read again do not transition into a working settlement editor.
       const scheduled=withSideSchedules(read,api,inspectionContext,h,clear);
@@ -1218,7 +1222,7 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
     futuresCatalog=undefined;entryAuthority=undefined;
     clearFactsPreview();
     resetFullReport();fullReportPanel.open=false;fullReportPanel.hidden=true;
-    cachedRead=undefined;pendingRiskNotice=undefined;pendingShapes.clear();
+    cachedRead=undefined;pendingShapes.clear();
     kept=keepGrid?{strip:strip??kept?.strip,context:displayedContext(),asOf:holdings?.asOf??kept?.asOf??catalog?.asOf}:undefined;strip=undefined;
     // A read again keeps the position the details show, which the read arriving draws again (deskPanel.sync) or, when it no longer holds it,
     // closes; anything else the details hold closes now.
@@ -1242,7 +1246,7 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
     if(cause)replaceRead(cause);else clear();restore();forgetViews();viewControls();snapshot='';get('futures-pending').hidden=true;}
   // A new read of the Blotter replaces the one a run on screen was made at: the run is cleared and the page says why (D222). A live
   // correction and a settlement record say so in their own words.
-  function replaceRead(cause:ReadCause,keepGrid=false){if(risk.current())options.notice(readNotes[cause]);clearRead(keepGrid);}
+  function replaceRead(cause:ReadCause,keepGrid=false){const run=risk.runState();if(run)options.notice(readNotes[cause][run]);clearRead(keepGrid);}
   function choose(id:string,rows:{id:string;name:string}[],selected:string,placeholder='Choose…'){const select=get<HTMLSelectElement>(id);select.replaceChildren(new Option(placeholder,''),...rows.map(r=>new Option(publicText(r.name),r.id)));select.value=rows.some(r=>r.id===selected)?selected:'';}
   // A trade row's fields as the trade columns and exports state them: exact amounts, readable names.
   function tradeFields(h:Holding):Record<string,string|null>{
@@ -1682,17 +1686,18 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
       pause:signal=>new Promise(resolve=>{const done=()=>{clearTimeout(timer);signal.removeEventListener('abort',done);resolve();};const timer=setTimeout(done,250);signal.addEventListener('abort',done,{once:true});}),
       read:async(version,signal)=>{const next=await api<{version:string}>('trading/changes',{context:{...request,convention:'trading_workspace_v1'},version},signal);
         if(!/^[0-9a-f]{64}$/.test(next.version))throw Error('The Blotter update check was inconsistent.');return next.version;},
+      // An update is no action of the person's: what the page last said to them stays, and what the update says of a risk run with it.
       apply:version=>act(async()=>{
         if(!current())return;
-        const plan=liveRefreshPlan({panel:panel.current(),unsaved:editing(),riskRun:!!risk.current(),riskRetained:risk.unconfirmed()},'updates');
-        patchValues=true;if(plan.risk.note)pendingRiskNotice=plan.risk.note;inputsChanged(plan.risk);markStale('Updating changed values…');
+        const plan=liveRefreshPlan({panel:panel.current(),unsaved:editing(),riskRun:risk.runState(),riskRetained:risk.unconfirmed()},'updates');
+        patchValues=true;inputsChanged(plan.risk);markStale('Updating changed values…');
         let failed:unknown;
-        try{await load(catalog?.kind??'directory',true,false,false,version);if(plan.risk.reopen)await risk.open();if(plan.reloadPanel)await position.reload();if(pendingRiskNotice){options.notice(pendingRiskNotice);pendingRiskNotice=undefined;}}
+        try{await load(catalog?.kind??'directory',true,false,false,version);if(plan.risk.reopen)await risk.open();if(plan.reloadPanel)await position.reload();}
         catch(error){failed=error;if(error instanceof ValueUpdateDeferred){markStale('Updates waiting · finish the current edit or reconcile its command.');return;}throw error;}
         finally{position.block(false);patchValues=false;const transient=failed&&(failed instanceof ValueUpdateDeferred||(failed as {status?:number}).status!>=500||(failed as {code?:string}).code==='response_unknown');
           if(transient)retryUpdatesAt=Date.now()+1000;
           if(scope===whereAmI()&&!get('futures-page').hidden&&holdings)startUpdates(transient?cachedRead?.version:version);}
-      }),
+      },{keepNotice:true}),
       failed:error=>{if(!current())return false;if((error as {code?:string}).code==='access_denied'){clear();options.failed(error);return false;}
         if((error as {code?:string}).code==='blotter_wait_active')return true;
         markStale('Updates are temporarily unavailable · these are the previous values.');const retry=(error as {status?:number}).status!>=500||(error as {code?:string}).code==='response_unknown';if(retry)retryUpdatesAt=Date.now()+1000;return retry;}});
@@ -1799,7 +1804,7 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
   // holding a command that went through would offer it a second time.
   async function settled(command:RequestCommand){
     if(command.path==='gas/billing/determine'||command.path.startsWith('gas/operations/')||command.path==='gas/quantities/record'){try{await load('directory',true);}finally{await position.reload();}return;}
-    const plan=riskRefreshPlan({open:panel.current()?.kind==='risk',edited:risk.edited(),run:!!risk.current(),retained:risk.unconfirmed()},'settlement');
+    const plan=riskRefreshPlan({open:panel.current()?.kind==='risk',edited:risk.edited(),run:risk.runState(),retained:risk.unconfirmed()},'settlement');
     inputsChanged(plan);
     if(isCrudeOperation(command.path)){try{await load('directory',true);}finally{await position.reload();}}
     else{try{await load('directory',true);}finally{await swapEditor.reloadSettlement(command.operationId);}}
@@ -2110,7 +2115,7 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
     // historical views pinned; ordinary inputs must be read again on return.
     financialCommitted(){
       if(options.source().context)return;
-      const plan=riskRefreshPlan({open:panel.current()?.kind==='risk',edited:risk.edited(),run:!!risk.current(),retained:risk.unconfirmed()},'settlement');
+      const plan=riskRefreshPlan({open:panel.current()?.kind==='risk',edited:risk.edited(),run:risk.runState(),retained:risk.unconfirmed()},'settlement');
       inputsChanged(plan);cancelRead();cachedRead=undefined;
       get('futures-page').dataset.pricingState='stale';delete get('futures-page').dataset.pricingContext;
       markStale('Lifecycle facts changed · refresh to read current values.');
@@ -2119,7 +2124,7 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
     // report at the corrected inputs, carrying a setup's choices over; it clears a risk run with a note. No live view can book, so no form of
     // a new trade is held while corrections arrive.
     async liveRefresh(){
-      const plan=liveRefreshPlan({panel:panel.current(),unsaved:editing(),riskRun:!!risk.current(),riskRetained:risk.unconfirmed()});
+      const plan=liveRefreshPlan({panel:panel.current(),unsaved:editing(),riskRun:risk.runState(),riskRetained:risk.unconfirmed()});
       patchValues=true;
       try{
         inputsChanged(plan.risk);

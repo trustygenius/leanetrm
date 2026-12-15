@@ -77,6 +77,22 @@ test('submitting a focused shock size consumes its edits even when every read is
  assert.deepEqual(await evaluate('failures'),['Synthetic refused read'],'a view left while its read settles must not paint its refusal over another page');
 }));
 
+test('the report says what it holds of a run, and inputs that change under one still being calculated give its setup back to run again',{skip:!browserAvailable,timeout:browserTestTimeout},()=>withBrowserPage(markup,async(evaluate,command)=>{
+ const settled='new Promise(resolve=>setTimeout(resolve,30))',run=`document.querySelector('#risk-form').requestSubmit();${settled}`;
+ await evaluate(openEditor);
+ assert.equal(await evaluate('risk.runState()'),null,'a setup not run yet holds no run');
+ await command('Input.insertText',{text:'0.09'});await evaluate(run);
+ assert.deepEqual(await evaluate('[pending.length,risk.runState(),risk.current()===undefined,risk.edited()]'),[1,'making',true,false]);
+ await evaluate(`risk.inputsChanged(true);risk.open().then(()=>${settled})`);
+ assert.deepEqual(await evaluate("[risk.runState(),risk.edited(),document.querySelector('input[name=risk-choice]:checked')?.value,document.querySelector('#risk-carried').hidden]"),[null,true,'held',false]);
+ await evaluate(`pending[0].reject(Error('The stopped run answered late'));${settled}`);
+ assert.deepEqual(await evaluate("[failures,risk.runState(),document.querySelector('#risk-progress').textContent]"),[[],null,''],'the stopped run\'s answer is no longer anyone\'s');
+ await evaluate(run);
+ assert.deepEqual(await evaluate('[pending.length,risk.runState()]'),[2,'making'],'the setup given back can be run as it stands');
+ await evaluate(`risk.reset();${settled}`);
+ assert.equal(await evaluate('risk.runState()'),null,'a report started afresh holds none');
+}));
+
 for(const mode of ['immediate','polled']){
  test(`the ${mode} risk result admits legacy work and rejects a partial work receipt before rendering`,{skip:!browserAvailable,timeout:browserTestTimeout},()=>withBrowserPage(markup,async evaluate=>{
   await evaluate(openEditor);

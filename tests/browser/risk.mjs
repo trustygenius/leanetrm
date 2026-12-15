@@ -1,6 +1,7 @@
 import {selectRecentJob} from './risk-history-selection.mjs';
 import {workspaceProbeScript} from './workspace-probe.mjs';
 import {setupTradingReplies} from './trading-responses.mjs';
+import {sideSession} from './side-session.mjs';
 // The risk report (blotter-desk.md, Risk report inline): its setup in the details' Risk report mode, with its presets, the custom
 // scenario lab, runs made now and queued as jobs, split into parts of at most sixteen shocks, and the retained job history; and its
 // results inline in the desk (D222): the run bar, the Values | Risk lens of the positions, the risk tile, the change chart and the
@@ -221,6 +222,31 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
   // Clear takes the run off the desk, which the person asked for, so nothing is said about it.
   await evaluate("document.querySelector('#notice').hidden=true");await click('#desk-run-clear');await wait(idle);
   await check('Clear takes the run off the desk and keeps the setup',`${noRun}&&document.querySelector('#notice').hidden&&document.querySelector('input[name=risk-choice][value=parallel]').checked&&${tileSays('Set up in the panel')}`);
+
+  // A run still being calculated belongs to the inputs it was asked for at, as one on the desk does. An update from the server stops it: the
+  // page says so until the person's next action, and gives the setup back to run again. The update is another account's changed roles, which
+  // move no value. The run's answer is held, so that the update always reaches the run before it.
+  const authority=await sideSession(url);
+  const updateFromServer=async roles=>{const reads=await evaluate(workspaceReads),member=(await authority.call('admin')).members.find(m=>m.login==='shock_default_risk_browser');
+    await authority.replaceRoles(member,roles);await wait(`${workspaceReads}>${reads}&&${idle}`,30000);};
+  const startRun=async()=>{await evaluate(`(()=>{const send=window.fetch;window.__answerRun=undefined;window.fetch=async(...args)=>{if(String(args[0])!=='/api/portfolio/risk')return send(...args);
+    window.fetch=send;const answer=await send(...args);await new Promise(resolve=>{window.__answerRun=resolve;});return answer;};document.querySelector('#risk-form').requestSubmit();})()`);
+    await wait("typeof window.__answerRun==='function'",60000);};
+  const stopped='Risk run stopped before it finished';
+  const setupBack=`${panelRisk}&&!document.querySelector('#risk-carried').hidden&&document.querySelector('input[name=risk-choice][value=parallel]').checked&&!document.querySelector('#risk-run').disabled`;
+  const runState=`({notice:${notice},setup:document.querySelector('input[name=risk-choice]:checked')?.value??null,carried:document.querySelector('#risk-carried').textContent,progress:document.querySelector('#risk-progress').textContent})`;
+  await startRun();await updateFromServer(['risk_analyst']);
+  await check('an update from the server that reaches a run still being calculated stops it, says so, and gives its setup back to run again',
+    `${noRun}&&(${notice})===${JSON.stringify(stopped+' · server updates changed the inputs')}&&${setupBack}`,runState);
+  await updateFromServer(['risk_analyst','market_data_editor']);await evaluate('window.__answerRun()');
+  await check('the next update leaves what was said on the page, and the stopped run\'s late answer shows no results',
+    `${noRun}&&(${notice})===${JSON.stringify(stopped+' · server updates changed the inputs')}&&${setupBack}`,runState);
+  await submit('#risk-form',60000);await wait(inline+'&&'+idle,60000);
+  await check('running the setup again shows its results and takes the message about the stopped run away',`(${notice})===''&&document.querySelector('#desk-run-title').textContent.includes('Parallel shift')`,runState);
+  await click('#desk-run-clear');
+  await startRun();await refresh();await evaluate('window.__answerRun()');
+  await check('Refresh stops a run still being calculated too, and the page says so',`${noRun}&&(${notice})===${JSON.stringify(stopped+' · the Blotter was read again')}`,runState);
+  await openReport();
 
   // Queued: atomic multi-part batch admission, one job for each part, and the run shown as one.
   await choose('held');

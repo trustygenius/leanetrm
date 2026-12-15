@@ -48,6 +48,7 @@ const main=document.querySelector('main')!;
 const can=(permission:string)=>permissions.includes(permission);
 const knowledge=()=>navigation?.live?'live' as const:applied?.knowledgeMode==='retained'?'historical' as const:'working' as const;
 function notice(message:string){const shown=$('notice');text('notice',withNotice(shown.hidden?'':shown.textContent??'',publicText(message)));shown.hidden=false;}
+function noticeCleared(){$('notice').hidden=true;}
 function failed(error:unknown){text('error',error instanceof Error?error.message:'Something went wrong in this window.');$('error').hidden=false;text('status','Please check the message above.');}
 
 async function responseFor(path:string,body?:unknown,signal?:AbortSignal):Promise<Response>{
@@ -85,11 +86,12 @@ function syncControls(){
   futures.sync();document.body.setAttribute('aria-busy',String(busy));
 }
 // Actions run one at a time. Each ends by checking that the account is still the main window's, and then reports what the window shows.
-async function act(work:()=>Promise<void>){
+// `keepNotice` is for work that is no action of the person's, as an update from the server is: what the window last said stays on screen.
+async function act(work:()=>Promise<void>,{keepNotice=false}={}){
   if(busy||ended&&!retaining)return;
   busy=true;
   // A window keeping only its request checks the account before each action on it, as no other check is made once it shows no values.
-  try{syncControls();$('error').hidden=true;$('notice').hidden=true;text('status','Loading…');if(retaining)await verify();await work();text('status','Blotter · its own window, tied to the main window.');}
+  try{syncControls();$('error').hidden=true;if(!keepNotice)$('notice').hidden=true;text('status','Loading…');if(retaining)await verify();await work();text('status','Blotter · its own window, tied to the main window.');}
   catch(error){if(!ended)failed(error);}
   finally{busy=false;syncControls();}
   checkAccount();
@@ -139,7 +141,7 @@ const mainWindowTickets:ProductTickets={async open(product){throw Error(`${produ
 const mainWindowFills=():never=>{throw Error('Option trades are entered in the main window.');};
 const futures=setupFutures({optionFills:{presentationField:mainWindowFills,presentationFill:mainWindowFills,presentationRevision:()=>0},volSurface:null,riskReportUrl:id=>{if(!tied)throw Error('This window has no verified workspace for a report link.');return riskReportAddress(id,{hosted,example:tied.example});},window:{kind:'popout',close:()=>bringBack(),example:tied?.example},api,stream:async(body,handlers,signal)=>{await streamBlotter(responseFor,body,handlers,signal);if(!busy)checkAccount();},act,busy:()=>busy,updatesBlocked:()=>false,zone:()=>prefs.timeZone,profile:()=>scope,knowledge,
   narrow:()=>main.clientWidth<dockedGroupsFrom,canRunRisk:()=>can('RunScenario'),canRecordShockDefaults:()=>can('SealMarketDefinitions')&&knowledge()==='working',contextDirty:()=>false,bookingUnavailableReason:()=>bookingFallback({contextDirty:false,view:knowledge(),canBook:can('BookTrade')}),
-  onReadContext:(asOf,knownAt)=>showReadContext($('header-calculation-time'),{asOf,knownAt,zone:prefs.timeZone}),failed,failureCleared:()=>{$('error').hidden=true;},notice,
+  onReadContext:(asOf,knownAt)=>showReadContext($('header-calculation-time'),{asOf,knownAt,zone:prefs.timeZone}),failed,failureCleared:()=>{$('error').hidden=true;},notice,noticeCleared,
   // This window has no navigation of saved views, Curves & prices, or PPA and physical gas editors: those are the main window's.
   onViews:()=>undefined,curveListed:()=>false,openCurve:async()=>{throw Error('Curves & prices opens in the main window.');},tickets:mainWindowTickets,
   source:()=>{

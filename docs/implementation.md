@@ -852,6 +852,15 @@ person's choices carried over, and the setup says so and names what the new cata
 (`riskRefreshPlan`, which a settlement record follows too, in its own words). No live view can book,
 so no new-trade form is held while corrections arrive. The notices one action says are kept beside each other, and none replaces another unseen.
 
+A run made now that is still being calculated when the inputs change is stopped, as its results would
+belong to inputs no longer on screen. The page says so and why ("Risk run stopped before it finished ·
+live corrections changed the inputs"), and an open report gives the run's setup back, so that it can be
+run again; the page does not repeat the run itself. On the working Blotter an update from the server
+(D317) does to the panel and the risk report what a live correction does on a live view, and its notes
+name server updates. It is no action of the person's, so it leaves the page's last notice on screen
+(`keepNotice`): what was said of a run stays through later updates until the person acts again, as by
+making another run.
+
 The position view shows the instrument, trade reference, revision and book, the market, delivery,
 side and size, the value with its measure or the reason the close cannot value the position, and the
 backend's `markMinusPrice`, labeled `Mark − executed` or `Mark − fixed` and left out where the
@@ -909,7 +918,9 @@ closes it with a notice when the read no longer holds its position. A live refre
 busy, and the page disables every control while it is, which drops keyboard focus from the one that
 had it; the panel keeps the id of the control that had focus when the page went busy (Open curve, a
 tab or Retry) and gives focus back once it is enabled, if nothing else has taken focus meanwhile.
-The page's other controls lose focus as before. Pressing the row that is already open leaves the
+The page's other controls lose focus as before. Open Lifecycle in an option's details is off with the
+rest, also when the details are drawn while the page is busy: a busy page opens nothing, so a press on
+it would be lost without a word. Pressing the row that is already open leaves the
 panel as it is. The assistant's page report names the trade the panel shows, at the revision the
 Blotter holds or, while its form is open, the one the form shows, which can be an earlier one
 (D221); a target for another revision opens the position at the Blotter's and says which way they
@@ -969,8 +980,9 @@ as one entry, read again after a run is queued, when its parts have ended and wh
 so a reload shows the parts as one run too; choosing it reads each part the history lists. The mode
 keeps the work each part's calculation did. What the report holds stays while the panel shows a
 position or a new trade; a new read of the Blotter, a change of context and an access denial clear it,
-and a live correction or a settlement record clears its run and reads it again at the new inputs,
-carrying a setup's choices over. The setup's choices and entries are edits the panel asks about before
+and a server update, a live correction or a settlement record clears its run, or stops one still being
+calculated, and reads it again at the new inputs, carrying over a setup's edits and what a stopped run
+was asked for. The setup's choices and entries are edits the panel asks about before
 they are left, as a form's are, and a run takes them as its own. The page report names the mode
 (`blotter_risk`), which the assistant does not read.
 
@@ -1009,9 +1021,11 @@ dropped. A pivot view has no lens, and the run bar points to Export and to a run
 new read of the Blotter clears a run, with or without results: a change of close, context or book scope
 with "Risk results cleared · the close or books changed", any other new read (Refresh, another Display or
 pivot, the Blotter opened again) with "Risk results cleared · the Blotter was read again", and a change of
-account with none. The page report states the lens: trade rows under the Risk lens are `blotter_risk_lens`,
-which the assistant does not read, after the panel's risk report, a new trade and a position. A run for one
-position alone is not built: the portfolio risk operation scopes runs by books.
+account with none. A run still being calculated has no results to clear, so the same reads say "Risk run
+stopped before it finished" with the same reason. The page report states the lens: trade rows under the
+Risk lens are `blotter_risk_lens`, which the assistant does not read, after the panel's risk report, a new
+trade and a position. A run for one position alone is not built: the portfolio risk operation scopes runs
+by books.
 `tools/run_preview.py --check --risk-jobs-check --browser-check` drives each preset, the split run made
 now and queued with its run identity, the run bar, the lens, the tile, the change chart and a position's
 Risk tab, the Values lens and Clear, a part that fails, is refused or loses its reply and the positions
@@ -1025,7 +1039,10 @@ view with two closes of one date, a run from the job history made at the other c
 elsewhere, the same run at its own close, and a
 part the job history no longer lists. The settlement netting check settles a retained record from its card
 while the setup holds typed sizes, and the valuation-status check reads the positions a close cannot value
-in the setup, the run bar, the lens, its book headers, the tile and the change chart.
+in the setup, the run bar, the lens, its book headers, the tile and the change chart. The risk scenario
+also holds the answer of a run made now while two server updates arrive, and of another while the Blotter
+is read again: each run is stopped and the page says why, the second update leaves the message, the setup
+given back runs, and a late answer draws nothing.
 
 New trade (D221) opens the side panel on a head with the title New trade, a Future | Swap switch of
 two buttons with neither pressed, and the way to PPA bookings, which are booked on their own page.
