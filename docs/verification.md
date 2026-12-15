@@ -15324,5 +15324,8 @@ which no automatic run includes, stops at its retry check with and without this
 change: an update whose read fails once is not read again until the next change
 or Refresh.
 
-Not run to the end on this change: the complete standard, exchange, risk-job and
-assistant browser suites, hosted CI, and an independent review.
+`tools/run_preview.py --check --exchange-check --browser-check` passed (620
+checks in 548 s), the two checks of Open Lifecycle among them.
+
+Not run to the end on this change: the complete standard, risk-job and assistant
+browser suites, hosted CI, and an independent review.
