@@ -45,10 +45,27 @@ public sealed record HeatRateCallValuationPolicy([property:JsonRequired]string V
             throw new MarketDataException("portfolio_policy","Select a supported heat-rate mark source and version explicitly.");
     }
 }
+// Explanatory terms belong to the exact booked slot. Values and differences
+// come exclusively from that entry under the portfolio's shared scenarios.
+internal sealed record PortfolioLeg(int Slot,string Code,string Role,string? Source,string? Stage,string? Point,string? Index)
+{
+    internal PortfolioLegContribution Reprice(EntryRiskValues entry)
+    {
+        if(entry.Slot!=Slot)throw new MarketDataException("risk_contract","The repriced entry must match its booked slot.");
+        return new(this,entry.Base.ToExactString(),entry.Up.ToExactString(),entry.Down.ToExactString(),
+            entry.Up.Subtract(entry.Base).ToExactString(),entry.Down.Subtract(entry.Base).ToExactString(),entry.Incomplete);
+    }
+}
+internal sealed record PortfolioLegContribution(PortfolioLeg Leg,string Base,string Up,string Down,string UpPnl,string DownPnl,bool Incomplete);
+
+public sealed record PortfolioServiceBinding(string Role,Guid EntitlementId,Guid CapacityVersionId,Guid FinancialStateId);
+
 public sealed record PortfolioPositionEvidence(Guid TradeId,int Revision,Guid BindingId,Guid InstrumentId,
     Guid ValuationId,Guid BookId,string Measure,Guid DefinitionRevisionId,int PublicationOrder,Quantity Quantity)
 {
     public AccountingOwnerKey Owner{get;init;}=new(AccountingOwnerKind.Trade,TradeId);
+    [JsonIgnore] internal ImmutableDictionary<int,PortfolioLeg> Legs{get;init;}=ImmutableDictionary<int,PortfolioLeg>.Empty;
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public PortfolioServiceBinding? Service{get;init;}
     public PortfolioMarginCashOrigin? MarginCashOrigin{get;init;}
     public DeliveryCoverage? Coverage{get;init;}
     public string TradeReference{get;init;}="";

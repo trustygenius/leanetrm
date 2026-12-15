@@ -1217,6 +1217,12 @@ public sealed partial class PortfolioRiskPreview(PreviewDatabase database)
                     var p=r.Position;var evidence=positions[(p.Owner,p.BindingId)];
                     var position=JsonSerializer.SerializeToNode(new{p.UnassessedDays,p.Incomplete,p.Owner,p.TradeId,p.BindingId,p.BookId,book=Book(p.BookId),p.ValuationId,evidence.TradeReference,
                         evidence.InstrumentReference,evidence.InstrumentType,r.Measure,measureLabel=MeasureLabel(r.Measure),values=Values(p.Values)},RiskJobs.Json)!.AsObject();
+                    if(!evidence.Legs.IsEmpty&&!p.Entries.IsEmpty)
+                    {
+                        var attribution=p.Entries.Select(e=>evidence.Legs.TryGetValue(e.Slot,out var leg)?leg.Reprice(e):
+                            throw new MarketDataException("risk_contract","The position is missing the booked terms for a repriced entry."));
+                        position["attribution"]=JsonSerializer.SerializeToNode(attribution,RiskJobs.Json);
+                    }
                     // A started-delivery gas position reports its named components, which sum to its values, under the same scenarios.
                     if(!p.Components.IsEmpty)position["components"]=JsonSerializer.SerializeToNode(p.Components.ToDictionary(c=>c.Name,c=>new{
                         @base=c.Base.ToExactString(),up=c.Up.ToExactString(),down=c.Down.ToExactString()}),RiskJobs.Json);

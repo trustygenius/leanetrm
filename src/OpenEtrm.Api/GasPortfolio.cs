@@ -95,7 +95,10 @@ internal static class GasPortfolio
      var measure=execution.Started?GasPositions.LifecycleMeasure:GasPositions.Measure;
      held.Add((measure,new(position.Trade,book,[new(position.Binding,instrument,quantity)]),new(position.Trade,int.Parse(position.Head.Text("revision"),CultureInfo.InvariantCulture),position.Binding,
       instrument.Id,instrument.Id,book,measure,group.Key,int.Parse(position.Head.Text("publication_order"),CultureInfo.InvariantCulture),quantity)
-      {TradeReference=TradingReference.Trade(position.Head),InstrumentReference=TradingReference.Instrument(position.Head),InstrumentType=GasPositions.Type}));
+      {TradeReference=TradingReference.Trade(position.Head),InstrumentReference=TradingReference.Instrument(position.Head),InstrumentType=GasPositions.Type,
+       Legs=execution.Members.ToImmutableDictionary(m=>m.Slot,m=>new PortfolioLeg(m.Slot,m.Code,m.Role,m.Source,m.Stage,
+        m.Owned is null?m.Assignment.Point.Code:null,
+        execution.Terms.CashSides.SingleOrDefault(c=>c.Code==m.Code)?.Indexed?.Index))}));
     }
    }
    // Both admitted gas profiles explicitly select no discounting; each measure code is its own portfolio group.

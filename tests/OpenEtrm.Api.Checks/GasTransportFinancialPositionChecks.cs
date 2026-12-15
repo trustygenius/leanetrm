@@ -1,12 +1,26 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using OpenEtrm.Api;
+using OpenEtrm.MarketData;
+using OpenEtrm.MarketData.Risk;
 
 internal static class GasTransportFinancialPositionChecks
 {
     internal static void Run()
     {
         var trade=Guid.NewGuid();var binding=Guid.NewGuid();var book=Guid.NewGuid();var reference=Guid.NewGuid();var revision=Guid.NewGuid();
+        var currency=new ReferenceKey(new(reference,revision),"synthetic_currency");
+        ExactMoney Money(string amount)=>ExactMoney.Parse(amount,currency);
+        var assignment=new PortfolioLeg(2,"purchase","indexed_consideration","receipt","delivery","synthetic_inlet","synthetic_index");
+        var contribution=assignment.Reprice(new EntryRiskValues(2,Money("-930000"),Money("-933100"),Money("-926900")));
+        if(contribution.UpPnl!="-3100"||contribution.DownPnl!="3100"||contribution.Leg.Source!="receipt"||contribution.Leg.Point!="synthetic_inlet")
+            throw new Exception("Use signed repriced cash at the booked source. A receipt must not turn a payable into a positive sensitivity.");
+        var sale=(assignment with{Slot=3,Code="sale",Source="delivery",Point="synthetic_outlet",Index="synthetic_sale"})
+            .Reprice(new EntryRiskValues(3,Money("1063300"),Money("1066338"),Money("1060262")));
+        if(sale.UpPnl!="3038"||sale.DownPnl!="-3038")
+            throw new Exception("The sale must follow the independently repriced net delivery.");
+        try{assignment.Reprice(new EntryRiskValues(3,Money("1"),Money("1"),Money("1")));throw new Exception("Wrong slot accepted.");}
+        catch(MarketDataException e)when(e.Code=="risk_contract"){}
         var source=JsonSerializer.SerializeToNode(new{implementation="physical_gas_transport_direct_rights_v1",tradeId=trade,instrumentId=binding,
             revision=1,bookId=book,businessKey="Synthetic whole Transport",tradeReference=11,instrumentReference=22,legalEntityId=Guid.NewGuid(),
             legalEntityRevision=1,counterpartyId=Guid.NewGuid(),counterpartyRevision=1,unpricedReason="rights_mark_required",

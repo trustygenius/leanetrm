@@ -101,6 +101,22 @@ Through. That state's remaining rights value is known zero without a mark.
 Unpaid fee cash, gas ownership and operating records retain their independent
 owners. An old accepted acknowledgement cannot reopen the rights.
 
+## Reading transport in a risk report
+
+For each financial Transport binding, `inputs.positions[].service` names
+`transport_rights` or `transport_fee` and identifies the entitlement, adopted
+capacity version and financial state. Compare both entitlement and version
+with the selected route plan's capacity witness. A new operational version
+can precede its explicit financial adoption. An agreement covers the whole
+package even when several allocations reference the same capacity.
+
+The [delivery workbench](delivery-workbench.md) identifies the assigned trade,
+revision, obligation and native day. In a holdings report, inspect the booked
+gas entries under that trade and binding separately from the service. These
+are independent authorized reads. Match their business and knowledge context
+before comparing results. Assignment alone generates no offsetting trade,
+commodity mark, fee or allocation of the whole package PV.
+
 ## Valuation and risk boundaries
 
 A whole position explicitly opts into `SupportsWholePosition` and continues to

@@ -56,16 +56,17 @@ internal static class GasTransportFinancialPortfolio
             var rights=GasTransportFinancialAdapter.Instrument(agreement,captured,evaluation);
             var bindings=ImmutableArray.CreateBuilder<TradeInstrument>();var states=ImmutableDictionary.CreateBuilder<MeasureBinding,IBindingValuationState>();
             var evidence=ImmutableArray.CreateBuilder<PortfolioPositionEvidence>();
-            void Evidence(Guid binding,Instrument instrument,Quantity quantity)=>evidence.Add(new(agreement.TradeId,1,binding,agreement.InstrumentId,
+            void Evidence(Guid binding,Instrument instrument,Quantity quantity,string role)=>evidence.Add(new(agreement.TradeId,1,binding,agreement.InstrumentId,
                 instrument.Id,agreement.BookId,Measure,agreement.Terms.Definitions.RevisionId,raw.GetProperty("publicationOrder").GetInt32(),quantity)
-                {InstrumentType=GasTransportFinancialTicket.Product,TradeReference=TradingReference.Trade(raw.GetProperty("tradeReference").GetInt32()),
+                {Service=new(role,agreement.State.Rights.EntitlementId,agreement.State.Rights.CapacityVersionId,agreement.State.Id),
+                    InstrumentType=GasTransportFinancialTicket.Product,TradeReference=TradingReference.Trade(raw.GetProperty("tradeReference").GetInt32()),
                     InstrumentReference=TradingReference.Instrument(raw,"instrumentReference")});
-            bindings.Add(new(agreement.InstrumentId,rights,rights.UnitQuantity,retainedInstrumentId:agreement.InstrumentId));Evidence(agreement.InstrumentId,rights,rights.UnitQuantity);
+            bindings.Add(new(agreement.InstrumentId,rights,rights.UnitQuantity,retainedInstrumentId:agreement.InstrumentId));Evidence(agreement.InstrumentId,rights,rights.UnitQuantity,"transport_rights");
             var providers=ImmutableDictionary.CreateBuilder<Guid,ISideDiscounting>();var discounts=ImmutableArray.CreateBuilder<PortfolioInstantDiscountEvidence>();
             if(agreement.Cash is {} cash)
             {
                 bindings.Add(new(cash.BindingId,cash.Instrument,cash.Quantity));states.Add(new(agreement.TradeId,cash.BindingId),cash.State);
-                Evidence(cash.BindingId,cash.Instrument,cash.Quantity);
+                Evidence(cash.BindingId,cash.Instrument,cash.Quantity,"transport_fee");
                 if(!cash.Instrument.Due(market.ValuationAt)&&cash.State.Outstanding(market).Numerator!="0")
                 {
                     var mapping=await SwapStore.CurrencyDefault(connection,database.Manifest.CatalogId,input.Data,input.Frame,rights.Currency,ct)??

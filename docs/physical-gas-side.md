@@ -1,5 +1,21 @@
 # Physical gas booking and pre-delivery valuation
 
+## Inspecting signed gas risk
+
+For a holding with entry values, `portfolio/risk` includes
+`factors[].positions[].attribution`. Each row names the exact booked slot,
+code, role, linked source, stage, applicable delivery point and declared index
+when present. Its signed base, up and down values are the existing entry
+repricings. Up and down P&L subtract that entry's base from the respective
+scenario. Incomplete entries remain labelled. The original entries retain
+their missing-day evidence.
+
+For example, at fixed physical marks a one-cent move in each of two payment
+indices changes a 310,000-unit purchase by −3,100 and a 303,800-unit sale by
++3,038. The difference follows the explicitly linked delivered quantity.
+The attribution explains the position and adds no new value to it. See also
+[Transport rights and fees](gas-transport-financial.md#reading-transport-in-a-risk-report).
+
 ## Daily quantity rights (D457)
 
 The holder elects an exact native quantity for a whole operating gas day. The
