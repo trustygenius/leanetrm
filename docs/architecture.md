@@ -3511,7 +3511,10 @@ and label together. The PPA page reads none of the catalog or inspection the
 Blotter would hide, and reads its catalog again before any read at its cutoff.
 
 D428 applies negotiated gzip to an explicit allowlist of existing JSON HTTP/SSE
-reads and reuses compact completion JSON at SSE publication. Financial projections,
+reads and reuses compact completion JSON at SSE publication. The workspace's own
+pages, scripts and styles, which are the same for every visitor, are compressed
+too, with Brotli where the browser accepts it; no other response is. Financial
+projections,
 exact context, limits and fresh publication authorization retain their owners.
 See [the transport decision](decisions.md#d428--compress-named-json-reads-and-reuse-serialized-results).
 
