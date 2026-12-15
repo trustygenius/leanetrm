@@ -48,7 +48,7 @@ public sealed record GasStorageInstrument : SidedInstrument
                 return new OperatingSidePeriod(day.GasDay,day.PaymentFrom,day.PaymentTo,amount,projection?.Invoke(day));
             });
         // Capacity is charged once for each payment month the term touches, on that month's first gas day.
-        var months = days.GroupBy(day => day.PaymentFrom).Select(month => month.First())
+        var months = CapacityDays(days)
             .Select(day => new OperatingSidePeriod(day.GasDay, day.PaymentFrom, day.PaymentTo, new(null, entitlement.MaximumInventory), null));
         Guid Side(int n) => OperationIdentity.For("gas_storage_side_v1", id, n);
         var one = ExactDecimal.Parse("1"); var minus = ExactDecimal.Parse("-1");
@@ -59,6 +59,9 @@ public sealed record GasStorageInstrument : SidedInstrument
             new(new FixedSide(Side(3), Terms(Flows(day => day.Withdrawal, null)), new FlatPrice(charges.Withdrawal)), minus),
             new(new FixedSide(Side(4), Terms(months), new FlatPrice(charges.MonthlyCapacity)), minus)]);
     }
+
+    public static IEnumerable<GasStorageContractDay> CapacityDays(ImmutableArray<GasStorageContractDay> days) =>
+        days.GroupBy(day => day.PaymentFrom).Select(month => month.First());
 
     // The instant a month's flows and charges are paid under the contract's payment rule.
     public static DateTimeOffset PaymentAt(PaymentRule payment, DateOnly from, DateOnly to) => FixedSide.PaymentBoundary(payment, from, to);

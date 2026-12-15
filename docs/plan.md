@@ -1054,7 +1054,10 @@ exact search over an inventory lattice. Fourteen managed checks pass locally.
 Migration 0370 retains a booked contract and its revisable plan. Migration 0371
 registers the entry page for the assistant. Managed routes book and value
 contracts, record plans and propose them. New trade has a graphical ticket.
-A facility link, discounting, measured flows and an automated browser check remain open.
+The statement preview compares completed gas days with a selected plan, reports
+inventory variances and calculates monthly charges and all-in commodity cash.
+Facility allocation, discounting, retained measurement revisions, posted
+settlement, started-term valuation and a booking browser check remain open.
 
 D431 adds managed valuation and risk for a [heat-rate call option](heat-rate-call-option.md):
 a daily strip of spread calls with explicit volatility and correlation marks.

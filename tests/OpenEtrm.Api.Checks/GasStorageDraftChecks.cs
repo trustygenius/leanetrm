@@ -18,6 +18,38 @@ static class GasStorageDraftChecks
     private static void Require(bool value,string message){if(!value)throw new Exception(message);}
     private static void Reject(string code,Action calculate)
     {try{calculate();throw new Exception("Expected "+code);}catch(MarketDataException error)when(error.Code==code){}}
+    private static void CheckStatement(GasStorageContract contract)
+    {
+        var contractWithFuel=contract with{Entitlement=contract.Entitlement with{InjectionFuel=ExactDecimal.Parse("0.01"),WithdrawalFuel=ExactDecimal.Parse("0.1")}};
+        var plan=GasStoragePlans.Evaluate(contractWithFuel.Entitlement,contract.Opening,contract.Terminal,
+            GasStoragePortfolio.Plan(contractWithFuel,contract.Days.Select((_,i)=>("0",i==0?"90":"0"))),GasStoragePlans.Implementation);
+        var end=contract.Days[1].GasDay.End;
+        GasStorageStatementDayInput first=new("2040-02-01","100","0","199","3",null);
+        GasStorageStatementDayInput second=new("2040-02-02","0","90","99",null,"4");
+        var statement=GasStorageStore.Reconcile(contractWithFuel,plan,end,"100",[first,second]);
+        var a=statement.Days[0];var b=statement.Days[1];var february=statement.Payments.Single();
+        Require(a.InjectionFuel=="1"&&b.WithdrawalFuel=="10"&&b.CalculatedClosing=="99"&&b.ClosingVariance=="0"&&b.PlanVariance=="99",
+            "Gross receipts add 99, 90 delivered draws 100. Measured closing and its two variances must remain distinct.");
+        Require(!february.Complete&&february.Capacity=="-50"&&february.InjectionCharge=="-20"&&february.WithdrawalCharge=="-27"&&
+            february.Commodity=="60"&&february.Net=="-37","All-in prices must not receive a second locational adjustment. Capacity is charged once.");
+        var unpriced=GasStorageStore.Reconcile(contractWithFuel,plan,end,"100",[first with{InjectionPrice=null},second]);
+        Require(unpriced.Payments.Single() is {Commodity:null,Net:null,Charges:"-97"},"Missing commodity prices cannot become zero.");
+        var variance=GasStorageStore.Reconcile(contractWithFuel,plan,end,"100",[first with{Closing="200"},second]);
+        Require(variance.Days[0].ClosingVariance=="1"&&variance.Days[1].CalculatedClosing=="100"&&variance.Days[1].ClosingVariance=="-1",
+            "Carry reported inventory, preserving each variance independently.");
+        var breach=GasStorageStore.Reconcile(contractWithFuel,plan,end,"100",[first with{Injection="1100",Closing="1189"},second]);
+        Require(breach.Days[0].Exceptions.Contains("ratchet")&&breach.Days[0].Exceptions.Contains("inventory")&&
+            breach.Days[1].Exceptions.Contains("opening_outside_bands"),"Keep measured breaches and never assume a ratchet outside its range.");
+        var term=contract.Days.Take(30).Select((d,i)=>i==0?first:i==1?second:
+            new GasStorageStatementDayInput(d.GasDay.OperatingDate.ToString("yyyy-MM-dd"),"0","0","99",null,null)).ToImmutableArray();
+        var periods=GasStorageStore.Reconcile(contractWithFuel,plan,contract.Days[29].GasDay.End,"100",term).Payments;
+        Require(periods.Length==2&&periods[0].Complete&&!periods[1].Complete&&periods[0].Net=="-37"&&periods[1].Net=="-50","Charge two distinct months across leap day.");
+        Reject("gas_storage_statement",()=>GasStorageStore.Reconcile(contractWithFuel,plan,end.AddTicks(-1),"100",[first,second]));
+        Reject("gas_storage_statement",()=>GasStorageStore.Reconcile(contractWithFuel,plan,end,"100",[second]));
+        Reject("gas_storage_statement",()=>GasStorageStore.Reconcile(contractWithFuel,plan,end,"100",[first,first]));
+        Reject("gas_storage_statement",()=>GasStorageStore.Reconcile(contractWithFuel,plan,end,"100",[first with{Injection="-1"}]));
+        Console.WriteLine("PASS storage statements, fuel, ratchets, reported variances, monthly charge and price completeness");
+    }
     internal static void Run()
     {
         var f=PreviewDataChecks.Fixture(12);
@@ -38,6 +70,7 @@ static class GasStorageDraftChecks
         var compiled=GasStorageStore.Compile(data,f.Frame,terms,id,ExactDecimal.Parse("1.3"),ExactDecimal.Parse("0.7"));
         Require(compiled.Prepared.InstrumentId==id&&compiled.Prepared.Days.Length==366,"an annual leap term retains every gas day");
         Require(compiled.Contract.Days.Select(d=>d.Injection.Contract).Distinct().Count()==12,"daily scheduling maps to exactly twelve explicitly delivering monthly contracts");
+        CheckStatement(compiled.Contract);
         var result=GasStorageDraft.Price(data,f.Frame,compiled.Contract,id,new(GasStoragePlanProposals.RangeImplementation,"10"),default);
         Require(result.Objective=="10040"&&result.PresentValue=="9440","draft PV includes physical-price adjustments, flow fees and twelve original monthly capacity charges exactly once");
         Require(result.Plan.Days.Aggregate(default(ExactDecimal),(sum,d)=>sum+d.Day.Withdrawal.Amount).ToString()=="100","the admitted daily plan liquidates exactly the stated opening amount");

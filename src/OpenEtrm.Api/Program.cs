@@ -2134,6 +2134,8 @@ Task<IResult> GasStorageRead(HttpContext c,FuturesReadRequest context,Func<Npgsq
 api.MapPost("/gas-storage/catalog",(HttpContext c,FuturesReadRequest body)=>GasStorageRead(c,body,gasStorage.Choices));
 api.MapPost("/gas-storage/get",(HttpContext c,GasStorageReadRequest body)=>GasStorageRead(c,body.Context,
     (connection,data,frame,ct)=>gasStorage.Read(connection,data,frame,body.TradeId,ct)));
+api.MapPost("/gas-storage/reconcile",(HttpContext c,GasStorageStatementRequest body)=>GasStorageRead(c,body.Context,
+    (connection,data,frame,ct)=>gasStorage.Statement(connection,data,frame,body,ct)));
 api.MapPost("/gas-storage/propose",(HttpContext c,GasStorageProposeRequest body)=>GasStorageRead(c,body.Context,
     (connection,data,frame,ct)=>gasStorage.Propose(connection,data,frame,body,ct)));
 api.MapPost("/gas-storage/proposal",(HttpContext c,GasStorageProposalRequest body)=>GasStorageRead(c,body.Context,

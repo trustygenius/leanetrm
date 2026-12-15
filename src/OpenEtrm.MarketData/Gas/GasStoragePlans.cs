@@ -21,6 +21,8 @@ public sealed record GasStorageState(DateTimeOffset At, ExactQuantity Inventory)
 public sealed record GasStorageTerminal(Quantity MinimumInventory, Quantity MaximumInventory);
 public sealed record GasStorageDayResult(GasStorageDay Day, int Band, ExactQuantity Opening, ExactQuantity Closing,
     ExactQuantity InjectionFuel, ExactQuantity WithdrawalFuel);
+public sealed record GasStorageObservation(ExactQuantity Closing, ExactQuantity InjectionFuel, ExactQuantity WithdrawalFuel,
+    ImmutableArray<string> Exceptions);
 public sealed record GasStoragePlanResult(string Implementation, GasStorageEntitlement Entitlement, GasStorageState Opening,
     GasStorageTerminal Terminal, ImmutableArray<GasStorageDayResult> Days, ExactQuantity TotalInjection,
     ExactQuantity TotalWithdrawal, GasStorageState Closing);
@@ -62,17 +64,12 @@ public static class GasStoragePlans
             if (day.Injection.Amount.CompareTo(ratchet.MaximumDailyInjection.Amount) > 0 ||
                 day.Withdrawal.Amount.CompareTo(ratchet.MaximumDailyWithdrawal.Amount) > 0)
                 throw Error("gas_storage_ratchet", "A gas day's flow exceeds the daily limit of the band its opening inventory is in.");
-            var injection = ExactQuantity.FromQuantity(day.Injection);
-            var withdrawal = ExactQuantity.FromQuantity(day.Withdrawal);
-            var stored = injection.Scale(One - entitlement.InjectionFuel);
-            // Delivered withdrawal is the retained share of what leaves inventory.
-            var taken = withdrawal.ScaleFraction(ExactDecimal.WorkingScale, (One - entitlement.WithdrawalFuel).ScaledValue);
-            var next = inventory.Add(stored).Add(taken.Scale(-One));
-            RequireCapacity(entitlement, next);
-            rows.Add(new(day, band, inventory, next, injection.Add(stored.Scale(-One)), taken.Add(withdrawal.Scale(-One))));
-            injected = injected.Add(injection);
-            withdrawn = withdrawn.Add(withdrawal);
-            inventory = next;
+            var movement = Movement(entitlement, inventory, day);
+            RequireCapacity(entitlement, movement.Closing);
+            rows.Add(new(day, band, inventory, movement.Closing, movement.InjectionFuel, movement.WithdrawalFuel));
+            injected = injected.Add(ExactQuantity.FromQuantity(day.Injection));
+            withdrawn = withdrawn.Add(ExactQuantity.FromQuantity(day.Withdrawal));
+            inventory = movement.Closing;
         }
         if (Compare(inventory, ExactQuantity.FromQuantity(terminal.MinimumInventory)) < 0 ||
             Compare(inventory, ExactQuantity.FromQuantity(terminal.MaximumInventory)) > 0)
@@ -80,6 +77,55 @@ public static class GasStoragePlans
         return new(Implementation, entitlement, opening, terminal, rows.MoveToImmutable(), injected, withdrawn,
             new(days[^1].GasDay.End, inventory));
     }
+
+    private static (ExactQuantity Closing, ExactQuantity InjectionFuel, ExactQuantity WithdrawalFuel)
+        Movement(GasStorageEntitlement entitlement, ExactQuantity opening, GasStorageDay day)
+    {
+        var injection = ExactQuantity.FromQuantity(day.Injection);
+        var withdrawal = ExactQuantity.FromQuantity(day.Withdrawal);
+        var stored = injection.Scale(One - entitlement.InjectionFuel);
+        // Delivered withdrawal is the retained share of what leaves inventory.
+        var taken = withdrawal.ScaleFraction(ExactDecimal.WorkingScale, (One - entitlement.WithdrawalFuel).ScaledValue);
+        return (opening.Add(stored).Add(taken.Scale(-One)), injection.Add(stored.Scale(-One)), taken.Add(withdrawal.Scale(-One)));
+    }
+
+    // The same inventory law applies to reported movements. Breaches are
+    // findings about the observation, never grounds for clipping its flow.
+    public static GasStorageObservation Observe(GasStorageEntitlement entitlement, ExactQuantity opening,
+        GasStorageDay day, ExactQuantity reported, GasStorageTerminal? finalTarget)
+    {
+        ValidateEntitlement(entitlement);
+        var unit = entitlement.Quantity;
+        if (opening?.Specification != unit || reported?.Specification != unit || day is null ||
+            !Same(day.Injection, unit) || !Same(day.Withdrawal, unit) ||
+            day.Injection.Amount.CompareTo(default) < 0 || day.Withdrawal.Amount.CompareTo(default) < 0)
+            throw Error("gas_storage_statement", "Supply both inventories and nonnegative native flows.");
+        var findings = ImmutableArray.CreateBuilder<string>();
+        if (day.Injection.Amount.CompareTo(default) > 0 && day.Withdrawal.Amount.CompareTo(default) > 0)
+            findings.Add("direction");
+        if (!Inside(opening, entitlement.MinimumInventory, entitlement.MaximumInventory))
+            findings.Add("opening_outside_bands");
+        else
+        {
+            var band = entitlement.Ratchets[Band(entitlement, opening)];
+            if (day.Injection.Amount.CompareTo(band.MaximumDailyInjection.Amount) > 0 ||
+                day.Withdrawal.Amount.CompareTo(band.MaximumDailyWithdrawal.Amount) > 0)
+                findings.Add("ratchet");
+        }
+        var flow = Movement(entitlement, opening, day);
+        if (!Inside(reported, entitlement.MinimumInventory, entitlement.MaximumInventory)) findings.Add("inventory");
+        if (!Inside(flow.Closing, entitlement.MinimumInventory, entitlement.MaximumInventory)) findings.Add("calculated_inventory");
+        if (Compare(reported, flow.Closing) != 0) findings.Add("balance");
+        if (finalTarget is not null)
+        {
+            ValidateTerminal(entitlement, finalTarget);
+            if (!Inside(reported, finalTarget.MinimumInventory, finalTarget.MaximumInventory)) findings.Add("terminal");
+        }
+        return new(flow.Closing, flow.InjectionFuel, flow.WithdrawalFuel, findings.ToImmutable());
+    }
+
+    private static bool Inside(ExactQuantity inventory, Quantity minimum, Quantity maximum) =>
+        Compare(inventory, ExactQuantity.FromQuantity(minimum)) >= 0 && Compare(inventory, ExactQuantity.FromQuantity(maximum)) <= 0;
 
     public static void ValidateEntitlement(GasStorageEntitlement? entitlement)
     {
@@ -146,8 +192,7 @@ public static class GasStoragePlans
 
     internal static void RequireCapacity(GasStorageEntitlement entitlement, ExactQuantity inventory)
     {
-        if (Compare(inventory, ExactQuantity.FromQuantity(entitlement.MinimumInventory)) < 0 ||
-            Compare(inventory, ExactQuantity.FromQuantity(entitlement.MaximumInventory)) > 0)
+        if (!Inside(inventory, entitlement.MinimumInventory, entitlement.MaximumInventory))
             throw Error("gas_storage_inventory", "The plan takes inventory outside the contracted capacity.");
     }
 

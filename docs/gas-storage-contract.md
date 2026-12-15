@@ -28,7 +28,9 @@ Blotter detail:
   silent default, switching the contract's portfolio valuation and Risk measure
   to `gas_storage_extrinsic_present_value` (`Storage extrinsic PV`).
 
-Facility allocation, measured in-term storage flows/settlement, correlation
+A [statement preview](#statement-preview) compares supplied measurements with
+a booked plan and calculates monthly cash. Facility allocation, retained
+measurements, settlement posting, correlation
 shocks and hosted production deployment remain open. See
 [extrinsic valuation](#extrinsic-valuation-d576), [verification](#verification)
 and [remaining work](#remaining-work).
@@ -83,6 +85,46 @@ exactly, day by day, and refuses a plan that:
 It returns each day's band, opening and closing inventory and fuel, and the
 totals. It performs no pricing, optimization or data selection and assigns no
 title or cash.
+
+## Statement preview
+
+`POST /gas-storage/reconcile` is a read-only calculation. Use the same
+financial `context` and `tradeId` as the contract read. The selected business
+time and knowledge cutoff determine the visible contract and plan. Supply a
+`statement` with these fields.
+
+| Field | Meaning |
+| --- | --- |
+| `convention` | `gas_storage_all_in_statement_v1` |
+| `instrumentId`, `planId` | Exact instrument and plan in force |
+| `quantity`, `currency` | Contract quantity and currency codes |
+| `opening` | Reported opening inventory at the first day |
+| `days` | One row per completed gas day, in order from the start of the term, through the statement cutoff |
+
+Each day supplies `gasDay`, `injection`, `withdrawal`, `closing`,
+`injectionPrice` and `withdrawalPrice`. Use ISO dates and exact decimal strings.
+Use explicit zeroes for idle flows. Supply null for idle prices or an unknown
+active price. Prices are all-in at the storage point in the contract quote.
+There is no additional locational adjustment, forecast substitution or
+conversion. These inputs describe a comparison supplied by the caller. They
+are never treated as facts known at the historical cutoff.
+
+The first opening variance is reported opening less contracted opening. Each
+later day opens at the previous reported close. The daily balance applies
+the same in-kind injection and withdrawal fuel law as the plan. Closing
+variance is reported less calculated. Plan variance is reported less planned.
+Both stay visible alongside simultaneous flow, ratchet, inventory and terminal
+exceptions. An opening outside the entitlement has no applicable band.
+
+Each payment period shows signed injection and withdrawal charges on point
+volumes and the contracted monthly capacity charge once. Commodity cash is
+withdrawal proceeds less injection cost. An unpriced active flow leaves the
+month's commodity and net amounts null. An incomplete month shows activity
+through the last supplied day with `complete=false`. Completion refers only
+to coverage of the contract days in the month. Payment dates come from the
+booked rule. Amounts are exact, undiscounted comparisons before cash rounding.
+No measurement, settlement, accounting entry, revised plan or valuation is
+written. The ordinary started-term valuation refusal remains in force.
 
 ## Proposed plan (D433)
 
@@ -376,9 +418,9 @@ On branch `gas-storage-extrinsic-8b`:
    valuation (the domain `GasStorageExtrinsicInstrument` and
    `GasStorageCapacityChargeSide` already consume `PricingInputs.Discounts`;
    booked portfolio execution currently passes explicit undiscounted setup).
-5. Measured flows, inventory actuals and settlement cash, so a started term is
-   valued. Until then a contract stops being valued when its first gas day
-   begins.
+5. Retaining measured flows and inventory revisions, posting settlement
+   cash and valuing a started term. The statement preview alone leaves
+   portfolio valuation unavailable once the first gas day begins.
 6. A dedicated HTTP risk-run integration check over a booked gas storage
    contract (booked contracts are already wired into `RiskTradeScope`,
    `PortfolioValuation` and `PortfolioRiskPreview`); in-term rolling
