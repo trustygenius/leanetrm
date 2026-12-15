@@ -5,6 +5,23 @@ are chosen gas transport intervals and accepted crude receipt/dispatch events.
 Commodity, movement method, measurement, service rights, custody, title and cash
 retain independent contracts. A profile name does not activate another product.
 
+## Reconciling a gas route
+
+The terminal assignments table shows the native route quantity, assigned
+quantity and remainder at every external receipt and delivery node of each
+currently conserving plan. A split or merge inside the route adds no terminal
+quantity. A receipt of 100 with 2 consumed as fuel and a delivery of 98 has
+zero remainder at both ends if 100 and 98 are assigned respectively.
+
+The booked quantities table groups current assignments by exact obligation,
+trade, revision and gas day across the selected route. It subtracts their sum
+from the contractual quantity once. Other routes can serve that obligation.
+A remainder here says nothing about a system-wide shortfall, nomination,
+imbalance or cash payment. Only assignments that still match the source and
+target under the selected cutoff contribute. A released assignment leaves
+the terminal quantity available again. An unavailable route plan has no
+balance rows. The revision history remains visible separately.
+
 ## Behavior and ownership
 
 `DeliveryBehavior<TInputs>` is the small pure extension contract in

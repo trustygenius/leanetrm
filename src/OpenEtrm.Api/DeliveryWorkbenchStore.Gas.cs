@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using System.Text.Json;
 using Npgsql;
 using OpenEtrm.MarketData;
+using OpenEtrm.MarketData.Gas;
 using OpenEtrm.MarketData.Physical;
 using OpenEtrm.MarketData.Trading;
 
@@ -54,6 +55,19 @@ public sealed partial class DeliveryWorkbenchStore
         if(visible)
         {
             tables.AddRange(GasTransportRoutePresentation.GraphTables(facts));
+            if(assessments.Any(a=>a.Assessment is not null))
+            {
+                var profile=GasTransportRouteAssessments.Profile(facts);
+                var unit=await GasUnit(c,facts,ct);
+                var nodes=Rows(facts,"nodes").ToDictionary(n=>n.Id("id"),n=>n.Text("node_key"));
+                var labels=plans.ToDictionary(p=>p.Id("id"),p=>p.Text("business_key"));
+                tables.Add(new{label="Terminal assignments · "+unit,columns=new[]{"Plan","Terminal","Flow","Route quantity","Assigned","Unassigned"},
+                    rows=assessments.SelectMany(a=>GasTerminals(profile,a,applicablePlans).Select(t=>
+                        new[]{labels[a.PlanId],nodes[t.Node],t.Receipt?"Receipt":"Delivery",t.Available,t.Assigned,t.Remaining})).ToArray()});
+                if(applicablePlans.Count!=0)
+                    tables.Add(new{label="Booked quantities · "+unit,columns=new[]{"Trade","Point","Native day","Obligation","Contractual","Assigned here","Not assigned on this route"},
+                        rows=GasCoverage(profile.Quantity,applicablePlans,choices)});
+            }
             foreach(var a in assessments)tables.AddRange(a.Assessment is {} current?GasTransportRoutePresentation.Tables(current,facts,null):GasTransportRoutePresentation.RecordedTables(facts,plans.Single(p=>p.Id("id")==a.PlanId)));
         }
         foreach(var plan in allocations)tables.Add(new{label="Native assignments · revision "+plan.GetProperty("revision").GetInt32(),columns=new[]{"Terminal node","Obligation","Trade revision","Native day","Quantity"},
@@ -64,6 +78,47 @@ public sealed partial class DeliveryWorkbenchStore
             canRecord=scope.Working&&forms.Count!=0&&await PreviewDatabase.HasPermission(c,"RecordGasOperations",ct),canConfigure=false,assessment,
             assessmentQuantityLabel=assessment is null?null:await GasUnit(c,facts,ct),nominationBatch,deliveryCalendar=await GasCalendar(c,facts,applicablePlans,ct),routeDiagram=visible?GasTransportRoutePresentation.Diagram(facts,assessments,await GasUnit(c,facts,ct)):null,overviewSections=overview.ToArray(),tables=tables.ToArray()};
     }
+    internal sealed record TerminalBalance(Guid Node,bool Receipt,string Available,string Assigned,string Remaining);
+
+    // The existing applicability check has already excluded replaced, future and
+    // released allocations. Keep plan streams separate even at the same point.
+    internal static TerminalBalance[] GasTerminals(GasTransportRouteProfile profile,GasTransportRouteAssessmentRead current,
+        IEnumerable<JsonElement> applicable)
+    {
+        if(current.Assessment is not {} assessment)return [];
+        var assigned=applicable.Where(a=>a.GetProperty("plan").Id("route_plan_id")==current.PlanId)
+            .SelectMany(a=>Rows(a,"allocations")).ToLookup(a=>a.Id("node_id"));
+        var flows=assessment.Route.Segments.ToDictionary(s=>s.SegmentId);
+        return profile.Nodes.Where(n=>n.Role is GasTransportRouteNode.Source or GasTransportRouteNode.Sink).Select(node=>{
+            var receipt=node.Role==GasTransportRouteNode.Source;
+            var source=profile.Segments.Where(s=>(receipt?s.FromNodeId:s.ToNodeId)==node.Id)
+                .Select(s=>receipt?flows[s.Id].ReceiptQuantity:flows[s.Id].DeliveryQuantity)
+                .Aggregate((sum,q)=>sum.Add(q)).ToQuantity();
+            var balance=FacilityQuantityBalance.Evaluate(profile.Quantity,source,
+                [..assigned[node.Id].Select(a=>new Quantity(ExactDecimal.Parse(Number(a,"quantity")),profile.Quantity))],null).RequireAvailable();
+            return new TerminalBalance(node.Id,receipt,source.Amount.ToString(),balance.Allocated.Amount.ToString(),balance.Available!.Amount.ToString());
+        }).ToArray();
+    }
+
+    // A booked occurrence may be split across nodes or streams. Its contractual
+    // cap is counted once. Other routes may also serve the same occurrence.
+    internal static string[][] GasCoverage(ReferenceKey unit,IEnumerable<JsonElement> applicable,JsonElement choices)
+    {
+        var targets=choices.EnumerateArray().ToLookup(t=>(t.Id("obligationId"),t.Id("tradeId"),t.GetProperty("tradeRevision").GetInt32(),t.Text("day")));
+        return applicable.SelectMany(a=>DeliveryNominationBatchStore.Targets(a))
+            .GroupBy(t=>(t.Obligation,t.Trade,t.Revision,t.Day)).Select(group=>{
+                var terms=targets[group.Key].Select(t=>(Trade:t.Text("tradeReference"),Point:t.Text("point"),
+                    Maximum:ScheduleNumber.Parse(t.Text("contractual")))).Distinct().ToArray();
+                if(terms.Length!=1)throw new MarketDataException("delivery_workbench_target",Refusal("delivery_workbench_target"));
+                var (trade,point,maximum)=terms[0];
+                var quantity=group.Aggregate(default(ExactDecimal),(sum,row)=>sum+row.Quantity);
+                var cap=ExactQuantity.FromRatio(new(maximum.Numerator,maximum.Denominator),unit);
+                var remaining=cap.Add(ExactQuantity.FromQuantity(new(default(ExactDecimal)-quantity,unit)));
+                return new[]{trade,point,group.Key.Day,group.Key.Obligation.ToString(),
+                    cap.ToExactString(),quantity.ToString(),remaining.ToExactString()};
+            }).ToArray();
+    }
+
     // Each current assignment's route quantity beside the booked obligation's
     // own nominated and scheduled heads for that gas day. Rows keep their route
     // plan stream: two streams assigning one obligation day stay two labelled

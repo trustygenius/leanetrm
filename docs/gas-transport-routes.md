@@ -3,6 +3,10 @@
 Status: locally qualified retained operating consumer. Managed/native,
 populated-upgrade and actual browser gates passed; deployment remains separate.
 
+The [delivery workbench](delivery-workbench.md#reconciling-a-gas-route)
+reconciles current terminal assignments against the conserving plan. It keeps
+the receipt basis and the delivery basis separate after fuel and loss.
+
 ## Graph and source contracts
 
 The first route has one immutable exact definition, reference bundle, gas

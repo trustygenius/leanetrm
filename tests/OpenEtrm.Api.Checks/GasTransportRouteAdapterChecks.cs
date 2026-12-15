@@ -112,10 +112,34 @@ internal static class GasTransportRouteAdapterChecks
         var current=GasTransportRouteAssessments.Current(acceptedBytes,Id(20));
         if(current.Assessment is null||current.UnavailableReason is not null||current.Assessment.RoutePlanId!=witness.Id("routePlanId"))
             throw new Exception("The exact current retained source must independently reconstruct its accepted route assessment.");
+        var routeProfile=GasTransportRouteAssessments.Profile(acceptedBytes);
+        var inlet=routeProfile.Nodes.Single(n=>n.Role==GasTransportRouteNode.Source).Id;
+        var outlet=routeProfile.Nodes.Single(n=>n.Role==GasTransportRouteNode.Sink).Id;
+        var partial=E(Obj(new{plan=new{route_plan_id=Id(20)},allocations=new[]{
+            new{node_id=inlet,quantity="80"},new{node_id=inlet,quantity="19.75"},new{node_id=outlet,quantity="98"}}}));
+        var terminals=DeliveryWorkbenchStore.GasTerminals(routeProfile,current,[partial]);
+        if(terminals.Length!=2||terminals.Single(t=>t.Node==inlet) is not {Available:"100",Assigned:"99.75",Remaining:"0.25"}||
+            terminals.Single(t=>t.Node==outlet) is not {Available:"98",Assigned:"98",Remaining:"0"})
+            throw new Exception("Only terminal flows count. The two units of fuel cannot appear as an unassigned delivery.");
+        if(DeliveryWorkbenchStore.GasTerminals(routeProfile,current,[]).Any(t=>t.Assigned!="0"||t.Remaining!=t.Available))
+            throw new Exception("Before allocation, all terminal quantities must remain available.");
+        var trade=Id(801);var obligation=Id(802);
+        JsonElement Allocation(string quantity)=>E(Obj(new{allocations=new[]{
+            new{trade_id=trade,obligation_id=obligation,trade_revision=2,day="2032-03-14",quantity}}}));
+        object Choice(string contractual)=>new{tradeId=trade,obligationId=obligation,tradeRevision=2,day="2032-03-14",
+            tradeReference="TR-000801",point="synthetic_a",contractual};
+        var coverage=DeliveryWorkbenchStore.GasCoverage(routeProfile.Quantity,[Allocation("30"),Allocation("15")],
+            JsonSerializer.SerializeToElement(new[]{Choice("101/2"),Choice("101/2")}));
+        if(coverage.Length!=1||!coverage[0].TakeLast(3).SequenceEqual(new[]{"50.5","45","5.5"}))
+            throw new Exception("Two streams serving one obligation must count its contractual maximum exactly once.");
+        Reject(()=>DeliveryWorkbenchStore.GasCoverage(routeProfile.Quantity,[Allocation("15")],
+            JsonSerializer.SerializeToElement(new[]{Choice("101/2"),Choice("100")})),"delivery_workbench_target");
         var wrongMembership=Accepted(command,plan,witness);wrongMembership["memberships"]![0]!["route_plan_id"]=Id(98);
         Reject(()=>GasTransportRouteAssessments.Current(E(wrongMembership),Id(20)),"gas_transport_route_source");
         accepted["sourceCapacities"]![0]!["stateVersion"]=11;
         var staleRead=GasTransportRouteAssessments.Current(E(accepted),Id(20));
+        if(DeliveryWorkbenchStore.GasTerminals(routeProfile,staleRead,[partial]).Length!=0)
+            throw new Exception("A stale route cannot report usable terminal capacity.");
         if(staleRead.Assessment is not null||string.IsNullOrWhiteSpace(staleRead.UnavailableReason)||
             accepted["plans"]![0]!["assessment"]!.ToJsonString()!=JsonNode.Parse(witness.GetRawText())!.ToJsonString())
             throw new Exception("Source correction must make current assessment unavailable while preserving the accepted historical witness and flow provenance.");

@@ -49,6 +49,8 @@ async function run(a){
  }
  const directory=await api(gas+'/directory',{context:business});assert.ok(directory.scopes.some(scope=>scope.id===f.routeId));
  const empty=await api(gas+'/read',{context:business,scopeId:f.routeId});
+ function balances(read){return read.tables.find(table=>table.label.startsWith('Terminal assignments · ')).rows.map(row=>row.slice(-3));}
+ assert.deepEqual(balances(empty),[['100','0','100'],['100','0','100']]);
  assert.equal(empty.assessment.profile,'gas_transport_interval_v1');assert.ok(empty.assessment.activities.every(row=>row.geometry.kind==='interval'&&typeof row.quantity==='string'));
  assert.equal(empty.assessment.measures.find(row=>row.code==='external_receipt').value,'100');assert.equal(empty.assessment.measures.find(row=>row.code==='external_delivery').value,'100');
  console.log('PASS actual HTTP bookings: opposite-direction whole native gas intervals, eligible services and exact shared route assessment');
@@ -86,12 +88,15 @@ async function run(a){
  await api(gas+'/record',{...allocation,command:{...allocation.command,evidence:'Synthetic conflicting retry'}},409);
  await api(gas+'/record',{...allocation,operationId:id(),command:{...allocation.command,evidence:'Synthetic stale predecessor revision'}},[409,422]);
  const current=await api(gas+'/read',{context:business,scopeId:f.routeId});
+ assert.deepEqual(balances(current),[['100','100','0'],['100','100','0']]);
+ assert.deepEqual(current.tables.find(t=>t.label.startsWith('Booked quantities · ')).rows.map(row=>row.slice(-3)),[['100','100','0'],['100','100','0']]);
  const allocationId=allocated.outcome.allocationPlanId;
  assert.equal(current.nominationBatch.allocationPlanId,allocationId);assert.equal(current.nominationBatch.entries.length,2);assert.ok(current.nominationBatch.entries.every(entry=>entry.accounts.length===1));
  assert.ok(allocationId,'Allocation receipt exposes exact plan identity');
  const selectedHistory=await api('market/context',{effectiveOn:f.day,knownAt:empty.context.knownAt,mode:'at',selection:'latest_correction'});
  historical={...historical,retained:selectedHistory.context};
  const retained=await api(gas+'/read',{context:historical,scopeId:f.routeId});assert.equal(retained.historical,true);assert.equal(retained.canRecord,false);
+ assert.deepEqual(balances(retained),balances(empty));
  assert.deepEqual(retained.assessment,empty.assessment,'Retained sources must preserve the original exact movement assessment');
  await api(gas+'/record',{...allocation,operationId:id(),context:historical},[409,422]);
  await api('market/current',{});console.log('PASS actual delivery allocation replay, stale predecessor, conflicting request and retained context refusal');
