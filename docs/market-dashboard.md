@@ -306,6 +306,9 @@ page stayed under the budget (the slowest, Admin, at a p95 of 450 ms; curve
 pricing p95 192 ms), but initial readiness took 1,471 ms, over it. API resident
 memory was 735,792 KiB at the reporting instant, not a peak. The full record is
 in [verification](verification.md#page-benchmark-setup-repaired-claudepage-benchmark-setup-pr-branch).
+Since 2026-12-14 the benchmark opens the workspace from an emptied browser five
+times rather than once, and initial readiness is
+[within the budget](verification.md#startup-within-the-page-target-d428-claudestartup-readiness-branch).
 
 Earlier, on 2026-10-30, with the three widgets stacked down the board before
 widgets waited to be on screen: five samples with the same throttling, on macOS
