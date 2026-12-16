@@ -36,3 +36,17 @@ test('index discovery searches authored names without merging equal labels or cr
  assert.deepEqual(filterSwapIndices(rows,'gas','Winter forward','a'),[rows[0]]);
  assert.deepEqual(filterSwapIndices(rows,'gas','synthetic_b','a'),[rows[1]]);
 });
+
+const monthly=(deliveryFrom,deliveryTo)=>({resetFrequency:'monthly',averagingMethod:'none',deliveryFrom,deliveryTo});
+test('contiguous qualified months are each offered as one complete delivery month',()=>{
+ const periods=[monthly('2026-11-01','2026-12-01'),monthly('2026-12-01','2027-01-01'),monthly('2027-01-01','2027-02-01'),monthly('2027-02-01','2027-03-01')];
+ assert.deepEqual(deliveryChoices(periods,'monthly','none').starts,['2026-11-01','2026-12-01','2027-01-01','2027-02-01']);
+ assert.deepEqual(deliveryChoices(periods,'monthly','none','2026-11-01').ends,['2026-12-01']);
+ assert.deepEqual(deliveryChoices(periods,'monthly','none','2027-01-01').ends,['2027-02-01']);
+});
+test('a month the backend did not qualify is neither a start nor bridged by a longer end',()=>{
+ const periods=[monthly('2026-11-01','2026-12-01'),monthly('2027-01-01','2027-02-01')];
+ const choices=deliveryChoices(periods,'monthly','none','2026-11-01');
+ assert.deepEqual(choices.starts,['2026-11-01','2027-01-01']);assert.deepEqual(choices.ends,['2026-12-01']);
+ assert.deepEqual(deliveryChoices(periods,'monthly','none','2026-12-01').ends,[]);
+});

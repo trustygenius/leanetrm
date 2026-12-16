@@ -30,7 +30,7 @@ type MutableStep={
   durationMs:number|null;
 };
 
-const pageTitles:Readonly<Record<string,string>>={
+const pageTitles:Record<string,string>={
   'futures':'Blotter',
   'new-trade':'New trade',
   'market':'Curves & prices',
@@ -75,11 +75,24 @@ const pageTitles:Readonly<Record<string,string>>={
   'power':'Power TOUs',
   'gas-setup':'Delivery setup',
   'crude-setup':'Delivery setup',
+  'gas':'Physical gas bookings',
+  'crude':'Physical crude bookings',
   'no-access':'Workspace access',
 };
 
+// A product module registers the names of its own pages instead of listing them above.
+export function registerPageNames(names:Readonly<Record<string,string>>):void{
+  for(const pageId of Object.keys(names))if(Object.hasOwn(pageTitles,pageId))throw Error(`The page already has a name: ${pageId}.`);
+  Object.assign(pageTitles,names);
+}
+
 export function startupPageName(pageId:string):string{
   return pageTitles[pageId]??'Workspace';
+}
+
+// The browser tab's title for an open page. A page with no name here shows the product name alone.
+export function pageDocumentTitle(pageId:string):string{
+  return Object.hasOwn(pageTitles,pageId)?`${pageTitles[pageId]} · LeanETRM`:'LeanETRM';
 }
 
 export function formatStartupDuration(milliseconds:number):string{
