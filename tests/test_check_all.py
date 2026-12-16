@@ -2440,7 +2440,7 @@ class CheckAllTests(unittest.TestCase):
                     [
                         "/sdk",
                         "run",
-                        "--no-restore",
+                        "--no-build",
                         "--project",
                         "tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj",
                         "--",
@@ -2449,7 +2449,7 @@ class CheckAllTests(unittest.TestCase):
                     [
                         "/sdk",
                         "run",
-                        "--no-restore",
+                        "--no-build",
                         "--project",
                         "tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj",
                         "--",
@@ -2523,7 +2523,7 @@ class CheckAllTests(unittest.TestCase):
                     [
                         "/sdk",
                         "run",
-                        "--no-restore",
+                        "--no-build",
                         "--project",
                         "tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj",
                         "--",
@@ -2532,7 +2532,7 @@ class CheckAllTests(unittest.TestCase):
                     [
                         "/sdk",
                         "run",
-                        "--no-restore",
+                        "--no-build",
                         "--project",
                         "tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj",
                         "--",

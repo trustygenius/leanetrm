@@ -52,6 +52,7 @@ CUSTOM_PREVIEWS = {
     "risk_report_check",
     "scheduled_swap_check",
     "structured_power_check",
+    "vol_dynamics_http_check",
     "vol_surface_otc_check",
     "vol_surface_svi_check",
     "vol_surface_valuation_check",
