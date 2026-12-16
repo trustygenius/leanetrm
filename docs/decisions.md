@@ -16512,7 +16512,8 @@ Rejected:
 - Converting layout v1 documents or printing current instructions on them. They were
   issued without instructions, and a printout must show what was issued.
 
-Remaining work: no integration check exercises the refusal of agents' delegated
-requests or scheduled runs; no populated upgrade check runs across 0544–0545 (they convert
+Remaining work: the check covers the trigger's refusal of an agent or service decider,
+but no integration check sends an agent's delegated request or a scheduled run to the
+operations; no populated upgrade check runs across 0544–0545 (they convert
 nothing); remittance instructions are not in the assistant catalog, and a document
 read added to it must omit them.

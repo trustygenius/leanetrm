@@ -622,17 +622,31 @@ def remittance_instructions(
         == "settlement_remittance_second_person"
     )
     assert decide(first, "approved", client=c, expected=403)
-    # While the proposal is pending, the database refuses a self-approval however it is written.
-    try:
-        query(
-            "BEGIN;SET LOCAL ROLE openetrm_security_owner;"
-            "INSERT INTO desk.remittance_instruction_decisions SELECT p.catalog_id,p.id,'approved','Self',p.actor_id,p.publication_order,"
-            f"'\\x00'::bytea FROM desk.remittance_instructions p WHERE p.id='{first['id']}';ROLLBACK;"
-        )
-    except RuntimeError as refusal:
-        assert "settlement_remittance_second_person" in str(refusal), refusal
-    else:
-        raise AssertionError("A self-approval was stored")
+
+    # While the proposal is pending, the database refuses a self-approval, and any decision by an account that is
+    # not a human's (an agent or a service), however the row is written. Each probe is rolled back.
+    def stored(actor: str, outcome: str, setup: str = "") -> bool:
+        """Whether a decision on the pending proposal written directly for that actor is accepted."""
+        try:
+            query(
+                f"BEGIN;{setup}SET LOCAL ROLE openetrm_security_owner;"
+                f"INSERT INTO desk.remittance_instruction_decisions SELECT p.catalog_id,p.id,'{outcome}','Direct',{actor},"
+                f"p.publication_order,'\\x00'::bytea FROM desk.remittance_instructions p WHERE p.id='{first['id']}';ROLLBACK;"
+            )
+        except RuntimeError as refusal:
+            assert "settlement_remittance_second_person" in str(refusal), refusal
+            return False
+        return True
+
+    assert not stored("p.actor_id", "approved")
+    # The same write by another human is accepted, so the refusals below are the account's kind, not the write.
+    other = "(SELECT principal_id FROM security.workspace_memberships WHERE login_handle='approver' LIMIT 1)"
+    assert stored(other, "approved")
+    for kind in ("agent", "service"):
+        account = str(uuid4())
+        created = f"INSERT INTO security.principals VALUES('{account}','{kind}',true);"
+        for outcome in ("approved", "rejected"):
+            assert not stored(f"'{account}'", outcome, created), (kind, outcome)
     rejected = decide(first, "rejected", client=e, evidence="Withdrawn: wrong account")
     assert rejected["outcome"] == "rejected", rejected
     assert (

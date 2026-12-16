@@ -392,8 +392,9 @@ updated to match.
   uniqueness to current documents), and dispatch evidence.
 - **Remittance instructions:**
   - The refusal of agents' delegated requests and scheduled runs is enforced in the
-    database but has no integration check: no agent delegation or pilot run reaches
-    these operations in the checks.
+    database. The check covers the decisions table's trigger, which refuses a decision
+    written directly for an agent or service account, but no agent delegation or pilot
+    run reaches the propose and decide operations in the checks.
   - No populated upgrade check runs across migrations 0544–0545. They convert nothing;
     a layout v1 document issued before it is read with no remittance, which only
     the browser fixtures exercise.
