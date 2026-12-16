@@ -23,6 +23,9 @@ internal static class GasStorageBlotter
             var policies=positions.IsEmpty
                 ? ImmutableDictionary<Guid,RetainedGasStorageValuationPolicy>.Empty
                 : await GasStorageExtrinsicStore.ReadActivePolicies(connection,database.Manifest.CatalogId,positions.Select(p=>p.Binding),ct);
+            var actualsHeads=positions.IsEmpty
+                ? ImmutableDictionary<Guid,RetainedGasStorageActualsHead>.Empty
+                : await GasStoragePortfolio.ReadActualsHeads(connection,database.Manifest.CatalogId,positions.Select(p=>p.Binding),ct);
             foreach(var position in positions)
             {
                 var row=position.Holding();
@@ -34,7 +37,7 @@ internal static class GasStorageBlotter
                     row["measure"]=GasStoragePositions.ExtrinsicMeasure;
                     row["measureLabel"]=GasStoragePositions.ExtrinsicMeasureLabel;
                 }
-                try{row["presentValue"]=(await GasStoragePortfolio.Value(connection,database,frame,position,ct,activePolicy)).ToExactString();}
+                try{row["presentValue"]=(await GasStoragePortfolio.Value(connection,database,frame,position,ct,activePolicy,actualsHeads)).ToExactString();}
                 catch(MarketDataException error)when(GasStoragePortfolio.Unpriced(error)){row["unavailableReason"]=error.Code;}
                 yield return [row];
             }

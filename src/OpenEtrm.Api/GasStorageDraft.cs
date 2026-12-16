@@ -21,7 +21,8 @@ internal sealed record GasStorageDraftValue(string Implementation,string Invento
 // the ordinary five Sides, including the original monthly capacity payments.
 internal static class GasStorageDraft
 {
-    internal static GasStorageDraftValue Price(PreviewData data,InputFrame frame,GasStorageContract contract,Guid id,GasStorageSearchInput search,CancellationToken ct)
+    internal static GasStorageDraftValue Price(PreviewData data,InputFrame frame,GasStorageContract contract,Guid id,GasStorageSearchInput search,CancellationToken ct,
+        ImmutableArray<GasStorageContractDay>? capacityDays=null)
     {
         if(search is null||search.Implementation is not(GasStoragePlanProposals.Implementation or GasStoragePlanProposals.RangeImplementation))
             throw new MarketDataException("gas_storage_search","Select an explicit supported storage plan search.");
@@ -40,7 +41,7 @@ internal static class GasStorageDraft
             (Forward(d.Withdrawal).Value+d.WithdrawalAdjustment-contract.Charges.Withdrawal.Value)*mult)).ToImmutableArray();
         var proposal=GasStoragePlanProposals.Propose(contract.Entitlement,contract.Opening,contract.Terminal,prices,step,search.Implementation,ct);
         var instrument=GasStorageInstrument.Compose(id,contract.Entitlement,contract.Opening,contract.Terminal,contract.Quote,contract.Payment,contract.Charges,
-            contract.Days,[..proposal.Plan.Days.Select(d=>d.Day)]);
+            contract.Days,[..proposal.Plan.Days.Select(d=>d.Day)],capacityDays);
         var value=instrument.PV(new SideValuationContext(build,new ExplicitDiscounting(ExactDecimal.Parse("1"),DiscountFactorSource.Undiscounted)));
         return new(proposal.Implementation,step.Amount.ToString(),proposal.ObjectiveText,value.PresentValue.ToExactString(),contract.Quote.Currency.Code,proposal.Plan,prices);
     }

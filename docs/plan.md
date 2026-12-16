@@ -1054,7 +1054,19 @@ exact search over an inventory lattice. Fourteen managed checks pass locally.
 Migration 0370 retains a booked contract and its revisable plan. Migration 0371
 registers the entry page for the assistant. Managed routes book and value
 contracts, record plans and propose them. New trade has a graphical ticket.
-A facility link, discounting, measured flows and an automated browser check remain open.
+The statement preview compares completed gas days with a selected plan, reports
+inventory variances and calculates monthly charges and all-in commodity cash.
+The [storage activity API and Workbench UI](gas-storage-contract.md#recorded-actuals-and-settlement)
+on this branch retain statement revisions and post exact
+monthly obligations with explicit review and signed adjustments for both bundled
+(D600) and service-fee-only volumetric lease statements (D601, migration `0545`),
+and support [started-term valuation and daily rolling re-optimization](gas-storage-contract.md#started-term-valuation-and-in-term-plans-d602)
+(D602, migration `0546`, including D603 uncompleted-month capacity handoff and
+D220 portfolio exclusions). The same work includes [physical storage facility allocations and statement adoption](gas-storage-contract.md#physical-facility-allocations-and-statement-adoption-d604)
+(D604, migration `0547`) and the [Owned Gas Holdings working-gas title bridge](gas-storage-contract.md#working-gas-title-bridge-to-owned-gas-holdings-d605)
+(D605, migration `0548`). P46 counterparty statements/invoices and F5–F11 WACOG
+accounting close (Phase 4), discounting, in-term valuation policy edits, a manual
+plan editor and a booking browser check remain open.
 
 D431 adds managed valuation and risk for a [heat-rate call option](heat-rate-call-option.md):
 a daily strip of spread calls with explicit volatility and correlation marks.

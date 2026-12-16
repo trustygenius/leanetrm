@@ -844,7 +844,11 @@ and daily ratchets independently of the physical facility (D432). Booking retain
 the contract and its gas days. A supplied plan must satisfy the ratchets and
 inventory limits before its flows can be valued. D433 can propose a plan from
 stated daily prices by bounded lattice search. Recording the plan makes it
-available to the booked position.
+available to the booked position. The [storage workbench](gas-storage-contract.md#storage-workbench)
+uses recorded measurements to reconcile inventory and review monthly obligations.
+The remaining term starts after completed and locked gas days. Fixed capacity
+charges stay in forward value through the last uncompleted day of each month.
+Facility allocations and working-gas title transfers are separate operations.
 
 D431 adds a managed [heat-rate call option](heat-rate-call-option.md): one option
 Side holding explicit daily exercises, valued as spread calls from the scenario's

@@ -16392,3 +16392,196 @@ round-trip reductions rather than a general production latency SLA. See
 [exact observation reads](exact-observation-reads.md#curves-load-batching-certification-and-operation-finalization-d584),
 [historical context](context.md#curves-load-batching-and-pure-read-finalization-d584)
 and [verification](verification.md#curves-load-performance-optimizations-d584-perfcurves-load-optimization-branch).
+
+## D600 — Measured commercial gas storage and reviewed monthly settlement
+
+The statement belongs to a booked storage entitlement. Persist each report
+against its exact D432 plan and gas days. A valid measured breach is evidence.
+Keep it visible and block settlement until the operator supplies a reconciled
+revision. A plan variance alone can reflect genuine operating decisions.
+
+Under `gas_storage_monthly_exact_v1` the caller confirms the signed, undiscounted
+amount in contract currency. Each posting binds a single statement revision and
+a delivery month. Correcting a statement leaves existing obligations in force
+until a separately authorized review posts the difference. This preserves both
+the known obligation at an earlier cutoff and the sum of subsequent adjustments.
+There is no inferred payment, accounting policy or shared facility allocation.
+See [the storage contract](gas-storage-contract.md#recorded-actuals-and-settlement).
+
+## D601 — Service-fee volumetric gas storage statements and Workbench activity UI
+
+Standard leased gas storage agreements settle monthly service fees (capacity,
+injection and withdrawal charges) with the storage operator while commodity gas
+cash settles separately on physical purchase and sale trades. Bundled or virtual
+storage contracts settle commodity cash and fees together on one statement.
+
+Migration `0545_gas_storage_service_fee_settlement.sql` adds the explicit
+volumetric statement convention `gas_storage_volume_statement_v1` (daily
+`injectionPrice` and `withdrawalPrice` must be `null`; supplied commodity prices
+are refused with `gas_storage_statement` rather than silently dropped) and the
+paired fee-only monthly settlement convention `gas_storage_monthly_service_fees_v1`
+(enforcing `commodity = 0` and `net = injection_charge + withdrawal_charge + capacity_charge`
+at both table CHECK and function level). Each convention pairs 1-to-1 with its
+statement basis and is locked contract-wide across all actuals revisions and
+delivery months (`gas_storage_settlement_convention`) to prevent mixed-basis
+contracts or settlement review deadlocks.
+
+API responses (`/gas-storage/reconcile` and `/gas-storage/activity`) retain exact
+decimal strings alongside backend-formatted money display strings via
+`DealAmountFormats`. The presentation-only Workbench panel
+(`web/src/gas-storage-activity.ts`, `web/src/gas-storage-activity-model.ts`)
+supports statement paste preview, immutable actuals recording, monthly settlement
+review with `requiresReview` alerts, signed prior-period adjustment history and
+`PendingCommand` remount recovery.
+
+## D602 — Started-term commercial gas storage valuation, rolling re-optimization and D603 capacity handoff
+
+Once a booked gas storage contract reaches its first gas day (`valuationAt >= days[0].starts_at`),
+`GasStorageInTerm.Slice` partitions the contract into four explicit regions:
+
+1. **Completed gas days** (`ends_at <= valuationAt`): reconciled strictly against
+   the latest D375-visible D600 operator actuals head (`security.read_gas_storage_actuals_heads`,
+   granted to `openetrm_runtime` and `openetrm_risk_worker` with volumetric fields
+   only). Missing coverage refuses with `gas_storage_actuals_missing`; any
+   opening, balance, fuel, direction, ratchet, capacity, terminal or trailing
+   future-day exception refuses fail-closed with `gas_storage_actuals_breach` —
+   never falling back to planned flows.
+2. **In-progress gas day** (`starts_at <= valuationAt < ends_at`): locked from
+   the active plan revision using exact rational movement (`GasStoragePlans.Movement`);
+   missing plans refuse with `gas_storage_plan` and flows rendered inadmissible
+   by actual closing inventory refuse with `gas_storage_in_term_plan_breach`.
+3. **Uncompleted payment months (D603 capacity handoff)**: remaining monthly
+   capacity charges derive from all uncompleted gas days (`days[completedCount..]`)
+   rather than strictly forward days, so a delivery month's capacity fee leaves
+   forward PV at the exact instant (`ends_at <= valuationAt`) that month becomes
+   settleable in D600 — preventing both 24-hour month-end drops and double-counting.
+   Posted monthly settlements remain separate from unrealized forward PV.
+4. **Strictly forward gas days** (`starts_at > valuationAt`): sliced into
+   `GasStorageInstrument` (plan mode) and `GasStorageExtrinsicInstrument` (all
+   three D576 stochastic models, projecting validated full-term `explicit_matrix_v1`
+   CSO correlation pairs onto the remaining delivery months' principal submatrix
+   via `GasStorageInTerm.ProjectPolicyForRemainingTerm`).
+
+Migration `0546_gas_storage_in_term_valuation_and_plans.sql` adds a nullable
+`actual_revision` foreign key on `trading.gas_storage_plans` and extends
+`security.record_gas_storage_plan` with explicit convention
+`gas_storage_in_term_plan_v1` (pinning `actualsId` and enforcing verbatim
+immutability of completed days while preserving `gas_storage_started` refusal on
+pre-term `gas_storage_plan_v1`). Both `/gas-storage/proposal` and
+`/gas-storage/propose` optimize remaining forward days from reconciled actual
+inventory and stitch actuals + locked in-progress day + optimal forward days
+for desk review and recording. In `PortfolioValuation`, started-term lifecycle
+unavailability (`gas_storage_matured`, `gas_storage_actuals_missing`,
+`gas_storage_actuals_breach`, `gas_storage_in_term_plan_breach`) participates in
+D220 per-position exclusions so one matured or pending-actuals storage deal never
+blocks portfolio valuation or risk for the rest of the book.
+
+Shared multi-asset seam: this four-stage operating-horizon partition (completed
+actuals reconciliation, locked in-progress interval, uncompleted fixed-fee
+periods and remaining-horizon state-carried valuation/re-optimization) is kept
+cleanly separated from gas-storage ratchet/fuel physics so future started-term
+consumers (thermal tolling, battery storage, LNG voyages) can extract a proven
+shared operating-horizon abstraction once a second consumer is built.
+
+## D604 — Physical storage facility activity allocations and statement provenance
+
+Shared physical gas storage facilities (`trading.storage_facility_activities`)
+can serve multiple commercial storage contracts (`trading.gas_storage_contracts`)
+explicitly linked to that facility through `desk.facility_trades` and
+`desk.facility_profiles`. Without an explicit multi-contract allocation bridge,
+commercial statements had to be entered manually with no conservation link back
+to metered cavern movements.
+
+Migration `0547_gas_storage_facility_allocations.sql` adds closed, immutable
+native allocation tables (`trading.gas_storage_facility_allocation_plans`,
+`trading.gas_storage_facility_allocations`,
+`trading.gas_storage_facility_allocation_requests`, and
+`trading.gas_storage_actual_facility_sources`) and four guarded functions:
+
+- `security.record_gas_storage_facility_allocations` (requires
+  `RecordFacilityQuantities` + `ReadFacilityQuantities` + `ReadTrades` +
+  `ReadMarketData`, current write context, advisory lock `730849102`, D238
+  replay and same-fact idempotency): allocates a measured physical facility
+  movement across one or more explicitly linked commercial storage contracts
+  matching the facility's exact quantity specification and reference revision,
+  requiring strict gas-day window containment (`d.starts_at <= a.from_at AND
+  a.through_at <= d.ends_at`) and exact multi-contract physical conservation
+  (`SUM(allocated) <= measured`, zero clipping).
+- `security.read_gas_storage_facility_allocations`: D375-visible facility pool
+  read surfacing exact `measured`, `allocated`, `unallocated`, `exceedsMeasured`
+  and `reconciliationRequired` facts when a physical activity is later corrected
+  downward, without ever mutating or clipping prior allocation plans.
+- `security.read_trade_storage_facility_allocations`: own-trade isolated
+  projection requiring only `ReadGasOperations` + `ReadTrades` + `ReadMarketData`
+  (no `ReadFacilityQuantities`) that returns only that trade's own slices and
+  boolean `reconciliationRequired` status — never facility pool totals,
+  unallocated capacity or other counterparties' allocations.
+- `trading.gas_storage_record_actuals` and `security.read_gas_storage_activity`
+  gain optional `facilityAllocationPlanIds` adoption on `statement.days[]` with
+  a composite foreign key to `gas_storage_facility_allocations`, verifying
+  non-superseded plans/activities and exact sum equality (`SUM(allocated) ==
+  reported injection/withdrawal`), while preserving full backward compatibility
+  for manual statements.
+
+Pure domain helper `GasStorageFacilityAllocation` enforces exact conservation
+(`Assess`, `RequireConserving`) and drafts completed-day statements without
+fabricating trailing unallocated days, silently netting simultaneous flows or
+silently rounding non-terminating rational closing balances. API store
+`GasStorageFacilityAllocationStore` exposes `/gas-storage/facility-allocations/{read,record,status,trade}`
+and the presentation-only Workbench panel (`web/src/gas-storage-activity.ts`)
+adds **Load facility allocations**, clearing provenance automatically on manual
+row edits.
+
+## D605 — Commercial gas storage working-gas title bridge to Owned Gas Holdings
+
+Leased or owned commercial gas storage contracts hold working gas whose title
+belongs to the trading book/legal entity and survives lease expiry or valuation
+exclusions. Recording a D600 operator statement alone does not manufacture
+independently owned gas inventory; title movement into and out of
+[Owned Gas Holdings](gas-owned-holdings.md) must remain an explicit, reviewed,
+conservation-enforcing business operation.
+
+Migration `0548_gas_storage_owned_holdings_bridge.sql` extends
+`trading.gas_owned_positions` `origin_policy` to admit
+`'gas_storage_injection_v1'`, adds immutable closed tables
+`trading.gas_storage_owned_transfers` (PK `(catalog_id, instrument_id, ordinal)`
+so one gas day can never double-mint or double-consume stock) and
+`trading.gas_storage_owned_transfer_requests`, and installs guarded functions
+`security.apply_gas_storage_owned_transfer`,
+`security.read_gas_storage_owned_transfers` and
+`security.gas_storage_owned_transfer_status` (requiring
+`ReadGasOwnedHoldings` / `RecordGasOwnedHoldings` alongside `ReadGasOperations`
+and excluding `openetrm_risk_worker`):
+
+- **Exact zero-division fuel algebra (`GasStorageOwnedTransfer`):** every
+  transfer verifies a breach-free actuals prefix `0 .. ordinal` against the
+  contract's exact opening, ratchet, capacity, terminal and fuel laws and
+  refuses idle days (`gas_storage_owned_idle_day`). Injections create a
+  `title_receipt` evidence + `owned_stock` lot (`gas_storage_injection_v1`) for
+  exact `net = closing - opening` plus separate `physical_loss` evidence for
+  in-kind injection fuel (`injection - net`). Withdrawals consume a selected
+  compatible lot for exact `delivered = withdrawal` (`physical_delivery` +
+  `'delivery'` consumption) plus separate `physical_loss` evidence and `'loss'`
+  consumption for `fuel = (opening - closing) - withdrawal` — zero division,
+  zero rounding, exact conservation `delivered + fuel == opening - closing`,
+  and strict non-negative available-stock enforcement (`gas_storage_owned_stock_capacity`).
+- **Immutability, reconciled-quantity awareness, and survival:** created
+  working-gas lots use transfer-scoped `source_key`s (preventing manual evidence
+  collision), are immediately live in `security.read_gas_owned_holdings` and
+  survive past commercial storage maturity. Writes consult
+  `trading.gas_owned_positions_current` and `trading.gas_owned_consumptions_current`
+  and D375 reads resolve `trading.gas_owned_position_quantities` /
+  `trading.gas_owned_consumption_quantities` with availability-gated
+  `availableQuantity`. Per-day delta comparison flags `reconciliationRequired = true`
+  only when a later operator statement revision actually changes that day's flow
+  or shifts its opening/closing balance (never on routine cumulative progression
+  adding new days), without rewriting accepted Owned Gas Holdings title.
+  In-place quantity reconciliation of `gas_storage_injection_v1` lots remains
+  open future work; operators must not revise `gas_storage:*` evidence directly.
+
+API store `GasStorageOwnedBridgeStore` exposes
+`/gas-storage/owned-holdings/{read,preview,apply,status}`, and the
+presentation-only Workbench panel (`web/src/gas-storage-owned-bridge.ts`,
+mounted in `web/src/gas-storage-view.ts`) lets operators inspect compatible
+working-gas accounts/lots, preview exact transfer quantities and record reviewed
+transfers with `PendingCommand` recovery.

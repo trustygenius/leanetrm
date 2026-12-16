@@ -29,6 +29,7 @@ correction policies remain unspecified implementation work. See
 | Operator balance | A signed contractual quantity claim or debt; it is distinct from owned stock | Explicit quantity performance or final-price cashout under the saved terms. |
 | Commodity loan | Accepted title to fungible gas plus a separate negative return position and explicit fee cash | Identified stock is returned under accepted evidence. Selling the borrowed stock leaves the return liability. |
 | Physical-future delivery obligation | The remaining acquisition or dispatch obligation at the accepted final price | The qualified physical-futures adapter links title/dispatch, identified stock and consideration. Final margin alone does not transfer title. |
+| Commercial gas storage working-gas transfer (D605, on this branch) | Explicit working-gas title created from reconciled storage injections (`gas_storage_injection_v1`) or lot consumption on storage withdrawals | Injections create an owned lot for net injected working gas plus separate `physical_loss` fuel evidence; withdrawals consume an identified lot for delivered gas plus separate `physical_loss` withdrawal fuel shrinkage without negative stock. See [gas storage working-gas bridge](gas-storage-contract.md#working-gas-title-bridge-to-owned-gas-holdings-d605). |
 
 Operational observations are immutable source-key revisions. Unmatched or
 corrected evidence can be recorded without manufacturing a financial holding.

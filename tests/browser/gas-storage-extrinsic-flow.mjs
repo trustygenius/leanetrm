@@ -1,3 +1,5 @@
+import {closeOn} from './gas-ticket.mjs';
+
 const q=JSON.stringify;
 
 async function postJson(evaluate,path,body){
@@ -21,7 +23,11 @@ async function postJson(evaluate,path,body){
  * through ordinary authorized APIs (operator -> editor -> trader), then open the Blotter
  * on the 2020-12-15 close with UTC display time.
  */
-export async function openGasStorageExtrinsic(browser,{width=1440,height=1000}={}){
+export async function openGasStorageExtrinsic(browser,options={}){
+ return openStorageContract(browser,options,'extrinsic');
+}
+
+export async function openStorageContract(browser,{width=1440,height=1000},workflow){
  const {command,evaluate,wait,click,set,submit,persona,idle,url}=browser;
  await command('Runtime.enable');
  await command('Page.enable');
@@ -44,7 +50,6 @@ export async function openGasStorageExtrinsic(browser,{width=1440,height=1000}={
  const frame=nav.frames.find(f=>(!Array.isArray(nav.initialFrameIds)||nav.initialFrameIds.includes(f.id))&&(f.businessDate==='2020-12-15'||String(f.name).includes('2020-12-15')));
  if(!frame)throw Error('Expected synthetic 2020-12-15 close frame in workspace navigation.');
  const snapshotId=frame.id;
- const closeSession=frame.close?.session??null;
 
  const opCtx={
   effectiveOn:'2020-12-01',
@@ -115,8 +120,9 @@ export async function openGasStorageExtrinsic(browser,{width=1440,height=1000}={
  });
 
  // 2. Editor records monthly curve volatility marks for local_gas (2021-01, 2021-02 and 2021-03).
- await persona('editor');
  const storageContext={snapshotId,convention:'gas_storage_trade_v1',knowledgeMode:'current',contextId:null};
+ if(workflow==='extrinsic'){
+ await persona('editor');
  await postJson(evaluate,'volatility-marks/record',{
   context:storageContext,
   operationId:await evaluate('crypto.randomUUID()'),
@@ -130,7 +136,8 @@ export async function openGasStorageExtrinsic(browser,{width=1440,height=1000}={
   ],
  });
 
- // 3. Trader books the synthetic 3-month commercial gas storage contract and opens Blotter.
+ }
+ // 3. Trader books the synthetic commercial gas storage contract and opens Blotter.
  await persona('trader');
  await click('#profile-open');
  await set('#zone','UTC');
@@ -172,7 +179,7 @@ export async function openGasStorageExtrinsic(browser,{width=1440,height=1000}={
    withdrawalCharge:'0.01',
    monthlyCapacityCharge:'0.005',
    termFrom:'2021-01-01',
-   termTo:'2021-04-01',
+   termTo:workflow==='activity'?'2021-01-04':'2021-04-01',
    clock:'test_utc',
    dayStartMinute:0,
    paymentRule:{
@@ -189,13 +196,29 @@ export async function openGasStorageExtrinsic(browser,{width=1440,height=1000}={
   },
  });
 
+ let selected={id:frame.id,session:frame.close?.session??null};
+ if(workflow==='activity'){
+  await postJson(evaluate,'gas-storage/plan',{
+   context:storageContext,operationId:await evaluate('crypto.randomUUID()'),tradeId:booked.tradeId,expectedRevision:0,
+   reason:'Synthetic storage schedule',source:{kind:'supplied',inventoryStep:null},
+   days:['01','02','03'].map(s=>({gasDay:'2021-01-'+s,injection:'0',withdrawal:'0'})),
+  });
+  selected=await closeOn(evaluate,'2021-01-15');
+  const held=await postJson(evaluate,'gas-storage/get',{
+   context:{...storageContext,snapshotId:selected.id},tradeId:booked.tradeId,
+  });
+  if(held.position.unavailableReason!=='gas_storage_actuals_missing'||held.position.presentValue!=null)
+   throw Error('Expected a visible contract with missing completed-day actuals, got '+held.position.unavailableReason);
+ }
  await click('#nav-futures',30000);
- if(closeSession){await set('#close-session',closeSession);await wait(idle,30000);}
- await set('#snapshot',snapshotId);
+ const session=selected.session;
+ if(session){await set('#close-session',session);await wait(idle,30000);}
+ await set('#snapshot',selected.id);
  await wait(idle,30000);
  const rowKey=`${booked.tradeId}:${booked.instrumentId}`;
  await wait(`!!document.querySelector('#desk-positions [data-row-key=${q(rowKey)}]')&&${idle}`,30000);
- return {tradeId:booked.tradeId,instrumentId:booked.instrumentId,rowKey};
+ return {tradeId:booked.tradeId,instrumentId:booked.instrumentId,rowKey,
+  readContract:()=>postJson(evaluate,'gas-storage/get',{context:{...storageContext,snapshotId:selected.id},tradeId:booked.tradeId})};
 }
 
 // Shared by the acceptance flow and the feature video recording.

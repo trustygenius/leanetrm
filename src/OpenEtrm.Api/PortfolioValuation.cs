@@ -323,7 +323,7 @@ public sealed class PortfolioValuation(PreviewDatabase database)
         if(FuturesMarginValuationPolicy.IsNative(policy.FuturesConvention))
             return await PrepareCore(connection,data,frame,snapshot,context,bookIds,policy,supplemental,[],ct,operation:operation,selection:selection,volatilityDynamics:volatilityDynamics,fxValuation:fxValuation);
         try{return await PrepareCore(connection,data,frame,snapshot,context,bookIds,policy,supplemental,[],ct,operation:operation,selection:selection,volatilityDynamics:volatilityDynamics,fxValuation:fxValuation);}
-        catch(MarketDataException error) when(FuturesOptionMarket.Excludable(error.Code)||FxTradePortfolio.Excludable(error.Code)){}
+        catch(MarketDataException error) when(FuturesOptionMarket.Excludable(error.Code)||FxTradePortfolio.Excludable(error.Code)||GasStoragePortfolio.Excludable(error.Code)){}
         var excluded=await Unvalued(connection,data,frame,snapshot,context,bookIds,policy,supplemental,operation,ct,selection,volatilityDynamics,fxValuation);
         return await PrepareCore(connection,data,frame,snapshot,context,bookIds,policy,supplemental,excluded,ct,operation:operation,selection:selection,volatilityDynamics:volatilityDynamics,fxValuation:fxValuation);
     }
@@ -393,6 +393,26 @@ public sealed class PortfolioValuation(PreviewDatabase database)
         var fxPrep=await FxTradePortfolio.Prepare(connection,database,data,frame,
             await FxTradePositions.Read(connection,database.Manifest,bookIds,[],ct,trades:selection?.Ids),
             MarketInputSelection.WithRoot(data,frame,supplemental),fxValuation,null,ct);
+        var heldGasStorage=await GasStoragePositions.Read(connection,database.Manifest,bookIds,[],ct,trades:selection?.Ids);
+        var gasStorageExclusions=ImmutableArray.CreateBuilder<ExcludedPosition>();
+        if(!heldGasStorage.IsEmpty)
+        {
+            var storagePolicies=await GasStorageExtrinsicStore.ReadActivePolicies(connection,database.Manifest.CatalogId,heldGasStorage.Select(p=>p.Binding),ct);
+            var storageActuals=await GasStoragePortfolio.ReadActualsHeads(connection,database.Manifest.CatalogId,heldGasStorage.Select(p=>p.Binding),ct);
+            foreach(var storagePos in heldGasStorage)
+            {
+                try
+                {
+                    _=await GasStoragePortfolio.Prepare(connection,database,frame,[storagePos],
+                        MarketInputSelection.WithRoot(data,frame,supplemental),false,ct,
+                        policy.FuturesOptions,activePolicies:storagePolicies,activeActuals:storageActuals);
+                }
+                catch(MarketDataException error)when(GasStoragePortfolio.Excludable(error.Code))
+                {
+                    gasStorageExclusions.Add(new(storagePos.Trade,storagePos.Binding,storagePos.Book.Id("id"),TradingReference.Trade(storagePos.Head),GasStoragePositions.Type,error.Code));
+                }
+            }
+        }
         ExcludedPosition Listed(JsonElement row,string instrumentType,string reason)=>
             new(row.Id("trade_id"),row.Id("binding_id"),row.Id("book_id"),TradingReference.Trade(row),instrumentType,reason);
         return [..futures.Trades.SelectMany(t=>t.Instruments.Select(p=>(Trade:t,Position:p,Market:FuturesExecution.Require(p).MarketBinding.Market)))
@@ -400,7 +420,8 @@ public sealed class PortfolioValuation(PreviewDatabase database)
             .Concat(unvalued.Select(u=>Listed(u.Row,u.Row.Text("implementation")==CrossCommodityScheduledSwap.Implementation?HeatRateType:SwapType,u.Reason)))
             .Concat(gas.Select(u=>Listed(u.Position.Head,GasPositions.Type,u.Reason)))
             .Concat(optionExclusions)
-            .Concat(fxPrep.Excluded).OrderBy(e=>e.TradeReference,StringComparer.Ordinal).ThenBy(e=>e.BindingId)];
+            .Concat(fxPrep.Excluded)
+            .Concat(gasStorageExclusions).OrderBy(e=>e.TradeReference,StringComparer.Ordinal).ThenBy(e=>e.BindingId)];
     }
     // Prepares every held position in scope except exactly the excluded ones. Any failure fails it.
     public async Task<Prepared> Prepare(NpgsqlConnection connection,PreviewData data,InputFrame frame,MarketSnapshot snapshot,
@@ -431,6 +452,7 @@ public sealed class PortfolioValuation(PreviewDatabase database)
         operation?.Require(data,frame,snapshot,context,bookIds,selection);
         if(excluded.IsDefault||excluded.Any(e=>e is null||(e.InstrumentType==FuturesOptionPositions.Type?!FuturesOptionMarket.Excludable(e.Reason):
             FxTradePositions.IsFxType(e.InstrumentType)?!FxTradePortfolio.Excludable(e.Reason):
+            e.InstrumentType==GasStoragePositions.Type?!GasStoragePortfolio.Excludable(e.Reason):
             !ValuationStatus.PositionSpecific(e.Reason))))
             throw new MarketDataException("risk_contract","A risk run leaves out only held positions, each with a position-specific valuation reason.");
         var exact=await new KnowledgeResolver(database.Manifest.CatalogId).Retained(connection,PinnedContext.Exact(context),ct);
@@ -469,6 +491,7 @@ public sealed class PortfolioValuation(PreviewDatabase database)
             throw new MarketDataException("risk_contract","Native futures valuation requires complete accepted holdings and cash without exclusions.");
         var optionExclusions=excluded.Where(e=>e.InstrumentType==FuturesOptionPositions.Type).ToImmutableArray();
         var gasExclusions=excluded.Where(e=>e.InstrumentType==GasPositions.Type).Select(e=>(e.TradeId,e.BindingId)).ToHashSet();
+        var gasStorageExclusions=excluded.Where(e=>e.InstrumentType==GasStoragePositions.Type).Select(e=>(e.TradeId,e.BindingId)).ToHashSet();
         var fxExclusions=excluded.Where(e=>FxTradePositions.IsFxType(e.InstrumentType)).ToImmutableArray();
         var swaps=operation?.Swaps is {} resolved
             ?await ReuseSwapHoldings(connection,resolved,bookIds,swapExclusions,exact,frame.At,ct)
@@ -557,8 +580,11 @@ public sealed class PortfolioValuation(PreviewDatabase database)
             materialized.AddRange(preparedModule.Sources);
             evidence.AddRange(preparedModule.Evidence);
         }
+        var heldGasStorage=await GasStoragePositions.Read(connection,database.Manifest,bookIds,[],ct,trades:selection?.Ids);
+        if(!gasStorageExclusions.IsSubsetOf(heldGasStorage.Select(p=>(p.Trade,p.Binding))))
+            throw new MarketDataException("risk_contract","Every excluded gas storage position must be a held position in scope.");
         var gasStorage=await GasStoragePortfolio.Prepare(connection,database,frame,
-            await GasStoragePositions.Read(connection,database.Manifest,bookIds,[],ct,trades:selection?.Ids),
+            [..heldGasStorage.Where(p=>!gasStorageExclusions.Contains((p.Trade,p.Binding)))],
             MarketInputSelection.WithRoot(data,frame,supplemental),retainedGraphs is not null,ct,
             policy.FuturesOptions,workerVolSurfaces,workerCurveVolBindings);
         foreach(var market in gasStorage)

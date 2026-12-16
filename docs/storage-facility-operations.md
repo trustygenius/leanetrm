@@ -15,8 +15,11 @@ existing fact rather than creating another asset or rule version.
 Exact relationships identify its existing location, pipeline ports, quantity basis
 and operating clock. Physical inventory bounds and injection/withdrawal ratchets
 belong to that version. The [commercial gas storage contract](gas-storage-contract.md)
-separately owns its entitlement, ratchets, plan and charges. Allocating its flows
-to a facility is still open. Adding a contract cannot increase physical capacity.
+separately owns its entitlement, ratchets, plan and charges. On this branch, [D604](gas-storage-contract.md#physical-facility-allocations-and-statement-adoption-d604)
+allocates recorded physical storage facility activities across explicitly linked
+commercial storage contracts with `SUM(allocated) <= measured`, own-trade read
+isolation and optional statement provenance. Adding a contract cannot increase
+physical capacity.
 
 The first consumer is storage physical operation under an explicitly complete
 facility scope. Commercial [Storage](gas-storage-contract.md) and

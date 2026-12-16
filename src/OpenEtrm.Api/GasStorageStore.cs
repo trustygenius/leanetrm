@@ -32,33 +32,75 @@ public sealed record GasStorageStatusRequest([property:JsonRequired]Guid Operati
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record GasStorageReadRequest([property:JsonRequired]FuturesReadRequest Context,[property:JsonRequired]Guid TradeId);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record GasStorageStatementRequest([property:JsonRequired]FuturesReadRequest Context,[property:JsonRequired]Guid TradeId,
+    [property:JsonRequired]GasStorageStatementInput Statement);
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record GasStorageStatementInput([property:JsonRequired]string Convention,[property:JsonRequired]Guid InstrumentId,
+    [property:JsonRequired]Guid PlanId,[property:JsonRequired]string Quantity,[property:JsonRequired]string Currency,
+    [property:JsonRequired]string Opening,[property:JsonRequired]ImmutableArray<GasStorageStatementDayInput> Days);
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record GasStorageStatementDayInput([property:JsonRequired]string GasDay,[property:JsonRequired]string Injection,
+    [property:JsonRequired]string Withdrawal,[property:JsonRequired]string Closing,[property:JsonRequired]string? InjectionPrice,
+    [property:JsonRequired]string? WithdrawalPrice,
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]ImmutableArray<Guid>? FacilityAllocationPlanIds=null);
+
+internal sealed record GasStorageStatementDay(string GasDay,string Opening,string Injection,string Withdrawal,string InjectionFuel,
+    string WithdrawalFuel,string CalculatedClosing,string ReportedClosing,string ClosingVariance,string PlanVariance,ImmutableArray<string> Exceptions);
+internal sealed record GasStorageStatementPayment(string From,string ThroughExclusive,string PaymentAt,bool Complete,string InjectionCharge,
+    string WithdrawalCharge,string Capacity,string Charges,string? Commodity,string? Net);
+internal sealed record GasStorageReconciliation(string OpeningVariance,ImmutableArray<GasStorageStatementDay> Days,
+    ImmutableArray<GasStorageStatementPayment> Payments);
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record GasStoragePlanDayInput([property:JsonRequired]string GasDay,[property:JsonRequired]string Injection,[property:JsonRequired]string Withdrawal);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record GasStoragePlanSourceInput([property:JsonRequired]string Kind,[property:JsonRequired]string? InventoryStep);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record GasStoragePlanRequest([property:JsonRequired]FuturesReadRequest Context,[property:JsonRequired]Guid OperationId,[property:JsonRequired]Guid TradeId,
     [property:JsonRequired]int ExpectedRevision,[property:JsonRequired]string Reason,[property:JsonRequired]GasStoragePlanSourceInput Source,
-    [property:JsonRequired]ImmutableArray<GasStoragePlanDayInput> Days);
+    [property:JsonRequired]ImmutableArray<GasStoragePlanDayInput> Days,
+    string? Convention=null,Guid? ActualsId=null);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record GasStorageProposeRequest([property:JsonRequired]FuturesReadRequest Context,[property:JsonRequired]Guid TradeId,[property:JsonRequired]string InventoryStep);
 public sealed record GasStorageReceipt(Guid OperationId,Guid TradeId,int Revision,Guid InstrumentId,bool Changed);
-public sealed record GasStoragePlanReceipt(Guid OperationId,Guid TradeId,Guid PlanId,int Revision,bool Changed);
+public sealed record GasStoragePlanReceipt(Guid OperationId,Guid TradeId,Guid PlanId,int Revision,bool Changed,
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]int? ActualRevision=null);
 public sealed record GasStoragePreparedDay(string GasDay,string StartsAt,string EndsAt,string PaymentAt,Guid InjectionContractId,Guid WithdrawalContractId);
 public sealed record GasStoragePrepared(Guid InstrumentId,ImmutableArray<GasStoragePreparedDay> Days);
 internal sealed record GasStorageCompiled(GasStoragePrepared Prepared,GasStorageContract Contract);
 
 // Booking resolves the contract's reference terms once, expands its gas days with their curve contracts and payment
 // instants, and hands both to the native operation. A plan is admitted by the managed entitlement before it is retained.
-public sealed class GasStorageStore(PreviewDatabase database)
+public sealed partial class GasStorageStore(PreviewDatabase database)
 {
-    public const string Convention="gas_storage_trade_v1",PlanConvention="gas_storage_plan_v1";
+    public const string Convention="gas_storage_trade_v1",PlanConvention="gas_storage_plan_v1",
+        InTermPlanConvention="gas_storage_in_term_plan_v1",
+        AllInStatementConvention="gas_storage_all_in_statement_v1",
+        VolumeStatementConvention="gas_storage_volume_statement_v1",
+        BundledSettlementConvention="gas_storage_monthly_exact_v1",
+        ServiceFeeSettlementConvention="gas_storage_monthly_service_fees_v1";
+    internal static bool IsSupportedStatementConvention(string? convention)=>
+        convention is AllInStatementConvention or VolumeStatementConvention;
+    internal static bool IsSupportedSettlementConvention(string? convention)=>
+        convention is BundledSettlementConvention or ServiceFeeSettlementConvention;
+    internal static string ExpectedSettlementConvention(string statementConvention)=>statementConvention switch{
+        VolumeStatementConvention=>ServiceFeeSettlementConvention,
+        AllInStatementConvention=>BundledSettlementConvention,
+        _=>throw StatementError()};
     private static readonly string[] PlanSearches=[GasStoragePlanProposals.Implementation,GasStoragePlanProposals.RangeImplementation];
     private Guid Catalog=>database.Manifest.CatalogId;
     private static readonly JsonSerializerOptions Json=new(JsonSerializerDefaults.Web);
     private static MarketDataException Invalid(string message)=>new("gas_storage_terms",message);
     // One sentence a trader can act on for each native refusal; an unlisted code keeps the general wording.
     internal static string Refusal(string code)=>code switch{
-        "gas_storage_denied"=>"This account may not book or plan gas storage contracts here.",
+        "gas_storage_denied"=>"This account lacks authority for the selected storage operation.",
+        "gas_storage_actuals_stale"=>"Refresh the statement and its plan. A revision cannot discard already reported days or precede the current statement.",
+        "gas_storage_settlement_stale"=>"Refresh the monthly posting and confirm its current revision.",
+        "gas_storage_statement"=>"Supply the exact booked gas days, completed in order, with nonnegative measured flows.",
+        "gas_storage_settlement_balance"=>"Resolve the opening, inventory, fuel, flow or terminal exceptions through the selected month.",
+        "gas_storage_settlement_convention"=>"Match the monthly settlement basis to the statement: volumetric lease statements use monthly service fees and bundled statements use monthly bundled settlement.",
+        "gas_storage_settlement_incomplete"=>"Complete the selected contract month and supply prices for all active flows.",
+        "gas_storage_settlement_value"=>"Review the exact signed amount for this month and currency before posting.",
         "gas_storage_request_conflict"=>"This request identity was already used for a different command. Recover its outcome or send a new request.",
         "gas_storage_policy"=>"Select the supported ratchet, flow and fuel policy versions.",
         "gas_storage_terms"=>"Supply a coherent inventory range, opening and terminal inventory inside it, fuel fractions below one, nonnegative charges and two outright curves priced in the contract's quantity.",
@@ -71,8 +113,26 @@ public sealed class GasStorageStore(PreviewDatabase database)
         "gas_storage_plan"=>"A plan states every gas day of the term once, in order, flowing one way each day.",
         "gas_storage_plan_stale"=>"The plan changed since it was read. Reload it and record again.",
         "gas_storage_plan_time"=>"A plan cannot take effect before the one it replaces.",
-        "gas_storage_started"=>"The term has started: its flows are measured, not planned, and this profile does not own them.",
+        "gas_storage_started"=>"The term has started: pre-term plan and draft operations require a forward term; record an in-term plan revision against reconciled actuals.",
+        "gas_storage_actuals_missing"=>"Record complete operator actuals covering every completed gas day before valuing or revising a started storage contract.",
+        "gas_storage_actuals_breach"=>"Resolve the opening, inventory, fuel, flow or ratchet exceptions in recorded operator actuals before valuing or revising a started storage contract.",
+        "gas_storage_in_term_plan_breach"=>"The active plan's flow on the current gas day is not admissible from actual closing inventory, or a completed day differs from recorded actuals.",
+        "gas_storage_matured"=>"The storage term has completed with no remaining forward gas days to value or optimize.",
         "gas_storage_facility"=>"Select an available storage facility profile and retain its quantity, clock, pricing points and inventory bounds.",
+        "gas_storage_facility_activity"=>"Select a visible physical storage facility movement recorded at or before the effective instant.",
+        "gas_storage_facility_activity_stale"=>"The physical storage facility movement has been revised. Reload the latest activity revision before allocating.",
+        "gas_storage_facility_alloc_stale"=>"The facility allocation plan changed since it was read. Reload the activity allocations and confirm the expected revision.",
+        "gas_storage_facility_link"=>"Only commercial storage contracts explicitly linked to this physical storage facility can receive allocations from its activity.",
+        "gas_storage_facility_unit"=>"The commercial storage contract quantity unit and reference revision must match the physical storage facility.",
+        "gas_storage_facility_window"=>"The physical storage movement window must fall entirely within the selected commercial contract gas day.",
+        "gas_storage_facility_conservation"=>"Total allocated commercial storage quantities cannot exceed the measured physical facility movement.",
+        "gas_storage_facility_adoption"=>"Cited facility allocation plans must be current for this contract gas day and sum exactly to the reported statement flow.",
+        "gas_storage_facility_reconciliation_required"=>"The underlying physical facility movement was revised after allocation. Reconcile and re-record the facility allocation before adopting it into statements.",
+        "gas_storage_owned_account"=>"Select an active owned-inventory Gas Owned Holdings account matching this contract's book, legal entity, quantity unit, currency and reference revision.",
+        "gas_storage_owned_idle_day"=>"An idle gas day with zero injection and zero withdrawal cannot create or consume Owned Gas Holdings stock.",
+        "gas_storage_owned_lot"=>"Select an available working-gas lot in the target Owned Gas Holdings account to consume for this withdrawal.",
+        "gas_storage_owned_stock_capacity"=>"The selected working-gas lot does not have enough unreserved stock to cover the gross withdrawal draw (delivered gas plus in-kind withdrawal fuel).",
+        "gas_storage_owned_already_transferred"=>"This gas day was already transferred to Owned Gas Holdings. Accepted title and consumptions are immutable; record any offsetting inventory adjustment separately rather than revising the storage title evidence directly.",
         "gas_storage_extrinsic_policy"=>"Select a supported stochastic storage valuation model and supply its complete typed parameters explicitly.",
         "gas_storage_extrinsic_marks"=>"Record monthly curve volatility marks (and cross-curve correlations when curves differ) for every month in the storage term.",
         "gas_storage_extrinsic_price"=>"Log-normal stochastic storage models require strictly positive forward prices on every gas day.",
@@ -92,7 +152,18 @@ public sealed class GasStorageStore(PreviewDatabase database)
     }
     private static string Command(GasStorageBookRequest r)=>JsonSerializer.Serialize(new{r.OperationId,convention=Convention,r.BookId,r.LegalEntityId,r.LegalEntityRevision,
         r.CounterpartyId,r.CounterpartyRevision,r.Reason,r.Terms},Json);
-    private static string Command(GasStoragePlanRequest r)=>JsonSerializer.Serialize(new{r.OperationId,convention=PlanConvention,r.TradeId,r.ExpectedRevision,r.Reason,r.Source,r.Days},Json);
+    private static string Command(GasStoragePlanRequest r)
+    {
+        var convention=string.IsNullOrEmpty(r.Convention)?PlanConvention:r.Convention;
+        if(convention==PlanConvention)
+        {
+            if(r.ActualsId is not null)throw new MarketDataException("gas_storage_input","Pre-term plans do not carry an actualsId; select gas_storage_in_term_plan_v1 for started terms.");
+            return JsonSerializer.Serialize(new{r.OperationId,convention=PlanConvention,r.TradeId,r.ExpectedRevision,r.Reason,r.Source,r.Days},Json);
+        }
+        if(convention==InTermPlanConvention)
+            return JsonSerializer.Serialize(new{r.OperationId,convention=InTermPlanConvention,r.TradeId,r.ExpectedRevision,r.Reason,r.Source,r.Days,actualsId=r.ActualsId},Json);
+        throw new MarketDataException("gas_storage_input","Select a supported gas storage plan convention explicitly.");
+    }
     private static ExactDecimal Number(string text)
     {try{return ExactDecimal.Parse(text);}catch(Exception e)when(e is FormatException or OverflowException or ArgumentException or MarketDataException){throw Invalid("Supply exact decimal terms.");}}
     private static string Day(DateOnly day)=>day.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture);
@@ -185,61 +256,251 @@ public sealed class GasStorageStore(PreviewDatabase database)
             openingExact=d.Opening.ToExactString(),closingExact=d.Closing.ToExactString()};
     }).ToArray();
 
+    private static MarketDataException StatementError()=>new("gas_storage_statement",
+        "Select the exact instrument, plan and units. Supply an ordered statement from the first gas day through a completed day, with nonnegative flows and prices only for active flows.");
+
+    // Statement prices are explicitly all-in at the contract point for bundled statements,
+    // and forbidden for volumetric lease statements (which settle service fees only).
+    internal static GasStorageReconciliation Reconcile(GasStorageContract contract,GasStoragePlanResult plan,DateTimeOffset at,
+        string opening,ImmutableArray<GasStorageStatementDayInput> rows,string convention=AllInStatementConvention)
+    {
+        if(!IsSupportedStatementConvention(convention)||rows.IsDefaultOrEmpty||rows.Length>contract.Days.Length||plan.Days.Length!=contract.Days.Length)
+            throw StatementError();
+        var isVolumeOnly=convention==VolumeStatementConvention;
+        var unit=contract.Entitlement.Quantity;
+        var minus=ExactDecimal.Parse("-1");
+        ExactQuantity Q(string text)=>ExactQuantity.FromQuantity(new(Number(text),unit));
+        string Difference(ExactQuantity a,ExactQuantity b)=>a.Add(b.Scale(minus)).ToExactString();
+        var inventory=Q(opening);
+        var openingVariance=Difference(inventory,contract.Opening.Inventory);
+        var days=ImmutableArray.CreateBuilder<GasStorageStatementDay>();
+        var payments=ImmutableArray.CreateBuilder<GasStorageStatementPayment>();
+        var zero=ExactMoney.Parse("0",contract.Quote.Currency);
+        ExactMoney? Amount(Quantity volume,string? price)
+        {
+            if(isVolumeOnly)return price is null?zero:throw StatementError();
+            if(volume.Amount.CompareTo(default)==0)return price is null?zero:throw StatementError();
+            return price is null?null:ExactQuantity.FromQuantity(volume).Times(new UnitPrice(Number(price),contract.Quote));
+        }
+        var capacityDays=GasStorageInstrument.CapacityDays(contract.Days).Select(d=>d.GasDay).ToHashSet();
+        var charges=contract.Charges;
+        var injection=zero;var withdrawal=zero;var capacity=zero;ExactMoney? commodity=zero;
+        for(var i=0;i<rows.Length;i++)
+        {
+            var term=contract.Days[i];var row=rows[i];
+            if(row is null||row.GasDay!=Day(term.GasDay.OperatingDate)||term.GasDay.End>at)throw StatementError();
+            var flow=new GasStorageDay(term.GasDay,new(Number(row.Injection),unit),new(Number(row.Withdrawal),unit));
+            var reported=Q(row.Closing);
+            var observed=GasStoragePlans.Observe(contract.Entitlement,inventory,flow,reported,
+                i==contract.Days.Length-1?contract.Terminal:null);
+            days.Add(new(row.GasDay,inventory.ToExactString(),flow.Injection.Amount.ToString(),flow.Withdrawal.Amount.ToString(),
+                observed.InjectionFuel.ToExactString(),observed.WithdrawalFuel.ToExactString(),observed.Closing.ToExactString(),
+                reported.ToExactString(),Difference(reported,observed.Closing),Difference(reported,plan.Days[i].Closing),observed.Exceptions));
+            inventory=reported;
+
+            if(capacityDays.Contains(term.GasDay))
+                capacity=ExactQuantity.FromQuantity(contract.Entitlement.MaximumInventory).Times(charges.MonthlyCapacity).Scale(minus);
+            injection=injection.Subtract(ExactQuantity.FromQuantity(flow.Injection).Times(charges.Injection));
+            withdrawal=withdrawal.Subtract(ExactQuantity.FromQuantity(flow.Withdrawal).Times(charges.Withdrawal));
+            var buy=Amount(flow.Injection,row.InjectionPrice);var sell=Amount(flow.Withdrawal,row.WithdrawalPrice);
+            commodity=isVolumeOnly?zero:buy is null||sell is null?null:commodity?.Add(sell).Subtract(buy);
+            var complete=i+1==contract.Days.Length||contract.Days[i+1].PaymentFrom!=term.PaymentFrom;
+            if(!complete&&i+1!=rows.Length)continue;
+            var fees=injection.Add(withdrawal).Add(capacity);
+            var payment=GasStorageInstrument.PaymentAt(contract.Payment,term.PaymentFrom,term.PaymentTo);
+            var net=isVolumeOnly?fees:commodity?.Add(fees);
+            payments.Add(new(Day(term.PaymentFrom),Day(term.PaymentTo),Instant(payment),complete,injection.ToExactString(),
+                withdrawal.ToExactString(),capacity.ToExactString(),fees.ToExactString(),commodity?.ToExactString(),net?.ToExactString()));
+            injection=withdrawal=capacity=zero;commodity=zero;
+        }
+        return new(openingVariance,days.ToImmutable(),payments.ToImmutable());
+    }
+
+    // This is an authorized comparison against a pinned plan. No valuation or
+    // live curve is required to reconcile a completed day against a statement.
+    public async Task<object> Statement(NpgsqlConnection c,PreviewData data,InputFrame frame,GasStorageStatementRequest request,CancellationToken ct)
+    {
+        var position=await Position(c,request.TradeId,ct);
+        data=await GasStoragePortfolio.Terms(database,c,data,position,ct);
+        var statement=request.Statement;
+        var formats=(await DealAmountFormats.All(c,Catalog,ct)).GetValueOrDefault(request.TradeId);
+        var moneyFormat=new AmountFormat(DealAmountFormats.Resolve(formats,"trade").Money,CashTieRule.ToEven,true,true);
+        var reconciliation=FormatReconciliation(CompareStatement(data,frame,position,statement),position.Currency,moneyFormat);
+        return new{request.TradeId,statement.InstrumentId,statement.PlanId,statement.Convention,statement.Quantity,statement.Currency,
+            frame.ContextId,asOf=Instant(frame.At),preview=true,reconciliation};
+    }
+
     // The booked contract as the blotter lists it, with its ratchets and gas days and, when a plan is in force,
     // that plan's inventory path: valued, or with the reason it cannot be.
     public async Task<object> Read(NpgsqlConnection c,PreviewData data,InputFrame frame,Guid trade,CancellationToken ct)
     {
         var position=await Position(c,trade,ct);
+        data=await GasStoragePortfolio.Terms(database,c,data,position,ct);
         var policies=await GasStorageExtrinsicStore.ReadActivePolicies(c,Catalog,[position.Binding],ct);
         policies.TryGetValue(position.Binding,out var activePolicy);
+        var actualsHeads=await GasStoragePortfolio.ReadActualsHeads(c,Catalog,[position.Binding],ct);
+        actualsHeads.TryGetValue(position.Binding,out var actualsHead);
         var run=new GasStorageBlotter.ContractRun(c,database,frame,[position]);
         await foreach(var unit in run.Units(ct))
         {
-            object? path=null;string? planRefusal=null;
-            if(position.Planned)
-                try
+            object? path=null;string? planRefusal=null;object? inTerm=null;
+            try
+            {
+                var contract=GasStoragePortfolio.Contract(data,position);
+                GasStorageRemainingTermResult? slice=null;
+                if(contract.Opening.At<=frame.At)
                 {
-                    var contract=GasStoragePortfolio.Contract(data,position);
-                    path=Path(contract,GasStoragePortfolio.Instrument(data,position).Plan);
+                    try
+                    {
+                        slice=GasStoragePortfolio.SliceForValuation(contract,position,frame.At,actualsHead);
+                        inTerm=new{started=true,matured=slice.Matured,hasForwardDays=slice.HasForwardDays,
+                            completedDayCount=slice.CompletedDayCount,inProgressDayCount=slice.InProgressDayCount,
+                            firstForwardGasDay=slice.RemainingDays.IsEmpty?null:Day(slice.RemainingDays[0].GasDay.OperatingDate),
+                            reconciledOpeningInventory=Shown(slice.RemainingOpening.Inventory),
+                            reconciledOpeningInventoryExact=slice.RemainingOpening.Inventory.ToExactString(),
+                            actualsId=slice.AppliedActuals?.Id,actualsRevision=slice.AppliedActuals?.Revision,
+                            planConvention=InTermPlanConvention,refusal=slice.Matured?"gas_storage_matured":(string?)null};
+                    }
+                    catch(MarketDataException error)when(GasStoragePortfolio.Unpriced(error))
+                    {
+                        inTerm=new{started=true,matured=false,hasForwardDays=false,
+                            completedDayCount=contract.Days.Count(d=>d.GasDay.End<=frame.At),
+                            inProgressDayCount=contract.Days.Count(d=>d.GasDay.Start<=frame.At&&frame.At<d.GasDay.End),
+                            firstForwardGasDay=(string?)null,reconciledOpeningInventory=(string?)null,reconciledOpeningInventoryExact=(string?)null,
+                            actualsId=actualsHead?.ActualsId,actualsRevision=actualsHead?.Revision,
+                            planConvention=InTermPlanConvention,refusal=error.Code};
+                        planRefusal=error.Code;
+                    }
                 }
-                catch(MarketDataException error)when(GasStoragePortfolio.Unpriced(error)||error.Code=="gas_storage_market_context"){planRefusal=error.Code;}
+                if(position.Planned&&planRefusal is null)
+                    try
+                    {
+                        if(slice is {Started:true})
+                        {
+                            var activePlan=GasStoragePortfolio.Plan(contract,position.Plan.GetProperty("flows").EnumerateArray().Select(f=>(f[0].GetString()!,f[1].GetString()!)));
+                            var remainingEvaluated=slice.HasForwardDays?GasStoragePlans.Evaluate(contract.Entitlement,slice.RemainingOpening,contract.Terminal,slice.RemainingPlan!.Value,GasStoragePlans.Implementation):null;
+                            path=Path(contract,StitchInTermPlan(contract,slice,activePlan,remainingEvaluated));
+                        }
+                        else
+                        {
+                            path=Path(contract,GasStoragePortfolio.Instrument(data,position).Plan);
+                        }
+                    }
+                    catch(MarketDataException error)when(GasStoragePortfolio.Unpriced(error)||error.Code=="gas_storage_market_context"){planRefusal=error.Code;}
+            }
+            catch(MarketDataException error)when(GasStoragePortfolio.Unpriced(error)||error.Code=="gas_storage_market_context"){planRefusal=error.Code;}
             object? extrinsicValuation=null;string? extrinsicRefusal=null;
-            if(activePolicy is {IsExtrinsic:true})
+            if(activePolicy is {IsExtrinsic:true}&&frame.At<position.Days[position.Days.GetArrayLength()-1].Instant("starts_at"))
                 try
                 {
                     extrinsicValuation=await new GasStorageExtrinsicStore(database).TryReadActiveExtrinsicView(c,data,frame,position,activePolicy,ct);
                 }
                 catch(MarketDataException error)when(GasStoragePortfolio.Unpriced(error)||error.Code=="gas_storage_market_context"){extrinsicRefusal=error.Code;}
             return new{position=unit[0],terms=position.Terms,ratchets=position.Ratchets,days=position.Days,
-                plan=position.Planned?position.Plan:(JsonElement?)null,path,planRefusal,planSearches=PlanSearches,
+                plan=position.Planned?position.Plan:(JsonElement?)null,path,planRefusal,planSearches=PlanSearches,inTerm,
                 valuationPolicy=activePolicy?.ToView(),extrinsicValuation,extrinsicRefusal,
                 extrinsicModels=GasStorageExtrinsicStore.ModelDescriptors()};
         }
         throw new MarketDataException("gas_storage_unavailable","The storage contract is not available under the selected context.");
     }
     // A plan is admitted by the contract's entitlement before it is recorded; an inadmissible plan records nothing.
-    public async Task<GasStoragePlanReceipt?> PreparePlan(NpgsqlConnection c,PreviewData data,GasStoragePlanRequest request,CancellationToken ct)
+    public async Task<GasStoragePlanReceipt?> PreparePlan(NpgsqlConnection c,PreviewData data,InputFrame frame,GasStoragePlanRequest request,CancellationToken ct)
     {
         Context(request.Context);
         if(request.OperationId==Guid.Empty||request.TradeId==Guid.Empty||request.Source is null||request.Days.IsDefaultOrEmpty)throw Invalid("Supply the complete plan command.");
-        if(await Receipt<GasStoragePlanReceipt>(c,"SELECT security.gas_storage_request_replay($1,$2::jsonb)::text",ct,Catalog,Command(request)) is {} replayed)return replayed;
-        var contract=GasStoragePortfolio.Contract(data,await Position(c,request.TradeId,ct));
+        var commandJson=Command(request);
+        if(await Receipt<GasStoragePlanReceipt>(c,"SELECT security.gas_storage_request_replay($1,$2::jsonb)::text",ct,Catalog,commandJson) is {} replayed)return replayed;
+        var position=await Position(c,request.TradeId,ct);
+        data=await GasStoragePortfolio.Terms(database,c,data,position,ct);
+        var contract=GasStoragePortfolio.Contract(data,position);
         if(request.Days.Length!=contract.Days.Length||request.Days.Where((d,i)=>d?.Injection is null||d.Withdrawal is null||d.GasDay!=Day(contract.Days[i].GasDay.OperatingDate)).Any())
             throw new MarketDataException("gas_storage_plan","A plan states every gas day of the term once, in order.");
         var plan=GasStoragePortfolio.Plan(contract,request.Days.Select(d=>(d.Injection,d.Withdrawal)));
-        GasStoragePlans.Evaluate(contract.Entitlement,contract.Opening,contract.Terminal,plan,GasStoragePlans.Implementation);
+        var convention=string.IsNullOrEmpty(request.Convention)?PlanConvention:request.Convention;
+        if(convention==PlanConvention)
+        {
+            if(contract.Opening.At<=frame.At)throw new MarketDataException("gas_storage_started",Refusal("gas_storage_started"));
+            GasStoragePlans.Evaluate(contract.Entitlement,contract.Opening,contract.Terminal,plan,GasStoragePlans.Implementation);
+            return null;
+        }
+        // Started-term explicit plan revision (D602): completed days must match the pinned breach-free
+        // D600 actuals head verbatim; in-progress + forward days are admitted from actual closing inventory.
+        if(frame.At<contract.Days[0].GasDay.Start)
+            throw new MarketDataException("gas_storage_input","Use gas_storage_plan_v1 before the first gas day starts.");
+        var completedCount=0;
+        while(completedCount<contract.Days.Length&&contract.Days[completedCount].GasDay.End<=frame.At)completedCount++;
+        if(completedCount>=contract.Days.Length)
+            throw new MarketDataException("gas_storage_matured",Refusal("gas_storage_matured"));
+        GasStorageActualsRecord? actualsRecord=null;
+        if(completedCount==0)
+        {
+            if(request.ActualsId is not null)throw new MarketDataException("gas_storage_actuals_stale",Refusal("gas_storage_actuals_stale"));
+        }
+        else
+        {
+            if(request.ActualsId is not {} actualsId)throw new MarketDataException("gas_storage_actuals_missing",Refusal("gas_storage_actuals_missing"));
+            var heads=await GasStoragePortfolio.ReadActualsHeads(c,Catalog,[position.Binding],ct);
+            if(!heads.TryGetValue(position.Binding,out var actualsHead))
+                throw new MarketDataException("gas_storage_actuals_missing",Refusal("gas_storage_actuals_missing"));
+            // Defer older-actuals repeats to the native writer under advisory lock so D238 same-fact
+            // idempotency can return changed=false while distinct facts still refuse with 409 stale.
+            if(actualsHead.ActualsId!=actualsId)return null;
+            actualsRecord=actualsHead.ToDomainRecord(contract);
+        }
+        GasStorageInTerm.ValidateInTermPlan(contract.Entitlement,contract.Opening,contract.Terminal,contract.Days,frame.At,actualsRecord,plan);
         return null;
     }
     public async Task<GasStoragePlanReceipt> SavePlan(NpgsqlConnection c,InputFrame frame,GasStoragePlanRequest request,CancellationToken ct)=>
         await Receipt<GasStoragePlanReceipt>(c,"SELECT security.record_gas_storage_plan($1,$2::jsonb,$3)::text",ct,Catalog,Command(request),frame.At)
             ??throw Invalid("The plan returned no outcome.");
 
+    private static GasStoragePlanResult StitchInTermPlan(GasStorageContract contract,GasStorageRemainingTermResult slice,
+        ImmutableArray<GasStorageDay>? activePlan,GasStoragePlanResult? remainingPlan)
+    {
+        var stitched=ImmutableArray.CreateBuilder<GasStorageDay>(contract.Days.Length);
+        for(var i=0;i<slice.CompletedDayCount;i++)
+        {
+            var actual=slice.AppliedActuals!.Days[i];
+            stitched.Add(new GasStorageDay(contract.Days[i].GasDay,actual.Injection,actual.Withdrawal));
+        }
+        for(var i=0;i<slice.InProgressDayCount;i++)
+            stitched.Add(activePlan!.Value[slice.CompletedDayCount+i]);
+        foreach(var day in remainingPlan?.Days??[])
+            stitched.Add(day.Day);
+        return GasStoragePlans.Evaluate(contract.Entitlement,contract.Opening,contract.Terminal,stitched.MoveToImmutable(),GasStoragePlans.Implementation);
+    }
+
     // The plan worth most on the stated inventory lattice at this snapshot's forwards, net of the contract's commodity
     // charges. It is returned for the desk to review and record; it changes no valuation by itself.
     public async Task<object> Propose(NpgsqlConnection c,PreviewData data,InputFrame frame,GasStorageProposeRequest request,CancellationToken ct)
     {
-        var position=await Position(c,request.TradeId,ct);var contract=GasStoragePortfolio.Contract(data,position);
-        if(contract.Opening.At<=frame.At)throw new MarketDataException("gas_storage_started","A started storage term needs recorded flows and inventory, which this profile does not own.");
+        var position=await Position(c,request.TradeId,ct);
+        (data,frame)=await MarketInputSelection.DefinitionInput(database,c,data,frame,position.Definition,ct);
+        var contract=GasStoragePortfolio.Contract(data,position);
+        var search=new GasStorageSearchInput(GasStoragePlanProposals.Implementation,request.InventoryStep);
+        if(contract.Opening.At<=frame.At)
+        {
+            var heads=await GasStoragePortfolio.ReadActualsHeads(c,Catalog,[position.Binding],ct);
+            heads.TryGetValue(position.Binding,out var actualsHead);
+            var slice=GasStoragePortfolio.SliceForValuation(contract,position,frame.At,actualsHead);
+            if(slice.Matured||!slice.HasForwardDays)throw new MarketDataException("gas_storage_matured",Refusal("gas_storage_matured"));
+            var remaining=GasStoragePortfolio.RemainingContract(contract,slice);
+            var value=GasStorageDraft.Price(data,frame,remaining,position.Binding,search,ct,slice.UncompletedDays);
+            ImmutableArray<GasStorageDay>? activePlan=position.Planned
+                ? GasStoragePortfolio.Plan(contract,position.Plan.GetProperty("flows").EnumerateArray().Select(f=>(f[0].GetString()!,f[1].GetString()!)))
+                : null;
+            var fullPlan=StitchInTermPlan(contract,slice,activePlan,value.Plan);
+            return new{tradeId=request.TradeId,implementation=value.Implementation,inventoryStep=value.InventoryStep,
+                objective=value.Objective,objectiveBasis="forward_net_of_commodity_charges_undiscounted_v1",
+                currency=position.Terms.Text("currency"),inTerm=true,planConvention=InTermPlanConvention,
+                actualsId=slice.AppliedActuals?.Id,actualsRevision=slice.AppliedActuals?.Revision,
+                completedDayCount=slice.CompletedDayCount,inProgressDayCount=slice.InProgressDayCount,
+                firstForwardGasDay=Day(slice.RemainingDays[0].GasDay.OperatingDate),
+                reconciledOpeningInventory=Shown(slice.RemainingOpening.Inventory),
+                reconciledOpeningInventoryExact=slice.RemainingOpening.Inventory.ToExactString(),
+                path=Path(contract,fullPlan),
+                prices=value.Prices.Select(p=>new{gasDay=Day(p.GasDay.OperatingDate),injectionCost=p.InjectionCost.ToString(),withdrawalValue=p.WithdrawalValue.ToString()}).ToArray()};
+        }
         var build=data.Build(frame,[..new[]{position.InjectionCurve,position.WithdrawalCurve}.Distinct()]);
         var forwards=build.Values.ToDictionary(v=>v.Request,v=>v.Price);
         UnitPrice Forward(CurveRequest request)=>forwards.TryGetValue(request,out var price)&&price.Unit==PriceUnit.FromQuote(contract.Quote)?price:
@@ -252,19 +513,49 @@ public sealed class GasStorageStore(PreviewDatabase database)
         var proposal=GasStoragePlanProposals.Propose(contract.Entitlement,contract.Opening,contract.Terminal,prices,step,GasStoragePlanProposals.Implementation,ct);
         return new{tradeId=request.TradeId,implementation=proposal.Implementation,inventoryStep=step.Amount.ToString(),
             objective=proposal.ObjectiveText,objectiveBasis="forward_net_of_commodity_charges_undiscounted_v1",
-            currency=position.Terms.Text("currency"),path=Path(contract,proposal.Plan),
+            currency=position.Terms.Text("currency"),inTerm=false,planConvention=PlanConvention,
+            actualsId=(Guid?)null,actualsRevision=(int?)null,completedDayCount=0,inProgressDayCount=0,
+            firstForwardGasDay=(string?)null,reconciledOpeningInventory=(string?)null,reconciledOpeningInventoryExact=(string?)null,
+            path=Path(contract,proposal.Plan),
             prices=prices.Select(p=>new{gasDay=Day(p.GasDay.OperatingDate),injectionCost=p.InjectionCost.ToString(),withdrawalValue=p.WithdrawalValue.ToString()}).ToArray()};
     }
 
-    private static object DraftView(GasStorageContract contract,GasStorageDraftValue value)=>new
+    private static object DraftView(GasStorageContract contract,GasStorageDraftValue value,
+        GasStoragePlanResult? fullPlan=null,GasStorageRemainingTermResult? slice=null)=>new
     {
         value.Implementation,value.InventoryStep,value.Objective,value.PresentValue,value.Currency,
         objectiveBasis="forward_net_of_commodity_charges_undiscounted_v1",measure="planned_contract_value_undiscounted_v1",
-        path=Path(contract,value.Plan),prices=value.Prices.Select(p=>new{gasDay=Day(p.GasDay.OperatingDate),injectionCost=p.InjectionCost.ToString(),withdrawalValue=p.WithdrawalValue.ToString()}).ToArray()
+        inTerm=slice?.Started??false,
+        planConvention=slice is {Started:true}?InTermPlanConvention:PlanConvention,
+        actualsId=slice?.AppliedActuals?.Id,
+        actualsRevision=slice?.AppliedActuals?.Revision,
+        completedDayCount=slice?.CompletedDayCount??0,
+        inProgressDayCount=slice?.InProgressDayCount??0,
+        firstForwardGasDay=slice is {Started:true,RemainingDays.Length:>0}?Day(slice.RemainingDays[0].GasDay.OperatingDate):null,
+        reconciledOpeningInventory=slice is {Started:true}?Shown(slice.RemainingOpening.Inventory):null,
+        reconciledOpeningInventoryExact=slice is {Started:true}?slice.RemainingOpening.Inventory.ToExactString():null,
+        path=Path(contract,fullPlan??value.Plan),
+        prices=value.Prices.Select(p=>new{gasDay=Day(p.GasDay.OperatingDate),injectionCost=p.InjectionCost.ToString(),withdrawalValue=p.WithdrawalValue.ToString()}).ToArray()
     };
     public async Task<object> ProposeSelected(NpgsqlConnection c,PreviewData data,InputFrame frame,GasStorageProposalRequest request,CancellationToken ct)
     {
-        var position=await Position(c,request.TradeId,ct);var contract=GasStoragePortfolio.Contract(data,position);
+        var position=await Position(c,request.TradeId,ct);
+        (data,frame)=await MarketInputSelection.DefinitionInput(database,c,data,frame,position.Definition,ct);
+        var contract=GasStoragePortfolio.Contract(data,position);
+        if(contract.Opening.At<=frame.At)
+        {
+            var heads=await GasStoragePortfolio.ReadActualsHeads(c,Catalog,[position.Binding],ct);
+            heads.TryGetValue(position.Binding,out var actualsHead);
+            var slice=GasStoragePortfolio.SliceForValuation(contract,position,frame.At,actualsHead);
+            if(slice.Matured||!slice.HasForwardDays)throw new MarketDataException("gas_storage_matured",Refusal("gas_storage_matured"));
+            var remaining=GasStoragePortfolio.RemainingContract(contract,slice);
+            var value=GasStorageDraft.Price(data,frame,remaining,position.Binding,request.Search,ct,slice.UncompletedDays);
+            ImmutableArray<GasStorageDay>? activePlan=position.Planned
+                ? GasStoragePortfolio.Plan(contract,position.Plan.GetProperty("flows").EnumerateArray().Select(f=>(f[0].GetString()!,f[1].GetString()!)))
+                : null;
+            var fullPlan=StitchInTermPlan(contract,slice,activePlan,value.Plan);
+            return DraftView(contract,value,fullPlan,slice);
+        }
         return DraftView(contract,GasStorageDraft.Price(data,frame,contract,position.Binding,request.Search,ct));
     }
     public async Task<object> Preview(NpgsqlConnection c,PreviewData data,InputFrame frame,GasStorageDraftRequest request,CancellationToken ct)
@@ -297,7 +588,7 @@ public sealed class GasStorageStore(PreviewDatabase database)
                     contracts=data.Requests(frame,curve.Text("code")).SelectMany(r=>data.ContractRows(r.Contract.Id)).Select(k=>new{from=Day(k.DeliveryFrom),to=Day(k.DeliveryTo)}).ToArray()}}:[])
             .OrderBy(curve=>curve.name,StringComparer.Ordinal).ToArray();
         var facilityProfiles=await LifecycleNative.Read(c,"SELECT desk.profiles($1,$2)::text",ct,Catalog,data.DefinitionRevision.RevisionId);
-        return new{kind="gas_storage",facilityProfiles,convention=Convention,planConvention=PlanConvention,directory.Books,directory.BookingActor,directory.LegalEntities,directory.Counterparties,
+        return new{kind="gas_storage",facilityProfiles,convention=Convention,planConvention=PlanConvention,inTermPlanConvention=InTermPlanConvention,directory.Books,directory.BookingActor,directory.LegalEntities,directory.Counterparties,
             definitionRevisionId=data.DefinitionRevision.RevisionId,referenceCatalogId=data.ReferenceRevision.CatalogId,referenceRevisionId=data.ReferenceRevision.RevisionId,curves,
             clocks=data.References["clock_rules"].Where(r=>r.Text("kind")=="fixed_offset"||(r.Text("kind")=="iana"&&data.References.GetValueOrDefault("clock_captures",[]).Any(cap=>cap.Text("clock_code")==r.Text("code")))).Select(r=>r.Text("code")).Order(StringComparer.Ordinal).ToArray(),
             maximumRatchets=GasStoragePlans.MaximumRatchets,maximumDays=GasStoragePlans.MaximumDays,

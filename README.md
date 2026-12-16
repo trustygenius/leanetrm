@@ -291,18 +291,13 @@ linked guide defines the supported contract and limits.
   See [capacity](docs/gas-transport.md), [routes](docs/gas-transport-routes.md) and
   [delivery workbench](docs/delivery-workbench.md).
 - **Gas storage.** Book capacity with inventory limits, daily injection and
-  withdrawal ratchets, fuel and charges. Value a recorded plan before the term
-  starts, or compare it with a plan proposed from daily forward prices. Recording
-  the proposal makes it available for valuation. On branch
-  `gas-storage-extrinsic-8b` ([D576](docs/decisions.md#d576--extrinsic-commercial-gas-storage-valuation-and-policy-governance-increment-8-slice-8b),
-  pending review, merge and deployment), contracts can also adopt an explicit
-  versioned stochastic valuation policy (1-factor mean-reverting trinomial
-  lattice, 2-factor Least-Squares Monte Carlo, or rolling intrinsic plus
-  calendar spread option basket) consuming Slice 8A curve-volatility term
-  structures through shared `ConnectedScenario` Delta, Gamma, Vega and Joint
-  Risk while retaining the separate `gas_storage_extrinsic_present_value`
-  measure and an explicit revert back to deterministic plan valuation. See the
-  [gas storage contract](docs/gas-storage-contract.md).
+  withdrawal ratchets, fuel and charges. Compare a recorded plan with a
+  proposal based on daily forward prices. In the [storage workbench](docs/gas-storage-contract.md#storage-workbench),
+  reconcile measurements with the plan, trace facility allocations and
+  review monthly service fees or bundled commodity cash. Corrections
+  preserve prior postings and show the signed adjustment. The
+  [storage contract](docs/gas-storage-contract.md) describes remaining-term
+  valuation, extrinsic models and the link to Owned Gas Holdings.
 - **Storage asset operations:** versioned physical inventory bounds and ratchets,
   opening inventory evidence, chosen activities, complete-window actuals and
   explicit allocations. Assess inventory paths and rate breaches without clipping
