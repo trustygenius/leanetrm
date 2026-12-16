@@ -16392,3 +16392,96 @@ round-trip reductions rather than a general production latency SLA. See
 [exact observation reads](exact-observation-reads.md#curves-load-batching-certification-and-operation-finalization-d584),
 [historical context](context.md#curves-load-batching-and-pure-read-finalization-d584)
 and [verification](verification.md#curves-load-performance-optimizations-d584-perfcurves-load-optimization-branch).
+
+## D603 — Remittance instructions with second-person approval on counterparty documents
+
+Status: implemented and locally verified on branch `feat/remittance-instructions`
+(migrations `0544_settlement_remittance_instructions.sql` and
+`0545_gas_document_remittance.sql`); review, pull request and CI are pending.
+Migration 0544 collides with pending PR #610, which also claims 0544; whichever
+merges second renumbers. The owner chose the key, legal entity and currency, on 2026-12-16.
+
+The second slice of P46 Phase B, over D523. The design's policy 6 requires that a
+change of remittance instructions take effect only after a different person
+approves it. The [contract](settlement-documents.md#remittance-instructions) states
+the operations, refusals and screens.
+
+**Record.** `desk.remittance_instructions` holds effective-dated revisions keyed by
+legal entity, reference catalog and currency code: 1 to 8 printed lines and evidence.
+Each pins, as evidence, the legal entity's current revision and the exact currency
+revision it was proposed under. `desk.remittance_instruction_decisions` holds at most
+one decision per proposal, `approved` or `rejected`, with its evidence. Both are
+immutable.
+
+**Two people.** A proposal is a new revision against the expected head, refused while
+the head awaits its decision. Only a person other than the proposer approves; the
+proposer may reject, which withdraws the proposal. The operation checks this and a
+trigger on the decisions table refuses a self-approval or a non-human decider
+however the row is written. Proposing and deciding are a human's own requests: an
+agent's delegated request and a scheduled run are refused, because an approval by
+the proposer's agent would be the proposer's.
+
+**Printing.** The assembly prints the approved revision of the document's legal
+entity and currency with the latest effective instant at or before the document's
+effective time, then the highest revision, among the revisions and approvals known to
+the issue's context. Nothing falls back to an unapproved revision or another
+currency: without one in force the issue is refused with
+`settlement_remittance_required`. A consequence: a correction backdated before the
+approved revision it corrects prints only on documents dated before that revision,
+so a correction must be effective at or after it. The directory does not yet mark
+the revision in force; whether it should, or whether such a proposal should be
+refused, is open for the owner. The digest binds the printed revision, so an
+approval between preview and issue makes the review stale. The conservation trigger
+requires a new document to print approved instructions of its own entity and
+currency, in force at its effective time and approved before the document was
+published; a foreign key ties the document's entity and currency to the printed
+revision's.
+
+**Layout v2; layout v1 retained.** New documents are
+`counterparty_document_layout_v2`, with a `remittance_id` column. Documents issued
+before migration 0545 keep `counterparty_document_layout_v1`, their digest and no
+instructions: they are retained evidence (D541: an issued document keeps its recorded
+layout) and are not converted. The layout v1 digest function is removed with its
+last writer, and the conservation trigger admits only layout v2, so nothing issues
+layout v1 again. The one document read returns either layout as recorded, with
+`remittance` null for layout v1. Layout v1 is therefore not an earlier implementation
+D541 must list: no code path produces or prices it, and reading a retained document
+is the current reader's ordinary work.
+
+**Authority.** Migration 0544 adds `ManageRemittanceDetails` in a new opt-in
+`remittance_administrator` role with the D444/D460 human trade-reader prerequisites.
+No principal receives it and no other role holds the permission.
+
+**Module ownership.** The remittance records, operations, digest and document column
+are core (0544): instructions belong to a legal entity and currency, not a product.
+The four functions that assemble, issue, check and read gas documents read gas trade
+bills only, so 0545 declares them gas-owned (`docs/module-ownership.json`) and
+replaces them as a gas migration, as Power's PPA functions are declared. The core
+preview and read now call those gas functions, which replaces three recorded core
+exceptions with two in the D570 baseline. Moving them behind a core contribution
+interface is D570's Gas stage, not this change.
+
+**Transition.** Migrations 0544 and 0545 apply together, directly after 0543 with
+no intermediate stop, and convert no stored data. It is a breaking change for issuing: from it, issuing a
+counterparty document is refused with `settlement_remittance_required` until two
+people with the new role have proposed and approved instructions for the legal
+entity and currency. Documents already issued are unchanged and read as before, with
+`remittance` null. The [pilot operations guide](hosted-pilot.md#remittance-instructions-on-counterparty-documents-d603-migrations-05440545)
+records the steps. Returning to an earlier release needs the backup taken before the
+upgrade.
+
+Rejected:
+
+- Keying instructions by series, agreement or counterparty, or folding them into
+  the legal entity's billing details. The owner chose legal entity and currency: an
+  entity paid in several currencies prints a different account for each.
+- A single editor with an audit trail, and approval by the proposer's agent or a
+  scheduled run. The control exists because one person's change can redirect
+  payment.
+- Converting layout v1 documents or printing current instructions on them. They were
+  issued without instructions, and a printout must show what was issued.
+
+Remaining work: no integration check exercises the refusal of agents' delegated
+requests or scheduled runs; no populated upgrade check runs across 0544–0545 (they convert
+nothing); remittance instructions are not in the assistant catalog, and a document
+read added to it must omit them.

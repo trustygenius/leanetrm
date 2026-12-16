@@ -973,9 +973,14 @@
         "0454_gas_swing_split.sql",
         "0459_gas_swing_shared.sql",
         "0460_gas_storage_range_search_source.sql",
-        "0464_gas_swing_split_source_days.sql"
+        "0464_gas_swing_split_source_days.sql",
+        "0545_gas_document_remittance.sql"
       ],
       "sqlObjectOverrides": {
+        "security.issue_counterparty_document": "gas",
+        "settlement_data.assemble_counterparty_document": "gas",
+        "settlement_data.counterparty_document_view": "gas",
+        "settlement_data.require_conserved_counterparty_document": "gas",
         "trading.gas_futures_delivery_terms": "gas",
         "trading.require_gas_program_shape": "gas"
       },
@@ -2046,6 +2051,9 @@
         "gas",
         "power"
       ],
+      "security.preview_counterparty_document": [
+        "gas"
+      ],
       "security.publish_catalogue": [
         "power"
       ],
@@ -2058,6 +2066,9 @@
         "gas",
         "lng",
         "power"
+      ],
+      "security.read_counterparty_documents": [
+        "gas"
       ],
       "security.read_instrument_side_schedule_headers": [
         "gas",
@@ -2112,16 +2123,10 @@
       "settlement_data.apply_futures_final_delivery": [
         "gas"
       ],
-      "settlement_data.assemble_counterparty_document": [
-        "gas"
-      ],
       "settlement_data.check_futures_delivery_profile": [
         "gas"
       ],
       "settlement_data.check_futures_margin_delivery_window": [
-        "gas"
-      ],
-      "settlement_data.counterparty_document_view": [
         "gas"
       ],
       "settlement_data.determine_futures_margin": [
@@ -2153,9 +2158,6 @@
       ],
       "settlement_data.read_payment_lineages": [
         "power"
-      ],
-      "settlement_data.require_conserved_counterparty_document": [
-        "gas"
       ],
       "settlement_data.require_futures_delivery_profile_read": [
         "gas"

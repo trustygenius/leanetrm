@@ -12,6 +12,7 @@ for(const readable of [false,true])test(`parties with the same name keep exact e
   if(path==='desk/settlement-terms/read')return {procedures:[],dueGroupings:[],products:[],scopePolicy:'agreement_delivery_month_v1',taxTreatment:'no_tax_lines_v1',working:true,canEdit:false,agreements:[],clocks:[],terms:[]};
   if(path==='desk/document-series/read')return {working:true,canEdit:false,series:[],entities:[],clocks:[]};
   if(path==='desk/billing-details/read')return {working:true,canEdit:false,details:[],parties:[]};
+  if(path==='desk/remittance-instructions/read')return {working:true,canEdit:false,instructions:[],entities:[],currencies:[]};
   return path==='parties/catalog'?{versions,canEdit:true}:{products:[],entities:[],parties:[],agreements:[],clearances:[],trades:[],canEdit:false,canCredit:false,canDownload:false,canConfirm:false,working:true};};
  const editor=setupPartyEditors({api,act:fn=>fn(),busy:()=>false,zone:()=>'UTC',profile:()=>'synthetic',source:()=>'snapshot'});await editor.load();
  const rows=[...document.querySelectorAll('#party-list tbody tr')],labels=rows.map(r=>r.cells[0].textContent);

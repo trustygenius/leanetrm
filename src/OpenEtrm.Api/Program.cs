@@ -1679,9 +1679,13 @@ api.MapPost("/desk/settlement-terms",(HttpContext c,DeskCommand body)=>Locked(c,
         return Results.Ok(await LifecycleNative.Read(connection,"SELECT desk.save_settlement_terms($1,$2,$3::jsonb)::text",ct,database.Manifest.CatalogId,body.OperationId,body.Record.GetRawText()));
     },c.RequestAborted);
 }));
-// Counterparty document series and billing details (D523): the settlement administrator's, on working data.
-foreach(var (path,permission,save,directory) in new[]{("document-series","ManageDocumentSeries","desk.save_document_series","desk.document_series_directory"),
-    ("billing-details","ManageBillingDetails","desk.save_billing_details","desk.billing_details_directory")})
+// Counterparty document series and billing details (D523), the settlement administrator's, and remittance instructions
+// proposed by one person and decided by another (D603), the remittance administrator's; all recorded on working data.
+foreach(var (path,permission,directory,commands) in new[]{
+    ("document-series","ManageDocumentSeries","desk.document_series_directory",new[]{("","desk.save_document_series")}),
+    ("billing-details","ManageBillingDetails","desk.billing_details_directory",new[]{("","desk.save_billing_details")}),
+    ("remittance-instructions","ManageRemittanceDetails","desk.remittance_instructions_directory",
+        new[]{("","desk.propose_remittance_instruction"),("/decision","desk.decide_remittance_instruction")})})
 {
     api.MapPost($"/desk/{path}/read",(HttpContext c,DeskReadRequest body)=>Locked(c,session=>
         database.WithIdentity(Profile(session),"ReadTradeParties",async(connection,ct)=>{
@@ -1689,13 +1693,14 @@ foreach(var (path,permission,save,directory) in new[]{("document-series","Manage
             await BindDeskRead(connection,session,body.SnapshotId,ct);
             return Results.Ok(await LifecycleNative.Read(connection,$"SELECT {directory}($1)::text",ct,database.Manifest.CatalogId));
         },c.RequestAborted)));
-    api.MapPost($"/desk/{path}",(HttpContext c,DeskCommand body)=>Locked(c,session=>{
-        if(session.MarketContext is not null)throw new MarketDataException("historical_read_only","Return to working data before recording settlement document setup.");
-        return database.WithIdentity(Profile(session),permission,async(connection,ct)=>{
-            await DeskAdmission.Capture(database,connection,permission,ct);
-            return Results.Ok(await LifecycleNative.Read(connection,$"SELECT {save}($1,$2,$3::jsonb)::text",ct,database.Manifest.CatalogId,body.OperationId,body.Record.GetRawText()));
-        },c.RequestAborted);
-    }));
+    foreach(var (suffix,save) in commands)
+        api.MapPost($"/desk/{path}{suffix}",(HttpContext c,DeskCommand body)=>Locked(c,session=>{
+            if(session.MarketContext is not null)throw new MarketDataException("historical_read_only","Return to working data before recording settlement document setup.");
+            return database.WithIdentity(Profile(session),permission,async(connection,ct)=>{
+                await DeskAdmission.Capture(database,connection,permission,ct);
+                return Results.Ok(await LifecycleNative.Read(connection,$"SELECT {save}($1,$2,$3::jsonb)::text",ct,database.Manifest.CatalogId,body.OperationId,body.Record.GetRawText()));
+            },c.RequestAborted);
+        }));
 }
 api.MapPost("/desk/eligibility",(HttpContext c,DeskEligibility body)=>Locked(c,session=>{
     if(session.MarketContext is not null)throw new MarketDataException("historical_read_only","Select working data to check a proposed booking.");

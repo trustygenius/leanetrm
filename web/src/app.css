@@ -3759,6 +3759,8 @@ header>div:first-child{flex:1 1 160px}
 .counterparty-document .document-party h4{margin:0 0 4px;color:var(--text-3);font-size:12px;text-transform:uppercase;letter-spacing:.06em}
 .counterparty-document .document-party p{margin:1px 0}
 .counterparty-document .document-party-name{font-weight:600}
+.counterparty-document .document-remittance h4{margin:0 0 4px;color:var(--text-3);font-size:12px;text-transform:uppercase;letter-spacing:.06em}
+.counterparty-document .document-remittance p{margin:1px 0}
 .counterparty-document .document-table{width:100%;border-collapse:collapse}
 .counterparty-document .document-table caption{text-align:left;font-weight:600;padding-bottom:4px}
 .counterparty-document .document-table th,.counterparty-document .document-table td{border-bottom:1px solid var(--border);padding:4px 8px;text-align:left}
