@@ -16,6 +16,7 @@ import threading
 import time
 from urllib.request import urlopen
 from uuid import uuid4
+from check_schema import preview_kind, start_cluster
 from preview_fixture import fixture
 from owned_process import stop_owned_group
 from preview_diagnostics import print_failure_identifiers
@@ -548,18 +549,6 @@ def main():
             with os.fdopen(os.open(temporary/name,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600),'wb') as key_file:
                 key_file.write(secrets.token_bytes(32))
             credential_keys[variable]=str(temporary/name)
-        initialized=run([bins['initdb'],'-D',data,'--auth-local=trust','--auth-host=reject','--encoding=UTF8','--locale=C','--no-instructions','--username=preview_owner'])
-        if initialized.returncode:
-            raise RuntimeError(initialized.stderr)
-        startup_attempted=True
-        safe_to_remove=False
-        diagnostics=['-c','log_min_duration_statement=0','-c','log_line_prefix=%u %p '] if args.market_dates_reads_check or args.custom_curves_check else []
-        if args.scheduler_check:
-            diagnostics=['-c','log_min_duration_statement=1000','-c','log_line_prefix=%u %p %e ']
-        started_result=run([bins['pg_ctl'],'-D',data,'-w','-t','15','-l',temporary/'postgres.log','-o',shlex.join(['-k',str(temporary),'-h','','-p','55439','-c','track_commit_timestamp=on','-c','track_activity_query_size=16384',*diagnostics]),'start'])
-        if started_result.returncode:
-            raise RuntimeError(started_result.stderr)
-        started=True
         psql=[bins['psql'],'-X','-h',temporary,'-p','55439','-U','preview_owner','-d','postgres','-qAt','-v','ON_ERROR_STOP=1']
         transport=None
         def raw_query(sql):
@@ -570,8 +559,90 @@ def main():
             result=raw_query(transport.prepare(sql) if transport is not None else sql)
             return transport.receive(result) if transport is not None else result
         query.raw=raw_query
-        if Path(query('SHOW data_directory;')).resolve()!=data.resolve():
-            raise RuntimeError('Refusing to operate on a database outside the owned disposable cluster')
+
+        def start_database() -> None:
+            nonlocal started, startup_attempted, safe_to_remove
+            if not data.exists():
+                initialized = run(
+                    [
+                        bins["initdb"],
+                        "-D",
+                        data,
+                        "--auth-local=trust",
+                        "--auth-host=reject",
+                        "--encoding=UTF8",
+                        "--locale=C",
+                        "--no-instructions",
+                        "--username=preview_owner",
+                    ]
+                )
+                if initialized.returncode:
+                    raise RuntimeError(initialized.stderr)
+            startup_attempted = True
+            safe_to_remove = False
+            options = [
+                "-k",
+                str(temporary),
+                "-h",
+                "",
+                "-p",
+                "55439",
+                "-c",
+                "track_commit_timestamp=on",
+                "-c",
+                "track_activity_query_size=16384",
+            ]
+            if args.market_dates_reads_check or args.custom_curves_check:
+                options.extend(
+                    [
+                        "-c",
+                        "log_min_duration_statement=0",
+                        "-c",
+                        "log_line_prefix=%u %p ",
+                    ]
+                )
+            if args.scheduler_check:
+                options.extend(
+                    [
+                        "-c",
+                        "log_min_duration_statement=1000",
+                        "-c",
+                        "log_line_prefix=%u %p %e ",
+                    ]
+                )
+            result = run(
+                [
+                    bins["pg_ctl"],
+                    "-D",
+                    data,
+                    "-w",
+                    "-t",
+                    "15",
+                    "-l",
+                    temporary / "postgres.log",
+                    "-o",
+                    shlex.join(options),
+                    "start",
+                ]
+            )
+            if result.returncode:
+                raise RuntimeError(result.stderr)
+            started = True
+            if Path(query("SHOW data_directory;")).resolve() != data.resolve():
+                raise RuntimeError(
+                    "Refusing to operate on a database outside the owned disposable cluster"
+                )
+
+        def stop_for_copy() -> None:
+            nonlocal started, startup_attempted, safe_to_remove
+            result = run(
+                [bins["pg_ctl"], "-D", data, "-m", "fast", "-w", "-t", "15", "stop"]
+            )
+            if result.returncode:
+                raise RuntimeError(result.stderr)
+            started = startup_attempted = False
+            safe_to_remove = True
+
         if args.example=='mixed-gas':
             export=temporary/'mixed-inputs.json'
             subprocess.run([str(dotnet),'run','--project','tests/OpenEtrm.MarketData.Checks','--',
@@ -629,9 +700,17 @@ def main():
         lng_cash_chain=[]
         swing_successors=[]
         operating_predecessors=None
-        query((ROOT/'db/bootstrap.sql').read_text())
-        curve_risk_chain=[]
-        for migration in sorted((ROOT/'db/migrations').glob('[0-9][0-9][0-9][0-9]_*.sql')):
+        curve_risk_chain = []
+        for migration in start_cluster(
+            data,
+            ROOT / "db/bootstrap.sql",
+            sorted((ROOT / "db/migrations").glob("[0-9][0-9][0-9][0-9]_*.sql")),
+            kind=preview_kind(args, fixing_frames=fixing_frames),
+            pg_bin=bins["pg_ctl"].parent,
+            start=start_database,
+            stop=stop_for_copy,
+            query=query,
+        ):
             if (
                 args.curve_risk_upgrade_check
                 and migration.name[:4] >= "0508"
