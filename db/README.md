@@ -24,8 +24,15 @@ about what an individual migration lacks describe that checkpoint, not the whole
 application. See [current implementation](../docs/implementation.md) and
 [verification](../docs/verification.md) for consumers and qualification.
 
-Recent schema groups and their contracts (543 contiguous migrations on this branch):
+Recent schema groups and their contracts (544 contiguous migrations on this branch):
 
+- [0544](migrations/0544_vol_surface_inputs_revised_plan.sql) replaces
+  `security.vol_surface_inputs_revised`: it runs under a generic plan, so its
+  joins do not depend on whether planner statistics have seen the catalog, and
+  it finds the later revisions of a stored surface's pinned observations before
+  asking for knowledge visibility, once for each. Answers, refusals, authority
+  checks, ownership and grants are unchanged; the migration refuses a database
+  whose function is not the reviewed one (`-- module: core`).
 - [0543](migrations/0543_battery_extrinsic_valuation.sql) adds versioned
   battery valuation and cycling policies. Existing trades keep their supplied
   dispatch plan until an explicit policy change (D579).

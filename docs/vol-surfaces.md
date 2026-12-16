@@ -688,6 +688,22 @@ close, the close a newer one replaced, another instant of the day or another mod
 It also states whether any pinned observation, settlement or discount-curve point,
 has a newer revision known at that context (`inputsRevised`); the read never refits.
 
+`inputsRevised` comes from `security.vol_surface_inputs_revised`. A newer revision
+is another observation of the same source fact (definition revision, series,
+source, source event, role and observation instant) with a later knowledge event,
+visible at the bound context exactly as the context's market reads are.
+
+Since migration `0544` the function runs under a generic plan and finds the later
+revisions of the pinned observations before it asks for knowledge visibility,
+once for each. Before it, the statement was planned for its literal catalog. When
+the planner statistics of `market_data.observations` and
+`market_data.knowledge_events` had been gathered before that catalog's rows were
+loaded, each table was estimated at one row and the joins ran as nested
+catalog-wide scans: the read of the example's 138-input surface outlasted the
+15 s request limit and returned `503 request_cancelled`. Autoanalyze removes that
+state once it has run on the loaded tables; the read no longer depends on it.
+See [verification](verification.md#stored-surface-revised-input-read--2026-12-16).
+
 ## Fit jobs
 
 A fit is a background job of kind `vol_surface_fit_v1` on the retained risk-job
@@ -1297,6 +1313,11 @@ reserve co-optimization for batteries remain planned work:
   fits or draft definitions for explicit human approval (subject to installation
   D549 page settings); autonomous agent fit execution, publishing definitions,
   enrolling close sweeps and recording product bindings remain blocked.
+- **Revised-input reads elsewhere.** `security.read_bound_vol_surface` and
+  `risk.retain_vol_surfaces` answer the same question with their own statements,
+  which migration `0544` does not change. Both already find sibling revisions in
+  materialized steps; neither has been measured under planner statistics that
+  predate a catalog's rows.
 - **Settlement ingestion.** Exchange settlement file intake and reviewed
   promotion exist in **Markets → Exchange intake** (D527/D532/D564), while the
   seeded example's option settlements remain synthetic rows and live licensed

@@ -2338,6 +2338,36 @@ class CheckAllTests(unittest.TestCase):
                 group,
             )
 
+    def test_vol_surface_revised_inputs_check_runs_in_database_group(self) -> None:
+        for group in ("all", *ALL_GROUPS):
+            commands: list[list[str]] = []
+            run_checks(
+                Path("/pg"),
+                Path("/sdk"),
+                Path("/browser"),
+                group=group,
+                run=lambda command, **options: commands.append(command),
+            )
+            native = [
+                command
+                for command in commands
+                if "tools/check_vol_surface_inputs_revised.py" in command
+            ]
+            self.assertEqual(
+                native,
+                [
+                    [
+                        sys.executable,
+                        "tools/check_vol_surface_inputs_revised.py",
+                        "--pg-bin",
+                        "/pg",
+                    ]
+                ]
+                if group in ("all", "database")
+                else [],
+                group,
+            )
+
     def test_gas_storage_extrinsic_checks_run_in_gate(self) -> None:
         for group in ("all", *ALL_GROUPS):
             commands: list[list[str]] = []

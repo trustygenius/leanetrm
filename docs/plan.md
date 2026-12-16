@@ -135,6 +135,20 @@ database row caching or UI changes. See
 [D584](decisions.md#d584--curves-load-sql-and-api-latency-optimizations-branch-perfcurves-load-optimization)
 and [verification](verification.md#curves-load-performance-optimizations-d584-perfcurves-load-optimization-branch).
 
+Migration `0544_vol_surface_inputs_revised_plan.sql` (implemented on branch
+`claude/vol-surface-read-timeout`, pending review and merge; `-- module: core`)
+keeps the stored surface's `inputsRevised` read inside the request limit when
+planner statistics predate a bulk-loaded catalog; see
+[vol surfaces](vol-surfaces.md#stored-revisions). Read from the SQL only, not
+measured: `automation.close_sweep_close` and
+`automation.vol_surface_sweep_close` test close visibility on closes joined by
+catalog alone, and `risk.crude_assessment_sample_matches` and
+`risk.require_contract_observation_sample` test trade-revision visibility on
+revisions bound by catalog alone. Other statements planned for a literal
+catalog have not been reviewed for the statistics state that `0544` addresses,
+and the previews do not refresh planner statistics after their bulk loads
+except before the lifecycle schedulers start.
+
 Gas portfolio preparation reuses bounded composition reads within each resolved
 source, preserving exact binding revisions, retained cutoffs and per-binding
 authority. This removes repeated header and term queries from immediate and
