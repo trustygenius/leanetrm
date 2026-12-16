@@ -1,6 +1,8 @@
 import {friendly} from './market-view.js';
 // Side names describe their terms; direction is a separate selection.
 const names:Record<string,string>={energy_delivery:'Power',certificate_delivery:'REC',capacity_delivery:'Capacity',strike_payment:'Fixed price',indexed_payment:'Index price',fixed_charge:'Fee',certificate_payment:'REC price',capacity_payment:'Capacity price'};
+// The names the browser tab and the startup screen show for this module's pages.
+export const ppaPageNames:Readonly<Record<string,string>>={ppa:'PPA bookings'};
 export const ppaSideLabel=(role:string)=>names[role]??friendly(role);
 // A side as the ticket and its tables name it, numbered from one.
 export const ppaSideName=(role:string,ordinal:number)=>`${ppaSideLabel(role)} ${ordinal+1}`;
