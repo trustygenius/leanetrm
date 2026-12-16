@@ -429,7 +429,17 @@ audit as history.
   their permission inside.
 - `apply_administration` refuses to create agents and any update targeting an agent
   principal or naming the agent reader role (`agent_managed`). The directory leaves
-  that role out of assignable choices and shows agent rows without Edit.
+  that role out of assignable choices, and an agent's row never opens the Accounts
+  form. For an administrator who also holds `ManageAgents`, the row's Edit opens that
+  agent on the Agents tab of Administration › AI, leaving Users & access as the sidebar
+  does; for anyone else the row says Managed as an agent. A retired agent's account,
+  which retiring suspends, offers Open instead, since a retired agent is shown there
+  but no longer edited. An agent already open on that tab stays as it is, with
+  whatever is being entered in its card. The account is matched to
+  its agent by the name agent administration gave both, which no other agent of the
+  workspace has and which does not change. An agent account that agent administration
+  did not make (its sign-in name is not the one agent administration derives from the
+  account's id) is only listed.
 - Choosing providers decides which vendor account receives questions, tool results and
   answers; editing instructions changes what an agent reads within each grant. Both
   are audited; neither grants an application read permission.
@@ -721,6 +731,9 @@ The tool set is fixed; each tool is switched on per agent version.
 - Read current page has no permissions of its own; if the dispatched tool is off it is
   refused with `tool_not_enabled`. On an unsupported page it returns
   `page_not_supported`, and the agent never answers from another page's data.
+- A PPA read returns the booked terms, bindings and history, not a value. The
+  [PPA overview](ppa-overview.md) summarises templates, valuation, volume,
+  break-even pricing and what is not built.
 - Read tools call session-independent operations extracted from the page handlers (§12
   step 2), so pages and tools share one implementation and authorization path. A
   tool's contract is the operation's (architecture §10): versioned identifier, input
@@ -1183,6 +1196,12 @@ credential entries read only "key replaced".
 - **Agents** (`ManageAgents`): name, description, instructions, model, temperature and
   reasoning where applicable, §7.5 limits, grant duration, tools, allowed roles and
   operating role.
+  Each tool lists the permissions it needs. For an administrator who can also read the
+  accounts directory (`ManageAccess` and `ManageIdentities`), each of those permissions
+  opens Users & access on the Roles and permissions table, filtered through the
+  table's own Permission filter to the roles that grant it; a permission no assignable
+  role grants is named as such there and the table is left as it was. For anyone else
+  the permissions are text.
   Only enabled, qualified, priced models on enabled, qualified providers are offered;
   a save names the exact model version shown and fails with the §7.1 model and
   provider codes. Each save is a draft; Publish, with the expected version, publishes

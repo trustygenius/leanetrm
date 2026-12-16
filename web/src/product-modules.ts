@@ -140,6 +140,7 @@ export type WebProductModule = {
   newTradeLinks?: readonly NewTradeLinkSpec[];
   navigationPages?: readonly NavigationPageSpec[];
   assistantPages?: readonly AssistantPageSpec[];
+  pageNames?: Readonly<Record<string, string>>;
   referenceSections?: readonly ReferenceSectionSpec[];
   dashboardToolGroups?: readonly DashboardToolGroupSpec[];
   retainedSideTrades?: readonly RetainedSideTradeSpec[];
@@ -175,6 +176,7 @@ export class ProductModuleRegistry {
   readonly assistantBlotterTradePages: ReadonlyMap<string, AssistantPageSpec>;
   readonly assistantEntryPagesByProduct: ReadonlyMap<string, AssistantEntryPageSpec>;
   readonly assistantEntryPagesByReportPage: ReadonlyMap<string, AssistantEntryPageSpec>;
+  readonly pageNames: Readonly<Record<string, string>>;
   readonly referenceSections: readonly ReferenceSectionSpec[];
   readonly dashboardToolGroupsByKind: ReadonlyMap<string, readonly DashboardToolItemSpec[]>;
   readonly retainedSideTradesByType: ReadonlyMap<string, RetainedSideTradeSpec>;
@@ -294,6 +296,7 @@ export class ProductModuleRegistry {
     this.assistantBlotterTradePages = assistantByBlotterType;
     this.assistantEntryPagesByProduct = entryByProduct;
     this.assistantEntryPagesByReportPage = entryByReport;
+    this.pageNames = Object.freeze(Object.assign({}, ...modules.map(mod => mod.pageNames ?? {})));
     this.referenceSections = Object.freeze([...refSectionByValue.values()]);
     this.dashboardToolGroupsByKind = dashboardToolsByKind;
     this.retainedSideTradesByType = retainedByType;

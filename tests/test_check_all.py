@@ -260,22 +260,52 @@ class CheckAllTests(unittest.TestCase):
             self.assertEqual(set(selected), gas_helpers(group, helpers))
             self.assertEqual(len(selected), len(gas_helpers(group, helpers)))
 
-    def test_point_trader_mark_managed_contracts_are_required_once_in_managed(self):
-        flags = {'--point-trader-mark-' + name for name in ('identity', 'inputs', 'commands', 'receipts')}
-        api = 'tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj'
-        for group in ('all', *ALL_GROUPS):
+    def test_point_trader_mark_managed_contracts_are_required_once_in_managed(
+        self,
+    ) -> None:
+        flags = {
+            "--point-trader-mark-" + name
+            for name in ("identity", "inputs", "commands", "receipts")
+        }
+        api = "tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj"
+        for group in ("all", *ALL_GROUPS):
             selected = []
-            def run(command, **options):
+
+            def run(
+                command: list[str], *, env: dict[str, str], **options: object
+            ) -> None:
                 found = flags.intersection(command)
                 if found:
                     flag = found.pop()
-                    self.assertEqual(command, ['/selected sdk', 'run', '--no-restore', '--project', api, '--', flag])
-                    self.assertEqual(options['env']['DOTNET'], '/selected sdk')
+                    self.assertEqual(
+                        command,
+                        [
+                            "/selected sdk",
+                            "run",
+                            "--no-build",
+                            "--project",
+                            api,
+                            "--",
+                            flag,
+                        ],
+                    )
+                    self.assertEqual(env["DOTNET"], "/selected sdk")
                     selected.append(flag)
+
             with redirect_stdout(io.StringIO()):
-                run_checks(Path('/pg'), Path('/selected sdk'), Path('/browser'), group=group, run=run)
-            self.assertEqual(set(selected), flags if group in ('all', 'managed') else set())
-            self.assertEqual(len(selected), len(flags) if group in ('all', 'managed') else 0)
+                run_checks(
+                    Path("/pg"),
+                    Path("/selected sdk"),
+                    Path("/browser"),
+                    group=group,
+                    run=run,
+                )
+            self.assertEqual(
+                set(selected), flags if group in ("all", "managed") else set()
+            )
+            self.assertEqual(
+                len(selected), len(flags) if group in ("all", "managed") else 0
+            )
 
     def test_delivery_workbench_requires_native_and_actual_application_qualification(self):
         helpers={'tools/check_delivery_workbench.py','tools/check_delivery_workbench_http.py'}
@@ -781,16 +811,31 @@ class CheckAllTests(unittest.TestCase):
                 self.assertIn('tests/browser/hosted-benchmark.test.mjs',command)
                 self.assertEqual(options['env']['CHROME_BIN'],'/selected browser')
 
-    def test_exercise_right_checks_run_once_in_managed_and_all(self):
-        sdk = Path('/selected sdk/dotnet')
-        market = 'tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj'
-        expected = [str(sdk), 'run', '--no-restore', '--project', market, '--', '--exercise-rights']
-        for group in ('all', *ALL_GROUPS):
+    def test_exercise_right_checks_run_once_in_managed_and_all(self) -> None:
+        sdk = Path("/selected sdk/dotnet")
+        market = "tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj"
+        expected = [
+            str(sdk),
+            "run",
+            "--no-build",
+            "--project",
+            market,
+            "--",
+            "--exercise-rights",
+        ]
+        for group in ("all", *ALL_GROUPS):
             with self.subTest(group=group):
                 commands = []
-                run_checks(Path('/pg'), sdk, Path('/browser'), group=group,
-                           run=lambda command, **options: commands.append(command))
-                selected = [command for command in commands if '--exercise-rights' in command]
+                run_checks(
+                    Path("/pg"),
+                    sdk,
+                    Path("/browser"),
+                    group=group,
+                    run=lambda command, **options: commands.append(command),
+                )
+                selected = [
+                    command for command in commands if "--exercise-rights" in command
+                ]
                 self.assertEqual(selected, [expected] if group in ('managed', 'all') else [])
 
     def test_cashout_upgrade_gates_populated_receipts_with_selected_tools(self):
@@ -831,7 +876,7 @@ class CheckAllTests(unittest.TestCase):
                     [
                         "/sdk",
                         "run",
-                        "--no-restore",
+                        "--no-build",
                         "--project",
                         "tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj",
                         "--",
@@ -853,7 +898,7 @@ class CheckAllTests(unittest.TestCase):
                     [
                         "/sdk",
                         "run",
-                        "--no-restore",
+                        "--no-build",
                         "--project",
                         "tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj",
                         "--",
@@ -890,20 +935,32 @@ class CheckAllTests(unittest.TestCase):
                 group,
             )
 
-    def test_schedule_pivot_business_and_adapter_checks_run_once_in_managed(self):
+    def test_schedule_pivot_business_and_adapter_checks_run_once_in_managed(
+        self,
+    ) -> None:
         expected = {
-            '--schedule-pivot': 'tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj',
-            '--schedule-pivots': 'tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj',
+            "--schedule-pivot": "tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj",
+            "--schedule-pivots": "tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj",
         }
-        for group in ('all', *ALL_GROUPS):
+        for group in ("all", *ALL_GROUPS):
             commands = []
             with redirect_stdout(io.StringIO()):
-                run_checks(Path('/pg'), Path('/sdk'), Path('/browser'), group=group,
-                           run=lambda command, **options: commands.append(command))
+                run_checks(
+                    Path("/pg"),
+                    Path("/sdk"),
+                    Path("/browser"),
+                    group=group,
+                    run=lambda command, **options: commands.append(command),
+                )
             for flag, project in expected.items():
                 selected = [command for command in commands if flag in command]
-                self.assertEqual(selected, [['/sdk', 'run', '--no-restore', '--project', project, '--', flag]]
-                                 if group in ('all', 'managed') else [], (group, flag))
+                self.assertEqual(
+                    selected,
+                    [["/sdk", "run", "--no-build", "--project", project, "--", flag]]
+                    if group in ("all", "managed")
+                    else [],
+                    (group, flag),
+                )
 
     def test_futures_option_checks_run_in_the_gate(self) -> None:
         commands = []
@@ -1010,22 +1067,48 @@ class CheckAllTests(unittest.TestCase):
                 group,
             )
 
-    def test_exchange_connectors_and_margin_adapters_run_once_in_managed(self):
+    def test_exchange_connectors_and_margin_adapters_run_once_in_managed(self) -> None:
         expected = [
-            ('tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj', '--exchange-connectors'),
-            ('tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj', '--margin-adapters'),
-            ('tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj', '--exchange-connectors'),
-            ('tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj', '--margin-proxies'),
+            (
+                "tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj",
+                "--exchange-connectors",
+            ),
+            (
+                "tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj",
+                "--margin-adapters",
+            ),
+            (
+                "tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj",
+                "--exchange-connectors",
+            ),
+            (
+                "tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj",
+                "--margin-proxies",
+            ),
         ]
-        for group in ('all', *ALL_GROUPS):
+        for group in ("all", *ALL_GROUPS):
             commands = []
             with redirect_stdout(io.StringIO()):
-                run_checks(Path('/pg'), Path('/sdk'), Path('/browser'), group=group,
-                           run=lambda command, **options: commands.append(command))
+                run_checks(
+                    Path("/pg"),
+                    Path("/sdk"),
+                    Path("/browser"),
+                    group=group,
+                    run=lambda command, **options: commands.append(command),
+                )
             for project, flag in expected:
-                selected = [command for command in commands if project in command and flag in command]
-                self.assertEqual(selected, [['/sdk', 'run', '--no-restore', '--project', project, '--', flag]]
-                                 if group in ('all', 'managed') else [], (group, project, flag))
+                selected = [
+                    command
+                    for command in commands
+                    if project in command and flag in command
+                ]
+                self.assertEqual(
+                    selected,
+                    [["/sdk", "run", "--no-build", "--project", project, "--", flag]]
+                    if group in ("all", "managed")
+                    else [],
+                    (group, project, flag),
+                )
 
     def test_native_margin_consumers_use_selected_sdk_in_lifecycle_partition(self):
         helpers={f'tools/check_futures_margin_{name}.py' for name in ('sources','adoption','projection_sources')}|{'tools/check_trading_business_date.py'}
@@ -1573,18 +1656,48 @@ class CheckAllTests(unittest.TestCase):
         self.assertEqual(impact.count('github.token'), 1)
         self.assertNotIn('write', impact)
 
-    def test_unit_reuse_managed_and_upgrade_checks_run_in_gate(self):
-        for group in ('all', *ALL_GROUPS):
-            commands = []
-            run_checks(Path('/pg'), Path('/sdk'), Path('/browser'), group=group,
-                       run=lambda command, **options: commands.append(command))
-            managed = [command for command in commands if '--unit-reuse' in command]
-            self.assertEqual(managed, [['/sdk', 'run', '--no-restore', '--project',
-                'tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj', '--', '--unit-reuse']]
-                if group in ('all', 'managed') else [], group)
-            upgrade = [command for command in commands if 'tools/check_unit_reuse_upgrade.py' in command]
-            self.assertEqual(upgrade, [[sys.executable, 'tools/check_unit_reuse_upgrade.py', '--pg-bin', '/pg']]
-                if group in ('all', 'database') else [], group)
+    def assert_managed_and_database_checks(
+        self, flag: str, projects: tuple[str, ...], helper: str
+    ) -> None:
+        expected = [
+            [
+                "/sdk",
+                "run",
+                "--no-build",
+                "--project",
+                f"tests/OpenEtrm.{name}.Checks/OpenEtrm.{name}.Checks.csproj",
+                "--",
+                flag,
+            ]
+            for name in projects
+        ]
+        for group in ("all", *ALL_GROUPS):
+            commands: list[list[str]] = []
+            with redirect_stdout(io.StringIO()):
+                run_checks(
+                    Path("/pg"),
+                    Path("/sdk"),
+                    Path("/browser"),
+                    group=group,
+                    run=lambda command, **options: commands.append(command),
+                )
+            self.assertEqual(
+                [c for c in commands if flag in c],
+                expected if group in ("all", "managed") else [],
+                group,
+            )
+            self.assertEqual(
+                [c for c in commands if helper in c],
+                [[sys.executable, helper, "--pg-bin", "/pg"]]
+                if group in ("all", "database")
+                else [],
+                group,
+            )
+
+    def test_unit_reuse_managed_and_upgrade_checks_run_in_gate(self) -> None:
+        self.assert_managed_and_database_checks(
+            "--unit-reuse", ("MarketData",), "tools/check_unit_reuse_upgrade.py"
+        )
 
     def concurrent(
         self,
@@ -2021,50 +2134,26 @@ class CheckAllTests(unittest.TestCase):
                 group,
             )
 
-    def test_vol_surface_close_sweep_checks_run_in_gate(self):
-        for group in ('all', *ALL_GROUPS):
-            commands = []
-            run_checks(Path('/pg'), Path('/sdk'), Path('/browser'), group=group,
-                       run=lambda command, **options: commands.append(command))
-            managed = [command for command in commands if '--vol-surface-close-sweeps' in command]
-            self.assertEqual(managed, [['/sdk', 'run', '--no-restore', '--project',
-                'tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj', '--', '--vol-surface-close-sweeps']]
-                if group in ('all', 'managed') else [], group)
-            native = [command for command in commands if 'tools/check_vol_surface_close_sweeps.py' in command]
-            self.assertEqual(native, [[sys.executable, 'tools/check_vol_surface_close_sweeps.py', '--pg-bin', '/pg']]
-                if group in ('all', 'database') else [], group)
+    def test_vol_surface_close_sweep_checks_run_in_gate(self) -> None:
+        self.assert_managed_and_database_checks(
+            "--vol-surface-close-sweeps",
+            ("Api",),
+            "tools/check_vol_surface_close_sweeps.py",
+        )
 
-    def test_vol_surface_sticky_moneyness_checks_run_in_gate(self):
-        for group in ('all', *ALL_GROUPS):
-            commands = []
-            run_checks(Path('/pg'), Path('/sdk'), Path('/browser'), group=group,
-                       run=lambda command, **options: commands.append(command))
-            managed = [command for command in commands if '--vol-surface-sticky-moneyness' in command]
-            self.assertEqual(managed, [
-                ['/sdk', 'run', '--no-restore', '--project',
-                 'tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj', '--', '--vol-surface-sticky-moneyness'],
-                ['/sdk', 'run', '--no-restore', '--project',
-                 'tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj', '--', '--vol-surface-sticky-moneyness'],
-            ] if group in ('all', 'managed') else [], group)
-            native = [command for command in commands if 'tools/check_vol_surface_sticky_moneyness.py' in command]
-            self.assertEqual(native, [[sys.executable, 'tools/check_vol_surface_sticky_moneyness.py', '--pg-bin', '/pg']]
-                if group in ('all', 'database') else [], group)
+    def test_vol_surface_sticky_moneyness_checks_run_in_gate(self) -> None:
+        self.assert_managed_and_database_checks(
+            "--vol-surface-sticky-moneyness",
+            ("MarketData", "Api"),
+            "tools/check_vol_surface_sticky_moneyness.py",
+        )
 
-    def test_vol_surface_model_slice_vegas_checks_run_in_gate(self):
-        for group in ('all', *ALL_GROUPS):
-            commands = []
-            run_checks(Path('/pg'), Path('/sdk'), Path('/browser'), group=group,
-                       run=lambda command, **options: commands.append(command))
-            managed = [command for command in commands if '--vol-surface-model-slice-vegas' in command]
-            self.assertEqual(managed, [
-                ['/sdk', 'run', '--no-restore', '--project',
-                 'tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj', '--', '--vol-surface-model-slice-vegas'],
-                ['/sdk', 'run', '--no-restore', '--project',
-                 'tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj', '--', '--vol-surface-model-slice-vegas'],
-            ] if group in ('all', 'managed') else [], group)
-            native = [command for command in commands if 'tools/check_vol_surface_model_slice_vegas.py' in command]
-            self.assertEqual(native, [[sys.executable, 'tools/check_vol_surface_model_slice_vegas.py', '--pg-bin', '/pg']]
-                if group in ('all', 'database') else [], group)
+    def test_vol_surface_model_slice_vegas_checks_run_in_gate(self) -> None:
+        self.assert_managed_and_database_checks(
+            "--vol-surface-model-slice-vegas",
+            ("MarketData", "Api"),
+            "tools/check_vol_surface_model_slice_vegas.py",
+        )
 
     def test_curve_vol_term_structures_checks_run_in_gate(self) -> None:
         for group in ("all", *ALL_GROUPS):
@@ -2087,7 +2176,7 @@ class CheckAllTests(unittest.TestCase):
                     [
                         "/sdk",
                         "run",
-                        "--no-restore",
+                        "--no-build",
                         "--project",
                         "tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj",
                         "--",
@@ -2096,7 +2185,7 @@ class CheckAllTests(unittest.TestCase):
                     [
                         "/sdk",
                         "run",
-                        "--no-restore",
+                        "--no-build",
                         "--project",
                         "tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj",
                         "--",
@@ -2148,7 +2237,7 @@ class CheckAllTests(unittest.TestCase):
                     [
                         "/sdk",
                         "run",
-                        "--no-restore",
+                        "--no-build",
                         "--project",
                         "tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj",
                         "--",
@@ -2157,7 +2246,7 @@ class CheckAllTests(unittest.TestCase):
                     [
                         "/sdk",
                         "run",
-                        "--no-restore",
+                        "--no-build",
                         "--project",
                         "tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj",
                         "--",
@@ -2209,7 +2298,7 @@ class CheckAllTests(unittest.TestCase):
                     [
                         "/sdk",
                         "run",
-                        "--no-restore",
+                        "--no-build",
                         "--project",
                         "tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj",
                         "--",
@@ -2218,7 +2307,7 @@ class CheckAllTests(unittest.TestCase):
                     [
                         "/sdk",
                         "run",
-                        "--no-restore",
+                        "--no-build",
                         "--project",
                         "tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj",
                         "--",
@@ -2268,7 +2357,7 @@ class CheckAllTests(unittest.TestCase):
                     [
                         "/sdk",
                         "run",
-                        "--no-restore",
+                        "--no-build",
                         "--project",
                         "tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj",
                         "--",
@@ -2277,7 +2366,7 @@ class CheckAllTests(unittest.TestCase):
                     [
                         "/sdk",
                         "run",
-                        "--no-restore",
+                        "--no-build",
                         "--project",
                         "tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj",
                         "--",
@@ -2351,7 +2440,7 @@ class CheckAllTests(unittest.TestCase):
                     [
                         "/sdk",
                         "run",
-                        "--no-restore",
+                        "--no-build",
                         "--project",
                         "tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj",
                         "--",
@@ -2360,7 +2449,7 @@ class CheckAllTests(unittest.TestCase):
                     [
                         "/sdk",
                         "run",
-                        "--no-restore",
+                        "--no-build",
                         "--project",
                         "tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj",
                         "--",
@@ -2434,7 +2523,7 @@ class CheckAllTests(unittest.TestCase):
                     [
                         "/sdk",
                         "run",
-                        "--no-restore",
+                        "--no-build",
                         "--project",
                         "tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj",
                         "--",
@@ -2443,7 +2532,7 @@ class CheckAllTests(unittest.TestCase):
                     [
                         "/sdk",
                         "run",
-                        "--no-restore",
+                        "--no-build",
                         "--project",
                         "tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj",
                         "--",
@@ -2639,7 +2728,7 @@ class CheckAllTests(unittest.TestCase):
                     [
                         "/sdk",
                         "run",
-                        "--no-restore",
+                        "--no-build",
                         "--project",
                         "tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj",
                         "--",
@@ -2690,7 +2779,7 @@ class CheckAllTests(unittest.TestCase):
                     [
                         "/sdk",
                         "run",
-                        "--no-restore",
+                        "--no-build",
                         "--project",
                         "tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj",
                         "--",
@@ -2708,7 +2797,7 @@ class CheckAllTests(unittest.TestCase):
                     [
                         "/sdk",
                         "run",
-                        "--no-restore",
+                        "--no-build",
                         "--project",
                         "tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj",
                         "--",
@@ -2759,7 +2848,7 @@ class CheckAllTests(unittest.TestCase):
                     [
                         "/sdk",
                         "run",
-                        "--no-restore",
+                        "--no-build",
                         "--project",
                         "tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj",
                         "--",
@@ -2810,7 +2899,7 @@ class CheckAllTests(unittest.TestCase):
                     [
                         "/sdk",
                         "run",
-                        "--no-restore",
+                        "--no-build",
                         "--project",
                         "tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj",
                         "--",
@@ -2819,7 +2908,7 @@ class CheckAllTests(unittest.TestCase):
                     [
                         "/sdk",
                         "run",
-                        "--no-restore",
+                        "--no-build",
                         "--project",
                         "tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj",
                         "--",
@@ -2882,7 +2971,7 @@ class CheckAllTests(unittest.TestCase):
                     [
                         "/sdk",
                         "run",
-                        "--no-restore",
+                        "--no-build",
                         "--project",
                         "tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj",
                         "--",
@@ -2891,7 +2980,7 @@ class CheckAllTests(unittest.TestCase):
                     [
                         "/sdk",
                         "run",
-                        "--no-restore",
+                        "--no-build",
                         "--project",
                         "tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj",
                         "--",
@@ -2953,7 +3042,7 @@ class CheckAllTests(unittest.TestCase):
                     [
                         "/sdk",
                         "run",
-                        "--no-restore",
+                        "--no-build",
                         "--project",
                         "tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj",
                         "--",
@@ -3019,7 +3108,7 @@ class CheckAllTests(unittest.TestCase):
                     [
                         "/sdk",
                         "run",
-                        "--no-restore",
+                        "--no-build",
                         "--project",
                         "tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj",
                         "--",
