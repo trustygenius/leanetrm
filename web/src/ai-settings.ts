@@ -2,7 +2,7 @@ import {renderRegularTable} from './regular-table.js';
 import {displayInstant,publicText,friendly} from './market-view.js';
 import {PendingCommand,type RequestCommand} from './pending-command.js';
 import {zonedInput} from './user-time.js';
-import {setupAgentSettings,aiTabNames,type AiTab} from './agent-settings.js';
+import {setupAgentSettings,aiTabNames,type AiTab,type PermissionRoles} from './agent-settings.js';
 import {setupUsageSettings} from './usage-settings.js';
 import {setupPagePrompts} from './page-prompts.js';
 import {setupPageSettings} from './page-settings.js';
@@ -200,7 +200,7 @@ export function testRequest(entry:{modelId:string;reasoning:string}){
 // Administration › AI (docs/ai-assistant.md §9): Usage, Models & prices, Providers and Agents, each offered by its own
 // permission. Models & prices and Providers read both their directories, since adding a vendor's first model
 // creates its provider and a model's capabilities draw on the usage mapping its provider's adapter applies.
-export function setupAiSettings(options:{api:Api;act:(work:()=>Promise<void>)=>Promise<void>;busy:()=>boolean;zone:()=>string;identity:()=>string;tabs:()=>AiTab[];onAgentsChanged?:()=>void}){
+export function setupAiSettings(options:{api:Api;act:(work:()=>Promise<void>)=>Promise<void>;busy:()=>boolean;zone:()=>string;identity:()=>string;tabs:()=>AiTab[];onAgentsChanged?:()=>void;permissionRoles?:PermissionRoles}){
   const get=<T extends HTMLElement=HTMLElement>(id:string)=>document.getElementById(id) as T;
   const input=(id:string)=>get<HTMLInputElement>(id);
   const text=(id:string)=>get<HTMLInputElement|HTMLTextAreaElement>(id).value;
@@ -536,6 +536,10 @@ export function setupAiSettings(options:{api:Api;act:(work:()=>Promise<void>)=>P
     for(const name of aiTabNames){const active=name===tab,b=get('ai-tab-'+name);get('ai-'+name).hidden=!active;b.classList.toggle('active',active);b.setAttribute('aria-selected',String(active));}
   }
   return {load,
+    // For a link from an agent's account. The page reads the tab it shows, so the Agents tab is chosen before the page is opened
+    // and the agent after it.
+    startOnAgents(){if(options.tabs().includes('agents'))show('agents');},
+    openAgent(name:string){agents.open(name);},
     sync(){sync();agents.sync();usage.sync();prompts.sync();pageSettings.sync();},
     // A change, key, test or export whose outcome is unconfirmed, on any tab.
     unconfirmed:()=>[pending,providerPending,keyPending,testPending].some(p=>!!p.command)||agents.unconfirmed()||usage.unconfirmed()||prompts.unconfirmed()||pageSettings.unconfirmed(),
