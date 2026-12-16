@@ -14,9 +14,9 @@ FTR congestion funding determinations from certified DA LMPs and separate period
 excess allocations ([D561](iso-ftr-obligations.md), merged on `master` in PR #554),
 and Slice 3 FTR/CRR options, ERCOT §7.9.1.2 billing determinants, ARRs, bid
 staging and clean-room PJM/ERCOT credit estimates ([D567](iso-ftr-options-arrs-credit.md),
-merged on `master` in PR #554), and (locally on branch
-`iso-slice-4-virtuals-and-utc`, [D574](iso-virtuals-and-utc.md)) Slice 4
-immutable SHA-256 virtual/UTC DART settlement determination receipts.
+merged on `master` in PR #554), and Slice 4
+immutable SHA-256 virtual/UTC DART settlement determination receipts
+([D574](iso-virtuals-and-utc.md), merged on `master` in PR #560).
 They do not supply multi-charge-code ISO statement ingestion, charge-code
 reconciliation, resettlements, disputes or accepted ISO cash. See
 [power scope](power-curve-composition.md),

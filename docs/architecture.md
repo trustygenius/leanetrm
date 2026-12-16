@@ -24,7 +24,7 @@ Remote PR follow-up has an explicit single-writer handoff and requires verified
 Cloud repository/CI access; no autonomous merge or deployment is added.
 
 D570 (**Stage 0 merged on `master` in PR #543 / #554; Stage 1 Power pilot
-implemented on PR branch `feat/core-product-modules-stage1-power`; Stages 2–6
+merged on `master` in PR #557; Stages 2–6
 remain pending**) adopts compile-time product modules (`lng`, `crude`, `power`
 including RECs and ISO topology/LMP/auctions/FTR/ARR, and `gas`) behind one
 core contract, one schema and one release, enforces non-rising coupling and SQL
@@ -117,9 +117,9 @@ live merit-order reconciliation (`IsoAuctionBidReconciler`), and clean-room
 `IsoPjmFtrCredit` (`pjm_ftr_credit_v1`) and `IsoErcotCrrCredit`
 (`ercot_crr_credit_v1`) `InternalEstimate` methodologies in `Risk → Margin`; see [ISO FTR / CRR options, ARRs, auction bid staging, and ISO credit assessment](iso-ftr-options-arrs-credit.md).
 
-D574, implemented locally on branch `iso-slice-4-virtuals-and-utc` (migration
-`0538_iso_virtuals_and_utc.sql`, `-- module: power`; pending review, merge and
-deployment), implements Slice 4: daily cleared operating-day virtual and
+D574 (merged on `master` in PR #560, migration
+`0538_iso_virtuals_and_utc.sql`, `-- module: power`; deployment qualification
+remains separate) implements Slice 4: daily cleared operating-day virtual and
 convergence strips (`IsoVirtualInstrument` composing immutable
 `IsoVirtualDaAwardSide` + `IsoVirtualEnergySide` or `IsoVirtualPathSide` under
 D417/D516) covering single-node `INC` (`virtual_supply`) and `DEC`
@@ -215,9 +215,9 @@ cost allocation, accepted accounting-book coverage, enrollment and native dispat
 participation. PR #531 merged F3: source adoption, invoice/void participation,
 equal evidence repair and retained cost statements (deployment qualification
 remains separate). PR #554 merged F4: late freight revisions and adjustment
-bridges (D566, migration 0532). F5 shared operational landed-cost workspace components and
-`crude_parcels` assistant parity (D573, migrations 0536–0537) are implemented on
-branch `crude-parcel-cost-f5`, pending integration. Cost-phase qualification,
+bridges (D566, migration 0532). PR #565 merged F5: shared operational landed-cost workspace components and
+`crude_parcels` assistant parity (D573, migrations 0536–0537; deployment
+qualification remains separate). Cost-phase qualification,
 journals and close remain F6–F11 work. The named synthetic book, account map, authority and exception
 boundaries are approved design selections; production-book applicability and
 activation remain separate gates. PR #511 merged #499's F0 design, and PR #492
@@ -371,7 +371,7 @@ adjustment bridges over one current dispatch manifest, immutable cumulative
 statement adjustment history, 10,000 lifetime multi-claim revision bounds and
 pre-commit 16 MiB statement wire enforcement, without inventing F3 revision-1
 metadata or changing earlier retained statements.
-D573 (**implemented on branch `crude-parcel-cost-f5`, pending integration**;
+D573 (**merged on `master`**, PR #565; deployment qualification remains separate;
 migrations `0536`–`0537`) adds the bounded, catalog-scoped
 `security.read_crude_cost_workspace` / `/api/crude/parcels/cost-scope/workspace`
 read, embeds the presentation-only operational landed-cost panel inside
@@ -396,8 +396,9 @@ with `403`), and a stateless cookie-free `/api/v1/*` read/risk surface covering
 deterministic context resolution, closes, curve evaluation/shapes/history,
 trading directory/positions/blotter/trade reads, portfolio risk catalog/calculate,
 idempotent durable risk jobs and an OpenAPI 3.1.0 contract at `GET /api/v1/schema`.
-Write/booking/amendment endpoints, `security.access_audit`
-unioning and external OIDC/OAuth federation remain future work. See
+Write/booking/amendment endpoints and `security.access_audit`
+unioning remain future work; external OIDC/OAuth / enterprise SSO federation is
+outside this repository's plan. See
 [D531](decisions.md#d531--scoped-programmatic-api-tokens-stateless-temporal-readrisk-surface-and-openapi-31-contract)
 and [programmatic API (v1)](programmatic-api.md).
 
@@ -620,11 +621,11 @@ with PR #448 integrated; not yet deployed):
   migration `0525_vol_surface_svi_and_arbitrage.sql`; see
   [§ Raw SVI](#raw-svi-smile-model-and-static-arbitrage-policy-boundary-d559)).
 Default booked-option valuation remains `option_implied_volatility_held_v1`;
-Increment 7 (off-anchor / OTC coordinates, D575), Increment 8 Slice 8B
-(extrinsic commercial gas storage, D576), Increment 8 Slice 8C (extrinsic
-thermal power tolling, D577), and Increment 8 Slice 8D (extrinsic battery
-storage optimization, D579) are implemented on feature branches pending
-review, merge and deployment. See
+Increment 7 (off-anchor / OTC coordinates, D575, PR #563), Increment 8 Slice 8B
+(extrinsic commercial gas storage, D576, PR #564), Increment 8 Slice 8C (extrinsic
+thermal power tolling, D577, PR #572), and Increment 8 Slice 8D (extrinsic battery
+storage optimization, D579, PR #573) are merged on `master` (deployment
+qualification remains separate). See
 [D512](decisions.md#d512--volatility-surfaces-as-priced-market-objects),
 [volatility surfaces](vol-surfaces.md) and
 [automation](automation.md#close-triggered-volatility-surface-sweeps-d521).
@@ -1712,7 +1713,7 @@ editing shared hubs or adding product branches in shared SQL. Stage 0 (merged on
 enforces non-rising coupling and migration direction bounds (`-- module:`
 headers on migrations after `0534`) through `docs/module-ownership.json`,
 `tools/check_module_boundaries.py` and `tests/test_module_boundaries.py`.
-Stage 1 (implemented locally on `feat/core-product-modules-stage1-power`) adds
+Stage 1 (merged on `master` in PR #557) adds
 the deterministic backend (`src/OpenEtrm.Api/Modules/`,
 `src/OpenEtrm.MarketData/HostMarketDataModules.cs`) and web
 (`web/src/product-modules.ts`, `web/src/host-*.ts`) product-module registries
@@ -4271,8 +4272,8 @@ backend and are enforced through SQL admission, pricing reads and worker replay.
 
 ### Off-anchor / OTC volatility surface coordinate boundary (D575)
 
-Implemented on branch `vol-surface-otc-coordinates` (pending review, merge and
-deployment), [volatility surfaces](vol-surfaces.md#off-anchor--otc-volatility-surface-coordinates-d575)
+Merged on `master` in PR #563 (deployment qualification remains separate),
+[volatility surfaces](vol-surfaces.md#off-anchor--otc-volatility-surface-coordinates-d575)
 add explicit nullable `strike_interpolation_policy` (`none`,
 `total_variance_linear_v1`, `residual_cubic_spline_v1`),
 `strike_extrapolation_policy` (`refuse`, `flat_variance_v1`,
@@ -4291,8 +4292,8 @@ derivatives, P&L volatility movement, and authorized
 
 ### Extrinsic commercial gas storage (D576)
 
-Implemented on branch `gas-storage-extrinsic-8b` (pending review, merge and
-deployment), [commercial gas storage](gas-storage-contract.md#extrinsic-valuation-d576)
+Merged on `master` in PR #564 (deployment qualification remains separate),
+[commercial gas storage](gas-storage-contract.md#extrinsic-valuation-d576)
 adds opt-in per-contract stochastic extrinsic valuation governed by append-only
 `trading.gas_storage_valuation_policies` (migration
 `0540_gas_storage_extrinsic_valuation.sql`, `-- module: gas`, zero backfilled
@@ -4311,8 +4312,8 @@ Joint Vanna/Volga, and `RiskWorker` queued replay.
 
 ### Extrinsic thermal power tolling (D577)
 
-Implemented on branch `power-tolling-extrinsic-8c` (pending review, merge and
-deployment), [extrinsic thermal tolling](structured-power-trading.md#extrinsic-thermal-tolling-valuation-d577)
+Merged on `master` in PR #572 (deployment qualification remains separate),
+[extrinsic thermal tolling](structured-power-trading.md#extrinsic-thermal-tolling-valuation-d577)
 adds opt-in per-contract stochastic extrinsic valuation governed by append-only
 `trading.thermal_toll_valuation_policies` (migration
 `0542_thermal_tolling_extrinsic_valuation.sql`, `-- module: power`, zero
@@ -4334,8 +4335,8 @@ Vanna/Volga, and `RiskWorker` queued replay.
 
 ### Extrinsic battery storage optimization (D579)
 
-Implemented on branch `battery-storage-extrinsic-8d` (builds on
-`power-tolling-extrinsic-8c` / D577; pending review, merge and deployment),
+Merged on `master` in PR #573 (building on D577 / PR #572; deployment
+qualification remains separate),
 [extrinsic battery storage](structured-power-trading.md#extrinsic-battery-storage-optimization-d579)
 adds opt-in per-contract stochastic energy-arbitrage optimization and explicit
 cycling degradation governance backed by append-only

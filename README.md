@@ -293,9 +293,9 @@ linked guide defines the supported contract and limits.
 - **Gas storage.** Book capacity with inventory limits, daily injection and
   withdrawal ratchets, fuel and charges. Value a recorded plan before the term
   starts, or compare it with a plan proposed from daily forward prices. Recording
-  the proposal makes it available for valuation. On branch
-  `gas-storage-extrinsic-8b` ([D576](docs/decisions.md#d576--extrinsic-commercial-gas-storage-valuation-and-policy-governance-increment-8-slice-8b),
-  pending review, merge and deployment), contracts can also adopt an explicit
+  the proposal makes it available for valuation. Merged in PR #564
+  ([D576](docs/decisions.md#d576--extrinsic-commercial-gas-storage-valuation-and-policy-governance-increment-8-slice-8b);
+  deployment qualification remains separate), contracts can also adopt an explicit
   versioned stochastic valuation policy (1-factor mean-reverting trinomial
   lattice, 2-factor Least-Squares Monte Carlo, or rolling intrinsic plus
   calendar spread option basket) consuming Slice 8A curve-volatility term
@@ -354,10 +354,9 @@ linked guide defines the supported contract and limits.
   budgets and fuel consumption. Guaranteed and modeled fuel remain separate.
   Book the supported right and inspect its independent economic Sides. Search
   exact facility versions and inspect battery/thermal/solar diagrams of saved
-  operating limits; live telemetry remains separate. On branch
-  `power-tolling-extrinsic-8c`
-  ([D577](docs/decisions.md#d577--extrinsic-thermal-power-tolling-valuation-and-policy-governance-increment-8-slice-8c),
-  pending review, merge and deployment), booked thermal tolls can also adopt an
+  operating limits; live telemetry remains separate. Merged in PR #572
+  ([D577](docs/decisions.md#d577--extrinsic-thermal-power-tolling-valuation-and-policy-governance-increment-8-slice-8c);
+  deployment qualification remains separate), booked thermal tolls can also adopt an
   explicit versioned stochastic valuation policy (2-factor correlated power/fuel
   lattice DP, 2-factor deterministic antithetic out-of-sample LSMC, or 1-factor
   arithmetic OU spark-spread lattice DP) consuming Slice 8A curve-volatility
@@ -372,9 +371,9 @@ linked guide defines the supported contract and limits.
 - **Battery and solar rights:** battery plans enforce stored-energy and power
   limits, separate charge/discharge efficiencies, terminal energy and optional
   throughput budgets. Solar rights use an explicit production plan and entitlement.
-  On branch `battery-storage-extrinsic-8d`
-  ([D579](docs/decisions.md#d579--extrinsic-battery-storage-optimization-cycling-degradation-and-policy-governance-increment-8-slice-8d),
-  pending review, merge and deployment), booked battery operating rights can also
+  Merged in PR #573
+  ([D579](docs/decisions.md#d579--extrinsic-battery-storage-optimization-cycling-degradation-and-policy-governance-increment-8-slice-8d);
+  deployment qualification remains separate), booked battery operating rights can also
   adopt an explicit versioned stochastic optimization and cycling degradation
   policy (1-factor arithmetic OU lattice DP, 2-factor short/long deterministic
   antithetic out-of-sample LSMC, or rolling intrinsic + capacity-conserving
@@ -431,7 +430,7 @@ linked guide defines the supported contract and limits.
   and incurred freight adoption, sale/stock allocations, invoice-void evidence
   repair, [retained operational cost statements](docs/crude-parcel-cost.md),
   and reviewed replacement freight revisions with relational adjustment bridges
-  preserving earlier statements; F5 on branch `crude-parcel-cost-f5` (pending integration, D573) embeds the
+  preserving earlier statements; F5 (D573, merged in PR #565; deployment qualification remains separate) embeds the
   presentation-only operational cost panel inside **Parcels & movements**
   (strictly hidden from native operators without `ReadParcelCosts`) and enables
   operating-date `crude_parcels` assistant operations; cost-phase qualification,
@@ -798,9 +797,9 @@ statement reconciliation and financial-accounting work for each.
   listed futures options and heat-rate calls alongside default exact-rational
   repricing) and `SealedCurveModelCache`, Side-level sparse CSR dispatch with
   intra-hub spread cancellation skipping, `LowRankFactorMonteCarlo`, and the
-  `.NET 10` SoA curve DAG and FTR compute kernel (`FtrSoaEngine`; wiring
-  persisted FTR/FX trades to `CalculateBinary64` and `FtrSoaEngine` remains
-  in flight). Specific multi-minute, two-node synthetic workloads are qualified;
+  `.NET 10` SoA curve DAG and FTR compute kernel (`FtrSoaEngine`; further
+  ultra-scale persistence wiring, distributed sharding and native kernels are
+  outside this repository's plan beyond baseline exact-rational risk). Specific multi-minute, two-node synthetic workloads are qualified;
   general capacity remains unqualified.
   See [risk execution](docs/risk-engine.md),
   [FTR-scale architecture](docs/ftr-scale-architecture-design.md),
@@ -929,17 +928,13 @@ statement reconciliation and financial-accounting work for each.
 Development status as of **2026-12-08**; these workstreams are separate from the
 implemented inventory above and do not establish deployed capabilities.
 
-- **Assistant/agent browser and Python terminal:** execution tools are in progress,
-  separate from the existing page reads, typed navigation and reviewed business
-  proposals. Execution boundaries and qualification remain in the
-  [assistant tools design](docs/assistant-tools-design.md).
 - **Storage extrinsic modeling (Slice 8B):** Slice 8B commercial gas storage extrinsic
   valuation (`gas_storage_1f_trinomial_dp_v1`, `gas_storage_2f_lsmc_v1`, and
   `gas_storage_rolling_intrinsic_cso_v1` consuming Slice 8A curve-volatility
   term structures through shared `ConnectedScenario` Delta, Gamma, Vega and
-  Joint Risk) is implemented on branch `gas-storage-extrinsic-8b`
-  ([D576](docs/decisions.md#d576--extrinsic-commercial-gas-storage-valuation-and-policy-governance-increment-8-slice-8b),
-  pending review, merge and deployment); multi-curve/smile-surface storage
+  Joint Risk) is merged on `master` in PR #564
+  ([D576](docs/decisions.md#d576--extrinsic-commercial-gas-storage-valuation-and-policy-governance-increment-8-slice-8b);
+  deployment qualification remains separate); multi-curve/smile-surface storage
   extensions and in-term dynamic re-optimization remain open. See
   [storage model scope](docs/gas-storage-contract.md#extrinsic-valuation-d576).
 - **Heat-rate/toll & battery extrinsic modeling (Slices 8C–8D):** Slice 8C
@@ -947,15 +942,15 @@ implemented inventory above and do not establish deployed capabilities.
   `thermal_toll_2f_lsmc_v1`, and `thermal_toll_1f_spark_lattice_dp_v1`
   consuming Slice 8A curve-volatility term structures and cross-curve
   correlations through shared `ConnectedScenario` Power/Fuel Delta, Gamma, Vega
-  and Joint Risk) is implemented on branch `power-tolling-extrinsic-8c`
+  and Joint Risk) is merged on `master` in PR #572
   ([D577](docs/decisions.md#d577--extrinsic-thermal-power-tolling-valuation-and-policy-governance-increment-8-slice-8c)),
   and Slice 8D extrinsic battery storage optimization
   (`battery_1f_ou_lattice_dp_v1`, `battery_2f_lsmc_v1`, and
   `battery_rolling_intrinsic_spread_v1` with explicit cycling degradation and
   interactive Workbench visuals across Battery, Thermal, Gas Storage, and
-  Operating Facilities) is implemented on branch `battery-storage-extrinsic-8d`
-  ([D579](docs/decisions.md#d579--extrinsic-battery-storage-optimization-cycling-degradation-and-policy-governance-increment-8-slice-8d),
-  both pending review, merge and deployment); ISO ancillary reserve
+  Operating Facilities) is merged on `master` in PR #573
+  ([D579](docs/decisions.md#d579--extrinsic-battery-storage-optimization-cycling-degradation-and-policy-governance-increment-8-slice-8d);
+  deployment qualification remains separate for both); ISO ancillary reserve
   co-optimization (coupled to ISO Slice 6) and started-term metered
   thermal/battery dispatch lifecycles remain open. Existing daily heat-rate
   calls remain their separate European spread-call strip product. See
@@ -963,12 +958,6 @@ implemented inventory above and do not establish deployed capabilities.
   [extrinsic battery storage](docs/structured-power-trading.md#extrinsic-battery-storage-optimization-d579),
   [heat-rate scope](docs/heat-rate-call-option.md#extrinsic-modeling-scope)
   and [operating rights](docs/operating-facilities.md).
-- **Compute-grid & FTR-scale wiring:** P48A–D kernels and persisted `binary64`
-  receipts are merged; wiring persisted FTR and FX portfolios into
-  `CalculateBinary64` and `FtrSoaEngine`, persisted low-rank MC jobs, and
-  multi-node workload measurement remain in progress. See
-  [FTR-scale architecture](docs/ftr-scale-architecture-design.md) and
-  [managed risk workers](docs/managed-risk-pool.md).
 
 ## What's not built yet
 
@@ -1012,8 +1001,8 @@ measurement and many-to-many trade allocations
 (cost calculator, accounting-book enrollment, reviewed acquisition/freight
 adoption, immutable operational cost statements and late freight replacement
 bridges; [D544, D554, D566](docs/crude-parcel-cost.md)) are merged on `master`;
-F5 shared workspace components and assistant parity (D573) are implemented on
-branch `crude-parcel-cost-f5`, pending integration.
+F5 shared workspace components and assistant parity (D573) are merged on
+`master` in PR #565 (deployment qualification remains separate).
 Parcel combinations, full in-transit/terminal inventory, pipeline apportionment
 and linefill, tank blending, shared finance UI, accruals/AP/AR/journals/COGS/close
 (F6–F11), voyage/charter charges, laytime/demurrage, LNG heel/boil-off and
@@ -1067,27 +1056,27 @@ Off-anchor / OTC volatility surface coordinates (explicit
 strike interpolation, strike extrapolation, strictly same-underlying time
 interpolation, shared time-bracketed scenario risk and
 `POST /api/vol-surfaces/coordinate` inspection/pricing) (Increment 7) are
-implemented on branch `vol-surface-otc-coordinates`
-([D575](docs/decisions.md#d575--off-anchor--otc-volatility-surface-coordinates-increment-7),
-pending review, merge and deployment). Extrinsic commercial gas storage
+merged on `master` in PR #563
+([D575](docs/decisions.md#d575--off-anchor--otc-volatility-surface-coordinates-increment-7);
+deployment qualification remains separate). Extrinsic commercial gas storage
 valuation (`gas_storage_1f_trinomial_dp_v1`, `gas_storage_2f_lsmc_v1`,
 `gas_storage_rolling_intrinsic_cso_v1`, shared `ConnectedScenario` risk and
 `gas_storage_extrinsic_present_value` measure) (Increment 8 Slice 8B) is
-implemented on branch `gas-storage-extrinsic-8b`
-([D576](docs/decisions.md#d576--extrinsic-commercial-gas-storage-valuation-and-policy-governance-increment-8-slice-8b),
-pending review, merge and deployment). Extrinsic thermal power tolling
+merged on `master` in PR #564
+([D576](docs/decisions.md#d576--extrinsic-commercial-gas-storage-valuation-and-policy-governance-increment-8-slice-8b);
+deployment qualification remains separate). Extrinsic thermal power tolling
 valuation (`thermal_toll_2f_lattice_dp_v1`, `thermal_toll_2f_lsmc_v1`,
 `thermal_toll_1f_spark_lattice_dp_v1`, shared `ConnectedScenario` risk and
 `thermal_toll_extrinsic_present_value` measure) (Increment 8 Slice 8C) is
-implemented on branch `power-tolling-extrinsic-8c`
-([D577](docs/decisions.md#d577--extrinsic-thermal-power-tolling-valuation-and-policy-governance-increment-8-slice-8c),
-pending review, merge and deployment). Extrinsic battery storage optimization
+merged on `master` in PR #572
+([D577](docs/decisions.md#d577--extrinsic-thermal-power-tolling-valuation-and-policy-governance-increment-8-slice-8c);
+deployment qualification remains separate). Extrinsic battery storage optimization
 (`battery_1f_ou_lattice_dp_v1`, `battery_2f_lsmc_v1`,
 `battery_rolling_intrinsic_spread_v1`, explicit cycling degradation policy,
 shared `ConnectedScenario` risk and `battery_extrinsic_present_value` measure)
-(Increment 8 Slice 8D) is implemented on branch `battery-storage-extrinsic-8d`
-([D579](docs/decisions.md#d579--extrinsic-battery-storage-optimization-cycling-degradation-and-policy-governance-increment-8-slice-8d),
-pending review, merge and deployment). ISO ancillary reserve co-optimization
+(Increment 8 Slice 8D) is merged on `master` in PR #573
+([D579](docs/decisions.md#d579--extrinsic-battery-storage-optimization-cycling-degradation-and-policy-governance-increment-8-slice-8d);
+deployment qualification remains separate). ISO ancillary reserve co-optimization
 for batteries, and fuller vomma, skew-slope, correlation and non-parallel rate
 effects in P&L explain remain planned increments in
 [D512](docs/decisions.md#d512--volatility-surfaces-as-priced-market-objects).

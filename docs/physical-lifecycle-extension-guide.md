@@ -35,7 +35,7 @@ Dashboard widgets, Margin methodologies, Assistant and Example data) rather
 than adding switches to shared files.
 
 Stage 0 (merged on `master` in PR #543 / #554) and Stage 1 Power pilot
-(implemented on branch `feat/core-product-modules-stage1-power`; Stages 2–6
+(merged on `master` in PR #557; Stages 2–6
 remain pending) enforce boundaries through `docs/module-ownership.json`,
 `tools/check_module_boundaries.py` and `tests/test_module_boundaries.py` and
 provide the Core registries in `src/OpenEtrm.Api/Modules/`,
