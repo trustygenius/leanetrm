@@ -488,7 +488,9 @@ statement reconciliation and financial-accounting work for each.
   ranges, plus chart drawing tools. Missing observations remain gaps. See
   [the Markets desk](docs/markets-desk.md).
 - **Price and volatility marks:** publish direct point TraderMarks with review,
-  predecessor checks and immutable corrections. The volatility/correlation editor
+  predecessor checks and immutable corrections. Import a forward-curve file or pasted
+  spreadsheet rows of curve, delivery period and value, with every row checked
+  and the file published atomically (branch-local API; page control to come). The volatility/correlation editor
   offers monthly grids, pair matrices, term strips, TSV paste, atomic batch
   publication and history. Missing marks remain visible gaps. See
   [point marks](docs/point-trader-marks.md) and

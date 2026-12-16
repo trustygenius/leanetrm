@@ -1131,6 +1131,13 @@ certificate and financial Transport baseline passes actual HTTP/browser and
 upgrade checks. Combined Side alignment has local qualification; merge CI and
 deployment remain separate gates.
 
+D595 adds [forward-curve file import](point-trader-marks.md#forward-curve-file-import-d595)
+over the same producer: a CSV or pasted spreadsheet rows, every row checked and
+reported by file line, published atomically. It is implemented on the branch with
+pure parsing checks and an HTTP check of one point on PostgreSQL 19. Remaining:
+qualification and timing of files of many points, a Market values page control
+with retained-request recovery, and browser checks of that control.
+
 D416 implements the selected [financial Transport rights and fixed-fee
 contract](gas-transport-financial.md). Native and managed value/upgrade controls
 and actual shared browser checks provide local evidence. D418 supplies first-value

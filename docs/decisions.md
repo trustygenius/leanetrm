@@ -16392,3 +16392,26 @@ round-trip reductions rather than a general production latency SLA. See
 [exact observation reads](exact-observation-reads.md#curves-load-batching-certification-and-operation-finalization-d584),
 [historical context](context.md#curves-load-batching-and-pure-read-finalization-d584)
 and [verification](verification.md#curves-load-performance-optimizations-d584-perfcurves-load-optimization-branch).
+
+## D595 — A forward-curve file publishes through the direct point producer
+
+Firms keep forward curves in spreadsheets and end-of-day files, and entering
+hundreds of points one at a time was the only way in. A file of curve code,
+delivery period and value (`forward_curve_marks_csv_v1`) now publishes many
+direct points of one exact source at one business instant.
+
+The file adds no market-data writer, table or migration. The backend parses it,
+resolves each row to exactly one publishable point through the existing point
+setup, and calls the ordinary producer (`manual_final_direct_point_trader_mark_v1`)
+for each row, so authority, predecessors, corrections, acknowledgements and
+receipts are unchanged. Review previews every row under rollback; record is
+atomic for the file, so a refused row publishes nothing. Row operations derive
+from the import operation and the point's key, so a retry returns first outcomes
+(D238) and a changed value under the same import is a conflict, not an overwrite.
+
+Every row is checked and every error is reported against its file line and
+column. Points must be live at the value instant. The format infers nothing: a
+missing value, ambiguous point, quoted or formatted number or repeated key is an
+error. Native .xlsx parsing is not added; spreadsheet rows are pasted as tab
+separated text, so no new dependency is needed. The [contract](point-trader-marks.md#forward-curve-file-import-d595)
+records the format and limits.

@@ -138,7 +138,7 @@ def main():
             f"'acknowledgements',(SELECT count(*) FROM market_data.point_trader_mark_commands c WHERE(c.catalog_id,c.definition_revision_id,c.series_id,c.source_as_of)="
             f"('{f.catalog}','{f.definition_revision}','{f.series}','{f.valuation_at}') AND c.outcome->'changed'='false'::jsonb)) "
             f"FROM market_data.observations WHERE(catalog_id,definition_revision_id,series_id,observed_at)=('{f.catalog}','{f.definition_revision}','{f.series}','{f.valuation_at}');"))
-        assert counts == dict(observations=3, changedReceipts=3, acknowledgements=1), counts
+        assert counts == dict(observations=5, changedReceipts=5, acknowledgements=1), counts
         f.observation = heads[0]['id']
         f.record_financial(f.mark(trade['tradeId'], booking['operationId']))
         source = f.read_financial(trade['tradeId'])

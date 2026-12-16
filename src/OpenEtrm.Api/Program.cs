@@ -648,6 +648,7 @@ app.Use((context,next)=>
         size.MaxRequestBodySize=4*1024*1024;
     if(size is {IsReadOnly:false}&&HostProductModules.Default.RequestBodySizeLimits.TryGetValue(path,out var moduleBodyLimit))
         size.MaxRequestBodySize=moduleBodyLimit;
+    if(size is {IsReadOnly:false}&&context.Request.Path.StartsWithSegments("/api/market-values/import",StringComparison.Ordinal))size.MaxRequestBodySize=CurveMarkImport.MaximumRequestBytes;
     return next(context);
 });
 
