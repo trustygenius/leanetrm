@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {EventEmitter,once} from 'node:events';
 import {createServer} from 'node:http';
-import {mkdtemp,rm,stat,writeFile} from 'node:fs/promises';
+import {mkdir,mkdtemp,readFile,rm,stat,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
@@ -26,7 +26,7 @@ test('workspace fault inspection preserves exact read proofs across both respons
   const frames=(await response.text()).trim().split('\n').map(JSON.parse);
   assert.deepEqual(frames.at(-1).catalog,complete.catalog);
 });
-import {waitForBrowserPort,waitForBrowserPage,stopOwnedBrowser,stopOwnedBrowserGroup,connect,browserPageActions,closeOwnedPageFromControl,idle} from './owned-browser.mjs';
+import {withOwnedBrowser,waitForBrowserPort,waitForBrowserPage,stopOwnedBrowser,stopOwnedBrowserGroup,connect,browserPageActions,closeOwnedPageFromControl,idle} from './owned-browser.mjs';
 
 async function fixture(t,args=['-e','setInterval(()=>{},1000)']){
   const directory=await mkdtemp(join(tmpdir(),'openetrm-browser-port-'));
@@ -37,6 +37,20 @@ async function fixture(t,args=['-e','setInterval(()=>{},1000)']){
   });
   return {directory,child,file:join(directory,'DevToolsActivePort')};
 }
+
+test('an owned browser is started without the keychain of the person running the checks',async t=>{
+  const root=await mkdtemp(join(tmpdir(),'openetrm-owned-browser-')),runId='synthetic-run';
+  const server=createServer((_request,response)=>response.end(JSON.stringify({mode:'local-synthetic-preview',runId})));
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  t.after(async()=>{await new Promise(resolve=>server.close(resolve));await rm(root,{recursive:true,force:true});});
+  const targetFile=join(root,'target.json'),browser=join(root,'browser'),record=join(root,'flags');
+  await mkdir(join(root,'data'));await writeFile(join(root,'data/postmaster.pid'),'');await writeFile(join(root,'.openetrm-preview'),runId);
+  await writeFile(targetFile,JSON.stringify({suite:'business_browser_v1',url:`http://127.0.0.1:${server.address().port}/`,runId}));
+  // This synthetic browser records how it was started, then exits.
+  await writeFile(browser,`#!/bin/sh\nprintf '%s\\n' "$@" > '${record}'\n`,{mode:0o755});
+  await assert.rejects(withOwnedBrowser(targetFile,browser,async()=>{}),/Owned browser debugger port readiness failed/);
+  assert((await readFile(record,'utf8')).split('\n').includes('--use-mock-keychain'));
+});
 
 test('browser startup waits through missing, empty, partial and invalid port files',async t=>{
   const {directory,child,file}=await fixture(t);
