@@ -15,6 +15,7 @@ import {
  type ExtrinsicValuationView,
 } from './gas-storage-extrinsic.js';
 import {createActivityCommandState,mountGasStorageActivity} from './gas-storage-activity.js';
+import {createOwnedBridgeCommandState,mountGasStorageOwnedBridge} from './gas-storage-owned-bridge.js';
 import {PendingCommand} from './pending-command.js';
 
 // A booked gas storage contract's Details: its entitlement and ratchets drawn, the plan in force with its inventory path,
@@ -62,9 +63,10 @@ export async function readGasStorageView(api:Api,context:Record<string,unknown>,
  const pending=new PendingCommand(code=>!!code&&!code.endsWith('_outcome_unknown')&&(code.startsWith('gas_storage_')||['access_denied','historical_read_only','numeric_format','request_format'].includes(code)));
  const extrinsicState=createExtrinsicCommandState();
  const activityState=createActivityCommandState();
+ const ownedBridgeState=createOwnedBridgeCommandState();
  return {amend:{allowed:false,reason:'Amending a booked storage contract is Coming soon.'},
-  updatesBlocked:()=>busy||!!pending.command||extrinsicState.busy||extrinsicState.evaluating||!!extrinsicState.pending.command||activityState.busy||!!activityState.pendingActuals.command||!!activityState.pendingSettlement.command,
-  unsaved:()=>!!pending.command||!!extrinsicState.pending.command||!!activityState.pendingActuals.command||!!activityState.pendingSettlement.command,
+  updatesBlocked:()=>busy||!!pending.command||extrinsicState.busy||extrinsicState.evaluating||!!extrinsicState.pending.command||activityState.busy||!!activityState.pendingActuals.command||!!activityState.pendingSettlement.command||ownedBridgeState.busy||!!ownedBridgeState.pending.command,
+  unsaved:()=>!!pending.command||!!extrinsicState.pending.command||!!activityState.pendingActuals.command||!!activityState.pendingSettlement.command||!!ownedBridgeState.pending.command,
   view:zone=>{
   const terms:TermSection[]=[
    {title:'Gas storage contract',rows:[['Trade',h.tradeReference],['Instrument',h.instrumentReference],['Book',h.book],['Commodity',t.commodity],
@@ -131,6 +133,18 @@ export async function readGasStorageView(api:Api,context:Record<string,unknown>,
      onChanged:()=>host.recorded(),
      commandState:activityState,
     });
+    const ownedBridgeHost=el('div');
+    root.append(ownedBridgeHost);
+    const disposeOwnedBridge=mountGasStorageOwnedBridge(ownedBridgeHost,{
+     api,
+     readContext:selected.context,
+     workingContext:host.working?{...host.working,convention}:null,
+     tradeId:h.tradeId,
+     unit:t.unit,
+     zone,
+     onChanged:()=>host.recorded(),
+     commandState:ownedBridgeState,
+    });
     drawRatchets(ratchets,{bands:bands(read.ratchets),unit:t.unit,per:'day',opening:read.inTerm?.reconciledOpeningInventory??t.opening_inventory,
      openingLabel:read.inTerm?.started&&read.inTerm.reconciledOpeningInventory?'Forward opening':'Opening',terminal:[t.terminal_minimum,t.terminal_maximum]});
     if(read.path){
@@ -143,7 +157,7 @@ export async function readGasStorageView(api:Api,context:Record<string,unknown>,
     }
     else state.textContent=read.planRefusal?valuationReason(read.planRefusal,product):'No plan in force. Propose one from the forward curve, then record it.';
     const working=host.working;
-    if(working===null){root.append(el('p','field-help','Propose and record a plan from the Blotter in the main window.'));box.append(root);return()=>{disposeExtrinsic();disposeActivity();disposeDaily();root.remove();};}
+    if(working===null){root.append(el('p','field-help','Propose and record a plan from the Blotter in the main window.'));box.append(root);return()=>{disposeExtrinsic();disposeActivity();disposeOwnedBridge();disposeDaily();root.remove();};}
     // Propose a plan at this close's forwards, review its path, and record it as the plan in force.
     const search=el('select'),step=el('input'),propose=el('button','secondary','Propose plan'),proposed=el('div'),compared=el('div','storage-plan-compare'),prices=el('div','storage-plan-prices'),proposedRows=el('div'),summary=el('p','field-help'),why=el('input'),adopt=el('button',undefined,'Record as plan'),said=el('p','field-help');
     search.id='storage-plan-search';search.append(new Option('Choose…',''),...(read.planSearches??[]).map(code=>new Option(storageSearchNames[code]??code,code)));
@@ -222,7 +236,7 @@ export async function readGasStorageView(api:Api,context:Record<string,unknown>,
     sync();
     box.append(root);
     if(confirmed)queueMicrotask(()=>{if(alive&&syncMounted===sync&&confirmed){confirmed=false;host.recorded();}});
-    return()=>{alive=false;if(syncMounted===sync)syncMounted=undefined;abort.abort();disposeExtrinsic();disposeActivity();disposeDaily();disposeProposed?.();root.remove();};
+    return()=>{alive=false;if(syncMounted===sync)syncMounted=undefined;abort.abort();disposeExtrinsic();disposeActivity();disposeOwnedBridge();disposeDaily();disposeProposed?.();root.remove();};
    }};
  }};
 }

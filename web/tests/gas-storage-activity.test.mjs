@@ -13,6 +13,12 @@ import {
  statementExceptionNames,
 } from '../dist/gas-storage-activity-model.js';
 import {valuationReason} from '../dist/valuation-status.js';
+import {
+ buildOwnedTransferPayload,
+ ownedOriginPolicyNames,
+ ownedTransferDirectionNames,
+ ownedTransferStatusNames,
+} from '../dist/gas-storage-owned-bridge-model.js';
 
 test('storage activity labels use plain practitioner language with zero raw wire enums or internal IDs',()=>{
  for(const map of [statementConventionNames,settlementConventionNames,statementExceptionNames,activityEventKindNames]){
@@ -107,4 +113,24 @@ test('facility allocation draft formatting preserves provenance when adding clos
  const manual=attachFacilityProvenance(parsed.days,null);
  assert.equal('facilityAllocationPlanIds' in manual[0],false);
  assert.equal('facilityAllocationPlanIds' in manual[1],false);
+});
+
+test('owned gas bridge labels use practitioner language and payload validation enforces lot selection on withdrawals only',()=>{
+ for(const map of [ownedTransferDirectionNames,ownedTransferStatusNames,ownedOriginPolicyNames]){
+  for(const [wire,label] of Object.entries(map)){
+   assert.ok(label.length>0,`empty label for ${wire}`);
+   assert.ok(!label.includes('_'),`raw snake_case leaked in label for ${wire}: ${label}`);
+   assert.ok(!/\bD\d{3}\b/.test(label),`internal decision number leaked in label: ${label}`);
+  }
+ }
+ // Injection omits lotId (creates a new lot); withdrawal requires lotId.
+ assert.deepEqual(buildOwnedTransferPayload({
+  actualsId:'a1',gasDay:'2021-02-01',direction:'injection',accountId:'acct1',lotId:'ignored',evidence:' Cavern receipt ',
+ }),{ok:true,payload:{actualsId:'a1',gasDay:'2021-02-01',accountId:'acct1',lotId:null,evidence:'Cavern receipt'}});
+ assert.equal(buildOwnedTransferPayload({
+  actualsId:'a1',gasDay:'2021-02-02',direction:'withdrawal',accountId:'acct1',lotId:'',evidence:'Withdraw',
+ }).ok,false);
+ assert.deepEqual(buildOwnedTransferPayload({
+  actualsId:'a1',gasDay:'2021-02-02',direction:'withdrawal',accountId:'acct1',lotId:' lot1 ',evidence:' Meter ticket ',
+ }),{ok:true,payload:{actualsId:'a1',gasDay:'2021-02-02',accountId:'acct1',lotId:'lot1',evidence:'Meter ticket'}});
 });

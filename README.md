@@ -308,8 +308,13 @@ linked guide defines the supported contract and limits.
   Carlo, and rolling intrinsic plus calendar spread option basket) consuming
   Slice 8A curve-volatility term structures through shared `ConnectedScenario`
   Delta, Gamma, Vega and Joint Risk while retaining the separate
-  `gas_storage_extrinsic_present_value` measure. See the
-  [gas storage contract](docs/gas-storage-contract.md).
+  `gas_storage_extrinsic_present_value` measure. Stacked on that branch,
+  `feat/gas-storage-phase3-facility-holdings` adds physical storage facility
+  activity allocations with statement provenance
+  ([D604](docs/decisions.md#d604--physical-storage-facility-activity-allocations-and-statement-provenance))
+  and working-gas title linkage to Owned Gas Holdings
+  ([D605](docs/decisions.md#d605--commercial-gas-storage-working-gas-title-bridge-to-owned-gas-holdings)).
+  See the [gas storage contract](docs/gas-storage-contract.md).
 - **Storage asset operations:** versioned physical inventory bounds and ratchets,
   opening inventory evidence, chosen activities, complete-window actuals and
   explicit allocations. Assess inventory paths and rate breaches without clipping

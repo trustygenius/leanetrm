@@ -1,4 +1,4 @@
-# Commercial gas storage contract (D432, D433, D576, D600, D601, D602)
+# Commercial gas storage contract (D432, D433, D576, D600, D601, D602, D604, D605)
 
 ## Scope and status
 
@@ -41,8 +41,14 @@ a booked plan and calculates monthly cash for either volumetric lease statements
 retain the operator's statement and separately approved monthly obligations in
 both API and Workbench UI. [Started-term valuation and in-term plans](#started-term-valuation-and-in-term-plans-d602)
 value remaining forward days from reconciled actual inventory across deterministic
-and stochastic models and support daily rolling re-optimization.
-Facility allocation, Owned Gas Holdings linkage, P46 invoices, WACOG GL accounting,
+and stochastic models and support daily rolling re-optimization. On stacked branch
+`feat/gas-storage-phase3-facility-holdings`,
+[physical facility allocations and statement adoption](#physical-facility-allocations-and-statement-adoption-d604)
+(D604, migration `0547`) and the
+[working-gas title bridge to Owned Gas Holdings](#working-gas-title-bridge-to-owned-gas-holdings-d605)
+(D605, migration `0548`) connect commercial storage operations to physical
+facility activity and independent working-gas title. P46 invoices, WACOG GL
+accounting, in-place `gas_storage_injection_v1` lot quantity reconciliation,
 correlation shocks and hosted production deployment remain open. See
 [extrinsic valuation](#extrinsic-valuation-d576), [verification](#verification)
 and [remaining work](#remaining-work).
@@ -486,6 +492,80 @@ the presentation-only **Extrinsic valuation and stochastic models** panel
 waterfall, click- and keyboard-accessible crosshair inspection HUD on the
 expected inventory/flow chart, and side-by-side session model comparison board).
 
+## Physical facility allocations and statement adoption (D604)
+
+On branch `feat/gas-storage-phase3-facility-holdings` (migration
+`0547_gas_storage_facility_allocations.sql`), shared physical storage facility
+movements (`trading.storage_facility_activities`) can be explicitly allocated
+across commercial storage contracts linked to that physical facility via
+`desk.facility_trades` and `desk.facility_profiles`:
+
+- **Exact multi-contract conservation (`GasStorageFacilityAllocation`):** each
+  allocation plan pins an exact physical activity revision and enforces
+  `SUM(allocated) <= measured`, matching quantity unit and reference revision,
+  and strict gas-day window containment (`d.starts_at <= a.from_at AND
+  a.through_at <= d.ends_at`). Downward corrections to a physical activity never
+  clip prior allocations; pool reads surface `exceedsMeasured = true` and
+  `reconciliationRequired = true` honestly as facts.
+- **Own-trade read isolation:** `POST /gas-storage/facility-allocations/trade`
+  (`security.read_trade_storage_facility_allocations`) requires only
+  `ReadGasOperations` + `ReadTrades` + `ReadMarketData` (not
+  `ReadFacilityQuantities`) and returns only that contract's own slices plus an
+  optional completed-day statement draft — never pool totals, unallocated cavern
+  capacity or other counterparties' allocations.
+- **Statement adoption provenance:** `POST /gas-storage/actuals` accepts
+  optional `facilityAllocationPlanIds` per statement day, verifying current
+  non-superseded allocation plans and physical activities and exact sum equality
+  against reported flows, and records provenance in
+  `trading.gas_storage_actual_facility_sources`. Manual statements without
+  facility links remain unchanged. In the Workbench, **Load facility allocations**
+  populates the draft editor with exact backend provenance and clears provenance
+  automatically if rows are edited manually.
+
+| Route | Authority | Behavior |
+| --- | --- | --- |
+| `POST /gas-storage/facility-allocations/read` | `ReadFacilityQuantities` | D375-visible facility pool view with `measured`, `allocated`, `unallocated`, `exceedsMeasured`, `reconciliationRequired` and per-contract slices. |
+| `POST /gas-storage/facility-allocations/record` | `RecordFacilityQuantities` | D238-idempotent allocation plan write enforcing link, unit, gas-day containment and `SUM(allocated) <= measured`. |
+| `POST /gas-storage/facility-allocations/status` | `ReadFacilityQuantities` | Recovers the recorded first outcome for an allocation `operationId`. |
+| `POST /gas-storage/facility-allocations/trade` | `ReadGasOperations` | Own-trade isolated slice projection and completed-day volumetric statement draft. |
+
+## Working-gas title bridge to Owned Gas Holdings (D605)
+
+On branch `feat/gas-storage-phase3-facility-holdings` (migration
+`0548_gas_storage_owned_holdings_bridge.sql`), reconciled completed storage
+actuals can explicitly transfer working-gas title into and out of compatible
+`owned_inventory` [Owned Gas Holdings](gas-owned-holdings.md) accounts matching
+the contract's book, legal entity, quantity unit, currency and reference
+revision:
+
+- **Injections:** create `title_receipt` evidence + an immutable `owned_stock`
+  lot (`origin_policy = 'gas_storage_injection_v1'`) for exact net working gas
+  (`closing - opening`) plus separate `physical_loss` evidence for in-kind
+  injection fuel (`injection - net`). Lots survive past lease maturity and are
+  immediately visible in `security.read_gas_owned_holdings`.
+- **Withdrawals:** consume an explicitly selected compatible lot using exact
+  zero-division fuel algebra (`gross = opening - closing`, `delivered =
+  withdrawal` as `'delivery'`, and `fuel = gross - withdrawal` as separate
+  `physical_loss` `'loss'` consumption), refusing any draw exceeding unreserved
+  lot stock (`gas_storage_owned_stock_capacity`, never negative stock).
+- **Reconciliation without silent rewrite:** each gas day transfers at most once
+  (`PRIMARY KEY(catalog_id, instrument_id, ordinal)`). Normal daily statement
+  progression adding new gas days leaves unchanged earlier transfers clear; if a
+  later operator statement revision alters a transferred day's flow or shifts
+  its opening/closing balance, `reconciliationRequired = true` flags only the
+  affected days while preserving accepted Owned Gas Holdings title untouched.
+  In-place quantity reconciliation of `gas_storage_injection_v1` lots in Owned
+  Gas Holdings is not yet implemented — operators should not manually revise
+  `gas_storage:*` evidence rows directly, and should record any offsetting
+  movement separately until dedicated reconciliation support is added.
+
+| Route | Authority | Behavior |
+| --- | --- | --- |
+| `POST /gas-storage/owned-holdings/read` | `ReadGasOwnedHoldings` | D375-visible working-gas transfers, compatible owned-inventory accounts/lots and per-day eligibility. |
+| `POST /gas-storage/owned-holdings/preview` | `ReadGasOwnedHoldings` | Dry-run verification of exact gross/net/fuel quantities and withdrawal lot capacity before posting. |
+| `POST /gas-storage/owned-holdings/apply` | `RecordGasOwnedHoldings` | D238-idempotent working-gas title creation (injection) or lot consumption (withdrawal). |
+| `POST /gas-storage/owned-holdings/status` | `ReadGasOwnedHoldings` | Recovers the recorded first outcome for a transfer `operationId`. |
+
 ## Verification
 
 - `dotnet run --project tests/OpenEtrm.Api.Checks -- --gas-storage-draft` checks
@@ -497,6 +577,27 @@ expected inventory/flow chart, and side-by-side session model comparison board).
 `dotnet run --project tests/OpenEtrm.MarketData.Checks -- --gas-storage` runs
 nineteen checks on supplied plans and deterministic proposals (historical
 baseline on `master`).
+
+On branch `feat/gas-storage-phase3-facility-holdings` (stacked on
+`feat/gas-storage-in-term-ops`):
+
+- `dotnet run --project tests/OpenEtrm.MarketData.Checks -- --gas-storage-facility-alloc`
+  verifies D604 multi-contract physical conservation, downward correction breach
+  assessment without clipping, multi-window completed-day statement drafting,
+  no-fabrication of trailing unallocated days, simultaneous-flow refusal, and
+  non-terminating rational closing preservation without silent rounding.
+- `dotnet run --project tests/OpenEtrm.MarketData.Checks -- --gas-storage-owned-bridge`
+  verifies D605 zero-division injection/withdrawal fuel decomposition, breach
+  prefix gating, idle-day refusal, and withdrawal lot capacity guards.
+- `python3 tools/check_gas_storage_contract_storage.py --pg-bin <PostgreSQL 19 bin>`
+  verifies migrations `0370`..`0548` on native PostgreSQL 19 (D600–D602 plus
+  D604 facility allocations/own-trade isolation/statement adoption and D605
+  working-gas title lots, zero-division withdrawal fuel loss, post-maturity
+  survival in `security.read_gas_owned_holdings` and negative-stock refusal).
+- `python3 tools/check_gas_owned_holdings.py --pg-bin <PostgreSQL 19 bin>` and
+  `python3 tools/check_storage_facility.py --pg-bin <PostgreSQL 19 bin>`
+  verify zero regression to existing Owned Gas Holdings and Storage Facility
+  Operations workflows.
 
 On branch `feat/gas-storage-in-term-ops`:
 
@@ -545,21 +646,19 @@ On branch `feat/gas-storage-in-term-ops`:
 1. A manual plan editor in the Workbench (including curing an inadmissible
    in-progress gas day without using the API directly), and an automated browser
    check of the booking ticket.
-2. Phase 3: linking commercial storage contracts to physical facility quantity
-   ledgers (`StorageFacilityStore`) and `Owned Gas Holdings` working-gas title.
-3. Value or return terms for inventory held at the end of the plan, and a cost
+2. Value or return terms for inventory held at the end of the plan, and a cost
    for opening inventory.
-4. Retained currency-default discount curve wiring in booked storage portfolio
+3. Retained currency-default discount curve wiring in booked storage portfolio
    valuation (the domain `GasStorageExtrinsicInstrument` and
    `GasStorageCapacityChargeSide` already consume `PricingInputs.Discounts`;
    booked portfolio execution currently passes explicit undiscounted setup).
-5. Phase 4: P46 counterparty statements / received-invoice matching, payment
+4. Phase 4: P46 counterparty statements / received-invoice matching, payment
    execution, and F5–F11 WACOG inventory costing and GL accounting close.
-6. Started-term valuation-policy governance revisions (policy changes currently
+5. Started-term valuation-policy governance revisions (policy changes currently
    remain pre-term only), a dedicated HTTP risk-run integration check over a
    started-term booked gas storage contract, and explicit correlation-matrix
    shock axes in `RiskEngine` for CSO and cross-curve storage risk, each with
    its own decision.
-7. Interpolated or percentage ratchets, cash fuel, simultaneous nominations,
+6. Interpolated or percentage ratchets, cash fuel, simultaneous nominations,
    overrun charges, written (sold) storage capacity, base/cushion gas PP&E and
    contract amendment.

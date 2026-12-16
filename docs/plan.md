@@ -1062,8 +1062,10 @@ monthly obligations with explicit review and signed adjustments for both bundled
 (D600) and service-fee-only volumetric lease statements (D601, migration `0545`),
 and lift `gas_storage_started` cleanly via [started-term valuation and daily rolling re-optimization](gas-storage-contract.md#started-term-valuation-and-in-term-plans-d602)
 (D602, migration `0546`, including D603 uncompleted-month capacity handoff and
-D220 portfolio exclusions). Physical facility allocation and Owned Gas Holdings
-linkage (Phase 3), P46 counterparty statements/invoices and F5–F11 WACOG
+D220 portfolio exclusions). Stacked on that branch, `feat/gas-storage-phase3-facility-holdings`
+adds [physical storage facility allocations and statement adoption](gas-storage-contract.md#physical-facility-allocations-and-statement-adoption-d604)
+(D604, migration `0547`) and the [Owned Gas Holdings working-gas title bridge](gas-storage-contract.md#working-gas-title-bridge-to-owned-gas-holdings-d605)
+(D605, migration `0548`). P46 counterparty statements/invoices and F5–F11 WACOG
 accounting close (Phase 4), discounting, in-term valuation policy edits, a manual
 plan editor and a booking browser check remain open.
 

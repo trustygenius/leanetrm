@@ -2127,6 +2127,7 @@ api.MapPost("/curve-marks/read",(HttpContext c,CurveMarksReadRequest body)=>
 var gasStorage=new GasStorageStore(database);
 var gasStorageExtrinsic=new GasStorageExtrinsicStore(database);
 var gasStorageFacilityAllocations=new GasStorageFacilityAllocationStore(database);
+var gasStorageOwnedBridge=new GasStorageOwnedBridgeStore(database);
 Task<IResult> GasStorageRead(HttpContext c,FuturesReadRequest context,Func<NpgsqlConnection,PreviewData,InputFrame,CancellationToken,Task<object>> work)=>TradingRead(c,
     context??throw new MarketDataException("gas_storage_terms","Select the shared financial context."),async(connection,view,ct)=>
     {
@@ -2174,6 +2175,20 @@ api.MapPost("/gas-storage/facility-allocations/status",(HttpContext c,GasStorage
     {
         if(Pin(session).Context is not null)throw new MarketDataException("historical_read_only","Recover request outcomes from current working data.");
         return Results.Ok(await gasStorageFacilityAllocations.Status(connection,body.OperationId,null,ct));
+    },c.RequestAborted)));
+api.MapPost("/gas-storage/owned-holdings/read",(HttpContext c,GasStorageOwnedReadRequest body)=>GasStorageRead(c,body.Context,
+    (connection,data,frame,ct)=>gasStorageOwnedBridge.Read(connection,data,frame,body,ct)));
+api.MapPost("/gas-storage/owned-holdings/preview",(HttpContext c,GasStorageOwnedPreviewRequest body)=>GasStorageRead(c,body.Context,
+    (connection,data,frame,ct)=>gasStorageOwnedBridge.Preview(connection,data,frame,body,ct)));
+api.MapPost("/gas-storage/owned-holdings/apply",(HttpContext c,GasStorageOwnedApplyRequest body)=>Locked(c,async session=>Results.Ok(
+    await TradingWrite(c,session,body.Context,"RecordGasOwnedHoldings",
+        (connection,data,frame,ct)=>gasStorageOwnedBridge.PrepareApply(connection,data,frame,body,ct),
+        (connection,_,prepared,ct)=>{c.Items["gas_storage_attempted"]=true;return gasStorageOwnedBridge.SaveApply(connection,prepared,ct);}))));
+api.MapPost("/gas-storage/owned-holdings/status",(HttpContext c,GasStorageOwnedStatusRequest body)=>Locked(c,session=>
+    database.WithIdentity(Profile(session),"ReadGasOwnedHoldings",async(connection,ct)=>
+    {
+        if(Pin(session).Context is not null)throw new MarketDataException("historical_read_only","Recover request outcomes from current working data.");
+        return Results.Ok(await gasStorageOwnedBridge.Status(connection,body.OperationId,null,ct));
     },c.RequestAborted)));
 api.MapPost("/gas-storage/propose",(HttpContext c,GasStorageProposeRequest body)=>GasStorageRead(c,body.Context,
     (connection,data,frame,ct)=>gasStorage.Propose(connection,data,frame,body,ct)));
