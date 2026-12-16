@@ -16620,5 +16620,46 @@ requires a polymorphic adapter layer across both PostgreSQL and the managed API
   defaults), and `web/src/settlement-statements.ts` / `counterparty-document.ts`
   display backend-supplied `sourceLabel` values with zero hardcoded product codes.
 
+## D607 — Shared P46 Phase E received counterparty/operator documents, typed source matching and disputes
+
+Receiving, matching and disputing counterparty or service-vendor invoices without
+introducing commodity switches into core or creating a generic obligation registry
+requires a polymorphic match-adapter boundary and append-only dispute log (D570,
+`docs/accounting-close.md`, `2026-12-02-counterparty-statements-design.md`).
+
+- **Core P46 Phase E schema (`0551_p46_received_documents_and_matching.sql`,
+  `-- module: core`):** adds opt-in permissions `RecordReceivedSettlements` and
+  `ResolveSettlementDisputes` granted to a new opt-in role `settlement_matcher`
+  (no existing role or principal gains write rights automatically;
+  `ReadSettlementStatements` readers can inspect received documents). Adds
+  `settlement_data.received_document_match_adapters` storing `pg_upgrade`-safe
+  canonical `text` signatures validated via `settlement_data.adapter_call_name`,
+  immutable `settlement_data.received_documents` (with optional `agreement_code`
+  and `service_month` so service vendors such as storage operators never need a
+  fictitious commodity agreement, duplicate-reference enforcement per
+  `(legal_entity_id, counterparty_id, counterparty_reference)`, and D238 command
+  receipts), and append-only `settlement_data.received_document_disputes` plus
+  D375-visible `security.read_received_documents`.
+- **Gas module adapters (`0552_gas_p46_received_matching_adapters.sql`,
+  `-- module: gas`):** adds typed immutable tables
+  `settlement_data.received_document_gas_bill_matches` (exact FK to
+  `trading.gas_bills`) and
+  `settlement_data.received_document_gas_storage_matches` (exact FKs to
+  `trading.gas_storage_settlements`) and registers `physical_gas` and
+  `gas_storage`. Expected amounts are recomputed strictly from authoritative
+  native rows; zero matching tolerance is invented (any non-zero variance refuses
+  `initial_status = 'matched'` and requires explicit `variance_accepted` or
+  `disputed` with a reason). Active-claim exclusivity prevents double-matching a
+  native obligation across invoices while allowing `resolved_rejected` or
+  `resolved_superseded` terminal dispute resolutions to release the obligation
+  for a replacement invoice. Disputes never mutate native determinations or
+  settlements.
+- **Managed Domain, API & UI:** `ReceivedDocumentMatching` (`OpenEtrm.MarketData`),
+  `ReceivedDocumentStore` (`/settlements/received/{read,record,match,dispute,status}`),
+  and the presentation-only Settlements view `web/src/settlement-received.ts`
+  consume backend-computed reconciliation totals and backend-supplied product
+  labels with zero hardcoded product codes.
+
+
 
 

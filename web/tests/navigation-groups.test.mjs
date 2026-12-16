@@ -23,7 +23,7 @@ test('the groups and their pages keep the sidebar order',()=>{
   ['markets','Markets',['market','fx-markets','delivery','interval-series','exchange-intake','iso-auctions','curve-marks','vol-surfaces','interval-curves']],
   ['risk','Risk',['risk','risk-pnl','risk-scenarios','risk-var','margin','risk-runs']],
   ['scheduling','Scheduling',['facilities-position','physical-operations','facilities-transport','facilities','facilities-crude','rec-inventory']],
-  ['settlements','Settlements',['settlement-statements','settlement-documents']],
+  ['settlements','Settlements',['settlement-statements','settlement-documents','settlement-received']],
   ['reference','Reference Data',['reference']],
   ['administration','Administration',['end-of-day','jobs','admin','ai']]]);
 });
@@ -206,7 +206,7 @@ test('New trade is listed for the accounts the Blotter is listed for, which stil
 
 test('Settlements lists statements and documents only for a reader of settlement statements, trades and parties',()=>{
  const reader=['ReadMarketData','ReadTrades','ReadTradeParties','ReadSettlementStatements'];
- for(const page of ['settlement-statements','settlement-documents']){
+ for(const page of ['settlement-statements','settlement-documents','settlement-received']){
   assert.equal(pageGroup(page),'Settlements');
   assert.equal(pageAvailable(page,reader),true);
   for(const missing of reader)assert.equal(pageAvailable(page,reader.filter(p=>p!==missing)),false,`${page} ${missing}`);

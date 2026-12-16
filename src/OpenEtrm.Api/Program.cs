@@ -105,6 +105,13 @@ const string malformed="The request is incomplete or malformed.";
     PostgresException p when p.SqlState=="P0001" && SettlementStatementStore.Owns(p.MessageText)
         =>(SettlementStatementStore.Conflict(p.MessageText)?409:422,p.MessageText,SettlementStatementStore.Refusal(p.MessageText)),
     MarketDataException m when SettlementStatementStore.Conflict(m.Code)=>(409,m.Code,m.Message),
+    PostgresException p when p.SqlState=="P0001" && ReceivedDocumentStore.Owns(p.MessageText)
+        =>(ReceivedDocumentStore.Conflict(p.MessageText)?409:422,p.MessageText,ReceivedDocumentStore.Refusal(p.MessageText)),
+    MarketDataException m when ReceivedDocumentStore.Conflict(m.Code)=>(409,m.Code,m.Message),
+    Exception when context.Items.ContainsKey("received_document_attempted") && e is (NpgsqlException and not PostgresException) or OperationCanceledException
+        =>(503,"received_document_outcome_unknown","The received-document operation outcome is unknown. Check its command status or retry the identical operationId."),
+    PostgresException p when apiPath.StartsWithSegments("/api/settlements/received") && p.SqlState is "22023" or "23514" or "23503" or "23502" or "22P02" or "22003" or "22007" or "22008"
+        =>(422,"received_document_input",ReceivedDocumentStore.Refusal("received_document_input")),
     PostgresException p when p.MessageText.StartsWith("desk_",StringComparison.Ordinal)
         =>(p.SqlState=="42501"?403:p.MessageText is "desk_stale" or "desk_request_conflict"?409:422,p.MessageText,BilateralDesk.Error(p.MessageText)),
     PostgresException p when apiPath.StartsWithSegments("/api/desk") && (p.SqlState.StartsWith("22",StringComparison.Ordinal)||p.SqlState.StartsWith("23",StringComparison.Ordinal))
@@ -2453,6 +2460,29 @@ api.MapPost("/settlements/documents/issue",(HttpContext c,SettlementDocumentIssu
  if(body.Preview?.Context is not {} selected||!TradingReadSelection.IsWorking(session,selected))throw new MarketDataException("historical_read_only","Return to working data before issuing a document.");
  await DeskAdmission.Capture(database,connection,"IssueSettlementDocuments",ct);
  return Results.Ok(await settlementDocuments.Issue(connection,await HydrateFrame(connection,session,selected.SnapshotId,ct),body,ct));
+},c.RequestAborted)));
+var receivedDocuments=new ReceivedDocumentStore(database);
+api.MapPost("/settlements/received/read",(HttpContext c,ReceivedDocumentReadRequest body)=>TradingRead(c,body.Context??throw new MarketDataException("received_document_context","Supply the selected statement context."),
+ (connection,view,ct)=>tradeReads.ReadBound(connection,view,()=>receivedDocuments.Read(connection,view.CalculationFrame,body,ct),ct),expectedConvention:PhysicalGasStore.Convention,
+ publicationCheck:StatementAuthority));
+api.MapPost("/settlements/received/record",(HttpContext c,ReceivedDocumentRecordRequest body)=>Locked(c,session=>database.WithIdentity(Profile(session),"RecordReceivedSettlements",async(connection,ct)=>{
+ if(body.Context is not {} selected||!TradingReadSelection.IsWorking(session,selected))throw new MarketDataException("historical_read_only","Return to working data before recording a received document.");
+ c.Items["received_document_attempted"]=true;
+ return Results.Ok(await receivedDocuments.Record(connection,await HydrateFrame(connection,session,selected.SnapshotId,ct),body,ct));
+},c.RequestAborted)));
+api.MapPost("/settlements/received/match",(HttpContext c,ReceivedDocumentMatchRequest body)=>Locked(c,session=>database.WithIdentity(Profile(session),"RecordReceivedSettlements",async(connection,ct)=>{
+ if(body.Context is not {} selected||!TradingReadSelection.IsWorking(session,selected))throw new MarketDataException("historical_read_only","Return to working data before matching a received document.");
+ c.Items["received_document_attempted"]=true;
+ return Results.Ok(await receivedDocuments.Match(connection,await HydrateFrame(connection,session,selected.SnapshotId,ct),body,ct));
+},c.RequestAborted)));
+api.MapPost("/settlements/received/dispute",(HttpContext c,ReceivedDocumentDisputeRequest body)=>Locked(c,session=>database.WithIdentity(Profile(session),"ResolveSettlementDisputes",async(connection,ct)=>{
+ if(body.Context is not {} selected||!TradingReadSelection.IsWorking(session,selected))throw new MarketDataException("historical_read_only","Return to working data before resolving a dispute.");
+ c.Items["received_document_attempted"]=true;
+ return Results.Ok(await receivedDocuments.ResolveDispute(connection,await HydrateFrame(connection,session,selected.SnapshotId,ct),body,ct));
+},c.RequestAborted)));
+api.MapPost("/settlements/received/status",(HttpContext c,ReceivedDocumentStatusRequest body)=>Locked(c,session=>database.WithIdentity(Profile(session),"ReadSettlementStatements",async(connection,ct)=>{
+ if(session.MarketContext is {} retained)await new KnowledgeResolver(database.Manifest.CatalogId).Retained(connection,retained,ct);
+ return Results.Ok(await receivedDocuments.Status(connection,body.OperationId,ct));
 },c.RequestAborted)));
 var gasOperations=new GasDeliveryOperationsStore(database);
 api.MapPost("/gas/operations/read",(HttpContext c,GasOperationsReadRequest body)=>TradingRead(c,body.Context??throw new MarketDataException("gas_operations_context","Supply the header context."),

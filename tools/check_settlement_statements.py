@@ -562,4 +562,49 @@ def documents(url, query, c, e, workspace, before, after, retained, f):
         f"(SELECT count(*) FROM settlement_data.counterparty_document_gas_storage_settlements WHERE document_id='{omn_issued['documentId']}');"
     ) == '1,1'
     print('PASS D606 live HTTP omnibus statement & document: physical_gas (+400) + gas_storage (-520) = net -120 on OMN-000001', flush=True)
+
+    # D607 live HTTP omnibus received-invoice matching (physical_gas bill + gas_storage settlement on ONE net_statement):
+    # Proves C1 (working write context capture), C2 (canRecord/canResolveDisputes under ReadBound), and H3 (physical_gas adapter).
+    rec_read_before = o.call('settlements/received/read', dict(context=late, legalEntityId=OMN['legalEntityId'], counterpartyId=OMN['counterpartyId'], serviceMonth=MONTH))
+    assert rec_read_before['canRecord'] is False and rec_read_before['canResolveDisputes'] is False, rec_read_before
+    o.call('settlements/received/record', dict(
+        context=late, operationId=str(uuid4()), legalEntityId=OMN['legalEntityId'], counterpartyId=OMN['counterpartyId'],
+        agreementCode=OMN_AGREEMENT, serviceMonth=MONTH, counterpartyReference='CP-OMN-NET-2021-01',
+        documentKind='net_statement', invoiceDate='2021-02-01', dueDate='2021-02-20',
+        currency=omn_scope['next'][0]['currency'], invoicedAmount='-120.00', attachmentDigest=None,
+        evidence='Counterparty omnibus net statement',
+    ), expected=403)
+    grant('settlement_matcher', 'o')
+    rec_read_working = o.call('settlements/received/read', dict(context=late, legalEntityId=OMN['legalEntityId'], counterpartyId=OMN['counterpartyId'], serviceMonth=MONTH))
+    assert rec_read_working['canRecord'] is True and rec_read_working['canResolveDisputes'] is True, rec_read_working
+    rec_op = str(uuid4())
+    rec_doc = o.call('settlements/received/record', dict(
+        context=late, operationId=rec_op, legalEntityId=OMN['legalEntityId'], counterpartyId=OMN['counterpartyId'],
+        agreementCode=OMN_AGREEMENT, serviceMonth=MONTH, counterpartyReference='CP-OMN-NET-2021-01',
+        documentKind='net_statement', invoiceDate='2021-02-01', dueDate='2021-02-20',
+        currency=omn_scope['next'][0]['currency'], invoicedAmount='-120.00', attachmentDigest=None,
+        evidence='Counterparty omnibus net statement',
+    ))
+    assert rec_doc['changed'] is True, rec_doc
+    gas_line = next(l for l in omn_scope['lines'] if l['product'] == 'physical_gas')
+    stg_line = next(l for l in omn_scope['lines'] if l['product'] == 'gas_storage')
+    m_gas = o.call('settlements/received/match', dict(
+        context=late, operationId=str(uuid4()), receivedDocumentId=rec_doc['id'], product='physical_gas',
+        source=dict(billId=gas_line['billId'], direction=1),
+        invoicedAmount='400.00', initialStatus='matched', reason=None, evidence='Matched physical gas bill',
+    ))
+    assert m_gas['expectedAmount'] == '400' and m_gas['variance'] == '0', m_gas
+    m_stg = o.call('settlements/received/match', dict(
+        context=late, operationId=str(uuid4()), receivedDocumentId=rec_doc['id'], product='gas_storage',
+        source=dict(settlementId=stg_line['billId']),
+        invoicedAmount='-520.00', initialStatus='matched', reason=None, evidence='Matched gas storage settlement',
+    ))
+    assert m_stg['expectedAmount'] == '-520' and m_stg['variance'] == '0', m_stg
+    rec_after = o.call('settlements/received/read', dict(context=late, legalEntityId=OMN['legalEntityId'], counterpartyId=OMN['counterpartyId'], serviceMonth=MONTH))
+    (matched_omn,) = rec_after['documents']
+    assert matched_omn['state'] == 'matched' and matched_omn['totals'] == {
+        'matchedInvoiced': '-120', 'expected': '-120', 'variance': '0', 'unallocated': '0',
+    }, matched_omn
+    assert o.call('settlements/received/status', dict(operationId=rec_op))['found'] is True
+    print('PASS D607 live HTTP omnibus received-invoice matching: physical_gas (+400) + gas_storage (-520) = -120 matched', flush=True)
     return granted

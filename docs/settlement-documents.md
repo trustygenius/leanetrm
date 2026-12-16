@@ -288,13 +288,49 @@ updated to match.
 - **Bill coverage is unique outright.** Without the full credit note, no document
   stops being current, so `(bill, direction)` is unique across all documents.
 
+## Received counterparty and service-vendor invoices (D607, P46 Phase E)
+
+On branch `feat/gas-storage-phase4-settlements-accounting`, migrations
+`0551_p46_received_documents_and_matching.sql` (`-- module: core`) and
+`0552_gas_p46_received_matching_adapters.sql` (`-- module: gas`) add P46 Phase E
+received-document recording, polymorphic typed product matching, and append-only
+dispute tracking:
+
+- **Authorization:** opt-in permissions `RecordReceivedSettlements` and
+  `ResolveSettlementDisputes` are granted to the new opt-in role
+  `settlement_matcher`. Existing roles and principals gain no write rights;
+  `ReadSettlementStatements` readers can inspect received documents, matches and
+  dispute histories via `POST /api/settlements/received/read`.
+- **No forced commodity agreement:** `settlement_data.received_documents` keeps
+  `agreement_code` and `service_month` optional so service vendors (such as gas
+  storage operators) never require a fictitious commodity agreement.
+  `(legal_entity_id, counterparty_id, counterparty_reference)` enforces duplicate
+  invoice detection.
+- **Zero-tolerance matching and typed FKs:** product modules register canonical
+  `text` adapter signatures in `settlement_data.received_document_match_adapters`
+  (`physical_gas` -> `received_document_gas_bill_matches` FK `trading.gas_bills`;
+  `gas_storage` -> `received_document_gas_storage_matches` FK
+  `trading.gas_storage_settlements`). Expected amounts are derived from the
+  authoritative native rows; any non-zero variance refuses `initialStatus = 'matched'`
+  (`received_match_variance_review_required`) and requires explicit
+  `variance_accepted` or `disputed` with a reason.
+- **Disputes and active-claim exclusivity:** append-only revisions in
+  `settlement_data.received_document_disputes` (`POST /api/settlements/received/dispute`)
+  never mutate native bills or storage settlements. Terminal resolutions
+  (`resolved_rejected` or `resolved_superseded`) release the native obligation so
+  a replacement invoice can match it while preventing double-matching of active
+  obligations (`received_match_already_claimed`).
+- **Workbench UI:** **Settlements -> Received invoices**
+  (`web/src/settlement-received.ts`) displays backend-computed matched, expected,
+  variance and unallocated totals and backend-supplied product labels.
+
 ## Remaining work
 
 - **Phase B, later slices:** remittance instructions with second-person approval,
   the full credit note and replacement (which must relax the outright coverage
   uniqueness to current documents), and dispatch evidence.
-- **Later phases:** statement of account, cash application, received invoices and
-  disputes, and other products.
+- **Later phases:** statement of account, cash application, and additional product
+  adapters beyond `physical_gas` and `gas_storage`.
 - **Assistant:** statement and document reads are not yet in the operation catalog.
 - **Document dates follow the working business time.** As the design states, a
   document's effective time, date and late flag are those of the working business time
