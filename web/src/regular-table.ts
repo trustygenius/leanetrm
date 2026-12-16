@@ -19,6 +19,11 @@ export function matchesTableRow(cells:string[],query:string,columns:(string|null
 }
 export const columnValues=(values:string[])=>[...new Set(values.map(publicText))];
 export function clearTableFilters(){filters.clear();}
+/** Starts a table on the rows that hold one value in one column, as choosing that value in the column's own filter does: for a
+ *  link that opens the table on particular rows. The table shows the filter, opened, when it is next rendered. */
+export function filterTableColumn(key:string,scope:string,columns:number,column:number,value:string){
+  filters.set(key,{scope,query:'',columns:Array.from({length:columns},(_,i)=>i===column?publicText(value):null),expanded:true});
+}
 /** The controls of a table's filters, which only read with what the table holds: a form around the table takes them for no entry. */
 export const tableFilterControls='.table-filters,.column-filter-row';
 

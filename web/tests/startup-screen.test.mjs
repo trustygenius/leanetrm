@@ -4,8 +4,11 @@ import {
   createStartupTracker,
   formatStartupDuration,
   formatStartupElapsed,
+  pageDocumentTitle,
+  registerPageNames,
   startupPageName,
 } from '../dist/startup-screen.js';
+import {ppaPageNames} from '../dist/ppa-side-label.js';
 
 test('startup duration and elapsed formatters stay concise and readable', () => {
   assert.equal(formatStartupDuration(0), '0 ms');
@@ -145,4 +148,23 @@ test('startup failure marks only the active step failed, preserves completed his
 
   clock = 2500;
   assert.equal(tracker.snapshot().elapsedMs, 700);
+});
+
+test('pageDocumentTitle names the open page in the browser tab', () => {
+  assert.equal(pageDocumentTitle('futures'), 'Blotter · LeanETRM');
+  assert.equal(pageDocumentTitle('market'), 'Curves & prices · LeanETRM');
+});
+
+test('a product module names its own page, and a page is named once', () => {
+  assert.equal(pageDocumentTitle('ppa'), 'LeanETRM');
+  registerPageNames(ppaPageNames);
+  assert.equal(pageDocumentTitle('ppa'), 'PPA bookings · LeanETRM');
+  assert.equal(startupPageName('ppa'), 'PPA bookings');
+  assert.throws(() => registerPageNames(ppaPageNames), /already has a name: ppa/);
+  assert.throws(() => registerPageNames({'market': 'Other'}), /already has a name: market/);
+  assert.equal(pageDocumentTitle('market'), 'Curves & prices · LeanETRM');
+});
+
+test('pageDocumentTitle names no page it does not know', () => {
+  assert.equal(pageDocumentTitle('not-a-page'), 'LeanETRM');
 });

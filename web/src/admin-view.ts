@@ -1,4 +1,4 @@
-import {renderRegularTable} from './regular-table.js';
+import {renderRegularTable,filterTableColumn} from './regular-table.js';
 import {displayInstant,publicText,friendly,displayName} from './market-view.js';
 import {PendingCommand as PendingAdministration} from './pending-command.js';
 import {inForceRow,historyRow,type WorkspaceGrants} from './agent-grants.js';
@@ -20,7 +20,9 @@ export function knownAdministrationRejection(code:string|undefined):boolean{
     'access_denied','request_format','request_too_large','request_token','definition_rejected'].includes(code);
 }
 // The workspace's agent grants follow its members (docs/ai-assistant.md §7.1).
-export function setupAdministration(run:(work:()=>Promise<void>)=>Promise<void>,api:Api,busy:()=>boolean,zone:()=>string,profile:()=>string,updated:()=>Promise<void>){
+/** How an administrator who also edits agents reaches the agent editor from an agent's account. */
+export type AgentEditor={available:()=>boolean;open:(name:string)=>void};
+export function setupAdministration(run:(work:()=>Promise<void>)=>Promise<void>,api:Api,busy:()=>boolean,zone:()=>string,profile:()=>string,updated:()=>Promise<void>,agentEditor?:AgentEditor){
   const get=<T extends HTMLElement=HTMLElement>(id:string)=>document.getElementById(id) as T;
   const field=(id:string)=>get<HTMLInputElement|HTMLSelectElement>(id);
   const el=<K extends keyof HTMLElementTagNameMap>(tag:K,text?:string)=>{const node=document.createElement(tag);if(text!==undefined)node.textContent=publicText(text);return node;};
@@ -35,6 +37,7 @@ export function setupAdministration(run:(work:()=>Promise<void>)=>Promise<void>,
   function pendingNote(){get('admin-pending').hidden=!pending.command;}
   function clearDirectory(){
     directory=undefined;selected=undefined;grants=undefined;get<HTMLFormElement>('admin-form').reset();get('admin-form').hidden=true;
+    get('admin-role-permissions-note').hidden=true;
     get('admin-new').hidden=true;
     for(const id of ['admin-members','admin-audit','admin-roles','admin-role-permissions','admin-grants','admin-grant-history'])get(id).replaceChildren();
     for(const id of ['admin-grants-card','admin-grant-history-card'])get(id).hidden=true;
@@ -54,7 +57,18 @@ export function setupAdministration(run:(work:()=>Promise<void>)=>Promise<void>,
   function kindName(code:string){const kind=directory?.kinds.find(k=>k.code===code);if(!kind)throw Error('The account directory is inconsistent. Refresh accounts.');return kind.name;}
   function roleName(code:string){const role=directory?.roles.find(r=>r.code===code);if(!role)throw Error('The account directory is inconsistent. Refresh accounts.');return role.name;}
   function button(label:string,work:()=>void){const b=el('button',label);b.type='button';b.className='secondary';b.onclick=()=>{if(!busy())work();};return b;}
-  function render(){
+  // An agent's account is changed by editing its agent, so its Edit opens the agent for an administrator who edits agents.
+  // Agent administration signs an agent's account in under its own id and names it after the agent, a name no other agent of
+  // the workspace has and which does not change. An agent account made here before agents had their own administration is
+  // no agent there, so it is only listed.
+  // Retiring an agent suspends its account for good, and a retired agent is shown but no longer edited.
+  function agentAction(member:Member){
+    if(!agentEditor?.available()||member.login!=='agent_'+member.id.replaceAll('-',''))return 'Managed as an agent';
+    const open=button(member.enabled?'Edit':'Open',()=>agentEditor.open(member.name));
+    open.title=member.enabled?'Edit this agent in AI settings':'Open this retired agent in AI settings';return open;
+  }
+  // `wanted` is a permission opened from elsewhere, which the roles table is drawn on.
+  function render(wanted?:string){
     if(!directory)return;
     get('admin-new').hidden=directory.canCreate===false;
     const kind=field('admin-kind').value,first=el('option','Choose a kind…');first.value='';
@@ -69,9 +83,16 @@ export function setupAdministration(run:(work:()=>Promise<void>)=>Promise<void>,
     // One row per permission any assignable role grants, one column per role: roles compare side by side. A permission is
     // named in words and keeps its exact code in its title.
     const permissions=[...new Set(assignable.flatMap(role=>role.permissions))].sort((a,b)=>friendly(a).localeCompare(friendly(b)));
+    if(wanted!==undefined){
+      // The table's own filter shows the permission's row, so the table says what it is filtered to and clears it. A permission no
+      // assignable role grants has no row: the note says so and the table stays as it was.
+      const granted=permissions.includes(wanted),note=get('admin-role-permissions-note');
+      if(granted)filterTableColumn('admin-role-permissions',profile(),assignable.length+1,0,friendly(wanted));
+      note.hidden=granted;note.textContent=granted?'':publicText(`No assignable role grants ${friendly(wanted)}.`);
+    }
     renderRegularTable(get('admin-role-permissions'),'admin-role-permissions',profile(),['Permission',...assignable.map(role=>role.name)],
       permissions.map(permission=>{const name=el('span',friendly(permission));name.title=permission;return [name,...assignable.map(role=>role.permissions.includes(permission)?'Granted':'')];}),[],busy);
-    renderRegularTable(get('admin-members'),'admin-members',profile(),['Name','Kind','Workspace access','Roles',''],directory.members.map(m=>[displayName(m.name),kindName(m.kind),m.enabled?'Active':'Suspended',m.roles.map(roleName).join(', ')||'No roles',m.kind==='agent'?'Managed as an agent':button('Edit',()=>fill(m))]),[],busy);
+    renderRegularTable(get('admin-members'),'admin-members',profile(),['Name','Kind','Workspace access','Roles',''],directory.members.map(m=>[displayName(m.name),kindName(m.kind),m.enabled?'Active':'Suspended',m.roles.map(roleName).join(', ')||'No roles',m.kind==='agent'?agentAction(m):button('Edit',()=>fill(m))]),[],busy);
     renderRegularTable(get('admin-audit'),'admin-audit',profile(),['Saved','By','Account','Change'],directory.audit.map(a=>[displayInstant(a.at,zone()),a.actor,a.after.name,accessChange(a.before,a.after)]),[],busy);
     renderGrants();
     apiTokens?.syncMembers();
@@ -126,5 +147,7 @@ export function setupAdministration(run:(work:()=>Promise<void>)=>Promise<void>,
   get('admin-retry').onclick=()=>void run(async()=>{if(pending.command)await send(pending.command);});
   get('admin-discard').onclick=()=>{if(busy())return;pending.clear();store();pendingNote();};
   get('admin-new').onclick=()=>{if(!busy()&&directory&&!pending.command)fill();};get('admin-refresh').onclick=()=>void run(load);
-  return {load,unconfirmed:()=>!!pending.command||accessReview.unconfirmed()||!!apiTokens?.unconfirmed(),leave(){apiTokens?.leave();},sync(){apiTokens?.sync();},reset(){clearDirectory();pending.clear();accessReview.reset();apiTokens?.reset();},refresh(){render();accessReview.refresh();apiTokens?.refresh();}};
+  // Opens the roles table on one permission, for a link from where that permission is needed.
+  function showPermission(permission:string){render(permission);get('admin-role-permissions').closest('.card')?.scrollIntoView({block:'start'});}
+  return {load,showPermission,unconfirmed:()=>!!pending.command||accessReview.unconfirmed()||!!apiTokens?.unconfirmed(),leave(){apiTokens?.leave();},sync(){apiTokens?.sync();},reset(){clearDirectory();pending.clear();accessReview.reset();apiTokens?.reset();},refresh(){render();accessReview.refresh();apiTokens?.refresh();}};
 }
