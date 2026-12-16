@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Select conservative CI groups from the complete local Git diff."""
 from collections.abc import Mapping
+from contextlib import suppress
 import json
 import os
 from pathlib import Path, PurePosixPath
@@ -10,7 +11,7 @@ import urllib.parse
 import urllib.request
 from typing import Any
 
-from check_all import ALL_GROUPS, GROUPS
+from check_all import ALL_GROUPS, GROUPS, matrix_groups
 
 # Only independently invoked browser scenarios are narrowed. Shared helpers and
 # new scenarios deliberately take the full gate until their consumers are known.
@@ -275,38 +276,40 @@ def changed_paths(
         return None
 
 
-def main():
-    event = os.environ.get('GITHUB_EVENT_NAME', '')
+def main() -> None:
+    """Report the selected groups and emit their individual jobs to CI."""
+    event = os.environ.get("GITHUB_EVENT_NAME", "")
     verified = False
     queue_verified = False
     try:
-        payload = json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text())
+        payload = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
         paths = None
-        if event == 'push':
-            try:
-                branch = payload['repository']['default_branch']
-                paths = verified_push_paths(Path.cwd(), payload, successful_master_pushes(branch))
-            except Exception:
-                # Narrowing is an optimisation. Its failure is the full gate.
-                paths = None
+        if event == "push":
+            # Each lookup is optional. A failed lookup must keep its full-gate default.
+            with suppress(Exception):
+                branch = payload["repository"]["default_branch"]
+                paths = verified_push_paths(
+                    Path.cwd(), payload, successful_master_pushes(branch)
+                )
             verified = paths is not None
-            try:
-                after = payload['after']
+            with suppress(Exception):
+                after = payload["after"]
                 queue_verified = after in successful_merge_group_commits()
-            except Exception:
-                queue_verified = False
         if paths is None:
             paths = changed_paths(Path.cwd(), event, payload)
     except (AttributeError, KeyError, ValueError, OSError):
         paths, verified = None, False
     result = plan(paths, event=event, verified=verified, queue_verified=queue_verified)
     print(json.dumps(result))
-    if output := os.environ.get('GITHUB_OUTPUT'):
-        with Path(output).open('a') as stream:
-            stream.write('groups=' + json.dumps(result['groups'], separators=(',', ':')) + '\n')
-            stream.write('full=' + str(result['full']).lower() + '\n')
-            stream.write('publish=' + str(result['publish']).lower() + '\n')
-            stream.write('queue_verified=' + str(result['queue_verified']).lower() + '\n')
+    if output := os.environ.get("GITHUB_OUTPUT"):
+        with Path(output).open("a") as stream:
+            jobs = matrix_groups(result["groups"])
+            stream.write("groups=" + json.dumps(jobs, separators=(",", ":")) + "\n")
+            stream.write("full=" + str(result["full"]).lower() + "\n")
+            stream.write("publish=" + str(result["publish"]).lower() + "\n")
+            stream.write(
+                "queue_verified=" + str(result["queue_verified"]).lower() + "\n"
+            )
 
 
 if __name__ == '__main__':
