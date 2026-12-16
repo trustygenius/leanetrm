@@ -721,6 +721,9 @@ The tool set is fixed; each tool is switched on per agent version.
 - Read current page has no permissions of its own; if the dispatched tool is off it is
   refused with `tool_not_enabled`. On an unsupported page it returns
   `page_not_supported`, and the agent never answers from another page's data.
+- A PPA read returns the booked terms, bindings and history, not a value. The
+  [PPA overview](ppa-overview.md) summarises templates, valuation, volume,
+  break-even pricing and what is not built.
 - Read tools call session-independent operations extracted from the page handlers (§12
   step 2), so pages and tools share one implementation and authorization path. A
   tool's contract is the operation's (architecture §10): versioned identifier, input
