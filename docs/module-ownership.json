@@ -782,6 +782,7 @@
         "src/OpenEtrm.Api/GasSetupEditor.cs",
         "src/OpenEtrm.Api/GasSourceInstrumentEvidence.cs",
         "src/OpenEtrm.Api/GasStorageBlotter.cs",
+        "src/OpenEtrm.Api/GasWacogAccountingStore.cs",
         "src/OpenEtrm.Api/GasStorageDraft.cs",
         "src/OpenEtrm.Api/GasStorageExtrinsicStore.cs",
         "src/OpenEtrm.Api/GasStorageFacilityAllocationStore.cs",

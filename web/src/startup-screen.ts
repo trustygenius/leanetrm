@@ -55,6 +55,7 @@ const pageTitles:Readonly<Record<string,string>>={
   'settlement-statements':'Statements',
   'settlement-documents':'Documents',
   'settlement-received':'Received invoices',
+  'accounting-ledger':'Accounting ledger',
   'fx-markets':'FX markets',
   'delivery':'Delivery prices',
   'interval-series':'Interval data',

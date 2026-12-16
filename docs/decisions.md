@@ -16660,6 +16660,65 @@ requires a polymorphic match-adapter boundary and append-only dispute log (D570,
   consume backend-computed reconciliation totals and backend-supplied product
   labels with zero hardcoded product codes.
 
+## D608 — Shared book-scoped accounting policies, balanced journals, WACOG inventory costing and storage fee accruals
+
+Delivering book-scoped WACOG inventory costing, month-end storage service fee
+accruals, and AP clearing without duplicating accounting book identities or
+introducing commodity switches into core requires extending core
+`accounting.books` (D544/F2) with explicit policies, fiscal period controls, and
+balanced journal conservation (D570, `docs/accounting-close.md`,
+`docs/accounting-policy-boundary.md`).
+
+- **Core accounting ledger (`0553_accounting_policies_periods_and_journals.sql`,
+  `-- module: core`):** adds dedicated opt-in permissions `ReadAccountingLedger`,
+  `ProposeLedgerPolicy`, `ApproveLedgerPolicy`, `PostAccountingJournals` and
+  `CloseAccountingPeriods` with dedicated opt-in roles
+  `accounting_ledger_policy_editor`, `accounting_ledger_policy_approver`,
+  `accounting_operator` and `accounting_controller` (existing roles, including
+  0492 crude parcel cost roles, gain no rights), enforcing strict dual-control
+  accountable-human separation (`approver_human_id <> proposer_human_id`), active
+  proposer re-verification, and latest-revision-only approval. Extends
+  `accounting.books` with `accounting.book_ledgers`, explicit chart of accounts
+  (`accounting.book_accounts`), versioned policy revisions and acceptances
+  (`accounting.book_policy_revisions`, `accounting.book_policy_acceptances`, zero
+  silent defaults), append-only fiscal period open/close transitions
+  (`accounting.period_transitions`, checked at both current catalog head and
+  effective time so backdated dates cannot bypass a close), immutable balanced
+  double-entry journals (`accounting.journal_batches`,
+  `accounting.journal_entries` guarded by 64-bit `xid8` same-transaction
+  `require_new_journal_entry` and deferred `require_balanced_journal_batch`
+  triggers on both batches and entries), single-step exact rational IEEE/banker's
+  `accounting.round_ratio_half_to_even` + `accounting.round_half_to_even`, D238
+  command receipts (`accounting.journal_commands` with full required-permission
+  and delegation scope), and D375 trial-balance reads
+  (`security.read_accounting_ledger`).
+- **Gas WACOG pool & storage accrual consumer
+  (`0554_gas_wacog_pool_and_storage_accruals.sql`, `-- module: gas`):** adds
+  `accounting.gas_wacog_pools` and append-only `accounting.gas_wacog_events`
+  bound by exact typed FKs to `trading.gas_owned_accounts`,
+  `trading.gas_owned_lots`, and D605 `trading.gas_storage_owned_transfers`,
+  enforcing operating-month match, chronological physical transfer order, and
+  actuals-reconciliation eligibility. Capitalizes purchase, inbound transport,
+  injection fees (per explicit policy), and in-kind fuel shrinkage (absorbed into
+  moving-average WACOG or expensed per explicit policy) into working-gas
+  inventory, relieves moving-average COGS on withdrawal with single-step exact
+  rational rounding and exact full-exhaustion conservation (zero penny drift),
+  and posts balanced journal batches atomically. Adds
+  `accounting.gas_storage_accruals` (exact FK to `trading.gas_storage_settlements`
+  for unbundled service-fee leases, splitting capacity/injection/withdrawal
+  debits per approved book policy and reclassifying already-booked WACOG
+  injection fee clearing liabilities without double-counting) and
+  `accounting.gas_storage_accrual_clearings` (exact FK to D607
+  `settlement_data.received_document_gas_storage_matches`), clearing unbilled
+  storage fee accruals to Accounts Payable (with explicit favorable/unfavorable
+  variance lines) only when the operator invoice match is `matched` or
+  `variance_accepted` at both historical and current catalog head.
+- **Managed Domain, API & UI:** `WacogInventoryCosting` (`OpenEtrm.MarketData`),
+  `AccountingLedgerStore` (`/accounting/ledger/*`),
+  `GasWacogAccountingStore` (`/gas-storage/accounting/*`), and the presentation-only
+  Settlements view **Accounting ledger** (`web/src/accounting-ledger.ts`).
+
+
 
 
 

@@ -258,8 +258,18 @@ linked guide defines the supported contract and limits.
   reviewed, with adjustments for later bills or storage settlement revisions; a
   **Settlements → Documents** page lists and prints them. A document records the
   trade documents it covers and creates no payable. Remittance instructions, full
-  credit notes and dispatch are not built.
-  See [counterparty documents](docs/settlement-documents.md).
+  credit notes and dispatch are not built. On branch
+  `feat/gas-storage-phase4-settlements-accounting`, **Settlements → Received invoices**
+  (D607, migrations `0551`–`0552`) adds agreement-optional counterparty/operator
+  invoice recording, typed source matching (`physical_gas` and `gas_storage`),
+  zero-tolerance variance tracking, and append-only disputes; and
+  **Settlements → Accounting ledger** (D608, migrations `0553`–`0554`) adds
+  book-scoped dual-control accounting policies, fiscal period open/close controls,
+  balanced double-entry journals, trial balance reads, gas WACOG inventory pools
+  over Owned Gas Holdings, and month-end storage fee accruals cleared by matched
+  operator invoices.
+  See [counterparty documents](docs/settlement-documents.md) and
+  [shared accounting and close](docs/accounting-close.md).
 - **Gas delivery desk:** before-flow, intraday and retro nominations, separate
   counterparty/pipeline acknowledgments, reviewed schedule adoption, statement
   balances and after-flow imbalance transfers. Two-location confirmations and

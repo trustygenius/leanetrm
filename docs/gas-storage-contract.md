@@ -669,22 +669,51 @@ On branch `feat/gas-storage-phase4-settlements-accounting` (Phase 4A, D606):
   `settlement-documents-browser.test.mjs`) verify backend-driven multi-product
   checkboxes (starting unchecked), product labels, and printable document layout.
 
+On branch `feat/gas-storage-phase4-settlements-accounting` (Phase 4B, D607–D608):
+
+- `dotnet run --project tests/OpenEtrm.MarketData.Checks -- --received-invoice-matching`
+  and `--wacog-inventory-cost` plus `tests/OpenEtrm.Api.Checks` verify shared P46
+  Phase E received-invoice matching/disputes (zero-tolerance variances, dual-direction
+  bills, rejection release) and moving-average WACOG inventory costing, fuel
+  shrinkage policies, 3-way half-to-even exhaustion conservation, and storage fee
+  accrual/AP variance clearing.
+- `python3 tools/check_received_invoice_matching.py --pg-bin <PostgreSQL 19 bin>`
+  verifies migrations `0551`–`0552` on native PostgreSQL 19 (opt-in
+  `settlement_matcher`, agreement-optional vendor invoices, zero-tolerance variance
+  refusal, dispute rejection releasing native settlements, backdated double-claim
+  refusal, table-level dispute integrity triggers, anti-oracle command status, and
+  D375 historical isolation).
+- `python3 tools/check_wacog_inventory_cost.py --pg-bin <PostgreSQL 19 bin>`
+  verifies migrations `0553`–`0554` on native PostgreSQL 19 (banker's
+  `round_half_to_even`, core `accounting.books` reuse, dual-control policy
+  maker/checker, open/closed fiscal period gates, 5-event moving-average WACOG
+  exhaustion with zero penny drift over D605 transfers, month-end storage fee
+  accrual + D607 operator-invoice AP clearing, balanced journal conservation
+  triggers, trial balance reconciliation, and D375 isolation).
+- `web/tests/received-invoices.test.mjs`, `web/tests/wacog-accounting.test.mjs`,
+  and `web/tests/navigation-groups.test.mjs` verify the presentation-only
+  **Settlements -> Received invoices** and **Settlements -> Accounting ledger**
+  views.
+
 ## Remaining work
 
 1. A manual plan editor in the Workbench (including curing an inadmissible
    in-progress gas day without using the API directly), and an automated browser
    check of the booking ticket.
 2. Value or return terms for inventory held at the end of the plan, and a cost
-   for opening inventory.
+   for opening inventory valuation.
 3. Retained currency-default discount curve wiring in booked storage portfolio
    valuation (the domain `GasStorageExtrinsicInstrument` and
    `GasStorageCapacityChargeSide` already consume `PricingInputs.Discounts`;
    booked portfolio execution currently passes explicit undiscounted setup).
-4. Phase 4B: shared P46 Phase E received operator invoice matching/disputes and
-   shared F5–F11 WACOG inventory costing and GL accounting close (Phase 4A P46
-   counterparty statements and numbered documents for `gas_storage` are
-   implemented under D606 on branch `feat/gas-storage-phase4-settlements-accounting`,
-   migrations `0549`–`0550`).
+4. Broader F5–F11 financial close coverage beyond commercial gas storage
+   (crude/LNG/power subledger adapters, NRV write-downs/recoveries, external GL
+   connectors, remittance/cash-application matching, and full entity financial
+   statements remain separate increments; Phase 4A P46 statements/documents D606,
+   Phase 4B-1 received invoice matching/disputes D607, and Phase 4B-2 book-scoped
+   WACOG inventory costing, storage fee accruals, AP clearing, and balanced
+   journals D608 are implemented on branch
+   `feat/gas-storage-phase4-settlements-accounting`, migrations `0549`–`0554`).
 5. Started-term valuation-policy governance revisions (policy changes currently
    remain pre-term only), a dedicated HTTP risk-run integration check over a
    started-term booked gas storage contract, and explicit correlation-matrix

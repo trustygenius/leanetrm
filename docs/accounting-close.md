@@ -6,9 +6,15 @@ design; PR #514 merged its review corrections. F1–F4 (D544, D554, D566;
 migrations `0492`, `0522`, `0532`) are merged on `master` (deployment
 qualification remains separate) for exact cost arithmetic, shared book
 coverage/enrollment, source adoption, operational cost statements and late
-freight adjustment bridges; F5–F11 (consolidated workspace UI, accruals,
-matching, AP/AR, journals, COGS, inventory measurement and financial close)
-remain planned. The first qualification is the
+freight adjustment bridges. On branch `feat/gas-storage-phase4-settlements-accounting`,
+D607 (`0551`–`0552`) adds the shared P46 Phase E received-invoice matching and
+dispute ledger (`physical_gas` and `gas_storage` typed adapters) and D608
+(`0553`–`0554`) extends core `accounting.books` with dual-control accounting
+policies, open/closed fiscal periods, immutable balanced double-entry journals,
+trial balance reads, gas WACOG inventory cost pools over Owned Gas Holdings, and
+month-end storage fee accruals with matched-invoice AP clearing. Broader F5–F11
+crude/LNG/power subledgers, NRV inventory measurement, external GL connectors,
+and full entity financial close remain planned. The first qualification is the
 [crude parcel increment](crude-parcel-plan.md). Shared contracts and presentation
 apply across asset classes and markets; supported product semantics remain
 explicit. The [accounting-policy boundary](accounting-policy-boundary.md) owns

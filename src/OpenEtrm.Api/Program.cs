@@ -110,8 +110,21 @@ const string malformed="The request is incomplete or malformed.";
     MarketDataException m when ReceivedDocumentStore.Conflict(m.Code)=>(409,m.Code,m.Message),
     Exception when context.Items.ContainsKey("received_document_attempted") && e is (NpgsqlException and not PostgresException) or OperationCanceledException
         =>(503,"received_document_outcome_unknown","The received-document operation outcome is unknown. Check its command status or retry the identical operationId."),
-    PostgresException p when apiPath.StartsWithSegments("/api/settlements/received") && p.SqlState is "22023" or "23514" or "23503" or "23502" or "22P02" or "22003" or "22007" or "22008"
+    PostgresException p when apiPath.StartsWithSegments("/api/settlements/received") && p.SqlState is "22023" or "23514" or "23503" or "23502" or "22P02" or "22P05" or "22003" or "22007" or "22008"
         =>(422,"received_document_input",ReceivedDocumentStore.Refusal("received_document_input")),
+    PostgresException p when p.SqlState=="42501" && AccountingLedgerStore.Owns(p.MessageText)
+        =>(403,p.MessageText,AccountingLedgerStore.Refusal(p.MessageText)),
+    PostgresException p when p.SqlState=="P0001" && AccountingLedgerStore.Owns(p.MessageText)
+        =>(AccountingLedgerStore.Conflict(p.MessageText)?409:422,p.MessageText,AccountingLedgerStore.Refusal(p.MessageText)),
+    PostgresException p when p.SqlState=="P0001" && GasWacogAccountingStore.Owns(p.MessageText)
+        =>(GasWacogAccountingStore.Conflict(p.MessageText)?409:422,p.MessageText,GasWacogAccountingStore.Refusal(p.MessageText)),
+    MarketDataException m when AccountingLedgerStore.Conflict(m.Code) || GasWacogAccountingStore.Conflict(m.Code)=>(409,m.Code,m.Message),
+    Exception when context.Items.ContainsKey("accounting_attempted") && e is (NpgsqlException and not PostgresException) or OperationCanceledException
+        =>(503,"accounting_outcome_unknown","The accounting operation outcome is unknown. Check command status or retry the identical operationId."),
+    PostgresException p when (apiPath.StartsWithSegments("/api/accounting") || apiPath.StartsWithSegments("/api/gas-storage/accounting")) && p.SqlState is "23505" or "40001"
+        =>(409,"accounting_book_conflict",AccountingLedgerStore.Refusal("accounting_book_conflict")),
+    PostgresException p when (apiPath.StartsWithSegments("/api/accounting") || apiPath.StartsWithSegments("/api/gas-storage/accounting")) && p.SqlState is "22023" or "23514" or "23503" or "23502" or "22P02" or "22P05" or "22003" or "22007" or "22008"
+        =>(422,"accounting_input",AccountingLedgerStore.Refusal("accounting_input")),
     PostgresException p when p.MessageText.StartsWith("desk_",StringComparison.Ordinal)
         =>(p.SqlState=="42501"?403:p.MessageText is "desk_stale" or "desk_request_conflict"?409:422,p.MessageText,BilateralDesk.Error(p.MessageText)),
     PostgresException p when apiPath.StartsWithSegments("/api/desk") && (p.SqlState.StartsWith("22",StringComparison.Ordinal)||p.SqlState.StartsWith("23",StringComparison.Ordinal))
@@ -2480,9 +2493,84 @@ api.MapPost("/settlements/received/dispute",(HttpContext c,ReceivedDocumentDispu
  c.Items["received_document_attempted"]=true;
  return Results.Ok(await receivedDocuments.ResolveDispute(connection,await HydrateFrame(connection,session,selected.SnapshotId,ct),body,ct));
 },c.RequestAborted)));
+async Task BindRetainedStatusContext(NpgsqlConnection connection,PreviewSession session,CancellationToken ct)
+{
+    if(session.MarketContext is not {} retained)return;
+    var exact=await new KnowledgeResolver(database.Manifest.CatalogId).Retained(connection,retained,ct);
+    await PinnedContext.BindExact(connection,database.Manifest.CatalogId,exact,ct);
+    await TradingContext.Bind(connection,database.Manifest.CatalogId,exact,UserTime.EndOfDay(PublishedSchedules.ContextDate(exact),"UTC"),ct);
+}
 api.MapPost("/settlements/received/status",(HttpContext c,ReceivedDocumentStatusRequest body)=>Locked(c,session=>database.WithIdentity(Profile(session),"ReadSettlementStatements",async(connection,ct)=>{
- if(session.MarketContext is {} retained)await new KnowledgeResolver(database.Manifest.CatalogId).Retained(connection,retained,ct);
+ await BindRetainedStatusContext(connection,session,ct);
  return Results.Ok(await receivedDocuments.Status(connection,body.OperationId,ct));
+},c.RequestAborted)));
+var accountingLedger=new AccountingLedgerStore(database);
+var gasWacogAccounting=new GasWacogAccountingStore(database);
+async Task AccountingReadAdmission(NpgsqlConnection connection,TradingReadSelection selection,CancellationToken ct)
+{
+    if(!await PreviewDatabase.HasPermission(connection,"ReadAccountingLedger",ct))throw new PreviewDeniedException();
+}
+async Task AccountingReadAuthority(NpgsqlConnection connection,TradingView view,CancellationToken ct)
+{
+    if(!await PreviewDatabase.HasPermission(connection,"ReadAccountingLedger",ct))throw new PreviewDeniedException();
+}
+async Task GasWacogReadAdmission(NpgsqlConnection connection,TradingReadSelection selection,CancellationToken ct)
+{
+    foreach(var permission in new[]{"ReadAccountingLedger","ReadGasOwnedHoldings","ReadSettlementStatements"})if(!await PreviewDatabase.HasPermission(connection,permission,ct))throw new PreviewDeniedException();
+}
+async Task GasWacogReadAuthority(NpgsqlConnection connection,TradingView view,CancellationToken ct)
+{
+    foreach(var permission in new[]{"ReadAccountingLedger","ReadGasOwnedHoldings","ReadSettlementStatements"})if(!await PreviewDatabase.HasPermission(connection,permission,ct))throw new PreviewDeniedException();
+}
+api.MapPost("/accounting/ledger/read",(HttpContext c,AccountingLedgerReadRequest body)=>TradingRead(c,body.Context??throw new MarketDataException("accounting_context","Supply the selected accounting context."),
+ (connection,view,ct)=>tradeReads.ReadBound(connection,view,()=>accountingLedger.Read(connection,view.CalculationFrame,body,view.Working,ct),ct),expectedConvention:TradingBlotter.Convention,
+ initialAdmission:AccountingReadAdmission,publicationCheck:AccountingReadAuthority));
+api.MapPost("/accounting/ledger/register-book",(HttpContext c,AccountingRegisterBookRequest body)=>Locked(c,session=>database.WithIdentity(Profile(session),"ProposeLedgerPolicy",async(connection,ct)=>{
+ if(body.Context is not {} selected||!TradingReadSelection.IsWorking(session,selected))throw new MarketDataException("historical_read_only","Return to working data before registering an accounting book.");
+ c.Items["accounting_attempted"]=true;
+ return Results.Ok(await accountingLedger.RegisterBook(connection,await HydrateFrame(connection,session,selected.SnapshotId,ct),body,ct));
+},c.RequestAborted)));
+api.MapPost("/accounting/ledger/propose-policy",(HttpContext c,AccountingProposePolicyRequest body)=>Locked(c,session=>database.WithIdentity(Profile(session),"ProposeLedgerPolicy",async(connection,ct)=>{
+ if(body.Context is not {} selected||!TradingReadSelection.IsWorking(session,selected))throw new MarketDataException("historical_read_only","Return to working data before proposing an accounting policy.");
+ c.Items["accounting_attempted"]=true;
+ return Results.Ok(await accountingLedger.ProposePolicy(connection,await HydrateFrame(connection,session,selected.SnapshotId,ct),body,ct));
+},c.RequestAborted)));
+api.MapPost("/accounting/ledger/approve-policy",(HttpContext c,AccountingApprovePolicyRequest body)=>Locked(c,session=>database.WithIdentity(Profile(session),"ApproveLedgerPolicy",async(connection,ct)=>{
+ if(body.Context is not {} selected||!TradingReadSelection.IsWorking(session,selected))throw new MarketDataException("historical_read_only","Return to working data before approving an accounting policy.");
+ c.Items["accounting_attempted"]=true;
+ return Results.Ok(await accountingLedger.ApprovePolicy(connection,await HydrateFrame(connection,session,selected.SnapshotId,ct),body,ct));
+},c.RequestAborted)));
+api.MapPost("/accounting/ledger/period-state",(HttpContext c,AccountingPeriodStateRequest body)=>Locked(c,session=>database.WithIdentity(Profile(session),"CloseAccountingPeriods",async(connection,ct)=>{
+ if(body.Context is not {} selected||!TradingReadSelection.IsWorking(session,selected))throw new MarketDataException("historical_read_only","Return to working data before updating an accounting period.");
+ c.Items["accounting_attempted"]=true;
+ return Results.Ok(await accountingLedger.SetPeriodState(connection,await HydrateFrame(connection,session,selected.SnapshotId,ct),body,ct));
+},c.RequestAborted)));
+api.MapPost("/accounting/ledger/status",(HttpContext c,AccountingCommandStatusRequest body)=>Locked(c,session=>database.WithIdentity(Profile(session),"ReadAccountingLedger",async(connection,ct)=>{
+ await BindRetainedStatusContext(connection,session,ct);
+ return Results.Ok(await accountingLedger.Status(connection,body.OperationId,ct));
+},c.RequestAborted)));
+api.MapPost("/gas-storage/accounting/read",(HttpContext c,GasWacogReadRequest body)=>TradingRead(c,body.Context??throw new MarketDataException("accounting_context","Supply the selected accounting context."),
+ (connection,view,ct)=>tradeReads.ReadBound(connection,view,()=>gasWacogAccounting.Read(connection,view.CalculationFrame,body,view.Working,ct),ct),expectedConvention:PhysicalGasStore.Convention,
+ initialAdmission:GasWacogReadAdmission,publicationCheck:GasWacogReadAuthority));
+api.MapPost("/gas-storage/accounting/register-pool",(HttpContext c,GasWacogRegisterPoolRequest body)=>Locked(c,session=>database.WithIdentity(Profile(session),"PostAccountingJournals",async(connection,ct)=>{
+ if(body.Context is not {} selected||!TradingReadSelection.IsWorking(session,selected))throw new MarketDataException("historical_read_only","Return to working data before registering a WACOG pool.");
+ c.Items["accounting_attempted"]=true;
+ return Results.Ok(await gasWacogAccounting.RegisterPool(connection,await HydrateFrame(connection,session,selected.SnapshotId,ct),body,ct));
+},c.RequestAborted)));
+api.MapPost("/gas-storage/accounting/wacog-event",(HttpContext c,GasWacogEventRequest body)=>Locked(c,session=>database.WithIdentity(Profile(session),"PostAccountingJournals",async(connection,ct)=>{
+ if(body.Context is not {} selected||!TradingReadSelection.IsWorking(session,selected))throw new MarketDataException("historical_read_only","Return to working data before posting a WACOG event.");
+ c.Items["accounting_attempted"]=true;
+ return Results.Ok(await gasWacogAccounting.RecordEvent(connection,await HydrateFrame(connection,session,selected.SnapshotId,ct),body,ct));
+},c.RequestAborted)));
+api.MapPost("/gas-storage/accounting/accrue-fees",(HttpContext c,GasStorageFeeAccrualRequest body)=>Locked(c,session=>database.WithIdentity(Profile(session),"PostAccountingJournals",async(connection,ct)=>{
+ if(body.Context is not {} selected||!TradingReadSelection.IsWorking(session,selected))throw new MarketDataException("historical_read_only","Return to working data before posting a storage fee accrual.");
+ c.Items["accounting_attempted"]=true;
+ return Results.Ok(await gasWacogAccounting.RecordStorageFeeAccrual(connection,await HydrateFrame(connection,session,selected.SnapshotId,ct),body,ct));
+},c.RequestAborted)));
+api.MapPost("/gas-storage/accounting/clear-accrual",(HttpContext c,GasStorageFeeClearingRequest body)=>Locked(c,session=>database.WithIdentity(Profile(session),"PostAccountingJournals",async(connection,ct)=>{
+ if(body.Context is not {} selected||!TradingReadSelection.IsWorking(session,selected))throw new MarketDataException("historical_read_only","Return to working data before clearing a storage fee accrual.");
+ c.Items["accounting_attempted"]=true;
+ return Results.Ok(await gasWacogAccounting.ClearStorageFeeAccrual(connection,await HydrateFrame(connection,session,selected.SnapshotId,ct),body,ct));
 },c.RequestAborted)));
 var gasOperations=new GasDeliveryOperationsStore(database);
 api.MapPost("/gas/operations/read",(HttpContext c,GasOperationsReadRequest body)=>TradingRead(c,body.Context??throw new MarketDataException("gas_operations_context","Supply the header context."),

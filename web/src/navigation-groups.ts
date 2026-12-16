@@ -25,7 +25,7 @@ const baseNavigationGroups:readonly NavigationGroup[]=[
  {id:'markets',label:'Markets',pages:['market','fx-markets','delivery','interval-series','exchange-intake','iso-auctions','curve-marks','vol-surfaces','interval-curves']},
  {id:'risk',label:'Risk',pages:['risk','risk-pnl','risk-scenarios','risk-var','margin','risk-runs']},
  {id:'scheduling',label:'Scheduling',pages:['facilities-position','physical-operations','facilities-transport','facilities','facilities-crude','rec-inventory']},
- {id:'settlements',label:'Settlements',pages:['settlement-statements','settlement-documents','settlement-received']},
+ {id:'settlements',label:'Settlements',pages:['settlement-statements','settlement-documents','settlement-received','accounting-ledger']},
  {id:'reference',label:'Reference Data',pages:['reference'],opened:['curve-definitions','vol-surface-definitions','custom-curves','configuration','schedules','power','parties','gas-setup','crude-setup','iso-markets']},
  {id:'administration',label:'Administration',pages:['end-of-day','jobs','admin','ai']},
 ];
@@ -62,6 +62,7 @@ export function pageAvailable(page:string,permissions:string[]):boolean{
   case 'risk':case 'risk-pnl':case 'risk-scenarios':case 'risk-var':case 'margin':case 'risk-runs':return has('ReadMarketData','ReadTrades','RunScenario');
   // Statements, counterparty documents and received invoices read trades and their parties under the statements' own permission (D515, D523, D607).
   case 'settlement-statements':case 'settlement-documents':case 'settlement-received':return has('ReadMarketData','ReadTrades','ReadTradeParties','ReadSettlementStatements');
+  case 'accounting-ledger':return has('ReadMarketData','ReadTrades','ReadAccountingLedger');
   case 'end-of-day':return has('ReadJobs','ReadMarketData');
   case 'jobs':return true; // listed for every account
   case 'admin':return has('ManageAccess');

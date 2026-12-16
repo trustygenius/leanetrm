@@ -130,6 +130,7 @@ if(args is ["--gas-cash-billing"]){GasCashBillingChecks.Run();return;}
 if(args is ["--gas-monthly-bill"]){GasMonthlyBillChecks.Run();return;}
 if(args is ["--counterparty-statement"]){CounterpartyStatementChecks.Run();return;}
 if(args is ["--received-invoice-matching"]){ReceivedDocumentMatchingChecks.Run();return;}
+if(args is ["--wacog-inventory-cost"]){WacogInventoryCostingChecks.Run();return;}
 if(args is ["--gas-daily-quantities"]){GasDailyQuantityChecks.Run();return;}
 if(args is ["--physical-gas-quantities"]){PhysicalGasQuantityChecks.Run();return;}
 if(args is ["--physical-gas-side"]){PhysicalGasSideChecks.Run();return;}
@@ -716,6 +717,7 @@ GasCashBillingChecks.Run();passed++;
 GasMonthlyBillChecks.Run();passed++;
 CounterpartyStatementChecks.Run();passed++;
 ReceivedDocumentMatchingChecks.Run();passed++;
+WacogInventoryCostingChecks.Run();passed++;
 GasDeliveryOperationsChecks.Run();passed++;
 ScheduleViewChecks.Run();passed++;
 ScheduleTotalsChecks.Run();passed++;

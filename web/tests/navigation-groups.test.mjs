@@ -23,7 +23,7 @@ test('the groups and their pages keep the sidebar order',()=>{
   ['markets','Markets',['market','fx-markets','delivery','interval-series','exchange-intake','iso-auctions','curve-marks','vol-surfaces','interval-curves']],
   ['risk','Risk',['risk','risk-pnl','risk-scenarios','risk-var','margin','risk-runs']],
   ['scheduling','Scheduling',['facilities-position','physical-operations','facilities-transport','facilities','facilities-crude','rec-inventory']],
-  ['settlements','Settlements',['settlement-statements','settlement-documents','settlement-received']],
+  ['settlements','Settlements',['settlement-statements','settlement-documents','settlement-received','accounting-ledger']],
   ['reference','Reference Data',['reference']],
   ['administration','Administration',['end-of-day','jobs','admin','ai']]]);
 });
@@ -211,4 +211,8 @@ test('Settlements lists statements and documents only for a reader of settlement
   assert.equal(pageAvailable(page,reader),true);
   for(const missing of reader)assert.equal(pageAvailable(page,reader.filter(p=>p!==missing)),false,`${page} ${missing}`);
  }
+ const ledgerReader=['ReadMarketData','ReadTrades','ReadAccountingLedger'];
+ assert.equal(pageGroup('accounting-ledger'),'Settlements');
+ assert.equal(pageAvailable('accounting-ledger',ledgerReader),true);
+ for(const missing of ledgerReader)assert.equal(pageAvailable('accounting-ledger',ledgerReader.filter(p=>p!==missing)),false,`accounting-ledger ${missing}`);
 });
