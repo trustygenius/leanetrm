@@ -194,15 +194,19 @@ Evidence is 1 to 500 characters.
    reviewed digest and predecessor, allocates the number and inserts the document.
 
 The document's effective time is the working business time and its knowledge time is
-the issue's publication. A deferred conservation check rejects any document that is
-not consistent with what it covers and pins (`settlement_document_integrity`): each
-covered bill direction's lines must equal that bill's determinations per due instant
-in the document's currency; due groups, due rows, totals, label, late flag, kind,
-display number and document date must follow from those lines, the terms and the
-series; the predecessor must be the previous ordinal; and the digest must be that of
-its pinned references. Which bills a document covers, whether an original is
-complete and which number it takes are decided by the issue under the billing lock;
-the check does not repeat them.
+the issue's publication. Its document date and late flag follow that effective time
+(D523, 2026-12-16 amendment). Nothing compares it with the wall clock, so an officer
+who selects an earlier working business time issues a document dated then; only the
+series' date order and the clock capture's coverage bound it.
+
+A deferred conservation check rejects any document that is not consistent with what it
+covers and pins (`settlement_document_integrity`): each covered bill direction's lines
+must equal that bill's determinations per due instant in the document's currency; due
+groups, due rows, totals, label, late flag, kind, display number and document date
+must follow from those lines, the terms and the series; the predecessor must be the
+previous ordinal; and the digest must be that of its pinned references. Which bills a
+document covers, whether an original is complete and which number it takes are decided
+by the issue under the billing lock; the check does not repeat them.
 
 **Late issue.** A document carrying a line already due at its effective time is
 allowed and flagged `issuedAfterDue`.
@@ -290,12 +294,6 @@ updated to match.
 - **Later phases:** statement of account, cash application, received invoices and
   disputes, and other products.
 - **Assistant:** statement and document reads are not yet in the operation catalog.
-- **Document dates follow the working business time.** As the design states, a
-  document's effective time, date and late flag are those of the working business time
-  it is issued at. Nothing compares that time with the wall clock, so an officer who
-  selects an earlier working business time issues a document dated then; only the
-  series' date order and the clock's coverage bound it. Whether to bound it further is
-  an open policy question.
 - **Scale:** no benchmark has been run. The statement read assesses each candidate
   trade separately, up to 256 trades, and each document is assembled from the
   month's visible bills.
