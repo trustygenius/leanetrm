@@ -2,7 +2,7 @@
 // assembles, totals and dates every document; this module only lays it out for reading and printing.
 export type BillingDetails={id:string;revision:number;effectiveAt:string;addressLines:string[];countryCode:string;invoiceContact:string;taxRegistration:string|null};
 export type DocumentParty={id:string;code:string;name:string;revision:number;details:BillingDetails};
-export type DocumentLine={tradeId:string;billId:string;billOrdinal:number;direction:string;dueAt:string;dueGroup:string;amount:string};
+export type DocumentLine={tradeId:string;billId:string;billOrdinal:number;direction:string;dueAt:string;dueGroup:string;amount:string;product?:string;sourceLabel?:string|null};
 export type DocumentDueRow={dueGroup:string;receive:string;pay:string;net:string|null};
 export type DocumentModel={kind:string;label:string;ordinal:number;previousId:string|null;month:string;documentDate:string;issuedAfterDue:boolean;layoutVersion:string;
  agreement:{id:string;code:string;name:string;revision:number};currency:{catalogId:string;revisionId:string;code:string};
@@ -54,14 +54,14 @@ export function renderCounterpartyDocument(d:DocumentModel,number:string|null,ne
  const net=d.kind==='net_statement';
  article.append(head,parties,
   table('Due',net?['Due','Receive','Pay','Net']:['Due','Receive','Pay'],d.dueRows.map(r=>[dueText(r.dueGroup),r.receive,r.pay,...net?[r.net??'']:[]]),net?[1,2,3]:[1,2]),
-  table('Lines',['Trade','Trade document','Direction','Due','Amount'],d.lines.map(l=>[l.tradeId,l.billOrdinal===1?'Monthly bill':`Adjustment note ${l.billOrdinal-1}`,
+  table('Lines',['Trade','Trade document','Direction','Due','Amount'],d.lines.map(l=>[l.tradeId,l.sourceLabel??(l.billOrdinal===1?'Monthly bill':`Adjustment note ${l.billOrdinal-1}`),
    l.direction==='receive'?'Receive':l.direction==='pay'?'Pay':l.direction,dueText(l.dueAt),l.amount]),[4]));
  const totals=node('dl',undefined,'document-totals');
  for(const [label,value] of [['Receive',d.totals.receive],['Pay',d.totals.pay],...net?[['Net',d.totals.net??'']]:[]])totals.append(node('dt',label),node('dd',value));
  article.append(totals);
  if(d.notIncluded.length)article.append(table('Payments not included',['Trade','Slot','Payment','Reason'],
   d.notIncluded.map(x=>[x.tradeId,String(x.cashSlot),x.code,named(notIncludedReasons,x.reason)]),[1]));
- article.append(node('p',`Amounts are sums of daily determinations already rounded. Terms revision ${d.terms.revision} · series ${d.series.code} · layout ${d.layoutVersion}.`,'document-footer'));
+ article.append(node('p',`Amounts conserve the issued trade settlement documents without additional rounding. Terms revision ${d.terms.revision} · series ${d.series.code} · layout ${d.layoutVersion}.`,'document-footer'));
  return article;
 }
 

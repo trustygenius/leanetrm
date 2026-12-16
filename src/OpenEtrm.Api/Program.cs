@@ -2433,7 +2433,7 @@ api.MapPost("/gas/bills/issue",(HttpContext c,GasBillIssueRequest body)=>Locked(
  if(body.Preview?.Context is not {} selected||!TradingReadSelection.IsWorking(session,selected))throw new MarketDataException("historical_read_only","Return to working data before issuing a bill.");
  return Results.Ok(await gasBills.Issue(connection,await HydrateFrame(connection,session,selected.SnapshotId,ct),body,ct));
 },c.RequestAborted)));
-var settlementStatements=new SettlementStatementStore(database,gasBills);
+var settlementStatements=new SettlementStatementStore(database,[new PhysicalGasSettlementStatementSource(gasBills),new GasStorageSettlementStatementSource()]);
 api.MapPost("/settlements/statements/read",(HttpContext c,SettlementStatementReadRequest body)=>TradingRead(c,body.Context??throw new MarketDataException("settlement_statement_context","Supply the selected statement context."),
  (connection,view,ct)=>tradeReads.ReadBound(connection,view,()=>settlementStatements.Read(connection,view.CalculationFrame,body,ct),ct),expectedConvention:PhysicalGasStore.Convention,
  publicationCheck:StatementAuthority));

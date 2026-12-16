@@ -28,30 +28,31 @@ public static class SettlementTermsPolicy
 
     // Revisions that agree on every field deciding a month's documents elect the same documents.
     public static bool SameElection(SettlementTermsRevision a, SettlementTermsRevision b) =>
-        (a.Procedure, a.DueGrouping, a.Clock, a.TaxTreatment) == (b.Procedure, b.DueGrouping, b.Clock, b.TaxTreatment) && a.Products.SequenceEqual(b.Products);
+        (a.Procedure, a.DueGrouping, a.Clock, a.TaxTreatment) == (b.Procedure, b.DueGrouping, b.Clock, b.TaxTreatment)
+        && a.Products.Order(StringComparer.Ordinal).SequenceEqual(b.Products.Order(StringComparer.Ordinal), StringComparer.Ordinal);
 
     public static SettlementTermsRevision? Governing(IEnumerable<SettlementTermsRevision> revisions, string agreementCode, DateOnly month) =>
         revisions.Where(r => r.AgreementCode == agreementCode && r.EffectiveMonth <= month)
             .OrderByDescending(r => r.EffectiveMonth).ThenByDescending(r => r.Revision).FirstOrDefault();
 }
 
-// One daily determination on an issued gas trade document of the month, with the agreement its trade revision was admitted
-// under (null when that revision has no admission).
+// One daily determination or posted trade settlement on an issued trade document of the month, with the agreement its trade
+// revision was admitted under (null when that revision has no admission).
 public sealed record StatementLineFact(Guid TradeId, Guid BillId, int BillOrdinal, Guid DeterminationId, GasBillDirection Direction,
-    DateTimeOffset DueAt, Money Amount, string? AgreementCode);
+    DateTimeOffset DueAt, Money Amount, string? AgreementCode, string Product = SettlementTermsPolicy.PhysicalGas, string? SourceLabel = null);
 public sealed record UncoveredPayment(Guid TradeId, int CashSlot, string Code, string Reason);
-// One gas trade with activity in the month: its latest visible revision's agreement, its monthly bill state and refusal, the
-// determinations its issued documents carry, and the payments monthly bills do not cover.
+// One trade with activity in the month: its latest visible revision's agreement, its monthly document state and refusal, the
+// determinations its issued documents carry, and the payments monthly documents do not cover.
 public sealed record StatementTradeMonth(Guid TradeId, string? AgreementCode, string State, string? Refusal,
-    ImmutableArray<StatementLineFact> Lines, ImmutableArray<UncoveredPayment> Uncovered);
+    ImmutableArray<StatementLineFact> Lines, ImmutableArray<UncoveredPayment> Uncovered, string Product = SettlementTermsPolicy.PhysicalGas);
 
 public sealed record StatementException(Guid TradeId, string Code, string? Detail);
 // DocumentNumber names the counterparty document covering the line's bill direction, if one does.
 public sealed record StatementLine(Guid TradeId, Guid BillId, int BillOrdinal, GasBillDirection Direction, DateTimeOffset DueAt, string? DueGroup, Money Amount,
-    string? DocumentNumber);
+    string? DocumentNumber, string Product = SettlementTermsPolicy.PhysicalGas, string? SourceLabel = null);
 public sealed record StatementDueRow(ReferenceKey Currency, string DueGroup, Money Receive, Money Pay, Money? Net);
 // A counterparty document of the month visible in the view, under the terms it was issued with, covering whole bill directions.
-public sealed record DocumentCoverage(Guid BillId, GasBillDirection Direction);
+public sealed record DocumentCoverage(Guid BillId, GasBillDirection Direction, string Product = SettlementTermsPolicy.PhysicalGas);
 public sealed record StatementDocument(Guid Id, string Number, string AgreementCode, ReferenceKey Currency, string Kind, int Ordinal,
     SettlementTermsRevision Terms, ImmutableArray<DocumentCoverage> Covered);
 // The document of one currency to issue next: the original, or the adjustment following the latest document.
@@ -97,7 +98,7 @@ public static class CounterpartyStatement
     {
         var members = all.Where(t => t.AgreementCode == code || t.Lines.Any(l => l.AgreementCode == code)).ToImmutableArray();
         var terms = SettlementTermsPolicy.Governing(revisions, code, month);
-        if (terms is not null && !terms.Products.Contains(SettlementTermsPolicy.PhysicalGas)) terms = null;
+        if (terms is not null && members.Any(t => !terms.Products.Contains(t.Product))) terms = null;
         var exceptions = unresolved
             .Concat(members.Where(t => spanning.Contains(t.TradeId)).Select(t => new StatementException(t.TradeId, "bill_spans_agreements", null)))
             .Concat(members.Where(t => t.AgreementCode == code && t.State is not ("issued" or "adjustment_ready"))
@@ -108,10 +109,10 @@ public static class CounterpartyStatement
 
         var covering = documents.SelectMany(d => d.Covered.Select(c => (c, d.Number))).ToDictionary(x => x.c, x => x.Number);
         var lines = members.SelectMany(t => t.Lines.Where(l => l.AgreementCode == code))
-            .GroupBy(l => (l.TradeId, l.BillId, l.BillOrdinal, l.Direction, l.DueAt, l.Amount.Currency))
+            .GroupBy(l => (l.TradeId, l.BillId, l.BillOrdinal, l.Direction, l.DueAt, l.Amount.Currency, l.Product, l.SourceLabel))
             .Select(g => new StatementLine(g.Key.TradeId, g.Key.BillId, g.Key.BillOrdinal, g.Key.Direction, g.Key.DueAt,
                 terms is null ? null : dueGroup(terms, g.Key.DueAt), g.Skip(1).Aggregate(g.First().Amount, (sum, l) => sum.Add(l.Amount)),
-                covering.GetValueOrDefault(new DocumentCoverage(g.Key.BillId, g.Key.Direction))))
+                covering.GetValueOrDefault(new DocumentCoverage(g.Key.BillId, g.Key.Direction, g.Key.Product)), g.Key.Product, g.Key.SourceLabel))
             .OrderBy(l => l.TradeId).ThenBy(l => l.BillOrdinal).ThenBy(l => l.Direction).ThenBy(l => l.DueAt).ToImmutableArray();
         var mismatched = lines.Select(l => l.Amount.Currency).Distinct().GroupBy(c => c.Code).Any(g => g.Count() > 1);
         var unplaced = terms is not null && lines.Any(l => l.DueGroup is null);

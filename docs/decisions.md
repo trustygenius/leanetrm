@@ -16565,4 +16565,60 @@ mounted in `web/src/gas-storage-view.ts`) lets operators inspect compatible
 working-gas accounts/lots, preview exact transfer quantities and record reviewed
 transfers with `PendingCommand` recovery.
 
+## D606 — Product-agnostic P46 settlement adapter registry and gas storage counterparty statements/documents
+
+Extending P46 counterparty statements (D515) and numbered counterparty documents
+(D523) beyond `physical_gas` without introducing product switches into core
+requires a polymorphic adapter layer across both PostgreSQL and the managed API
+(D570).
+
+- **Core P46 adapter registry (`0549_p46_product_statement_adapters.sql`,
+  `-- module: core`):** adds immutable closed table
+  `settlement_data.statement_products` storing `pg_upgrade`-safe canonical `text`
+  signatures for each supported product's `display_label`, `sort_order`, and four
+  security-owner functions (`assemble_fn`, `persist_fn`, `view_lines_fn`,
+  `verify_fn`), verified on insert and dispatch via `pg_proc` for exact ownership,
+  schema, non-overloaded identity, argument list, and return type. Relaxes
+  `desk.settlement_terms.products` to any non-empty subset of registered statement
+  products covered by the visible revisions of the agreement code (so narrowing a
+  later agreement revision never deadlocks settling historical deliveries). Adds
+  `BEFORE INSERT` same-transaction triggers (`require_new_document_child`) on
+  every document child table so post-commit child-row inserts can never bypass the
+  parent's deferred `require_conserved_counterparty_document` trigger, enforces
+  `ref_data.exact_number` precision checks (`settlement_amount_precision`), aligns
+  SQL refusal precedence with `CounterpartyStatement.Precedence`, and updates
+  `same_election` to order-independent set equality.
+- **Gas storage P46 adapter (`0550_gas_p46_statement_adapters.sql`,
+  `-- module: gas`):** adds typed immutable tables
+  `settlement_data.counterparty_document_gas_storage_settlements` (with exact FKs
+  to `settlement_data.counterparty_documents` and `trading.gas_storage_settlements`
+  plus `UNIQUE(catalog_id, settlement_id, direction)`) and
+  `settlement_data.counterparty_document_gas_storage_lines` (both guarded by
+  `require_new_document_child`), guarded read
+  `security.read_settlement_gas_storage_trades` (D375-visible, per-month delta
+  check comparing volumes/balances before `delivery_month` and bundled prices only
+  within `delivery_month` so neither cumulative progression nor prior-month price
+  revisions false-flag later months as `adjustment_ready`, isolating >18-scale
+  adjustments per trade as `settlement_amount_precision`), and registers both
+  `physical_gas` and `gas_storage` in `settlement_data.statement_products`.
+  Direction for a storage settlement month is immutably anchored to revision 1
+  (`-1` Pay for `gas_storage_monthly_service_fees_v1`; `+1` Receive when revision
+  1 `net > 0` and `-1` Pay when `net <= 0` for `gas_storage_monthly_exact_v1`),
+  so later PPA adjustments (`revision > 1`) conserve exact cumulative totals
+  (`SUM(adjustment) = latest.net`) and produce supplemental invoices or credit
+  notes on the same direction (bundled contracts that may flip sign between
+  revisions should elect `net_we_issue_v1`). Both `p46_physical_gas_verify` and
+  `p46_gas_storage_verify` enforce exact agreement, party, currency revision,
+  effective-time (`<= d.effective_at`), and amount conservation. Fail-closed scope
+  coverage refuses (`settlement_terms_required`) if an agreement has an active
+  product in the month that is not elected in its governing `settlement_terms.products`.
+- **Managed API & UI:** `SettlementStatementStore` consumes polymorphic
+  `ISettlementStatementProductSource` registrations (`PhysicalGasSettlementStatementSource`
+  and `GasStorageSettlementStatementSource` in `GasSettlementStatementSources.cs`).
+  `web/src/settlement-terms.ts` renders backend-driven product labels and
+  explicit unchecked product checkboxes on multi-product agreements (zero silent
+  defaults), and `web/src/settlement-statements.ts` / `counterparty-document.ts`
+  display backend-supplied `sourceLabel` values with zero hardcoded product codes.
+
+
 

@@ -5,7 +5,7 @@ import {renderCounterpartyDocument,documentLabels,type DocumentModel} from './co
 type Api=<T>(path:string,body?:unknown)=>Promise<T>;
 type Party={id:string;code:string|null;name:string|null};
 type Terms={revision:number;effectiveMonth:string;procedure:string;dueGrouping:string;nets:boolean};
-type Line={tradeId:string;billId:string;billOrdinal:number;direction:string;dueAt:string;dueGroup:string|null;amount:string;currency:string;documentNumber:string|null};
+type Line={tradeId:string;billId:string;billOrdinal:number;direction:string;dueAt:string;dueGroup:string|null;amount:string;currency:string;documentNumber:string|null;product?:string;sourceLabel?:string|null};
 type DueRow={currency:string;dueGroup:string;receive:string;pay:string;net:string|null};
 type Exception={tradeId:string;code:string;detail:string|null};
 type NotCovered={tradeId:string;cashSlot:number;code:string;reason:string};
@@ -30,7 +30,8 @@ const reasons:Record<string,string>={
  trade_bill_missing:'The trade’s monthly bill is not issued',trade_adjustment_pending:'Determinations await the trade’s adjustment note',
  settlement_statement_later_document:'A document of this month takes effect after the selected business time',
  settlement_terms_changed_after_issue:'The terms change the election of documents already issued',
- settlement_statement_incomplete:'Every trade’s monthly bill must be issued before the original'};
+ settlement_statement_incomplete:'Every trade’s monthly bill must be issued before the original',
+ settlement_amount_precision:'A trade settlement amount exceeds exact document precision'};
 const procedures:Record<string,string>={gross_each_payee_invoices_v1:'Each party invoices what it is owed',net_we_issue_v1:'One net statement, issued by us',
  net_counterparty_issues_v1:'One net statement, issued by the counterparty'};
 const groupings:Record<string,string>={due_instant_v1:'By due instant',due_date_in_zone_v1:'By local due date'};
@@ -48,7 +49,7 @@ export function setupSettlementStatements(root:HTMLElement,o:{api:Api;context:()
  form.noValidate=true;month.type='month';month.dataset.statements='month';go.type='submit';go.dataset.statements='read';label.append(month);form.append(label,go);
  const message=node('p',undefined,'statements-message');message.dataset.statements='message';message.setAttribute('role','status');
  const list=node('section',undefined,'statements-list'),detail=node('section',undefined,'statements-detail');detail.dataset.statements='detail';
- root.append(node('p','Each statement totals the gas trade bills already issued under one agreement. It records nothing and is not proof of payment.','statements-intro'),form,message,list,detail);
+ root.append(node('p','Each statement totals the trade bills and settlements already issued under one agreement. It records nothing and is not proof of payment.','statements-intro'),form,message,list,detail);
 
  const gasContext=()=>({...cloneRead(o.context()),convention:'physical_gas_fixed_quantity_v4'});
  // A due group is a local date, or an exact instant whose fraction is trimmed to what the browser parses.
@@ -87,7 +88,7 @@ export function setupSettlementStatements(root:HTMLElement,o:{api:Api;context:()
    s.dueRows.map(r=>[r.currency.toUpperCase(),due(r.dueGroup),r.receive,r.pay,r.net??'']),s.dueRows.map(r=>`${r.currency}:${r.dueGroup}`),[2,3,4]);
   if(s.lines.length)table('lines',detail,'Lines',['Trade','Document','Direction','Due','Amount','Currency','Counterparty document'],
    ['trade','document','direction','due','amount','currency','counterparty-document'],
-   s.lines.map(l=>[l.tradeId,l.billOrdinal===1?'Monthly bill':`Adjustment note ${l.billOrdinal-1}`,l.direction==='receive'?'Receive':l.direction==='pay'?'Pay':l.direction,
+   s.lines.map(l=>[l.tradeId,l.sourceLabel??(l.billOrdinal===1?'Monthly bill':`Adjustment note ${l.billOrdinal-1}`),l.direction==='receive'?'Receive':l.direction==='pay'?'Pay':l.direction,
     due(l.dueGroup??l.dueAt),l.amount,l.currency.toUpperCase(),l.documentNumber??'']),s.lines.map(l=>`${l.billId}:${l.direction}:${l.dueAt}`),[4]);
   if(s.documents.length)table('documents',detail,'Counterparty documents',['Number','Document','Sequence','Date','Currency','Receive','Pay','Net'],
    ['number','label','sequence','date','currency','receive','pay','net'],

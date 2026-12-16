@@ -20,7 +20,8 @@ internal static class CounterpartyStatementChecks
         DueGrouping();
         Refusals();
         Documents();
-        Console.WriteLine("PASS counterparty statements: governing terms, worked example, due grouping, refusals and documents");
+        GasStorageAndMultiProduct();
+        Console.WriteLine("PASS counterparty statements: governing terms, worked example, due grouping, refusals, documents and gas storage");
     }
 
     static Money M(string value, ReferenceKey? currency = null) => new(ExactDecimal.Parse(value), currency ?? Usd);
@@ -237,6 +238,83 @@ internal static class CounterpartyStatementChecks
         var otherClock = Terms(SettlementTermsPolicy.NetWeIssue, 2, grouping: SettlementTermsPolicy.DueDateInZone,
             clock: Clock with { Code = "other_clock" });
         Equal(Only(trades, [zoned, otherClock], [Document(zoned, "SYN-3", 1, (billB, GasBillDirection.Receive))], []).Refusal ?? "-",
+            "settlement_terms_changed_after_issue");
+    }
+
+    static void GasStorageAndMultiProduct()
+    {
+        const string GasStorage = "gas_storage";
+        Guid lease = new("00000000-0000-0000-0000-0000000000b1");
+        Guid bundled = new("00000000-0000-0000-0000-0000000000b2");
+        Guid phys = new("00000000-0000-0000-0000-0000000000b3");
+        Guid s1 = Guid.NewGuid(), s2 = Guid.NewGuid(), b1 = Guid.NewGuid(), b2 = Guid.NewGuid(), gasBill = Guid.NewGuid();
+
+        StatementLineFact StorageLine(Guid trade, Guid settlementId, int rev, GasBillDirection dir, string amount, DateTimeOffset due,
+            ReferenceKey? currency = null, string? agreement = Code) =>
+            new(trade, settlementId, rev, settlementId, dir, due, M(amount, currency), agreement, GasStorage,
+                rev == 1 ? "Storage settlement" : $"Storage adjustment {rev - 1}");
+
+        // Standalone service-fee-only storage lease: Pay -520 on rev 1, Pay +20 delta on rev 2.
+        var leaseRev1 = new StatementTradeMonth(lease, Code, "issued", null,
+            [StorageLine(lease, s1, 1, GasBillDirection.Pay, "-520.00", December25)], [], GasStorage);
+        var storageNet = Terms(SettlementTermsPolicy.NetWeIssue, products: [GasStorage]);
+        var storageGross = Terms(SettlementTermsPolicy.Gross, products: [GasStorage]);
+        var gasOnlyNet = Terms(SettlementTermsPolicy.NetWeIssue, products: [SettlementTermsPolicy.PhysicalGas]);
+
+        // Terms covering only physical_gas refuse a gas_storage scope fail-closed.
+        var wrongProduct = Only([leaseRev1], gasOnlyNet);
+        Equal($"{wrongProduct.State}:{wrongProduct.Refusal}", "refused:settlement_terms_required");
+
+        // Under gas_storage terms: net statement covers Pay -520; gross terms leave Pay to the operator (no document issued by us).
+        var leaseOpen = Only([leaseRev1], storageNet);
+        Equal($"{leaseOpen.State}|{Rows(leaseOpen)}|{Next(leaseOpen)}|{leaseOpen.Lines.Single().Product}|{leaseOpen.Lines.Single().SourceLabel}",
+            "ready|2026-12-25T17:00:00.0000000Z|0|-520|-520|USD:net_statement:1:-:-|gas_storage|Storage settlement");
+        Equal($"{Only([leaseRev1], storageGross).State}|{Next(Only([leaseRev1], storageGross))}", "ready|");
+
+        // Documented rev 1 followed by rev 2 adjustment (+20 Pay reduction) triggers adjustment_due ordinal 2.
+        var doc1 = new StatementDocument(Guid.NewGuid(), "STG-1", Code, Usd, SettlementTermsPolicy.NetStatement, 1, storageNet,
+            [new DocumentCoverage(s1, GasBillDirection.Pay, GasStorage)]);
+        var leaseRev2 = leaseRev1 with
+        {
+            Lines = [.. leaseRev1.Lines, StorageLine(lease, s2, 2, GasBillDirection.Pay, "20.00", December25)]
+        };
+        var leaseAdj = Only([leaseRev2], [storageNet], [doc1], []);
+        Equal($"{leaseAdj.State}|{Rows(leaseAdj)}|{Next(leaseAdj)}",
+            $"adjustment_due|2026-12-25T17:00:00.0000000Z|0|-500|-500|USD:net_statement:2:{doc1.Id}:-");
+
+        // Bundled net-positive storage withdrawal month under gross terms issues an invoice (+4000) then a credit-note adjustment (-500).
+        var bundledRev1 = new StatementTradeMonth(bundled, Code, "issued", null,
+            [StorageLine(bundled, b1, 1, GasBillDirection.Receive, "4000.00", December25)], [], GasStorage);
+        Equal($"{Only([bundledRev1], storageGross).State}|{Next(Only([bundledRev1], storageGross))}", "ready|USD:invoice:1:-:-");
+        var inv1 = new StatementDocument(Guid.NewGuid(), "STG-INV-1", Code, Usd, SettlementTermsPolicy.Invoice, 1, storageGross,
+            [new DocumentCoverage(b1, GasBillDirection.Receive, GasStorage)]);
+        var bundledRev2 = bundledRev1 with
+        {
+            Lines = [.. bundledRev1.Lines, StorageLine(bundled, b2, 2, GasBillDirection.Receive, "-500.00", December25)]
+        };
+        var bundledAdj = Only([bundledRev2], [storageGross], [inv1], []);
+        Equal($"{bundledAdj.State}|{Next(bundledAdj)}|{Rows(bundledAdj)}",
+            $"adjustment_due|USD:invoice:2:{inv1.Id}:-|2026-12-25T17:00:00.0000000Z|3500|0|-");
+
+        // Unposted storage month blocks original issuance; revised actuals emit non-blocking trade_adjustment_pending.
+        var unposted = new StatementTradeMonth(lease, Code, "incomplete", null, [], [], GasStorage);
+        var waiting = Only([bundledRev1, unposted], storageNet);
+        Equal($"{waiting.State}|{Next(waiting)}|{waiting.Exceptions.Single().Code}", "incomplete|USD:net_statement:1:-:settlement_statement_incomplete|trade_bill_missing");
+        var pendingAdj = Only([leaseRev1 with { State = "adjustment_ready" }], storageNet);
+        Equal($"{pendingAdj.State}|{pendingAdj.Exceptions.Single().Code}", "ready|trade_adjustment_pending");
+
+        // Omnibus agreement with both physical_gas and gas_storage active:
+        var physTrade = Issued(phys, Days(phys, gasBill, 1, GasBillDirection.Receive, "1000.00", 1, December25));
+        // Terms listing only physical_gas must refuse fail-closed rather than silently dropping gas_storage.
+        Equal(Only([physTrade, leaseRev1], gasOnlyNet).Refusal ?? "-", "settlement_terms_required");
+        // Terms electing both products net them together cleanly on the shared due group.
+        var bothNet = Terms(SettlementTermsPolicy.NetWeIssue, products: [GasStorage, SettlementTermsPolicy.PhysicalGas]);
+        var combined = Only([physTrade, leaseRev1], bothNet);
+        Equal($"{combined.State}|{Rows(combined)}|{Next(combined)}",
+            "ready|2026-12-25T17:00:00.0000000Z|1000|-520|480|USD:net_statement:1:-:-");
+        // Adding gas_storage to an already-documented physical_gas month's terms triggers settlement_terms_changed_after_issue.
+        var physDoc = Document(gasOnlyNet, "GAS-1", 1, (gasBill, GasBillDirection.Receive));
+        Equal(Only([physTrade], [gasOnlyNet, bothNet with { Revision = 2 }], [physDoc], []).Refusal ?? "-",
             "settlement_terms_changed_after_issue");
     }
 

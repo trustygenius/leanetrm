@@ -12,10 +12,13 @@ physical gas. It builds on the [settlement terms and statement read](settlement-
 - **The document read**: every document of a delivery month, exactly as issued, with
   a printable page.
 
-A document records which issued gas trade bills it covers. It creates no payable,
-moves no payment and changes no determination, bill or valuation. Remittance
-instructions, the full credit note and replacement, and dispatch evidence are later
-slices of Phase B.
+A document records which issued trade settlement documents it covers (`trading.gas_bills`
+for `physical_gas`, and `trading.gas_storage_settlements` via
+`settlement_data.counterparty_document_gas_storage_settlements` on branch
+`feat/gas-storage-phase4-settlements-accounting` under D606). It creates no payable,
+moves no payment and changes no determination, bill, storage settlement or valuation.
+Remittance instructions, the full credit note and replacement, and dispatch evidence
+are later slices of Phase B.
 
 ## Document series
 
@@ -168,7 +171,7 @@ before the result is published.
 - the governing terms revision and the series;
 - the document date;
 - both parties' revisions and the billing details revisions it prints;
-- the set of bill directions covered;
+- the set of covered trade documents and directions (`billId/direction` for `physical_gas`, `gas_storage/settlementId/direction` for `gas_storage` under D606);
 - the payments listed as not included, each with the code and reason it prints.
 
 Covered bills are immutable, so their lines, amounts and due rows follow from that
@@ -194,15 +197,18 @@ Evidence is 1 to 500 characters.
    reviewed digest and predecessor, allocates the number and inserts the document.
 
 The document's effective time is the working business time and its knowledge time is
-the issue's publication. A deferred conservation check rejects any document that is
-not consistent with what it covers and pins (`settlement_document_integrity`): each
-covered bill direction's lines must equal that bill's determinations per due instant
-in the document's currency; due groups, due rows, totals, label, late flag, kind,
-display number and document date must follow from those lines, the terms and the
-series; the predecessor must be the previous ordinal; and the digest must be that of
-its pinned references. Which bills a document covers, whether an original is
-complete and which number it takes are decided by the issue under the billing lock;
-the check does not repeat them.
+the issue's publication. Same-transaction `BEFORE INSERT` triggers on every document
+child table ensure child rows can only be inserted in the transaction that inserts the
+parent document, and a deferred conservation trigger dispatches across all registered
+`settlement_data.statement_products` adapters (`settlement_document_integrity`): each
+product adapter verifies its covered rows belong to the document's agreement, parties,
+currency revision, month, and effective time (`<=` document `effective_at`) and equal
+their exact native amounts and due groups; due rows, totals, label, late flag, kind,
+terms effective month and election continuity with `previousId`, display number and
+document date must follow from those lines, the terms and the series; the predecessor
+must be the previous ordinal; and the digest must match its pinned references. Which
+source documents are eligible, whether an original is complete and which number it
+takes are decided by the issue under the billing lock; the check does not repeat them.
 
 **Late issue.** A document carrying a line already due at its effective time is
 allowed and flagged `issuedAfterDue`.

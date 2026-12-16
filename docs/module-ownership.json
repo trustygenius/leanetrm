@@ -778,6 +778,7 @@
         "src/OpenEtrm.Api/GasQuantityBundleActions.cs",
         "src/OpenEtrm.Api/GasQuantityBundleSetup.cs",
         "src/OpenEtrm.Api/GasServiceSidePresentation.cs",
+        "src/OpenEtrm.Api/GasSettlementStatementSources.cs",
         "src/OpenEtrm.Api/GasSetupEditor.cs",
         "src/OpenEtrm.Api/GasSourceInstrumentEvidence.cs",
         "src/OpenEtrm.Api/GasStorageBlotter.cs",

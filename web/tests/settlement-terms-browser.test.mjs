@@ -52,3 +52,27 @@ test('recording terms states every choice explicitly and retries under the same 
   products:['physical_gas'],dueGrouping:'due_date_in_zone_v1',clock,taxTreatment:'no_tax_lines_v1',expectedRevision:2});
  assert.match(await evaluate("document.querySelector('[data-terms=message]').textContent"),/Saved terms revision 3/);
 }));
+
+test('multi-product agreements require explicit product selection with checkboxes starting unchecked',{skip:!browserAvailable,timeout:browserTestTimeout},()=>withBrowserPage(host,async evaluate=>{
+ const multi={...directory,products:['physical_gas','gas_storage'],productLabels:{physical_gas:'Physical gas',gas_storage:'Gas storage'},
+  agreementProducts:{'agreement-v3':['physical_gas','gas_storage']},
+  terms:[{...directory.terms[0],products:['gas_storage','physical_gas']}]};
+ await evaluate(mount(multi));await settle();
+ assert.deepEqual(await evaluate(rows),[
+  ['Test framework · entity_2_party_2','2','January 2021','Physical gas, Gas storage','One net statement, issued by us','By local due date · utc','No tax lines']]);
+ await evaluate("document.querySelector('[data-terms=record]').click()");await settle();
+ await evaluate(`(()=>{const set=(n,v)=>{const f=document.querySelector('[data-terms-field='+n+']');f.value=v;f.dispatchEvent(new Event('change',{bubbles:true}));};
+  set('agreement','agreement-v3');set('month','2021-03');set('procedure','net_we_issue_v1');set('grouping','due_instant_v1');})()`);
+ await settle();
+ // Both product checkboxes start unchecked (zero silent default).
+ assert.deepEqual(await evaluate("[...document.querySelectorAll('[data-terms-product]')].map(b=>[b.value,b.checked])"),
+  [['physical_gas',false],['gas_storage',false]]);
+ await evaluate("document.querySelector('[data-terms=form] button[type=submit]').click()");await settle();
+ assert.equal(await evaluate("calls.some(c=>c.path==='desk/settlement-terms')"),false);
+ assert.match(await evaluate("document.querySelector('[data-terms=message]').textContent"),/Choose at least one product/);
+ await evaluate(`(()=>{const b=document.querySelector('[data-terms-product=gas_storage]');b.checked=true;b.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+ assert.equal(await evaluate("document.querySelector('[data-terms=message]').textContent"),'');
+ await evaluate("document.querySelector('[data-terms=form] button[type=submit]').click()");await settle();
+ const saved=await evaluate("calls.find(c=>c.path==='desk/settlement-terms').body.record");
+ assert.deepEqual(saved.products,['gas_storage']);
+}));

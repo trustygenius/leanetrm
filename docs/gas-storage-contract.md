@@ -1,4 +1,4 @@
-# Commercial gas storage contract (D432, D433, D576, D600, D601, D602, D604, D605)
+# Commercial gas storage contract (D432, D433, D576, D600, D601, D602, D604, D605, D606)
 
 ## Scope and status
 
@@ -47,9 +47,13 @@ and stochastic models and support daily rolling re-optimization. On stacked bran
 (D604, migration `0547`) and the
 [working-gas title bridge to Owned Gas Holdings](#working-gas-title-bridge-to-owned-gas-holdings-d605)
 (D605, migration `0548`) connect commercial storage operations to physical
-facility activity and independent working-gas title. P46 invoices, WACOG GL
-accounting, in-place `gas_storage_injection_v1` lot quantity reconciliation,
-correlation shocks and hosted production deployment remain open. See
+facility activity and independent working-gas title. On stacked branch
+`feat/gas-storage-phase4-settlements-accounting`,
+[P46 counterparty statements and numbered documents](settlement-statements.md)
+(D606, migrations `0549`–`0550`) admit `gas_storage` alongside `physical_gas`
+through a product-agnostic adapter registry. Shared P46 Phase E received-invoice
+matching, WACOG GL accounting, in-place `gas_storage_injection_v1` lot quantity
+reconciliation, correlation shocks and hosted production deployment remain open. See
 [extrinsic valuation](#extrinsic-valuation-d576), [verification](#verification)
 and [remaining work](#remaining-work).
 
@@ -641,6 +645,30 @@ On branch `feat/gas-storage-in-term-ops`:
   refresh, uncertain monthly settlement remount recovery, D602 status wording,
   and all pre-existing extrinsic/proposal browser flows.
 
+On branch `feat/gas-storage-phase4-settlements-accounting` (Phase 4A, D606):
+
+- `dotnet run --project tests/OpenEtrm.MarketData.Checks -- --counterparty-statement`
+  verifies standalone `gas_storage` and omnibus (`physical_gas` + `gas_storage`)
+  statement assessment, revision-1 direction anchoring, credit-note adjustments,
+  fail-closed product coverage, and `DocumentCoverage` product isolation.
+- `python3 tools/check_p46_gas_storage.py --pg-bin <PostgreSQL 19 bin>` verifies
+  migrations `0549`–`0550` on native PostgreSQL 19 (`pg_upgrade`-safe `text`
+  adapter registry, multi-product terms validation and historical agreement union,
+  service-fee `net_statement` + PPA adjustment, bundled gross `invoice` +
+  `credit_note`, `due_date_in_zone_v1`, `settlement_terms_changed_after_issue`,
+  prior-month bundled price non-regression, `settlement_amount_precision`
+  isolation, D375 isolation, and post-commit child-row / forged-amount /
+  cross-agreement conservation trigger rejection).
+- `python3 tools/run_preview.py --pg-bin <PostgreSQL 19 bin> --dotnet <dotnet> --settlement-statements-check`
+  verifies the full HTTP API path (`GasStorageSettlementStatementSource` +
+  `PhysicalGasSettlementStatementSource` -> `SettlementStatementStore` ->
+  `SettlementDocumentStore`, including a unified omnibus net statement combining
+  `physical_gas` bills and `gas_storage` settlements).
+- `web/tests/settlement-terms.test.mjs` and headless Chrome browser tests
+  (`settlement-terms-browser.test.mjs`, `settlement-statements-browser.test.mjs`,
+  `settlement-documents-browser.test.mjs`) verify backend-driven multi-product
+  checkboxes (starting unchecked), product labels, and printable document layout.
+
 ## Remaining work
 
 1. A manual plan editor in the Workbench (including curing an inadmissible
@@ -652,8 +680,11 @@ On branch `feat/gas-storage-in-term-ops`:
    valuation (the domain `GasStorageExtrinsicInstrument` and
    `GasStorageCapacityChargeSide` already consume `PricingInputs.Discounts`;
    booked portfolio execution currently passes explicit undiscounted setup).
-4. Phase 4: P46 counterparty statements / received-invoice matching, payment
-   execution, and F5–F11 WACOG inventory costing and GL accounting close.
+4. Phase 4B: shared P46 Phase E received operator invoice matching/disputes and
+   shared F5–F11 WACOG inventory costing and GL accounting close (Phase 4A P46
+   counterparty statements and numbered documents for `gas_storage` are
+   implemented under D606 on branch `feat/gas-storage-phase4-settlements-accounting`,
+   migrations `0549`–`0550`).
 5. Started-term valuation-policy governance revisions (policy changes currently
    remain pre-term only), a dedicated HTTP risk-run integration check over a
    started-term booked gas storage contract, and explicit correlation-matrix

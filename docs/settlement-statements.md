@@ -9,7 +9,9 @@ D515 implements Phase A of the [counterparty statements design](superpowers/spec
 
 Nothing here records a payable or moves a payment. [Counterparty documents](settlement-documents.md) (D523) add the
 numbered invoices and net statements, their series and billing details; the statement read names each scope's documents
-and the next one to issue. Every amount is a sum of daily determinations the gas ledger already rounded.
+and the next one to issue. Every amount conserves the issued native trade settlement documents without additional
+rounding (sums of daily determinations rounded by the gas billing ledger for `physical_gas`, and exact posted monthly
+obligations/adjustments for `gas_storage` under D606).
 
 ## Settlement terms
 
@@ -22,7 +24,7 @@ no new signed agreement revision.
 | `effectiveMonth` | First day of a month | The first delivery month the revision governs. |
 | `procedure` | `gross_each_payee_invoices_v1`, `net_we_issue_v1`, `net_counterparty_issues_v1` | Each party invoices what it is owed, or one named party issues a net statement. |
 | `scopePolicy` | `agreement_delivery_month_v1` | One statement per agreement and delivery month. |
-| `products` | `["physical_gas"]` | The only product with a statement consumer. Other products are refused (`settlement_terms_product`). |
+| `products` | Non-empty subset of registered statement products (`["physical_gas"]`, `["gas_storage"]`, or both on branch `feat/gas-storage-phase4-settlements-accounting` under D606) | Products governed by the terms revision. Unregistered products are refused (`settlement_terms_product`); products not covered by the agreement are refused (`settlement_terms_agreement`). An agreement with an active product in the month not listed in its governing terms refuses fail-closed (`settlement_terms_required`). |
 | `dueGrouping` | `due_instant_v1`, or `due_date_in_zone_v1` with `clock` | Which lines share a due row and may net: the exact native due instant, or its local date under one exact published clock capture. |
 | `taxTreatment` | `no_tax_lines_v1` | No tax lines or legends. |
 
@@ -65,8 +67,16 @@ entity and counterparty to narrow it.
 - Each documented determination belongs to the agreement its own trade revision was admitted under.
 - Each trade's month is assessed exactly as its monthly bill read assesses it.
 
-**Lines** are the issued monthly bills and adjustment notes of the month. There is one line per document, booked direction
-and native due instant. A line's direction is its payment's booked direction, so a pay-direction correction can be positive.
+**Lines** are the issued monthly bills/adjustment notes (`physical_gas`) and posted monthly storage settlement revisions
+(`gas_storage`, D606) of the month. Each line carries `product` and a practitioner `sourceLabel` (`Monthly bill`,
+`Adjustment note N`, `Storage settlement`, `Storage adjustment N`). There is one line per trade document, direction and
+native due instant. For `physical_gas`, a line's direction is its payment's booked direction. For `gas_storage`, direction
+is immutably anchored to revision 1 (`pay` for `gas_storage_monthly_service_fees_v1`; `receive` when revision 1 `net > 0`
+and `pay` when `net <= 0` for `gas_storage_monthly_exact_v1`), so later adjustment revisions conserve cumulative net on the
+same side (bundled storage agreements should elect `net_we_issue_v1` if a month could flip sign between revisions, since
+revision-1 anchoring keeps a sign-flipped revision on revision 1's direction under `gross_each_payee_invoices_v1`).
+If a posted `gas_storage` adjustment exceeds `ref_data.exact_number` precision (`> 18` fractional digits or `>= 1e24`),
+that trade is isolated as `refused` (`settlement_amount_precision`) without disrupting other agreements in the read.
 
 **Due rows** group lines by currency and due group. Each row gives the receive total and the signed pay total. Their sum,
 `net`, appears only under a netting procedure. Amounts in different currencies are never added.
@@ -121,7 +131,9 @@ charges, imbalance cash-outs, receipt and fuel stages, right-governed payments a
 **Reference Data → Parties → Settlement terms** lists every terms revision. On working data, an agreement manager records
 a revision there:
 
-- Agreement, first governed month, procedure and due grouping all start empty and must be chosen.
+- Agreement, first governed month, procedure and due grouping all start empty and must be chosen; on agreements covering
+  more than one registered statement product (`agreementProducts` from `desk/settlement-terms/read`, with labels from
+  `productLabels`), explicit product checkboxes start unchecked and at least one must be selected.
 - A clock is asked for only when due dates group by local date.
 - A retried save keeps its operation, so an interrupted save receives its first outcome.
 

@@ -1065,8 +1065,11 @@ and lift `gas_storage_started` cleanly via [started-term valuation and daily rol
 D220 portfolio exclusions). Stacked on that branch, `feat/gas-storage-phase3-facility-holdings`
 adds [physical storage facility allocations and statement adoption](gas-storage-contract.md#physical-facility-allocations-and-statement-adoption-d604)
 (D604, migration `0547`) and the [Owned Gas Holdings working-gas title bridge](gas-storage-contract.md#working-gas-title-bridge-to-owned-gas-holdings-d605)
-(D605, migration `0548`). P46 counterparty statements/invoices and F5–F11 WACOG
-accounting close (Phase 4), discounting, in-term valuation policy edits, a manual
+(D605, migration `0548`). Stacked on Phase 3, `feat/gas-storage-phase4-settlements-accounting`
+admits `gas_storage` into P46 counterparty settlement terms, statements and numbered
+documents via a product-agnostic adapter registry (D606, migrations `0549`–`0550`).
+Shared P46 Phase E received-invoice matching and F5–F11 WACOG accounting close
+(Phase 4B), discounting, in-term valuation policy edits, a manual
 plan editor and a booking browser check remain open.
 
 D431 adds managed valuation and risk for a [heat-rate call option](heat-rate-call-option.md):

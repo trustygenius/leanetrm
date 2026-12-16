@@ -100,7 +100,8 @@ def run_checks(url, query, manifest):
 
     # Terms are recorded by a contracts officer against the agreement's current revision.
     directory = e.call('desk/settlement-terms/read', {'snapshotId': after['snapshotId']})
-    assert (directory['terms'], directory['canEdit'], directory['products']) == ([], True, ['physical_gas']), directory
+    assert (directory['terms'], directory['canEdit'], directory['products']) == ([], True, ['physical_gas', 'gas_storage']), directory
+    assert directory['productLabels'] == {'physical_gas': 'Physical gas', 'gas_storage': 'Gas storage'}, directory
     agreement = next(row for row in e.call('desk/directory', {'snapshotId': after['snapshotId']})['agreements'] if row['code'] == AGREEMENT)
     # The editor offers each agreement's current revision that covers gas, the one terms are recorded against.
     assert {'id': agreement['id'], 'code': AGREEMENT, 'name': agreement['name'], 'revision': agreement['revision']} in directory['agreements'], directory['agreements']
@@ -216,7 +217,7 @@ def run_checks(url, query, manifest):
     clock_ref = {key: clock[key] for key in ('catalogId', 'revisionId', 'code')}
     granted += documents(url, query, c, e, workspace, before, after, retained, dict(
         scope=scope, save=save, gross=gross, clock=clock_ref, local=local, rows=rows, book=book, allocation=allocation, allocations=allocations,
-        obligation_of=obligation_of, determine=determine, issue=issue, quantities=quantities, a=a, b=b))
+        obligation_of=obligation_of, determine=determine, issue=issue, quantities=quantities, a=a, b=b, manifest=manifest, book_id=catalog['books'][0]['id']))
     # Only the grants this check added are withdrawn.
     for role, capability in granted:
         query(f"DELETE FROM security.role_permissions p USING security.roles r WHERE r.id=p.role_id AND r.code='{role}' AND p.permission='{capability}';")
@@ -454,4 +455,111 @@ def documents(url, query, c, e, workspace, before, after, retained, f):
     numbers = [(d['number'], d['legalEntity']['details']['addressLines'][0]) for d in read_documents(late)['documents']]
     assert numbers == [('SYN-000001', '1 Synthetic Way'), (adjustment['number'], '1 Synthetic Way'), ('SYN-000005', '2 Synthetic Way')], numbers
     print('PASS document dates follow the series; a late document is flagged and a backdated details revision changes no issued document', flush=True)
+
+    # D606 live HTTP omnibus end-to-end check: physical_gas + gas_storage netted on ONE counterparty document under entity_1_party_2!
+    from storage_facility_fixture import commercial_storage_profile
+    manifest = f['manifest']
+    OMN_AGREEMENT = 'entity_1_party_2'
+    OMN = {'legalEntityId': 'd4000000-0000-0000-0000-000000000001', 'legalEntityRevision': 1,
+           'counterpartyId': 'd5000000-0000-0000-0000-000000000002', 'counterpartyRevision': 1}
+    for capability in ('ReadGasOperations', 'RecordGasOperations', 'PostGasStorageSettlements'):
+        if query(f"INSERT INTO security.role_permissions SELECT id,'{capability}' FROM security.roles WHERE code='trader' "
+                 f"ON CONFLICT DO NOTHING RETURNING permission;").strip():
+            granted.append(('trader', capability))
+    omn_phys = f['book']('deliver', '50', [{'code': 'payment', 'role': 'consideration', 'direction': 'receive', 'price': '4',
+                                            'paymentAt': '2021-02-20T00:00:00Z'}], parties=OMN)
+    omn_ob = f['obligation_of'](omn_phys)
+    for day in DAYS:
+        f['allocation'](omn_phys, omn_ob, day, '50')
+        f['determine'](omn_phys, 1, day)
+    f['issue'](omn_phys)
+
+    stg_before = {'snapshotId': before['snapshotId'], 'convention': 'gas_storage_trade_v1', 'knowledgeMode': 'current'}
+    stg_late = {'snapshotId': late['snapshotId'], 'convention': 'gas_storage_trade_v1', 'knowledgeMode': 'current'}
+    band = lambda lo, hi, inj, wdr: dict(lower=lo, upper=hi, maximumDailyInjection=inj, maximumDailyWithdrawal=wdr)
+    stg_terms = dict(
+        facilityProfileId=commercial_storage_profile(query, manifest),
+        definitionRevisionId=manifest['revisionId'],
+        referenceCatalogId=manifest['referenceCatalogId'], referenceRevisionId=manifest['referenceRevisionId'],
+        quantity='test_gas_quantity', injectionCurve='local_gas', withdrawalCurve='local_gas',
+        minimumInventory='0', maximumInventory='100000',
+        ratchets=[band('0', '30000', '2000', '500'), band('30000', '70000', '1500', '1000'), band('70000', '100000', '1000', '1500')],
+        injectionFuel='0.01', withdrawalFuel='0', ratchetBasis='gas_day_opening_inventory_band_v1',
+        flowPolicy='single_direction_per_gas_day_v1', fuelBasis='in_kind_fuel_at_storage_point_v1',
+        openingInventory='28000', terminalMinimum='0', terminalMaximum='100000',
+        injectionCharge='0.02', withdrawalCharge='0.03', monthlyCapacityCharge='0.005',
+        termFrom='2021-01-01', termTo='2021-01-03', clock='test_utc', dayStartMinute=0,
+        paymentRule=dict(frequency='monthly', rule='days_after_period_end', days=20, dayOfMonth=None,
+                         dayBasis='calendar_days', shortMonth=None, adjustment='unadjusted', calendar=None,
+                         implementation='monthly_payment_date_rules_v1'),
+    )
+    stg_booked = c.call('gas-storage/book', dict(
+        context=stg_before, operationId=str(uuid4()), bookId=f['book_id'], **OMN,
+        reason='D606 live HTTP omnibus storage lease', terms=stg_terms,
+    ), timeout=60)
+    stg_plan = c.call('gas-storage/plan', dict(
+        context=stg_before, operationId=str(uuid4()), tradeId=stg_booked['tradeId'], expectedRevision=0,
+        reason='Idle initial plan', source=dict(kind='supplied', inventoryStep=None),
+        days=[dict(gasDay='2021-01-01', injection='0', withdrawal='0'), dict(gasDay='2021-01-02', injection='0', withdrawal='0')],
+    ), timeout=60)
+    stg_act = c.call('gas-storage/actuals', dict(
+        context=stg_late, operationId=str(uuid4()), tradeId=stg_booked['tradeId'], expectedRevision=0,
+        evidence='Jan operator statement',
+        statement=dict(
+            convention='gas_storage_volume_statement_v1', instrumentId=stg_booked['instrumentId'], planId=stg_plan['planId'],
+            quantity='test_gas_quantity', currency='usd', opening='28000',
+            days=[
+                dict(gasDay='2021-01-01', injection='1000', withdrawal='0', closing='28990', injectionPrice=None, withdrawalPrice=None),
+                dict(gasDay='2021-01-02', injection='0', withdrawal='0', closing='28990', injectionPrice=None, withdrawalPrice=None),
+            ],
+        ),
+    ), timeout=60)
+    stg_settle = c.call('gas-storage/settle', dict(
+        context=stg_late, operationId=str(uuid4()), tradeId=stg_booked['tradeId'], expectedRevision=0,
+        evidence='Post Jan storage service fees', actualsId=stg_act['id'], month=MONTH,
+        convention='gas_storage_monthly_service_fees_v1', currency='usd', expectedNet='-520',
+    ), timeout=60)
+    assert stg_settle['net'] == '-520', stg_settle
+
+    # Elect omnibus terms (physical_gas + gas_storage) on entity_1_party_2, set up entity_1 billing details and series.
+    omn_dir = e.call('desk/settlement-terms/read', {'snapshotId': late['snapshotId']})
+    omn_ag = next(a for a in omn_dir['agreements'] if a['code'] == OMN_AGREEMENT)
+    e.call('desk/settlement-terms', dict(operationId=str(uuid4()), record=dict(
+        agreementId=omn_ag['id'], effectiveMonth=MONTH, procedure='net_we_issue_v1',
+        scopePolicy='agreement_delivery_month_v1', products=['physical_gas', 'gas_storage'],
+        dueGrouping='due_instant_v1', clock=None, taxTreatment='no_tax_lines_v1', expectedRevision=0,
+    )))
+    details_command(details('legal_entity', OMN['legalEntityId'], addressLines=['10 Omnibus Blvd', 'Example City']))
+    omn_series = e.call('desk/document-series', dict(operationId=str(uuid4()), record=dict(
+        code='syn_omnibus_e1', legalEntityId=OMN['legalEntityId'], prefix='OMN-', width=6, firstNumber=1, clock=f['clock'],
+    )))
+    omn_read = c.call('settlements/statements/read', dict(
+        context=late, month=MONTH, legalEntityId=OMN['legalEntityId'], counterpartyId=OMN['counterpartyId'],
+    ))
+    assert omn_read['amountPolicy'] == 'native_trade_documents_exact_v1', omn_read
+    (omn_scope,) = omn_read['scopes']
+    assert omn_scope['state'] == 'ready' and omn_scope['canIssue'] is True, omn_scope
+    assert {(l['product'], l['sourceLabel'], l['direction'], l['amount']) for l in omn_scope['lines']} == {
+        ('physical_gas', 'Monthly bill', 'receive', '400'),
+        ('gas_storage', 'Storage settlement', 'pay', '-520'),
+    }, omn_scope['lines']
+    assert omn_scope['dueRows'] == [{
+        'currency': 'usd', 'dueGroup': '2021-02-20T00:00:00.0000000Z',
+        'receive': '400', 'pay': '-520', 'net': '-120',
+    }], omn_scope['dueRows']
+    omn_req = dict(
+        context=late, month=MONTH, legalEntityId=OMN['legalEntityId'], counterpartyId=OMN['counterpartyId'],
+        agreementCode=OMN_AGREEMENT, currency=omn_scope['next'][0]['currency'], seriesId=omn_series['id'],
+    )
+    omn_draft = preview(omn_req)
+    assert (omn_draft['nextNumber'], omn_draft['document']['totals']) == ('OMN-000001', {'receive': '400', 'pay': '-520', 'net': '-120'}), omn_draft
+    omn_issued = issue(omn_req, omn_draft, evidence='Reviewed omnibus gas + storage net statement')
+    assert omn_issued['number'] == 'OMN-000001', omn_issued
+    (omn_doc,) = read_documents(late, parties=OMN)['documents']
+    assert omn_doc['number'] == 'OMN-000001' and omn_doc['totals'] == {'receive': '400', 'pay': '-520', 'net': '-120'}, omn_doc
+    assert query(
+        f"SELECT (SELECT count(*) FROM settlement_data.counterparty_document_gas_bills WHERE document_id='{omn_issued['documentId']}')||','||"
+        f"(SELECT count(*) FROM settlement_data.counterparty_document_gas_storage_settlements WHERE document_id='{omn_issued['documentId']}');"
+    ) == '1,1'
+    print('PASS D606 live HTTP omnibus statement & document: physical_gas (+400) + gas_storage (-520) = net -120 on OMN-000001', flush=True)
     return granted
