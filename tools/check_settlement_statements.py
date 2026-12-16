@@ -22,6 +22,7 @@ from datetime import datetime, timedelta
 from typing import Any
 from uuid import uuid4
 from zoneinfo import ZoneInfo
+from assistant_context import Contexts, expect, refused
 from preview_client import PreviewClient, initial_frame
 from synthetic_side_calendars import side_calendar_policy
 from check_physical_operations import january_delivery_frame
@@ -218,7 +219,7 @@ def run_checks(url, query, manifest):
     clock_ref = {key: clock[key] for key in ('catalogId', 'revisionId', 'code')}
     granted += documents(url, query, c, e, workspace, before, after, retained, dict(
         scope=scope, save=save, gross=gross, clock=clock_ref, local=local, rows=rows, book=book, allocation=allocation, allocations=allocations,
-        obligation_of=obligation_of, determine=determine, issue=issue, quantities=quantities, a=a, b=b))
+        obligation_of=obligation_of, determine=determine, issue=issue, quantities=quantities, a=a, b=b, manifest=manifest))
     # Only the grants this check added are withdrawn.
     for role, capability in granted:
         query(f"DELETE FROM security.role_permissions p USING security.roles r WHERE r.id=p.role_id AND r.code='{role}' AND p.permission='{capability}';")
@@ -324,6 +325,7 @@ def documents(url, query, c, e, workspace, before, after, retained, f):
 
     remitted, remittance = remittance_instructions(url, query, c, e, source, preview, issue, reviewed, currency)
     granted += remitted
+    remittance_human_requests_only(query, f['manifest'])
     draft = preview(reviewed())
     document = draft['document']
 
@@ -762,3 +764,64 @@ def remittance_instructions(
         flush=True,
     )
     return granted, {"printed": printed, "approve": approve}
+
+
+def remittance_human_requests_only(query: Callable[[str], str], manifest: dict[str, Any]) -> None:
+    """Proposing and deciding remittance instructions are a human's own requests (D603).
+
+    Each case calls both operations with an empty record, so nothing is written. A human's working request passes
+    authorization and is refused only for its input. The same calls are denied in an agent's delegated context that
+    holds the permission, and in a human's context once it belongs to a scheduled run.
+    """
+    contexts = Contexts(query, manifest)
+    catalog = manifest["catalogId"]
+    operations = ("desk.propose_remittance_instruction", "desk.decide_remittance_instruction")
+    calls = [f"PERFORM {name}('{catalog}','{uuid4()}','{{}}'::jsonb);" for name in operations]
+    # The context holds the permission on working data, so a denial after this is the human-request rule's.
+    authorized = (
+        f"DO $$ BEGIN IF security.trading_access('{catalog}','ManageRemittanceDetails') IS NOT TRUE "
+        "OR security.current_write_context() IS NOT TRUE THEN RAISE EXCEPTION 'The context lacks the permission'; END IF; END $$;\n"
+    )
+    contexts.runtime(
+        "editor",
+        authorized
+        + "".join(refused(call, "settlement_remittance_input") for call in calls),
+    )
+    refusals = "".join(expect(call, "42501") for call in calls)
+    denied = authorized + refusals
+    # The agent's role and its delegator's hold the permission, and the market read it rests on, only for this probe.
+    role = "(SELECT id FROM security.roles WHERE code='access_administrator')"
+    lent = query(
+        f"INSERT INTO security.role_permissions SELECT {role},p FROM unnest(ARRAY['ManageRemittanceDetails','ReadMarketData'])p "
+        "ON CONFLICT DO NOTHING RETURNING permission;"
+    ).split()
+    try:
+        contexts.delegated_agent(
+            denied, permission="ManageRemittanceDetails", also=("ReadMarketData",)
+        )
+    finally:
+        for permission in lent:
+            query(
+                f"DELETE FROM security.role_permissions WHERE role_id={role} AND permission='{permission}';"
+            )
+    # A scheduled run's context is a human's context recorded as a run's; the run and worker it names need not exist here.
+    # Once recorded, the context holds only a run's fixed permissions, so it is denied before the human-request rule.
+    scheduled = (
+        "RESET SESSION AUTHORIZATION;SET LOCAL session_replication_role=replica;"
+        "INSERT INTO automation.pilot_run_contexts SELECT q.id,gen_random_uuid(),1,gen_random_uuid(),'synthetic_worker' "
+        "FROM security.request_contexts q WHERE q.backend_pid=pg_backend_pid();"
+        "SET LOCAL session_replication_role=origin;SET SESSION AUTHORIZATION preview_runtime;\n"
+    )
+    contexts.rolled_back(
+        "",
+        "editor",
+        "human_interactive",
+        contexts.workspace,
+        "NULL",
+        authorized + scheduled + refusals,
+    )
+    print(
+        "PASS remittance instructions are proposed and decided only by a human's own request: an agent's delegated "
+        "request and a scheduled run's are denied",
+        flush=True,
+    )
