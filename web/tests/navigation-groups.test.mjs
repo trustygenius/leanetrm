@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {navigationGroups,pageGroup,pageAvailable,firstPage} from '../dist/navigation-groups.js';
+import {navigationGroups,pageGroup,pageAvailable,accountsDirectoryAvailable,firstPage} from '../dist/navigation-groups.js';
 import {consoleAreas} from '../dist/console-menu.js';
 
 const allPages=navigationGroups.flatMap(g=>g.pages);
@@ -211,4 +211,11 @@ test('Settlements lists statements and documents only for a reader of settlement
   assert.equal(pageAvailable(page,reader),true);
   for(const missing of reader)assert.equal(pageAvailable(page,reader.filter(p=>p!==missing)),false,`${page} ${missing}`);
  }
+});
+
+test('the accounts directory, with its roles table, is read only for a person who opens Users & access and manages identities',()=>{
+ assert.equal(accountsDirectoryAvailable(['ManageAccess','ManageIdentities']),true);
+ assert.equal(accountsDirectoryAvailable(['ManageAccess','ManageAgents']),false,'Users & access without the directory has no roles table to open.');
+ assert.equal(accountsDirectoryAvailable(['ManageIdentities','ManageAgents']),false,'The directory is on a page this person cannot open.');
+ assert.equal(accountsDirectoryAvailable([]),false);
 });
