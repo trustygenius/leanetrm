@@ -87,6 +87,41 @@ test('a reset closes the details without asking and answers a pending question n
  assert.equal(await moving,false);assert.equal(f.shell.current(),null);assert.equal(f.collapsed.length,0,'a reset is the page closing it, not the person');
 });
 
+// A question about unsaved edits can outlast them: the person may run the report, or save the form, instead of answering it.
+const shocked={kind:'contract',factorId:'factor'};
+test('a question about unsaved edits is withdrawn once they are gone: its move is not made, and the next request is',async()=>{
+ const f=fixture();await f.show({kind:'risk'});f.edit(true);
+ const moving=f.show(position('t1'));await settle();assert.equal(f.prompt().hidden,false);
+ f.edit(false);f.editsChanged();
+ assert.equal(await moving,false,'the person stayed, so the move waiting for the answer is not made');
+ assert.equal(f.prompt().hidden,true,'nothing is left to ask about');
+ assert.deepEqual(f.shell.current(),{kind:'risk'});
+ assert.equal(await f.show(shocked),true);assert.deepEqual(f.shell.current(),shocked);
+});
+
+test('a request made once the edits are gone is not refused for their question',async()=>{
+ for(const request of ['show','leave']){
+  const f=fixture();await f.show({kind:'risk'});f.edit(true);
+  const moving=f.show(position('t1'));await settle();f.edit(false);
+  assert.equal(request==='show'?await f.show(shocked):await f.shell.leave(),true,request);
+  assert.equal(await moving,false);assert.equal(f.prompt().hidden,true);
+ }
+});
+
+test('a question stays open while the edits it asks about stand, and when it asks about something else',async()=>{
+ const f=fixture();await f.show({kind:'risk'});f.edit(true);
+ const moving=f.show(position('t1'));await settle();f.editsChanged();await settle();
+ assert.equal(f.prompt().hidden,false,'the edits are still there to lose');
+ f.edit(false);f.editsChanged();f.edit(true);f.editsChanged();await settle();
+ assert.equal(f.prompt().hidden,false,'a form that read its inputs again gave its edits up only to put them back');
+ f.answer('Keep editing');assert.equal(await moving,false);
+ f.edit(false);
+ const replacing=f.ask({text:'Replace the entries?',keep:'Keep them',go:'Replace them'});await settle();f.editsChanged();await settle();
+ assert.equal(f.prompt().hidden,false,'a question of the form\'s own waits for its answer');
+ assert.equal(await f.show(shocked),false,'and still comes before another request');
+ f.answer('Replace them');assert.equal(await replacing,true);
+});
+
 test('the steps are offered only while a position is shown',async()=>{
  const f=fixture();await f.show({kind:'risk'});
  assert.equal(f.labelled('Previous position').disabled,true);assert.equal(f.labelled('Next position').disabled,true);

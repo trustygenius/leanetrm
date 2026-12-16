@@ -395,10 +395,11 @@ async function mayLeave(move:Move='discards',modal?:HTMLDialogElement){
 function holdsEdits(){return (page==='curve-marks'&&curveMarks.unsaved())||(page==='market'&&pointTraderMark.unsaved())||appModules.holdsEdits(page)||(page==='schedules'&&(dateEditor.datesUnsaved()||dateEditor.contractsEditing()||schedules.unsaved()))||(page==='configuration'&&priceSetup.editing())||(page==='gas-setup'&&gasSetup.unsaved())||(page==='crude-setup'&&crudeSetup.unsaved())||(page==='lifecycle'&&lifecycle.edited())||(page==='physical-operations'&&physicalOperations.edited())||(page==='facilities'&&facilities.edited())||futures.windowEdits()||(page==='futures'?futures.editing():page==='risk'?riskJobs.edited():page==='reference'?referenceEditor.editing():page==='custom-curves'&&customCurves.holds('edits'));}
 // What the profile dialog does gives up what the Blotter holds, which is asked about with the dialog closed, for a modal dialog keeps the panel, and
 // the question, out of reach. Keeping the amendment leaves the dialog closed and nothing done, which is said, for a closed dialog looks like a done one.
+// So does running the report or saving the form instead of answering, after which there are no edits to say were kept.
 async function mayLeaveForDialog(notDone:string,move:Move='discards',modal:HTMLDialogElement=$<HTMLDialogElement>('profile-dialog')){
   if(busy)return false;
   if(await mayLeave(move,modal))return true;
-  notice(keptWindowEdits?`${notDone}, because you kept the edits in the Blotter’s window.`:page==='futures'?`${notDone}, because you kept the amendment you were editing.`:`${notDone} · your ${page==='physical-operations'?'physical operation':page==='reference'?'reference':page==='risk'?'risk setup':'curve'} edits are unchanged.`);
+  notice(keptWindowEdits?`${notDone}, because you kept the edits in the Blotter’s window.`:page==='futures'?`${notDone}, because you ${futures.editing()?'kept the amendment you were editing':'stayed in the Blotter'}.`:`${notDone} · your ${page==='physical-operations'?'physical operation':page==='reference'?'reference':page==='risk'?'risk setup':'curve'} edits are unchanged.`);
   return false;
 }
 // Runs `work` as an action, once the person has agreed to leave what the page holds. A discarded curve that the work then failed to leave is read again.

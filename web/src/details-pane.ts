@@ -22,18 +22,26 @@ export function setupDetailsPane(host:HTMLElement,o:{unsaved:()=>boolean;busy:()
   parts.body.append(parts.view,parts.form);pane.append(bar,parts.prompt,parts.head,parts.tabs,parts.body);
   const empty=node('p','details-empty','field-help');empty.textContent='Select a position and press Enter, or open one, to see it here.';
   host.replaceChildren(empty,pane);
-  let mode:PanelMode=null,question:AbortController|undefined;
+  let mode:PanelMode=null,question:AbortController|undefined,aboutEdits=false;
   const abandonQuestion=()=>{question?.abort();question=undefined;};
+  /**
+   * Whether an open question still stands. The one about unsaved edits does only while there are edits to lose: once the person has run the
+   * report or saved the form instead of answering, it is withdrawn, answered no, and the pane takes their next request.
+   */
+  function questionStands():boolean{
+    if(aboutEdits&&!o.unsaved())abandonQuestion();
+    return question!==undefined;
+  }
   /** One question at a time; a request made while one is open is refused. A reset or a collapse answers the open one no. */
-  async function ask(asker:(abandoned:AbortSignal)=>Promise<boolean>):Promise<boolean>{
-    if(question)return false;
-    const asking=question=new AbortController();
-    try{return await asker(asking.signal)&&!asking.signal.aborted;}finally{if(question===asking)question=undefined;}
+  async function ask(asker:(abandoned:AbortSignal)=>Promise<boolean>,edits=false):Promise<boolean>{
+    if(questionStands())return false;
+    const asked=question=new AbortController();aboutEdits=edits;
+    try{return await asker(asked.signal)&&!asked.signal.aborted;}finally{if(question===asked)question=undefined;}
   }
   /** Asks whether to leave the unsaved edits the pane holds, when it holds any: false means the person kept them. */
   async function leave():Promise<boolean>{
-    if(question)return false;
-    return mode===null||!o.unsaved()||ask(askLeave(pane));
+    if(questionStands())return false;
+    return mode===null||!o.unsaved()||ask(askLeave(pane),true);
   }
   function form(on:boolean){parts.view.hidden=on;parts.form.hidden=!on;}
   function place(){const steps=mode?.kind!=='position'||o.busy();previous.disabled=next.disabled=steps;collapse.disabled=o.busy();}
@@ -49,7 +57,7 @@ export function setupDetailsPane(host:HTMLElement,o:{unsaved:()=>boolean;busy:()
    * leaves focus where the person has it, on the grid's row; another mode takes it, as its form or report is what the person opened.
    */
   async function show(next:PanelMode):Promise<boolean>{
-    if(question)return false;
+    if(questionStands())return false;
     if(sameMode(next,mode)){if(mode)o.expand();return true;}
     if(!await leave())return false;
     mode=next;draw();
@@ -88,6 +96,11 @@ export function setupDetailsPane(host:HTMLElement,o:{unsaved:()=>boolean;busy:()
   return {shell,show,
     /** Collapses the details as ⌄ and Escape do, asking first about edits they hold. */
     collapse:close,
+    /**
+     * The unsaved edits the pane holds began or ended: a question about them is withdrawn with the last of them. Looked at once the change
+     * is complete, as a form that reads its inputs again gives its edits up only to put them back.
+     */
+    editsChanged():void{queueMicrotask(questionStands);},
     /** Names what the header shows, such as a position's trade and market. */
     title(text:string){heading.textContent=text;},
     /** Asks a question of the pane's own, as the side panel asks one, after any unsaved-edit question. */
