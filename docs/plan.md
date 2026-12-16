@@ -982,6 +982,11 @@ constrained and path-dependent rights, transport/storage optionality and a
 marks editor need separate work. See the
 [D448 qualification](verification.md#exercise-rights-on-a-gas-instrument-d448).
 
+The [AB-NIT 7A change](aeco-7a.md) adds XAG and XAH price scenarios, FQN
+expiry scenarios and an optional 25th following payment rule for booked
+named monthly gas. A ready-to-trade regional setup, live publications and
+automatic routing into a configured listed series remain open.
+
 D446 and D447 implement the Instrument schedule and independent gas pricing
 entries: exact share, daily band/shortfall and partial-term payments, with point,
 named daily or named monthly index pricing. All gas routes use the retained
@@ -1059,12 +1064,14 @@ inventory variances and calculates monthly charges and all-in commodity cash.
 The [storage activity API and Workbench UI](gas-storage-contract.md#recorded-actuals-and-settlement)
 on this branch retain statement revisions and post exact
 monthly obligations with explicit review and signed adjustments for both bundled
-(D600) and service-fee-only volumetric lease statements (D601, migration `0545`),
+(D600) and service-fee-only volumetric lease statements (D601, migration `0546`),
 and support [started-term valuation and daily rolling re-optimization](gas-storage-contract.md#started-term-valuation-and-in-term-plans-d602)
-(D602, migration `0546`, including D603 uncompleted-month capacity handoff and
+(D602, migration `0547`, including D603 uncompleted-month capacity handoff and
 D220 portfolio exclusions). The same work includes [physical storage facility allocations and statement adoption](gas-storage-contract.md#physical-facility-allocations-and-statement-adoption-d604)
-(D604, migration `0547`) and the [Owned Gas Holdings working-gas title bridge](gas-storage-contract.md#working-gas-title-bridge-to-owned-gas-holdings-d605)
-(D605, migration `0548`). P46 counterparty statements/invoices and F5–F11 WACOG
+(D604, migration `0548`) and the [Owned Gas Holdings working-gas title bridge](gas-storage-contract.md#working-gas-title-bridge-to-owned-gas-holdings-d605)
+(D605, migration `0549`). Transfers retain the account action bindings and
+protect title and fuel evidence. Superseded allocation sources require a
+reconciled statement before new postings or transfers. P46 counterparty statements/invoices and F5–F11 WACOG
 accounting close (Phase 4), discounting, in-term valuation policy edits, a manual
 plan editor and a booking browser check remain open.
 
@@ -4026,11 +4033,9 @@ curves that have none. Related increments and remaining scope:
      time-bracketed transport and slice-additive vega / model-parameter risk,
      authorized `POST /api/vol-surfaces/coordinate` inspection and synthetic
      OTC option pricing, and presentation-only Workbench controls.
-   - **Increment 8, Slice 8B — Extrinsic commercial gas storage (implemented on
-     branch `gas-storage-extrinsic-8b`,
+   - **Increment 8, Slice 8B — Extrinsic commercial gas storage (merged,
      [D576](decisions.md#d576--extrinsic-commercial-gas-storage-valuation-and-policy-governance-increment-8-slice-8b),
-     migration `0540_gas_storage_extrinsic_valuation.sql`; pending review, merge
-     and deployment):** three explicit versioned stochastic models selectable
+     migration `0540_gas_storage_extrinsic_valuation.sql`):** three explicit versioned stochastic models selectable
      with zero silent default (`gas_storage_1f_trinomial_dp_v1`,
      `gas_storage_2f_lsmc_v1`, `gas_storage_rolling_intrinsic_cso_v1`) plus
      explicit reversion to `gas_storage_plan_v1`, D417 `GasStorageExtrinsicInstrument`

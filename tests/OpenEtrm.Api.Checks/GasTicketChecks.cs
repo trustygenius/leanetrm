@@ -35,6 +35,7 @@ internal static class GasTicketChecks
 
     public static void Run()
     {
+        GasAecoChecks.Run();
         var passed = GasIndexCashChecks.Run();
         void Check(string name, Action check) { check(); passed++; Console.WriteLine($"PASS {name}"); }
         void Reject(string name, TicketDraft draft)
@@ -953,6 +954,42 @@ internal static class GasTicketChecks
         Names("a payment after its source",Draft(Receipt,With(Cash,"cash_end","2027-02-02")),"ticket_input","PAY","cash_end");
         Check("seven payments fit only beside one physical side",()=>Equal(7,Map(Draft([Receipt,..Enumerable.Range(0,7).Select(n=>Cash with{Code=$"C{n}"})])).CashSides.Length,"seven payments"));
         Reject("seven payments beside two physical sides",Draft([Receipt,Linked,..Enumerable.Range(0,7).Select(n=>Cash with{Code=$"C{n}"})]));
+        Check("monthly following payment reopens separately from an unadjusted 25th",()=>{
+            var monthly=With(Indexed,"floating_pricing","named_monthly");
+            foreach(var side in new[]{Indexed,monthly})
+            {
+                var choices=GasTicket.Choices(Draft(Receipt,side),side.Code,"floating_payment_day",default);
+                Equal(side==monthly,choices.Any(c=>c.Value=="following_25"),"monthly choice only");
+            }
+            foreach(var (choice,rule) in new[]{("25","next_month_day_utc_v1"),("following_25","next_month_25_following_utc_v1")})
+            {
+                var request=Map(Draft(Receipt,With(monthly,"floating_payment_day",choice)));
+                Equal(rule,request.CashSides[0].Indexed!.PaymentConvention,"selected payment rule");
+                Equal(25,request.CashSides[0].Indexed!.PaymentDay,"original anchor");
+                Equal(choice,GasTicket.Reopen(request).Sides[1].Values["floating_payment_day"],"reopened payment rule");
+            }
+        });
+        Reject("monthly following payment on a daily index",Draft(Receipt,With(Indexed,"floating_payment_day","following_25")));
+        Check("changing pricing preserves the stated payment rule for explicit reconciliation",()=>{
+            const string field="floating_payment_day";
+            var spec=GasTicket.Description.Sides.Single(s=>s.Kind=="floating").Fields.Single(f=>f.Id==field);
+            Equal("25th or next business day",spec.RetainedLabels?["following_25"],"conflict label");
+            Equal(true,spec.RefreshOn.Contains("floating_pricing")&&!spec.DependsOn.Contains("floating_pricing"),"refresh without clearing");
+            foreach(var pricing in new[]{"named_daily","point_publications"})
+            {
+                var side=With(Indexed,"floating_pricing",pricing);
+                if(pricing=="point_publications")side=With(side,"floating_index",null);
+                TicketChoices Offers(string? day)
+                {
+                    var draft=Draft(Receipt,With(side,field,day));
+                    return GasTicket.ChoiceSet(draft,side.Code,field,GasTicket.Choices(draft,side.Code,field,default));
+                }
+                var conflict=Offers("following_25");
+                Equal(true,conflict.SelectionConflict is {Length:>0}&&conflict.StartingValue is null,"ineligible rule requires a choice");
+                Equal(null,Offers("25").SelectionConflict,"ordinary day stays eligible");
+                Equal("10",Offers(null).StartingValue?.Value,"initial suggestion");
+            }
+        });
         Check("three index pricing choices keep distinct conventions",()=>{
             foreach(var (choice,convention) in new[]{("point_publications","point_publications_v1"),("named_daily","named_index_daily_v1"),("named_monthly","named_index_monthly_v1")})
             {

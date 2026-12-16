@@ -106,7 +106,7 @@ test('a different instrument cannot populate the selected storage view',settings
 }));
 
 test('a monthly review stays bound to its source, price and revision until confirmed',settings,()=>withBrowserPage(page,async evaluate=>{
- const month=setup.replace("if(path==='gas-storage/activity/status')return null;",`
+ const month=setup.replace("detail.view('UTC')","detail.view('America/Chicago')").replace("if(path==='gas-storage/activity/status')return null;",`
   if(path==='gas-storage/settle')throw Error('Response lost');
   if(path==='gas-storage/activity/status'){
    const last=sent.find(r=>r.path==='gas-storage/settle').body;
@@ -118,6 +118,7 @@ test('a monthly review stays bound to its source, price and revision until confi
    payments:[{from:'2030-01-01',paymentAt:'2030-02-10T00:00:00Z',net:'-15',commodity:'-15',charges:'0'}]},
   reviews:[{month:'2030-01-01',state:'review',expectedRevision:3,previousNet:'-13'}]};`+month);
  await evaluate("(async()=>{by('monthly').click();await turn();by('months').querySelector('[data-row-key]').click()})()");
+ assert.ok(await evaluate("document.getElementById('details').textContent.includes('Feb 10, 2030')"));
  assert.ok(await evaluate("by('post').disabled"));
  await evaluate("fill('post-evidence','Signed amendment');by('refresh').click()");
  assert.ok(await evaluate("detail.unsaved()&&by('post').disabled&&by('post-evidence').value==='Signed amendment'"));
@@ -135,4 +136,46 @@ test('a monthly review stays bound to its source, price and revision until confi
  assert.ok(await evaluate("detail.updatesBlocked()&&!detail.unsaved()"));
  await evaluate("by('activity-close').click()");
  assert.ok(await evaluate("!detail.updatesBlocked()&&!!by('activity-open')"));
+}));
+
+test('equal working-gas lots at one close remain distinguishable through withdrawal and recording',settings,()=>withBrowserPage(page,async evaluate=>{
+ const asOf='2030-02-01T12:00:00Z',days=['2030-01-29','2030-01-30','2030-01-31'];
+ const account={accountId:'account',code:'Inventory',locationCode:'point',quantityCode:'energy',currencyCode:'usd',markCurveCode:'supply',effectiveAt:asOf};
+ const lots=['lot-a','lot-b'].map(lotId=>({lotId,originPolicy:'gas_storage_injection_v1',quantity:'5',remainingQuantity:'5',
+  availableQuantity:'5',effectiveAt:asOf,availableAt:asOf}));
+ // Transfer order differs from lot order. Only the exact lot identifies the injection day.
+ const transfers=lots.map(({lotId},ordinal)=>({lotId,ordinal,gasDay:days[ordinal],transferId:'transfer-'+ordinal,
+  direction:'injection',accountId:account.accountId,accountCode:account.code,actualRevision:1,reconciliationRequired:false,
+  grossQuantity:'5',netQuantity:'5',fuelQuantity:'0',effectiveAt:asOf,evidence:'Receipt '+ordinal})).reverse();
+ const withdrawal={gasDay:days[2],ordinal:2,direction:'withdrawal',grossQuantity:'2',netWorkingGasQuantity:'2',fuelShrinkageQuantity:'0'};
+ const bridge={tradeId:'trade',instrumentId:'binding',asOf,quantityCode:'energy',currencyCode:'usd',latestActualsId:'actual',latestActualsRevision:1,
+  compatibleAccounts:[{...account,lots}],transfers,eligibleDays:[{...withdrawal,status:'ready',reconciliationRequired:false}]};
+ const preview={...withdrawal,preview:true,tradeId:'trade',instrumentId:'binding',actualsId:'actual',asOf,quantityCode:'energy',
+  accountId:account.accountId,accountCode:account.code,lotAvailableBefore:'5',lotAvailableAfter:'3'};
+ const fixture=setup.replace("if(path==='gas-storage/get')return read;",`
+  if(path==='gas-storage/get')return {...read,terms:{...read.terms,term_from:'2030-01-29'},days:${JSON.stringify(days.map(gas_day=>({gas_day})))}};
+  if(path==='gas-storage/owned-holdings/read')return ${JSON.stringify(bridge)};
+  if(path==='gas-storage/owned-holdings/preview')return {...${JSON.stringify(preview)},lotId:body.lotId};
+  if(path==='gas-storage/owned-holdings/apply')return {operationId:body.operationId,tradeId:'trade',transferId:'withdrawal',lotId:body.lotId};`);
+ await evaluate(fixture);
+ await evaluate(`window.pick=(id,value)=>{fill(id,value);by(id).dispatchEvent(new Event('change',{bubbles:true}))};
+  pick('owned-day','2030-01-31');pick('owned-account','account')`);
+ const labels=await evaluate("Object.fromEntries([...by('owned-lot').options].filter(o=>o.value).map(o=>[o.value,o.text]))");
+ assert.notEqual(labels['lot-a'],labels['lot-b']);
+ assert.match(labels['lot-a'],/2030-01-29/);
+ assert.match(labels['lot-b'],/2030-01-30/);
+ const grid=await evaluate(`[...by('owned-bridge-panel').querySelectorAll('.storage-extrinsic-block')]
+  .find(n=>n.querySelector('h4')?.textContent.includes('available lots')).innerText`);
+ for(const day of days.slice(0,2))assert.ok(grid.includes(day),day);
+ await evaluate("pick('owned-lot','lot-a');by('owned-preview').click();turn()");
+ assert.equal(await evaluate("by('owned-apply').disabled"),false);
+ await evaluate("pick('owned-lot','lot-b')");
+ assert.equal(await evaluate("by('owned-apply').disabled"),true);
+ await evaluate("by('owned-preview').click();turn()");
+ const review=await evaluate("by('owned-apply').closest('.storage-extrinsic-form').querySelector('details').textContent");
+ assert.match(review,/2030-01-30|lot-b/);
+ assert.doesNotMatch(review,/2030-01-29|lot-a/);
+ await evaluate("fill('owned-evidence','Reviewed withdrawal');by('owned-apply').click();turn()");
+ assert.deepEqual(await evaluate("sent.filter(r=>r.path==='gas-storage/owned-holdings/preview').map(r=>r.body.lotId)"),['lot-a','lot-b']);
+ assert.deepEqual(await evaluate("sent.filter(r=>r.path==='gas-storage/owned-holdings/apply').map(r=>r.body.lotId)"),['lot-b']);
 }));

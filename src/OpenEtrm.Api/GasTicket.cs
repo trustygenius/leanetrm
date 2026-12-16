@@ -38,6 +38,7 @@ internal sealed record GasTicketPriceProbe(GasCompositionRequest Terms,bool Swin
 public static class GasTicket
 {
  const string Physical="physical";
+ const string FollowingChoice="following_25",FollowingLabel="25th or next business day";
  internal const string Charge="charge",Imbalance="imbalance";
  public static TicketChoice AssignedForecastChoice{get;}=new("assigned","Assigned location curve");
  // The composition role each side kind books as.
@@ -143,7 +144,8 @@ public static class GasTicket
    Field("floating_index","Pricing index","Named index that determines the payment price.","choice",choices:"pricing_indices",dependsOn:"floating_source") with{VisibleWhen=new("floating_pricing",["named_daily","named_monthly","retained_daily"])},
    Field("floating_forecast_curve","Forecast curve","Published curve used for unfixed daily index prices.","choice",choices:"forecast_curves") with{DependsOn=["floating_source","floating_start","floating_end","delivery_from","delivery_to","delivery_point","product"],RefreshOn=["forecast_curve","floating_pricing","swing_side"]},
    Field("floating_spread","Index spread","Contractual adder to the index in the source quote units.","decimal","price") with{Lookup="entry_spread"},
-   Field("floating_payment_day","Payment day","Contractual calendar date in the following month, without a holiday adjustment.","choice","payment",choices:"payment_days")]};
+   Field("floating_payment_day","Payment day","Calendar day of the following month. A monthly index also offers the 25th rolled forward on the payment calendar.","choice","payment",choices:"payment_days") with{RefreshOn=["floating_pricing"],
+    RetainedLabels=ImmutableDictionary<string,string>.Empty.Add(FollowingChoice,FollowingLabel)}]};
  }
 
  static TicketSideKind ChargeKind()
@@ -279,7 +281,11 @@ public static class GasTicket
   if(kind=="floating")
   {
    var convention=v["floating_pricing"] switch{"point_publications"=>GasIndexedCash.Point,"named_daily"=>GasIndexedCash.Observation,"named_monthly"=>GasIndexedCash.Monthly,"retained_daily" when retained=>"daily_published_index_v1",_=>throw On(side.Code,"floating_pricing","Choose an offered pricing convention; retained strict daily pricing is read-only.")};
-   indexed=new(convention==GasIndexedCash.Point?null:v["floating_index"],convention,GasIndexedCash.Payment,PaymentDay(side),v["floating_spread"],Forecast(v["floating_forecast_curve"]));
+   var following=v["floating_payment_day"]==FollowingChoice;
+   if(following&&convention!=GasIndexedCash.Monthly)
+    throw On(side.Code,"floating_payment_day","The following business day rule requires a named monthly index.");
+   indexed=new(convention==GasIndexedCash.Point?null:v["floating_index"],convention,
+    following?GasIndexedCash.Following25:GasIndexedCash.Payment,following?25:PaymentDay(side),v["floating_spread"],Forecast(v["floating_forecast_curve"]));
   }
   return new(side.Code,Roles[kind],v[Field("direction")],owner.Code,v[Field("stage")],v.GetValueOrDefault(Field("price")),v.GetValueOrDefault(Field("tariff")),v.GetValueOrDefault(Field("payment_at")),indexed)
   {CalendarPolicy=Calendar(side),Share=v[Field("share")],Part=part,DeliveryFrom=v[Field("start")]==owner.Values["delivery_from"]?null:v[Field("start")],DeliveryTo=v[Field("end")]==owner.Values["delivery_to"]?null:v[Field("end")]};
@@ -301,6 +307,13 @@ public static class GasTicket
   return part;
  }
 
+ static string? PaymentChoice(GasIndexedCashRequest? terms)=>terms switch
+ {
+  null=>null,
+  {PaymentConvention:GasIndexedCash.Following25,PaymentDay:25,ObservationConvention:GasIndexedCash.Monthly}=>FollowingChoice,
+  {PaymentConvention:GasIndexedCash.Payment,PaymentDay:>=1 and <=28}=>terms.PaymentDay.ToString(CultureInfo.InvariantCulture),
+  _=>throw Bad("The retained gas payment convention is unsupported.")
+ };
  static int PaymentDay(TicketSideDraft side,string field="floating_payment_day")=>
   int.TryParse(side.Values[field],NumberStyles.None,CultureInfo.InvariantCulture,out var day)&&day is >=1 and <=28&&
   (side.Kind is not (Charge or Imbalance)||side.Values[field]==day.ToString(CultureInfo.InvariantCulture))?day:
@@ -392,7 +405,7 @@ public static class GasTicket
     ($"{kind}_share",s.Share??"1"),($"{kind}_part",part),($"{kind}_part_lower",part is "above" or "between" or "shortfall"?s.Part!.Lower:null),($"{kind}_part_upper",part is "up_to" or "between"?s.Part!.Upper:null),
     ($"{kind}_start",s.DeliveryFrom??owner.DeliveryFrom),($"{kind}_end",s.DeliveryTo??owner.DeliveryTo),
     ("floating_pricing",s.Indexed?.ObservationConvention switch{GasIndexedCash.Point=>"point_publications",GasIndexedCash.Observation=>"named_daily",GasIndexedCash.Monthly=>"named_monthly","daily_published_index_v1"=>"retained_daily",null=>null,_=>throw Bad("The retained index convention is unsupported.")}),
-    ("floating_index",s.Indexed?.Index),("floating_forecast_curve",s.Indexed is {} index?index.ForecastCurve is {} forecast?ForecastValue(forecast):"assigned":null),("floating_payment_day",s.Indexed?.PaymentDay.ToString(CultureInfo.InvariantCulture)),("floating_spread",s.Indexed?.Spread))){CalendarPolicy=s.CalendarPolicy};});
+    ("floating_index",s.Indexed?.Index),("floating_forecast_curve",s.Indexed is {} index?index.ForecastCurve is {} forecast?ForecastValue(forecast):"assigned":null),("floating_payment_day",PaymentChoice(s.Indexed)),("floating_spread",s.Indexed?.Spread))){CalendarPolicy=s.CalendarPolicy};});
   var charges=(terms.ChargeSides??[]).Select(c=>new TicketSideDraft(Charge,c.Code,Values(
    ("charge_basis",c.Basis),("charge_direction",c.Direction),("charge_price",c.Price),("charge_daily_quantity",c.DailyQuantity),
    ("charge_start",c.From),("charge_end",c.To),("charge_payment_at",c.PaymentAt),("charge_payment_day",c.PaymentDay?.ToString(CultureInfo.InvariantCulture)),
@@ -495,6 +508,8 @@ public static class GasTicket
  {
   var (target,f)=Field(draft,side,field);
   if(GasExerciseTicket.Section.Fields.Contains(f)||GasSwingTicket.Section.Fields.Contains(f))return new(choices,null);
+  if(f.Id=="floating_payment_day"&&target?.Values.GetValueOrDefault(f.Id) is {Length:>0} day&&!choices.Any(c=>c.Value==day))
+   return new(choices,null){SelectionConflict="The selected payment rule is unavailable for this pricing method. Choose a payment day."};
   if(f.Id=="quantity_policy"&&target?.Values.GetValueOrDefault(f.Id) is {Length:>0} stated&&!choices.Any(c=>c.Value==stated))
    return new(choices,null){SelectionConflict="The stated valuation quantity conflicts with this side's current terms. Choose its valuation quantity explicitly."};
   if(target?.Kind==Imbalance)return new(choices,null);
@@ -519,6 +534,8 @@ public static class GasTicket
   var(target,f)=Field(draft,side,field);
   if(GasSwingTicket.Section.Fields.Contains(f))return GasSwingTicket.Choices(draft,f.Id);
   if(GasExerciseTicket.Section.Fields.Contains(f))return GasExerciseTicket.Choices(draft,f.Id);
+  if(f.Id=="floating_payment_day"&&target?.Values.GetValueOrDefault("floating_pricing")=="named_monthly")
+   return [..Fixed["payment_days"],new(FollowingChoice,FollowingLabel)];
   if(f.Choices=="index_pricing"&&target?.Values.GetValueOrDefault("floating_pricing")=="retained_daily")return [..Fixed["index_pricing"],new("retained_daily","Retained daily index · read-only")];
   if(Fixed.TryGetValue(f.Choices??throw Bad($"Field '{field}' has no choice list."),out var fixedChoices))return fixedChoices;
   return f.Choices=="physical_sides"?[..draft.Sides.Where(s=>s.Kind==Physical&&!(f.Id=="link_source"&&s==target)).Select(s=>new TicketChoice(s.Code,s.Code))]:null;

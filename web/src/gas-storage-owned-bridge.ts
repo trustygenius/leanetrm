@@ -3,7 +3,7 @@
 // enforcement live in the managed backend and PostgreSQL.
 import {emptyGridLayout,renderDataGrid} from './data-grid.js';
 import {auditDetails} from './display-labels.js';
-import {displayInstant,publicText} from './market-view.js';
+import {displayInstant,distinctChoices,publicText} from './market-view.js';
 import {PendingCommand} from './pending-command.js';
 import {
  buildOwnedTransferPayload,
@@ -247,6 +247,11 @@ export function mountGasStorageOwnedBridge(host:HTMLElement,opts:{
   const acctBox=el('div','storage-extrinsic-block');
   acctBox.append(el('h4','storage-extrinsic-subhead','Compatible Owned Gas Holdings accounts & available lots'));
   const lotRows=s.compatibleAccounts.flatMap(a=>a.lots.map(l=>({account:a,lot:l})));
+  const injectedOn=new Map(s.transfers.filter(t=>t.direction==='injection').map(t=>[t.lotId,t.gasDay]));
+  const lotNames=new Map(distinctChoices(lotRows.map(({lot})=>{
+   const day=injectedOn.get(lot.lotId);
+   return {value:lot.lotId,label:ownedOriginPolicyLabel(lot.originPolicy)+(day?' · '+day:'')};
+  })).map(choice=>[choice.value,choice.label]));
   if(!s.compatibleAccounts.length){
    acctBox.append(el('p','field-help','No active owned-inventory Gas Owned Holdings accounts match this contract book, legal entity, quantity unit and currency.'));
   }else if(lotRows.length){
@@ -259,7 +264,7 @@ export function mountGasStorageOwnedBridge(host:HTMLElement,opts:{
     'storage-owned-lots',
     ['Account','Mark curve','Origin',`Original (${opts.unit})`,`Remaining (${opts.unit})`,`Available (${opts.unit})`,'Available at'],
     lotRows.map(({account,lot})=>[
-     account.code,account.markCurveCode,ownedOriginPolicyLabel(lot.originPolicy),
+     account.code,account.markCurveCode,lotNames.get(lot.lotId)!,
      lot.quantity,lot.remainingQuantity,lot.availableQuantity,displayInstant(lot.availableAt,opts.zone),
     ]),
     [3,4,5],
@@ -354,7 +359,7 @@ export function mountGasStorageOwnedBridge(host:HTMLElement,opts:{
      lotSel.replaceChildren(new Option('Choose working-gas lot…',''));
      if(acct){
       for(const l of acct.lots){
-       lotSel.append(new Option(`${ownedOriginPolicyLabel(l.originPolicy)} · avail ${l.availableQuantity} ${opts.unit} (${displayInstant(l.availableAt,opts.zone)})`,l.lotId));
+       lotSel.append(new Option(`${lotNames.get(l.lotId)} · avail ${l.availableQuantity} ${opts.unit} (${displayInstant(l.availableAt,opts.zone)})`,l.lotId));
       }
      }
      if(prevVal&&[...lotSel.options].some(o=>o.value===prevVal))lotSel.value=prevVal;
@@ -373,6 +378,9 @@ export function mountGasStorageOwnedBridge(host:HTMLElement,opts:{
       ['Net working gas',`${preview.netWorkingGasQuantity} ${opts.unit}`],
       ['In-kind fuel shrinkage',`${preview.fuelShrinkageQuantity} ${opts.unit}`],
      ];
+     if(preview.lotId){
+      rows.push(['Source lot',lotNames.get(preview.lotId)??preview.lotId],['Lot ID',preview.lotId]);
+     }
      if(preview.lotAvailableBefore!==null&&preview.lotAvailableAfter!==null){
       rows.push(['Lot available before',`${preview.lotAvailableBefore} ${opts.unit}`]);
       rows.push(['Lot available after',`${preview.lotAvailableAfter} ${opts.unit}`]);

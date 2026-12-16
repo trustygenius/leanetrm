@@ -6,14 +6,16 @@ Deterministic commercial gas storage booking, supplied plans and exact intrinsic
 plan search (D432, D433) are merged on `master`. **Extrinsic commercial gas
 storage valuation and per-contract valuation-policy governance** (Increment 8,
 Slice 8B, [D576](decisions.md#d576--extrinsic-commercial-gas-storage-valuation-and-policy-governance-increment-8-slice-8b),
-migration `0540_gas_storage_extrinsic_valuation.sql`), **recorded operator actuals
+migration `0540_gas_storage_extrinsic_valuation.sql`) is also merged.
+**Recorded operator actuals
 and monthly settlements** ([D600](decisions.md#d600--measured-commercial-gas-storage-and-reviewed-monthly-settlement),
-migration `0544`), **service-fee volumetric lease statements and Workbench
+migration `0545`), **service-fee volumetric lease statements and Workbench
 activity UI** ([D601](decisions.md#d601--service-fee-volumetric-gas-storage-statements-and-workbench-activity-ui),
-migration `0545`), and **started-term valuation with daily rolling
+migration `0546`), and **started-term valuation with daily rolling
 re-optimization** ([D602](decisions.md#d602--started-term-commercial-gas-storage-valuation-rolling-re-optimization-and-d603-capacity-handoff),
-migration `0546`) are **implemented on this branch**
-(pending review, merge and deployment).
+migration `0547`), **facility allocations** (D604, migration `0548`) and
+**working-gas transfers** (D605, migration `0549`) are implemented in this
+change. Deployment is pending.
 
 Open **New trade → Structured → Gas storage** to book a contract. In its
 Blotter detail:
@@ -43,9 +45,9 @@ both API and Workbench UI. [Started-term valuation and in-term plans](#started-t
 value remaining forward days from reconciled actual inventory across deterministic
 and stochastic models and support daily rolling re-optimization. On this branch,
 [physical facility allocations and statement adoption](#physical-facility-allocations-and-statement-adoption-d604)
-(D604, migration `0547`) and the
+(D604, migration `0548`) and the
 [working-gas title bridge to Owned Gas Holdings](#working-gas-title-bridge-to-owned-gas-holdings-d605)
-(D605, migration `0548`) connect commercial storage operations to physical
+(D605, migration `0549`) connect commercial storage operations to physical
 facility activity and independent working-gas title. P46 invoices, WACOG GL
 accounting, in-place `gas_storage_injection_v1` lot quantity reconciliation,
 correlation shocks and hosted production deployment remain open. See
@@ -288,7 +290,7 @@ with `gas_storage_started`:
    full-term `explicit_matrix_v1` correlation pairs onto the remaining delivery
    months' principal submatrix).
 
-Migration `0546_gas_storage_in_term_valuation_and_plans.sql` adds nullable
+Migration `0547_gas_storage_in_term_valuation_and_plans.sql` adds nullable
 `actual_revision` on `trading.gas_storage_plans` (referencing
 `trading.gas_storage_actuals`) and extends `security.record_gas_storage_plan`
 with explicit convention `gas_storage_in_term_plan_v1` (carrying `actualsId` and
@@ -304,7 +306,13 @@ on the path chart and pass `convention: 'gas_storage_in_term_plan_v1'` +
 `gas_storage_actuals_missing`, `gas_storage_actuals_breach`,
 `gas_storage_in_term_plan_breach`) are admitted as D220 `ExcludedPosition`s so
 matured or pending-actuals storage contracts do not block portfolio valuation or
-risk for active trades in the same book. Direct unsliced `GasStorageInstrument` /
+risk for active trades in the same book. Native futures margin still requires
+all futures and cash. Replay verifies the exact trade, reference, binding,
+book and lifecycle reason at the same cutoff. An active stochastic valuation
+can solve a fresh forward path even if the recorded future path is infeasible.
+CSO checks the complete correlation matrix before retaining the forward months.
+
+Direct unsliced `GasStorageInstrument` /
 `GasStorageExtrinsicInstrument` and unsaved `/gas-storage/preview` drafts still
 enforce `gas_storage_started`.
 
@@ -546,7 +554,7 @@ expected inventory/flow chart, and side-by-side session model comparison board).
 ## Physical facility allocations and statement adoption (D604)
 
 On this branch (migration
-`0547_gas_storage_facility_allocations.sql`), shared physical storage facility
+`0548_gas_storage_facility_allocations.sql`), shared physical storage facility
 movements (`trading.storage_facility_activities`) can be explicitly allocated
 across commercial storage contracts linked to that physical facility via
 `desk.facility_trades` and `desk.facility_profiles`:
@@ -572,6 +580,11 @@ across commercial storage contracts linked to that physical facility via
   facility links remain unchanged. In the Workbench, **Load facility allocations**
   populates the draft editor with exact backend provenance and clears provenance
   automatically if rows are edited manually.
+- **Corrections.** A superseded allocation, activity or underlying measurement
+  requires reconciliation from the first affected day. New title transfers
+  through that day or later and new postings for that month or later require
+  an updated statement. Earlier postings, accepted transfers, exact retries
+  and historical views retain their original evidence.
 
 | Route | Authority | Behavior |
 | --- | --- | --- |
@@ -583,12 +596,17 @@ across commercial storage contracts linked to that physical facility via
 ## Working-gas title bridge to Owned Gas Holdings (D605)
 
 On this branch (migration
-`0548_gas_storage_owned_holdings_bridge.sql`), reconciled completed storage
+`0549_gas_storage_owned_holdings_bridge.sql`), reconciled completed storage
 actuals can explicitly transfer working-gas title into and out of compatible
 `owned_inventory` [Owned Gas Holdings](gas-owned-holdings.md) accounts matching
 the contract's book, legal entity, quantity unit, currency and reference
 revision:
 
+- **Execution.** Each new transfer pins the current account policy binding for
+  `gas.owned.receive_title` or `gas.owned.dispatch` and, for positive fuel,
+  `gas.owned.loss`. Apply checks the bindings at the effective instant against
+  the certified context and rejects stale or automatic policies. Preview
+  checks physical quantities and stock. Apply authorizes the movement.
 - **Injections:** create `title_receipt` evidence + an immutable `owned_stock`
   lot (`origin_policy = 'gas_storage_injection_v1'`) for exact net working gas
   (`closing - opening`) plus separate `physical_loss` evidence for in-kind
@@ -604,11 +622,10 @@ revision:
   progression adding new gas days leaves unchanged earlier transfers clear; if a
   later operator statement revision alters a transferred day's flow or shifts
   its opening/closing balance, `reconciliationRequired = true` flags only the
-  affected days while preserving accepted Owned Gas Holdings title untouched.
-  In-place quantity reconciliation of `gas_storage_injection_v1` lots in Owned
-  Gas Holdings is not yet implemented — operators should not manually revise
-  `gas_storage:*` evidence rows directly, and should record any offsetting
-  movement separately until dedicated reconciliation support is added.
+  affected days. Stale facility sources also flag transfers from the affected
+  day onward. Title, evidence and linked quantities remain immutable. The net
+  injection lot already reflects fuel, so using that evidence for another loss
+  is rejected. Offsetting movements require independent evidence.
 
 | Route | Authority | Behavior |
 | --- | --- | --- |
@@ -647,10 +664,14 @@ baseline on `master`).
   verifies D605 zero-division injection/withdrawal fuel decomposition, breach
   prefix gating, idle-day refusal, and withdrawal lot capacity guards.
 - `python3 tools/check_gas_storage_contract_storage.py --pg-bin <PostgreSQL 19 bin>`
-  verifies migrations `0370`..`0548` on native PostgreSQL 19 (D600–D602 plus
+  verifies migrations `0370`..`0549` on native PostgreSQL 19 (D600–D602 plus
   D604 facility allocations/own-trade isolation/statement adoption and D605
   working-gas title lots, zero-division withdrawal fuel loss, post-maturity
-  survival in `security.read_gas_owned_holdings` and negative-stock refusal).
+  survival in `security.read_gas_owned_holdings`, policy bindings, immutable
+  fuel evidence, stale allocation refusal and negative-stock refusal).
+  Add `--dotnet <dotnet executable>` after building `OpenEtrm.Api.Checks`
+  in Debug to check mixed storage and native futures holdings, including
+  rejection of changed or duplicate exclusions at replay.
 - `python3 tools/check_gas_owned_holdings.py --pg-bin <PostgreSQL 19 bin>` and
   `python3 tools/check_storage_facility.py --pg-bin <PostgreSQL 19 bin>`
   verify zero regression to existing Owned Gas Holdings and Storage Facility
@@ -675,7 +696,7 @@ baseline on `master`).
   reconciliation, `DealAmountFormats` money display, D602 `ValidateInTermPlan`
   and refusal wording, and closed extrinsic policy parsing.
 - `python3 tools/check_gas_storage_contract_storage.py --pg-bin <PostgreSQL 19 bin>`
-  verifies migrations `0370`..`0546` on native PostgreSQL 19: D600 actuals and
+  verifies migrations `0370`..`0547` on native PostgreSQL 19: D600 actuals and
   bundled settlement, D601 volumetric statements, fee-only monthly settlement,
   volume PPA deltas and contract-wide convention locks, and D602
   `read_gas_storage_actuals_heads` D375 cutoff isolation, worker ACLs,
@@ -690,12 +711,12 @@ baseline on `master`).
 - `npm --prefix web run build` and `node --test` on
   `web/tests/gas-storage-activity.test.mjs`, `gas-storage-extrinsic.test.mjs`,
   `gas-storage-insight.test.mjs`, `gas-storage-ticket.test.mjs`, and
-  `valuation-status.test.mjs` (42/42 passing), plus headless Chrome browser tests
+  `valuation-status.test.mjs`, plus headless Chrome browser tests
   `web/tests/gas-storage-activity-browser.test.mjs`,
   `gas-storage-view-browser.test.mjs`, and
-  `gas-storage-extrinsic-browser.test.mjs` (14/14 passing) verify statement paste
+  `gas-storage-extrinsic-browser.test.mjs` verify statement paste
   parsing, in-place reconciliation preview, actuals recording unlock + host
-  refresh, uncertain monthly settlement remount recovery, D602 status wording,
+  refresh, uncertain actuals recovery across remounts, settlement receipt recovery, D602 status wording,
   and all pre-existing extrinsic/proposal browser flows.
 
 ## Remaining work

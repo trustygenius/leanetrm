@@ -49,7 +49,9 @@ publications. The amount is the taken
 final quantity, times the retained share, times the final published fixing plus
 the booked spread, times the quote multiplier and direction, rounded once. Share,
 daily band or shortfall and payment dates behave as in the entry profile. An
-original is due at the payment's retained next-month instant. A payment has one
+original is due on the retained payment day. A [monthly following
+rule](aeco-7a.md) can move the 25th past the end of the following month.
+Billing reads the retained date even when another calendar is available. A payment has one
 family of profiles: the fixed profiles refuse an indexed payment, and this
 profile refuses a fixed one. Payments governed by an exercise or swing right,
 and the retired strict daily index convention, are not billable. A payment on

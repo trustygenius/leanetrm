@@ -665,6 +665,7 @@
         "delivery/workbench/gas-transport/",
         "gas-setup/",
         "gas-storage/",
+        "gas/aeco/",
         "gas/billing/",
         "gas/bills/",
         "gas/operations/",
@@ -686,6 +687,7 @@
         "src/OpenEtrm.Api/DeliveryNominationBatchStore.cs",
         "src/OpenEtrm.Api/DeliveryWorkbenchStore.Gas.cs",
         "src/OpenEtrm.Api/GasAcceptedQuantityOrder.cs",
+        "src/OpenEtrm.Api/GasAecoPreview.cs",
         "src/OpenEtrm.Api/GasAmendments.cs",
         "src/OpenEtrm.Api/GasBalanceStore.cs",
         "src/OpenEtrm.Api/GasBillStore.cs",
@@ -980,7 +982,8 @@
         "0454_gas_swing_split.sql",
         "0459_gas_swing_shared.sql",
         "0460_gas_storage_range_search_source.sql",
-        "0464_gas_swing_split_source_days.sql"
+        "0464_gas_swing_split_source_days.sql",
+        "0544_gas_monthly_following_payment.sql"
       ],
       "sqlObjectOverrides": {
         "trading.gas_futures_delivery_terms": "gas",
@@ -1073,6 +1076,7 @@
         "tools/check_gas_storage_extrinsic.py",
         "tools/check_gas_storage_extrinsic_api.py",
         "tools/check_gas_storage_http.py",
+        "tools/check_gas_storage_risk.py",
         "tools/check_gas_swing.py",
         "tools/check_gas_swing_activation.py",
         "tools/check_gas_swing_elections.py",

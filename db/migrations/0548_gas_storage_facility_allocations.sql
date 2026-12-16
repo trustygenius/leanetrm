@@ -600,6 +600,50 @@ BEGIN
 END$$;
 
 -- Include own-trade facilitySources provenance on the selected actuals revision (without leaking pool totals).
+-- Reads use the selected cutoff. New financial events check the committed
+-- source head while holding the publication fence.
+CREATE FUNCTION trading.gas_storage_source_changed(
+ pl trading.gas_storage_facility_allocation_plans,act trading.storage_facility_activities,visible_only boolean)
+ RETURNS boolean LANGUAGE sql STABLE SET search_path=pg_catalog AS $$
+ SELECT
+      EXISTS(SELECT 1 FROM trading.gas_storage_facility_allocation_plans newer_p
+        WHERE(newer_p.catalog_id,newer_p.facility_id,newer_p.activity_business_key)=(pl.catalog_id,pl.facility_id,pl.activity_business_key)
+         AND newer_p.revision>pl.revision AND (NOT visible_only OR security.trading_visible(pl.catalog_id,newer_p.publication_order,newer_p.effective_at)))
+      OR EXISTS(SELECT 1 FROM trading.storage_facility_activities newer_a
+        WHERE(newer_a.catalog_id,newer_a.facility_id,newer_a.business_key)=(pl.catalog_id,pl.facility_id,pl.activity_business_key)
+         AND newer_a.revision>act.revision AND (NOT visible_only OR security.trading_visible(pl.catalog_id,newer_a.publication_order,newer_a.effective_at)))
+      OR (act.source_revision_id IS NOT NULL AND EXISTS(
+        SELECT 1 FROM trading.facility_quantity_revisions orig_r
+        JOIN trading.facility_quantity_revisions newer_r
+         ON(newer_r.catalog_id,newer_r.ledger_id)=(orig_r.catalog_id,orig_r.ledger_id)
+        WHERE(orig_r.catalog_id,orig_r.id)=(pl.catalog_id,act.source_revision_id)
+         AND newer_r.revision>orig_r.revision
+         AND (NOT visible_only OR security.trading_visible(pl.catalog_id,newer_r.publication_order,TIMESTAMPTZ '0001-01-01 00:00:00Z'))))
+$$;
+
+CREATE FUNCTION trading.gas_storage_first_stale_source(catalog uuid,instrument uuid,actual_rev integer,visible_only boolean)
+ RETURNS integer LANGUAGE sql STABLE SET search_path=pg_catalog AS $$
+ SELECT min(s.ordinal)
+ FROM trading.gas_storage_actual_facility_sources s
+ JOIN trading.gas_storage_facility_allocation_plans pl ON(pl.catalog_id,pl.id)=(s.catalog_id,s.allocation_plan_id)
+ JOIN trading.storage_facility_activities act ON(act.catalog_id,act.facility_id,act.id)=(pl.catalog_id,pl.facility_id,pl.activity_id)
+ WHERE(s.catalog_id,s.instrument_id,s.actual_revision)=(catalog,instrument,actual_rev)
+  AND trading.gas_storage_source_changed(pl,act,visible_only)
+$$;
+
+CREATE FUNCTION trading.guard_gas_storage_settlement_sources() RETURNS trigger
+ LANGUAGE plpgsql SET search_path=pg_catalog AS $$
+BEGIN
+ IF EXISTS(SELECT 1 FROM trading.gas_storage_days d
+  WHERE(d.catalog_id,d.instrument_id,d.ordinal)=(NEW.catalog_id,NEW.instrument_id,
+   trading.gas_storage_first_stale_source(NEW.catalog_id,NEW.instrument_id,NEW.actual_revision,false))
+   AND d.gas_day<NEW.month_start+INTERVAL '1 month')
+ THEN RAISE EXCEPTION 'gas_storage_actuals_stale';END IF;
+ RETURN NEW;
+END$$;
+CREATE TRIGGER require_current_storage_sources BEFORE INSERT ON trading.gas_storage_settlements
+ FOR EACH ROW EXECUTE FUNCTION trading.guard_gas_storage_settlement_sources();
+
 CREATE OR REPLACE FUNCTION security.read_gas_storage_activity(catalog uuid,trade uuid,selected uuid,before_publication integer)
  RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog SET TimeZone='UTC' AS $$
 DECLARE held jsonb;instrument uuid;current_revision integer;statement jsonb;payments jsonb;history jsonb;cursor_value integer;BEGIN
@@ -621,19 +665,7 @@ DECLARE held jsonb;instrument uuid;current_revision integer;statement jsonb;paym
      'facilityId',pl.facility_id,'activityBusinessKey',pl.activity_business_key,'activityId',pl.activity_id,
      'direction',act.direction,'quantity',trim_scale(al.quantity)::text,
      'reconciliationRequired',
-      EXISTS(SELECT 1 FROM trading.gas_storage_facility_allocation_plans newer_p
-        WHERE(newer_p.catalog_id,newer_p.facility_id,newer_p.activity_business_key)=(catalog,pl.facility_id,pl.activity_business_key)
-         AND newer_p.revision>pl.revision AND security.trading_visible(catalog,newer_p.publication_order,newer_p.effective_at))
-      OR EXISTS(SELECT 1 FROM trading.storage_facility_activities newer_a
-        WHERE(newer_a.catalog_id,newer_a.facility_id,newer_a.business_key)=(catalog,pl.facility_id,pl.activity_business_key)
-         AND newer_a.revision>act.revision AND security.trading_visible(catalog,newer_a.publication_order,newer_a.effective_at))
-      OR (act.source_revision_id IS NOT NULL AND EXISTS(
-        SELECT 1 FROM trading.facility_quantity_revisions orig_r
-        JOIN trading.facility_quantity_revisions newer_r
-         ON(newer_r.catalog_id,newer_r.ledger_id)=(orig_r.catalog_id,orig_r.ledger_id)
-        WHERE(orig_r.catalog_id,orig_r.id)=(catalog,act.source_revision_id)
-         AND newer_r.revision>orig_r.revision
-         AND security.trading_visible(catalog,newer_r.publication_order,TIMESTAMPTZ '0001-01-01 00:00:00Z')))
+      trading.gas_storage_source_changed(pl,act,true)
     ) ORDER BY s.ordinal,pl.activity_business_key,pl.id)
     FROM trading.gas_storage_actual_facility_sources s
     JOIN trading.gas_storage_days gd ON(gd.catalog_id,gd.instrument_id,gd.ordinal)=(s.catalog_id,s.instrument_id,s.ordinal)
@@ -686,6 +718,9 @@ END$$;
 
 DO $$DECLARE f regprocedure;BEGIN
  FOREACH f IN ARRAY ARRAY[
+  'trading.gas_storage_source_changed(trading.gas_storage_facility_allocation_plans,trading.storage_facility_activities,boolean)'::regprocedure,
+  'trading.gas_storage_first_stale_source(uuid,uuid,integer,boolean)'::regprocedure,
+  'trading.guard_gas_storage_settlement_sources()'::regprocedure,
   'security.gas_storage_facility_alloc_actor(uuid,boolean)'::regprocedure,
   'security.gas_storage_facility_allocation_status(uuid,uuid,jsonb)'::regprocedure,
   'trading.gas_storage_facility_plan_items(uuid,uuid)'::regprocedure,

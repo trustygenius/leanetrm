@@ -45,7 +45,9 @@ enabled. The declared payment rule is three calendar days after the final delive
 day, unadjusted: 3 February 2021. Quotes reuse the standard example's explicit gas
 quantity/unit and location. These are generic synthetic contracts; this preset
 does not implement a UK, continental European or Canadian gas market product.
-CAD supplies a working pricing example; AECO remains a future product consumer.
+CAD supplies a working pricing example. [AB-NIT 7A scenarios](aeco-7a.md)
+are available separately. A bookable regional market setup still requires
+authorized reference data, series and calendars.
 The trades are economically booked at the July UK sample, so they can be inspected
 at every seeded regional close.
 

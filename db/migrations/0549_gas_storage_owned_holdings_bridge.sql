@@ -11,15 +11,8 @@ SET LOCAL lock_timeout='5s';
 SELECT 1 FROM security.epoch WHERE id=true FOR UPDATE;
 SELECT pg_advisory_xact_lock(730849102);
 
-DO $$DECLARE c record;BEGIN
- FOR c IN SELECT conname FROM pg_constraint
-   WHERE conrelid='trading.gas_owned_positions'::regclass
-     AND contype='c' AND pg_get_constraintdef(oid) LIKE '%origin_policy%' LOOP
-  EXECUTE format('ALTER TABLE trading.gas_owned_positions DROP CONSTRAINT %I',c.conname);
- END LOOP;
-END$$;
-
 ALTER TABLE trading.gas_owned_positions
+ DROP CONSTRAINT gas_owned_positions_origin_policy_check,
  ADD CONSTRAINT gas_owned_positions_origin_policy_v2_check
  CHECK(origin_policy IN(
   'opening_owned_stock_v1',
@@ -41,6 +34,15 @@ CREATE TABLE trading.gas_storage_owned_transfers(
  actor_id uuid NOT NULL REFERENCES security.principals(id),
  evidence text NOT NULL CHECK(length(btrim(evidence)) BETWEEN 1 AND 1024),
  publication_order integer NOT NULL,effective_at ref_data.instant NOT NULL,
+ primary_action text NOT NULL,primary_binding_revision integer NOT NULL,
+ fuel_action text,fuel_binding_revision integer,
+ CHECK(primary_action=CASE direction WHEN 'injection' THEN 'gas.owned.receive_title' ELSE 'gas.owned.dispatch' END),
+ CHECK((fuel_quantity>0)=(fuel_action IS NOT NULL) AND (fuel_quantity>0)=(fuel_binding_revision IS NOT NULL)),
+ CHECK(fuel_action='gas.owned.loss'),
+ FOREIGN KEY(catalog_id,account_id,primary_action,primary_binding_revision)
+  REFERENCES trading.gas_owned_action_bindings(catalog_id,account_id,action,revision),
+ FOREIGN KEY(catalog_id,account_id,fuel_action,fuel_binding_revision)
+  REFERENCES trading.gas_owned_action_bindings(catalog_id,account_id,action,revision),
  PRIMARY KEY(catalog_id,instrument_id,ordinal),UNIQUE(catalog_id,id),
  CHECK(net_quantity+fuel_quantity=gross_quantity),
  CHECK((fuel_quantity>0)=(fuel_evidence_id IS NOT NULL)),
@@ -78,6 +80,53 @@ END$$;
 
 -- Storage-to-Owned-Gas-Holdings transfers require both gas operations read authority and Owned Gas Holdings authority.
 -- The risk worker is explicitly excluded.
+-- Native quantity rows are seeded before the transfer receipt. Once sealed,
+-- neither a second use of its evidence nor an independent revision is valid.
+CREATE INDEX storage_primary_evidence ON trading.gas_storage_owned_transfers(catalog_id,primary_evidence_id);
+CREATE INDEX storage_fuel_evidence ON trading.gas_storage_owned_transfers(catalog_id,fuel_evidence_id) WHERE fuel_evidence_id IS NOT NULL;
+CREATE INDEX storage_lot ON trading.gas_storage_owned_transfers(catalog_id,lot_id) WHERE direction='injection';
+CREATE INDEX storage_delivery ON trading.gas_storage_owned_transfers(catalog_id,delivery_consumption_id) WHERE delivery_consumption_id IS NOT NULL;
+CREATE INDEX storage_fuel ON trading.gas_storage_owned_transfers(catalog_id,fuel_consumption_id) WHERE fuel_consumption_id IS NOT NULL;
+
+CREATE FUNCTION trading.guard_gas_storage_owned_evidence() RETURNS trigger
+ LANGUAGE plpgsql SET search_path=pg_catalog AS $$
+DECLARE evidence_id uuid;position_id uuid;consumption_id uuid;BEGIN
+ IF TG_TABLE_NAME='gas_owned_evidence' THEN
+  evidence_id=NEW.previous_id;
+  IF evidence_id IS NULL THEN RETURN NEW;END IF;
+ ELSIF TG_TABLE_NAME='gas_owned_position_quantities' THEN
+  evidence_id=NEW.evidence_id;position_id=NEW.position_id;
+ ELSE
+  evidence_id=NEW.evidence_id;consumption_id=NEW.consumption_id;
+ END IF;
+ IF EXISTS(SELECT 1 FROM trading.gas_storage_owned_transfers t WHERE t.catalog_id=NEW.catalog_id
+  AND (evidence_id IN(t.primary_evidence_id,t.fuel_evidence_id)
+   OR (t.direction='injection' AND t.lot_id=position_id)
+   OR consumption_id IN(t.delivery_consumption_id,t.fuel_consumption_id)))
+ THEN RAISE EXCEPTION 'gas_storage_owned_evidence';END IF;
+ RETURN NEW;
+END$$;
+CREATE TRIGGER storage_evidence BEFORE INSERT ON trading.gas_owned_evidence
+ FOR EACH ROW EXECUTE FUNCTION trading.guard_gas_storage_owned_evidence();
+CREATE TRIGGER storage_position BEFORE INSERT ON trading.gas_owned_position_quantities
+ FOR EACH ROW EXECUTE FUNCTION trading.guard_gas_storage_owned_evidence();
+CREATE TRIGGER storage_consumption BEFORE INSERT ON trading.gas_owned_consumption_quantities
+ FOR EACH ROW EXECUTE FUNCTION trading.guard_gas_storage_owned_evidence();
+
+CREATE FUNCTION trading.gas_storage_binding_revision(catalog uuid,account uuid,kind text,context uuid,as_of timestamptz)
+ RETURNS integer LANGUAGE plpgsql VOLATILE SET search_path=pg_catalog AS $$
+BEGIN
+ -- The native check requires the latest binding and a visible, current
+ -- non-automatic policy whose action and execution window match.
+ PERFORM trading.require_gas_park_custody_native_policy(catalog,account,kind,context,as_of);
+ RETURN (SELECT max(b.revision) FROM trading.gas_owned_action_bindings b
+  WHERE(b.catalog_id,b.account_id,b.action)=(catalog,account,kind));
+EXCEPTION WHEN raise_exception THEN
+ IF SQLERRM IN('gas_custody_policy_changed','lifecycle_action_policy','lifecycle_action_window','lifecycle_automation_policy')
+ THEN RAISE EXCEPTION 'gas_storage_owned_policy';END IF;
+ RAISE;
+END$$;
+
 CREATE FUNCTION security.gas_storage_owned_actor(catalog uuid,writing boolean) RETURNS uuid
  LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog SET TimeZone='UTC' AS $$
 DECLARE actor uuid;deadline timestamptz;BEGIN
@@ -119,7 +168,7 @@ DECLARE actor uuid;prior trading.gas_storage_owned_transfer_requests;BEGIN
  RETURN prior.outcome;
 END$$;
 
-CREATE FUNCTION security.apply_gas_storage_owned_transfer(catalog uuid,body jsonb) RETURNS jsonb
+CREATE FUNCTION security.apply_gas_storage_owned_transfer(catalog uuid,body jsonb,context uuid) RETURNS jsonb
  LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog SET TimeZone='UTC' AS $$
 DECLARE actor uuid;deadline timestamptz;operation uuid;trade uuid;actuals_id uuid;day_val date;account_id uuid;lot_input uuid;
  effective timestamptz;evidence_text text;prior jsonb;
@@ -128,6 +177,7 @@ DECLARE actor uuid;deadline timestamptz;operation uuid;trade uuid;actuals_id uui
  act trading.gas_storage_actuals;acc trading.gas_owned_accounts;
  existing trading.gas_storage_owned_transfers;accepted trading.gas_storage_owned_transfers;
  term record;balance numeric;day_opening numeric;day_closing numeric;day_inj numeric;day_wdr numeric;
+ primary_kind text;primary_rev integer;fuel_kind text;fuel_rev integer;
  dir text;gross_qty numeric;net_qty numeric;fuel_qty numeric;
  lot_pos trading.gas_owned_positions;lot_row trading.gas_owned_lots;used_qty numeric;reserved_qty numeric;
  publication integer;transfer_id uuid;key_prefix text;primary_ev_id uuid;fuel_ev_id uuid;target_lot_id uuid;
@@ -204,6 +254,7 @@ BEGIN
  ELSE
   IF EXISTS(SELECT 1 FROM trading.gas_storage_actuals newer
     WHERE(newer.catalog_id,newer.instrument_id)=(catalog,h.instrument_id) AND newer.revision>act.revision)
+    OR trading.gas_storage_first_stale_source(catalog,h.instrument_id,act.revision,false)<=d.ordinal
   THEN RAISE EXCEPTION 'gas_storage_actuals_stale';END IF;
 
   -- Require breach-free reconciled actuals prefix 0 .. d.ordinal.
@@ -233,6 +284,11 @@ BEGIN
 
   IF day_inj=0 AND day_wdr=0 THEN RAISE EXCEPTION 'gas_storage_owned_idle_day';END IF;
 
+  IF day_inj>0 AND lot_input IS NOT NULL THEN RAISE EXCEPTION 'gas_storage_input';END IF;
+  PERFORM trading.require_gas_owned_head(catalog,acc.id,context,effective);
+  PERFORM settlement_data.require_futures_margin_source(catalog,context,effective,acc.definition_revision_id);
+  primary_kind=CASE WHEN day_inj>0 THEN 'gas.owned.receive_title' ELSE 'gas.owned.dispatch' END;
+  primary_rev=trading.gas_storage_binding_revision(catalog,acc.id,primary_kind,context,effective);
   transfer_id=gen_random_uuid();
   -- Include transfer_id fragment so pre-existing manual evidence source_keys cannot collide or DoS transfers.
   key_prefix='gas_storage:'||h.instrument_id::text||':d'||d.ordinal::text||':'||left(transfer_id::text,8);
@@ -242,7 +298,6 @@ BEGIN
   fuel_cons_id=NULL;
 
   IF day_inj>0 THEN
-   IF lot_input IS NOT NULL THEN RAISE EXCEPTION 'gas_storage_input';END IF;
    dir='injection';
    gross_qty=trim_scale(day_inj);
    net_qty=trim_scale(day_closing-day_opening);
@@ -288,6 +343,7 @@ BEGIN
      AND NOT EXISTS(SELECT 1 FROM trading.gas_owned_releases x WHERE(x.catalog_id,x.reservation_id)=(r.catalog_id,r.id) AND x.effective_at<=effective);
    IF lot_pos.quantity-used_qty-reserved_qty<gross_qty THEN RAISE EXCEPTION 'gas_storage_owned_stock_capacity';END IF;
 
+   PERFORM trading.require_gas_owned_financial_sources(catalog,acc.id,'dispatch',body,context,effective,NULL);
    target_lot_id=lot_input;
    deliv_cons_id=gen_random_uuid();
    INSERT INTO trading.gas_owned_evidence VALUES(
@@ -306,10 +362,14 @@ BEGIN
    END IF;
   END IF;
 
+  IF fuel_qty>0 THEN
+   fuel_kind='gas.owned.loss';
+   fuel_rev=trading.gas_storage_binding_revision(catalog,acc.id,fuel_kind,context,effective);
+  END IF;
   INSERT INTO trading.gas_storage_owned_transfers VALUES(
    catalog,transfer_id,h.instrument_id,act.revision,d.ordinal,acc.id,dir,
    gross_qty,net_qty,fuel_qty,target_lot_id,primary_ev_id,fuel_ev_id,deliv_cons_id,fuel_cons_id,
-   actor,evidence_text,publication,effective) RETURNING * INTO accepted;
+   actor,evidence_text,publication,effective,primary_kind,primary_rev,fuel_kind,fuel_rev) RETURNING * INTO accepted;
 
   -- Enforce Owned Gas Holdings conservation/availability triggers immediately before writing request receipt.
   SET CONSTRAINTS trading.owned_integrity IMMEDIATE;
@@ -343,7 +403,7 @@ END$$;
 CREATE FUNCTION security.read_gas_storage_owned_transfers(catalog uuid,trade uuid) RETURNS jsonb
  LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog SET TimeZone='UTC' AS $$
 DECLARE held jsonb;instrument uuid;tr trading.gas_storage_trade_revisions;h trading.gas_storage_contracts;
- latest_act trading.gas_storage_actuals;accounts_json jsonb;transfers_json jsonb;unreadable_transfer boolean;BEGIN
+ first_stale integer;latest_act trading.gas_storage_actuals;accounts_json jsonb;transfers_json jsonb;unreadable_transfer boolean;BEGIN
  PERFORM security.gas_storage_owned_actor(catalog,false);
  held=security.gas_storage_position_scope(catalog,ARRAY[]::uuid[],ARRAY[]::uuid[],ARRAY[trade]);
  IF jsonb_array_length(held)<>1 THEN RAISE EXCEPTION 'gas_storage_unavailable' USING ERRCODE='42501';END IF;
@@ -356,6 +416,7 @@ DECLARE held jsonb;instrument uuid;tr trading.gas_storage_trade_revisions;h trad
   WHERE(a.catalog_id,a.instrument_id)=(catalog,instrument)
    AND security.trading_visible(catalog,a.publication_order,a.effective_at)
   ORDER BY a.revision DESC LIMIT 1;
+ first_stale=trading.gas_storage_first_stale_source(catalog,instrument,latest_act.revision,true);
 
  WITH compat AS MATERIALIZED(
   SELECT a.* FROM trading.gas_owned_accounts a
@@ -428,6 +489,7 @@ DECLARE held jsonb;instrument uuid;tr trading.gas_storage_trade_revisions;h trad
     AND security.reference_version_visible(a.reference_catalog_id,a.reference_revision_id) IS TRUE) AS acct_readable,
    CASE
     WHEN latest_act.id IS NULL THEN true
+    WHEN first_stale<=t.ordinal THEN true
     WHEN latest_act.revision=t.actual_revision THEN false
     ELSE (
      curr_d.ordinal IS NULL
@@ -465,15 +527,17 @@ DECLARE held jsonb;instrument uuid;tr trading.gas_storage_trade_revisions;h trad
  PERFORM security.gas_storage_owned_actor(catalog,false);
  RETURN jsonb_build_object(
   'tradeId',trade,'instrumentId',instrument,'quantityCode',h.quantity_code,'currencyCode',h.currency_code,
-  'latestActualsId',latest_act.id,'latestActualsRevision',coalesce(latest_act.revision,0),
+  'firstStaleOrdinal',first_stale,'latestActualsId',latest_act.id,'latestActualsRevision',coalesce(latest_act.revision,0),
   'compatibleAccounts',accounts_json,'transfers',transfers_json);
 END$$;
 
 DO $$DECLARE f regprocedure;BEGIN
  FOREACH f IN ARRAY ARRAY[
+  'trading.guard_gas_storage_owned_evidence()'::regprocedure,
+  'trading.gas_storage_binding_revision(uuid,uuid,text,uuid,timestamptz)'::regprocedure,
   'security.gas_storage_owned_actor(uuid,boolean)'::regprocedure,
   'security.gas_storage_owned_transfer_status(uuid,uuid,jsonb)'::regprocedure,
-  'security.apply_gas_storage_owned_transfer(uuid,jsonb)'::regprocedure,
+  'security.apply_gas_storage_owned_transfer(uuid,jsonb,uuid)'::regprocedure,
   'security.read_gas_storage_owned_transfers(uuid,uuid)'::regprocedure] LOOP
   EXECUTE format('ALTER FUNCTION %s OWNER TO openetrm_security_owner',f);
   EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC,openetrm_runtime,openetrm_risk_worker',f);
@@ -482,7 +546,7 @@ END$$;
 
 GRANT EXECUTE ON FUNCTION
  security.gas_storage_owned_transfer_status(uuid,uuid,jsonb),
- security.apply_gas_storage_owned_transfer(uuid,jsonb),
+ security.apply_gas_storage_owned_transfer(uuid,jsonb,uuid),
  security.read_gas_storage_owned_transfers(uuid,uuid)
  TO openetrm_runtime;
 COMMIT;

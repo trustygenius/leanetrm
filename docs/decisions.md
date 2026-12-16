@@ -1,5 +1,17 @@
 # Decisions and unresolved choices
 
+## AB-NIT scenarios and monthly gas payment calendars
+
+The [7A convention](aeco-7a.md) separates caller-supplied reconstruction
+from published-index billing and listed expiry. A USD publication contains
+its own currency conversion. A reconstruction resolves the WMR publication
+calendar separately from the physical payment calendar. The application
+never infers a second conversion,
+a correlation input or a tradeable series from a profile. Monthly indexed
+gas may explicitly select the following business day on the payment Side's
+calendar for a next-month anchor of 25. The existing integer day retains
+its unadjusted meaning. Historical selections keep their original schedules.
+
 ## Parcel F0 review corrections — merged in PR #514, 2026-12-06
 
 PR #511 integrated the F0 design from #499, whose five review findings remained
@@ -16415,7 +16427,7 @@ injection and withdrawal charges) with the storage operator while commodity gas
 cash settles separately on physical purchase and sale trades. Bundled or virtual
 storage contracts settle commodity cash and fees together on one statement.
 
-Migration `0545_gas_storage_service_fee_settlement.sql` adds the explicit
+Migration `0546_gas_storage_service_fee_settlement.sql` adds the explicit
 volumetric statement convention `gas_storage_volume_statement_v1` (daily
 `injectionPrice` and `withdrawalPrice` must be `null`; supplied commodity prices
 are refused with `gas_storage_statement` rather than silently dropped) and the
@@ -16462,7 +16474,7 @@ Once a booked gas storage contract reaches its first gas day (`valuationAt >= da
    CSO correlation pairs onto the remaining delivery months' principal submatrix
    via `GasStorageInTerm.ProjectPolicyForRemainingTerm`).
 
-Migration `0546_gas_storage_in_term_valuation_and_plans.sql` adds a nullable
+Migration `0547_gas_storage_in_term_valuation_and_plans.sql` adds a nullable
 `actual_revision` foreign key on `trading.gas_storage_plans` and extends
 `security.record_gas_storage_plan` with explicit convention
 `gas_storage_in_term_plan_v1` (pinning `actualsId` and enforcing verbatim
@@ -16474,7 +16486,11 @@ for desk review and recording. In `PortfolioValuation`, started-term lifecycle
 unavailability (`gas_storage_matured`, `gas_storage_actuals_missing`,
 `gas_storage_actuals_breach`, `gas_storage_in_term_plan_breach`) participates in
 D220 per-position exclusions so one matured or pending-actuals storage deal never
-blocks portfolio valuation or risk for the rest of the book.
+blocks portfolio valuation or risk for the rest of the book. Native margin
+continues to require complete futures holdings. A replayed storage exclusion
+must be unique and match the held identity and lifecycle reason at the pinned
+cutoff. Failure of a deterministic forward path does not prevent independent
+optimization of an active stochastic policy.
 
 Shared multi-asset seam: this four-stage operating-horizon partition (completed
 actuals reconciliation, locked in-progress interval, uncompleted fixed-fee
@@ -16492,7 +16508,7 @@ explicitly linked to that facility through `desk.facility_trades` and
 commercial statements had to be entered manually with no conservation link back
 to metered cavern movements.
 
-Migration `0547_gas_storage_facility_allocations.sql` adds closed, immutable
+Migration `0548_gas_storage_facility_allocations.sql` adds closed, immutable
 native allocation tables (`trading.gas_storage_facility_allocation_plans`,
 `trading.gas_storage_facility_allocations`,
 `trading.gas_storage_facility_allocation_requests`, and
@@ -16541,7 +16557,7 @@ independently owned gas inventory; title movement into and out of
 [Owned Gas Holdings](gas-owned-holdings.md) must remain an explicit, reviewed,
 conservation-enforcing business operation.
 
-Migration `0548_gas_storage_owned_holdings_bridge.sql` extends
+Migration `0549_gas_storage_owned_holdings_bridge.sql` extends
 `trading.gas_owned_positions` `origin_policy` to admit
 `'gas_storage_injection_v1'`, adds immutable closed tables
 `trading.gas_storage_owned_transfers` (PK `(catalog_id, instrument_id, ordinal)`
@@ -16553,6 +16569,13 @@ so one gas day can never double-mint or double-consume stock) and
 `ReadGasOwnedHoldings` / `RecordGasOwnedHoldings` alongside `ReadGasOperations`
 and excluding `openetrm_risk_worker`):
 
+- **Admission.** The current account binding for title receipt or dispatch
+  and the loss binding for positive fuel must authorize manual execution at
+  the effective instant. Each transfer retains its exact binding revisions.
+  A newer allocation plan, physical activity or linked quantity revision
+  blocks new transfers and settlements whose statement prefix includes the
+  affected day until the statement is reconciled. Earlier cutoffs and
+  accepted receipts are preserved.
 - **Exact zero-division fuel algebra (`GasStorageOwnedTransfer`):** every
   transfer verifies a breach-free actuals prefix `0 .. ordinal` against the
   contract's exact opening, ratchet, capacity, terminal and fuel laws and
@@ -16573,11 +16596,11 @@ and excluding `openetrm_risk_worker`):
   and D375 reads resolve `trading.gas_owned_position_quantities` /
   `trading.gas_owned_consumption_quantities` with availability-gated
   `availableQuantity`. Per-day delta comparison flags `reconciliationRequired = true`
-  only when a later operator statement revision actually changes that day's flow
-  or shifts its opening/closing balance (never on routine cumulative progression
-  adding new days), without rewriting accepted Owned Gas Holdings title.
-  In-place quantity reconciliation of `gas_storage_injection_v1` lots remains
-  open future work; operators must not revise `gas_storage:*` evidence directly.
+  when a later statement changes the day's flows or balances or a source
+  in its prefix requires reconciliation. Extending an unchanged prefix leaves
+  existing transfers clear. Storage evidence and the native quantities it
+  established cannot be revised or reused independently. This prevents
+  consuming injection fuel twice. In-place title correction remains open.
 
 API store `GasStorageOwnedBridgeStore` exposes
 `/gas-storage/owned-holdings/{read,preview,apply,status}`, and the

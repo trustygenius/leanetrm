@@ -1004,6 +1004,12 @@ published whole-interval outputs; a stitched daily/monthly output is eligible
 when it covers the selected term and matches units. An explicit additional trade
 spread is separate from basis already embedded in the curve. Payment day 1–28
 means that UTC day in the following month, without a holiday adjustment.
+**Named index, monthly** also offers **25th or next business day**. The
+ticket retains that choice as `following_25` and uses the payment calendar.
+Switching to daily pricing or point publications keeps an incompatible
+rule visible until you choose an eligible payment day. A previously
+selected numeric day stays in place. The [AB-NIT example](aeco-7a.md)
+shows how the adjusted rule differs from selecting 25.
 
 The future-delivery composition reports physical market value plus signed
 consideration, rather than gross unpaid cash alone. Equal forecasts with zero

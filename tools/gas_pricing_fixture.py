@@ -7,6 +7,23 @@ from delivery_quantity_fixture import add_fixture as location_fixture
 
 ADMINISTRATOR=('pricing_administrator',identity('c',94690))
 
+def add_aeco_calendars(market: str) -> str:
+    """Give the gas pricing checks separate publication and payment holidays."""
+    # February 25 and 26 close before a weekend, moving a January payment into March.
+    refs = [
+        f"INSERT INTO ref_data.calendars VALUES({R},'synthetic_wmr_days','test_utc',96,'2020-01-01','2022-01-01');",
+        f"INSERT INTO ref_data.calendar_days VALUES({R},'synthetic_wmr_days','2021-01-01',false,'Synthetic benchmark closure');",
+        f"INSERT INTO ref_data.calendars VALUES({R},'synthetic_payment_days','test_utc',96,'2020-01-01','2022-01-01');",
+        *(
+            f"INSERT INTO ref_data.calendar_days VALUES({R},'synthetic_payment_days','2021-02-{day}',false,'Synthetic closure');"
+            for day in (25, 26)
+        ),
+    ]
+    marker = "UPDATE ref_data.revisions SET"
+    assert marker in market
+    return market.replace(marker, "\n".join(refs) + "\n" + marker, 1)
+
+
 def add_fixture(reference,market,security,manifest,*,exercise_months=False,imbalance_days=False):
     if imbalance_days:
         template=next(f for f in manifest['frames'] if f['at']=='2021-01-01T08:00:00Z')

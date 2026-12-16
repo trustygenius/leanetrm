@@ -4,13 +4,15 @@ Expected amounts are worked by hand from final quantity x share x (fixing + spre
 fixes 13 January at 3.30 and the monthly index fixes January at 3.00 (gas_pricing_fixture).
 """
 import json
+from copy import deepcopy
 from uuid import uuid4
-from preview_client import PreviewClient
-from preview_fixture import identity
+
 from check_booked_side_programs import runtime_query
 from check_gas_pricing import request
 from check_physical_operations import january_delivery_frame
 from native_read_transport import select_context_inputs
+from preview_client import PreviewClient
+from preview_fixture import identity
 
 INDEXED = 'gas_final_daily_indexed_cash_v1'
 DAILY_FIXING = identity('7', 94600 * 100 + 90)
@@ -25,12 +27,32 @@ def run_checks(url, query, manifest):
     monthly, daily = body['cashSides'][0], body['cashSides'][1]
     body['operationId'] = str(uuid4())
     body['physicalSides'][0]['quantity'] = '100'
-    body['cashSides'] = [
-        {**daily, 'code': 'daily', 'part': None},
-        {**monthly, 'code': 'shared', 'part': None, 'share': '0.4'},
-        {**monthly, 'code': 'band', 'part': dict(kind='band', lower='30', upper='70'),
-         'indexed': {**monthly['indexed'], 'spread': '-0.25'}},
-        {**daily, 'code': 'receive', 'part': None, 'direction': 'receive', 'indexed': {**daily['indexed'], 'spread': '0'}}]
+    body["cashSides"] = [
+        {**daily, "code": "daily", "part": None},
+        {**monthly, "code": "shared", "part": None, "share": "0.4"},
+        {
+            **monthly,
+            "code": "band",
+            "part": {"kind": "band", "lower": "30", "upper": "70"},
+            "indexed": {**monthly["indexed"], "spread": "-0.25"},
+        },
+        {
+            **daily,
+            "code": "receive",
+            "part": None,
+            "direction": "receive",
+            "indexed": {**daily["indexed"], "spread": "0"},
+        },
+    ]
+    # The payment calendar belongs to just this monthly entry. Its two closures precede a weekend.
+    shared_terms = deepcopy(body["cashSides"][1])
+    shared_terms["indexed"].update(
+        paymentConvention="next_month_25_following_utc_v1", paymentDay=25
+    )
+    shared_terms["calendarPolicy"]["payment"]["calendar"]["code"] = (
+        "synthetic_payment_days"
+    )
+    body["cashSides"][1] = shared_terms
     trade = c.call('gas/composition/book', body)['tradeId']
     obligation = c.call('gas/quantities/read', dict(context=after, tradeId=trade, selectionPolicy='operational_projection_v1'))['rows'][0]['obligationId']
 
@@ -104,7 +126,12 @@ def run_checks(url, query, manifest):
     assert theirs['alreadyDetermined'] and theirs['fixing']['observationId'] == DAILY_FIXING
     assert other.call('gas/billing/determine', accept(preview(view=elsewhere), theirs))['determinationId'] == original['determinationId']
     # A monthly index gives the day the month's fixing; its share entry is determined like any other.
-    shared = c.call('gas/billing/preview', preview(2))
+    shared = c.call("gas/billing/preview", preview(2))
+    assert shared["contractualDueAt"][:10] == "2021-03-01", shared
+    assert (
+        c.call("gas/billing/preview", preview(3))["contractualDueAt"][:10]
+        == "2021-02-10"
+    )
     assert (shared['fixing']['observationId'], shared['fixing']['value'], shared['fixing']['unitPrice']) == (MONTHLY_FIXING, '3', '3')
     assert c.call('gas/billing/determine', accept(preview(2), shared))['amount'] == '-117.6'
     retained = {**after, 'knowledgeMode': 'retained', 'contextId': history['context']['contextId']}
@@ -197,9 +224,15 @@ def run_checks(url, query, manifest):
     assert not {(1, '2021-01-13'), (2, '2021-01-13'), (1, '2021-01-14')} & {(m['cashSlot'], m['day']) for m in billing_month['missing']}
 
     # The earlier knowledge view keeps the original fixing, quantity and single determination.
-    earlier = c.call('gas/billing/read', dict(context=retained, tradeId=trade))
-    assert [row['id'] for row in earlier['determinations']] == [original['determinationId']]
-    seen = c.call('gas/billing/preview', preview(view=retained))
+    earlier = c.call("gas/billing/read", {"context": retained, "tradeId": trade})
+    assert [row["id"] for row in earlier["determinations"]] == [
+        original["determinationId"]
+    ]
+    seen = c.call("gas/billing/preview", preview(view=retained))
+    historic_monthly = c.call("gas/billing/preview", preview(2, view=retained))
+    assert historic_monthly["contractualDueAt"][:10] == "2021-03-01"
+    assert historic_monthly["fixing"]["observationId"] == MONTHLY_FIXING
+    assert not historic_monthly["alreadyDetermined"]
     assert (seen['amount'], seen['fixing']['observationId'], seen['alreadyDetermined']) == ('-328.3', DAILY_FIXING, True), seen
     print('PASS indexed gas billing: final fixing plus spread, share and band on a monthly index, reviewed fixing and quantity corrections '
           'with their own causes, immutable originals and the earlier knowledge view', flush=True)

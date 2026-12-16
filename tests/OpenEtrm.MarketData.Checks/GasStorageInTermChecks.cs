@@ -275,7 +275,7 @@ internal static class GasStorageInTermChecks
                 Equal(a.CapacityChargePresentValue.ToExactString(), b.CapacityChargePresentValue.ToExactString(), pol.Model + " CapacityChargePresentValue");
             }
 
-            // 4. D603 month-boundary capacity handoff (Finding #4):
+            // 4. D603 month-boundary capacity handoff:
             //    - On Feb 28 12:00 UTC (final day of Feb still in progress): Feb is NOT yet settleable in D600,
             //      so UncompletedDays retains Feb and CapacityChargePresentValue stays -3000 (2 months)!
             var feb28Mid = Fixture.Utc("2041-02-28T12:00:00Z");
@@ -307,7 +307,7 @@ internal static class GasStorageInTermChecks
 
         Check("final gas day distinguishes HasForwardDays=false from Matured=true, rejects trailing future actuals and bad grids, and projects CSO explicit correlation matrices", () =>
         {
-            // Finding #10: trailing uncompleted actuals (28 days passed at Feb 20 when only 19 completed) must refuse!
+            // trailing uncompleted actuals (28 days passed at Feb 20 when only 19 completed) must refuse!
             Reject("gas_storage_actuals_breach", () =>
                 GasStorageInTerm.Slice(entitlement, opening, terminal, days, feb20Close, actuals, inTermPlan));
             // Non-contiguous grid must refuse with gas_storage_grid!
@@ -315,7 +315,7 @@ internal static class GasStorageInTermChecks
             Reject("gas_storage_grid", () =>
                 GasStorageInTerm.Slice(entitlement, opening, terminal, badGrid, Fixture.Utc("2041-01-15T00:00:00Z"), null, null));
 
-            // Finding #4: final gas day in progress (Mar 31 12:00 UTC) has Matured=false and HasForwardDays=false!
+            // final gas day in progress (Mar 31 12:00 UTC) has Matured=false and HasForwardDays=false!
             var mar31Mid = Fixture.Utc("2041-03-31T12:00:00Z");
             var fiftyEightActualsBuilder = ImmutableArray.CreateBuilder<GasStorageActualDay>(58);
             var cur = opening.Inventory;
@@ -338,7 +338,7 @@ internal static class GasStorageInTermChecks
                 quote, payment, charges, finalDaySlice.RemainingDays, finalDaySlice.RemainingPlan!.Value, finalDaySlice.UncompletedDays);
             Equal(PriceDet(capacityOnly, finalSnapshot).ToExactString(), "-1500", "The final locked day retains capacity without forward marks");
 
-            // Finding #5: CSO explicit_matrix_v1 projects 3-month (Feb-Apr) policy onto remaining (Mar-Apr) principal submatrix cleanly.
+            // CSO explicit_matrix_v1 projects 3-month (Feb-Apr) policy onto remaining (Mar-Apr) principal submatrix cleanly.
             var aprMonth = new DateOnly(2041, 4, 1);
             var aprDays = days.Add(new GasStorageContractDay(
                 new(Fixture.Utc("2041-04-01T00:00:00Z"), Fixture.Utc("2041-04-02T00:00:00Z"), aprMonth, 0, 0, 1),
@@ -352,7 +352,18 @@ internal static class GasStorageInTermChecks
             var pairs = projected.RollingIntrinsicCso!.PairCorrelations!.Value;
             if (pairs.Length != 1 || pairs[0].FirstMonth != marMonth || pairs[0].SecondMonth != aprMonth || pairs[0].Correlation != D("0.90"))
                 throw new Exception("Expected projected CSO explicit matrix to retain only (Mar, Apr) = 0.90.");
-            // Unknown month outside the full contract term must still refuse!
+            // Removing February would conceal missing entries or a negative determinant.
+            var fullMatrix = cso3Month.RollingIntrinsicCso!;
+            var incomplete = GasStorageExtrinsicPolicy.ForRollingIntrinsicCso(fullMatrix with { PairCorrelations = pairs });
+            Reject("gas_storage_extrinsic_correlation", () =>
+                GasStorageInTerm.ProjectPolicyForRemainingTerm(aprDays, remMarApr, incomplete));
+            var indefinite = GasStorageExtrinsicPolicy.ForRollingIntrinsicCso(fullMatrix with
+            {
+                PairCorrelations = [new(febMonth, marMonth, D("0.9")), new(febMonth, aprMonth, D("-0.9")), new(marMonth, aprMonth, D("0.9"))]
+            });
+            Reject("gas_storage_extrinsic_correlation", () =>
+                GasStorageInTerm.ProjectPolicyForRemainingTerm(aprDays, remMarApr, indefinite));
+
             var badMonthCso = GasStorageExtrinsicPolicy.ForRollingIntrinsicCso(new GasStorageRollingIntrinsicCsoParameters(
                 D("2450"), GasStorageExtrinsicPolicy.SpreadOptionKirk, GasStorageExtrinsicPolicy.CorrelationExplicitMatrix, null,
                 [new(febMonth, new DateOnly(2041, 6, 1), D("0.50"))],

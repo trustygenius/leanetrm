@@ -279,41 +279,23 @@ public static class GasStorageInTerm
 
     /// <summary>
     /// Projects a full-term stochastic valuation policy onto the remaining forward delivery months (D602).
-    /// For CSO with an explicit inter-month correlation matrix, validates all pairs belong to the full contract term
-    /// (still refusing unknown months) and extracts the principal submatrix over remaining delivery months
-    /// (preserving positive semi-definiteness by Cauchy interlacing / Sylvester's criterion).
+    /// Validate the full inter-month matrix before extracting its remaining principal submatrix.
     /// </summary>
     public static GasStorageExtrinsicPolicy ProjectPolicyForRemainingTerm(
         ImmutableArray<GasStorageContractDay> fullDays,
         ImmutableArray<GasStorageContractDay> remainingDays,
         GasStorageExtrinsicPolicy policy)
     {
-        if (policy is null || fullDays.IsDefaultOrEmpty || remainingDays.IsDefaultOrEmpty)
-            return policy!;
-        if (policy.Model != GasStorageExtrinsicPolicy.RollingIntrinsicCsoModel ||
-            policy.RollingIntrinsicCso is not { } cso ||
-            cso.CorrelationPolicy != GasStorageExtrinsicPolicy.CorrelationExplicitMatrix ||
-            cso.PairCorrelations is not { IsDefault: false } pairs)
-        {
+        ArgumentNullException.ThrowIfNull(policy);
+        policy.Validate();
+        if (policy.RollingIntrinsicCso is not { CorrelationPolicy: GasStorageExtrinsicPolicy.CorrelationExplicitMatrix } cso)
             return policy;
-        }
 
-        var fullMonths = fullDays
-            .Select(d => new DateOnly(d.GasDay.OperatingDate.Year, d.GasDay.OperatingDate.Month, 1))
-            .ToHashSet();
+        GasStorageExtrinsicSolvers.ValidateExplicitCorrelationMatrix(fullDays, cso);
+        var pairs = cso.PairCorrelations!.Value;
         var remMonths = remainingDays
             .Select(d => new DateOnly(d.GasDay.OperatingDate.Year, d.GasDay.OperatingDate.Month, 1))
             .ToHashSet();
-
-        foreach (var pair in pairs)
-        {
-            if (!fullMonths.Contains(pair.FirstMonth) || !fullMonths.Contains(pair.SecondMonth))
-                throw new MarketDataException("gas_storage_extrinsic_correlation",
-                    "Explicit inter-month correlation pairs must reference delivery months belonging to the contract term.");
-        }
-
-        if (fullMonths.Count == remMonths.Count)
-            return policy;
 
         var projectedPairs = pairs
             .Where(p => remMonths.Contains(p.FirstMonth) && remMonths.Contains(p.SecondMonth))

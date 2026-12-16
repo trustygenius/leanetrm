@@ -299,6 +299,16 @@ test('a swing right renders one remaining value, explicit zero and a read-only i
 });
 
 
+test('an ineligible choice keeps its retained label while the person resolves the conflict',()=>{
+ const field=f('day','Payment day',{type:'choice',choices:'days',retainedLabels:{following_25:'25th or next business day'}});
+ const described={...description,tradeFields:[field]};
+ const state=setValue(newTicket(described),null,'day','following_25');
+ const host=draw({state,choices:{day:[{value:'10',label:'10'}]},fieldErrors:{day:'Choose an eligible payment day.'}});
+ const select=controls(all(host).find(n=>n.dataset.field==='day'))[0];
+ assert.equal(select.value,'following_25');
+ assert.equal(select.children.find(n=>n.value===select.value).textContent,'25th or next business day');
+});
+
 test('named ticket choices are readable and distinct while exact formula choices and unavailable values stay intact',()=>{
  const described={...description,tradeFields:[f('tariff','Tariff',{type:'choice',choices:'usage_tariffs'}),f('formula','Formula',{type:'choice',choices:'link_formulas'})]};
  const rows=[{value:'tariff_a',label:'synthetic_tariff'},{value:'tariff_b',label:'Synthetic Tariff'}],before=structuredClone(rows),edits=[];

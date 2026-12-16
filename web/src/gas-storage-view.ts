@@ -193,6 +193,10 @@ export async function readGasStorageView(api:Api,context:Record<string,unknown>,
      busy=true;said.textContent='Searching…';sync();
      try{
       const result=await api<Proposal>('gas-storage/proposal',{...selected,search:{implementation:search.value,inventoryStep:step.value.trim()}},abort.signal);if(!alive)return;
+      if(Boolean(result.inTerm)!==Boolean(read.inTerm?.started)||
+         (result.inTerm&&(result.planConvention!=='gas_storage_in_term_plan_v1'||result.actualsId!==read.inTerm?.actualsId||
+          (!read.inTerm||read.inTerm.completedDayCount>0&&!result.actualsId))))
+       throw Error('Refresh the storage statement and request a plan with matching terms.');
       proposal=result;adoption.hidden=false;said.textContent='';
       showProposal(result);
      }catch(error){if(alive){adoption.hidden=true;proposal=undefined;said.textContent=`No plan was proposed: ${reason(error)}`;}}
@@ -202,7 +206,7 @@ export async function readGasStorageView(api:Api,context:Record<string,unknown>,
      if(busy)return;
      if(!pending.command){
       if(!proposal)return;if(!why.value.trim()){said.textContent='Enter the reason for recording this plan.';return;}
-      const inTermFields=proposal.inTerm?{convention:proposal.planConvention??'gas_storage_in_term_plan_v1',actualsId:proposal.actualsId??null}:{};
+      const inTermFields=proposal.inTerm?{convention:proposal.planConvention,actualsId:proposal.actualsId}:{};
       pending.begin('gas-storage/plan',{context:{...working,convention},tradeId:h.tradeId,expectedRevision:read.plan?Number(read.plan.revision):0,reason:why.value.trim(),
        source:{kind:proposal.implementation,inventoryStep:proposal.inventoryStep},days:proposal.path.map(d=>({gasDay:d.gasDay,injection:d.injection,withdrawal:d.withdrawal})),...inTermFields});
      }

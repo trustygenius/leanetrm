@@ -27,6 +27,10 @@ test('indexed gas overview keeps native index, spread and payment terms without 
  const rows=gasInstrumentSections(f,'UTC')[1].rows;
  for(const expected of [['Pricing index','Regional daily assessment'],['Spread','0.000000000000000001'],['Observation convention','Daily published index'],['Payment convention','Day of following month · UTC'],['Payment day','10']])assert.deepEqual(rows.find(([label])=>label===expected[0]),expected);
  assert.equal(rows.some(([label])=>['Fixed unit price','Payment'].includes(label)),false);
+ const monthly={...f.indexedCash[0],observation_convention:'named_index_monthly_v1',payment_convention:'next_month_25_following_utc_v1',payment_day:'25'};
+ const rolled=Object.fromEntries(gasInstrumentSections({...f,indexedCash:[monthly]},'UTC')[1].rows);
+ assert.equal(rolled['Payment convention'],'25th or next business day · UTC');
+ assert.equal(rolled['Payment day'],'25');
  assert.throws(()=>gasInstrumentSections({...f,indexedCash:[]},'UTC'),/indexed.*terms/i);
 });
 

@@ -208,7 +208,10 @@ linked guide defines the supported contract and limits.
 
 - **Physical gas:** multi-month delivery with independent fixed/indexed payment
   Sides, explicit quantity/fuel links, separate receipt/delivery locations and
-  versioned delivery setup. Pre-delivery PV and interactive/queued risk retain
+  versioned delivery setup. A named monthly payment can roll the 25th forward
+  on its payment calendar. [AECO / AB-NIT](docs/aeco-7a.md) includes physical
+  7A price scenarios and a read-only listed option expiry check.
+  Pre-delivery PV and interactive/queued risk retain
   independent physical and payment forecasts; started trades retain remaining
   value, accrued unsettled cash and payments under the selected policy. Running
   amendments preserve earlier bindings and facts, and eligible service accounts
@@ -297,7 +300,9 @@ linked guide defines the supported contract and limits.
   review monthly service fees or bundled commodity cash. Corrections
   preserve prior postings and show the signed adjustment. The
   [storage contract](docs/gas-storage-contract.md) describes remaining-term
-  valuation, extrinsic models and the link to Owned Gas Holdings.
+  valuation, extrinsic models and the link to Owned Gas Holdings. New
+  transfers require the account's action policies. Superseded allocations
+  require reconciliation before new settlements or transfers.
 - **Storage asset operations:** versioned physical inventory bounds and ratchets,
   opening inventory evidence, chosen activities, complete-window actuals and
   explicit allocations. Assess inventory paths and rate breaches without clipping
@@ -932,9 +937,8 @@ implemented inventory above and do not establish deployed capabilities.
   valuation (`gas_storage_1f_trinomial_dp_v1`, `gas_storage_2f_lsmc_v1`, and
   `gas_storage_rolling_intrinsic_cso_v1` consuming Slice 8A curve-volatility
   term structures through shared `ConnectedScenario` Delta, Gamma, Vega and
-  Joint Risk) is implemented on branch `gas-storage-extrinsic-8b`
-  ([D576](docs/decisions.md#d576--extrinsic-commercial-gas-storage-valuation-and-policy-governance-increment-8-slice-8b),
-  pending review, merge and deployment); multi-curve/smile-surface storage
+  Joint Risk) is merged
+  ([D576](docs/decisions.md#d576--extrinsic-commercial-gas-storage-valuation-and-policy-governance-increment-8-slice-8b)); multi-curve/smile-surface storage
   extensions and in-term dynamic re-optimization remain open. See
   [storage model scope](docs/gas-storage-contract.md#extrinsic-valuation-d576).
 - **Heat-rate/toll & battery extrinsic modeling (Slices 8C–8D):** Slice 8C
@@ -1068,9 +1072,8 @@ pending review, merge and deployment). Extrinsic commercial gas storage
 valuation (`gas_storage_1f_trinomial_dp_v1`, `gas_storage_2f_lsmc_v1`,
 `gas_storage_rolling_intrinsic_cso_v1`, shared `ConnectedScenario` risk and
 `gas_storage_extrinsic_present_value` measure) (Increment 8 Slice 8B) is
-implemented on branch `gas-storage-extrinsic-8b`
-([D576](docs/decisions.md#d576--extrinsic-commercial-gas-storage-valuation-and-policy-governance-increment-8-slice-8b),
-pending review, merge and deployment). Extrinsic thermal power tolling
+merged
+([D576](docs/decisions.md#d576--extrinsic-commercial-gas-storage-valuation-and-policy-governance-increment-8-slice-8b)). Extrinsic thermal power tolling
 valuation (`thermal_toll_2f_lattice_dp_v1`, `thermal_toll_2f_lsmc_v1`,
 `thermal_toll_1f_spark_lattice_dp_v1`, shared `ConnectedScenario` risk and
 `thermal_toll_extrinsic_present_value` measure) (Increment 8 Slice 8C) is

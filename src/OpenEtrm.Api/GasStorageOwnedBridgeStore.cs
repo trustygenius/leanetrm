@@ -135,6 +135,7 @@ public sealed class GasStorageOwnedBridgeStore(PreviewDatabase database)
 
                     try
                     {
+                        RequireCurrentSources(raw, ordinal);
                         var derived = GasStorageOwnedTransfer.DeriveDay(
                             contract.Entitlement,
                             contract.Opening,
@@ -166,6 +167,7 @@ public sealed class GasStorageOwnedBridgeStore(PreviewDatabase database)
                         {
                             "gas_storage_owned_idle_day" => "idle",
                             "gas_storage_statement" => "uncompleted",
+                            "gas_storage_actuals_stale" => "reconciliation_required",
                             _ => "breached"
                         };
                         eligibleDays.Add(new
@@ -180,7 +182,7 @@ public sealed class GasStorageOwnedBridgeStore(PreviewDatabase database)
                             transferId = (string?)null,
                             accountCode = (string?)null,
                             lotId = (string?)null,
-                            reconciliationRequired = false,
+                            reconciliationRequired = ex.Code == "gas_storage_actuals_stale",
                             refusalCode = ex.Code,
                             refusal = ex.Message
                         });
@@ -204,6 +206,13 @@ public sealed class GasStorageOwnedBridgeStore(PreviewDatabase database)
             transfers = transfersJson,
             eligibleDays
         };
+    }
+
+    private static void RequireCurrentSources(JsonElement raw, int ordinal)
+    {
+        var stale = raw.GetProperty("firstStaleOrdinal");
+        if (stale.ValueKind == JsonValueKind.Number && stale.GetInt32() <= ordinal)
+            throw new MarketDataException("gas_storage_actuals_stale", GasStorageStore.Refusal("gas_storage_actuals_stale"));
     }
 
     public async Task<object> Preview(
@@ -260,6 +269,7 @@ public sealed class GasStorageOwnedBridgeStore(PreviewDatabase database)
         if (ordinal < 0)
             throw new MarketDataException("gas_storage_statement", GasStorageStore.Refusal("gas_storage_statement"));
 
+        RequireCurrentSources(raw, ordinal);
         foreach (var tr in raw.GetProperty("transfers").EnumerateArray())
         {
             if (tr.GetProperty("ordinal").GetInt32() == ordinal)
@@ -402,12 +412,13 @@ public sealed class GasStorageOwnedBridgeStore(PreviewDatabase database)
         return command;
     }
 
-    public async Task<JsonElement> SaveApply(NpgsqlConnection c, string command, CancellationToken ct) =>
-        await Receipt<JsonElement?>(
-            c,
-            "SELECT security.apply_gas_storage_owned_transfer($1,$2::jsonb)::text",
-            ct,
-            Catalog,
-            command)
+    public async Task<JsonElement> SaveApply(NpgsqlConnection c, InputFrame frame, string command, CancellationToken ct)
+    {
+        var context = frame.ContextId ?? throw new PreviewDeniedException();
+        _ = await new KnowledgeResolver(Catalog).Read(c, context, ct);
+        await TradingContext.AdmitSource(database, c, context, frame.At, frame.BusinessDate, ct);
+        return await Receipt<JsonElement?>(c,
+            "SELECT security.apply_gas_storage_owned_transfer($1,$2::jsonb,$3)::text", ct, Catalog, command, context)
             ?? throw new MarketDataException("gas_storage_input", "Working-gas title transfer returned no outcome.");
+    }
 }

@@ -105,7 +105,7 @@ public sealed partial class GasStorageStore
             quantity=position.Quantity.Code,currency=position.Currency.Code,
             frame.ContextId,asOf=Instant(frame.At),actuals,currentRevision,completedGasDays,canRecord,canPost,
             reconciliation=reconciliation is null?null:FormatReconciliation(reconciliation,position.Currency,moneyFormat),
-            reviews=reconciliation is null?Array.Empty<MonthReview>():Reviews(reconciliation,posted,
+            reviews=reconciliation is null?Array.Empty<MonthReview>():Reviews(reconciliation,posted,actuals,
                 actuals.GetProperty("revision").GetInt32()==currentRevision),
             settlements,history,nextBeforePublication=ledger.GetProperty("nextBeforePublication"),
             statementConventions=new[]{VolumeStatementConvention,AllInStatementConvention},
@@ -139,13 +139,17 @@ public sealed partial class GasStorageStore
     private sealed record MonthReview(string Month,string State,int ExpectedRevision,string? PreviousNet,
         string? Refusal,string? Reason);
 
-    private static MonthReview[] Reviews(GasStorageReconciliation statement,JsonElement settlements,bool current)
+    private static MonthReview[] Reviews(GasStorageReconciliation statement,JsonElement settlements,JsonElement actuals,bool current)
     {
+        var firstStale=actuals.GetProperty("facilitySources").EnumerateArray()
+            .Where(source=>source.GetProperty("reconciliationRequired").GetBoolean())
+            .Select(source=>source.Text("gasDay")).Min(StringComparer.Ordinal);
         var posted=settlements.EnumerateArray().ToDictionary(p=>p.Text("month"),StringComparer.Ordinal);
         return statement.Payments.Select(payment=>
         {
             var found=posted.TryGetValue(payment.From,out var prior);
-            var code=SettlementRefusal(statement,payment);
+            var code=firstStale is not null&&string.CompareOrdinal(firstStale,payment.ThroughExclusive)<0
+                ?"gas_storage_actuals_stale":SettlementRefusal(statement,payment);
             var state=!current?"historical":code is not null?"blocked":!found?"ready":
                 prior.GetProperty("requiresReview").GetBoolean()?"review":"posted";
             return new MonthReview(payment.From,state,found?prior.GetProperty("revision").GetInt32():0,

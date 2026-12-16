@@ -1,4 +1,5 @@
 import {emptyGridLayout,renderDataGrid} from './data-grid.js';
+import {displayPaymentDate} from './payment-date.js';
 import {displayInstant,publicText} from './market-view.js';
 import {retainedKnowledge} from './read-references.js';
 import {PendingCommand} from './pending-command.js';
@@ -295,7 +296,7 @@ export function storageActivity(api:Api,contract:Contract){
    }
   }
   function paymentTerms(p:Payment){
-   return facts([['Payment date',displayInstant(p.paymentAt,zone)],['Commodity',price(p.commodity)],['Capacity',p.capacity],
+   return facts([['Payment date',displayPaymentDate(p.paymentAt)],['Commodity',price(p.commodity)],['Capacity',p.capacity],
     ['Injection charge',p.injectionCharge],['Withdrawal charge',p.withdrawalCharge],['Total charges',p.charges]]);
   }
   function monthly(host:HTMLElement,a:Activity){

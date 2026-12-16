@@ -595,6 +595,10 @@ def main():
             if args.gas_imbalance_check or args.gas_charges_check or args.gas_pricing_check or args.gas_exercise_check or args.gas_swing_check or args.gas_swing_workload_check:
                 from gas_pricing_fixture import add_fixture as add_pricing_fixture
                 reference,market,security,manifest=add_pricing_fixture(reference,market,security,manifest,exercise_months=args.gas_exercise_check,imbalance_days=args.gas_imbalance_check)
+            if args.gas_pricing_check:
+                from gas_pricing_fixture import add_aeco_calendars
+
+                market = add_aeco_calendars(market)
             if args.vol_dynamics_http_check:
                 from gas_option_surface_fixture import add_fixture as add_options
 
@@ -786,6 +790,24 @@ def main():
                 from check_fact_anchor_upgrade import run_checks as check_exercise_upgrade
                 check_exercise_upgrade(query,migration,number='0392',guard='gas_exercise_upgrade',
                     signatures=('security.write_gas_composition(uuid,jsonb,timestamp with time zone,boolean)',))
+            if (
+                migration.name == "0544_gas_monthly_following_payment.sql"
+                and args.gas_pricing_check
+            ):
+                from check_fact_anchor_upgrade import (
+                    run_checks as check_gas_payment_upgrade,
+                )
+
+                check_gas_payment_upgrade(
+                    query,
+                    migration,
+                    number="0544",
+                    guard="gas_payment_upgrade",
+                    signatures=(
+                        "trading.require_gas_index_cash_shape(uuid,uuid,trading.gas_component_terms,market_data.gas_valuation_assignments,jsonb)",
+                        "security.swap_business_day(uuid,uuid,text,date)",
+                    ),
+                )
             if migration.name=='0391_gas_pricing_entries.sql':
                 from check_gas_pricing import upgrade_checks as check_gas_pricing_upgrade
                 check_gas_pricing_upgrade(query,migration)

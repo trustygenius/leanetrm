@@ -2183,7 +2183,7 @@ api.MapPost("/gas-storage/owned-holdings/preview",(HttpContext c,GasStorageOwned
 api.MapPost("/gas-storage/owned-holdings/apply",(HttpContext c,GasStorageOwnedApplyRequest body)=>Locked(c,async session=>Results.Ok(
     await TradingWrite(c,session,body.Context,"RecordGasOwnedHoldings",
         (connection,data,frame,ct)=>gasStorageOwnedBridge.PrepareApply(connection,data,frame,body,ct),
-        (connection,_,prepared,ct)=>{c.Items["gas_storage_attempted"]=true;return gasStorageOwnedBridge.SaveApply(connection,prepared,ct);}))));
+        (connection,frame,prepared,ct)=>{c.Items["gas_storage_attempted"]=true;return gasStorageOwnedBridge.SaveApply(connection,frame,prepared,ct);}))));
 api.MapPost("/gas-storage/owned-holdings/status",(HttpContext c,GasStorageOwnedStatusRequest body)=>Locked(c,session=>
     database.WithIdentity(Profile(session),"ReadGasOwnedHoldings",async(connection,ct)=>
     {
@@ -2371,6 +2371,8 @@ foreach(var operation in new[]{("receipt","receipt"),("allocation","allocation")
 var gasStore=new PhysicalGasStore(database);
 api.MapPost("/gas/catalog",(HttpContext c,FuturesReadRequest body)=>FuturesRead(c,body,
  (connection,data,frame,ct)=>gasStore.CatalogRead(connection,data,frame,ct),expectedConvention:PhysicalGasStore.Convention));
+gasStore.MapAecoPreviews(api,(c,context,read)=>FuturesRead(c,context,
+ (connection,data,frame,ct)=>read(connection,data,ct),expectedConvention:PhysicalGasStore.Convention));
 var gasBilling=new GasCashBillingStore(database);
 var gasBillingOperating=new GasBillingOperatingStore(database);
 api.MapPost("/gas/billing/worklist",(HttpContext c,GasBillingWorklistRequest body)=>Locked(c,session=>

@@ -94,7 +94,7 @@ public sealed partial class GasStorageStore(PreviewDatabase database)
     // One sentence a trader can act on for each native refusal; an unlisted code keeps the general wording.
     internal static string Refusal(string code)=>code switch{
         "gas_storage_denied"=>"This account lacks authority for the selected storage operation.",
-        "gas_storage_actuals_stale"=>"Refresh the statement and its plan. A revision cannot discard already reported days or precede the current statement.",
+        "gas_storage_actuals_stale"=>"Refresh the statement and its plan. Reconcile any superseded facility allocations and retain all previously reported days.",
         "gas_storage_settlement_stale"=>"Refresh the monthly posting and confirm its current revision.",
         "gas_storage_statement"=>"Supply the exact booked gas days, completed in order, with nonnegative measured flows.",
         "gas_storage_settlement_balance"=>"Resolve the opening, inventory, fuel, flow or terminal exceptions through the selected month.",
@@ -128,6 +128,8 @@ public sealed partial class GasStorageStore(PreviewDatabase database)
         "gas_storage_facility_conservation"=>"Total allocated commercial storage quantities cannot exceed the measured physical facility movement.",
         "gas_storage_facility_adoption"=>"Cited facility allocation plans must be current for this contract gas day and sum exactly to the reported statement flow.",
         "gas_storage_facility_reconciliation_required"=>"The underlying physical facility movement was revised after allocation. Reconcile and re-record the facility allocation before adopting it into statements.",
+        "gas_storage_owned_policy"=>"Confirm the current title or dispatch policy on the selected account and a loss policy for any fuel.",
+        "gas_storage_owned_evidence"=>"Storage title and fuel evidence cannot be revised or consumed separately. Reconcile the transfer against the statement.",
         "gas_storage_owned_account"=>"Select an active owned-inventory Gas Owned Holdings account matching this contract's book, legal entity, quantity unit, currency and reference revision.",
         "gas_storage_owned_idle_day"=>"An idle gas day with zero injection and zero withdrawal cannot create or consume Owned Gas Holdings stock.",
         "gas_storage_owned_lot"=>"Select an available working-gas lot in the target Owned Gas Holdings account to consume for this withdrawal.",
@@ -343,7 +345,7 @@ public sealed partial class GasStorageStore(PreviewDatabase database)
         var run=new GasStorageBlotter.ContractRun(c,database,frame,[position]);
         await foreach(var unit in run.Units(ct))
         {
-            object? path=null;string? planRefusal=null;object? inTerm=null;
+            object? path=null;string? planRefusal=null;object? inTerm=null;bool hasForwardDays=false;
             try
             {
                 var contract=GasStoragePortfolio.Contract(data,position);
@@ -372,6 +374,8 @@ public sealed partial class GasStorageStore(PreviewDatabase database)
                         planRefusal=error.Code;
                     }
                 }
+                // An active option can reoptimize future flows even if the fixed path is no longer feasible.
+                hasForwardDays=contract.Opening.At>frame.At||slice is {HasForwardDays:true};
                 if(position.Planned&&planRefusal is null)
                     try
                     {
@@ -390,7 +394,7 @@ public sealed partial class GasStorageStore(PreviewDatabase database)
             }
             catch(MarketDataException error)when(GasStoragePortfolio.Unpriced(error)||error.Code=="gas_storage_market_context"){planRefusal=error.Code;}
             object? extrinsicValuation=null;string? extrinsicRefusal=null;
-            if(planRefusal is null&&activePolicy is {IsExtrinsic:true}&&frame.At<position.Days[position.Days.GetArrayLength()-1].Instant("starts_at"))
+            if(hasForwardDays&&activePolicy is {IsExtrinsic:true})
                 try
                 {
                     extrinsicValuation=await new GasStorageExtrinsicStore(database).TryReadActiveExtrinsicView(c,data,frame,position,activePolicy,ct);

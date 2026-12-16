@@ -537,17 +537,32 @@ def run_checks(
         suite="physical",
     )
     check('owned operating facility versions',[sys.executable,'tools/check_operating_facilities.py','--pg-bin',str(pg_bin)],suite='physical')
-    for helper,label in (
-        ('check_operating_schedule_storage','operating schedule grammar and predecessor contracts'),
-        ('check_operating_trades','native operating-right admission'),
-        ('check_rec_inventory','evidenced certificate ownership and conservation'),
-        ('check_rec_forward_storage','native certificate forward admission'),
-        ('check_heat_rate_call_storage','native heat-rate call option admission'),
-        ('check_spread_mark_storage','native spread-option mark publication'),
-        ('check_bilateral_desk','bilateral agreement and credit admission'),
-        ('check_facility_desk','commercial facility pricing and operating limits'),
-        ('check_gas_storage_contract_storage','native gas storage contract booking and plans')):
+    for helper, label in (
+        (
+            "check_operating_schedule_storage",
+            "operating schedule grammar and predecessor contracts",
+        ),
+        ("check_operating_trades", "native operating-right admission"),
+        ("check_rec_inventory", "evidenced certificate ownership and conservation"),
+        ("check_rec_forward_storage", "native certificate forward admission"),
+        ("check_heat_rate_call_storage", "native heat-rate call option admission"),
+        ("check_spread_mark_storage", "native spread-option mark publication"),
+        ("check_bilateral_desk", "bilateral agreement and credit admission"),
+        ("check_facility_desk", "commercial facility pricing and operating limits"),
+    ):
         check(label,[sys.executable,f'tools/{helper}.py','--pg-bin',str(pg_bin)],suite='physical')
+    check(
+        "gas storage booking, settlement, title and mixed holdings",
+        [
+            sys.executable,
+            "tools/check_gas_storage_contract_storage.py",
+            "--pg-bin",
+            str(pg_bin),
+            "--dotnet",
+            str(dotnet),
+        ],
+        suite="physical",
+    )
     check('native volatility-fit admission expiry',[sys.executable,'tools/check_vol_surface_admission_expiry.py','--pg-bin',str(pg_bin)], suite='database')
     check('native volatility surface definitions and defaults',[sys.executable,'tools/check_vol_surface_definitions.py','--pg-bin',str(pg_bin)], suite='database')
     check('native volatility surface bindings and worker pinning',[sys.executable,'tools/check_vol_surface_bindings.py','--pg-bin',str(pg_bin)], suite='database')
