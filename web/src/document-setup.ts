@@ -11,7 +11,7 @@ type Details={id:string;partyKind:string;partyId:string;revision:number;effectiv
 type Party={kind:string;id:string;code:string;name:string;revision:number};
 type DetailsDirectory={working:boolean;canEdit:boolean;details:Details[];parties:Party[]};
 type Currency={catalogId:string;revisionId:string;code:string};
-type Remittance={id:string;revision:number;legalEntity:Entity|null;currency:Currency;effectiveAt:string;lines:string[];evidence:string;state:string;
+type Remittance={id:string;revision:number;legalEntity:Entity|null;currency:Currency;effectiveAt:string;lines:string[];evidence:string;state:string;inForce:boolean;
  proposedBy:string|null;proposedByMe:boolean;decidedBy:string|null;decisionEvidence:string|null;canApprove:boolean;canReject:boolean};
 type RemittanceDirectory={working:boolean;canEdit:boolean;instructions:Remittance[];entities:Entity[];currencies:(Currency&{displayCode:string;name:string})[]};
 type Options={api:Api;act:(work:()=>Promise<void>)=>Promise<void>;source:()=>string;busy:()=>boolean;zone:()=>string};
@@ -69,7 +69,7 @@ function remittanceDecision(o:Options,host:HTMLElement,x:Remittance,decided:(tex
  const panel=element('section');panel.className='card';panel.dataset.setup='remittance-instructions-details';
  panel.append(element('h3',`Revision ${x.revision} · ${x.legalEntity?.name??''} · ${x.currency.code.toUpperCase()}`));
  const printed=element('ol');for(const line of x.lines)printed.append(element('li',line));
- panel.append(element('p','Printed lines'),printed,element('p',`State: ${remittanceStates[x.state]??x.state}`),element('p',`Evidence: ${x.evidence}`));
+ panel.append(element('p','Printed lines'),printed,element('p',`State: ${remittanceStates[x.state]??x.state}${x.inForce?' · in force now':''}`),element('p',`Evidence: ${x.evidence}`));
  if(x.decisionEvidence)panel.append(element('p',`Decision evidence: ${x.decisionEvidence}`));
  if(x.canReject){
   if(x.proposedByMe)panel.append(element('p','You proposed this revision. Another person approves it; you may withdraw it.'));
@@ -132,14 +132,14 @@ export function setupDocumentSetup(o:Options){
    };
   },result=>`Saved billing details revision ${result.revision}.`);
  let opened:string|undefined;
- const remittance=card<RemittanceDirectory>(o,'remittance-instructions','The bank or payment lines a legal entity’s documents print for one currency, effective from a time. One person proposes a revision and another approves it; a document prints the approved revision in force when it is issued.',
+ const remittance=card<RemittanceDirectory>(o,'remittance-instructions','The bank or payment lines a legal entity’s documents print for one currency, effective from a time. One person proposes a revision and another approves it; a document prints the approved revision in force when it is issued, and the table marks the one in force now.',
   'desk/remittance-instructions/read','desk/remittance-instructions','Propose remittance instructions',
   (host,d)=>{
    const listed=element('div'),details=element('div');host.append(listed,details);
    const open=(x:Remittance)=>{opened=x.id;remittanceDecision(o,details,x,async text=>{await remittance.load();remittance.say(text);});};
-   renderRegularTable(listed,'remittance-instructions',JSON.stringify([o.source(),o.zone()]),['Legal entity','Currency','Revision',`Effective · ${o.zone()}`,'Printed lines','State','Proposed by','Decided by'],
+   renderRegularTable(listed,'remittance-instructions',JSON.stringify([o.source(),o.zone()]),['Legal entity','Currency','Revision',`Effective · ${o.zone()}`,'Printed lines','State','In force now','Proposed by','Decided by'],
     d.instructions.map(x=>[x.legalEntity?.name??'',x.currency.code.toUpperCase(),String(x.revision),displayInstant(x.effectiveAt,o.zone()),x.lines.join(' · '),
-     remittanceStates[x.state]??x.state,x.proposedBy??'',x.decidedBy??'']),[2],o.busy,{onRowActivate:index=>open(d.instructions[index])});
+     remittanceStates[x.state]??x.state,x.inForce?'In force':'',x.proposedBy??'',x.decidedBy??'']),[2],o.busy,{onRowActivate:index=>open(d.instructions[index])});
    const kept=d.instructions.find(x=>x.id===opened);if(kept)open(kept);
   },
   (add,d)=>{

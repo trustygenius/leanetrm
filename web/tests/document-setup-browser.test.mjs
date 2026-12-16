@@ -12,7 +12,7 @@ const details={working:true,canEdit:true,parties:[{kind:'legal_entity',...entity
 const usd={catalogId:'reference',revisionId:'currency-v1',code:'usd'};
 const instruction=(id,revision,state,mine,extra={})=>({id,revision,legalEntity:entity,currency:usd,effectiveAt:'2020-01-01T00:00:00.000000Z',
  lines:['Synthetic Bank, Example City','Account SYN-000'+revision],evidence:'Synthetic bank letter',state,proposedBy:mine?'Synthetic editor':'Synthetic colleague',
- proposedByMe:mine,decidedBy:state==='pending'?null:'Synthetic approver',decisionEvidence:state==='pending'?null:'Synthetic call-back',
+ inForce:state==='approved',proposedByMe:mine,decidedBy:state==='pending'?null:'Synthetic approver',decisionEvidence:state==='pending'?null:'Synthetic call-back',
  canApprove:state==='pending'&&!mine,canReject:state==='pending',...extra});
 const remittance={working:true,canEdit:true,entities:[entity],currencies:[{...usd,displayCode:'USD',name:'US dollar'}],
  instructions:[instruction('remit-2',2,'pending',false),instruction('remit-1',1,'approved',true)]};
@@ -86,8 +86,8 @@ const open=index=>`document.querySelectorAll('#remittance-instructions tbody tr'
 test('remittance revisions are listed with their state, and a second person approves a pending one under one operation',{skip:!browserAvailable,timeout:browserTestTimeout},()=>withBrowserPage(host,async evaluate=>{
  await evaluate(mount(series,details));await settle();
  assert.deepEqual(await evaluate(rows('remittance-instructions')),[
-  ['Synthetic entity 2','USD','2','Jan 1, 2020, 12:00 AM','Synthetic Bank, Example City · Account SYN-0002','Awaiting approval','Synthetic colleague',''],
-  ['Synthetic entity 2','USD','1','Jan 1, 2020, 12:00 AM','Synthetic Bank, Example City · Account SYN-0001','Approved','Synthetic editor','Synthetic approver']]);
+  ['Synthetic entity 2','USD','2','Jan 1, 2020, 12:00 AM','Synthetic Bank, Example City · Account SYN-0002','Awaiting approval','','Synthetic colleague',''],
+  ['Synthetic entity 2','USD','1','Jan 1, 2020, 12:00 AM','Synthetic Bank, Example City · Account SYN-0001','Approved','In force','Synthetic editor','Synthetic approver']]);
  // A decided revision offers no decision.
  await evaluate(open(1));await settle();
  assert.equal(await evaluate("!!document.querySelector('[data-setup=remittance-instructions-approved]')||!!document.querySelector('[data-setup=remittance-instructions-rejected]')"),false);

@@ -65,8 +65,8 @@ export async function proposeAndApproveRemittance(browser,people,step=async()=>{
  await step('A second person checks the instructions and approves them with evidence.','[data-setup=remittance-instructions-details]');
  await click('[data-setup=remittance-instructions-approved]');
  await wait(`${rows}[0]?.textContent.includes('Approved')&&${idle}`,30000);
- await check('the approved revision names who proposed and who decided it, and offers no further decision',
-  `(cells=>cells[5]==='Approved'&&cells[6]==='Synthetic remittance proposer'&&cells[7]==='Synthetic remittance approver')([...${rows}[0].cells].map(c=>c.textContent))`+
+ await check('the approved revision is in force, names who proposed and who decided it, and offers no further decision',
+  `(cells=>cells[5]==='Approved'&&cells[6]==='In force'&&cells[7]==='Synthetic remittance proposer'&&cells[8]==='Synthetic remittance approver')([...${rows}[0].cells].map(c=>c.textContent))`+
   `&&${buttons}===''&&document.querySelector('[data-setup=remittance-instructions-message]').textContent.includes('Approved remittance instructions revision 1')`);
- await step('Approved. Documents issued from its effective time print revision 1.',card);
+ await step('Approved and marked in force. Documents issued from its effective time print revision 1.',card);
 }

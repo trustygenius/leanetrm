@@ -16428,9 +16428,11 @@ the issue's context. Nothing falls back to an unapproved revision or another
 currency: without one in force the issue is refused with
 `settlement_remittance_required`. A consequence: a correction backdated before the
 approved revision it corrects prints only on documents dated before that revision,
-so a correction must be effective at or after it. The directory does not yet mark
-the revision in force; whether it should, or whether such a proposal should be
-refused, is open for the owner. The digest binds the printed revision, so an
+so a correction must be effective at or after it. On the owner's direction
+(2026-12-16) the directory marks, per legal entity and currency, the approved revision
+in force now (latest effective at or before the current instant, then the highest
+revision), and the screen shows it, so a correction that does not print is visible.
+Such a proposal is not refused. The digest binds the printed revision, so an
 approval between preview and issue makes the review stale. The conservation trigger
 requires a new document to print approved instructions of its own entity and
 currency, in force at its effective time and approved before the document was

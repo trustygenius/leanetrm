@@ -158,8 +158,10 @@ it: a correction backdated before it prints only on documents dated before the
 revision it was meant to correct.
 
 `POST /api/desk/remittance-instructions/read` lists every revision with its state,
-who proposed and decided it, and, for the reader, `proposedByMe`, `canApprove` and
-`canReject`, with the legal entities and currencies a proposal may name. It needs
+who proposed and decided it, `inForce` (the approved revision a document issued now
+would print for its legal entity and currency: the latest effective at or before the
+current instant, then the highest revision), and, for the reader, `proposedByMe`,
+`canApprove` and `canReject`, with the legal entities and currencies a proposal may name. It needs
 `ReadTradeParties` and offers editing only to a human with `ManageRemittanceDetails`
 on working data.
 
@@ -330,8 +332,9 @@ The page computes no amount and adds nothing to the model.
 and, for `ManageDocumentSeries`, creates one; every field starts empty. **Billing
 details** lists every revision and, for `ManageBillingDetails`, records the next
 revision of the chosen party against its current head. A blank tax registration is
-sent as none. **Remittance instructions** lists every revision with its state, its
-proposer and its decider; for `ManageRemittanceDetails` it proposes the next revision
+sent as none. **Remittance instructions** lists every revision with its state, whether it is
+**In force** now, its proposer and its decider, so a backdated correction that does
+not print shows no flag; for `ManageRemittanceDetails` it proposes the next revision
 of the chosen legal entity and currency against its current head, every field
 starting empty. Opening a pending revision shows its printed lines and evidence and,
 with decision evidence, offers **Approve** to another person and **Reject** to them
@@ -394,9 +397,6 @@ updated to match.
   - No populated upgrade check runs across migrations 0544–0545. They convert nothing;
     a layout v1 document issued before it is read with no remittance, which only
     the browser fixtures exercise.
-  - The directory does not mark which approved revision is in force, so a backdated
-    correction that never prints (see *Which revision prints*) is not flagged on the
-    screen.
   - The design's dual review is the only control. There is no call-back workflow or
     notification to the counterparty when instructions change.
 - **Later phases:** statement of account, cash application, received invoices and

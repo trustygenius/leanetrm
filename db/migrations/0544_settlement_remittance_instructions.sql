@@ -193,12 +193,20 @@ BEGIN
  RETURN result;
 END$$;
 
--- Every revision with its state, who proposed and decided it, and what the reader may do; with the entities and currencies
--- a proposal may name. Working data only, like the billing details directory.
+-- Every revision with its state, who proposed and decided it, whether it is the one in force now, and what the reader may
+-- do; with the entities and currencies a proposal may name. Working data only, like the billing details directory.
 CREATE FUNCTION desk.remittance_instructions_directory(catalog uuid) RETURNS jsonb
  LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
-DECLARE actor uuid=desk.authority(catalog,'ReadTradeParties',false);reader security.request_contexts;editing boolean;
+DECLARE actor uuid=desk.authority(catalog,'ReadTradeParties',false);reader security.request_contexts;editing boolean;current uuid[];
 BEGIN
+ -- Per legal entity and currency, the approved revision a document issued now would print: the latest effective at or
+ -- before the current instant, then the highest revision.
+ SELECT coalesce(array_agg(x.id),'{}') INTO current FROM(
+  SELECT DISTINCT ON(i.legal_entity_id,i.reference_catalog_id,i.currency_code) i.id FROM desk.remittance_instructions i
+  JOIN desk.remittance_instruction_decisions a ON(a.catalog_id,a.instruction_id,a.outcome)=(i.catalog_id,i.id,'approved')
+  WHERE i.catalog_id=catalog AND i.effective_at<=statement_timestamp()
+   AND desk.visible(catalog,i.publication_order,'-infinity') AND desk.visible(catalog,a.publication_order,'-infinity')
+  ORDER BY i.legal_entity_id,i.reference_catalog_id,i.currency_code,i.effective_at DESC,i.revision DESC)x;
  SELECT * INTO reader FROM security.request_contexts q WHERE q.backend_pid=pg_backend_pid() AND q.runtime_login=session_user
   AND q.transaction_id=pg_current_xact_id_if_assigned();
  editing=security.trading_access(catalog,'ManageRemittanceDetails') IS TRUE AND security.current_write_context() IS TRUE AND desk.remittance_human();
@@ -209,7 +217,7 @@ BEGIN
     'currency',jsonb_build_object('catalogId',i.reference_catalog_id,'revisionId',i.reference_revision_id,'code',i.currency_code),
     'effectiveAt',settlement_data.instant_text(i.effective_at),'lines',to_jsonb(i.lines),'evidence',i.evidence,'state',coalesce(a.outcome,'pending'),
     'proposedBy',proposer.display_name,'proposedByMe',i.actor_id=actor,'decidedBy',decider.display_name,'decisionEvidence',a.evidence,
-    'canApprove',editing AND a.outcome IS NULL AND i.actor_id<>actor,'canReject',editing AND a.outcome IS NULL)
+    'inForce',i.id=ANY(current),'canApprove',editing AND a.outcome IS NULL AND i.actor_id<>actor,'canReject',editing AND a.outcome IS NULL)
     ORDER BY i.legal_entity_id,i.reference_catalog_id,i.currency_code,i.revision DESC),'[]')
    FROM desk.remittance_instructions i
    LEFT JOIN desk.remittance_instruction_decisions a ON(a.catalog_id,a.instruction_id)=(i.catalog_id,i.id) AND desk.visible(catalog,a.publication_order,'-infinity')

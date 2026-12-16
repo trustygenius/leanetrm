@@ -678,12 +678,14 @@ def remittance_instructions(
     names = dict(line.split("|", 1) for line in names.strip().splitlines())
     assert (
         row["state"],
+        row["inForce"],
         row["revision"],
         row["lines"],
         row["proposedBy"],
         row["decidedBy"],
     ) == (
         "approved",
+        True,
         2,
         ["Synthetic Bank, Example City", "Account SYN-0001"],
         names["editor"],
@@ -723,6 +725,8 @@ def remittance_instructions(
         later["revision"] == 3
         and preview(reviewed())["document"]["remittance"] == printed
     ), later
+    # The directory marks the revision a document issued now would print: the latest effective, not the view's.
+    assert (listed(r, later)["inForce"], listed(r, second)["inForce"]) == (True, False)
     # Instructions approved between the review and the issue make the review stale.
     draft = preview(reviewed())
     change = approve(
@@ -737,6 +741,8 @@ def remittance_instructions(
     assert (printed["id"], printed["lines"][1]) == (change["id"], "Account SYN-0003"), (
         printed
     )
+    # Approved after revision 3 but effective before it, revision 4 is not the one in force now.
+    assert (listed(r, change)["inForce"], listed(r, later)["inForce"]) == (False, True)
     print(
         "PASS a document prints the approved instructions in force at its business time; a later approval makes a review stale",
         flush=True,
