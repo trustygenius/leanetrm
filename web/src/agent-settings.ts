@@ -129,7 +129,9 @@ export function agentMessage(code:string|undefined,path:string){
 }
 
 // The Agents tab of Administration › AI (docs/ai-assistant.md §9).
-export function setupAgentSettings(options:{api:Api;act:(work:()=>Promise<void>)=>Promise<void>;busy:()=>boolean;zone:()=>string;identity:()=>string;onChanged?:()=>void}){
+/** How an administrator who also opens Users & access reaches the roles that grant a permission. */
+export type PermissionRoles={available:()=>boolean;open:(permission:string)=>void};
+export function setupAgentSettings(options:{api:Api;act:(work:()=>Promise<void>)=>Promise<void>;busy:()=>boolean;zone:()=>string;identity:()=>string;onChanged?:()=>void;permissionRoles?:PermissionRoles}){
   const get=<T extends HTMLElement=HTMLElement>(id:string)=>document.getElementById(id) as T;
   const input=(id:string)=>get<HTMLInputElement>(id);
   const value=(id:string)=>get<HTMLInputElement|HTMLTextAreaElement|HTMLSelectElement>(id).value;
@@ -160,12 +162,24 @@ export function setupAgentSettings(options:{api:Api;act:(work:()=>Promise<void>)
   function current(){const found=agent();if(!found)throw Error('Choose an agent again after refreshing AI settings.');return found;}
   const stale=(a:Agent|undefined)=>!!a&&basis?.agent===a.id&&basis.newest!==(a.newest?.version??0);
   function button(label:string,work:()=>void){const b=document.createElement('button');b.type='button';b.className='text-button';b.textContent=publicText(label);b.onclick=()=>{if(!options.busy())work();};return b;}
-  function boxes(host:string,items:{value:string;label:string;detail:string}[],chosen:Set<string>){
+  function boxes(host:string,items:{value:string;label:string;detail:string|(string|HTMLElement)[]}[],chosen:Set<string>){
     get(host).replaceChildren(...items.map(item=>{
       const label=document.createElement('label'),box=document.createElement('input'),detail=document.createElement('span');
-      box.type='checkbox';box.value=item.value;box.checked=chosen.has(item.value);detail.className='field-help';detail.textContent=publicText(item.detail);
+      box.type='checkbox';box.value=item.value;box.checked=chosen.has(item.value);detail.className='field-help';
+      if(typeof item.detail==='string')detail.textContent=publicText(item.detail);else detail.append(...item.detail);
       label.append(box,' '+publicText(item.label)+' ',detail);return label;
     }));
+  }
+  // What a tool needs. Each permission opens the roles that grant it for an administrator who can open them; a button in a
+  // label does not switch the label's box.
+  function needs(permissions:string[]):string|(string|HTMLElement)[]{
+    if(!permissions.length)return 'Needs no permission of its own';
+    const roles=options.permissionRoles;
+    if(!roles?.available())return `Needs ${permissions.map(friendly).join(', ')}`;
+    return ['Needs ',...permissions.flatMap((permission,i)=>{
+      const link=button(friendly(permission),()=>roles.open(permission));link.title=publicText(`Show the roles that grant ${friendly(permission)}`);
+      return i?[', ',link]:[link];
+    })];
   }
   const checked=(host:string)=>[...get(host).querySelectorAll<HTMLInputElement>('input:checked')].map(box=>box.value);
   function fillSelect(id:string,first:string,choices:{value:string;label:string}[],chosen:string){
@@ -182,7 +196,7 @@ export function setupAgentSettings(options:{api:Api;act:(work:()=>Promise<void>)
     const model=directory.models.find(m=>m.id===pin?.id);
     fillSelect('ai-agent-effort','Choose an effort…',(model?.reasoningEfforts??[]).map(e=>({value:e,label:e})),model?chosen.effort:'');
     get('ai-agent-output-help').textContent=outputHelp(directory,pin?.id??'');
-    boxes('ai-agent-tools',directory.tools.map(t=>({value:t.code,label:toolName(t.code),detail:t.permissions.length?`Needs ${t.permissions.map(friendly).join(', ')}`:'Needs no permission of its own'})),
+    boxes('ai-agent-tools',directory.tools.map(t=>({value:t.code,label:toolName(t.code),detail:needs(t.permissions)})),
       new Set(chosen.tools));
     const roles=new Set([...chosen.roles,...dropped]);dropped=[...roles].filter(code=>!offered.roles.some(r=>r.code===code));
     boxes('ai-agent-roles',offered.roles.map(r=>({value:r.code,label:displayName(r.name),detail:r.permissions.map(friendly).join(', ')})),roles);
@@ -362,6 +376,14 @@ export function setupAgentSettings(options:{api:Api;act:(work:()=>Promise<void>)
   get('ai-agents-retry').onclick=()=>void options.act(send);
   get('ai-agents-discard').onclick=()=>{if(options.busy())return;pending.clear();copySource=undefined;store();sync();};
   return {load,sync,unconfirmed:()=>!!pending.command,
+    // Opens the agent of that name, as choosing it in the table does: an agent's account carries its agent's name, which no other
+    // agent of the workspace has. An agent the directory read does not list is refused, never replaced by another. The agent
+    // already open stays as it is, with whatever is being entered in its card, as it does when the page is opened from the sidebar.
+    open(name:string){
+      const found=directory?.agents.find(a=>a.name===name);
+      if(!found)throw Error(`The agent “${name}” is not listed. Refresh agents.`);
+      if(found.id===selected)get('ai-agent-card').scrollIntoView({block:'nearest'});else select(found.id);
+    },
     refresh(){render();sync();},
     reset(){
       generation++;wipe();

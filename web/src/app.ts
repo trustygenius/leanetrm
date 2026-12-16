@@ -1,4 +1,5 @@
 import {createHostAppModules} from './host-app-modules.js';
+import {hostProductModules} from './host-modules.js';
 import {refreshUserTimes} from './user-time-display.js';
 import {hydrateRiskReport} from './risk-report-artifact.js';
 import {selectBookingAgreement,submitWithBookingAgreements} from './bilateral-desk.js';
@@ -59,7 +60,7 @@ import {setupIntervalCurves} from './interval-curves-view.js';
 import {setupRiskWorkspace} from './risk-workspace.js';
 import {AsyncReadError,asyncReadRequest,createAsyncReadClient} from './async-read-client.js';
 import {workspaceReadyMarker} from './workspace-ready.js';
-import {setupStartupScreen,startupPageName,type StartupScreenController} from './startup-screen.js';
+import {pageDocumentTitle,registerPageNames,setupStartupScreen,startupPageName,type StartupScreenController} from './startup-screen.js';
 import {startReads} from './start-reads.js';
 import {riskAddress,riskReportAddress} from './risk-results.js';
 import {setupJobs} from './jobs-view.js';
@@ -101,7 +102,7 @@ import {setupIssueReportPolicy,setupIssueReports} from './issue-reports.js';
 import {setupShortcutEditor} from './shortcut-view.js';
 import {apiRefusal,readRefusal} from './api-refusal.js';
 import {validateMarketNavigation,navigationGroups,navigationCategories,navigationCurveKind,curveConfigurationAction,type MarketNavigation,type FrameSummary,type CurveConfiguration} from './market-navigation.js';
-import {navigationGroups as sidebarGroups,schedulingDesks,pageGroup,pageAvailable,firstPage,type DeskId} from './navigation-groups.js';
+import {navigationGroups as sidebarGroups,schedulingDesks,pageGroup,pageAvailable,accountsDirectoryAvailable,firstPage,type DeskId} from './navigation-groups.js';
 import {setupFacilityViews,facilityViewNames,facilityViews,isFacilityView} from './facilities-views.js';
 import {setupSchedulingDesks} from './scheduling-desks.js';
 import {setupSchedulingRoadmap} from './scheduling-roadmap.js';
@@ -121,6 +122,7 @@ import {askInPanel,panelPlacement} from './side-panel.js';
 import {answeredOverlays,type OverlayCatalog,type OverlayRequest,type OverlaySeries} from './time-chart.js';
 import {type ContractHistory,type RevisionPolicy,revisionPolicies,historyBasis,historyChart,knownAtText,setupContractPanel} from './contract-panel.js';
 
+registerPageNames(hostProductModules.pageNames);
 const exampleId=new URLSearchParams(location.search).get('example')??'baseline';
 if(!['baseline','exchange'].includes(exampleId))throw Error('Choose an available example.');
 const apiRoot=exampleId==='exchange'?'/examples/exchange/api/':'/api/';
@@ -458,7 +460,7 @@ async function setPage(next:string){
   if(next!=='risk'&&location.hash.startsWith('#risk'))window.history.replaceState(window.history.state,'',location.pathname+location.search);
   if(page==='lifecycle'&&next!==page)lifecycle.reset();
   if(page==='physical-operations'&&next!==page)physicalOperations.reset();
-  page=next;for(const id of appModules.allPageElementIds())$(id).hidden=next!==id.slice(0,-5);$('curve-marks-page').hidden=next!=='curve-marks';$('settlement-statements-page').hidden=next!=='settlement-statements';$('settlement-documents-page').hidden=next!=='settlement-documents';$('exchange-intake-page').hidden=next!=='exchange-intake';$('margin-page').hidden=next!=='margin';$('lifecycle-page').hidden=next!=='lifecycle';$('physical-operations-page').hidden=next!=='physical-operations';rememberPage(()=>sessionStorage,administrationScope+':'+exampleId+':'+currentProfile,next);$('risk-page').hidden=next!=='risk';$('gas-setup-page').hidden=next!=='gas-setup';$('crude-setup-page').hidden=next!=='crude-setup';$('gas-page').hidden=next!=='gas';$('crude-page').hidden=next!=='crude';$('custom-curves-page').hidden=next!=='custom-curves';$('curve-definitions-page').hidden=next!=='curve-definitions';$('vol-surface-definitions-page').hidden=next!=='vol-surface-definitions';$('vol-surfaces-page').hidden=next!=='vol-surfaces';$('options-page').hidden=next!=='options';$('jobs-page').hidden=next!=='jobs';$('end-of-day-page').hidden=next!=='end-of-day';$('facilities-page').hidden=next!=='facilities';$('dashboard-page').hidden=next!=='dashboard';$('interval-series-page').hidden=next!=='interval-series';$('interval-curves-page').hidden=next!=='interval-curves';$('parties-page').hidden=next!=='parties';$('futures-page').hidden=next!=='futures'||futures.poppedOut();$('blotter-away').hidden=next!=='futures'||!futures.poppedOut();select('snapshot').closest<HTMLElement>('.date-control')!.hidden=!showsDate(next)||usesBusinessDate(next);$('context-toolbar').hidden=!showsDate(next);$('business-date-field').hidden=!usesBusinessDate(next);$<HTMLInputElement>('date-context-on').type=usesBusinessDate(next)?'date':'hidden';$('market-page').hidden=next!=='market';$('reference-page').hidden=next!=='reference';$('schedules-page').hidden=next!=='schedules';$('price-setup-page').hidden=next!=='configuration';$('date-context').hidden=!showsContext(next);$('admin-page').hidden=next!=='admin'||!can('ManageIdentities');$('ai-page').hidden=next!=='ai';$('access-policy-page').hidden=next!=='admin'||!can('ManageAccess');$('issue-report-policy-page').hidden=next!=='admin'||!can('ManageIssueReporting');$('assistant-policy-page').hidden=next!=='ai'||!can('ManageAgents');$('no-access-page').hidden=true;
+  page=next;document.title=pageDocumentTitle(next);for(const id of appModules.allPageElementIds())$(id).hidden=next!==id.slice(0,-5);$('curve-marks-page').hidden=next!=='curve-marks';$('settlement-statements-page').hidden=next!=='settlement-statements';$('settlement-documents-page').hidden=next!=='settlement-documents';$('exchange-intake-page').hidden=next!=='exchange-intake';$('margin-page').hidden=next!=='margin';$('lifecycle-page').hidden=next!=='lifecycle';$('physical-operations-page').hidden=next!=='physical-operations';rememberPage(()=>sessionStorage,administrationScope+':'+exampleId+':'+currentProfile,next);$('risk-page').hidden=next!=='risk';$('gas-setup-page').hidden=next!=='gas-setup';$('crude-setup-page').hidden=next!=='crude-setup';$('gas-page').hidden=next!=='gas';$('crude-page').hidden=next!=='crude';$('custom-curves-page').hidden=next!=='custom-curves';$('curve-definitions-page').hidden=next!=='curve-definitions';$('vol-surface-definitions-page').hidden=next!=='vol-surface-definitions';$('vol-surfaces-page').hidden=next!=='vol-surfaces';$('options-page').hidden=next!=='options';$('jobs-page').hidden=next!=='jobs';$('end-of-day-page').hidden=next!=='end-of-day';$('facilities-page').hidden=next!=='facilities';$('dashboard-page').hidden=next!=='dashboard';$('interval-series-page').hidden=next!=='interval-series';$('interval-curves-page').hidden=next!=='interval-curves';$('parties-page').hidden=next!=='parties';$('futures-page').hidden=next!=='futures'||futures.poppedOut();$('blotter-away').hidden=next!=='futures'||!futures.poppedOut();select('snapshot').closest<HTMLElement>('.date-control')!.hidden=!showsDate(next)||usesBusinessDate(next);$('context-toolbar').hidden=!showsDate(next);$('business-date-field').hidden=!usesBusinessDate(next);$<HTMLInputElement>('date-context-on').type=usesBusinessDate(next)?'date':'hidden';$('market-page').hidden=next!=='market';$('reference-page').hidden=next!=='reference';$('schedules-page').hidden=next!=='schedules';$('price-setup-page').hidden=next!=='configuration';$('date-context').hidden=!showsContext(next);$('admin-page').hidden=next!=='admin'||!can('ManageIdentities');$('ai-page').hidden=next!=='ai';$('access-policy-page').hidden=next!=='admin'||!can('ManageAccess');$('issue-report-policy-page').hidden=next!=='admin'||!can('ManageIssueReporting');$('assistant-policy-page').hidden=next!=='ai'||!can('ManageAgents');$('no-access-page').hidden=true;
   text('page-section',pageGroup(next).toUpperCase());showReadContext($('header-calculation-time'),null);text('page-title',appModules.pageTitle(next)??(next==='end-of-day'?'End of day':next==='settlement-statements'?'Statements':next==='settlement-documents'?'Documents':next==='exchange-intake'?'Exchange intake':next==='fx-markets'?'FX markets':next==='margin'?'Margin':next==='lifecycle'?'Lifecycle':next==='physical-operations'?deliveriesName():next==='facilities'?facilityViewNames[facilities.view()]:next==='gas-setup'||next==='crude-setup'?'Delivery setup':next==='dashboard'?'Dashboard':next==='risk'?'Risk':next==='jobs'?'Jobs':isCurvePage(next)?'Curves & prices':next==='custom-curves'?'Curve builder':next==='curve-definitions'?'Curve definitions':next==='vol-surface-definitions'?'Surface definitions':next==='vol-surfaces'?'Vol surfaces':next==='curve-marks'?'Volatility & correlation':next==='options'?'Options':next==='interval-series'?'Interval data':next==='parties'?'Entities & counterparties':next==='crude'?'Physical crude bookings':next==='gas'?'Physical gas bookings':next==='futures'?'Blotter':next==='admin'?'Users & access':next==='ai'?'AI':next==='configuration'||next==='schedules'?consoleViewName(next,pageView(next)!):'Reference data'));
   $('page-title').title=$('page-title').textContent??'';
   for(const name of ['lifecycle','physical-operations','settlement-statements','settlement-documents','exchange-intake','fx-markets','margin','dashboard','interval-series','curve-marks','vol-surfaces','options','end-of-day','admin','ai','jobs',...appModules.allNavButtonPages()])$('nav-'+name).classList.toggle('active',next===name);
@@ -1581,7 +1583,11 @@ const curveMarks=setupCurveMarks($('curve-marks-page'),{api,zone:()=>prefs.timeZ
   }
   return sources;
  },changed:()=>{if(initialWorkspaceReady)syncUnloadQuestion();}});
-const administration=setupAdministration(act,api,()=>busy,()=>prefs.timeZone,()=>administrationScope+':'+currentProfile,profileChoices);
+// Users & access and the agent editor open each other: an agent's account opens its agent, and a permission a tool needs opens the
+// roles that grant it. Each link is offered only to a person who may open the other page, and leaves this one as the sidebar does.
+const administration=setupAdministration(act,api,()=>busy,()=>prefs.timeZone,()=>administrationScope+':'+currentProfile,profileChoices,
+  {available:()=>aiTabs(permissions).includes('agents'),
+   open:name=>void leaving(async()=>{aiSettings.startOnAgents();await showPage('ai');aiSettings.openAgent(name);},'page')});
 // A person's own agent grants, in the profile dialog (docs/ai-assistant.md §7.1).
 const agentGrants=setupAgentGrants({api,act,busy:()=>busy,zone:()=>prefs.timeZone,identity:()=>administrationScope+':'+currentProfile});
 $('profile-dialog').addEventListener('close',agentGrants.hide);
@@ -1592,7 +1598,9 @@ const issueReportPolicy=setupIssueReportPolicy($('issue-report-policy-page'),{ap
 // Report an issue is reachable from every page, so it is a dialog and not a page of its own.
 // Local database reporting works without an installation tracker connection.
 const issueReports=setupIssueReports($('issue-report-dialog') as HTMLDialogElement,$('issue-report-open') as HTMLButtonElement,{api,zone:()=>prefs.timeZone,identity:()=>administrationScope+':'+currentProfile,can:()=>can('SubmitIssueReports')});
-const aiSettings=setupAiSettings({api,act,busy:()=>busy,zone:()=>prefs.timeZone,identity:()=>administrationScope+':'+currentProfile,tabs:()=>aiTabs(permissions),onAgentsChanged:()=>assistant.refreshAgents()});
+const aiSettings=setupAiSettings({api,act,busy:()=>busy,zone:()=>prefs.timeZone,identity:()=>administrationScope+':'+currentProfile,tabs:()=>aiTabs(permissions),onAgentsChanged:()=>assistant.refreshAgents(),
+  permissionRoles:{available:()=>accountsDirectoryAvailable(permissions),
+   open:permission=>void leaving(async()=>{await showPage('admin');administration.showPermission(permission);},'page')}});
 // Curve definitions preview at the header's selected close.
 const curveDefinitions=setupCurveDefinitionEditor(api,act,()=>{if(contextDirty)throw Error('Apply the changed market context first.');return select('snapshot').value;},
   ()=>prefs.timeZone,()=>busy,()=>contextDirty?'Apply the changed market context first.':historicalContext()?'Historical view is read-only. Return to current knowledge to edit.':null);

@@ -319,7 +319,8 @@ current role and has no authority; Users & access still lists it but no longer c
 it, and it is not an agent of agent administration. Users & access lists agents and the
 agent reader role but creates and changes no agent and grants no one that role
 (`agent_managed`); agents are created and retired through agent administration
-([ai-assistant.md](ai-assistant.md) §5.4). Hosted provisioning grants its owner the
+([ai-assistant.md](ai-assistant.md) §5.4), which an agent's Edit in Users & access
+opens for an administrator who holds `ManageAgents`. Hosted provisioning grants its owner the
 six human roles by name.
 
 Migration 0011 adds explicit `ReadTrades` to Trader and Risk Analyst. The bounded

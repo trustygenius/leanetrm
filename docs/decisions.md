@@ -16392,3 +16392,32 @@ round-trip reductions rather than a general production latency SLA. See
 [exact observation reads](exact-observation-reads.md#curves-load-batching-certification-and-operation-finalization-d584),
 [historical context](context.md#curves-load-batching-and-pure-read-finalization-d584)
 and [verification](verification.md#curves-load-performance-optimizations-d584-perfcurves-load-optimization-branch).
+
+## D597 — Reuse migrated databases within a verification job
+
+Implemented on this branch. D571 continues to give each lane a separate
+checkout because builds write to the source tree. One invocation of the runner
+can share a stopped PostgreSQL template across those checkouts. The first
+compatible check runs its complete migration sequence and upgrade probes,
+stops its server and publishes a copy before fixture loading. A per-template
+lock serializes preparation. Only a completed copy becomes visible. Consumers
+copy the files into their own private directories and start their own servers.
+
+Native and preview probes differ. Even standard previews exercise different
+retained inputs with and without fixing frames. Keep these templates separate
+and run customized upgrade chains independently after any proven common
+prefix. Lifecycle hooks need the live database starting at 0262. Enforce
+that boundary on every run and share a separate template through 0261.
+Each job owns its templates
+for its lifetime, avoiding cross-run provenance and PostgreSQL portability
+requirements. [The tools guide](../tools/README.md#migrated-database-copies)
+describes eligibility and cleanup.
+
+Schedule lifecycle actions and delivery as separate jobs so that each still
+uses at most two lanes on a runner. Keep the complete local group and require
+the two jobs to cover it exactly once.
+
+Managed verification invokes compiled checks without another build. Frontend
+test files use two workers after a single build. Release packaging waits for
+both the web build and the ordered API and worker builds. This preserves the
+existing verification groups, failure requirements and publication controls.
