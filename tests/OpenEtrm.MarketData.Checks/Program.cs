@@ -112,6 +112,7 @@ if(args is ["--generic-schedules"]){GenericScheduleChecks.Run();return;}
 if(args is ["--storage-facility"]){StorageFacilityChecks.Run();return;}
 if(args is ["--gas-storage"]){GasStoragePlanChecks.Run();return;}
 if(args is ["--gas-storage-in-term"]){GasStorageInTermChecks.Run();return;}
+if(args is ["--gas-storage-facility-alloc"]){GasStorageFacilityAllocationChecks.Run();return;}
 if(args is ["--gas-storage-extrinsic"]){GasStorageExtrinsicChecks.Run();return;}
 if(args is ["--thermal-toll-extrinsic"]){ThermalTollExtrinsicChecks.Run();return;}
 if(args is ["--battery-extrinsic"]){BatteryExtrinsicChecks.Run();return;}

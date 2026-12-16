@@ -2,7 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
  activityEventKindNames,
+ attachFacilityProvenance,
  buildSettlementReviewPayload,
+ formatFacilityDraftForEditor,
  formatStatementRowsForEditor,
  parseStorageStatementPaste,
  settlementConventionForStatement,
@@ -74,4 +76,35 @@ test('valuationReason maps all D602 started-term storage statuses cleanly with z
   assert.ok(!label.includes('_'),`raw code leaked for ${code}: ${label}`);
   assert.ok(!/coming soon/i.test(label),`stale placeholder text in ${code}: ${label}`);
  }
+});
+
+test('facility allocation draft formatting preserves provenance when adding closing/prices and strips provenance on altered flows',()=>{
+ const formatted=formatFacilityDraftForEditor([
+  {ordinal:0,gasDay:'2021-02-01',injection:'1000',withdrawal:'0',calculatedClosing:'29990',closing:'29990',facilityAllocationPlanIds:['p2','p1'],hasReconciliationRequired:false},
+  {ordinal:1,gasDay:'2021-02-02',injection:'0',withdrawal:'500',calculatedClosing:'29490',closing:null,facilityAllocationPlanIds:['p3'],hasReconciliationRequired:true},
+ ],'gas_storage_volume_statement_v1');
+ assert.equal(formatted.text,'2021-02-01\t1000\t0\t29990\n2021-02-02\t0\t500\t');
+ assert.deepEqual(formatted.provenanceByDay,{
+  '2021-02-01':{gasDay:'2021-02-01',injection:'1000',withdrawal:'0',planIds:['p1','p2']},
+  '2021-02-02':{gasDay:'2021-02-02',injection:'0',withdrawal:'500',planIds:['p3']},
+ });
+ assert.deepEqual(formatted.missingClosingDays,['2021-02-02']);
+
+ // Entering the missing closing inventory preserves provenance when flows match.
+ const parsed=parseStorageStatementPaste('2021-02-01\t1000\t0\t29990\n2021-02-02\t0\t500\t29490','gas_storage_volume_statement_v1');
+ assert.equal(parsed.ok,true);
+ const attached=attachFacilityProvenance(parsed.days,formatted.provenanceByDay);
+ assert.deepEqual(attached[0].facilityAllocationPlanIds,['p1','p2']);
+ assert.deepEqual(attached[1].facilityAllocationPlanIds,['p3']);
+
+ // Editing a day's flow strips provenance for that altered day while preserving untouched days.
+ const edited=parseStorageStatementPaste('2021-02-01\t1000\t0\t29990\n2021-02-02\t0\t510\t29480','gas_storage_volume_statement_v1');
+ assert.equal(edited.ok,true);
+ const editedAttached=attachFacilityProvenance(edited.days,formatted.provenanceByDay);
+ assert.deepEqual(editedAttached[0].facilityAllocationPlanIds,['p1','p2']);
+ assert.equal('facilityAllocationPlanIds' in editedAttached[1],false);
+
+ const manual=attachFacilityProvenance(parsed.days,null);
+ assert.equal('facilityAllocationPlanIds' in manual[0],false);
+ assert.equal('facilityAllocationPlanIds' in manual[1],false);
 });

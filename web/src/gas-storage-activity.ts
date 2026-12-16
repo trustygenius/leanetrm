@@ -7,13 +7,17 @@ import {displayInstant,publicText} from './market-view.js';
 import {PendingCommand} from './pending-command.js';
 import {
  activityEventKindNames,
+ attachFacilityProvenance,
  buildSettlementReviewPayload,
+ formatFacilityDraftForEditor,
  formatStatementRowsForEditor,
  parseStorageStatementPaste,
  settlementConventionForStatement,
  settlementConventionLabel,
  statementConventionLabel,
  statementExceptionLabel,
+ type FacilityDayProvenance,
+ type FacilityStatementDraftDay,
  type StorageStatementDayPayload,
 } from './gas-storage-activity-model.js';
 
@@ -58,6 +62,19 @@ export type StorageReconciliationView={
  payments:StorageStatementPaymentView[];
 };
 
+export type StorageActualFacilitySourceView={
+ ordinal:number;
+ gasDay:string;
+ allocationPlanId:string;
+ planRevision:number;
+ facilityId:string;
+ activityBusinessKey:string;
+ activityId:string;
+ direction:string;
+ quantity:string;
+ reconciliationRequired:boolean;
+};
+
 export type StorageActualsView={
  id:string;
  revision:number;
@@ -75,6 +92,25 @@ export type StorageActualsView={
   opening:string;
   days:StorageStatementDayPayload[];
  };
+ facilitySources?:StorageActualFacilitySourceView[];
+};
+
+type TradeFacilityAllocationResponse={
+ tradeId:string;
+ instrumentId:string;
+ facilityId:string|null;
+ linked:boolean;
+ asOf:string;
+ allocations:unknown[];
+ statementDraft:{
+  opening:string;
+  quantity:string;
+  hasReconciliationRequired:boolean;
+  hasExactDecimalClosings:boolean;
+  days:FacilityStatementDraftDay[];
+ }|null;
+ draftRefusalCode:string|null;
+ draftRefusal:string|null;
 };
 
 export type StorageSettlementRowView={
@@ -207,6 +243,7 @@ export function mountGasStorageActivity(host:HTMLElement,opts:{
  let state:StorageActivityResponse|null=null;
  let preview:ReconcilePreviewResponse|null=null;
  let previewStatement:{convention:string;opening:string;days:StorageStatementDayPayload[]}|null=null;
+ let draftProvenance:Record<string,FacilityDayProvenance>|null=null;
  let historyRows:StorageActivityHistoryRow[]=[];
  let nextBefore:number|null=null;
  let loadingMore=false;
@@ -280,6 +317,48 @@ export function mountGasStorageActivity(host:HTMLElement,opts:{
   container.append(box);
  }
 
+ async function submitActuals(statusEl:HTMLElement){
+  if(opts.commandState.busy||!opts.commandState.pendingActuals.command)return;
+  const cmd=opts.commandState.pendingActuals.command,wasUncertain=opts.commandState.pendingActuals.sending();
+  opts.commandState.busy=true;statusEl.textContent='Recording operator statement…';syncAll();
+  try{
+   const receipt=await opts.api<{operationId:string;tradeId:string;revision:number}>('gas-storage/actuals',{...cmd.body,operationId:cmd.operationId});
+   if(receipt?.operationId!==cmd.operationId||receipt.tradeId!==opts.tradeId)
+    throw Error('The response did not identify this statement request. Retry to confirm its outcome.');
+   opts.commandState.pendingActuals.clear();
+   preview=null;previewStatement=null;draftProvenance=null;
+   opts.commandState.busy=false;
+   opts.commandState.confirmed=true;
+   if(alive){
+    statusEl.textContent='Operator statement recorded.';
+    await loadActivity();
+   }
+   if(opts.commandState.syncMounted){opts.commandState.confirmed=false;opts.onChanged();}
+  }catch(error){
+   opts.commandState.pendingActuals.failed((error as {code?:string}|null)?.code,wasUncertain);
+   if(alive)statusEl.textContent=`${opts.commandState.pendingActuals.command?'Statement unconfirmed — retry original: ':'Statement refused: '}${reason(error)}`;
+  }finally{opts.commandState.busy=false;opts.commandState.syncMounted?.();}
+ }
+
+ function renderPendingActualsFallback(){
+  const cmd=opts.commandState.pendingActuals.command;
+  if(!cmd||opts.workingContext===null)return;
+  const box=el('div','storage-extrinsic-block');
+  box.append(el('h4','storage-extrinsic-subhead','Pending operator statement confirmation'));
+  const body=cmd.body as {evidence?:string;statement?:{days?:unknown[]}};
+  const count=Array.isArray(body.statement?.days)?body.statement!.days.length:0;
+  const info=el('p','field-help',`${count} gas days · Evidence: ${String(body.evidence??'')}`);
+  const retryBtn=el('button',undefined,'Retry original statement');retryBtn.type='button';retryBtn.id='storage-actuals-record';
+  const stmtStatus=el('p','field-help','An earlier operator statement request is awaiting confirmation. Retry the original statement.');
+  stmtStatus.id='storage-actuals-status';stmtStatus.setAttribute('role','status');
+  const syncFallback=()=>{retryBtn.disabled=opts.commandState.busy;};
+  syncActualsFn=syncFallback;
+  retryBtn.onclick=()=>void submitActuals(stmtStatus);
+  syncFallback();
+  box.append(info,retryBtn,stmtStatus);
+  contentHost.append(box);
+ }
+
  async function submitSettlement(statusEl:HTMLElement){
   if(opts.commandState.busy||!opts.commandState.pendingSettlement.command)return;
   const cmd=opts.commandState.pendingSettlement.command,wasUncertain=opts.commandState.pendingSettlement.sending();
@@ -325,7 +404,7 @@ export function mountGasStorageActivity(host:HTMLElement,opts:{
   clearDisposers();
   syncActualsFn=null;syncSettleFn=null;
   contentHost.replaceChildren();
-  if(!state){renderPendingSettlementFallback();return;}
+  if(!state){renderPendingActualsFallback();renderPendingSettlementFallback();return;}
   const s=state;
   const currency=s.currency.toUpperCase();
 
@@ -342,12 +421,44 @@ export function mountGasStorageActivity(host:HTMLElement,opts:{
      `${needsReviewCount} posted ${needsReviewCount===1?'month requires':'months require'} settlement review against statement revision ${s.actuals.revision}.`);
     activeBox.append(warn);
    }
+   const facSources=s.actuals.facilitySources??[];
+   if(facSources.length>0){
+    const staleCount=facSources.filter(src=>src.reconciliationRequired).length;
+    activeBox.append(el('p','field-help',
+     `Facility allocation provenance: ${facSources.length} adopted ${facSources.length===1?'slice':'slices'}.`));
+    if(staleCount>0){
+     activeBox.append(el('p','storage-extrinsic-refusal',
+      `${staleCount} adopted facility ${staleCount===1?'allocation requires':'allocations require'} reconciliation against updated physical facility activity.`));
+    }
+    const srcHost=el('div');
+    activeBox.append(srcHost);
+    let srcLayout=emptyGridLayout();
+    const srcGrid=renderDataGrid(
+     srcHost,
+     `storage-actual-facility-sources-${opts.tradeId}`,
+     'storage-actual-facility-sources',
+     ['Gas day','Direction',`Allocated (${opts.unit})`,'Activity','Plan rev.','Status'],
+     facSources.map(src=>[
+      src.gasDay,
+      src.direction==='inject'?'Injection':'Withdrawal',
+      src.quantity,
+      src.activityBusinessKey,
+      String(src.planRevision),
+      src.reconciliationRequired?'Reconciliation required':'Current',
+     ]),
+     [2,4],
+     ()=>false,
+     {keys:['day','dir','qty','act','rev','status'],layout:srcLayout,onLayout:v=>srcLayout=v,pageSize:10},
+    );
+    disposers.push(()=>srcGrid.destroy());
+   }
    activeBox.append(auditDetails('Statement audit details',[
     ['Statement ID',s.actuals.id],
     ['Pinned plan ID',s.actuals.plan.plan_id],
     ['Pinned plan revision',String(s.actuals.plan.revision)],
     ['Convention',s.actuals.statement.convention],
     ['Publication order',String(s.actuals.publicationOrder)],
+    ...(facSources.length>0?[['Facility source slices',String(facSources.length)] as [string,string]]:[]),
    ]));
   }else{
    activeBox.append(el('p','field-help','No operator statement recorded yet for this storage contract.'));
@@ -435,6 +546,7 @@ export function mountGasStorageActivity(host:HTMLElement,opts:{
     evidenceInput.placeholder='Operator statement reference or measurement evidence';
     if(pendingActBody?.evidence)evidenceInput.value=pendingActBody.evidence;
 
+    const loadFacilityBtn=el('button','secondary','Load facility allocations');loadFacilityBtn.type='button';loadFacilityBtn.id='storage-actuals-load-facility';
     const previewBtn=el('button','secondary','Preview reconciliation');previewBtn.type='button';previewBtn.id='storage-actuals-preview';
     const recordBtn=el('button',undefined,'Record actuals');recordBtn.type='button';recordBtn.id='storage-actuals-record';
     const stmtStatus=el('p','field-help');stmtStatus.id='storage-actuals-status';stmtStatus.setAttribute('role','status');
@@ -445,7 +557,7 @@ export function mountGasStorageActivity(host:HTMLElement,opts:{
     };
     const params=el('div','storage-extrinsic-params');
     params.append(wrapField('Statement basis',basisSel),wrapField(`Opening inventory · ${opts.unit}`,openInput));
-    const actions=el('div','storage-extrinsic-actions');actions.append(previewBtn,recordBtn);
+    const actions=el('div','storage-extrinsic-actions');actions.append(loadFacilityBtn,previewBtn,recordBtn);
     form.append(params,wrapField('Completed gas day rows (tab or comma separated)',rowsArea),wrapField('Evidence',evidenceInput),actions,stmtStatus,previewHost);
     stmtBox.append(form);
 
@@ -459,21 +571,63 @@ export function mountGasStorageActivity(host:HTMLElement,opts:{
     const syncActuals=()=>{
      const busy=opts.commandState.busy;
      const hasPending=!!opts.commandState.pendingActuals.command;
-     basisSel.disabled=openInput.disabled=rowsArea.disabled=evidenceInput.disabled=previewBtn.disabled=busy||hasPending;
+     basisSel.disabled=openInput.disabled=rowsArea.disabled=evidenceInput.disabled=loadFacilityBtn.disabled=previewBtn.disabled=busy||hasPending;
      recordBtn.disabled=busy||(!previewStatement&&!hasPending);
      recordBtn.textContent=hasPending?'Retry original statement':'Record actuals';
     };
     syncActualsFn=syncActuals;
-    const invalidatePreview=()=>{
+    const invalidatePreview=(editedRows=false)=>{
      if(opts.commandState.pendingActuals.command)return;
-     if(!preview&&!previewStatement)return;
-     preview=null;previewStatement=null;clearPreviewDisposers();previewHost.replaceChildren();
-     stmtStatus.textContent='Statement changed; preview reconciliation again before recording.';
-     syncActuals();
+     const hadPreview=!!preview||!!previewStatement;
+     if(hadPreview){
+      preview=null;previewStatement=null;clearPreviewDisposers();previewHost.replaceChildren();
+      stmtStatus.textContent=editedRows&&draftProvenance
+       ?'Statement edited (days whose injection/withdrawal changed will omit facility links); preview reconciliation again before recording.'
+       :'Statement changed; preview reconciliation again before recording.';
+      syncActuals();
+     }else if(editedRows&&draftProvenance){
+      stmtStatus.textContent='Draft edited (unchanged flows keep facility links; altered flows will be recorded as manual). Preview reconciliation when ready.';
+     }
     };
-    basisSel.addEventListener('change',invalidatePreview);
-    openInput.addEventListener('input',invalidatePreview);
-    rowsArea.addEventListener('input',invalidatePreview);
+    basisSel.addEventListener('change',()=>invalidatePreview(false));
+    openInput.addEventListener('input',()=>invalidatePreview(false));
+    rowsArea.addEventListener('input',()=>invalidatePreview(true));
+
+    loadFacilityBtn.onclick=()=>void(async()=>{
+     if(opts.commandState.busy||opts.commandState.pendingActuals.command)return;
+     opts.commandState.busy=true;stmtStatus.textContent='Loading allocated physical facility movements…';syncAll();
+     try{
+      const resp=await opts.api<TradeFacilityAllocationResponse>('gas-storage/facility-allocations/trade',{
+       context:opts.readContext,tradeId:opts.tradeId,
+      },abort.signal);
+      if(!alive)return;
+      if(!resp.linked){
+       stmtStatus.textContent='This storage contract is not linked to a physical storage facility.';
+       return;
+      }
+      if(resp.draftRefusal){
+       stmtStatus.textContent=`Facility allocations cannot draft a statement: ${resp.draftRefusal}`;
+       return;
+      }
+      if(!resp.statementDraft?.days?.length){
+       stmtStatus.textContent='No completed-day physical facility allocations are recorded for this trade yet.';
+       return;
+      }
+      const formatted=formatFacilityDraftForEditor(resp.statementDraft.days,basisSel.value);
+      openInput.value=resp.statementDraft.opening;
+      rowsArea.value=formatted.text;
+      draftProvenance=formatted.provenanceByDay;
+      preview=null;previewStatement=null;clearPreviewDisposers();previewHost.replaceChildren();
+      const notes:string[]=[`Loaded ${resp.statementDraft.days.length} gas days from physical facility allocations.`];
+      if(resp.statementDraft.hasReconciliationRequired)notes.push('One or more facility allocations require reconciliation before recording.');
+      if(formatted.missingClosingDays.length)notes.push(`Enter operator closing inventory for ${formatted.missingClosingDays.join(', ')}.`);
+      if(!basisSel.value)notes.push('Select a statement basis, then preview reconciliation.');
+      else notes.push('Preview reconciliation to review before recording.');
+      stmtStatus.textContent=notes.join(' ');
+     }catch(error){
+      if(alive)stmtStatus.textContent=`Could not load facility allocations: ${reason(error)}`;
+     }finally{opts.commandState.busy=false;opts.commandState.syncMounted?.();}
+    })();
 
     renderPreviewInPlace();
     if(opts.commandState.pendingActuals.command){
@@ -486,18 +640,19 @@ export function mountGasStorageActivity(host:HTMLElement,opts:{
      if(!parsed.ok){stmtStatus.textContent=parsed.error;return;}
      const opening=openInput.value.trim();
      if(!opening){stmtStatus.textContent='Enter the statement opening inventory.';return;}
+     const daysWithProvenance=attachFacilityProvenance(parsed.days,draftProvenance);
      opts.commandState.busy=true;stmtStatus.textContent='Reconciling statement…';syncAll();
      try{
       const stmtPayload={
        convention:basisSel.value,instrumentId:s.instrumentId,planId:s.planId!,quantity:s.quantity,currency:s.currency,
-       opening,days:parsed.days,
+       opening,days:daysWithProvenance,
       };
       const result=await opts.api<ReconcilePreviewResponse>('gas-storage/reconcile',{
        context:opts.readContext,tradeId:opts.tradeId,statement:stmtPayload,
       },abort.signal);
       if(!alive)return;
       preview=result;
-      previewStatement={convention:basisSel.value,opening,days:parsed.days};
+      previewStatement={convention:basisSel.value,opening,days:daysWithProvenance};
       stmtStatus.textContent=`Preview reconciled (${result.reconciliation.days.length} gas days). Review variances and record when ready.`;
       renderPreviewInPlace();
      }catch(error){
@@ -519,25 +674,7 @@ export function mountGasStorageActivity(host:HTMLElement,opts:{
        },
       });
      }
-     const cmd=opts.commandState.pendingActuals.command!,wasUncertain=opts.commandState.pendingActuals.sending();
-     opts.commandState.busy=true;stmtStatus.textContent='Recording operator statement…';syncAll();
-     try{
-      const receipt=await opts.api<{operationId:string;tradeId:string;revision:number}>('gas-storage/actuals',{...cmd.body,operationId:cmd.operationId});
-      if(receipt?.operationId!==cmd.operationId||receipt.tradeId!==opts.tradeId)
-       throw Error('The response did not identify this statement request. Retry to confirm its outcome.');
-      opts.commandState.pendingActuals.clear();
-      preview=null;previewStatement=null;
-      opts.commandState.busy=false;
-      opts.commandState.confirmed=true;
-      if(alive){
-       stmtStatus.textContent='Operator statement recorded.';
-       await loadActivity();
-      }
-      if(opts.commandState.syncMounted){opts.commandState.confirmed=false;opts.onChanged();}
-     }catch(error){
-      opts.commandState.pendingActuals.failed((error as {code?:string}|null)?.code,wasUncertain);
-      if(alive)stmtStatus.textContent=`${opts.commandState.pendingActuals.command?'Statement unconfirmed — retry original: ':'Statement refused: '}${reason(error)}`;
-     }finally{opts.commandState.busy=false;opts.commandState.syncMounted?.();}
+     await submitActuals(stmtStatus);
     })();
 
     syncActuals();
@@ -692,6 +829,7 @@ export function mountGasStorageActivity(host:HTMLElement,opts:{
   }
  }
 
+ if(opts.commandState.pendingActuals.command)renderPendingActualsFallback();
  if(opts.commandState.pendingSettlement.command)renderPendingSettlementFallback();
  if(opts.commandState.confirmed){
   queueMicrotask(()=>{if(alive&&opts.commandState.syncMounted===syncAll&&opts.commandState.confirmed){opts.commandState.confirmed=false;opts.onChanged();}});

@@ -44,6 +44,18 @@ export type StorageStatementDayPayload={
  closing:string;
  injectionPrice:string|null;
  withdrawalPrice:string|null;
+ facilityAllocationPlanIds?:string[];
+};
+
+export type FacilityStatementDraftDay={
+ ordinal:number;
+ gasDay:string;
+ injection:string;
+ withdrawal:string;
+ calculatedClosing:string;
+ closing:string|null;
+ facilityAllocationPlanIds:string[];
+ hasReconciliationRequired:boolean;
 };
 
 export type ParseStatementResult=
@@ -98,6 +110,58 @@ export function formatStatementRowsForEditor(days:readonly StorageStatementDayPa
  return days.map(d=>includePrices
   ?[d.gasDay,d.injection,d.withdrawal,d.closing,d.injectionPrice??'',d.withdrawalPrice??''].join('\t')
   :[d.gasDay,d.injection,d.withdrawal,d.closing].join('\t')).join('\n');
+}
+
+export type FacilityDayProvenance={
+ gasDay:string;
+ injection:string;
+ withdrawal:string;
+ planIds:string[];
+};
+
+export function formatFacilityDraftForEditor(
+ draftDays:readonly FacilityStatementDraftDay[],
+ convention:string,
+):{text:string;provenanceByDay:Record<string,FacilityDayProvenance>;missingClosingDays:string[]}{
+ const includePrices=convention==='gas_storage_all_in_statement_v1';
+ const provenanceByDay:Record<string,FacilityDayProvenance>={};
+ const missingClosingDays:string[]=[];
+ const lines:string[]=[];
+ for(const d of draftDays){
+  if(d.closing===null)missingClosingDays.push(d.gasDay);
+  if(d.facilityAllocationPlanIds.length>0){
+   provenanceByDay[d.gasDay]={
+    gasDay:d.gasDay,
+    injection:d.injection,
+    withdrawal:d.withdrawal,
+    planIds:[...d.facilityAllocationPlanIds].sort(),
+   };
+  }
+  const cols=includePrices
+   ?[d.gasDay,d.injection,d.withdrawal,d.closing??'','','']
+   :[d.gasDay,d.injection,d.withdrawal,d.closing??''];
+  lines.push(cols.join('\t'));
+ }
+ return {text:lines.join('\n'),provenanceByDay,missingClosingDays};
+}
+
+export function attachFacilityProvenance(
+ days:readonly StorageStatementDayPayload[],
+ provenanceByDay:Readonly<Record<string,FacilityDayProvenance>>|null,
+):StorageStatementDayPayload[]{
+ if(!provenanceByDay)return days.map(d=>({
+  gasDay:d.gasDay,injection:d.injection,withdrawal:d.withdrawal,closing:d.closing,
+  injectionPrice:d.injectionPrice,withdrawalPrice:d.withdrawalPrice,
+ }));
+ return days.map(d=>{
+  const prov=provenanceByDay[d.gasDay];
+  const base:StorageStatementDayPayload={
+   gasDay:d.gasDay,injection:d.injection,withdrawal:d.withdrawal,closing:d.closing,
+   injectionPrice:d.injectionPrice,withdrawalPrice:d.withdrawalPrice,
+  };
+  const matchesFlow=!!prov&&prov.injection===d.injection&&prov.withdrawal===d.withdrawal&&prov.planIds.length>0;
+  return matchesFlow?{...base,facilityAllocationPlanIds:[...prov.planIds].sort()}:base;
+ });
 }
 
 export type BuildSettlementResult=

@@ -41,7 +41,8 @@ public sealed record GasStorageStatementInput([property:JsonRequired]string Conv
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record GasStorageStatementDayInput([property:JsonRequired]string GasDay,[property:JsonRequired]string Injection,
     [property:JsonRequired]string Withdrawal,[property:JsonRequired]string Closing,[property:JsonRequired]string? InjectionPrice,
-    [property:JsonRequired]string? WithdrawalPrice);
+    [property:JsonRequired]string? WithdrawalPrice,
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]ImmutableArray<Guid>? FacilityAllocationPlanIds=null);
 
 internal sealed record GasStorageStatementDay(string GasDay,string Opening,string Injection,string Withdrawal,string InjectionFuel,
     string WithdrawalFuel,string CalculatedClosing,string ReportedClosing,string ClosingVariance,string PlanVariance,ImmutableArray<string> Exceptions);
@@ -118,6 +119,15 @@ public sealed partial class GasStorageStore(PreviewDatabase database)
         "gas_storage_in_term_plan_breach"=>"The active plan's flow on the current gas day is not admissible from actual closing inventory, or a completed day differs from recorded actuals.",
         "gas_storage_matured"=>"The storage term has completed with no remaining forward gas days to value or optimize.",
         "gas_storage_facility"=>"Select an available storage facility profile and retain its quantity, clock, pricing points and inventory bounds.",
+        "gas_storage_facility_activity"=>"Select a visible physical storage facility movement recorded at or before the effective instant.",
+        "gas_storage_facility_activity_stale"=>"The physical storage facility movement has been revised. Reload the latest activity revision before allocating.",
+        "gas_storage_facility_alloc_stale"=>"The facility allocation plan changed since it was read. Reload the activity allocations and confirm the expected revision.",
+        "gas_storage_facility_link"=>"Only commercial storage contracts explicitly linked to this physical storage facility can receive allocations from its activity.",
+        "gas_storage_facility_unit"=>"The commercial storage contract quantity unit and reference revision must match the physical storage facility.",
+        "gas_storage_facility_window"=>"The physical storage movement window must fall entirely within the selected commercial contract gas day.",
+        "gas_storage_facility_conservation"=>"Total allocated commercial storage quantities cannot exceed the measured physical facility movement.",
+        "gas_storage_facility_adoption"=>"Cited facility allocation plans must be current for this contract gas day and sum exactly to the reported statement flow.",
+        "gas_storage_facility_reconciliation_required"=>"The underlying physical facility movement was revised after allocation. Reconcile and re-record the facility allocation before adopting it into statements.",
         "gas_storage_extrinsic_policy"=>"Select a supported stochastic storage valuation model and supply its complete typed parameters explicitly.",
         "gas_storage_extrinsic_marks"=>"Record monthly curve volatility marks (and cross-curve correlations when curves differ) for every month in the storage term.",
         "gas_storage_extrinsic_price"=>"Log-normal stochastic storage models require strictly positive forward prices on every gas day.",

@@ -640,6 +640,376 @@ def run_checks(query,manifest):
     reject(record(it_in_term_plan(it_plan3_days, 3, it_act1["id"], "2021-02-04T00:00:00Z"), "2021-02-04T00:00:00Z"), "gas_storage_matured")
     print("PASS D602 native actuals-head D375 reads, worker ACLs, in-term plan revisions, completed-day immutability and maturity guards", flush=True)
 
+    # D604: Physical storage facility activity allocations, multi-contract conservation, own-trade isolation, and statement provenance.
+    for table in (
+        "gas_storage_facility_allocation_plans",
+        "gas_storage_facility_allocations",
+        "gas_storage_facility_allocation_requests",
+        "gas_storage_actual_facility_sources",
+    ):
+        reject(f"SELECT count(*) FROM trading.{table};", "permission denied")
+
+    d604_acls = query(
+        "SELECT p.proname||'|'||pg_get_userbyid(p.proowner)||'|'||p.prosecdef||'|'||"
+        "coalesce(array_to_string(p.proconfig,','),'')||'|'||coalesce(array_to_string(p.proacl,','),'') "
+        "FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace "
+        "WHERE n.nspname='security' AND p.proname IN("
+        "'record_gas_storage_facility_allocations','read_gas_storage_facility_allocations',"
+        "'gas_storage_facility_allocation_status','read_trade_storage_facility_allocations') "
+        "ORDER BY p.proname;"
+    )
+    d604_acl_rows = {r.split("|")[0]: r.split("|") for r in d604_acls.splitlines() if r.strip()}
+    assert len(d604_acl_rows) == 4, d604_acl_rows
+    for fn, row in d604_acl_rows.items():
+        assert row[1] == "openetrm_security_owner" and row[2] in ("t", "true") and "search_path=pg_catalog" in row[3], (fn, row)
+        assert "openetrm_runtime=X/openetrm_security_owner" in row[4] and "openetrm_risk_worker" not in row[4], (fn, row)
+
+    # Provision RecordFacilityQuantities on trader and a gas_storage_settler actor (NO ReadFacilityQuantities!).
+    query(
+        "INSERT INTO security.role_permissions SELECT id,'RecordFacilityQuantities' "
+        "FROM security.roles WHERE code='trader' ON CONFLICT DO NOTHING;"
+    )
+    settler_pid = str(uuid4())
+    query(
+        f"INSERT INTO security.principals VALUES ('{settler_pid}','human',true);"
+        f"INSERT INTO security.identity_bindings VALUES ('https://preview.invalid','settler','{settler_pid}','human_interactive');"
+        f"INSERT INTO security.workspace_memberships VALUES ('{manifest['tenantId']}','{manifest['workspaceId']}','{settler_pid}','settler','Synthetic settler',true,1);"
+        f"INSERT INTO security.role_grants SELECT gen_random_uuid(),'{settler_pid}',id,'{manifest['tenantId']}','{manifest['workspaceId']}',"
+        "CURRENT_TIMESTAMP-INTERVAL '1 day',CURRENT_TIMESTAMP+INTERVAL '1 day',false FROM security.roles WHERE code='gas_storage_settler';"
+    )
+
+    # Fetch the shared physical facility, version, and injection port backing commercial_storage_profile.
+    fac_meta = json.loads(query(
+        "SELECT jsonb_build_object('facilityId',v.facility_id,'versionId',v.id,'injectPortId',p.injection_port,'withdrawPortId',p.withdrawal_port) "
+        "FROM desk.facility_profiles p JOIN trading.storage_facility_versions v ON(v.catalog_id,v.id)=(p.catalog_id,p.storage_version) "
+        f"WHERE p.catalog_id='{catalog}' AND p.code='contract_regression' ORDER BY p.revision DESC LIMIT 1;"
+    ))
+    fac_id = fac_meta["facilityId"]
+    fac_ver_id = fac_meta["versionId"]
+    fac_inj_port = fac_meta["injectPortId"]
+
+    # Create a second independent physical storage facility & profile to test unlinked-facility refusal.
+    other_point = json.loads(query("SELECT to_jsonb(p) FROM ref_data.gas_delivery_conventions p WHERE point_code='synthetic_gas_point_d' LIMIT 1;"))
+    other_fac_id, other_ip, other_op = str(uuid4()), str(uuid4()), str(uuid4())
+    # Use a distinct facility_code from ref_data.commodity_locations (point_a) for facility 2.
+    other_loc = json.loads(query(
+        "SELECT to_jsonb(p) FROM ref_data.gas_delivery_conventions p "
+        f"WHERE(p.catalog_id,p.revision_id)=('{manifest['referenceCatalogId']}','{manifest['referenceRevisionId']}') "
+        "AND p.point_code='synthetic_gas_point_a' LIMIT 1;"
+    ))
+    other_ctx = capture_on("2020-12-01")
+    other_phys = dict(
+        kind="define", facilityId=other_fac_id, expectedStateVersion=0, expectedPreviousId=None,
+        referenceCatalogId=other_loc["catalog_id"], referenceRevisionId=other_loc["revision_id"],
+        facilityCode=other_loc["point_code"], commodity=other_loc["product_code"], quantity="test_gas_quantity",
+        clock="test_utc", minimum="0", maximum="2000000000",
+        implementation="storage_total_physical_step_ratchets_v1", inventoryBasis="total_physical_inventory_v1",
+        rateBasis="native_quantity_per_elapsed_hour_v1", simultaneousFlow="separate_injection_withdrawal_v1",
+        lossTreatment="no_loss_v1",
+        ports=[
+            dict(portId=other_ip, pipeline=other_loc["pipeline_code"], zone=other_loc["zone_code"],
+                 point=other_loc["point_code"], product=other_loc["product_code"], direction="inject", contractDirection=1),
+            dict(portId=other_op, pipeline=other_loc["pipeline_code"], zone=other_loc["zone_code"],
+                 point=other_loc["point_code"], product=other_loc["product_code"], direction="withdraw", contractDirection=-1),
+        ],
+        ratchets=[dict(lower="0", upper="2000000000", injectionPerHour="100", withdrawalPerHour="100")],
+        evidence="Second synthetic cavern for D604 isolation check",
+    )
+    other_ver = json.loads(runtime(
+        f"SELECT security.record_storage_facility('{catalog}','{uuid4()}','{literal(other_phys)}'::jsonb,'2020-12-01',NULL,'{other_ctx}');"
+    ))["versionId"]
+    other_prof = json.loads(runtime(
+        f"SELECT desk.save_profile('{catalog}','{uuid4()}','{literal(dict(kind='storage',name='Second cavern',code='second_cavern',expectedRevision=0,definitionRevisionId=manifest['revisionId'],storageVersionId=other_ver,injectionPortId=other_ip,withdrawalPortId=other_op,effectiveAt='2020-12-01T00:00:00Z',ratchets=[dict(lower='0',upper='2000000000',maximumDailyInjection='2000',maximumDailyWithdrawal='1500')]))}'::jsonb);"
+    ))["id"]
+
+    # Book 2 contracts on fac_id (fac_trade_a, fac_trade_b) and 1 contract on other_fac_id (other_trade).
+    def book_with_plan(opening_inv, profile_id=None, label="D604 contract"):
+        b = dict(deepcopy(body), operationId=str(uuid4()), reason=label)
+        b["terms"]["openingInventory"] = opening_inv
+        if profile_id is not None:
+            b["terms"]["facilityProfileId"] = profile_id
+        p = dict(deepcopy(prepared), instrumentId=str(uuid4()))
+        res = json.loads(runtime(book(b, p)))
+        assert res["changed"], res
+        pl_cmd = dict(deepcopy(plan), operationId=str(uuid4()), tradeId=res["tradeId"], expectedRevision=0,
+            days=[flow(1, "1800", "0"), flow(2, "0", "0"), flow(3, "0", "500")])
+        pl = json.loads(runtime(record(pl_cmd)))
+        return res["tradeId"], res["instrumentId"], pl["planId"]
+
+    fac_trade_a, fac_inst_a, fac_plan_a = book_with_plan("26000", label="D604 Contract A")
+    fac_trade_b, fac_inst_b, fac_plan_b = book_with_plan("25000", label="D604 Contract B")
+    # For other_trade, note synthetic_gas_point_a uses local_gas too or check its assignment curve:
+    other_assign_curve = query(
+        f"SELECT curve_code FROM market_data.gas_valuation_assignments "
+        f"WHERE catalog_id='{catalog}' AND revision_id='{manifest['revisionId']}' "
+        f"AND point_code='synthetic_gas_point_a' AND setup_id IS NOT DISTINCT FROM security.current_gas_setup('{catalog}','{manifest['revisionId']}') LIMIT 1;"
+    ).strip()
+    other_body = dict(deepcopy(body), operationId=str(uuid4()), reason="D604 Other Cavern Contract")
+    other_body["terms"].update(facilityProfileId=other_prof, openingInventory="24000",
+        injectionCurve=other_assign_curve, withdrawalCurve=other_assign_curve)
+    other_contract_id = query(
+        f"SELECT contract_id FROM market_data.curve_members cm JOIN market_data.contracts c "
+        f"ON(c.catalog_id,c.revision_id,c.id)=(cm.catalog_id,cm.revision_id,cm.contract_id) "
+        f"WHERE(cm.catalog_id,cm.revision_id,cm.curve_code)=('{catalog}','{manifest['revisionId']}','{other_assign_curve}') "
+        f"AND c.delivery_from<='2021-02-01' AND c.delivery_to>'2021-02-03' LIMIT 1;"
+    ).strip()
+    other_prepared = dict(instrumentId=str(uuid4()), days=[
+        dict(gas_day(d), injectionContractId=other_contract_id, withdrawalContractId=other_contract_id) for d in (1, 2, 3)
+    ])
+    other_trade = json.loads(runtime(book(other_body, other_prepared)))["tradeId"]
+
+    # Record two physical storage facility injection movements on 2021-02-01 (act1=2500, act2=500).
+    fac_ctx = capture_on("2021-02-01")
+    fac_state_ver = int(json.loads(runtime(
+        f"SELECT security.use_market_context('{catalog}','{fac_ctx}');"
+        f"SELECT security.use_trading_context('{catalog}','2021-02-01T12:00:00Z');"
+        f"SELECT security.read_storage_facility('{catalog}','{fac_id}')::text;"
+    ))["stateVersion"])
+    act1_body = dict(
+        kind="activity", facilityId=fac_id, expectedStateVersion=fac_state_ver,
+        businessKey="d604-inj-am", expectedPreviousId=None, versionId=fac_ver_id, portId=fac_inj_port,
+        from_="2021-02-01T02:00:00Z", through="2021-02-01T10:00:00Z",
+        direction="inject", quantity="2500", sourceRevisionId=None, evidence="Morning cavern injection",
+    )
+    act1_body["from"] = act1_body.pop("from_")
+    act1 = json.loads(runtime(
+        f"SELECT security.record_storage_facility('{catalog}','{uuid4()}','{literal(act1_body)}'::jsonb,'2021-02-01T12:00:00Z',NULL,'{fac_ctx}');"
+    ))
+    fac_ctx2 = capture_on("2021-02-01")
+    fac_state_ver2 = int(json.loads(runtime(
+        f"SELECT security.use_market_context('{catalog}','{fac_ctx2}');"
+        f"SELECT security.use_trading_context('{catalog}','2021-02-01T19:00:00Z');"
+        f"SELECT security.read_storage_facility('{catalog}','{fac_id}')::text;"
+    ))["stateVersion"])
+    act2_body = dict(
+        kind="activity", facilityId=fac_id, expectedStateVersion=fac_state_ver2,
+        businessKey="d604-inj-pm", expectedPreviousId=None, versionId=fac_ver_id, portId=fac_inj_port,
+        **{"from": "2021-02-01T14:00:00Z"}, through="2021-02-01T18:00:00Z",
+        direction="inject", quantity="500", sourceRevisionId=None, evidence="Afternoon cavern injection",
+    )
+    act2 = json.loads(runtime(
+        f"SELECT security.record_storage_facility('{catalog}','{uuid4()}','{literal(act2_body)}'::jsonb,'2021-02-01T19:00:00Z',NULL,'{fac_ctx2}');"
+    ))
+
+    alloc_record = lambda b: f"SELECT security.record_gas_storage_facility_allocations('{catalog}','{literal(b)}'::jsonb);"
+    alloc_cmd = lambda act_id, allocs, expected=0, eff="2021-02-02T01:00:00Z": dict(
+        operationId=str(uuid4()), facilityId=fac_id, activityId=act_id,
+        expectedRevision=expected, effectiveAt=eff, evidence="Cavern meter split", allocations=allocs,
+    )
+
+    # Authority and validation refusals.
+    snap_before_alloc = capture_on("2021-02-02")
+    reject(alloc_record(alloc_cmd(act1["revisionId"], [dict(tradeId=fac_trade_a, gasDay="2021-02-01", quantity="1500")])), "42501", "viewer")
+    reject(alloc_record(alloc_cmd(act1["revisionId"], [dict(tradeId=fac_trade_a, gasDay="2021-02-01", quantity="1500")])), "42501", "settler")
+    # Conservation violation: 1600 + 1000 = 2600 > 2500 measured!
+    reject(alloc_record(alloc_cmd(act1["revisionId"], [
+        dict(tradeId=fac_trade_a, gasDay="2021-02-01", quantity="1600"),
+        dict(tradeId=fac_trade_b, gasDay="2021-02-01", quantity="1000"),
+    ])), "gas_storage_facility_conservation")
+    # Unlinked/other-facility contract refused.
+    reject(alloc_record(alloc_cmd(act1["revisionId"], [
+        dict(tradeId=other_trade, gasDay="2021-02-01", quantity="500"),
+    ])), "gas_storage_facility_link")
+    # Out-of-window gas day refused (act1 is on 2021-02-01, not 2021-02-02).
+    reject(alloc_record(alloc_cmd(act1["revisionId"], [
+        dict(tradeId=fac_trade_a, gasDay="2021-02-02", quantity="500"),
+    ])), "gas_storage_facility_window")
+    # Zero / duplicate refused.
+    reject(alloc_record(alloc_cmd(act1["revisionId"], [
+        dict(tradeId=fac_trade_a, gasDay="2021-02-01", quantity="0"),
+    ])), "gas_storage_input")
+    reject(alloc_record(alloc_cmd(act1["revisionId"], [
+        dict(tradeId=fac_trade_a, gasDay="2021-02-01", quantity="500"),
+        dict(tradeId=fac_trade_a, gasDay="2021-02-01", quantity="200"),
+    ])), "gas_storage_input")
+    # Future effectiveAt beyond clock_timestamp() is refused cleanly.
+    reject(alloc_record(alloc_cmd(act1["revisionId"], [
+        dict(tradeId=fac_trade_a, gasDay="2021-02-01", quantity="1500"),
+    ], eff="2099-01-01T00:00:00Z")), "gas_storage_input")
+    # Historical write context refused.
+    reject(
+        f"SELECT security.use_market_context('{catalog}','{snap_before_alloc}');"
+        f"SELECT security.use_trading_context('{catalog}','2021-02-02T01:00:00Z');"
+        + alloc_record(alloc_cmd(act1["revisionId"], [dict(tradeId=fac_trade_a, gasDay="2021-02-01", quantity="1500")])),
+        "historical_read_only",
+    )
+
+    # Record valid multi-contract allocation on act1 (1500 + 800 = 2300 <= 2500, 200 unallocated) + D238 replay & same-fact!
+    plan1_cmd = alloc_cmd(act1["revisionId"], [
+        dict(tradeId=fac_trade_a, gasDay="2021-02-01", quantity="1500"),
+        dict(tradeId=fac_trade_b, gasDay="2021-02-01", quantity="800"),
+    ])
+    plan1_res = json.loads(runtime(alloc_record(plan1_cmd)))
+    assert plan1_res["changed"] is True and plan1_res["revision"] == 1 and plan1_res["measured"] == "2500"
+    assert plan1_res["allocated"] == "2300" and plan1_res["unallocated"] == "200", plan1_res
+    assert json.loads(runtime(alloc_record(plan1_cmd))) == plan1_res
+    reject(alloc_record(dict(plan1_cmd, evidence="Altered evidence")), "gas_storage_request_conflict")
+    same_fact_cmd = dict(deepcopy(plan1_cmd), operationId=str(uuid4()), expectedRevision=9)
+    same_fact_cmd["allocations"][0]["quantity"] = "1500.00"
+    same_fact_res = json.loads(runtime(alloc_record(same_fact_cmd)))
+    assert same_fact_res == {**plan1_res, "operationId": same_fact_cmd["operationId"], "changed": False}, same_fact_res
+
+    # Record second window allocation on act2 (300 to fac_trade_a).
+    plan2_res = json.loads(runtime(alloc_record(alloc_cmd(act2["revisionId"], [
+        dict(tradeId=fac_trade_a, gasDay="2021-02-01", quantity="300"),
+    ]))))
+    assert plan2_res["changed"] is True and plan2_res["allocated"] == "300" and plan2_res["unallocated"] == "200"
+
+    # D375 cutoff isolation + own-trade isolation (settler has NO ReadFacilityQuantities!).
+    snap_after_alloc = capture_on("2021-02-02")
+    read_fac_alloc = lambda snap, actor="trader": json.loads(runtime(
+        f"SELECT security.use_market_context('{catalog}','{snap}');"
+        f"SELECT security.use_trading_context('{catalog}','2021-02-02T01:00:00Z');"
+        f"SELECT security.read_gas_storage_facility_allocations('{catalog}','{fac_id}',NULL);",
+        actor,
+    ))
+    read_trade_alloc = lambda snap, tid, actor="trader": json.loads(runtime(
+        f"SELECT security.use_market_context('{catalog}','{snap}');"
+        f"SELECT security.use_trading_context('{catalog}','2021-02-02T01:00:00Z');"
+        f"SELECT security.read_trade_storage_facility_allocations('{catalog}','{tid}');",
+        actor,
+    ))
+    before_view = read_fac_alloc(snap_before_alloc)
+    assert all(a["planId"] is None and a["allocated"] == "0" for a in before_view["activities"]), before_view
+    assert read_trade_alloc(snap_before_alloc, fac_trade_a)["allocations"] == []
+
+    after_view = read_fac_alloc(snap_after_alloc)
+    am_view = [a for a in after_view["activities"] if a["activityBusinessKey"] == "d604-inj-am"][0]
+    assert (am_view["measured"], am_view["allocated"], am_view["unallocated"], am_view["exceedsMeasured"], am_view["reconciliationRequired"]) == (
+        "2500", "2300", "200", False, False
+    ), am_view
+
+    # Own-trade isolation: settler CANNOT read facility pool, CAN read own trade slices with ZERO pool/counterparty leak!
+    reject(
+        f"SELECT security.use_market_context('{catalog}','{snap_after_alloc}');"
+        f"SELECT security.use_trading_context('{catalog}','2021-02-02T01:00:00Z');"
+        f"SELECT security.read_gas_storage_facility_allocations('{catalog}','{fac_id}',NULL);",
+        "42501",
+        "settler",
+    )
+    settler_trade_a = read_trade_alloc(snap_after_alloc, fac_trade_a, "settler")
+    assert settler_trade_a["linked"] is True and len(settler_trade_a["allocations"]) == 2, settler_trade_a
+    serialized_settler = json.dumps(settler_trade_a)
+    assert fac_trade_b not in serialized_settler and "measured" not in serialized_settler and "unallocated" not in serialized_settler, settler_trade_a
+    assert [a["quantity"] for a in settler_trade_a["allocations"]] == ["1500", "300"]
+
+    # Statement adoption with exact facilityAllocationPlanIds provenance.
+    adopt_stmt = lambda inj, pids, closing="27782": {
+        "convention": "gas_storage_volume_statement_v1",
+        "instrumentId": fac_inst_a,
+        "planId": fac_plan_a,
+        "quantity": "test_gas_quantity",
+        "currency": statement["currency"],
+        "opening": "26000",
+        "days": [
+            {
+                "gasDay": "2021-02-01",
+                "injection": inj,
+                "withdrawal": "0",
+                "closing": closing,
+                "injectionPrice": None,
+                "withdrawalPrice": None,
+                "facilityAllocationPlanIds": pids,
+            }
+        ],
+    }
+    adopt_cmd = lambda stmt, expected=0, eff="2021-02-02T02:00:00Z": dict(
+        kind="actuals", operationId=str(uuid4()), tradeId=fac_trade_a, expectedRevision=expected,
+        evidence="Adopted from facility allocations", effectiveAt=eff, statement=stmt,
+    )
+    # Tampered quantity (1799 != 1500 + 300) refused.
+    reject(activity(adopt_cmd(adopt_stmt("1799", [plan1_res["planId"], plan2_res["planId"]]))), "gas_storage_facility_adoption")
+    # Unknown plan ID refused.
+    reject(activity(adopt_cmd(adopt_stmt("1800", [str(uuid4())]))), "gas_storage_facility_adoption")
+    # Duplicate plan ID refused.
+    reject(activity(adopt_cmd(adopt_stmt("1500", [plan1_res["planId"], plan1_res["planId"]]))), "gas_storage_input")
+
+    # Valid adoption with unsorted plan IDs records provenance canonically sorted and replays D238 same-fact!
+    adopted_act = json.loads(runtime(activity(adopt_cmd(adopt_stmt("1800", [plan2_res["planId"], plan1_res["planId"]])))))
+    assert adopted_act["changed"] is True and adopted_act["revision"] == 1
+    assert json.loads(runtime(activity(adopt_cmd(adopt_stmt("1800", [plan1_res["planId"], plan2_res["planId"]]), expected=9))))["changed"] is False
+    # Same quantities WITHOUT facility provenance is a distinct fact (requires expectedRevision=1, not same-fact no-op!).
+    manual_same_qty = adopt_stmt("1800", None)
+    del manual_same_qty["days"][0]["facilityAllocationPlanIds"]
+    reject(activity(adopt_cmd(manual_same_qty, expected=0)), "gas_storage_actuals_stale")
+
+    snap_adopted = capture_on("2021-02-02")
+    act_view_a = json.loads(runtime(
+        f"SELECT security.use_market_context('{catalog}','{snap_adopted}');"
+        f"SELECT security.use_trading_context('{catalog}','2021-02-02T02:00:00Z');"
+        f"SELECT security.read_gas_storage_activity('{catalog}','{fac_trade_a}',NULL,NULL);"
+    ))
+    assert act_view_a["actuals"]["statement"]["days"][0]["facilityAllocationPlanIds"] == sorted([plan1_res["planId"], plan2_res["planId"]])
+    assert len(act_view_a["actuals"]["facilitySources"]) == 2
+    assert all(not src["reconciliationRequired"] for src in act_view_a["actuals"]["facilitySources"])
+
+    # Downward physical activity correction (2500 -> 2000 < 2300 already allocated):
+    # NEVER clips allocations; surfaces exceedsMeasured=True + reconciliationRequired=True everywhere and blocks stale adoption!
+    fac_ctx3 = capture_on("2021-02-02")
+    fac_state_ver3 = int(json.loads(runtime(
+        f"SELECT security.use_market_context('{catalog}','{fac_ctx3}');"
+        f"SELECT security.use_trading_context('{catalog}','2021-02-02T03:00:00Z');"
+        f"SELECT security.read_storage_facility('{catalog}','{fac_id}')::text;"
+    ))["stateVersion"])
+    act1_rev2_body = dict(
+        act1_body, expectedStateVersion=fac_state_ver3, expectedPreviousId=act1["revisionId"],
+        quantity="2000", evidence="Meter correction downward to 2000",
+    )
+    act1_rev2 = json.loads(runtime(
+        f"SELECT security.record_storage_facility('{catalog}','{uuid4()}','{literal(act1_rev2_body)}'::jsonb,'2021-02-02T03:00:00Z',NULL,'{fac_ctx3}');"
+    ))
+    snap_corrected_act = capture_on("2021-02-02")
+    cor_fac_view = json.loads(runtime(
+        f"SELECT security.use_market_context('{catalog}','{snap_corrected_act}');"
+        f"SELECT security.use_trading_context('{catalog}','2021-02-02T03:00:00Z');"
+        f"SELECT security.read_gas_storage_facility_allocations('{catalog}','{fac_id}','d604-inj-am');"
+    ))["activities"][0]
+    assert (cor_fac_view["measured"], cor_fac_view["allocated"], cor_fac_view["unallocated"], cor_fac_view["exceedsMeasured"], cor_fac_view["reconciliationRequired"]) == (
+        "2000", "2300", "-300", True, True
+    ), cor_fac_view
+
+    # Own-trade view and activity view both flag reconciliationRequired without exposing pool numbers.
+    cor_trade_a = json.loads(runtime(
+        f"SELECT security.use_market_context('{catalog}','{snap_corrected_act}');"
+        f"SELECT security.use_trading_context('{catalog}','2021-02-02T03:00:00Z');"
+        f"SELECT security.read_trade_storage_facility_allocations('{catalog}','{fac_trade_a}');",
+        "settler",
+    ))
+    assert any(a["activityBusinessKey"] == "d604-inj-am" and a["reconciliationRequired"] for a in cor_trade_a["allocations"])
+    assert "2000" not in json.dumps(cor_trade_a) and "-300" not in json.dumps(cor_trade_a)
+    cor_act_view = json.loads(runtime(
+        f"SELECT security.use_market_context('{catalog}','{snap_corrected_act}');"
+        f"SELECT security.use_trading_context('{catalog}','2021-02-02T03:00:00Z');"
+        f"SELECT security.read_gas_storage_activity('{catalog}','{fac_trade_a}',NULL,NULL);"
+    ))
+    assert any(src["activityBusinessKey"] == "d604-inj-am" and src["reconciliationRequired"] for src in cor_act_view["actuals"]["facilitySources"])
+
+    # Attempting to adopt stale plan1 (pointing at superseded act1 rev 1) into a NEW actuals revision refuses!
+    reject(
+        activity(adopt_cmd(adopt_stmt("1800", [plan1_res["planId"], plan2_res["planId"]], closing="27781"), expected=1, eff="2021-02-02T04:00:00Z")),
+        "gas_storage_facility_reconciliation_required",
+    )
+
+    # Revising allocation plan against act1_rev2 (1200 + 700 = 1900 <= 2000) clears breach & reconciliation flags!
+    # Allocating against superseded act1 rev 1 refuses with gas_storage_facility_activity_stale.
+    reject(alloc_record(alloc_cmd(act1["revisionId"], [
+        dict(tradeId=fac_trade_a, gasDay="2021-02-01", quantity="1200"),
+    ], expected=1, eff="2021-02-02T04:00:00Z")), "gas_storage_facility_activity_stale")
+    plan1_rev2 = json.loads(runtime(alloc_record(alloc_cmd(act1_rev2["revisionId"], [
+        dict(tradeId=fac_trade_a, gasDay="2021-02-01", quantity="1200"),
+        dict(tradeId=fac_trade_b, gasDay="2021-02-01", quantity="700"),
+    ], expected=1, eff="2021-02-02T04:00:00Z"))))
+    assert plan1_rev2["revision"] == 2 and plan1_rev2["measured"] == "2000" and plan1_rev2["allocated"] == "1900" and plan1_rev2["unallocated"] == "100"
+    # Attempting to adopt superseded plan1 rev 1 refuses with gas_storage_facility_adoption.
+    reject(
+        activity(adopt_cmd(adopt_stmt("1500", [plan1_res["planId"]], closing="27485"), expected=1, eff="2021-02-02T05:00:00Z")),
+        "gas_storage_facility_adoption",
+    )
+    # Adopting revised plan1_rev2 + plan2 (1200 + 300 = 1500 -> closing 27485) succeeds cleanly!
+    adopted_rev2 = json.loads(runtime(activity(adopt_cmd(adopt_stmt("1500", [plan1_rev2["planId"], plan2_res["planId"]], closing="27485"), expected=1, eff="2021-02-02T05:00:00Z"))))
+    assert adopted_rev2["changed"] is True and adopted_rev2["revision"] == 2
+    print("PASS D604 native physical storage facility allocations, multi-contract conservation, own-trade isolation, reconciliation alerts and statement provenance", flush=True)
+
 
 if __name__=='__main__':
     main(checks=run_checks,fixture_factory=lambda root:fixture(root))
