@@ -198,7 +198,9 @@ D600 adds two explicit writes. Both take the working financial `context`,
 and `expectedRevision`. Use zero for a first revision. The selected business
 instant supplies the effective time. Activity requires current `ReadMarketData`,
 `ReadTrades` and `ReadGasOperations` access. The write permissions are separate.
-The new `gas_storage_settler` role can read and post. Assign it explicitly.
+Assign `gas_storage_settler` explicitly. It holds those three reads and the
+standard trade-reader permissions `ReadPhysical`, `ReadRecInventory` and
+`ReadGasOwnedHoldings`. Its only write is `PostGasStorageSettlements`.
 
 1. **Record actuals.** Send the [preview statement](#statement-preview) to
    `POST /gas-storage/actuals` with the current statement revision. Supply

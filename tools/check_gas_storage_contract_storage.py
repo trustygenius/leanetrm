@@ -229,7 +229,14 @@ def run_checks(query,manifest):
     assert query(
         "SELECT string_agg(permission, ',' ORDER BY permission) FROM security.role_permissions "
         "WHERE role_id=(SELECT id FROM security.roles WHERE code='gas_storage_settler');"
-    ) == "PostGasStorageSettlements,ReadGasOperations,ReadMarketData,ReadTrades"
+    ) == (
+        "PostGasStorageSettlements,ReadGasOperations,ReadGasOwnedHoldings,"
+        "ReadMarketData,ReadPhysical,ReadRecInventory,ReadTrades"
+    )
+    assert query(
+        "SELECT count(*) FROM security.role_grants g JOIN security.roles r ON r.id=g.role_id "
+        "WHERE r.code='gas_storage_settler';"
+    ) == "0", "Installing storage settlement must not assign the role to a principal."
     trade = first["tradeId"]
     at = "2021-02-04T00:00:00Z"
 
@@ -1032,7 +1039,7 @@ def run_checks(query,manifest):
         assert row[1] == "openetrm_security_owner" and row[2] in ("t", "true") and "search_path=pg_catalog" in row[3], (fn, row)
         assert "openetrm_runtime=X/openetrm_security_owner" in row[4] and "openetrm_risk_worker" not in row[4], (fn, row)
 
-    # Grant Owned Gas Holdings permissions to trader (settler and viewer still lack them!).
+    # Only the trader fixture gains owned-gas write and setup permissions.
     query(
         "INSERT INTO security.role_permissions SELECT id,p FROM security.roles CROSS JOIN "
         "unnest(ARRAY['ReadGasOwnedHoldings','RecordGasOwnedHoldings','ConfigureGasOwnedHoldings'])p "
@@ -1156,12 +1163,19 @@ def run_checks(query,manifest):
     # Authority & validation refusals.
     reject(apply_owned(ow_cmd("2021-02-01")), "42501", "viewer")
     reject(apply_owned(ow_cmd("2021-02-01")), "42501", "settler")
-    reject(
-        f"SELECT security.use_market_context('{catalog}','{snap_before_ow}');"
-        f"SELECT security.use_trading_context('{catalog}','2021-02-04T01:00:00Z');"
-        f"SELECT security.read_gas_storage_owned_transfers('{catalog}','{ow_tid}');",
-        "42501", "settler",
-    )
+    assert read_owned_bridge(snap_before_ow, actor="settler") == before_bridge
+    # Isolate the owned-gas read from the settler's other trade and gas permissions.
+    settler_role = "(SELECT id FROM security.roles WHERE code='gas_storage_settler')"
+    query(f"DELETE FROM security.role_permissions WHERE role_id={settler_role} AND permission='ReadGasOwnedHoldings';")
+    try:
+        reject(
+            f"SELECT security.use_market_context('{catalog}','{snap_before_ow}');"
+            f"SELECT security.use_trading_context('{catalog}','2021-02-04T01:00:00Z');"
+            f"SELECT security.read_gas_storage_owned_transfers('{catalog}','{ow_tid}');",
+            "gas_storage_denied", "settler",
+        )
+    finally:
+        query(f"INSERT INTO security.role_permissions VALUES({settler_role},'ReadGasOwnedHoldings');")
     reject(apply_owned(ow_cmd("2021-02-02")), "gas_storage_owned_idle_day")
     reject(apply_owned(ow_cmd("2021-02-01", lot_id=str(uuid4()))), "gas_storage_input")
     reject(apply_owned(ow_cmd("2021-02-01", acct_id=op_balance_acct)), "gas_storage_owned_account")

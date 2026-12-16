@@ -10,7 +10,8 @@ SELECT pg_advisory_xact_lock(730849102);
 INSERT INTO security.permissions VALUES('PostGasStorageSettlements');
 INSERT INTO security.roles VALUES(gen_random_uuid(),'gas_storage_settler','Commercial gas storage settlement');
 INSERT INTO security.role_permissions SELECT id,p FROM security.roles
- CROSS JOIN unnest(ARRAY['ReadMarketData','ReadTrades','ReadGasOperations','PostGasStorageSettlements'])p
+ CROSS JOIN unnest(ARRAY['ReadMarketData','ReadTrades','ReadGasOperations',
+                         'ReadPhysical','ReadRecInventory','ReadGasOwnedHoldings','PostGasStorageSettlements'])p
  WHERE code='gas_storage_settler';
 
 CREATE TABLE trading.gas_storage_actuals(

@@ -24,7 +24,14 @@ about what an individual migration lacks describe that checkpoint, not the whole
 application. See [current implementation](../docs/implementation.md) and
 [verification](../docs/verification.md) for consumers and qualification.
 
-Recent schema groups and their contracts (543 contiguous migrations on this branch):
+Recent schema groups and their contracts (548 contiguous migrations on this branch):
+
+- [0544](migrations/0544_gas_storage_actuals_and_settlements.sql) through
+  [0548](migrations/0548_gas_storage_owned_holdings_bridge.sql) add
+  [commercial gas storage](../docs/gas-storage-contract.md) actuals, settlement,
+  in-term plans, facility allocations and working-gas transfers. The opt-in
+  settlement role has the standard human trade reads and can post settlements.
+  It cannot record actuals or transfer working gas.
 
 - [0543](migrations/0543_battery_extrinsic_valuation.sql) adds versioned
   battery valuation and cycling policies. Existing trades keep their supplied

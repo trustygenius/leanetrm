@@ -511,10 +511,7 @@ gas and REC inventory read capabilities only. The agent-only Parcel cost agent
 role receives neither read grant, and no principal is assigned a role.
 
 - **Read.** `ReadGasOwnedHoldings` is held by every human role that reads
-  trades: Trader, Risk analyst, Facility operations, Facility operating
-  limits, Gas delivery operations, Gas service setup, Contracts administration,
-  Counterparty credit, Trade confirmations, Trade supervisor, Netting agreement
-  setup and Net settlement operations. A holder reads
+  trades, including Commercial gas storage settlement (D600). A holder reads
   owned gas accounts, their setup choices and park and loan agreements. Once a
   book holds a park and loan agreement, a trade reader without the read is
   refused the whole Blotter and position read of that book
@@ -537,7 +534,8 @@ hand is not changed; if it reads trades, its holders meet the refusal above
 until the installation grants it the read.
 
 Custody keeps a narrower read. Reading a custody agreement needs
-`ReadGasOperations`, which only the two gas roles hold, while booking one needs
+`ReadGasOperations`, held by Gas delivery operations, Gas service setup and
+Commercial gas storage settlement. Booking one needs
 `BookTrade` and, on the customer side, the owned gas read. A Trader can
 therefore book a custody agreement and not read it, and once a book holds one,
 its Blotter and position reads are refused to every role without
