@@ -167,12 +167,9 @@ internal static class GasStoragePortfolio
         var plan=Plan(contract,position.Plan.GetProperty("flows").EnumerateArray().Select(f=>(f[0].GetString()!,f[1].GetString()!)));
         return GasStorageInstrument.Compose(position.Binding,contract.Entitlement,contract.Opening,contract.Terminal,contract.Quote,contract.Payment,contract.Charges,contract.Days,plan);
     }
-    internal static GasStorageInstrument InstrumentForValuation(PreviewData data,GasStoragePosition position,DateTimeOffset valuationAt,RetainedGasStorageActualsHead? actualsHead)
+    private static GasStorageInstrument InstrumentForValuation(GasStoragePosition position,GasStorageContract contract,GasStorageRemainingTermResult slice)
     {
         if(!position.Planned)throw new MarketDataException("gas_storage_plan","This storage contract has no plan in force under the selected context.");
-        var contract=Contract(data,position);
-        var slice=SliceForValuation(contract,position,valuationAt,actualsHead);
-        if(slice.Matured)throw new MarketDataException("gas_storage_matured",GasStorageStore.Refusal("gas_storage_matured"));
         return GasStorageInstrument.Compose(position.Binding,contract.Entitlement,slice.RemainingOpening,contract.Terminal,contract.Quote,contract.Payment,contract.Charges,slice.RemainingDays,slice.RemainingPlan!.Value,slice.UncompletedDays);
     }
     internal static GasStorageExtrinsicMarks? BuildExtrinsicMarks(
@@ -234,22 +231,26 @@ internal static class GasStoragePortfolio
         foreach(var group in positions.GroupBy(p=>p.Definition).OrderBy(g=>g.Key))
         {
             var references=group.Select(p=>p.Reference).Distinct().ToArray();if(references.Length!=1)throw Invalid("One held definition requires one exact reference revision.");
-            // A missing or expired forward source must not hide a lifecycle refusal.
-            // Resolve completed days against the retained terms at this cutoff first.
+            // Resolve every started term against its own retained definition before looking
+            // for live marks. A partial or breached statement must remain actionable even
+            // when the close no longer carries the definition's price series.
+            var started=new Dictionary<Guid,(GasStorageContract Full,GasStorageRemainingTermResult Slice)>();
+            PreviewData? terms=null;
+            (GasStorageContract Full,GasStorageRemainingTermResult Slice) Compile(PreviewData data,GasStoragePosition position)
+            {
+                if(started.TryGetValue(position.Binding,out var prior))return prior;
+                var full=Contract(data,position);
+                actualsHeads.TryGetValue(position.Binding,out var head);
+                var slice=SliceForValuation(full,position,frame.At,head);
+                if(slice.Matured)throw new MarketDataException("gas_storage_matured",GasStorageStore.Refusal("gas_storage_matured"));
+                return (full,slice);
+            }
             foreach(var position in group)
             {
-                var days=position.Days;
-                if(frame.At<days[0].Instant("starts_at"))continue;
-                actualsHeads.TryGetValue(position.Binding,out var head);
-                if(head is null&&frame.At>=days[0].Instant("ends_at"))
-                    throw new MarketDataException("gas_storage_actuals_missing",GasStorageStore.Refusal("gas_storage_actuals_missing"));
-                if(frame.At>=days[days.GetArrayLength()-1].Instant("ends_at"))
-                {
-                    var terms=supplied.IsEmpty?await MarketInputSelection.ReadTerms(database,connection,position.Definition,ct):
-                        await Terms(database,connection,supplied[0].Data,position,ct);
-                    _=SliceForValuation(Contract(terms,position),position,frame.At,head);
-                    throw new MarketDataException("gas_storage_matured",GasStorageStore.Refusal("gas_storage_matured"));
-                }
+                if(frame.At<position.Days[0].Instant("starts_at"))continue;
+                terms??=supplied.IsEmpty?await MarketInputSelection.ReadTerms(database,connection,position.Definition,ct):
+                    await Terms(database,connection,supplied[0].Data,position,ct);
+                started.Add(position.Binding,Compile(terms,position));
             }
             var source=await MarketInputSelection.Resolve(database,connection,frame,new(group.Key,references[0].CatalogId,references[0].RevisionId),supplied,requirePinnedSources,ct);
             MarketInputSelection.Require(source,frame,new(group.Key,references[0].CatalogId,references[0].RevisionId));
@@ -260,10 +261,9 @@ internal static class GasStoragePortfolio
             {
                 // A locked final day retains one capacity payment under either measure.
                 // There is no remaining option to price and no volatility input to resolve.
-                var last=position.Days[position.Days.GetArrayLength()-1];
                 if(policies.TryGetValue(position.Binding,out var pol)&&pol.IsExtrinsic)
                 {
-                    if(frame.At<last.Instant("starts_at"))extrinsicPositions.Add((position,pol));
+                    if(!started.TryGetValue(position.Binding,out var term)||term.Slice.HasForwardDays)extrinsicPositions.Add((position,pol));
                     else fixedPositions.Add((position,GasStoragePositions.ExtrinsicMeasure));
                 }
                 else fixedPositions.Add((position,GasStoragePositions.Measure));
@@ -273,8 +273,8 @@ internal static class GasStoragePortfolio
                 var trades=ImmutableArray.CreateBuilder<Trade>();var evidence=ImmutableArray.CreateBuilder<PortfolioPositionEvidence>();
                 foreach(var (position,measure) in batch)
                 {
-                    actualsHeads.TryGetValue(position.Binding,out var actualsHead);
-                    var instrument=InstrumentForValuation(source.Data,position,source.Frame.At,actualsHead);var quantity=instrument.UnitQuantity;var book=position.Book.Id("id");
+                    var (full,slice)=Compile(source.Data,position);
+                    var instrument=InstrumentForValuation(position,full,slice);var quantity=instrument.UnitQuantity;var book=position.Book.Id("id");
                     trades.Add(new(position.Trade,book,[new(position.Binding,instrument,quantity)]));
                     evidence.Add(new(position.Trade,int.Parse(position.Head.Text("revision"),CultureInfo.InvariantCulture),position.Binding,position.Binding,position.Binding,book,
                         measure,group.Key,int.Parse(position.Head.Text("publication_order"),CultureInfo.InvariantCulture),quantity)
@@ -289,10 +289,7 @@ internal static class GasStoragePortfolio
             {
                 var compiled=extrinsicPositions.Select(item=>
                 {
-                    var full=Contract(source.Data,item.Position);
-                    actualsHeads.TryGetValue(item.Position.Binding,out var actualsHead);
-                    var slice=SliceForValuation(full,item.Position,source.Frame.At,actualsHead);
-                    if(slice.Matured)throw new MarketDataException("gas_storage_matured",GasStorageStore.Refusal("gas_storage_matured"));
+                    var (full,slice)=Compile(source.Data,item.Position);
                     return (item.Position,item.Policy,Full:full,Slice:slice,Contract:RemainingContract(full,slice));
                 }).ToArray();
                 var anyCrossCurve=compiled.Any(x=>x.Contract.Days.Any(d=>d.Injection.Curve!=d.Withdrawal.Curve));

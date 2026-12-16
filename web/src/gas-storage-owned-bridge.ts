@@ -174,8 +174,9 @@ export function mountGasStorageOwnedBridge(host:HTMLElement,opts:{
    opts.commandState.busy=false;
    opts.commandState.confirmed=true;
    if(alive){
-    statusEl.textContent='Working-gas title transfer recorded in Owned Gas Holdings.';
-    await loadBridge();
+    // The host will replace this retained detail with a newly certified read.
+    abort.abort();state=null;render();
+    statusBanner.textContent='Transfer recorded. Close activity to refresh title and inventory.';
    }
    if(opts.commandState.syncMounted){opts.commandState.confirmed=false;opts.onChanged();}
   }catch(error){
@@ -470,12 +471,13 @@ export function mountGasStorageOwnedBridge(host:HTMLElement,opts:{
    const resp=await opts.api<OwnedBridgeReadResponse>('gas-storage/owned-holdings/read',{
     context:opts.readContext,tradeId:opts.tradeId,
    },abort.signal);
-   if(!alive)return;
+   if(!alive||abort.signal.aborted)return;
    state=resp;
    statusBanner.textContent='';
    render();
   }catch(error){
-   if(!alive)return;
+   if(!alive||abort.signal.aborted)return;
+   state=null;preview=null;
    const code=(error as {code?:string}|null)?.code;
    if(code==='access_denied'||code==='gas_storage_denied'||code==='gas_owned_denied'){
     statusBanner.textContent='Working-gas title linkage requires Owned Gas Holdings read access.';

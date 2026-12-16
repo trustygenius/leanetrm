@@ -428,10 +428,10 @@ operation's, applied before a plan is recorded and again whenever it is valued.
 A booked contract is an ordinary position under instrument type `gas_storage`
 and measure `gas_storage_plan_present_value`: it is in position facts, the
 single-position read, the risk trade directory, portfolio valuation and the
-blotter. On the blotter each contract is valued on its own; one with no plan in
-force, a plan its entitlement no longer admits, or a started term is listed
-with that reason and no value. A portfolio valuation or risk run that includes
-such a contract refuses instead. The payment rule is the monthly calendar-day
+blotter. The Blotter shows each contract's value or the reason it cannot be
+valued. [Started contracts](#started-term-valuation-and-in-term-plans-d602)
+use the remaining term. Missing or breached actuals, an inadmissible locked
+flow and maturity are explicit portfolio exclusions. The payment rule is the monthly calendar-day
 unadjusted rule the operating Sides support. Cash is valued undiscounted, stated
 in the valuation setup.
 

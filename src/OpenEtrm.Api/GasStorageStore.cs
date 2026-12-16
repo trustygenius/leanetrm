@@ -390,7 +390,7 @@ public sealed partial class GasStorageStore(PreviewDatabase database)
             }
             catch(MarketDataException error)when(GasStoragePortfolio.Unpriced(error)||error.Code=="gas_storage_market_context"){planRefusal=error.Code;}
             object? extrinsicValuation=null;string? extrinsicRefusal=null;
-            if(activePolicy is {IsExtrinsic:true}&&frame.At<position.Days[position.Days.GetArrayLength()-1].Instant("starts_at"))
+            if(planRefusal is null&&activePolicy is {IsExtrinsic:true}&&frame.At<position.Days[position.Days.GetArrayLength()-1].Instant("starts_at"))
                 try
                 {
                     extrinsicValuation=await new GasStorageExtrinsicStore(database).TryReadActiveExtrinsicView(c,data,frame,position,activePolicy,ct);
