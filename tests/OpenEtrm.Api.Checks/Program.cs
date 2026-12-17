@@ -5,6 +5,7 @@ using OpenEtrm.Api;
 using OpenEtrm.MarketData;
 using var nativeInputs=NativeReadInputs.Open(args);
 if(args is ["--dashboard-layout"]){DashboardLayoutChecks.Run();return;}
+if(args is ["--swap-lifecycle-schedule-api"]){SwapLifecycleScheduleApiChecks.Run();return;}
 if(args is ["--crude-parcel-costs"]){CrudeParcelCostApiChecks.Run();return;}
 if(args is ["--product-modules"]){ProductModuleRegistryChecks.Run();return;}
 if(args is ["--perspectives"]){PerspectiveChecks.Run();return;}
