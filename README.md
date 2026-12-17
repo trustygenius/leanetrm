@@ -1317,8 +1317,8 @@ Read the [project instructions](AGENTS.md), [architecture](docs/architecture.md)
   command passes its explicit `--browser` selection to these checks.
 - [Local verification and CI](docs/verification.md) has the complete check command
   and hosted-runner boundaries.
-- [Feature evidence](docs/feature-evidence.md) describes the synthetic UI video
-  pilot, shared acceptance flows and bounded remote PR follow-up.
+- [Feature evidence](docs/feature-evidence.md) covers short UI recordings, shared
+  acceptance flows and local PR follow-up.
 
 ## Contributing
 
