@@ -8,7 +8,7 @@
 > binding certification retains `SealMarketDefinitions`. See the current
 > [risk settings contract](../../curve-risk-settings.md).
 
-**Status:** Slice 8A active on branch `vol-surface-curve-vol-term-structures` (D537); Slices 8B and 8C proposed roadmap pending review of 8A.
+**Status:** Slice 8A (D537), Slice 8B (D576, PR #564), Slice 8C (D577, PR #572) and Slice 8D (D579, PR #573) are merged on `master` (deployment qualification remains separate).
 **Date:** 2026-12-05
 **Parent architecture:** D512 (`docs/superpowers/specs/2026-12-01-vol-surface-market-objects-design.md`), D513 (`0465`), D514 (`0466`), D518 (`0470`), D522 (`0473`), D528 (`0479`).
 

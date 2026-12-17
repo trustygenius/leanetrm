@@ -84,6 +84,105 @@ def check_swap(client,frame,saved,instrument_type='financial_swap'):
     print('PASS shared '+instrument_type+' inspection: native Side membership, signed holding PV, calculation evidence and current authority',flush=True)
 
 
+def check_lifecycle_swap(client,frame_id,saved,*,blotter_pv=None,before_context=None,instrument_type='financial_swap',expected_cash=None,expected_total_pv=None,expected_rows=None,check_auth=True):
+    position=dict(context=dict(snapshotId=frame_id,convention='trading_workspace_v1',knowledgeMode='current'),
+                  tradeId=saved['tradeId'],bindingId=saved['bindingId'],revision=saved['revision'],instrumentType=instrument_type)
+    request=dict(position=position,sideSlot=None,contribution=None,offset=0,limit=128)
+    directory=client.call('trading/side-schedules',request)
+    assert len(directory['sides'])==2
+    position['context'].update(knowledgeMode='retained',contextId=directory['contextId'])
+    lifecycle=client.call('swaps/settlement/inspect',dict(
+        context={**position['context'],'convention':'independent_side_financial_swap_v2'},
+        tradeId=saved['tradeId'],revision=None,duePolicy='swap_due_nominal_v1',recognitionPolicy='swap_completed_period_trading_pnl_v1'))
+    by_payment={(p['membershipOrdinal'],p['ordinal']):p for p in lifecycle['valuation']['payments']}
+    balances_by_period={}
+    for b in lifecycle['balances']:
+        balances_by_period.setdefault((b['membershipOrdinal'],b['deliveryFrom'],b['deliveryTo']),[]).append(b)
+    all_rows=[]
+    for side in directory['sides']:
+        slot=side['slot']
+        selected={**request,'sideSlot':slot}
+        read=client.call('trading/side-schedules',selected)
+        page=read['page']
+        assert read['contextId']==directory['contextId'] and page['rows'] and not side['windows']
+        assert page['total']==len(page['rows'])
+        check_totals(client.call('trading/side-schedules',{**selected,'totals':True})['page']['totals'],page['rows'])
+        for row in page['rows']:
+            assert row['lifecycle']['unavailableReason'] is None,row
+            assert row['lifecycle']['coverage']=='UnpaidCashPresentValue',row
+            assert row['quantity'] is not None and row['amount'] is not None and row['presentValue'] is not None,row
+            assert row['paid'] is not None and row['outstanding'] is not None,row
+            assert Fraction(row['amount'])-Fraction(row['paid'])==Fraction(row['outstanding']),row
+            ordinal=int(row['key'])
+            native=by_payment[(slot,ordinal)]
+            assert Fraction(row['amount'])==Fraction(native['contractualAmount']),(slot,ordinal,row,native)
+            assert Fraction(row['presentValue'])==Fraction(native['remainingValue']),(slot,ordinal,row,native)
+            period_balances=balances_by_period.get((slot,row['deliveryFrom'],row['deliveryTo']),[])
+            expected_paid=sum((Fraction(b['applied']) for b in period_balances),Fraction(0))
+            assert Fraction(row['paid'])==expected_paid,(slot,ordinal,row,period_balances)
+            assert row['price'] is not None and row['priceUnit'] and row['priceUnitLabel'],row
+            if expected_cash and (slot,ordinal) in expected_cash:
+                assert row['lifecycle']['cash']==expected_cash[(slot,ordinal)],(slot,ordinal,row)
+            if expected_rows and (slot,ordinal) in expected_rows:
+                for field,expected_value in expected_rows[(slot,ordinal)].items():
+                    if field=='cash':
+                        assert row['lifecycle']['cash']==expected_value,(slot,ordinal,field,row)
+                    else:
+                        assert Fraction(row[field])==Fraction(expected_value),(slot,ordinal,field,row)
+            detail=client.call('trading/side-schedules',{**selected,'contribution':row['key'],'limit':128})['page']
+            assert detail['valueBasis']=='unit_side_v1',detail
+            ops={step['operation'] for step in detail['rows']}
+            assert {'quantity','amount','paid','outstanding','pv'}<=ops,detail
+            if period_balances:
+                assert 'determination' in ops,detail
+                if len(period_balances)>1:
+                    by_key={step['key']:step for step in detail['rows']}
+                    ordinals=sorted(b['ordinal'] for b in period_balances)
+                    prior_keys=[f'determination:{o}' for o in ordinals[:-1]]
+                    last_key=f'determination:{ordinals[-1]}'
+                    assert 'rounded_total' in by_key,detail
+                    for prior_key in prior_keys:
+                        assert by_key[prior_key]['inputs']==[],by_key[prior_key]
+                    assert [(i['port'],i['key']) for i in by_key[last_key]['inputs']]==[('rounded_total','rounded_total'),*(('prior_determination',k) for k in prior_keys)],by_key[last_key]
+                    assert Fraction(by_key['rounded_total']['value'])==Fraction(by_key['amount']['value']),by_key
+                    assert sum(Fraction(by_key[f'determination:{o}']['value']) for o in ordinals)==Fraction(by_key['amount']['value']),by_key
+                    assert Fraction(by_key[last_key]['value'])==Fraction(by_key['rounded_total']['value'])-sum(Fraction(by_key[k]['value']) for k in prior_keys),by_key
+                    assert [(i['port'],i['key']) for i in by_key['paid']['inputs']]==[('paid',f'paid:{o}') for o in ordinals],by_key['paid']
+                    assert [(i['port'],i['key']) for i in by_key['pv']['inputs']]==[('contribution_pv',f'pv:{o}') for o in ordinals],by_key['pv']
+                    for o in ordinals:
+                        out_cell=by_key[f'outstanding:{o}']
+                        assert [(i['port'],i['key']) for i in out_cell['inputs']]==[('determination',f'determination:{o}'),('paid',f'paid:{o}')],out_cell
+                        assert Fraction(out_cell['value'])==Fraction(by_key[f'determination:{o}']['value'])-Fraction(by_key[f'paid:{o}']['value']),out_cell
+                        pv_cell=by_key[f'pv:{o}']
+                        assert pv_cell['operation']=='contribution_pv',pv_cell
+                        if f'discount:{o}' in by_key:
+                            assert [(i['port'],i['key']) for i in pv_cell['inputs']]==[('outstanding',f'outstanding:{o}'),('discount',f'discount:{o}')],pv_cell
+                            assert Fraction(pv_cell['value'])==Fraction(out_cell['value'])*Fraction(by_key[f'discount:{o}']['value']),pv_cell
+                        else:
+                            assert [(i['port'],i['key']) for i in pv_cell['inputs']]==[('outstanding',f'outstanding:{o}')],pv_cell
+                            assert Fraction(pv_cell['value'])==Fraction(out_cell['value']),pv_cell
+                    assert sum(Fraction(by_key[f'pv:{o}']['value']) for o in ordinals)==Fraction(by_key['pv']['value']),by_key
+        check_pivot(client,position,slot,page['rows'])
+        all_rows.extend(page['rows'])
+    total_pv=sum(Fraction(r['presentValue']) for r in all_rows)
+    assert total_pv==Fraction(lifecycle['valuation']['remainingValue']),(total_pv,lifecycle['valuation']['remainingValue'])
+    if blotter_pv is not None:
+        assert total_pv==Fraction(blotter_pv),(total_pv,blotter_pv)
+    if expected_total_pv is not None:
+        assert total_pv==Fraction(expected_total_pv),(total_pv,expected_total_pv)
+    all_pivot=client.call('trading/side-schedules/pivot',dict(position=position,sideSlot=None,pivot=dict(
+        convention='schedule_row_totals_v1',groupBy=['side'],measures=['quantity','amount','presentValue','rowCount'])))['pivot']
+    assert all_pivot['rows']==len(all_rows) and len(all_pivot['groups'])==2,all_pivot
+    assert sum(Fraction(g['values']['presentValue']['value']) for g in all_pivot['groups'])==total_pv,all_pivot
+    if before_context is not None:
+        prior_pos={**position,'context':{**before_context,'convention':'trading_workspace_v1'}}
+        prior_read=client.call('trading/side-schedules',dict(position=prior_pos,sideSlot=1,contribution=None,offset=0,limit=128))['page']
+        assert all(r['lifecycle']['unavailableReason'] is None and r['lifecycle']['cash']=='NotTracked' for r in prior_read['rows']),prior_read
+    if check_auth:
+        client.call('profile',dict(profile='viewer'));client.call('trading/side-schedules',request,expected=403);client.call('profile',dict(profile='trader'))
+    print('PASS shared lifecycle '+instrument_type+' inspection: determined/paid/undetermined rows, exact PV parity with settlement and blotter, totals, pivots and calculation',flush=True)
+
+
 def check_swap_head(client,query,manifest,frame,saved,booking):
     position=dict(context=dict(snapshotId=frame['id'],convention='trading_workspace_v1',knowledgeMode='current'),tradeId=saved['tradeId'],bindingId=saved['bindingId'],revision=saved['revision'],instrumentType='financial_swap')
     request=dict(position=position,sideSlot=None,contribution=None,offset=0,limit=8)

@@ -9,8 +9,7 @@ native invoice-void participation, equal-total acquisition evidence repair and
 retained operational cost statements. F4 late freight revisions and adjustment
 bridges (D566, migration `0532`) merged in PR #554 (deployment qualification
 remains separate); F5 shared workspace components and assistant parity (D573, migrations
-`0536`–`0537`) are implemented on branch `crude-parcel-cost-f5`, pending
-integration; F6–F11 remain planned.
+`0536`–`0537`) merged in PR #565 (deployment qualification remains separate); F6–F11 remain planned.
 No live-book activation, installed financial
 recognition policy, journals or production accounting qualification is claimed.
 The [implementation plan](crude-parcel-plan.md) retains the selected synthetic
@@ -235,8 +234,8 @@ activation.
 ## F5 shared workspace components and assistant parity (D573)
 
 Migrations `0536_crude_parcel_cost_workspace.sql` (`-- module: crude`) and
-`0537_crude_parcels_assistant_page.sql` (`-- module: core`), implemented on
-branch `crude-parcel-cost-f5` (pending integration), deliver operational landed
+`0537_crude_parcels_assistant_page.sql` (`-- module: core`), merged on `master`
+in PR #565 (deployment qualification remains separate), deliver operational landed
 costs inside the shared **Scheduling → Crude → Receipts & dispatches → Parcels &
 movements** workspace and bind the `crude_parcels` page to the existing
 assistant operation framework without adding a separate crude-only finance

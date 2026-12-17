@@ -7002,7 +7002,10 @@ include whole-portfolio/worker, physical delivery and HTTP/agent/browser workflo
 
 D354 adds the owned `--context-read-check --browser-check` consumer for the
 grouped header, context explanations, failed-Apply recovery and retained knowledge
-across pages. The `--regional-closes-check` consumer also runs managed native
+across pages. Why its failed-Apply recovery stopped at times until 15 December 2026
+is recorded in
+[market-dashboard.md](market-dashboard.md#place-kept-when-read-again--2026-12-15).
+The `--regional-closes-check` consumer also runs managed native
 point/frame/fact reads, predecessor/dependency guards and adversarial SQL. It
 checks strict-subset frame completeness, actual two-frame grant expiry and fresh
 successor reads, hidden anchors, full-close validity and concurrent replacement
@@ -15352,7 +15355,7 @@ Linux, 4 CPUs, PostgreSQL 19.0, .NET SDK 10.0.402, synthetic data:
   step, still planned for the literal catalog, ran that nested plan in the
   owning role with 8,531,164 buffer hits for no rows, and the preview check
   failed in 4 of 4 runs.
-- **After** migration `0544` (the materialized step under a generic plan):
+- **After** migration `0545` (the materialized step under a generic plan):
   the preview check passed in 2 of 2 runs (142 PASS; 288 s and 300 s).
 - `tools/check_vol_surface_inputs_revised.py --pg-bin
   /usr/lib/postgresql/19/bin`: **11/11 PASS** with the migration. Without it

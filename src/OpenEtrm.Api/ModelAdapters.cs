@@ -4,14 +4,18 @@ namespace OpenEtrm.Api;
 
 // Routing uses the admitted vendor, never the spelling of a model identifier. Each mapping is
 // installed by the matching schema migration; there is no cross-provider retry or fallback.
-public sealed class ModelAdapters(HttpMessageHandler handler,ModelTransportLimits limits)
+// A local provider's calls use their own handler, which checks every address it connects to.
+public sealed class ModelAdapters(HttpMessageHandler handler,ModelTransportLimits limits,HttpMessageHandler localHandler)
 {
+    public ModelAdapters(HttpMessageHandler handler,ModelTransportLimits limits):this(handler,limits,handler){}
     readonly MessagesAdapter messages=new(handler,limits);
     readonly ResponsesAdapter openai=new("openai",handler,limits),xai=new("xai",handler,limits),meta=new("meta",handler,limits);
     readonly GenerateContentAdapter google=new(handler,limits);
+    readonly ChatCompletionsAdapter deepseek=new("deepseek",handler,limits),local=new("local",localHandler,limits);
     public static string? Mapping(string vendor)=>vendor switch
     {
-        "anthropic"=>MessagesAdapter.Mapping,"openai"=>"openai_responses_v1","xai"=>"xai_responses_v1","google"=>GenerateContentAdapter.Mapping,"meta"=>"meta_responses_v1",_=>null
+        "anthropic"=>MessagesAdapter.Mapping,"openai"=>"openai_responses_v1","xai"=>"xai_responses_v1","google"=>GenerateContentAdapter.Mapping,"meta"=>"meta_responses_v1",
+        "deepseek"=>ChatCompletionsAdapter.DeepSeekMapping,"local"=>ChatCompletionsAdapter.LocalMapping,_=>null
     };
     public static void Validate(ModelRequest request,string key)
     {
@@ -20,6 +24,7 @@ public sealed class ModelAdapters(HttpMessageHandler handler,ModelTransportLimit
             case "anthropic":MessagesAdapter.Validate(request,key);break;
             case "openai" or "xai" or "meta":ResponsesAdapter.Validate(request,key);break;
             case "google":GenerateContentAdapter.Validate(request,key);break;
+            case "deepseek" or "local":ChatCompletionsAdapter.Validate(request,key);break;
             default:throw new ModelCallException("model_mapping_unconfirmed",ModelCatalog.Refusal("model_mapping_unconfirmed"));
         }
     }
@@ -29,7 +34,8 @@ public sealed class ModelAdapters(HttpMessageHandler handler,ModelTransportLimit
         return request.Model.Vendor switch
         {
             "anthropic"=>messages.Stream(request,key,ct),"openai"=>openai.Stream(request,key,ct),
-            "xai"=>xai.Stream(request,key,ct),"meta"=>meta.Stream(request,key,ct),"google"=>google.Stream(request,key,ct),_=>throw new InvalidOperationException()
+            "xai"=>xai.Stream(request,key,ct),"meta"=>meta.Stream(request,key,ct),"google"=>google.Stream(request,key,ct),
+            "deepseek"=>deepseek.Stream(request,key,ct),"local"=>local.Stream(request,key,ct),_=>throw new InvalidOperationException()
         };
     }
     internal static void ValidateRequest(ModelRequest request,string key,ImmutableArray<string> efforts)

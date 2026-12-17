@@ -9,13 +9,13 @@ Its planner statistics were gathered before the exchange example's catalog
 held any row and never since, and each read carries a statement bound. A
 function that finds the later revisions in a separate step but is planned for
 its literal catalog runs past that bound here. The function as it stood
-before migration 0544 does not: its failure under such statistics is the
+before migration 0545 does not: its failure under such statistics is the
 ``--vol-surface-valuation-check`` preview's to show.
 
 The reads are then repeated with the planner's index and hash strategies
 disabled, and must give the same answers from a number of
 knowledge-visibility evaluations bounded by the revisions that exist, not by
-the observations scanned. The function before migration 0544 runs past the
+the observations scanned. The function before migration 0545 runs past the
 bound there.
 """
 

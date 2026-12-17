@@ -1,10 +1,11 @@
 # Responsive page assistance and application knowledge
 
-Status updated 2026-11-30: page-control/application-help work (P45) continues,
-and assistant/agent browser and Python-terminal tools are now in progress as a
-separate execution workstream. This supersedes the 2026-11-28 deferral. The
-execution-boundary notes below remain proposed contracts, not evidence of a
-merged runtime, installed profile or completed qualification.
+Status updated 2026-12-14: page-control/application-help work (P45) continues,
+while sandboxed assistant/agent browser and Python-terminal execution tools are
+outside this repository's plan so the core stays focused on baseline workspace
+reads, walkthroughs and registered dashboard widgets. The
+execution-boundary notes below remain historical design proposals, not evidence
+of a merged runtime, installed profile or completed qualification.
 [D468](assistant-workspace.md#page-identity-and-observation-d468-d562) records the
 implemented reporting corrections and the coverage audit. The observation,
 receipt and help contracts below remain proposals, not enabled capabilities.

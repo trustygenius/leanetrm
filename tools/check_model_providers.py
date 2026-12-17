@@ -10,7 +10,7 @@ from uuid import UUID, uuid4
 from assistant_context import Contexts, expect, holding, refused, state, waiting
 from preview_client import PreviewClient
 
-VENDORS = ['anthropic', 'openai', 'google', 'xai', 'meta']
+VENDORS = ['anthropic', 'openai', 'google', 'xai', 'meta', 'deepseek', 'local']
 REPLACE = 'settings/ai/providers/key'
 
 
@@ -57,7 +57,7 @@ def run_checks(url, query, psql, manifest, temporary, environment, dotnet, admin
                 "WHERE p.permission='ManageModelProviders';") == 'access_administrator')
     tables = "FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='assistant' AND c.relkind='r'"
     check('every page-assistant table forces row security',
-          query(f"SELECT count(*) {tables};") == query(f"SELECT count(*) {tables} AND c.relrowsecurity AND c.relforcerowsecurity;") == '41')
+          query(f"SELECT count(*) {tables};") == query(f"SELECT count(*) {tables} AND c.relrowsecurity AND c.relforcerowsecurity;") == '43')
     check('the runtime holds no privilege on any page-assistant table or column',
           query(f"SELECT count(*) {tables} AND(has_table_privilege('preview_runtime',c.oid,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') "
                 "OR has_any_column_privilege('preview_runtime',c.oid,'SELECT,INSERT,UPDATE,REFERENCES'));") == '0')
@@ -71,7 +71,8 @@ def run_checks(url, query, psql, manifest, temporary, environment, dotnet, admin
         'register_turn_inputs,turn_read_inputs,issue_report_policy_directory,save_issue_report_policy,my_issue_reports,request_issue_report,'
         'admit_issue_report_dispatch,admit_issue_report_resend,complete_issue_report,issue_report_status,admit_issue_report_lookup,abandon_issue_report,'
         'request_agent_issue_report,complete_agent_issue_report,workspace_issue_reports,admit_issue_report_publish,complete_workspace_issue_report,'
-        'workspace_issue_report_status,admit_workspace_issue_report_lookup,admit_workspace_issue_report_resend,abandon_workspace_issue_report').split(','))
+        'workspace_issue_report_status,admit_workspace_issue_report_lookup,admit_workspace_issue_report_resend,abandon_workspace_issue_report,'
+        'local_endpoint,set_local_endpoint,call_endpoint').split(','))
     private_definers = {
         "ask_turn_core",
         "pin_market_turn",
@@ -93,6 +94,12 @@ def run_checks(url, query, psql, manifest, temporary, environment, dotnet, admin
         check(f'the runtime reads {table} only through administration operations')
     contexts.runtime('viewer', expect('PERFORM assistant.provider_directory();', '42501'))
     check('administration operations recheck ManageModelProviders in the database')
+    for operation in ('assistant.local_endpoint()', f"assistant.set_local_endpoint('{uuid4()}',0,'http://10.0.0.5:8080/v1')"):
+        contexts.runtime('viewer', expect(f'PERFORM {operation};', '42501'))
+        contexts.delegated_agent(expect(f'PERFORM {operation};', '42501'))
+    check('only a current provider administrator, never an agent, reads or sets the local endpoint')
+    contexts.runtime('admin', expect(f"PERFORM assistant.call_endpoint('{uuid4()}',decode(repeat('00',32),'hex'));", 'P0001'))
+    check('a call endpoint is answered only for a call and its token')
     contexts.delegated_agent(expect('PERFORM assistant.provider_directory();', '42501'))
     check('an agent never administers providers, even under a current delegation of ManageModelProviders')
     contexts.delegated_agent(expect(f"PERFORM assistant.request_issue_report('{uuid4()}','bug','Synthetic title','Synthetic body','synthetic-owner/synthetic-tracker',NULL,NULL);", '42501'),
@@ -119,7 +126,8 @@ def run_checks(url, query, psql, manifest, temporary, environment, dotnet, admin
           [p['vendor'] for p in directory['providers']] == VENDORS and directory['audit'] == []
           and all(not p['enabled'] and not p['qualified'] and p['credential'] is None and p['terms'] is None and p['attestation'] is None
                   and p['version'] == 0 for p in directory['providers'])
-          and [p['mapping'] and p['mapping']['mapping'] for p in directory['providers']] == ['messages_v1', 'openai_responses_v1', 'generate_content_v1', 'xai_responses_v1', 'meta_responses_v1'])
+          and [p['mapping'] and p['mapping']['mapping'] for p in directory['providers']] == ['messages_v1', 'openai_responses_v1', 'generate_content_v1', 'xai_responses_v1', 'meta_responses_v1',
+                                                                                'deepseek_chat_v1', 'local_chat_v1'])
 
     secret_parts = [secrets.token_hex(16) for _ in range(7)]
     keys = ['sk-synthetic-' + part + suffix for part, suffix in zip(secret_parts, ('WXYZ', 'ABCD', 'QRST', 'LMNO', 'EFGH', 'IJKL', 'MNOP'))]

@@ -29,6 +29,11 @@ export const idle="document.body?.getAttribute('aria-busy')==='false'&&!document
 // compared with the root element's clientWidth: the layout viewport the device width sets.
 export const fitsWidth='(document.documentElement.scrollWidth<=document.documentElement.clientWidth+1)';
 
+// Every browser a check starts takes this switch. On macOS a browser otherwise keeps its profile's key in the login keychain of the
+// person running the check, and where HOME has been moved to a directory without one, macOS asks them to reset their keychains.
+// A check's profile is disposable and holds synthetic data only. Browsers on other platforms ignore the switch.
+export const withoutUserKeychain='--use-mock-keychain';
+
 // A cold first launch on a busy CI runner can take longer than ten seconds.
 export async function waitForBrowserPort(directory,chrome,deadline=60000){
   let spawnError;
@@ -236,7 +241,7 @@ export async function withOwnedBrowser(targetFile,browserPath,run){
   }
   if(!(await stat(browserPath)).isFile())throw Error('Configure an installed Chromium-compatible browser executable.');
   const directory=await mkdtemp(join(root,'browser-'));
-  const chrome=spawn(browserPath,[...certificateFlags,'--headless=new','--no-first-run','--disable-background-networking','--disable-component-update','--disable-sync','--disable-extensions','--disable-default-apps','--metrics-recording-only',`--user-data-dir=${directory}`,'--remote-debugging-port=0','about:blank'],{stdio:'ignore'});
+  const chrome=spawn(browserPath,[...certificateFlags,'--headless=new',withoutUserKeychain,'--no-first-run','--disable-background-networking','--disable-component-update','--disable-sync','--disable-extensions','--disable-default-apps','--metrics-recording-only',`--user-data-dir=${directory}`,'--remote-debugging-port=0','about:blank'],{stdio:'ignore'});
   let socket,passed=0,primaryError;
   const errors=[],tabs=[];
   try{

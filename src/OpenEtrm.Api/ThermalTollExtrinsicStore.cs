@@ -14,6 +14,17 @@ using OpenEtrm.MarketData.Trading;
 namespace OpenEtrm.Api;
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record ThermalScenarioPreviewRequest(
+    [property: JsonRequired] FuturesReadRequest Context,
+    [property: JsonRequired] Guid TradeId,
+    [property: JsonRequired] ThermalScenarioInputs Inputs);
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record DarkSpreadPreviewRequest(
+    [property: JsonRequired] FuturesReadRequest Context,
+    [property: JsonRequired] DarkSpreadTrade Trade);
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record ThermalTollExtrinsicRequest(
     [property: JsonRequired] FuturesReadRequest Context,
     [property: JsonRequired] Guid TradeId,
@@ -826,6 +837,40 @@ public sealed class ThermalTollExtrinsicStore(PreviewDatabase database)
         return source;
     }
 
+    private async Task<(OperatingPosition Position, (PreviewData Data, InputFrame Frame) Source,
+        ResolvedThermalTollContract Contract)> ResolvePreview(NpgsqlConnection c, PreviewData data,
+        InputFrame frame, Guid tradeId, CancellationToken ct)
+    {
+        if (tradeId == Guid.Empty)
+            throw new MarketDataException("thermal_toll_input", "Select an exact booked thermal operating right.");
+        var position = await OperatingPositions.Read(c, database.Manifest, [], [], ct, trade: tradeId) is [var pos]
+            ? pos
+            : throw new MarketDataException("operating_position_unavailable", Refusal("operating_position_unavailable"));
+        var source = await ResolvePositionSource(c, data, frame, position, ct);
+        var contract = await ResolveContract(c, Catalog, source.Data, source.Frame, position, ct);
+        if (contract.InitialState.At <= source.Frame.At)
+            throw new MarketDataException("operating_delivery_lifecycle", Refusal("operating_delivery_lifecycle"));
+
+        return (position, source, contract);
+    }
+
+    /// <summary>Operating value on supplied price scenarios with binding startup notice.</summary>
+    public async Task<object> PreviewScenarios(NpgsqlConnection c, PreviewData data, InputFrame frame,
+        ThermalScenarioPreviewRequest request, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var (_, source, contract) = await ResolvePreview(c, data, frame, request.TradeId, ct);
+        if (source.Frame.ContextId is not { } contextId)
+            throw new MarketDataException("operating_market_context", "Select a certified knowledge context.");
+        var result = ThermalScenarioToll.Price(contract.TollTerms, contract.InitialState, contract.SuppliedDispatch,
+            contract.Intervals, contract.FuelQuantityBasis, contract.VariableCostPerMwh, request.Inputs, ct);
+        return new
+        {
+            request.TradeId, contextId, contract.CurrencyLabel, contract.FuelUnitLabel, contract.FuelQuantityBasis,
+            operatingOnly = true, result
+        };
+    }
+
     /// <summary>Interactive extrinsic thermal tolling evaluation (side-by-side comparison and optional Greeks; mutates nothing).</summary>
     public async Task<object> EvaluateExtrinsic(
         NpgsqlConnection c,
@@ -834,16 +879,9 @@ public sealed class ThermalTollExtrinsicStore(PreviewDatabase database)
         ThermalTollExtrinsicRequest request,
         CancellationToken ct)
     {
-        if (request is null || request.TradeId == Guid.Empty)
+        if (request is null)
             throw new MarketDataException("thermal_toll_input", "Select an exact booked thermal operating right.");
-        var position = await OperatingPositions.Read(c, database.Manifest, [], [], ct, trade: request.TradeId) is [var pos]
-            ? pos
-            : throw new MarketDataException("operating_position_unavailable", Refusal("operating_position_unavailable"));
-        var source = await ResolvePositionSource(c, data, frame, position, ct);
-        var contract = await ResolveContract(c, Catalog, source.Data, source.Frame, position, ct);
-        if (contract.InitialState.At <= source.Frame.At)
-            throw new MarketDataException("operating_delivery_lifecycle", Refusal("operating_delivery_lifecycle"));
-
+        var (position, source, contract) = await ResolvePreview(c, data, frame, request.TradeId, ct);
         var policy = ParseExtrinsicPolicy(request.Model, request.Parameters);
         var contextId = source.Frame.ContextId
             ?? throw new MarketDataException("operating_market_context", "Extrinsic thermal tolling valuation requires a certified knowledge context.");
