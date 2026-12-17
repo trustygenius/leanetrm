@@ -2,7 +2,7 @@
 
 Date: 2026-12-05
 
-Status: **Design approved and merged in PR #500.** Slice 1 (**D548**, migration `0505_iso_topology_and_lmp_components.sql`, PR #523; see [docs/iso-topology-and-lmp.md](../../iso-topology-and-lmp.md)), Slice 2 (**D561**, migration `0527_iso_ftr_obligations.sql`, PR #542; see [docs/iso-ftr-obligations.md](../../iso-ftr-obligations.md)), and Slice 3 (**D567**, migration `0533_iso_ftr_options_arrs_bids_credit.sql`, PR #548; see [docs/iso-ftr-options-arrs-credit.md](../../iso-ftr-options-arrs-credit.md)) are **merged on `master`** (deployment qualification remains separate). Slice 4 (**D574**, migration `0538_iso_virtuals_and_utc.sql`) is implemented locally on branch `iso-slice-4-virtuals-and-utc` (pending review, merge and deployment; see [docs/iso-virtuals-and-utc.md](../../iso-virtuals-and-utc.md)). Slices 5–7 remain proposed and unimplemented. This document does not claim qualification for unimplemented slices.
+Status: **Design approved and merged in PR #500.** Slice 1 (**D548**, migration `0505_iso_topology_and_lmp_components.sql`, PR #523; see [docs/iso-topology-and-lmp.md](../../iso-topology-and-lmp.md)), Slice 2 (**D561**, migration `0527_iso_ftr_obligations.sql`, PR #542; see [docs/iso-ftr-obligations.md](../../iso-ftr-obligations.md)), and Slice 3 (**D567**, migration `0533_iso_ftr_options_arrs_bids_credit.sql`, PR #548; see [docs/iso-ftr-options-arrs-credit.md](../../iso-ftr-options-arrs-credit.md)) are **merged on `master`** (deployment qualification remains separate). Slice 4 (**D574**, migration `0538_iso_virtuals_and_utc.sql`, PR #560; see [docs/iso-virtuals-and-utc.md](../../iso-virtuals-and-utc.md)) is also **merged on `master`** (deployment qualification remains separate). Slices 5–7 remain proposed and unimplemented. This document does not claim qualification for unimplemented slices.
 
 ## 1. Purpose, Scope, and Relationship to Existing Foundations
 
@@ -13,7 +13,7 @@ As recorded in [power-curve-composition.md](../../power-curve-composition.md#iso
 1. **ISO Market Topology, Versioned Pnode Registry, and Multi-Component LMPs / Auction Clearing Prices** (Slice 1 — **merged on `master`, PR #523, D548, migration `0505`; deployment qualification remains separate**)
 2. **FTRs / CRRs / TCRs / TCCs — Obligations** (Slice 2 — **merged on `master`, PR #542, D561, migration `0527`; deployment qualification remains separate**)
 3. **FTR / CRR Options, Auction Revenue Rights (ARRs), Bid Staging, and ISO Credit Assessment** (Slice 3 — **merged on `master`, PR #548, D567, migration `0533`; deployment qualification remains separate**)
-4. **Virtuals and Convergence Bids (INCs, DECs, PJM Up-to-Congestion, ERCOT DAM PTP)** (Slice 4 — **implemented locally on branch `iso-slice-4-virtuals-and-utc`, D574, migration `0538`, pending review/merge**)
+4. **Virtuals and Convergence Bids (INCs, DECs, PJM Up-to-Congestion, ERCOT DAM PTP)** (Slice 4 — **merged on `master`, PR #560, D574, migration `0538`; deployment qualification remains separate**)
 5. **ISO Settlement Statements, Charge-Code Reconciliation, Resettlements, and Disputes** (Slice 5, realizing [iso-settlement-charges.md](../../iso-settlement-charges.md))
 6. **ISO Capacity (RPM / ICAP / FCM / PRA / RA) and Ancillary Services** (Slice 6)
 7. **DA/RT Physical Energy Schedules, Internal Bilateral Transactions (IBTs), and Real-Time Imbalance** (Slice 7)
