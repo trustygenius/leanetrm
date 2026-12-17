@@ -206,6 +206,12 @@ BEGIN
  SELECT coalesce(array_agg(x ORDER BY x),ARRAY[]::text[]) INTO identities FROM unnest(identities)x;
 END$$;
 
+-- The kind of an admitted file for one kind of document, decided from its content, or NULL when it is not admitted.
+CREATE FUNCTION desk.admitted_file(class text,filename text,content bytea) RETURNS text LANGUAGE sql IMMUTABLE SET search_path=pg_catalog AS $$
+ SELECT CASE WHEN content IS NOT NULL AND octet_length(content) BETWEEN 10 AND 8388608 AND filename IS NOT NULL AND length(filename)<=180
+   AND filename !~ '[/\\[:cntrl:]]' AND substring(content FROM 1 FOR 5)=convert_to('%PDF-','UTF8') AND lower(filename) LIKE '%.pdf' THEN 'pdf' END
+$$;
+
 CREATE FUNCTION desk.document_head(catalog uuid,record uuid) RETURNS desk.document_records LANGUAGE sql STABLE SET search_path=pg_catalog AS $$
  SELECT r FROM desk.document_records r WHERE(r.catalog_id,r.record_id)=(catalog,record) ORDER BY r.revision DESC LIMIT 1
 $$;
@@ -217,7 +223,7 @@ DECLARE action text=body->>'action';class text=body->>'class';target uuid=(body-
  rule record;actor uuid;original_until timestamptz;request_hash bytea;receipt desk.requests;
  head desk.document_records;same desk.document_records;draft desk.document_records;
  content bytea;resolved record;entity uuid;er integer;party uuid;pr integer;restated boolean;
- link jsonb;allocated integer;now_at timestamptz;result jsonb;carried boolean=false;held jsonb;stated jsonb;candidate uuid;
+ link jsonb;allocated integer;now_at timestamptz;result jsonb;carried boolean=false;held jsonb;stated jsonb;candidate uuid;file_kind text;
 BEGIN
  IF operation IS NULL OR operation='00000000-0000-0000-0000-000000000000' OR action IS NULL
   OR action NOT IN('file','replace','correct','withdraw','reinstate') THEN RAISE EXCEPTION 'desk_terms';END IF;
@@ -240,9 +246,8 @@ BEGIN
  THEN RAISE EXCEPTION 'desk_terms';END IF;
  IF action IN('file','replace') THEN
   content=decode(body->>'content','base64');
-  IF content IS NULL OR octet_length(content) NOT BETWEEN 10 AND 8388608 OR substring(content FROM 1 FOR 5)<>convert_to('%PDF-','UTF8')
-   OR body->>'filename' IS NULL OR length(body->>'filename')>180 OR body->>'filename' ~ '[/\\[:cntrl:]]' OR lower(body->>'filename') NOT LIKE '%.pdf'
-  THEN RAISE EXCEPTION 'desk_document';END IF;
+  file_kind=desk.admitted_file(class,body->>'filename',content);
+  IF file_kind IS NULL THEN RAISE EXCEPTION 'desk_document';END IF;
  END IF;
  request_hash=sha256(convert_to((body-'content')::text,'UTF8')||coalesce(sha256(content),''::bytea));
  PERFORM pg_advisory_xact_lock(730849102);
@@ -329,7 +334,12 @@ BEGIN
  END IF;
  draft.catalog_id=catalog;draft.id=gen_random_uuid();draft.filed_at=now_at;draft.actor_id=actor;draft.publication_order=desk.publication(catalog);
  BEGIN
-  IF content IS NOT NULL THEN INSERT INTO desk.documents VALUES(catalog,draft.digest,content) ON CONFLICT DO NOTHING;END IF;
+  IF content IS NOT NULL THEN
+   -- The receipt states the kind the scan and validation were made for; it must be this file's.
+   IF NOT EXISTS(SELECT FROM desk.scan_receipts s WHERE(s.catalog_id,s.digest,s.file_kind)=(catalog,draft.digest,entry.file_kind)
+    AND s.verdict='clean' AND s.recorded_xid=pg_current_xact_id()) THEN RAISE EXCEPTION 'desk_document_unscanned';END IF;
+   INSERT INTO desk.documents VALUES(catalog,draft.digest,content) ON CONFLICT DO NOTHING;
+  END IF;
   INSERT INTO desk.document_records SELECT (draft).*;
  EXCEPTION WHEN check_violation THEN RAISE EXCEPTION 'desk_terms';
  END;
@@ -580,7 +590,7 @@ DO $$DECLARE t text;f text;BEGIN
  END LOOP;
  FOREACH f IN ARRAY ARRAY['desk.document_permissions()','desk.record_scan(uuid,jsonb)','desk.require_scan()','desk.scan_state(uuid,bytea)',
   'desk.document_class(text)','desk.document_actor(uuid,text,boolean)','desk.document_reference(text,integer)',
-  'desk.document_links_resolve(uuid,text,jsonb)','desk.document_head(uuid,uuid)','desk.file_document(uuid,uuid,jsonb)','desk.member_name(uuid)',
+  'desk.document_links_resolve(uuid,text,jsonb)','desk.admitted_file(text,text,bytea)','desk.document_head(uuid,uuid)','desk.file_document(uuid,uuid,jsonb)','desk.member_name(uuid)',
   'desk.document_links_shown(uuid,uuid)','desk.document_rows(uuid)','desk.document_row(uuid,desk.document_listing)','desk.document_register(uuid,jsonb)',
   'desk.document_details(uuid,text,uuid)','desk.document_content(uuid,text,uuid,boolean,boolean)','desk.upload_admission(uuid,text,uuid)','desk.directory(uuid)'] LOOP
   EXECUTE format('ALTER FUNCTION %s OWNER TO openetrm_security_owner',f);EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC',f);
