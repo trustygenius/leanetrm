@@ -5,6 +5,12 @@ theme picker offers Daybreak Grid by default, Foundry Daybreak and Energy Grid
 in light and dark modes. Preferences stay in the browser. The workbench and
 both pop-out windows share the selected palette.
 
+On this branch the [Power previews](structured-power-trading.md#scenario-tolls-and-dark-spreads)
+support binding startup notice and ramp durations for thermal scenarios, plus
+dark and clean dark spread swaps and options. Remaining work includes scenario
+calibration, screen entry, persisted policy selection, spread booking and
+settlement, portfolio risk integration and independent numerical qualification.
+
 Versioned releases and tested upgrades (D572, merged on `master` in PR #555;
 tagging `v0.1.0` and branch-ruleset protection remain pending): adds monthly
 SemVer release procedures ([RELEASING.md](../RELEASING.md)), initial release
@@ -24,7 +30,7 @@ listed options, PPAs, physical gas/crude/LNG, and multi-hundred-trade scale for
 nightly upgrade runs.
 
 D570 (**Stage 0 merged on `master` in PR #543 / #554; Stage 1 Power pilot
-implemented on PR branch `feat/core-product-modules-stage1-power`; Stages 2–6
+merged on `master` in PR #557; Stages 2–6
 remain pending**) approves
 [core and product modules](superpowers/specs/2026-12-05-core-and-product-modules-design.md)
 (Approach B: four compile-time modules — `lng`, `crude`, `power` including RECs
@@ -51,9 +57,9 @@ web (`--require-zero power`). Remaining baselines: `lng`: 25 shared backend /
 13 shared web / 1 cross-module backend; `crude`: 29 / 16 / 1; `gas`: 83 / 27 /
 0; 0 cross-module web; 62 frozen shared-table column/FK exceptions; 106 shared
 SQL function exceptions. Updated delivery order: Stage 0 (guard, merged on
-`master` in PR #543 / #554) -> Stage 1 (`power` pilot, implemented on branch
-`feat/core-product-modules-stage1-power`) -> Stage 2 (`lng`) -> Stage 3
-(`crude`, ahead of remaining F5–F11 landed-cost work) -> Stage 4 (explicit
+`master` in PR #543 / #554) -> Stage 1 (`power` pilot, merged on `master` in
+PR #557) -> Stage 2 (`lng`) -> Stage 3
+(`crude`, ahead of remaining F6–F11 landed-cost work) -> Stage 4 (explicit
 module activation, with-trades startup check, and static HTML/nav/desk/build
 gating for inactive modules) -> Stage 5 (`gas`) -> Stage 6 (separate `.csproj`
 assemblies only when an outside-repo module is required, amending D405).
@@ -95,8 +101,7 @@ existing workflows that no change touches remains planned; do not build
 duplicate commodity screens or a second demo suite.
 See [feature evidence and remote follow-up](feature-evidence.md).
 
-Documentation check (D578, implemented on its pull request branch, not yet
-merged): pull requests that change `src/`, `db/`, `web/src/`, `deploy/` or
+Documentation check (D578, merged on `master` in PR #566): pull requests that change `src/`, `db/`, `web/src/`, `deploy/` or
 `tools/` list the Markdown files they update, each confirmed in the diff, or
 state `Not applicable:` with a reason, and state remaining limitations. Pull
 requests opened before the check are not checked. Making it a required status
@@ -123,9 +128,7 @@ matched trade so D493 close-triggered `futures.margin` sweeps stay inside
 [D560](decisions.md#d560--bounded-trading-and-reference-visibility-single-pass-lifecycle-authorization-and-per-trade-futures-margin-discovery)
 and [verification](verification.md#bounded-trading-visibility-and-lifecycle-authorization-d560).
 
-D584 (implemented and locally verified on branch
-`perf/curves-load-optimization`; PR review, merge, full multi-group CI and
-deployment qualification remain separate): migration
+D584 (merged on `master` in PR #562; deployment qualification remains separate): migration
 `0541_curves_load_performance.sql` (`-- module: core`) replaces row-by-row
 market publication certification with set-based `certify_market_publications`,
 adds a transaction-scoped `pg_locks` pure-read fast path to
@@ -217,8 +220,9 @@ stateless read/risk endpoints and machine-readable OpenAPI 3.1.0 schema
 ([programmatic API](programmatic-api.md)). Dedicated `Users & access` token
 management and OpenAPI 3.1 contract browsing (`web/src/api-tokens-view.ts`,
 `GET /api/admin/tokens/schema`) are merged on `master` (PR #496). Remaining: `security.access_audit` export
-union, external OIDC/OAuth workload federation, and any future explicitly
-scoped programmatic write endpoints.
+union and any future explicitly scoped programmatic write endpoints. External
+enterprise SSO / OIDC / OAuth federation is outside this repository's plan;
+built-in accounts, roles and scoped bearer tokens cover core authentication.
 
 D533 corrections developed in PR #485 and merged through PR #490 add exact
 native receipt/reservation fulfillment,
@@ -261,9 +265,9 @@ native dispatch participation. F3 merged in PR #531 (deployment qualification
 remains separate): source adoption, invoice/void participation, equal evidence
 repair and immutable cost statements (D554). F4 merged in PR #554 (deployment
 qualification remains separate): late freight revisions and adjustment bridges
-(D566, migration `0532`). F5 shared workspace components and operating-date
-`crude_parcels` assistant parity (D573, migrations `0536`–`0537`) are
-implemented on branch `crude-parcel-cost-f5`, pending integration. F6–F11
+(D566, migration `0532`). F5 merged in PR #565 (deployment qualification
+remains separate): shared workspace components and operating-date
+`crude_parcels` assistant parity (D573, migrations `0536`–`0537`). F6–F11
 remain planned. PR #511 merged #499's F0
 design. PR #492 integrated the earlier #493 design. F0 selections are approved
 for the explicit synthetic book/profile, account map and roles. Runtime
@@ -275,7 +279,7 @@ qualification and live-book activation remain separate gates.
 | F1–F2 | Merged (PR #518, D544): preserve D533/native baselines; pin explicit accounting/trading-book coverage, enroll the owned receipt and sequence each native dispatch ID without duplicate physical facts or added scheduler finance rights. |
 | F3 | Merged (PR #531, D554; deployment qualification remains separate): reviewed acquisition/freight adoption, exact retained costs, native void participation and equal acquisition evidence repair. |
 | F4 | Merged (PR #554, D566; deployment qualification remains separate): replacement freight revisions, relational adjustment bridges over one complete current quantity manifest, immutable statement adjustment history and lifetime revision/wire bounds while preserving earlier statements. |
-| F5 | Implemented on branch `crude-parcel-cost-f5`, pending integration (D573, migrations `0536`–`0537`): bounded catalog-scoped cost workspace SQL/API read, presentation-only operational cost panel embedded in **Parcels & movements** with `ReadParcelCosts` visibility separation and reload recovery, operating-date `crude_parcels` assistant parity, and shared `crude-parcel-costs` feature-evidence recording flow. |
+| F5 | Merged (PR #565, D573, migrations `0536`–`0537`; deployment qualification remains separate): bounded catalog-scoped cost workspace SQL/API read, presentation-only operational cost panel embedded in **Parcels & movements** with `ReadParcelCosts` visibility separation and reload recovery, operating-date `crude_parcels` assistant parity, and shared `crude-parcel-costs` feature-evidence recording flow. |
 | F6 | Qualify the complete operational cost phase through CP01–CP26 and CI routing. This alone is not back-office completion. |
 | F7 | Extend F2 book coverage with journals/accruals and fresh openings; deliver required P46 C/P47 shared typed adapter/read contracts and native source participation once. |
 | F8 | Deliver shared P46 C/D/E open items, cash and matching; qualify service-vendor/native grain, accrual clearing and AP/accrual reconciliation for acquisition void/evidence repair. |
@@ -459,11 +463,11 @@ explicit. Planned delivery areas include:
   staging/promotion, AECO/NBP/TTF/EEX parsers and EPEX DST power import.
   Reviewed STP booking for options/swaps, scheduled polling workers, persistent
   FIX sessions and live venue qualification remain planned.
-- Market-data vendor interfaces (D556, D557): clean-room connectors for
-  Bloomberg, LSEG, S&P Global Commodity Insights (Platts) and Argus terminals,
-  APIs and end-of-day files, mapping each vendor series to an explicit curve
-  input with its publication time and revisions. No connector exists yet; each
-  installation brings its own license and entitlements
+- Market-data vendor interfaces (D556, revised 2026-12-14): direct connectors
+  for licensed commercial market-data vendors (Bloomberg, LSEG, S&P Global
+  Commodity Insights / Platts, Argus) depend on each installation's vendor
+  licenses and entitlements and are outside this repository's plan; CSV and
+  retained settlement-file intake handle exported feeds
   ([licensing boundary](exchange-connectors.md#licensing-and-clean-room-boundary)).
 - [Margin method integration](margin-adapters.md)
   ([plan](cross-trade-netting-margin-plan.md)): D519, merged in PR #468,
@@ -537,12 +541,14 @@ explicit. Planned delivery areas include:
   credit (D567) are **merged on `master` via PR #554**, and Slice 4 daily
   operating-day ISO Virtuals & UTC (`IsoVirtualInstrument`,
   `IsoVirtualDaAwardSide`, `IsoVirtualEnergySide`, `IsoVirtualPathSide`) are
-  implemented locally on branch `iso-slice-4-virtuals-and-utc` under D574.
-  Persisted P48C
-  job-receipt storage/API wiring, wiring `RiskEngine.CalculateBinary64` and
-  `FtrSoaEngine` to persisted FTR/FX trades and slabs, reverse-mode AAD,
-  distributed sharding, paged 20k+ curve UI tables, arm64 cross-arch CI, and
-  production qualification remain planned/pending.
+  **merged on `master` via PR #560** under D574 (deployment qualification
+  remains separate).
+  Further ultra-scale acceleration beyond the merged worker pool and C# kernels
+  (persisted P48C job-receipt storage/API wiring, wiring
+  `RiskEngine.CalculateBinary64` and `FtrSoaEngine` to persisted FTR/FX trades
+  and slabs, multi-node throughput tuning, reverse-mode AAD, distributed
+  sharding and native/Rust kernels) is outside this repository's plan (revised
+  2026-12-14) so the core stays focused on baseline ETRM functionality.
 
 The remaining proposed delivery boundaries do not imply implemented modules
 or committed completion dates. First contracts, markets, methods and accounting
@@ -550,12 +556,13 @@ policies must be selected with independent synthetic acceptance cases.
 
 ## Active modeling and compute workstreams
 
-As of 2026-11-30, storage extrinsic and heat-rate/toll extrinsic modeling,
-assistant/agent browser and Python-terminal tools, and further Swarm mini-grid
-performance/refinement are in progress. See the [README workstreams](../README.md#in-progress)
-and their linked contracts. These statuses are separate from merged capabilities
-and the open PR inventory; no new algorithm, deployment or performance result is
-selected by this roadmap update.
+Storage extrinsic (D576, PR #564), heat-rate/toll extrinsic (D577, PR #572) and
+battery extrinsic (D579, PR #573) are merged on `master` (deployment
+qualification remains separate). Sandboxed browser and Python-terminal tools
+for assistants/agents and further ultra-scale compute-grid acceleration beyond
+the merged worker pool and kernels are outside this repository's plan (revised
+2026-12-14). See the [README workstreams](../README.md#in-progress) and their
+linked contracts.
 
 Gas quantity accounting, selected-quantity valuation/accruals, final billing and
 payment records are implemented within their product contracts. WACOG (weighted
@@ -629,14 +636,14 @@ curve volatility term structures, ATM surface bindings and joint volatility risk
 and Gatheral Raw SVI with explicit static-arbitrage enforcement
 ([D559](decisions.md#d559--raw-svi-volatility-smile-model-and-explicit-static-arbitrage-check-policies-increment-6))
 are all **merged on `master`**. Increment 7 (OTC off-anchor interpolation,
-[D575](decisions.md#d575--off-anchor--otc-volatility-surface-coordinates-increment-7)),
+[D575](decisions.md#d575--off-anchor--otc-volatility-surface-coordinates-increment-7), PR #563),
 Increment 8 Slice 8B (extrinsic gas storage,
-[D576](decisions.md#d576--extrinsic-commercial-gas-storage-valuation-and-policy-governance-increment-8-slice-8b)),
+[D576](decisions.md#d576--extrinsic-commercial-gas-storage-valuation-and-policy-governance-increment-8-slice-8b), PR #564),
 Increment 8 Slice 8C (extrinsic thermal power tolling,
-[D577](decisions.md#d577--extrinsic-thermal-power-tolling-valuation-and-policy-governance-increment-8-slice-8c))
+[D577](decisions.md#d577--extrinsic-thermal-power-tolling-valuation-and-policy-governance-increment-8-slice-8c), PR #572)
 and Increment 8 Slice 8D (extrinsic battery storage optimization,
-[D579](decisions.md#d579--extrinsic-battery-storage-optimization-cycling-degradation-and-policy-governance-increment-8-slice-8d))
-are implemented on feature branches pending review, merge and deployment;
+[D579](decisions.md#d579--extrinsic-battery-storage-optimization-cycling-degradation-and-policy-governance-increment-8-slice-8d), PR #573)
+are also **merged on `master`** (deployment qualification remains separate);
 ISO ancillary reserve co-optimization for batteries and fuller
 vomma/skew-slope/correlation P&L explain remain planned work in
 [D512](decisions.md#d512--volatility-surfaces-as-priced-market-objects)
@@ -656,10 +663,10 @@ hosted activation requires separate exact-artifact qualification. Changes must
 reconcile those status statements under the
 [documentation requirement](../CONTRIBUTING.md#documentation-is-part-of-every-pr).
 
-ISO Slices 1–3 (7-ISO topology/LMPs/auctions, FTR/CRR/TCR/TCC obligations,
-FTR/CRR options, ARRs, bid staging and ISO credit) are merged on `master`
-(D548, D561, D567), and Slice 4 (daily INC/DEC virtuals, PJM UTC and ERCOT DAM
-PTP under D574) is implemented locally on branch `iso-slice-4-virtuals-and-utc`.
+ISO Slices 1–4 (7-ISO topology/LMPs/auctions, FTR/CRR/TCR/TCC obligations,
+FTR/CRR options, ARRs, bid staging, ISO credit, and daily INC/DEC virtuals, PJM
+UTC and ERCOT DAM PTP) are merged on `master` (D548, D561, D567, and D574 in PR
+#560; deployment qualification remains separate).
 ISO charge-code
 settlement statements/disputes (Slice 5), capacity/ancillary markets (Slice 6)
 and DA/RT physical schedules/IBTs (Slice 7) remain outside the implemented power
@@ -807,8 +814,8 @@ D468 corrects [assistant page reports](assistant-workspace.md#page-identity-and-
 and refresh notifications, with explicit digest coverage and question-time
 provenance. Physical page reader composition, typed delivery controls with
 completion receipts and installed-release application help remain the active
-P45 work. Browser and Python-terminal execution is now a separate in-progress
-workstream (status updated 2026-11-30); its proposed contracts are not runtime qualification.
+P45 work. Sandboxed browser and Python-terminal execution is outside this
+repository's plan (revised 2026-12-14).
 
 D467 adds [issue reports](issue-reports.md): a signed-in person sends a reviewed
 report to the installation's one configured tracker and receives the issue's
@@ -860,7 +867,7 @@ and back-navigation to Trades and volumes or the position view. The designs are
 [Scheduling by desk](superpowers/specs/2026-11-27-scheduling-workspace-design.md)
 and [product scope and desks](superpowers/specs/2026-11-27-product-scope-and-desks-design.md).
 
-Facility figures (on branch `assets/facility`, pending): Trades and volumes
+Facility figures (merged in PR #569): Trades and volumes
 draws ratchets and meter days, the facility day draws its allocation bar and tiles,
 trade tracks summarize each Side by day and facility overviews list breaches and
 explain missing charts. Left for later: a read of the booked trades a commercial
@@ -1014,7 +1021,7 @@ confirmation references. Current-month gas days and monthly forward windows
 use the retained local delivery intervals. The selected commercial entitlement
 supplies its own interval rates and headroom. Open the Gas delivery workbench
 for route allocations and submitted nomination batches.
-On branch `assets/transport` (pending, not merged), the outlook adds window
+Merged in PR #569, the outlook adds window
 total tiles and gross volume and capacity charts, Transport capacity charts
 chosen against maximum rate, route plans and the Gas delivery workbench draw a
 route picture, and the workbench shows assigned deliveries by gas day. Fuel and
@@ -2012,6 +2019,14 @@ passed all 20 groups in 48 minutes; a second passed 19 of 20 before a 300 s
 risk-fit timeout in `database`, since shortened on `master`). Splitting the
 longest single checks and narrower path selection remain future work.
 
+D597 (implemented on this branch) shares stopped PostgreSQL templates across
+compatible checks in one job, reuses the built managed check projects, runs
+two frontend test files at a time and builds web assets alongside the release
+binaries. CI splits lifecycle between two jobs with two lanes each. Its
+upgrade checks can copy a common database through migration 0261 before
+running their own remaining probes. Independent jobs still prepare their
+own inputs. The effect on hosted full-run duration remains to be measured.
+
 The default public page, `robots.txt` and hosted gateway route contract are
 available separately from the authenticated workspace (D163, D520), including
 optional operator `sitemap.xml` and `pages/` subpages, 404 answers for unknown
@@ -2916,9 +2931,9 @@ P45 focuses on [responsive page assistance and application knowledge](assistant-
 D468 fixes incorrect identity, selection and refresh reporting. Next compose
 physical-delivery reads under the existing question context, add observed typed
 actions with completion receipts, and supply release-bound application help.
-Browser/Python-terminal execution is in progress as a separate workstream as of
-2026-11-30. The design records proposed boundaries; no merged or enabled external
-tool is established by this status update.
+Sandboxed browser/Python-terminal execution is outside this repository's plan
+(revised 2026-12-14); the design retains the historical boundary notes without
+establishing a runtime capability.
 
 The bounded model-administration extension D213 adds explicit fixed/alias policy
 on immutable capability versions. Alias support keeps exact served-identifier
@@ -3951,10 +3966,10 @@ curves that have none. Related increments and remaining scope:
      historical and Monte Carlo methods and price-only P&L keep sticky strike as
      a fixed term their results name, the Risk and saved risk definition forms
      start the selector at sticky strike, and saved risk definitions record the
-     choice. On branch `claude/vol-dynamics-followups` (not yet merged), the
+     choice. Merged in PR #580, the
      measure names refuse a missing dynamics, the assistant's parametric and
      historical summaries name sticky strike, and the Risk page's option
-     valuation line uses plain labels. The branch's HTTP checks
+     valuation line uses plain labels. Its HTTP checks
      (`run_preview.py --vol-dynamics-http-check`) cover the two remaining entry
      points over a gas exercise right whose location volatility is the
      at-the-money volatility of a fitted listed option surface, a holding where
@@ -4005,10 +4020,10 @@ curves that have none. Related increments and remaining scope:
      Gatheral `g(k)` / Roger Lee wing bounds (European only), and strictly
      same-underlying calendar monotonicity across fit, persistence, bound
      pricing reads, worker replay and Workbench UI.
-   - **Increment 7 (implemented on branch `vol-surface-otc-coordinates`,
+   - **Increment 7 (merged on `master`, PR #563,
      [D575](decisions.md#d575--off-anchor--otc-volatility-surface-coordinates-increment-7),
-     migration `0539_vol_surface_otc_coordinates.sql`; pending review, merge
-     and deployment):** explicit nullable off-anchor strike interpolation
+     migration `0539_vol_surface_otc_coordinates.sql`; deployment qualification
+     remains separate):** explicit nullable off-anchor strike interpolation
      (`none`, `total_variance_linear_v1`, `residual_cubic_spline_v1`),
      strike extrapolation (`refuse`, `flat_variance_v1`,
      `model_continuation_v1`) and strictly same-underlying time interpolation
@@ -4019,11 +4034,11 @@ curves that have none. Related increments and remaining scope:
      time-bracketed transport and slice-additive vega / model-parameter risk,
      authorized `POST /api/vol-surfaces/coordinate` inspection and synthetic
      OTC option pricing, and presentation-only Workbench controls.
-   - **Increment 8, Slice 8B — Extrinsic commercial gas storage (implemented on
-     branch `gas-storage-extrinsic-8b`,
+   - **Increment 8, Slice 8B — Extrinsic commercial gas storage (merged on
+     `master`, PR #564,
      [D576](decisions.md#d576--extrinsic-commercial-gas-storage-valuation-and-policy-governance-increment-8-slice-8b),
-     migration `0540_gas_storage_extrinsic_valuation.sql`; pending review, merge
-     and deployment):** three explicit versioned stochastic models selectable
+     migration `0540_gas_storage_extrinsic_valuation.sql`; deployment
+     qualification remains separate):** three explicit versioned stochastic models selectable
      with zero silent default (`gas_storage_1f_trinomial_dp_v1`,
      `gas_storage_2f_lsmc_v1`, `gas_storage_rolling_intrinsic_cso_v1`) plus
      explicit reversion to `gas_storage_plan_v1`, D417 `GasStorageExtrinsicInstrument`
@@ -4033,11 +4048,11 @@ curves that have none. Related increments and remaining scope:
      `gas_storage_extrinsic_present_value` (`Storage extrinsic PV`) measure,
      append-only RLS-enforced valuation-policy governance, and presentation-only
      Workbench UI.
-   - **Increment 8, Slice 8C — Extrinsic thermal power tolling (implemented on
-     branch `power-tolling-extrinsic-8c`,
+   - **Increment 8, Slice 8C — Extrinsic thermal power tolling (merged on
+     `master`, PR #572,
      [D577](decisions.md#d577--extrinsic-thermal-power-tolling-valuation-and-policy-governance-increment-8-slice-8c),
-     migration `0542_thermal_tolling_extrinsic_valuation.sql`; pending review,
-     merge and deployment):** three explicit versioned stochastic models
+     migration `0542_thermal_tolling_extrinsic_valuation.sql`; deployment
+     qualification remains separate):** three explicit versioned stochastic models
      selectable with zero silent default (`thermal_toll_2f_lattice_dp_v1`,
      `thermal_toll_2f_lsmc_v1`, `thermal_toll_1f_spark_lattice_dp_v1`) plus
      explicit reversion to `thermal_toll_supplied_plan_v1`, D417
@@ -4050,10 +4065,10 @@ curves that have none. Related increments and remaining scope:
      facility bridge (`security.read_thermal_toll_facility`), and
      presentation-only Workbench UI.
    - **Increment 8, Slice 8D — Extrinsic battery storage optimization
-     (implemented on branch `battery-storage-extrinsic-8d`,
+     (merged on `master`, PR #573,
      [D579](decisions.md#d579--extrinsic-battery-storage-optimization-cycling-degradation-and-policy-governance-increment-8-slice-8d),
-     migration `0543_battery_extrinsic_valuation.sql`; pending review, merge
-     and deployment):** three explicit versioned stochastic models selectable
+     migration `0543_battery_extrinsic_valuation.sql`; deployment qualification
+     remains separate):** three explicit versioned stochastic models selectable
      with zero silent default (`battery_1f_ou_lattice_dp_v1`,
      `battery_2f_lsmc_v1`, `battery_rolling_intrinsic_spread_v1`) plus explicit
      reversion to `battery_supplied_plan_v1`, explicit cycling degradation
@@ -4611,7 +4626,7 @@ executable PJM and ERCOT acceptance suites:
 | 1 | Sealed 7-ISO market contracts (`ref_data.iso_markets`), TOU class bindings (5 modes incl. ERCOT 3-way split), versioned pnode registry, exact-rational acyclic node remaps, multi-component LMP storage/spreads/subhourly aggregation, unit-basis-aware auction clearing normalization, and presentation screens (`ISO markets & nodes`, `ISO LMPs & auctions`) | Merged on `master` (D548, migration `0505_iso_topology_and_lmp_components.sql`; [contract](iso-topology-and-lmp.md)); deployment qualification remains separate |
 | 2 | FTR / CRR / TCR / TCC Obligations (`IsoTransmissionRightInstrument` + reusable `IsoNodeCongestionSide` / `IsoPathCongestionSide` / `IsoFtrAcquisitionSide`, nodal/MTA/path-spread valuation, generic scenario risk & async worker, upfront/pro-rata billing & payment conservation, reviewed CSV/JSON award intake, native participant-account operating-hour funding from certified DA LMPs, and Blotter / New trade / Award intake / Account funding UI) | Merged on `master` (PR #554, D561, migration `0527_iso_ftr_obligations.sql`; [contract](iso-ftr-obligations.md)); deployment qualification remains separate |
 | 3 | FTR / CRR Options (capability-gated PJM/ERCOT, deterministic 30-digit Bachelier spread-option engine, option MTA, ERCOT Hub/LZ vs. §7.9.1.2 RN derating determinants, generic RiskEngine positive Gamma & async worker parity), LSE ARRs & atomic MW-conserving `arr.convert_to_ftr`, pre-auction bid staging & live merit-order reconciliation, and clean-room `IsoPjmFtrCredit` / `IsoErcotCrrCredit` in `Risk → Margin` | Merged on `master` (PR #554, D567, migration `0533_iso_ftr_options_arrs_bids_credit.sql`; [contract](iso-ftr-options-arrs-credit.md)); deployment qualification remains separate |
-| 4 | Virtuals and convergence bids (`IsoVirtualInstrument` composing `IsoVirtualDaAwardSide` + `IsoVirtualEnergySide` / `IsoVirtualPathSide`: 7-ISO INC/DEC, PJM-only UTC congestion-only vs. +loss toggle, ERCOT DAM PTP 4×15m SPP, CAISO 4×15m FMM, 23h/24h/25h DST + fixed-EST MISO, 12×5m == 60m RT LMP equivalence & conflict/ambiguity refusal, intraday RT forward & uniform `DART = DA - RT` spread-mark valuation, generic RiskEngine & async worker parity, bounded 1 MB CSV/JSON daily award intake, immutable SHA-256 DART determinations, and Blotter / `Virtuals & UTC` / `Virtual award intake` UI) | Implemented locally on branch `iso-slice-4-virtuals-and-utc` (D574, migration `0538_iso_virtuals_and_utc.sql`; [contract](iso-virtuals-and-utc.md)); pending review, merge and deployment |
+| 4 | Virtuals and convergence bids (`IsoVirtualInstrument` composing `IsoVirtualDaAwardSide` + `IsoVirtualEnergySide` / `IsoVirtualPathSide`: 7-ISO INC/DEC, PJM-only UTC congestion-only vs. +loss toggle, ERCOT DAM PTP 4×15m SPP, CAISO 4×15m FMM, 23h/24h/25h DST + fixed-EST MISO, 12×5m == 60m RT LMP equivalence & conflict/ambiguity refusal, intraday RT forward & uniform `DART = DA - RT` spread-mark valuation, generic RiskEngine & async worker parity, bounded 1 MB CSV/JSON daily award intake, immutable SHA-256 DART determinations, and Blotter / `Virtuals & UTC` / `Virtual award intake` UI) | Merged on `master` (PR #560, D574, migration `0538_iso_virtuals_and_utc.sql`; [contract](iso-virtuals-and-utc.md)); deployment qualification remains separate |
 | 5 | ISO settlement statements, charge-code reconciliation, resettlements and disputes ([iso-settlement-charges.md](iso-settlement-charges.md)) | Not started |
 | 6 | ISO capacity (RPM, ICAP, FCM, PRA, RA; ERCOT energy-only refusal) and ancillary services | Not started |
 | 7 | DA/RT physical energy schedules, internal bilateral transactions (IBTs) and real-time imbalance | Not started |

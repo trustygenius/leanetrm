@@ -43,10 +43,15 @@ internal static class BookedScheduleSources
  internal static ImmutableArray<SideScheduleSnapshot> Inspect(InstrumentValuation value,ImmutableArray<BookedScheduleSide> headers,ExactDecimal quantity)
   =>value.InspectSchedules(Identities(value,headers),quantity,Utc);
  internal static ImmutableArray<SideScheduleIdentity> Identities(InstrumentValuation value,ImmutableArray<BookedScheduleSide> headers)
+  =>Identities(value.Sides.Select(s=>s.SideId),headers);
+ internal static ImmutableArray<SideScheduleIdentity> Identities(SidedInstrument instrument,ImmutableArray<BookedScheduleSide> headers)
+  =>Identities(instrument.Sides.Select(s=>s.Side.Id),headers);
+ private static ImmutableArray<SideScheduleIdentity> Identities(IEnumerable<Guid> sideIds,ImmutableArray<BookedScheduleSide> headers)
  {
+  var expected=sideIds.ToArray();
   var ordered=headers.OrderBy(s=>s.Slot).ToArray();
-  if(!ordered.Select(s=>s.Slot).SequenceEqual(Enumerable.Range(0,value.Sides.Length))||
-   !ordered.Select(s=>s.SideId).SequenceEqual(value.Sides.Select(s=>s.SideId)))throw Missing();
+  if(!ordered.Select(s=>s.Slot).SequenceEqual(Enumerable.Range(0,expected.Length))||
+   !ordered.Select(s=>s.SideId).SequenceEqual(expected))throw Missing();
   return [..ordered.Select(s=>new SideScheduleIdentity(s.SideId,s.Manifest))];
  }
  internal static void RequireSame(ImmutableArray<BookedScheduleSide> expected,ImmutableArray<BookedScheduleSide> actual)

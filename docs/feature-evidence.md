@@ -44,8 +44,8 @@ It configures the workspace issue-reporting policy, submits a local issue report
 through the Report an issue dialog and inspects the retained report in the
 administrator table.
 
-The crude parcel operational landed-cost flow (`crude-parcel-costs`, branch
-`crude-parcel-cost-f5`, D573) reuses `tests/browser/crude-parcel-costs-flow.mjs`
+The crude parcel operational landed-cost flow (`crude-parcel-costs`, D573) reuses
+`tests/browser/crude-parcel-costs-flow.mjs`
 from `tests/browser/crude-parcel-costs-ui.mjs` and
 `tests/browser/record-crude-parcel-costs.mjs`. It exercises book-coverage
 proposal and independent human approval, parcel cost enrollment, native

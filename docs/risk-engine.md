@@ -44,8 +44,8 @@ and LSE ARRs (`IsoArrInstrument`) reprice through the same generic scenario
 engine and durable async risk worker with D516 cross-book instrument reuse,
 strictly positive Gamma for long Bachelier options, negative Gamma for secondary
 short options, and exact zero PV for fully converted ARRs without double-counting
-linked zero-cost FTR obligations. On branch `iso-slice-4-virtuals-and-utc`
-([D574](iso-virtuals-and-utc.md)), daily ISO virtual and convergence strips
+linked zero-cost FTR obligations. Under [D574](iso-virtuals-and-utc.md) (merged
+on `master`, PR #560), daily ISO virtual and convergence strips
 (`IsoVirtualInstrument` composing `IsoVirtualDaAwardSide` +
 `IsoVirtualEnergySide` or `IsoVirtualPathSide`) enter both interactive
 portfolio risk and durable async `--risk-worker` jobs through the same generic
@@ -173,36 +173,39 @@ separate), portfolio Risk additionally supports Gatheral
 Raw SVI (`smile_svi_raw_v1`) five-parameter shocks (`a`, `b`, `rho`, `m`,
 `sigma`) in sensitivity and joint derivative risk and enforces clean arbitrage
 receipts on `refuse`-policy bound surfaces across admission, pricing reads and
-worker replay. On branch `vol-surface-otc-coordinates`
-([D575](decisions.md#d575--off-anchor--otc-volatility-surface-coordinates-increment-7),
-Increment 7, migration `0539_vol_surface_otc_coordinates.sql`; pending review,
-merge and deployment), `VolSurfaceCoordinates`, `ConnectedScenario`,
+worker replay. Under
+[D575](decisions.md#d575--off-anchor--otc-volatility-surface-coordinates-increment-7)
+(merged on `master`, PR #563, Increment 7, migration
+`0539_vol_surface_otc_coordinates.sql`; deployment qualification remains
+separate), `VolSurfaceCoordinates`, `ConnectedScenario`,
 `VolSurfaceTransport` and `SensitivityInputs` additionally support explicit
 off-anchor strike interpolation, strike extrapolation, and strictly
 same-underlying time-bracketed OTC coordinates (`SurfaceCoordinateKind.OffAnchor`,
 `SurfaceTimeBracketTransport`) with slice-additive parallel/relative vegas,
 cross-slice mixed derivatives, smooth sticky-moneyness transport and authorized
-`POST /api/vol-surfaces/coordinate` inspection/pricing. On branch
-`gas-storage-extrinsic-8b`
-([D576](decisions.md#d576--extrinsic-commercial-gas-storage-valuation-and-policy-governance-increment-8-slice-8b),
-Increment 8 Slice 8B, migration `0540_gas_storage_extrinsic_valuation.sql`;
-pending review, merge and deployment), `GasStorageExtrinsicInstrument`
+`POST /api/vol-surfaces/coordinate` inspection/pricing. Under
+[D576](decisions.md#d576--extrinsic-commercial-gas-storage-valuation-and-policy-governance-increment-8-slice-8b)
+(merged on `master`, PR #564, Increment 8 Slice 8B, migration
+`0540_gas_storage_extrinsic_valuation.sql`; deployment qualification remains
+separate), `GasStorageExtrinsicInstrument`
 (`GasStorageExtrinsicSide` + `GasStorageCapacityChargeSide`, distinct measure
 `gas_storage_extrinsic_present_value`) participates directly in shared
 `ConnectedScenario` curve Delta/Gamma, whole-curve and monthly-bucket Vegas,
 ATM listed-surface vegas, Joint Vanna/Volga, and `RiskWorker` queued replay.
-On branch `power-tolling-extrinsic-8c`
-([D577](decisions.md#d577--extrinsic-thermal-power-tolling-valuation-and-policy-governance-increment-8-slice-8c),
-Increment 8 Slice 8C, migration `0542_thermal_tolling_extrinsic_valuation.sql`;
-pending review, merge and deployment), `ThermalTollExtrinsicInstrument`
+Under
+[D577](decisions.md#d577--extrinsic-thermal-power-tolling-valuation-and-policy-governance-increment-8-slice-8c)
+(merged on `master`, PR #572, Increment 8 Slice 8C, migration
+`0542_thermal_tolling_extrinsic_valuation.sql`; deployment qualification remains
+separate), `ThermalTollExtrinsicInstrument`
 (`ThermalTollExtrinsicSide` + optional `ThermalTollAccessFeeSide`, distinct
 measure `thermal_toll_extrinsic_present_value`) likewise participates directly
 in shared `ConnectedScenario` Power and upstream Fuel Delta/Gamma, whole-curve
 and monthly-bucket Vegas, ATM listed-surface vegas, Joint Vanna/Volga, and
-`RiskWorker` queued replay. On branch `battery-storage-extrinsic-8d`
-([D579](decisions.md#d579--extrinsic-battery-storage-optimization-cycling-degradation-and-policy-governance-increment-8-slice-8d),
-Increment 8 Slice 8D, migration `0543_battery_extrinsic_valuation.sql`;
-pending review, merge and deployment), `BatteryExtrinsicInstrument`
+`RiskWorker` queued replay. Under
+[D579](decisions.md#d579--extrinsic-battery-storage-optimization-cycling-degradation-and-policy-governance-increment-8-slice-8d)
+(merged on `master`, PR #573, Increment 8 Slice 8D, migration
+`0543_battery_extrinsic_valuation.sql`; deployment qualification remains
+separate), `BatteryExtrinsicInstrument`
 (`BatteryExtrinsicSide` + optional `BatteryAccessFeeSide`, distinct measure
 `battery_extrinsic_present_value`, with explicit cycling degradation policies)
 participates directly in shared `ConnectedScenario` Power charge/discharge

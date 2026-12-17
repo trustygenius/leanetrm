@@ -2442,11 +2442,11 @@ body.assistant-open.assistant-overlay main .floating-context{display:none}
 .aligned-side-card>.ticket-card-head{grid-row:1}
 .aligned-side-card>.entry-side-row{grid-row:var(--side-row);display:flex;flex-direction:column;gap:14px;padding:7px 0;align-self:stretch}
 .aligned-side-card>.entry-side-details{grid-row:calc(11 + var(--side-period-rows,1));display:flex;flex-direction:column;gap:14px;padding:7px 0}
-.aligned-side-card>.entry-side-row[data-side-row=periods]{grid-row:11 / span var(--side-period-rows,1);display:grid;grid-template-rows:subgrid;row-gap:0;padding:0}
-.scheduled-periods{display:grid;grid-row:1 / -1;grid-template-rows:subgrid;row-gap:0}
-#scheduled-swap-editor .scheduled-period{display:grid;grid-row:var(--period-row) / span 5;grid-template-rows:subgrid;row-gap:14px;margin:10px 0;padding:14px}
+/* Periods are rows of the side deck: a date shares one row across both sides, and each card keeps its own content height. */
+.aligned-side-card>.entry-side-row[data-side-row=periods]{display:contents}
+.scheduled-periods{display:contents}
+#scheduled-swap-editor .scheduled-period{grid-row:calc(11 + var(--period-index,0));align-self:start;display:flex;flex-direction:column;gap:14px;margin:10px 0;padding:14px}
 .scheduled-period>h4{margin:0}
-.scheduled-period>:nth-child(2){grid-row:2}.scheduled-period>:nth-child(3){grid-row:3}.scheduled-period-price{grid-row:4}.scheduled-period>fieldset{grid-row:5}
 .aligned-side-card :is(section,fieldset,.schedule-fields):empty,.aligned-side-card fieldset:not(:has(input,select,textarea,button,p,dl)){display:none}
 .aligned-side-card .schedule-fields,#side-panel .entry-side-card .schedule-fields{grid-template-columns:minmax(0,1fr)}
 .entry-side-row>:is(label,div,fieldset,section){min-width:0}
@@ -2468,8 +2468,9 @@ body.assistant-open.assistant-overlay main .floating-context{display:none}
 @container side-comparison (max-width:599px){
  .side-comparison>.entry-side-deck{display:flex;flex-direction:column;gap:16px;overflow:visible}
  .entry-side-deck .aligned-side-card{display:flex;flex-direction:column;width:100%}
- .aligned-side-card>.entry-side-row[data-side-row=periods],.scheduled-periods,#scheduled-swap-editor .scheduled-period{display:flex;flex-direction:column}
  .entry-side-deck>.ticket-add{margin-top:0}
+ .aligned-side-card>.entry-side-row[data-side-row=periods],#scheduled-swap-editor .scheduled-period{align-self:stretch}
+ #scheduled-swap-editor .scheduled-period{grid-row:auto}
  .entry-side-row:empty,.entry-side-details:empty{display:none}
 }
 @media(max-width:639px){.swap-side-adder,.scheduled-side-adder{flex-direction:column;align-items:stretch}}

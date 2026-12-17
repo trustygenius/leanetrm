@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Builder;
 using Npgsql;
 using OpenEtrm.Api.Modules;
 using OpenEtrm.MarketData;
+using OpenEtrm.MarketData.Power.Structured;
 
 namespace OpenEtrm.Api.Power;
 
@@ -123,6 +124,18 @@ internal static class PowerRoutes
                     await work(connection, await MarketInputSelection.Root(database, connection, frame, ct, referenceScope: ReferenceReadScope.AllVisible), frame, ct), ct);
                 await visibility.Seal().Require(connection, ct); return result;
             }, expectedConvention: TradingBlotter.Convention, sourceAdmission: (connection, ct) => OperatingSideReadAdmission.Capture(connection, database, ct));
+        api.MapPost("/physical/power-trades/extrinsic/scenarios", (HttpContext c, ThermalScenarioPreviewRequest body) =>
+            OperatingRead(c, body.Context, "thermal_scenario_input", async (connection, data, frame, ct) =>
+            {
+                await RequireOperatingTradeAuthority(connection, ct);
+                return await thermalTollExtrinsic.PreviewScenarios(connection, data, frame, body, ct);
+            }));
+        api.MapPost("/physical/power-trades/dark-spread/preview", (HttpContext c, DarkSpreadPreviewRequest body) =>
+            OperatingRead(c, body.Context, "dark_spread_input", async (connection, data, frame, ct) =>
+            {
+                await RequireOperatingTradeAuthority(connection, ct);
+                return DarkSpread.Price(body.Trade);
+            }));
         api.MapPost("/physical/power-trades/extrinsic", (HttpContext c, ThermalTollExtrinsicRequest body) => OperatingRead(c, body.Context, "thermal_toll_input",
             (connection, data, frame, ct) => thermalTollExtrinsic.EvaluateExtrinsic(connection, data, frame, body, ct)));
         api.MapPost("/physical/power-trades/valuation-policy", (HttpContext c, ThermalTollValuationPolicyRecordRequest body) => host.Locked(c, async session => Results.Ok(

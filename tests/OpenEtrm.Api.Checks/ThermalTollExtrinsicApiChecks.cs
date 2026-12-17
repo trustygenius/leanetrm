@@ -206,6 +206,15 @@ internal static class ThermalTollExtrinsicApiChecks
 
         var ctx = """{"snapshotId":"11111111-1111-1111-1111-111111111111","convention":"trading_workspace_v1","knowledgeMode":"current","contextId":null}""";
         var id = "22222222-2222-2222-2222-222222222222";
+        var dark = $$$"""{"context":{{{ctx}}},"trade":{"kind":"CleanDark","payoff":"Call","currency":"EUR","signedMwh":2,"strikePerMwh":0,"thermalMwhPerTonne":5,"efficiency":0.4,"tonnesCo2PerMwh":1,"discountFactor":1,"cases":[{"probability":1,"powerPerMwh":100,"coalPerTonne":120,"carbonPerTonneCo2":30}]}}""";
+        var example = JsonSerializer.Deserialize<DarkSpreadPreviewRequest>(dark, Json)!;
+        if (DarkSpread.Price(example.Trade).PresentValue != 20m) throw new Exception("Incorrect clean dark call.");
+        RejectUnknown<DarkSpreadPreviewRequest>(dark.Replace("\"powerPerMwh\"", "\"price\""));
+        var scenario = $$$"""{"context":{{{ctx}}},"tradeId":"{{{id}}}","inputs":{"dispatchLevels":3,"startupCost":0,"shutdownCost":0,"steps":[]}}""";
+        if (JsonSerializer.Deserialize<ThermalScenarioPreviewRequest>(scenario, Json)!.Inputs.DispatchLevels != 3)
+            throw new Exception("Scenario settings missing.");
+        RejectUnknown<ThermalScenarioPreviewRequest>(scenario.Replace("\"startupCost\":0,", ""));
+        RejectUnknown<ThermalScenarioPreviewRequest>(scenario.Replace("\"steps\"", "\"unexpected\":1,\"steps\""));
         RejectUnknown<ThermalTollExtrinsicRequest>($$"""{"context":{{ctx}},"tradeId":"{{id}}","model":"thermal_toll_2f_lattice_dp_v1","parameters":{},"extra":true}""");
         RejectUnknown<ThermalTollValuationPolicyRecordRequest>($$"""{"context":{{ctx}},"operationId":"{{id}}","tradeId":"{{id}}","expectedRevision":0,"reason":"r","model":"thermal_toll_supplied_plan_v1","parameters":null,"unknown":1}""");
         RejectUnknown<ThermalTollValuationPolicyHistoryRequest>($$"""{"context":{{ctx}},"tradeId":"{{id}}","extra":1}""");

@@ -1,14 +1,13 @@
 # Workspace assistant operations and page guidance
 
-## Browser and Python tools in progress
+## Browser and Python tools outside repository plan
 
-As of 2026-11-30, assistant/agent browser and Python-terminal access is an active
-workstream in the [tools design](assistant-tools-design.md). It is separate from
-implemented workspace discovery, native reads, typed presentation actions and
-human-approved business proposals. Current workspace tools do not establish a
-general browser or terminal runtime. Execution contracts, admission and local/
-installation qualification must be recorded before that scope is advertised as
-available.
+Revised 2026-12-14: sandboxed assistant/agent browser and Python-terminal
+execution is outside this repository's plan (the historical boundary notes
+remain in [tools design](assistant-tools-design.md)). Core workspace assistance
+covers workspace discovery, native reads, typed presentation walkthroughs,
+registered dashboard widgets and human-approved business proposals. Current
+workspace tools do not establish a general browser or terminal runtime.
 
 ## Page identity and observation (D468, D562)
 

@@ -278,7 +278,41 @@ internal sealed partial class PpaStore(PreviewDatabase database,TouProductStore 
         var currencyKeys=terms.Select(t=>t.GetProperty("terms")).Select(t=>new ReferenceKey(new(t.Id("referenceCatalogId"),t.Id("referenceRevisionId")),t.Text("currency"))).Distinct().ToArray();
         var labels=await ReferenceDisplay.Read(connection,[],ct,currencyKeys);
         return new{tradeId=request.TradeId,knowledgeContext=context,knownAt=request.KnownAt,head=heads.Single(),bindings=bindings.Select(BindingRow).ToArray(),instruments=terms,history,revisionBindings,
-            currencyLabels=currencyKeys.Select(reference=>new{reference,label=labels.Currency(reference)})};
+            currencyLabels=currencyKeys.Select(reference=>new{reference,label=labels.Currency(reference)}),termNames=await TermNames(connection,terms,labels,ct)};
+    }
+    // Names belong to response presentation. Each instrument's terms hold locations, price curves and price quantities
+    // by code; these are their names in the terms' own exact revisions. A code the reader cannot see there is left out.
+    private async Task<object[]> TermNames(NpgsqlConnection connection,IEnumerable<JsonElement> instruments,ReferenceDisplay labels,CancellationToken ct)
+    {
+        static string? Held(JsonElement side,string name,string? inner=null)=>
+            side.TryGetProperty(name,out var value)&&(inner is null||value.ValueKind==JsonValueKind.Object&&value.TryGetProperty(inner,out value))&&
+            value.ValueKind==JsonValueKind.String?value.GetString():null;
+        async Task<Dictionary<string,string>> Named(string rows,Guid catalog,Guid revision,IEnumerable<string?> held)
+        {
+            var codes=held.OfType<string>().Distinct().ToArray();
+            if(codes.Length==0)return[];
+            return(await PreviewDatabase.Rows(connection,$"SELECT row_to_json(r)::text FROM({rows})r",[catalog,revision,codes],ct))
+                .DistinctBy(r=>r.Text("code")).ToDictionary(r=>r.Text("code"),r=>r.Text("name"));
+        }
+        var result=new List<object>();
+        foreach(var instrument in instruments)
+        {
+            var terms=instrument.GetProperty("terms");var sides=terms.GetProperty("memberships").EnumerateArray().Select(m=>m.GetProperty("side")).ToArray();
+            ReferenceRevision reference=new(terms.Id("referenceCatalogId"),terms.Id("referenceRevisionId"));
+            result.Add(new{instrumentId=instrument.Id("instrumentId"),currency=labels.Currency(new(reference,terms.Text("currency"))),
+                locations=await Named("SELECT code,name FROM ref_data.locations WHERE(catalog_id,revision_id)=($1,$2) AND code=ANY($3)",
+                    reference.CatalogId,reference.RevisionId,sides.Select(s=>Held(s,"location"))),
+                priceCurves=await Named("""
+                    SELECT code,name FROM market_data.curves WHERE(catalog_id,revision_id)=($1,$2) AND code=ANY($3)
+                    UNION ALL SELECT code,name FROM market_data.shaped_curves WHERE(catalog_id,revision_id)=($1,$2) AND code=ANY($3)
+                    """,Catalog,terms.Id("definitionRevisionId"),sides.Select(s=>Held(s,"indexPrice","curve"))),
+                units=await Named("""
+                    SELECT q.code,u.symbol name FROM ref_data.quantity_specifications q
+                    JOIN ref_data.units u ON(u.catalog_id,u.revision_id,u.code)=(q.catalog_id,q.revision_id,q.unit_code)
+                    WHERE(q.catalog_id,q.revision_id)=($1,$2) AND q.code=ANY($3)
+                    """,reference.CatalogId,reference.RevisionId,sides.Select(s=>Held(s,"fixedPrice","quantity")))});
+        }
+        return[..result];
     }
     internal async Task<object> Directory(NpgsqlConnection connection,InputFrame frame,PpaDirectoryRequest request,CancellationToken ct,Guid? bound=null)
     {

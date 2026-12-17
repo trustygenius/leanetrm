@@ -103,9 +103,17 @@ and each check still runs exactly once. `--jobs` above `1` is refused for
 `--group all` (so the complete local gate keeps its single-checkout build order)
 and `--group repository` (whose checks inspect `.git` metadata omitted from
 lane copies). The `repository`, `frontend` and `managed` CI jobs keep one
-checkout: lanes repeat preparation, and those jobs have no queue of database
-checks to gain from it. Selection, groups and the required aggregate check are
-unchanged. Three lanes passed one hosted full run and timed out four checks in
+checkout. D597 adds two concurrent frontend test workers and reuses managed
+check binaries. Compatible database checks in the same job copy a
+[stopped cluster](../tools/README.md#migrated-database-copies) before seeding.
+The release build overlaps the web and .NET work and requires both to succeed.
+The selector continues to report 20 logical groups for a full run. When
+`lifecycle` is selected, the workflow receives two independently scheduled
+jobs, `lifecycle-actions` and `lifecycle-delivery`, in its place. Both use
+two lanes. This gives a full matrix 21 verification jobs and keeps each job
+within the per-runner concurrency limit. Both must pass the aggregate gate.
+
+Three lanes passed one hosted full run and timed out four checks in
 another; with two lanes one hosted full run passed all 20 groups in 48 minutes
 and a second passed 19 of 20 before `database` hit a 300 s risk-fit timeout
 (since shortened on `master`). See [the verification record](verification.md#hosted-runs)

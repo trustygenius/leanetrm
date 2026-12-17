@@ -188,9 +188,10 @@ expiry and permitted login flow before supplying verified claims. Invited human
 login and password-reset flows are implemented in the private pilot.
 Admin-issued scoped programmatic API bearer tokens for enabled `human` and
 `service` principals are merged on master in PR #484 (D531,
-deployment qualification is separate). External OIDC/OAuth workload federation,
-mTLS and automated credential rotation remain work; credential rotation should
-preserve principal identity. Never log raw credentials or capability tokens.
+deployment qualification is separate). External enterprise SSO / OIDC / OAuth
+workload federation and mTLS are outside this repository's plan (built-in
+accounts, roles and scoped bearer tokens cover core authentication); credential
+rotation preserves principal identity. Never log raw credentials or capability tokens.
 There are no seeded users, passwords, grants or universal administrator accounts
 in the migrations. The owned disposable preview fixture separately provisions
 seven clearly labeled synthetic test identities and scoped grants; these never
@@ -319,7 +320,8 @@ current role and has no authority; Users & access still lists it but no longer c
 it, and it is not an agent of agent administration. Users & access lists agents and the
 agent reader role but creates and changes no agent and grants no one that role
 (`agent_managed`); agents are created and retired through agent administration
-([ai-assistant.md](ai-assistant.md) §5.4). Hosted provisioning grants its owner the
+([ai-assistant.md](ai-assistant.md) §5.4), which an agent's Edit in Users & access
+opens for an administrator who holds `ManageAgents`. Hosted provisioning grants its owner the
 six human roles by name.
 
 Migration 0011 adds explicit `ReadTrades` to Trader and Risk Analyst. The bounded

@@ -1198,6 +1198,83 @@ class RetentionChecks(unittest.TestCase):
                     deploy.Deployment(settings).prune_images()
             self.assertEqual(invoke.call_count, 1)
 
+    def retained(
+        self, *, listed: bool, listing_fails: bool = False
+    ) -> tuple[Exception | None, list[str], list[str]]:
+        """Prune two unused images, the first unreadable: the error, removals and records left."""
+        records = [
+            {"commit": letter * 40, "image": "sha256:" + letter * 64}
+            for letter in "abc"
+        ]
+        removed = []
+
+        def command(args: list[str], **_: object) -> bytes:
+            if args[:3] == ["docker", "image", "inspect"]:
+                if args[3] == records[0]["image"]:
+                    raise deploy.InfrastructureError("operator command failed: docker")
+                labels = {
+                    "org.opencontainers.image.revision": records[1]["commit"],
+                    "org.opencontainers.image.source": "https://github.com/"
+                    + REPOSITORY,
+                }
+                return json.dumps(
+                    [{"Id": records[1]["image"], "Config": {"Labels": labels}}]
+                ).encode()
+            if args[:3] == ["docker", "image", "ls"]:
+                if listing_fails:
+                    raise deploy.InfrastructureError("operator command failed: docker")
+                return "".join(
+                    item["image"] + "\n" for item in records[0 if listed else 1 :]
+                ).encode()
+            if args[:3] == ["docker", "ps", "-aq"]:
+                return b""
+            self.assertEqual(args[:4], ["docker", "image", "rm", "--no-prune"])
+            removed.append(args[4])
+            return b""
+
+        with tempfile.TemporaryDirectory() as temporary:
+            state = Path(temporary) / "state.json"
+            deploy.atomic_json(
+                state,
+                {
+                    "phase": "idle",
+                    "activeImage": records[2]["image"],
+                    "ownedImages": records,
+                },
+            )
+            settings = {
+                "stateDirectory": temporary,
+                "environmentFile": "/unused",
+                "composeFile": "/unused",
+                "repository": REPOSITORY,
+            }
+            error = None
+            with patch.object(deploy, "command", command):
+                try:
+                    deploy.Deployment(settings).prune_images()
+                except deploy.InfrastructureError as raised:
+                    error = raised
+            owned = json.loads(state.read_text())["ownedImages"]
+        return error, removed, [item["commit"][0] for item in owned]
+
+    def test_an_image_already_gone_leaves_the_record_and_the_rest_are_pruned(
+        self,
+    ) -> None:
+        error, removed, owned = self.retained(listed=False)
+        self.assertIsNone(error)
+        self.assertEqual(removed, ["sha256:" + "b" * 64])
+        self.assertEqual(owned, ["c"])
+
+    def test_an_unreadable_image_docker_still_lists_stops_pruning(self) -> None:
+        error, removed, owned = self.retained(listed=True)
+        self.assertIsInstance(error, deploy.InfrastructureError)
+        self.assertEqual((removed, owned), ([], ["a", "b", "c"]))
+
+    def test_an_unavailable_docker_is_not_taken_for_a_missing_image(self) -> None:
+        error, removed, owned = self.retained(listed=False, listing_fails=True)
+        self.assertIsInstance(error, deploy.InfrastructureError)
+        self.assertEqual((removed, owned), ([], ["a", "b", "c"]))
+
 
 if __name__ == '__main__':
     unittest.main()

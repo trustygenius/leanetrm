@@ -106,12 +106,13 @@ the other market pages, and adds a Board / Morning switch.
   and the stored bounds; these are keyboard-operable buttons, keep the focus
   across the save; D569 adds pointer movement and resizing. In Morning a widget can be moved to
   another section; any widget can be removed.
-- **Reads.** Opening the page makes one curve-shapes read for the curves of
-  every Latest levels and Price chart widget. A layout edit (arranging, moving,
-  adding or removing) keeps every unchanged widget as drawn and reads only a
-  new one; a new close, context, live correction or Reload reads every widget
-  again. The Add widget form reads a chart's contracts, or Positions'
-  definitions and books, only while it is open.
+- **Reads.** A widget is read once it is on screen. Latest levels and Price chart
+  widgets on screen together share their curve-shapes read, at most 64 curves to a
+  read. A layout edit (arranging, moving, adding or removing) keeps every unchanged
+  widget as drawn and reads only a new one; after a new close, context, live
+  correction or Reload every widget is drawn again and read once it is on screen.
+  The Add widget form reads a chart's contracts, or Positions' definitions and books,
+  only while it is open.
 - **Add widget.** Latest levels takes 1 to 12 curves from the context's
   navigation (interest-rate curves are not offered, since the curve-shapes read
   does not state them). Price chart takes one curve and one of the contracts
@@ -155,12 +156,20 @@ the other market pages, and adds a Board / Morning switch.
   re-stated only for the close and context its figures were read at. Changing
   the close or context clears the widgets before the dashboard is read again,
   so a read that fails leaves no earlier figures under the new label.
+- **Place.** Reading the dashboard again keeps the page at the widget a person is
+  looking at, on Board and in Morning. The space of the cleared widgets stays,
+  empty, until the saved layout is read, and each widget then keeps the height it
+  had until what it reads is shown or refused, or another arrangement is chosen. A
+  widget also keeps its height while a changed context waits to be applied. Docked
+  draws its saved arrangement again: a tab chosen while the layout could not be
+  saved (a past or unapplied context, a narrow window, a layout conflict or an
+  unconfirmed save) is not kept.
 - **Historical context.** In a past or unapplied context the page is read only:
   every edit control and Run now is unavailable. A context applied with no close
   chosen refuses each widget with "Choose a market date above."; choosing a close
-  reads every widget at it. Changing the close or applying a context reads every
-  widget again. In working data the page's live-correction refresh (D188)
-  redraws the widgets; no browser check exercises that path.
+  reads the widgets at it, as does changing the close or applying a context. In
+  working data the page's live-correction refresh (D188) reads them again. The web
+  checks call that refresh; no browser check follows a live correction to it.
 - **Isolation.** Each widget renders inside its own error boundary; one widget's
   refusal never hides the others.
 
@@ -169,6 +178,79 @@ choice of run and the ladder's figures come from the backend. Bars in the ladder
 are a visual scale of the backend's amounts.
 
 ## Verification
+
+### Place kept when read again — 2026-12-15
+
+The context header's browser suite had stopped in five of seven runs on `master`
+(`9c14fc42`). After a failed Apply it presses Working data and waits for the
+figures of a Latest levels widget. In the stopped runs the page was idle and the
+widget still said "Scroll to load this widget."
+
+The Dashboard clears its widgets, reads its saved layout and draws them again.
+When the browser drew a frame before the layout arrived, the page without
+widgets was too short for the place it was scrolled to and went to its top. The
+widget was then drawn 7 pixels below the 413-pixel window, and a widget reads its
+figures only once it is on screen. The suite's own steps, repeated 80 times in
+one session before and after the change, show that the frame alone decided it:
+
+| A frame was drawn before the layout arrived | Before: read / left unread | After: read / left unread |
+| --- | --- | --- |
+| Yes | 0 / 60 | 76 / 0 |
+| No | 20 / 0 | 4 / 0 |
+
+Holding the cleared widgets' space is enough for that suite, which has one widget.
+In Morning, and on a Board narrow enough to stack its cards, a card is as tall as
+what it shows and shorter while it waits, so the page would still move to other
+widgets. Each card therefore also keeps its height: while a changed context waits to
+be applied, and from being drawn again until what it reads is shown or refused.
+
+In the running application, with nine widgets of five kinds, a widget was followed
+frame by frame through 32 re-reads: Reload, another close, Apply on a changed
+context, Working data from that context and Back to it. Eight each were on a grid
+Board and in Morning in a 1,440-pixel window, on a stacked Board in a 756-pixel one
+and in Morning in a 390-pixel one. The code before the change moved the widget every
+time, by up to 4,152 pixels, and left it unread in 28. With the change it stayed
+within one pixel throughout, and only the widgets on screen were read.
+
+Seven checks in `web/tests/dashboard-view-browser.test.mjs` fail without the change:
+
+- Three follow a widget on a grid Board, on a stacked Board and in Morning through a
+  read of the whole Dashboard, the redraw that a live correction uses, and a changed
+  context that is then applied.
+- One requires each kind of widget that waits for a reply to keep its height until
+  the last reply it needs is there, and to give it back then.
+- One requires a widget to keep its height while a changed context waits to be
+  applied, also when an earlier reply arrives meanwhile, to say why only once, and to
+  give the height back when it is refused.
+- One requires a Positions widget that a person reloads meanwhile to keep its height
+  until the newest read is shown.
+- One requires the space to be given back when the layout is read, when that read
+  fails and when the page is left, and to stay held when an older read settles first.
+
+Two more guard the change's own side effects: a widget withdrawn for a changed
+context starts no read when it comes on screen and is drawn again by the next
+render, and a widget still to be read keeps no height in another arrangement,
+whether chosen here or saved elsewhere. The change was broken in twenty-six ways, one
+at a time, and each made at least one of the nine fail.
+
+Results with the change:
+
+- The unmodified suite passed 20 times in a row, 107 checks each, at load averages
+  between 43 and 242. The series before it stopped at its tenth run: the preview
+  server was not ready within the 20 seconds allowed, so no browser step had run.
+- The web suite passed (3,014 checks), as did the Dashboard's browser suite (116)
+  and the standard browser run (2,988). A first standard run stopped at the
+  120-second limit of a managed check while other work loaded the machine.
+- The Dashboard's web checks passed in 60 of 60 repeats.
+
+Not covered: the suite's Apply is refused when it reads the dates of its context,
+because 17 December 2020 precedes the disposable database's certified knowledge,
+so the `503` it prepares for the request after that is never used. Other browsers
+were not checked.
+
+Environment: macOS 27.2.1 (arm64, 14 cores), .NET SDK 10.0.402, Node 24.22.3,
+stock PostgreSQL 19.0 and Chrome for Testing 158.0.8127.88; the web suite used
+Google Chrome 159.0.8154.59. All data was synthetic and every database disposable.
 
 ### Widget workspace — 2026-12-07
 

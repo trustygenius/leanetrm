@@ -6,7 +6,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import test from 'node:test';
 import {recordWorkflow} from './feature-video.mjs';
-import {connect, stopOwnedBrowserGroup, waitForBrowserPage} from './owned-browser.mjs';
+import {connect, stopOwnedBrowserGroup, waitForBrowserPage, withoutUserKeychain} from './owned-browser.mjs';
 import {reloadPage} from './reload-page.mjs';
 
 async function directory(t){
@@ -153,7 +153,7 @@ test('a real browser page that reloads under the recorder is recorded through ev
  // The page's server closes whatever becomes of the browser, so a browser that cannot be confirmed stopped fails the check
  // without keeping its process open.
  t.after(async()=>{server.closeAllConnections();await new Promise(resolve=>server.close(resolve));});
- const chrome=spawn(browserPath,['--headless=new','--no-first-run','--disable-background-networking','--disable-component-update','--disable-sync','--disable-extensions','--disable-default-apps','--metrics-recording-only','--remote-debugging-port=0',`--user-data-dir=${profile}`,'about:blank'],{detached:true,stdio:'ignore'});
+ const chrome=spawn(browserPath,['--headless=new',withoutUserKeychain,'--no-first-run','--disable-background-networking','--disable-component-update','--disable-sync','--disable-extensions','--disable-default-apps','--metrics-recording-only','--remote-debugging-port=0',`--user-data-dir=${profile}`,'about:blank'],{detached:true,stdio:'ignore'});
  let socket,driver,failure;
  try{
   socket=new WebSocket(await waitForBrowserPage(profile,chrome));driver=await connect(socket);

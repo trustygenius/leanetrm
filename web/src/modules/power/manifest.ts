@@ -1,4 +1,5 @@
 import type { WebProductModule } from '../../product-modules.js';
+import { ppaPageNames } from '../../ppa-side-label.js';
 
 // D570 Stage 1 Power web module metadata manifest (pure data/presentation rules, zero heavy view imports).
 const isZeroDecimal = (value: string) => /^-?0+(?:\.0+)?(?:\/\d+)?$/.test(value);
@@ -321,6 +322,7 @@ export const powerWebModule: WebProductModule = {
       order: 10,
     },
   ],
+  pageNames: ppaPageNames,
   navigationPages: [
     {
       page: 'ppa',
