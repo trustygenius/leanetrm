@@ -98,7 +98,9 @@ images do not carry it.
   `ReadConfirmationDocuments`; `trade_confirmations` gains
   `ReadConfirmationDocuments`. Everyone who holds those roles gains them with
   the migration. A new role, **Term sheets** (`term_sheet_desk`), holds the two
-  term-sheet permissions with their reader prerequisites; no one holds it until
+  term-sheet permissions with the reader permissions every human trade
+  reader carries (`ReadTrades`, `ReadTradeParties`, `ReadPhysical`,
+  `ReadRecInventory`, `ReadGasOwnedHoldings`); no one holds it until
   an administrator grants it. The `trader` role is unchanged.
 - There is no per-person ownership. Any holder of a kind's filing permission
   may replace, correct, withdraw or reinstate any document of that kind.

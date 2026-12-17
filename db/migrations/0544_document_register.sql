@@ -22,7 +22,8 @@ INSERT INTO security.permissions VALUES ('ReadTermSheets'),('FileTermSheets'),('
 INSERT INTO security.roles VALUES (gen_random_uuid(),'term_sheet_desk','Term sheets');
 INSERT INTO security.role_permissions
  SELECT r.id,p FROM security.roles r CROSS JOIN LATERAL unnest(CASE r.code
- WHEN 'term_sheet_desk' THEN ARRAY['ReadMarketData','ReadTrades','ReadTradeParties','ReadTermSheets','FileTermSheets']
+ -- A human role that reads trades carries the physical, certificate and owned-gas readers its trade reads need.
+ WHEN 'term_sheet_desk' THEN ARRAY['ReadMarketData','ReadTrades','ReadTradeParties','ReadPhysical','ReadRecInventory','ReadGasOwnedHoldings','ReadTermSheets','FileTermSheets']
  WHEN 'contracts_officer' THEN ARRAY['ReadTermSheets','FileTermSheets','ReadConfirmationDocuments']
  WHEN 'trade_confirmations' THEN ARRAY['ReadConfirmationDocuments'] END)p
  WHERE r.code IN ('term_sheet_desk','contracts_officer','trade_confirmations');
