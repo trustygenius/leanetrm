@@ -103,7 +103,10 @@ python3 tools/record_feature_video.py --flow party-revision \
 Use a new output directory for each run. The command installs locked frontend
 dependencies, builds this checkout's API/worker/frontend, migrates a newly owned
 database, and launches an owned browser against its loopback API. It accepts no
-arbitrary application URL or existing database.
+arbitrary application URL or existing database. Each .NET build may take ten
+minutes, and each package restore, the dependency install and the frontend
+build two minutes, before the recording fails. Hosted runners built the API
+checks in 60 to 119 seconds in December 2026 ([verification](verification.md)).
 
 `--flow NAME` selects `tests/browser/record-NAME.mjs`; the recorder refuses any
 other name and lists the flows it has. Add a flow by moving the acceptance
