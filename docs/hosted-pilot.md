@@ -1089,8 +1089,10 @@ protected-API checks perform no booking or account claim. A failed candidate lea
 the serving image unchanged and is quarantined. Temporary download/infrastructure
 failures retry with bounded backoff. Only recorded, verified release images are
 eligible for scoped cleanup: active and previous images remain, in-use images are
-preserved, and blocked retention prevents further image accumulation. No broad
-Docker prune is used.
+preserved, and blocked retention prevents further image accumulation. A recorded
+image that Docker no longer lists counts as already removed and only its record is
+dropped; an image Docker lists but cannot inspect still blocks. No broad Docker
+prune is used.
 
 Host egress policy must allow Docker's root-owned loopback proxy to reach TCP 8080
 on the installation's ingress bridge. Scope any required host-only allowance to

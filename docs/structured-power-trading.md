@@ -198,8 +198,8 @@ delivery, fuel requirement, stored energy or certificates.
 
 ## Extrinsic thermal tolling valuation (D577)
 
-Implemented on branch `power-tolling-extrinsic-8c` (pending review, merge and
-deployment), booked thermal power tolling trades support opt-in stochastic
+Merged on `master` in PR #572 (deployment qualification remains separate),
+booked thermal power tolling trades support opt-in stochastic
 extrinsic valuation with **zero silent model or parameter default**. Existing
 and newly booked thermal tolls carry zero backfilled valuation-policy rows and
 remain valued by their supplied feasible operating plan
@@ -292,8 +292,8 @@ in-term metered dispatch lifecycle and explicit correlation-shock axes in
 
 ## Extrinsic battery storage optimization (D579)
 
-Implemented on branch `battery-storage-extrinsic-8d` (builds on
-`power-tolling-extrinsic-8c` / D577; pending review, merge and deployment),
+Merged on `master` in PR #573 (building on D577 / PR #572; deployment
+qualification remains separate),
 booked battery operating rights (`resourceKind == "battery"`) support opt-in
 stochastic energy-arbitrage optimization and explicit cycling degradation
 governance with **zero silent model, parameter, or degradation default**.

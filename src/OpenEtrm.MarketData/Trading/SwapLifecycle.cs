@@ -15,6 +15,21 @@ public sealed record SettlementContribution(Guid Id, int MembershipOrdinal, Date
 
 public sealed record SwapLifecyclePayment(int MembershipOrdinal, ScheduleRow Plan, string State,
     ExactMoney ContractualAmount, ExactMoney RemainingValue, bool Final, bool Realized,DateTimeOffset CompletionAt);
+public sealed record SwapDeterminationPriceTermIdentity(
+    CurveRequest? LookupMarket = null, IndexFixing? LookupFixing = null, ProjectionDelivery? LookupProjectionInterval = null,
+    CurveRequest? ObservationMarket = null, ContractObservation? Observation = null, SeriesKey? ObservationSeries = null,
+    UnitPrice? Spread = null)
+{
+    public static SwapDeterminationPriceTermIdentity FromTerm(SchedulePriceTerm term) => new(
+        term.Lookup?.Market, term.Lookup?.Fixing, term.Lookup?.ProjectionInterval,
+        term.ContractObservation?.Market, term.ContractObservation?.Observation, term.ContractObservation?.Series,
+        term.Spread);
+}
+public sealed record SwapDeterminationPriceEvidence(ExactUnitPrice Price, SchedulePriceState State, ImmutableHashSet<ObservationKey> Lineage,
+    ExactDecimal? Weight = null, SwapDeterminationPriceTermIdentity? TermIdentity = null);
+public sealed record SwapDeterminationEvidence(int MembershipOrdinal, DateOnly DeliveryFrom, DateOnly DeliveryTo,
+    ExactMoney ExactAmount, ExactMoney RoundedAmount, ImmutableArray<SwapDeterminationPriceEvidence> Prices,
+    ExactQuantity? ResolvedQuantity = null, ExactDecimal? Coefficient = null);
 public sealed record SwapPeriodCompletion(int MembershipOrdinal,DateOnly DeliveryFrom,DateOnly DeliveryTo,DateTimeOffset At,string Source)
 {
     public const string Policy="financial_swap_period_completion_v1";
@@ -92,7 +107,30 @@ public sealed class SwapSettlementInputs
             .Select(p => p.Plan.Key).Concat(Contributions.Where(c => !c.Due(snapshot.ValuationAt) && c.Outstanding.Numerator != "0").Select(c => c.DiscountKey))
             .Distinct().ToImmutableArray();
 
-    public SwapLifecycleValue Evaluate(SidedInstrument instrument, SideValuationContext context)
+    public SwapLifecycleValue Evaluate(SidedInstrument instrument, SideValuationContext context) =>
+        EvaluateCore(instrument, context).Value;
+
+    public ImmutableArray<SideScheduleSnapshot> InspectSchedules(SidedInstrument instrument, SideValuationContext context,
+        ImmutableArray<SideScheduleIdentity> schedules, Func<DateOnly, DateTimeOffset> boundary,
+        ImmutableArray<SwapDeterminationEvidence> evidence = default)
+    {
+        if (context is null) throw Error("settlement_context", "Supply the selected immutable valuation context.");
+        if (!context.IsBaseScenario || boundary is null || context.Snapshot.Knowledge is null)
+            throw new MarketDataException("side_schedule_inspection", "Inspect base-scenario lifecycle schedules with a certified knowledge context.");
+        if (schedules.IsDefault || instrument.Sides.Length != schedules.Length ||
+            !instrument.Sides.Select(s => s.Side.Id).SequenceEqual(schedules.Select(s => s.SideId)))
+            throw new MarketDataException("side_schedule_inspection", "Inspect the exact valued instrument's complete Side memberships and retained schedules.");
+        var evaluated = EvaluateCore(instrument, context);
+        return SideScheduleSnapshot.FromSwapLifecycle(instrument, this, context, evaluated.Rows, schedules, boundary, evidence);
+    }
+
+    internal sealed record EvaluatedLifecycleRow(int MembershipOrdinal, ScheduleRow Plan,
+        ImmutableArray<SettlementContribution> Contributions, SidePaymentCash? UndeterminedCash,
+        SidePaymentFactor? UndeterminedFactor, ImmutableArray<SidePaymentFactor?> ContributionFactors,
+        ExactMoney ContractualAmount, ExactMoney Paid, ExactMoney Outstanding, ExactMoney RemainingValue,
+        bool Final, bool Realized, DateTimeOffset CompletionAt);
+
+    private (SwapLifecycleValue Value, ImmutableArray<EvaluatedLifecycleRow> Rows) EvaluateCore(SidedInstrument instrument, SideValuationContext context)
     {
         if (context is null) throw Error("settlement_context", "Supply the selected immutable valuation context.");
         var plans = Plans(instrument).ToArray(); var keys = DiscountKeys(instrument,context.Snapshot);
@@ -105,7 +143,7 @@ public sealed class SwapSettlementInputs
                 enabled == (f.Source == DiscountFactorSource.Undiscounted) || !context.Snapshot.HasSameInputs(f.Snapshot)) ||
             !factors.Select(f => f.Payment).ToHashSet().SetEquals(keys) || factors.Select(f => f.Payment).Distinct().Count() != factors.Length)
             throw Error("side_payment_factors", "Retain exactly one positive factor for each future lifecycle value key.");
-        var discounts = factors.ToDictionary(f => f.Payment, f => f.DiscountFactor);
+        var factorMap = factors.ToDictionary(f => f.Payment);
         var zero = ExactMoney.FromMoney(new(default,instrument.Currency));
         var determined = zero; var determinedPv = zero; var due = zero; var corrections = zero;
         foreach (var contribution in Contributions)
@@ -114,18 +152,33 @@ public sealed class SwapSettlementInputs
             determined = determined.Add(balance);
             if (contribution.Ordinal > 1) corrections = corrections.Add(contribution.Amount);
             if (contribution.Due(context.Snapshot.ValuationAt)) { due = due.Add(balance); determinedPv = determinedPv.Add(balance); }
-            else if (balance.Numerator != "0") determinedPv = determinedPv.Add(balance.Scale(discounts[contribution.DiscountKey]));
+            else if (balance.Numerator != "0") determinedPv = determinedPv.Add(balance.Scale(factorMap[contribution.DiscountKey].DiscountFactor));
         }
-        var rows = ImmutableArray.CreateBuilder<SwapLifecyclePayment>(); var remaining = zero; var realized = zero; var estimated = zero;
+        var rows = ImmutableArray.CreateBuilder<SwapLifecyclePayment>();
+        var evaluatedRows = ImmutableArray.CreateBuilder<EvaluatedLifecycleRow>();
+        var remaining = zero; var realized = zero; var estimated = zero;
         foreach (var (membership,plan) in plans)
         {
-            var covered = Contributions.Where(c => Covers(c,membership,plan)).ToArray();
-            ExactMoney amount; ExactMoney pv; bool final;
-            if (covered.Length != 0)
+            var covered = Contributions.Where(c => Covers(c,membership,plan)).OrderBy(c => c.Ordinal).ToImmutableArray();
+            ExactMoney amount; ExactMoney paid; ExactMoney outstanding; ExactMoney pv; bool final;
+            SidePaymentCash? undeterminedCash = null; SidePaymentFactor? undeterminedFactor = null;
+            ImmutableArray<SidePaymentFactor?> contributionFactors = [];
+            if (!covered.IsEmpty)
             {
-                amount = covered.Select(c => c.Amount).Aggregate((a,b) => a.Add(b)); final = true;
-                pv = covered.Select(c => c.Due(context.Snapshot.ValuationAt) ? c.Outstanding : c.Outstanding.Numerator == "0" ? zero :
-                    c.Outstanding.Scale(discounts[c.DiscountKey])).Aggregate((a,b) => a.Add(b));
+                amount = covered.Select(c => c.Amount).Aggregate((a,b) => a.Add(b));
+                paid = covered.Select(c => c.Applied).Aggregate((a,b) => a.Add(b));
+                outstanding = covered.Select(c => c.Outstanding).Aggregate((a,b) => a.Add(b));
+                final = true;
+                var cf = ImmutableArray.CreateBuilder<SidePaymentFactor?>(covered.Length);
+                var pvTotal = zero;
+                foreach (var c in covered)
+                {
+                    if (c.Due(context.Snapshot.ValuationAt)) { cf.Add(null); pvTotal = pvTotal.Add(c.Outstanding); }
+                    else if (c.Outstanding.Numerator == "0") cf.Add(null);
+                    else { var f = factorMap[c.DiscountKey]; cf.Add(f); pvTotal = pvTotal.Add(c.Outstanding.Scale(f.DiscountFactor)); }
+                }
+                contributionFactors = cf.MoveToImmutable();
+                pv = pvTotal;
             }
             else
             {
@@ -134,22 +187,27 @@ public sealed class SwapSettlementInputs
                 if (PaymentDatePolicy.IsOverdue(plan.PaymentAt,context.Snapshot.ValuationAt) && !final)
                     throw Error("settlement_not_final", "Undetermined due payments require established final prices.");
                 var m = instrument.Sides[membership];
-                amount = new SidePaymentCash(plan,prices).CashAmount.Scale(m.QuantityRatio ?? OpenEtrm.Shared.Numerics.ExactRatio.One)
+                undeterminedCash = new SidePaymentCash(plan,prices);
+                amount = undeterminedCash.CashAmount.Scale(m.QuantityRatio ?? OpenEtrm.Shared.Numerics.ExactRatio.One)
                     .Scale(m.Coefficient).Scale(Quantity.Amount);
-                pv = PaymentDatePolicy.IsDue(plan.PaymentAt,context.Snapshot.ValuationAt) ? amount : amount.Scale(discounts[plan.Key]);
+                paid = zero; outstanding = amount;
+                if (PaymentDatePolicy.IsDue(plan.PaymentAt,context.Snapshot.ValuationAt)) pv = amount;
+                else { undeterminedFactor = factorMap[plan.Key]; pv = amount.Scale(undeterminedFactor.DiscountFactor); }
                 if (!final) estimated = estimated.Add(pv);
             }
             var completion=Completions.Single(c=>c.MembershipOrdinal==membership&&c.DeliveryFrom==plan.DeliveryFrom&&c.DeliveryTo==plan.DeliveryTo);
             var completed = context.Snapshot.ValuationAt>=completion.At;
             var recognized = completed && final;
             remaining = remaining.Add(pv); if (recognized) realized = realized.Add(amount);
-            rows.Add(new(membership,plan,covered.Length == 0 ? "Undetermined" : covered.All(c => c.Outstanding.Numerator == "0") ? "Paid" :
+            rows.Add(new(membership,plan,covered.IsEmpty ? "Undetermined" : covered.All(c => c.Outstanding.Numerator == "0") ? "Paid" :
                 covered.Any(c => c.Due(context.Snapshot.ValuationAt) && c.Outstanding.Numerator != "0") ? "Due" : "Determined",amount,pv,final,recognized,completion.At));
+            evaluatedRows.Add(new(membership,plan,covered,undeterminedCash,undeterminedFactor,contributionFactors,amount,paid,outstanding,pv,final,recognized,completion.At));
         }
         var qualified = rows.Select(p => p with { Realized = p.Realized && rows.Where(other =>
             other.Plan.DeliveryFrom == p.Plan.DeliveryFrom && other.Plan.DeliveryTo == p.Plan.DeliveryTo).All(other => other.Realized) }).ToImmutableArray();
         realized = qualified.Where(p => p.Realized).Select(p => p.ContractualAmount).Aggregate(zero,(a,b) => a.Add(b));
-        return new(remaining,determined,determinedPv,due,realized,remaining.Add(NetCash).Subtract(realized),NetCash,corrections,estimated,RoundingEffect,qualified);
+        var value = new SwapLifecycleValue(remaining,determined,determinedPv,due,realized,remaining.Add(NetCash).Subtract(realized),NetCash,corrections,estimated,RoundingEffect,qualified);
+        return (value, evaluatedRows.ToImmutable());
     }
     internal ExactMoney UnitValue(SidedInstrument instrument,SideValuationContext context) => Evaluate(instrument,context).RemainingValue.DivideBy(Quantity.Amount);
     private static MarketDataException Error(string code,string message) => new(code,message);

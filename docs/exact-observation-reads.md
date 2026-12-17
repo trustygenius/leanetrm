@@ -150,9 +150,8 @@ discovery and batch visibility scaling on multi-month catalogs:
 
 ## Curves-load batching, certification and operation finalization (D584)
 
-Migration `0541_curves_load_performance.sql` (`-- module: core`, implemented
-and locally verified on branch `perf/curves-load-optimization`; merge and
-deployment qualification remain separate) extends the bounded read paths above
+Migration `0541_curves_load_performance.sql` (`-- module: core`, merged on
+`master` in PR #562; deployment qualification remains separate) extends the bounded read paths above
 without altering any RLS policy, D375 knowledge cutoff, D238 idempotency rule
 or D426 limited-calendar denial boundary:
 
