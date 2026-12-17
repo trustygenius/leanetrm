@@ -997,6 +997,10 @@ authorization and protection of pending submissions still apply.
 
 ## Indexed consideration and refreshed entry fields
 
+For an indexed Side with the code `payment`, the schedule tab and Instrument
+column group both read **Index payment**. Other codes stay visible so you can
+distinguish multiple payments. The schedule retains the exact Side code.
+
 D350 adds **Index payment**, an independent existing FloatingSide linked to one
 physical Side's quantity/stage. Its selected index has exact daily published
 fixing definitions. Its forecast curve is independently selected from eligible
