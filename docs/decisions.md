@@ -11836,7 +11836,7 @@ predecessor. A bill direction is on at most one document.
   the lock.
 - **Document dates** follow the working business time the document is issued at,
   as the design states. Only series chronology and clock coverage bound an earlier
-  selected business time; a further bound is an open policy question.
+  selected business time; the 2026-12-16 amendment below keeps that rule.
 - **States.** A statement with documents is `documented` when nothing remains
   and `adjustment_due` otherwise. A view older than one of the month's documents
   is refused (`settlement_statement_later_document`), as are terms whose election
@@ -11880,6 +11880,15 @@ Rejected:
   changes it.
 - Allowing a historical preview. Its digest could not be issued, and a review of
   data that is not the issue's would be misleading.
+
+The 2026-12-16 amendment, owner-directed, settles the question this record left
+open on document dates. A document's effective time, document date and late flag
+stay those of the working business time it is issued at. Issue adds no comparison
+with the wall clock or the actual issue day, so series chronology and the clock
+capture's coverage remain the only bounds on an earlier selected business time.
+Dating documents by the actual issue day was considered and not adopted: every
+other business operation takes its time from the explicit working context, never
+from the current clock.
 
 ## D524 — Fair lifecycle dispatch and observed permission waits
 
