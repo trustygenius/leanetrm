@@ -24,14 +24,19 @@ def main():
     ports=services['api'].get('ports',[])
     if len(ports)!=1 or ports[0].get('host_ip')!='192.0.2.10' or ports[0].get('target')!=8080 or str(ports[0].get('published'))!='18080':
         raise ValueError('Bind only the API listener to the explicitly supplied private gateway address.')
-    if set(services['api']['networks'])!={'database','web_ingress'} or 'web_ingress' in services['collector']['networks']:
+    if set(services['api']['networks'])!={'database','scanner','web_ingress'} or 'web_ingress' in services['collector']['networks']:
         raise ValueError('Only the API may join its gateway ingress bridge.')
+    # The malware scanner's port is unauthenticated: only the API reaches it, and it reaches neither the database nor the gateway.
+    scanner=services['scanner']
+    if scanner.get('ports') or set(scanner['networks'])!={'scanner','scanner_updates'} or not rendered['networks']['scanner'].get('internal') \
+            or any('scanner' in service['networks'] for name,service in services.items() if name not in('api','scanner')):
+        raise ValueError('The scanner must stay unpublished on its own internal network with the API alone.')
     # The deployer refuses, and quarantines, a release whose API states no explicit limits for its candidate.
     from deploy_release import api_resources
     api_resources(rendered)
     from check_swarm_deployment import main as check_workers
     check_workers()
-    print('PASS rendered deployment: valid private mounts, isolated database and collector, read-only API with explicit memory, processor and process limits, one explicit gateway binding and no database/collector host ports')
+    print('PASS rendered deployment: valid private mounts, isolated database and collector, read-only API with explicit memory, processor and process limits, one explicit gateway binding, a scanner only the API reaches and no database/collector/scanner host ports')
 
 
 if __name__=='__main__':main()
