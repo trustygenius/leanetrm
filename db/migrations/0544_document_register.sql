@@ -596,6 +596,20 @@ DO $$DECLARE t text;f text;BEGIN
   EXECUTE format('ALTER FUNCTION %s OWNER TO openetrm_security_owner',f);EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC',f);
  END LOOP;
 END$$;
+-- A scan receipt's transaction id binds it to the transaction that stores the
+-- file and has no meaning after that transaction ends, so the upgrade inventory
+-- treats it like the other transaction bindings and retains no time for it.
+DO $scan_binding$
+DECLARE
+ def text;
+ listed text:='(''security'',''pending_crude_measurement_attestations'',''transaction_id'')) THEN CONTINUE;END IF;';
+BEGIN
+ def:=pg_get_functiondef('security.prepare_postgresql_upgrade(uuid,text,text)'::regprocedure);
+ IF(length(def)-length(replace(def,listed,'')))/length(listed)<>1
+ THEN RAISE EXCEPTION 'document_register_upgrade: unexpected prepare_postgresql_upgrade body';END IF;
+ EXECUTE replace(def,listed,'(''security'',''pending_crude_measurement_attestations'',''transaction_id''),'
+  ||'(''desk'',''scan_receipts'',''recorded_xid'')) THEN CONTINUE;END IF;');
+END$scan_binding$;
 GRANT EXECUTE ON FUNCTION desk.record_scan(uuid,jsonb),desk.file_document(uuid,uuid,jsonb),desk.document_register(uuid,jsonb),
  desk.document_details(uuid,text,uuid),desk.document_content(uuid,text,uuid,boolean,boolean),desk.upload_admission(uuid,text,uuid),desk.directory(uuid) TO openetrm_runtime;
 COMMIT;
