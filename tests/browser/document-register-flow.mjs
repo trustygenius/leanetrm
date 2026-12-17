@@ -1,4 +1,4 @@
-import {sideSession} from './side-session.mjs';
+import {sharedAuthority} from './side-session.mjs';
 
 // One synthetic page of a term sheet. The page reads the file's bytes only to send them.
 const sheet="%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n% synthetic term sheet\n";
@@ -7,7 +7,7 @@ const message="document.querySelector('[data-register=\"message\"]').textContent
 
 export async function openDocumentRegister({command,wait,click,set,submit,check,idle,url}){
  // A contracts officer files and reads every kind this page lists.
- const authority=await sideSession(url),editor=(await authority.call('admin')).members.find(m=>m.login==='editor');
+ const authority=await sharedAuthority(url),editor=(await authority.call('admin')).members.find(m=>m.login==='editor');
  const granted=await authority.replaceRoles(editor,[...new Set([...editor.roles,'contracts_officer'])]);
  await command('Runtime.enable');await command('Page.enable');await command('Page.navigate',{url:url+'/'});
  await wait("document.querySelectorAll('.curve-button').length>0&&"+idle);

@@ -19,7 +19,7 @@ test('every page belongs to exactly one group and Overview comes first',()=>{
 test('the groups and their pages keep the sidebar order',()=>{
  assert.deepEqual(navigationGroups.map(g=>[g.id,g.label,[...g.pages]]),[
   ['overview','Overview',['dashboard']],
-  ['trading','Trading',['new-trade','futures','options','lifecycle','physical-power']],
+  ['trading','Trading',['new-trade','futures','options','lifecycle','document-register','physical-power']],
   ['markets','Markets',['market','fx-markets','delivery','interval-series','exchange-intake','iso-auctions','curve-marks','vol-surfaces','interval-curves']],
   ['risk','Risk',['risk','risk-pnl','risk-scenarios','risk-var','margin','risk-runs']],
   ['scheduling','Scheduling',['facilities-position','physical-operations','facilities-transport','facilities','facilities-crude','rec-inventory']],

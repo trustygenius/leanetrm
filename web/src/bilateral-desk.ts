@@ -2,7 +2,7 @@ import {zonedInput} from './user-time.js';
 import {userTime,userZone} from './user-time-display.js';
 import {friendly} from './market-view.js';
 import {renderRegularTable} from './regular-table.js';
-import {downloadStored} from './document-register.js';
+import {downloadStored} from './stored-file.js';
 
 type Api=<T>(path:string,body?:unknown)=>Promise<T>;
 type Party={id:string;name:string;revision:number};

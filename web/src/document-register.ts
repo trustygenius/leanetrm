@@ -3,10 +3,10 @@ import {friendly} from './market-view.js';
 import {renderDataGrid,emptyGridLayout,type GridHandle,type GridLayout} from './data-grid.js';
 import {renderRegularTable} from './regular-table.js';
 import {auditDetails} from './display-labels.js';
+import {downloadStored,type Scan} from './stored-file.js';
 
 type Api=<T>(path:string,body?:unknown)=>Promise<T>;
 type Named={id:string;name:string};
-type Scan={state:'clean'|'detected'|'not_scanned';engine?:string;engineVersion?:string;signatureVersion?:string;detection?:string|null;scannedAt?:string};
 type Link={kind:'agreement';id:string;code:string;name:string;revision:number}
  |{kind:'trade';tradeId:string;revision:number;product:string;executedAt:string}
  |{kind:'confirmation';id:string;reference:string;status:string;tradeId:string;revision:number;product:string};
@@ -39,26 +39,6 @@ function base64(file:File):Promise<string>{
  return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onerror=()=>reject(Error('The file could not be read.'));
   reader.onload=()=>resolve(String(reader.result).split(',')[1]);reader.readAsDataURL(file);});
 }
-/** Hands a stored file to the browser as a download. The application never renders a stored file. */
-export function saveFile(filename:string,content:string){
- const bytes=Uint8Array.from(atob(content),c=>c.charCodeAt(0)),url=URL.createObjectURL(new Blob([bytes],{type:'application/octet-stream'}));
- const link=document.createElement('a');link.href=url;link.download=filename;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
-}
-type Download={filename:string;content:string|null;scan:Scan;needsAcknowledgement:boolean};
-/**
- * Downloads one stored file. A file whose latest scan reported a detection is sent only after the reader confirms,
- * and the confirmation travels with the second request, so nothing is handed over or recorded before it.
- */
-export async function downloadStored(api:Api,request:{snapshotId:string;source:'record'|'agreement';id:string}){
- let got=await api<Download>('documents/download',{...request,acknowledgeDetection:false});
- if(got.needsAcknowledgement){
-  if(!confirm(`A malware scan of this file reported "${got.scan.detection??'a detection'}" (${got.scan.engine??'scanner'}, signatures ${got.scan.signatureVersion??'unknown'}). `+
-   'Download it only if you intend to examine it safely.'))return;
-  got=await api<Download>('documents/download',{...request,acknowledgeDetection:true});
- }
- if(got.content!==null)saveFile(got.filename,got.content);
-}
-
 /** Filed legal documents and agreement files: one filterable list, with a document's history, links and downloads on selection. */
 export function setupDocumentRegister(root:HTMLElement,o:Options){
  let epoch=0,read:Register|undefined,rows:Row[]=[],grid:GridHandle|undefined,layout:GridLayout=emptyGridLayout(),directory:Directory|undefined;

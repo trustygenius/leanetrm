@@ -12,6 +12,14 @@ export async function sideSession(url,profile='admin'){
  return{call,replaceRoles};
 }
 
+// Preview sessions are capped, and a suite's authority changes need no session of their own: the suites that change roles share one.
+const authorities=new Map();
+/** The one administrator session of a preview, opened on first use, for suites that only change roles. */
+export function sharedAuthority(url){
+ if(!authorities.has(url))authorities.set(url,sideSession(url));
+ return authorities.get(url);
+}
+
 /** A real publication in the owned fixture, independent of the displayed selected pins. */
 export async function correctSyntheticBase(actor,value){
  const data=await actor.call('workspace'),selected=data.frames.find(f=>f.at.startsWith('2020-12-18')&&data.initialFrameIds.includes(f.id));
