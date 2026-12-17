@@ -54,6 +54,15 @@ choices. Update the decision record when a decision changes.
 
 - TypeScript is presentation only. Keep pricing, schedules, TOU evaluation,
   settlement aggregation, units and other business rules in the managed backend.
+- Build each workbench screen once with shared components and semantic theme
+  tokens. All three built-in themes are free. Daybreak Grid is the default,
+  alongside Foundry Daybreak and Energy Grid. Keep palettes in the root blocks
+  of `web/src/app.css` and `web/src/appearance.css`. Never fork a screen,
+  workflow or business rule by theme, hardcode component colours or add a
+  subscription check for appearance. Canvas views must repaint on a theme
+  change and release their listeners on disposal. Test new and changed UI in
+  light and dark modes of all three themes, including focus, contrast, chart
+  labels and preservation of unsaved work. See `docs/blotter-desk.md`.
 - Present records read from the database in the shared filterable tables
   (`web/src/data-grid.ts`, `web/src/regular-table.ts`), with paging for large
   sets, not in a drop-down picked one at a time or as lines of joined text.

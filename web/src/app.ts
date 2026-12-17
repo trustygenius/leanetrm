@@ -1,3 +1,4 @@
+import './appearance.js';
 import {createHostAppModules} from './host-app-modules.js';
 import {hostProductModules} from './host-modules.js';
 import {refreshUserTimes} from './user-time-display.js';
@@ -1719,6 +1720,7 @@ const optionContext=()=>{
  if(contextDirty)throw Error('Apply the changed market context first.');
  const view=historicalContext();return {snapshotId:frame().id,convention:optionConvention,...(view?{...retainedKnowledge(view)!}:{knowledgeMode:'current' as const})};};
 const frameHere=()=>{const f=frame() as Frame&{close?:FrameClose|null};return {closeId:f.close?f.originCloseId??null:null,at:f.at,close:f.close?{session:f.close.session,businessDate:f.close.businessDate}:null};};
+document.addEventListener('appearancechange',()=>{if(page==='vol-surfaces')volSurfaces.refreshDisplay();});
 const volSurfaces=setupVolSurfaces({api,zone:()=>prefs.timeZone,historical:()=>contextDirty||!!historicalContext(),context:optionContext,
  identity:()=>administrationScope+':'+exampleId+':'+currentProfile,
  chain:(product,expiryAt,series,definition)=>void openOptionChain(product,expiryAt,series,definition),

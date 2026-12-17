@@ -226,12 +226,14 @@ export async function run(actions){
  await evaluate(`{const grid=mark('grid'),bounds=grid.getBoundingClientRect(),populated=cell(1,2).getBoundingClientRect();
   grid.scrollTop=0;grid.scrollLeft+=populated.left+populated.width/2-bounds.left-28;}`);
  await evaluate("new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))");
+ const surface2=await evaluate("(()=>{const probe=document.body.appendChild(document.createElement('i'));probe.style.background='var(--surface-2)';const colour=getComputedStyle(probe).backgroundColor;probe.remove();return colour;})()");
+ assert.match(surface2,/^rgb\(\d+, \d+, \d+\)$/);
  await check('the pinned row label covers a populated pair at an intermediate horizontal scroll',
   `(()=>{const grid=mark('grid'),bounds=grid.getBoundingClientRect(),pair=cell(1,2),under=pair.getBoundingClientRect();
    const x=bounds.left+28,y=under.top+under.height/2,header=pair.closest('tr').querySelector('th[scope=row]');
    return grid.scrollLeft>0&&grid.scrollLeft<grid.scrollWidth-grid.clientWidth&&under.left<=x&&x<under.right&&pair.dataset.state==='published'&&
     header.textContent.trim()&&document.elementFromPoint(x,y)?.closest('th')===header&&
-    Math.abs(header.getBoundingClientRect().left-bounds.left)<3&&getComputedStyle(header).backgroundColor==='rgb(17, 23, 40)';
+    Math.abs(header.getBoundingClientRect().left-bounds.left)<3&&getComputedStyle(header).backgroundColor===${q(surface2)};
   })()`);
  await check('scrolled matrix columns show their distinguishing curve codes below the full-name titles',
   `(()=>{const grid=mark('grid'),bounds=grid.getBoundingClientRect(),head=grid.querySelector('thead tr');
@@ -255,7 +257,7 @@ export async function run(actions){
   `(()=>{const grid=mark('grid'),bounds=grid.getBoundingClientRect(),x=bounds.left+28,y=bounds.top+88;
    const hit=document.elementFromPoint(x,y)?.closest('th[scope=row]');
    const expected=[...grid.querySelectorAll('tbody tr')].find(row=>{const r=row.getBoundingClientRect();return r.top<=y&&r.bottom>y;})?.firstElementChild;
-   return grid.scrollLeft>0&&grid.scrollTop>0&&!!hit&&hit===expected&&Math.abs(hit.getBoundingClientRect().left-bounds.left)<3&&getComputedStyle(hit).backgroundColor==='rgb(17, 23, 40)';
+   return grid.scrollLeft>0&&grid.scrollTop>0&&!!hit&&hit===expected&&Math.abs(hit.getBoundingClientRect().left-bounds.left)<3&&getComputedStyle(hit).backgroundColor===${q(surface2)};
   })()`);
  await shot('marks-correlation-scrolled');
  await evaluate("mark('grid').scrollLeft=0;mark('grid').scrollTop=0");

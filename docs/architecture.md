@@ -1734,6 +1734,13 @@ example by showing an offset only when needed. Internal GUIDs, database fields a
 numerical implementation labels are not user-visible column names or calculation
 receipts.
 
+Workspace appearance (D383, amended) belongs to the browser. The main shell
+and its two pop-outs apply one set of semantic CSS tokens to the same views.
+The theme and per-theme light or dark modes are local to this browser profile
+and origin. They are independent of account preferences, workspace layout,
+business permissions and financial context. The [visual system](blotter-desk.md#visual-system)
+describes the choices and how rendered charts follow them.
+
 Ordinary table screens share the table renderer and a reusable table workspace
 for column, filter, pivot and named-view controls. Blotter displays the table
 immediately; optional configuration opens from its toolbar. Pivot arithmetic

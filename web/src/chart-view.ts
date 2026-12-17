@@ -18,23 +18,46 @@ export type ChartPoint={x:string;y:string|null;label?:string;color?:string;marke
 export type ChartSpec={title:string;subtitle?:string;axis:'delivery'|'observation'|'maturity'|'category';categoryTitle?:string;axisName?:string;dense?:boolean;unit:string;exportImage?:(download:()=>void)=>void;kind?:'line'|'bar'|'heatmap';
   onSelect?:(category:string)=>void;formatValueAxis?:(coordinate:number)=>string;
   orientation?:'vertical'|'horizontal';colorBySign?:boolean;positiveTone?:'gain'|'loss';marked?:string[];references?:readonly {value:string;label:string}[];series:{id?:string;name:string;points:ChartPoint[]}[]};
-// The theme's tokens a chart is drawn in, as app.css states them (a test holds the two together): a chart's options are composed
-// apart from the page, where the stylesheet cannot be read.
-export const chartTokens={bg:'#070a13',surface:'#0d1220','surface-2':'#111728','surface-3':'#182035',border:'#1e2740','border-strong':'#2f3b5c',
+// Chart options also run without a DOM. Keep the audited base tokens for that case
+// and for the fixed heatmap colour scale, whose label contrast is tested end to end.
+const baseline={bg:'#070a13',surface:'#0d1220','surface-2':'#111728','surface-3':'#182035',border:'#1e2740','border-strong':'#2f3b5c',
   text:'#f3f5fa','text-2':'#b9c1d6','text-3':'#8d97b0','text-disabled':'#626d8a',accent:'#3462ff','accent-text':'#a9c8ff',
-  gain:'#00a17d',loss:'#f45a51','gain-ink':'#8fe0b4','loss-ink':'#ff9d8a'} as const;
+  gain:'#00a17d',loss:'#f45a51','gain-ink':'#8fe0b4','loss-ink':'#ff9d8a'};
+export const chartTokens={...baseline};
 const theme=chartTokens;
-// Validated categorical order on the theme's surfaces: blue, orange, green, violet, magenta and yellow, each 3:1 or better on them.
+// Stable colour identities for stored chart specifications. Resolve them at draw time.
 export const palette=['#5893ee','#e26d28','#2dac7c','#9b7ee5','#db6190','#c08a11'];
-// Gains, losses and neither, and the text steps of a gain and a loss. A bar's sign and direction always accompany its color.
-export const polarity={gain:theme.gain,loss:theme.loss,none:theme['text-3']};
-const ink={gain:theme['gain-ink'],loss:theme['loss-ink']};
-// The dot of a marked point and the line of a reference: the theme's brightest ink, which no series is drawn in.
-const markColor=theme.text;
+export const seriesRoles=['power','gas','event-start','event-date','series-pink','series-gold'];
+export let seriesPalette=palette;
+export const polarity={gain:baseline.gain,loss:baseline.loss,none:baseline['text-3']};
+function readPalette(){
+ const style=getComputedStyle(document.documentElement);
+ const colour=(name:string)=>style.getPropertyValue('--'+name).trim();
+ for(const key of Object.keys(baseline) as (keyof typeof baseline)[])theme[key]=colour(key)||baseline[key];
+ seriesPalette=seriesRoles.map((key,i)=>colour(key)||palette[i]);
+}
+if(typeof document!=='undefined'&&typeof getComputedStyle==='function'){
+ readPalette();
+ onAppearanceChange(readPalette);
+ onAppearanceChange(redrawCharts);
+}
+function currentColor(value:string){
+ const series=palette.indexOf(value);
+ if(series>=0)return seriesPalette[series];
+ if(value===polarity.gain)return theme.gain;
+ if(value===polarity.loss)return theme.loss;
+ if(value===polarity.none)return theme['text-3'];
+ return value;
+}
+/** A canvas keeps its backing pixels across CSS changes. Repaint at the current view and unsubscribe on disposal. */
+export function onAppearanceChange(redraw:()=>void){
+ document.addEventListener('appearancechange',redraw);
+ return ()=>document.removeEventListener('appearancechange',redraw);
+}
 // A heatmap of amounts on one side of zero rises from the surface through one hue: the palette's first, or the loss tone where a
 // positive amount is a loss. Its cell labels are written in the surface's ink up to this share of the largest amount and in the
 // page's dark ground beyond it, where the cell is the lighter of the two.
-const ramps={magnitude:['#132643','#305a9a',palette[0]],loss:['#3f1916','#93332e',theme.loss]},darkLabelFrom=.76;
+const ramps={magnitude:['#132643','#305a9a',palette[0]],loss:['#3f1916','#93332e',baseline.loss]},darkLabelFrom=.76;
 // The extent of an axis that reaches its reference lines: the data and the lines, with a little room beyond them.
 function reach(range:{min:number;max:number},references:readonly number[]){
   const low=Math.min(range.min,...references),high=Math.max(range.max,...references),room=((high-low)||Math.abs(high)||1)*.08;
@@ -51,6 +74,7 @@ const escape=(value:string)=>value.replaceAll('&','&amp;').replaceAll('<','&lt;'
 const labelShares=[.4,.22],labelWidth=(width:number,share:number)=>Math.floor(width*share);
 export function chartOptions(spec:ChartSpec,size?:{width:number}){
   for(const series of spec.series)if(new Set(series.points.map(p=>p.x)).size!==series.points.length)throw Error('A chart series needs distinct category identities.');
+  const ink={gain:theme['gain-ink'],loss:theme['loss-ink']},markColor=theme.text;
   const categories=[...new Set(spec.series.flatMap(s=>s.points.map(p=>p.x)))];
   const marked=new Set(spec.marked);
   if([...marked].some(x=>!categories.includes(x)))throw Error('A chart can only mark points it draws.');
@@ -83,7 +107,8 @@ export function chartOptions(spec:ChartSpec,size?:{width:number}){
   const styled=spec.colorBySign||all.some(p=>p.color||p.direction);
   const datum=(point:ChartPoint|undefined)=>{
     const value=placed(point);if(value===null||!point||!styled&&!marked.has(point.x))return value;
-    const color=spec.colorBySign?polarity[tone(value)]:point.color;
+    const identity=spec.colorBySign?polarity[tone(value)]:point.color;
+    const color=identity?currentColor(identity):undefined;
     // A marked point is a larger dot with a ring, drawn over its neighbors.
     const emphasis=marked.has(point.x)?{symbol:'circle',symbolSize:12,z:3,itemStyle:{color:markColor,borderColor:theme.surface,borderWidth:2}}:undefined;
     return {value,...(color?{itemStyle:{color,...(spec.kind==='bar'?{borderRadius:horizontal?(value<0?[3,0,0,3]:[0,3,3,0]):(value<0?[0,0,3,3]:[3,3,0,0])}:{})}}:{}),...emphasis};
@@ -97,7 +122,7 @@ export function chartOptions(spec:ChartSpec,size?:{width:number}){
   };
   const seriesName=(index:number)=>publicText(spec.series[index].name)+(spec.series.filter(s=>s.name===spec.series[index].name).length>1?' · '+(index+1):'');
   const categoryAxis={type:'category' as const,name:spec.categoryTitle??spec.axisName??(spec.axis==='delivery'?'Delivery period':spec.axis==='maturity'?'Maturity date':spec.axis==='observation'?'Observation date':'Book'),nameLocation:'middle' as const,nameGap:32,nameTextStyle:{color:theme['text-3'],fontSize:11},data:categories,axisLine:{lineStyle:{color:theme['border-strong']}},axisTick:{show:false},axisPointer:{label:{formatter:(p:{value:string})=>categoryLabel(String(p.value))}},
-    axisLabel:{color:theme['text-3'],fontSize:11,hideOverlap:true,...bounded(labelShares[0]),formatter:markers.length?markedLabel:categoryLabel,...(markers.length?{rich:Object.fromEntries(markers.map((color,i)=>[`m${i}`,{color,fontSize:11}]))}:{})}};
+    axisLabel:{color:theme['text-3'],fontSize:11,hideOverlap:true,...bounded(labelShares[0]),formatter:markers.length?markedLabel:categoryLabel,...(markers.length?{rich:Object.fromEntries(markers.map((color,i)=>[`m${i}`,{color:currentColor(color),fontSize:11}]))}:{})}};
   const valueAxis={type:'value' as const,name:spec.unit,nameLocation:'end' as const,nameGap:18,scale:spec.kind!=='bar',nameTextStyle:{color:theme['text-3'],align:'left' as const,fontSize:11},axisLabel:{color:theme['text-3'],fontSize:10,...(spec.formatValueAxis?{formatter:spec.formatValueAxis}:{})},splitLine:{lineStyle:{color:theme.border}},
     // Diverging bars keep zero in the middle, so a gain and a loss of one size are drawn alike, between round axis ends.
     ...(horizontal&&spec.kind==='bar'?{min:(v:{min:number;max:number})=>-axisEnd(v),max:axisEnd}:{}),
@@ -111,7 +136,7 @@ export function chartOptions(spec:ChartSpec,size?:{width:number}){
   const option={
     // The HTML caption names the chart on screen; the canvas title is shown only in saved images.
     title:{show:false,text:publicText(spec.title),subtext:publicText(spec.subtitle??''),left:8,top:0,textStyle:{fontSize:12,fontWeight:500,color:theme.text},subtextStyle:{fontSize:10,color:theme['text-3']}},
-    animation:false,color:palette,backgroundColor:'transparent',textStyle:{fontFamily:'Inter, -apple-system, BlinkMacSystemFont, sans-serif'},aria:{enabled:true,description:spec.title},
+    animation:false,color:seriesPalette,backgroundColor:'transparent',textStyle:{fontFamily:'Inter, -apple-system, BlinkMacSystemFont, sans-serif'},aria:{enabled:true,description:spec.title},
     grid:horizontal?{top:8,right:12,bottom:texts?8:24,left:16,containLabel:true}:{top:spec.series.length>1?56:36,right:28,bottom:zoom?80:48,left:36,containLabel:true},
     legend:{show:spec.series.length>1,top:4,type:'scroll',textStyle:{color:theme['text-2'],fontSize:11},inactiveColor:theme['text-disabled'],pageIconColor:theme['text-2'],pageIconInactiveColor:theme['text-disabled'],pageTextStyle:{color:theme['text-3']}},
     tooltip:{trigger:'axis',confine:true,renderMode:'html',backgroundColor:theme['surface-3'],borderColor:theme['border-strong'],padding:12,textStyle:{color:theme.text,fontSize:12},axisPointer:{type:spec.kind==='bar'?'shadow':'line'},formatter:(items:{seriesIndex:number;dataIndex:number}[])=>items.map(item=>{
@@ -132,12 +157,18 @@ export function chartOptions(spec:ChartSpec,size?:{width:number}){
     xAxis:{...categoryAxis,splitArea:{show:true,areaStyle:{color:[theme['surface-2'],theme['surface-2']]}}},
     yAxis:{type:'category',data:spec.series.map((_,i)=>seriesName(i)),axisLabel:{color:theme['text-2'],fontSize:11,width:180,overflow:'truncate'},axisLine:{show:false},axisTick:{show:false},splitArea:{show:true,areaStyle:{color:[theme['surface-2'],theme['surface-2']]}}},
     // The caller states whether a positive coordinate is a gain or a loss; plotting never changes its sign.
-    visualMap:{min:negative?-(magnitude||1):0,max:magnitude||1,calculable:true,orient:'horizontal',left:'center',bottom:zoom?32:10,itemHeight:150,itemWidth:10,text:['Higher','Lower'],textStyle:{color:theme['text-3'],fontSize:10},inRange:{color:negative?[polarity[tone(-1)],theme['surface-3'],polarity[tone(1)]]:ramps[spec.positiveTone==='loss'?'loss':'magnitude']}},
+    visualMap:{min:negative?-(magnitude||1):0,max:magnitude||1,calculable:true,orient:'horizontal',left:'center',bottom:zoom?32:10,itemHeight:150,itemWidth:10,text:['Higher','Lower'],textStyle:{color:theme['text-3'],fontSize:10},inRange:{color:negative?[polarity[tone(-1)],baseline['surface-3'],polarity[tone(1)]]:ramps[spec.positiveTone==='loss'?'loss':'magnitude']}},
     tooltip:{...option.tooltip,trigger:'item',formatter:(item:{value:number[]})=>{const [x,y]=item.value,series=spec.series[y],point=points[y].get(categories[x]);return escape(publicText(`${point?.label??categories[x]} · ${seriesName(y)}: ${point?.y??'Unavailable'} ${spec.unit}`));}},
-    series:[{type:'heatmap',data:cells,itemStyle:{borderWidth:3,borderColor:theme.surface,borderRadius:4},emphasis:{itemStyle:{borderColor:theme.text,borderWidth:2}},label:{show:cells.length<=48,fontSize:11,rich:{light:{color:theme.text},dark:{color:theme.bg}},formatter:(item:{value:number[]})=>{const [x,y,coordinate]=item.value,value=points[y].get(categories[x])?.y??'';return value.length<=12?`{${Math.abs(coordinate)>magnitude*darkLabelFrom?'dark':'light'}|${value}}`:'';}}}],
+    series:[{type:'heatmap',data:cells,itemStyle:{borderWidth:3,borderColor:theme.surface,borderRadius:4},emphasis:{itemStyle:{borderColor:theme.text,borderWidth:2}},label:{show:cells.length<=48,fontSize:11,rich:{light:{color:baseline.text},dark:{color:baseline.bg}},formatter:(item:{value:number[]})=>{const [x,y,coordinate]=item.value,value=points[y].get(categories[x])?.y??'';return value.length<=12?`{${Math.abs(coordinate)>magnitude*darkLabelFrom?'dark':'light'}|${value}}`:'';}}}],
   };
 }
-const active=new Map<HTMLElement,{chart:Chart;resize:ResizeObserver;interactive:boolean}>();
+const active=new Map<HTMLElement,{chart:Chart;resize:ResizeObserver;interactive:boolean;spec:ChartSpec}>();
+function redrawCharts(){
+ for(const [host,{chart,spec}] of active){
+  const plot=host.querySelector<HTMLElement>('.standard-chart-plot');
+  if(plot)chart.setOption(chartOptions(spec,spec.orientation==='horizontal'?{width:plot.clientWidth}:undefined));
+ }
+}
 /** Return the exact category identity the rendered bars or heatmap cells refer to. */
 export function selectedChartCategory(spec:ChartSpec,event:{componentType?:string;dataIndex?:number;value?:unknown}):string|undefined{
  if(event.componentType!=='series')return undefined;
@@ -168,7 +199,7 @@ export function renderChart(host:HTMLElement,spec:ChartSpec){
     const category=selectedChartCategory(spec,event);if(category!==undefined)spec.onSelect!(category);
   });
   // A horizontal chart's labels are bounded by its width, so they are bounded again whenever it resizes.
-  const resize=new ResizeObserver(()=>{if(horizontal)boundLabels(chart,plot.clientWidth);chart.resize();});resize.observe(plot);active.set(host,{chart,resize,interactive:!!spec.onSelect});
+  const resize=new ResizeObserver(()=>{if(horizontal)boundLabels(chart,plot.clientWidth);chart.resize();});resize.observe(plot);active.set(host,{chart,resize,spec,interactive:!!spec.onSelect});
   function action(label:string,callback:()=>void){const button=document.createElement('button');button.type='button';button.className='text-button';button.textContent=label;button.onclick=callback;toolbar.append(button);}
   // Horizontal bars show every category and have no zoom to reset.
   if(!horizontal)action('Reset zoom',()=>chart.dispatchAction({type:'dataZoom',start:0,end:100}));
@@ -184,6 +215,7 @@ export function updateChart(host:HTMLElement,spec:ChartSpec){
  const option=chartOptions(spec,spec.orientation==='horizontal'&&plot?{width:plot.clientWidth}:undefined);
  // New zoom options omit start/end, so ECharts retains the current window while updating availability.
  existing.chart.setOption(option,{replaceMerge:['series']});
+ existing.spec=spec;
  host.setAttribute('aria-label',publicText(spec.title));host.dataset.chartUnit=spec.unit;host.dataset.chartAxis=spec.axis;host.dataset.chartKind=spec.kind??'line';
  const title=host.querySelector('.chart-toolbar strong');if(title)title.textContent=publicText(spec.title);
  const caption=title?.parentElement;caption?.querySelector('small')?.remove();

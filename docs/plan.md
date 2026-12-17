@@ -1,5 +1,10 @@
 # Delivery plan and acceptance criteria
 
+Implemented on this branch — workspace appearance (D383, amended). A shared
+theme picker offers Daybreak Grid by default, Foundry Daybreak and Energy Grid
+in light and dark modes. Preferences stay in the browser. The workbench and
+both pop-out windows share the selected palette.
+
 On this branch the [Power previews](structured-power-trading.md#scenario-tolls-and-dark-spreads)
 support binding startup notice and ramp durations for thermal scenarios, plus
 dark and clean dark spread swaps and options. Remaining work includes scenario

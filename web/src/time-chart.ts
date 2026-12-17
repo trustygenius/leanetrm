@@ -1,5 +1,5 @@
 import {dispose,init,registerIndicator,type Chart,type DeepPartial,type IndicatorCreateTooltipDataSourceParams,type IndicatorDrawParams,type KLineData,type Styles} from './vendor/klinecharts.js';
-import {palette} from './chart-view.js';
+import {onAppearanceChange,seriesPalette as palette} from './chart-view.js';
 import {displayInstant,timeLabels} from './market-view.js';
 import {plotNumber} from './plot-number.js';
 // Prices over time. The backend states every value (and every overlay value); this module only places them. It computes no
@@ -271,7 +271,9 @@ export function renderTimeChart(host:HTMLElement,spec:TimeChartSpec):TimeChart{
     chart.setBarSpace(space);chart.setOffsetRightDistance(space/2);
   }
   const resize=new ResizeObserver(()=>{chart.resize();});resize.observe(canvas);
+  let current=spec;
   function update(next:TimeChartSpec){
+    current=next;
     const data=timeChartData(next.points);
     const names=timeLabels(next.points.map(p=>p.at),next.zone),labels=new Map(data.map((bar,i)=>[bar.timestamp,names[i]]));
     const ticks=axisLabels(next.points,next.zone);
@@ -281,10 +283,13 @@ export function renderTimeChart(host:HTMLElement,spec:TimeChartSpec):TimeChart{
     // The axis has one decimal more than the stated prices, so that ticks between them stay distinct; no stated value is rounded by it.
     chart.setSymbol({ticker:next.title,pricePrecision:Math.min(6,decimals(next.points)+1),volumePrecision:0});
     chart.setPeriod({type:'minute',span:1});
-    chart.removeIndicator();
     chart.resetData();
     // Fitted once the chart has laid out its axis, whose width depends on the data just loaded.
     cancelAnimationFrame(fitting);fitting=requestAnimationFrame(fit);
+    indicators(next);
+  }
+  function indicators(next:TimeChartSpec){
+    chart.removeIndicator();
     // The indicators keep the precision of the stated prices (the axis has one decimal more, above); every legend value is the exact
     // backend string (see tooltipOf).
     const accent=readTokens(host)['--accent'];
@@ -301,5 +306,9 @@ export function renderTimeChart(host:HTMLElement,spec:TimeChartSpec):TimeChart{
     latest.replaceChildren(...latestValues(next).flatMap(row=>{const term=document.createElement('dt'),value=document.createElement('dd');term.textContent=row.name;value.textContent=row.value;return [term,value];}));
   }
   update(spec);
-  return {update,dispose(){cancelAnimationFrame(fitting);resize.disconnect();dispose(canvas);host.replaceChildren();}};
+  const unsubscribe=onAppearanceChange(()=>{
+    chart.setStyles(chartStyles(readTokens(host)));
+    indicators(current);
+  });
+  return {update,dispose(){unsubscribe();cancelAnimationFrame(fitting);resize.disconnect();dispose(canvas);host.replaceChildren();}};
 }
