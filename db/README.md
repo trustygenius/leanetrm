@@ -24,8 +24,15 @@ about what an individual migration lacks describe that checkpoint, not the whole
 application. See [current implementation](../docs/implementation.md) and
 [verification](../docs/verification.md) for consumers and qualification.
 
-Recent schema groups and their contracts (544 contiguous migrations on this branch):
+Recent schema groups and their contracts (545 contiguous migrations on this branch):
 
+- [0545](migrations/0545_vol_surface_inputs_revised_plan.sql) replaces
+  `security.vol_surface_inputs_revised`: it runs under a generic plan, so its
+  joins do not depend on whether planner statistics have seen the catalog, and
+  it finds the later revisions of a stored surface's pinned observations before
+  asking for knowledge visibility, once for each. Answers, refusals, authority
+  checks, ownership and grants are unchanged; the migration refuses a database
+  whose function is not the reviewed one (`-- module: core`).
 - [0544](migrations/0544_local_model_providers.sql) adds the DeepSeek and
   self-hosted (`local`) chat-completions vendors, their confirmed usage
   mappings, and the administrator-only, versioned local endpoint setting that
