@@ -472,8 +472,28 @@ public sealed partial class SwapStore(PreviewDatabase database)
    var context=(await new KnowledgeResolver(manifest.CatalogId).Read(connection,frame.ContextId!.Value,ct)).Context;
    return SideScheduleSnapshot.Plan(side.SideId,frame.Id,frame.ContextId.Value,$"side_{slot}",program.Program,BookedScheduleSources.Utc,frame.At,SchedulePreview.ParseAt(context.KnownAt),refusal);
   }
-  // Binding cash must never be substituted by ordinary reusable Side PV.
-  if(settlement.GetProperty("occurrences").GetArrayLength()!=0)return await Plan("swap_binding_cash_inspection_unavailable");
+  // Binding cash must never be substituted by ordinary reusable Side PV; inspect
+  // through the exact binding-scoped lifecycle evaluator and frozen determinations.
+  if(settlement.GetProperty("occurrences").GetArrayLength()!=0)
+  {
+   try
+   {
+    var prepared=await PrepareLifecycle(connection,data,frame,row,terms,settlement,ct,bindKnowledge:true);
+    if(prepared.Instrument is FinancialSwapInstrument primitive)
+    {
+     ValidateProjections(primitive.Floating.GenerateDatedSchedule().Payments.SelectMany(payment=>payment.Prices),row);
+     if(row.OptionalId("first_floating_side_id") is not null)
+      ValidateProjections(((SidePaymentSchedule)primitive.First.GenerateSchedule()).Payments.SelectMany(payment=>payment.Prices),row,"first_projection_contracts","first_projection_weights");
+    }
+    var evidence=DeterminationEvidence(settlement,prepared.Instrument.Currency);
+    var identities=BookedScheduleSources.Identities(prepared.Instrument,headers);
+    return prepared.InspectSchedules(identities,BookedScheduleSources.Utc,evidence,ct)[slot];
+   }
+   catch(MarketDataException error)when(ValuationStatus.PositionSpecific(error)||error.Code is "side_payment_due" or "settlement_not_final")
+   {
+    return await Plan(error.Code);
+   }
+  }
   try
   {
    var value=await Price(connection,data,frame,terms,row.Id("instrument_id"),row.Id("fixed_side_id"),row.Id("floating_side_id"),ct);

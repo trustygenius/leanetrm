@@ -23,6 +23,6 @@ debuggerPort.on('upgrade',(request,socket)=>{
   if(failure==='closes')socket.once('data',()=>socket.destroy());
 });
 debuggerPort.listen(0,'127.0.0.1',()=>{
-  writeFileSync(record,JSON.stringify({pid:process.pid,profile}));
+  writeFileSync(record,JSON.stringify({pid:process.pid,profile,flags}));
   writeFileSync(join(profile,'DevToolsActivePort'),debuggerPort.address().port+'\n/devtools/browser/synthetic\n');
 });

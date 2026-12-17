@@ -1232,6 +1232,7 @@ class CheckAllTests(unittest.TestCase):
                     "--read-references",
                     "--schedules",
                     "--schedule-pivots",
+                    "--swap-lifecycle-schedule-api",
                     "--power-hedge",
                     "--async-reads",
                     "--assistant-prompts",

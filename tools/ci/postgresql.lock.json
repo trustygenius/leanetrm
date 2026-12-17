@@ -4,8 +4,8 @@
   "postgres_version": "19.0",
   "bundle": {
     "file": "postgresql-19.0-ubuntu-24.04-amd64.tar.gz",
-    "size": 53841611,
-    "sha256": "347c826ff5fdfe208812611c2555d567cbb93da512efcb0573348f38ff8abaea"
+    "size": 53843467,
+    "sha256": "c944c6b24fbb0e92f4240f3ec1c6bdeff94e7ead6c8a1bc533a6c0fbba70282e"
   },
   "packages": [
     {
@@ -64,26 +64,26 @@
       "source_version": "2.39.3-9ubuntu6.7"
     },
     {
-      "file": "libc-bin_2.39-0ubuntu8.12_amd64.deb",
-      "url": "https://archive.ubuntu.com/ubuntu/pool/main/g/glibc/libc-bin_2.39-0ubuntu8.12_amd64.deb",
-      "size": 681714,
-      "sha256": "22f0393621e72ed1b53d228ee332180269182b5445761c7d7b74f5cba75a1dd6",
+      "file": "libc-bin_2.39-0ubuntu8.13_amd64.deb",
+      "url": "https://archive.ubuntu.com/ubuntu/pool/main/g/glibc/libc-bin_2.39-0ubuntu8.13_amd64.deb",
+      "size": 681618,
+      "sha256": "12b06e00f91375635149b5f6a20da4bb85da6f916a57128dbb429653764fb18b",
       "package": "libc-bin",
-      "version": "2.39-0ubuntu8.12",
+      "version": "2.39-0ubuntu8.13",
       "architecture": "amd64",
       "source": "glibc",
-      "source_version": "2.39-0ubuntu8.12"
+      "source_version": "2.39-0ubuntu8.13"
     },
     {
-      "file": "libc6_2.39-0ubuntu8.12_amd64.deb",
-      "url": "https://archive.ubuntu.com/ubuntu/pool/main/g/glibc/libc6_2.39-0ubuntu8.12_amd64.deb",
-      "size": 3264258,
-      "sha256": "d821b41fc59cb4978ecd53bc83e5c964ac15d305c8d2ac4c8a35aebe55010fb9",
+      "file": "libc6_2.39-0ubuntu8.13_amd64.deb",
+      "url": "https://archive.ubuntu.com/ubuntu/pool/main/g/glibc/libc6_2.39-0ubuntu8.13_amd64.deb",
+      "size": 3265412,
+      "sha256": "e6fe66bfd5bbb40043020611458689937464965f928832128bb952deb6c4e37f",
       "package": "libc6",
-      "version": "2.39-0ubuntu8.12",
+      "version": "2.39-0ubuntu8.13",
       "architecture": "amd64",
       "source": "glibc",
-      "source_version": "2.39-0ubuntu8.12"
+      "source_version": "2.39-0ubuntu8.13"
     },
     {
       "file": "libcryptsetup12_2_2.7.0-1ubuntu4.2_amd64.deb",
@@ -152,15 +152,15 @@
       "source_version": "1.20.1-6ubuntu2.12"
     },
     {
-      "file": "libicu74_74.2-1ubuntu3.2_amd64.deb",
-      "url": "https://archive.ubuntu.com/ubuntu/pool/main/i/icu/libicu74_74.2-1ubuntu3.2_amd64.deb",
-      "size": 10860780,
-      "sha256": "1a4465788cd7b4dc9ebb48d1111794c00d3404c3a25c4b899c909258f95e1f8b",
+      "file": "libicu74_74.2-1ubuntu3.3_amd64.deb",
+      "url": "https://archive.ubuntu.com/ubuntu/pool/main/i/icu/libicu74_74.2-1ubuntu3.3_amd64.deb",
+      "size": 10860936,
+      "sha256": "8f7ffb2b03dbad52edd6244b80ea17a08c6ac72852a0755c799cfa0ad29548d0",
       "package": "libicu74",
-      "version": "74.2-1ubuntu3.2",
+      "version": "74.2-1ubuntu3.3",
       "architecture": "amd64",
       "source": "icu",
-      "source_version": "74.2-1ubuntu3.2"
+      "source_version": "74.2-1ubuntu3.3"
     },
     {
       "file": "libjson-c5_0.17-1build1_amd64.deb",
@@ -427,15 +427,15 @@
       "source_version": "1.1.39-0exp1ubuntu0.24.04.3"
     },
     {
-      "file": "locales_2.39-0ubuntu8.12_all.deb",
-      "url": "https://archive.ubuntu.com/ubuntu/pool/main/g/glibc/locales_2.39-0ubuntu8.12_all.deb",
-      "size": 4231592,
-      "sha256": "0047f997c3799818514d1d08fece7cf2614a61e5505678bcf0c9558587a85d1d",
+      "file": "locales_2.39-0ubuntu8.13_all.deb",
+      "url": "https://archive.ubuntu.com/ubuntu/pool/main/g/glibc/locales_2.39-0ubuntu8.13_all.deb",
+      "size": 4232344,
+      "sha256": "235236bc5c63de7e79a1ae940a808b3e3418ea631fb9ecbe8dab7358965e64aa",
       "package": "locales",
-      "version": "2.39-0ubuntu8.12",
+      "version": "2.39-0ubuntu8.13",
       "architecture": "all",
       "source": "glibc",
-      "source_version": "2.39-0ubuntu8.12"
+      "source_version": "2.39-0ubuntu8.13"
     },
     {
       "file": "mount_2.39.3-9ubuntu6.7_amd64.deb",
@@ -627,7 +627,7 @@
   ],
   "source_bundle": {
     "file": "postgresql-19.0-ubuntu-24.04-amd64-sources.tar.gz",
-    "size": 168116241,
-    "sha256": "536a96d3ce29db122628c798829de031adde4f6d50c85edc451ddb532650652e"
+    "size": 168129018,
+    "sha256": "8ab6ea937a3def96480f9a652665a5e5d7bb18613a89f8893a9eb7142622f5ab"
   }
 }
