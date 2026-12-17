@@ -1572,8 +1572,14 @@ Composition booking shares the existing 1–1200 operating-day bound and require
 exact native monthly coverage. Whole-term fixed cash keeps its explicit payment
 date and is never allocated into monthly payments. The future-delivery profile
 still does not book the separate indexed-purchase paid/unpaid lifecycle.
-Counterparty master agreements, credit terms and legal documents remain planned;
-their ticket placeholders are collapsed and admit no financial behavior.
+Counterparty master agreements and credit terms remain planned; their ticket
+placeholders are collapsed and admit no financial behavior. Filed legal documents
+are the [document register](document-register.md): its first part (agreement
+supporting documents, term sheets, confirmation files and the scan gate, PDF
+only, D604) is implemented on its pull request branch and is pending review; office
+file formats, received invoices (P46 Phase E) and copies of issued documents
+remain planned under its
+[design](superpowers/specs/2026-12-16-document-repository-design.md).
 
 D346 keeps unfinished ticket features in a closed disclosure and displays supported
 trade terms compactly. Native Side memberships and calculation contracts remain

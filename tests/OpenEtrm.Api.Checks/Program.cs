@@ -5,6 +5,8 @@ using OpenEtrm.Api;
 using OpenEtrm.MarketData;
 using var nativeInputs=NativeReadInputs.Open(args);
 if(args is ["--dashboard-layout"]){DashboardLayoutChecks.Run();return;}
+if(args is ["--document-scanner"]){await DocumentScannerChecks.Run();return;}
+if(args is ["--document-scanner-live",var scannerEndpoint]){await DocumentScannerChecks.RunLive(scannerEndpoint);return;}
 if(args is ["--crude-parcel-costs"]){CrudeParcelCostApiChecks.Run();return;}
 if(args is ["--product-modules"]){ProductModuleRegistryChecks.Run();return;}
 if(args is ["--perspectives"]){PerspectiveChecks.Run();return;}

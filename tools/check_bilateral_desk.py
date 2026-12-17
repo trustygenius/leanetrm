@@ -4,7 +4,7 @@ import json
 from uuid import uuid4
 from check_booked_side_programs import runtime_query
 from check_reference_editing import main
-from preview_fixture import blank_agreement_pdf, trading_fixture, trade_booking
+from preview_fixture import blank_agreement_pdf, clean_scan, trading_fixture, trade_booking
 
 
 def checks(query, manifest):
@@ -17,7 +17,8 @@ def checks(query, manifest):
         return json.loads(run(f"SELECT desk.eligibility('{catalog}','{party['legalEntityId']}','{party['counterpartyId']}','physical_gas','{effective}');"))
     def save(body, who, request=None):
         value = json.dumps(body).replace("'", "''")
-        return json.loads(run(f"SELECT desk.record('{catalog}','{request or uuid4()}','{value}'::jsonb);", who))
+        scan = clean_scan(catalog, base64.b64decode(body['pdf'])) if body.get('pdf') else ''
+        return json.loads(run(f"{scan}SELECT desk.record('{catalog}','{request or uuid4()}','{value}'::jsonb);", who).splitlines()[-1])
     def refused(work, code):
         try:
             work()
@@ -38,7 +39,7 @@ def checks(query, manifest):
     first = save(agreement,'editor',request)
     assert first == save(agreement,'editor',request) == save(agreement,'editor')
     assert status()['reason'] == 'credit_required'
-    fetch = f"SELECT encode(content,'hex') FROM desk.document('{catalog}','{first['id']}');"
+    fetch = f"SELECT encode(content,'hex') FROM desk.document_content('{catalog}','agreement','{first['id']}',true,false);"
     refused(lambda: run(fetch), 'desk_denied')
     assert bytes.fromhex(run(fetch, 'editor')) == blank_agreement_pdf()
     credit = dict(**party,kind='credit',product='physical_gas',effectiveAt=effective,validTo='2099-01-01',status='approved',reason='Approved synthetic desk',expectedRevision=0)

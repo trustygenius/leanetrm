@@ -223,6 +223,7 @@ CHECK_PROJECTS = (
     ),
     ("tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj", ("--iso-topology",)),
     ("tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj", ("--perspectives",)),
+    ("tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj", ("--document-scanner",)),
     (
         "tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj",
         ("--iso-ftr",),
@@ -571,6 +572,7 @@ def run_checks(
         ('check_heat_rate_call_storage','native heat-rate call option admission'),
         ('check_spread_mark_storage','native spread-option mark publication'),
         ('check_bilateral_desk','bilateral agreement and credit admission'),
+        ('check_document_register','document register, scan receipts and per-kind authority'),
         ('check_facility_desk','commercial facility pricing and operating limits'),
         ('check_gas_storage_contract_storage','native gas storage contract booking and plans')):
         check(label,[sys.executable,f'tools/{helper}.py','--pg-bin',str(pg_bin)],suite='physical')
@@ -1005,6 +1007,7 @@ def run_checks(
     preview_check('manual gas scheduling, imbalance and request recovery', [*preview, '--gas-operations-check', '--browser-check', '--browser', str(browser)], suite='gas')
     preview_check('final daily gas billing, corrections and request recovery', [*preview, '--gas-billing-check', '--browser-check', '--browser', str(browser)], suite='gas')
     preview_check('settlement terms and counterparty statements', [*preview, '--settlement-statements-check'], suite='gas')
+    preview_check('document routes and the scan gate', [*preview, '--document-register-check'], suite='physical')
     preview_check('physical gas booking, facility allocation, setup and daily quantities', [*preview, '--facility-quantity-check', '--gas-daily-quantity-check', '--gas-composition-check', '--gas-setup-check', '--browser-check', '--browser', str(browser)], suite='gas')
     preview_check('gas payment entries, named index pricing and exercise rights', [*preview, '--gas-exercise-check', '--gas-pricing-check', '--browser-check', '--browser', str(browser)], suite='gas')
     preview_check('independent gas charges, payment admission and browser', [*preview, '--gas-charges-check', '--browser-check', '--browser', str(browser)], suite='gas')

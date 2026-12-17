@@ -11,6 +11,8 @@ public sealed record HostedConfiguration(Guid InstallationId, string PublicOrigi
     string AuthenticatorConnectionFile, int ListenPort, string TrustedProxyNetwork, string ProtectionCertificateFile,
     string CredentialKeyFile, string CredentialRetryKeyFile, [property:JsonRequired] ProcessLimits Limits)
 {
+    /// <summary>`host:port` of the malware scanner on the internal scanner network. Without it no file is stored.</summary>
+    public string? DocumentScanner { get; init; }
     public Uri Origin => new(PublicOrigin);
     public string IdentityIssuer => PublicOrigin + "/local";
     public static HostedConfiguration Read(string path)
