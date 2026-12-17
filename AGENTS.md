@@ -26,7 +26,8 @@ choices. Update the decision record when a decision changes.
   comparisons in source, documentation, fixtures or commit messages. Retain the
   exact technical identifiers and attribution required by dependencies/licenses.
 - As an exception (D150), the model-provider vendor names Anthropic, OpenAI,
-  Google, xAI and Meta and their public API identifiers may appear in source,
+  Google, xAI, Meta and DeepSeek (and self-hosted server names such as llama.cpp
+  and vLLM) and their public API identifiers may appear in source,
   documentation, fixtures and commit messages. Ship no real token prices.
 - As an exception (D556), market-data vendors such as Bloomberg, LSEG, S&P
   Global Commodity Insights (Platts) and Argus may be named in documentation,

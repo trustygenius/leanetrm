@@ -742,7 +742,8 @@ def run_checks(query, psql, manifest, environment, admin, viewer, again):
               'read_page_operation': ['UseAssistantWorkspace'], 'propose_page_action': ['UseAssistantWorkspace']})
     check("the directory names every supported vendor and the runtime set's bounds on instructions and grants",
           listing['vendors'] == [{'code': 'anthropic', 'name': 'Anthropic'}, {'code': 'openai', 'name': 'OpenAI'}, {'code': 'google', 'name': 'Google'},
-                                 {'code': 'xai', 'name': 'xAI'}, {'code': 'meta', 'name': 'Meta'}]
+                                 {'code': 'xai', 'name': 'xAI'}, {'code': 'meta', 'name': 'Meta'},
+                                 {'code': 'deepseek', 'name': 'DeepSeek'}, {'code': 'local', 'name': 'Local models'}]
           and listing['bounds'] == {'instructions': 6000, 'grantDays': 90})
     check('the directory lists each agent once, and its latest changes newest first',
           sum(a['id'] == guide['id'] for a in listing['agents']) == 1
