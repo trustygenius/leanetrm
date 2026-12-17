@@ -6,12 +6,13 @@ Deterministic commercial gas storage booking, supplied plans and exact intrinsic
 plan search (D432, D433) are merged on `master`. **Extrinsic commercial gas
 storage valuation and per-contract valuation-policy governance** (Increment 8,
 Slice 8B, [D576](decisions.md#d576--extrinsic-commercial-gas-storage-valuation-and-policy-governance-increment-8-slice-8b),
-migration `0540_gas_storage_extrinsic_valuation.sql`) is also merged.
-**Recorded operator actuals
-and monthly settlements** ([D600](decisions.md#d600--measured-commercial-gas-storage-and-reviewed-monthly-settlement),
+migration `0540_gas_storage_extrinsic_valuation.sql`) are **merged on `master`
+in PR #564** (deployment qualification remains separate).
+
+**Recorded operator actuals and monthly settlements** ([D600](decisions.md#d600--measured-commercial-gas-storage-and-reviewed-monthly-settlement),
 migration `0545`), **service-fee volumetric lease statements and Workbench
 activity UI** ([D601](decisions.md#d601--service-fee-volumetric-gas-storage-statements-and-workbench-activity-ui),
-migration `0546`), and **started-term valuation with daily rolling
+migration `0546`), **started-term valuation with daily rolling
 re-optimization** ([D602](decisions.md#d602--started-term-commercial-gas-storage-valuation-rolling-re-optimization-and-d603-capacity-handoff),
 migration `0547`), **facility allocations** (D604, migration `0548`) and
 **working-gas transfers** (D605, migration `0549`) are implemented in this
@@ -483,7 +484,8 @@ API. The ticket and both drawings report their own assistant page identity
 
 ## Extrinsic valuation (D576)
 
-Commercial gas storage supports opt-in stochastic extrinsic
+Merged on `master` in PR #564 (deployment qualification remains separate),
+commercial gas storage supports opt-in stochastic extrinsic
 valuation with **zero silent model or parameter default**. Existing and newly
 booked contracts carry zero backfilled valuation-policy rows and remain valued
 by their deterministic plan in force (`gas_storage_plan_present_value`,

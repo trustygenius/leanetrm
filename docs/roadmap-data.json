@@ -1,6 +1,6 @@
 {
   "schemaVersion": "1",
-  "sourceAuditDate": "2026-12-08",
+  "sourceAuditDate": "2026-12-14",
   "statusNote": "Capabilities reflect the audited source tree, delivery plan and owning technical guides. Hosted deployment qualification and installation-specific production approval remain separate gates.",
   "statuses": [
     {
@@ -203,10 +203,10 @@
       "id": "c-cap-6",
       "asset": "common",
       "stage": "capture",
-      "status": "active",
-      "title": "Assistant Browser & Python Tools + Desk Perspectives Phases 2B-3",
+      "status": "built",
+      "title": "Desk Perspectives, Delegated Assistant Reads & Dashboard Widgets",
       "built": "Delegated read tools, presentation walkthroughs, Phase 1 Desk Perspectives, Phase 2A panel-scoped assistant prompts / composite page reports (D562), registered Dashboard widgets (D569) and workspace issue reporting (D568) are implemented.",
-      "gap": "Sandboxed browser/Python execution tools under human approval, composed multi-pane docks and workspace-shared templates.",
+      "gap": "Sandboxed browser and Python execution tools, composed multi-pane docks and workspace-shared templates are outside this repository's plan so the core stays focused on baseline workspace reads, walkthroughs and registered dashboard widgets.",
       "doc": "docs/assistant-tools-design.md"
     },
     {
@@ -215,8 +215,8 @@
       "stage": "capture",
       "status": "active",
       "title": "Modular Core, Activatable Product Modules & Versioned Releases",
-      "built": "Core + Product Modules Stage 0 ownership map and boundary guards (D570), plus monthly SemVer release procedures, frozen released migrations check and nightly in-place upgrade reconciliation (D572) are merged.",
-      "gap": "Stages 1–6 compile-time module isolation so desks activate only their commodities, full private-copy release rehearsal, tagging v0.1.0 and external SSO / OIDC federation remain upcoming.",
+      "built": "Core + Product Modules Stage 0 ownership map and boundary guards (D570, PR #543 / #554) and Stage 1 Power module extraction behind Core backend and web registries (D570, PR #557), plus monthly SemVer release procedures, frozen released migrations check and nightly in-place upgrade reconciliation (D572) are merged.",
+      "gap": "Stages 2–6 compile-time module isolation (LNG, Crude, installation activation, Gas, optional project split) so desks activate only their commodities, full release rehearsal and tagging v0.1.0 remain upcoming. External enterprise SSO / OIDC federation is outside this repository's plan; built-in accounts, roles and scoped bearer tokens cover core authentication.",
       "doc": "docs/superpowers/specs/2026-12-05-core-and-product-modules-design.md"
     },
     {
@@ -245,9 +245,9 @@
       "asset": "common",
       "stage": "pricing",
       "status": "built",
-      "title": "Governed Volatility Surfaces, SVI Smiles & Curve Vol Term Structures",
-      "built": "Calibrated quadratic and Gatheral Raw SVI log-moneyness smiles with explicit report/refuse static-arbitrage checks (D559), 3D and rich/cheap heat maps, versioned surface definitions, certified product bindings, close-triggered fitting sweeps, sticky-moneyness dynamics and monthly curve-vol term structures with ATM surface bindings.",
-      "gap": "OTC off-anchor strike/time interpolation (Increment 7) remains upcoming.",
+      "title": "Governed Volatility Surfaces, SVI Smiles, OTC Coordinates & Curve Vol",
+      "built": "Calibrated quadratic and Gatheral Raw SVI log-moneyness smiles with explicit report/refuse static-arbitrage checks (D559), 3D and rich/cheap heat maps, versioned surface definitions, certified product bindings, close-triggered fitting sweeps, sticky-moneyness dynamics, monthly curve-vol term structures with ATM surface bindings (D537), and off-anchor / OTC strike and same-underlying time-bracketed surface coordinates with POST /api/vol-surfaces/coordinate (D575, PR #563).",
+      "gap": "Bookable OTC option trades consuming off-anchor coordinates directly, SABR/local/stochastic vol models and default surface-backed adoption remain upcoming.",
       "doc": "docs/vol-surfaces.md"
     },
     {
@@ -267,7 +267,7 @@
       "status": "built",
       "title": "Exchange Settlement Intake & Audited Interval Series",
       "built": "Persisted CME/ICE and regional (AECO/NBP/TTF/EEX) settlement intake with hosted-safe file upload, positive quote multipliers, exact therm_ec/therm_us, explicit contract mapping and atomic promotion with revision chains, plus audited per-interval series (shapes, forecasts, meters, EPEX SPOT 60m/15m DST power import, D564).",
-      "gap": "Automated scheduled polling workers and live licensed vendor feeds depend on installation data rights.",
+      "gap": "Direct connectors for licensed commercial market-data vendors (Bloomberg, LSEG, S&P Global Commodity Insights / Platts, Argus) and automated live vendor polling depend on installation vendor licenses and entitlements and are outside this repository's plan; CSV and retained settlement-file intake handle exported feeds.",
       "doc": "docs/exchange-connectors.md"
     },
     {
@@ -275,9 +275,9 @@
       "asset": "common",
       "stage": "pricing",
       "status": "planned",
-      "title": "OTC Vol Interpolation, Cross-Expiry Strategies & LTD Options",
-      "built": "Surface-backed option valuation, curve vol term structures and Raw SVI smiles with static-arbitrage checks (Increments 1–6 & 8A) are complete.",
-      "gap": "OTC off-anchor strike/time vol interpolation (Increment 7), cross-expiry option strategies and LTD/margined-premium option styles.",
+      "title": "Bookable OTC Options, Cross-Expiry Strategies & LTD Options",
+      "built": "Surface-backed option valuation, curve vol term structures, Raw SVI smiles with static-arbitrage checks (Increments 1–6 & 8A) and off-anchor / OTC strike and same-underlying time-bracketed surface coordinates (Increment 7, D575, PR #563) are merged.",
+      "gap": "Bookable OTC option trades consuming off-anchor coordinates directly, cross-expiry option strategies and LTD/margined-premium option styles.",
       "doc": "docs/vol-surfaces.md"
     },
     {
@@ -298,7 +298,7 @@
       "unknownCategory": "Vendor & Clearing Feeds",
       "title": "Commercial Price-Agency Licenses & Live Market-Data Entitlements",
       "built": "Clean-room intake boundaries, SHA-256 provenance and strict non-redistribution rules are enforced.",
-      "gap": "Live commercial curve/index/assessment feeds, vendor redistribution entitlements, publication-finality SLA rules and regional European/Canadian collectors depend on each installation's licensed data contracts.",
+      "gap": "Live commercial curve/index/assessment feeds, vendor redistribution entitlements, publication-finality SLA rules and direct commercial vendor connectors (Bloomberg, LSEG, S&P Global Commodity Insights / Platts, Argus) depend on each installation's licensed data contracts and are outside this repository's plan.",
       "doc": "docs/exchange-connectors.md"
     },
     {
@@ -330,16 +330,6 @@
       "built": "FX spot/forward tables, triangulation, persisted fx_convert curves, reporting-currency P&L, FX delta/gamma, durable worker FX table pinning (D563), cross-currency CurrencyCashSide legs and bookable FX Forward / FX Swap hedges with Base/Quote Rate Rho (D565) are merged.",
       "gap": "Cross-currency commodity settlement legs, Black-76 quanto and compo payoffs, cross-currency HRCOs (Phase 4A), FX maturity cash-settlement lifecycle and observed forward/basis calibration remain upcoming.",
       "doc": "docs/fx-reporting-design.md"
-    },
-    {
-      "id": "c-prc-11",
-      "asset": "common",
-      "stage": "pricing",
-      "status": "planned",
-      "title": "Market-Data Vendor Interfaces (Bloomberg, LSEG, Platts, Argus)",
-      "built": "Market data arrives today from CME, ICE and regional settlement files, scheduled PJM and ERCOT price collection, and CSV imports for ISO prices, interval series and FX tables.",
-      "gap": "Clean-room connectors for Bloomberg, LSEG, S&P Global Commodity Insights (Platts) and Argus terminals, APIs and end-of-day files, mapping each vendor series to an explicit curve input with its publication time and revisions. Each installation brings its own license and entitlements.",
-      "doc": "docs/exchange-connectors.md"
     },
     {
       "id": "c-rsk-1",
@@ -385,10 +375,10 @@
       "id": "c-rsk-5",
       "asset": "common",
       "stage": "risk",
-      "status": "active",
-      "title": "Managed Risk Worker Grid & FTR-Scale Compute Kernel",
+      "status": "built",
+      "title": "Managed Risk Worker Pool & Compute Foundations",
       "built": "Docker Swarm worker pool with drain/heartbeat controls, chunked >30 MB results, 2-level inverted and Side-level CSR risk dispatch, packed LZ4 curve grid slabs (0504), persisted deterministic binary64 receipts and SealedCurveModelCache (0524, PR #538), LowRankFactorMonteCarlo (PR #537) and .NET 10 SoA FTR kernel (PR #536).",
-      "gap": "Wiring CalculateBinary64 and FtrSoaEngine to persisted FTR/FX trades and persisted low-rank MC jobs, plus multi-node throughput tuning remain in flight.",
+      "gap": "Baseline exact-rational and queued worker risk runs are covered by the merged engine. Further ultra-scale compute acceleration (wiring persisted FTR/FX trades into CalculateBinary64 and FtrSoaEngine, persisted low-rank MC jobs, multi-node throughput tuning, distributed sharding, reverse-mode AAD and native kernels) is outside this repository's plan so the core stays focused on baseline ETRM functionality.",
       "doc": "docs/ftr-scale-architecture-design.md"
     },
     {
@@ -490,7 +480,7 @@
       "stage": "accounting",
       "status": "active",
       "title": "Shared Back-Office Subledger & Financial Close Engine (F6-F11)",
-      "built": "Approved F0 contract plus merged F1-F4: accounting-book coverage, parcel cost enrollment, reviewed acquisition/freight adoption, void repair, immutable operational cost statements and late freight replacement bridges (D544, D554, D566); F5 shared workspace components and assistant parity implemented on branch (D573).",
+      "built": "Approved F0 contract plus merged F1-F5: accounting-book coverage, parcel cost enrollment, reviewed acquisition/freight adoption, void repair, immutable operational cost statements, late freight replacement bridges, shared workspace cost panel and assistant parity (D544, D554, D566, D573 / PR #565).",
       "gap": "F6 cost-phase qualification and F7-F11 shared accruals, AP/AR matching, double-entry journals, control-based revenue/COGS, NRV/interim inventory measurement, fiscal rollover and controlled book close across asset classes.",
       "doc": "docs/accounting-policy-boundary.md"
     },
@@ -569,11 +559,11 @@
       "id": "g-prc-3",
       "asset": "gas",
       "stage": "pricing",
-      "status": "active",
-      "title": "Stochastic Extrinsic Gas Storage Optimization (Slice 8B)",
-      "built": "Intrinsic forward-lattice plan search and shared volatility risk plumbing (Slice 8A) are complete.",
-      "gap": "Explicitly selectable stochastic extrinsic storage Side pricers (LSMC / multi-factor models enforcing ratchets and inventory bounds) and rolling re-optimization are in flight.",
-      "doc": "docs/superpowers/specs/2026-12-05-increment-8-curve-vol-and-extrinsic-design.md"
+      "status": "built",
+      "title": "Stochastic Extrinsic Gas Storage Valuation (Slice 8B)",
+      "built": "Opt-in per-contract stochastic extrinsic valuation policies (1-factor trinomial lattice, 2-factor LSMC, rolling intrinsic plus calendar spread option basket) enforcing ratchets and inventory bounds, consuming Slice 8A curve-volatility term structures with shared Delta, Gamma and Vega risk (D576, PR #564).",
+      "gap": "Multi-curve and smile-surface storage extensions and in-term dynamic re-optimization remain open.",
+      "doc": "docs/gas-storage-contract.md"
     },
     {
       "id": "g-rsk-1",
@@ -720,9 +710,9 @@
       "id": "p-prc-3",
       "asset": "power",
       "stage": "pricing",
-      "status": "active",
+      "status": "built",
       "title": "HRCO Pricing & Extrinsic Thermal / Battery Optimization (Slices 8C–8D)",
-      "built": "Daily HRCO spread-call valuation with unified curve vol/correlation marks and ATM surface bindings; supplied-plan thermal, battery and solar feasibility valuation; Slice 8C extrinsic thermal power tolling (2F correlated lattice DP, 2F antithetic out-of-sample LSMC, 1F arithmetic OU spark-spread lattice DP; D577 on branch power-tolling-extrinsic-8c); plus Slice 8D extrinsic battery storage optimization (1F arithmetic OU lattice DP, 2F short/long antithetic out-of-sample LSMC, Rolling Intrinsic + capacity-conserving spread option basket, explicit cycling degradation policy, shared ConnectedScenario/RiskWorker Greeks and monthly Vegas, append-only policy governance, and interactive extrinsic facility UI; D579 on branch battery-storage-extrinsic-8d, pending review/merge).",
+      "built": "Daily HRCO spread-call valuation with unified curve vol/correlation marks and ATM surface bindings; supplied-plan thermal, battery and solar feasibility valuation; Slice 8C extrinsic thermal power tolling (2F correlated lattice DP, 2F antithetic out-of-sample LSMC, 1F arithmetic OU spark-spread lattice DP; D577, PR #572); plus Slice 8D extrinsic battery storage optimization (1F arithmetic OU lattice DP, 2F short/long antithetic out-of-sample LSMC, Rolling Intrinsic + capacity-conserving spread option basket, explicit cycling degradation policy, shared ConnectedScenario/RiskWorker Greeks and monthly Vegas, append-only policy governance, and interactive extrinsic facility UI; D579, PR #573).",
       "gap": "ISO ancillary reserve co-optimization (coupled to ISO Slice 6), non-linear battery cycle-life fade and started-term metered thermal/battery dispatch lifecycles remain upcoming.",
       "doc": "docs/structured-power-trading.md"
     },
@@ -733,7 +723,7 @@
       "status": "built",
       "title": "FTR Nodal/MTA, Bachelier Spread-Option & Intraday Virtual/UTC Pricing",
       "built": "Slice 1 auction clearing price normalizer, exact TOU hour counters and signed path spreads; Slice 2 nodal, mark-to-auction (MTA) and path-spread FTR Obligation valuation, DST-aware DA fixing rules and participant-account funding proration (D561); Slice 3 deterministic 30-digit Bachelier spread-option engine (path normal vol or nodal vols + correlation), option MTA, certified ERCOT §7.9.1.2 RN derating and remaining-MW ARR valuation (D567); Slice 4 intraday RT forward and uniform DART = DA - RT spread-mark valuation across 23h-25h DST, 12x5m==60m RT LMPs, ERCOT 4x15m SPP and CAISO 4x15m FMM (D574, PR #560).",
-      "gap": "ERCOT Option with Refund cap modeling and wiring persisted FTR trades to the P48D SoA / binary64 kernel remain upcoming.",
+      "gap": "ERCOT Option with Refund cap modeling remains upcoming; further FTR-scale SoA / binary64 persistence acceleration beyond exact-rational valuation is outside this repository's plan.",
       "doc": "docs/iso-ftr-options-arrs-credit.md"
     },
     {
@@ -743,7 +733,7 @@
       "status": "built",
       "title": "PPA, HRCO, ISO FTR/Option/Virtuals, Credit & Operating-Right Hedge Risk",
       "built": "Interactive and queued portfolio risk for PPAs, HRCOs, ISO FTR obligations (D561), Bachelier FTR/CRR options (positive Gamma & durable async worker parity) and ARRs (D567), plus daily ISO Virtuals & UTC (open-hour RT Delta, PJM UTC loss-toggle separation, uniform DART spread isolation & worker parity; D574, PR #560) with D516 cross-book/Side reuse, plus clean-room PJM FTR Credit and ERCOT CRR Credit InternalEstimate assessments in Risk -> Margin, joint price/volatility risk and side-by-side hedge comparisons.",
-      "gap": "Operating plans stay fixed during hedge comparison; wiring persisted FTR portfolios to the SoA / binary64 kernel and persisted historical ISO credit runs arrive in follow-on P48 work.",
+      "gap": "Operating plans stay fixed during hedge comparison and persisted historical ISO credit runs remain upcoming; further FTR-scale SoA / binary64 persistence acceleration beyond exact-rational risk is outside this repository's plan.",
       "doc": "docs/iso-ftr-options-arrs-credit.md"
     },
     {
@@ -894,7 +884,7 @@
       "stage": "accounting",
       "status": "active",
       "title": "Parcel Landed Cost, COGS & First Shared Financial Close (F1-F11)",
-      "built": "F0 design approved; F1-F4 merged on master: exact landed-cost calculator, accounting-book enrollment, reviewed acquisition and inbound freight adoption, sale/stock cost allocation, invoice-void evidence repair, immutable operational cost statements and late freight replacement true-ups / adjustment bridges (D544, D554, D566). F5 (D573) implemented on branch: shared Parcels & movements operational cost panel, reload recovery, visibility separation and assistant parity.",
+      "built": "F0 design approved; F1-F5 merged on master: exact landed-cost calculator, accounting-book enrollment, reviewed acquisition and inbound freight adoption, sale/stock cost allocation, invoice-void evidence repair, immutable operational cost statements, late freight replacement true-ups / adjustment bridges, and shared Parcels & movements operational cost panel, reload recovery, visibility separation and assistant parity (D544, D554, D566, D573 / PR #565).",
       "gap": "F6 cost-phase qualification and F7-F11 active roadmap: accruals, AP/AR matching, control-based revenue/COGS journals, NRV/interim measurement, fiscal rollover and controlled book close.",
       "doc": "docs/crude-parcel-plan.md"
     },
@@ -1198,7 +1188,6 @@
         "c-prc-8",
         "c-prc-9",
         "c-prc-10",
-        "c-prc-11",
         "c-rsk-1",
         "c-rsk-2",
         "c-rsk-3",
@@ -1287,7 +1276,6 @@
         "c-prc-10",
         "c-prc-2",
         "c-prc-5",
-        "c-prc-11",
         "g-prc-2",
         "g-prc-3",
         "p-prc-3",
