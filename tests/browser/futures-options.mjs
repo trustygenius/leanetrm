@@ -7,7 +7,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {newTrade} from './new-trade.mjs';
 import {newTarget,press} from './blotter-window.mjs';
-import {sideSession} from './side-session.mjs';
+import {adminSession} from './side-session.mjs';
 import {setupWorkspaceProbe} from './workspace-probe.mjs';
 
 const q=value=>JSON.stringify(value);
@@ -163,7 +163,7 @@ export async function run({command,evaluate,wait,click,set,persona,check,idle,ur
  // A server update keeps the page busy while its values are read, and a busy page opens nothing: Open Lifecycle is off for as long, as the
  // panel's other buttons are, so that no press is lost. The update is an account made in an administrator's own session, which changes no
  // value here, and its read is held so that the page is looked at during it.
- const authority=await sideSession(url);await evaluate('window.holdUpdate=true');
+ const authority=await adminSession(url);await evaluate('window.holdUpdate=true');
  await authority.call('admin/create',{operationId:crypto.randomUUID(),login:'synthetic_option_reader_'+Date.now(),name:'Synthetic option reader',kind:'human',roles:['viewer']});
  await wait("typeof window.showUpdate==='function'&&document.body.getAttribute('aria-busy')==='true'",30000);
  const offered="({lifecycle:!document.querySelector('#option-open-lifecycle').disabled,chain:!document.querySelector('#option-trade-chain').disabled})";

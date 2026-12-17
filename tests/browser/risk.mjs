@@ -1,7 +1,7 @@
 import {selectRecentJob} from './risk-history-selection.mjs';
 import {workspaceProbeScript} from './workspace-probe.mjs';
 import {setupTradingReplies} from './trading-responses.mjs';
-import {sideSession} from './side-session.mjs';
+import {adminSession} from './side-session.mjs';
 // The risk report (blotter-desk.md, Risk report inline): its setup in the details' Risk report mode, with its presets, the custom
 // scenario lab, runs made now and queued as jobs, split into parts of at most sixteen shocks, and the retained job history; and its
 // results inline in the desk (D222): the run bar, the Values | Risk lens of the positions, the risk tile, the change chart and the
@@ -226,7 +226,7 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
   // A run still being calculated belongs to the inputs it was asked for at, as one on the desk does. An update from the server stops it: the
   // page says so until the person's next action, and gives the setup back to run again. The update is another account's changed roles, which
   // move no value. The run's answer is held, so that the update always reaches the run before it.
-  const authority=await sideSession(url);
+  const authority=await adminSession(url);
   const updateFromServer=async roles=>{const reads=await evaluate(workspaceReads),member=(await authority.call('admin')).members.find(m=>m.login==='shock_default_risk_browser');
     await authority.replaceRoles(member,roles);await wait(`${workspaceReads}>${reads}&&${idle}`,30000);};
   const startRun=async()=>{await evaluate(`(()=>{const send=window.fetch;window.__answerRun=undefined;window.fetch=async(...args)=>{if(String(args[0])!=='/api/portfolio/risk')return send(...args);

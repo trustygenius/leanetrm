@@ -1,4 +1,4 @@
-import {sideSession} from './side-session.mjs';
+import {adminSession} from './side-session.mjs';
 import {openPartyEditor,reviseParty} from './party-revision-flow.mjs';
 
 export async function run({command,wait,click,set,submit,check,evaluate,idle,url}){
@@ -18,7 +18,7 @@ export async function run({command,wait,click,set,submit,check,evaluate,idle,url
  await evaluate("window.partyRequests=[];{const original=window.fetch;let first=true;window.fetch=async(...args)=>{const response=await original(...args);if(String(args[0]).endsWith('/parties/save')){window.partyRequests.push({body:JSON.parse(args[1].body),status:response.status,payload:await response.clone().json()});if(first){first=false;throw Error('Synthetic lost committed party response');}}return response;};}");
  await submit('#party-form');
  const retained=await evaluate("JSON.parse(sessionStorage.getItem(Object.keys(sessionStorage).find(k=>k.startsWith('openetrm.parties.request.'))))");
- const authority=await sideSession(url),editor=(await authority.call('admin')).members.find(m=>m.login==='editor');
+ const authority=await adminSession(url),editor=(await authority.call('admin')).members.find(m=>m.login==='editor');
  const restricted=await authority.replaceRoles(editor,['trader']);
  try{await click('#party-retry');await check('a denied retry retains the exact uncertain party change',`!document.querySelector('#party-pending').hidden&&JSON.parse(sessionStorage.getItem(Object.keys(sessionStorage).find(k=>k.startsWith('openetrm.parties.request.')))).operationId===${JSON.stringify(retained.operationId)}`);}
  finally{await authority.replaceRoles(restricted,editor.roles);}
