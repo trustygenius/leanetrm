@@ -324,8 +324,8 @@ linked guide defines the supported contract and limits.
   agreements. Compose independent delivery/payment Sides, optional charges and
   certificate legs, with asset forecast/meter or flat/TOU quantities, 15/60-minute
   energy and flat, stepped or anniversary prices. Book, amend, extend eligible
-  forward terms, terminate and inspect retained schedules. See
-  [PPA coverage](docs/ppa-phase-c.md).
+  forward terms, terminate and inspect retained schedules. See the
+  [PPA overview](docs/ppa-overview.md) and [PPA coverage](docs/ppa-phase-c.md).
 - **PPA delivered and overdue measures:** retain future/held value, known and
   estimated overdue cash, and realised delivery value separately. Asset forecasts,
   eligible meters and contractual profiles keep their selected quantity policies.

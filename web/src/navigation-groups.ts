@@ -75,3 +75,8 @@ const firstPages=['futures','market','admin','ai'] as const;
 export function firstPage(permissions:string[]):typeof firstPages[number]|null{
  return firstPages.find(page=>pageAvailable(page,permissions))??null;
 }
+/** Whether Users & access reads the accounts directory, with its accounts and its roles table, for a person: the page lists
+ *  it only for one who also manages identities. A link to that table is offered by this rule. */
+export function accountsDirectoryAvailable(permissions:string[]):boolean{
+  return pageAvailable('admin',permissions)&&permissions.includes('ManageIdentities');
+}
