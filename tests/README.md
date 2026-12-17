@@ -51,6 +51,8 @@ consumer.
 Each scenario in `browser/` drives the real application in an installed
 Chromium-compatible browser via `owned-browser.mjs`, which starts the browser
 process, hands the scenario its page actions, and stops the process afterwards.
+Every browser a check starts takes `withoutUserKeychain` from that module, so on
+macOS it never reads or asks for the login keychain of the person running it.
 
 Preview browser suites enter through [`browser/run.mjs`](browser/run.mjs), which
 takes the application URL, the browser path and an optional suite flag, and maps

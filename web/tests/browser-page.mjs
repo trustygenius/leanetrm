@@ -4,7 +4,7 @@ import {spawn} from 'node:child_process';
 import {tmpdir} from 'node:os';
 import {join,resolve,extname} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {waitForBrowserPage,stopOwnedBrowserGroup,connect} from '../../tests/browser/owned-browser.mjs';
+import {waitForBrowserPage,stopOwnedBrowserGroup,connect,withoutUserKeychain} from '../../tests/browser/owned-browser.mjs';
 
 const browser=process.env.CHROME_BIN??'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 // A browser test's limit covers the owned browser's 60 s startup deadline, so a slow start fails with that deadline's own reason
@@ -38,7 +38,7 @@ export async function withBrowserPage(page,body){
   }catch{res.writeHead(404).end();}
  });
  await new Promise(r=>server.listen(0,'127.0.0.1',r));
- const chrome=spawn(browser,['--headless=new','--no-first-run','--no-default-browser-check','--remote-debugging-port=0',`--user-data-dir=${directory}`,'about:blank'],{stdio:'ignore',detached:true});
+ const chrome=spawn(browser,['--headless=new',withoutUserKeychain,'--no-first-run','--no-default-browser-check','--remote-debugging-port=0',`--user-data-dir=${directory}`,'about:blank'],{stdio:'ignore',detached:true});
  let ws,failure;
  try{
   ws=new WebSocket(await waitForBrowserPage(directory,chrome));

@@ -58,6 +58,7 @@ describe('a failing page call ends its process by itself',{concurrency:true},()=
     assert.deepEqual(ended,endedByItself,mustEnd);
     assert.match(output,reason);
     assert.ok(browser,'the synthetic browser must have started');
+    assert.ok(browser.flags.includes('--use-mock-keychain'),'the browser must not ask for the keychain of the person running the tests');
     assert.throws(()=>process.kill(browser.pid,0),{code:'ESRCH'},'the browser must be stopped');
     await assert.rejects(stat(browser.profile),{code:'ENOENT'},'its profile must be removed');
   });
