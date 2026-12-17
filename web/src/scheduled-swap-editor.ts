@@ -165,8 +165,8 @@ export function setupScheduledSwapEditor(options:{api:Api;act:(work:()=>Promise<
  function layoutPeriods(){
   const periods=[...delivery.querySelectorAll<HTMLElement>('.scheduled-period')];
   const keys=[...new Set(periods.map(p=>p.dataset.period!))].sort();
-  delivery.style.setProperty('--side-period-rows',String(Math.max(1,keys.length*5)));
-  for(const period of periods)period.style.setProperty('--period-row',String(keys.indexOf(period.dataset.period!)*5+1));
+  delivery.style.setProperty('--side-period-rows',String(Math.max(1,keys.length)));
+  for(const period of periods)period.style.setProperty('--period-index',String(keys.indexOf(period.dataset.period!)));
  }
  function periodEditor(host:HTMLElement,slot:number,from:string,to:string,calendar:SideCalendar,saved?:Period){
   const card=node('section');card.className='scheduled-period';card.dataset.period=from+'/'+to;const kept=lockedNote(detail?.lockedPeriods??undefined,from,to);if(kept)card.dataset.locked=kept;card.append(node('h4',`${from} to ${to} · exclusive end${kept?' · '+kept:''}`));host.append(card);const selected=node('input');selected.type='checkbox';selected.dataset.role='bulk-period';field(card,'Select for common-term edit',selected);

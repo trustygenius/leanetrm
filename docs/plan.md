@@ -1,5 +1,11 @@
 # Delivery plan and acceptance criteria
 
+On this branch the [Power previews](structured-power-trading.md#scenario-tolls-and-dark-spreads)
+support binding startup notice and ramp durations for thermal scenarios, plus
+dark and clean dark spread swaps and options. Remaining work includes scenario
+calibration, screen entry, persisted policy selection, spread booking and
+settlement, portfolio risk integration and independent numerical qualification.
+
 Versioned releases and tested upgrades (D572, merged on `master` in PR #555;
 tagging `v0.1.0` and branch-ruleset protection remain pending): adds monthly
 SemVer release procedures ([RELEASING.md](../RELEASING.md)), initial release
@@ -1065,12 +1071,12 @@ inventory variances and calculates monthly charges and all-in commodity cash.
 The [storage activity API and Workbench UI](gas-storage-contract.md#recorded-actuals-and-settlement)
 on this branch retain statement revisions and post exact
 monthly obligations with explicit review and signed adjustments for both bundled
-(D600) and service-fee-only volumetric lease statements (D601, migration `0546`),
+(D600) and service-fee-only volumetric lease statements (D601, migration `0547`),
 and support [started-term valuation and daily rolling re-optimization](gas-storage-contract.md#started-term-valuation-and-in-term-plans-d602)
-(D602, migration `0547`, including D603 uncompleted-month capacity handoff and
+(D602, migration `0548`, including D603 uncompleted-month capacity handoff and
 D220 portfolio exclusions). The same work includes [physical storage facility allocations and statement adoption](gas-storage-contract.md#physical-facility-allocations-and-statement-adoption-d604)
-(D604, migration `0548`) and the [Owned Gas Holdings working-gas title bridge](gas-storage-contract.md#working-gas-title-bridge-to-owned-gas-holdings-d605)
-(D605, migration `0549`). Transfers retain the account action bindings and
+(D604, migration `0549`) and the [Owned Gas Holdings working-gas title bridge](gas-storage-contract.md#working-gas-title-bridge-to-owned-gas-holdings-d605)
+(D605, migration `0550`). Transfers retain the account action bindings and
 protect title and fuel evidence. Superseded allocation sources require a
 reconciled statement before new postings or transfers. P46 counterparty statements/invoices and F5–F11 WACOG
 accounting close (Phase 4), discounting, in-term valuation policy edits, a manual

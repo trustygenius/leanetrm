@@ -44,10 +44,35 @@ calculation contracts. Editable booking reviews remain separate. Futures and
 options retain their leaf behavior; this contract does not fabricate Sides.
 
 Paid/outstanding evidence renders when the native evaluator supplies it. A swap
-with recorded binding settlement cash currently exposes only its retained plan
-and `swap_binding_cash_inspection_unavailable`; use its settlement/P&L operation
-for the ledger. Due ordinary payments expose the native refusal with null values.
-No lifecycle or payment fact is inferred to make a row render successfully.
+with recorded binding settlement cash inspects through its native lifecycle
+evaluator (`SwapSettlementInputs.InspectSchedules` /
+`SideScheduleSnapshot.FromSwapLifecycle`), exposing exact signed quantities,
+frozen determination prices (leaving price blank when a period has multiple
+distinct reset prices or no stored price evidence, without re-querying live
+markets), determined and undetermined amounts, paid and outstanding balances,
+exact future discount factors (omitted when paid, due nominal, or split across
+multiple future unpaid determinations), remaining PV matching the lifecycle and
+Blotter totals, Side totals, schedule pivots and `unit_side_v1` calculation
+evidence; for corrected periods, the row price and `reset`/`application`/
+`exact_amount`/`rounded_total` cells reflect the latest frozen determination's
+evidence while earlier determinations appear as their recorded
+`determination:<ordinal>` amounts and multi-determination PV decomposes through
+per-contribution `paid:<ordinal>`, `outstanding:<ordinal>`, optional
+`discount:<ordinal>` and `pv:<ordinal>` (`contribution_pv`) cells. Its
+settlement/P&L operation remains the authoritative ledger for full
+per-determination history, cash movements and reversals (implemented on branch
+`fix/swap-lifecycle-schedule-inspection`; merge and deployment remain separate).
+Due ordinary payments without recorded settlement state still expose the native
+`side_payment_due` refusal with null values, and position-specific or
+`settlement_not_final` lifecycle refusals fall back to the retained plan with
+null values and the exact native refusal code; retained evidence or contract
+integrity faults (`settlement_evidence`, `side_schedule_inspection`) fail the
+request as structured errors rather than degrading to a plan-only view.
+Original determinations follow UTC payment-day overdue timing
+(`PaymentDatePolicy.IsOverdue`), whereas corrections follow their explicit due
+instant (`DueAt <= asOf`, matching `CashPaymentSide` instant timing and
+`SwapLifecycleProjection`). No lifecycle or payment fact is inferred to make a
+row render successfully.
 
 Status: implemented shared inspection and compact retained storage, with the
 bounded consumers and dated measurements below. General swap/PPA portfolio

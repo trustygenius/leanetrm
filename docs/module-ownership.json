@@ -983,7 +983,7 @@
         "0459_gas_swing_shared.sql",
         "0460_gas_storage_range_search_source.sql",
         "0464_gas_swing_split_source_days.sql",
-        "0544_gas_monthly_following_payment.sql"
+        "0545_gas_monthly_following_payment.sql"
       ],
       "sqlObjectOverrides": {
         "trading.gas_futures_delivery_terms": "gas",

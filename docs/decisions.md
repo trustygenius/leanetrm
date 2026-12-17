@@ -485,7 +485,7 @@ remaining bounds are recorded with the executable consumers in the linked contra
 | D147 | Aggregate exact book/unit quantities before summary scenario arithmetic | Book-only risk compiles external quantities and execution costs once per book/unit, retains `ExactQuantity`/`ExactMoney`, and applies shared unit values to those groups. Detailed reports retain separate holdings. Numerical policy `exact_18_fractional_book_repricing_v2` projects only the selected output boundary, allowing exact offsets before bounded output. Futures convention `unprocessed_futures_execution_pnl_risk_v2` validates holdings without precomputing bounded P&L and rejects conflicting pricing bindings for a shared instrument/context. Streaming factor pairs share one base without retaining the full scenario matrix |
 | D148 | Instruments report their own market factors through a common method | `Instrument.MarketFactors(UnitValuationContext)` returns an immutable typed `QuoteFactor` list with exact series/use, contract, quote/unit, selected observation and source metadata. Implementers own the declaration; curve consumers may use the context's shared dependency resolver. Books ask each unique instrument once, validate complete pinned factors, then union/deduplicate by factor identity. The risk engine does not inspect product fields or infer exposure. Discovery retains hedged and locally zero-sensitivity dependencies, omits unrelated inputs and gives independent all-in marks no inferred upstream factors. Selected books/portfolios scope the API's suggested list; bump size/convention remain explicit. Current factor discovery covers live commodity quote inputs; rate/volatility/parameter shock families require explicit future contracts |
 | D149 | Ship the page assistant in three phases, starting with a local-preview core | Phase 1 ([ai-assistant.md](ai-assistant.md)) runs only under `--local-preview` and is inert under `--hosted-pilot`; phase 2 adds agent notes and phase 3 the hosted baseline. This brings a bounded Milestone 5 slice forward without meeting its acceptance criteria. Phase 3 waits on four undecided gates: retention, approval to enable a provider, per-catalog data scope and API egress control; D192 decides them and runs phase 1 hosted |
-| D150 | Allow model-provider vendor names as an exception to the AGENTS.md company-name rule | Anthropic, OpenAI, Google, xAI and Meta and their public API identifiers may appear in source, documentation, fixtures and commit messages. No real token prices ship. Meta is shown but cannot be enabled until its usage fields are confirmed from published documentation |
+| D150 | Allow model-provider vendor names as an exception to the AGENTS.md company-name rule | Anthropic, OpenAI, Google, xAI, Meta and DeepSeek (amended 2026-12-16, plus self-hosted chat-completions servers such as llama.cpp and vLLM) and their public API identifiers may appear in source, documentation, fixtures and commit messages. No real token prices ship. Meta is shown but cannot be enabled until its usage fields are confirmed from published documentation |
 | D151 | A docked assistant answers page questions and navigates | Agents use the fixed read tools, Navigate and Show card; more tools come later. No tool reads delivery-price data. Cards are application-drawn tables, bar charts, line charts and value tiles; no embedded page views and no agent-written code. Server-sent events, not SignalR, carry the stream |
 | D152 | Administer models and agents in Settings › AI; only agent managers create agents | Usage, Models & prices, Providers and Agents tabs. The Agents form follows the mock, with saved drafts and Publish replacing "Test in pop-up"; an unsaved definition never runs. Only `ManageAgents` holders create agents; users pick among agents allowed for their role, and trader, risk analyst and market data editor get `UseAgents`. Model administrators price models through an operator-assigned role holding `ReadMarketData` |
 | D153 | Bound phase 1 cost per turn and report the cost of every call | Per-turn limits plus usage and cost by model, user and agent. Answers are completed turns; other turns' cost is a separate line. Usage days use a viewer-picked zone, prefilled from Profile, over half-open ranges (D25). Day-over-day and period P&L comparison is the next slice and monthly spending caps a later one; until caps exist this deviates from the architecture §9 provider budgets and Milestone 5 resource budgets |
@@ -3575,8 +3575,12 @@ New implementers supply their native values and normal storage integration;
 they do not implement a separate schedule API or UI. Instrument/Side pricing and
 generic immutable-scenario risk remain unchanged. Unsupported native profiles
 show retained dates, null values and an explicit reason. Recorded swap binding
-cash remains plan-only in this inspector; its existing settlement/P&L operation
-remains authoritative. No universal ledger or new lifecycle admission is implied.
+cash originally remained plan-only in this inspector (superseded on branch
+`fix/swap-lifecycle-schedule-inspection`, which inspects through the native
+`SwapSettlementInputs` lifecycle evaluator and frozen determination evidence
+without substituting ordinary reusable Side PV); its existing settlement/P&L
+operation remains authoritative for cash movements and reversals. No universal
+ledger or new lifecycle admission is implied.
 
 Local qualification includes a new synthetic instrument with no product dispatch,
 repeated Side memberships, exact signed scaling, base-scenario fencing, native
@@ -16465,7 +16469,7 @@ injection and withdrawal charges) with the storage operator while commodity gas
 cash settles separately on physical purchase and sale trades. Bundled or virtual
 storage contracts settle commodity cash and fees together on one statement.
 
-Migration `0546_gas_storage_service_fee_settlement.sql` adds the explicit
+Migration `0547_gas_storage_service_fee_settlement.sql` adds the explicit
 volumetric statement convention `gas_storage_volume_statement_v1` (daily
 `injectionPrice` and `withdrawalPrice` must be `null`; supplied commodity prices
 are refused with `gas_storage_statement` rather than silently dropped) and the
@@ -16512,7 +16516,7 @@ Once a booked gas storage contract reaches its first gas day (`valuationAt >= da
    CSO correlation pairs onto the remaining delivery months' principal submatrix
    via `GasStorageInTerm.ProjectPolicyForRemainingTerm`).
 
-Migration `0547_gas_storage_in_term_valuation_and_plans.sql` adds a nullable
+Migration `0548_gas_storage_in_term_valuation_and_plans.sql` adds a nullable
 `actual_revision` foreign key on `trading.gas_storage_plans` and extends
 `security.record_gas_storage_plan` with explicit convention
 `gas_storage_in_term_plan_v1` (pinning `actualsId` and enforcing verbatim
@@ -16546,7 +16550,7 @@ explicitly linked to that facility through `desk.facility_trades` and
 commercial statements had to be entered manually with no conservation link back
 to metered cavern movements.
 
-Migration `0548_gas_storage_facility_allocations.sql` adds closed, immutable
+Migration `0549_gas_storage_facility_allocations.sql` adds closed, immutable
 native allocation tables (`trading.gas_storage_facility_allocation_plans`,
 `trading.gas_storage_facility_allocations`,
 `trading.gas_storage_facility_allocation_requests`, and
@@ -16595,7 +16599,7 @@ independently owned gas inventory; title movement into and out of
 [Owned Gas Holdings](gas-owned-holdings.md) must remain an explicit, reviewed,
 conservation-enforcing business operation.
 
-Migration `0549_gas_storage_owned_holdings_bridge.sql` extends
+Migration `0550_gas_storage_owned_holdings_bridge.sql` extends
 `trading.gas_owned_positions` `origin_policy` to admit
 `'gas_storage_injection_v1'`, adds immutable closed tables
 `trading.gas_storage_owned_transfers` (PK `(catalog_id, instrument_id, ordinal)`

@@ -955,8 +955,10 @@ quantity inputs and contractual billing/valuation.
 
 Native swap, scheduled swap, PPA, crude and LNG entry cards use shared comparison
 rows for direction, dates, quantity, pricing and payment terms. Matching dated
-periods in scheduled swaps align across sides even when their contract ranges
-differ. The existing described gas ticket retains its common field bands.
+periods in scheduled swaps share a top edge across sides even when their contract
+ranges differ, while each card keeps its own content height, so a fixed side's price and
+payment rule stay together and any extra height falls below its content. The existing
+described gas ticket retains its common field bands.
 Wide panels place sides alongside each other; panels narrower than 600 pixels
 stack native cards, preserving their controls and entries. Additional sides can
 scroll horizontally without compressing their fields.

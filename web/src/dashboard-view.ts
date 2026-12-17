@@ -40,7 +40,7 @@ export function setupDashboard(options:{api:<T>(path:string,body?:unknown)=>Prom
   const positions=setupPositions(options.api);
   let version:string|null=null,layout:DashboardLayout|undefined,conflict=false,generation=0;
   // Bodies are drawn once for a market and kept across layout edits; a new close, context or reload draws them again.
-  let drawn=new Map<string,Drawn>();
+  let drawn=new Map<string,Drawn>(),arranged:Arrangement|undefined;
   let dock:Dock|undefined;
   const gestures=new Set<()=>void>();
   const editable=()=>!options.historical()&&!options.busy()&&!conflict&&!pending.command;
@@ -51,7 +51,7 @@ export function setupDashboard(options:{api:<T>(path:string,body?:unknown)=>Prom
   let refocus:{id:string;nudge:Nudge}|undefined;
 
   const shapeReaders=new Set<()=>void>();
-  function forget(){generation++;releaseLayout();for(const cancel of shapeReaders)cancel();shapeReaders.clear();for(const {dispose} of drawn.values())dispose?.();drawn=new Map();}
+  function forget(){generation++;releaseLayout();for(const cancel of shapeReaders)cancel();shapeReaders.clear();for(const {dispose} of drawn.values())dispose?.();drawn=new Map();get('dashboard-widgets').style.minHeight='';}
 
   function sharedShapes(market:DashboardMarket){
     const started=generation;
@@ -62,8 +62,9 @@ export function setupDashboard(options:{api:<T>(path:string,body?:unknown)=>Prom
     return (widget:DashboardWidget):SharedShapes=>reader.get(configuredCurves([widget]));
   }
 
-  // The body of one widget, reading the market now on screen; shapes come from the render's shared read.
-  function draw(widget:DashboardWidget,market:DashboardMarket,shapes:()=>SharedShapes):Omit<Drawn,'content'|'readAt'> {
+  // The body of one widget, reading the market now on screen; shapes come from the render's shared read. For a body that waits for a reply,
+  // `shown` settles once it shows what it read, or why it could not.
+  function draw(widget:DashboardWidget,market:DashboardMarket,shapes:()=>SharedShapes):Omit<Drawn,'content'|'readAt'>&{shown?:Promise<void>} {
     switch(widget.kind){
       case 'latest_levels':return levelsBody(widget.config,market,shapes());
       case 'price_chart':return chartBody(widget.config,market,shapes(),options.api);
@@ -108,12 +109,18 @@ export function setupDashboard(options:{api:<T>(path:string,body?:unknown)=>Prom
     name.append(element('span','dashboard-widget-icon',widgetInfo(widget.kind).icon),title);header.append(name,actions);card.append(header,body);
     return card;
   }
-  function render(){
+  // The height of every drawn body. A body drawn in its place keeps it until what it reads is shown, or refused.
+  const drawnHeights=()=>new Map([...drawn].map(([id,{body}])=>[id,body.getBoundingClientRect().height]));
+  // A refusal takes the place of what a body shows or waits for, and gives back the height kept for it.
+  function refuse(body:HTMLElement,error:unknown){body.replaceChildren(refusalNote(error));body.style.minHeight='';}
+  function render(heights?:ReadonlyMap<string,number>){
     const host=get('dashboard-widgets');
     releaseLayout();
     get('dashboard-conflict').hidden=!conflict;
     if(!layout){forget();host.replaceChildren();return;}
     for(const arrangement of ['board','morning','dock'] as const)get('dashboard-'+arrangement).setAttribute('aria-pressed',String(layout.arrangement===arrangement));
+    // A card has another size in another arrangement than the one last drawn, so no height is kept from there.
+    if(layout.arrangement!==arranged){heights=undefined;for(const {body} of drawn.values())body.style.minHeight='';arranged=layout.arrangement;}
     // A widget no longer on the layout, or whose content changed, is released; one unchanged keeps its drawn body.
     const contents=new Map(layout.widgets.map(w=>[w.id,JSON.stringify([w.kind,w.config])]));
     for(const [id,{content,dispose}] of drawn)if(contents.get(id)!==content){dispose?.();drawn.delete(id);}
@@ -129,13 +136,17 @@ export function setupDashboard(options:{api:<T>(path:string,body?:unknown)=>Prom
         }
         const now=market??=options.market();
         let made:ReturnType<typeof draw>|undefined;
-        const cancel=whenVisible(body,()=>{
-          try{made=draw(widget,now,()=>(shapes??=sharedShapes(now))(widget));body.replaceChildren(made.body);sync();}
-          catch(error){body.replaceChildren(refusalNote(error));}
+        body.style.minHeight=(heights?.get(widget.id)??0)+'px';
+        const cancel=whenVisible(body,async()=>{
+          try{
+            made=draw(widget,now,()=>(shapes??=sharedShapes(now))(widget));body.replaceChildren(made.body);sync();
+            // A widget withdrawn while it waited keeps its height.
+            await made.shown;if(made.body.parentElement===body)body.style.minHeight='';
+          }catch(error){refuse(body,error);}
         });
         drawn.set(widget.id,{content:contents.get(widget.id)!,readAt:readAt(now),body,
           freshen:current=>made?.freshen?.(current),dispose:()=>{cancel();made?.dispose?.();}});
-      }catch(error){body.replaceChildren(refusalNote(error));}
+      }catch(error){refuse(body,error);}
       return [widget.id,body];
     }));
     if(layout.widgets.length===0){const emptyState=element('div','dashboard-empty');const add=element('button','','Add your first widget');add.type='button';add.classList.add('dashboard-edit');add.onclick=()=>adding.open();emptyState.append(element('span','dashboard-empty-icon','▦'),element('h3','','No widgets configured'),element('p','','Add a widget to display markets, trades, delivery schedules or status.'),add);host.replaceChildren(emptyState);sync();return;}
@@ -189,12 +200,17 @@ export function setupDashboard(options:{api:<T>(path:string,body?:unknown)=>Prom
   }
   async function save(next:DashboardLayout){pending.begin('dashboard/layout',{layout:next,expectedVersion:version});try{await send();}catch(error){render();throw error;}}
   // The widgets drawn before are released and cleared before the layout is read, so a read that fails leaves none of their figures on the page.
+  // Their space is held until that read settles, and each keeps its height until what it reads is shown: a page that became shorter would scroll
+  // away from the widget a person is at, and a widget out of view is not read.
   async function load(){
-    forget();get('dashboard-widgets').replaceChildren();
+    const host=get('dashboard-widgets'),space=host.getBoundingClientRect().height,heights=drawnHeights();
+    forget();host.replaceChildren();host.style.minHeight=space+'px';
     const epoch=generation;
-    const saved=await options.api<Stored>('dashboard/layout');
-    if(epoch!==generation)return;
-    pending.clear();conflict=false;version=saved.version;layout=saved.layout??empty;adding.refresh();render();
+    try{
+      const saved=await options.api<Stored>('dashboard/layout');
+      if(epoch!==generation)return;
+      pending.clear();conflict=false;version=saved.version;layout=saved.layout??empty;adding.refresh();render(heights);
+    }finally{if(epoch===generation)host.style.minHeight='';}
   }
   const adding=setupAddWidget(get('dashboard-add'),{market:options.market,api:options.api,available:options.available,positions:positions.configurator(options.market),
     add:content=>options.act(()=>save(addWidget(layout!,newWidget(layout!,crypto.randomUUID(),content))))});
@@ -207,20 +223,19 @@ export function setupDashboard(options:{api:<T>(path:string,body?:unknown)=>Prom
   return {
     load,sync,
     // The live-correction refresh (D188): the widgets read again, and the add control offers the refreshed navigation. Only a live context calls it.
-    async liveRefresh(){if(layout){forget();adding.refresh();render();}},
+    async liveRefresh(){if(layout){const heights=drawnHeights();forget();adding.refresh();render(heights);}},
     // The close's badge changed after the widgets were drawn: each close footer read at the close and context now on screen states its
-    // freshness again, with no read. A widget read at another close or context, or with no close to read at, refuses and is drawn again by
-    // the next render.
+    // freshness again, with no read. A widget read at another close or context, or with no close to read at, is withdrawn: it says why, once,
+    // in place of what it showed and keeps its height. It is left with no content of its own, so the next render draws it again.
     closeChanged(){
       for(const item of drawn.values())item.workspaceRefresh?.();
-      let market:DashboardMarket;
-      try{market=options.market();}
-      catch(error){for(const [id,item] of drawn){if(item.readAt==='workspace')continue;item.body.replaceChildren(refusalNote(error));item.dispose?.();drawn.delete(id);}return;}
-      const now=readAt(market);
+      let market:DashboardMarket|undefined,reason:unknown=Error('This widget was read at another close or context. Reload the dashboard.');
+      try{market=options.market();}catch(error){reason=error;}
+      const now=market&&readAt(market),heights=drawnHeights();
       for(const [id,{readAt:at,body,freshen,dispose}] of drawn){
-        if(at==='workspace')continue;
-        if(at!==now){body.replaceChildren(refusalNote(Error('This widget was read at another close or context. Reload the dashboard.')));dispose?.();drawn.delete(id);continue;}
-        try{freshen?.(market);}catch(error){body.replaceChildren(refusalNote(error));}
+        if(at==='workspace'||at==='withdrawn')continue;
+        if(!market||at!==now){refuse(body,reason);body.style.minHeight=heights.get(id)+'px';dispose?.();drawn.set(id,{content:'',readAt:'withdrawn',body});continue;}
+        try{freshen?.(market);}catch(error){refuse(body,error);}
       }
     },
     leave(){forget();get('dashboard-widgets').replaceChildren();},

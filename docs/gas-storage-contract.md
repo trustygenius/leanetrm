@@ -10,12 +10,12 @@ migration `0540_gas_storage_extrinsic_valuation.sql`) are **merged on `master`
 in PR #564** (deployment qualification remains separate).
 
 **Recorded operator actuals and monthly settlements** ([D600](decisions.md#d600--measured-commercial-gas-storage-and-reviewed-monthly-settlement),
-migration `0545`), **service-fee volumetric lease statements and Workbench
+migration `0546`), **service-fee volumetric lease statements and Workbench
 activity UI** ([D601](decisions.md#d601--service-fee-volumetric-gas-storage-statements-and-workbench-activity-ui),
-migration `0546`), **started-term valuation with daily rolling
+migration `0547`), **started-term valuation with daily rolling
 re-optimization** ([D602](decisions.md#d602--started-term-commercial-gas-storage-valuation-rolling-re-optimization-and-d603-capacity-handoff),
-migration `0547`), **facility allocations** (D604, migration `0548`) and
-**working-gas transfers** (D605, migration `0549`) are implemented in this
+migration `0548`), **facility allocations** (D604, migration `0549`) and
+**working-gas transfers** (D605, migration `0550`) are implemented in this
 change. Deployment is pending.
 
 Open **New trade → Structured → Gas storage** to book a contract. In its
@@ -46,9 +46,9 @@ both API and Workbench UI. [Started-term valuation and in-term plans](#started-t
 value remaining forward days from reconciled actual inventory across deterministic
 and stochastic models and support daily rolling re-optimization. On this branch,
 [physical facility allocations and statement adoption](#physical-facility-allocations-and-statement-adoption-d604)
-(D604, migration `0548`) and the
+(D604, migration `0549`) and the
 [working-gas title bridge to Owned Gas Holdings](#working-gas-title-bridge-to-owned-gas-holdings-d605)
-(D605, migration `0549`) connect commercial storage operations to physical
+(D605, migration `0550`) connect commercial storage operations to physical
 facility activity and independent working-gas title. P46 invoices, WACOG GL
 accounting, in-place `gas_storage_injection_v1` lot quantity reconciliation,
 correlation shocks and hosted production deployment remain open. See
@@ -291,7 +291,7 @@ with `gas_storage_started`:
    full-term `explicit_matrix_v1` correlation pairs onto the remaining delivery
    months' principal submatrix).
 
-Migration `0547_gas_storage_in_term_valuation_and_plans.sql` adds nullable
+Migration `0548_gas_storage_in_term_valuation_and_plans.sql` adds nullable
 `actual_revision` on `trading.gas_storage_plans` (referencing
 `trading.gas_storage_actuals`) and extends `security.record_gas_storage_plan`
 with explicit convention `gas_storage_in_term_plan_v1` (carrying `actualsId` and
@@ -556,7 +556,7 @@ expected inventory/flow chart, and side-by-side session model comparison board).
 ## Physical facility allocations and statement adoption (D604)
 
 On this branch (migration
-`0548_gas_storage_facility_allocations.sql`), shared physical storage facility
+`0549_gas_storage_facility_allocations.sql`), shared physical storage facility
 movements (`trading.storage_facility_activities`) can be explicitly allocated
 across commercial storage contracts linked to that physical facility via
 `desk.facility_trades` and `desk.facility_profiles`:
@@ -598,7 +598,7 @@ across commercial storage contracts linked to that physical facility via
 ## Working-gas title bridge to Owned Gas Holdings (D605)
 
 On this branch (migration
-`0549_gas_storage_owned_holdings_bridge.sql`), reconciled completed storage
+`0550_gas_storage_owned_holdings_bridge.sql`), reconciled completed storage
 actuals can explicitly transfer working-gas title into and out of compatible
 `owned_inventory` [Owned Gas Holdings](gas-owned-holdings.md) accounts matching
 the contract's book, legal entity, quantity unit, currency and reference
@@ -666,7 +666,7 @@ baseline on `master`).
   verifies D605 zero-division injection/withdrawal fuel decomposition, breach
   prefix gating, idle-day refusal, and withdrawal lot capacity guards.
 - `python3 tools/check_gas_storage_contract_storage.py --pg-bin <PostgreSQL 19 bin>`
-  verifies migrations `0370`..`0549` on native PostgreSQL 19 (D600–D602 plus
+  verifies migrations `0370`..`0550` on native PostgreSQL 19 (D600–D602 plus
   D604 facility allocations/own-trade isolation/statement adoption and D605
   working-gas title lots, zero-division withdrawal fuel loss, post-maturity
   survival in `security.read_gas_owned_holdings`, policy bindings, immutable
@@ -698,7 +698,7 @@ baseline on `master`).
   reconciliation, `DealAmountFormats` money display, D602 `ValidateInTermPlan`
   and refusal wording, and closed extrinsic policy parsing.
 - `python3 tools/check_gas_storage_contract_storage.py --pg-bin <PostgreSQL 19 bin>`
-  verifies migrations `0370`..`0547` on native PostgreSQL 19: D600 actuals and
+  verifies migrations `0370`..`0548` on native PostgreSQL 19: D600 actuals and
   bundled settlement, D601 volumetric statements, fee-only monthly settlement,
   volume PPA deltas and contract-wide convention locks, and D602
   `read_gas_storage_actuals_heads` D375 cutoff isolation, worker ACLs,

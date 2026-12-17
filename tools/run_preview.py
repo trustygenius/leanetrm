@@ -870,7 +870,7 @@ def main():
                 check_exercise_upgrade(query,migration,number='0392',guard='gas_exercise_upgrade',
                     signatures=('security.write_gas_composition(uuid,jsonb,timestamp with time zone,boolean)',))
             if (
-                migration.name == "0544_gas_monthly_following_payment.sql"
+                migration.name == "0545_gas_monthly_following_payment.sql"
                 and args.gas_pricing_check
             ):
                 from check_fact_anchor_upgrade import (
@@ -880,7 +880,7 @@ def main():
                 check_gas_payment_upgrade(
                     query,
                     migration,
-                    number="0544",
+                    number="0545",
                     guard="gas_payment_upgrade",
                     signatures=(
                         "trading.require_gas_index_cash_shape(uuid,uuid,trading.gas_component_terms,market_data.gas_valuation_assignments,jsonb)",
@@ -2893,6 +2893,8 @@ def main():
                                           'kind':'human','roles':['access_administrator','viewer']})
                 admin.call('profile',{'profile':'provider_adapters_admin'})
                 check_additional_providers(query,manifest,fake_provider,proxy_trap,admin)
+                from check_local_model_providers import run_checks as check_local_model_providers
+                check_local_model_providers(query,manifest,fake_provider,proxy_trap,admin)
             elif args.assistant_workspace_check:
                 from check_assistant_digest import run_checks as check_assistant_digest
                 check_assistant_digest(dotnet)
@@ -2951,6 +2953,8 @@ def main():
                                               'kind':'human','roles':['access_administrator','viewer']})
                     admin.call('profile',{'profile':provider_admin})
                 check_additional_providers(query,manifest,fake_provider,proxy_trap,admin)
+                from check_local_model_providers import run_checks as check_local_model_providers
+                check_local_model_providers(query,manifest,fake_provider,proxy_trap,admin)
                 # A scope keeps at most 64 sessions for their 30 minutes (Program.cs). The browser checks below open their
                 # own, as will later page-assistant suites, so the sessions this process has opened so far, in every suite
                 # before this point, leave a stated margin for them.

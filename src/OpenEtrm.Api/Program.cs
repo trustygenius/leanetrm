@@ -63,7 +63,8 @@ var (workerHolder,workerWrites)=PreviewDatabase.WorkerSources(root,hosted);
 await using var agentWorker=new AgentWorker(workerHolder,workerWrites,app.Logger);
 // Provider keys are sealed under the installation's key files when hosted, else the preview runner's (§5.2, §11).
 var custody=hosted is null?CredentialCustody.FromEnvironment():new CredentialCustody(hosted.CredentialKeyFile,hosted.CredentialRetryKeyFile);
-var adapter=new ModelAdapters(ModelTransport.Handler(checkEndpoint,TimeSpan.FromSeconds(processLimits.ProviderConnectSeconds)),new(TimeSpan.FromSeconds(processLimits.ProviderIdleSeconds),processLimits.ProviderResponseBytes));
+var adapter=new ModelAdapters(ModelTransport.Handler(checkEndpoint,TimeSpan.FromSeconds(processLimits.ProviderConnectSeconds)),new(TimeSpan.FromSeconds(processLimits.ProviderIdleSeconds),processLimits.ProviderResponseBytes),
+    ModelTransport.LocalHandler(checkEndpoint,TimeSpan.FromSeconds(processLimits.ProviderConnectSeconds)));
 var providerTests=new ProviderTests(custody,agentWorker,adapter,app.Logger);
 // The installation's issue tracker connection, absent unless its private file is named (docs/issue-reports.md). Only
 // owned checks set the check endpoint, under the same loopback rule as the provider's.
@@ -3422,6 +3423,7 @@ api.MapPost("/settings/ai/providers/terms",(HttpContext c,RecordTermsRequest bod
 api.MapPost("/settings/ai/providers/attest",(HttpContext c,ProviderRequest body)=>ModelCommand(c,(connection,ct)=>modelProviders.Attest(connection,body,ct)));
 api.MapPost("/settings/ai/providers/enable",(HttpContext c,ProviderRequest body)=>ModelCommand(c,(connection,ct)=>modelProviders.Enable(connection,body,ct)));
 api.MapPost("/settings/ai/providers/disable",(HttpContext c,ProviderRequest body)=>ModelCommand(c,(connection,ct)=>modelProviders.Disable(connection,body,ct)));
+api.MapPost("/settings/ai/providers/local-endpoint",(HttpContext c,LocalEndpointRequest body)=>ModelCommand(c,(connection,ct)=>modelProviders.SetLocalEndpoint(connection,body,ct)));
 api.MapPost("/settings/ai/models/add",(HttpContext c,AddModelRequest body)=>ModelCommand(c,(connection,ct)=>modelCatalog.AddModel(connection,body,ct)));
 api.MapPost("/settings/ai/models/rename",(HttpContext c,RenameModelRequest body)=>ModelCommand(c,(connection,ct)=>modelCatalog.RenameModel(connection,body,ct)));
 api.MapPost("/settings/ai/models/price",(HttpContext c,AddPriceRequest body)=>ModelCommand(c,(connection,ct)=>modelCatalog.AddPrice(connection,body,ct)));

@@ -31,7 +31,7 @@ In a gas composition the adjusted pair is
 `paymentConvention = next_month_25_following_utc_v1` and `paymentDay = 25`
 with `observationConvention = named_index_monthly_v1`. A different anchor,
 a daily index, point publications or missing calendar coverage refuse the
-adjusted convention. Migration 0544 checks the retained rows against the
+adjusted convention. Migration 0545 checks the retained rows against the
 payment Side's calendar. Original terms and historical schedules stay intact.
 
 For example, if February 25 and 26 are closed and February 27 and 28 form

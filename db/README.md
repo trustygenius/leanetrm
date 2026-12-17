@@ -24,19 +24,23 @@ about what an individual migration lacks describe that checkpoint, not the whole
 application. See [current implementation](../docs/implementation.md) and
 [verification](../docs/verification.md) for consumers and qualification.
 
-Recent schema groups and their contracts (549 contiguous migrations on this branch):
+Recent schema groups and their contracts (550 contiguous migrations on this branch):
 
-- [0545](migrations/0545_gas_storage_actuals_and_settlements.sql) through
-  [0549](migrations/0549_gas_storage_owned_holdings_bridge.sql) add
+- [0546](migrations/0546_gas_storage_actuals_and_settlements.sql) through
+  [0550](migrations/0550_gas_storage_owned_holdings_bridge.sql) add
   [commercial gas storage](../docs/gas-storage-contract.md) actuals, settlement,
   in-term plans, facility allocations and working-gas transfers. The opt-in
   settlement role has the standard human trade reads and can post settlements.
   It cannot record actuals or transfer working gas.
 
-- [0544](migrations/0544_gas_monthly_following_payment.sql) supports the
+- [0545](migrations/0545_gas_monthly_following_payment.sql) supports the
   [AECO monthly payment convention](../docs/aeco-7a.md) on explicitly
   selected indexed gas terms.
 
+- [0544](migrations/0544_local_model_providers.sql) adds the DeepSeek and
+  self-hosted (`local`) chat-completions vendors, their confirmed usage
+  mappings, and the administrator-only, versioned local endpoint setting that
+  each local call pins (`-- module: core`).
 - [0543](migrations/0543_battery_extrinsic_valuation.sql) adds versioned
   battery valuation and cycling policies. Existing trades keep their supplied
   dispatch plan until an explicit policy change (D579).

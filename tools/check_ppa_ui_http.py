@@ -63,6 +63,16 @@ def run_checks(url, query, manifest, **_):
     assert reader.call('ppa/status',dict(operationId=body['operationId']))['status']=='not_found'
     editor=client.call('ppa/editor',dict(snapshotId=frame,tradeId=trade,knownAt=cutoff()))
     assert len(editor['revisionBindings'])==1
+    # The editor names the references its terms hold by code, as the catalog of the same references names them.
+    held=[m['side'] for m in editor['instruments'][0]['terms']['memberships']]
+    def names(rows,codes,field='name'): return {r['code']:r[field] for r in rows if r['code'] in codes}
+    spec_units={q['code']:q['unit_code'] for q in catalog['references']['quantitySpecs']}
+    symbols={u['code']:u['symbol'] for u in catalog['references']['units']}
+    term_names=dict(instrumentId=editor['instruments'][0]['instrumentId'],currency=editor['currencyLabels'][0]['label'],
+        locations=names(catalog['references']['locations'],{s['location'] for s in held if s.get('location')}),
+        priceCurves=names(catalog['definitionsMetadata']['priceCurves'],{s['indexPrice']['curve'] for s in held if s.get('indexPrice')}),
+        units={q:symbols[spec_units[q]] for q in {s['fixedPrice']['quantity'] for s in held if s.get('fixedPrice')}})
+    assert editor['termNames']==[term_names] and term_names['units'] and (term_names['locations'] or term_names['priceCurves']), (editor['termNames'],term_names)
     binding=editor['bindings'][0]['binding_id'];side=editor['instruments'][0]['sideIds'][0]['sideId']
     preview=dict(snapshotId=frame,definitionRevisionId=manifest['revisionId'],referenceCatalogId=manifest['referenceCatalogId'],referenceRevisionId=manifest['referenceRevisionId'],scope='trades',selectedIds=[trade],explicitSubset=True,terms=None,quantity=None,coverageFrom=None,coverageTo=None,knownAt=cutoff(),pendingActuals='require_actuals_v1',detailMonths=['2031-11-01'])
     def inspect(expected=200,**changes):

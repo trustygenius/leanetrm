@@ -198,7 +198,8 @@ if(args is ["--ppa-benchmark",var ppaOutput]){PpaBenchmark.Run(ppaOutput);return
 if(args is ["--book-valuation"]){BookValuationChecks.Run();return;}
 if(args is ["--independent-sides"]){IndependentSideChecks.Run();return;}
 if(args is ["--asset-volumes"]){Slice2AcceptanceChecks.Run();return;}
-if(args is ["--swap-settlement"]){SwapSettlementChecks.Run();SettlementDeterminationChecks.Run();SwapLifecycleChecks.Run();SwapNetSettlementChecks.Run();SwapContractBridgeChecks.Run();return;}
+if(args is ["--swap-lifecycle-schedules"]){SwapLifecycleScheduleInspectionChecks.Run();return;}
+if(args is ["--swap-settlement"]){SwapSettlementChecks.Run();SettlementDeterminationChecks.Run();SwapLifecycleChecks.Run();SwapLifecycleScheduleInspectionChecks.Run();SwapNetSettlementChecks.Run();SwapContractBridgeChecks.Run();return;}
 if(args is ["--scheduled-swaps"]){ScheduledSwapChecks.Run();return;}
 if(args is ["--monthly-swaps"]){MonthlySwapChecks.Run();return;}
 if(args is ["--commodity-lookups"]){CommodityLookupChecks.Run();return;}
@@ -305,7 +306,7 @@ CustomCurveChecks.Run();
 CurveKindChecks.Run();
 ExactCurvePriceChecks.Run();
 ExactArithmeticChecks.Run();
-var passed = RecForwardChecks.Run()+OperatingBookChecks.Run()+OperatingSideChecks.Run()+BatteryOperatingPlanChecks.Run()+GasStoragePlanChecks.Run()+PpaConnectedChecks.Run()+CrossCommoditySwapChecks.Run()+PpaBenchmark.CheckWorkloads()+ScheduledSwapChecks.Run()+SwapSettlementChecks.Run()+SettlementDeterminationChecks.Run()+SwapLifecycleChecks.Run()+SwapNetSettlementChecks.Run()+SwapContractBridgeChecks.Run();
+var passed = RecForwardChecks.Run()+OperatingBookChecks.Run()+OperatingSideChecks.Run()+BatteryOperatingPlanChecks.Run()+GasStoragePlanChecks.Run()+PpaConnectedChecks.Run()+CrossCommoditySwapChecks.Run()+PpaBenchmark.CheckWorkloads()+ScheduledSwapChecks.Run()+SwapSettlementChecks.Run()+SettlementDeterminationChecks.Run()+SwapLifecycleChecks.Run()+SwapLifecycleScheduleInspectionChecks.Run()+SwapNetSettlementChecks.Run()+SwapContractBridgeChecks.Run();
 void Check(string label, Action run) { run(); passed++; Console.WriteLine($"PASS {label}"); }
 void Equal<T>(T actual, T expected) where T : notnull
 {

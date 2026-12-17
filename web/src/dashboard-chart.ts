@@ -11,12 +11,12 @@ type Api=<T>(path:string,body?:unknown)=>Promise<T>;
 // Each close with the prices it was saved with: the policy the contract panel opens on, named here because a dashboard never picks one silently.
 const policy:RevisionPolicy='exact_snapshot_pins_v1';
 
-/** The widget's body from the shared curve read, what states its freshness again, and what releases its chart. */
+/** The widget's body from the shared curve read, what states its freshness again, and what releases its chart. `shown` settles once the chart is drawn. */
 export function chartBody(config:{curve:string;contractId:string},market:DashboardMarket,shapes:SharedShapes,api:Api){
   const {footer,freshen}=closeFooter(market,freshnessFooter),body=node('div','price-chart');
   let chart:TimeChart|undefined,disposed=false;
   body.append(node('p','muted','Reading the price history…'));
-  void (async()=>{
+  const shown=(async()=>{
     const shape=(await shapes).get(config.curve);
     if(disposed)return;
     if(shape===undefined||typeof shape==='string')throw Error(shape??'The curve read did not return this curve.');
@@ -30,5 +30,5 @@ export function chartBody(config:{curve:string;contractId:string},market:Dashboa
     body.replaceChildren(host,node('p','fine-print',basis),footer);
     chart=renderTimeChart(host,{title:`${curveName(config.curve)} · ${contract.label}`,unit:shape.unit,points:series.points,overlays:[],zone:market.zone});
   })().catch(error=>{if(!disposed)body.replaceChildren(refusalNote(error));});
-  return {body,freshen,dispose:()=>{disposed=true;chart?.dispose();}};
+  return {body,freshen,shown,dispose:()=>{disposed=true;chart?.dispose();}};
 }
