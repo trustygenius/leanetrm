@@ -1,7 +1,7 @@
 -- module: core
 -- Remittance instructions of one legal entity and currency, printed on every counterparty document it issues (D603,
 -- P46 Phase B). One person proposes a revision and a second person approves it. A document prints the approved revision
--- in force at its effective time and pins it (layout v2); migration 0545 makes the gas document assembly do so. Documents
+-- in force at its effective time and pins it (layout v2); migration 0546 makes the gas document assembly do so. Documents
 -- issued before this migration keep layout v1 without instructions.
 BEGIN;
 SET LOCAL search_path=pg_catalog;

@@ -301,7 +301,7 @@ it printed (`remittance`: id, revision, effective time and lines), the agreement
 currency, terms and series, its lines, due rows, totals and the payments not
 included, the layout version, digest and evidence.
 
-**Layout versions.** Documents issued since migrations 0544–0545 are
+**Layout versions.** Documents issued since migrations 0545–0546 are
 `counterparty_document_layout_v2` and print remittance instructions. Documents issued
 before it keep `counterparty_document_layout_v1`, their recorded digest and no
 remittance (`remittance` is `null`). They are retained evidence and are never
@@ -354,7 +354,7 @@ Migration 0474 adds `IssueSettlementDocuments`, `ManageDocumentSeries` and
 - Every operation rechecks current authority before publishing its result. Historical
   reads use the selected business time and knowledge cutoff and never restore old
   permissions.
-- Migration 0544 adds `ManageRemittanceDetails` (D603) in a new opt-in
+- Migration 0545 adds `ManageRemittanceDetails` (D603) in a new opt-in
   `remittance_administrator` role with the same human trade-reader prerequisites. No
   principal receives it, and no other role holds the permission. Two people need
   it before documents can be issued: one proposes, the other approves.
@@ -399,7 +399,7 @@ updated to match.
     directly for an agent and a service account. A scheduled run's context holds only
     a run's fixed permissions, so it is denied before the human-request rule; that
     rule's own scheduled-run clause is not exercised separately.
-  - No populated upgrade check runs across migrations 0544–0545. They convert nothing;
+  - No populated upgrade check runs across migrations 0545–0546. They convert nothing;
     a layout v1 document issued before it is read with no remittance, which only
     the browser fixtures exercise.
   - The design's dual review is the only control. There is no call-back workflow or

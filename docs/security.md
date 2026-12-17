@@ -188,9 +188,10 @@ expiry and permitted login flow before supplying verified claims. Invited human
 login and password-reset flows are implemented in the private pilot.
 Admin-issued scoped programmatic API bearer tokens for enabled `human` and
 `service` principals are merged on master in PR #484 (D531,
-deployment qualification is separate). External OIDC/OAuth workload federation,
-mTLS and automated credential rotation remain work; credential rotation should
-preserve principal identity. Never log raw credentials or capability tokens.
+deployment qualification is separate). External enterprise SSO / OIDC / OAuth
+workload federation and mTLS are outside this repository's plan (built-in
+accounts, roles and scoped bearer tokens cover core authentication); credential
+rotation preserves principal identity. Never log raw credentials or capability tokens.
 There are no seeded users, passwords, grants or universal administrator accounts
 in the migrations. The owned disposable preview fixture separately provisions
 seven clearly labeled synthetic test identities and scoped grants; these never
@@ -299,7 +300,7 @@ Migration 0474 adds `IssueSettlementDocuments`, `ManageDocumentSeries` and
 `ReadSettlementStatements` and the same human trade-reader prerequisites, with no
 issuing capability and no automatic principal assignment. Issuing is refused to
 scheduled runs. See [counterparty documents](settlement-documents.md).
-Migration 0544 adds `ManageRemittanceDetails` (D603) in a new opt-in Remittance
+Migration 0545 adds `ManageRemittanceDetails` (D603) in a new opt-in Remittance
 instructions role (`remittance_administrator`) with the same human trade-reader
 prerequisites and no automatic principal assignment; no other role holds it. A
 proposed revision prints only after a different human approves it, which an

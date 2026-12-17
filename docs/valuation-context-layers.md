@@ -461,18 +461,20 @@ additionally supports Gatheral Raw SVI (`smile_svi_raw_v1`) with five shockable
 parameters (`a`, `b`, `rho`, `m`, `sigma`), sticky-moneyness and ATM (`k = 0`)
 evaluation in exact `LatticeDecimal`, and explicit static-arbitrage policy
 enforcement (`report` | `refuse`) across fit, bound reads and worker replay.
-On branch `vol-surface-otc-coordinates`
-([D575](decisions.md#d575--off-anchor--otc-volatility-surface-coordinates-increment-7),
-Increment 7 of D512; pending review, merge and deployment),
+Under
+[D575](decisions.md#d575--off-anchor--otc-volatility-surface-coordinates-increment-7)
+(merged on `master`, PR #563, Increment 7 of D512; deployment qualification
+remains separate),
 `VolSurfaceCoordinates`, `ConnectedScenario`, `VolSurfaceTransport` and
 `SensitivityInputs` additionally support `SurfaceCoordinateKind.OffAnchor` and
 `SurfaceTimeBracketTransport` (strictly same-underlying linear total-variance
 time bracketing, `total_variance_linear_v1` / `residual_cubic_spline_v1` strike
 interpolation, explicit wing extrapolation policies, slice-additive parallel and
 model-parameter shifts, cross-slice mixed derivatives, and Base PV wing refusal
-under `sticky_moneyness_model_v1`). On branch `gas-storage-extrinsic-8b`
-([D576](decisions.md#d576--extrinsic-commercial-gas-storage-valuation-and-policy-governance-increment-8-slice-8b),
-Increment 8 Slice 8B of D512; pending review, merge and deployment),
+under `sticky_moneyness_model_v1`). Under
+[D576](decisions.md#d576--extrinsic-commercial-gas-storage-valuation-and-policy-governance-increment-8-slice-8b)
+(merged on `master`, PR #564, Increment 8 Slice 8B of D512; deployment
+qualification remains separate),
 `GasStorageExtrinsicInstrument` and its concrete `GasStorageExtrinsicSide`
 consume Slice 8A `PortfolioVolatilityMarket` monthly curve-volatility buckets
 (`GasDayCalendar` and explicit per-contract stochastic policies
@@ -480,9 +482,10 @@ consume Slice 8A `PortfolioVolatilityMarket` monthly curve-volatility buckets
 `gas_storage_rolling_intrinsic_cso_v1`) through shared `ConnectedScenario`
 shocks (`RiskEngine` and queued `RiskWorker`), emitting the separate
 `gas_storage_extrinsic_present_value` measure without mutating booked plans or
-silently substituting a stochastic model. On branch `power-tolling-extrinsic-8c`
-([D577](decisions.md#d577--extrinsic-thermal-power-tolling-valuation-and-policy-governance-increment-8-slice-8c),
-Increment 8 Slice 8C of D512; pending review, merge and deployment),
+silently substituting a stochastic model. Under
+[D577](decisions.md#d577--extrinsic-thermal-power-tolling-valuation-and-policy-governance-increment-8-slice-8c)
+(merged on `master`, PR #572, Increment 8 Slice 8C of D512; deployment
+qualification remains separate),
 `ThermalTollExtrinsicInstrument` and its concrete `ThermalTollExtrinsicSide`
 consume Slice 8A `PortfolioVolatilityMarket` monthly curve-volatility buckets
 and explicit power/fuel correlations under explicit per-contract stochastic
@@ -490,10 +493,10 @@ policies (`thermal_toll_2f_lattice_dp_v1`, `thermal_toll_2f_lsmc_v1`, and
 `thermal_toll_1f_spark_lattice_dp_v1`) through shared `ConnectedScenario` shocks
 (`RiskEngine` and queued `RiskWorker`), emitting the separate
 `thermal_toll_extrinsic_present_value` measure without mutating booked supplied
-plans or silently substituting a stochastic model. On branch
-`battery-storage-extrinsic-8d`
-([D579](decisions.md#d579--extrinsic-battery-storage-optimization-cycling-degradation-and-policy-governance-increment-8-slice-8d),
-Increment 8 Slice 8D of D512; pending review, merge and deployment),
+plans or silently substituting a stochastic model. Under
+[D579](decisions.md#d579--extrinsic-battery-storage-optimization-cycling-degradation-and-policy-governance-increment-8-slice-8d)
+(merged on `master`, PR #573, Increment 8 Slice 8D of D512; deployment
+qualification remains separate),
 `BatteryExtrinsicInstrument` and its concrete `BatteryExtrinsicSide` consume
 Slice 8A `PortfolioVolatilityMarket` monthly curve-volatility buckets and
 optional distinct charge/discharge curve correlations under explicit

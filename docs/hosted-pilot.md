@@ -474,12 +474,12 @@ artifacts.
   isolation and Chrome UI flows. Returning to a pre-0538 release requires
   restoring the backup taken before the upgrade.
 
-### Remittance instructions on counterparty documents (D603, migrations 0544–0545)
+### Remittance instructions on counterparty documents (D603, migrations 0545–0546)
 
-Migrations [0544_settlement_remittance_instructions.sql](../db/migrations/0544_settlement_remittance_instructions.sql)
-(`-- module: core`) and [0545_gas_document_remittance.sql](../db/migrations/0545_gas_document_remittance.sql)
+Migrations [0545_settlement_remittance_instructions.sql](../db/migrations/0545_settlement_remittance_instructions.sql)
+(`-- module: core`) and [0546_gas_document_remittance.sql](../db/migrations/0546_gas_document_remittance.sql)
 (`-- module: gas`) apply together, directly after
-`0543_battery_extrinsic_valuation.sql`, with no intermediate stop, and convert no
+`0544_local_model_providers.sql`, with no intermediate stop, and convert no
 stored data. Prerequisites: a verified
 pre-upgrade backup and matching API and browser release artifacts.
 
@@ -1114,8 +1114,10 @@ protected-API checks perform no booking or account claim. A failed candidate lea
 the serving image unchanged and is quarantined. Temporary download/infrastructure
 failures retry with bounded backoff. Only recorded, verified release images are
 eligible for scoped cleanup: active and previous images remain, in-use images are
-preserved, and blocked retention prevents further image accumulation. No broad
-Docker prune is used.
+preserved, and blocked retention prevents further image accumulation. A recorded
+image that Docker no longer lists counts as already removed and only its record is
+dropped; an image Docker lists but cannot inspect still blocks. No broad Docker
+prune is used.
 
 Host egress policy must allow Docker's root-owned loopback proxy to reach TCP 8080
 on the installation's ingress bridge. Scope any required host-only allowance to

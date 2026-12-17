@@ -1,6 +1,6 @@
 -- module: gas
 -- Gas counterparty documents print and pin the legal entity's approved remittance instructions (D603, layout v2, the
--- digest and column of migration 0544). These functions read gas trade bills only, so they belong to the gas module.
+-- digest and column of migration 0545). These functions read gas trade bills only, so they belong to the gas module.
 BEGIN;
 SET LOCAL search_path=pg_catalog;
 SET LOCAL lock_timeout='5s';

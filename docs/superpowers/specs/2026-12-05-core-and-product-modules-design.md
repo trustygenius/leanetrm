@@ -3,8 +3,9 @@
 Status: approved by the owner on 2026-12-07 ([D570](../../decisions.md#d570--core-and-product-modules-one-host-contract-one-schema-and-stage-0-boundary-guards)).
 Stage 0 (decision record, checked-in ownership map `docs/module-ownership.json`,
 and repository guard `tools/check_module_boundaries.py` /
-`tests/test_module_boundaries.py`) is implemented on branch
-`feat/core-product-modules-stage0`. Stages 1–6 remain pending and unimplemented.
+`tests/test_module_boundaries.py`) is merged on `master` (PR #543 / #554), and
+Stage 1 (Power pilot) is merged on `master` (PR #557; deployment qualification
+remains separate). Stages 2–6 remain pending and unimplemented.
 
 ## Intent
 
@@ -485,11 +486,11 @@ On approval:
 - **Order (updated 2026-12-07, D570).** Owner directed pivoting Stage 1 from
   LNG to **Power** first so the registry and Power module boundaries are in
   place ahead of remaining ISO slices: Stage 0 guard (merged on `master` in
-  PR #543 / #554) -> Stage 1 Power pilot (implemented on branch
-  `feat/core-product-modules-stage1-power`, covering all 10 Power families
-  including ISO FTR obligations/options/ARRs and ISO virtuals) -> Stage 2 LNG -> Stage 3 Crude
-  (before remaining F5–F11 landed-cost work; F1–F4 already landed in migrations
-  `0492`, `0522` and `0532`) -> Stage 4 Activation -> Stage 5 Gas -> Stage 6
+  PR #543 / #554) -> Stage 1 Power pilot (merged on `master` in PR #557,
+  covering all 10 Power families including ISO FTR obligations/options/ARRs and
+  ISO virtuals) -> Stage 2 LNG -> Stage 3 Crude (before remaining F6–F11
+  landed-cost work; F1–F5 already landed in migrations `0492`, `0522`, `0532`,
+  `0536` and `0537`) -> Stage 4 Activation -> Stage 5 Gas -> Stage 6
   separate projects only when an outside-repo module is needed.
 - **ISO topology, LMPs, auctions and FTR/ARR (2026-12-07, D570).** Owned by the Power
   module (matching Desk Perspectives' `Power & ISO` grouping and `0505`/`0527`/`0533`).
@@ -509,7 +510,7 @@ routes are refused; the installation setting's key and launcher option, shared
 with the product scope design. (The Stage 0 ownership map and check are merged
 in `docs/module-ownership.json`, `tools/check_module_boundaries.py` and
 `tests/test_module_boundaries.py`; the Stage 1 Core registries and Power module
-extraction are implemented on branch `feat/core-product-modules-stage1-power`
+extraction are merged on `master` in PR #557
 in `src/OpenEtrm.Api/Modules/`, `src/OpenEtrm.Api/Power/`,
 `src/OpenEtrm.MarketData/HostMarketDataModules.cs`,
 `web/src/product-modules.ts`, `web/src/host-*.ts`, and

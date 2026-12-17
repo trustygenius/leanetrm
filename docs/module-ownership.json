@@ -974,7 +974,7 @@
         "0459_gas_swing_shared.sql",
         "0460_gas_storage_range_search_source.sql",
         "0464_gas_swing_split_source_days.sql",
-        "0545_gas_document_remittance.sql"
+        "0546_gas_document_remittance.sql"
       ],
       "sqlObjectOverrides": {
         "security.issue_counterparty_document": "gas",
