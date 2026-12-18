@@ -123,8 +123,10 @@ import {run as isoFtrSlice3} from './iso-ftr-slice3.mjs';
 import {openIsoMarkets,runIsoMarketsUiFlow} from './iso-markets-ui-flow.mjs';
 import {run as isoVirtuals} from './iso-virtuals.mjs';
 import {openIssueReporting,runIssueReportsFlow} from './issue-reports-flow.mjs';
+import {run as pageVisibility} from './page-visibility.mjs';
 async function issueReportsSuite(browser){await openIssueReporting(browser);await runIssueReportsFlow(browser);}
-async function marketNavigation(browser){await startupRequests(browser);await dateContext(browser);await marketNavigationRead(browser);await curveRendering(browser);await marketsDesk(browser);await deliveryDesk(browser);await startupAccess(browser);await reference(browser);await marketContext(browser);await scheduleExamples(browser);await referenceEditor(browser);await navigationCache(browser);await lazyReads(browser);}
+// Opening every sidebar entry shares this suite's browser: each owned browser opens a preview session, and the preview caps them.
+async function marketNavigation(browser){await startupRequests(browser);await dateContext(browser);await marketNavigationRead(browser);await curveRendering(browser);await marketsDesk(browser);await deliveryDesk(browser);await startupAccess(browser);await reference(browser);await marketContext(browser);await scheduleExamples(browser);await referenceEditor(browser);await navigationCache(browser);await lazyReads(browser);await pageVisibility(browser);}
 async function tradingNavigation(browser){await blotterStreaming(browser);await futuresLoading(browser);await futuresAdmission(browser);await futures(browser);await newTradePage(browser);}
 // The Dashboard shares the risk suite's browser: each owned browser opens a preview session, and the preview caps them.
 async function ppaEntry(browser){await ppa(browser);await ppaComposed(browser);}
