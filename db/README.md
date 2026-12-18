@@ -24,8 +24,14 @@ about what an individual migration lacks describe that checkpoint, not the whole
 application. See [current implementation](../docs/implementation.md) and
 [verification](../docs/verification.md) for consumers and qualification.
 
-Recent schema groups and their contracts (546 contiguous migrations on this branch):
+Recent schema groups and their contracts (548 contiguous migrations on this branch):
 
+- [0547](migrations/0547_settlement_remittance_instructions.sql)–[0548](migrations/0548_gas_document_remittance.sql)
+  add remittance instructions per legal entity and currency, proposed by one
+  person and approved by another, and the opt-in `remittance_administrator` role.
+  New counterparty documents are layout v2 and pin the approved revision they
+  print; documents issued earlier keep layout v1 (D603). 0548 is the gas module's
+  document assembly, issue, conservation check and view.
 - [0546](migrations/0546_iso_component_collection.sql) lets the fenced power
   collector record PJM total/energy/congestion/loss components and ERCOT
   settlement point prices for operator-linked ISO component sources, through
@@ -2163,6 +2169,18 @@ and `security.read_counterparty_documents` assemble, issue and read documents;
 `desk.save_document_series` and `desk.save_billing_details` record setup. The
 migration adds `IssueSettlementDocuments` to `settlement_officer` and the opt-in
 `settlement_administrator` role.
+
+Migration 0547 (D603) adds `desk.remittance_instructions`, effective-dated
+revisions per legal entity, reference catalog and currency code that pin the
+currency revision they were proposed under, and
+`desk.remittance_instruction_decisions`, one decision per proposal whose trigger
+refuses a self-approval or a non-human decider. `desk.propose_remittance_instruction`,
+`desk.decide_remittance_instruction` and `desk.remittance_instructions_directory`
+serve the operations. `settlement_data.counterparty_documents` gains
+`remittance_id`. Migration 0548 (gas module) replaces the document assembly, issue,
+conservation trigger and view, which read gas bills only, so new documents are `counterparty_document_layout_v2`, print the
+approved revision in force and bind it in their digest, and earlier documents keep
+layout v1 with no remittance.
 
 See [counterparty documents](../docs/settlement-documents.md).
 

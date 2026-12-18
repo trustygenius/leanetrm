@@ -18,10 +18,11 @@ const refused={...ready,counterparty:party('other','Synthetic party 1'),agreemen
 const read={month:'2021-01-01',scopePolicy:'agreement_delivery_month_v1',amountPolicy:'sum_of_daily_determinations_v1',scope:'commercial_statement_only',scopes:[ready,refused]};
 const details=(id,line)=>({id,revision:1,effectiveAt:'2020-01-01T00:00:00Z',addressLines:[line,'Example City'],countryCode:'US',invoiceContact:'Synthetic desk',taxRegistration:null});
 const draft={document:{kind:'net_statement',label:'net_statement',ordinal:2,previousId:'doc-1',month:'2021-01-01',documentDate:'2021-01-20',issuedAfterDue:true,
-  layoutVersion:'counterparty_document_layout_v1',agreement:{id:'agreement',code:'entity_2_party_2',name:'Test framework',revision:1},
+  layoutVersion:'counterparty_document_layout_v2',agreement:{id:'agreement',code:'entity_2_party_2',name:'Test framework',revision:1},
   currency:{catalogId:'reference',revisionId:'currency-v1',code:'usd'},terms:{id:'terms',revision:2,effectiveMonth:'2021-01-01',procedure:'net_we_issue_v1',
    dueGrouping:'due_instant_v1',taxTreatment:'no_tax_lines_v1'},series:{id:'series-1',code:'syn_entity_2_gas'},
   legalEntity:{...party('entity','Synthetic entity 2'),revision:1,details:details('d1','1 Synthetic Way')},counterparty:{...party('party','Synthetic party 2'),revision:1,details:details('d2','9 Example Road')},
+  remittance:{id:'remittance-2',revision:2,effectiveAt:'2020-01-01T00:00:00.000000Z',lines:['Synthetic Bank, Example City','Account SYN-0001']},
   lines:[{tradeId:'trade-a',billId:'bill-a',billOrdinal:1,direction:'pay',dueAt:'2021-02-02T00:00:00.000000Z',dueGroup:'2021-02-02T00:00:00.0000000Z',amount:'-600'}],
   dueRows:[{dueGroup:'2021-02-02T00:00:00.0000000Z',receive:'0',pay:'-600',net:'-600'}],totals:{receive:'0',pay:'-600',net:'-600'},notIncluded:[]},
  nextNumber:'SYN-000002',previewHash:'a'.repeat(64),contentDigest:'b'.repeat(64)};
@@ -86,7 +87,8 @@ test('a settlement officer previews the next document in the entity\'s series an
   counterpartyId:'party',agreementCode:'entity_2_party_2',currency:{catalogId:'reference',revisionId:'currency-v1',code:'usd'},seriesId:'series-1'};
  assert.deepEqual(await evaluate("calls.find(c=>c.path==='settlements/documents/preview').body"),request);
  const text=await evaluate("document.querySelector('[data-counterparty-document=preview]').textContent");
- for(const expected of [/Net statement/,/next SYN-000002/,/Adjustment 1/,/Issued after a due date/,/9 Example Road/,/-600/])assert.match(text,expected);
+ for(const expected of [/Net statement/,/next SYN-000002/,/Adjustment 1/,/Issued after a due date/,/9 Example Road/,/-600/,/Payment instructions/,/Account SYN-0001/,
+  /remittance instructions revision 2/,/layout 2\./])assert.match(text,expected);
  // Issuing needs stated evidence; an interrupted issue is retried under the same operation.
  await evaluate("document.querySelector('[data-statements=issue]').click()");await settle();
  assert.equal(await evaluate("calls.some(c=>c.path==='settlements/documents/issue')"),false);

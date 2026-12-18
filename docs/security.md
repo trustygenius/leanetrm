@@ -300,6 +300,13 @@ Migration 0474 adds `IssueSettlementDocuments`, `ManageDocumentSeries` and
 `ReadSettlementStatements` and the same human trade-reader prerequisites, with no
 issuing capability and no automatic principal assignment. Issuing is refused to
 scheduled runs. See [counterparty documents](settlement-documents.md).
+Migration 0547 adds `ManageRemittanceDetails` (D603) in a new opt-in Remittance
+instructions role (`remittance_administrator`) with the same human trade-reader
+prerequisites and no automatic principal assignment; no other role holds it. A
+proposed revision prints only after a different human approves it, which an
+operation check and a database trigger both enforce. Proposing and deciding are
+refused to agents' delegated requests and to scheduled runs. See
+[remittance instructions](settlement-documents.md#remittance-instructions).
 
 Users & access serves role names/permissions from the stored catalog. The native
 directory returns a null permission aggregate for a role with no permission rows.

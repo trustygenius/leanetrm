@@ -474,6 +474,37 @@ artifacts.
   isolation and Chrome UI flows. Returning to a pre-0538 release requires
   restoring the backup taken before the upgrade.
 
+### Remittance instructions on counterparty documents (D603, migrations 0547–0548)
+
+Migrations [0547_settlement_remittance_instructions.sql](../db/migrations/0547_settlement_remittance_instructions.sql)
+(`-- module: core`) and [0548_gas_document_remittance.sql](../db/migrations/0548_gas_document_remittance.sql)
+(`-- module: gas`) apply together, directly after
+`0546_iso_component_collection.sql`, with no intermediate stop, and convert no
+stored data. Prerequisites: a verified
+pre-upgrade backup and matching API and browser release artifacts.
+
+- **Breaking change for issuing.** From this release, issuing a counterparty
+  document is refused with `settlement_remittance_required` until the legal entity
+  has approved remittance instructions in force for the document's currency.
+  Before issuing again, grant the opt-in `remittance_administrator` role to two
+  people in Users & access; one proposes the instructions under Reference Data →
+  Parties → Remittance instructions and the other approves them. The role is
+  granted to no one by the migration, and agents and scheduled runs cannot propose
+  or approve.
+- **Documents already issued** keep `counterparty_document_layout_v1`, their digest
+  and no instructions. They are retained evidence, read and printed exactly as
+  issued, with `remittance` null in the document read. New documents are
+  `counterparty_document_layout_v2`.
+- **Affected interfaces:** adds `/api/desk/remittance-instructions`,
+  `/api/desk/remittance-instructions/decision` and
+  `/api/desk/remittance-instructions/read`, the `remittance` member of the
+  document preview and read models, and the permission `ManageRemittanceDetails`.
+  `settlement_data.counterparty_document_digest` gains a remittance argument and
+  its layout v1 signature is removed. An API from an earlier release calls the
+  removed signature, so issuing fails while it serves on the upgraded schema.
+- **Recovery:** returning to an earlier release requires restoring the backup taken
+  before the upgrade.
+
 ## Page assistant
 
 The page assistant runs under `--hosted-pilot` ([ai-assistant.md](ai-assistant.md) §11,

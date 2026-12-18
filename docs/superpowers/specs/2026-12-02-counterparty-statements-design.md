@@ -283,9 +283,9 @@ trades, with each blocking reason named, before any document exists.
 
 ## Phase B: documents
 
-The first slice is implemented under D523; remittance instructions, dispatch and
-the full credit note are not. Building it changed these points, and the sections
-below are revised to match:
+The first slice is implemented under D523 and remittance instructions under D603;
+dispatch and the full credit note are not. Building them changed these points, and
+the sections below are revised to match:
 
 - a series dates its documents by an exact published clock capture, as the terms'
   due grouping does, not by a zone name;
@@ -383,8 +383,7 @@ counterparty. Each is effective-dated with knowledge time and holds:
 
 - address lines and a country code;
 - an invoice contact;
-- a tax registration text, displayed only;
-- for legal entities only, remittance instructions.
+- a tax registration text, displayed only.
 
 A document pins the exact details revisions in force at its effective time. If
 either party has none, issuing refuses with `settlement_billing_details_required`.
@@ -392,13 +391,19 @@ either party has none, issuing refuses with `settlement_billing_details_required
 **Remittance instructions** are a fraud target: redirecting payment by changing
 bank details is a common invoice fraud.
 
-- Changing them needs `ManageRemittanceDetails`, held only by an opt-in role.
+- They are their own effective-dated record per legal entity and currency, not
+  part of billing details (D603), so an entity paid in several currencies prints
+  the account for each.
+- Changing them needs `ManageRemittanceDetails`, held only by an opt-in role, and
+  is a human's own request: an agent's delegated request and a scheduled run are
+  refused.
 - A change takes effect only after a different person with
   `ManageRemittanceDetails` approves it (policy 6). The revision retains the
-  proposer and the approver. Until approval, documents keep printing the
-  previous approved revision, and a scope whose entity has none refuses with
-  `billing_details_required`.
-- The issue digest binds the revision that will print.
+  proposer and the decider; the proposer may withdraw it. Until approval,
+  documents keep printing the previous approved revision, and a document whose
+  entity has none for its currency refuses with `settlement_remittance_required`.
+- The issue digest binds the revision that will print. Documents print it under
+  layout v2; documents issued before it keep layout v1 without instructions.
 - Assistant reads never include remittance instructions, tax registrations or
   contacts.
 

@@ -50,6 +50,7 @@ def run_checks(Client: Callable[[], PreviewClient], check: Callable[..., None]) 
             "netting_operator",
             "settlement_officer",
             "settlement_administrator",
+            "remittance_administrator",
         }
         | bilateral_roles
         | finance_roles

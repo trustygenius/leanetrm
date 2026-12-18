@@ -8,11 +8,13 @@ const base={kind:'invoice',ordinal:1,previousId:null,month:'2021-01-01',layoutVe
  agreement:{id:'agreement',code:'entity_2_party_1',name:'Test framework',revision:1},currency:{catalogId:'reference',revisionId:'currency-v1',code:'usd'},
  terms:{id:'terms',revision:1,effectiveMonth:'2021-01-01',procedure:'gross_each_payee_invoices_v1',dueGrouping:'due_instant_v1',taxTreatment:'no_tax_lines_v1'},
  series:{id:'series-1',code:'syn_entity_2_gas'},legalEntity:party('entity','Synthetic entity 2','1 Synthetic Way','SYN-TAX-0001'),
- counterparty:party('party','Synthetic party 1','7 Example Road'),notIncluded:[],evidence:'Synthetic review',effectiveAt:'2021-01-15T08:00:00.000000Z'};
+ counterparty:party('party','Synthetic party 1','7 Example Road'),remittance:null,notIncluded:[],evidence:'Synthetic review',effectiveAt:'2021-01-15T08:00:00.000000Z'};
 const invoice={...base,id:'doc-2',number:'SYN-000002',label:'invoice',documentDate:'2021-01-15',issuedAfterDue:false,contentDigest:'c'.repeat(64),
  lines:[{tradeId:'trade-c',billId:'bill-c',billOrdinal:1,direction:'receive',dueAt:'2021-02-02T00:00:00.000000Z',dueGroup:'2021-02-02T00:00:00.0000000Z',amount:'100'}],
  dueRows:[{dueGroup:'2021-02-02T00:00:00.0000000Z',receive:'100',pay:'0',net:null}],totals:{receive:'100',pay:'0',net:null}};
-const credit={...invoice,id:'doc-4',number:'SYN-000004',label:'credit_note',ordinal:2,previousId:'doc-2',documentDate:'2021-01-31',issuedAfterDue:true,
+// The credit note prints the approved remittance instructions (layout 2); the earlier invoice is a retained layout 1 document without them.
+const credit={...invoice,layoutVersion:'counterparty_document_layout_v2',
+ remittance:{id:'remittance-2',revision:2,effectiveAt:'2020-01-01T00:00:00.000000Z',lines:['Synthetic Bank, Example City','Account SYN-0001']},id:'doc-4',number:'SYN-000004',label:'credit_note',ordinal:2,previousId:'doc-2',documentDate:'2021-01-31',issuedAfterDue:true,
  lines:[{...invoice.lines[0],billId:'note-c',billOrdinal:2,dueAt:'2021-01-20T00:00:00.000000Z',dueGroup:'2021-01-20T00:00:00.0000000Z',amount:'-10'}],
  dueRows:[{dueGroup:'2021-01-20T00:00:00.0000000Z',receive:'-10',pay:'0',net:null}],totals:{receive:'-10',pay:'0',net:null}};
 // Two due instants a microsecond apart are two due rows, and stay distinguishable as shown.
@@ -42,7 +44,8 @@ test('documents of the chosen month are listed as issued, and one opens laid out
  await evaluate(`document.querySelectorAll('[data-documents-table="documents"] .tabulator-row[data-row-key]')[1].click()`);
  await waitFor(evaluate,`!!document.querySelector('[data-counterparty-document="SYN-000004"]')`);
  const text=await evaluate(`document.querySelector('[data-counterparty-document="SYN-000004"]').textContent`);
- for(const expected of [/Credit note/,/Number SYN-000004/,/Document date 2021-01-31/,/Issued after a due date/,/Tax registration SYN-TAX-0001/,/7 Example Road/,/-10/])
+ for(const expected of [/Credit note/,/Number SYN-000004/,/Document date 2021-01-31/,/Issued after a due date/,/Tax registration SYN-TAX-0001/,/7 Example Road/,/-10/,
+  /Payment instructions/,/Synthetic Bank, Example City/,/Account SYN-0001/,/layout 2\./])
   assert.match(text,expected);
  // A gross document has no net column.
  assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-counterparty-document="SYN-000004"] caption')].map(c=>c.textContent)`),['Due','Lines']);
@@ -54,6 +57,16 @@ test('documents of the chosen month are listed as issued, and one opens laid out
  assert.equal(await evaluate(`document.body.classList.contains('printing-document')&&!!document.querySelector('#print-document [data-counterparty-document="SYN-000004"]')`),true);
  await evaluate("window.dispatchEvent(new Event('afterprint'))");
  assert.equal(await evaluate(`document.body.classList.contains('printing-document')||!!document.querySelector('#print-document *')`),false);
+}));
+
+test('a retained layout 1 document opens as issued, without payment instructions',{skip:!browserAvailable,timeout:browserTestTimeout},()=>withBrowserPage(page,async evaluate=>{
+ await evaluate(mount);await settle();
+ await evaluate(`(()=>{const input=document.querySelector('[data-documents=month]');input.value='2021-01';input.dispatchEvent(new Event('change',{bubbles:true}));document.querySelector('[data-documents=read]').click();})()`);
+ await waitFor(evaluate,`!!document.querySelector('[data-documents-table="documents"] .tabulator-row[data-row-key]')`);await settle();
+ await evaluate(`document.querySelector('[data-documents-table="documents"] .tabulator-row[data-row-key]').click()`);
+ await waitFor(evaluate,`!!document.querySelector('[data-counterparty-document="SYN-000002"]')`);
+ const text=await evaluate(`document.querySelector('[data-counterparty-document="SYN-000002"]').textContent`);
+ assert.match(text,/layout 1\./);assert.doesNotMatch(text,/Payment instructions|remittance/);
 }));
 
 test('a month without documents says so and names agreements whose documents take effect later',{skip:!browserAvailable,timeout:browserTestTimeout},()=>withBrowserPage(page,async evaluate=>{
