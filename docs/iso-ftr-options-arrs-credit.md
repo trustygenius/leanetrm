@@ -110,3 +110,5 @@ TypeScript remains presentation-only with plain domain labels (`display-labels.t
 - ERCOT **Option with Refund** (`option_with_refund`) is explicitly refused until a dedicated refund-cap protocol contract is scoped and verified.
 - ISO credit calculators (`pjm_ftr_credit_v1`, `ercot_crr_credit_v1`) are internal analytical estimates (`MarginResultKind.InternalEstimate`), not official ISO collateral statements, and do not submit collateral postings or persist historical credit runs yet.
 - FTR option payment liquidation schedules (`iso_ftr_payments`) remain scoped to obligations; option acquisition settlement recording and external live ISO portal bid/award upload remain future work.
+
+At a recorded close, holdings whose sealed ISO definition revision defines no series and no curve members, and so is never listed by a close, are read at the close's instant under the selected context's knowledge cutoff without pins (D602); background risk jobs still refuse them. See [ISO FTR obligations](iso-ftr-obligations.md).

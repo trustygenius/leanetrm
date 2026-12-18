@@ -114,3 +114,5 @@ All request DTOs enforce `[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling
 - **ISO capacity markets** (PJM RPM, NYISO ICAP, ISO-NE FCM, MISO PRA, CAISO RA) and **ancillary services** remain **Slice 6**.
 - **DA/RT physical energy schedules, internal bilateral transactions (IBTs) and real-time imbalance** remain **Slice 7**.
 - Virtual credit/collateral adders (e.g., ISO virtual bid collateral requirements) and external live ISO portal submission remain future work beyond Slice 4.
+
+At a recorded close, holdings whose sealed ISO definition revision defines no series and no curve members, and so is never listed by a close, are read at the close's instant under the selected context's knowledge cutoff without pins (D602); background risk jobs still refuse them. See [ISO FTR obligations](iso-ftr-obligations.md).

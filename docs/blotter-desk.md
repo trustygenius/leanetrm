@@ -158,7 +158,12 @@ unvaluable position failed the whole Blotter read, for example with
   inputs. Invalid source matrices and authorization failures still fail the read.
 - Sensitivity and stress runs can exclude supported position-specific price
   failures and list them in the run bar. A whole required source missing from
-  the selected close still refuses the risk scope. Historical, parametric and
+  the selected close still refuses the risk scope. A source that defines no
+  series and no curve members has nothing for a close to pin, so no close lists
+  it; an inline report reads it at the close's instant under the selected
+  context's knowledge cutoff instead, while a background run of the same close
+  still refuses it, so the two can differ in coverage (D602).
+  Historical, parametric and
   Monte Carlo portfolio figures also require complete portfolio coverage.
 - A PPA booked under other reference or definition versions than the close
   is listed as **Not valued** · "Booked under other reference data versions",
