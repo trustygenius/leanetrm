@@ -9,6 +9,7 @@ using OpenEtrm.MarketData.Fx;
 using OpenEtrm.MarketData.Trading;
 using OpenEtrm.Rates;
 using OpenEtrm.Shared.Numerics;
+using OpenEtrm.Shared.Temporal;
 
 namespace OpenEtrm.Api;
 
@@ -108,41 +109,70 @@ public sealed class FxWorkspaceStore(PreviewDatabase database)
         var routes = api.MapGroup("/fx");
         var store = new FxWorkspaceStore(database);
 
+        static string? OptionalQuery(IQueryCollection q, string key)
+        {
+            if (!q.TryGetValue(key, out var values)) return null;
+            if (values.Count != 1 || string.IsNullOrWhiteSpace(values[0]))
+                throw new MarketDataException("fx_workspace_query", $"Supply at most one non-empty '{key}' query parameter.");
+            return values[0];
+        }
+
         routes.MapGet("/workspace", (Func<HttpContext, Task<IResult>>)(http => locked(http, async session =>
         {
             var q = http.Request.Query;
             if (q.Keys.Any(k => k is not ("snapshotId" or "effectiveOn" or "knownAt" or "knowledgeMode")))
                 throw new MarketDataException("fx_workspace_query", "Unsupported query parameter on FX workspace read.");
             var snapshotId = ContextVersions.SnapshotId(q);
-            var effectiveOn = q["effectiveOn"].FirstOrDefault();
-            var knownAt = q["knownAt"].FirstOrDefault();
-            var knowledgeMode = q["knowledgeMode"].FirstOrDefault();
-            var selectedFrame = snapshotId is {} id ? frame(session, id) : null;
+            var effectiveOn = OptionalQuery(q, "effectiveOn");
+            var knownAt = OptionalQuery(q, "knownAt");
+            var knowledgeMode = OptionalQuery(q, "knowledgeMode");
+            var livePin = snapshotId is {} liveId ? session.LivePin(liveId) : null;
+            var selectedFrame = livePin is not null ? livePin.RequireFrame() : (snapshotId is {} id ? frame(session, id) : null);
+            var sessionContext = livePin?.Context ?? session.MarketContext;
+            var isWorkingSession = session.MarketContext is null && session.Live is null;
             var result = await database.WithIdentity(profile(session), "ReadMarketData",
-                (c, ct) => store.ReadWorkspace(c, selectedFrame, effectiveOn, knownAt, knowledgeMode, ct), http.RequestAborted);
+                (c, ct) => store.ReadWorkspace(c, selectedFrame, sessionContext, isWorkingSession, effectiveOn, knownAt, knowledgeMode, ct), http.RequestAborted);
             return Results.Ok(result);
         })));
 
-        void Post<TRequest>(string route, string permission, Func<NpgsqlConnection, TRequest, CancellationToken, Task<object>> action, bool isWrite = false)
+        void PostRead<TRequest>(string route, Func<NpgsqlConnection, ScheduleContext?, TRequest, CancellationToken, Task<object>> action)
             where TRequest : class
         {
             Task<IResult> Handle(HttpContext http) => locked(http, async session =>
             {
                 var body = await http.Request.ReadFromJsonAsync<TRequest>(Json, http.RequestAborted)
                     ?? throw new JsonException("Supply the FX request payload.");
-                if (isWrite) http.Items["fx_write_attempted"] = true;
-                var result = await database.WithIdentity(profile(session), permission, (c, ct) => action(c, body, ct), http.RequestAborted);
+                var result = await database.WithIdentity(profile(session), "ReadMarketData", (c, ct) => action(c, session.MarketContext, body, ct), http.RequestAborted);
                 return Results.Ok(result);
             });
             routes.MapPost(route, (Func<HttpContext, Task<IResult>>)Handle);
         }
 
-        Post<SaveFxTableRequest>("/tables/save", "WriteMarketDefinitions", store.SaveTable, isWrite: true);
-        Post<FxConvertRequest>("/tables/convert", "ReadMarketData", store.Convert);
-        Post<FxTablePathsRequest>("/tables/paths", "ReadMarketData", store.SuggestTablePaths);
-        Post<RecordFxFixingRequest>("/fixings/record", "ImportObservations", store.RecordFixing, isWrite: true);
-        Post<SetCurrencyDiscountDefaultRequest>("/currency-discount-defaults", "SealMarketDefinitions", store.SetCurrencyDiscountDefault, isWrite: true);
-        Post<FxDatedCashRequest>("/dated-cash", "ReadMarketData", store.ProjectDatedCash);
+        void PostWrite<TRequest>(string route, string permission, Func<NpgsqlConnection, TRequest, CancellationToken, Task<object>> action)
+            where TRequest : class
+        {
+            Task<IResult> Handle(HttpContext http) => locked(http, async session =>
+            {
+                var body = await http.Request.ReadFromJsonAsync<TRequest>(Json, http.RequestAborted)
+                    ?? throw new JsonException("Supply the FX request payload.");
+                var result = await database.WithIdentity(profile(session), permission, async (c, ct) =>
+                {
+                    if (session.MarketContext is not null || session.Live is not null)
+                        throw new MarketDataException("historical_read_only", "Return to working data before recording FX data.");
+                    http.Items["fx_write_attempted"] = true;
+                    return await action(c, body, ct);
+                }, http.RequestAborted);
+                return Results.Ok(result);
+            });
+            routes.MapPost(route, (Func<HttpContext, Task<IResult>>)Handle);
+        }
+
+        PostWrite<SaveFxTableRequest>("/tables/save", "WriteMarketDefinitions", store.SaveTable);
+        PostRead<FxConvertRequest>("/tables/convert", store.Convert);
+        PostRead<FxTablePathsRequest>("/tables/paths", store.SuggestTablePaths);
+        PostWrite<RecordFxFixingRequest>("/fixings/record", "ImportObservations", store.RecordFixing);
+        PostWrite<SetCurrencyDiscountDefaultRequest>("/currency-discount-defaults", "SealMarketDefinitions", store.SetCurrencyDiscountDefault);
+        PostRead<FxDatedCashRequest>("/dated-cash", store.ProjectDatedCash);
     }
 
     internal const string ReportingFxPinPurpose = "reporting_fx_v1";
@@ -287,23 +317,103 @@ public sealed class FxWorkspaceStore(PreviewDatabase database)
             entries);
     }
 
+    private static (string? Mode, string? KnownAt) ValidateKnowledgeInputs(string? effectiveOn, string? knownAt, string? knowledgeMode)
+    {
+        if (effectiveOn is not null && string.IsNullOrWhiteSpace(effectiveOn))
+            throw new TemporalException("temporal_context", "Supply a valid YYYY-MM-DD effective date or omit effectiveOn.");
+        if (knownAt is not null && string.IsNullOrWhiteSpace(knownAt))
+            throw new TemporalException("temporal_context", "Supply an explicit knownAt timestamp or omit knownAt.");
+        if (knowledgeMode is not null && string.IsNullOrWhiteSpace(knowledgeMode))
+            throw new TemporalException("temporal_context", "Select an explicit knowledge mode ('current' or 'at' with knownAt).");
+
+        return (knowledgeMode, knownAt) switch
+        {
+            (null, null) => (null, null),
+            ("current", null) => ("current", null),
+            ("at", { } at) => ("at", at),
+            _ => throw new TemporalException("temporal_context", "Select an explicit knowledge mode ('current' or 'at' with knownAt).")
+        };
+    }
+
     private async Task<ScheduleContext> ResolveContext(NpgsqlConnection connection, string? effectiveOn, string? knownAt, string? knowledgeMode, CancellationToken ct)
     {
-        var day = string.IsNullOrWhiteSpace(effectiveOn)
-            ? DateOnly.FromDateTime(DateTime.UtcNow).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
-            : effectiveOn;
-        var mode = string.IsNullOrWhiteSpace(knowledgeMode) ? "current" : knowledgeMode;
+        var day = effectiveOn ?? DateOnly.FromDateTime(DateTime.UtcNow).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        var mode = knowledgeMode ?? "current";
         return (await new KnowledgeResolver(Catalog).Source(connection, new(day, knownAt, mode), ct)).Context;
     }
 
+    private async Task<ScheduleContext> ResolveReadContext(NpgsqlConnection connection, ScheduleContext? sessionContext,
+        string? resolvedDay, string? knownAt, string? knowledgeMode, CancellationToken ct)
+    {
+        var (mode, validatedKnownAt) = ValidateKnowledgeInputs(resolvedDay, knownAt, knowledgeMode);
+        if (sessionContext is not { } retained)
+            return await ResolveContext(connection, resolvedDay, validatedKnownAt, mode, ct);
+
+        var exactRetained = await new KnowledgeResolver(Catalog).Retained(connection, retained, ct);
+        if (string.Equals(mode, "current", StringComparison.Ordinal))
+            throw new MarketDataException("historical_read_only", "Return to working data before reading current FX markets.");
+        var targetDay = resolvedDay ?? exactRetained.EffectiveOn;
+        var targetDate = DateWorkspace.Date(targetDay);
+        var retainedDate = DateWorkspace.Date(exactRetained.EffectiveOn);
+        if (targetDate > retainedDate)
+            throw new TemporalException("temporal_context", "The requested FX effective date is later than the selected historical context.");
+        var retainedCutoff = SchedulePreview.ParseAt(exactRetained.KnownAt);
+
+        async Task<ScheduleContext> RetainedOnTargetDay()
+        {
+            if (targetDate == retainedDate)
+                return exactRetained;
+            var dayCtx = exactRetained.ReadCut!.On(targetDate);
+            await exactRetained.ReadCut.Verify(connection, Catalog, dayCtx, ct);
+            await exactRetained.ReadCut.Register(connection, dayCtx, ct);
+            return dayCtx;
+        }
+
+        if (mode is null)
+            return await RetainedOnTargetDay();
+
+        var requestedAt = SchedulePreview.ParseAt(validatedKnownAt!);
+        if (requestedAt > retainedCutoff)
+            throw new TemporalException("temporal_context", "The requested FX knowledge cutoff is later than the selected historical context.");
+        if (requestedAt == retainedCutoff)
+            return await RetainedOnTargetDay();
+
+        // Derive strictly earlier sub-cutoffs under a parent-bound savepoint so SQL enforces
+        // selected <= parent.known_at without calling security.certify_knowledge(catalog).
+        return await database.TemporaryView(connection, "fx_sub_cutoff", async () =>
+        {
+            await PinnedContext.BindExact(connection, Catalog, exactRetained, ct);
+            return await ResolveContext(connection, targetDay, validatedKnownAt, "at", ct);
+        }, ct);
+    }
+
     private async Task<object> ReadWorkspace(NpgsqlConnection connection, InputFrame? selectedFrame,
+        ScheduleContext? sessionContext, bool isWorkingSession,
         string? effectiveOn, string? knownAt, string? knowledgeMode, CancellationToken ct)
     {
-        var resolvedDay = string.IsNullOrWhiteSpace(effectiveOn) && selectedFrame is not null
-            ? DateOnly.FromDateTime(selectedFrame.At.UtcDateTime).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
+        var (validatedMode, validatedKnownAt) = ValidateKnowledgeInputs(effectiveOn, knownAt, knowledgeMode);
+        if (selectedFrame is not null && effectiveOn is not null)
+            selectedFrame.Time.RequireDate(DateWorkspace.Date(effectiveOn));
+
+        var isWorkingRead = isWorkingSession && validatedKnownAt is null && validatedMode is null or "current";
+        // Evaluate write permissions before binding market_context_id: security.market_access requires
+        // security.current_write_context() (market_context_id IS NULL) for non-ReadMarketData permissions.
+        bool canWriteTables = isWorkingRead && await HasMarketPermission(connection, "WriteMarketDefinitions", ct);
+        bool canImportFixings = isWorkingRead && await HasMarketPermission(connection, "ImportObservations", ct);
+        bool canSealDefaults = isWorkingRead && await HasMarketPermission(connection, "SealMarketDefinitions", ct);
+
+        var resolvedDay = effectiveOn is null && selectedFrame is not null
+            ? PreviewSession.BusinessDay(selectedFrame).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
             : effectiveOn;
-        var ctx = await ResolveContext(connection, resolvedDay, knownAt, knowledgeMode, ct);
+        var ctx = await ResolveReadContext(connection, sessionContext, resolvedDay, validatedKnownAt, validatedMode, ct);
+        if (selectedFrame is not null)
+            selectedFrame.Time.RequireDate(DateWorkspace.Date(ctx.EffectiveOn));
         await PinnedContext.BindExact(connection, Catalog, ctx, ct);
+        if (selectedFrame is { OriginCloseId: { } close, Close: { } closeSession })
+        {
+            await SelectedClose.RequireInForce(connection, Catalog, close, ct);
+            await SelectedClose.BindSession(connection, Catalog, closeSession.Session, ct);
+        }
         var contextId = ctx.ContextId!.Value;
         var resolvedKnownAt = SchedulePreview.ParseAt(ctx.KnownAt);
         var asOf = selectedFrame is not null && selectedFrame.At <= resolvedKnownAt ? selectedFrame.At : resolvedKnownAt;
@@ -372,10 +482,6 @@ public sealed class FxWorkspaceStore(PreviewDatabase database)
                     interpolationPolicy = r.Text("interpolation")
                 };
             }).ToArray();
-
-        bool canWriteTables = await HasMarketPermission(connection, "WriteMarketDefinitions", ct);
-        bool canImportFixings = await HasMarketPermission(connection, "ImportObservations", ct);
-        bool canSealDefaults = await HasMarketPermission(connection, "SealMarketDefinitions", ct);
 
         return new
         {
@@ -532,7 +638,7 @@ public sealed class FxWorkspaceStore(PreviewDatabase database)
         return await LifecycleNative.Read(connection, "SELECT security.save_fx_table($1,$2::jsonb)", ct, Catalog, Body(payload));
     }
 
-    private async Task<object> Convert(NpgsqlConnection connection, FxConvertRequest body, CancellationToken ct)
+    private async Task<object> Convert(NpgsqlConnection connection, ScheduleContext? sessionContext, FxConvertRequest body, CancellationToken ct)
     {
         var valueDate = ParseIsoDate(body.ValueDate, "fx_convert_input", "valueDate");
         if (string.IsNullOrWhiteSpace(body.SourceCurrency) || string.IsNullOrWhiteSpace(body.TargetCurrency))
@@ -542,7 +648,7 @@ public sealed class FxWorkspaceStore(PreviewDatabase database)
         if (hasAmount == hasPrice)
             throw new MarketDataException("fx_convert_input", "Supply either a money amount or a unit price to convert.");
 
-        var ctx = await ResolveContext(connection, body.EffectiveOn, body.KnownAt, body.KnowledgeMode, ct);
+        var ctx = await ResolveReadContext(connection, sessionContext, body.EffectiveOn, body.KnownAt, body.KnowledgeMode, ct);
         await PinnedContext.BindExact(connection, Catalog, ctx, ct);
         var rawTables = await ReadRawTables(connection, Catalog, ctx.ContextId!.Value, ct);
         var raw = rawTables.FirstOrDefault(r => r.Id("tableId") == body.TableId && r.GetProperty("revision").GetInt32() == body.Revision);
@@ -659,11 +765,11 @@ public sealed class FxWorkspaceStore(PreviewDatabase database)
         };
     }
 
-    private async Task<object> SuggestTablePaths(NpgsqlConnection connection, FxTablePathsRequest body, CancellationToken ct)
+    private async Task<object> SuggestTablePaths(NpgsqlConnection connection, ScheduleContext? sessionContext, FxTablePathsRequest body, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(body.ReportingCurrency))
             throw new MarketDataException("fx_path", "Supply reportingCurrency.");
-        var ctx = await ResolveContext(connection, body.EffectiveOn, body.KnownAt, body.KnowledgeMode, ct);
+        var ctx = await ResolveReadContext(connection, sessionContext, body.EffectiveOn, body.KnownAt, body.KnowledgeMode, ct);
         await PinnedContext.BindExact(connection, Catalog, ctx, ct);
         var rawTables = await ReadRawTables(connection, Catalog, ctx.ContextId!.Value, ct);
         var raw = rawTables.FirstOrDefault(r => r.Id("tableId") == body.TableId && r.GetProperty("revision").GetInt32() == body.Revision);
@@ -703,11 +809,11 @@ public sealed class FxWorkspaceStore(PreviewDatabase database)
     private async Task<object> SetCurrencyDiscountDefault(NpgsqlConnection connection, SetCurrencyDiscountDefaultRequest body, CancellationToken ct) =>
         await LifecycleNative.Read(connection, "SELECT security.set_currency_discount_default($1,$2::jsonb)", ct, Catalog, Body(body));
 
-    private async Task<object> ProjectDatedCash(NpgsqlConnection connection, FxDatedCashRequest body, CancellationToken ct)
+    private async Task<object> ProjectDatedCash(NpgsqlConnection connection, ScheduleContext? sessionContext, FxDatedCashRequest body, CancellationToken ct)
     {
         if (body.Items.IsDefaultOrEmpty || body.Items.Length > 2048 || string.IsNullOrWhiteSpace(body.ReportingCurrency))
             throw new MarketDataException("fx_dated_cash_input", "Supply a reporting currency and between 1 and 2,048 dated cash items.");
-        var ctx = await ResolveContext(connection, body.EffectiveOn, body.KnownAt, body.KnowledgeMode, ct);
+        var ctx = await ResolveReadContext(connection, sessionContext, body.EffectiveOn, body.KnownAt, body.KnowledgeMode, ct);
         await PinnedContext.BindExact(connection, Catalog, ctx, ct);
         var rawTables = await ReadRawTables(connection, Catalog, ctx.ContextId!.Value, ct);
         var raw = rawTables.FirstOrDefault(r => r.Id("tableId") == body.TableId && r.GetProperty("revision").GetInt32() == body.Revision);
