@@ -21,7 +21,7 @@ export const schedulingDesks:readonly Desk[]=[
 ];
 const baseNavigationGroups:readonly NavigationGroup[]=[
  {id:'overview',label:'Overview',pages:['dashboard']},
- {id:'trading',label:'Trading',pages:['new-trade','futures','options','lifecycle','physical-power'],opened:['gas','crude']},
+ {id:'trading',label:'Trading',pages:['new-trade','futures','options','lifecycle','document-register','physical-power'],opened:['gas','crude']},
  {id:'markets',label:'Markets',pages:['market','fx-markets','delivery','interval-series','exchange-intake','iso-auctions','curve-marks','vol-surfaces','interval-curves']},
  {id:'risk',label:'Risk',pages:['risk','risk-pnl','risk-scenarios','risk-var','margin','risk-runs']},
  {id:'scheduling',label:'Scheduling',pages:['facilities-position','physical-operations','facilities-transport','facilities','facilities-crude','rec-inventory']},
@@ -59,6 +59,8 @@ export function pageAvailable(page:string,permissions:string[]):boolean{
   case 'dashboard':case 'market':case 'fx-markets':case 'exchange-intake':case 'iso-auctions':case 'curve-marks':case 'custom-curves':case 'curve-definitions':case 'vol-surface-definitions':case 'delivery':case 'interval-series':case 'interval-curves':
   case 'configuration':case 'schedules':case 'power':case 'gas-setup':case 'crude-setup':case 'iso-markets':case 'reference':return has('ReadMarketData');
   case 'parties':return has('ReadMarketData','ReadTradeParties');
+  // Each kind of filed document has its own reader permission; the page opens for a holder of any of them.
+  case 'document-register':return has('ReadMarketData','ReadTrades','ReadTradeParties')&&['ReadAgreementDocuments','ReadTermSheets','ReadConfirmationDocuments'].some(p=>has(p));
   case 'risk':case 'risk-pnl':case 'risk-scenarios':case 'risk-var':case 'margin':case 'risk-runs':return has('ReadMarketData','ReadTrades','RunScenario');
   // Statements and counterparty documents read trades and their parties under the statements' own permission (D515, D523).
   case 'settlement-statements':case 'settlement-documents':return has('ReadMarketData','ReadTrades','ReadTradeParties','ReadSettlementStatements');

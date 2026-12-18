@@ -20,7 +20,7 @@ const entryPoint=name=>{
 const compiled=async names=>(await transform(names.map(entryPoint).join('\n'),{loader:'ts',target:'es2022'})).code;
 const script=await compiled(['cancelCurveRead','openProfile','loadIdentity']);
 // The views an account change resets.
-const views=['endOfDay','recInventory','settlementStatements','settlementDocuments','exchangeIntake','fxWorkspace','isoMarkets','isoAuctions','marginWorkbench','structuredPower','closeConventionDefaults','lifecycle','physicalOperations','deliverySetup','referenceConsole','curveWorkspace','customCurves',
+const views=['endOfDay','recInventory','settlementStatements','settlementDocuments','documentRegister','exchangeIntake','fxWorkspace','isoMarkets','isoAuctions','marginWorkbench','structuredPower','closeConventionDefaults','lifecycle','physicalOperations','deliverySetup','referenceConsole','curveWorkspace','customCurves',
  'volSurfaces','optionChains','riskJobs','riskViewsNav','facilities','facilityViewsNav','jobs','dashboard','deliveryPrices','intervalSeries','intervalCurves','ppa','gas','crude',
  'lng','gasSetup','crudeSetup','referenceEditor','parties','unitConverter','futures','power','touProducts','schedules','dateEditor','priceSetup',
  'curveDefinitions','volSurfaceDefinitions','administration','aiSettings','agentGrants','referenceNavigation','marketCalendar','accessPolicy','assistantPolicy','issueReportPolicy','issueReports'];

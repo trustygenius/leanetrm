@@ -59,6 +59,8 @@ if(hostedAuthentication is not null){hostedAuthentication.Tenant=database.Manife
 // The page assistant's worker and provider client (docs/ai-assistant.md §7.4, §11). The worker starts its generation
 // before serving, closing whatever an earlier one left open. Only owned checks set the provider check endpoint (§5.2).
 var checkEndpoint=ModelTransport.CheckEndpoint(Environment.GetEnvironmentVariable("OPENETRM_PROVIDER_CHECK_ENDPOINT"));
+// A hosted installation names its scanner in its own configuration; the environment variable is the local preview's.
+var documentScanner=DocumentRegister.Scanner(hosted is not null?hosted.DocumentScanner:Environment.GetEnvironmentVariable("OPENETRM_DOCUMENT_SCANNER"));
 var (workerHolder,workerWrites)=PreviewDatabase.WorkerSources(root,hosted);
 await using var agentWorker=new AgentWorker(workerHolder,workerWrites,app.Logger);
 // Provider keys are sealed under the installation's key files when hosted, else the preview runner's (§5.2, §11).
@@ -107,9 +109,11 @@ const string malformed="The request is incomplete or malformed.";
         =>(SettlementStatementStore.Conflict(p.MessageText)?409:422,p.MessageText,SettlementStatementStore.Refusal(p.MessageText)),
     MarketDataException m when SettlementStatementStore.Conflict(m.Code)=>(409,m.Code,m.Message),
     PostgresException p when p.MessageText.StartsWith("desk_",StringComparison.Ordinal)
-        =>(p.SqlState=="42501"?403:p.MessageText is "desk_stale" or "desk_request_conflict"?409:422,p.MessageText,BilateralDesk.Error(p.MessageText)),
-    PostgresException p when apiPath.StartsWithSegments("/api/desk") && (p.SqlState.StartsWith("22",StringComparison.Ordinal)||p.SqlState.StartsWith("23",StringComparison.Ordinal))
+        =>(p.SqlState=="42501"?403:p.MessageText is "desk_stale" or "desk_request_conflict" or "desk_document_filed" or "desk_document_withdrawn" or "desk_document_replaced"?409:422,p.MessageText,BilateralDesk.Error(p.MessageText,p.Hint)),
+    PostgresException p when (apiPath.StartsWithSegments("/api/desk")||apiPath.StartsWithSegments("/api/documents")) && (p.SqlState.StartsWith("22",StringComparison.Ordinal)||p.SqlState.StartsWith("23",StringComparison.Ordinal))
         =>(422,"desk_terms",BilateralDesk.Error("desk_terms")),
+    // The scanner is a dependency that did not answer; the request itself may be sound.
+    DocumentScanException unavailable=>(503,unavailable.Code,unavailable.Message),
     AsyncReadException refusal=>(refusal.Status,refusal.Code,refusal.Message),
     PostgresException p when p.MessageText.StartsWith("gas_storage_",StringComparison.Ordinal)
         =>(p.SqlState=="42501"?403:p.MessageText.Contains("conflict",StringComparison.Ordinal)||p.MessageText.Contains("stale",StringComparison.Ordinal)?409:422,
@@ -635,7 +639,7 @@ app.Use((context,next)=>
     var path=context.Request.Path.Value??"";
     if(size is {IsReadOnly:false}&&context.Request.Path.Equals("/api/interval-series/revise",StringComparison.Ordinal))size.MaxRequestBodySize=processLimits.IntervalRevisionBytes;
     if(size is {IsReadOnly:false}&&context.Request.Path.Equals("/api/gas/swing/record",StringComparison.Ordinal))size.MaxRequestBodySize=GasSwingStore.ElectionCommandBytes;
-    if(size is {IsReadOnly:false}&&context.Request.Path.Equals("/api/desk/agreement",StringComparison.Ordinal))size.MaxRequestBodySize=12*1024*1024;
+    if(size is {IsReadOnly:false}&&path is "/api/desk/agreement" or "/api/documents/file")size.MaxRequestBodySize=12*1024*1024;
     if(size is {IsReadOnly:false}&&(path=="/api/crude/parcels/cost-scope/preview"||path=="/api/crude/parcels/cost-scope/record"))
         size.MaxRequestBodySize=CrudeParcelCostSources.MaximumRequestBytes;
     if(size is {IsReadOnly:false}&&PortfolioRiskBatch.UsesBatchBodyLimit(path))
@@ -1652,25 +1656,58 @@ api.MapPost("/desk/directory",(HttpContext c,DeskReadRequest body)=>Locked(c,ses
         await BindDeskRead(connection,session,body.SnapshotId,ct);
         return Results.Ok(await LifecycleNative.Read(connection,"SELECT desk.directory($1)::text",ct,database.Manifest.CatalogId));
     },c.RequestAborted)));
-api.MapPost("/desk/document",(HttpContext c,DeskReadRequest body)=>Locked(c,session=>
-    database.WithIdentity(Profile(session),"ReadAgreementDocuments",async(connection,ct)=>{
-        await DeskAdmission.Capture(database,connection,"ReadAgreementDocuments",ct);
-        await BindDeskRead(connection,session,body.SnapshotId,ct);
-        await using var q=ScheduleStore.Command(connection,"SELECT filename,content FROM desk.document($1,$2)",database.Manifest.CatalogId,body.Id??Guid.Empty);
-        await using var row=await q.ExecuteReaderAsync(ct);
+// The one download path for agreement files and filed documents; each download is recorded.
+Task<IResult> DocumentRead(HttpContext c,Guid snapshot,Func<NpgsqlConnection,CancellationToken,Task<object>> read)=>Locked(c,session=>
+    database.WithIdentity(Profile(session),"ReadTradeParties",async(connection,ct)=>{
+        await DeskAdmission.Capture(database,connection,"ReadTradeParties",ct);
+        await BindDeskRead(connection,session,snapshot,ct);
         c.Response.Headers.CacheControl="no-store";
-        return await row.ReadAsync(ct)?Results.Ok(new {filename=row.GetString(0),pdf=row.GetFieldValue<byte[]>(1)}):Results.NotFound();
-    },c.RequestAborted)));
+        return Results.Ok(await read(connection,ct));
+    },c.RequestAborted));
+api.MapPost("/documents/register",(HttpContext c,DocumentRegisterRequest body)=>DocumentRead(c,body.SnapshotId,async(connection,ct)=>
+    await LifecycleNative.Read(connection,"SELECT desk.document_register($1,$2::jsonb)::text",ct,database.Manifest.CatalogId,body.Filter.GetRawText())));
+api.MapPost("/documents/details",(HttpContext c,DocumentReadRequest body)=>DocumentRead(c,body.SnapshotId,async(connection,ct)=>
+    await LifecycleNative.Read(connection,"SELECT desk.document_details($1,$2,$3)::text",ct,database.Manifest.CatalogId,body.Source,body.Id)));
+api.MapPost("/documents/download",(HttpContext c,DocumentDownloadRequest body)=>DocumentRead(c,body.SnapshotId,(connection,ct)=>
+    DocumentRegister.Download(connection,database.Manifest.CatalogId,documentScanner,body,ct)));
+// A file reaches the store only after a clean scan of its exact bytes. A detection is recorded and refused.
+// Nothing is scanned for a caller who may not store a file, and an operation that already has its outcome is answered
+// from it without a scan, so a retry does not depend on the scanner.
+async Task<IResult> StoreScanned(HttpContext c,PreviewSession session,string permission,string admission,Guid operation,byte[]? content,Func<NpgsqlConnection,CancellationToken,Task<IResult>> store)
+{
+    ScanVerdict? verdict=null;
+    if(content is not null){
+        var recorded=await database.WithIdentity(Profile(session),permission,async(connection,ct)=>{
+            await using var admit=ScheduleStore.Command(connection,"SELECT desk.upload_admission($1,$2,$3)",database.Manifest.CatalogId,admission,operation);
+            return (bool)(await admit.ExecuteScalarAsync(ct))!;},c.RequestAborted);
+        if(!recorded)verdict=await documentScanner.Scan(content,c.RequestAborted);
+    }
+    if(verdict is {Clean:false}){
+        await database.WithIdentity(Profile(session),permission,async(connection,ct)=>{
+            await DeskAdmission.Capture(database,connection,permission,ct);
+            await DocumentRegister.Record(connection,database.Manifest.CatalogId,content!,verdict,ct);return true;},c.RequestAborted);
+        throw new MarketDataException("document_detected",DocumentRegister.Detected);
+    }
+    return await database.WithIdentity(Profile(session),permission,async(connection,ct)=>{
+        await DeskAdmission.Capture(database,connection,permission,ct);
+        if(verdict is not null)await DocumentRegister.Record(connection,database.Manifest.CatalogId,content!,verdict,ct);
+        return await store(connection,ct);
+    },c.RequestAborted);
+}
+api.MapPost("/documents/file",(HttpContext c,DeskCommand body)=>Locked(c,session=>{
+    if(session.MarketContext is not null)throw new MarketDataException("historical_read_only","Return to working data before filing or changing a document.");
+    if(body.Record.ValueKind!=JsonValueKind.Object)throw new MarketDataException("desk_terms",BilateralDesk.Error("desk_terms"));
+    return StoreScanned(c,session,"ReadTradeParties","document",body.OperationId,DocumentRegister.Offered(body.Record,"content"),async(connection,ct)=>
+        Results.Ok(await LifecycleNative.Read(connection,"SELECT desk.file_document($1,$2,$3::jsonb)::text",ct,database.Manifest.CatalogId,body.OperationId,body.Record.GetRawText())));
+}));
 foreach(var kind in new[]{"agreement","credit","confirmation"}){
     var permission=BilateralDesk.Permission(kind);
     api.MapPost("/desk/"+kind,(HttpContext c,DeskCommand body)=>Locked(c,session=>{
         if(session.MarketContext is not null)throw new MarketDataException("historical_read_only","Return to working data before recording a desk decision.");
         if(body.Record.ValueKind!=JsonValueKind.Object||!body.Record.TryGetProperty("kind",out var type)||type.ValueKind!=JsonValueKind.String||type.GetString()!=kind)
             throw new MarketDataException("desk_terms","The record must identify the selected operation.");
-        return database.WithIdentity(Profile(session),permission,async(connection,ct)=>{
-            await DeskAdmission.Capture(database,connection,permission,ct);
-            return Results.Ok(await LifecycleNative.Read(connection,"SELECT desk.record($1,$2,$3::jsonb)::text",ct,database.Manifest.CatalogId,body.OperationId,body.Record.GetRawText()));
-        },c.RequestAborted);
+        return StoreScanned(c,session,permission,"agreement",body.OperationId,kind=="agreement"?DocumentRegister.Offered(body.Record,"pdf"):null,async(connection,ct)=>
+            Results.Ok(await LifecycleNative.Read(connection,"SELECT desk.record($1,$2,$3::jsonb)::text",ct,database.Manifest.CatalogId,body.OperationId,body.Record.GetRawText())));
     }));
 }
 api.MapPost("/desk/settlement-terms/read",(HttpContext c,DeskReadRequest body)=>Locked(c,session=>

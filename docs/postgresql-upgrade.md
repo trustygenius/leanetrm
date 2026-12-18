@@ -44,8 +44,10 @@ Duplicate evidence must agree. Missing evidence refuses preparation; no caller
 can provide replacement commit times. The inventory rejects unclassified XID
 columns. The full 64-bit transaction identity is retained, including its epoch.
 
-The exact request-context, pending risk-clock proof and pending crude-measurement
-proof transaction bindings are classified as ephemeral. Their XIDs do not claim
+The exact request-context, pending risk-clock proof, pending crude-measurement
+proof and document scan-receipt transaction bindings are classified as ephemeral.
+A scan receipt's binding ties it to the transaction that stores the file and is
+not read after that transaction ends (migration 0555). Their XIDs do not claim
 publication commit times; an aborted transaction can leave an orphan issuer
 proof. Migration 0485 pins the prior preparation helper's definition, installation
 owner and owner-only grants before adding the crude proof's exact column.

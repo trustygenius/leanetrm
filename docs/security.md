@@ -439,7 +439,9 @@ mode:
   `/api/iso/ftr/funding-factors/record`, `/api/iso/ftr/bids/save`,
   `/api/iso/ftr/options/determinants/record`, D561/D567), `6 MiB` for
   `/api/market-data/curve-grids`, `8 MiB` for `/api/interval-series/revise`, or
-  `12 MiB` for `/api/market-data/curve-grid-slabs` (P48B).
+  `12 MiB` for `/api/market-data/curve-grid-slabs` (P48B), `/api/desk/agreement`
+  and `/api/documents/file` (a base64 PDF of at most 8 MiB; the
+  [document register](document-register.md), D604, pull request branch).
 
 Behind the hosted gateway, `deploy/nginx.conf.template` keeps the same body limits and
 answers a larger `/api` body with 413 and the same `request_too_large` code and

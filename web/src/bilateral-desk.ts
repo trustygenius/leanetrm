@@ -2,10 +2,11 @@ import {zonedInput} from './user-time.js';
 import {userTime,userZone} from './user-time-display.js';
 import {friendly} from './market-view.js';
 import {renderRegularTable} from './regular-table.js';
+import {downloadStored} from './stored-file.js';
 
 type Api=<T>(path:string,body?:unknown)=>Promise<T>;
 type Party={id:string;name:string;revision:number};
-type Agreement={id:string;code:string;name:string;revision:number;agreement_type:string;products:string[];status:string;effective_at:string;valid_to:string|null;procedure:string;provisions?:string;filename:string|null;legal_entity_id:string;counterparty_id:string};
+type Agreement={id:string;code:string;name:string;revision:number;agreement_type:string;products:string[];status:string;effective_at:string;valid_to:string|null;procedure:string;provisions?:string;filename?:string|null;has_file:boolean;legal_entity_id:string;counterparty_id:string};
 type Credit={id:string;product:string;legal_entity_id:string;counterparty_id:string;revision:number;effective_at:string;valid_to:string|null;status:string;reason?:string};
 type Confirmation={revision:number;status:string;reference:string;evidence:string;effective_at:string};
 // carried_from names the earlier revision whose commercial terms, and so confirmations, this revision carries unchanged.
@@ -45,14 +46,11 @@ export function setupBilateralDesk(o:Options){
    renderRegularTable(node,'desk-'+title.replaceAll(' ','-'),snapshotId,headers,rows,[],o.busy);
   };
   async function download(a:Agreement){
-   const file=await o.api<{filename:string;pdf:string}>('desk/document',{snapshotId,id:a.id});
-   if(request!==generation)return;
-   const bytes=Uint8Array.from(atob(file.pdf),c=>c.charCodeAt(0));const url=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'}));
-   const link=element('a');link.href=url;link.download=file.filename;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+   await downloadStored(o.api,{snapshotId,source:'agreement',id:a.id});
   }
   table('Legal agreements',['Agreement','Entity / counterparty','Products','Revision','Status','Effective','Expires','Document',''],d.agreements.map(a=>[
    a.name,entityName(a.legal_entity_id)+' / '+partyName(a.counterparty_id),a.products.map(labelText).join(', '),String(a.revision),friendly(a.status),userTime(a.effective_at,o.zone()),a.valid_to??'Open',
-   d.canDownload&&a.filename?action('Download PDF',()=>void o.act(()=>download(a))):a.filename?'Filed':'—',
+   d.canDownload&&a.has_file?action('Download PDF',()=>void o.act(()=>download(a))):a.has_file?'Filed':'—',
    d.working&&d.canEdit?action('Revise',()=>form('agreement',a)):'']));
   table('Credit decisions',['Entity','Counterparty','Product','Revision','Status','Effective','Expires','Reason'],d.clearances.map(c=>[
    entityName(c.legal_entity_id),partyName(c.counterparty_id),labelText(c.product),String(c.revision),friendly(c.status),userTime(c.effective_at,o.zone()),c.valid_to??'Open',c.reason??'—']));

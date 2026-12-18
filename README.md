@@ -264,6 +264,14 @@ linked guide defines the supported contract and limits.
   lists and prints them. A document records the bills it covers and creates no
   payable. Remittance instructions, full credit notes and dispatch are not built.
   See [counterparty documents](docs/settlement-documents.md).
+- **Document register (D604, implemented on its pull request branch; pending review, not merged or
+  deployed):** agreement files, agreement supporting documents, term sheets and
+  trade confirmation files in one filterable list, each a revisioned record with
+  exact links to its agreement, trades or confirmation and its own reader
+  permission. Every stored file, the agreement upload included, first passes a
+  malware scan; without an answering scanner nothing is stored. PDF only, up to
+  8 MB. Office file formats, received invoices and copies of issued documents
+  are not built. See [document register](docs/document-register.md).
 - **Gas delivery desk:** before-flow, intraday and retro nominations, separate
   counterparty/pipeline acknowledgments, reviewed schedule adoption, statement
   balances and after-flow imbalance transfers. Two-location confirmations and

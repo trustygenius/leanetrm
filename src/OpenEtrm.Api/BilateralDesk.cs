@@ -36,14 +36,23 @@ internal static class BilateralDesk
         "agreement"=>"ManageAgreements","credit"=>"ManageCounterpartyCredit","confirmation"=>"ConfirmBilateralTrades",
         _=>throw new MarketDataException("desk_terms","Choose an agreement, credit decision, or commercial confirmation.")};
 
-    internal static string Error(string code)=>code switch{
+    internal static string Error(string code,string? reference=null)=>code switch{
         "desk_agreement_required"=>"An executed agreement must cover this legal entity, counterparty, product and execution date.",
         "desk_agreement_ambiguous"=>"Choose the applicable agreement. Several executed agreements cover this booking.",
         "desk_credit_required"=>"An approved credit decision is required for these parties and product.",
         "desk_credit_hold"=>"Credit has placed this counterparty and product on hold.",
         "desk_credit_expired"=>"The credit clearance has expired.",
         "desk_document_required"=>"Attach the executed agreement PDF.",
-        "desk_document" or "desk_document_size"=>"Choose a PDF of at most 8 MiB with a plain filename.",
+        "desk_document" or "desk_document_size"=>DocumentFile.Refusal,
+        "desk_document_unscanned" or "desk_scan"=>"The file was not stored because its scan record did not match it. Try again.",
+        "desk_document_detected"=>"A malware scan of this file reported a detection. Confirm that you still want it before it is downloaded.",
+        "desk_document_links_hidden"=>"This document is filed against records your role or this context cannot view, so its links cannot be restated here.",
+        "desk_document_filed"=>$"This file is already filed as {reference} with a different title or date. Correct that document instead.",
+        "desk_document_withdrawn"=>$"This file is already filed as {reference}, which was withdrawn. Reinstate that document instead.",
+        "desk_document_replaced"=>$"This file is an earlier version of {reference}.",
+        "desk_document_links"=>"Link the document to visible agreements, trades or a confirmation that its kind allows, each once.",
+        "desk_document_party"=>"Choose the legal entity and counterparty, or link the document to an agreement or trade of one counterparty.",
+        "desk_document_status"=>"Reload the document. It is not in the state this action needs.",
         "desk_confirmation"=>"Choose a visible booked revision and a confirmation time between execution and now.",
         "desk_request_conflict" or "desk_stale"=>"Reload the current revision before changing these terms.",
         "desk_denied"=>"Your current role does not authorize this operation.",

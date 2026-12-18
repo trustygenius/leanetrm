@@ -5,6 +5,8 @@ using OpenEtrm.Api;
 using OpenEtrm.MarketData;
 using var nativeInputs=NativeReadInputs.Open(args);
 if(args is ["--dashboard-layout"]){DashboardLayoutChecks.Run();return;}
+if(args is ["--document-scanner"]){await DocumentScannerChecks.Run();return;}
+if(args is ["--document-scanner-live",var scannerEndpoint]){await DocumentScannerChecks.RunLive(scannerEndpoint);return;}
 if(args is ["--swap-lifecycle-schedule-api"]){SwapLifecycleScheduleApiChecks.Run();return;}
 if(args is ["--display-amounts"]){var json=new JsonSerializerOptions(JsonSerializerDefaults.Web);Console.WriteLine(JsonSerializer.Serialize(UnitOperations.Display(JsonSerializer.Deserialize<ImmutableArray<DisplayNumberRequest>>(Console.In.ReadToEnd(),json)),json));return;}
 if(args is ["--crude-parcel-costs"]){CrudeParcelCostApiChecks.Run();return;}

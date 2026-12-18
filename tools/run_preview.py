@@ -126,6 +126,7 @@ def main():
     parser.add_argument('--gas-operations-check',action='store_true',help='Qualify manual gas requests, acknowledgments and imbalance transfers')
     parser.add_argument('--gas-billing-check',action='store_true',help='Qualify final daily gas cash and retained corrections')
     parser.add_argument('--settlement-statements-check',action='store_true',help='Qualify settlement terms and counterparty statements over issued gas bills')
+    parser.add_argument('--document-register-check',action='store_true',help='Qualify the document routes and the scan gate with the scanner stand-in')
     parser.add_argument('--gas-billing-benchmark',action='store_true',help='Measure 7,440 synthetic billing candidates and a separate four-child execution sample')
     parser.add_argument('--curve-marks-check',action='store_true',help='Qualify atomic curve mark batches and certified market history')
     parser.add_argument('--gas-swing-workload-check',action='store_true',help='Measure the marked seasonal and annual swing through booking and leased risk jobs')
@@ -384,7 +385,7 @@ def main():
     if args.gas_quantity_benchmark: args.gas_daily_quantity_check=True
     if args.with_gas_operations_demo: args.with_gas_basis_demo=True
     if args.gas_billing_benchmark: args.gas_billing_check=True
-    if args.gas_billing_check or args.gas_operations_check or args.settlement_statements_check: args.physical_gas_check=True
+    if args.gas_billing_check or args.gas_operations_check or args.settlement_statements_check or args.document_register_check: args.physical_gas_check=True
     if args.gas_in_term_check and args.gas_indexed_check: parser.error('--gas-in-term-check and --gas-indexed-check use different fixtures; run them separately')
     if args.gas_charges_check:
         compatible = {'gas_charges_check', 'gas_composition_check', 'gas_pricing_check', 'gas_exercise_check', 'browser_check'}
@@ -420,7 +421,7 @@ def main():
     if args.authoring_browser_suite and not(args.browser_check and args.custom_curves_check):
         parser.error('--authoring-browser-suite requires --custom-curves-check or --price-authoring-check, and --browser-check')
     if args.lifecycle_swap_browser_check and not args.browser_check: parser.error('--lifecycle-swap-browser-check requires --browser-check and --browser')
-    fixing_frames=args.lifecycle_swap_browser_check or args.price_authoring_check or args.gas_operations_check or args.gas_billing_check or args.settlement_statements_check or gas_demo or args.physical_crude_check or args.lng_cargo_check or args.crude_lifecycle_check or args.with_gas_quantity_dates or args.gas_amendments_check or args.gas_indexed_check or args.gas_daily_quantity_check or args.gas_delivery_quantity_check or args.gas_imbalance_check or args.gas_charges_check or args.gas_pricing_check or args.gas_exercise_check or args.gas_swing_check or args.gas_swing_workload_check or args.facility_quantity_check or args.factor_swap_check or args.scheduled_swap_check or args.index_fixing_check or args.swap_risk_holdings_check or args.side_observation_check or args.close_out_drafts_check
+    fixing_frames=args.lifecycle_swap_browser_check or args.price_authoring_check or args.gas_operations_check or args.gas_billing_check or args.settlement_statements_check or args.document_register_check or gas_demo or args.physical_crude_check or args.lng_cargo_check or args.crude_lifecycle_check or args.with_gas_quantity_dates or args.gas_amendments_check or args.gas_indexed_check or args.gas_daily_quantity_check or args.gas_delivery_quantity_check or args.gas_imbalance_check or args.gas_charges_check or args.gas_pricing_check or args.gas_exercise_check or args.gas_swing_check or args.gas_swing_workload_check or args.facility_quantity_check or args.factor_swap_check or args.scheduled_swap_check or args.index_fixing_check or args.swap_risk_holdings_check or args.side_observation_check or args.close_out_drafts_check
 
     if (args.blotter_stream_benchmark or args.blotter_stage_benchmark or args.blotter_option_benchmark) and (args.output is None or args.output.resolve().is_relative_to(ROOT)):
         parser.error('Blotter benchmarks require an --output file outside the repository')
@@ -1436,6 +1437,8 @@ def main():
             limits_file.write_text(json.dumps(limits))
         port,reservation=reserve_port(args.port)
         url=f'http://127.0.0.1:{port}'
+        from scanner_stand_in import ScannerStandIn
+        scanner_stand_in=ScannerStandIn()
         # Retained portfolio reads include exact schedules and current authority.
         # Give their SQL commands a bounded 30 s on shared CI runners; connection
         # establishment and authentication retain their separate 5 s limits.
@@ -1443,6 +1446,8 @@ def main():
                  'OPENETRM_PREVIEW_WEB':str(temporary/'web'),
                  'OPENETRM_PREVIEW_RUNTIME':f'Host={temporary};Port=55439;Database=postgres;Username=preview_runtime;SSL Mode=Disable;Timeout=5;Command Timeout=30;Maximum Pool Size=8',
                  'OPENETRM_PREVIEW_AUTHENTICATOR':f'Host={temporary};Port=55439;Database=postgres;Username=preview_authenticator;SSL Mode=Disable;Timeout=5;Command Timeout=5;Maximum Pool Size=8',
+                 # Checks and local preview use the deterministic stand-in; it is not a scanner (tools/scanner_stand_in.py).
+                 'OPENETRM_DOCUMENT_SCANNER':scanner_stand_in.endpoint,
                  **credential_keys}
         if args.benchmark_processors is not None:app_env['DOTNET_PROCESSOR_COUNT']=str(args.benchmark_processors)
         # Exercise transport independently of the launcher's UTC psql sessions.
@@ -1995,6 +2000,12 @@ def main():
                     gas_billing_fixture=check_gas_billing(url,query,manifest,dotnet=dotnet,benchmark=args.gas_billing_benchmark,api_pid=child.pid)
                     from check_gas_running_amendment import run_checks as check_gas_running_amendment
                     check_gas_running_amendment(url,query,manifest,dotnet=dotnet)
+                if args.document_register_check:
+                    from check_document_register_api import (
+                        run_checks as check_document_register_api,
+                    )
+
+                    check_document_register_api(url,query,manifest,scanner_stand_in)
                 if args.settlement_statements_check:
                     from check_settlement_statements import run_checks as check_settlement_statements
                     check_settlement_statements(url,query,manifest)

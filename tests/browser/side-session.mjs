@@ -20,6 +20,7 @@ export function adminSession(url){
  if(!pending){pending=sideSession(url,'admin');sharedAdmins.set(url,pending);}
  return pending;
 }
+export const sharedAuthority=adminSession;
 
 /** A real publication in the owned fixture, independent of the displayed selected pins. */
 export async function correctSyntheticBase(actor,value){

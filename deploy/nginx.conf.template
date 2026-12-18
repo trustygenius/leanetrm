@@ -178,6 +178,15 @@ server {
         default_type "application/json; charset=utf-8";
         return 413 '{"code":"request_too_large","message":"The curve import exceeds 256 KiB."}';
     }
+    location = /api/documents/file {
+        client_max_body_size 12m;
+        error_page 413 = @document_too_large;
+        proxy_pass http://$openetrm_backend;
+    }
+    location @document_too_large {
+        default_type "application/json; charset=utf-8";
+        return 413 '{"code":"request_too_large","message":"The file is too large. Choose a PDF of at most 8 MB."}';
+    }
     location = /api/interval-series/revise {
         client_max_body_size ${REVISION_BYTES};
         error_page 413 = @revision_too_large;

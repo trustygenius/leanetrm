@@ -505,6 +505,34 @@ pre-upgrade backup and matching API and browser release artifacts.
 - **Recovery:** returning to an earlier release requires restoring the backup taken
   before the upgrade.
 
+### Document register and the scan gate (D604, migration 0555; pull request branch, pending)
+
+This change is implemented on its pull request branch and is not merged or released. When it is,
+an installation deploys the malware scanner before it upgrades: from that
+release every upload to the content store, the agreement PDF included, is
+refused until the scanner answers. See the
+[document register](document-register.md#upgrade).
+
+- **Prerequisite:** the `scanner` service and its two networks from
+  `deploy/compose.yaml`, with `documentScanner` set to `scanner:3310` in the
+  hosted configuration. The scanner fetches its own signature updates and needs
+  that outbound route or a mirror. It has no other route, no credentials and no
+  access to the database.
+- **Capacity:** allow the scanner up to 3 GiB of memory beside the API and the
+  database; it used about 1.04 GiB at rest in one measurement.
+- **Gateway body limits:** re-render `deploy/nginx.conf.template` for the
+  12 MiB limit of `/api/documents/file`.
+- **Affected interfaces:** `POST /api/desk/agreement` (scan gate),
+  `POST /api/desk/directory` (`has_file` for every reader; a filename only for
+  `ReadAgreementDocuments`; no digest), `POST /api/desk/document` (removed;
+  use `POST /api/documents/download`), and the role catalogue
+  (`contracts_officer` and `trade_confirmations` gain permissions; the opt-in
+  **Term sheets** role is added).
+- **Stored data:** unchanged. Agreement files stored earlier show "Not
+  scanned" until first downloaded.
+- **Not yet stated:** supported starting releases and recovery steps, and the
+  scanner service has not been run through the release tooling.
+
 ## Page assistant
 
 The page assistant runs under `--hosted-pilot` ([ai-assistant.md](ai-assistant.md) §11,
