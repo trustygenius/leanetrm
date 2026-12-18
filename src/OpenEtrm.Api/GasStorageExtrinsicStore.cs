@@ -387,7 +387,8 @@ public sealed class GasStorageExtrinsicStore(PreviewDatabase database)
         GasStorageExtrinsicPolicy policy,
         GasStorageExtrinsicValuationDetail detail,
         ResolvedPortfolioVolatilityMarket resolved,
-        object? greeks = null) => new
+        object? greeks = null,
+        GasStorageRemainingTermResult? slice = null) => new
     {
         tradeId,
         model = detail.Model,
@@ -397,6 +398,20 @@ public sealed class GasStorageExtrinsicStore(PreviewDatabase database)
         measureLabel = GasStoragePositions.ExtrinsicMeasureLabel,
         currency = position.Terms.Text("currency"),
         unit = position.Terms.Text("unit"),
+        inTerm = slice?.Started ?? false,
+        actualsId = slice?.AppliedActuals?.Id,
+        actualsRevision = slice?.AppliedActuals?.Revision,
+        completedDayCount = slice?.CompletedDayCount ?? 0,
+        inProgressDayCount = slice?.InProgressDayCount ?? 0,
+        firstForwardGasDay = slice is { Started: true, RemainingDays.Length: > 0 }
+            ? slice.RemainingDays[0].GasDay.OperatingDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
+            : null,
+        reconciledOpeningInventory = slice is { Started: true }
+            ? slice.RemainingOpening.Inventory.ToQuantity(Display).Amount.ToString()
+            : null,
+        reconciledOpeningInventoryExact = slice is { Started: true }
+            ? slice.RemainingOpening.Inventory.ToExactString()
+            : null,
         totalPresentValue = detail.TotalPresentValue.Format(Display),
         totalPresentValueExact = detail.TotalPresentValue.ToExactString(),
         intrinsicPresentValue = detail.IntrinsicPresentValue.Format(Display),
@@ -466,10 +481,18 @@ public sealed class GasStorageExtrinsicStore(PreviewDatabase database)
             ? pos
             : throw new MarketDataException("gas_storage_unavailable", "The storage contract is not available under the selected context.");
         var source = await ResolvePositionSource(c, data, frame, position, ct);
-        var contract = GasStoragePortfolio.Contract(source.Data, position);
-        if (contract.Opening.At <= source.Frame.At)
-            throw new MarketDataException("gas_storage_started", "A started storage term needs recorded flows and inventory, which this profile does not own.");
-        var policy = ParseExtrinsicPolicy(request.Model, request.Parameters);
+        var fullContract = GasStoragePortfolio.Contract(source.Data, position);
+        RetainedGasStorageActualsHead? actualsHead = null;
+        if (fullContract.Opening.At <= source.Frame.At)
+        {
+            var heads = await GasStoragePortfolio.ReadActualsHeads(c, Catalog, [position.Binding], ct);
+            heads.TryGetValue(position.Binding, out actualsHead);
+        }
+        var slice = GasStoragePortfolio.SliceForValuation(fullContract, position, source.Frame.At, actualsHead);
+        if (slice.Matured || !slice.HasForwardDays)
+            throw new MarketDataException("gas_storage_matured", GasStorageStore.Refusal("gas_storage_matured"));
+        var contract = GasStoragePortfolio.RemainingContract(fullContract, slice);
+        var policy = GasStorageInTerm.ProjectPolicyForRemainingTerm(fullContract.Days, slice.RemainingDays, ParseExtrinsicPolicy(request.Model, request.Parameters));
         var contextId = source.Frame.ContextId
             ?? throw new MarketDataException("gas_storage_market_context", "Extrinsic storage valuation requires a certified knowledge context.");
         var context = PinnedContext.Exact((await new KnowledgeResolver(Catalog).Read(c, contextId, ct)).Context);
@@ -481,7 +504,7 @@ public sealed class GasStorageExtrinsicStore(PreviewDatabase database)
                 "Extrinsic storage valuation requires monthly curve volatility marks (and cross-curve correlations when curves differ).");
         var instrument = GasStorageExtrinsicInstrument.Compose(
             position.Binding, contract.Entitlement, contract.Opening, contract.Terminal,
-            contract.Quote, contract.Payment, contract.Charges, contract.Days, policy, marks);
+            contract.Quote, contract.Payment, contract.Charges, contract.Days, policy, marks, slice.UncompletedDays);
 
         var discounting = new ExplicitDiscounting(ExactDecimal.Parse("1"), DiscountFactorSource.Undiscounted);
         var deps = instrument.DependenciesAt(snapshot);
@@ -499,7 +522,7 @@ public sealed class GasStorageExtrinsicStore(PreviewDatabase database)
             greeks = ComputeInteractiveGreeks(source.Data, market, position, contract, instrument, resolved, discounting, ct);
         }
 
-        return DetailView(request.TradeId, position, contract, policy, detail, resolved, greeks);
+        return DetailView(request.TradeId, position, contract, policy, detail, resolved, greeks, slice);
     }
 
     /// <summary>Evaluates active extrinsic valuation detail for GET /gas-storage/get when an extrinsic policy is active.</summary>
@@ -516,10 +539,18 @@ public sealed class GasStorageExtrinsicStore(PreviewDatabase database)
         var source = await ResolvePositionSource(c, data, frame, position, ct);
         var contextId = source.Frame.ContextId
             ?? throw new MarketDataException("gas_storage_market_context", "Extrinsic storage valuation requires a certified knowledge context.");
-        var contract = GasStoragePortfolio.Contract(source.Data, position);
-        if (contract.Opening.At <= source.Frame.At)
-            throw new MarketDataException("gas_storage_started", "A started storage term needs recorded flows and inventory, which this profile does not own.");
-        var policy = ParseExtrinsicPolicy(active.Model, active.Parameters);
+        var fullContract = GasStoragePortfolio.Contract(source.Data, position);
+        RetainedGasStorageActualsHead? actualsHead = null;
+        if (fullContract.Opening.At <= source.Frame.At)
+        {
+            var heads = await GasStoragePortfolio.ReadActualsHeads(c, Catalog, [position.Binding], ct);
+            heads.TryGetValue(position.Binding, out actualsHead);
+        }
+        var slice = GasStoragePortfolio.SliceForValuation(fullContract, position, source.Frame.At, actualsHead);
+        if (slice.Matured || !slice.HasForwardDays)
+            throw new MarketDataException("gas_storage_matured", GasStorageStore.Refusal("gas_storage_matured"));
+        var contract = GasStoragePortfolio.RemainingContract(fullContract, slice);
+        var policy = GasStorageInTerm.ProjectPolicyForRemainingTerm(fullContract.Days, slice.RemainingDays, ParseExtrinsicPolicy(active.Model, active.Parameters));
         var context = PinnedContext.Exact((await new KnowledgeResolver(Catalog).Read(c, contextId, ct)).Context);
         var businessDate = PublishedSchedules.ContextDate(context);
         var snapshot = MarketSnapshotBinding.Bind(source.Data.Snapshot(source.Frame), contextId, SchedulePreview.ParseAt(context.KnownAt));
@@ -529,14 +560,14 @@ public sealed class GasStorageExtrinsicStore(PreviewDatabase database)
                 "Extrinsic storage valuation requires monthly curve volatility marks (and cross-curve correlations when curves differ).");
         var instrument = GasStorageExtrinsicInstrument.Compose(
             position.Binding, contract.Entitlement, contract.Opening, contract.Terminal,
-            contract.Quote, contract.Payment, contract.Charges, contract.Days, policy, marks);
+            contract.Quote, contract.Payment, contract.Charges, contract.Days, policy, marks, slice.UncompletedDays);
         var discounting = new ExplicitDiscounting(ExactDecimal.Parse("1"), DiscountFactorSource.Undiscounted);
         var deps = instrument.DependenciesAt(snapshot);
         var market = await CustomCurves.PrepareMarket(
             c, database, source.Data, source.Frame, snapshot, context,
             [instrument], deps, CustomCurves.MarketPreparation.ValuationDependencies, ct, activePrices: []);
         var detail = instrument.EvaluateDetail(market.Valuation, market.Bindings, market.Authority, discounting, ct);
-        return DetailView(position.Trade, position, contract, policy, detail, resolved, greeks: null);
+        return DetailView(position.Trade, position, contract, policy, detail, resolved, greeks: null, slice);
     }
 
     private static string GreekRefusalMessage(MarketDataException ex) => ex.Code switch

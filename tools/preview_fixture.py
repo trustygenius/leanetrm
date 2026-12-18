@@ -419,6 +419,21 @@ def security_fixture(catalog,reference_catalog):
     return '\n'.join(security)
 
 
+def clean_scan(catalog: str, content: bytes) -> str:
+    """State a clean synthetic scan of `content`, for the transaction that stores it."""
+    receipt = {
+        "digest": sha256(content).hexdigest(),
+        "fileKind": "pdf",
+        "byteSize": len(content),
+        "engine": "synthetic-check",
+        "engineVersion": "1",
+        "signatureVersion": "1",
+        "verdict": "clean",
+        "detection": None,
+    }
+    return f"SELECT desk.record_scan('{catalog}','{json.dumps(receipt)}'::jsonb);"
+
+
 def blank_agreement_pdf():
     """One blank page for the document digest and admission checks."""
     objects = (b'<< /Type /Catalog /Pages 2 0 R >>',
@@ -462,6 +477,11 @@ def trading_fixture(catalog, swap_defaults=False, annotations=True, bilateral_pr
     DECLARE doc bytea := decode('{blank_agreement_pdf().hex()}', 'hex');
     BEGIN
       IF to_regclass('desk.agreements') IS NULL THEN RETURN; END IF;
+      -- The store accepts content only with a clean scan receipt from the same transaction.
+      IF to_regclass('desk.scan_receipts') IS NOT NULL THEN
+        INSERT INTO desk.scan_receipts VALUES ('{catalog}',gen_random_uuid(),sha256(doc),'pdf',octet_length(doc),
+          'synthetic-fixture','1','1','clean',NULL,clock_timestamp(),'c0000000-0000-0000-0000-000000000002',pg_current_xact_id());
+      END IF;
       INSERT INTO desk.documents VALUES ('{catalog}',sha256(doc),doc);
       WITH agreements AS (
         INSERT INTO desk.agreements

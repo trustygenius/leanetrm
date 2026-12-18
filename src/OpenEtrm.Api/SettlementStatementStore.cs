@@ -48,6 +48,13 @@ public sealed class SettlementStatementStore(PreviewDatabase database, GasBillSt
         "settlement_billing_details_input" => "Supply 1 to 6 address lines, a two-letter country code, an invoice contact, an optional tax registration and the expected revision.",
         "settlement_billing_details_party" => "Choose a visible legal entity or counterparty of that kind.",
         "settlement_billing_details_required" => "Both parties need billing details in force before a document is issued.",
+        "settlement_remittance_input" => "Supply the legal entity, currency, effective time, 1 to 8 printed lines of up to 100 characters, evidence and the expected revision; a decision names the proposal, approval or rejection, and evidence.",
+        "settlement_remittance_currency" => "Choose a currency of a sealed published reference version you may read.",
+        "settlement_remittance_entity" => "Choose a visible legal entity.",
+        "settlement_remittance_pending" => "A proposal for this legal entity and currency awaits its decision. Approve or reject it first.",
+        "settlement_remittance_decided" => "This proposal has already been decided.",
+        "settlement_remittance_second_person" => "Another person approves a proposal; its proposer may only withdraw it.",
+        "settlement_remittance_required" => "The legal entity needs approved remittance instructions for this currency in force before a document is issued.",
         "settlement_document_input" => "Supply the working context, month, parties, agreement, currency and series of a statement.",
         "settlement_document_procedure" => "Under these terms the counterparty issues the month's document.",
         "settlement_document_empty" => "Every line of this currency that our document would carry is already on a document.",
@@ -61,9 +68,10 @@ public sealed class SettlementStatementStore(PreviewDatabase database, GasBillSt
     // The refusals the statement and document operations raise, and those that ask the caller to refresh and review again.
     internal static bool Owns(string code) => code.StartsWith("settlement_terms_", StringComparison.Ordinal) || code.StartsWith("settlement_statement_", StringComparison.Ordinal)
         || code.StartsWith("settlement_series_", StringComparison.Ordinal) || code.StartsWith("settlement_billing_details_", StringComparison.Ordinal)
-        || code.StartsWith("settlement_document_", StringComparison.Ordinal)
+        || code.StartsWith("settlement_remittance_", StringComparison.Ordinal) || code.StartsWith("settlement_document_", StringComparison.Ordinal)
         || code is "agreement_unresolved" or "bill_spans_agreements" or "currency_revision_mismatch" or "settlement_clock_coverage";
-    internal static bool Conflict(string code) => code is "settlement_series_conflict" or "settlement_document_conflict" or "settlement_document_stale_preview";
+    internal static bool Conflict(string code) => code is "settlement_series_conflict" or "settlement_document_conflict" or "settlement_document_stale_preview"
+        or "settlement_remittance_pending" or "settlement_remittance_decided";
     static int Int(JsonElement row, string name) => int.Parse(row.Text(name), CultureInfo.InvariantCulture);
     static string Iso(DateOnly day) => day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
     static DateOnly MonthOf(DateOnly day) => new(day.Year, day.Month, 1);

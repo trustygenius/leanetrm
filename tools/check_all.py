@@ -83,6 +83,18 @@ CHECK_PROJECTS = (
     ),
     (
         "tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj",
+        ("--gas-storage-in-term",),
+    ),
+    (
+        "tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj",
+        ("--gas-storage-facility-alloc",),
+    ),
+    (
+        "tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj",
+        ("--gas-storage-owned-bridge",),
+    ),
+    (
+        "tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj",
         ("--thermal-toll-extrinsic",),
     ),
     (
@@ -202,6 +214,10 @@ CHECK_PROJECTS = (
     ),
     (
         "tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj",
+        ("--gas-storage-draft",),
+    ),
+    (
+        "tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj",
         ("--thermal-toll-extrinsic",),
     ),
     (
@@ -227,6 +243,7 @@ CHECK_PROJECTS = (
     ),
     ("tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj", ("--iso-topology",)),
     ("tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj", ("--perspectives",)),
+    ("tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj", ("--document-scanner",)),
     (
         "tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj",
         ("--iso-ftr",),
@@ -567,17 +584,36 @@ def run_checks(
         suite="physical",
     )
     check('owned operating facility versions',[sys.executable,'tools/check_operating_facilities.py','--pg-bin',str(pg_bin)],suite='physical')
-    for helper,label in (
-        ('check_operating_schedule_storage','operating schedule grammar and predecessor contracts'),
-        ('check_operating_trades','native operating-right admission'),
-        ('check_rec_inventory','evidenced certificate ownership and conservation'),
-        ('check_rec_forward_storage','native certificate forward admission'),
-        ('check_heat_rate_call_storage','native heat-rate call option admission'),
-        ('check_spread_mark_storage','native spread-option mark publication'),
-        ('check_bilateral_desk','bilateral agreement and credit admission'),
-        ('check_facility_desk','commercial facility pricing and operating limits'),
-        ('check_gas_storage_contract_storage','native gas storage contract booking and plans')):
+    for helper, label in (
+        (
+            "check_operating_schedule_storage",
+            "operating schedule grammar and predecessor contracts",
+        ),
+        ("check_operating_trades", "native operating-right admission"),
+        ("check_rec_inventory", "evidenced certificate ownership and conservation"),
+        ("check_rec_forward_storage", "native certificate forward admission"),
+        ("check_heat_rate_call_storage", "native heat-rate call option admission"),
+        ("check_spread_mark_storage", "native spread-option mark publication"),
+        ("check_bilateral_desk", "bilateral agreement and credit admission"),
+        (
+            "check_document_register",
+            "document register, scan receipts and per-kind authority",
+        ),
+        ("check_facility_desk", "commercial facility pricing and operating limits"),
+    ):
         check(label,[sys.executable,f'tools/{helper}.py','--pg-bin',str(pg_bin)],suite='physical')
+    check(
+        "gas storage booking, settlement, title and mixed holdings",
+        [
+            sys.executable,
+            "tools/check_gas_storage_contract_storage.py",
+            "--pg-bin",
+            str(pg_bin),
+            "--dotnet",
+            str(dotnet),
+        ],
+        suite="physical",
+    )
     check('native volatility-fit admission expiry',[sys.executable,'tools/check_vol_surface_admission_expiry.py','--pg-bin',str(pg_bin)], suite='database')
     check('native volatility surface definitions and defaults',[sys.executable,'tools/check_vol_surface_definitions.py','--pg-bin',str(pg_bin)], suite='database')
     check('native volatility surface bindings and worker pinning',[sys.executable,'tools/check_vol_surface_bindings.py','--pg-bin',str(pg_bin)], suite='database')
@@ -868,6 +904,7 @@ def run_checks(
         ('check_gas_known_cashout','source-known future cashouts retain exact commodity and independent cash owners')):
         check(label,[sys.executable,f'tools/{helper}.py','--pg-bin',str(pg_bin),'--dotnet',str(dotnet),'--no-build'],suite='portfolio')
     for helper,suite in (('check_gas_park_loan_browser','gas-browser'),('check_gas_balance_fee_browser','gas-browser'),('check_gas_park_custody_browser','gas-browser'),('check_gas_transport_financial_browser','gas-browser'),('check_point_trader_marks_browser','gas-browser'),('check_gas_mixed_quantity_browser','lifecycle'),('check_lifecycle_browser','lifecycle'),('check_gas_fee_browser','gas-browser'),
+                         ('check_gas_storage_activity_browser','gas-browser'),
                          ('check_gas_loan_quantity_browser','gas-browser'),('check_gas_operator_quantity_browser','gas-browser'),('check_lifecycle_economic_browser','portfolio'),
                          ('check_agent_operating_settings','assistant')):
         check(helper,[sys.executable,f'tools/{helper}.py','--pg-bin',str(pg_bin),'--dotnet',str(dotnet),
@@ -1032,6 +1069,7 @@ def run_checks(
     preview_check('manual gas scheduling, imbalance and request recovery', [*preview, '--gas-operations-check', '--browser-check', '--browser', str(browser)], suite='gas')
     preview_check('final daily gas billing, corrections and request recovery', [*preview, '--gas-billing-check', '--browser-check', '--browser', str(browser)], suite='gas')
     preview_check('settlement terms and counterparty statements', [*preview, '--settlement-statements-check'], suite='gas')
+    preview_check('document routes and the scan gate', [*preview, '--document-register-check'], suite='physical')
     preview_check('physical gas booking, facility allocation, setup and daily quantities', [*preview, '--facility-quantity-check', '--gas-daily-quantity-check', '--gas-composition-check', '--gas-setup-check', '--browser-check', '--browser', str(browser)], suite='gas')
     preview_check('gas payment entries, named index pricing and exercise rights', [*preview, '--gas-exercise-check', '--gas-pricing-check', '--browser-check', '--browser', str(browser)], suite='gas')
     preview_check('independent gas charges, payment admission and browser', [*preview, '--gas-charges-check', '--browser-check', '--browser', str(browser)], suite='gas')

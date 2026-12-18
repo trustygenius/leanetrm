@@ -59,6 +59,8 @@ if(hostedAuthentication is not null){hostedAuthentication.Tenant=database.Manife
 // The page assistant's worker and provider client (docs/ai-assistant.md §7.4, §11). The worker starts its generation
 // before serving, closing whatever an earlier one left open. Only owned checks set the provider check endpoint (§5.2).
 var checkEndpoint=ModelTransport.CheckEndpoint(Environment.GetEnvironmentVariable("OPENETRM_PROVIDER_CHECK_ENDPOINT"));
+// A hosted installation names its scanner in its own configuration; the environment variable is the local preview's.
+var documentScanner=DocumentRegister.Scanner(hosted is not null?hosted.DocumentScanner:Environment.GetEnvironmentVariable("OPENETRM_DOCUMENT_SCANNER"));
 var (workerHolder,workerWrites)=PreviewDatabase.WorkerSources(root,hosted);
 await using var agentWorker=new AgentWorker(workerHolder,workerWrites,app.Logger);
 // Provider keys are sealed under the installation's key files when hosted, else the preview runner's (§5.2, §11).
@@ -107,13 +109,18 @@ const string malformed="The request is incomplete or malformed.";
         =>(SettlementStatementStore.Conflict(p.MessageText)?409:422,p.MessageText,SettlementStatementStore.Refusal(p.MessageText)),
     MarketDataException m when SettlementStatementStore.Conflict(m.Code)=>(409,m.Code,m.Message),
     PostgresException p when p.MessageText.StartsWith("desk_",StringComparison.Ordinal)
-        =>(p.SqlState=="42501"?403:p.MessageText is "desk_stale" or "desk_request_conflict"?409:422,p.MessageText,BilateralDesk.Error(p.MessageText)),
-    PostgresException p when apiPath.StartsWithSegments("/api/desk") && (p.SqlState.StartsWith("22",StringComparison.Ordinal)||p.SqlState.StartsWith("23",StringComparison.Ordinal))
+        =>(p.SqlState=="42501"?403:p.MessageText is "desk_stale" or "desk_request_conflict" or "desk_document_filed" or "desk_document_withdrawn" or "desk_document_replaced"?409:422,p.MessageText,BilateralDesk.Error(p.MessageText,p.Hint)),
+    PostgresException p when (apiPath.StartsWithSegments("/api/desk")||apiPath.StartsWithSegments("/api/documents")) && (p.SqlState.StartsWith("22",StringComparison.Ordinal)||p.SqlState.StartsWith("23",StringComparison.Ordinal))
         =>(422,"desk_terms",BilateralDesk.Error("desk_terms")),
+    // The scanner is a dependency that did not answer; the request itself may be sound.
+    DocumentScanException unavailable=>(503,unavailable.Code,unavailable.Message),
     AsyncReadException refusal=>(refusal.Status,refusal.Code,refusal.Message),
     PostgresException p when p.MessageText.StartsWith("gas_storage_",StringComparison.Ordinal)
         =>(p.SqlState=="42501"?403:p.MessageText.Contains("conflict",StringComparison.Ordinal)||p.MessageText.Contains("stale",StringComparison.Ordinal)?409:422,
             p.MessageText,GasStorageStore.Refusal(p.MessageText)),
+    MarketDataException m when m.Code.StartsWith("gas_storage_",StringComparison.Ordinal)
+        =>(m.Code.Contains("conflict",StringComparison.Ordinal)||m.Code.Contains("stale",StringComparison.Ordinal)?409:422,
+            m.Code,m.Message),
     TicketFieldException {Code:"swing_payload"} => (413,"swing_payload","The election command exceeds 4 MiB."),
     PostgresException p when p.MessageText=="swing_booking_frame" => (422,p.MessageText,"Select the owned booking frame and its exact valuation instant."),
     PostgresException p when p.MessageText=="swing_election_conflict" => (409,p.MessageText,"Reload the trade and the current revision for every swing day."),
@@ -632,7 +639,7 @@ app.Use((context,next)=>
     var path=context.Request.Path.Value??"";
     if(size is {IsReadOnly:false}&&context.Request.Path.Equals("/api/interval-series/revise",StringComparison.Ordinal))size.MaxRequestBodySize=processLimits.IntervalRevisionBytes;
     if(size is {IsReadOnly:false}&&context.Request.Path.Equals("/api/gas/swing/record",StringComparison.Ordinal))size.MaxRequestBodySize=GasSwingStore.ElectionCommandBytes;
-    if(size is {IsReadOnly:false}&&context.Request.Path.Equals("/api/desk/agreement",StringComparison.Ordinal))size.MaxRequestBodySize=12*1024*1024;
+    if(size is {IsReadOnly:false}&&path is "/api/desk/agreement" or "/api/documents/file")size.MaxRequestBodySize=12*1024*1024;
     if(size is {IsReadOnly:false}&&(path=="/api/crude/parcels/cost-scope/preview"||path=="/api/crude/parcels/cost-scope/record"))
         size.MaxRequestBodySize=CrudeParcelCostSources.MaximumRequestBytes;
     if(size is {IsReadOnly:false}&&PortfolioRiskBatch.UsesBatchBodyLimit(path))
@@ -1649,25 +1656,58 @@ api.MapPost("/desk/directory",(HttpContext c,DeskReadRequest body)=>Locked(c,ses
         await BindDeskRead(connection,session,body.SnapshotId,ct);
         return Results.Ok(await LifecycleNative.Read(connection,"SELECT desk.directory($1)::text",ct,database.Manifest.CatalogId));
     },c.RequestAborted)));
-api.MapPost("/desk/document",(HttpContext c,DeskReadRequest body)=>Locked(c,session=>
-    database.WithIdentity(Profile(session),"ReadAgreementDocuments",async(connection,ct)=>{
-        await DeskAdmission.Capture(database,connection,"ReadAgreementDocuments",ct);
-        await BindDeskRead(connection,session,body.SnapshotId,ct);
-        await using var q=ScheduleStore.Command(connection,"SELECT filename,content FROM desk.document($1,$2)",database.Manifest.CatalogId,body.Id??Guid.Empty);
-        await using var row=await q.ExecuteReaderAsync(ct);
+// The one download path for agreement files and filed documents; each download is recorded.
+Task<IResult> DocumentRead(HttpContext c,Guid snapshot,Func<NpgsqlConnection,CancellationToken,Task<object>> read)=>Locked(c,session=>
+    database.WithIdentity(Profile(session),"ReadTradeParties",async(connection,ct)=>{
+        await DeskAdmission.Capture(database,connection,"ReadTradeParties",ct);
+        await BindDeskRead(connection,session,snapshot,ct);
         c.Response.Headers.CacheControl="no-store";
-        return await row.ReadAsync(ct)?Results.Ok(new {filename=row.GetString(0),pdf=row.GetFieldValue<byte[]>(1)}):Results.NotFound();
-    },c.RequestAborted)));
+        return Results.Ok(await read(connection,ct));
+    },c.RequestAborted));
+api.MapPost("/documents/register",(HttpContext c,DocumentRegisterRequest body)=>DocumentRead(c,body.SnapshotId,async(connection,ct)=>
+    await LifecycleNative.Read(connection,"SELECT desk.document_register($1,$2::jsonb)::text",ct,database.Manifest.CatalogId,body.Filter.GetRawText())));
+api.MapPost("/documents/details",(HttpContext c,DocumentReadRequest body)=>DocumentRead(c,body.SnapshotId,async(connection,ct)=>
+    await LifecycleNative.Read(connection,"SELECT desk.document_details($1,$2,$3)::text",ct,database.Manifest.CatalogId,body.Source,body.Id)));
+api.MapPost("/documents/download",(HttpContext c,DocumentDownloadRequest body)=>DocumentRead(c,body.SnapshotId,(connection,ct)=>
+    DocumentRegister.Download(connection,database.Manifest.CatalogId,documentScanner,body,ct)));
+// A file reaches the store only after a clean scan of its exact bytes. A detection is recorded and refused.
+// Nothing is scanned for a caller who may not store a file, and an operation that already has its outcome is answered
+// from it without a scan, so a retry does not depend on the scanner.
+async Task<IResult> StoreScanned(HttpContext c,PreviewSession session,string permission,string admission,Guid operation,byte[]? content,Func<NpgsqlConnection,CancellationToken,Task<IResult>> store)
+{
+    ScanVerdict? verdict=null;
+    if(content is not null){
+        var recorded=await database.WithIdentity(Profile(session),permission,async(connection,ct)=>{
+            await using var admit=ScheduleStore.Command(connection,"SELECT desk.upload_admission($1,$2,$3)",database.Manifest.CatalogId,admission,operation);
+            return (bool)(await admit.ExecuteScalarAsync(ct))!;},c.RequestAborted);
+        if(!recorded)verdict=await documentScanner.Scan(content,c.RequestAborted);
+    }
+    if(verdict is {Clean:false}){
+        await database.WithIdentity(Profile(session),permission,async(connection,ct)=>{
+            await DeskAdmission.Capture(database,connection,permission,ct);
+            await DocumentRegister.Record(connection,database.Manifest.CatalogId,content!,verdict,ct);return true;},c.RequestAborted);
+        throw new MarketDataException("document_detected",DocumentRegister.Detected);
+    }
+    return await database.WithIdentity(Profile(session),permission,async(connection,ct)=>{
+        await DeskAdmission.Capture(database,connection,permission,ct);
+        if(verdict is not null)await DocumentRegister.Record(connection,database.Manifest.CatalogId,content!,verdict,ct);
+        return await store(connection,ct);
+    },c.RequestAborted);
+}
+api.MapPost("/documents/file",(HttpContext c,DeskCommand body)=>Locked(c,session=>{
+    if(session.MarketContext is not null)throw new MarketDataException("historical_read_only","Return to working data before filing or changing a document.");
+    if(body.Record.ValueKind!=JsonValueKind.Object)throw new MarketDataException("desk_terms",BilateralDesk.Error("desk_terms"));
+    return StoreScanned(c,session,"ReadTradeParties","document",body.OperationId,DocumentRegister.Offered(body.Record,"content"),async(connection,ct)=>
+        Results.Ok(await LifecycleNative.Read(connection,"SELECT desk.file_document($1,$2,$3::jsonb)::text",ct,database.Manifest.CatalogId,body.OperationId,body.Record.GetRawText())));
+}));
 foreach(var kind in new[]{"agreement","credit","confirmation"}){
     var permission=BilateralDesk.Permission(kind);
     api.MapPost("/desk/"+kind,(HttpContext c,DeskCommand body)=>Locked(c,session=>{
         if(session.MarketContext is not null)throw new MarketDataException("historical_read_only","Return to working data before recording a desk decision.");
         if(body.Record.ValueKind!=JsonValueKind.Object||!body.Record.TryGetProperty("kind",out var type)||type.ValueKind!=JsonValueKind.String||type.GetString()!=kind)
             throw new MarketDataException("desk_terms","The record must identify the selected operation.");
-        return database.WithIdentity(Profile(session),permission,async(connection,ct)=>{
-            await DeskAdmission.Capture(database,connection,permission,ct);
-            return Results.Ok(await LifecycleNative.Read(connection,"SELECT desk.record($1,$2,$3::jsonb)::text",ct,database.Manifest.CatalogId,body.OperationId,body.Record.GetRawText()));
-        },c.RequestAborted);
+        return StoreScanned(c,session,permission,"agreement",body.OperationId,kind=="agreement"?DocumentRegister.Offered(body.Record,"pdf"):null,async(connection,ct)=>
+            Results.Ok(await LifecycleNative.Read(connection,"SELECT desk.record($1,$2,$3::jsonb)::text",ct,database.Manifest.CatalogId,body.OperationId,body.Record.GetRawText())));
     }));
 }
 api.MapPost("/desk/settlement-terms/read",(HttpContext c,DeskReadRequest body)=>Locked(c,session=>
@@ -1683,9 +1723,13 @@ api.MapPost("/desk/settlement-terms",(HttpContext c,DeskCommand body)=>Locked(c,
         return Results.Ok(await LifecycleNative.Read(connection,"SELECT desk.save_settlement_terms($1,$2,$3::jsonb)::text",ct,database.Manifest.CatalogId,body.OperationId,body.Record.GetRawText()));
     },c.RequestAborted);
 }));
-// Counterparty document series and billing details (D523): the settlement administrator's, on working data.
-foreach(var (path,permission,save,directory) in new[]{("document-series","ManageDocumentSeries","desk.save_document_series","desk.document_series_directory"),
-    ("billing-details","ManageBillingDetails","desk.save_billing_details","desk.billing_details_directory")})
+// Counterparty document series and billing details (D523), the settlement administrator's, and remittance instructions
+// proposed by one person and decided by another (D603), the remittance administrator's; all recorded on working data.
+foreach(var (path,permission,directory,commands) in new[]{
+    ("document-series","ManageDocumentSeries","desk.document_series_directory",new[]{("","desk.save_document_series")}),
+    ("billing-details","ManageBillingDetails","desk.billing_details_directory",new[]{("","desk.save_billing_details")}),
+    ("remittance-instructions","ManageRemittanceDetails","desk.remittance_instructions_directory",
+        new[]{("","desk.propose_remittance_instruction"),("/decision","desk.decide_remittance_instruction")})})
 {
     api.MapPost($"/desk/{path}/read",(HttpContext c,DeskReadRequest body)=>Locked(c,session=>
         database.WithIdentity(Profile(session),"ReadTradeParties",async(connection,ct)=>{
@@ -1693,13 +1737,14 @@ foreach(var (path,permission,save,directory) in new[]{("document-series","Manage
             await BindDeskRead(connection,session,body.SnapshotId,ct);
             return Results.Ok(await LifecycleNative.Read(connection,$"SELECT {directory}($1)::text",ct,database.Manifest.CatalogId));
         },c.RequestAborted)));
-    api.MapPost($"/desk/{path}",(HttpContext c,DeskCommand body)=>Locked(c,session=>{
-        if(session.MarketContext is not null)throw new MarketDataException("historical_read_only","Return to working data before recording settlement document setup.");
-        return database.WithIdentity(Profile(session),permission,async(connection,ct)=>{
-            await DeskAdmission.Capture(database,connection,permission,ct);
-            return Results.Ok(await LifecycleNative.Read(connection,$"SELECT {save}($1,$2,$3::jsonb)::text",ct,database.Manifest.CatalogId,body.OperationId,body.Record.GetRawText()));
-        },c.RequestAborted);
-    }));
+    foreach(var (suffix,save) in commands)
+        api.MapPost($"/desk/{path}{suffix}",(HttpContext c,DeskCommand body)=>Locked(c,session=>{
+            if(session.MarketContext is not null)throw new MarketDataException("historical_read_only","Return to working data before recording settlement document setup.");
+            return database.WithIdentity(Profile(session),permission,async(connection,ct)=>{
+                await DeskAdmission.Capture(database,connection,permission,ct);
+                return Results.Ok(await LifecycleNative.Read(connection,$"SELECT {save}($1,$2,$3::jsonb)::text",ct,database.Manifest.CatalogId,body.OperationId,body.Record.GetRawText()));
+            },c.RequestAborted);
+        }));
 }
 api.MapPost("/desk/eligibility",(HttpContext c,DeskEligibility body)=>Locked(c,session=>{
     if(session.MarketContext is not null)throw new MarketDataException("historical_read_only","Select working data to check a proposed booking.");
@@ -2127,6 +2172,8 @@ api.MapPost("/curve-marks/read",(HttpContext c,CurveMarksReadRequest body)=>
 // Gas storage contracts (D432, D433, D576): booking, plan in force, proposed plan, extrinsic stochastic valuation and policy revisions.
 var gasStorage=new GasStorageStore(database);
 var gasStorageExtrinsic=new GasStorageExtrinsicStore(database);
+var gasStorageFacilityAllocations=new GasStorageFacilityAllocationStore(database);
+var gasStorageOwnedBridge=new GasStorageOwnedBridgeStore(database);
 Task<IResult> GasStorageRead(HttpContext c,FuturesReadRequest context,Func<NpgsqlConnection,PreviewData,InputFrame,CancellationToken,Task<object>> work)=>TradingRead(c,
     context??throw new MarketDataException("gas_storage_terms","Select the shared financial context."),async(connection,view,ct)=>
     {
@@ -2138,6 +2185,57 @@ Task<IResult> GasStorageRead(HttpContext c,FuturesReadRequest context,Func<Npgsq
 api.MapPost("/gas-storage/catalog",(HttpContext c,FuturesReadRequest body)=>GasStorageRead(c,body,gasStorage.Choices));
 api.MapPost("/gas-storage/get",(HttpContext c,GasStorageReadRequest body)=>GasStorageRead(c,body.Context,
     (connection,data,frame,ct)=>gasStorage.Read(connection,data,frame,body.TradeId,ct)));
+api.MapPost("/gas-storage/reconcile",(HttpContext c,GasStorageStatementRequest body)=>GasStorageRead(c,body.Context,
+    (connection,data,frame,ct)=>gasStorage.Statement(connection,data,frame,body,ct)));
+api.MapPost("/gas-storage/activity",(HttpContext c,GasStorageActivityRequest body)=>GasStorageRead(c,body.Context,
+    (connection,data,frame,ct)=>gasStorage.Activity(connection,data,frame,body,ct)));
+api.MapPost("/gas-storage/actuals",(HttpContext c,GasStorageActualsRequest body)=>Locked(c,async session=>Results.Ok(
+    await TradingWrite(c,session,body.Context,"RecordGasOperations",
+        (connection,data,frame,ct)=>gasStorage.PrepareActuals(connection,data,frame,body,ct),
+        (connection,frame,prepared,ct)=>SaveStorageActivity(c,connection,prepared,ct)))));
+api.MapPost("/gas-storage/settle",(HttpContext c,GasStorageSettlementRequest body)=>Locked(c,async session=>Results.Ok(
+    await TradingWrite(c,session,body.Context,"PostGasStorageSettlements",
+        (connection,data,frame,ct)=>gasStorage.PrepareSettlement(connection,data,frame,body,ct),
+        (connection,frame,prepared,ct)=>SaveStorageActivity(c,connection,prepared,ct)))));
+Task<JsonElement> SaveStorageActivity(HttpContext c,NpgsqlConnection connection,string prepared,CancellationToken ct)
+{
+    c.Items["gas_storage_attempted"]=true;
+    return gasStorage.SaveActivity(connection,prepared,ct);
+}
+api.MapPost("/gas-storage/activity/status",(HttpContext c,GasStorageStatusRequest body)=>Locked(c,session=>
+    database.WithIdentity(Profile(session),"ReadGasOperations",async(connection,ct)=>
+    {
+        if(Pin(session).Context is not null)throw new MarketDataException("historical_read_only","Recover request outcomes from current working data.");
+        return Results.Ok(await gasStorage.ActivityStatus(connection,body.OperationId,null,ct));
+    },c.RequestAborted)));
+api.MapPost("/gas-storage/facility-allocations/read",(HttpContext c,GasStorageFacilityAllocationReadRequest body)=>GasStorageRead(c,body.Context,
+    (connection,_,_,ct)=>gasStorageFacilityAllocations.ReadFacility(connection,body,ct)));
+api.MapPost("/gas-storage/facility-allocations/trade",(HttpContext c,GasStorageTradeFacilityAllocationRequest body)=>GasStorageRead(c,body.Context,
+    (connection,data,frame,ct)=>gasStorageFacilityAllocations.ReadTrade(connection,data,frame,body,ct)));
+api.MapPost("/gas-storage/facility-allocations/record",(HttpContext c,GasStorageFacilityAllocationRecordRequest body)=>Locked(c,async session=>Results.Ok(
+    await TradingWrite(c,session,body.Context,"RecordFacilityQuantities",
+        (connection,_,frame,ct)=>gasStorageFacilityAllocations.PrepareRecord(connection,frame,body,ct),
+        (connection,_,prepared,ct)=>{c.Items["gas_storage_attempted"]=true;return gasStorageFacilityAllocations.SaveRecord(connection,prepared,ct);}))));
+api.MapPost("/gas-storage/facility-allocations/status",(HttpContext c,GasStorageFacilityAllocationStatusRequest body)=>Locked(c,session=>
+    database.WithIdentity(Profile(session),"ReadFacilityQuantities",async(connection,ct)=>
+    {
+        if(Pin(session).Context is not null)throw new MarketDataException("historical_read_only","Recover request outcomes from current working data.");
+        return Results.Ok(await gasStorageFacilityAllocations.Status(connection,body.OperationId,null,ct));
+    },c.RequestAborted)));
+api.MapPost("/gas-storage/owned-holdings/read",(HttpContext c,GasStorageOwnedReadRequest body)=>GasStorageRead(c,body.Context,
+    (connection,data,frame,ct)=>gasStorageOwnedBridge.Read(connection,data,frame,body,ct)));
+api.MapPost("/gas-storage/owned-holdings/preview",(HttpContext c,GasStorageOwnedPreviewRequest body)=>GasStorageRead(c,body.Context,
+    (connection,data,frame,ct)=>gasStorageOwnedBridge.Preview(connection,data,frame,body,ct)));
+api.MapPost("/gas-storage/owned-holdings/apply",(HttpContext c,GasStorageOwnedApplyRequest body)=>Locked(c,async session=>Results.Ok(
+    await TradingWrite(c,session,body.Context,"RecordGasOwnedHoldings",
+        (connection,data,frame,ct)=>gasStorageOwnedBridge.PrepareApply(connection,data,frame,body,ct),
+        (connection,frame,prepared,ct)=>{c.Items["gas_storage_attempted"]=true;return gasStorageOwnedBridge.SaveApply(connection,frame,prepared,ct);}))));
+api.MapPost("/gas-storage/owned-holdings/status",(HttpContext c,GasStorageOwnedStatusRequest body)=>Locked(c,session=>
+    database.WithIdentity(Profile(session),"ReadGasOwnedHoldings",async(connection,ct)=>
+    {
+        if(Pin(session).Context is not null)throw new MarketDataException("historical_read_only","Recover request outcomes from current working data.");
+        return Results.Ok(await gasStorageOwnedBridge.Status(connection,body.OperationId,null,ct));
+    },c.RequestAborted)));
 api.MapPost("/gas-storage/propose",(HttpContext c,GasStorageProposeRequest body)=>GasStorageRead(c,body.Context,
     (connection,data,frame,ct)=>gasStorage.Propose(connection,data,frame,body,ct)));
 api.MapPost("/gas-storage/proposal",(HttpContext c,GasStorageProposalRequest body)=>GasStorageRead(c,body.Context,
@@ -2153,7 +2251,7 @@ api.MapPost("/gas-storage/book",(HttpContext c,GasStorageBookRequest body)=>Lock
         async(connection,frame,prepared,ct)=>{c.Items["gas_storage_attempted"]=true;return prepared.Receipt??await gasStorage.Save(connection,frame,body,prepared.Prepared!,ct);}))));
 api.MapPost("/gas-storage/plan",(HttpContext c,GasStoragePlanRequest body)=>Locked(c,async session=>Results.Ok(
     await TradingWrite(c,session,body.Context,"BookTrade",
-        (connection,data,frame,ct)=>gasStorage.PreparePlan(connection,data,body,ct),
+        (connection,data,frame,ct)=>gasStorage.PreparePlan(connection,data,frame,body,ct),
         async(connection,frame,replayed,ct)=>{c.Items["gas_storage_attempted"]=true;return replayed??await gasStorage.SavePlan(connection,frame,body,ct);}))));
 api.MapPost("/gas-storage/valuation-policy",(HttpContext c,GasStorageValuationPolicyRecordRequest body)=>Locked(c,async session=>Results.Ok(
     await TradingWrite(c,session,body.Context,"BookTrade",
@@ -2319,6 +2417,8 @@ foreach(var operation in new[]{("receipt","receipt"),("allocation","allocation")
 var gasStore=new PhysicalGasStore(database);
 api.MapPost("/gas/catalog",(HttpContext c,FuturesReadRequest body)=>FuturesRead(c,body,
  (connection,data,frame,ct)=>gasStore.CatalogRead(connection,data,frame,ct),expectedConvention:PhysicalGasStore.Convention));
+gasStore.MapAecoPreviews(api,(c,context,read)=>FuturesRead(c,context,
+ (connection,data,frame,ct)=>read(connection,data,ct),expectedConvention:PhysicalGasStore.Convention));
 var gasBilling=new GasCashBillingStore(database);
 var gasBillingOperating=new GasBillingOperatingStore(database);
 api.MapPost("/gas/billing/worklist",(HttpContext c,GasBillingWorklistRequest body)=>Locked(c,session=>

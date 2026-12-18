@@ -474,6 +474,65 @@ artifacts.
   isolation and Chrome UI flows. Returning to a pre-0538 release requires
   restoring the backup taken before the upgrade.
 
+### Remittance instructions on counterparty documents (D603, migrations 0547–0548)
+
+Migrations [0547_settlement_remittance_instructions.sql](../db/migrations/0547_settlement_remittance_instructions.sql)
+(`-- module: core`) and [0548_gas_document_remittance.sql](../db/migrations/0548_gas_document_remittance.sql)
+(`-- module: gas`) apply together, directly after
+`0546_iso_component_collection.sql`, with no intermediate stop, and convert no
+stored data. Prerequisites: a verified
+pre-upgrade backup and matching API and browser release artifacts.
+
+- **Breaking change for issuing.** From this release, issuing a counterparty
+  document is refused with `settlement_remittance_required` until the legal entity
+  has approved remittance instructions in force for the document's currency.
+  Before issuing again, grant the opt-in `remittance_administrator` role to two
+  people in Users & access; one proposes the instructions under Reference Data →
+  Parties → Remittance instructions and the other approves them. The role is
+  granted to no one by the migration, and agents and scheduled runs cannot propose
+  or approve.
+- **Documents already issued** keep `counterparty_document_layout_v1`, their digest
+  and no instructions. They are retained evidence, read and printed exactly as
+  issued, with `remittance` null in the document read. New documents are
+  `counterparty_document_layout_v2`.
+- **Affected interfaces:** adds `/api/desk/remittance-instructions`,
+  `/api/desk/remittance-instructions/decision` and
+  `/api/desk/remittance-instructions/read`, the `remittance` member of the
+  document preview and read models, and the permission `ManageRemittanceDetails`.
+  `settlement_data.counterparty_document_digest` gains a remittance argument and
+  its layout v1 signature is removed. An API from an earlier release calls the
+  removed signature, so issuing fails while it serves on the upgraded schema.
+- **Recovery:** returning to an earlier release requires restoring the backup taken
+  before the upgrade.
+
+### Document register and the scan gate (D607, migration 0555; pull request branch, pending)
+
+This change is implemented on its pull request branch and is not merged or released. When it is,
+an installation deploys the malware scanner before it upgrades: from that
+release every upload to the content store, the agreement PDF included, is
+refused until the scanner answers. See the
+[document register](document-register.md#upgrade).
+
+- **Prerequisite:** the `scanner` service and its two networks from
+  `deploy/compose.yaml`, with `documentScanner` set to `scanner:3310` in the
+  hosted configuration. The scanner fetches its own signature updates and needs
+  that outbound route or a mirror. It has no other route, no credentials and no
+  access to the database.
+- **Capacity:** allow the scanner up to 3 GiB of memory beside the API and the
+  database; it used about 1.04 GiB at rest in one measurement.
+- **Gateway body limits:** re-render `deploy/nginx.conf.template` for the
+  12 MiB limit of `/api/documents/file`.
+- **Affected interfaces:** `POST /api/desk/agreement` (scan gate),
+  `POST /api/desk/directory` (`has_file` for every reader; a filename only for
+  `ReadAgreementDocuments`; no digest), `POST /api/desk/document` (removed;
+  use `POST /api/documents/download`), and the role catalogue
+  (`contracts_officer` and `trade_confirmations` gain permissions; the opt-in
+  **Term sheets** role is added).
+- **Stored data:** unchanged. Agreement files stored earlier show "Not
+  scanned" until first downloaded.
+- **Not yet stated:** supported starting releases and recovery steps, and the
+  scanner service has not been run through the release tooling.
+
 ## Page assistant
 
 The page assistant runs under `--hosted-pilot` ([ai-assistant.md](ai-assistant.md) §11,

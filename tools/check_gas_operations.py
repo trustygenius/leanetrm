@@ -15,7 +15,7 @@ def check_confirmation_agreements(client, query, manifest, booking):
     import json
     from copy import deepcopy
     from check_booked_side_programs import runtime_query
-    from preview_fixture import blank_agreement_pdf
+    from preview_fixture import blank_agreement_pdf, clean_scan
 
     command = deepcopy(booking)
     command['operationId'] = str(uuid4())
@@ -30,7 +30,8 @@ def check_confirmation_agreements(client, query, manifest, booking):
         agreementType='gas_master', products=['physical_gas'], effectiveAt='2020-12-01T00:00:00Z', validTo=None,
         status='executed', procedure='written', provisions='Synthetic delivery terms', filename='terms.pdf',
         pdf=base64.b64encode(blank_agreement_pdf()).decode(), expectedRevision=0)
-    added = json.loads(runtime_query(query, manifest, f"SELECT desk.record('{catalog}','{uuid4()}','{json.dumps(agreement)}'::jsonb);", profile='editor'))['id']
+    added = json.loads(runtime_query(query, manifest, clean_scan(catalog, blank_agreement_pdf()) +
+        f"SELECT desk.record('{catalog}','{uuid4()}','{json.dumps(agreement)}'::jsonb);", profile='editor').splitlines()[-1])['id']
     applied = {}
     for confirmation in ['purchase', 'sale']:
         refusal = client.call('tickets/gas-locations/book', command, expected=422)

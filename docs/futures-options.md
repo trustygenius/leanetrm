@@ -1,5 +1,9 @@
 # Listed options on futures
 
+The [AB-NIT FQN expiry preview](aeco-7a.md#testing-a-listed-expiry) uses a
+first-publication scenario and separate trading and clearing calendars.
+It leaves the booked option lifecycle unchanged.
+
 ## Execution broker commissions
 
 Futures and listed futures-option executions name broker references and use

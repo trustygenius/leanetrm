@@ -70,6 +70,7 @@ const pageTitles:Record<string,string>={
   'schedules':'Schedules',
   'configuration':'Contract pricing',
   'parties':'Entities & counterparties',
+  'document-register':'Document register',
   'end-of-day':'End of day',
   'jobs':'Jobs',
   'power':'Power TOUs',

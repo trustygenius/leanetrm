@@ -3308,6 +3308,37 @@ header>div:first-child{flex:1 1 160px}
 .storage-chart text{font-family:inherit;font-variant-numeric:tabular-nums}
 .storage-chart-tip{position:absolute;z-index:2;pointer-events:none;width:178px;padding:8px 10px;background:var(--surface-3);border:1px solid var(--border-strong);border-radius:var(--radius-sm);color:var(--text-2);font-size:12px;line-height:1.45}
 .storage-chart-tip div:first-child{color:var(--text);font-weight:600}
+.storage-activity,.sa-stack{display:flex;flex-direction:column;gap:12px;min-width:0;max-width:100%;box-sizing:border-box;scroll-margin-top:72px}
+.storage-activity{background:var(--surface-2);border:1px solid var(--border-strong);border-radius:var(--radius-sm);padding:14px;container-type:inline-size;font-variant-numeric:tabular-nums}
+.storage-activity h3,.storage-activity h4{margin:0;overflow-wrap:anywhere}
+.sa-head,.sa-actions,.sa-consent{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.sa-head{justify-content:space-between}
+.sa-head h3.option-section-title{color:var(--text);font-size:15px;letter-spacing:normal;text-transform:none}
+.sa-actions button:last-child:not(:first-child){margin-left:auto}
+.storage-activity .sa-actions button[aria-pressed=true],.sa-tag{color:var(--accent-text);background:var(--accent-soft);border:1px solid var(--accent-border)}
+.sa-tag{padding:4px 9px;border-radius:var(--radius-sm);font-size:12px}
+.sa-fields{display:grid;grid-template-columns:1fr 1fr 2fr;gap:12px}
+.sa-label{display:flex;flex-direction:column;gap:5px;min-width:0;color:var(--text-2);font-size:12px}
+.sa-label input,.sa-label select,.sa-entry input{width:100%;min-width:0;box-sizing:border-box}
+.sa-consent{flex-wrap:nowrap;color:var(--text);cursor:pointer}
+.sa-consent input{flex:none;width:16px;height:16px;accent-color:var(--accent)}
+.sa-facts{margin:0;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1px;background:var(--border);border:1px solid var(--border);border-radius:var(--radius-sm);overflow:hidden}
+.sa-facts>div{padding:10px 12px;background:var(--surface)}
+.sa-facts dt{font-size:12px;color:var(--text-2)}
+.sa-facts dd,.sa-net{font:600 14px var(--mono);color:var(--text);overflow-wrap:anywhere;margin:6px 0 0}
+.sa-net{font-size:20px;margin:0}
+.sa-scroll{overflow:auto;max-width:100%;border:1px solid var(--border);border-radius:var(--radius-sm)}
+.sa-entry{width:100%;min-width:715px;border-collapse:collapse;table-layout:fixed;background:var(--surface)}
+.sa-entry th,.sa-entry td{padding:5px 6px;text-align:right;border-bottom:1px solid var(--border)}
+.sa-entry th{font-size:12px;color:var(--text-2);font-weight:500;white-space:normal;line-height:1.35}
+.sa-entry th:first-child{text-align:left;width:92px}
+.sa-entry input{text-align:right;font-family:var(--mono);padding:5px 7px}
+.sa-grid{min-width:0;max-width:100%;overflow:auto}
+.sa-notice{color:var(--accent-text);overflow-wrap:anywhere}
+.sa-error{color:var(--danger);overflow-wrap:anywhere}
+.sa-notice:empty,.sa-stack:empty{display:none}
+@container (max-width:570px){.sa-fields,.sa-facts{grid-template-columns:repeat(2,minmax(0,1fr))}.sa-fields label:last-child{grid-column:1/-1}.sa-actions button{flex:1 1 auto}}
+@container (max-width:330px){.sa-fields,.sa-facts{grid-template-columns:minmax(0,1fr)}}
 .storage-panel{display:flex;flex-direction:column;gap:12px;margin-top:14px;min-width:0;max-width:100%}.storage-panel p{margin:0}
 .storage-adoption{display:flex;flex-direction:column;gap:12px;min-width:0}
 .thermal-extrinsic-host{min-width:0;max-width:100%}
@@ -3762,6 +3793,8 @@ header>div:first-child{flex:1 1 160px}
 .counterparty-document .document-party h4{margin:0 0 4px;color:var(--text-3);font-size:12px;text-transform:uppercase;letter-spacing:.06em}
 .counterparty-document .document-party p{margin:1px 0}
 .counterparty-document .document-party-name{font-weight:600}
+.counterparty-document .document-remittance h4{margin:0 0 4px;color:var(--text-3);font-size:12px;text-transform:uppercase;letter-spacing:.06em}
+.counterparty-document .document-remittance p{margin:1px 0}
 .counterparty-document .document-table{width:100%;border-collapse:collapse}
 .counterparty-document .document-table caption{text-align:left;font-weight:600;padding-bottom:4px}
 .counterparty-document .document-table th,.counterparty-document .document-table td{border-bottom:1px solid var(--border);padding:4px 8px;text-align:left}

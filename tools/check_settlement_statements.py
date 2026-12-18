@@ -16,10 +16,13 @@ with the first counterparty sells 10 a day at 5.00: a gross invoice of +100, the
 quantity is corrected to 8.
 """
 import json
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
+from typing import Any
 from uuid import uuid4
 from zoneinfo import ZoneInfo
+from assistant_context import Contexts, expect, refused
 from preview_client import PreviewClient, initial_frame
 from synthetic_side_calendars import side_calendar_policy
 from check_physical_operations import january_delivery_frame
@@ -216,7 +219,7 @@ def run_checks(url, query, manifest):
     clock_ref = {key: clock[key] for key in ('catalogId', 'revisionId', 'code')}
     granted += documents(url, query, c, e, workspace, before, after, retained, dict(
         scope=scope, save=save, gross=gross, clock=clock_ref, local=local, rows=rows, book=book, allocation=allocation, allocations=allocations,
-        obligation_of=obligation_of, determine=determine, issue=issue, quantities=quantities, a=a, b=b))
+        obligation_of=obligation_of, determine=determine, issue=issue, quantities=quantities, a=a, b=b, manifest=manifest))
     # Only the grants this check added are withdrawn.
     for role, capability in granted:
         query(f"DELETE FROM security.role_permissions p USING security.roles r WHERE r.id=p.role_id AND r.code='{role}' AND p.permission='{capability}';")
@@ -320,6 +323,9 @@ def documents(url, query, c, e, workspace, before, after, retained, f):
     assert ('counterparty', PARTIES['legalEntityId']) not in set(named) and ('legal_entity', PARTIES['counterpartyId']) not in set(named)
     print('PASS billing details are validated, idempotent and revisioned; a document needs both parties\' details', flush=True)
 
+    remitted, remittance = remittance_instructions(url, query, c, e, source, preview, issue, reviewed, currency)
+    granted += remitted
+    remittance_human_requests_only(query, f['manifest'])
     draft = preview(reviewed())
     document = draft['document']
 
@@ -332,7 +338,7 @@ def documents(url, query, c, e, workspace, before, after, retained, f):
     a, b = f['a'], f['b']
     assert (document['kind'], document['label'], document['ordinal'], document['previousId'], document['documentDate'], document['issuedAfterDue'],
             draft['nextNumber'], document['layoutVersion']) == ('net_statement', 'net_statement', 1, None, local('2021-01-15T08:00:00+00:00'), False,
-                                                                'SYN-000001', 'counterparty_document_layout_v1'), (document, draft['nextNumber'])
+                                                                'SYN-000001', 'counterparty_document_layout_v2'), (document, draft['nextNumber'])
     assert lines(document) == sorted([(a, 1, 'pay', '2021-02-02T00:00:00', '-600'), (a, 1, 'receive', '2021-02-03T00:00:00', '20'),
                                       (b, 1, 'receive', '2021-02-02T12:00:00', '400'), (a, 2, 'pay', '2021-03-02T00:00:00', '6')]), document['lines']
     assert due_rows(document) == rows(scope()) and document['totals'] == {'receive': '420', 'pay': '-594', 'net': '-174'}, document
@@ -340,7 +346,9 @@ def documents(url, query, c, e, workspace, before, after, retained, f):
     assert (document['legalEntity']['id'], document['legalEntity']['details']['id'], document['legalEntity']['details']['taxRegistration'],
             document['counterparty']['id'], document['counterparty']['details']['addressLines']) == (
         PARTIES['legalEntityId'], entity_details['id'], 'SYN-TAX-0001', PARTIES['counterpartyId'], ['9 Example Road']), document
-    print('PASS the next net statement is previewed from the issued trade bills with its parties, billing details, series date and digest', flush=True)
+    assert document['remittance'] == remittance['printed'], document['remittance']
+    print('PASS the next net statement is previewed from the issued trade bills with its parties, billing details, remittance instructions, '
+          'series date and digest', flush=True)
 
     assert issue(reviewed(), draft, contentDigest='0' * 64, expected=409)['code'] == 'settlement_document_stale_preview'
     assert issue(reviewed(), draft, previewHash='0' * 64, expected=409)['code'] == 'settlement_document_stale_preview'
@@ -444,14 +452,376 @@ def documents(url, query, c, e, workspace, before, after, retained, f):
     assert f['determine'](a, 1, DAYS[0], 'quantity_correction')['contribution'] == '3'
     f['issue'](a)
     assert preview(reviewed(), expected=422)['code'] == 'settlement_document_date_out_of_order'
-    # A backdated details revision prints on the next document and changes no issued one.
+    # Backdated details and remittance revisions print on the next document and change no issued one.
     revised = details_command({**ours, 'effectiveAt': '2020-06-01T00:00:00Z', 'addressLines': ['2 Synthetic Way', 'Example City'], 'expectedRevision': 1})
+    account = remittance['approve'](effectiveAt='2020-09-01T00:00:00Z', lines=['Synthetic Bank, Example City', 'Account SYN-0004'])
     draft = preview(reviewed(late))
-    assert (draft['document']['legalEntity']['details']['id'], draft['document']['legalEntity']['details']['addressLines'], draft['nextNumber']) == (
-        revised['id'], ['2 Synthetic Way', 'Example City'], 'SYN-000005'), draft
+    assert (draft['document']['legalEntity']['details']['id'], draft['document']['legalEntity']['details']['addressLines'],
+            draft['document']['remittance']['id'], draft['nextNumber']) == (revised['id'], ['2 Synthetic Way', 'Example City'], account['id'], 'SYN-000005'), draft
     fifth = issue(reviewed(late), draft)
     assert (fifth['number'], fifth['ordinal']) == ('SYN-000005', 3), fifth
-    numbers = [(d['number'], d['legalEntity']['details']['addressLines'][0]) for d in read_documents(late)['documents']]
-    assert numbers == [('SYN-000001', '1 Synthetic Way'), (adjustment['number'], '1 Synthetic Way'), ('SYN-000005', '2 Synthetic Way')], numbers
-    print('PASS document dates follow the series; a late document is flagged and a backdated details revision changes no issued document', flush=True)
+    numbers = [(d['number'], d['legalEntity']['details']['addressLines'][0], d['remittance']['lines'][1]) for d in read_documents(late)['documents']]
+    assert numbers == [('SYN-000001', '1 Synthetic Way', 'Account SYN-0003'), (adjustment['number'], '1 Synthetic Way', 'Account SYN-0003'),
+                       ('SYN-000005', '2 Synthetic Way', 'Account SYN-0004')], numbers
+    print('PASS document dates follow the series; a late document is flagged and backdated details or remittance revisions change no issued document',
+          flush=True)
     return granted
+
+
+def remittance_instructions(
+    url: str,
+    query: Callable[[str], str],
+    c: PreviewClient,
+    e: PreviewClient,
+    source: dict[str, Any],
+    preview: Callable[..., dict[str, Any]],
+    issue: Callable[..., dict[str, Any]],
+    reviewed: Callable[..., dict[str, Any]],
+    currency: dict[str, Any],
+) -> tuple[list[tuple[str, str]], dict[str, Any]]:
+    """Remittance instructions printed on every document, proposed by one person and approved by another (D603).
+
+    The editor proposes and the approver decides, each a distinct human in its own session.
+
+    Returns:
+        The grants it added, and the approved instructions the next document prints with a helper that approves a
+        further revision.
+    """
+    granted = []
+    permissions = query(
+        "SELECT string_agg(p.permission,',' ORDER BY p.permission) FROM security.role_permissions p "
+        "JOIN security.roles r ON r.id=p.role_id WHERE r.code='remittance_administrator';"
+    ).strip()
+    assert permissions == (
+        "ManageRemittanceDetails,ReadGasOwnedHoldings,ReadMarketData,ReadPhysical,ReadRecInventory,ReadTradeParties,ReadTrades"
+    ), permissions
+    grants = query(
+        "SELECT count(*) FROM security.role_grants g JOIN security.roles r ON r.id=g.role_id WHERE r.code='remittance_administrator';"
+    )
+    assert grants.strip() == "0", grants
+    r = PreviewClient(url)
+    r.bootstrap()
+    r.call("profile", {"profile": "approver"})
+
+    def instruction(**change: object) -> dict[str, Any]:
+        lines = ["Synthetic Bank, Example City", "Account SYN-0001"]
+        record = {
+            "legalEntityId": PARTIES["legalEntityId"],
+            "currency": currency,
+            "effectiveAt": "2020-01-01T00:00:00Z",
+        }
+        return {
+            **record,
+            "lines": lines,
+            "evidence": "Synthetic bank letter",
+            "expectedRevision": 0,
+            **change,
+        }
+
+    def propose(
+        record: dict[str, Any],
+        operation: str | None = None,
+        client: PreviewClient = e,
+        expected: int = 200,
+    ) -> dict[str, Any]:
+        body = {"operationId": operation or str(uuid4()), "record": record}
+        return client.call("desk/remittance-instructions", body, expected=expected)
+
+    def decide(
+        proposal: dict[str, Any],
+        outcome: str,
+        operation: str | None = None,
+        client: PreviewClient = r,
+        evidence: str = "Synthetic call-back to the bank",
+        expected: int = 200,
+    ) -> dict[str, Any]:
+        record = {
+            "proposalId": proposal["id"],
+            "outcome": outcome,
+            "evidence": evidence,
+        }
+        body = {"operationId": operation or str(uuid4()), "record": record}
+        return client.call(
+            "desk/remittance-instructions/decision", body, expected=expected
+        )
+
+    def known(client: PreviewClient) -> list[dict[str, Any]]:
+        return client.call("desk/remittance-instructions/read", source)["instructions"]
+
+    def listed(client: PreviewClient, proposal: dict[str, Any]) -> dict[str, Any]:
+        (row,) = [x for x in known(client) if x["id"] == proposal["id"]]
+        return row
+
+    assert preview(reviewed(), expected=422)["code"] == "settlement_remittance_required"
+    assert propose(instruction(), expected=403)
+    # The test roles stand in for two remittance administrators, who also read trades and their parties.
+    for role, capability in (
+        ("market_data_editor", "ManageRemittanceDetails"),
+        ("market_data_approver", "ManageRemittanceDetails"),
+        ("market_data_approver", "ReadTrades"),
+        ("market_data_approver", "ReadTradeParties"),
+    ):
+        if query(
+            f"INSERT INTO security.role_permissions SELECT id,'{capability}' FROM security.roles WHERE code='{role}' "
+            "ON CONFLICT DO NOTHING RETURNING permission;"
+        ).strip():
+            granted.append((role, capability))
+    assert propose(instruction(), client=c, expected=403)
+    assert c.call("desk/remittance-instructions/read", source)["canEdit"] is False
+    print(
+        "PASS remittance instructions need the opt-in remittance administrator's permission",
+        flush=True,
+    )
+
+    for change, code in [
+        ({"lines": []}, "settlement_remittance_input"),
+        ({"lines": ["x"] * 9}, "settlement_remittance_input"),
+        ({"lines": ["  "]}, "settlement_remittance_input"),
+        ({"lines": ["x" * 101]}, "settlement_remittance_input"),
+        # Text that prints other than it reads: a direction override and a zero-width space.
+        ({"lines": ["Account SYN\u202e1000"]}, "settlement_remittance_input"),
+        ({"lines": ["Account SYN\u200b0001"]}, "settlement_remittance_input"),
+        ({"effectiveAt": "2020-13-45T00:00:00Z"}, "settlement_remittance_input"),
+        ({"evidence": " "}, "settlement_remittance_input"),
+        ({"effectiveAt": "2020-01-01"}, "settlement_remittance_input"),
+        ({"expectedRevision": -1}, "settlement_remittance_input"),
+        ({"currency": {**currency, "code": "zzz"}}, "settlement_remittance_currency"),
+        ({"legalEntityId": PARTIES["counterpartyId"]}, "settlement_remittance_entity"),
+    ]:
+        assert propose(instruction(**change), expected=422)["code"] == code, change
+    operation = str(uuid4())
+    first = propose(instruction(), operation)
+    assert (first["revision"], first["state"]) == (1, "pending"), first
+    assert (
+        propose(instruction(), operation) == first and propose(instruction()) == first
+    )
+    assert (
+        propose(instruction(lines=["Other Bank"]), operation, expected=409)["code"]
+        == "desk_request_conflict"
+    )
+    assert (
+        propose(instruction(lines=["Other Bank"]), expected=409)["code"]
+        == "settlement_remittance_pending"
+    )
+    print(
+        "PASS a remittance proposal is validated and idempotent; a key holds one pending proposal at a time",
+        flush=True,
+    )
+
+    # Nothing prints until a second person approves. The proposer may withdraw their own proposal by rejecting it.
+    assert preview(reviewed(), expected=422)["code"] == "settlement_remittance_required"
+    mine, theirs = listed(e, first), listed(r, first)
+    flags = (
+        mine["state"],
+        mine["proposedByMe"],
+        mine["canApprove"],
+        theirs["proposedByMe"],
+        theirs["canApprove"],
+    )
+    assert flags == ("pending", True, False, False, True), (mine, theirs)
+    assert (
+        decide(first, "approved", client=e, expected=422)["code"]
+        == "settlement_remittance_second_person"
+    )
+    assert decide(first, "approved", client=c, expected=403)
+
+    # While the proposal is pending, the database refuses a self-approval, and any decision by an account that is
+    # not a human's (an agent or a service), however the row is written. Each probe is rolled back.
+    def stored(actor: str, outcome: str, setup: str = "") -> bool:
+        """Whether a decision on the pending proposal written directly for that actor is accepted."""
+        try:
+            query(
+                f"BEGIN;{setup}SET LOCAL ROLE openetrm_security_owner;"
+                f"INSERT INTO desk.remittance_instruction_decisions SELECT p.catalog_id,p.id,'{outcome}','Direct',{actor},"
+                f"p.publication_order,'\\x00'::bytea FROM desk.remittance_instructions p WHERE p.id='{first['id']}';ROLLBACK;"
+            )
+        except RuntimeError as refusal:
+            assert "settlement_remittance_second_person" in str(refusal), refusal
+            return False
+        return True
+
+    assert not stored("p.actor_id", "approved")
+    # The same write by another human is accepted, so the refusals below are the account's kind, not the write.
+    other = "(SELECT principal_id FROM security.workspace_memberships WHERE login_handle='approver' LIMIT 1)"
+    assert stored(other, "approved")
+    for kind in ("agent", "service"):
+        account = str(uuid4())
+        created = f"INSERT INTO security.principals VALUES('{account}','{kind}',true);"
+        for outcome in ("approved", "rejected"):
+            assert not stored(f"'{account}'", outcome, created), (kind, outcome)
+    rejected = decide(first, "rejected", client=e, evidence="Withdrawn: wrong account")
+    assert rejected["outcome"] == "rejected", rejected
+    assert (
+        decide(first, "approved", expected=409)["code"]
+        == "settlement_remittance_decided"
+    )
+    assert listed(r, first)["state"] == "rejected"
+    assert preview(reviewed(), expected=422)["code"] == "settlement_remittance_required"
+    print(
+        "PASS a pending proposal prints nothing; its proposer cannot approve it, however written, but may withdraw it",
+        flush=True,
+    )
+
+    assert propose(instruction(), expected=409)["code"] == "desk_stale"
+    second = propose(instruction(expectedRevision=1))
+    assert (second["revision"], second["state"]) == (2, "pending") and second[
+        "id"
+    ] != first["id"], second
+    operation = str(uuid4())
+    approved = decide(second, "approved", operation)
+    assert (
+        approved["outcome"] == "approved"
+        and decide(second, "approved", operation) == approved
+    )
+    assert decide(second, "approved") == approved
+    # The proposer stating the same approval gets no approval of their own.
+    assert (
+        decide(second, "approved", client=e, expected=422)["code"]
+        == "settlement_remittance_second_person"
+    )
+    assert (
+        decide(second, "rejected", expected=409)["code"]
+        == "settlement_remittance_decided"
+    )
+    assert (
+        decide(second, "approved", operation, evidence="Changed", expected=409)["code"]
+        == "desk_request_conflict"
+    )
+    row = listed(c, second)
+    names = query(
+        "SELECT DISTINCT login_handle||'|'||display_name FROM security.workspace_memberships WHERE login_handle IN('editor','approver');"
+    )
+    names = dict(line.split("|", 1) for line in names.strip().splitlines())
+    assert (
+        row["state"],
+        row["inForce"],
+        row["revision"],
+        row["lines"],
+        row["proposedBy"],
+        row["decidedBy"],
+    ) == (
+        "approved",
+        True,
+        2,
+        ["Synthetic Bank, Example City", "Account SYN-0001"],
+        names["editor"],
+        names["approver"],
+    ), row
+    print(
+        "PASS a second person approves a proposal once and a retry returns the decision; the proposer never receives it",
+        flush=True,
+    )
+
+    def approve(**change: object) -> dict[str, Any]:
+        """The next revision of the instructions, proposed against the current head and approved by the second person."""
+        key = (PARTIES["legalEntityId"], currency)
+        head = max(
+            x["revision"]
+            for x in known(r)
+            if (x["legalEntity"]["id"], x["currency"]) == key
+        )
+        proposal = propose(instruction(expectedRevision=head, **change))
+        decide(proposal, "approved")
+        return proposal
+
+    printed = preview(reviewed())["document"]["remittance"]
+    expected = {
+        "id": second["id"],
+        "revision": 2,
+        "effectiveAt": "2020-01-01T00:00:00.000000Z",
+        "lines": row["lines"],
+    }
+    assert printed == expected, printed
+    # Approved instructions effective after the document's business time do not print on it.
+    later = approve(
+        effectiveAt="2022-01-01T00:00:00Z",
+        lines=["Synthetic Bank, Example City", "Account SYN-0002"],
+    )
+    assert (
+        later["revision"] == 3
+        and preview(reviewed())["document"]["remittance"] == printed
+    ), later
+    # The directory marks the revision a document issued now would print: the latest effective, not the view's.
+    assert (listed(r, later)["inForce"], listed(r, second)["inForce"]) == (True, False)
+    # Instructions approved between the review and the issue make the review stale.
+    draft = preview(reviewed())
+    change = approve(
+        effectiveAt="2020-06-01T00:00:00Z",
+        lines=["Synthetic Bank, Example City", "Account SYN-0003"],
+    )
+    assert (
+        issue(reviewed(), draft, expected=409)["code"]
+        == "settlement_document_stale_preview"
+    )
+    printed = preview(reviewed())["document"]["remittance"]
+    assert (printed["id"], printed["lines"][1]) == (change["id"], "Account SYN-0003"), (
+        printed
+    )
+    # Approved after revision 3 but effective before it, revision 4 is not the one in force now.
+    assert (listed(r, change)["inForce"], listed(r, later)["inForce"]) == (False, True)
+    print(
+        "PASS a document prints the approved instructions in force at its business time; a later approval makes a review stale",
+        flush=True,
+    )
+    return granted, {"printed": printed, "approve": approve}
+
+
+def remittance_human_requests_only(query: Callable[[str], str], manifest: dict[str, Any]) -> None:
+    """Proposing and deciding remittance instructions are a human's own requests (D603).
+
+    Each case calls both operations with an empty record, so nothing is written. A human's working request passes
+    authorization and is refused only for its input. The same calls are denied in an agent's delegated context that
+    holds the permission, and in a human's context once it belongs to a scheduled run.
+    """
+    contexts = Contexts(query, manifest)
+    catalog = manifest["catalogId"]
+    operations = ("desk.propose_remittance_instruction", "desk.decide_remittance_instruction")
+    calls = [f"PERFORM {name}('{catalog}','{uuid4()}','{{}}'::jsonb);" for name in operations]
+    # The context holds the permission on working data, so a denial after this is the human-request rule's.
+    authorized = (
+        f"DO $$ BEGIN IF security.trading_access('{catalog}','ManageRemittanceDetails') IS NOT TRUE "
+        "OR security.current_write_context() IS NOT TRUE THEN RAISE EXCEPTION 'The context lacks the permission'; END IF; END $$;\n"
+    )
+    contexts.runtime(
+        "editor",
+        authorized
+        + "".join(refused(call, "settlement_remittance_input") for call in calls),
+    )
+    refusals = "".join(expect(call, "42501") for call in calls)
+    denied = authorized + refusals
+    # The agent's role and its delegator's hold the permission, and the market read it rests on, only for this probe.
+    role = "(SELECT id FROM security.roles WHERE code='access_administrator')"
+    lent = query(
+        f"INSERT INTO security.role_permissions SELECT {role},p FROM unnest(ARRAY['ManageRemittanceDetails','ReadMarketData'])p "
+        "ON CONFLICT DO NOTHING RETURNING permission;"
+    ).split()
+    try:
+        contexts.delegated_agent(
+            denied, permission="ManageRemittanceDetails", also=("ReadMarketData",)
+        )
+    finally:
+        for permission in lent:
+            query(
+                f"DELETE FROM security.role_permissions WHERE role_id={role} AND permission='{permission}';"
+            )
+    # A scheduled run's context is a human's context recorded as a run's; the run and worker it names need not exist here.
+    # Once recorded, the context holds only a run's fixed permissions, so it is denied before the human-request rule.
+    scheduled = (
+        "RESET SESSION AUTHORIZATION;SET LOCAL session_replication_role=replica;"
+        "INSERT INTO automation.pilot_run_contexts SELECT q.id,gen_random_uuid(),1,gen_random_uuid(),'synthetic_worker' "
+        "FROM security.request_contexts q WHERE q.backend_pid=pg_backend_pid();"
+        "SET LOCAL session_replication_role=origin;SET SESSION AUTHORIZATION preview_runtime;\n"
+    )
+    contexts.rolled_back(
+        "",
+        "editor",
+        "human_interactive",
+        contexts.workspace,
+        "NULL",
+        authorized + scheduled + refusals,
+    )
+    print(
+        "PASS remittance instructions are proposed and decided only by a human's own request: an agent's delegated "
+        "request and a scheduled run's are denied",
+        flush=True,
+    )

@@ -161,11 +161,12 @@ class CheckAllTests(unittest.TestCase):
             )
         )
         browsers = workloads["gas-browser"]
-        self.assertEqual(len(browsers), 11)
+        self.assertEqual(len(browsers), 12)
         helpers = [
             command for command in browsers if command[1].endswith("_browser.py")
         ]
-        self.assertEqual(len(helpers), 9)
+        self.assertEqual(len(helpers), 10)
+        self.assertEqual(sum(command[1] == "tools/check_gas_storage_activity_browser.py" for command in helpers), 1)
         self.assertTrue(all("--browser" in command for command in helpers))
         (cashout,) = [
             command for command in browsers if "--gas-imbalance-check" in command
@@ -1005,6 +1006,9 @@ class CheckAllTests(unittest.TestCase):
                 ["--", "--vol-surface-otc-coordinates"],
                 ["--", "--curve-vol-term-structures"],
                 ["--", "--gas-storage-extrinsic"],
+                ["--", "--gas-storage-in-term"],
+                ["--", "--gas-storage-facility-alloc"],
+                ["--", "--gas-storage-owned-bridge"],
                 ["--", "--thermal-toll-extrinsic"],
                 ["--", "--battery-extrinsic"],
                 ["--", "--calendar-policy"],
@@ -1268,6 +1272,7 @@ class CheckAllTests(unittest.TestCase):
                     "--vol-surface-otc-coordinates",
                     "--curve-vol-term-structures",
                     "--gas-storage-extrinsic",
+                    "--gas-storage-draft",
                     "--thermal-toll-extrinsic",
                     "--battery-extrinsic",
                     "--programmatic-api",
@@ -1275,6 +1280,7 @@ class CheckAllTests(unittest.TestCase):
                     "--p48ab-api",
                     "--iso-topology",
                     "--perspectives",
+                    "--document-scanner",
                     "--iso-ftr",
                     "--close-risk",
                     "--automation",

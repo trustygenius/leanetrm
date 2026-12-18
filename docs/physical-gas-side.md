@@ -404,8 +404,10 @@ their own quantities and days.
 **Index payment** uses the existing `FloatingSide` under
 `indexed_gas_composition_v1`. Named pricing has one exact daily or containing-month
 index contract and fixing definition per payment gas day, an explicit forecast
-selection and additional spread. Point publications retain their own periods. Payments use an explicit next-month UTC day from 1–28 without
-holiday adjustment. Physical and payment Sides keep independent prices and signed
+selection and additional spread. Point publications retain their own periods. A day from 1–28 selects an unadjusted next-month UTC date.
+For a named monthly index, `next_month_25_following_utc_v1` with day 25
+selects the first open payment day on or after that date. See
+[AB-NIT conventions](aeco-7a.md) for the ticket and billing examples. Physical and payment Sides keep independent prices and signed
 contributions. D360 supplies in-term unrealized and accrued-unsettled measures; D447
 uses published-as-available pricing for the new named forms. Reviewed daily
 fixed/indexed billing, monthly bills and recorded payments are governed by the

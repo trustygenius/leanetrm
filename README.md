@@ -212,7 +212,10 @@ linked guide defines the supported contract and limits.
 
 - **Physical gas:** multi-month delivery with independent fixed/indexed payment
   Sides, explicit quantity/fuel links, separate receipt/delivery locations and
-  versioned delivery setup. Pre-delivery PV and interactive/queued risk retain
+  versioned delivery setup. A named monthly payment can roll the 25th forward
+  on its payment calendar. [AECO / AB-NIT](docs/aeco-7a.md) includes physical
+  7A price scenarios and a read-only listed option expiry check.
+  Pre-delivery PV and interactive/queued risk retain
   independent physical and payment forecasts; started trades retain remaining
   value, accrued unsettled cash and payments under the selected policy. Running
   amendments preserve earlier bindings and facts, and eligible service accounts
@@ -261,6 +264,14 @@ linked guide defines the supported contract and limits.
   lists and prints them. A document records the bills it covers and creates no
   payable. Remittance instructions, full credit notes and dispatch are not built.
   See [counterparty documents](docs/settlement-documents.md).
+- **Document register (D607, implemented on its pull request branch; pending review, not merged or
+  deployed):** agreement files, agreement supporting documents, term sheets and
+  trade confirmation files in one filterable list, each a revisioned record with
+  exact links to its agreement, trades or confirmation and its own reader
+  permission. Every stored file, the agreement upload included, first passes a
+  malware scan; without an answering scanner nothing is stored. PDF only, up to
+  8 MB. Office file formats, received invoices and copies of issued documents
+  are not built. See [document register](docs/document-register.md).
 - **Gas delivery desk:** before-flow, intraday and retro nominations, separate
   counterparty/pipeline acknowledgments, reviewed schedule adoption, statement
   balances and after-flow imbalance transfers. Two-location confirmations and
@@ -295,18 +306,15 @@ linked guide defines the supported contract and limits.
   See [capacity](docs/gas-transport.md), [routes](docs/gas-transport-routes.md) and
   [delivery workbench](docs/delivery-workbench.md).
 - **Gas storage.** Book capacity with inventory limits, daily injection and
-  withdrawal ratchets, fuel and charges. Value a recorded plan before the term
-  starts, or compare it with a plan proposed from daily forward prices. Recording
-  the proposal makes it available for valuation. Merged in PR #564
-  ([D576](docs/decisions.md#d576--extrinsic-commercial-gas-storage-valuation-and-policy-governance-increment-8-slice-8b);
-  deployment qualification remains separate), contracts can also adopt an explicit
-  versioned stochastic valuation policy (1-factor mean-reverting trinomial
-  lattice, 2-factor Least-Squares Monte Carlo, or rolling intrinsic plus
-  calendar spread option basket) consuming Slice 8A curve-volatility term
-  structures through shared `ConnectedScenario` Delta, Gamma, Vega and Joint
-  Risk while retaining the separate `gas_storage_extrinsic_present_value`
-  measure and an explicit revert back to deterministic plan valuation. See the
-  [gas storage contract](docs/gas-storage-contract.md).
+  withdrawal ratchets, fuel and charges. Compare a recorded plan with a
+  proposal based on daily forward prices. In the [storage workbench](docs/gas-storage-contract.md#storage-workbench),
+  reconcile measurements with the plan, trace facility allocations and
+  review monthly service fees or bundled commodity cash. Corrections
+  preserve prior postings and show the signed adjustment. The
+  [storage contract](docs/gas-storage-contract.md) describes remaining-term
+  valuation, extrinsic models and the link to Owned Gas Holdings. New
+  transfers require the account's action policies. Superseded allocations
+  require reconciliation before new settlements or transfers.
 - **Storage asset operations:** versioned physical inventory bounds and ratchets,
   opening inventory evidence, chosen activities, complete-window actuals and
   explicit allocations. Assess inventory paths and rate breaches without clipping
@@ -950,8 +958,8 @@ implemented inventory above and do not establish deployed capabilities.
   Joint Risk) is merged on `master` in PR #564
   ([D576](docs/decisions.md#d576--extrinsic-commercial-gas-storage-valuation-and-policy-governance-increment-8-slice-8b);
   deployment qualification remains separate); multi-curve/smile-surface storage
-  extensions and in-term dynamic re-optimization remain open. See
-  [storage model scope](docs/gas-storage-contract.md#extrinsic-valuation-d576).
+  extensions remain open. See the [model scope](docs/gas-storage-contract.md#extrinsic-valuation-d576)
+  and [remaining-term valuation](docs/gas-storage-contract.md#started-term-valuation-and-in-term-plans-d602).
 - **Heat-rate/toll & battery extrinsic modeling (Slices 8C–8D):** Slice 8C
   extrinsic thermal power tolling (`thermal_toll_2f_lattice_dp_v1`,
   `thermal_toll_2f_lsmc_v1`, and `thermal_toll_1f_spark_lattice_dp_v1`

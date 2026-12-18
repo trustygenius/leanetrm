@@ -7,15 +7,16 @@ physical gas. It builds on the [settlement terms and statement read](settlement-
 
 - **Document series**: our legal entity's gapless numbering formats.
 - **Billing details**: the address, contact and tax registration each party prints.
+- **Remittance instructions** (D603): the payment lines our legal entity prints for
+  one currency, proposed by one person and approved by another.
 - **Issuing**: the numbered invoice or net statement that a statement names next,
   previewed, reviewed and issued exactly as reviewed.
 - **The document read**: every document of a delivery month, exactly as issued, with
   a printable page.
 
 A document records which issued gas trade bills it covers. It creates no payable,
-moves no payment and changes no determination, bill or valuation. Remittance
-instructions, the full credit note and replacement, and dispatch evidence are later
-slices of Phase B.
+moves no payment and changes no determination, bill or valuation. The full credit
+note and replacement, and dispatch evidence are later slices of Phase B.
 
 ## Document series
 
@@ -88,6 +89,81 @@ party has no revision in force, issuing is refused with
 `POST /api/desk/billing-details/read` lists every revision with the legal entities
 and counterparties that may be named. It needs `ReadTradeParties` and offers editing
 only on working data.
+
+## Remittance instructions
+
+Remittance instructions are the bank or payment lines a legal entity prints on its
+documents in one currency. Redirecting payment by changing them is a common invoice
+fraud, so a revision prints only after a second person approves it (D603, design
+policy 6).
+
+**Record.** Revisions are keyed by legal entity, reference catalog and currency code.
+Each revision holds:
+
+- an effective instant;
+- 1 to 8 printed lines, each 1 to 100 trimmed characters without control
+  characters or invisible and direction-changing ones (such as zero-width spaces
+  and direction overrides), so a line prints as the approver read it;
+- evidence of 1 to 500 characters, such as the letter the instructions come from;
+- the proposer, and as evidence the legal entity's current revision and the exact
+  currency revision it was proposed under.
+
+**Proposing.** `POST /api/desk/remittance-instructions` takes `{operationId,
+record}` with `legalEntityId`, `currency` (`catalogId`, `revisionId`, `code`),
+`effectiveAt`, `lines`, `evidence` and `expectedRevision`. It needs
+`ManageRemittanceDetails` on working data.
+
+- A retried operation returns its first outcome; the same operation with another
+  record is refused with `desk_request_conflict`.
+- Instructions identical to the key's current head return that head with its state,
+  unless the head was rejected.
+- Any other proposal is a new revision against `expectedRevision` (0 for the first),
+  in state `pending`. A stale expected revision is refused with `desk_stale`.
+- While the head awaits its decision, another proposal for the key is refused with
+  `settlement_remittance_pending` (HTTP 409).
+- The other refusals are `settlement_remittance_input`,
+  `settlement_remittance_currency` (not a currency of a sealed, visible reference
+  version the proposer may read) and `settlement_remittance_entity`.
+
+**Deciding.** `POST /api/desk/remittance-instructions/decision` takes `{operationId,
+record}` with `proposalId`, `outcome` (`approved` or `rejected`) and `evidence`, and
+needs `ManageRemittanceDetails` on working data. A proposal is decided once.
+
+- Only a person other than the proposer approves
+  (`settlement_remittance_second_person`). The proposer may reject their own
+  proposal, which withdraws it.
+- The same decision stated again returns it; a different decision on a decided
+  proposal is refused with `settlement_remittance_decided` (HTTP 409).
+- A database trigger refuses a self-approval, or a decision by anyone but a human,
+  however the row is written.
+
+**Human requests only.** Proposing and deciding are refused (HTTP 403) to an agent's
+delegated request and to scheduled runs: the request must be a human's own, outside a
+pilot run. The directory offers no editing to either.
+
+**Which revision prints.** A document prints the approved revision of its legal
+entity, reference catalog and currency code with the latest effective instant at or
+before the document's effective time, then the highest revision, among the
+revisions and approvals known to the issue's context. A pending or rejected
+revision never prints, and nothing falls back to another currency or an unapproved
+revision. If none is in force, issuing is refused with
+`settlement_remittance_required`. An approval recorded later, even of a revision
+backdated before an issued document, changes nothing on that document; between a
+preview and its issue it makes the review stale.
+
+Because the latest effective instant wins, an approved revision takes effect only from
+its own effective instant onwards for as long as no later-effective approved revision
+exists. A correction of an approved revision must therefore be effective at or after
+it: a correction backdated before it prints only on documents dated before the
+revision it was meant to correct.
+
+`POST /api/desk/remittance-instructions/read` lists every revision with its state,
+who proposed and decided it, `inForce` (the approved revision a document issued now
+would print for its legal entity and currency: the latest effective at or before the
+current instant, then the highest revision), and, for the reader, `proposedByMe`,
+`canApprove` and `canReject`, with the legal entities and currencies a proposal may name. It needs
+`ReadTradeParties` and offers editing only to a human with `ManageRemittanceDetails`
+on working data.
 
 ## Which document comes next
 
@@ -168,6 +244,7 @@ before the result is published.
 - the governing terms revision and the series;
 - the document date;
 - both parties' revisions and the billing details revisions it prints;
+- the remittance instructions revision it prints;
 - the set of bill directions covered;
 - the payments listed as not included, each with the code and reason it prints.
 
@@ -204,9 +281,12 @@ covers and pins (`settlement_document_integrity`): each covered bill direction's
 must equal that bill's determinations per due instant in the document's currency; due
 groups, due rows, totals, label, late flag, kind, display number and document date
 must follow from those lines, the terms and the series; the predecessor must be the
-previous ordinal; and the digest must be that of its pinned references. Which bills a
-document covers, whether an original is complete and which number it takes are decided
-by the issue under the billing lock; the check does not repeat them.
+previous ordinal; a new document must be layout `counterparty_document_layout_v2` and
+print approved remittance instructions of its own legal entity and currency, in force
+at its effective time and approved before it was published; and the digest must be
+that of its pinned references. Which bills a document covers, whether an original is
+complete and which number it takes are decided by the issue under the billing lock;
+the check does not repeat them.
 
 **Late issue.** A document carrying a line already due at its effective time is
 allowed and flagged `issuedAfterDue`.
@@ -221,9 +301,17 @@ permissions. It returns the month's documents visible at the selected business t
 and knowledge cutoff, exactly as issued, and `later`: the agreements whose known
 documents take effect after that business time. A document's model carries its
 number, label, kind, ordinal and predecessor, document date, the late flag, both
-parties with the billing details revisions it printed, the agreement, currency,
-terms and series, its lines, due rows, totals and the payments not included, the
-layout version, digest and evidence. The read is bounded to 500 documents
+parties with the billing details revisions it printed, the remittance instructions
+it printed (`remittance`: id, revision, effective time and lines), the agreement,
+currency, terms and series, its lines, due rows, totals and the payments not
+included, the layout version, digest and evidence.
+
+**Layout versions.** Documents issued since migrations 0547–0548 are
+`counterparty_document_layout_v2` and print remittance instructions. Documents issued
+before it keep `counterparty_document_layout_v1`, their recorded digest and no
+remittance (`remittance` is `null`). They are retained evidence and are never
+converted; the read returns them exactly as issued. No layout v1 document is
+issued any more. The read is bounded to 500 documents
 (`settlement_document_limit`).
 
 ## Screens
@@ -241,14 +329,21 @@ may issue, the details offer, for each currency:
 **Settlements → Documents** lists a chosen month's documents in the shared filterable
 table: number, label, date, counterparty, agreement, currency, totals, sequence and
 timing. No month is assumed. Opening a document lays it out from its model under
-`counterparty_document_layout_v1` with its evidence and digest; **Print** prints
-that document alone. The page computes no amount and adds nothing to the model.
+its recorded layout (layout 1 or layout 2) with its evidence and digest; a layout 2
+document prints its **Payment instructions**. **Print** prints that document alone.
+The page computes no amount and adds nothing to the model.
 
-**Reference Data → Parties** gains two cards. **Document series** lists the series
+**Reference Data → Parties** gains three cards. **Document series** lists the series
 and, for `ManageDocumentSeries`, creates one; every field starts empty. **Billing
 details** lists every revision and, for `ManageBillingDetails`, records the next
 revision of the chosen party against its current head. A blank tax registration is
-sent as none.
+sent as none. **Remittance instructions** lists every revision with its state, whether it is
+**In force** now, its proposer and its decider, so a backdated correction that does
+not print shows no flag; for `ManageRemittanceDetails` it proposes the next revision
+of the chosen legal entity and currency against its current head, every field
+starting empty. Opening a pending revision shows its printed lines and evidence and,
+with decision evidence, offers **Approve** to another person and **Reject** to them
+or **Withdraw** to its proposer. A retried decision keeps its operation.
 
 ## Authority
 
@@ -264,7 +359,13 @@ Migration 0474 adds `IssueSettlementDocuments`, `ManageDocumentSeries` and
 - Every operation rechecks current authority before publishing its result. Historical
   reads use the selected business time and knowledge cutoff and never restore old
   permissions.
-- None of these operations is in the assistant's catalog.
+- Migration 0547 adds `ManageRemittanceDetails` (D603) in a new opt-in
+  `remittance_administrator` role with the same human trade-reader prerequisites. No
+  principal receives it, and no other role holds the permission. Two people need
+  it before documents can be issued: one proposes, the other approves.
+- None of these operations is in the assistant's catalog. The design keeps
+  remittance instructions out of every assistant read; a document read added to the
+  catalog must omit them.
 
 ## Departures from the design, decided while building
 
@@ -283,14 +384,31 @@ updated to match.
   are those issued.
 - **Previews read working data only.** A preview reviews an issue, and an issue is on
   working data.
+- **Remittance instructions are their own record per legal entity and currency**
+  (D603, owner's choice), not part of the legal entity's billing details, so an
+  entity paid in two currencies prints the account for each. Their absence is refused
+  with `settlement_remittance_required`, not `billing_details_required`.
 - **Bill coverage is unique outright.** Without the full credit note, no document
   stops being current, so `(bill, direction)` is unique across all documents.
 
 ## Remaining work
 
-- **Phase B, later slices:** remittance instructions with second-person approval,
-  the full credit note and replacement (which must relax the outright coverage
+- **Phase B, later slices:** the full credit note and replacement (which must relax the outright coverage
   uniqueness to current documents), and dispatch evidence.
+- **Remittance instructions:**
+  - The refusal of agents' delegated requests and scheduled runs is enforced in the
+    database and checked there, not through the HTTP routes: these operations are not
+    in the assistant's catalog, so no agent request reaches them over HTTP. The check
+    calls both operations in an agent's delegated context that holds the permission,
+    and in a human's context recorded as a scheduled run's, and writes a decision
+    directly for an agent and a service account. A scheduled run's context holds only
+    a run's fixed permissions, so it is denied before the human-request rule; that
+    rule's own scheduled-run clause is not exercised separately.
+  - No populated upgrade check runs across migrations 0547–0548. They convert nothing;
+    a layout v1 document issued before it is read with no remittance, which only
+    the browser fixtures exercise.
+  - The design's dual review is the only control. There is no call-back workflow or
+    notification to the counterparty when instructions change.
 - **Later phases:** statement of account, cash application, received invoices and
   disputes, and other products.
 - **Assistant:** statement and document reads are not yet in the operation catalog.

@@ -444,8 +444,12 @@ explicit. Planned delivery areas include:
   read](settlement-statements.md) with a Settlements → Statements page and a terms
   editor. Phase B's first slice (D523, merged in PR #463) adds
   [document series, billing details and issued invoices and net
-  statements](settlement-documents.md) with a Documents page; remittance
-  instructions, the full credit note and replacement, and dispatch evidence remain.
+  statements](settlement-documents.md) with a Documents page. Its second slice
+  (D603, migrations 0547–0548, implemented on branch `feat/remittance-instructions`,
+  PR pending) adds [remittance instructions](settlement-documents.md#remittance-instructions)
+  per legal entity and currency, proposed by one person and approved by another,
+  printed on every new document; the full credit note and replacement, and dispatch
+  evidence remain.
 - [ISO settlement modules](iso-settlement-charges.md): one selected market's
   statements/determinants, bounded charge estimates, corrections, disputes and
   cash reconciliation before broader charge coverage.
@@ -1003,6 +1007,11 @@ constrained and path-dependent rights, transport/storage optionality and a
 marks editor need separate work. See the
 [D448 qualification](verification.md#exercise-rights-on-a-gas-instrument-d448).
 
+The [AB-NIT 7A change](aeco-7a.md) adds XAG and XAH price scenarios, FQN
+expiry scenarios and an optional 25th following payment rule for booked
+named monthly gas. A ready-to-trade regional setup, live publications and
+automatic routing into a configured listed series remain open.
+
 D446 and D447 implement the Instrument schedule and independent gas pricing
 entries: exact share, daily band/shortfall and partial-term payments, with point,
 named daily or named monthly index pricing. All gas routes use the retained
@@ -1075,7 +1084,21 @@ exact search over an inventory lattice. Fourteen managed checks pass locally.
 Migration 0370 retains a booked contract and its revisable plan. Migration 0371
 registers the entry page for the assistant. Managed routes book and value
 contracts, record plans and propose them. New trade has a graphical ticket.
-A facility link, discounting, measured flows and an automated browser check remain open.
+The statement preview compares completed gas days with a selected plan, reports
+inventory variances and calculates monthly charges and all-in commodity cash.
+The [storage activity API and Workbench UI](gas-storage-contract.md#recorded-actuals-and-settlement)
+on this branch retain statement revisions and post exact
+monthly obligations with explicit review and signed adjustments for both bundled
+(D600) and service-fee-only volumetric lease statements (D601, migration `0551`),
+and support [started-term valuation and daily rolling re-optimization](gas-storage-contract.md#started-term-valuation-and-in-term-plans-d606)
+(D606, migration `0552`, including D603 uncompleted-month capacity handoff and
+D220 portfolio exclusions). The same work includes [physical storage facility allocations and statement adoption](gas-storage-contract.md#physical-facility-allocations-and-statement-adoption-d604)
+(D604, migration `0553`) and the [Owned Gas Holdings working-gas title bridge](gas-storage-contract.md#working-gas-title-bridge-to-owned-gas-holdings-d605)
+(D605, migration `0554`). Transfers retain the account action bindings and
+protect title and fuel evidence. Superseded allocation sources require a
+reconciled statement before new postings or transfers. P46 counterparty statements/invoices and F5–F11 WACOG
+accounting close (Phase 4), discounting, in-term valuation policy edits, a manual
+plan editor and a booking browser check remain open.
 
 D431 adds managed valuation and risk for a [heat-rate call option](heat-rate-call-option.md):
 a daily strip of spread calls with explicit volatility and correlation marks.
@@ -1600,8 +1623,14 @@ Composition booking shares the existing 1–1200 operating-day bound and require
 exact native monthly coverage. Whole-term fixed cash keeps its explicit payment
 date and is never allocated into monthly payments. The future-delivery profile
 still does not book the separate indexed-purchase paid/unpaid lifecycle.
-Counterparty master agreements, credit terms and legal documents remain planned;
-their ticket placeholders are collapsed and admit no financial behavior.
+Counterparty master agreements and credit terms remain planned; their ticket
+placeholders are collapsed and admit no financial behavior. Filed legal documents
+are the [document register](document-register.md): its first part (agreement
+supporting documents, term sheets, confirmation files and the scan gate, PDF
+only, D607) is implemented on its pull request branch and is pending review; office
+file formats, received invoices (P46 Phase E) and copies of issued documents
+remain planned under its
+[design](superpowers/specs/2026-12-16-document-repository-design.md).
 
 D346 keeps unfinished ticket features in a closed disclosure and displays supported
 trade terms compactly. Native Side memberships and calculation contracts remain

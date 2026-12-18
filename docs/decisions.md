@@ -1,5 +1,17 @@
 # Decisions and unresolved choices
 
+## AB-NIT scenarios and monthly gas payment calendars
+
+The [7A convention](aeco-7a.md) separates caller-supplied reconstruction
+from published-index billing and listed expiry. A USD publication contains
+its own currency conversion. A reconstruction resolves the WMR publication
+calendar separately from the physical payment calendar. The application
+never infers a second conversion,
+a correlation input or a tradeable series from a profile. Monthly indexed
+gas may explicitly select the following business day on the payment Side's
+calendar for a next-month anchor of 25. The existing integer day retains
+its unadjusted meaning. Historical selections keep their original schedules.
+
 ## Parcel F0 review corrections — merged in PR #514, 2026-12-06
 
 PR #511 integrated the F0 design from #499, whose five review findings remained
@@ -692,6 +704,7 @@ through the evidence and acceptance criteria in the plan.
 | P46 | Add counterparty settlement statements and documents above the native cash ledgers | [Counterparty statements design](superpowers/specs/2026-12-02-counterparty-statements-design.md), proposed 2026-12-02 and revised after independent review: effective-dated settlement terms keyed by agreement code; statements per agreement, delivery month and exact currency over existing native documents; numbered, gapless invoices, net statements and set-based adjustment documents; then a statement of account, cash application, received-invoice matching and further products. No second payable, no new rounding, no inferred netting, terms or due dates, and no FX. Gas is the first consumer. On 2026-12-02 the owner selected the maintainer's recommendation for all eight policies: all three procedures elected per agreement, due grouping by local date or instant, gapless chronological series per legal entity, a printable page with optional stored dispatch PDF, a single digest-bound reviewed issue, second-person approval of remittance changes, a full credit note with replacement, and gas first. Phase A (settlement terms, the statement read and its screens) is implemented under D515 and merged (PR #455), not deployed. Phase B's first slice (document series, billing details, issuing invoices and net statements, the Documents page) is implemented under D523 and merged (PR #463), not deployed; remittance instructions, the full credit note and dispatch remain |
 | P47 | Add one cross-product read of determined obligations and recorded cash to the Settlements group | Proposed implementation of D507 beside P46: [line contract, counting rules, source inventory, phases and acceptance cases](plan.md#settlements-view-d507). It shares P46 Phase C's typed product adapters and adds the sources that design does not list: futures variation margin, listed-option premium, commissions, owned gas and net-settlement cash. External cash and its gross applications are separate measures; superseding payment revisions count once at the knowledge cutoff; each response states its coverage. It adds no table, role or document store of its own. Validate with the plan's independent examples and a stated read workload before widening beyond the first sources |
 | P48 | Scale valuation, risk and market storage to FTR-grade nodal curve grids (20k–50k curves, 50k+ location spreads) | Proposed 2026-12-05 ([FTR-scale architecture design](ftr-scale-architecture-design.md)); Phase 0, managed P48A (`Int128` + opt-in `deterministic_binary64_v1`), Slice 1B storage (`0504_curve_grid_slabs_and_partitioning.sql`), and sparse graph/risk dispatch are merged on `master` via PR #531; the `.NET 10` P48D SoA curve DAG & FTR compute kernel (`FtrSoaEngine`, `CurveDagSoa`, `PortfolioSoa`, `MarketSlabView`) is merged via PR #536; P48C Side-level CSR, intra-hub cancellation skipping, `DeterministicCounterRng` and `LowRankFactorMonteCarlo` are merged via PR #537; persisted `deterministic_binary64_v1` risk receipts (`0524`), `SealedCurveModelCache` and `CurveGridSlabRoutes` are merged via PR #538; and persisted FTR obligation/option/ARR `Instrument`/`Side` booking and UI (D561, D567) are merged via PR #554 (deployment qualification remains separate). Revised 2026-12-14: further ultra-scale acceleration beyond the merged worker pool and C# kernels (wiring `RiskEngine.CalculateBinary64` and `FtrSoaEngine` to persisted FTR/FX trades and slabs, persisted P48C low-rank MC job wiring, multi-node throughput tuning, reverse-mode AAD, distributed sharding and native/Rust kernels) is outside this repository's plan |
+| P49 | Add a document register over the existing content store | Proposed in the [design](superpowers/specs/2026-12-16-document-repository-design.md) and selected by the owner on 2026-12-16 (D607). R1a, the scan gate and the register for agreement supporting documents, term sheets and confirmation files (PDF), is implemented on its pull request branch; R1b office formats, R2 received invoices (P46 Phase E) and R3 dispatched copies remain. Adds no store and no storage setting |
 
 ### Local proposal — structured power products
 
@@ -16660,3 +16673,358 @@ close's day, and is absent from the close still refuses with
 any source its close does not list, so background risk jobs over such holdings
 remain unsupported until their retained inputs record the source, and an inline
 report and a background run of the same close can differ in coverage.
+
+## D603 — Remittance instructions with second-person approval on counterparty documents
+
+Status: implemented and locally verified on branch `feat/remittance-instructions`
+(migrations `0547_settlement_remittance_instructions.sql` and
+`0548_gas_document_remittance.sql`), pending review in PR #625. They were
+renumbered from 0545–0546 after #626 took 0545 and #624 took 0546. The owner chose the key, legal
+entity and currency, on 2026-12-16.
+
+The second slice of P46 Phase B, over D523. The design's policy 6 requires that a
+change of remittance instructions take effect only after a different person
+approves it. The [contract](settlement-documents.md#remittance-instructions) states
+the operations, refusals and screens.
+
+**Record.** `desk.remittance_instructions` holds effective-dated revisions keyed by
+legal entity, reference catalog and currency code: 1 to 8 printed lines and evidence.
+Each pins, as evidence, the legal entity's current revision and the exact currency
+revision it was proposed under. `desk.remittance_instruction_decisions` holds at most
+one decision per proposal, `approved` or `rejected`, with its evidence. Both are
+immutable.
+
+**Two people.** A proposal is a new revision against the expected head, refused while
+the head awaits its decision. Only a person other than the proposer approves; the
+proposer may reject, which withdraws the proposal. The operation checks this and a
+trigger on the decisions table refuses a self-approval or a non-human decider
+however the row is written. Proposing and deciding are a human's own requests: an
+agent's delegated request and a scheduled run are refused, because an approval by
+the proposer's agent would be the proposer's.
+
+**Printing.** The assembly prints the approved revision of the document's legal
+entity and currency with the latest effective instant at or before the document's
+effective time, then the highest revision, among the revisions and approvals known to
+the issue's context. Nothing falls back to an unapproved revision or another
+currency: without one in force the issue is refused with
+`settlement_remittance_required`. A consequence: a correction backdated before the
+approved revision it corrects prints only on documents dated before that revision,
+so a correction must be effective at or after it. On the owner's direction
+(2026-12-16) the directory marks, per legal entity and currency, the approved revision
+in force now (latest effective at or before the current instant, then the highest
+revision), and the screen shows it, so a correction that does not print is visible.
+Such a proposal is not refused. The digest binds the printed revision, so an
+approval between preview and issue makes the review stale. The conservation trigger
+requires a new document to print approved instructions of its own entity and
+currency, in force at its effective time and approved before the document was
+published; a foreign key ties the document's entity and currency to the printed
+revision's.
+
+**Layout v2; layout v1 retained.** New documents are
+`counterparty_document_layout_v2`, with a `remittance_id` column. Documents issued
+before migration 0548 keep `counterparty_document_layout_v1`, their digest and no
+instructions: they are retained evidence (D541: an issued document keeps its recorded
+layout) and are not converted. The layout v1 digest function is removed with its
+last writer, and the conservation trigger admits only layout v2, so nothing issues
+layout v1 again. The one document read returns either layout as recorded, with
+`remittance` null for layout v1. Layout v1 is therefore not an earlier implementation
+D541 must list: no code path produces or prices it, and reading a retained document
+is the current reader's ordinary work.
+
+**Authority.** Migration 0547 adds `ManageRemittanceDetails` in a new opt-in
+`remittance_administrator` role with the D444/D460 human trade-reader prerequisites.
+No principal receives it and no other role holds the permission.
+
+**Module ownership.** The remittance records, operations, digest and document column
+are core (0547): instructions belong to a legal entity and currency, not a product.
+The four functions that assemble, issue, check and read gas documents read gas trade
+bills only, so 0548 declares them gas-owned (`docs/module-ownership.json`) and
+replaces them as a gas migration, as Power's PPA functions are declared. The core
+preview and read now call those gas functions, which replaces three recorded core
+exceptions with two in the D570 baseline. Moving them behind a core contribution
+interface is D570's Gas stage, not this change.
+
+**Transition.** Migrations 0547 and 0548 apply together, directly after 0546 (ISO component collection) with
+no intermediate stop, and convert no stored data. It is a breaking change for issuing: from it, issuing a
+counterparty document is refused with `settlement_remittance_required` until two
+people with the new role have proposed and approved instructions for the legal
+entity and currency. Documents already issued are unchanged and read as before, with
+`remittance` null. The [pilot operations guide](hosted-pilot.md#remittance-instructions-on-counterparty-documents-d603-migrations-05470548)
+records the steps. Returning to an earlier release needs the backup taken before the
+upgrade.
+
+Rejected:
+
+- Keying instructions by series, agreement or counterparty, or folding them into
+  the legal entity's billing details. The owner chose legal entity and currency: an
+  entity paid in several currencies prints a different account for each.
+- A single editor with an audit trail, and approval by the proposer's agent or a
+  scheduled run. The control exists because one person's change can redirect
+  payment.
+- Converting layout v1 documents or printing current instructions on them. They were
+  issued without instructions, and a printout must show what was issued.
+
+Remaining work: the refusal of agents' delegated requests and scheduled runs is
+checked in the database, not over HTTP, and the human-request rule's scheduled-run
+clause is not exercised apart from a run's permission scope, which denies it first; no populated upgrade check runs across 0547–0548 (they convert
+nothing); remittance instructions are not in the assistant catalog, and a document
+read added to it must omit them.
+
+## D600 — Measured commercial gas storage and reviewed monthly settlement
+
+The statement belongs to a booked storage entitlement. Persist each report
+against its exact D432 plan and gas days. A valid measured breach is evidence.
+Keep it visible and block settlement until the operator supplies a reconciled
+revision. A plan variance alone can reflect genuine operating decisions.
+
+Under `gas_storage_monthly_exact_v1` the caller confirms the signed, undiscounted
+amount in contract currency. Each posting binds a single statement revision and
+a delivery month. Correcting a statement leaves existing obligations in force
+until a separately authorized review posts the difference. This preserves both
+the known obligation at an earlier cutoff and the sum of subsequent adjustments.
+There is no inferred payment, accounting policy or shared facility allocation.
+See [the storage contract](gas-storage-contract.md#recorded-actuals-and-settlement).
+
+## D601 — Service-fee volumetric gas storage statements and Workbench activity UI
+
+Standard leased gas storage agreements settle monthly service fees (capacity,
+injection and withdrawal charges) with the storage operator while commodity gas
+cash settles separately on physical purchase and sale trades. Bundled or virtual
+storage contracts settle commodity cash and fees together on one statement.
+
+Migration `0551_gas_storage_service_fee_settlement.sql` adds the explicit
+volumetric statement convention `gas_storage_volume_statement_v1` (daily
+`injectionPrice` and `withdrawalPrice` must be `null`; supplied commodity prices
+are refused with `gas_storage_statement` rather than silently dropped) and the
+paired fee-only monthly settlement convention `gas_storage_monthly_service_fees_v1`
+(enforcing `commodity = 0` and `net = injection_charge + withdrawal_charge + capacity_charge`
+at both table CHECK and function level). Each convention pairs 1-to-1 with its
+statement basis and is locked contract-wide across all actuals revisions and
+delivery months (`gas_storage_settlement_convention`) to prevent mixed-basis
+contracts or settlement review deadlocks.
+
+API responses (`/gas-storage/reconcile` and `/gas-storage/activity`) retain exact
+decimal strings alongside backend-formatted money display strings via
+`DealAmountFormats`. The presentation-only Workbench panel
+(`web/src/gas-storage-activity.ts`, `web/src/gas-storage-activity-model.ts`)
+supports statement paste preview, immutable actuals recording, monthly settlement
+review with `requiresReview` alerts, signed prior-period adjustment history and
+`PendingCommand` remount recovery.
+
+## D606 — Started-term commercial gas storage valuation, rolling re-optimization and D603 capacity handoff
+
+Once a booked gas storage contract reaches its first gas day (`valuationAt >= days[0].starts_at`),
+`GasStorageInTerm.Slice` partitions the contract into four explicit regions:
+
+1. **Completed gas days** (`ends_at <= valuationAt`): reconciled strictly against
+   the latest D375-visible D600 operator actuals head (`security.read_gas_storage_actuals_heads`,
+   granted to `openetrm_runtime` and `openetrm_risk_worker` with volumetric fields
+   only). Missing coverage refuses with `gas_storage_actuals_missing`; any
+   opening, balance, fuel, direction, ratchet, capacity, terminal or trailing
+   future-day exception refuses fail-closed with `gas_storage_actuals_breach` —
+   never falling back to planned flows.
+2. **In-progress gas day** (`starts_at <= valuationAt < ends_at`): locked from
+   the active plan revision using exact rational movement (`GasStoragePlans.Movement`);
+   missing plans refuse with `gas_storage_plan` and flows rendered inadmissible
+   by actual closing inventory refuse with `gas_storage_in_term_plan_breach`.
+3. **Uncompleted payment months (D603 capacity handoff)**: remaining monthly
+   capacity charges derive from all uncompleted gas days (`days[completedCount..]`)
+   rather than strictly forward days, so a delivery month's capacity fee leaves
+   forward PV at the exact instant (`ends_at <= valuationAt`) that month becomes
+   settleable in D600 — preventing both 24-hour month-end drops and double-counting.
+   Posted monthly settlements remain separate from unrealized forward PV.
+4. **Strictly forward gas days** (`starts_at > valuationAt`): sliced into
+   `GasStorageInstrument` (plan mode) and `GasStorageExtrinsicInstrument` (all
+   three D576 stochastic models, projecting validated full-term `explicit_matrix_v1`
+   CSO correlation pairs onto the remaining delivery months' principal submatrix
+   via `GasStorageInTerm.ProjectPolicyForRemainingTerm`).
+
+Migration `0552_gas_storage_in_term_valuation_and_plans.sql` adds a nullable
+`actual_revision` foreign key on `trading.gas_storage_plans` and extends
+`security.record_gas_storage_plan` with explicit convention
+`gas_storage_in_term_plan_v1` (pinning `actualsId` and enforcing verbatim
+immutability of completed days while preserving `gas_storage_started` refusal on
+pre-term `gas_storage_plan_v1`). Both `/gas-storage/proposal` and
+`/gas-storage/propose` optimize remaining forward days from reconciled actual
+inventory and stitch actuals + locked in-progress day + optimal forward days
+for desk review and recording. In `PortfolioValuation`, started-term lifecycle
+unavailability (`gas_storage_matured`, `gas_storage_actuals_missing`,
+`gas_storage_actuals_breach`, `gas_storage_in_term_plan_breach`) participates in
+D220 per-position exclusions so one matured or pending-actuals storage deal never
+blocks portfolio valuation or risk for the rest of the book. Native margin
+continues to require complete futures holdings. A replayed storage exclusion
+must be unique and match the held identity and lifecycle reason at the pinned
+cutoff. Failure of a deterministic forward path does not prevent independent
+optimization of an active stochastic policy.
+
+Shared multi-asset seam: this four-stage operating-horizon partition (completed
+actuals reconciliation, locked in-progress interval, uncompleted fixed-fee
+periods and remaining-horizon state-carried valuation/re-optimization) is kept
+cleanly separated from gas-storage ratchet/fuel physics so future started-term
+consumers (thermal tolling, battery storage, LNG voyages) can extract a proven
+shared operating-horizon abstraction once a second consumer is built.
+
+## D604 — Physical storage facility activity allocations and statement provenance
+
+Shared physical gas storage facilities (`trading.storage_facility_activities`)
+can serve multiple commercial storage contracts (`trading.gas_storage_contracts`)
+explicitly linked to that facility through `desk.facility_trades` and
+`desk.facility_profiles`. Without an explicit multi-contract allocation bridge,
+commercial statements had to be entered manually with no conservation link back
+to metered cavern movements.
+
+Migration `0553_gas_storage_facility_allocations.sql` adds closed, immutable
+native allocation tables (`trading.gas_storage_facility_allocation_plans`,
+`trading.gas_storage_facility_allocations`,
+`trading.gas_storage_facility_allocation_requests`, and
+`trading.gas_storage_actual_facility_sources`) and four guarded functions:
+
+- `security.record_gas_storage_facility_allocations` (requires
+  `RecordFacilityQuantities` + `ReadFacilityQuantities` + `ReadTrades` +
+  `ReadMarketData`, current write context, advisory lock `730849102`, D238
+  replay and same-fact idempotency): allocates a measured physical facility
+  movement across one or more explicitly linked commercial storage contracts
+  matching the facility's exact quantity specification and reference revision,
+  requiring strict gas-day window containment (`d.starts_at <= a.from_at AND
+  a.through_at <= d.ends_at`) and exact multi-contract physical conservation
+  (`SUM(allocated) <= measured`, zero clipping).
+- `security.read_gas_storage_facility_allocations`: D375-visible facility pool
+  read surfacing exact `measured`, `allocated`, `unallocated`, `exceedsMeasured`
+  and `reconciliationRequired` facts when a physical activity is later corrected
+  downward, without ever mutating or clipping prior allocation plans.
+- `security.read_trade_storage_facility_allocations`: own-trade isolated
+  projection requiring only `ReadGasOperations` + `ReadTrades` + `ReadMarketData`
+  (no `ReadFacilityQuantities`) that returns only that trade's own slices and
+  boolean `reconciliationRequired` status — never facility pool totals,
+  unallocated capacity or other counterparties' allocations.
+- `trading.gas_storage_record_actuals` and `security.read_gas_storage_activity`
+  gain optional `facilityAllocationPlanIds` adoption on `statement.days[]` with
+  a composite foreign key to `gas_storage_facility_allocations`, verifying
+  non-superseded plans/activities and exact sum equality (`SUM(allocated) ==
+  reported injection/withdrawal`), while preserving full backward compatibility
+  for manual statements.
+
+Pure domain helper `GasStorageFacilityAllocation` enforces exact conservation
+(`Assess`, `RequireConserving`) and drafts completed-day statements without
+fabricating trailing unallocated days, silently netting simultaneous flows or
+silently rounding non-terminating rational closing balances. API store
+`GasStorageFacilityAllocationStore` exposes `/gas-storage/facility-allocations/{read,record,status,trade}`
+and the presentation-only Workbench panel (`web/src/gas-storage-activity.ts`)
+adds **Load facility allocations**, clearing provenance automatically on manual
+row edits.
+
+## D605 — Commercial gas storage working-gas title bridge to Owned Gas Holdings
+
+Leased or owned commercial gas storage contracts hold working gas whose title
+belongs to the trading book/legal entity and survives lease expiry or valuation
+exclusions. Recording a D600 operator statement alone does not manufacture
+independently owned gas inventory; title movement into and out of
+[Owned Gas Holdings](gas-owned-holdings.md) must remain an explicit, reviewed,
+conservation-enforcing business operation.
+
+Migration `0554_gas_storage_owned_holdings_bridge.sql` extends
+`trading.gas_owned_positions` `origin_policy` to admit
+`'gas_storage_injection_v1'`, adds immutable closed tables
+`trading.gas_storage_owned_transfers` (PK `(catalog_id, instrument_id, ordinal)`
+so one gas day can never double-mint or double-consume stock) and
+`trading.gas_storage_owned_transfer_requests`, and installs guarded functions
+`security.apply_gas_storage_owned_transfer`,
+`security.read_gas_storage_owned_transfers` and
+`security.gas_storage_owned_transfer_status` (requiring
+`ReadGasOwnedHoldings` / `RecordGasOwnedHoldings` alongside `ReadGasOperations`
+and excluding `openetrm_risk_worker`):
+
+- **Admission.** The current account binding for title receipt or dispatch
+  and the loss binding for positive fuel must authorize manual execution at
+  the effective instant. Each transfer retains its exact binding revisions.
+  A newer allocation plan, physical activity or linked quantity revision
+  blocks new transfers and settlements whose statement prefix includes the
+  affected day until the statement is reconciled. Earlier cutoffs and
+  accepted receipts are preserved.
+- **Exact zero-division fuel algebra (`GasStorageOwnedTransfer`):** every
+  transfer verifies a breach-free actuals prefix `0 .. ordinal` against the
+  contract's exact opening, ratchet, capacity, terminal and fuel laws and
+  refuses idle days (`gas_storage_owned_idle_day`). Injections create a
+  `title_receipt` evidence + `owned_stock` lot (`gas_storage_injection_v1`) for
+  exact `net = closing - opening` plus separate `physical_loss` evidence for
+  in-kind injection fuel (`injection - net`). Withdrawals consume a selected
+  compatible lot for exact `delivered = withdrawal` (`physical_delivery` +
+  `'delivery'` consumption) plus separate `physical_loss` evidence and `'loss'`
+  consumption for `fuel = (opening - closing) - withdrawal` — zero division,
+  zero rounding, exact conservation `delivered + fuel == opening - closing`,
+  and strict non-negative available-stock enforcement (`gas_storage_owned_stock_capacity`).
+- **Immutability, reconciled-quantity awareness, and survival:** created
+  working-gas lots use transfer-scoped `source_key`s (preventing manual evidence
+  collision), are immediately live in `security.read_gas_owned_holdings` and
+  survive past commercial storage maturity. Writes consult
+  `trading.gas_owned_positions_current` and `trading.gas_owned_consumptions_current`
+  and D375 reads resolve `trading.gas_owned_position_quantities` /
+  `trading.gas_owned_consumption_quantities` with availability-gated
+  `availableQuantity`. Per-day delta comparison flags `reconciliationRequired = true`
+  when a later statement changes the day's flows or balances or a source
+  in its prefix requires reconciliation. Extending an unchanged prefix leaves
+  existing transfers clear. Storage evidence and the native quantities it
+  established cannot be revised or reused independently. This prevents
+  consuming injection fuel twice. In-place title correction remains open.
+
+API store `GasStorageOwnedBridgeStore` exposes
+`/gas-storage/owned-holdings/{read,preview,apply,status}`, and the
+presentation-only Workbench panel (`web/src/gas-storage-owned-bridge.ts`,
+mounted in `web/src/gas-storage-view.ts`) lets operators inspect compatible
+working-gas accounts/lots, preview exact transfer quantities and record reviewed
+transfers with `PendingCommand` recovery.
+
+## D607 — Document register and a scan gate over the existing content store
+
+Status: R1a implemented on its pull request branch (migration
+`0555_document_register.sql`); pending review, not merged or deployed. The
+[contract](document-register.md) states the operations, refusals, screens and
+the checks actually run; the
+[design](superpowers/specs/2026-12-16-document-repository-design.md) holds the
+remaining increments.
+
+Owner request and selections, 2026-12-16. The application keeps legal papers:
+agreement supporting documents, term sheets and trade confirmation files first,
+received invoices after. Selected: PDF and macro-free packaged word-processor
+and spreadsheet files; a malware scan before anything is stored, by an
+open-source engine in its own container, with every upload refused when it does
+not answer; traders may file term sheets; every download is recorded.
+
+Decided.
+
+- `desk.documents` remains the one content store, extending D507's storage
+  selection from received documents to every kind. A revisioned document record
+  above it holds a closed kind, title, document date, status and typed
+  exact-version links to an agreement, admitted trades or a confirmation.
+  Agreement files are listed from their agreement revisions and are not copied.
+- A revision takes effect when it is recorded. No effective time is entered.
+- The same fact is the kind, the content and the set of things linked, compared
+  by identity among documents still filed against them (D238).
+- Every write to the store, the agreement upload included, needs a clean scan
+  receipt for the exact bytes in the same transaction. The database enforces the
+  binding and relies on the API process for the verdict. A later detection
+  warns and needs the reader's acknowledgement; it never withholds evidence.
+- Authority is per kind, every operation is a person's, and shared content is
+  reached only through an authorized record. The agreements directory no longer
+  gives a filename or digest to a reader who cannot download, and
+  `POST /api/desk/document` is removed in favour of one recorded download path.
+- D507's interim controls apply to every kind: documents are kept and no delete
+  operation is built.
+
+Delivered in parts. R1a is PDF only; office formats are R1b, with their own
+validator, cases and review.
+
+Transition (D541). The scanner service is a prerequisite: from the release that
+carries this change an agreement PDF cannot be uploaded until it answers. The
+affected interfaces and operator steps are in the
+[pilot operations guide](hosted-pilot.md). No stored data changes. Supported
+starting releases and recovery steps are not yet stated.
+
+Rejected: a second store or an object store now; a table per kind; untyped
+metadata; moving agreement files; an entered effective time; full-text search;
+email, macro-enabled and legacy office formats; storing a file before its scan;
+blocking a download on a later detection; a rendered copy of an issued document
+at issue.
+
+Remaining with the owner and counsel: retention periods, legal hold, disposal,
+redaction and backup retention.

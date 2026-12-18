@@ -4,15 +4,18 @@ export type BillingDetails={id:string;revision:number;effectiveAt:string;address
 export type DocumentParty={id:string;code:string;name:string;revision:number;details:BillingDetails};
 export type DocumentLine={tradeId:string;billId:string;billOrdinal:number;direction:string;dueAt:string;dueGroup:string;amount:string};
 export type DocumentDueRow={dueGroup:string;receive:string;pay:string;net:string|null};
+// Layout v2 prints the legal entity's approved remittance instructions (D603); a retained layout v1 document has none.
+export type DocumentRemittance={id:string;revision:number;effectiveAt:string;lines:string[]};
 export type DocumentModel={kind:string;label:string;ordinal:number;previousId:string|null;month:string;documentDate:string;issuedAfterDue:boolean;layoutVersion:string;
  agreement:{id:string;code:string;name:string;revision:number};currency:{catalogId:string;revisionId:string;code:string};
  terms:{id:string;revision:number;effectiveMonth:string;procedure:string;dueGrouping:string;taxTreatment:string};series:{id:string;code:string};
- legalEntity:DocumentParty;counterparty:DocumentParty;lines:DocumentLine[];dueRows:DocumentDueRow[];totals:{receive:string;pay:string;net:string|null};
+ legalEntity:DocumentParty;counterparty:DocumentParty;remittance:DocumentRemittance|null;lines:DocumentLine[];dueRows:DocumentDueRow[];totals:{receive:string;pay:string;net:string|null};
  notIncluded:{tradeId:string;cashSlot:number;code:string;reason:string}[]};
 export type IssuedDocument=DocumentModel&{id:string;number:string;contentDigest:string;evidence:string;effectiveAt:string};
 
 // The backend's own terms in the reader's words. A term this view does not know is shown exactly as the backend named it.
 export const documentLabels:Record<string,string>={invoice:'Invoice',credit_note:'Credit note',nil_statement:'Nil statement',net_statement:'Net statement'};
+const layouts:Record<string,string>={counterparty_document_layout_v1:'layout 1',counterparty_document_layout_v2:'layout 2'};
 const notIncludedReasons:Record<string,string>={payment_kind:'Charges and cash-outs have no daily determination',stage:'Receipt and fuel stages are not billed',
  rights:'An exercise or swing right governs it',index_convention:'Its index convention is retired'};
 const named=(names:Record<string,string>,code:string)=>names[code]??code;
@@ -59,9 +62,14 @@ export function renderCounterpartyDocument(d:DocumentModel,number:string|null,ne
  const totals=node('dl',undefined,'document-totals');
  for(const [label,value] of [['Receive',d.totals.receive],['Pay',d.totals.pay],...net?[['Net',d.totals.net??'']]:[]])totals.append(node('dt',label),node('dd',value));
  article.append(totals);
+ if(d.remittance){
+  const remit=node('section',undefined,'document-remittance');remit.append(node('h4','Payment instructions'));
+  for(const line of d.remittance.lines)remit.append(node('p',line));
+  article.append(remit);
+ }
  if(d.notIncluded.length)article.append(table('Payments not included',['Trade','Slot','Payment','Reason'],
   d.notIncluded.map(x=>[x.tradeId,String(x.cashSlot),x.code,named(notIncludedReasons,x.reason)]),[1]));
- article.append(node('p',`Amounts are sums of daily determinations already rounded. Terms revision ${d.terms.revision} · series ${d.series.code} · layout ${d.layoutVersion}.`,'document-footer'));
+ article.append(node('p',`Amounts are sums of daily determinations already rounded. Terms revision ${d.terms.revision}${d.remittance?` · remittance instructions revision ${d.remittance.revision}`:''} · series ${d.series.code} · ${named(layouts,d.layoutVersion)}.`,'document-footer'));
  return article;
 }
 

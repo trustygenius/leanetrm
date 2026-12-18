@@ -41,6 +41,9 @@ def run(query,manifest,dotnet,browser,children,fixture,script,*,worker_enabled=T
         shutil.copytree(ROOT/'src/OpenEtrm.Worker/bin/Debug/net10.0',root/'worker')
     environment={k:v for k,v in os.environ.items() if not k.startswith(('PG','OPENETRM_','ASPNETCORE_','DOTNET_'))}
     environment.update(OPENETRM_PREVIEW_ROOT=str(root),OPENETRM_PREVIEW_WEB=str(root/'web'),OPENETRM_BROWSER_ACTION_WAIT_MS='30000')
+    # The deterministic stand-in for the malware scanner; it is not a scanner (tools/scanner_stand_in.py).
+    from scanner_stand_in import ScannerStandIn
+    environment['OPENETRM_DOCUMENT_SCANNER']=ScannerStandIn().endpoint
     for variable,name in [('OPENETRM_PREVIEW_CREDENTIAL_KEY','credential.key'),('OPENETRM_PREVIEW_CREDENTIAL_RETRY_KEY','credential-retry.key')]:
         path=root/name;path.write_bytes(secrets.token_bytes(32));path.chmod(0o600);environment[variable]=str(path)
     def connection(login):return f'Host={root};Port=55439;Database=postgres;Username={login};SSL Mode=Disable;Timeout=5;Command Timeout=5;Maximum Pool Size=2'

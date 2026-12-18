@@ -115,3 +115,45 @@ test('a proposal shows its objective, its prices and its flows beside the record
  assert.equal(await evaluate("!!document.querySelector('.storage-plan-compare canvas')&&!!document.querySelector('.storage-plan-prices canvas')"),true);
  assert.match(await evaluate("document.querySelector('.storage-plan-compare').innerText"),/Proposed plan against the plan in force/);
 }));
+
+function inTermFixture(completedDayCount){
+ const firstForwardGasDay='2031-01-03';
+ const preceding=completedDayCount?['2031-01-01','2031-01-02']:['2031-01-02'];
+ const path=[...preceding.map(gasDay=>({...proposal.path[0],gasDay,withdrawal:'0',closing:'10',closingExact:'10'})),
+  {...proposal.path[0],gasDay:firstForwardGasDay}];
+ const status={completedDayCount,inProgressDayCount:1,firstForwardGasDay,reconciledOpeningInventory:'10',
+  actualsId:completedDayCount?'statement':null,actualsRevision:completedDayCount?3:null,planConvention:'gas_storage_in_term_plan_v1'};
+ const held={...read,path,days:path.map(d=>({gas_day:d.gasDay})),terms:{...read.terms,term_from:preceding[0],term_to:'2031-01-04'},
+  inTerm:{...status,started:true,matured:false,hasForwardDays:true,refusal:null},
+  plan:{revision:7,source:'supplied',inventory_step:null,effective_at:'2030-12-15T00:00:00Z'}};
+ const result={...proposal,...status,inTerm:true,path,prices:[{...proposal.prices[0],gasDay:firstForwardGasDay}]};
+ return setup.replace(`return ${JSON.stringify(read)};`,`return ${JSON.stringify(held)};`)
+  .replace(`return ${JSON.stringify(proposal)};`,`return structuredClone(window.proposed);`)
+  .replace("throw Error('No plan write should occur');",`if(path==='gas-storage/plan')return {operationId:body.operationId,tradeId:'trade'};
+   throw Error('Unexpected '+path);`)
+  .replace('window.sent=[];',`window.sent=[];window.proposed=${JSON.stringify(result)};`);
+}
+
+test('a replacement in-term proposal without its convention cannot be recorded',settings,()=>withBrowserPage(page,async evaluate=>{
+ await evaluate(`(async()=>{${inTermFixture(1)}})()`);
+ assert.equal(await evaluate("document.getElementById('storage-adopt').disabled"),false);
+ // Re-propose without changing any controls. A bad response must also invalidate the earlier reviewed plan.
+ await evaluate("delete proposed.planConvention;document.getElementById('storage-propose').click();new Promise(r=>setTimeout(r,0))");
+ assert.equal(await evaluate("sent.filter(r=>r.path==='gas-storage/proposal').length"),2);
+ await evaluate("document.getElementById('storage-adopt').click();new Promise(r=>setTimeout(r,0))");
+ assert.equal(await evaluate("sent.filter(r=>r.path==='gas-storage/plan').length"),0);
+ assert.ok(await evaluate("document.querySelector('.storage-adoption').hidden||document.getElementById('storage-adopt').disabled"));
+}));
+
+for(const count of [0,1]){
+ test('an explicit in-term proposal preserves '+(count?'its statement reference':'a null statement on the first day'),settings,()=>withBrowserPage(page,async evaluate=>{
+  await evaluate(`(async()=>{${inTermFixture(count)}})()`);
+  await evaluate("document.getElementById('storage-adopt').click();new Promise(r=>setTimeout(r,0))");
+  const writes=await evaluate("sent.filter(r=>r.path==='gas-storage/plan').map(r=>r.body)");
+  assert.equal(writes.length,1);
+  assert.equal(writes[0].convention,'gas_storage_in_term_plan_v1');
+  assert.equal(writes[0].actualsId,count?'statement':null);
+  assert.equal(writes[0].expectedRevision,7);
+  assert.deepEqual(writes[0].days.map(d=>d.gasDay),count?['2031-01-01','2031-01-02','2031-01-03']:['2031-01-02','2031-01-03']);
+ }));
+}
