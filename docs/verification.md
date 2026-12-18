@@ -127,6 +127,47 @@ synthetic data. PostgreSQL 19 was not available on the machine for these runs.
 
 `tools/check_all.py` itself was not run: it refuses to start on this machine,
 whose Node `24.22.3` differs from the `24.22.0` that `.node-version` pins.
+## Sidebar entries open a visible page — 2026-12-11
+
+Local commits after `master` `4e7b201`; not merged and not deployed. **Markets →
+FX markets** opened a blank screen: the page switch in `web/src/app.ts` showed
+and hid every top-level page except `fx-markets-page`, so the workspace read
+its data into a section that stayed hidden. The switch now shows it like the
+others.
+
+`tests/browser/page-visibility.mjs` opens, as each account of the standard
+fixture, every entry the running sidebar offers that account and requires a
+page with a rendered box and no error. It reads the entries from the sidebar,
+so a later entry is covered without being listed. Four entries are offered to
+no account of the standard fixture (`nav-facilities-crude`,
+`nav-rec-inventory`, `nav-settlement-statements`, `nav-settlement-documents`);
+the scenario names exactly those and fails when that set changes. It runs in
+the standard browser suites, at the end of the market navigation suite and in
+that suite's browser.
+
+Run in a Linux x86-64 cloud container (4 vCPUs), as an unprivileged user, with
+.NET SDK `10.0.402`, Node.js `v22.23.5`, PostgreSQL `19.0` and Chrome for
+Testing `158.0.8127.88`, against disposable PostgreSQL clusters and synthetic
+data. PostgreSQL was the conda-forge `19.0` build, not the package pinned in
+`tools/ci/postgresql.lock.json`, which this container could not download.
+
+The first two rows ran the scenario before it learned to open saved Blotter
+views, which the interactive preview does not list; the full run used it as
+checked in.
+
+| Check | Result |
+| --- | --- |
+| The scenario against the application before the fix (interactive `tools/run_preview.py`) | **Failed as intended**: `viewer sees a page after opening FX markets`, observed title `FX markets`, no page shown, no error |
+| The scenario against the same preview after the fix | Passed: 154 checks across the seven accounts, FX markets shown for the six accounts offered it |
+| `python3 tools/run_preview.py --check --browser-check` | Passed (exit 0): 1,493 owned browser checks, 445 of them in market navigation including 136 from this scenario, and the HTTP checks that follow the browser suites |
+| `node --test --test-concurrency=1 tests/*.test.mjs` in `web/` | 2,975 of 2,985 passed. The 10 failures are the typed day-quantity tests of `deal-ticket-browser.test.mjs`; the same 10 fail on the unchanged tree in this container |
+
+Remaining limits: `tools/check_all.py`, the managed checks and hosted CI were
+not run. The scenario proves that a page is shown, not that its content is
+right. Entries offered only in other fixtures, the four above included, are
+not opened. No recording was made: the change restores an existing page and
+adds no workflow.
+
 ## Page benchmark setup repaired (`claude/page-benchmark-setup`, PR branch)
 
 Verified on 9 December 2026 from the working tree of branch
