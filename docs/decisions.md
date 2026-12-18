@@ -16269,6 +16269,50 @@ owner's request, extending D556 and D557.
 - This decision documents planned scope and naming boundaries only; it implements
   no connector, historian feed, registry integration or compliance engine.
 
+## D581 — Scheduled ISO component LMP collection through the fenced power collector
+
+Date: 2026-12-10
+Status: implemented on branch `claude/iso-component-collection` (migration
+`0546_iso_component_collection.sql`); pending review, merge and deployment.
+Context: D548 stores multi-component LMPs (`power_data.component_prices`) for
+the ISO FTR, ARR and virtuals screens, but only through retained-file imports by
+a person with `ImportObservations`. The `--collect-power` worker already
+collects PJM and ERCOT delivery prices from the same official feeds under a
+fenced service login. PJM publishes total, system energy, congestion and
+marginal loss prices in `da_hrl_lmps` / `rt_hrl_lmps`; ERCOT publishes no
+decomposition and its CRRs settle on settlement point prices.
+Decision:
+- Extend the existing collector rather than add a second worker or a write
+  bearer token (programmatic tokens stay read-only). An operator links ISO
+  component sources to an existing job in `power_data.component_job_sources`;
+  the job's attempt, window, credentials and request pacing cover them.
+- The collector reads linked sources through collector-only
+  `power_data.component_source_config(uuid)` (node `external_node_id`, sealed
+  `ref_data.iso_markets` row, published clock capture) and records them through
+  collector-only `power_data.finish_component_attempt(uuid,jsonb,jsonb)`, which
+  records them and then finishes the attempt through `power_data.finish_attempt`
+  in one statement, so components never publish for an attempt that fails or is
+  left running. A failed component fetch fails the whole attempt.
+- Only the four supported PJM/ERCOT feeds and cadences are admitted. PJM rows
+  must satisfy the contract's component identity within its tolerance; every
+  operating-day interval of the window is required.
+- D238: unchanged measures publish nothing. A repeated PJM `version_nbr` with a
+  different value, or one older than the latest recorded, is refused
+  (`iso_lmp_revision_conflict`). ERCOT has no
+  provider revision, so a changed settlement point price becomes the next
+  revision of that interval; reads already resolve the highest revision under
+  D375 visibility.
+- Batches record provenance `OfficialIsoApi`, the collector's service principal
+  and the SHA-256 digest of the submitted rows.
+Consequences:
+- No existing function, table or stored row changes; the migration is additive
+  (upgrade path D541: apply 0546; nothing to convert). No source, link or
+  schedule is seeded.
+- A job of component sources alone is not supported; it keeps at least one
+  delivery-price source of its provider.
+- Auction clearing prices are not part of this decision and are still imported
+  from retained files.
+
 ## D582 — Ephemeral self-hosted VMs for trusted verification jobs
 
 Status: merged on `master` in PR #584 (2026-12-10); operating self-hosted runners

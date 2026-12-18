@@ -681,6 +681,12 @@ attempts are reconciled on the next admitted run. Current service/reference scop
 job generation and authorization generation fence publication, including revoke
 and restore. Provider request slots persist across worker invocations.
 
+A job can also fill ISO component LMP sources that an operator links to it in
+`power_data.component_job_sources`: PJM total, energy, congestion and loss
+components and ERCOT settlement point prices, recorded in the same transaction as
+the job's delivery prices. The job keeps at least one delivery-price source. See
+[ISO component collection](iso-topology-and-lmp.md#4a-scheduled-component-collection-d581).
+
 The Delivery prices screen exposes current source configuration, paused/scheduled
 state, recent outcomes and explicit operating-date history queries. Interval times
 use the human's display zone. History formatting preserves each exact observed

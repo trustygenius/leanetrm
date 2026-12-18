@@ -3,6 +3,7 @@ using System.IO.Compression;
 using System.Net.Http.Headers;
 using System.Text.Json;
 using OpenEtrm.MarketData;
+using OpenEtrm.MarketData.Iso;
 using OpenEtrm.MarketData.Power;
 
 namespace OpenEtrm.Api;
@@ -19,11 +20,42 @@ public sealed class PowerPriceClient(HttpClient http,Func<Task> requestSlot,Powe
     }
     public async Task<ImportedPowerPrice[]> Fetch(string dataset,string market,string point,int minutes,DateOnly first,DateOnly last,PowerClock clock,PriceUnit unit,CancellationToken ct)
     {
-        try{return await FetchCore(dataset,market,point,minutes,first,last,clock,unit,ct);}
+        try
+        {
+            return await FetchCore(dataset,market,point,minutes,first,last,clock,"total_lmp_"+market.ToLowerInvariant(),
+                (root,window)=>settings.Provider=="PJM"
+                    ?root.GetProperty("items").EnumerateArray().Select(row=>PowerImportProtocol.Pjm(row,market,point,minutes,unit))
+                    :PowerImportProtocol.Ercot(root,market,point,window,unit),
+                p=>(p.Start,p.End),ct);
+        }
         catch(Exception e) when(e is JsonException or KeyNotFoundException or InvalidOperationException or FormatException or ArgumentException)
         {throw Error("The provider response does not match its declared report schema.");}
     }
-    public async Task<ImportedPowerPrice[]> FetchCore(string dataset,string market,string point,int minutes,DateOnly first,DateOnly last,PowerClock clock,PriceUnit unit,CancellationToken ct)
+    // The same feeds with every published price component: PJM total, system energy, congestion and
+    // marginal loss with its version; ERCOT settlement point prices, which carry no provider revision.
+    public async Task<IsoLmpIntervalComponents[]> FetchComponents(string dataset,string market,string point,int minutes,DateOnly first,DateOnly last,PowerClock clock,IsoMarketContract contract,CancellationToken ct)
+    {
+        var unit=new PriceUnit(contract.Currency,contract.EnergyQuantity,ExactDecimal.Parse("1"));
+        var suffix=market.ToLowerInvariant();
+        try
+        {
+            return await FetchCore(dataset,market,point,minutes,first,last,clock,
+                $"total_lmp_{suffix},system_energy_price_{suffix},congestion_price_{suffix},marginal_loss_price_{suffix}",
+                (root,window)=>settings.Provider=="PJM"
+                    ?root.GetProperty("items").EnumerateArray().Select(row=>PowerImportProtocol.PjmComponents(row,contract,market,point,minutes,unit))
+                    :PowerImportProtocol.Ercot(root,market,point,window,unit).Select(p=>Validated(contract,new IsoLmpIntervalComponents(p.Start,p.End,null,null,null,null,p.Price,null),minutes)),
+                p=>(p.Start,p.End),ct);
+        }
+        catch(Exception e) when(e is JsonException or KeyNotFoundException or InvalidOperationException or FormatException or ArgumentException)
+        {throw Error("The provider response does not match its declared report schema.");}
+    }
+    static IsoLmpIntervalComponents Validated(IsoMarketContract contract,IsoLmpIntervalComponents row,int minutes)
+    {
+        IsoLmpValidator.ValidateInterval(contract,row,minutes);
+        return row;
+    }
+    async Task<T[]> FetchCore<T>(string dataset,string market,string point,int minutes,DateOnly first,DateOnly last,PowerClock clock,string pjmPriceFields,
+        Func<JsonElement,PowerInterval[],IEnumerable<T>> parse,Func<T,(DateTimeOffset Start,DateTimeOffset End)> span,CancellationToken ct)
     {
         PowerImportProtocol.ValidateFeed(settings.Provider,dataset,market,minutes);
         if(string.IsNullOrWhiteSpace(settings.ApiKey)||settings.RequestsPerMinute<=0||pageSize<1||pageSize>(settings.Provider=="PJM"?50000:1000)||maximumRows is <1 or >100000)throw Error("Supply explicit provider credentials and collection limits.");
@@ -39,14 +71,14 @@ public sealed class PowerPriceClient(HttpClient http,Func<Task> requestSlot,Powe
             token=response.RootElement.GetProperty("id_token").GetString();
             if(string.IsNullOrWhiteSpace(token))throw Error("ERCOT authentication returned no token.");
         }
-        var prices=new List<ImportedPowerPrice>();int page=1,received=0;int? expected=null;
+        var prices=new List<T>();int page=1,received=0;int? expected=null;
         do
         {
             string query;
             if(settings.Provider=="PJM")
             {
                 var range=string.Create(CultureInfo.InvariantCulture,$"{window[0].Start:MM/dd/yyyy HH:mm:ss} to {window[^1].End.AddSeconds(-1):MM/dd/yyyy HH:mm:ss}");
-                query=$"rowCount={pageSize}&startRow={received+1}&sort=datetime_beginning_ept&order=Asc&pnode_id={Uri.EscapeDataString(point)}&datetime_beginning_utc={Uri.EscapeDataString(range)}&row_is_current=true&fields=datetime_beginning_utc,pnode_id,total_lmp_{market.ToLowerInvariant()},version_nbr";
+                query=$"rowCount={pageSize}&startRow={received+1}&sort=datetime_beginning_ept&order=Asc&pnode_id={Uri.EscapeDataString(point)}&datetime_beginning_utc={Uri.EscapeDataString(range)}&row_is_current=true&fields=datetime_beginning_utc,pnode_id,{pjmPriceFields},version_nbr";
             }
             else query=string.Create(CultureInfo.InvariantCulture,$"deliveryDateFrom={first:yyyy-MM-dd}&deliveryDateTo={last:yyyy-MM-dd}&settlementPoint={Uri.EscapeDataString(point)}&page={page}&size={pageSize}");
             using var request=new HttpRequestMessage(HttpMethod.Get,baseUrl+"/"+dataset+"?"+query);
@@ -58,10 +90,10 @@ public sealed class PowerPriceClient(HttpClient http,Func<Task> requestSlot,Powe
             if(total<0||total>maximumRows||(expected is not null&&expected!=total)||count>pageSize||count==0&&received<total||received+count>total || settings.Provider=="ERCOT"&&total!=0&&root.GetProperty("_meta").GetProperty("currentPage").GetInt32()!=page)
                 throw Error("The provider returned incomplete or inconsistent pagination.");
             expected=total;received+=count;page++;
-            prices.AddRange(settings.Provider=="PJM"?rows.EnumerateArray().Select(row=>PowerImportProtocol.Pjm(row,market,point,minutes,unit)):PowerImportProtocol.Ercot(root,market,point,window,unit));
+            prices.AddRange(parse(root,window));
         }while(received<expected);
-        var actual=prices.OrderBy(p=>p.Start).ToArray();
-        if(actual.Length!=window.Length||actual.Where((p,i)=>p.Start!=window[i].Start||p.End!=window[i].End).Any())
+        var actual=prices.OrderBy(p=>span(p).Start).ToArray();
+        if(actual.Length!=window.Length||actual.Where((p,i)=>span(p).Start!=window[i].Start||span(p).End!=window[i].End).Any())
             throw Error("The selected operating-date window does not have complete, unique native interval coverage; nothing was published.");
         return actual;
     }
