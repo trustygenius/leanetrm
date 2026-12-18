@@ -16468,6 +16468,44 @@ gets that meaning without having named it, where before it was asked again; the
 detail is English only; nested inputs (a walkthrough's steps, a page operation's
 `inputJson` body) are read as before.
 
+## D587 — A sensitivity report's values may be pivoted by two of their dimensions and are never added
+
+Status: implemented on a pull request branch; not yet merged.
+
+The shared risk report widget lists a sensitivity report's values one factor,
+book and measure to a row. Reading one curve across its delivery months, or one
+book across curves, meant scanning that list. The widget now also shows a pivot
+of the value on screen (delta, gamma, up or down P&L) arranged by two of five
+dimensions the report already states: curve, delivery period, book, measure and
+shocked factor.
+
+The pivot is presentation of server values under the widget's existing rule
+(D289, [Risk workspace](risk-workspace.md)): independent shocks overlap and
+have no browser-computed total. It therefore rearranges and never adds. A cell
+that several values fall in lists each with what tells it apart; there is no
+total row, column or cell; values in unlike units or currencies stay separate
+and state their own.
+
+Nothing is inferred to place a value:
+
+- a curve is the factor's one curve code; its name is taken from the factors'
+  labels only when they all give the same one, and the code is shown otherwise;
+- a delivery period is the contract's stated dates, or a delivery bucket's own
+  from and to; a whole-curve shock, a selection of points and a factor of an
+  unknown shape each have a heading of their own and are never placed in a
+  period;
+- books and measures are distinguished by identity.
+
+One dimension on both axes, a report whose shocks move no book measure, an
+unreadable delivery date, or a factor that names no single curve makes the
+pivot unavailable with that reason; the rest of the report is unaffected. The
+pivot covers curve shocks only. Volatility and FX shocks keep their own
+sections, and joint, statistical, running and unavailable reports have none.
+
+The pivot logic is `web/src/risk-pivot.ts` and its drawing
+`web/src/risk-pivot-view.ts`. It adds no backend operation, table, setting or
+stored state, and changes no report.
+
 ## D597 — Reuse migrated databases within a verification job
 
 Implemented on this branch. D571 continues to give each lane a separate

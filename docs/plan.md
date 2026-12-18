@@ -1710,6 +1710,10 @@ D289 adds the [Risk results workspace](risk-workspace.md): Risk-owned setup,
 shared sensitivity ladders/heatmaps and drill-through, visible incomplete coverage,
 retained report links, and multipart submission recovery. The bounded recent-job
 directory remains separate from the D299 completed statistical-report archive.
+D587 adds a pivot of a sensitivity report's curve-shock values by two of curve,
+delivery period, book, measure and shocked factor; it rearranges and never adds.
+Its browser acceptance flow and recording, and a pivot of volatility and FX
+shocks, remain.
 Delta-normal, full-PV historical and full-PV Monte Carlo VaR/ES are implemented
 below. PCA / hybrid qualification is implemented in D308 and explicitly selected
 Hybrid Monte Carlo valuation in D311. EVT and an operating rolling-backtest
