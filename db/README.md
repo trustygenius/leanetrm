@@ -28,7 +28,7 @@ Recent schema groups and their contracts (555 contiguous migrations on this bran
 
 - [0555](migrations/0555_document_register.sql) adds the document register,
   per-kind document authority, recorded downloads, and transaction-bound
-  malware-scan receipts over the agreement file store (D604, `-- module: core`).
+  malware-scan receipts over the agreement file store (D607, `-- module: core`).
 - [0550](migrations/0550_gas_storage_actuals_and_settlements.sql) through
   [0554](migrations/0554_gas_storage_owned_holdings_bridge.sql) add
   [commercial gas storage](../docs/gas-storage-contract.md) actuals, settlement,

@@ -1090,8 +1090,8 @@ The [storage activity API and Workbench UI](gas-storage-contract.md#recorded-act
 on this branch retain statement revisions and post exact
 monthly obligations with explicit review and signed adjustments for both bundled
 (D600) and service-fee-only volumetric lease statements (D601, migration `0551`),
-and support [started-term valuation and daily rolling re-optimization](gas-storage-contract.md#started-term-valuation-and-in-term-plans-d602)
-(D602, migration `0552`, including D603 uncompleted-month capacity handoff and
+and support [started-term valuation and daily rolling re-optimization](gas-storage-contract.md#started-term-valuation-and-in-term-plans-d606)
+(D606, migration `0552`, including D603 uncompleted-month capacity handoff and
 D220 portfolio exclusions). The same work includes [physical storage facility allocations and statement adoption](gas-storage-contract.md#physical-facility-allocations-and-statement-adoption-d604)
 (D604, migration `0553`) and the [Owned Gas Holdings working-gas title bridge](gas-storage-contract.md#working-gas-title-bridge-to-owned-gas-holdings-d605)
 (D605, migration `0554`). Transfers retain the account action bindings and
@@ -1627,7 +1627,7 @@ Counterparty master agreements and credit terms remain planned; their ticket
 placeholders are collapsed and admit no financial behavior. Filed legal documents
 are the [document register](document-register.md): its first part (agreement
 supporting documents, term sheets, confirmation files and the scan gate, PDF
-only, D604) is implemented on its pull request branch and is pending review; office
+only, D607) is implemented on its pull request branch and is pending review; office
 file formats, received invoices (P46 Phase E) and copies of issued documents
 remain planned under its
 [design](superpowers/specs/2026-12-16-document-repository-design.md).

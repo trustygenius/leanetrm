@@ -1,6 +1,6 @@
 -- module: gas
 -- Started-term commercial gas storage valuation actuals-head reads and explicit
--- in-term forward plan revisions (D602):
+-- in-term forward plan revisions (D606):
 --   1. Adds nullable actual_revision FK on trading.gas_storage_plans pinning
 --      in-term plan revisions to the exact D600 actuals head they branched from.
 --   2. Exposes actual_revision on security.read_gas_storage_positions plan output.

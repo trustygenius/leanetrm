@@ -22,7 +22,7 @@ internal sealed record GasStoragePortfolioInput(PreviewData Data,InputFrame Fram
 internal sealed record GasStorageContract(GasStorageEntitlement Entitlement,GasStorageState Opening,GasStorageTerminal Terminal,QuoteSpecification Quote,
     PaymentRule Payment,GasStorageCharges Charges,ImmutableArray<GasStorageContractDay> Days);
 
-// Volumetric D600 operator actuals head visible under the certified D375 knowledge context (D602).
+// Volumetric D600 operator actuals head visible under the certified D375 knowledge context (D606).
 internal sealed record RetainedGasStorageActualsHead(
     Guid InstrumentId,
     Guid ActualsId,

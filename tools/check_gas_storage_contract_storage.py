@@ -563,7 +563,7 @@ def run_checks(
     )
     print("PASS D601 native volumetric service-fee statements, fee-only monthly settlement, volume PPA deltas and convention locks", flush=True)
 
-    # D602: In-term actuals-head reads (D375 cutoff isolation + worker ACLs) and explicit in-term plan revisions.
+    # D606: In-term actuals-head reads (D375 cutoff isolation + worker ACLs) and explicit in-term plan revisions.
     acls = query(
         "SELECT p.proname||'|'||pg_get_userbyid(p.proowner)||'|'||p.prosecdef||'|'||"
         "coalesce(array_to_string(p.proconfig,','),'')||'|'||coalesce(array_to_string(p.proacl,','),'') "
@@ -583,7 +583,7 @@ def run_checks(
     in_term_body: dict[str, Any] = dict(
         deepcopy(body),
         operationId=str(uuid4()),
-        reason="Synthetic in-term D602 contract",
+        reason="Synthetic in-term D606 contract",
     )
     in_term_body["terms"]["openingInventory"] = "27000"
     in_term_prepared = dict(deepcopy(prepared), instrumentId=str(uuid4()))
@@ -714,7 +714,7 @@ def run_checks(
 
     # Post-maturity refuses in-term plan with gas_storage_matured.
     reject(record(it_in_term_plan(it_plan3_days, 3, it_act1["id"], "2021-02-04T00:00:00Z"), "2021-02-04T00:00:00Z"), "gas_storage_matured")
-    print("PASS D602 native actuals-head D375 reads, worker ACLs, in-term plan revisions, completed-day immutability and maturity guards", flush=True)
+    print("PASS D606 native actuals-head D375 reads, worker ACLs, in-term plan revisions, completed-day immutability and maturity guards", flush=True)
 
     # D604: Physical storage facility activity allocations, multi-contract conservation, own-trade isolation, and statement provenance.
     for table in (

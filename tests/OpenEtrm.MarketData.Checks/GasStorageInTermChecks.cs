@@ -8,7 +8,7 @@ using OpenEtrm.MarketData.Risk;
 using OpenEtrm.MarketData.Trading;
 using OpenEtrm.Shared.Temporal;
 
-// Independent domain verification for D602 started-term commercial gas storage slicing,
+// Independent domain verification for D606 started-term commercial gas storage slicing,
 // actuals admission, fail-closed breach checks, and bit-for-bit parity with fresh remaining-term
 // deterministic and stochastic contracts (1F DP, 2F LSMC, Rolling Intrinsic CSO).
 internal static class GasStorageInTermChecks

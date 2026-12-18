@@ -1,4 +1,4 @@
-"""Exercise D602 exclusions through the actual portfolio adapter in the storage fixture."""
+"""Exercise D606 exclusions through the actual portfolio adapter in the storage fixture."""
 
 import json
 import subprocess

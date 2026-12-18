@@ -73,7 +73,7 @@ test('buildSettlementReviewPayload enforces exact review confirmation and maps c
  });
 });
 
-test('valuationReason maps all D602 started-term storage statuses cleanly with zero Coming soon text',()=>{
+test('valuationReason maps all D606 started-term storage statuses cleanly with zero Coming soon text',()=>{
  for(const code of ['gas_storage_started','gas_storage_actuals_missing','gas_storage_actuals_breach','gas_storage_in_term_plan_breach','gas_storage_matured']){
   const label=valuationReason(code,'gas_storage');
   assert.ok(label.length>10,`empty valuation reason for ${code}`);

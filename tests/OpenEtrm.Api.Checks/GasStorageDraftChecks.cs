@@ -126,7 +126,7 @@ static class GasStorageDraftChecks
             Reject("gas_storage_step",()=>GasStorageDraft.Price(data,f.Frame,compiled.Contract,id,new(GasStoragePlanProposals.RangeImplementation,step!),default));
         Reject("gas_storage_started",()=>GasStorageDraft.Price(data,f.Frame with{At=compiled.Contract.Opening.At},compiled.Contract,id,new(GasStoragePlanProposals.RangeImplementation,"10"),default));
         Reject("gas_storage_contract",()=>GasStorageStore.Compile(data,f.Frame,terms with{TermTo="2041-03-01"},id,default,default));
-        // D602 in-term plan validation & structured refusal wording checks.
+        // D606 in-term plan validation & structured refusal wording checks.
         foreach(var code in new[]{"gas_storage_actuals_missing","gas_storage_actuals_breach","gas_storage_in_term_plan_breach","gas_storage_matured","gas_storage_settlement_convention"})
         {
             var msg=GasStorageStore.Refusal(code);
@@ -142,10 +142,10 @@ static class GasStorageDraftChecks
             2=>new GasStorageDay(d.GasDay,new(ExactDecimal.Parse("0"),unit),new(ExactDecimal.Parse("150"),unit)),
             _=>new GasStorageDay(d.GasDay,new(ExactDecimal.Parse("0"),unit),new(ExactDecimal.Parse("0"),unit))}).ToImmutableArray();
         var validated=GasStorageInTerm.ValidateInTermPlan(compiled.Contract.Entitlement,compiled.Contract.Opening,compiled.Contract.Terminal,compiled.Contract.Days,day1.Start,actRec,validInTerm);
-        Require(validated.Days.Length==compiled.Contract.Days.Length-1&&validated.Opening.Inventory.ToExactString()=="150","D602 ValidateInTermPlan admits remaining days from actual closing");
+        Require(validated.Days.Length==compiled.Contract.Days.Length-1&&validated.Opening.Inventory.ToExactString()=="150","D606 ValidateInTermPlan admits remaining days from actual closing");
         var alteredDay0=validInTerm.SetItem(0,new GasStorageDay(day0,new(ExactDecimal.Parse("40"),unit),new(ExactDecimal.Parse("0"),unit)));
         Reject("gas_storage_in_term_plan_breach",()=>GasStorageInTerm.ValidateInTermPlan(compiled.Contract.Entitlement,compiled.Contract.Opening,compiled.Contract.Terminal,compiled.Contract.Days,day1.Start,actRec,alteredDay0));
         Console.WriteLine("PASS storage draft: complete annual daily/monthly coverage, exact Side PV and explicit search; missing coverage and started legacy terms refuse");
-        Console.WriteLine("PASS D602 in-term plan admission and trader-facing refusal coverage");
+        Console.WriteLine("PASS D606 in-term plan admission and trader-facing refusal coverage");
     }
 }

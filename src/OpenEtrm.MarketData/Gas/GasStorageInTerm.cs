@@ -3,7 +3,7 @@ using OpenEtrm.MarketData.Trading;
 
 namespace OpenEtrm.MarketData.Gas;
 
-/// <summary>One completed gas day from an operator actuals statement (D600 / D602).</summary>
+/// <summary>One completed gas day from an operator actuals statement (D600 / D606).</summary>
 public sealed record GasStorageActualDay(
     DeliveryInterval GasDay,
     Quantity Injection,
@@ -18,7 +18,7 @@ public sealed record GasStorageActualsRecord(
     ImmutableArray<GasStorageActualDay> Days);
 
 /// <summary>
-/// Result of slicing a commercial gas storage contract at a valuation instant (D602).
+/// Result of slicing a commercial gas storage contract at a valuation instant (D606).
 /// Pre-term contracts pass through unchanged. Started-term contracts validate every completed gas day
 /// against reconciled D600 actuals, lock any in-progress gas day from the active plan revision,
 /// retain every uncompleted payment month for capacity charges (D603), and expose strictly forward
@@ -43,7 +43,7 @@ public sealed record GasStorageRemainingTermResult(
 }
 
 /// <summary>
-/// Pure started-term slicing, actuals-reconciliation admission, and policy projection for commercial gas storage (D602).
+/// Pure started-term slicing, actuals-reconciliation admission, and policy projection for commercial gas storage (D606).
 /// Never falls back silently to planned flows when completed gas days lack breach-free actuals.
 /// </summary>
 public static class GasStorageInTerm
@@ -140,7 +140,7 @@ public static class GasStorageInTerm
             }
         }
 
-        // 4. Lock the in-progress gas day from the active plan revision (D602).
+        // 4. Lock the in-progress gas day from the active plan revision (D606).
         if (inProgressCount == 1)
         {
             if (activePlan is not { } plan)
@@ -205,7 +205,7 @@ public static class GasStorageInTerm
 
     /// <summary>
     /// Admits an explicit started-term plan revision: verifies completed days match breach-free recorded actuals
-    /// verbatim and validates the remaining in-progress + forward schedule from actual closing inventory (D602).
+    /// verbatim and validates the remaining in-progress + forward schedule from actual closing inventory (D606).
     /// </summary>
     public static GasStoragePlanResult ValidateInTermPlan(
         GasStorageEntitlement entitlement,
@@ -278,7 +278,7 @@ public static class GasStorageInTerm
     }
 
     /// <summary>
-    /// Projects a full-term stochastic valuation policy onto the remaining forward delivery months (D602).
+    /// Projects a full-term stochastic valuation policy onto the remaining forward delivery months (D606).
     /// Validate the full inter-month matrix before extracting its remaining principal submatrix.
     /// </summary>
     public static GasStorageExtrinsicPolicy ProjectPolicyForRemainingTerm(

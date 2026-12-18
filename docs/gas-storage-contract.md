@@ -1,4 +1,4 @@
-# Commercial gas storage contract (D432, D433, D576, D600, D601, D602, D604, D605)
+# Commercial gas storage contract (D432, D433, D576, D600, D601, D604, D605, D606)
 
 ## Scope and status
 
@@ -13,7 +13,7 @@ in PR #564** (deployment qualification remains separate).
 migration `0550`), **service-fee volumetric lease statements and Workbench
 activity UI** ([D601](decisions.md#d601--service-fee-volumetric-gas-storage-statements-and-workbench-activity-ui),
 migration `0551`), **started-term valuation with daily rolling
-re-optimization** ([D602](decisions.md#d602--started-term-commercial-gas-storage-valuation-rolling-re-optimization-and-d603-capacity-handoff),
+re-optimization** ([D606](decisions.md#d606--started-term-commercial-gas-storage-valuation-rolling-re-optimization-and-d603-capacity-handoff),
 migration `0552`), **facility allocations** (D604, migration `0553`) and
 **working-gas transfers** (D605, migration `0554`) are implemented in this
 change. Deployment is pending.
@@ -262,7 +262,7 @@ contract Details include the presentation-only **Actuals & settlement** panel (`
 preview, immutable actuals recording, reviewed monthly settlement posting,
 `requiresReview` warnings, paged history and `PendingCommand` remount recovery.
 
-## Started-term valuation and in-term plans (D602)
+## Started-term valuation and in-term plans (D606)
 
 Once a booked storage contract begins (`valuationAt >= days[0].starts_at`),
 `GasStorageInTerm.Slice` slices the remaining term cleanly instead of blocking
@@ -666,7 +666,7 @@ baseline on `master`).
   verifies D605 zero-division injection/withdrawal fuel decomposition, breach
   prefix gating, idle-day refusal, and withdrawal lot capacity guards.
 - `python3 tools/check_gas_storage_contract_storage.py --pg-bin <PostgreSQL 19 bin>`
-  verifies migrations `0370`..`0554` on native PostgreSQL 19 (D600–D602 plus
+  verifies migrations `0370`..`0554` on native PostgreSQL 19 (D600, D601, D606 plus
   D604 facility allocations/own-trade isolation/statement adoption and D605
   working-gas title lots, zero-division withdrawal fuel loss, post-maturity
   survival in `security.read_gas_owned_holdings`, policy bindings, immutable
@@ -695,12 +695,12 @@ baseline on `master`).
   stochastic invariants.
 - `dotnet run --project tests/OpenEtrm.Api.Checks -- --gas-storage-draft` and
   `--gas-storage-extrinsic` verify D600/D601 volumetric service-fee vs bundled
-  reconciliation, `DealAmountFormats` money display, D602 `ValidateInTermPlan`
+  reconciliation, `DealAmountFormats` money display, D606 `ValidateInTermPlan`
   and refusal wording, and closed extrinsic policy parsing.
 - `python3 tools/check_gas_storage_contract_storage.py --pg-bin <PostgreSQL 19 bin>`
   verifies migrations `0370`..`0552` on native PostgreSQL 19: D600 actuals and
   bundled settlement, D601 volumetric statements, fee-only monthly settlement,
-  volume PPA deltas and contract-wide convention locks, and D602
+  volume PPA deltas and contract-wide convention locks, and D606
   `read_gas_storage_actuals_heads` D375 cutoff isolation, worker ACLs,
   `gas_storage_in_term_plan_v1` recording, completed-day immutability and
   maturity guards.
@@ -718,7 +718,7 @@ baseline on `master`).
   `gas-storage-view-browser.test.mjs`, and
   `gas-storage-extrinsic-browser.test.mjs` verify statement paste
   parsing, in-place reconciliation preview, actuals recording unlock + host
-  refresh, uncertain actuals recovery across remounts, settlement receipt recovery, D602 status wording,
+  refresh, uncertain actuals recovery across remounts, settlement receipt recovery, D606 status wording,
   and all pre-existing extrinsic/proposal browser flows.
 
 ## Remaining work

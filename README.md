@@ -264,7 +264,7 @@ linked guide defines the supported contract and limits.
   lists and prints them. A document records the bills it covers and creates no
   payable. Remittance instructions, full credit notes and dispatch are not built.
   See [counterparty documents](docs/settlement-documents.md).
-- **Document register (D604, implemented on its pull request branch; pending review, not merged or
+- **Document register (D607, implemented on its pull request branch; pending review, not merged or
   deployed):** agreement files, agreement supporting documents, term sheets and
   trade confirmation files in one filterable list, each a revisioned record with
   exact links to its agreement, trades or confirmation and its own reader

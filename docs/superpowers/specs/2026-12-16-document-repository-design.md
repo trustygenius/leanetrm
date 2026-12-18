@@ -1,7 +1,7 @@
 # Document register: design
 
 Status: proposed on 16 December 2026, drafted against `master` at `ed3d23ee`.
-R1a is implemented on its pull request branch under D604 and described in the
+R1a is implemented on its pull request branch under D607 and described in the
 [contract](../../document-register.md); it is pending review.
 R1b, R2 and R3 are not built. One independent adversarial review of this draft
 ran on 16 December 2026 and its findings are folded in; see
@@ -10,7 +10,7 @@ first increment (R1: agreement supporting documents, term sheets and trade
 confirmation files, with received invoices following as R2) on 16 December 2026;
 the owner's further selections the same day are recorded under
 [Owner selections](#owner-selections), the scanner approach included. Proposed names are not APIs.
-Its decision record is D604 and its plan item P49, taken above the numbers that
+Its decision record is D607 and its plan item P49, taken above the numbers that
 open pull requests had claimed when it was published.
 
 Owner request, 2026-12-16: "a document repository to store legal documents,
@@ -605,7 +605,7 @@ decision record before its code:
 
 Proposed, unnumbered. Text for `docs/decisions.md` once approved.
 
-> **D604 — Document register over the existing content store (proposed)**
+> **D607 — Document register over the existing content store (proposed)**
 >
 > Owner request and selections, 2026-12-16. `desk.documents` remains the one
 > content store: database storage, content recognized by SHA-256, 8 MiB (D507's

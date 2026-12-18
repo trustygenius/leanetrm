@@ -505,7 +505,7 @@ pre-upgrade backup and matching API and browser release artifacts.
 - **Recovery:** returning to an earlier release requires restoring the backup taken
   before the upgrade.
 
-### Document register and the scan gate (D604, migration 0555; pull request branch, pending)
+### Document register and the scan gate (D607, migration 0555; pull request branch, pending)
 
 This change is implemented on its pull request branch and is not merged or released. When it is,
 an installation deploys the malware scanner before it upgrades: from that

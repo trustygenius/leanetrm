@@ -1,7 +1,7 @@
 # Document register
 
 Status: R1a of the [design](superpowers/specs/2026-12-16-document-repository-design.md)
-is implemented on its pull request branch under D604, with migration
+is implemented on its pull request branch under D607, with migration
 `0555_document_register.sql`. It is pending review and is not merged or deployed. Office
 file formats (R1b), received invoices (R2, P46 Phase E) and copies of issued
 documents (R3) are not built.

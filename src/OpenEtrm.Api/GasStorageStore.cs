@@ -427,7 +427,7 @@ public sealed partial class GasStorageStore(PreviewDatabase database)
             GasStoragePlans.Evaluate(contract.Entitlement,contract.Opening,contract.Terminal,plan,GasStoragePlans.Implementation);
             return null;
         }
-        // Started-term explicit plan revision (D602): completed days must match the pinned breach-free
+        // Started-term explicit plan revision (D606): completed days must match the pinned breach-free
         // D600 actuals head verbatim; in-progress + forward days are admitted from actual closing inventory.
         if(frame.At<contract.Days[0].GasDay.Start)
             throw new MarketDataException("gas_storage_input","Use gas_storage_plan_v1 before the first gas day starts.");
