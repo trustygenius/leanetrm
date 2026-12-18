@@ -1,4 +1,4 @@
-import {sideSession} from './side-session.mjs';
+import {adminSession} from './side-session.mjs';
 // Editing a reference item's display labels in place on its own page: one Edit, a confirmed Save that commits each changed item,
 // retained uncertain requests, exact coordinate strings, the futures product page's sequential commits, History and As-of contexts.
 export async function run({command,evaluate,wait,click,set,submit,persona,check,idle,fitsWidth,url}){
@@ -41,7 +41,7 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
  await check('Write without Seal offers no Edit and says both are needed',`!${visible('reference-edit')}&&document.querySelector('#reference-edit-reason').textContent.includes('both Write and Seal')`);
 
  // One-step Save needs both permissions, which no seeded role holds: the approver is given the editor role for these checks.
- const authority=await sideSession(url),approver=(await authority.call('admin')).members.find(m=>m.login==='approver');
+ const authority=await adminSession(url),approver=(await authority.call('admin')).members.find(m=>m.login==='approver');
  await authority.replaceRoles(approver,[...approver.roles,'market_data_editor']);
  try{
   await persona('approver');await open('units/megawatt_hour');

@@ -261,7 +261,8 @@ project practice, there is no migration. Views saved in the earlier format show
 as unavailable and must be saved again (designer's call).
 
 Live corrections (D188) refresh the tiles, charts, sparklines and rows through
-the existing refresh path, and clear a risk run with a note, as today.
+the existing refresh path, and clear a risk run with a note, as today. Updates
+from the server (D317) do the same on the working Blotter.
 
 ## Side panel
 
@@ -318,7 +319,9 @@ Decided by the owner:
 - A position moved by more than one shocked factor shows **n shocks**, and the
   panel lists each factor's result. The table never sums across factors.
 - Changing the close, context or book scope clears the run with a note, as the
-  current generation checks do.
+  current generation checks do. A run still being calculated is stopped, and the
+  note says that it did not finish. After an update from the server or a live
+  correction an open report keeps that run's setup, so that it can be run again.
 - **Shock every held contract** selects the catalog's `contract` scenario
   targets for held contracts. With **Shock each target by its curve's default
   shock** selected, a target whose curves state a default at the read's close
