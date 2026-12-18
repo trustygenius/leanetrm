@@ -115,6 +115,10 @@ CHECK_PROJECTS = (
     ("tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj", ("--read-references",)),
     ("tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj", ("--schedules",)),
     ("tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj", ("--schedule-pivots",)),
+    (
+        "tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj",
+        ("--swap-lifecycle-schedule-api",),
+    ),
     ("tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj", ("--power-hedge",)),
     ("tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj", ("--async-reads",)),
     ("tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj", ("--assistant-prompts",)),
@@ -577,6 +581,16 @@ def run_checks(
     check('native volatility-fit admission expiry',[sys.executable,'tools/check_vol_surface_admission_expiry.py','--pg-bin',str(pg_bin)], suite='database')
     check('native volatility surface definitions and defaults',[sys.executable,'tools/check_vol_surface_definitions.py','--pg-bin',str(pg_bin)], suite='database')
     check('native volatility surface bindings and worker pinning',[sys.executable,'tools/check_vol_surface_bindings.py','--pg-bin',str(pg_bin)], suite='database')
+    check(
+        "native volatility surface revised inputs under an adversarial planner (0545)",
+        [
+            sys.executable,
+            "tools/check_vol_surface_inputs_revised.py",
+            "--pg-bin",
+            str(pg_bin),
+        ],
+        suite="database",
+    )
     check('native volatility surface shocks and relative defaults',[sys.executable,'tools/check_vol_surface_shocks.py','--pg-bin',str(pg_bin)], suite='database')
     check('native volatility surface close sweeps',[sys.executable,'tools/check_vol_surface_close_sweeps.py','--pg-bin',str(pg_bin)], suite='database')
     check('native volatility surface sticky moneyness',[sys.executable,'tools/check_vol_surface_sticky_moneyness.py','--pg-bin',str(pg_bin)], suite='database')

@@ -615,6 +615,24 @@ repository `global.json` remains untouched at `10.0.402`).
 
 Remaining limits noted explicitly: database, live HTTP API, worker, browser, arm64 cross-architecture, and pinned SDK `10.0.402` CI checks were not run on this branch; API/database job-receipt persistence for `low_rank_factor_mc_binary64_v1` and first-class FTR `Side` definitions remain planned work.
 
+## Feature evidence follow-up — 2026-12-14
+
+[PR #535](https://github.com/trustygenius/leanetrm/pull/535) merged on
+7 December. At final head `e1392b19`, [CI](https://github.com/trustygenius/leanetrm/actions/runs/47879241515)
+passed all 20 verification groups and the aggregate. DCO,
+[Feature video](https://github.com/trustygenius/leanetrm/actions/runs/47879241233)
+and [Feature evidence](https://github.com/trustygenius/leanetrm/actions/runs/47896577695)
+passed. Hosted release publication was skipped on the PR.
+
+The two push runs on merge `efc2bd9e` showed
+[queued](https://github.com/trustygenius/leanetrm/actions/runs/47899893532)
+and [startup failure](https://github.com/trustygenius/leanetrm/actions/runs/47908606252)
+with zero jobs each at inspection. The
+[next master run](https://github.com/trustygenius/leanetrm/actions/runs/47923250344)
+passed with unchanged `ci.yml`. The cause of the earlier statuses is unknown.
+The Cloud checks below describe the original pilot. Current work follows
+[local PR follow-up](feature-evidence.md#local-pr-follow-up).
+
 ## Feature evidence requirement and per-flow recording — 2026-12-07
 
 Commits `712258f` and `cb89e84`, after `ca491206` on PR #535's branch, make the
@@ -731,7 +749,7 @@ the browser executable. This follow-up did not rerun the full database/party
 integration suite locally; the existing recording and hosted CI identify that
 evidence separately.
 
-The [current starting-head video run](https://github.com/zerodrift/leanetrm/actions/runs/47839462538)
+The [pilot starting-head video run](https://github.com/zerodrift/leanetrm/actions/runs/47839462538)
 passed against clean merge `3a329afb2bfdbbad60d19c23526468801e973dc6`, whose
 parents are base `777f2cee` and PR head `6023ba67`. The downloaded
 [bundle](https://github.com/zerodrift/leanetrm/actions/runs/47839462538/artifacts/16068173723)
@@ -7002,7 +7020,10 @@ include whole-portfolio/worker, physical delivery and HTTP/agent/browser workflo
 
 D354 adds the owned `--context-read-check --browser-check` consumer for the
 grouped header, context explanations, failed-Apply recovery and retained knowledge
-across pages. The `--regional-closes-check` consumer also runs managed native
+across pages. Why its failed-Apply recovery stopped at times until 15 December 2026
+is recorded in
+[market-dashboard.md](market-dashboard.md#place-kept-when-read-again--2026-12-15).
+The `--regional-closes-check` consumer also runs managed native
 point/frame/fact reads, predecessor/dependency guards and adversarial SQL. It
 checks strict-subset frame completeness, actual two-frame grant expiry and fresh
 successor reads, hidden anchors, full-close validity and concurrent replacement
@@ -15368,3 +15389,61 @@ checks in 548 s), the two checks of Open Lifecycle among them.
 
 Not run to the end on this change: the complete standard, risk-job and assistant
 browser suites, hosted CI, and an independent review.
+
+### Stored surface revised-input read — 2026-12-16
+
+The `risk` group's "bound option surfaces, sticky moneyness and statistical
+risk" check failed on hosted CI on 16 December with `503 request_cancelled` from
+the first `vol-surfaces/read` after the first fit, and passed when re-run. The
+hosted runner's planner statistics were not observed. Local measurement on
+Linux, 4 CPUs, PostgreSQL 19.0, .NET SDK 10.0.402, synthetic data:
+
+- **Before**, on `master` `ed3d23ee`:
+  `tools/run_preview.py --check --vol-surface-valuation-check` failed at that
+  read in 2 of 2 runs, with SQLSTATE `57014` from
+  `security.vol_surface_inputs_revised` at the 15 s request limit. With
+  statement printing added for the measurement only, the statistics of
+  `market_data.observations` and `market_data.knowledge_events` at that moment
+  described 420 and 422 rows of the baseline catalog alone, from one
+  autoanalyze during the load; the exchange catalog held 1,320 observations and
+  `trading.vol_surface_inputs` had never been analyzed. The plan for the
+  literal exchange catalog estimated one row for each table and nested
+  catalog-wide index scans of both observation aliases and of the knowledge
+  events, with the knowledge-visibility test as a filter on every observation
+  of the catalog.
+- The same statement with only its later revisions moved to a materialized
+  step, still planned for the literal catalog, ran that nested plan in the
+  owning role with 8,531,164 buffer hits for no rows, and the preview check
+  failed in 4 of 4 runs.
+- **After** migration `0545` (the materialized step under a generic plan):
+  the preview check passed in 2 of 2 runs (142 PASS; 288 s and 300 s).
+- `tools/check_vol_surface_inputs_revised.py --pg-bin
+  /usr/lib/postgresql/19/bin`: **11/11 PASS** with the migration. Without it
+  the check fails at its first read with the planner's index and hash
+  strategies disabled (statement bound of 10 s). With the materialized step
+  alone it fails at its first read under statistics gathered before the
+  exchange catalog was loaded; with the generic plan alone it fails at the
+  disabled-strategy read. The function as it stood on `master` answers this
+  check's stale-statistics reads within the bound, so the original failure is
+  shown by the preview check above, not by this one.
+- An independent review compared the earlier and new definitions on one
+  cluster: the same answers at contexts before and after a revision, under the
+  default and the restricted planner, and no read by the new definition over
+  0.1 s in the statistics states it tried (never analyzed, analyzed before the
+  catalog, the preview's state restored by hand, analyzed in full, analyzed
+  while empty). `plan_cache_mode` was back at the caller's value after a return and
+  after a refused call.
+- The other native volatility-surface checks passed with the migration
+  applied: `check_vol_surface_bindings.py` (33 PASS), `_definitions` (44),
+  `_shocks` (17), `_close_sweeps` (55, with a locally built worker),
+  `_sticky_moneyness` (19), `_model_slice_vegas` (18), `_admission_expiry` (3),
+  `_svi_arbitrage` (19) and `_otc_coordinates` (13).
+  `tools/check_module_boundaries.py`, `tools/check_frozen_migrations.py
+  --allow-shallow` and `tests/test_check_all.py`,
+  `tests/test_frozen_migrations.py`, `tests/test_module_boundaries.py`,
+  `tests/test_migration_identity.py` and
+  `tests/test_migration_spliced_conditions.py` passed.
+
+Not run: hosted CI, the remaining `tools/check_all.py` groups, the browser
+suites and `OpenEtrm.Api.Checks`. The hosted failure's statistics were not
+observed; the local failure has the same response, SQLSTATE and frames.

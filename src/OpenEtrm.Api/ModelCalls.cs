@@ -22,6 +22,17 @@ static class ModelCalls
     public static ModelTarget Target(JsonElement opened)=>
         new(opened.GetProperty("vendor").GetString()!,opened.GetProperty("identifier").GetString()!,[..opened.GetProperty("acceptedServed").EnumerateArray().Select(i=>i.GetString()!)]);
 
+    // A local call's target also carries the endpoint pinned to the call, checked again before anything is sent. The token is
+    // the one that closes the call: a test's own, or its turn's.
+    public static async Task<ModelTarget> Target(NpgsqlConnection connection,JsonElement opened,byte[] token,CancellationToken ct)
+    {
+        var target=Target(opened);
+        if(target.Vendor!="local")return target;
+        await using var command=ScheduleStore.Command(connection,"SELECT assistant.call_endpoint($1,$2)",[opened.GetProperty("call").GetGuid(),token]);
+        return await command.ExecuteScalarAsync(ct) is string url?target with{Endpoint=LocalEndpoint.Parse(url)}
+            :throw new ModelCallException(LocalEndpoint.Refused,"Set the local models endpoint under AI settings before using a local model.");
+    }
+
     static byte[] Bytes(JsonElement opened,string name)=>Convert.FromHexString(opened.GetProperty(name).GetString()!);
 
     // A call succeeds only for a well-formed response that ends normally, at the output limit or requesting the tools it

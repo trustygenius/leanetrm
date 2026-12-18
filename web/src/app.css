@@ -7,7 +7,7 @@
   --font:Inter,ui-sans-serif,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
   --font-display:"Avenir Next","Segoe UI",system-ui,-apple-system,sans-serif;--font-mark:"Iowan Old Style","Palatino Linotype",Georgia,serif;
   --mono:ui-monospace,SFMono-Regular,Menlo,monospace;
-  /* The one theme (D383): a dark palette. Every colour is stated in this block and named everywhere else.
+  /* Shared defaults (D383). The skin and light-mode token overrides are in appearance.css.
      Surfaces rise from the page: --bg, cards of --surface, their insets of --surface-2, and pressed, hovered and pill grounds of
      --surface-3. --text, --text-2 and --text-3 are each 4.5:1 or better on every surface; --text-disabled, for a choice that cannot
      be made, is 3:1 or better. */
@@ -46,6 +46,9 @@
   --shade:rgb(0 0 0/.4);--shade-deep:rgb(0 0 0/.6);--backdrop:rgb(3 5 10/.72);--selection:rgb(139 182 255/.35);
   /* A printed counterparty document is black ink on white paper, with grey rules, whatever the screen theme. */
   --paper:#fff;--ink:#000;--paper-rule:#999;
+  --sun:#ff812e;--on-sun:#10100f;--sidebar-heading:#f4f6fc;--demo-blue:#82b7ff;--demo-rail:#0a111e;
+  --scene-line:var(--brand-cool);--scene-mid:var(--border-strong);--scene-base:var(--sidebar);--scene-cable:var(--text);
+  --series-pink:#db6190;--series-gold:#c08a11;
   --radius:8px;--radius-sm:6px;--radius-lg:12px;--shadow:0 1px 2px var(--shade);
   --sidebar-width:224px;
   font-family:var(--font);font-size:14px;line-height:1.5;color:var(--text);background:var(--bg);font-synthesis:none;-webkit-font-smoothing:antialiased;
@@ -104,7 +107,6 @@ input[type=checkbox]{min-height:0}
 .sidebar{position:fixed;inset:0 auto 0 0;width:var(--sidebar-width);background:var(--sidebar);color:var(--sidebar-text);padding:20px 14px;display:flex;flex-direction:column;overflow-y:auto;scrollbar-width:thin;scrollbar-color:var(--border-strong) transparent;z-index:2}
 .brand-row{display:flex;align-items:center;justify-content:space-between;gap:6px;margin:0 4px 22px}
 .brand{display:flex;align-items:center;gap:10px;color:var(--text);text-decoration:none;font-family:var(--font-display);font-size:19px;font-weight:650;letter-spacing:-.5px;white-space:nowrap}
-.brand-icon{display:grid;place-items:center;width:27px;height:30px;padding-right:2px;border-radius:6px;background:linear-gradient(135deg,var(--brand-cool),var(--brand-warm));color:var(--bg);font:italic 25px/1 var(--font-mark)}
 .sidebar-toggle{flex-shrink:0;width:28px;height:28px;padding:0;background:transparent;border:1px solid var(--border-strong);border-radius:6px;font-size:18px;color:var(--sidebar-text);line-height:24px}
 .sidebar-toggle:hover{background:var(--sidebar-2);border-color:var(--border-hover)}
 #sidebar-menus,#perspective-menus{display:grid;gap:16px;margin-bottom:16px}
@@ -2440,11 +2442,11 @@ body.assistant-open.assistant-overlay main .floating-context{display:none}
 .aligned-side-card>.ticket-card-head{grid-row:1}
 .aligned-side-card>.entry-side-row{grid-row:var(--side-row);display:flex;flex-direction:column;gap:14px;padding:7px 0;align-self:stretch}
 .aligned-side-card>.entry-side-details{grid-row:calc(11 + var(--side-period-rows,1));display:flex;flex-direction:column;gap:14px;padding:7px 0}
-.aligned-side-card>.entry-side-row[data-side-row=periods]{grid-row:11 / span var(--side-period-rows,1);display:grid;grid-template-rows:subgrid;row-gap:0;padding:0}
-.scheduled-periods{display:grid;grid-row:1 / -1;grid-template-rows:subgrid;row-gap:0}
-#scheduled-swap-editor .scheduled-period{display:grid;grid-row:var(--period-row) / span 5;grid-template-rows:subgrid;row-gap:14px;margin:10px 0;padding:14px}
+/* Periods are rows of the side deck: a date shares one row across both sides, and each card keeps its own content height. */
+.aligned-side-card>.entry-side-row[data-side-row=periods]{display:contents}
+.scheduled-periods{display:contents}
+#scheduled-swap-editor .scheduled-period{grid-row:calc(11 + var(--period-index,0));align-self:start;display:flex;flex-direction:column;gap:14px;margin:10px 0;padding:14px}
 .scheduled-period>h4{margin:0}
-.scheduled-period>:nth-child(2){grid-row:2}.scheduled-period>:nth-child(3){grid-row:3}.scheduled-period-price{grid-row:4}.scheduled-period>fieldset{grid-row:5}
 .aligned-side-card :is(section,fieldset,.schedule-fields):empty,.aligned-side-card fieldset:not(:has(input,select,textarea,button,p,dl)){display:none}
 .aligned-side-card .schedule-fields,#side-panel .entry-side-card .schedule-fields{grid-template-columns:minmax(0,1fr)}
 .entry-side-row>:is(label,div,fieldset,section){min-width:0}
@@ -2466,8 +2468,9 @@ body.assistant-open.assistant-overlay main .floating-context{display:none}
 @container side-comparison (max-width:599px){
  .side-comparison>.entry-side-deck{display:flex;flex-direction:column;gap:16px;overflow:visible}
  .entry-side-deck .aligned-side-card{display:flex;flex-direction:column;width:100%}
- .aligned-side-card>.entry-side-row[data-side-row=periods],.scheduled-periods,#scheduled-swap-editor .scheduled-period{display:flex;flex-direction:column}
  .entry-side-deck>.ticket-add{margin-top:0}
+ .aligned-side-card>.entry-side-row[data-side-row=periods],#scheduled-swap-editor .scheduled-period{align-self:stretch}
+ #scheduled-swap-editor .scheduled-period{grid-row:auto}
  .entry-side-row:empty,.entry-side-details:empty{display:none}
 }
 @media(max-width:639px){.swap-side-adder,.scheduled-side-adder{flex-direction:column;align-items:stretch}}

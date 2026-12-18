@@ -453,6 +453,40 @@ def run_lifecycle(
         changed["valuation"]["netCash"] == "50"
         and changed["valuation"]["corrections"] == "20"
     )
+    from check_side_schedule_inspection import check_lifecycle_swap
+
+    ordinary_ref = {
+        "tradeId": trade,
+        "bindingId": projected["bindingId"],
+        "revision": projected["revision"],
+    }
+    check_lifecycle_swap(
+        c,
+        correction_context["snapshotId"],
+        ordinary_ref,
+        expected_total_pv=F(20),
+        expected_rows={
+            (0, 0): dict(
+                quantity="-100",
+                price="3",
+                amount="-300",
+                paid="-300",
+                outstanding="0",
+                presentValue="0",
+                cash="Paid",
+            ),
+            (1, 0): dict(
+                quantity="100",
+                price="3.7",
+                amount="370",
+                paid="350",
+                outstanding="20",
+                presentValue="20",
+                cash="PartPaid",
+            ),
+        },
+        check_auth=False,
+    )
     c.select_inputs(paid["context"])
     old = {
         **due_context,
@@ -464,6 +498,30 @@ def run_lifecycle(
         replay["valuation"] == paid["valuation"]
         and replay["settlement"] == paid["settlement"]
     )
+    prior_schedule = c.call(
+        "trading/side-schedules",
+        {
+            "position": {
+                "context": {**old, "convention": "trading_workspace_v1"},
+                "tradeId": trade,
+                "bindingId": projected["bindingId"],
+                "revision": projected["revision"],
+                "instrumentType": "financial_swap",
+            },
+            "sideSlot": 1,
+            "contribution": None,
+            "offset": 0,
+            "limit": 128,
+        },
+    )["page"]
+    assert len(prior_schedule["rows"]) == 1, prior_schedule
+    prior_row = prior_schedule["rows"][0]
+    assert prior_row["lifecycle"]["unavailableReason"] is None, prior_row
+    assert prior_row["lifecycle"]["cash"] == "Paid", prior_row
+    assert [
+        F(prior_row[field])
+        for field in ("quantity", "price", "amount", "paid", "outstanding", "presentValue")
+    ] == [F(100), F("3.5"), F(350), F(350), F(0), F(0)], prior_row
     report = c.call(
         "swaps/settlement/pnl",
         {

@@ -218,9 +218,9 @@ published.
 
 By 2026-12-04 one of that lock's Ubuntu pins (`libfdisk1` `2.39.3-9ubuntu6.6`)
 had gone, causing cold `Dependency cache qualification` runs to fail with HTTP
-404. The current lock is the producer's unedited output for the same PostgreSQL
+404. That lock was the producer's unedited output for the same PostgreSQL
 revision (`19.0-2.pgdg24.04+1`), produced that day from the pinned base image.
-It has 56 packages: `libfdisk1` moved from `2.39.3-9ubuntu6.6` to
+It had 56 packages: `libfdisk1` moved from `2.39.3-9ubuntu6.6` to
 `2.39.3-9ubuntu6.7` (bringing the seven sibling `util-linux` packages
 `bsdutils`, `libblkid1`, `libmount1`, `libsmartcols1`, `libuuid1`, `mount` and
 `util-linux` at that revision), and `libssl3t64` and `openssl` moved from
@@ -233,3 +233,16 @@ startup with `track_commit_timestamp=on` passed in both the pinned Ubuntu 24.04
 base image and a fully upgraded Ubuntu 24.04 container. Those bundles were not
 published; the pull request's `Dependency cache qualification` workflow verifies
 the hosted round-trip.
+
+By 2026-12-10 that lock's `glibc` pins (`libc-bin`, `libc6` and `locales`
+`2.39-0ubuntu8.12`) had gone, and cold acquisition failed with HTTP 404 on
+`libc-bin`, the first of them in lock order. The current lock is the
+producer's unedited output for the same revision, produced that day from the
+pinned base image. It still has 56 packages: the three `glibc` packages moved
+to `2.39-0ubuntu8.13` and `libicu74` moved from `74.2-1ubuntu3.2` to
+`74.2-1ubuntu3.3`. The other 52 entries are unchanged. Two independent uncached
+producer runs reproduced the lock, both bundles and the source-file manifest
+byte for byte, cold public acquisition passed and `test_ci_dependencies.py`
+passed. Offline installation was not exercised locally; the pull request's
+`Dependency cache qualification` workflow verifies it with the hosted
+round-trip. Those bundles were not published.

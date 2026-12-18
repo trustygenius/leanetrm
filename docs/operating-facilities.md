@@ -3,15 +3,14 @@
 ## Extrinsic model workstream
 
 Commercial gas storage extrinsic valuation (Increment 8 Slice 8B,
-[D576](decisions.md#d576--extrinsic-commercial-gas-storage-valuation-and-policy-governance-increment-8-slice-8b))
-is implemented on branch `gas-storage-extrinsic-8b`, extrinsic thermal power
-tolling valuation (Increment 8 Slice 8C,
-[D577](decisions.md#d577--extrinsic-thermal-power-tolling-valuation-and-policy-governance-increment-8-slice-8c))
-is implemented on branch `power-tolling-extrinsic-8c`, and extrinsic battery
-storage optimization with explicit cycling degradation (Increment 8 Slice 8D,
-[D579](decisions.md#d579--extrinsic-battery-storage-optimization-cycling-degradation-and-policy-governance-increment-8-slice-8d))
-is implemented on branch `battery-storage-extrinsic-8d` (all pending review,
-merge and deployment). Opening any saved thermal tolling or battery operating
+[D576](decisions.md#d576--extrinsic-commercial-gas-storage-valuation-and-policy-governance-increment-8-slice-8b),
+PR #564), extrinsic thermal power tolling valuation (Increment 8 Slice 8C,
+[D577](decisions.md#d577--extrinsic-thermal-power-tolling-valuation-and-policy-governance-increment-8-slice-8c),
+PR #572), and extrinsic battery storage optimization with explicit cycling
+degradation (Increment 8 Slice 8D,
+[D579](decisions.md#d579--extrinsic-battery-storage-optimization-cycling-degradation-and-policy-governance-increment-8-slice-8d),
+PR #573) are merged on `master` (deployment qualification remains separate).
+Opening any saved thermal tolling or battery operating
 right in **Trading → Operating facilities** or the Blotter now exposes the
 presentation-only extrinsic valuation, interactive PV waterfall, crosshair
 inspection HUD, and session model comparison workspace. The implemented

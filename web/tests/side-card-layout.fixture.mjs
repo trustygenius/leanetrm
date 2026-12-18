@@ -66,6 +66,8 @@ export async function sideCardLayoutChecks() {
  const scheduledCards=[...scheduledHost.querySelectorAll('.entry-side-card')];
  for(const card of scheduledCards){card.querySelector('[data-role=delivery-from]').value='2031-11-01';card.querySelector('[data-role=delivery-to]').value='2032-01-01';[...card.querySelectorAll('button')].find(b=>b.textContent==='Generate monthly period rows').click();await Promise.all(jobs);jobs=[];}
  const box=selector=>document.querySelector(selector).getBoundingClientRect();
+ const periodsOf=card=>[...card.querySelectorAll('.scheduled-period')];
+ const rectOf=node=>node.getBoundingClientRect();
  const sameTop=(...selectors)=>{const boxes=selectors.map(box);return boxes.every(b=>b.width>0&&b.height>0)&&Math.max(...boxes.map(b=>b.top))-Math.min(...boxes.map(b=>b.top))<1;};
  await settle();
  check('LNG sides are next to each other',sameTop('#lng-cargo-side','#lng-cash-side')&&box('#lng-cash-side').left>box('#lng-cargo-side').left);
@@ -80,11 +82,16 @@ export async function sideCardLayoutChecks() {
  const tops=nodes=>{const boxes=nodes.map(node=>node.getBoundingClientRect());return boxes.every(b=>b.width>0&&b.height>0)&&Math.max(...boxes.map(b=>b.top))-Math.min(...boxes.map(b=>b.top))<1;};
  check('Scheduled contract starts align',tops(scheduledCards.map(card=>card.querySelector('[data-role=delivery-from]'))));
  check('Scheduled quantity units align',tops(scheduledCards.map(card=>card.querySelector('[data-role=quantity-unit]'))));
- for(let i=0;i<2;i++){
-  check('Scheduled period '+(i+1)+' quantities align',tops(scheduledCards.map(card=>card.querySelectorAll('[data-role=period-amount]')[i])));
-  const payments=scheduledCards.map(card=>[...card.querySelectorAll('.scheduled-period')][i].querySelector(':scope > fieldset select'));
-  check('Scheduled period '+(i+1)+' payment rules align',tops(payments));
- }
+ for(let i=0;i<2;i++)check('Scheduled period '+(i+1)+' quantities align',tops(scheduledCards.map(card=>card.querySelectorAll('[data-role=period-amount]')[i])));
+ // Matching dates share a row: a period's top edge is the same on both sides, and a card's own content sets its height.
+ const periodTop=(card,key)=>card.querySelector(`.scheduled-period[data-period="${key}"]`)?.getBoundingClientRect().top;
+ for(const card of scheduledCards){const periods=[...card.querySelectorAll('.scheduled-period')];check('Scheduled periods stack within their side',periods.every((period,i)=>!i||period.getBoundingClientRect().top>=periods[i-1].getBoundingClientRect().bottom));}
+ // The floating side sources each period from an index, which reveals its full observation terms as on a live ticket.
+ for(const period of scheduledCards[1].querySelectorAll('.scheduled-period')){const mode=period.querySelector('[data-role=period-source-mode]');mode.value='index';mode.dispatchEvent(new Event('change',{bubbles:true}));}
+ await settle();
+ const fixedPeriods=[...scheduledCards[0].querySelectorAll('.scheduled-period')];
+ check('Fixed period price sits directly above its payment rule',fixedPeriods.every(period=>{const price=period.querySelector('[data-role=fixed-price]').getBoundingClientRect(),payment=period.querySelector(':scope > fieldset').getBoundingClientRect();return payment.top-price.bottom<48;}));
+ check('Fixed period card ends with its payment rule',fixedPeriods.every(period=>rectOf(period).bottom-rectOf(period.querySelector(':scope > fieldset')).bottom<40));
  const payments=scheduledCards.map(card=>card.querySelector('.scheduled-period > fieldset'));
  const labelled=(parent,text)=>[...parent.querySelectorAll('select')].find(field=>field.labels[0].textContent===text);
  for(const payment of payments){const adjustment=labelled(payment,'Date adjustment');adjustment.value='following';adjustment.dispatchEvent(new Event('change',{bubbles:true}));}
@@ -95,7 +102,12 @@ export async function sideCardLayoutChecks() {
  scheduledCards[1].querySelector('[data-role=delivery-from]').value='2031-12-01';
  [...scheduledCards[1].querySelectorAll('button')].find(b=>b.textContent==='Generate monthly period rows').click();await settle();await Promise.all(jobs);jobs=[];
  check('Independent periods align by matching dates',tops([firstAmounts[1],scheduledCards[1].querySelector('[data-role=period-amount]')]));
+ check('Matching period dates share a top edge across sides',Math.abs(periodTop(scheduledCards[0],'2031-12-01/2032-01-01')-periodTop(scheduledCards[1],'2031-12-01/2032-01-01'))<1);
  check('Relayout preserves independent quantities',firstAmounts[1].value==='125'&&scheduledCards[1].querySelector('[data-role=period-amount]').value==='');
+ // Schedules differ after the relayout: the first side keeps two periods and the second has one. Remaining details sit below the longer schedule on both sides.
+ check('Unequal schedules leave the second side with one period',periodsOf(scheduledCards[0]).length===2&&periodsOf(scheduledCards[1]).length===1);
+ check('Remaining details align across unequal schedules',tops(scheduledCards.map(card=>card.querySelector('.scheduled-bulk'))));
+ check('Remaining details sit below every period of each side',scheduledCards.every(card=>{const bulk=rectOf(card.querySelector('.scheduled-bulk'));return periodsOf(card).every(period=>rectOf(period).bottom<=bulk.top+1);}));
  const fee=document.getElementById('crude-handling-side');fee.hidden=false;await settle();
  check('Optional fee direction aligns when added',sameTop('#crude-direction','#crude-cash-direction','#crude-fee-direction'));
  // Resizing must retain existing controls, values and handlers.
@@ -105,6 +117,14 @@ export async function sideCardLayoutChecks() {
   check(name+' stacks in a narrow panel',box(last).top>=box(first).bottom&&Math.abs(box(last).left-box(first).left)<1);
  }
  check('Scheduled sides stack in a narrow panel',scheduledCards[1].getBoundingClientRect().top>=scheduledCards[0].getBoundingClientRect().bottom);
+ // Narrow panels keep each period in date order, inside its side and without overlap; long headings wrap within the period.
+ for(const card of scheduledCards){
+  const periods=periodsOf(card),side=rectOf(card);
+  check('Narrow periods keep date order',periods.every((period,i)=>!i||period.dataset.period>periods[i-1].dataset.period));
+  check('Narrow periods do not overlap',periods.every((period,i)=>!i||rectOf(period).top>=rectOf(periods[i-1]).bottom));
+  check('Narrow periods fill their side width',periods.every(period=>rectOf(period).width<=side.width&&rectOf(period).width>=side.width-60));
+  check('Narrow period headings wrap inside their periods',periods.every(period=>{const heading=period.querySelector('h4');return heading.scrollWidth<=heading.clientWidth+1&&rectOf(heading).right<=rectOf(period).right+1;}));
+ }
  check('Gas sides stack in a narrow panel',box('#gas-test [data-kind=cash]').top>=box('#gas-test [data-kind=physical]').bottom);
  check('Narrow panels do not overflow',host.scrollWidth<=host.clientWidth+1);
  host.style.width='960px';await settle();price.dispatchEvent(new Event('input',{bubbles:true}));

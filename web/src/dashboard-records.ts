@@ -85,8 +85,7 @@ export function tradesBody(id:string,market:DashboardMarket,api:DashboardApi,act
    },actions.zone);
   }catch(error){if(!disposed&&epoch===selection)detail.replaceChildren(refusalNote(error));}
  }
- void load(0);
- return {body,dispose(){disposed=true;generation++;selection++;}};
+ return {body,shown:load(0),dispose(){disposed=true;generation++;selection++;}};
 }
 
 export function powerToolsBody(items:readonly string[],actions:Actions){
