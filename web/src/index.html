@@ -7,7 +7,7 @@
   <div class="startup-card">
     <div class="startup-head">
       <div class="startup-brand">
-        <span class="brand-icon" aria-hidden="true">L</span>
+        <span class="brand-icon" aria-hidden="true"></span>
         <div class="startup-heading-copy">
           <div class="eyebrow">WORKSPACE INITIALIZATION</div>
           <h2 id="startup-title">Preparing workspace</h2>
@@ -47,7 +47,7 @@
   </div>
 </div>
 <aside id="app-sidebar" class="sidebar" aria-label="Navigation">
-  <div class="brand-row"><a class="brand" href="/" aria-label="LeanETRM home"><span class="brand-icon" aria-hidden="true">L</span><span class="brand-name">LeanETRM</span></a><button id="sidebar-toggle" type="button" class="sidebar-toggle" aria-expanded="true" aria-controls="sidebar-menus" aria-label="Collapse navigation" title="Collapse navigation">‹</button></div>
+  <div class="brand-row"><a class="brand" href="/" aria-label="LeanETRM home"><span class="brand-icon" aria-hidden="true"></span><span class="brand-name">LeanETRM</span></a><button id="sidebar-toggle" type="button" class="sidebar-toggle" aria-expanded="true" aria-controls="sidebar-menus" aria-label="Collapse navigation" title="Collapse navigation">‹</button></div>
   <div id="perspective-bar" class="perspective-bar" hidden>
     <div class="perspective-head"><label for="perspective-select" class="perspective-label">Perspective</label><button id="perspective-manage" type="button" class="perspective-manage secondary" aria-haspopup="dialog" aria-label="Manage perspectives" title="Manage perspectives">Edit</button></div>
     <div class="perspective-controls"><select id="perspective-select" aria-label="Perspective"></select></div>
@@ -119,7 +119,47 @@
 </aside>
 <main>
   <header>
-    <div class="page-heading"><div id="page-section" class="eyebrow">MARKETS</div><h1 id="page-title">Curves & prices</h1><div id="page-heading-slot" class="page-heading-slot" hidden></div></div>
+    <div class="page-heading">
+        <div class="appearance-tools" data-own-controls>
+          <div id="page-section" class="eyebrow">MARKETS</div>
+          <button id="appearance-open" type="button" class="secondary" popovertarget="appearance">Theme</button>
+          <section id="appearance" aria-label="Appearance" popover="auto">
+            <div class="appearance-title"><h2>Appearance</h2><button type="button" id="appearance-close" class="icon-button" aria-label="Close appearance" popovertarget="appearance" popovertargetaction="hide">×</button></div>
+            <div class="skin-choices" role="group" aria-label="Workspace theme">
+              <button type="button" data-choose-skin="foundry" aria-label="Foundry Daybreak">
+                <svg class="skin-preview" viewBox="0 0 140 72" aria-hidden="true"><use href="#skin-desk"/></svg>
+                <span>Foundry Daybreak<small>Industrial</small></span>
+              </button>
+              <button type="button" data-choose-skin="energy" aria-label="Energy Grid">
+                <svg class="skin-preview" viewBox="0 0 140 72" aria-hidden="true"><use href="#skin-desk"/></svg>
+                <span>Energy Grid<small>Original</small></span>
+              </button>
+              <button type="button" data-choose-skin="daybreak" aria-label="Daybreak Grid">
+                <svg class="skin-preview" viewBox="0 0 140 72" aria-hidden="true"><use href="#skin-desk"/></svg>
+                <span>Daybreak Grid<small>Blend · Default</small></span>
+              </button>
+            </div>
+            <div class="tone-choices" role="group" aria-label="Color mode"><strong>Mode</strong>
+              <button type="button" data-choose-tone="light">Light</button>
+              <button type="button" data-choose-tone="dark">Dark</button>
+            </div>
+            <p id="appearance-status" class="field-help" role="status">Theme and mode are local to this browser.</p>
+            <svg width="0" height="0" aria-hidden="true" class="appearance-defs">
+              <symbol id="skin-desk" viewBox="0 0 140 72">
+                <path fill="var(--demo-rail)" d="M0 0H22V72H0Z"/>
+                <path fill="var(--sun)" d="M5 11a6 6 0 0 1 12 0ZM6 12H16L13 14H9Z"/>
+                <path stroke="var(--demo-mark)" stroke-width="5" d="M4 22H18"/>
+                <path stroke="var(--sidebar-muted)" stroke-width="2" d="M5 32H17M5 42H17M5 52H17M5 62H17"/>
+                <path stroke="currentColor" stroke-width="3" d="M28 8H57M28 13H68M30 27H45M55 27H70M80 27H95M105 27H120"/>
+                <path fill="var(--demo-sun,var(--sun))" d="M91 17a10 10 0 0 1 20 0Z"/>
+                <path stroke="var(--demo-line)" fill="none" d="M76 19L90 13L113 18L136 10M112 19L116 3L120 19M109 9H124M84 19L86 8L88 19M81 12H91"/>
+                <path stroke="currentColor" opacity=".3" fill="none" d="M28 21H134V33H28ZM28 38H92V66H28ZM96 38H134V66H96Z"/>
+                <path stroke="var(--demo-line)" stroke-width="2" fill="none" d="M32 60L40 53L47 56L57 44L68 54L74 49L80 52L88 43M101 45H128M101 52H121M101 59H126"/>
+              </symbol>
+            </svg>
+          </section>
+        </div>
+        <h1 id="page-title">Curves & prices</h1><div id="page-heading-slot" class="page-heading-slot" hidden></div></div>
     <div class="header-actions">
       <div id="context-toolbar" class="context-toolbar" role="group" aria-label="View context" hidden>
         <div class="context-as-of">
@@ -479,7 +519,50 @@
   <!-- /blotter-window: page -->
   <section id="blotter-away" class="card blotter-away" aria-labelledby="blotter-away-title" hidden><h2 id="blotter-away-title">Blotter is in its own window</h2><p class="muted">Its books, view and positions are in that window, which follows the market date and context chosen here. Bring back shows the Blotter here again, as that window shows it.</p><button id="blotter-bring-back" type="button">Bring back</button></section>
   <section id="dashboard-page" hidden>
-    <div class="card dashboard-controls"><div class="card-heading"><p id="dashboard-scope"></p>
+    <div class="card dashboard-controls">
+      <div class="desk-print" aria-hidden="true">
+        <svg viewBox="0 0 520 116" fill="none" preserveAspectRatio="xMaxYMax meet">
+          <defs>
+            <pattern id="desk-mesh" width="21" height="21" patternUnits="userSpaceOnUse"><path stroke="var(--scene-line)" opacity=".25" stroke-width=".7" d="M0 21V0H21"/></pattern>
+            <g id="desk-tower" stroke="currentColor" stroke-linejoin="round" stroke-width="1.5">
+              <path d="M-18 0L-4 -58 0 -90 4 -58 18 0M-14 -15L7 -44H-7L14 -15H-14M-12 0L11 -29H-11L12 0M-7 -45L5 -56H-5L7 -45"/>
+              <path d="M0 -79L-14 -73H14ZM0 -66L-18 -60H18ZM0 -53L-23 -47H23Z"/>
+            </g>
+            <g id="desk-turbine">
+              <path fill="currentColor" d="M-1 0H1L3 68H-3Z"/>
+              <g class="desk-rotor" fill="currentColor"><path d="M-2 0L0 -35 3 -9 2 0 31 18 8 8 0 2 -30 18 -8 2Z"/><circle r="3.5" fill="var(--sun)"/></g>
+            </g>
+          </defs>
+          <path fill="url(#desk-mesh)" d="M0 0H520V116H0Z"/>
+          <g class="desk-dam">
+            <circle cx="206" cy="68" r="53" fill="var(--sun)"/>
+            <path fill="var(--scene-mid)" d="M0 52L91 71 133 46 179 70 206 62 221 68 253 56 282 66 361 32 471 92H0Z"/>
+            <path fill="var(--scene-base)" d="M0 71L62 79 87 69 121 74 146 63 185 77 240 72 263 69 282 70 345 52 427 88H0ZM0 89H519V116H0Z"/>
+            <path stroke="var(--scene-line)" d="M0 91H153M56 96H88M111 96H165M126 103H186M78 108H166M10 115H185M239 94H346M210 106H298M219 112H256"/>
+            <path stroke="var(--sun)" stroke-width="2.4" d="M173 91H241M181 95H236M166 99H228M195 104H215M172 108H226M201 112H214"/>
+            <g stroke="currentColor" stroke-width="1"><path d="M0 16Q47 62 123 52Q211 83 332 26Q441 75 525 4M0 31Q60 72 123 58Q217 92 332 36Q443 83 525 16M0 36Q55 78 123 65Q201 103 332 49Q411 91 525 31"/></g>
+            <use href="#desk-tower" transform="translate(124 86) scale(.46)"/>
+            <use href="#desk-tower" transform="translate(332 91) scale(.88)"/>
+            <path fill="var(--scene-base)" d="M252 89L520 8V116H229Z"/>
+            <path stroke="var(--scene-line)" stroke-width="3" d="M249 90L522 8"/>
+            <path fill="var(--scene-line)" d="M256 93L270 89Q265 110 245 115H224Q249 106 256 93ZM276 88L298 82Q290 110 276 116H251Q275 101 276 88ZM306 80L336 71Q328 103 314 116H284Q304 98 306 80ZM347 68L383 57Q378 98 362 116H325Q344 91 347 68ZM397 53L443 39Q437 95 421 116H374Q395 87 397 53ZM460 34L511 19Q504 86 497 116H436Q459 83 460 34Z"/>
+            <path stroke="var(--scene-mid)" stroke-width="3" d="M282 89L269 105M313 84L304 101M355 71Q351 90 340 107M408 58Q405 86 391 103M472 41Q470 87 454 109"/>
+          </g>
+          <g class="desk-grid">
+            <path stroke="var(--scene-line)" d="M10 90L119 52 226 102 369 57 502 90 414 114M72 113L208 58 294 95 473 38M311 30Q375 74 453 42M309 43Q375 88 455 52M302 55Q375 95 462 63"/>
+            <use href="#desk-tower" transform="translate(325 95) scale(.9)"/>
+            <use href="#desk-tower" transform="translate(463 96) scale(.74)"/>
+            <use href="#desk-turbine" transform="translate(135 49) scale(.63)"/>
+            <use href="#desk-turbine" transform="translate(206 39)"/>
+            <use href="#desk-turbine" transform="translate(268 58) scale(.58)"/>
+            <path stroke="var(--sun)" stroke-width="2" d="M0 89H122L175 108 257 73H365L419 104H520"/>
+            <path fill="var(--scene-mid)" stroke="currentColor" d="M344 67H384V96Q364 108 344 96ZM399 76H436V102Q417 112 399 102Z"/>
+            <g fill="var(--scene-line)"><ellipse cx="364" cy="67" rx="20" ry="7"/><ellipse cx="417" cy="76" rx="19" ry="6"/></g>
+            <path stroke="var(--sun)" d="M344 85Q364 97 384 85M399 92Q417 103 436 92"/>
+          </g>
+        </svg>
+      </div>
+      <div class="card-heading"><p id="dashboard-scope"></p>
       <div class="dashboard-toolbar-actions"><div class="filter-tabs" role="group" aria-label="Arrangement"><button id="dashboard-board" type="button" aria-pressed="true">Board</button><button id="dashboard-dock" type="button" aria-pressed="false">Docked</button><button id="dashboard-morning" type="button" aria-pressed="false">Morning</button></div><button id="dashboard-reload" type="button" class="secondary">Reload</button></div></div>
       <p id="dashboard-conflict" role="alert" hidden>This dashboard changed in another session. Reload to read the saved layout.</p>
       <p id="dashboard-recovery" role="status" hidden>The layout save is unconfirmed. <button id="dashboard-retry" type="button" class="secondary">Retry save</button></p>
@@ -624,6 +707,9 @@
       <div class="card"><div class="card-heading"><div><h2>Providers</h2><p>Model vendors the page assistant can call once a provider is qualified.</p></div><button id="ai-providers-refresh" type="button" class="secondary">Refresh AI settings</button></div><p class="field-help">Once a provider is qualified and enabled, users’ questions and the data visible to them are sent to its vendor account, whose owner may see them. That account’s spending limit is the only cumulative cap.</p><div id="ai-provider-table" class="table-wrap"></div></div>
       <div id="ai-provider-card" class="card" hidden><h3 id="ai-provider-title"></h3><p id="ai-provider-facts" class="field-help"></p>
         <div class="schedule-actions"><button id="ai-provider-enable" type="button">Enable provider</button><button id="ai-provider-disable" type="button" class="secondary">Disable provider</button><button id="ai-provider-key" type="button" class="secondary">Replace key</button></div>
+        <form id="ai-local-form" class="ai-price" hidden><h4>Local models</h4><p class="field-help">The base URL of your own model server, such as llama.cpp or vLLM, which serves the chat completions API. Each model you add for Local models uses its identifier on that server. Plain http reaches only loopback and private-network addresses. Setting a new endpoint disables the provider until it is enabled again.</p>
+          <p id="ai-local-current" class="field-help"></p><label class="ai-served">Endpoint<input id="ai-local-url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="http://10.0.0.5:8080/v1"></label>
+          <div class="schedule-actions"><button type="submit">Set endpoint</button></div></form>
         <h4>Terms</h4><p id="ai-terms-summary" class="field-help"></p><div id="ai-terms-table" class="table-wrap"></div>
         <form id="ai-terms-form" class="ai-price"><h4>Record terms</h4><p class="field-help">Copy each term from the vendor’s published documents for the account type, with its source and the date you checked it. Recording terms clears the attestation and disables the provider until it is attested and enabled again.</p>
           <label class="ai-served">Account type<input id="ai-terms-account" autocomplete="off"></label>

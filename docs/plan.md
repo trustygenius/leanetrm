@@ -1,5 +1,16 @@
 # Delivery plan and acceptance criteria
 
+Implemented on this branch — workspace appearance (D383, amended). A shared
+theme picker offers Daybreak Grid by default, Foundry Daybreak and Energy Grid
+in light and dark modes. Preferences stay in the browser. The workbench and
+both pop-out windows share the selected palette.
+
+On this branch the [Power previews](structured-power-trading.md#scenario-tolls-and-dark-spreads)
+support binding startup notice and ramp durations for thermal scenarios, plus
+dark and clean dark spread swaps and options. Remaining work includes scenario
+calibration, screen entry, persisted policy selection, spread booking and
+settlement, portfolio risk integration and independent numerical qualification.
+
 Versioned releases and tested upgrades (D572, merged on `master` in PR #555;
 tagging `v0.1.0` and branch-ruleset protection remain pending): adds monthly
 SemVer release procedures ([RELEASING.md](../RELEASING.md)), initial release
@@ -65,30 +76,21 @@ Merged on `master` (deployment qualification remains separate). External
 headline collection, arbitrary custom renderers and additional delivery policies
 remain unimplemented.
 
-Feature evidence workflow (D558, merged on `master`): a reusable
-viewport recorder shares frontend acceptance flows (`party-revision`,
-`dashboard-widgets`, `issue-reports`) and packages a
-captioned 30–90 second video, saved-result image and source manifest. A separate
-CI workflow retains completed artifacts without adding a required merge gate.
-Frontend business PRs include a video or explain applicability; backend-only
-changes use ordinary test evidence. Initial macOS and Linux recordings passed;
-the Linux bundle's clean tested merge revision and media hashes were verified
-(see the dated verification record). A subsequent bounded Cloud follow-up on
-draft PR #535 verified the expected branch head, repository write access,
-Actions/review access and an ordinary push dry run in an isolated checkout.
-Independent review found no actionable defects; four additional publication
-failure regressions passed. Current-head CI status is recorded on the PR, not
-inferred from earlier runs. Human acceptance of the recording format remains.
-The initial failed Cloud launch remains historical evidence. Each new or changed
-GUI workflow can now add its own flow (`--flow`); the Feature video workflow
-records the flows a pull request's diff touches, and every flow when `web/src/`
-or the recorder changes, and keeps an unzipped MP4 of each. The Feature evidence
-check requires, when `web/src/` changes, a stated reason or a link to a
-successful recording run of the pull request's branch, which it confirms with
-GitHub. Recording
-existing workflows that no change touches remains planned; do not build
-duplicate commodity screens or a second demo suite.
-See [feature evidence and remote follow-up](feature-evidence.md).
+PR #535 introduced the feature evidence workflow (D558).
+For each new or materially changed GUI workflow, reuse the acceptance flow
+across assets and markets. Record related actions in one captioned 30–90 second
+clip with a saved result and source manifest. On GitHub, Feature video records
+changed flows or all flows for shared GUI or recorder changes. Feature evidence
+checks PRs touching `web/src/` for a successful recording on the branch or a
+`Not applicable:` reason. Backend-only work uses behavioral checks.
+
+One local writer follows the exact PR head through CI and review, reproduces
+findings and verifies fixes before requesting publication. The
+[local follow-up procedure](feature-evidence.md#local-pr-follow-up) replaces
+the original Cloud pilot. Keep post-merge runs separate from PR results.
+Remaining work includes human evaluation of readability and upkeep, and
+coverage of older workflows as they change. See the
+[verification record](verification.md) for the pilot and final PR checks.
 
 Documentation check (D578, merged on `master` in PR #566): pull requests that change `src/`, `db/`, `web/src/`, `deploy/` or
 `tools/` list the Markdown files they update, each confirmed in the diff, or
@@ -131,6 +133,20 @@ installed IANA tzif parses and bounded JSON buffers without cross-transaction
 database row caching or UI changes. See
 [D584](decisions.md#d584--curves-load-sql-and-api-latency-optimizations-branch-perfcurves-load-optimization)
 and [verification](verification.md#curves-load-performance-optimizations-d584-perfcurves-load-optimization-branch).
+
+Migration `0545_vol_surface_inputs_revised_plan.sql` (implemented on branch
+`claude/vol-surface-read-timeout`, pending review and merge; `-- module: core`)
+keeps the stored surface's `inputsRevised` read inside the request limit when
+planner statistics predate a bulk-loaded catalog; see
+[vol surfaces](vol-surfaces.md#stored-revisions). Read from the SQL only, not
+measured: `automation.close_sweep_close` and
+`automation.vol_surface_sweep_close` test close visibility on closes joined by
+catalog alone, and `risk.crude_assessment_sample_matches` and
+`risk.require_contract_observation_sample` test trade-revision visibility on
+revisions bound by catalog alone. Other statements planned for a literal
+catalog have not been reviewed for the statistics state that `0545` addresses,
+and the previews do not refresh planner statistics after their bulk loads
+except before the lifecycle schedulers start.
 
 Gas portfolio preparation reuses bounded composition reads within each resolved
 source, preserving exact binding revisions, retained cutoffs and per-binding

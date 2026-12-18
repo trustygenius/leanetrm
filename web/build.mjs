@@ -8,7 +8,7 @@ const modulePages=moduleNames.map(name=>`src/modules/${name}/pages.html`).filter
 for (const file of ['end-of-day.css','curve-mark.css','position.html','position-window.css']) copyFileSync(`src/${file}`, `dist/${file}`);
 const baseCss=readFileSync('src/app.css','utf8');
 if(baseCss.split('/* module-styles */').length!==2)throw Error('src/app.css must mark its module-styles splice point once.');
-writeFileSync('dist/app.css',baseCss.replace('/* module-styles */',()=>moduleCss));
+writeFileSync('dist/app.css',baseCss.replace('/* module-styles */',()=>moduleCss)+'\n'+readFileSync('src/appearance.css','utf8'));
 // The pop-out Blotter (blotter.html) draws the main page's own Blotter markup: the regions index.html marks, each once, in its includes.
 const regions=new Map();
 const rawMain=readFileSync('src/index.html','utf8');

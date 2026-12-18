@@ -99,7 +99,12 @@ public static class GasTicket
   [..members.Select(member=>ScheduleEntry(member.Code,member.Role,member.Balance))];
  internal static TicketScheduleEntry ScheduleEntry(string code,string role,ReportedBalanceFollow? balance)
  {
-  if(balance is null){var kind=SideKind(role);return new(code,code,kind.Kind,kind.Pill+" "+code);}
+  if(balance is null)
+  {
+   var kind=SideKind(role);
+   var name=kind.Pill.EndsWith(" "+code,StringComparison.Ordinal)?kind.Pill:kind.Pill+" "+code;
+   return new(code,code,kind.Kind,name);
+  }
   var suffix=balance.OwedToUs?".to_us":".by_us";
   if(!code.EndsWith(suffix,StringComparison.Ordinal)||code.Length==suffix.Length)
    throw new MarketDataException("ticket_description","A cash-out schedule must name its exact paired entry.");

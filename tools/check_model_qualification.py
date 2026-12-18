@@ -61,7 +61,8 @@ def run_checks(query, psql, manifest, environment, admin, viewer, again):
     mappings = json.loads(query("SELECT json_agg(json_build_object('vendor',vendor,'mapping',mapping,'confirmedOn',confirmed_on,'sources',sources)) "
                                 "FROM assistant.confirmed_mappings;"))
     expected_mappings = {('anthropic', 'messages_v1', '2026-10-20'), ('openai', 'openai_responses_v1', '2026-10-23'),
-                         ('google', 'generate_content_v1', '2026-10-23'), ('xai', 'xai_responses_v1', '2026-10-23'), ('meta', 'meta_responses_v1', '2026-10-23')}
+                         ('google', 'generate_content_v1', '2026-10-23'), ('xai', 'xai_responses_v1', '2026-10-23'), ('meta', 'meta_responses_v1', '2026-10-23'),
+                         ('deepseek', 'deepseek_chat_v1', '2026-12-10'), ('local', 'local_chat_v1', '2026-12-10')}
     check('the release confirms each implemented vendor mapping with sources and applies exactly those mappings',
           {(m['vendor'], m['mapping'], m['confirmedOn']) for m in mappings} == expected_mappings
           and all(m['sources'] and all(s.startswith('https://') for s in m['sources']) for m in mappings)
@@ -220,7 +221,7 @@ def run_checks(query, psql, manifest, environment, admin, viewer, again):
         + refused("PERFORM assistant.attest(gen_random_uuid(),'anthropic',1);", 'model_admin_conflict')).splitlines()
     isolated, created = json.loads(lines[-2]), json.loads(lines[-1])
     check("another workspace sees none of this workspace's providers, terms, attestations or audit, and the same release mappings",
-          isolated['providers'] == [] and isolated['audit'] == [] and set(isolated['mappings']) == {'anthropic', 'openai', 'google', 'xai', 'meta'})
+          isolated['providers'] == [] and isolated['audit'] == [] and set(isolated['mappings']) == {'anthropic', 'openai', 'google', 'xai', 'meta', 'deepseek', 'local'})
     check("a vendor's first terms create its provider at version 1 without a key, which cannot be attested",
           created['version'] == 1 and created['credential'] is None and created['terms']['version'] == 1 and not created['enabled'])
 

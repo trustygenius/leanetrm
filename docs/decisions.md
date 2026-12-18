@@ -473,7 +473,7 @@ remaining bounds are recorded with the executable consumers in the linked contra
 | D147 | Aggregate exact book/unit quantities before summary scenario arithmetic | Book-only risk compiles external quantities and execution costs once per book/unit, retains `ExactQuantity`/`ExactMoney`, and applies shared unit values to those groups. Detailed reports retain separate holdings. Numerical policy `exact_18_fractional_book_repricing_v2` projects only the selected output boundary, allowing exact offsets before bounded output. Futures convention `unprocessed_futures_execution_pnl_risk_v2` validates holdings without precomputing bounded P&L and rejects conflicting pricing bindings for a shared instrument/context. Streaming factor pairs share one base without retaining the full scenario matrix |
 | D148 | Instruments report their own market factors through a common method | `Instrument.MarketFactors(UnitValuationContext)` returns an immutable typed `QuoteFactor` list with exact series/use, contract, quote/unit, selected observation and source metadata. Implementers own the declaration; curve consumers may use the context's shared dependency resolver. Books ask each unique instrument once, validate complete pinned factors, then union/deduplicate by factor identity. The risk engine does not inspect product fields or infer exposure. Discovery retains hedged and locally zero-sensitivity dependencies, omits unrelated inputs and gives independent all-in marks no inferred upstream factors. Selected books/portfolios scope the API's suggested list; bump size/convention remain explicit. Current factor discovery covers live commodity quote inputs; rate/volatility/parameter shock families require explicit future contracts |
 | D149 | Ship the page assistant in three phases, starting with a local-preview core | Phase 1 ([ai-assistant.md](ai-assistant.md)) runs only under `--local-preview` and is inert under `--hosted-pilot`; phase 2 adds agent notes and phase 3 the hosted baseline. This brings a bounded Milestone 5 slice forward without meeting its acceptance criteria. Phase 3 waits on four undecided gates: retention, approval to enable a provider, per-catalog data scope and API egress control; D192 decides them and runs phase 1 hosted |
-| D150 | Allow model-provider vendor names as an exception to the AGENTS.md company-name rule | Anthropic, OpenAI, Google, xAI and Meta and their public API identifiers may appear in source, documentation, fixtures and commit messages. No real token prices ship. Meta is shown but cannot be enabled until its usage fields are confirmed from published documentation |
+| D150 | Allow model-provider vendor names as an exception to the AGENTS.md company-name rule | Anthropic, OpenAI, Google, xAI, Meta and DeepSeek (amended 2026-12-16, plus self-hosted chat-completions servers such as llama.cpp and vLLM) and their public API identifiers may appear in source, documentation, fixtures and commit messages. No real token prices ship. Meta is shown but cannot be enabled until its usage fields are confirmed from published documentation |
 | D151 | A docked assistant answers page questions and navigates | Agents use the fixed read tools, Navigate and Show card; more tools come later. No tool reads delivery-price data. Cards are application-drawn tables, bar charts, line charts and value tiles; no embedded page views and no agent-written code. Server-sent events, not SignalR, carry the stream |
 | D152 | Administer models and agents in Settings › AI; only agent managers create agents | Usage, Models & prices, Providers and Agents tabs. The Agents form follows the mock, with saved drafts and Publish replacing "Test in pop-up"; an unsaved definition never runs. Only `ManageAgents` holders create agents; users pick among agents allowed for their role, and trader, risk analyst and market data editor get `UseAgents`. Model administrators price models through an operator-assigned role holding `ReadMarketData` |
 | D153 | Bound phase 1 cost per turn and report the cost of every call | Per-turn limits plus usage and cost by model, user and agent. Answers are completed turns; other turns' cost is a separate line. Usage days use a viewer-picked zone, prefilled from Profile, over half-open ranges (D25). Day-over-day and period P&L comparison is the next slice and monthly spending caps a later one; until caps exist this deviates from the architecture §9 provider budgets and Milestone 5 resource budgets |
@@ -4627,7 +4627,18 @@ reviewed gateway operation of D163.
 
 ## D383 · One dark theme, stated as tokens
 
-Decided by the owner (2026-11-12): the application takes a dark look and the
+**Amended 2026-12-15.** The owner selected three free workbench themes,
+Daybreak Grid (default, dark), Foundry Daybreak (initially light) and Energy
+Grid (initially dark). This replaces the single-theme restriction and the
+absence of a stored choice below. Keep one component tree and one set of
+screen behaviours. The base palette and named root overrides provide the
+same semantic tokens in all six combinations. Repaint mounted charts from
+their existing data. Preserve the original contrast, sign and print rules.
+Only the theme and per-theme modes are stored in this browser. Other same-origin
+windows follow the selection. Pre-authentication sign-in keeps its separate
+base palette.
+
+**Original decision (2026-11-12).** The application takes a dark look and the
 light theme is removed, not kept as a choice. There is no theme switch and no
 saved theme preference. This supersedes the notes in D259
 and [markets-desk.md](markets-desk.md) that a dark scheme would follow later.
@@ -11837,7 +11848,7 @@ predecessor. A bill direction is on at most one document.
   the lock.
 - **Document dates** follow the working business time the document is issued at,
   as the design states. Only series chronology and clock coverage bound an earlier
-  selected business time; a further bound is an open policy question.
+  selected business time; the 2026-12-16 amendment below keeps that rule.
 - **States.** A statement with documents is `documented` when nothing remains
   and `adjustment_due` otherwise. A view older than one of the month's documents
   is refused (`settlement_statement_later_document`), as are terms whose election
@@ -11881,6 +11892,15 @@ Rejected:
   changes it.
 - Allowing a historical preview. Its digest could not be issued, and a review of
   data that is not the issue's would be misleading.
+
+The 2026-12-16 amendment, owner-directed, settles the question this record left
+open on document dates. A document's effective time, document date and late flag
+stay those of the working business time it is issued at. Issue adds no comparison
+with the wall clock or the actual issue day, so series chronology and the clock
+capture's coverage remain the only bounds on an earlier selected business time.
+Dating documents by the actual issue day was considered and not adopted: every
+other business operation takes its time from the explicit working context, never
+from the current clock.
 
 ## D524 — Fair lifecycle dispatch and observed permission waits
 
@@ -14291,7 +14311,7 @@ compo payoffs, and market-data vendor interfaces.
 - This decision designs and implements none of them. Each needs its design, a
   named consumer and independent oracles before implementation.
 
-## D558 — Short synthetic feature evidence and bounded remote PR follow-up
+## D558 — Short synthetic feature evidence and local PR follow-up
 
 New or materially changed frontend business workflows link a short recording
 under the PR's Feature evidence heading, or state there on a line beginning
@@ -14299,28 +14319,27 @@ under the PR's Feature evidence heading, or state there on a line beginning
 statement for changes under `web/src/` and reruns when the description is
 edited, without repeating CI. It confirms with GitHub that a linked run is a
 successful Feature video run of the PR's branch that still keeps its video.
-Related actions share one
-clip; backend-only changes use behavioral checks. Record actual UI operations
-against owned synthetic resources, reusing acceptance flows across assets and
-markets. Use factual captions and preserve elapsed time, saved outcomes and
-source identity. Keep generated media out of Git. Video supplements required
-tests and never proves deployment or financial qualification on its own.
+Related actions share one clip. Backend-only changes use behavioral checks.
+Record actual UI operations against owned synthetic resources, reusing
+acceptance flows across assets and markets. Use factual captions and preserve
+elapsed time, saved outcomes and source identity. Keep generated media out
+of Git. Video supplements required tests and never proves deployment or
+financial qualification on its own.
 
-Merged on `master` (PR #554); the initial recordings cover party name revisions
-and retained history, dashboard widgets and issue reports. Each flow has its own
-recording script; the
-Feature video workflow records the flows a pull request adds or edits, and
+PR #535 introduced the party revision recording. Subsequent flows include
+dashboard widgets and issue reports. Each flow has its own recording script.
+The Feature video workflow records the flows a pull request adds or edits, and
 every flow when the GUI under `web/src/` or the recorder changes, and keeps an
 unzipped copy of each video. Recording stays supplemental, not a required
 gate. Recording existing workflows that no change touches remains planned, not
 implemented. The guide defines retention and regeneration.
 
-Remote PR follow-up uses a separate Cloud checkout only after repository, branch
-and Actions access are verified. One writer owns the PR branch, with bounded
-scope, relevant checks, signed commits and ordinary pushes. Merging, deployment,
-force-pushes, weakening checks and changing branch protections are excluded.
-Cloud follow-up reduces local waiting without changing the required CI gate.
-See [the operational contract](feature-evidence.md).
+The Cloud pilot concluded. Keep one local writer per branch so the checkout,
+reviewed revision and fixes stay together. Hosted CI continues to run against
+pushed revisions. Check the head before acting on feedback, sign off verified
+changes and keep them local until publication is authorized. Follow-up grants
+no authority to merge or deploy. See
+[local PR follow-up](feature-evidence.md#local-pr-follow-up).
 
 ## D559 — Raw SVI volatility smile model and explicit static-arbitrage check policies (Increment 6)
 

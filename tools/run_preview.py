@@ -2882,6 +2882,8 @@ def main():
                                           'kind':'human','roles':['access_administrator','viewer']})
                 admin.call('profile',{'profile':'provider_adapters_admin'})
                 check_additional_providers(query,manifest,fake_provider,proxy_trap,admin)
+                from check_local_model_providers import run_checks as check_local_model_providers
+                check_local_model_providers(query,manifest,fake_provider,proxy_trap,admin)
             elif args.assistant_workspace_check:
                 from check_assistant_digest import run_checks as check_assistant_digest
                 check_assistant_digest(dotnet)
@@ -2940,6 +2942,8 @@ def main():
                                               'kind':'human','roles':['access_administrator','viewer']})
                     admin.call('profile',{'profile':provider_admin})
                 check_additional_providers(query,manifest,fake_provider,proxy_trap,admin)
+                from check_local_model_providers import run_checks as check_local_model_providers
+                check_local_model_providers(query,manifest,fake_provider,proxy_trap,admin)
                 # A scope keeps at most 64 sessions for their 30 minutes (Program.cs). The browser checks below open their
                 # own, as will later page-assistant suites, so the sessions this process has opened so far, in every suite
                 # before this point, leave a stated margin for them.

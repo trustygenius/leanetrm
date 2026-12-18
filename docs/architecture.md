@@ -20,8 +20,9 @@ records shared frontend acceptance flows against newly owned synthetic
 API/database/browser resources. It adds no product UI or alternative business
 operation. Videos carry source identity and supplement correctness checks; a
 pull request that changes `web/src/` links one or states why none applies.
-Remote PR follow-up has an explicit single-writer handoff and requires verified
-Cloud repository/CI access; no autonomous merge or deployment is added.
+One local writer owns each PR branch. Hosted checks report on a specific
+revision. Follow-up changes require local verification and separate approval
+for publication.
 
 D570 (**Stage 0 merged on `master` in PR #543 / #554; Stage 1 Power pilot
 merged on `master` in PR #557; Stages 2–6
@@ -1732,6 +1733,13 @@ unchanged underneath. Repeated local clock times must remain distinguishable, fo
 example by showing an offset only when needed. Internal GUIDs, database fields and
 numerical implementation labels are not user-visible column names or calculation
 receipts.
+
+Workspace appearance (D383, amended) belongs to the browser. The main shell
+and its two pop-outs apply one set of semantic CSS tokens to the same views.
+The theme and per-theme light or dark modes are local to this browser profile
+and origin. They are independent of account preferences, workspace layout,
+business permissions and financial context. The [visual system](blotter-desk.md#visual-system)
+describes the choices and how rendered charts follow them.
 
 Ordinary table screens share the table renderer and a reusable table workspace
 for column, filter, pivot and named-view controls. Blotter displays the table
@@ -4309,6 +4317,15 @@ curve volatility marks or certified ATM $k=0$ listed-option surfaces via
 `PortfolioVolatilityMarket`, and participate natively in `ConnectedScenario`
 repricing, `RiskEngine` curve Delta/Gamma, whole-curve and monthly-bucket Vegas,
 Joint Vanna/Volga, and `RiskWorker` queued replay.
+
+### Thermal scenarios and coal spreads
+
+The [read-only Power previews](structured-power-trading.md#scenario-tolls-and-dark-spreads)
+use managed valuation functions. Thermal scenarios resolve the booked facility
+and plan in the selected context and add a binding notice countdown to the
+commitment graph. Dark spread products price joint cases on explicit coal
+conversion and optional carbon terms. User-supplied scenarios have no authority
+to alter pinned marks or the portfolio valuation policy.
 
 ### Extrinsic thermal power tolling (D577)
 

@@ -92,7 +92,9 @@ internal static class ThermalTollExtrinsicSolvers
         ImmutableArray<ThermalTollExtrinsicIntervalSpec> intervals,
         ThermalFuelTerms fuelTerms,
         int dispatchLevels,
-        CancellationToken ct)
+        CancellationToken ct,
+        int? rampUpMinutes = null,
+        int? rampDownMinutes = null)
     {
         ct.ThrowIfCancellationRequested();
         var n = intervals.Length;
@@ -144,8 +146,17 @@ internal static class ThermalTollExtrinsicSolvers
 
         // Exact state-dimension compression (preserves 100% of reachable transitions identically).
         var spanScaled = maxOut.ScaledValue - minOut.ScaledValue;
-        var rampUpCanSpan = spanScaled * TimeSpan.TicksPerHour <= terms.RampUpMwPerHour.ScaledValue * stepTicks;
-        var rampDownCanSpan = spanScaled * TimeSpan.TicksPerHour <= terms.RampDownMwPerHour.ScaledValue * stepTicks;
+        // Compare elapsed time by cross multiplication. Optional traversal times can
+        // tighten a facility limit without rounding a repeating rate to a decimal.
+        bool CanRamp(BigInteger magnitude, bool up)
+        {
+            var rate = up ? terms.RampUpMwPerHour : terms.RampDownMwPerHour;
+            var duration = up ? rampUpMinutes : rampDownMinutes;
+            return magnitude * TimeSpan.TicksPerHour <= rate.ScaledValue * stepTicks &&
+                (duration is null || magnitude * duration.Value <= spanScaled * terms.IntervalMinutes);
+        }
+        var rampUpCanSpan = CanRamp(spanScaled, true);
+        var rampDownCanSpan = CanRamp(spanScaled, false);
         var shutdownCanStopFromMax = maxOut.CompareTo(shutdownMax) <= 0;
         var trackOutput = maxOut.CompareTo(minOut) > 0 && (!rampUpCanSpan || !rampDownCanSpan || !shutdownCanStopFromMax);
 
@@ -255,8 +266,7 @@ internal static class ThermalTollExtrinsicSolvers
                                 {
                                     var prev = t == 0 ? initial.PreviousOutput.Amount : prevOutput;
                                     var change = q.ScaledValue - prev.ScaledValue;
-                                    var limit = change.Sign >= 0 ? terms.RampUpMwPerHour : terms.RampDownMwPerHour;
-                                    if (BigInteger.Abs(change) * TimeSpan.TicksPerHour > limit.ScaledValue * stepTicks)
+                                    if (!CanRamp(BigInteger.Abs(change), change.Sign >= 0))
                                         continue;
                                 }
                             }
