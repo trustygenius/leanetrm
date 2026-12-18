@@ -498,6 +498,8 @@ static class AgentToolChecks
         Console.WriteLine("PASS each tool refuses missing, unknown or repeated members, wrong types, values outside its schema, control characters, "+
             "unpaired surrogates, a view's member as null and another view's member named as tool_arguments_invalid; Navigate names exactly one of a "+
             "page the assistant reads and a handle");
+        OmittedMembers();
+        RefusalDetails();
 
         // Reading a string refuses an escaped unpaired surrogate, so text only ever holds whole characters, and a pair, which
         // holds no control character, is accepted.
@@ -664,6 +666,102 @@ static class AgentToolChecks
             &&Envelope(null).Select(m=>m.Key).SequenceEqual(["operation","context","target","result"]),
             "Read current page's result on the Blotter names which panes were open and whether it was popped out, exactly as reported; any other result names no layout");
         Console.WriteLine("PASS Read current page's result on the Blotter carries the reported layout; no other result carries one");
+    }
+
+    // A model's request may leave out a member its schema states (D585): it reads as null, and an array left out or null
+    // as empty, so each request below is the same call as the one that names every member. A member the chosen view
+    // takes a value for is still required.
+    static void OmittedMembers()
+    {
+        ToolCall Call(string tool,string input)=>AgentTools.Parse(tool,Json(input),fromModel:true);
+        var whole=Call("read_trades",Blotter).Arguments as BlotterArguments;
+        foreach(var input in new[]{
+            """{"view":"blotter","mode":"trades"}""",
+            """{"view":"blotter","mode":"trades","bookIds":[],"portfolioIds":[],"groupBy":[],"measures":[]}""",
+            """{"view":"blotter","mode":"trades","bookIds":null,"portfolioIds":null,"groupBy":null,"measures":null,"tradeId":null,"instrumentType":null}"""})
+            Require(Call("read_trades",input) is {Operation.Id:"trades.blotter_v1",Arguments:BlotterArguments{View:var view}}&&whole is not null
+                &&view.Mode==whole.View.Mode&&view.BookIds.IsEmpty&&view.PortfolioIds.IsEmpty&&view.GroupBy.IsEmpty&&view.Measures.IsEmpty&&view.PivotConvention is null,
+                $"read_trades reads {input} as the Blotter view that names every member");
+        Require(Call("read_trades",$$"""{"view":"blotter","mode":"pivot","bookIds":["{{Book}}"],"groupBy":["contract"],"measures":["lots"]}""").Arguments
+                is BlotterArguments{View:{Mode:"pivot",PivotConvention:TradingBlotter.PivotConvention}} pivot&&pivot.View.BookIds.Single()==Guid.Parse(Book)&&pivot.View.PortfolioIds.IsEmpty,
+            "a pivot that leaves out the portfolio filter and the trade view's members reads the books it names");
+        foreach(var input in new[]{$$"""{"view":"trade","tradeId":"{{Trade}}","instrumentType":"future"}""",
+            $$"""{"view":"trade",{{NoBlotter}},"tradeId":"{{Trade}}","instrumentType":"future"}""",
+            $$"""{"view":"trade","tradeId":"{{Trade}}","instrumentType":"future","revision":null}"""})
+            Require(Call("read_trades",input).Arguments==new TradeArguments(Guid.Parse(Trade),"future",null),$"read_trades reads {input} as the trade's latest revision");
+        Require(Call("read_trades",$$"""{"view":"trade","tradeId":"{{Trade}}","instrumentType":"ppa","revision":3}""").Arguments==new TradeArguments(Guid.Parse(Trade),"ppa",3)
+            &&Call("read_trades",$$"""{"view":"ppa_book","bookIds":["{{Book}}"]}""").Arguments==new PpaBookArguments(Guid.Parse(Book))
+            &&Call("read_market_data","""{"view":"curves"}""").Operation.Id=="market_data.curves_v1"
+            &&Call("navigate","""{"page":"blotter"}""").Arguments==new NavigateArguments("blotter",null)
+            &&Call("navigate","""{"target":"n1"}""").Arguments==new NavigateArguments(null,"n1")
+            &&Call("read_jobs","""{"view":"jobs","page":0}""").Arguments==new JobListArguments(0)
+            &&Call("read_jobs",$$"""{"view":"history","job":"{{Job}}"}""").Arguments==new JobHistoryArguments(Guid.Parse(Job),null)
+            &&Call("save_custom_curve_draft","""{"code":"synthetic_blend","name":"Synthetic blend","engine":"custom_curve_recipe_v2","formula":"output = output(values=@input)"}""")
+                .Arguments is SaveCurveArguments{CurveId:null},
+            "a member another view takes, or one whose null has a stated meaning, may be left out and reads as that null");
+        foreach(var (tool,input) in new[]{
+            ("read_trades","""{"view":"blotter"}"""),("read_trades","""{"mode":"trades"}"""),
+            ("read_trades",$$"""{"view":"trade","instrumentType":"future"}"""),("read_trades",$$"""{"view":"trade","tradeId":"{{Trade}}"}"""),
+            ("read_trades","""{"view":"ppa_book"}"""),("read_trades","""{"view":"blotter","mode":"pivot"}"""),
+            ("read_trades",$$"""{"view":"blotter","mode":"trades","tradeId":"{{Trade}}"}"""),("read_trades",$$"""{"view":"trade","tradeId":"{{Trade}}","instrumentType":"future","bookIds":[]}"""),
+            ("read_market_data","""{"view":"curve"}"""),("read_market_data","{}"),("read_reference_data","""{"table":"units"}"""),
+            ("read_jobs","""{"view":"jobs"}"""),("read_jobs","""{"view":"history"}"""),("navigate","{}"),
+            ("prepare_custom_curve","""{"code":"synthetic_blend","name":"Synthetic blend","formula":"output = output(values=@input)"}""")})
+            Require(Code(()=>Call(tool,input))=="tool_arguments_invalid",$"{tool} still refuses {input}, which leaves out a member its view takes or states another view's");
+        // Only a model's request reads this way: a browser's page report states every member, as before.
+        Require(Code(()=>PageReports.Require(Json(Report("curves","""{"view":"curves"}"""))))=="page_report_invalid"
+            &&Code(()=>PageReports.Require(Json(Report("blotter","""{"view":"blotter","mode":"trades"}"""))))=="page_report_invalid"
+            &&Code(()=>PageReports.Require(Json(Report("custom_curves","""{"unsaved":false}"""))))=="page_report_invalid"
+            &&Code(()=>AgentTools.Parse("read_trades",Json("""{"view":"blotter","mode":"trades"}""")))=="tool_arguments_invalid"
+            &&AgentTools.Parse("read_trades",Json(Blotter)).Arguments is BlotterArguments{View:{Mode:"trades"}},
+            "a page report that leaves out a member is still refused");
+        Console.WriteLine("PASS a model's request may leave out a member another view takes or whose null is stated, read as null, and an array as empty; "+
+            "a member its view takes a value for is still required, and a page report still states every member");
+    }
+
+    // A refusal of a request's arguments says which member was wrong and what it takes (D585), in fixed words about the
+    // tool's schema: never a value the request held.
+    static void RefusalDetails()
+    {
+        string? Detail(string tool,string input)
+        {
+            try{AgentTools.Parse(tool,Json(input),fromModel:true);}
+            catch(ToolRefusal e) when(e.Code=="tool_arguments_invalid"){return e.Detail;}
+            return null;
+        }
+        foreach(var (tool,input,parts) in new (string,string,string[])[]{
+            ("read_trades","""{"view":"blotter"}""",["\"mode\"","trades, pivot"]),
+            ("read_trades","""{"view":"table","mode":"trades"}""",["\"view\"","blotter, trade, ppa_book"]),
+            ("read_trades",$$"""{"view":"trade","instrumentType":"future"}""",["\"tradeId\"","required"]),
+            ("read_trades",$$"""{"view":"trade","tradeId":"{{Trade}}","instrumentType":"forward"}""",["\"instrumentType\"","future, financial_swap, heat_rate, ppa, physical_gas, physical_crude, physical_lng"]),
+            ("read_trades",$$"""{"view":"trade","tradeId":"{{Trade}}","instrumentType":"future","revision":"1"}""",["\"revision\"","whole number"]),
+            ("read_trades",$$"""{"view":"trade","tradeId":7,"instrumentType":"future"}""",["\"tradeId\"","string"]),
+            ("read_trades",$$"""{"view":"blotter","mode":"trades","tradeId":"{{Trade}}"}""",["\"tradeId\"","null"]),
+            ("read_trades","""{"view":"blotter","mode":"trades","bookIds":"all"}""",["\"bookIds\"","array"]),
+            ("read_trades","""{"view":"blotter","mode":"pivot","groupBy":["desk"],"measures":["lots"]}""",["\"groupBy\"","portfolio, book, market, contract, instrumentType, commodity"]),
+            ("read_trades","""{"view":"blotter","mode":"trades","filter":"ppa"}""",["\"filter\"","view, mode, bookIds, portfolioIds, groupBy, measures, tradeId, instrumentType, revision"]),
+            ("read_jobs","""{"view":"jobs","page":10001}""",["\"page\"","0 to 10000"]),
+            ("read_reference_data","""{"table":"units"}""",["\"search\"","required"]),
+            ("navigate","""{"page":"blotter","target":"n1"}""",["\"target\"","null"])})
+            Require(Detail(tool,input) is {} detail&&parts.All(detail.Contains),$"{tool} refusing {input} names the member and what it takes: {Detail(tool,input)}");
+        // The Blotter view's refusal of an instrument type says how to read by instrument type instead.
+        var hint=Detail("read_trades","""{"view":"blotter","mode":"trades","instrumentType":"ppa"}""");
+        Require(hint is not null&&hint.Contains("instrumentType")&&hint.Contains("pivot")&&hint.Contains("\"trade\"")&&!hint.Contains("ppa"),
+            "the Blotter view refusing an instrument type says which view takes one and how to group by it, without the value stated");
+        // A detail never repeats what the request held: a value, or a member name that is not a plain identifier.
+        const string Secret="s3cr3t-value";
+        foreach(var (tool,input) in new[]{("read_market_data",$$"""{"view":"{{Secret}}","curve":null}"""),("read_market_data",$$"""{"view":"curve","curve":"-{{Secret}}"}"""),
+            ("read_trades",$$"""{"view":"trade","tradeId":"{{Secret}}","instrumentType":"future"}"""),("read_market_data",$$"""{"view":"curves","{{Secret}} \u0000":1}"""),
+            ("read_market_data",$$"""{"view":"curves","{{new string('x',65)}}":1}"""),("read_reference_data",$$"""{"table":"units","search":"{{Secret}}\n"}""")})
+            Require(Detail(tool,input) is {Length:<=400} detail&&!detail.Contains(Secret)&&!detail.Contains(new string('x',65))&&!detail.Any(char.IsControl),
+                $"{tool} refusing {input} does not repeat the request");
+        var stated=JsonDocument.Parse(AgentTools.Refusal("tool_arguments_invalid","Member \"mode\" is required.")).RootElement;
+        var plain=JsonDocument.Parse(AgentTools.Refusal("tool_arguments_invalid")).RootElement;
+        Require(stated.EnumerateObject().Select(m=>m.Name).SequenceEqual(["code","message","detail"])&&stated.GetProperty("detail").GetString()=="Member \"mode\" is required."
+            &&stated.GetProperty("message").GetString()==plain.GetProperty("message").GetString()&&plain.EnumerateObject().Select(m=>m.Name).SequenceEqual(["code","message"]),
+            "a refusal with a detail carries it beside the code and fixed text, and one without is unchanged");
+        Console.WriteLine("PASS a refused request's detail names the member and what it takes, lists a choice's values, hints the Blotter's instrument type, "+
+            "and never repeats the request");
     }
 
     static void Refusals()

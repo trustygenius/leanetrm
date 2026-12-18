@@ -86,6 +86,36 @@ to its financial scope or coverage. Selecting a metric, native unit or window
 does not run a new financial calculation. Plot coordinates are approximate;
 tooltips and tables preserve backend exact and display strings.
 
+A sensitivity report with curve shocks also carries a **Pivot** of the value on
+screen (D587). **Pivot rows** and **Pivot columns** each choose one of Curve,
+Delivery period, Book, Measure and Shocked factor; the dimension on one axis is
+disabled on the other, and **Swap rows and columns** exchanges the two. The
+pivot arranges every moved book total of every curve
+factor of the report, not only the 64-factor display window, and reads nothing
+the report does not state:
+
+- A curve is the factor's curve code. It is named when every factor of that
+  curve gives the same name and is shown by its code otherwise; two curves of
+  one name carry their codes.
+- A delivery period is the factor's contract dates, or a delivery bucket's own
+  dates, worded as the report words a period. A whole-curve shock is **Whole
+  curve**, a selection of points without one contract's dates is **Selected
+  curve points**, and a factor of any other shape is **Delivery period not
+  stated**. No factor is placed in a period it does not state.
+- Books and measures are told apart by their identities, not their names.
+
+Nothing is added. A cell that several values fall in lists them, each with the
+factor, book or measure that tells it from the others, and each with its unit
+when the pivot's values do not share one. There is no total row, column or
+cell. A dash marks a cell where no shock moves a listed book measure. At most
+36 columns are drawn and 12 values listed in one cell; each limit is stated
+where it applies and is a display window, like the graphics' own. One dimension
+on both axes, a report whose shocks move no book measure, a delivery date that
+cannot be read, or a factor naming no single curve gives its reason in place of
+the table. The choice of dimensions stays while the widget shows one report
+after another and is not saved. Volatility and FX shocks, joint and statistical
+reports, and running or unavailable runs have no pivot.
+
 Coverage appears beside the report: excluded positions and reasons, missing or
 failed parts, running/cancellation states, and unavailable results. Missing
 exclusion evidence or inconsistent context, snapshot, scenario or factor identity
@@ -124,6 +154,14 @@ differences are labeled, and changing the embedded retained-job selection update
 the displayed address. Exports reread every part under current authority.
 
 ## Remaining work
+
+The pivot (D587) covers curve shocks only. It names a curve from its factors'
+labels because the report states a factor's curve by code and its name only
+inside the label; a report that stated the curve's name and every factor's
+period as fields would remove that reading. It has unit and browser-harness
+tests against synthetic reports; a browser acceptance flow against a running
+preview and its recording are not yet added. Saved arrangements, charts of a
+pivot and export are not provided.
 
 The [joint-scenario and selected mixed-derivative operation](joint-scenario-risk.md)
 is integrated through admission, retained workers and graphical reports (D291,

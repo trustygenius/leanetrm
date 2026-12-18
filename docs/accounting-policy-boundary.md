@@ -18,10 +18,10 @@ The [next crude parcel consumer](crude-parcel-cost.md) now supplies the first
 qualification for [shared back office and financial close](accounting-close.md).
 The user accepted staged delivery through accruals, matching, AP/AR, journals,
 recognition, inventory measurement, reconciliation and close on 2026-12-05.
-Merged F1–F4 increments implement accepted book/cost coverage, enrollment,
-native parcel participation, source adoption, operational cost statements and
-late freight adjustment bridges (D544, D554, D566; migrations `0492`, `0522`,
-`0532`; deployment qualification remains separate); financial recognition,
+Merged F1–F5 increments implement accepted book/cost coverage, enrollment,
+native parcel participation, source adoption, operational cost statements, late
+freight adjustment bridges and the workspace (D544, D554, D566, D573).
+F6 qualification (D599) is pending integration. Financial recognition,
 journals and close remain unimplemented. The [F0 gate](crude-parcel-plan.md#f0--finalize-the-contract-before-implementation)
 now records approved synthetic book/profile, mapping, period, control and
 exception selections. F7 extends the same F2 book identity with its financial policy. Executable qualification and
@@ -50,7 +50,7 @@ and qualified, not unresolved choices or automatic financial fallback policies.
 The #499 review follow-up makes accountable-human approval, coupled withdrawal
 rounding, direct-invoice/cash-reversal repair and fiscal equity rollover explicit.
 PR #511 integrated the prior F0 design and PR #514 merged those #499 review
-corrections; F5–F11 financial recognition, journals and close remain unimplemented.
+corrections; F7–F11 financial recognition, journals and close remain unimplemented.
 
 ## Current gas accounting coverage
 
@@ -104,7 +104,7 @@ not be generalized to them.
 | Physical power price reconciliation | Supported forward-to-captured-LMP valuation and a bounded fixed-contract close comparison separate fixing, forward marks and capture corrections. | Captured prices do not establish ISO settlement finality. The bridge holds quantities/terms fixed; it does not reconcile ISO statements, charge codes, uplift, resettlements or changing physical quantities. |
 | Power interval delivery value | Submitted MW/MWh quantities can be valued at captured DA/RT interval prices with retained source/cutoff evidence in the response. | This is an unsaved calculation, not an accepted obligation, invoice, payment or ISO statement reconciliation. |
 | Thermal, battery, solar and RECs | Supplied-plan operating-right valuation, price-hedge comparisons and evidence-backed REC quantity ownership, transfers and retirement. | Saved operating-right and REC-forward valuation is pre-delivery. Their missing cash lifecycles, inventory costs and operating actuals are not supplied by a plan or certificate receipt. Hedge comparison is not hedge-accounting designation. |
-| Crude receipts, inventory and cash | Certified standard-volume receipts with title, owned lots and allocations to sales; dispatch-backed fixed-price sales invoices and collections; independent physical parcels with API MPMS 11.1 measurement and splits (D533); operational landed-cost enrollment, acquisition/freight adoption, statements and late freight bridges (F1–F4: D544, D554, D566). Indexed purchases add provisional/final price determinations, corrections, documented obligations, payment allocations and explicit credits. | Receipts are capped by the booked zero-tolerance quantity; a short receipt does not waive the contractual remainder. Financial inventory cost pools, accounting COGS postings, journals, cost-based realised margin and valuation after delivery starts remain open (F5–F11). Commercial balances are not a retained shadow P&L reconciled to external statements. |
+| Crude receipts, inventory and cash | Certified standard-volume receipts with title, owned lots and allocations to sales; dispatch-backed fixed-price sales invoices and collections; independent physical parcels with API MPMS 11.1 measurement and splits (D533); operational landed-cost enrollment, acquisition/freight adoption, statements, late freight bridges and the workspace (F1–F5, D544, D554, D566, D573). Indexed purchases add provisional/final price determinations, corrections, documented obligations, payment allocations and explicit credits. | Receipts are capped by the booked zero-tolerance quantity; a short receipt does not waive the contractual remainder. Financial inventory cost pools, accounting COGS postings, journals, cost-based realised margin and valuation after delivery starts remain open (F7–F11). Commercial balances are not a retained shadow P&L reconciled to external statements. |
 | LNG cargo evidence and cash | Separate load/discharge certificates; selected certified energy determines fixed cargo consideration and handling, with independent fixed freight. Actual energy may exceed the unchanged forecast. Documents, payment allocations, credits and correction balances are retained. | No valuation after loading starts, titled cargo/terminal inventory ledger, cost recognition, boil-off/loss attribution or full statement-matched shadow P&L. Title clauses and cargo cash do not supply inventory accounting. |
 
 PPA `RealisedDeliveryValue` names delivered market value under its valuation

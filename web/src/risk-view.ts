@@ -76,6 +76,8 @@ type RunSetup={report:Choice;label:string;sizes:Record<string,string>;defaulted:
  * history states too; `making` is a run made now that is under way, and `finishedAt` when a run made now finished.
  */
 type Run={key:number;queued:boolean;parts:Part[];context?:FinancialContext;asOf?:string;setup?:RunSetup;choices?:Choices;id?:string;scope?:RunScope;making?:boolean;finishedAt?:string};
+/** What the report holds of a run: one made now that is still being calculated, which the desk does not show yet, or one it shows. */
+export type RunState='making'|'shown';
 /** A part of the run on screen as the desk shows it: its report once it has one, or what became of it. */
 export type RunPart={report?:RiskReport;job?:{id?:string;state:JobState;finishedAt?:string|null;shocks?:number};failure?:string;unknown:boolean;unlisted:boolean};
 /**
@@ -1269,12 +1271,14 @@ export function setupRisk(options:{api:Api;act:(work:()=>Promise<void>)=>Promise
     /** Gives up the setup's edits, which the person has agreed to leave, and starts the setup again; the run stays. Without edits, nothing changes. */
     dropEdits(){if(edited())restartSetup();},
     /**
-     * The inputs on screen changed, by a live correction or a settlement record: what the report holds is forgotten, as `reset` does, so
-     * that a run is only ever made at the inputs on screen. With `carry` the setup's choices are kept for the next catalog read, which
-     * puts them back and names what it no longer offers.
+     * The inputs on screen changed, by a server update, a live correction or a settlement record: what the report holds is forgotten, as
+     * `reset` does, so that a run is only ever made at the inputs on screen. With `carrying` the setup's choices, which are those of a run
+     * still being calculated, are kept for the next catalog read, which puts them back and names what it no longer offers.
      */
     inputsChanged(carrying:boolean){const kept=carrying?carried??choicesNow():undefined;reset();carry(kept);},
     edited,
+    /** What the report holds of a run, or null when it holds none. */
+    runState:():RunState|null=>!run?null:run.making?'making':'shown',
     unconfirmed:()=>submissions.has(options.profile()),
     /**
      * The account's unconfirmed submission as another window of the Blotter takes it over (blotter-workbench.md, Pop-out Blotter): each part's

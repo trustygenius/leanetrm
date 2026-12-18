@@ -92,7 +92,16 @@ export async function run({command,evaluate,wait,click,set,persona,check,idle,ur
   const followed=await popup.evaluate(`(()=>{const reads=performance.getEntriesByType('resource').filter(r=>['/api/trading/workspace','/api/trading/workspace/stream'].includes(new URL(r.name).pathname));return reads.length>=2;})()`);
   await check('the pop-out follows the market date the main window chose on Curves & prices: its As of and values are read again',
     JSON.stringify(followed&&await popup.evaluate(`${asOf}!==${JSON.stringify(heldAsOf)}&&(document.querySelector('#blotter-strip').textContent)!==${JSON.stringify(heldValues)}`)));
-  await check('and says the edits in its details were given up',JSON.stringify(await popup.evaluate("document.querySelector('#notice').textContent.includes('the edits in this window’s details were given up')")));
+  const gaveUp="!document.querySelector('#notice').hidden&&document.querySelector('#notice').textContent.includes('the edits in this window’s details were given up')";
+  await check('and says the edits in its details were given up',JSON.stringify(await popup.evaluate(gaveUp)));
+  // An update from the server is no action of the person's, so it leaves what this window last said on screen, as it does in the main window.
+  // It is another account made meanwhile, which changes no value.
+  const popupReads="performance.getEntriesByType('resource').filter(r=>['/api/trading/workspace','/api/trading/workspace/stream'].includes(new URL(r.name).pathname)).length";
+  const beforeUpdate=await popup.evaluate(popupReads);
+  await side.call('admin/create',{operationId:crypto.randomUUID(),login:'browser_popout_reader_'+stamp,name:'Browser pop-out reader',kind:'human',roles:['viewer']});
+  await popup.wait(`${popupReads}>${beforeUpdate}&&${idle}`,30000);
+  await check('an update from the server leaves what the pop-out last said on screen',JSON.stringify(await popup.evaluate(gaveUp)),
+    JSON.stringify(await popup.evaluate("[document.querySelector('#notice').hidden,document.querySelector('#notice').textContent]")));
 
   // Group the rows in the pop-out: the main window's assistant hears what the pop-out shows, labelled as from it.
   await popup.evaluate("(()=>{const s=document.querySelector('#blotter-row-group');s.value='market';s.dispatchEvent(new Event('change',{bubbles:true}));})()");

@@ -11,7 +11,7 @@ from uuid import uuid4
 
 from native_read_transport import register_captured_input
 
-Query = Callable[[str], str]
+Query = Callable[..., str]
 
 
 def _snapshot(query: Query) -> str:
@@ -53,6 +53,10 @@ def _seed(kind: str, count: int, prefix: str, catalog: str, head: str) -> str:
         if kind == "acquisition"
         else changed
     )
+    d_prefix = prefix[:24]
+    a_prefix = str(uuid4())[:24]
+    while a_prefix == d_prefix:
+        a_prefix = str(uuid4())[:24]
     sql = f"""
         CREATE TEMP TABLE f3_history_base ON COMMIT DROP AS
           SELECT d.*,a.revision AS acquisition_revision,a.id AS original_acquisition,
@@ -61,10 +65,10 @@ def _seed(kind: str, count: int, prefix: str, catalog: str, head: str) -> str:
           JOIN accounting.crude_acquisition_evidence a ON(a.catalog_id,a.id)=(d.catalog_id,d.acquisition_id)
           WHERE(d.catalog_id,d.id)=('{catalog}','{head}');
         CREATE TEMP TABLE f3_history_rows ON COMMIT DROP AS
-          SELECT n,md5('{prefix}-d-'||n)::uuid AS id,
-            CASE WHEN n=1 THEN b.id ELSE md5('{prefix}-d-'||(n-1))::uuid END AS previous_id,
-            md5('{prefix}-a-'||n)::uuid AS acquisition_id,
-            CASE WHEN n=1 THEN b.original_acquisition ELSE md5('{prefix}-a-'||(n-1))::uuid END AS previous_acquisition,
+          SELECT n,('{d_prefix}'||lpad(to_hex(n),12,'0'))::uuid AS id,
+            CASE WHEN n=1 THEN b.id ELSE ('{d_prefix}'||lpad(to_hex(n-1),12,'0'))::uuid END AS previous_id,
+            ('{a_prefix}'||lpad(to_hex(n),12,'0'))::uuid AS acquisition_id,
+            CASE WHEN n=1 THEN b.original_acquisition ELSE ('{a_prefix}'||lpad(to_hex(n-1),12,'0'))::uuid END AS previous_acquisition,
             b.publication_start+n AS publication_order
           FROM f3_history_base b CROSS JOIN generate_series(1,{count}) n;
         INSERT INTO trading.publications
@@ -89,38 +93,68 @@ def _seed(kind: str, count: int, prefix: str, catalog: str, head: str) -> str:
               JOIN accounting.crude_acquisition_evidence a ON(a.catalog_id,a.id)=(b.catalog_id,b.original_acquisition)
               ORDER BY r.n;
             """
-    sql += f"""
-        CREATE TEMP TABLE f3_history_values ON COMMIT DROP AS
-          SELECT r.*,{source} AS source,{changed_result} AS assessment
-          FROM f3_history_rows r CROSS JOIN f3_history_base b;
+    if kind == "acquisition":
+        sql += f"""
+        WITH vals AS (
+          SELECT r.*,b.catalog_id,b.enrollment_id,b.revision,b.plan_id,b.freight_coverage_id,
+            b.source_context_id,b.source_known_at,b.effective_at,
+            {source} AS source,{changed_result} AS assessment
+          FROM f3_history_rows r CROSS JOIN f3_history_base b
+        ), hashed AS (
+          SELECT v.*,encode(sha256(convert_to(v.source::text,'UTF8')),'hex') AS sv
+          FROM vals v
+        )
+        INSERT INTO accounting.crude_cost_determinations
+          SELECT h.catalog_id,h.id,h.enrollment_id,h.revision+h.n,h.previous_id,h.plan_id,
+            h.acquisition_id,h.freight_coverage_id,
+            h.sv,
+            h.source||jsonb_build_object('sourceVersion',h.sv),
+            h.assessment,h.source_context_id,h.source_known_at,h.effective_at,h.publication_order
+          FROM hashed h ORDER BY h.n;
+        """
+    else:
+        sql += """
+        WITH base_hash AS (
+          SELECT b.*,
+            encode(sha256(convert_to((b.input-'sourceVersion')::text,'UTF8')),'hex') AS sv
+          FROM f3_history_base b
+        )
         INSERT INTO accounting.crude_cost_determinations
           SELECT b.catalog_id,r.id,b.enrollment_id,b.revision+r.n,r.previous_id,b.plan_id,
-            {"r.acquisition_id" if kind == "acquisition" else "b.acquisition_id"},b.freight_coverage_id,
-            encode(sha256(convert_to(r.source::text,'UTF8')),'hex'),
-            r.source||jsonb_build_object('sourceVersion',encode(sha256(convert_to(r.source::text,'UTF8')),'hex')),
-            r.assessment,b.source_context_id,b.source_known_at,b.effective_at,r.publication_order
-          FROM f3_history_values r CROSS JOIN f3_history_base b ORDER BY r.n;
+            b.acquisition_id,b.freight_coverage_id,
+            b.sv,
+            (b.input-'sourceVersion')||jsonb_build_object('sourceVersion',b.sv),
+            b.result,b.source_context_id,b.source_known_at,b.effective_at,r.publication_order
+          FROM f3_history_rows r CROSS JOIN base_hash b ORDER BY r.n;
+        """
+    sql += f"""
         INSERT INTO accounting.crude_cost_native_sources
           SELECT c.catalog_id,r.id,c.event_id FROM f3_history_rows r CROSS JOIN f3_history_base b
-          JOIN accounting.crude_cost_native_sources c ON(c.catalog_id,c.determination_id)=(b.catalog_id,b.id);
+          JOIN accounting.crude_cost_native_sources c ON(c.catalog_id,c.determination_id)=(b.catalog_id,b.id)
+          ORDER BY r.n,c.event_id;
         INSERT INTO accounting.crude_cost_dispatches
           SELECT c.catalog_id,r.id,c.dispatch_id,c.ordinal,c.quantity FROM f3_history_rows r CROSS JOIN f3_history_base b
-          JOIN accounting.crude_cost_dispatches c ON(c.catalog_id,c.determination_id)=(b.catalog_id,b.id);
+          JOIN accounting.crude_cost_dispatches c ON(c.catalog_id,c.determination_id)=(b.catalog_id,b.id)
+          ORDER BY r.n,c.dispatch_id;
         INSERT INTO accounting.crude_cost_components
           SELECT c.catalog_id,r.id,c.ordinal,
             {"CASE WHEN c.acquisition_id IS NOT NULL THEN r.acquisition_id END" if kind == "acquisition" else "c.acquisition_id"},
             c.freight_revision_id,c.amount,c.remaining_cost
           FROM f3_history_rows r CROSS JOIN f3_history_base b
-          JOIN accounting.crude_cost_components c ON(c.catalog_id,c.determination_id)=(b.catalog_id,b.id);
+          JOIN accounting.crude_cost_components c ON(c.catalog_id,c.determination_id)=(b.catalog_id,b.id)
+          ORDER BY r.n,c.ordinal;
         INSERT INTO accounting.crude_cost_allocations
           SELECT c.catalog_id,r.id,c.component_ordinal,c.dispatch_id,c.amount FROM f3_history_rows r CROSS JOIN f3_history_base b
-          JOIN accounting.crude_cost_allocations c ON(c.catalog_id,c.determination_id)=(b.catalog_id,b.id);
+          JOIN accounting.crude_cost_allocations c ON(c.catalog_id,c.determination_id)=(b.catalog_id,b.id)
+          ORDER BY r.n,c.component_ordinal,c.dispatch_id;
         """
     return sql
 
 
 def run_checks(
-    query: Query, manifest: dict[str, object], report: dict[str, object]
+    query: Query,
+    manifest: dict[str, object],
+    report: dict[str, object],
 ) -> None:
     """Admit exactly the last allowed row, then refuse both one-over entry points."""
     catalog, tenant, workspace = (
@@ -245,7 +279,7 @@ def run_checks(
             ROLLBACK;
             """
         started = monotonic()
-        query(sql)
+        query(sql, timeout=120)
         assert _snapshot(query) == before, "A generated history probe escaped rollback"
         print(
             f"PASS native {kind} history: {maximum} admitted, one-over preview/record refused in {monotonic() - started:.3f}s",

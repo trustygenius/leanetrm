@@ -12,6 +12,15 @@ export async function sideSession(url,profile='admin'){
  return{call,replaceRoles};
 }
 
+const sharedAdmins=new Map();
+
+/** Shared synthetic administrator session for checks that keep the admin profile, staying within the preview session cap. */
+export function adminSession(url){
+ let pending=sharedAdmins.get(url);
+ if(!pending){pending=sideSession(url,'admin');sharedAdmins.set(url,pending);}
+ return pending;
+}
+
 /** A real publication in the owned fixture, independent of the displayed selected pins. */
 export async function correctSyntheticBase(actor,value){
  const data=await actor.call('workspace'),selected=data.frames.find(f=>f.at.startsWith('2020-12-18')&&data.initialFrameIds.includes(f.id));

@@ -78,6 +78,28 @@ await withOwnedBrowser(process.argv[2],process.argv[3],async d=>{
  const third=await publish('20');if(third.result.outcome.previousObservationId!==second.result.outcome.observationId||third.result.outcome.observationId===first.result.outcome.observationId)throw Error('A genuine new20 was deduplicated against historical20.');
  const equal=await publish('20');if(equal.result.outcome.changed!==false||equal.result.outcome.observationId!==third.result.outcome.observationId||!equal.result.acknowledgement)throw Error('Equal predecessor value materialized a new observation.');
  await check('correction and equal-value acknowledgement retain immutable lineage without reserving a prospective revision','true');
+ // A forward-curve file publishes through the same producer (D595). The native counts in tools/check_point_trader_marks_browser.py
+ // include the two values it publishes: 22, and then 20 again.
+ const importCut=async()=>{const cut=await post('date-schedules/context',{effectiveOn:f.businessDate,mode:'current',knownAt:null});if(cut.status!==200)throw Error('Could not prepare the import cutoff.');return {...sourceContext,contextId:cut.body.context.contextId};};
+ const period=setup.body.choices[0].label.match(/\d{4}-\d{2}-\d{2}/g);
+ if(period?.length!==2)throw Error('The point label does not state its delivery period: '+setup.body.choices[0].label);
+ const importFile=(...values)=>['curve,delivery_from,delivery_to,value',...values.map(([curve,value])=>[curve,...period,value].join(','))].join('\n')+'\n';
+ const importBody=async(...values)=>({operationId:await evaluate('crypto.randomUUID()'),ownerId:setup.body.ownerId,context:await importCut(),source:f.source,text:importFile(...values),evidence:'Synthetic forward-curve file'});
+ const imported=await importBody(['transport_rights','22']),importReview=await post('market-values/import/review',imported);
+ if(importReview.status!==200||importReview.body.recorded!==false||importReview.body.errors.length!==0||importReview.body.rows.length!==1||importReview.body.rows[0].effect!=='publish'||importReview.body.rows[0].previous!=='20')throw Error('The curve file review did not preview its one publication: '+JSON.stringify(importReview));
+ const importAbsent=await post('market-values/status',{operationId:importReview.body.rows[0].operationId,ownerId:setup.body.ownerId});
+ if(importAbsent.status!==200||importAbsent.body.found!==false)throw Error('The curve file review persisted a receipt.');
+ const refused=await post('market-values/import/record',await importBody(['transport_rights','23'],['synthetic_missing_curve','1']));
+ if(refused.status!==200||refused.body.recorded!==false||refused.body.rows.length!==0||refused.body.errors.length!==1||refused.body.errors[0].row!==3||refused.body.errors[0].code!=='curve_import_point')throw Error('A refused row did not refuse the whole curve file: '+JSON.stringify(refused));
+ const importRecord=await post('market-values/import/record',imported);
+ if(importRecord.status!==200||importRecord.body.recorded!==true||importRecord.body.rows[0].value!=='22'||importRecord.body.rows[0].effect!=='publish')throw Error('The curve file did not publish after a refused file left the value unchanged: '+JSON.stringify(importRecord));
+ const importRetry=await post('market-values/import/record',imported);
+ if(importRetry.status!==200||importRetry.body.recorded!==true||importRetry.body.rows[0].effect!=='already_recorded')throw Error('A retried curve file did not return its first outcome: '+JSON.stringify(importRetry));
+ const importConflict=await post('market-values/import/record',{...imported,text:importFile(['transport_rights','24'])});
+ if(importConflict.status!==200||importConflict.body.recorded!==false||importConflict.body.errors[0]?.code!=='curve_import_conflict')throw Error('A changed value under one import was not a conflict: '+JSON.stringify(importConflict));
+ const importBack=await post('market-values/import/record',await importBody(['transport_rights','20']));
+ if(importBack.status!==200||importBack.body.recorded!==true||importBack.body.rows[0].previous!=='22')throw Error('A new curve file did not correct the published value: '+JSON.stringify(importBack));
+ await check('a curve file previews without publishing, publishes all rows or none, and returns first outcomes on retry','true');
  await persona('viewer');await selectNoFrameInputs();
  const readonly=await evaluate(`(async()=>{const setup=await pointPost('market-values/setup',{context:${q(f.noFrameContext)},source:${q(f.source)},curveCode:'transport_rights',contractId:${q(f.contractId)},search:'',offset:0,limit:10,quoteFilter:null,eligibility:null});const status=await pointPost('market-values/status',{operationId:${q(first.body.operationId)},ownerId:${q(first.body.ownerId)}});return{setup,status};})()`);
  if(readonly.setup.status!==200||readonly.setup.body.canPublish!==false||readonly.status.status===200)throw Error('Readonly actor acquired publication or another actor receipt: '+JSON.stringify(readonly));

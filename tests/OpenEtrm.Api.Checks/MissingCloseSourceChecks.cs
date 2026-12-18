@@ -74,4 +74,40 @@ internal static class MissingCloseSourceChecks
         if(restored.GetRawText()!=baseline.GetRawText())throw new Exception("Switching back to complete inputs changed the original valuations.");
         Console.WriteLine("PASS missing close source retains futures, booked facts, blank values, explicit totals, pivots and streaming; malformed matrices still fail");
     }
+
+    // A close records only what it can pin. A sealed source defining no series and no curve members has nothing to
+    // pin, so a close never lists it, and its holdings read it at the close's instant and knowledge cutoff instead.
+    internal static async Task Pinless(PreviewDatabase database,NpgsqlConnection connection,PreviewData data,
+        InputFrame close,CatalogueSource pinnable,Guid pinless,Guid ended)
+    {
+        if(close.OriginCloseId is null||close.SourceInputs!.ContainsKey(pinless))
+            throw new Exception("The check needs a recorded close that does not list the pin-less source.");
+        var source=await MarketInputSelection.ExactSource(database,connection,pinless,default);
+        var (read,frame)=await MarketInputSelection.Resolve(database,connection,close,source,[(data,close)],false,default);
+        if(read.DefinitionRevision.RevisionId!=pinless||frame.Source!=source||!frame.ObservationIds.IsEmpty||
+            frame.CurveContracts.Count!=0||frame.At!=close.At||frame.ContextId!=close.ContextId||frame.OriginCloseId is not null||
+            frame.Close is not null||frame.SourceInputs is not null)
+            throw new Exception("A pin-less source was not read at the close's instant and context with no pins and no close attestation.");
+        async Task Refused(InputFrame selected,CatalogueSource exact,bool requirePinned,string code,string because)
+        {
+            try
+            {
+                await MarketInputSelection.Resolve(database,connection,selected,exact,[(data,selected)],requirePinned,default);
+                throw new Exception(because);
+            }
+            catch(MarketDataException error)when(error.Code==code){}
+        }
+        await Refused(close,source,true,"market_inputs","A retained execution admitted a source its close does not list.");
+        await Refused(close,source with{DefinitionRevisionId=ended},false,"market_inputs_missing",
+            "A pin-less source that does not apply on the close's day was read instead of reported missing.");
+        try
+        {
+            await MarketInputSelection.Resolve(database,connection,close,source,[(read,close with{Source=source})],false,default);
+            throw new Exception("A supplied selection with pins was accepted for a source its close pins nothing from.");
+        }
+        catch(MarketDataException error)when(error.Code=="market_inputs"){}
+        await Refused(close with{SourceInputs=close.SourceInputs.Remove(pinnable.DefinitionRevisionId)},pinnable,false,
+            "market_inputs_missing","A close that omits a source defining pinnable inputs was read without them.");
+        Console.WriteLine("PASS a close reads a pin-less source at its instant and context; retained executions, ended or pinnable omitted sources and pinned selections still refuse");
+    }
 }

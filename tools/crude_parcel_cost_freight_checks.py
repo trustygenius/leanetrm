@@ -919,9 +919,9 @@ def _check_freight_history_budget(
               WHERE(d.catalog_id,d.id)=('{catalog}','{info["head"]}');
             CREATE TEMP TABLE f4_hist_rows ON COMMIT DROP AS
               SELECT n,
-                md5('{prefix}-rev-'||n)::uuid AS id,
-                CASE WHEN n=1 THEN b.id ELSE md5('{prefix}-rev-'||(n-1))::uuid END AS prev_det_id,
-                CASE WHEN n=1 THEN '{info["claimARevId"]}'::uuid ELSE md5('{prefix}-rev-'||(n-1))::uuid END AS prev_rev_id,
+                ('{prefix[:24]}'||lpad(to_hex(n),12,'0'))::uuid AS id,
+                CASE WHEN n=1 THEN b.id ELSE ('{prefix[:24]}'||lpad(to_hex(n-1),12,'0'))::uuid END AS prev_det_id,
+                CASE WHEN n=1 THEN '{info["claimARevId"]}'::uuid ELSE ('{prefix[:24]}'||lpad(to_hex(n-1),12,'0'))::uuid END AS prev_rev_id,
                 b.pub_start+n AS pub_order
               FROM f4_hist_base b CROSS JOIN generate_series(1,{count}) n;
             INSERT INTO trading.publications
@@ -937,36 +937,37 @@ def _check_freight_history_budget(
             FROM f4_hist_rows hr CROSS JOIN f4_hist_base b
             JOIN accounting.crude_freight_revisions r0 ON(r0.catalog_id,r0.id)=(b.catalog_id,'{info["claimARevId"]}')
             ORDER BY hr.n;
-            CREATE TEMP TABLE f4_hist_vals ON COMMIT DROP AS
+            WITH vals AS (
               SELECT s.*,encode(sha256(convert_to(s.src::text,'UTF8')),'hex') AS sv
               FROM (
                 SELECT hr.*,
                   jsonb_set(b.input-'sourceVersion',ARRAY['components',b.claim_a_idx::text,'revisionId'],to_jsonb(hr.id)) AS src,
                   jsonb_set(b.result,ARRAY['components',b.claim_a_idx::text,'revisionId'],to_jsonb(hr.id)) AS res
                 FROM f4_hist_rows hr CROSS JOIN f4_hist_base b
-              ) s;
+              ) s
+            )
             INSERT INTO accounting.crude_cost_determinations
               SELECT b.catalog_id,v.id,b.enrollment_id,b.revision+v.n,v.prev_det_id,b.plan_id,
                 b.acquisition_id,b.freight_coverage_id,
                 v.sv,
                 v.src||jsonb_build_object('sourceVersion',v.sv),
                 v.res,b.source_context_id,b.source_known_at,b.effective_at,v.pub_order
-              FROM f4_hist_vals v CROSS JOIN f4_hist_base b ORDER BY v.n;
+              FROM vals v CROSS JOIN f4_hist_base b ORDER BY v.n;
             INSERT INTO accounting.crude_cost_components
-              SELECT c.catalog_id,v.id,c.ordinal,c.acquisition_id,
-                CASE WHEN c.ordinal=b.claim_a_idx+1 THEN v.id ELSE c.freight_revision_id END,
+              SELECT c.catalog_id,hr.id,c.ordinal,c.acquisition_id,
+                CASE WHEN c.ordinal=b.claim_a_idx+1 THEN hr.id ELSE c.freight_revision_id END,
                 c.amount,c.remaining_cost
-              FROM f4_hist_vals v CROSS JOIN f4_hist_base b
+              FROM f4_hist_rows hr CROSS JOIN f4_hist_base b
               JOIN accounting.crude_cost_components c ON(c.catalog_id,c.determination_id)=(b.catalog_id,b.id)
-              WHERE v.n={count};
+              WHERE hr.n={count};
             INSERT INTO accounting.crude_freight_adjustments(
               catalog_id,determination_id,enrollment_id,claim_id,previous_revision_id,revision_id,
               previous_amount,replacement_amount,total_delta,
               previous_remaining_cost,replacement_remaining_cost,remaining_cost_delta,
               effective_at,publication_order)
-            SELECT b.catalog_id,v.id,b.enrollment_id,'{claim_a}'::uuid,v.prev_rev_id,v.id,
-              0,0,0,0,0,0,b.effective_at,v.pub_order
-            FROM f4_hist_vals v CROSS JOIN f4_hist_base b ORDER BY v.n;
+            SELECT b.catalog_id,hr.id,b.enrollment_id,'{claim_a}'::uuid,hr.prev_rev_id,hr.id,
+              0,0,0,0,0,0,b.effective_at,hr.pub_order
+            FROM f4_hist_rows hr CROSS JOIN f4_hist_base b ORDER BY hr.n;
             -- A vacuum that runs before these rows commit counts only the few committed ones, and the
             -- statement read then joins the history by catalog alone: 10000 x 10000 rows. Statistics of the
             -- loaded history are what a real one has, and the lock keeps autovacuum off until the rollback.

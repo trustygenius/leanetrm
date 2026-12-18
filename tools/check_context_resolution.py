@@ -155,6 +155,12 @@ def main():
         columns=json.loads(query("SELECT json_agg(attname ORDER BY attnum) FROM pg_attribute WHERE attrelid='market_data.curves'::regclass AND attnum>0 AND NOT attisdropped AND attgenerated='';"))
         projection=','.join("'"+additional+"'::uuid" if c=='revision_id' else "'additional_future'" if c=='code' else "'Synthetic additional futures'" if c=='name' else '"'+c+'"' for c in columns)
         query(f"INSERT INTO market_data.curves({','.join(columns)}) SELECT {projection} FROM market_data.curves WHERE catalog_id='{catalog}' AND revision_id='{revision}' AND code='future';INSERT INTO market_data.curve_members SELECT catalog_id,'{additional}','additional_future',contract_id,ordinal FROM market_data.curve_members WHERE catalog_id='{catalog}' AND revision_id='{revision}' AND curve_code='future';UPDATE market_data.revisions SET state='sealed' WHERE catalog_id='{catalog}' AND id='{additional}';")
+        # A sealed source that defines nothing a close could pin (no series, no curve members), as a source of
+        # auction-marked transmission rights is: no recorded close lists it.
+        # A second one has ended before the close's day.
+        pinless,ended=str(uuid4()),str(uuid4())
+        for empty,until in [(pinless,'2020-12-19'),(ended,'2020-12-17')]:
+            query(f"INSERT INTO market_data.revisions VALUES('{catalog}','{empty}','{rcat}','{rrev}','draft',0);INSERT INTO market_data.revision_periods VALUES('{catalog}','{empty}','2020-12-15','{until}');UPDATE market_data.revisions SET state='sealed' WHERE catalog_id='{catalog}' AND id='{empty}';")
         after=deepcopy(definition);after['effectiveFrom']='2020-12-18';after['curves'].append(dict(code='additional_future',kind='curve',**{**pin,'definitionRevisionId':additional}))
         after['roles']['reference:futures_option_products']={**pin,'definitionRevisionId':additional}
         # Explicit additional-source inputs have different values. No date/code
@@ -258,7 +264,7 @@ def main():
             rate_owner_context=context()
             assert read(managed_context)['id']==second['id'],'Retained rate ownership widened after a new publication'
             assert read(rate_owner_context)['id']==third['id']
-            check_file.write_text(json.dumps(dict(rateOwnerContext=rate_owner_context,rateOwnerRevision=additional,earlierClose=earlier_close,shapeToken=shape_token,manifest=clone,connection=f'Host={directory};Port=55479;Database=postgres;Username=preview_runtime;Pooling=false',token=token,context=managed_context,frame=frame,close=close,original=revision,expected=expected)))
+            check_file.write_text(json.dumps(dict(rateOwnerContext=rate_owner_context,rateOwnerRevision=additional,earlierClose=earlier_close,shapeToken=shape_token,manifest=clone,connection=f'Host={directory};Port=55479;Database=postgres;Username=preview_runtime;Pooling=false',token=token,context=managed_context,frame=frame,close=close,original=revision,pinless=pinless,endedPinless=ended,expected=expected)))
             print(run([args.dotnet,'run','--project','tests/OpenEtrm.Api.Checks','--','--catalogue-trading',check_file]))
             worker_connection=directory/'worker-connection'
             worker_connection.write_text(f'Host={directory};Port=55479;Database=postgres;Username={login};SSL Mode=Disable;Timeout=5;Command Timeout=10;Maximum Pool Size=2')

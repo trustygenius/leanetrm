@@ -31,8 +31,10 @@ The synthetic F0 scope and 56 acceptance cases are retained with explicit edge
 cases. This design correction is merged and grants no live financial authority.
 D544 records merged F1–F2 (PR #518); D554 records merged F3 (PR #531,
 deployment qualification remains separate); D566 records merged F4 (PR #554,
-migration `0532`; deployment qualification remains separate); D573 records merged F5 (PR #565,
-migrations `0536`–`0537`; deployment qualification remains separate). F6–F11 remain planned.
+migration `0532`; deployment qualification remains separate); D573 records merged
+F5 (PR #565, migrations `0536`–`0537`; deployment qualification remains separate);
+D599 records F6 operational cost-phase qualification implemented on branch
+`codex/parcel-f6-20261214`, pending integration. F7–F11 remain planned.
 The older F0 record below remains history where this correction supersedes it.
 
 ## Parcel and shared accounting F0 — selections approved, 2026-12-05
@@ -536,7 +538,7 @@ remaining bounds are recorded with the executable consumers in the linked contra
 | D219 | The Blotter is the default trading page and opens on the newest close under the rules recorded here | Decided by the owner ([blotter-desk.md](blotter-desk.md), Opening on the newest close); builds on D162 and takes D217's latest instant. Accounts that can read trades open on the Blotter, others on Curves & prices. Pages that read As of start from the authorized availability calendar (`market/dates`), read for the whole workspace in the person's display zone; its newest date (`maxDate`) holds its latest close. The uniquely latest close is selected and the As-of control shows **Latest close**. Several closes at that instant, such as a close and its corrected version, open the calendar on their date and select nothing (D162). Choosing another close replaces the badge with **Selected close**; any close at the latest instant reads **Latest close**, whoever chose it, and an earlier close of the same date does not. A reload, a switch of demo user and a return to working data start from the newest close again, and the page that is showing reads it; a session does not remember a chosen close, so the badge always says which applies. Knowledge mode is unchanged: working data at current knowledge, and a historical or live view selects no close by itself. When the calendar's latest close becomes later than it was when the close shown was selected, the control shows **Newer close available**, whoever selected that close: a button that selects the newer close, or asks when several closes share its instant. A close selected with no later close since stays **Selected close**. Availability is read again when a page opens, after a correction is saved or the display time zone changes, and when the window regains focus, never on a timer, and the close never changes without a click. The As of control and its badge sit in the shared page header, beside a collapsed knowledge-cutoff control whose summary names the knowledge in use and whose expanded content holds its explanation and live corrections (D217). No schema, API or permission change . Refined by D334: a session business day offers one close in force; other closes are history |
 | D220 | Trading reads report positions that cannot be valued at the selected close, with structured reasons; totals exclude them and say so | Decided by the owner ([blotter-desk.md](blotter-desk.md), Positions the close cannot value). Trading workspace, Blotter and pivot reads, with the futures holdings and futures Blotter reads they share, return every position in scope. A position whose valuation at the selected close fails with exactly `source_expired` or `missing_observation` stays in the read with that code as `unavailableReason`; its mark, execution P&L and PV are null, never zero, and its booked facts are unchanged. The backend owns this list; every other failure, including authorization, context, scope and catalog consistency, still fails the read. PV, execution P&L and curve-price statistics add valued positions only and are null where none is valued; trade counts, lots, quantity and execution- and fixed-price statistics count every position, because they are booked facts. Each pivot group, futures book total and report states `unvaluedPositions`, the distinct trades it leaves out. The Blotter shows **Not valued** with the reason in plain words in a position's value cells. Every valuation total excludes such positions and says so: summary tiles, group subtotals, pivots, charts and exports. A portfolio risk run, its catalog and its queued jobs leave out each position whose valuation at the run's base (unshocked) close fails with one of those codes, the same positions and reasons the Blotter reports, and list them as `excludedPositions`, each with the book it is held in; no holding row or total includes them. A queued run leaves out exactly what its submission left out. Any other failure, including one under a shock or stress, still fails the run, and generated pilot close reports still fail whole. The desk's batched curve read follows the same rule per contract: a contract the pinned inputs cannot price with exactly one of those codes has no price and states the code as its `unavailableReason`, while the curve's other contracts keep their prices. A curve the pinned data cannot read at all states, as the curve's `unavailableReason` with no unit or points, the code its own price read raises (`missing_curve` for a rate curve, which has no contract prices), and does not fail the other curves of the request; authorization, pin, context, request-format and catalog-consistency failures still fail the whole request. The pivot conventions keep their meaning for fully valued scopes. Response fields and a retained job-frame entry only; no schema or permission change |
 | D221 | Trade entry and amendment move from modal dialogs into the Blotter's side panel. Refines D191: the page report names the panel's position and mode, and the risk lens state | Decided by the owner ([blotter-desk.md](blotter-desk.md), Side panel). Amend puts the position's form in the panel's Terms tab in place of its read view, with the amendment reason and effective time as before, for the position's own binding or instrument. An earlier revision of the trade can be of another binding, which an amendment of the instrument gives a trade: it is read as it is, names its instrument, and cannot be amended from the position. The amend dialogs are gone, and so is D191's rule that nothing can be asked of the assistant while a trade is open. New trades are entered in the same panel: New trade opens it on a Future | Swap switch with neither chosen, and reads nothing until the person chooses a product, whose form then takes the panel's form part with its Price before booking, the draft valuation with the curve of each market the draft is for and its delivery period marked, drawn from the desk's own read of its curves when the desk holds the curve and from one read of it otherwise. New trade follows the backend: it is offered only where the backend's `canBook` allows booking, a historical view, a live view (which says it is live) and an account without Book Trade permission are told why in words under the toolbar, and no field opens there. A new trade starts empty. A product whose read fails leaves the panel on the Future | Swap choice with the failure said. A booked trade, or one Check status finds committed, appears selected in the grid with the panel on its position, and when a row search or column filter hides its row the table says so and offers to clear the filter; a booking whose outcome is not known is kept in the retained card and its form is not offered again, and a booking or an amendment the backend refused keeps its form and the edits in it, with the reason, to be corrected. What a person types or chooses in the form is an edit, a date chosen in a calendar or applied from the date lookup included, and every way out of the form inside the page asks first, in the panel and before the page is busy: switching to another position or mode, closing the panel or the form, replacing the form's revision, a new read of the Blotter (Save preferences included), a move to another page (the sidebar, Open curve, New trade for a PPA), another As of date, another context, user or live selection, signing out, another market example, and changes in the header's time controls. Revealing those controls alone does not discard edits (D217). A close that is chosen is applied only once the person agrees: the As of select, which every read and command takes its close from, stays on the close the Blotter shows while the question is open, and so do the calendar and the offer of a newer close. Keeping the form puts back what the person had changed, the time controls' inputs exactly and the example select, and over a route of the profile dialog says what was not done. A reload, closing the tab and going back are asked about by the browser while the panel holds the form of an amendment or of a new trade with edits, and the assistant's own moves ask through its Go anyway, after which the forms are given up with the page. A chart's image export that fails reports the error and leaves the Blotter as it is, unless the failure is a denial of access, which clears it as it does for every read. When an amendment is sent or reconciled the panel follows the trade by its id to the binding the amendment produced, which its receipt names, on its Terms, and says so when that is another binding, or that the trade is not in the read at it. A live correction (D188) reads an open panel again unless it holds edits, which it leaves alone, and clears a risk run with the note "Risk results cleared · live corrections changed the inputs"; the note stays if the read then fails. The risk report is the panel's Risk report mode, whose setup's choices and sizes are edits like a form's: a correction, and a settlement record, read it again at the new inputs, so that a run is always made at the inputs on screen, carrying a setup's choices over and naming what the new catalog no longer offers; no live view can book, so no new-trade form is held while corrections arrive. Amend is offered to an account that may amend, and the panel says why when it is not; for a revision that cannot be amended it says why once the editor has been read, and before that Amend opens the form read-only. Every retained trade request, a booking or an amendment of a future or a swap, is shown in a card that names the request, and the trade of an amendment, with its Check status and Retry: in the panel, on whatever tab or form it shows, and on the page while the panel is closed. A swap's read-only Terms show its valuation and schedules. Looking at and the ask's page report name the trade the panel shows, at the revision the Blotter holds or, while its form is open, the one the form shows, or the new trade it holds, by its product, or by none while no product is chosen (`blotter_new_trade`, `blotter_new_future`, `blotter_new_swap`: three more ids of the assistant's closed set of page reports, none of which the assistant reads); a target for a trade is refused in a pivot, the view the Blotter has applied, in words that name the Individual trades view, and a target for another revision than the Blotter holds says which way it differs. History lists every revision with its instrument and facts, each price in the unit of its own contract (the position's contract in the position's unit, whether or not the editor's catalog holds it) and each quantity in the unit of its own index, said to be unavailable when the catalog does not hold it. The page report states the risk lens as D222 records. Presentation and page-report change only; the assistant's closed set of page reports gains three ids for a new trade, and there is no schema or permission change |
-| D222 | Risk reports come back inline: run bar, Values/Risk lens, risk tile and panel detail. Shock sizes are explicit per price unit | Decided by the owner ([blotter-desk.md](blotter-desk.md), Risk report inline). A run's results are shown in the desk and no longer in the side panel, whose Risk report mode keeps the setup, Run now, Queue as job, the retained job history and the work each part's calculation did. A run bar above the tiles states what ran: the report and its size for each price unit, which held prices or curves it does not shock, how many factors it shocked, the close, the knowledge it was read at and when it ran, or how its queued jobs stand; Edit shocks opens the Risk report mode on the run's choices, Export downloads every part's report read again under current authority, and Clear takes the run off the desk. The trade rows get a Values \| Risk lens, which turns to Risk when a run's results first arrive: Risk shows each position's shock, size and unit, its up and down changes with small diverging bars on one scale per currency, and its delta in its unit. A factor moves a position when its up or down change is not zero; a position several factors move shows **n shocks**, and its panel's Risk tab, which says its results come from the risk run on the desk and points to the Risk report, lists each factor with its base, up and down values, changes, delta and gamma, each with its exact amount. Nothing is added across factors, parts or positions: the risk tile shows the largest move in each currency, picked by exact comparison of magnitudes, which position and factor it is, the number of factors, and each position's own largest move as a small bar; the long and short chart becomes **Change if each contract moves up**, a bar for each position one factor moves at its up change, naming the positions several factors move and those none moves. Missing results are never facts: while a part of the run has no results, as it failed or was refused, its submission has no known outcome or the job history no longer lists it, a position no shock with results moves is **Not known**, with the part and why, in the lens, the chart and the tile, never not moved, the chart and the tile say "No known move" when no shock with results moves a position, the tile calls its largest move the largest known one, the run bar and the tile state how many shocks are known, of how many the run ran when that is stated, and a part the job history no longer lists is said to be missing from it. The tile and a position's Risk tab state a run whose results are refused, with why, and one no part of which has results, and the tile says when a run moves no position. The run bar, the tile, the chart and the lens's book headers say what the run leaves out (D220), by the run's own list and the book it names for each position; a row the run leaves out says so with its own reason. Pivot views have no lens: the run bar points to Export, and to the trade rows and a position's Risk tab, which show a run made on trade rows. Results are drawn against the positions only for the read they were run at: the same market context, the same close, by its time and by the frame each part's report names, as every close of one date in a historical view shares the view's context, and the same books and portfolios, which every queued job states; anything else, or a run that does not state its books, is made elsewhere, stated by the run bar with its captured coordinates and exported. A queued run is shown once none of its parts is under way, and its positions, valued and left out, must be those of the read. Every new read of the Blotter clears a run, each read at current knowledge being made at a context of its own: a change of close, context or book scope with the note "Risk results cleared · the close or books changed", any other new read (Refresh, another Display or pivot, the Blotter opened again) with "Risk results cleared · the Blotter was read again", and a change of account with none, whether or not the run has results; a live correction and a settlement record keep their own notes (D221). The parts of a queued run made in parts state the run with each part: the job's retained frame holds the run's identity, the part and the part count, and every queued job's frame the books and portfolios its run was asked for, as chosen; the job store admits each part once, every part of a run at one retained context and one close, for one scope, with one part count, serializing a run's parts sent at once, and every job read states its job's run, or none, its scope and how many shocks it asked for; the job history lists a run as one entry, also after a reload. The page report names the lens: trade rows under the Risk lens are `blotter_risk_lens`, one more id of the assistant's closed set of page reports, which the assistant does not read; the panel's risk report, a new trade and a position it shows are reported first. Shock sizes are entered per price unit and none is built in (blotter-desk.md, Risk report inline). A run for one position alone is not built: the portfolio risk request, its catalog and retained jobs scope a run by books only. Migration 0113 adds an index, a trigger and the run, scope and shock count of each job read, with no table change; the closed set gains one page id; no permission change |
+| D222 | Risk reports come back inline: run bar, Values/Risk lens, risk tile and panel detail. Shock sizes are explicit per price unit | Decided by the owner ([blotter-desk.md](blotter-desk.md), Risk report inline). A run's results are shown in the desk and no longer in the side panel, whose Risk report mode keeps the setup, Run now, Queue as job, the retained job history and the work each part's calculation did. A run bar above the tiles states what ran: the report and its size for each price unit, which held prices or curves it does not shock, how many factors it shocked, the close, the knowledge it was read at and when it ran, or how its queued jobs stand; Edit shocks opens the Risk report mode on the run's choices, Export downloads every part's report read again under current authority, and Clear takes the run off the desk. The trade rows get a Values \| Risk lens, which turns to Risk when a run's results first arrive: Risk shows each position's shock, size and unit, its up and down changes with small diverging bars on one scale per currency, and its delta in its unit. A factor moves a position when its up or down change is not zero; a position several factors move shows **n shocks**, and its panel's Risk tab, which says its results come from the risk run on the desk and points to the Risk report, lists each factor with its base, up and down values, changes, delta and gamma, each with its exact amount. Nothing is added across factors, parts or positions: the risk tile shows the largest move in each currency, picked by exact comparison of magnitudes, which position and factor it is, the number of factors, and each position's own largest move as a small bar; the long and short chart becomes **Change if each contract moves up**, a bar for each position one factor moves at its up change, naming the positions several factors move and those none moves. Missing results are never facts: while a part of the run has no results, as it failed or was refused, its submission has no known outcome or the job history no longer lists it, a position no shock with results moves is **Not known**, with the part and why, in the lens, the chart and the tile, never not moved, the chart and the tile say "No known move" when no shock with results moves a position, the tile calls its largest move the largest known one, the run bar and the tile state how many shocks are known, of how many the run ran when that is stated, and a part the job history no longer lists is said to be missing from it. The tile and a position's Risk tab state a run whose results are refused, with why, and one no part of which has results, and the tile says when a run moves no position. The run bar, the tile, the chart and the lens's book headers say what the run leaves out (D220), by the run's own list and the book it names for each position; a row the run leaves out says so with its own reason. Pivot views have no lens: the run bar points to Export, and to the trade rows and a position's Risk tab, which show a run made on trade rows. Results are drawn against the positions only for the read they were run at: the same market context, the same close, by its time and by the frame each part's report names, as every close of one date in a historical view shares the view's context, and the same books and portfolios, which every queued job states; anything else, or a run that does not state its books, is made elsewhere, stated by the run bar with its captured coordinates and exported. A queued run is shown once none of its parts is under way, and its positions, valued and left out, must be those of the read. Every new read of the Blotter clears a run, each read at current knowledge being made at a context of its own: a change of close, context or book scope with the note "Risk results cleared · the close or books changed", any other new read (Refresh, another Display or pivot, the Blotter opened again) with "Risk results cleared · the Blotter was read again", and a change of account with none, whether or not the run has results; a live correction and a settlement record keep their own notes (D221). A run made now that is still being calculated is cleared by the same reads, and the note says that it stopped before it finished; after a server update (D317), a live correction or a settlement record an open report gives that run's setup back, and the page does not repeat the run itself. A server update leaves the page's last note on screen. The parts of a queued run made in parts state the run with each part: the job's retained frame holds the run's identity, the part and the part count, and every queued job's frame the books and portfolios its run was asked for, as chosen; the job store admits each part once, every part of a run at one retained context and one close, for one scope, with one part count, serializing a run's parts sent at once, and every job read states its job's run, or none, its scope and how many shocks it asked for; the job history lists a run as one entry, also after a reload. The page report names the lens: trade rows under the Risk lens are `blotter_risk_lens`, one more id of the assistant's closed set of page reports, which the assistant does not read; the panel's risk report, a new trade and a position it shows are reported first. Shock sizes are entered per price unit and none is built in (blotter-desk.md, Risk report inline). A run for one position alone is not built: the portfolio risk request, its catalog and retained jobs scope a run by books only. Migration 0113 adds an index, a trigger and the run, scope and shock count of each job read, with no table change; the closed set gains one page id; no permission change |
 | D223 | Desk money totals add present value and execution P&L across quantity units within one exact currency and instrument type; measures, instrument types and currencies are never added together; quantity measures stay partitioned by quantity specification (D98) | Decided by the owner ([blotter-desk.md](blotter-desk.md), Desk layout, Summary tiles: one row per currency inside a tile, never added across currencies); refines D98 and D206 for money measures. A pivot that also partitions by quantity specification never states one Swap PV or one futures execution P&L for a currency held in several quantity units, and the browser may not add amounts. A second pivot convention, `trading_blotter_money_totals_v1`, partitions by the view's dimensions, the exact instrument type and the exact currency reference only, not by quantity specification or price multiplier, and still by definition revision when a dimension names a market or contract; under either convention such a group states its `definitionRevisionId`, so two groups of one market are never indistinguishable. It accepts only `presentValue`, `executionPnl` and `tradeCount`; quantity, lots and every price statistic are refused with `blotter_view`. A group states `instrumentType`, `currency`, `currencyReference`, its dimension fields, its measures and `unvaluedPositions`, and no unit, quantity specification or price unit. PV and execution P&L add the valued positions of the group as exact money of its one currency (D220) and are null, never zero, where none is valued or the measure does not apply to the instrument type; `tradeCount` counts every distinct trade of the group. `trading_blotter_totals_v1` is unchanged and keeps D98's partitions. `trading/blotter`, the workspace view and each of its summaries accept either convention, with the summary limits unchanged. Response contract only; no schema or permission change |
 | D231 | Prices over time use KLineChart; cross-sections by delivery period stay on ECharts | Decided by the owner (2026-10-26), who asked for it; the design is [markets-desk.md](markets-desk.md). `klinecharts` 10.0.3 (Apache-2.0, no runtime dependencies) draws a contract's price history on Curves & prices and interval prices on Delivery prices through one module, `time-chart.ts`. Forward curves and custom-curve previews are cross-sections by delivery period, not time, and keep the shared ECharts component, which preserves gaps. A point without a price is a gap: no line, bridge or zero is drawn across it, and an isolated priced point is a dot. The application draws adjacent server values through the library’s custom indicator renderer, including a single two-point segment that the library’s native indicator renderer omits. Resizing retains user zoom; Fit chart explicitly restores the full extent. Hover shows the exact backend decimal string. Colors, fonts and grid come from the CSS tokens. Drawing tools (horizontal line, trend line, ray, text note) are unsaved presentation state and the toolbar says so |
 | D232 | Chart overlays are computed by the server from a versioned catalog under an exact rational policy | Decided in the markets desk design ([markets-desk.md](markets-desk.md)), under the owner's delegation (2026-10-26). `GET analytics/overlays` lists the catalog: `simple_moving_average_v1`, `exponential_moving_average_v1` (the recurrence uses the previously reported rounded value and is seeded by the rounded simple mean of the first window; it restarts its seed after a gap) and `rolling_range_v1` (highest and lowest). The window is required, 2 to 250; a request carries at most 4 overlays; a missing, out-of-range or unknown parameter is an `overlay_parameter` refusal, never a default. Arithmetic is exact signed rational, rounded half to even at 18 decimal places under `exact_rational_half_even_18_v1`, which each response names with the definition version. A window holding a missing point has no value and the reason `window_incomplete`; nothing is bridged. The series holds at most 35,136 points (one year of half-hour intervals) in plain ASCII decimals at ordered instants, else an `overlay_input` refusal. The history read states the series charted as `chart`, one point per instant under D237; samples at one instant that differ make it a conflict, returned with status 200 and no `overlays`, and the browser draws only `chart`. Bollinger bands and any overlay needing a square root wait for an explicit irrational-number policy |
@@ -16469,6 +16471,110 @@ round-trip reductions rather than a general production latency SLA. See
 [historical context](context.md#curves-load-batching-and-pure-read-finalization-d584)
 and [verification](verification.md#curves-load-performance-optimizations-d584-perfcurves-load-optimization-branch).
 
+## D585 — A model's tool request may leave out a null member, and refused arguments say what was wrong
+
+Status: implemented on a pull request branch; not yet merged.
+
+Refines the tool input contract of [ai-assistant.md](ai-assistant.md) §7.3 (D177,
+D190, D250). Each tool's schema still states every member as required, with the
+members a view does not take as null. Some providers' models do not keep to
+`required` and leave such members out. Each such request was refused
+`tool_arguments_invalid` with only the fixed text, which does not say which member
+was wrong, so a model repeated the request or gave up.
+
+- **Left-out members.** In a model's request, a member the schema states and the
+  request leaves out is read as that member named null, and an array left out or
+  null as an empty array. Nothing else is filled in: a member the chosen view takes
+  a value for (a view, a mode, a trade's id and instrument type, a curve code, a
+  search text) is still required, and a member the schema does not state is still
+  refused. What a left-out member means is therefore exactly what the schema
+  already says its null or empty value means: a trade's `revision` is the latest,
+  `panelId` the focused panel, a job history's `before` the newest page, a curve
+  draft's `curveId` a new draft, and an empty `bookIds` or `portfolioIds` in the
+  Blotter view no filter on books or portfolios. A request that names every member
+  reads as before.
+- **Scope.** Only the model's request reads this way. A page report's selection,
+  which the browser sends, a walkthrough step and every other input still state
+  each member, and are refused as before when one is missing.
+- **Refusal detail.** A `tool_arguments_invalid` refusal of a request's arguments
+  carries a `detail` beside its code and fixed text: which member was wrong and
+  what it takes, such as the values of a choice or the range of a number. The
+  Blotter view's refusal of `instrumentType` says which view takes it and how to
+  group by it. A detail is fixed wording about the tool's schema. It never repeats
+  a value the request held, and it names a member the schema does not state only
+  when that name is a plain identifier of at most 64 characters. The refused step
+  keeps no input, as before, and every other refusal carries only its code and
+  fixed text.
+
+No permission, operation, schema or financial behavior changes, and no stored
+record is converted: a stored step keeps the request as the model sent it.
+
+Remaining limits: a model that leaves out a member with a stated null meaning
+gets that meaning without having named it, where before it was asked again; the
+detail is English only; nested inputs (a walkthrough's steps, a page operation's
+`inputJson` body) are read as before.
+
+## D587 — A sensitivity report's values may be pivoted by two of their dimensions and are never added
+
+Status: implemented on a pull request branch; not yet merged.
+
+The shared risk report widget lists a sensitivity report's values one factor,
+book and measure to a row. Reading one curve across its delivery months, or one
+book across curves, meant scanning that list. The widget now also shows a pivot
+of the value on screen (delta, gamma, up or down P&L) arranged by two of five
+dimensions the report already states: curve, delivery period, book, measure and
+shocked factor.
+
+The pivot is presentation of server values under the widget's existing rule
+(D289, [Risk workspace](risk-workspace.md)): independent shocks overlap and
+have no browser-computed total. It therefore rearranges and never adds. A cell
+that several values fall in lists each with what tells it apart; there is no
+total row, column or cell; values in unlike units or currencies stay separate
+and state their own.
+
+Nothing is inferred to place a value:
+
+- a curve is the factor's one curve code; its name is taken from the factors'
+  labels only when they all give the same one, and the code is shown otherwise;
+- a delivery period is the contract's stated dates, or a delivery bucket's own
+  from and to; a whole-curve shock, a selection of points and a factor of an
+  unknown shape each have a heading of their own and are never placed in a
+  period;
+- books and measures are distinguished by identity.
+
+One dimension on both axes, a report whose shocks move no book measure, an
+unreadable delivery date, or a factor that names no single curve makes the
+pivot unavailable with that reason; the rest of the report is unaffected. The
+pivot covers curve shocks only. Volatility and FX shocks keep their own
+sections, and joint, statistical, running and unavailable reports have none.
+
+The pivot logic is `web/src/risk-pivot.ts` and its drawing
+`web/src/risk-pivot-view.ts`. It adds no backend operation, table, setting or
+stored state, and changes no report.
+
+## D595 — A forward-curve file publishes through the direct point producer
+
+Firms keep forward curves in spreadsheets and end-of-day files, and entering
+hundreds of points one at a time was the only way in. A file of curve code,
+delivery period and value (`forward_curve_marks_csv_v1`) now publishes many
+direct points of one exact source at one business instant.
+
+The file adds no market-data writer, table or migration. The backend parses it,
+resolves each row to exactly one publishable point through the existing point
+setup, and calls the ordinary producer (`manual_final_direct_point_trader_mark_v1`)
+for each row, so authority, predecessors, corrections, acknowledgements and
+receipts are unchanged. Review previews every row under rollback; record is
+atomic for the file, so a refused row publishes nothing. Row operations derive
+from the import operation and the point's key, so a retry returns first outcomes
+(D238) and a changed value under the same import is a conflict, not an overwrite.
+
+Every row is checked and every error is reported against its file line and
+column. Points must be live at the value instant. The format infers nothing: a
+missing value, ambiguous point, quoted or formatted number or repeated key is an
+error. Native .xlsx parsing is not added; spreadsheet rows are pasted as tab
+separated text, so no new dependency is needed. The [contract](point-trader-marks.md#forward-curve-file-import-d595)
+records the format and limits.
+
 ## D597 — Reuse migrated databases within a verification job
 
 Implemented on this branch. D571 continues to give each lane a separate
@@ -16497,3 +16603,60 @@ Managed verification invokes compiled checks without another build. Frontend
 test files use two workers after a single build. Release packaging waits for
 both the web build and the ordered API and worker builds. This preserves the
 existing verification groups, failure requirements and publication controls.
+
+## D599 — Operational landed-cost qualification and recovery (F6)
+
+Implemented on the F6 branch, pending integration (2026-12-14). No migration
+or accounting policy changes. [The cost contract](crude-parcel-cost.md#f6-operational-cost-phase-qualification-d599)
+covers CP01–CP26 for the operational phase through F5 (PR #565).
+
+- Reconcile an uncertain cost command with the owner, operation ID and working
+  date saved on the original request. Historical views disable status checks
+  and retries. Returning to current knowledge preserves the pending request.
+  Withdrawing book coverage stops new statement retention. Existing statements
+  remain readable under current authority.
+- Keep the parcel state version from migration 0485 independent of enrollment.
+  Changing its digest would invalidate existing determinations (D541).
+  Enrollment advances `costStructure.constraintRevision`. Migration 0492
+  rejects incompatible proposals, and an outdated parcel version still fails.
+  The unique index `crude_freight_revisions_actual_doc_key_uidx` prevents reuse
+  of an actual freight line across supplier and document revisions.
+- Run SQL, browser and populated upgrade checks in the physical group.
+  Use a separate clean fixture for concurrent requests and dated assistant
+  operations. Upgrade from 0491 through all later migrations, comparing the
+  trade ledger, parcel history, fixed and indexed balances, command outcomes
+  and earlier knowledge views. No parcel may enroll automatically.
+
+F7–F11 still own accruals, matching, journals, inventory measurement and
+financial close. Live book activation requires separate approval.
+
+## D602 — A recorded close reads a source it could not pin under the selected context
+
+Status: implemented on a pull request branch; not yet merged.
+
+A recorded close lists the definition revisions it pins observations or curve
+members from (`register_market_close`), and an inline read at the close refuses a
+source the close does not list (`market_inputs_missing`). A sealed definition
+revision that defines no series and no curve members has nothing a close could
+pin. ISO transmission rights valued by `mark_to_auction_nodal_v1`, and ISO
+virtuals, financial transmission right options and auction revenue rights booked
+against such a revision, read their marks from the ISO tables under the
+knowledge cutoff. No close ever lists that revision, so every risk report at a
+close refused the books that hold them.
+
+`MarketInputSelection.Resolve` now reads a source absent from the close's matrix
+when the sealed revision, as the reader sees it, applies on the close's business
+date and defines no series and no curve members. It reads that revision at the
+close's instant and business date under the selected context, with no pins and
+no curve members; the projected frame carries neither the close's attestation
+nor its source matrix. The selected context's cutoff, not the close's capture
+time, bounds what the ISO reads see, so the same close can value these holdings
+differently under later knowledge, as every working read does. Nothing is
+borrowed from another close, and no price is filled in.
+
+A revision that defines series or curve members, or does not apply on the
+close's day, and is absent from the close still refuses with
+`market_inputs_missing`. A retained execution (`requirePinned`) still refuses
+any source its close does not list, so background risk jobs over such holdings
+remain unsupported until their retained inputs record the source, and an inline
+report and a background run of the same close can differ in coverage.

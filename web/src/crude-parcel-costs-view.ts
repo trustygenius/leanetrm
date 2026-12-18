@@ -143,10 +143,8 @@ export function setupCrudeParcelCosts(root:HTMLElement,o:CrudeParcelCostsOptions
    }
    case 'withdraw_book':return workspace.capabilities.approveBook;
    case 'enroll':return workspace.capabilities.enroll;
-   case 'adopt_acquisition':case 'adopt_freight':case 'revise_freight':case 'record_determination':
+   case 'adopt_acquisition':case 'adopt_freight':case 'revise_freight':case 'record_determination':case 'retain_statement':
     return workspace.capabilities.recordCosts&&!assessment?.input.withdrawalId;
-   case 'retain_statement':
-    return workspace.capabilities.recordCosts;
    default:return false;
   }
  }
@@ -235,9 +233,11 @@ export function setupCrudeParcelCosts(root:HTMLElement,o:CrudeParcelCostsOptions
   const pBox=get('pending');pBox.hidden=!pending.command;
   if(pending.command){
    const label=pending.command.label??'Operational cost request';
-   get('pending-text').textContent=`${label} has an unconfirmed outcome. Check original request status or retry with the original request identity before starting another cost operation.`;
-   const historicalLock=(()=>{try{const c=o.context();return c.knowledgeMode!=='current'||c.retained!==null||workspace?.historical===true;}catch{return false;}})();
-   get<HTMLButtonElement>('status').disabled=o.busy()||reading;
+   const historicalLock=!working();
+   get('pending-text').textContent=historicalLock
+    ?`${label} has an unconfirmed outcome. Choose Working data to check its status or retry the same request.`
+    :`${label} has an unconfirmed outcome. Check its status or retry the same request before starting another cost operation.`;
+   get<HTMLButtonElement>('status').disabled=o.busy()||reading||historicalLock;
    get<HTMLButtonElement>('retry').disabled=o.busy()||reading||historicalLock;
    get<HTMLButtonElement>('dismiss').disabled=o.busy()||reading||!canDismiss();
   }
@@ -434,7 +434,7 @@ export function setupCrudeParcelCosts(root:HTMLElement,o:CrudeParcelCostsOptions
   card.append(dl);
 
   if(inp?.withdrawalId){
-   const withdrawn=el('p','Accounting book coverage for this parcel is withdrawn. Adoption, freight revision and determination actions are closed; retaining a statement for an existing accepted determination remains available.');
+   const withdrawn=el('p','Accounting book coverage for this parcel is withdrawn. You can still read existing statements and history. You cannot adopt costs, revise freight, record a determination or retain a new statement.');
    withdrawn.className='field-help';withdrawn.dataset.crudeCosts='withdrawn-coverage-note';
    card.append(withdrawn);
   }
@@ -608,8 +608,8 @@ export function setupCrudeParcelCosts(root:HTMLElement,o:CrudeParcelCostsOptions
     if(inp.freightCoverage==='unselected')addOp('adopt_freight','Adopt inbound freight coverage',false);
     if(assessment&&assessment.freightClaims.length>0)addOp('revise_freight','Revise inbound freight claim',false);
     if(!assessment?.current||!assessment?.headId)addOp('record_determination','Record cost determination');
+    if(assessment?.accepted?.determinationId)addOp('retain_statement','Retain immutable statement');
    }
-   if(assessment?.accepted?.determinationId)addOp('retain_statement','Retain immutable statement');
    actionsHost.hidden=actionsHost.childElementCount===0;
   }
  }
@@ -1046,16 +1046,10 @@ export function setupCrudeParcelCosts(root:HTMLElement,o:CrudeParcelCostsOptions
  }
 
  async function checkPendingStatus(){
-  if(!pending.command)return;
+  if(!pending.command||!working())return;
   const savedBody=pending.command.body as {ownerId?:string;context?:unknown};
-  const ownerId=workspace?.ownerId??savedBody?.ownerId??'';
-  const statusContext=(()=>{
-   try{
-    const cur=o.context();
-    if(cur.effectiveOn)return cur;
-   }catch{/* fall back to original request context right after reload */}
-   return savedBody?.context??o.context();
-  })();
+  const ownerId=savedBody?.ownerId??workspace?.ownerId??'';
+  const statusContext=savedBody?.context??o.context();
   const res=await o.api<{found:boolean;outcome?:Record<string,unknown>}>('crude/parcels/cost-scope/status',{
    context:statusContext,ownerId,operationId:pending.command.operationId,
   });
@@ -1154,7 +1148,7 @@ export function setupCrudeParcelCosts(root:HTMLElement,o:CrudeParcelCostsOptions
 
  editorForm.onsubmit=e=>{e.preventDefault();void o.act(async()=>{try{await previewActive();}catch(error){get('message').textContent=errorText(error);sync();}});};
  get<HTMLButtonElement>('status').onclick=()=>void o.act(checkPendingStatus);
- get<HTMLButtonElement>('retry').onclick=()=>void o.act(async()=>{if(pending.command)await sendWrite(pending.command);});
+ get<HTMLButtonElement>('retry').onclick=()=>void o.act(async()=>{if(pending.command&&working())await sendWrite(pending.command);});
  get<HTMLButtonElement>('dismiss').onclick=()=>{if(!canDismiss())return;pending.clear();checkedAbsent=undefined;retain();get('message').textContent='Checked local cost request dismissed.';sync();};
 
  return {

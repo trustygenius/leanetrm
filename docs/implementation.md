@@ -16,7 +16,7 @@ Major subsystems merged since `D457` (`0406`–`0535`) live in their owning
 feature guides:
 
 - **PostgreSQL 19 & operations:** PostgreSQL 19 continuity (`0416`, [postgresql-upgrade.md](postgresql-upgrade.md)), fair lifecycle dispatch (`0476`, D524) and End of day status (`0477`, [end-of-day.md](end-of-day.md)), access log & access reviews (`0455`–`0456`, D504–D505), scoped programmatic API tokens & OpenAPI 3.1 (`0483`, D531, [programmatic-api.md](programmatic-api.md)), bounded trading visibility & single-pass lifecycle auth (`0475`, `0526`, D560), official `trading_ledger` schema (17 tables across `0490` & `0531`, D542), D541 compatibility removals (`0493`–`0503`), core/product module ownership & guards (D570), concurrent CI lanes (`--jobs 2`, D571) and SemVer release/upgrade tooling (D572, [RELEASING.md](../RELEASING.md)).
-- **Physical gas, crude & LNG:** Running gas amendments, cross-binding billing and shared swing budgets (`0417`–`0418`, `0459`, `0464`, D470/D471/D508, [physical-gas-side.md](physical-gas-side.md)), crude parcels, splits, API MPMS 11.1 custody measurement and F1–F4 landed costs & late freight revisions (`0485`, `0492`, `0522`, `0532`, D533/D544/D554/D566, [crude-parcels-and-measurement.md](crude-parcels-and-measurement.md), [crude-parcel-cost.md](crude-parcel-cost.md)), indexed crude & certified LNG cash ([indexed-crude-cash.md](indexed-crude-cash.md), [lng-certified-cash.md](lng-certified-cash.md)), and shared booked Side schedule inspection ([side-schedules.md](side-schedules.md)).
+- **Physical gas, crude & LNG:** Running gas amendments, cross-binding billing and shared swing budgets (`0417`–`0418`, `0459`, `0464`, D470/D471/D508, [physical-gas-side.md](physical-gas-side.md)), crude parcels, splits, API MPMS 11.1 custody measurement and F1–F5 landed costs, late freight revisions and the parcel cost workspace (`0485`, `0492`, `0522`, `0532`, `0536`–`0537`, D533/D544/D554/D566/D573, [crude-parcels-and-measurement.md](crude-parcels-and-measurement.md), [crude-parcel-cost.md](crude-parcel-cost.md)), indexed crude & certified LNG cash ([indexed-crude-cash.md](indexed-crude-cash.md), [lng-certified-cash.md](lng-certified-cash.md)), and shared booked Side schedule inspection ([side-schedules.md](side-schedules.md)).
 - **Settlement, netting, exchange intake & margin:** Cross-trade swap payment netting (D501, [cross-trade-swap-netting.md](cross-trade-swap-netting.md)), settlement statements & counterparty documents (`0467`, `0474`, D515/D523, [settlement-statements.md](settlement-statements.md), [settlement-documents.md](settlement-documents.md)), retained exchange settlement/clearing/execution intake, mappings and STP booking/amendments (`0478`, `0480`, `0484`, `0491`, `0530`, D527/D529/D543/D564, [exchange-connectors.md](exchange-connectors.md)), and the live **`Risk → Margin`** workbench (`NativeScenarioScan`, `LocalSpanRiskArray`, `BcbsIoscoSchedule`, `IsoPjmFtrCredit`, `IsoErcotCrrCredit`, D532/D567, [margin-adapters.md](margin-adapters.md)). Bilateral CSA workflows, operational margin calls, collateral custody and official clearing conformance remain proposed in [cross-trade-netting-margin-design.md](cross-trade-netting-margin-design.md).
 - **Volatility surfaces, curves & FTR-scale risk:** Volatility surface definitions, product bindings, dated shocks, close sweeps, sticky-moneyness dynamics, slice/model-parameter shocks, curve vol term structures, and Gatheral Raw SVI with explicit static-arbitrage enforcement (`0465`–`0466`, `0470`, `0472`–`0473`, `0479`, `0489`, `0525`, D513–D559, [vol-surfaces.md](vol-surfaces.md)); canonical unit-instrument reuse for HRCO and REC forwards (`0468`–`0469`, D516); curve risk settings & parallel yield rho (`0508`–`0518`, D551, [curve-risk-settings.md](curve-risk-settings.md)); packed LZ4 `curve_grid_slabs`, persisted `deterministic_binary64_v1` risk receipts, Side-level CSR, `LowRankFactorMonteCarlo` and `.NET 10` `FtrSoaEngine` (`0504`, `0524`, P48A–D, [ftr-scale-architecture-design.md](ftr-scale-architecture-design.md)).
 - **ISO Power & FX / Regional:** ISO Slice 1 topology/LMPs/auctions (`0505`, D548), Slice 2 FTR/CRR/TCR/TCC obligations, awards, billing & funding (`0527`, D561), and Slice 3 FTR/CRR options, ERCOT §7.9.1.2 derating, LSE ARRs, bid portfolios & ISO credit (`0533`, D567); user-supplied FX spot/forward tables, reporting translation, positive quote multipliers, captured IANA DST gas-day clocks, durable `risk.job_fx_tables` & `fx_convert` nodes, AECO/NBP/TTF/EEX/EPEX regional intake, and bookable FX Forward & FX Swap hedges (`0520`–`0521`, `0529`–`0531`, D552–D553/D563–D565).
@@ -852,6 +852,15 @@ person's choices carried over, and the setup says so and names what the new cata
 (`riskRefreshPlan`, which a settlement record follows too, in its own words). No live view can book,
 so no new-trade form is held while corrections arrive. The notices one action says are kept beside each other, and none replaces another unseen.
 
+A run made now that is still being calculated when the inputs change is stopped, as its results would
+belong to inputs no longer on screen. The page says so and why ("Risk run stopped before it finished ·
+live corrections changed the inputs"), and an open report gives the run's setup back, so that it can be
+run again; the page does not repeat the run itself. On the working Blotter an update from the server
+(D317) does to the panel and the risk report what a live correction does on a live view, and its notes
+name server updates. It is no action of the person's, so it leaves the page's last notice on screen
+(`keepNotice`): what was said of a run stays through later updates until the person acts again, as by
+making another run.
+
 The position view shows the instrument, trade reference, revision and book, the market, delivery,
 side and size, the value with its measure or the reason the close cannot value the position, and the
 backend's `markMinusPrice`, labeled `Mark − executed` or `Mark − fixed` and left out where the
@@ -909,7 +918,9 @@ closes it with a notice when the read no longer holds its position. A live refre
 busy, and the page disables every control while it is, which drops keyboard focus from the one that
 had it; the panel keeps the id of the control that had focus when the page went busy (Open curve, a
 tab or Retry) and gives focus back once it is enabled, if nothing else has taken focus meanwhile.
-The page's other controls lose focus as before. Pressing the row that is already open leaves the
+The page's other controls lose focus as before. Open Lifecycle in an option's details is off with the
+rest, also when the details are drawn while the page is busy: a busy page opens nothing, so a press on
+it would be lost without a word. Pressing the row that is already open leaves the
 panel as it is. The assistant's page report names the trade the panel shows, at the revision the
 Blotter holds or, while its form is open, the one the form shows, which can be an earlier one
 (D221); a target for another revision opens the position at the Blotter's and says which way they
@@ -969,8 +980,9 @@ as one entry, read again after a run is queued, when its parts have ended and wh
 so a reload shows the parts as one run too; choosing it reads each part the history lists. The mode
 keeps the work each part's calculation did. What the report holds stays while the panel shows a
 position or a new trade; a new read of the Blotter, a change of context and an access denial clear it,
-and a live correction or a settlement record clears its run and reads it again at the new inputs,
-carrying a setup's choices over. The setup's choices and entries are edits the panel asks about before
+and a server update, a live correction or a settlement record clears its run, or stops one still being
+calculated, and reads it again at the new inputs, carrying over a setup's edits and what a stopped run
+was asked for. The setup's choices and entries are edits the panel asks about before
 they are left, as a form's are, and a run takes them as its own. The page report names the mode
 (`blotter_risk`), which the assistant does not read.
 
@@ -1009,9 +1021,11 @@ dropped. A pivot view has no lens, and the run bar points to Export and to a run
 new read of the Blotter clears a run, with or without results: a change of close, context or book scope
 with "Risk results cleared · the close or books changed", any other new read (Refresh, another Display or
 pivot, the Blotter opened again) with "Risk results cleared · the Blotter was read again", and a change of
-account with none. The page report states the lens: trade rows under the Risk lens are `blotter_risk_lens`,
-which the assistant does not read, after the panel's risk report, a new trade and a position. A run for one
-position alone is not built: the portfolio risk operation scopes runs by books.
+account with none. A run still being calculated has no results to clear, so the same reads say "Risk run
+stopped before it finished" with the same reason. The page report states the lens: trade rows under the
+Risk lens are `blotter_risk_lens`, which the assistant does not read, after the panel's risk report, a new
+trade and a position. A run for one position alone is not built: the portfolio risk operation scopes runs
+by books.
 `tools/run_preview.py --check --risk-jobs-check --browser-check` drives each preset, the split run made
 now and queued with its run identity, the run bar, the lens, the tile, the change chart and a position's
 Risk tab, the Values lens and Clear, a part that fails, is refused or loses its reply and the positions
@@ -1025,7 +1039,10 @@ view with two closes of one date, a run from the job history made at the other c
 elsewhere, the same run at its own close, and a
 part the job history no longer lists. The settlement netting check settles a retained record from its card
 while the setup holds typed sizes, and the valuation-status check reads the positions a close cannot value
-in the setup, the run bar, the lens, its book headers, the tile and the change chart.
+in the setup, the run bar, the lens, its book headers, the tile and the change chart. The risk scenario
+also holds the answer of a run made now while two server updates arrive, and of another while the Blotter
+is read again: each run is stopped and the page says why, the second update leaves the message, the setup
+given back runs, and a late answer draws nothing.
 
 New trade (D221) opens the side panel on a head with the title New trade, a Future | Swap switch of
 two buttons with neither pressed, and the way to PPA bookings, which are booked on their own page.

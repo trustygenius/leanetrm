@@ -6,6 +6,7 @@ using OpenEtrm.MarketData;
 using var nativeInputs=NativeReadInputs.Open(args);
 if(args is ["--dashboard-layout"]){DashboardLayoutChecks.Run();return;}
 if(args is ["--swap-lifecycle-schedule-api"]){SwapLifecycleScheduleApiChecks.Run();return;}
+if(args is ["--display-amounts"]){var json=new JsonSerializerOptions(JsonSerializerDefaults.Web);Console.WriteLine(JsonSerializer.Serialize(UnitOperations.Display(JsonSerializer.Deserialize<ImmutableArray<DisplayNumberRequest>>(Console.In.ReadToEnd(),json)),json));return;}
 if(args is ["--crude-parcel-costs"]){CrudeParcelCostApiChecks.Run();return;}
 if(args is ["--product-modules"]){ProductModuleRegistryChecks.Run();return;}
 if(args is ["--perspectives"]){PerspectiveChecks.Run();return;}
@@ -30,6 +31,7 @@ if(args is ["--point-trader-mark-inputs"]){PointTraderMarkInputSelectionChecks.R
 if(args is ["--point-trader-mark-commands"]){PointTraderMarkCommandChecks.Run();return;}
 if(args is ["--point-trader-mark-receipts"]){PointTraderMarkReceiptChecks.Run();return;}
 if(args is ["--curve-mark-editor"]){CurveMarkEditorChecks.Run();return;}
+if(args is ["--curve-mark-import"]){CurveMarkImportChecks.Run();return;}
 
 if(args is ["--delivery-nomination-batch"]){DeliveryNominationBatchChecks.Run();return;}
 if(args is ["--delivery-workbench"]){DeliveryWorkbenchChecks.Run();return;}
@@ -428,6 +430,7 @@ if (args is ["--schedules"])
     PointTraderMarkInputSelectionChecks.Run();
     PointTraderMarkCommandChecks.Run();
     PointTraderMarkReceiptChecks.Run();
+    CurveMarkImportChecks.Run();
     CashPaymentStatusChecks.Run();
     GasInstantIngressChecks.Run();
     LifecycleContextIngressChecks.Run();

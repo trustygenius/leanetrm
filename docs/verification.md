@@ -94,6 +94,22 @@ hosted startup was not measured.
 `tools/check_all.py` itself was not run: it refuses to start on this machine,
 whose Node `24.22.3` differs from the `24.22.0` that `.node-version` pins.
 
+## FX workspace permissions, historical/close context and shell visibility (`fix/fx-workspace-permissions-and-context`, PR branch)
+
+Verified on 14 December 2026 on branch `fix/fx-workspace-permissions-and-context`
+(based on `origin/master` at `3e35321a`; pending review, merge and deployment) on
+macOS arm64 with stock PostgreSQL `19.0`, .NET SDK `10.0.402`, Node `24.22.3`,
+Python `3.13.18` and Google Chrome, against isolated disposable PostgreSQL 19
+clusters and synthetic data.
+
+| Check | Result |
+|---|---|
+| Live HTTP API + PostgreSQL 19 + durable `risk-worker` FX workspace suite (`tools/run_preview.py --pg-bin /opt/homebrew/opt/postgresql@19/bin --dotnet ~/.dotnet/dotnet --no-build --fx-workspace-check`, Debug API) | Passed (exit 0): full upgrade-guard matrix + all 9 live FX groups. Baseline TDD checks reproduced `editor` receiving all-`False` write flags before `PinnedContext.BindExact` ordering was fixed and `POST /api/fx/tables/convert` leaking Rev 2 in a historical session; post-fix checks pass for `editor`/`approver`/`viewer` working permissions, unified historical-session isolation across `/api/fx/workspace`, `/tables/convert`, `/tables/paths` and `/dated-cash`, replaced-close `422 close_replaced` refusal, forward/split `effectiveOn` `422 temporal_context` refusal, `403` precedence for unauthorized historical writes, parent-bound sub-cutoff reads without `certify_knowledge`, duplicate/invalid query-parameter refusals, recorded-close hydration, and durable `risk-worker` parity. Disposable cluster removed. |
+| Headless Google Chrome browser checks (`web/tests/fx-workspace-browser.test.mjs`, `web/tests/fx-trade-browser.test.mjs`, `web/tests/pnl-view-browser.test.mjs`) | Passed (`64/64`, `0` failed, `0` skipped): includes TDD-reproduced empty-table selector placeholders (`No FX tables available`), fail-closed conversion, permission-gated authoring forms, `cash-table` selection sync, and reload reconciliation without `reset()`. |
+| Focused frontend unit checks (`web/tests/fx-workspace-app.test.mjs`, `account-read-refresh.test.mjs`, `navigation-groups.test.mjs`, `live-context.test.mjs`, `readable-labels.test.mjs`, `risk-scenarios.test.mjs`) | Passed (`64/64`, `0` failed): includes TDD-reproduced `app.ts` shell checks for `#fx-markets-page` visibility in `setPage`, `pageStatus`, `refreshLiveScreen`, and `returnToWorking` fallback reloads. |
+
+Remaining gaps: full repository CI (`tools/check_all.py`) and hosted deployment qualification were not run in this bounded pass.
+
 ## Volatility dynamics follow-ups (`claude/vol-dynamics-followups`, PR branch)
 
 Verified on 9 December 2026 on branch `claude/vol-dynamics-followups` (based
@@ -9064,7 +9080,10 @@ data and a retained context, and refuse a record without its frame, of another c
 naming another frame or in an unknown mode. They check the offered tools and their
 permissions; that each schema requires every member it states, with no top-level
 composition; that each tool accepts every member, its view's own as stated and the
-others null, and refuses every other input, a member left out included, keeping none,
+others null, and refuses every other input, a member left out included, keeping none;
+that a model's request may leave out a member read as null or an array read as empty,
+still needs each member its view takes a value for, and is refused with a detail that
+names the member and what it takes without repeating the request (D585),
 and that the largest accepted input fits a step's 8 KiB; the closed set of page
 reports, ask's refusals and Read current page's dispatch; how a read's refusal,
 denial, stop or failure is named and the fixed texts, and that a request
@@ -15365,6 +15384,29 @@ started-term metered battery dispatch lifecycle, non-linear cycle-life/rainflow
 degradation, correlation-shock axes in `RiskEngine`, and production activation
 remain future work.
 
+### F6 operational landed-cost qualification (D599)
+
+The original 2026-12-09 run at `ee3d63ec` covered CP01–CP26 with synthetic
+fixtures on PostgreSQL 19, .NET 10 and headless Chrome. It included the
+populated 0491 through 0538 upgrade, parcel and delivery workbench regressions,
+fixed and indexed crude checks, and a 76.13-second recording of the shared
+`crude-parcel-costs` flow. These results describe that revision only.
+
+On 2026-12-14 the integration based on `3e35321a` used disposable PostgreSQL
+19, .NET 10.0.402 and headless Chrome. The 0491 upgrade checks passed through
+0543 (52 migrations), including the physical trade ledger and both current
+and retained indexed balances. The live HTTP and assistant checks, direct SQL
+checks, history limits and the shared browser flow passed. The browser flow
+recovered a dropped reply through a historical view and **Working data**
+without duplicating the adjustment. The SQL and browser parts were verified
+separately after correcting the browser fixture to select an explicit date.
+
+The run also passed 889 managed core checks, the parcel, cost and assistant
+prompt API selections, 74 targeted web tests, 492 Python tests, module
+boundaries, standalone checks, frozen migration checks and roadmap generation.
+This is local evidence for the operational phase. Release and production
+qualification remain separate.
+
 ### Composed gas header read by key — 2026-12-11
 
 The `gas` group's "gas payment entries, named index pricing and exercise rights"
@@ -15388,6 +15430,48 @@ synthetic data, with statement and plan logging added for the measurement only:
 No new automated check: the registered check above is the one that fails, and
 only under runner load. Not run: hosted CI, `OpenEtrm.Api.Checks`, and the other
 groups. The header read still runs six times in one catalog request.
+
+### Risk runs and Open Lifecycle under a server update — 2026-12-15
+
+An update from the server dropped two things a person had asked for in the
+Blotter, without saying so. Both were shown first on the unchanged client, in
+Chrome 158 against a disposable preview (PostgreSQL 19.0, synthetic data, macOS
+on Apple silicon):
+
+- **A risk run still being calculated.** The run's answer was held while another
+  account's roles were changed, which the server reports as an update. The page
+  read the new values, gave the run up and emptied its setup, and showed no
+  message. A message already on the page was hidden by the next update.
+- **Open Lifecycle.** While the update's values were read, this button stayed on
+  in an option's details and every other one was off. A press did nothing, and
+  the page said nothing.
+
+Checks, each seen to fail without the part of the change it covers and to pass
+with it:
+
+- `tests/browser/risk.mjs`: an update stops the run, says so and gives its setup
+  back; the next update leaves the message, and the late answer draws nothing;
+  the setup runs again and takes the message away; Refresh stops a run and says so.
+- `tests/browser/futures-options.mjs`: Open Lifecycle is off during an update and
+  on after it.
+- `tests/browser/blotter-popout.mjs`: an update leaves the window's last message.
+- Web tests for the report's state, the refresh plan and the button.
+
+During a held update, the details of one position of each kind in the two examples
+(future, futures option, option premium, financial swap, heat rate and physical
+gas) were read on every tab. The only controls left on were the tabs, filters and
+pager of a gas schedule's own table, which ask nothing of the page.
+
+The complete web suite passed (3,008 tests, none skipped). `--blotter-updates`,
+which no automatic run includes, stops at its retry check with and without this
+change: an update whose read fails once is not read again until the next change
+or Refresh.
+
+`tools/run_preview.py --check --exchange-check --browser-check` passed (620
+checks in 548 s), the two checks of Open Lifecycle among them.
+
+Not run to the end on this change: the complete standard, risk-job and assistant
+browser suites, hosted CI, and an independent review.
 
 ### Stored surface revised-input read — 2026-12-16
 

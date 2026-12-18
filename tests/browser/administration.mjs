@@ -1,11 +1,11 @@
-import {sideSession} from './side-session.mjs';
+import {adminSession,sideSession} from './side-session.mjs';
 
 export async function run({command,evaluate,wait,click,set,submit,persona,check,shot,idle,fitsWidth,errors,url}){
   await command('Runtime.enable');await command('Page.enable');await command('Emulation.setDeviceMetricsOverride',{width:1440,height:1050,deviceScaleFactor:1,mobile:false});
   await command('Page.navigate',{url:url+'/'});await wait("document.querySelectorAll('.curve-button').length>0&&"+idle);
   await evaluate(`window.__requests=[];window.__responses=[];window.__originalFetch=window.fetch;window.fetch=async(...args)=>{const path=String(args[0]),body=args[1]?.body?JSON.parse(args[1].body):null;window.__requests.push({path,body});const response=await window.__originalFetch(...args);window.__responses.push({path,status:response.status,data:await response.clone().json()});return response;};window.__api=async(path,body)=>{const boot=await(await window.workspaceFetch('/api/bootstrap',undefined,window.__originalFetch)).json();const r=await window.workspaceFetch('/api/'+path,{method:body===undefined?'GET':'POST',headers:body===undefined?{}:{'Content-Type':'application/json','X-Preview-CSRF':boot.csrfToken},body:body===undefined?undefined:JSON.stringify(body)});return {status:r.status,data:await r.json()};};`);
   // An agent of this scenario's own, created as agent administration creates one.
-  const agentName='Browser listed agent '+Date.now();await(await sideSession(url)).call('settings/ai/agents/create',{operationId:crypto.randomUUID(),name:agentName});
+  const agentName='Browser listed agent '+Date.now();await(await adminSession(url)).call('settings/ai/agents/create',{operationId:crypto.randomUUID(),name:agentName});
   await persona('admin');
   await check('administration-only identity opens users without business access',"!document.querySelector('#admin-page').hidden&&document.querySelector('#market-page').hidden&&document.querySelector('#nav-market').hidden&&document.querySelector('#page-title').textContent==='Users & access'&&document.querySelector('#error').hidden");
   await check("Users & access shows the workspace's agent grants in force and their recent changes, read-only, and none are made here","!document.querySelector('#admin-grants-card').hidden&&!document.querySelector('#admin-grant-history-card').hidden&&document.querySelectorAll('#admin-grants tbody tr,#admin-grant-history tbody tr').length===0");

@@ -1,4 +1,5 @@
 import {hostProductModules} from './host-modules.js';
+import type {RunState} from './risk-view.js';
 // The side panel (markets-desk.md): one place beside a curve on Curves & prices that holds one of its contracts. This shell owns what
 // every mode shares: showing and hiding, docked or overlay placement, focus, Escape, the tab strip and asking before unsaved edits are left.
 // A mode draws its own content into the parts the shell hands out. The Blotter shows its modes, a position, a new trade or a risk report,
@@ -49,26 +50,31 @@ export function modeLabel(mode:NonNullable<PanelMode>):string{
 /** What new inputs on screen do to the risk report: whether its setup's choices are carried over, whether it is read again, and the note. */
 export type RiskRefresh={carry:boolean;reopen:boolean;note:string|null};
 const riskNotes={
-  updates:{cleared:'Risk results cleared · server updates changed the inputs',retained:'Risk results cleared · server updates changed the inputs; the original request remains available for reconciliation'},
-  live:{cleared:'Risk results cleared · live corrections changed the inputs',
+  updates:{stopped:'Risk run stopped before it finished · server updates changed the inputs',
+    cleared:'Risk results cleared · server updates changed the inputs',retained:'Risk results cleared · server updates changed the inputs; the original request remains available for reconciliation'},
+  live:{stopped:'Risk run stopped before it finished · live corrections changed the inputs',
+    cleared:'Risk results cleared · live corrections changed the inputs',
     retained:'Live corrections changed the inputs · the unconfirmed risk submission keeps the inputs it was captured at'},
-  settlement:{cleared:'Risk results cleared · a settlement record changed the values they were run on',
+  settlement:{stopped:'Risk run stopped before it finished · a settlement record changed the values it was being run on',
+    cleared:'Risk results cleared · a settlement record changed the values they were run on',
     retained:'A settlement record changed the values · the unconfirmed risk submission keeps the inputs it was captured at'},
 } as const;
 /**
- * What new inputs on screen, from a live correction (D188) or a settlement record, do to the risk report (D221). A run on screen is
- * forgotten, as its results belong to the inputs that changed, with a note: one that says it was cleared, or, for an unconfirmed
- * submission the report shows again under the inputs it was captured at, one that says so. An open report is read again at the new
- * inputs, so that a run is always made at the inputs on screen, and a setup holding the person's edits has its choices carried over.
+ * What new inputs on screen, from a server update, a live correction (D188) or a settlement record, do to the risk report (D221). A run on
+ * screen is forgotten, as its results belong to the inputs that changed, with a note: one that says it was cleared, or, for an unconfirmed
+ * submission the report shows again under the inputs it was captured at, one that says so. A run still being calculated is stopped for the
+ * same reason, and its note says that it never finished. An open report is read again at the new inputs, so that a run is always made at
+ * the inputs on screen, and carries its setup's choices over when they hold the person's edits or are what the stopped run was asked for.
  */
-export function riskRefreshPlan(state:{open:boolean;edited:boolean;run:boolean;retained:boolean},cause:keyof typeof riskNotes):RiskRefresh{
-  return {carry:state.open&&state.edited,reopen:state.open,note:state.run?riskNotes[cause][state.retained?'retained':'cleared']:null};
+export function riskRefreshPlan(state:{open:boolean;edited:boolean;run:RunState|null;retained:boolean},cause:keyof typeof riskNotes):RiskRefresh{
+  const making=state.run==='making';
+  return {carry:state.open&&(state.edited||making),reopen:state.open,note:state.run===null?null:riskNotes[cause][making?'stopped':state.retained?'retained':'cleared']};
 }
 /**
  * What a live correction (D188) does to the panel. A panel showing a position or a new trade is read again, unless it holds unsaved edits,
  * which a refresh never takes from the person; the risk report follows `riskRefreshPlan`, whose edits are the setup's.
  */
-export function liveRefreshPlan(state:{panel:PanelMode;unsaved:boolean;riskRun:boolean;riskRetained:boolean},cause:'live'|'updates'='live'):{reloadPanel:boolean;risk:RiskRefresh}{
+export function liveRefreshPlan(state:{panel:PanelMode;unsaved:boolean;riskRun:RunState|null;riskRetained:boolean},cause:'live'|'updates'='live'):{reloadPanel:boolean;risk:RiskRefresh}{
   const open=state.panel?.kind==='risk';
   return {reloadPanel:state.panel!==null&&!open&&!state.unsaved,
     risk:riskRefreshPlan({open,edited:open&&state.unsaved,run:state.riskRun,retained:state.riskRetained},cause)};

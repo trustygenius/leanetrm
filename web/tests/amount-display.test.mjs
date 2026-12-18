@@ -218,3 +218,34 @@ test('sticky-moneyness P&L shown payload requests exact backend displays for 30-
  assert.equal(amountText(effectiveChange,'factor'),'0.011247');
  assert.equal(amountText('3.25','price','0.001'),'3.250');
 });
+
+test('swap settlement lifecycle measures and payment amounts request backend money formatting while keeping exact values',async()=>{
+ selectDisplayPrecision(initialDisplayPrecision());
+ const requests=[];
+ const fraction='111559817144503455859/497000000000000000';
+ const negDecimal='-1836.68237404654315';
+ const settlementValuation={
+  remainingValue:fraction,
+  determinedOutstanding:'-1000',
+  determinedPv:negDecimal,
+  dueBalance:'2.005',
+  realized:'-2.015',
+  unrealized:'-1/3',
+  netCash:'0',
+  corrections:'-1/1000',
+  roundingEffect:'7/200',
+  estimatedRemainingPv:fraction,
+  payments:[{membershipOrdinal:0,ordinal:0,deliveryFrom:'2026-12-01',deliveryTo:'2027-01-01',state:'Projected',contractualAmount:negDecimal,remainingValue:fraction}],
+ };
+ const before=JSON.stringify(settlementValuation);
+ const policy={...initialDisplayPrecision(),money:2};
+ await prepareAmountDisplay({settlementValuation},async body=>{
+  requests.push(...body);
+  return body.map(r=>`formatted:${r.value}@${r.decimalPlaces}`);
+ },undefined,policy);
+ assert.equal(JSON.stringify(settlementValuation),before);
+ for(const value of [fraction,'-1000',negDecimal,'2.005','-2.015','-1/3','0','-1/1000','7/200']){
+  assert.ok(requests.some(r=>r.value===value&&r.decimalPlaces===2&&r.tick===null&&r.trimTrailingZeros===false),`missing money display request for ${value}`);
+  assert.equal(amountText(value,'money',undefined,policy),`formatted:${value}@2`);
+ }
+});
