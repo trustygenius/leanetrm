@@ -563,7 +563,8 @@ def run_checks(url, query, psql, manifest, environment, log, fake, trap, admin, 
     refused, given = steps(refusing), answers(requests(since)[-1])
     check(
         "a read refusing the page's selection is page_selection_unavailable, arguments outside the schema tool_arguments_invalid and a "
-        "read's own refusal its code, each a step the model receives as an error with only its code and fixed text, and the turn continues",
+        "read's own refusal its code, each a step the model receives as an error with only its code and fixed text, refused arguments also "
+        "with which member was wrong, and the turn continues",
         refusing["state"] == "completed"
         and len(fake.received) == since + 2
         and [(s["tool"], s["operation"], s["input"], s["code"]) for s in refused]
@@ -574,7 +575,9 @@ def run_checks(url, query, psql, manifest, environment, log, fake, trap, admin, 
         ]
         and [s["access"] for s in refused] == [market, [], market]
         and [e["payload"] for e in events if e["kind"] == "step"] == [{"ordinal": n, "tool": s["tool"], "code": s["code"]} for n, s in enumerate(refused, start=1)]
-        and all(error and set(content) == {"code", "message"} for content, error in given.values())
+        and all(error and set(content) - {"detail"} == {"code", "message"} for content, error in given.values())
+        and [call for call, (content, _) in given.items() if "detail" in content] == ["toolu_synthetic_22"]
+        and given["toolu_synthetic_22"][0]["detail"] == 'Member "curve" is required here and must be a string.'
         and given["toolu_synthetic_23"][0] == {"code": "curve_not_selected", "message": "The selected close does not include this curve in its published scope."},
         (refused, given),
     )

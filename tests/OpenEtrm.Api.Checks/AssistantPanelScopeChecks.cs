@@ -209,16 +209,22 @@ static class AssistantPanelScopeChecks
             "page_not_supported","read_current_page on mounted unsupported panel refuses page_not_supported");
         Require(ErrorCode(()=>AgentTools.Requested(openTurn,new("t5","read_current_page",Json("""{"panelId":"missing"}"""))))==
             "tool_arguments_invalid","read_current_page on unmounted panelId refuses tool_arguments_invalid");
-        Require(ErrorCode(()=>AgentTools.Requested(openTurn,new("t6","read_current_page",Json("{}"))))==
-            "tool_arguments_invalid","read_current_page requires explicit panelId key");
+        // A model's request that leaves panelId out reads as null, the focused panel (D585); another member is refused.
+        var (omittedCall,omittedRead)=AgentTools.Requested(turn,new("t6","read_current_page",Json("{}")));
+        Require(omittedCall.Operation.Id==focusedCall.Operation.Id&&omittedRead==focusedRead,
+            "read_current_page without panelId dispatches the focused panel, as with panelId null");
+        Require(ErrorCode(()=>AgentTools.Requested(openTurn,new("t7","read_current_page",Json("""{"panel":"p_blotter"}"""))))==
+            "tool_arguments_invalid","read_current_page refuses a member it does not take");
 
         // read_page_digest requires mode + panelId
         Require(AgentTools.Parse("read_page_digest",Json("""{"mode":"overview","panelId":null}""")).Arguments is DigestArguments{Mode:"overview",PanelId:null},
             "read_page_digest parses null panelId");
         Require(AgentTools.Parse("read_page_digest",Json("""{"mode":"controls","panelId":"p_blotter"}""")).Arguments is DigestArguments{Mode:"controls",PanelId:"p_blotter"},
             "read_page_digest parses explicit panelId");
-        Require(ErrorCode(()=>AgentTools.Parse("read_page_digest",Json("""{"mode":"overview"}""")))=="tool_arguments_invalid",
-            "read_page_digest refuses omitted panelId");
+        Require(ErrorCode(()=>AgentTools.Parse("read_page_digest",Json("""{"mode":"overview"}""")))=="tool_arguments_invalid"
+            &&AgentTools.Parse("read_page_digest",Json("""{"mode":"overview"}"""),fromModel:true).Arguments is DigestArguments{Mode:"overview",PanelId:null}
+            &&ErrorCode(()=>AgentTools.Parse("read_page_digest",Json("""{"panelId":null}"""),fromModel:true))=="tool_arguments_invalid",
+            "read_page_digest reads a model's request without panelId as the focused panel, still needs its mode, and refuses any other input that leaves panelId out");
 
         // discover_page_operations supports page, panelId, mounted, or both null (focused panel), never both page and panelId
         Require(AgentTools.Parse("discover_page_operations",Json("""{"page":null,"panelId":null,"operation":null}""")).Arguments is WorkspaceArguments{Page:null,PanelId:null,Operation:null},
