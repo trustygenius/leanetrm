@@ -1,5 +1,52 @@
 # Local verification and continuous integration
 
+## Feature video build limit (`claude/youthful-edison-1v3np0`)
+
+Verified on 17 December 2026 on branch `claude/youthful-edison-1v3np0` over
+`1a9571f` (local, not yet reviewed or merged), in a Linux x86_64 cloud container
+with 4 cores, .NET SDK `10.0.402`, Node `22.23.5` and Python `3.13.18`. No
+database, browser, recording or `tools/check_all.py` group ran.
+
+`build_assets` in `tools/owned_lifecycle_browser.py` gave each package restore,
+.NET build and the frontend build 120 seconds. The `Record dashboard-widgets`
+job of Feature video run 49981767181 failed when the build of
+`tests/OpenEtrm.Api.Checks` reached that limit; its re-run built in 118.6
+seconds.
+
+The job logs of the nine Feature video runs from 9 to 17 December 2026 hold 76
+recording jobs. Eleven failed before building, when the PostgreSQL bundle
+download returned 404 on 9 and 10 December, and one at the build limit. The
+other 64 ran on hosted `ubuntu-24.04` runners with the NuGet and npm caches
+restored:
+
+| Step | Minimum | Median | 95th percentile | Maximum |
+|---|---|---|---|---|
+| Restore for the API checks | 1.8 s | 2.9 s | 3.6 s | 4.5 s |
+| Build of the API checks | 59.9 s | 80.1 s | 116.7 s | 118.6 s |
+| Restore for the worker | 1.2 s | 1.4 s | 2.3 s | 2.3 s |
+| Build of the worker | 2.0 s | 2.5 s | 3.7 s | 3.7 s |
+| Frontend build | 6.1 s | 6.8 s | 9.9 s | 10.2 s |
+
+Build times are MSBuild's `Time Elapsed`; restore and frontend times are the
+gaps between log timestamps, so they include tool start-up. The jobs fall into
+two groups: 46 built the API checks in 60 to 88 seconds and 18 in 99 to 119
+seconds, with slower frontend builds as well, so the 120-second limit sat at
+the top of the slower runners' ordinary range. Each .NET build now has 600
+seconds, five times the slowest measured build; restores and the frontend
+build keep 120 seconds.
+
+| Check | Result |
+|---|---|
+| Flow selection and recording failure paths (`python3 -m unittest discover -s tests -p test_feature_video.py`) | 18 passed before and after the change. |
+| `uv run --locked ruff check tools/owned_lifecycle_browser.py` | No findings on the changed lines. The 22 remaining findings are in the import block, `api_artifact` and `run`, which this change does not touch. |
+| `uv run --locked ty check --output-format concise` on `tools/owned_lifecycle_browser.py` | Passed. |
+| The same on the 21 other files that reference `build_assets` | The same 8 diagnostics before and after the change. |
+| `build_assets` with the pinned SDK, starting from an empty NuGet package cache | Completed in 105 seconds; the API checks built in 92.65 seconds and the worker in 3.45 seconds. |
+
+The Feature video workflow did not run for this record; it records every flow
+on this change's pull request because `tools/owned_lifecycle_browser.py` is in
+the recorder set.
+
 ## Feature recordings through a page reload (`fix/feature-video-capture-across-reload`)
 
 Verified on 15 December 2026 on branch `fix/feature-video-capture-across-reload`
