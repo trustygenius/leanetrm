@@ -2,6 +2,7 @@ import {chooseCalendars} from './side-calendars.mjs';
 import {profileMinuteLabel} from './known-at.mjs';
 import {inspectPositionSide,scheduleRows} from './position-schedules.mjs';
 import {chooseSwapSides} from './swap-sides.mjs';
+import {run as deliveryDates} from './swap-delivery-dates-flow.mjs';
 import {setupWorkspaceProbe} from './workspace-probe.mjs';
 import {setupTradingReplies} from './trading-responses.mjs';
 import {chooseProduct,newTrade,startNewTrade,closeNewTrade,onNewTradePage} from './new-trade.mjs';
@@ -41,6 +42,7 @@ export async function run({command,evaluate,wait,click,set:setValue,submit,perso
  await startNewTrade({click,wait});
  await check('trade entry offers all fifteen products and selects none',"[...document.querySelectorAll('#new-trade-product button[aria-pressed]')].map(b=>b.id+':'+b.querySelector('.instrument-name').textContent+':'+b.getAttribute('aria-pressed')).join()==='new-trade-futures:Future:false,new-trade-options:Futures option:false,new-trade-swaps:Swap:false,new-trade-fx:FX forward / swap:false,new-trade-ppa:PPA:false,new-trade-rec:REC forward:false,new-trade-ftr:ISO FTR/CRR obligation:false,new-trade-gas:Physical gas:false,new-trade-park-loan:Park and loan:false,new-trade-lng:Physical LNG:false,new-trade-gas-locations:Two-location gas:false,new-trade-crude:Physical crude:false,new-trade-toll:Heat-rate call option:false,new-trade-transport:Transport:false,new-trade-storage:Gas storage:false'","[...document.querySelectorAll('#new-trade-product button')].map(b=>b.id+':'+b.getAttribute('aria-pressed'))");
  await closeNewTrade({click,evaluate,wait});
+ await deliveryDates({evaluate,wait,click,set:setValue,check,idle});
  await check('the swap form offers visual instrument choices with commodity owned by each floating side',"!!document.querySelector('#swap-type-choices')&&!!document.querySelector('#swap-floating-editor #swap-commodity')&&!!document.querySelector('#swap-first-editor #swap-first-commodity')&&!document.querySelector('#swap-fixed-editor select[id*=commodity]')");
  await check('swap quantity basis is explicit and fixed pricing requires an agreed/par choice',"document.querySelector('#swap-quantity-terms')?.textContent.includes('Total for each side')&&!!document.querySelector('#swap-price-mode')");
  await check('swap editor exposes commodity and generated payment rules without payment-time inputs',"!!document.querySelector('#swap-commodity')&&!document.querySelector('#swap-fixed-payment')&&!document.querySelector('#swap-floating-payment')&&document.querySelector('label[for=swap-index]').textContent==='Floating Index'");

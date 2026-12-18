@@ -16,6 +16,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import Callable
+from typing import Any
 
 from release_bundle import COMMIT, REPOSITORY, ReleaseError, inspect_image, require, require_baseline, sha256, unpack
 
@@ -427,14 +428,26 @@ def http_checks(origin, *, port=None, certificate=None):
 
 
 class Deployment:
-    def __init__(self, settings):
+    def __init__(self, settings: dict[str, Any]) -> None:
+        """Read the installation's retained deployment record, or start one."""
         self.settings = settings
-        self.state_root = Path(settings['stateDirectory'])
-        self.state_path = self.state_root / 'state.json'
-        self.state = json.loads(self.state_path.read_text()) if self.state_path.exists() else {'phase': 'idle', 'quarantined': []}
-        self.compose = ['docker', 'compose', '--env-file', settings['environmentFile'], '-f', settings['composeFile']]
+        self.state_root = Path(settings["stateDirectory"])
+        self.state_path = self.state_root / "state.json"
+        self.state: dict[str, Any] = (
+            json.loads(self.state_path.read_text())
+            if self.state_path.exists()
+            else {"phase": "idle", "quarantined": []}
+        )
+        self.compose = [
+            "docker",
+            "compose",
+            "--env-file",
+            settings["environmentFile"],
+            "-f",
+            settings["composeFile"],
+        ]
         self.candidate_id = None
-        self.candidate_file = self.state_root / 'candidate-host.json'
+        self.candidate_file = self.state_root / "candidate-host.json"
 
     def save(self, phase, **values):
         self.state.update(values, phase=phase)
@@ -559,23 +572,48 @@ class Deployment:
                     raise
                 time.sleep(2)
 
-    def prune_images(self):
-        keep = {self.state.get('activeImage'), self.state.get('previousImageId')}
+    def prune_images(self) -> None:
+        """Remove recorded release images that are neither serving, previous nor in use, and drop their records."""
+        keep = {self.state.get("activeImage"), self.state.get("previousImageId")}
         remaining = []
-        for item in self.state.get('ownedImages', []):
-            if item['image'] in keep:
+        for item in self.state.get("ownedImages", []):
+            if item["image"] in keep:
                 remaining.append(item)
                 continue
-            actual = json.loads(command(['docker', 'image', 'inspect', item['image']]))[0]
-            labels = actual['Config'].get('Labels', {})
-            require(actual['Id'] == item['image'] and labels.get('org.opencontainers.image.revision') == item['commit']
-                    and labels.get('org.opencontainers.image.source') == 'https://github.com/' + self.settings['repository'],
-                    'image retention ownership mismatch')
-            if command(['docker', 'ps', '-aq', '--no-trunc', '--filter', 'ancestor=' + item['image']]).strip():
+            try:
+                actual = json.loads(
+                    command(["docker", "image", "inspect", item["image"]])
+                )[0]
+            except InfrastructureError:
+                # An image Docker no longer lists is already removed; any other failure still stops pruning.
+                listed = command(
+                    ["docker", "image", "ls", "--all", "--quiet", "--no-trunc"]
+                )
+                if item["image"] in listed.decode().split():
+                    raise
+                continue
+            labels = actual["Config"].get("Labels", {})
+            require(
+                actual["Id"] == item["image"]
+                and labels.get("org.opencontainers.image.revision") == item["commit"]
+                and labels.get("org.opencontainers.image.source")
+                == "https://github.com/" + self.settings["repository"],
+                "image retention ownership mismatch",
+            )
+            if command(
+                [
+                    "docker",
+                    "ps",
+                    "-aq",
+                    "--no-trunc",
+                    "--filter",
+                    "ancestor=" + item["image"],
+                ]
+            ).strip():
                 remaining.append(item)
                 continue
-            command(['docker', 'image', 'rm', '--no-prune', item['image']])
-        self.save(self.state.get('phase', 'idle'), ownedImages=remaining)
+            command(["docker", "image", "rm", "--no-prune", item["image"]])
+        self.save(self.state.get("phase", "idle"), ownedImages=remaining)
 
     def run(self):
         s = self.settings

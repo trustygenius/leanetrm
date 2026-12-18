@@ -1,4 +1,4 @@
-import {chartTokens,init} from './chart-view.js';
+import {chartTokens,init,onAppearanceChange} from './chart-view.js';
 import {keyId,type DraftCell,type MarkKind} from './curve-mark-model.js';
 import {plotNumber} from './plot-number.js';
 
@@ -10,9 +10,9 @@ export function correlationInk(value:string){
 }
 type TermDatum={value:number;exact:string;month:string;revision:string;label:string;convention:string;series:string};
 const names=['Published','Validated draft'];
-const colors=[chartTokens['accent-text'],chartTokens['gain-ink']];
-const axisLabel={color:chartTokens['text-3'],fontSize:10,hideOverlap:true};
 export function termOptions(cells:DraftCell[],edits:ReadonlyMap<string,string>,label:string,convention:string,kind:MarkKind){
+ const colors=[chartTokens['accent-text'],chartTokens['gain-ink']];
+ const axisLabel={color:chartTokens['text-3'],fontSize:10,hideOverlap:true};
  const axisData=cells.map(cell=>cell.state.key.month);
  const datum=(cell:DraftCell,exact:string|null,series:number):TermDatum|null=>exact===null?null:{
   value:plotNumber(exact),exact,month:cell.state.key.month,label,convention,series:names[series],
@@ -44,10 +44,11 @@ export function termOptions(cells:DraftCell[],edits:ReadonlyMap<string,string>,l
  };
 }
 
-export function mountMarkTerm(target:HTMLElement,options:ReturnType<typeof termOptions>){
+export function mountMarkTerm(target:HTMLElement,options:()=>ReturnType<typeof termOptions>){
  const chart=init(target);
- chart.setOption(options);
+ const repaint=()=>chart.setOption(options());repaint();
+ const unsubscribe=onAppearanceChange(repaint);
  const observer=new ResizeObserver(()=>{if(target.clientWidth&&target.clientHeight)chart.resize();});
  observer.observe(target);
- return ()=>{observer.disconnect();chart.dispose();};
+ return ()=>{unsubscribe();observer.disconnect();chart.dispose();};
 }

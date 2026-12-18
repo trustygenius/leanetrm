@@ -43,6 +43,16 @@ internal static class GasTicketChecks
             throw new Exception($"Expected ticket_input for {name}.");
         }
         void Equal(object? expected, object? actual, string what) { if (!Equals(expected, actual)) throw new Exception($"{what}: expected '{expected}', got '{actual}'."); }
+        Check("an indexed payment schedule names its payment once and preserves distinct codes", () =>
+        {
+            var payment = GasTicket.ScheduleEntry("payment", "indexed_consideration", null);
+            Equal("Index payment", payment.Name, "schedule label");
+            Equal("payment", payment.Code, "schedule code");
+            Equal("payment", payment.Owner, "schedule owner");
+            Equal("Index payment PAY", GasTicket.ScheduleEntry("PAY", "indexed_consideration", null).Name, "short code");
+            Equal("Index payment PAYMENT", GasTicket.ScheduleEntry("PAYMENT", "indexed_consideration", null).Name, "case-sensitive code");
+            Equal("Index payment sale_payment", GasTicket.ScheduleEntry("sale_payment", "indexed_consideration", null).Name, "distinct label");
+        });
         Check("one cash-out card names its two native schedules explicitly",()=>{
             var terms=GasCashoutTerms.Terms("daily_index_cashout_v1",true,"daily_imbalance_v1","net_accounts_v1","final_statement_balance_v1");
             var received=GasTicket.ScheduleEntry("balance.to_us","imbalance_cashout",terms);

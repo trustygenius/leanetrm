@@ -5,8 +5,7 @@ in PR #518 (D544, migration 0492); F3 merged in PR #531 (D554, migration 0522;
 deployment qualification remains separate).
 F4 late freight revisions and adjustment bridges (D566, migration `0532`) merged
 in PR #554 (deployment qualification remains separate); F5 shared workspace components and assistant parity (D573, migrations
-`0536`–`0537`) are implemented on branch `crude-parcel-cost-f5`, pending
-integration; F6–F11 remain planned.
+`0536`–`0537`) merged in PR #565 (deployment qualification remains separate); F6–F11 remain planned.
 PR #511 merged the F0 design from PR #499; both #499 and the earlier #493 are
 closed as superseded. PR #514 resolved the five #499 review gaps.
 PR #492 integrated the design from #493; D533 physical identity, measurement and
@@ -162,9 +161,9 @@ source participation still commits and financial completeness stays pending.
 
 F0 is complete as a design selection. F1–F2 merged in PR #518, F3 merged in
 PR #531, and F4 late freight revisions and adjustment bridges merged in PR #554
-(D566, migration `0532`; deployment qualification remains separate). Branch
-`crude-parcel-cost-f5` implements F5 shared workspace components and assistant
-parity, pending integration. Full financial qualification continues through F11.
+(D566, migration `0532`; deployment qualification remains separate). F5 shared
+workspace components and assistant parity merged in PR #565 (D573, migrations
+`0536`–`0537`; deployment qualification remains separate). Full financial qualification continues through F11.
 Runtime qualification, production-book applicability/onboarding and activation
 remain mandatory and are not implied by this approval or a merged design PR.
 
@@ -300,7 +299,7 @@ Exit: S1 remains exact; a newer statement explains +8,000/+7,000/+5,000 from the
 
 ### F5 — Deliver costs through shared workspace components
 
-Implemented on branch `crude-parcel-cost-f5`, pending integration (D573,
+Merged on `master` in PR #565; deployment qualification remains separate (D573,
 migrations `0536_crude_parcel_cost_workspace.sql` and
 `0537_crude_parcels_assistant_page.sql`). The
 [F5 workspace contract](crude-parcel-cost.md#f5-shared-workspace-components-and-assistant-parity-d573)

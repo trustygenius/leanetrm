@@ -577,9 +577,8 @@ and [verification](verification.md#bounded-trading-visibility-and-lifecycle-auth
 
 ## Curves-load batching and pure-read finalization (D584)
 
-Migration `0541_curves_load_performance.sql` (implemented and locally verified
-on branch `perf/curves-load-optimization`; merge and deployment qualification
-remain separate) removes curves-load certification, operation-finalization,
+Migration `0541_curves_load_performance.sql` (merged on `master` in PR #562;
+deployment qualification remains separate) removes curves-load certification, operation-finalization,
 catalogue and close-summary bottlenecks while keeping every RLS predicate, D282
 no-cross-transaction row-caching rule, D375 knowledge cutoff, D238 idempotency
 guarantee and D426 limited-calendar denial boundary unchanged:

@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {priceTerms,endChoice,aiChange,segmentLabel,capabilityRequest,termsRequest,stateLabel,attestationStatement,capabilityRows,
-  testOutcome,testRows,lastTestLabel,lastTestSummary,endpointLabel,testableModels,testRequest,knownAiRejection,knownTestRejection,aiRefusal} from '../dist/ai-settings.js';
+  testOutcome,testRows,lastTestLabel,lastTestSummary,endpointLabel,localEndpointSummary,localEndpointRequest,testableModels,testRequest,knownAiRejection,knownTestRejection,aiRefusal} from '../dist/ai-settings.js';
 import {currencyKey,currencyLabels} from '../dist/currency-labels.js';
 import {PendingCommand} from '../dist/pending-command.js';
 
@@ -65,9 +65,9 @@ test('an interval end is chosen explicitly',()=>{
 
 test('audit and schedule labels come only from known actions and revisions',()=>{
   assert.deepEqual(['add_model','rename_model','add_price','withdraw_price','replace_key','record_terms','attest','enable_provider','disable_provider',
-    'edit_model','enable_model','disable_model'].map(aiChange),
+    'edit_model','enable_model','disable_model','set_local_endpoint'].map(aiChange),
     ['Model added','Display name changed','Price added','Price withdrawn','Key replaced','Terms recorded','Attested','Enabled','Disabled',
-     'Capabilities recorded','Enabled','Disabled']);
+     'Capabilities recorded','Enabled','Disabled','Endpoint set']);
   assert.throws(()=>aiChange('delete_model'),/inconsistent/);
   const labels=currencyLabels([usd]),prices=[{sequence:1,kind:'rates',currency:{catalogId:'c1',revisionId:'r1',code:'usd'}},{sequence:2,kind:'withdrawal',currency:null}];
   assert.equal(segmentLabel({sequence:1,priced:true},prices,labels),'Revision 1 · USD · US Dollar');
@@ -223,6 +223,15 @@ test('an endpoint says whether it is a check endpoint, and a vendor without an a
   assert.equal(endpointLabel({url:'https://api.example.invalid/v1/messages',check:false}),'https://api.example.invalid/v1/messages');
   assert.equal(endpointLabel({url:'http://127.0.0.1:9/v1/messages',check:true}),'http://127.0.0.1:9/v1/messages (check endpoint)');
   assert.equal(endpointLabel(null),'No adapter in this release');
+  assert.equal(endpointLabel(null,true),'Not set');
+});
+
+test('the local endpoint is sent as entered and its current version is described',()=>{
+  assert.deepEqual(localEndpointRequest('http://10.0.0.5:8080/v1'),{url:'http://10.0.0.5:8080/v1'});
+  assert.deepEqual(localEndpointRequest(' http://x/v1'),{url:' http://x/v1'});
+  assert.throws(()=>localEndpointRequest(''),/^Error: Enter the base URL of the model server/);
+  assert.equal(localEndpointSummary(null,at=>at),'No endpoint is set, so local models cannot be tested or enabled.');
+  assert.equal(localEndpointSummary({version:2,url:'http://10.0.0.5:8080/v1',setBy:'Pat',setAt:'T'},at=>'['+at+']'),'Version 2: http://10.0.0.5:8080/v1, set by Pat at [T].');
 });
 
 test('a test request names its model and reasoning effort; nothing blank is inferred',()=>{

@@ -183,12 +183,7 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - name: Build release outputs
         run: |
-          dotnet restore src/OpenEtrm.Api/OpenEtrm.Api.csproj --locked-mode
-          dotnet publish src/OpenEtrm.Api/OpenEtrm.Api.csproj --no-restore --no-self-contained --configuration Release --output "$RUNNER_TEMP/api"
-          dotnet restore src/OpenEtrm.Worker/OpenEtrm.Worker.csproj --locked-mode
-          dotnet publish src/OpenEtrm.Worker/OpenEtrm.Worker.csproj --no-restore --no-self-contained --configuration Release --output "$RUNNER_TEMP/worker"
-          npm ci --prefix web --ignore-scripts
-          npm run build --prefix web
+          python3 tools/build_release.py "$RUNNER_TEMP"
           mkdir "$RUNNER_TEMP/release"
           python3 tools/package_release.py --api "$RUNNER_TEMP/api" --worker "$RUNNER_TEMP/worker" --web web/dist \
             --output "$RUNNER_TEMP/release/openetrm-release.tar.gz" \

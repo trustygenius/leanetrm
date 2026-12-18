@@ -7,7 +7,7 @@ using System.Text.Json.Nodes;
 
 namespace OpenEtrm.Api;
 
-// Common transport for the Responses and generateContent protocols. Parsers alone decide what
+// Common transport for the Responses, generateContent and chat-completions protocols. Parsers alone decide what
 // constitutes a final result. EOF, cancellation and errors cannot turn partial counters into a bill.
 abstract class ProviderStream(HttpMessageHandler handler,ModelTransportLimits limits)
 {
@@ -57,6 +57,8 @@ abstract class ProviderStream(HttpMessageHandler handler,ModelTransportLimits li
                     events=ModelTransport.Events(await ModelTransport.Body(response,limits,ct),ct);
                 }
                 if(!await events!.MoveNextAsync())return [parser.End()];
+                // The chat-completions end marker is not JSON; only its parser accepts it.
+                if(events.Current.Data=="[DONE]")return [parser.Done()];
                 using var json=ModelTransport.Parse(events.Current.Data);
                 if(json.RootElement.ValueKind!=JsonValueKind.Object)throw ProviderParser.Unreadable();
                 return parser.Apply(events.Current.EventType,json.RootElement);
@@ -109,6 +111,7 @@ abstract class ProviderParser(ModelRequest request,string mapping)
     }
     public abstract ModelEvent[] Apply(string name,JsonElement value);
     public virtual ModelEvent End()=>new ModelFailed(ModelFailure.Transport,FinalUsage??ModelUsage.Unknown(Mapping),Served);
+    public virtual ModelEvent Done()=>throw Unreadable();
     public static ModelFailure HttpFailure(int status)=>status switch
     {
         401 or 402 or 403=>ModelFailure.Authentication,429=>ModelFailure.RateLimited,>=500=>ModelFailure.Overloaded,

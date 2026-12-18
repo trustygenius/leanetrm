@@ -175,8 +175,8 @@ Phase 1 succeeds when, in the local preview:
 
 ## 2. Scope
 
-**Goals** are the success list above, with five vendors (Anthropic, OpenAI, Google,
-xAI, Meta) through three protocol adapters (§6).
+**Goals** are the success list above, with seven vendors (Anthropic, OpenAI, Google,
+xAI, Meta, DeepSeek and self-hosted local models) through four protocol adapters (§6).
 
 **Non-goals:** agent notes (phase 2) and any hosted operation (phase 3); day-over-day
 or period P&L comparison and P&L explain (D77, O12), the next slice; monthly spending
@@ -429,7 +429,17 @@ audit as history.
   their permission inside.
 - `apply_administration` refuses to create agents and any update targeting an agent
   principal or naming the agent reader role (`agent_managed`). The directory leaves
-  that role out of assignable choices and shows agent rows without Edit.
+  that role out of assignable choices, and an agent's row never opens the Accounts
+  form. For an administrator who also holds `ManageAgents`, the row's Edit opens that
+  agent on the Agents tab of Administration › AI, leaving Users & access as the sidebar
+  does; for anyone else the row says Managed as an agent. A retired agent's account,
+  which retiring suspends, offers Open instead, since a retired agent is shown there
+  but no longer edited. An agent already open on that tab stays as it is, with
+  whatever is being entered in its card. The account is matched to
+  its agent by the name agent administration gave both, which no other agent of the
+  workspace has and which does not change. An agent account that agent administration
+  did not make (its sign-in name is not the one agent administration derives from the
+  account's id) is only listed.
 - Choosing providers decides which vendor account receives questions, tool results and
   answers; editing instructions changes what an agent reads within each grant. Both
   are audited; neither grants an application read permission.
@@ -439,8 +449,8 @@ audit as history.
 ## 6. Provider adapters
 
 The [implemented mappings and limits](provider-adapters.md) include D210: Messages
-for Anthropic, Responses for OpenAI, xAI and Meta, and streamGenerateContent for
-Google. Conformance and owned HTTP checks are synthetic; real-provider task
+for Anthropic, Responses for OpenAI, xAI and Meta, streamGenerateContent for
+Google, and chat completions for DeepSeek and local models. Conformance and owned HTTP checks are synthetic; real-provider task
 qualification remains open.
 
 
@@ -461,6 +471,7 @@ qualification remains open.
 | Anthropic | Messages API | `POST /v1/messages`, SSE |
 | OpenAI, xAI, Meta | Responses API | `POST /v1/responses`, SSE |
 | Google | `generateContent` | `POST /v1beta/models/{model}:streamGenerateContent?alt=sse` |
+| DeepSeek, local models | Chat Completions API | `POST /chat/completions` under the provider's base URL, SSE |
 
 - Every parameter whose vendor default could change behavior or billing is sent
   explicitly, from the agent version or an adapter constant recorded with the mapping
@@ -721,6 +732,9 @@ The tool set is fixed; each tool is switched on per agent version.
 - Read current page has no permissions of its own; if the dispatched tool is off it is
   refused with `tool_not_enabled`. On an unsupported page it returns
   `page_not_supported`, and the agent never answers from another page's data.
+- A PPA read returns the booked terms, bindings and history, not a value. The
+  [PPA overview](ppa-overview.md) summarises templates, valuation, volume,
+  break-even pricing and what is not built.
 - Read tools call session-independent operations extracted from the page handlers (§12
   step 2), so pages and tools share one implementation and authorization path. A
   tool's contract is the operation's (architecture §10): versioned identifier, input
@@ -1183,6 +1197,12 @@ credential entries read only "key replaced".
 - **Agents** (`ManageAgents`): name, description, instructions, model, temperature and
   reasoning where applicable, §7.5 limits, grant duration, tools, allowed roles and
   operating role.
+  Each tool lists the permissions it needs. For an administrator who can also read the
+  accounts directory (`ManageAccess` and `ManageIdentities`), each of those permissions
+  opens Users & access on the Roles and permissions table, filtered through the
+  table's own Permission filter to the roles that grant it; a permission no assignable
+  role grants is named as such there and the table is left as it was. For anyone else
+  the permissions are text.
   Only enabled, qualified, priced models on enabled, qualified providers are offered;
   a save names the exact model version shown and fails with the §7.1 model and
   provider codes. Each save is a draft; Publish, with the expected version, publishes
@@ -1473,7 +1493,7 @@ approves it. [decisions.md](decisions.md) records this section as D149–D156, D
 D184, D185, D190–D193 and P24–P38, with the open-item updates below.
 
 **AGENTS.md exception:** model-provider vendor names (Anthropic, OpenAI, Google, xAI,
-Meta) and their public API identifiers may appear in source, documentation, fixtures
+Meta, DeepSeek) and their public API identifiers may appear in source, documentation, fixtures
 and commits; real prices are not shipped.
 
 **Owner decisions:** the three phases; a docked panel with

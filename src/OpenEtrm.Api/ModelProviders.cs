@@ -21,6 +21,10 @@ public sealed record RecordTermsRequest(Guid OperationId,string? Vendor,int? Exp
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record ProviderRequest(Guid OperationId,string? Vendor,int? ExpectedVersion);
 
+// Set the local provider's endpoint: the base URL and the provider version the administrator saw.
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record LocalEndpointRequest(Guid OperationId,int? ExpectedVersion,string? Url);
+
 // A vendor the Providers tab lists, with the protocol its adapter speaks (docs/ai-assistant.md §6.1) and, when
 // that adapter ships in this release, its fixed endpoint (§5.2).
 public sealed record ModelVendor(string Code,string Name,string Protocol,Uri? Endpoint=null);
@@ -33,7 +37,8 @@ public sealed record ModelVendor(string Code,string Name,string Protocol,Uri? En
 public sealed partial class ModelProviders(CredentialCustody custody,PreviewManifest manifest,Uri? checkEndpoint)
 {
     public static readonly ImmutableArray<ModelVendor> Vendors=[new("anthropic","Anthropic","Messages API",MessagesAdapter.Endpoint),
-        new("openai","OpenAI","Responses API",ResponsesAdapter.OpenAiEndpoint),new("google","Google","generateContent",GenerateContentAdapter.EndpointTemplate),new("xai","xAI","Responses API",ResponsesAdapter.XaiEndpoint),new("meta","Meta","Responses API",ResponsesAdapter.MetaEndpoint)];
+        new("openai","OpenAI","Responses API",ResponsesAdapter.OpenAiEndpoint),new("google","Google","generateContent",GenerateContentAdapter.EndpointTemplate),new("xai","xAI","Responses API",ResponsesAdapter.XaiEndpoint),new("meta","Meta","Responses API",ResponsesAdapter.MetaEndpoint),
+        new("deepseek","DeepSeek","Chat Completions API",ChatCompletionsAdapter.DeepSeekEndpoint),new("local","Local models","Chat Completions API")];
     // Each vendor's code and name, for the pages that name a model's provider.
     public static readonly JsonElement VendorNames=JsonSerializer.SerializeToElement(Vendors.Select(v=>new{code=v.Code,name=v.Name}));
     // A vendor without a provider row has had nothing administered for it.
@@ -46,8 +51,12 @@ public sealed partial class ModelProviders(CredentialCustody custody,PreviewMani
         var states=directory.GetProperty("providers").EnumerateArray().ToDictionary(p=>p.GetProperty("vendor").GetString()!);
         // The confirmed usage mapping the vendor's adapter applies, or none; its latest test, or none.
         var (mappings,tests)=(directory.GetProperty("mappings"),directory.GetProperty("tests"));
-        object Provider(ModelVendor v,JsonElement state)=>new{vendor=v.Code,v.Name,v.Protocol,
-            endpoint=v.Endpoint is {} fixedEndpoint?new{url=(checkEndpoint is null?fixedEndpoint:new Uri(checkEndpoint,fixedEndpoint.PathAndQuery)).ToString(),check=checkEndpoint is not null}:null,
+        // The local endpoint is a workspace setting; it is read here, by an administrator, and nowhere else.
+        var local=await Read(connection,"SELECT coalesce(assistant.local_endpoint(),'null'::jsonb)::text",[],ct);
+        object? Endpoint(ModelVendor v)=>v.Endpoint is {} fixedEndpoint?new{url=(checkEndpoint is null?fixedEndpoint:new Uri(checkEndpoint,fixedEndpoint.PathAndQuery)).ToString(),check=checkEndpoint is not null}
+            :v.Code=="local"&&local.ValueKind==JsonValueKind.Object?new{url=local.GetProperty("url").GetString()!,check=checkEndpoint is not null}:null;
+        object Provider(ModelVendor v,JsonElement state)=>new{vendor=v.Code,v.Name,v.Protocol,endpoint=Endpoint(v),
+            localEndpoint=v.Code=="local"?local:(JsonElement?)null,
             mapping=mappings.TryGetProperty(v.Code,out var applied)?applied:(JsonElement?)null,version=state.GetProperty("version").GetInt32(),
             enabled=state.GetProperty("enabled").GetBoolean(),qualified=state.GetProperty("qualified").GetBoolean(),credential=state.GetProperty("credential"),
             terms=state.GetProperty("terms"),attestation=state.GetProperty("attestation"),lastTest=tests.TryGetProperty(v.Code,out var last)?last:(JsonElement?)null};
@@ -66,6 +75,17 @@ public sealed partial class ModelProviders(CredentialCustody custody,PreviewMani
         var sealedKey=custody.Seal(provider,vendor,version,key);
         return await Read(connection,"SELECT assistant.replace_credential($1,$2::assistant.vendor,$3,$4,$5,$6,$7,$8,$9,$10)::text",
             [operation,vendor,expected,provider,version,sealedKey.Nonce,sealedKey.Ciphertext,sealedKey.Tag,key[^4..],digest],ct);
+    }
+
+    // The local endpoint is checked here, resolved names included, and again before every call; the database checks its form.
+    public async Task<JsonElement> SetLocalEndpoint(NpgsqlConnection connection,LocalEndpointRequest body,CancellationToken ct)
+    {
+        if(body is not {OperationId:var operation,ExpectedVersion:>=0 and var expected,Url:{} url}||operation==Guid.Empty)throw ModelCatalog.Input();
+        var endpoint=LocalEndpoint.Parse(url);
+        try{await LocalEndpoint.Resolve(endpoint.DnsSafeHost,endpoint.Scheme=="https",ct);}
+        catch(Exception e) when(e is HttpRequestException or System.Net.Sockets.SocketException or ArgumentException)
+        {throw new ModelCallException(LocalEndpoint.Refused,LocalEndpoint.Message);}
+        return await Read(connection,"SELECT assistant.set_local_endpoint($1,$2,$3)::text",[operation,expected,url],ct);
     }
 
     // Terms are what an administrator copies from the vendor's published documents, each with its source

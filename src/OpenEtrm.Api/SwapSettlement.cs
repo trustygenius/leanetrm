@@ -269,18 +269,250 @@ public sealed partial class SwapStore
             "swap_due_nominal_v1","swap_completed_period_trading_pnl_v1");
     }
 
+    internal static ImmutableArray<SwapDeterminationEvidence> DeterminationEvidence(JsonElement state, ReferenceKey currency)
+    {
+        static string RequiredText(JsonElement obj, string name, string detail) =>
+            obj.TryGetProperty(name, out var prop) && prop.ValueKind switch { JsonValueKind.String or JsonValueKind.Number => true, _ => false }
+                ? (prop.ValueKind == JsonValueKind.String ? prop.GetString()! : prop.GetRawText())
+                : throw Error("settlement_evidence", detail);
+        var occurrences = state.GetProperty("occurrences").EnumerateArray().ToDictionary(o => o.Id("id"));
+        var determinations = state.GetProperty("determinations").EnumerateArray().ToArray();
+        var result = ImmutableArray.CreateBuilder<SwapDeterminationEvidence>();
+        foreach (var group in determinations.GroupBy(d => d.Id("occurrence_id")))
+        {
+            var latest = group.MaxBy(d => d.GetProperty("ordinal").GetInt32());
+            if (!latest.TryGetProperty("evidence", out var evidence) || evidence.ValueKind != JsonValueKind.Object)
+                throw Error("settlement_evidence", "Retained determination evidence must be a structured object.");
+            if (!evidence.TryGetProperty("prices", out var pricesJson) || pricesJson.ValueKind != JsonValueKind.Array || pricesJson.GetArrayLength() == 0)
+                throw Error("settlement_evidence", "Retained determination price evidence must supply a non-empty price array.");
+            if (!occurrences.TryGetValue(latest.Id("occurrence_id"), out var occurrence))
+                throw Error("settlement_evidence", "Retained determination must reference a visible occurrence.");
+            ExactMoney exactAmount, roundedAmount;
+            try
+            {
+                exactAmount = ExactMoney.Parse(
+                    RequiredText(latest, "exact_numerator", "Retained determination requires exact numerator.") + "/" +
+                    RequiredText(latest, "exact_denominator", "Retained determination requires exact denominator."), currency);
+                roundedAmount = ExactMoney.Parse(RequiredText(latest, "rounded_total", "Retained determination requires rounded total."), currency);
+            }
+            catch (MarketDataException e) when (e.Code != "settlement_evidence")
+            {
+                throw Error("settlement_evidence", "Retained determination totals must be bounded exact amounts.");
+            }
+            var prices = ImmutableArray.CreateBuilder<SwapDeterminationPriceEvidence>();
+            foreach (var item in pricesJson.EnumerateArray())
+            {
+                if (item.ValueKind != JsonValueKind.Object)
+                    throw Error("settlement_evidence", "Every retained determination price entry must be a structured object.");
+                if (!item.TryGetProperty("unit", out var unitJson) || unitJson.ValueKind != JsonValueKind.Object)
+                    throw Error("settlement_evidence", "Retained determination price evidence requires an exact price unit.");
+                PriceUnit unit;
+                try
+                {
+                    unit = JsonSerializer.Deserialize<PriceUnit>(unitJson.GetRawText(), RiskJobs.Json)
+                        ?? throw Error("settlement_evidence", "Retained determination price evidence requires an exact price unit.");
+                }
+                catch (Exception e) when (e is JsonException or MarketDataException { Code: not "settlement_evidence" })
+                {
+                    throw Error("settlement_evidence", "Retained determination price evidence requires an exact price unit.");
+                }
+                ExactUnitPrice price;
+                try
+                {
+                    price = ExactUnitPrice.Parse(RequiredText(item, "price", "Retained determination price evidence requires an exact price."), unit);
+                }
+                catch (MarketDataException e) when (e.Code != "settlement_evidence")
+                {
+                    throw Error("settlement_evidence", "Retained determination price evidence requires a bounded exact price.");
+                }
+                if (!item.TryGetProperty("state", out var stateJson))
+                    throw Error("settlement_evidence", "Retained determination price evidence requires an explicit price state.");
+                SchedulePriceState priceState;
+                if (stateJson.ValueKind == JsonValueKind.Number && stateJson.TryGetInt32(out var code) && Enum.IsDefined(typeof(SchedulePriceState), code))
+                    priceState = (SchedulePriceState)code;
+                else if (stateJson.ValueKind == JsonValueKind.String && Enum.TryParse<SchedulePriceState>(stateJson.GetString(), false, out var parsed) && Enum.IsDefined(parsed))
+                    priceState = parsed;
+                else
+                    throw Error("settlement_evidence", "Retained determination price evidence requires a supported price state.");
+                var lineage = ImmutableHashSet<ObservationKey>.Empty;
+                if (item.TryGetProperty("lineage", out var lineageJson) && lineageJson.ValueKind != JsonValueKind.Null)
+                {
+                    if (lineageJson.ValueKind != JsonValueKind.Array)
+                        throw Error("settlement_evidence", "Retained determination lineage must be an array of observation keys.");
+                    try
+                    {
+                        var keys = JsonSerializer.Deserialize<ImmutableArray<ObservationKey>>(lineageJson.GetRawText(), RiskJobs.Json);
+                        if (!keys.IsDefault) lineage = keys.ToImmutableHashSet();
+                    }
+                    catch (Exception e) when (e is JsonException or MarketDataException)
+                    {
+                        throw Error("settlement_evidence", "Retained determination lineage must contain valid observation keys.");
+                    }
+                }
+                ExactDecimal? weight = null;
+                if (item.TryGetProperty("weight", out var weightJson) && weightJson.ValueKind != JsonValueKind.Null)
+                {
+                    try
+                    {
+                        weight = ExactDecimal.Parse(weightJson.ValueKind switch
+                        {
+                            JsonValueKind.String => weightJson.GetString()!,
+                            JsonValueKind.Number => weightJson.GetRawText(),
+                            _ => throw Error("settlement_evidence", "Retained determination weight must be a bounded exact decimal.")
+                        });
+                    }
+                    catch (MarketDataException e) when (e.Code != "settlement_evidence")
+                    {
+                        throw Error("settlement_evidence", "Retained determination weight must be a bounded exact decimal.");
+                    }
+                }
+                SwapDeterminationPriceTermIdentity? termIdentity = null;
+                var hasLookup = item.TryGetProperty("lookup", out var lookupJson);
+                var hasObs = item.TryGetProperty("contractObservation", out var obsJson);
+                var hasSpread = item.TryGetProperty("spread", out var spreadJson);
+                if (hasLookup || hasObs || hasSpread)
+                {
+                    CurveRequest? lookupMarket = null;
+                    IndexFixing? lookupFixing = null;
+                    ProjectionDelivery? lookupProjectionInterval = null;
+                    if (hasLookup && lookupJson.ValueKind != JsonValueKind.Null)
+                    {
+                        if (lookupJson.ValueKind != JsonValueKind.Object)
+                            throw Error("settlement_evidence", "Retained determination lookup evidence must be a structured object.");
+                        try
+                        {
+                            if (!lookupJson.TryGetProperty("market", out var mJson) || mJson.ValueKind != JsonValueKind.Object)
+                                throw Error("settlement_evidence", "Retained determination lookup evidence requires an exact market binding.");
+                            lookupMarket = JsonSerializer.Deserialize<CurveRequest?>(mJson.GetRawText(), RiskJobs.Json)
+                                ?? throw Error("settlement_evidence", "Retained determination lookup evidence requires an exact market binding.");
+                            if (string.IsNullOrWhiteSpace(lookupMarket.Value.Curve.Code) || lookupMarket.Value.Contract.Id == Guid.Empty)
+                                throw Error("settlement_evidence", "Retained determination lookup evidence requires an exact market binding.");
+                            if (lookupJson.TryGetProperty("fixing", out var fJson) && fJson.ValueKind != JsonValueKind.Null)
+                            {
+                                if (fJson.ValueKind != JsonValueKind.Object)
+                                    throw Error("settlement_evidence", "Retained determination fixing evidence must be a structured object.");
+                                lookupFixing = JsonSerializer.Deserialize<IndexFixing>(fJson.GetRawText(), RiskJobs.Json)
+                                    ?? throw Error("settlement_evidence", "Retained determination fixing evidence must be valid.");
+                            }
+                            if (lookupJson.TryGetProperty("projectionInterval", out var piJson) && piJson.ValueKind != JsonValueKind.Null)
+                            {
+                                if (piJson.ValueKind != JsonValueKind.Object)
+                                    throw Error("settlement_evidence", "Retained determination projection interval must be a structured object.");
+                                lookupProjectionInterval = JsonSerializer.Deserialize<ProjectionDelivery>(piJson.GetRawText(), RiskJobs.Json)
+                                    ?? throw Error("settlement_evidence", "Retained determination projection interval must be valid.");
+                            }
+                        }
+                        catch (Exception e) when (e is JsonException or MarketDataException { Code: not "settlement_evidence" })
+                        {
+                            throw Error("settlement_evidence", "Retained determination lookup evidence must be valid.");
+                        }
+                    }
+                    CurveRequest? obsMarket = null;
+                    ContractObservation? obs = null;
+                    SeriesKey? obsSeries = null;
+                    if (hasObs && obsJson.ValueKind != JsonValueKind.Null)
+                    {
+                        if (obsJson.ValueKind != JsonValueKind.Object)
+                            throw Error("settlement_evidence", "Retained determination contract observation evidence must be a structured object.");
+                        try
+                        {
+                            if (!obsJson.TryGetProperty("market", out var omJson) || omJson.ValueKind != JsonValueKind.Object ||
+                                !obsJson.TryGetProperty("observation", out var oJson) || oJson.ValueKind != JsonValueKind.Object ||
+                                !obsJson.TryGetProperty("series", out var sJson) || sJson.ValueKind != JsonValueKind.Object)
+                                throw Error("settlement_evidence", "Retained determination contract observation evidence requires market, observation and series.");
+                            obsMarket = JsonSerializer.Deserialize<CurveRequest?>(omJson.GetRawText(), RiskJobs.Json)
+                                ?? throw Error("settlement_evidence", "Retained determination contract observation evidence requires market.");
+                            obs = JsonSerializer.Deserialize<ContractObservation>(oJson.GetRawText(), RiskJobs.Json)
+                                ?? throw Error("settlement_evidence", "Retained determination contract observation evidence requires observation.");
+                            obsSeries = JsonSerializer.Deserialize<SeriesKey?>(sJson.GetRawText(), RiskJobs.Json)
+                                ?? throw Error("settlement_evidence", "Retained determination contract observation evidence requires series.");
+                            if (string.IsNullOrWhiteSpace(obsMarket.Value.Curve.Code) || obsMarket.Value.Contract.Id == Guid.Empty || obsSeries.Value.Id == Guid.Empty)
+                                throw Error("settlement_evidence", "Retained determination contract observation evidence requires valid market and series.");
+                        }
+                        catch (Exception e) when (e is JsonException or MarketDataException { Code: not "settlement_evidence" })
+                        {
+                            throw Error("settlement_evidence", "Retained determination contract observation evidence must be valid.");
+                        }
+                    }
+                    UnitPrice? spread = null;
+                    if (hasSpread && spreadJson.ValueKind != JsonValueKind.Null)
+                    {
+                        if (spreadJson.ValueKind != JsonValueKind.Object)
+                            throw Error("settlement_evidence", "Retained determination spread evidence must be a structured object.");
+                        try
+                        {
+                            if (!spreadJson.TryGetProperty("unit", out var suJson) || suJson.ValueKind != JsonValueKind.Object)
+                                throw Error("settlement_evidence", "Retained determination spread evidence requires an exact price unit.");
+                            var spreadUnit = JsonSerializer.Deserialize<PriceUnit>(suJson.GetRawText(), RiskJobs.Json)
+                                ?? throw Error("settlement_evidence", "Retained determination spread evidence requires an exact price unit.");
+                            var spreadValue = ExactDecimal.Parse(RequiredText(spreadJson, "value", "Retained determination spread evidence requires an exact value."));
+                            spread = new UnitPrice(spreadValue, spreadUnit);
+                        }
+                        catch (Exception e) when (e is JsonException or MarketDataException { Code: not "settlement_evidence" })
+                        {
+                            throw Error("settlement_evidence", "Retained determination spread evidence must be valid.");
+                        }
+                    }
+                    termIdentity = new(lookupMarket, lookupFixing, lookupProjectionInterval, obsMarket, obs, obsSeries, spread);
+                }
+                prices.Add(new(price, priceState, lineage, weight, termIdentity));
+            }
+            var parsedPrices = prices.ToImmutable();
+            ExactQuantity? resolvedQuantity = null;
+            if (evidence.TryGetProperty("resolvedQuantity", out var rqJson) && rqJson.ValueKind != JsonValueKind.Null)
+            {
+                try
+                {
+                    var text = rqJson.ValueKind switch
+                    {
+                        JsonValueKind.String => rqJson.GetString()!,
+                        JsonValueKind.Number => rqJson.GetRawText(),
+                        _ => throw Error("settlement_evidence", "Retained determination resolved quantity must be a bounded exact amount.")
+                    };
+                    resolvedQuantity = ExactQuantity.Parse(text, parsedPrices[0].Price.Unit.Quantity);
+                }
+                catch (MarketDataException e) when (e.Code != "settlement_evidence")
+                {
+                    throw Error("settlement_evidence", "Retained determination resolved quantity must be a bounded exact amount.");
+                }
+            }
+            ExactDecimal? coefficient = null;
+            if (evidence.TryGetProperty("coefficient", out var coeffJson) && coeffJson.ValueKind != JsonValueKind.Null)
+            {
+                try
+                {
+                    coefficient = ExactDecimal.Parse(coeffJson.ValueKind switch
+                    {
+                        JsonValueKind.String => coeffJson.GetString()!,
+                        JsonValueKind.Number => coeffJson.GetRawText(),
+                        _ => throw Error("settlement_evidence", "Retained determination coefficient must be a bounded exact decimal.")
+                    });
+                }
+                catch (MarketDataException e) when (e.Code != "settlement_evidence")
+                {
+                    throw Error("settlement_evidence", "Retained determination coefficient must be a bounded exact decimal.");
+                }
+            }
+            result.Add(new(occurrence.GetProperty("membership_ordinal").GetInt32(), Date(occurrence.Text("delivery_from")),
+                Date(occurrence.Text("delivery_to")), exactAmount, roundedAmount, parsedPrices, resolvedQuantity, coefficient));
+        }
+        return result.ToImmutable();
+    }
+
     private sealed record LifecycleEvaluation(SidedInstrument Instrument,Quantity Quantity,SwapSettlementInputs Inputs,
         SwapLifecycleValue Value,JsonElement State);
     private async Task<LifecycleEvaluation> EvaluateLifecycle(NpgsqlConnection connection,PreviewData data,InputFrame frame,JsonElement row,
         SwapWriteRequest terms,JsonElement state,CancellationToken ct,RetainedScheduleStore? schedules=null,ContractObservationSamples.History? sourceHistories=null,CustomCurves.PreparationScope? preparationScope=null)
         =>(await PrepareLifecycle(connection,data,frame,row,terms,state,ct,schedules,sourceHistories,preparationScope)).Calculate(ct);
-    private sealed record PreparedLifecycle(SidedInstrument Instrument,MarketSnapshot Snapshot,Func<CancellationToken,LifecycleEvaluation> Calculate);
+    private sealed record PreparedLifecycle(SidedInstrument Instrument,MarketSnapshot Snapshot,
+        Func<CancellationToken,LifecycleEvaluation> Calculate,
+        Func<ImmutableArray<SideScheduleIdentity>,Func<DateOnly,DateTimeOffset>,ImmutableArray<SwapDeterminationEvidence>,CancellationToken,ImmutableArray<SideScheduleSnapshot>> InspectSchedules);
     private async Task<PreparedLifecycle> PrepareLifecycle(NpgsqlConnection connection,PreviewData data,InputFrame frame,JsonElement row,
-        SwapWriteRequest terms,JsonElement state,CancellationToken ct,RetainedScheduleStore? schedules=null,ContractObservationSamples.History? sourceHistories=null,CustomCurves.PreparationScope? preparationScope=null,SwapReadInputs? readInputs=null)
+        SwapWriteRequest terms,JsonElement state,CancellationToken ct,RetainedScheduleStore? schedules=null,ContractObservationSamples.History? sourceHistories=null,CustomCurves.PreparationScope? preparationScope=null,SwapReadInputs? readInputs=null,bool bindKnowledge=false)
     {
         (data,frame) = await ScheduledMarket(connection,data,frame,terms.DefinitionRevisionId,ct);
         var resolved = await ResolveRetained(connection,data,frame,terms,row.Id("instrument_id"),row.Id("fixed_side_id"),row.Id("floating_side_id"),ct,schedules);
-        return await PrepareLifecycle(connection,data,frame,row,terms,resolved.Instrument,resolved.Quantity,state,ct,sourceHistories,preparationScope,readInputs);
+        return await PrepareLifecycle(connection,data,frame,row,terms,resolved.Instrument,resolved.Quantity,state,ct,sourceHistories,preparationScope,readInputs,bindKnowledge);
     }
     // The settlement facts belong to the trade by membership and delivery month, so they value any instrument of the trade
     // whose started months are unchanged: its retained head, or the terms an amendment proposes.
@@ -291,7 +523,7 @@ public sealed partial class SwapStore
         return(prepared.Calculate(ct),prepared.Snapshot);
     }
     private async Task<PreparedLifecycle> PrepareLifecycle(NpgsqlConnection connection,PreviewData data,InputFrame frame,JsonElement row,
-        SwapWriteRequest terms,SidedInstrument instrument,Quantity quantity,JsonElement state,CancellationToken ct,ContractObservationSamples.History? sourceHistories=null,CustomCurves.PreparationScope? preparationScope=null,SwapReadInputs? readInputs=null)
+        SwapWriteRequest terms,SidedInstrument instrument,Quantity quantity,JsonElement state,CancellationToken ct,ContractObservationSamples.History? sourceHistories=null,CustomCurves.PreparationScope? preparationScope=null,SwapReadInputs? readInputs=null,bool bindKnowledge=false)
     {
         var inputs = SettlementInputs(row,quantity,instrument.Currency,state,SettlementCompletions(instrument));
         var snapshot = data.Snapshot(frame);
@@ -299,13 +531,28 @@ public sealed partial class SwapStore
         var mapping = enabled ? await Discount(connection,data,frame,instrument.Currency,ct,readInputs) : null;
         // Resolve discount coverage during preparation; this provider belongs only
         // to this binding's one calculation.
-        var discounting = new CurrencyDefaultDiscounting(inputs.DiscountKeys(instrument,snapshot),snapshot,enabled,mapping);
-        if(frame.ContextId is null)throw Error("settlement_context","Supply the exact certified context.");
-        var context = await ReadContext(connection,frame,ct,readInputs);
+        CurrencyDefaultDiscounting discounting;
+        ScheduleContext context;
+        if(bindKnowledge)
+        {
+            if(frame.ContextId is null)throw Error("settlement_context","Supply the exact certified context.");
+            context = await ReadContext(connection,frame,ct,readInputs);
+            snapshot = snapshot.WithKnowledge(frame.ContextId.Value,SchedulePreview.ParseAt(context.KnownAt));
+            discounting = new CurrencyDefaultDiscounting(inputs.DiscountKeys(instrument,snapshot),snapshot,enabled,mapping);
+        }
+        else
+        {
+            discounting = new CurrencyDefaultDiscounting(inputs.DiscountKeys(instrument,snapshot),snapshot,enabled,mapping);
+            if(frame.ContextId is null)throw Error("settlement_context","Supply the exact certified context.");
+            context = await ReadContext(connection,frame,ct,readInputs);
+        }
         var connected = await CustomCurves.PrepareMarket(connection,database,data,frame,snapshot,context,[instrument],instrument.DependenciesAt(snapshot),CustomCurves.MarketPreparation.ValuationDependencies,ct,
             activePrices:inputs.RequiredPrices(instrument),sourceHistories:sourceHistories,preparationScope:preparationScope);
-        return new(instrument,snapshot,cancellation=>new(instrument,quantity,inputs,inputs.Evaluate(instrument,
-            connected.Valuation.PaymentContext(connected.Bindings,connected.Authority,discounting,cancellation)),state));
+        return new(instrument,snapshot,
+            cancellation=>new(instrument,quantity,inputs,inputs.Evaluate(instrument,
+                connected.Valuation.PaymentContext(connected.Bindings,connected.Authority,discounting,cancellation)),state),
+            (identities,boundary,evidence,cancellation)=>inputs.InspectSchedules(instrument,
+                connected.Valuation.PaymentContext(connected.Bindings,connected.Authority,discounting,cancellation),identities,boundary,evidence));
     }
     private async Task<(SwapLifecycleValue Value,ScheduledResolution Resolved,MarketSnapshot Snapshot)> ProposedLifecycle(NpgsqlConnection connection,PreviewData data,InputFrame frame,
         JsonElement head,SwapWriteRequest proposed,JsonElement state,CancellationToken ct)

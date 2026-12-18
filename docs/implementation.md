@@ -3607,8 +3607,8 @@ accounts with `ReadMarketData`. Its layout is one account-owned record (migratio
 0139), saved idempotently against an expected version and shown as a Board grid
 or the four fixed Morning sections without losing a widget. Board widgets move and
 size one step at a time from keyboard-accessible controls. Opening the page makes
-one curve-shapes read for every Latest levels and Price chart widget, and a layout
-edit keeps the drawn widgets. Latest levels shows
+one curve-shapes read for the Latest levels and Price chart widgets on screen, and a
+layout edit keeps the drawn widgets. Latest levels shows
 the backend's front contract, price and unit for 1 to 12 curves, with a refusal tile for a curve the close does not return or
 price. Price chart draws a contract's history under the named
 `exact_snapshot_pins_v1` policy. Positions by month shows the delta ladder of a

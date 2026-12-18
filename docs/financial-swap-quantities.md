@@ -190,6 +190,13 @@ context or dependent edit invalidates preparation, including pending bulk target
 and asynchronous compatibility/valuation replies. Single-payment contracts remain
 on their existing contract; the monthly ticket is linked from the same entry.
 
+The single-period ticket books one complete delivery month per side, so each
+delivery start offers only the end of its own month. Changing the start of a new
+swap drops an end that does not belong to it, from the calendar and the submitted
+value together and before the terms are checked again. A booked swap being
+amended keeps its end, marked as unverified, until a matching one is chosen. Use
+the monthly ticket for a swap of several months.
+
 Stubs, irregular periods, nonmonthly contractual payment aggregation, arbitrary
 daily/hourly delivery profiles and interval-price-times-energy settlement remain
 unsupported. Power uses the explicit period-average-price times integrated-energy

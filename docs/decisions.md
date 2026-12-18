@@ -31,8 +31,8 @@ The synthetic F0 scope and 56 acceptance cases are retained with explicit edge
 cases. This design correction is merged and grants no live financial authority.
 D544 records merged F1–F2 (PR #518); D554 records merged F3 (PR #531,
 deployment qualification remains separate); D566 records merged F4 (PR #554,
-migration `0532`; deployment qualification remains separate); D573 records F5 implemented on branch
-`crude-parcel-cost-f5`, pending integration. F6–F11 remain planned.
+migration `0532`; deployment qualification remains separate); D573 records merged F5 (PR #565,
+migrations `0536`–`0537`; deployment qualification remains separate). F6–F11 remain planned.
 The older F0 record below remains history where this correction supersedes it.
 
 ## Parcel and shared accounting F0 — selections approved, 2026-12-05
@@ -166,16 +166,16 @@ around shared native operating facts and controls. These remain proposals;
 no cost method, accounting treatment, first market/method, live terms, data license
 or new runtime framework is selected by this scope record.
 
-## Delivery status update — 2026-11-30
+## Delivery status update — 2026-11-30 (revised 2026-12-14)
 
-Browser and Python-terminal tools for assistants/agents are in progress as a
-separate execution workstream. This supersedes the deferral stated in the P45
-status and D468's dated delivery notes, without changing their implemented
-reporting behavior or granting a runtime capability. The
-[tools design](assistant-tools-design.md) retains the proposed execution contracts.
-Storage extrinsic, heat-rate/toll extrinsic and Swarm mini-grid refinement are
-also in progress; the [plan](plan.md#active-modeling-and-compute-workstreams)
-distinguishes those workstreams from implemented pricing and worker behavior.
+Sandboxed browser and Python-terminal execution tools for assistants/agents are
+outside this repository's plan (revised 2026-12-14; the
+[tools design](assistant-tools-design.md) retains the historical proposed
+boundaries without granting a runtime capability). Storage extrinsic (D576, PR
+#564), heat-rate/toll extrinsic (D577, PR #572) and battery extrinsic (D579, PR
+#573) are merged on `master` (deployment qualification remains separate);
+further ultra-scale compute-grid acceleration beyond the merged worker pool and
+kernels is outside this repository's plan.
 No financial model or installation activation is selected by this status update.
 
 Status: design record, not implementation evidence.
@@ -473,7 +473,7 @@ remaining bounds are recorded with the executable consumers in the linked contra
 | D147 | Aggregate exact book/unit quantities before summary scenario arithmetic | Book-only risk compiles external quantities and execution costs once per book/unit, retains `ExactQuantity`/`ExactMoney`, and applies shared unit values to those groups. Detailed reports retain separate holdings. Numerical policy `exact_18_fractional_book_repricing_v2` projects only the selected output boundary, allowing exact offsets before bounded output. Futures convention `unprocessed_futures_execution_pnl_risk_v2` validates holdings without precomputing bounded P&L and rejects conflicting pricing bindings for a shared instrument/context. Streaming factor pairs share one base without retaining the full scenario matrix |
 | D148 | Instruments report their own market factors through a common method | `Instrument.MarketFactors(UnitValuationContext)` returns an immutable typed `QuoteFactor` list with exact series/use, contract, quote/unit, selected observation and source metadata. Implementers own the declaration; curve consumers may use the context's shared dependency resolver. Books ask each unique instrument once, validate complete pinned factors, then union/deduplicate by factor identity. The risk engine does not inspect product fields or infer exposure. Discovery retains hedged and locally zero-sensitivity dependencies, omits unrelated inputs and gives independent all-in marks no inferred upstream factors. Selected books/portfolios scope the API's suggested list; bump size/convention remain explicit. Current factor discovery covers live commodity quote inputs; rate/volatility/parameter shock families require explicit future contracts |
 | D149 | Ship the page assistant in three phases, starting with a local-preview core | Phase 1 ([ai-assistant.md](ai-assistant.md)) runs only under `--local-preview` and is inert under `--hosted-pilot`; phase 2 adds agent notes and phase 3 the hosted baseline. This brings a bounded Milestone 5 slice forward without meeting its acceptance criteria. Phase 3 waits on four undecided gates: retention, approval to enable a provider, per-catalog data scope and API egress control; D192 decides them and runs phase 1 hosted |
-| D150 | Allow model-provider vendor names as an exception to the AGENTS.md company-name rule | Anthropic, OpenAI, Google, xAI and Meta and their public API identifiers may appear in source, documentation, fixtures and commit messages. No real token prices ship. Meta is shown but cannot be enabled until its usage fields are confirmed from published documentation |
+| D150 | Allow model-provider vendor names as an exception to the AGENTS.md company-name rule | Anthropic, OpenAI, Google, xAI, Meta and DeepSeek (amended 2026-12-16, plus self-hosted chat-completions servers such as llama.cpp and vLLM) and their public API identifiers may appear in source, documentation, fixtures and commit messages. No real token prices ship. Meta is shown but cannot be enabled until its usage fields are confirmed from published documentation |
 | D151 | A docked assistant answers page questions and navigates | Agents use the fixed read tools, Navigate and Show card; more tools come later. No tool reads delivery-price data. Cards are application-drawn tables, bar charts, line charts and value tiles; no embedded page views and no agent-written code. Server-sent events, not SignalR, carry the stream |
 | D152 | Administer models and agents in Settings › AI; only agent managers create agents | Usage, Models & prices, Providers and Agents tabs. The Agents form follows the mock, with saved drafts and Publish replacing "Test in pop-up"; an unsaved definition never runs. Only `ManageAgents` holders create agents; users pick among agents allowed for their role, and trader, risk analyst and market data editor get `UseAgents`. Model administrators price models through an operator-assigned role holding `ReadMarketData` |
 | D153 | Bound phase 1 cost per turn and report the cost of every call | Per-turn limits plus usage and cost by model, user and agent. Answers are completed turns; other turns' cost is a separate line. Usage days use a viewer-picked zone, prefilled from Profile, over half-open ranges (D25). Day-over-day and period P&L comparison is the next slice and monthly spending caps a later one; until caps exist this deviates from the architecture §9 provider budgets and Milestone 5 resource budgets |
@@ -608,7 +608,7 @@ remaining bounds are recorded with the executable consumers in the linked contra
 
 | D418 | Publish ordinary final point TraderMarks independently of trade adoption | Exact source/point, business and knowledge coordinates, explicit signed values and predecessor controls. Genuine observations and native receipts implement D238; optional input reconstruction cannot prevent or undo publication. [Contract](point-trader-marks.md). The combined facility, certificate and financial Transport baseline passes native, managed, populated-upgrade and actual browser checks. Subsequent Side alignment and release remain open. |
 | D541 | One current implementation, explicit upgrade paths and preserved business meaning | Owner requirement, 2026-12-05. `master` keeps one current implementation: a change removes what it replaces, in the same change by default or in a release it names, and an earlier financial contract version or implementation stays only as a listed supported version; earlier versions that predate D541 stay on the plan's list until a change of their own deals with them. Each breaking change ships its transition, or its release declares the transition unsupported and says what an installation does instead. A migration or one-time upgrade tool converts stored data where the old contract establishes the answer, preserving terms, identities, effective times and knowledge history, and otherwise refuses with a path to resolve it. Evidence stays as recorded. Supported transitions that affect stored business data are checked on populated disposable databases. Only the latest release receives fixes today, and a tag preserves source, not maintenance. Retained results stay unchanged. [Details](#d541--one-current-implementation-explicit-upgrade-paths-and-preserved-business-meaning) |
-| D570 | Structure products as compile-time modules behind one core contract, one schema and one release; enforce Stage 0 boundary guards and Stage 1 Power module extraction | Owner direction, 2026-12-07; Stage 0 merged on `master` in PR #543 / #554, Stage 1 Power pilot implemented on branch `feat/core-product-modules-stage1-power` (Stages 2–6 remain pending). Adopts Approach B of [core and product modules](superpowers/specs/2026-12-05-core-and-product-modules-design.md): four compile-time modules (`lng`, `crude`, `power` including RECs and ISO topology/LMP/auctions/FTR/ARR, `gas`) built into one host, one version, one schema and one release; two activation states only (an inactive module registers no readers and refuses startup if it holds booked trades); delivery order updated by owner on 2026-12-07 to Stage 0 guard -> Stage 1 Power pilot (ahead of remaining ISO slices) -> Stage 2 LNG -> Stage 3 Crude (before F5–F11) -> Stage 4 Activation -> Stage 5 Gas -> Stage 6 project split only when an outside-repo module is needed. Stage 0 checks in `docs/module-ownership.json`, `tools/check_module_boundaries.py` and `tests/test_module_boundaries.py` enforce `OpenEtrm.Shared` isolation, host composition boundaries, migration `-- module:` headers (`> 0534`), SQL direction rules, and non-rising coupling baselines; Stage 1 extracts all 10 Power families behind the Core backend and web `ProductModuleRegistry` contracts with `power` baselines ratcheted to `0 / 0 / 0 / 0`. [Details](#d570--core-and-product-modules-one-host-contract-one-schema-and-stage-0-boundary-guards) |
+| D570 | Structure products as compile-time modules behind one core contract, one schema and one release; enforce Stage 0 boundary guards and Stage 1 Power module extraction | Owner direction, 2026-12-07; Stage 0 merged on `master` in PR #543 / #554, Stage 1 Power pilot merged on `master` in PR #557 (Stages 2–6 remain pending). Adopts Approach B of [core and product modules](superpowers/specs/2026-12-05-core-and-product-modules-design.md): four compile-time modules (`lng`, `crude`, `power` including RECs and ISO topology/LMP/auctions/FTR/ARR, `gas`) built into one host, one version, one schema and one release; two activation states only (an inactive module registers no readers and refuses startup if it holds booked trades); delivery order updated by owner on 2026-12-07 to Stage 0 guard -> Stage 1 Power pilot (ahead of remaining ISO slices) -> Stage 2 LNG -> Stage 3 Crude (before F5–F11) -> Stage 4 Activation -> Stage 5 Gas -> Stage 6 project split only when an outside-repo module is needed. Stage 0 checks in `docs/module-ownership.json`, `tools/check_module_boundaries.py` and `tests/test_module_boundaries.py` enforce `OpenEtrm.Shared` isolation, host composition boundaries, migration `-- module:` headers (`> 0534`), SQL direction rules, and non-rising coupling baselines; Stage 1 extracts all 10 Power families behind the Core backend and web `ProductModuleRegistry` contracts with `power` baselines ratcheted to `0 / 0 / 0 / 0`. [Details](#d570--core-and-product-modules-one-host-contract-one-schema-and-stage-0-boundary-guards) |
 
 ### Nested custom-curve previews (D193 and D302)
 
@@ -686,10 +686,10 @@ through the evidence and acceptance criteria in the plan.
 | P42 | Move operational limits out of code into explicit, versioned configuration | [operational-limits.md](operational-limits.md): each limit keeps a fixed ceiling in code and the database, and its operating value moves to the agent version, installation settings (revisioned, under `ManageAgents` or `ManageAccess`) or hosted configuration, by owner. No value is filled in by code; a missing or out-of-range value is refused. Every operation records the revision or configuration digest it applied. Contract constants, calculation limits and pre-authorization guards stay fixed. Proposed 2026-10-27 after D251; awaiting the owner's review |
 | P43 | Execute D253's booked schedules directly with dynamic inputs under one resolved context | [side-plans.md](side-plans.md): answers D253's row-node question for D258's retained schedules. Rows are retained relationally but are not individual calculation-graph nodes. The owner's 2026-10-29 amendment supersedes compilation per calculation: booking retains the complete executable schedule, and valuation directly reads its price, quantity and discount inputs under one context with explicit per-role cutoffs. Independent authorized source reads run concurrently in bounded batches; source selection and evaluated row states vary with context while the stored instructions do not. Scenarios recompute affected terms and report no per-node amount. No cross-calculation value cache. Accepted for the local implementation trial on 2026-10-28, amended 2026-10-29; direct-execution implementation and qualification remain pending |
 | P44 | Compose typed physical lifecycle and cash objects around trade bindings | Proposed implementation of D303: [ownership, capabilities, lineage, valuation and staged consumers](physical-lifecycle-design.md). Preserve existing crude/swap behavior, prove a selected gas consumer and a distinct power geometry, and extract only matching mechanisms. Proposed ledger/schedule, constraint-assessment and lifecycle types are not current APIs. Qualify native-interval conservation, measured-breach preservation, enforced-plan races and scoped idempotent notifications for the facility consumer; no universal invoice/finality/rounding/title/operating-limit rule or LNG/NGL model is selected. |
-| P45 | Improve page control and application knowledge | Scope narrowed 2026-11-28 to [page feedback and installed-release help](assistant-tools-design.md). D468 implements reporting corrections; live observations, typed action completion receipts, full physical reader composition and application-help retrieval remain proposed. Browser/Python-terminal execution is a separate in-progress workstream as of 2026-11-30; see the delivery status update above. D284's business approval, D407's configured guidance and O29's browser authority boundary remain in force. The proposal grants no runtime capability or installation enablement. |
+| P45 | Improve page control and application knowledge | Scope narrowed 2026-11-28 to [page feedback and installed-release help](assistant-tools-design.md). D468 implements reporting corrections; live observations, typed action completion receipts, full physical reader composition and application-help retrieval remain proposed. Browser/Python-terminal execution is outside this repository's plan (revised 2026-12-14). D284's business approval, D407's configured guidance and O29's browser authority boundary remain in force. The proposal grants no runtime capability or installation enablement. |
 | P46 | Add counterparty settlement statements and documents above the native cash ledgers | [Counterparty statements design](superpowers/specs/2026-12-02-counterparty-statements-design.md), proposed 2026-12-02 and revised after independent review: effective-dated settlement terms keyed by agreement code; statements per agreement, delivery month and exact currency over existing native documents; numbered, gapless invoices, net statements and set-based adjustment documents; then a statement of account, cash application, received-invoice matching and further products. No second payable, no new rounding, no inferred netting, terms or due dates, and no FX. Gas is the first consumer. On 2026-12-02 the owner selected the maintainer's recommendation for all eight policies: all three procedures elected per agreement, due grouping by local date or instant, gapless chronological series per legal entity, a printable page with optional stored dispatch PDF, a single digest-bound reviewed issue, second-person approval of remittance changes, a full credit note with replacement, and gas first. Phase A (settlement terms, the statement read and its screens) is implemented under D515 and merged (PR #455), not deployed. Phase B's first slice (document series, billing details, issuing invoices and net statements, the Documents page) is implemented under D523 and merged (PR #463), not deployed; remittance instructions, the full credit note and dispatch remain |
 | P47 | Add one cross-product read of determined obligations and recorded cash to the Settlements group | Proposed implementation of D507 beside P46: [line contract, counting rules, source inventory, phases and acceptance cases](plan.md#settlements-view-d507). It shares P46 Phase C's typed product adapters and adds the sources that design does not list: futures variation margin, listed-option premium, commissions, owned gas and net-settlement cash. External cash and its gross applications are separate measures; superseding payment revisions count once at the knowledge cutoff; each response states its coverage. It adds no table, role or document store of its own. Validate with the plan's independent examples and a stated read workload before widening beyond the first sources |
-| P48 | Scale valuation, risk and market storage to FTR-grade nodal curve grids (20k–50k curves, 50k+ location spreads) | Proposed 2026-12-05 ([FTR-scale architecture design](ftr-scale-architecture-design.md)); Phase 0, managed P48A (`Int128` + opt-in `deterministic_binary64_v1`), Slice 1B storage (`0504_curve_grid_slabs_and_partitioning.sql`), and sparse graph/risk dispatch are merged on `master` via PR #531; the `.NET 10` P48D SoA curve DAG & FTR compute kernel (`FtrSoaEngine`, `CurveDagSoa`, `PortfolioSoa`, `MarketSlabView`) is merged via PR #536; P48C Side-level CSR, intra-hub cancellation skipping, `DeterministicCounterRng` and `LowRankFactorMonteCarlo` are merged via PR #537; persisted `deterministic_binary64_v1` risk receipts (`0524`), `SealedCurveModelCache` and `CurveGridSlabRoutes` are merged via PR #538; and persisted FTR obligation/option/ARR `Instrument`/`Side` booking and UI (D561, D567) are merged via PR #554 (deployment qualification remains separate). After Phase 0 measurement on 2026-12-05, the owner selected optimized `.NET 10` behind the P48D SoA boundary for Phase 1/2 first (keeping a lean Rust kernel as a drop-in Phase 2 option if multi-GB GC tail latency or cross-arch CORE-MATH becomes binding); wiring `RiskEngine.CalculateBinary64` and `FtrSoaEngine` to persisted FTR/FX trades and slabs, persisted P48C low-rank MC job storage/API wiring, reverse-mode AAD, distributed sharding and arm64 CI remain planned |
+| P48 | Scale valuation, risk and market storage to FTR-grade nodal curve grids (20k–50k curves, 50k+ location spreads) | Proposed 2026-12-05 ([FTR-scale architecture design](ftr-scale-architecture-design.md)); Phase 0, managed P48A (`Int128` + opt-in `deterministic_binary64_v1`), Slice 1B storage (`0504_curve_grid_slabs_and_partitioning.sql`), and sparse graph/risk dispatch are merged on `master` via PR #531; the `.NET 10` P48D SoA curve DAG & FTR compute kernel (`FtrSoaEngine`, `CurveDagSoa`, `PortfolioSoa`, `MarketSlabView`) is merged via PR #536; P48C Side-level CSR, intra-hub cancellation skipping, `DeterministicCounterRng` and `LowRankFactorMonteCarlo` are merged via PR #537; persisted `deterministic_binary64_v1` risk receipts (`0524`), `SealedCurveModelCache` and `CurveGridSlabRoutes` are merged via PR #538; and persisted FTR obligation/option/ARR `Instrument`/`Side` booking and UI (D561, D567) are merged via PR #554 (deployment qualification remains separate). Revised 2026-12-14: further ultra-scale acceleration beyond the merged worker pool and C# kernels (wiring `RiskEngine.CalculateBinary64` and `FtrSoaEngine` to persisted FTR/FX trades and slabs, persisted P48C low-rank MC job wiring, multi-node throughput tuning, reverse-mode AAD, distributed sharding and native/Rust kernels) is outside this repository's plan |
 
 ### Local proposal — structured power products
 
@@ -3563,8 +3563,12 @@ New implementers supply their native values and normal storage integration;
 they do not implement a separate schedule API or UI. Instrument/Side pricing and
 generic immutable-scenario risk remain unchanged. Unsupported native profiles
 show retained dates, null values and an explicit reason. Recorded swap binding
-cash remains plan-only in this inspector; its existing settlement/P&L operation
-remains authoritative. No universal ledger or new lifecycle admission is implied.
+cash originally remained plan-only in this inspector (superseded on branch
+`fix/swap-lifecycle-schedule-inspection`, which inspects through the native
+`SwapSettlementInputs` lifecycle evaluator and frozen determination evidence
+without substituting ordinary reusable Side PV); its existing settlement/P&L
+operation remains authoritative for cash movements and reversals. No universal
+ledger or new lifecycle admission is implied.
 
 Local qualification includes a new synthetic instrument with no product dispatch,
 repeated Side memberships, exact signed scaling, base-scenario fencing, native
@@ -4622,7 +4626,18 @@ reviewed gateway operation of D163.
 
 ## D383 · One dark theme, stated as tokens
 
-Decided by the owner (2026-11-12): the application takes a dark look and the
+**Amended 2026-12-15.** The owner selected three free workbench themes,
+Daybreak Grid (default, dark), Foundry Daybreak (initially light) and Energy
+Grid (initially dark). This replaces the single-theme restriction and the
+absence of a stored choice below. Keep one component tree and one set of
+screen behaviours. The base palette and named root overrides provide the
+same semantic tokens in all six combinations. Repaint mounted charts from
+their existing data. Preserve the original contrast, sign and print rules.
+Only the theme and per-theme modes are stored in this browser. Other same-origin
+windows follow the selection. Pre-authentication sign-in keeps its separate
+base palette.
+
+**Original decision (2026-11-12).** The application takes a dark look and the
 light theme is removed, not kept as a choice. There is no theme switch and no
 saved theme preference. This supersedes the notes in D259
 and [markets-desk.md](markets-desk.md) that a dark scheme would follow later.
@@ -11832,7 +11847,7 @@ predecessor. A bill direction is on at most one document.
   the lock.
 - **Document dates** follow the working business time the document is issued at,
   as the design states. Only series chronology and clock coverage bound an earlier
-  selected business time; a further bound is an open policy question.
+  selected business time; the 2026-12-16 amendment below keeps that rule.
 - **States.** A statement with documents is `documented` when nothing remains
   and `adjustment_due` otherwise. A view older than one of the month's documents
   is refused (`settlement_statement_later_document`), as are terms whose election
@@ -11876,6 +11891,15 @@ Rejected:
   changes it.
 - Allowing a historical preview. Its digest could not be issued, and a review of
   data that is not the issue's would be misleading.
+
+The 2026-12-16 amendment, owner-directed, settles the question this record left
+open on document dates. A document's effective time, document date and late flag
+stay those of the working business time it is issued at. Issue adds no comparison
+with the wall clock or the actual issue day, so series chronology and the clock
+capture's coverage remain the only bounds on an earlier selected business time.
+Dating documents by the actual issue day was considered and not adopted: every
+other business operation takes its time from the explicit working context, never
+from the current clock.
 
 ## D524 — Fair lifecycle dispatch and observed permission waits
 
@@ -13805,8 +13829,8 @@ Decision.
 
 Consequences. Opening a page in code (D550) no longer forces it on every
 installation: each may close it, or any of its operations, without a code
-change. The private codebase search tool registers as an agent tool, so these
-settings govern it page by page with no wiring of its own.
+change. Any registered agent tool is governed by these settings page by page
+with no wiring of its own.
 
 Verification. The .NET checks cover precedence and validation; the assistant
 workspace integration check saves, retries and conflicts settings, denies a page,
@@ -14286,7 +14310,7 @@ compo payoffs, and market-data vendor interfaces.
 - This decision designs and implements none of them. Each needs its design, a
   named consumer and independent oracles before implementation.
 
-## D558 — Short synthetic feature evidence and bounded remote PR follow-up
+## D558 — Short synthetic feature evidence and local PR follow-up
 
 New or materially changed frontend business workflows link a short recording
 under the PR's Feature evidence heading, or state there on a line beginning
@@ -14294,28 +14318,27 @@ under the PR's Feature evidence heading, or state there on a line beginning
 statement for changes under `web/src/` and reruns when the description is
 edited, without repeating CI. It confirms with GitHub that a linked run is a
 successful Feature video run of the PR's branch that still keeps its video.
-Related actions share one
-clip; backend-only changes use behavioral checks. Record actual UI operations
-against owned synthetic resources, reusing acceptance flows across assets and
-markets. Use factual captions and preserve elapsed time, saved outcomes and
-source identity. Keep generated media out of Git. Video supplements required
-tests and never proves deployment or financial qualification on its own.
+Related actions share one clip. Backend-only changes use behavioral checks.
+Record actual UI operations against owned synthetic resources, reusing
+acceptance flows across assets and markets. Use factual captions and preserve
+elapsed time, saved outcomes and source identity. Keep generated media out
+of Git. Video supplements required tests and never proves deployment or
+financial qualification on its own.
 
-Merged on `master` (PR #554); the initial recordings cover party name revisions
-and retained history, dashboard widgets and issue reports. Each flow has its own
-recording script; the
-Feature video workflow records the flows a pull request adds or edits, and
+PR #535 introduced the party revision recording. Subsequent flows include
+dashboard widgets and issue reports. Each flow has its own recording script.
+The Feature video workflow records the flows a pull request adds or edits, and
 every flow when the GUI under `web/src/` or the recorder changes, and keeps an
 unzipped copy of each video. Recording stays supplemental, not a required
 gate. Recording existing workflows that no change touches remains planned, not
 implemented. The guide defines retention and regeneration.
 
-Remote PR follow-up uses a separate Cloud checkout only after repository, branch
-and Actions access are verified. One writer owns the PR branch, with bounded
-scope, relevant checks, signed commits and ordinary pushes. Merging, deployment,
-force-pushes, weakening checks and changing branch protections are excluded.
-Cloud follow-up reduces local waiting without changing the required CI gate.
-See [the operational contract](feature-evidence.md).
+The Cloud pilot concluded. Keep one local writer per branch so the checkout,
+reviewed revision and fixes stay together. Hosted CI continues to run against
+pushed revisions. Check the head before acting on feedback, sign off verified
+changes and keep them local until publication is authorized. Follow-up grants
+no authority to merge or deploy. See
+[local PR follow-up](feature-evidence.md#local-pr-follow-up).
 
 ## D559 — Raw SVI volatility smile model and explicit static-arbitrage check policies (Increment 6)
 
@@ -14424,12 +14447,17 @@ underlyings; floating-point `double` calibration or third-party numerical
 solvers; marking Raw SVI `a` collinear with parallel `absolute` volatility
 bumps; silently picking one root when Quick Delta is non-monotonic.
 
-Remaining limitations: Increment 8 Slices 8B–8C (extrinsic gas storage and
-thermal tolling `Side` pricers), SABR/local/stochastic volatility models, and
-hosted production deployment remain separate work; Increment 7 (off-anchor /
-OTC volatility surface coordinates) is implemented on branch
-`vol-surface-otc-coordinates` under
-[D575](#d575--off-anchor--otc-volatility-surface-coordinates-increment-7).
+Remaining limitations: SABR/local/stochastic volatility models and hosted
+production deployment remain separate work. Subsequent increments merged on
+`master` (deployment qualification separate): Increment 7 (off-anchor / OTC
+volatility surface coordinates, PR #563) under
+[D575](#d575--off-anchor--otc-volatility-surface-coordinates-increment-7), and
+Increment 8 Slices 8B–8D (extrinsic gas storage, thermal tolling, and battery
+storage; PRs #564, #572, #573) under
+[D576](#d576--extrinsic-commercial-gas-storage-valuation-and-policy-governance-increment-8-slice-8b),
+[D577](#d577--extrinsic-thermal-power-tolling-valuation-and-policy-governance-increment-8-slice-8c)
+and
+[D579](#d579--extrinsic-battery-storage-optimization-cycling-degradation-and-policy-governance-increment-8-slice-8d).
 
 ## D560 — Bounded trading and reference visibility, single-pass lifecycle authorization and per-trade futures margin discovery
 
@@ -15173,8 +15201,8 @@ custom renderers and headline collection remain future work. See
 ## D570 — Core and product modules: one host contract, one schema and Stage 0 boundary guards
 
 Status: owner direction, 2026-12-07; Stage 0 merged on `master` in PR #543 /
-#554, Stage 1 Power pilot implemented on branch
-`feat/core-product-modules-stage1-power`; Stages 2–6 remain pending and
+#554, Stage 1 Power pilot merged on `master` in PR #557 (2026-12-14; deployment
+qualification remains separate); Stages 2–6 remain pending and
 unimplemented. Supersedes the non-goal of separate assemblies at Stage 6 in
 [product scope and desks](superpowers/specs/2026-11-27-product-scope-and-desks-design.md).
 
@@ -15221,10 +15249,9 @@ Adopts Approach B of
   frozen in `docs/module-ownership.json`.
 - **Delivery order (updated by owner on 2026-12-07).** Stage 0 (Record and
   guard, merged on `master` in PR #543 / #554) -> Stage 1 (`power` pilot, moved
-  first ahead of remaining ISO slices; implemented on branch
-  `feat/core-product-modules-stage1-power`) -> Stage 2 (`lng`) -> Stage 3
-  (`crude`, ahead of remaining F5–F11 landed-cost work; F1–F4 already landed in
-  migrations `0492`, `0522` and `0532`) -> Stage 4 (Installation activation and
+  first ahead of remaining ISO slices; merged on `master` in PR #557) -> Stage 2 (`lng`) -> Stage 3
+  (`crude`, ahead of remaining F6–F11 landed-cost work; F1–F5 already landed in
+  migrations `0492`, `0522`, `0532`, `0536` and `0537`) -> Stage 4 (Installation activation and
   with-trades startup enforcement) -> Stage 5 (`gas`) -> Stage 6 (separate
   `.csproj` assemblies and outside-repo module support only when an external
   consumer needs one, amending D405).
@@ -15249,7 +15276,7 @@ Stage 0 checks in `docs/module-ownership.json`,
   new shared-table product columns/FKs or shared SQL function module branches
   are admitted.
 
-Stage 1 (`feat/core-product-modules-stage1-power`) introduces the Core backend
+Stage 1 (merged on `master` in PR #557) introduces the Core backend
 registry (`src/OpenEtrm.Api/Modules/`, `src/OpenEtrm.MarketData/HostMarketDataModules.cs`)
 and Core web registries (`web/src/product-modules.ts`, `web/src/host-*.ts`)
 with deterministic ordinal ordering and duplicate refusal, extracts all 10 Power
@@ -15381,7 +15408,7 @@ and attested bundle through `.github/workflows/ci.yml`, and installed
 
 ## D573 — Operational landed-cost workspace components and assistant parity (F5)
 
-Status: implemented on branch `crude-parcel-cost-f5`, pending integration (2026-12-08).
+Status: implemented 2026-12-08 on branch `crude-parcel-cost-f5`; merged to `master` in PR #565 (2026-12-09). Deployment qualification remains separate.
 Additive migrations `0536_crude_parcel_cost_workspace.sql` (`-- module: crude`) and
 `0537_crude_parcels_assistant_page.sql` (`-- module: core`).
 
@@ -15562,10 +15589,10 @@ Rejected:
 
 ## D575 — Off-anchor / OTC volatility surface coordinates (Increment 7)
 
-Implemented on branch `vol-surface-otc-coordinates` (Increment 7 of
+Status: merged on `master` in PR #563 (2026-12-10; Increment 7 of
 [D512](decisions.md#d512--volatility-surfaces-as-priced-market-objects),
-migration `0539_vol_surface_otc_coordinates.sql`; pending review, merge and
-deployment). Adds explicit, versioned off-anchor strike interpolation, strike
+migration `0539_vol_surface_otc_coordinates.sql`; deployment qualification
+remains separate). Adds explicit, versioned off-anchor strike interpolation, strike
 extrapolation and strictly same-underlying time interpolation policies on
 volatility surface definitions, pure 30-place `LatticeDecimal` coordinate
 resolution (`VolSurfaceCoordinates`), shared `ConnectedScenario` /
@@ -15684,16 +15711,20 @@ interpolation instead of smooth fitted-model transport.
 Remaining limitations: First-class bookable OTC option trades/instruments
 consuming `VolSurfaceCoordinates` directly on trade booking (currently OTC
 coordinates are exposed through `VolSurfaceCoordinates`, `ConnectedScenario`,
-`POST /api/vol-surfaces/coordinate`, and the Workbench inspector), Increment 8
-Slice 8C (thermal tolling `Side` pricers),
+`POST /api/vol-surfaces/coordinate`, and the Workbench inspector),
 SABR/local/stochastic volatility models, and hosted production deployment
-remain separate work. Increment 8 Slice 8B (extrinsic commercial gas storage) is
-recorded in [D576](#d576--extrinsic-commercial-gas-storage-valuation-and-policy-governance-increment-8-slice-8b).
+remain separate work. Increment 8 Slices 8B–8D are merged on `master` in
+[D576](#d576--extrinsic-commercial-gas-storage-valuation-and-policy-governance-increment-8-slice-8b)
+(PR #564),
+[D577](#d577--extrinsic-thermal-power-tolling-valuation-and-policy-governance-increment-8-slice-8c)
+(PR #572) and
+[D579](#d579--extrinsic-battery-storage-optimization-cycling-degradation-and-policy-governance-increment-8-slice-8d)
+(PR #573).
 
 ## D576 — Extrinsic commercial gas storage valuation and policy governance (Increment 8, Slice 8B)
 
 Date: 2026-12-08
-Status: Decided and implemented on branch `gas-storage-extrinsic-8b` (pending review, merge and deployment).
+Status: Decided 2026-12-08 and merged to `master` in PR #564 (2026-12-10). Deployment qualification remains separate.
 Context: D432/D433 established commercial gas storage booking, opening-band
 ratchets, in-kind fuel, terminal inventory bounds and exact deterministic
 intrinsic plan valuation (`GasStorageInstrument`, measure
@@ -15819,7 +15850,7 @@ thermal power tolling) is recorded in
 ## D577 — Extrinsic thermal power tolling valuation and policy governance (Increment 8, Slice 8C)
 
 Date: 2026-12-08
-Status: Decided and implemented on branch `power-tolling-extrinsic-8c` (pending review, merge and deployment).
+Status: Decided 2026-12-08 and merged to `master` in PR #572 (2026-12-14). Deployment qualification remains separate.
 Context: D412 and D417 established versioned thermal generation operating
 facilities (minimum/maximum output, ramp up/down rates, startup/shutdown output
 caps, minimum up/down times, startup lead notice, start budgets, guaranteed vs.
@@ -15981,13 +16012,15 @@ degradation / ancillary co-optimization, explicit correlation-shock axes in
 `RiskEngine`, multi-curve / smile-surface non-ATM tolling dynamics, and hosted
 production deployment remain separate work.
 The battery stochastic dispatch optimization and linear cycling degradation
-portion is now decided and implemented locally in
-[D579](#d579--extrinsic-battery-storage-optimization-cycling-degradation-and-policy-governance-increment-8-slice-8d).
+portion is merged on `master` in PR #573 under
+[D579](#d579--extrinsic-battery-storage-optimization-cycling-degradation-and-policy-governance-increment-8-slice-8d)
+(deployment qualification remains separate).
 
 
 ## D578 — Documentation statement check for application pull requests
 
-Implemented on this pull request's branch; not yet merged or a required check.
+Status: merged on `master` in PR #566 (2026-12-09); branch-protection
+enforcement remains a maintainer choice.
 The "Documentation in every pull request" rule in `AGENTS.md` was reviewed by
 hand only, and application changes merged without their documentation, which
 then needed a separate reconcile pull request. A fast Documentation workflow
@@ -16022,10 +16055,10 @@ adds it to branch protection.
 
 ## D579 — Extrinsic battery storage optimization, cycling degradation and policy governance (Increment 8, Slice 8D)
 
-Status: implemented on branch `battery-storage-extrinsic-8d` (builds on
-`power-tolling-extrinsic-8c` / D577; pending review, merge, and deployment).
-Migration `0543_battery_extrinsic_valuation.sql` (`-- module: power`, provisional
-until release numbering) is purely additive on top of `0542`.
+Status: merged on `master` in PR #573 (2026-12-14, building on D577 / PR #572;
+deployment qualification remains separate).
+Migration `0543_battery_extrinsic_valuation.sql` (`-- module: power`) is purely
+additive on top of `0542`.
 
 Context: D412 and D417 delivered booked battery operating rights
 (`BatteryOperatingPlans`, `OperatingRightInstrument`,
@@ -16238,7 +16271,8 @@ owner's request, extending D556 and D557.
 
 ## D582 — Ephemeral self-hosted VMs for trusted verification jobs
 
-Status: proposed on a pull request branch; not yet merged or operated.
+Status: merged on `master` in PR #584 (2026-12-10); operating self-hosted runners
+remains gated on repository variable `CI_SELF_HOSTED` and host provisioning.
 
 The verification matrix waits 40 to 100 minutes for GitHub-hosted runners while
 its checks take about 45 minutes. D582 lets the repository add capacity without
@@ -16257,10 +16291,8 @@ remaining risks are in [Self-hosted CI runners](ci-runners.md).
 
 ## D584 — Curves-load SQL and API latency optimizations (branch `perf/curves-load-optimization`)
 
-Status: implemented and locally verified on branch
-`perf/curves-load-optimization` (migration
-`0541_curves_load_performance.sql`); PR review, merge, full multi-group CI and
-deployment qualification remain separate gates.
+Status: merged on `master` in PR #562 (2026-12-13, migration
+`0541_curves_load_performance.sql`); deployment qualification remains separate.
 
 End-to-end curves-load requests (`/api/market/dates`, `/api/market/last-closes`,
 `/api/market/curve-shapes`, `/api/workspace/catalog`, `/api/market/evaluate`
@@ -16392,3 +16424,32 @@ round-trip reductions rather than a general production latency SLA. See
 [exact observation reads](exact-observation-reads.md#curves-load-batching-certification-and-operation-finalization-d584),
 [historical context](context.md#curves-load-batching-and-pure-read-finalization-d584)
 and [verification](verification.md#curves-load-performance-optimizations-d584-perfcurves-load-optimization-branch).
+
+## D597 — Reuse migrated databases within a verification job
+
+Implemented on this branch. D571 continues to give each lane a separate
+checkout because builds write to the source tree. One invocation of the runner
+can share a stopped PostgreSQL template across those checkouts. The first
+compatible check runs its complete migration sequence and upgrade probes,
+stops its server and publishes a copy before fixture loading. A per-template
+lock serializes preparation. Only a completed copy becomes visible. Consumers
+copy the files into their own private directories and start their own servers.
+
+Native and preview probes differ. Even standard previews exercise different
+retained inputs with and without fixing frames. Keep these templates separate
+and run customized upgrade chains independently after any proven common
+prefix. Lifecycle hooks need the live database starting at 0262. Enforce
+that boundary on every run and share a separate template through 0261.
+Each job owns its templates
+for its lifetime, avoiding cross-run provenance and PostgreSQL portability
+requirements. [The tools guide](../tools/README.md#migrated-database-copies)
+describes eligibility and cleanup.
+
+Schedule lifecycle actions and delivery as separate jobs so that each still
+uses at most two lanes on a runner. Keep the complete local group and require
+the two jobs to cover it exactly once.
+
+Managed verification invokes compiled checks without another build. Frontend
+test files use two workers after a single build. Release packaging waits for
+both the web build and the ordered API and worker builds. This preserves the
+existing verification groups, failure requirements and publication controls.

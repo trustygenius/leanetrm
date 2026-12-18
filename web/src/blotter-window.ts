@@ -1,3 +1,4 @@
+import './appearance.js';
 import {hostProductModules} from './host-modules.js';
 import {attachReadReferences,readReferenceHeaders,retainedKnowledge} from './read-references.js';
 import {hydrateRiskReport} from './risk-report-artifact.js';

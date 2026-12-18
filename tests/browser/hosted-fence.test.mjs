@@ -6,7 +6,7 @@ import {mkdtemp,rm,access} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
-import {connect,waitForBrowserPage,stopOwnedBrowserGroup} from './owned-browser.mjs';
+import {connect,waitForBrowserPage,stopOwnedBrowserGroup,withoutUserKeychain} from './owned-browser.mjs';
 import {fenceBrowser,onInterrupt} from '../../tools/hosted-browser-fence.mjs';
 const browser=process.env.CHROME_BIN??'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const available=await access(browser).then(()=>true,()=>false);
@@ -22,7 +22,7 @@ for(const [kind,headless]of [['popup',true],['worker',true],['popup',false],['wo
   res.end(req.url==='/worker'?script:req.url==='/popup'?'<script>'+script+'</script>':'Fixture');
  });
  await new Promise(r=>server.listen(0,'127.0.0.1',r));
- const chrome=spawn(browser,[...(headless?['--headless=new']:[]),'--no-first-run','--disable-background-networking','--disable-component-update','--disable-sync','--disable-extensions','--disable-default-apps','--disable-popup-blocking','--remote-debugging-port=0',`--user-data-dir=${directory}`,'about:blank'],{detached:true,stdio:'ignore'});
+ const chrome=spawn(browser,[...(headless?['--headless=new']:[]),withoutUserKeychain,'--no-first-run','--disable-background-networking','--disable-component-update','--disable-sync','--disable-extensions','--disable-default-apps','--disable-popup-blocking','--remote-debugging-port=0',`--user-data-dir=${directory}`,'about:blank'],{detached:true,stdio:'ignore'});
  let socket,fence;
  try{
   const url=await waitForBrowserPage(directory,chrome);socket=new WebSocket(url);
