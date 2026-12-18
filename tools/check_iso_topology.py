@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import time
 from collections.abc import Callable
+from datetime import datetime, timedelta
 from fractions import Fraction
 from pathlib import Path
 from typing import Any
@@ -1531,6 +1532,230 @@ def run_checks(url: str, query: Callable[[str], str], manifest: dict[str, Any]) 
     editor.call("market/current", {})
     print(
         "PASS ISO D375 temporal cutoff: historical context sees rev 1 (12.5), excludes post-cutoff rev 2 (10.5), and refuses writes",
+        flush=True,
+    )
+
+    _check_component_collection(
+        query,
+        manifest,
+        editor,
+        src_pjm_east_rt_hrl["id"],
+        src_ercot_n["id"],
+        src_pjm_west["id"],
+    )
+
+
+def _check_component_collection(
+    query: Callable[[str], str],
+    manifest: dict[str, Any],
+    editor: PreviewClient,
+    pjm_source: str,
+    ercot_source: str,
+    unlinked_source: str,
+) -> None:
+    """Scheduled collection records ISO components only through the fenced collector."""
+    for function, collector in (
+        ("power_data.component_source_config(uuid)", "true"),
+        ("power_data.finish_component_attempt(uuid,jsonb,jsonb)", "true"),
+        ("power_data.record_components(uuid,jsonb)", "false"),
+    ):
+        privileges = query(
+            f"SELECT has_function_privilege('openetrm_runtime','{function}','EXECUTE')::text"
+            f"||','||has_function_privilege('openetrm_collector','{function}','EXECUTE')::text;"
+        )
+        assert privileges == "false," + collector, (function, privileges)
+    c, r, rr, t, w = (
+        manifest[k]
+        for k in (
+            "catalogId",
+            "referenceCatalogId",
+            "referenceRevisionId",
+            "tenantId",
+            "workspaceId",
+        )
+    )
+    login = "synthetic_iso_collector_" + uuid4().hex[:8]
+    actor, pjm_job, ercot_job, pjm_price, ercot_price = (str(uuid4()) for _ in range(5))
+    day = "2026-07-16"
+
+    def capture(clock: str) -> str:
+        return (
+            "(SELECT encode(definition_digest,'hex') FROM ref_data.clock_captures "
+            f"WHERE(catalog_id,revision_id,clock_code)=('{r}','{rr}','{clock}'))"
+        )
+
+    query(f"""CREATE ROLE {login} LOGIN IN ROLE openetrm_collector;
+    INSERT INTO security.principals VALUES('{actor}','service',true);
+    INSERT INTO security.workspace_memberships VALUES('{t}','{w}','{actor}','{login}','Synthetic ISO collector',true,1);
+    INSERT INTO security.role_grants SELECT gen_random_uuid(),'{actor}',id,'{t}','{w}',clock_timestamp(),'9999-12-31',false FROM security.roles WHERE code='market_data_editor';
+    INSERT INTO power_data.collectors VALUES('{login}','{actor}','{t}','{w}','{c}');
+    INSERT INTO power_data.sources VALUES('{pjm_price}','{c}','Synthetic ISO PJM delivery prices','PJM','rt_hrl_lmps','RT','51291',60,'{r}','{rr}','test_hub_a','synthetic_eastern','usd','test_power_quantity');
+    INSERT INTO power_data.sources VALUES('{ercot_price}','{c}','Synthetic ISO ERCOT delivery prices','ERCOT','np6-905-cd/spp_node_zone_hub','RT','HB_NORTH',15,'{r}','{rr}','test_hub_a','synthetic_central','usd','test_power_quantity');
+    INSERT INTO power_data.jobs VALUES('{pjm_job}',gen_random_uuid(),'Synthetic ISO PJM components','{login}','{c}','PJM',true,false,'0 8 * * *','UTC',-7,-1);
+    INSERT INTO power_data.jobs VALUES('{ercot_job}',gen_random_uuid(),'Synthetic ISO ERCOT components','{login}','{c}','ERCOT',true,false,'0 8 * * *','UTC',-7,-1);
+    INSERT INTO power_data.job_sources VALUES('{pjm_job}','{pjm_price}','{c}'),('{ercot_job}','{ercot_price}','{c}');
+    INSERT INTO power_data.component_job_sources VALUES('{pjm_job}','{c}','{pjm_source}'),('{ercot_job}','{c}','{ercot_source}');
+    INSERT INTO power_data.operating_days VALUES('{r}','{rr}','synthetic_eastern','{day}','2026-07-16T04:00:00Z','2026-07-17T04:00:00Z',{capture("synthetic_eastern")}) ON CONFLICT DO NOTHING;
+    INSERT INTO power_data.operating_days VALUES('{r}','{rr}','synthetic_central','{day}','2026-07-16T05:00:00Z','2026-07-17T05:00:00Z',{capture("synthetic_central")}) ON CONFLICT DO NOTHING;""")
+
+    config = json.loads(
+        query(
+            f"SET SESSION AUTHORIZATION {login};"
+            f"SELECT power_data.component_source_config('{pjm_job}')::text;"
+        ).splitlines()[-1]
+    )
+    assert len(config) == 1 and config[0]["id"] == pjm_source, config
+    assert config[0]["point"] == "51291" and config[0]["contract"]["code"] == "pjm", (
+        config
+    )
+    assert config[0]["clockCapture"]["clock_code"] == "iso_eastern", config
+
+    def interval(start: str, n: int, minutes: int) -> tuple[str, str]:
+        base = datetime.fromisoformat(start)
+        return (
+            (base + timedelta(minutes=n * minutes)).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            (base + timedelta(minutes=(n + 1) * minutes)).strftime(
+                "%Y-%m-%dT%H:%M:%SZ"
+            ),
+        )
+
+    def prices(
+        source: str, start: str, count: int, minutes: int, revision: int | None
+    ) -> str:
+        rows = []
+        for n in range(count):
+            begins, ends = interval(start, n, minutes)
+            rows.append(
+                {"start": begins, "end": ends, "price": "1", "revision": revision}
+            )
+        return json.dumps([{"sourceId": source, "rows": rows}])
+
+    def pjm_rows(
+        count: int = 24, total: str = "36.75", revised_hour: int | None = None
+    ) -> str:
+        rows = []
+        for n in range(count):
+            begins, ends = interval("2026-07-16T04:00:00Z", n, 60)
+            rows.append(
+                {
+                    "startsAtUtc": begins,
+                    "endsAtUtc": ends,
+                    "totalLmp": "40.75" if n == revised_hour else total,
+                    "energyComponent": "34" if n == revised_hour else "30",
+                    "congestionComponent": "5.5",
+                    "lossComponent": "1.25",
+                    "providerRevision": 2 if n == revised_hour else 1,
+                }
+            )
+        return json.dumps([{"componentSourceId": pjm_source, "rows": rows}])
+
+    def ercot_rows(changed: int | None = None) -> str:
+        rows = []
+        for n in range(96):
+            begins, ends = interval("2026-07-16T05:00:00Z", n, 15)
+            rows.append(
+                {
+                    "startsAtUtc": begins,
+                    "endsAtUtc": ends,
+                    "settlementPointPrice": "-26.5" if n == changed else "25",
+                    "providerRevision": None,
+                }
+            )
+        return json.dumps([{"componentSourceId": ercot_source, "rows": rows}])
+
+    def publish(job: str, regular: str, components: str) -> None:
+        query(f"""SET SESSION AUTHORIZATION {login};SELECT power_data.worker_lock();
+        DO $$DECLARE a uuid;BEGIN a=power_data.begin_attempt('{job}','{day}','{day}');
+        PERFORM power_data.finish_component_attempt(a,'{regular}'::jsonb,'{components}'::jsonb);END$$;""")
+
+    def stored(source: str) -> str:
+        return query(
+            "SELECT count(*)::text||','||coalesce(max(provider_revision),0)::text||','||"
+            "(SELECT count(*) FROM power_data.component_batches b WHERE b.source_id=p.source_id "
+            f"AND b.provenance_kind='OfficialIsoApi' AND b.actor_id='{actor}')::text "
+            f"FROM power_data.component_prices p WHERE source_id='{source}' "
+            "AND starts_at>='2026-07-16T00:00:00Z' AND starts_at<'2026-07-18T00:00:00Z' GROUP BY source_id;"
+        )
+
+    pjm_regular = prices(pjm_price, "2026-07-16T04:00:00Z", 24, 60, 1)
+    ercot_regular = prices(ercot_price, "2026-07-16T05:00:00Z", 96, 15, None)
+    publish(pjm_job, pjm_regular, pjm_rows())
+    assert stored(pjm_source) == "96,1,1", stored(pjm_source)
+    # D238: an unchanged collection publishes nothing new.
+    publish(pjm_job, pjm_regular, pjm_rows())
+    assert stored(pjm_source) == "96,1,1", stored(pjm_source)
+    # A provider revision of one hour publishes only its four new measures.
+    publish(pjm_job, pjm_regular, pjm_rows(revised_hour=5))
+    assert stored(pjm_source) == "100,2,2", stored(pjm_source)
+    for components, refusal in (
+        (pjm_rows(total="99"), "iso_lmp_component_mismatch"),
+        (pjm_rows(count=23), "collection_coverage"),
+        (
+            json.dumps(
+                [
+                    {
+                        "componentSourceId": unlinked_source,
+                        "rows": json.loads(pjm_rows())[0]["rows"],
+                    }
+                ]
+            ),
+            "collection_input",
+        ),
+    ):
+        _expect_sql_error(
+            query,
+            f"""SET SESSION AUTHORIZATION {login};SELECT power_data.worker_lock();
+            DO $$DECLARE a uuid;BEGIN a=power_data.begin_attempt('{pjm_job}','{day}','{day}');
+            PERFORM power_data.finish_component_attempt(a,'{pjm_regular}'::jsonb,'{components}'::jsonb);END$$;""",
+            refusal,
+        )
+    assert stored(pjm_source) == "100,2,2", stored(pjm_source)
+    # Hour 5 now holds version 2: an older version than the one recorded is refused.
+    _expect_sql_error(
+        query,
+        f"""SET SESSION AUTHORIZATION {login};SELECT power_data.worker_lock();
+        DO $$DECLARE a uuid;BEGIN a=power_data.begin_attempt('{pjm_job}','{day}','{day}');
+        PERFORM power_data.finish_component_attempt(a,'{pjm_regular}'::jsonb,'{pjm_rows()}'::jsonb);END$$;""",
+        "iso_lmp_revision_conflict",
+    )
+    # Components need this worker's own running attempt: none, or one already finished.
+    finished = query(
+        f"SELECT id FROM power_data.attempts WHERE job_id='{pjm_job}' AND state='succeeded' ORDER BY started_at LIMIT 1;"
+    )
+    for token in (str(uuid4()), finished):
+        _expect_sql_error(
+            query,
+            f"SET SESSION AUTHORIZATION {login};SELECT power_data.worker_lock();"
+            f"SELECT power_data.finish_component_attempt('{token}','{pjm_regular}'::jsonb,'{pjm_rows()}'::jsonb);",
+            "collection_fence",
+        )
+    assert stored(pjm_source) == "100,2,2", stored(pjm_source)
+    # Collected rows read back like imported rows, latest revision first.
+    read = editor.call(
+        f"iso/lmp/prices?sourceId={pjm_source}&fromUtc=2026-07-16T04:00:00Z&toUtc=2026-07-17T04:00:00Z&limit=100"
+    )
+    by_start = {row["startsAtUtc"][:19]: row for row in read["rows"]}
+    assert len(by_start) == 24, read
+    revised = by_start["2026-07-16T09:00:00"]
+    assert (
+        revised["totalLmp"],
+        revised["providerRevision"],
+        revised["provenanceKind"],
+    ) == (
+        "40.75",
+        2,
+        "OfficialIsoApi",
+    ), revised
+    # ERCOT has no provider revision: a changed price is the next local revision.
+    publish(ercot_job, ercot_regular, ercot_rows())
+    assert stored(ercot_source) == "96,1,1", stored(ercot_source)
+    publish(ercot_job, ercot_regular, ercot_rows())
+    assert stored(ercot_source) == "96,1,1", stored(ercot_source)
+    publish(ercot_job, ercot_regular, ercot_rows(changed=10))
+    assert stored(ercot_source) == "97,2,2", stored(ercot_source)
+    print(
+        "PASS ISO component collection: collector-only entry points, complete PJM components and ERCOT SPP per attempt, "
+        "D238 no-op repeats, provider and local revisions, sum, coverage, membership and fence refusals",
         flush=True,
     )
 

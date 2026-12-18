@@ -70,7 +70,11 @@ public static class PowerCollection
                     var rows=await client.Fetch(source.GetProperty("dataset").GetString()!,source.GetProperty("market").GetString()!,source.GetProperty("point").GetString()!,source.GetProperty("minutes").GetInt32(),first,last,PublishedClocks.Resolve([source.GetProperty("clockCapture")],rule),unit,ct);
                     payload.Add(new {sourceId=source.GetProperty("id").GetGuid(),rows=rows.Select(p=>new {start=p.Start,end=p.End,price=p.Price.Value.ToString(),revision=p.Revision}).ToArray()});
                 }
-                await using var finish=ScheduleStore.Command(connection,"SELECT power_data.finish_attempt($1,$2::jsonb,NULL)",attempt,JsonSerializer.Serialize(payload));
+                var components=await PowerComponentCollection.Fetch(connection,client,job.Id,first,last,ct);
+                // Linked component intervals publish only with the attempt's success.
+                await using var finish=components is null
+                    ?ScheduleStore.Command(connection,"SELECT power_data.finish_attempt($1,$2::jsonb,NULL)",attempt,JsonSerializer.Serialize(payload))
+                    :ScheduleStore.Command(connection,"SELECT power_data.finish_component_attempt($1,$2::jsonb,$3::jsonb)",attempt,JsonSerializer.Serialize(payload),JsonSerializer.Serialize(components));
                 await finish.ExecuteNonQueryAsync(ct);
                 Console.WriteLine($"COLLECTION_SUCCEEDED {job.Provider} {attempt}");
             }

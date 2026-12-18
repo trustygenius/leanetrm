@@ -24,8 +24,13 @@ about what an individual migration lacks describe that checkpoint, not the whole
 application. See [current implementation](../docs/implementation.md) and
 [verification](../docs/verification.md) for consumers and qualification.
 
-Recent schema groups and their contracts (545 contiguous migrations on this branch):
+Recent schema groups and their contracts (546 contiguous migrations on this branch):
 
+- [0546](migrations/0546_iso_component_collection.sql) lets the fenced power
+  collector record PJM total/energy/congestion/loss components and ERCOT
+  settlement point prices for operator-linked ISO component sources, through
+  collector-only `power_data.component_source_config` and
+  `power_data.finish_component_attempt` (D581, `-- module: power`).
 - [0545](migrations/0545_vol_surface_inputs_revised_plan.sql) replaces
   `security.vol_surface_inputs_revised`: it runs under a generic plan, so its
   joins do not depend on whether planner statistics have seen the catalog, and

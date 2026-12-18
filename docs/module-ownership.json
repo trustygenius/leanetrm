@@ -370,6 +370,7 @@
         "src/OpenEtrm.Api/PhysicalPowerRequests.cs",
         "src/OpenEtrm.Api/PowerActualSettlement.cs",
         "src/OpenEtrm.Api/PowerCollection.cs",
+        "src/OpenEtrm.Api/PowerComponentCollection.cs",
         "src/OpenEtrm.Api/PowerDayCalendar.cs",
         "src/OpenEtrm.Api/PowerHistory.cs",
         "src/OpenEtrm.Api/PowerImportProtocol.cs",
