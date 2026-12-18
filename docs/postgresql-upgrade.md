@@ -47,7 +47,7 @@ columns. The full 64-bit transaction identity is retained, including its epoch.
 The exact request-context, pending risk-clock proof, pending crude-measurement
 proof and document scan-receipt transaction bindings are classified as ephemeral.
 A scan receipt's binding ties it to the transaction that stores the file and is
-not read after that transaction ends (migration 0544). Their XIDs do not claim
+not read after that transaction ends (migration 0546). Their XIDs do not claim
 publication commit times; an aborted transaction can leave an orphan issuer
 proof. Migration 0485 pins the prior preparation helper's definition, installation
 owner and owner-only grants before adding the crude proof's exact column.

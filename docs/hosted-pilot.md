@@ -474,7 +474,7 @@ artifacts.
   isolation and Chrome UI flows. Returning to a pre-0538 release requires
   restoring the backup taken before the upgrade.
 
-### Document register and the scan gate (D604, migration 0544; pull request branch, pending)
+### Document register and the scan gate (D604, migration 0546; pull request branch, pending)
 
 This change is implemented on its pull request branch and is not merged or released. When it is,
 an installation deploys the malware scanner before it upgrades: from that

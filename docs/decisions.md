@@ -16458,7 +16458,7 @@ existing verification groups, failure requirements and publication controls.
 ## D604 — Document register and a scan gate over the existing content store
 
 Status: R1a implemented on its pull request branch (migration
-`0544_document_register.sql`); pending review, not merged or deployed. The
+`0546_document_register.sql`); pending review, not merged or deployed. The
 [contract](document-register.md) states the operations, refusals, screens and
 the checks actually run; the
 [design](superpowers/specs/2026-12-16-document-repository-design.md) holds the
