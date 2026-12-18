@@ -9,6 +9,10 @@ of that workflow. NGL operations, full parcel/cargo accounting, ISO charge
 reconciliation remain planned, alongside
 the accounting gaps below. See the [practitioner coverage map](docs/front-to-back-coverage.md).
 
+Choose **Theme** in the workspace header for Daybreak Grid (the default),
+Foundry Daybreak or Energy Grid. All three are free and each has a light and
+dark mode. See the [visual system](docs/blotter-desk.md#visual-system).
+
 LeanETRM runs on a standard, unmodified PostgreSQL database. Exact quantity and
 cash arithmetic, explicit numerical policies and retained source lineage make
 calculations auditable; corrections never overwrite history. Traders, schedulers,
@@ -348,6 +352,12 @@ linked guide defines the supported contract and limits.
   captured DA/RT interval prices with explicit clock, unit and source evidence.
   The result is an unsaved calculation, not an accepted settlement or payment.
   See [interval delivery value](docs/power-preview.md#collected-interval-delivery-value).
+
+- [Thermal dispatch and dark spread previews](docs/structured-power-trading.md#scenario-tolls-and-dark-spreads)
+  value binding startup notices, ramp times and overnight restart decisions
+  on a supplied price tree. Coal-fired dark spread and clean dark spread
+  swaps, calls and puts support joint power, coal and carbon scenarios.
+  Both previews are read-only API calculations on this branch.
 
 - **Thermal tolls:** supplied-plan feasibility covers minimum/maximum output,
   ramps, startup/shutdown limits, minimum up/down times, startup notice, start
@@ -1311,8 +1321,8 @@ Read the [project instructions](AGENTS.md), [architecture](docs/architecture.md)
   command passes its explicit `--browser` selection to these checks.
 - [Local verification and CI](docs/verification.md) has the complete check command
   and hosted-runner boundaries.
-- [Feature evidence](docs/feature-evidence.md) describes the synthetic UI video
-  pilot, shared acceptance flows and bounded remote PR follow-up.
+- [Feature evidence](docs/feature-evidence.md) covers short UI recordings, shared
+  acceptance flows and local PR follow-up.
 
 ## Contributing
 

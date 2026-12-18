@@ -24,6 +24,14 @@ static class ModelTransport
         return checkEndpoint is null?sockets:new CheckEndpointHandler(checkEndpoint,sockets);
     }
 
+    // A local provider's handler: the same settings, connecting only to addresses the local endpoint rules allow. Under a
+    // check endpoint its requests go to that loopback origin too.
+    public static HttpMessageHandler LocalHandler(Uri? checkEndpoint,TimeSpan connectTimeout)
+    {
+        var sockets=LocalEndpoint.Handler(connectTimeout);
+        return checkEndpoint is null?sockets:new CheckEndpointHandler(checkEndpoint,sockets);
+    }
+
     // The one provider endpoint override, which only owned checks set, so they can reach a fake provider in either mode
     // (docs/ai-assistant.md §5.2, §11): an http or https origin whose host is a loopback IP literal, written exactly as
     // the origin it parses to. Anything else stops the API from starting.

@@ -22,6 +22,8 @@ internal static class ThermalTollExtrinsicChecks
 
     internal static void Run()
     {
+        Check("scenario toll commitment, ramp, startup and loss economics", ThermalScenarios);
+        Check("dark and clean dark spread payoffs", DarkSpreadProducts);
         Check("zero-volatility collapse reproduces exact deterministic intrinsic DP across all three models and beats suboptimal supplied plan", ZeroVolatilityCollapseAndSuppliedPlan);
         Check("single-interval unconstrained thermal toll matches closed-form Margrabe/Bachelier PV and Gamma oracles even under asymmetric mean reversion", SingleIntervalAnalyticalOracles);
         Check("physical unit-commitment, min up/down, startup lead, ramp, minOut==maxOut shutdown guard, ladder anchors, start cap and forced outage match ThermalToll physics", PhysicalConstraintsAndForcedOutage);
@@ -852,4 +854,103 @@ internal static class ThermalTollExtrinsicChecks
         Reject("thermal_toll_extrinsic_marks", () => ThermalTollExtrinsicInstrument.Compose(
             Guid.NewGuid(), terms, initial, supplied, env.RightSpec, env.PowerQuote, env.FuelQuote, "guaranteed", default, specs, [], pol1, noCorrMarks));
     }
+    private static void ThermalScenarios()
+    {
+        var env = ThermalEnv.Create("50", "3");
+        var plant = env.BuildTerms(minOut: "40", maxOut: "100", rampUp: "30", rampDown: "30",
+            startupMax: "40", shutdownMax: "40", minUpHours: 1, minDownHours: 0,
+            leadHours: 0, noLoad: "0", startupFuel: "0");
+        ThermalScenarioResult Value(ThermalTollTerms terms, ThermalScenarioStep[] steps,
+            decimal start = 0, decimal stop = 0, Func<int, string>? available = null)
+        {
+            var (specs, dispatch, initial) = env.BuildHorizon(steps.Length, availableMw: available);
+            return ThermalScenarioToll.Price(terms, initial, dispatch, specs, "consumption", D("0"),
+                new ThermalScenarioInputs(3, start, stop, [.. steps]));
+        }
+        ThermalScenarioStep Step(int i, params ThermalPriceNode[] nodes) =>
+            new(env.BuildHorizon(i + 1).Specs[i].Interval.Start, 1, 1, 0, 0, 0, [.. nodes]);
+        ThermalPriceNode Price(decimal power, int parent = 0) => new(parent, 1, power, 3);
+        var result = Value(plant, [Step(0, Price(50, -1)), Step(1, Price(50)), Step(2, Price(50)),
+            Step(3, Price(50))], 30, 20, i => i == 3 ? "0" : "100");
+        Equal(3850m, result.OperatingPv, "two directional ramps before an outage");
+        Equal(150m, result.ExpectedMwh, "40, 70, 40, off");
+        Equal(1m, result.ExpectedStarts, "charged once");
+        Equal(1m, result.ExpectedStops, "shutdown charged once");
+        Equal(0m, result.ExtrinsicPv, "deterministic price strip");
+
+        var wide = plant with { RampUpMwPerHour = D("60"), RampDownMwPerHour = D("60") };
+        var horizon = env.BuildHorizon(4, availableMw: i => i == 3 ? "0" : "100");
+        var timings = new ThermalScenarioInputs(3, 0, 0, [Step(0, Price(50, -1)), Step(1, Price(50)),
+            Step(2, Price(50)), Step(3, Price(50))]);
+        ThermalScenarioResult WithRates(ThermalScenarioInputs inputs) =>
+            ThermalScenarioToll.Price(wide, horizon.Initial, horizon.Supplied, horizon.Specs,
+                "consumption", D("0"), inputs);
+        Equal(180m, WithRates(timings).ExpectedMwh, "full traversal in one hour");
+        Equal(150m, WithRates(timings with { RampUpMinutes = 120 }).ExpectedMwh, "two-hour ramp up");
+        Equal(150m, WithRates(timings with { RampDownMinutes = 120 }).ExpectedMwh, "two-hour ramp down");
+        Equal(180m, WithRates(timings with { RampUpMinutes = 15 }).ExpectedMwh, "respect the facility rate");
+        Reject("thermal_scenario_input", () => WithRates(timings with { RampDownMinutes = 0 }));
+        var block = plant with { RampUpMwPerHour = D("0"), RampDownMwPerHour = D("0") };
+        var bridge = Value(block, [Step(0, Price(50, -1)), Step(1, Price(20)), Step(2, Price(50))], 200);
+        Equal(1720m, bridge.OperatingPv, "pay 160 to stay online instead of 200 to restart");
+        Equal(1m, bridge.ExpectedStarts, "stay online overnight");
+        Equal(2m, Value(block, [Step(0, Price(50, -1)), Step(1, Price(20)), Step(2, Price(50))], 100)
+            .ExpectedStarts, "restart when cheaper");
+        var option = Value(block, [Step(0, new(-1, .5m, 10, 3), new(-1, .5m, 50, 3))]);
+        Equal(520m, option.OperatingPv, "exercise only high branch");
+        Equal(240m, option.IntrinsicPv, "optimize on unconditional mean prices");
+        Equal(280m, option.ExtrinsicPv, "incremental flexibility");
+        var notice = Value(block with { StartupLeadTime = TimeSpan.FromHours(1) },
+            [Step(0, Price(10, -1)), Step(1, new(0, .5m, 10, 3), new(0, .5m, 50, 3))]);
+        Equal(240m, notice.OperatingPv, "binding start decided before the price fork");
+        Equal(1m, notice.ExpectedStarts, "both branches carry the commitment");
+        var immediate = block with { StartupLeadTime = TimeSpan.FromHours(1) };
+        ThermalScenarioStep[] gap = [Step(0, Price(-10, -1)), Step(1, Price(50)),
+            Step(2, Price(-10)), Step(3, Price(50))];
+        var restart = Value(immediate, gap, 25, 10);
+        Equal(2020m, restart.OperatingPv, "zero minimum downtime permits notice at the shutdown boundary");
+        Equal(2m, restart.ExpectedStarts, "a second start requires notice even after a stop");
+        Equal(1015m, Value(immediate with { MinimumDownTime = TimeSpan.FromHours(1) }, gap, 25, 10)
+            .OperatingPv, "downtime precedes notice");
+        Equal(1015m, Value(immediate with { MaximumStarts = 1 }, gap, 25, 10)
+            .OperatingPv, "one start cap chooses the last peak");
+        Equal(0m, Value(immediate, [Step(0, Price(1000, -1))]).OperatingPv, "no pending notice at inception");
+        Reject("thermal_scenario_input", () => Value(block with { StartupLeadTime = TimeSpan.FromMinutes(15) },
+            [Step(0, Price(30, -1))]));
+        Reject("thermal_scenario_input", () => Value(block,
+            [Step(0, new(-1, .5m, 10, 3), new(-1, .5m, 50, 3)), Step(1, Price(40))]));
+        var longLead = block with { StartupLeadTime = TimeSpan.FromHours(2) };
+        var tree = Value(longLead, [Step(0, Price(10, -1)), Step(1, new(0, .5m, 20, 3), new(0, .5m, 40, 3)),
+            Step(2, Price(0, 0), Price(60, 1))]);
+        Equal(240m, tree.OperatingPv, "two-hour binding notice across distinct price histories");
+        var adjusted = Value(block, [Step(0, Price(50, -1)) with { PowerLossFraction = .1m,
+            FuelTransportFraction = .25m, FuelAdder = 1, FuelDiscount = .5m }]);
+        Equal(1000m, adjusted.OperatingPv, "net output and delivered fuel with separate discounting");
+        Reject("thermal_scenario_input", () => Value(block, [Step(0, new ThermalPriceNode(-1, .9m, 10, 3))]));
+        Reject("thermal_scenario_input", () => Value(block, [Step(0, Price(40, -1)), Step(1, Price(40, 1))]));
+        Reject("thermal_scenario_input", () => Value(block, [Step(1, Price(40, -1))]));
+    }
+
+    private static void DarkSpreadProducts()
+    {
+        var swap = new DarkSpreadTrade(DarkSpreadKind.Dark, SpreadPayoff.Swap, "USD", 10, 5,
+            5, .4m, null, .95m, [new(.5m, 40, 100, null), new(.5m, 100, 100, null)]);
+        // One tonne yields two electric MWh. The gross margins are -10 and 50.
+        Equal(20m, DarkSpread.Price(swap).ForwardSpread, "coal conversion");
+        Equal(142.5m, DarkSpread.Price(swap).PresentValue, "dark swap");
+        var call = DarkSpread.Price(swap with { Payoff = SpreadPayoff.Call });
+        var put = DarkSpread.Price(swap with { Payoff = SpreadPayoff.Put });
+        Equal(213.75m, call.PresentValue, "positive part before expectation");
+        Equal(142.5m, call.PresentValue - put.PresentValue, "put-call parity");
+        var clean = swap with { Kind = DarkSpreadKind.CleanDark, TonnesCo2PerMwh = .8m,
+            Cases = [new(1, 70, 100, 25)] };
+        Equal(0m, DarkSpread.Price(clean).ForwardSpread, "clean dark carbon charge");
+        Equal(-47.5m, DarkSpread.Price(clean).PresentValue, "negative swap is not floored");
+        Equal(47.5m, DarkSpread.Price(clean with { SignedMwh = -10 }).PresentValue, "short");
+        Reject("dark_spread_input", () => DarkSpread.Price(clean with { Cases = swap.Cases }));
+        Reject("dark_spread_input", () => DarkSpread.Price(swap with { Cases = clean.Cases }));
+        Reject("dark_spread_input", () => DarkSpread.Price(swap with { Efficiency = 0 }));
+        Reject("dark_spread_input", () => DarkSpread.Price(swap with { Cases = [new(.5m, 1, 1, null)] }));
+    }
+
 }

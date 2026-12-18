@@ -1,4 +1,4 @@
-import {chartTokens,init,palette,type Chart} from './chart-view.js';
+import {chartTokens,init,onAppearanceChange,seriesPalette as palette,type Chart} from './chart-view.js';
 import {amountText} from './amount-display.js';
 import type {StrategyChart} from './options-strategy.js';
 
@@ -47,10 +47,10 @@ export function strategyChartOptions(chart:StrategyChart){
     lineStyle:{color:palette[n%palette.length],width:2,type:curveDashes[n%curveDashes.length]},itemStyle:{color:palette[n%palette.length]},z:2}))]};
 }
 
-const drawn=new WeakMap<HTMLElement,{chart:Chart;resize:ResizeObserver}>();
+const drawn=new WeakMap<HTMLElement,{chart:Chart;resize:ResizeObserver;unsubscribe:()=>void}>();
 /** Removes a host's chart. */
 export function clearStrategyChart(host:HTMLElement){
- const existing=drawn.get(host);if(existing){existing.resize.disconnect();existing.chart.dispose();drawn.delete(host);}host.replaceChildren();
+ const existing=drawn.get(host);if(existing){existing.unsubscribe();existing.resize.disconnect();existing.chart.dispose();drawn.delete(host);}host.replaceChildren();
 }
 /** Draws a strategy chart in a host, replacing any it held, with a text alternative that names its curves and marks. */
 export function renderStrategyChart(host:HTMLElement,chart:StrategyChart){
@@ -59,6 +59,7 @@ export function renderStrategyChart(host:HTMLElement,chart:StrategyChart){
  const plot=document.createElement('div');plot.className='options-strategy-plot';plot.setAttribute('role','img');
  plot.setAttribute('aria-label',`Profit and loss against the futures price: ${chart.curves.map(c=>c.name).join(', ')}. ${chart.marks.map(m=>m.label).join(', ')}`);
  host.append(caption,plot);
- const instance=init(plot,undefined,{renderer:'canvas'});instance.setOption(strategyChartOptions(chart));
- const resize=new ResizeObserver(()=>instance.resize());resize.observe(plot);drawn.set(host,{chart:instance,resize});
+ const instance=init(plot,undefined,{renderer:'canvas'});
+ const repaint=()=>instance.setOption(strategyChartOptions(chart));repaint();
+ const resize=new ResizeObserver(()=>instance.resize());resize.observe(plot);drawn.set(host,{chart:instance,resize,unsubscribe:onAppearanceChange(repaint)});
 }

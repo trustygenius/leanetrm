@@ -77,10 +77,16 @@ export function setupMarkInspector(host:HTMLElement,o:InspectorOptions){
    .sort((a,b)=>a.state.key.month.localeCompare(b.state.key.month));
   if(points.length){
    const shown=points.map((point):DraftCell=>edits.has(keyId(point.state.key))?point:{...point,enteredValue:null,proposedValue:null});
+   const {kind}=setup.view,convention=setup.convention,label=keyLabel(key);
+   const shownEdits=new Map<string,string>();
+   for(const point of shown){
+    const id=keyId(point.state.key),value=edits.get(id);
+    if(value!==undefined)shownEdits.set(id,value);
+   }
    chartSection.hidden=false;chart.setAttribute('aria-label',`Monthly term structure for ${pair}. Solid published values and dashed validated draft values.`);
    chartFrame=requestAnimationFrame(()=>{
     chartFrame=undefined;
-    if(chart.clientWidth&&chart.clientHeight)dispose=mountMarkTerm(chart,termOptions(shown,edits,keyLabel(key),setup.convention,setup.view!.kind));
+    if(chart.clientWidth&&chart.clientHeight)dispose=mountMarkTerm(chart,()=>termOptions(shown,shownEdits,label,convention,kind));
    });
   }
   history.hidden=false;

@@ -10,7 +10,7 @@ export type RatchetDrawing={bands:readonly RatchetBand[];unit:string;per:'day'|'
 export type PathStep={label:string;detail?:string;injection:string;withdrawal:string;opening:string;closing:string;band:number|null;breach?:string|null};
 export type PathDrawing={steps:readonly PathStep[];minimum:string;maximum:string;edges:readonly string[];unit:string;per:'day'|'hour';title:string;interactive?:boolean};
 
-const NS='http://www.w3.org/2000/svg',W=640,left=64,right=92,injection='#5893ee',withdrawal='#e26d28',breached='#d64545';
+const NS='http://www.w3.org/2000/svg',W=640,left=64,right=92,injection='var(--power)',withdrawal='var(--gas)',breached='var(--loss)';
 const period=(per:'day'|'hour')=>per==='day'?'a day':'an hour';
 // An exact figure is a decimal or a reduced fraction "n/d"; either is turned into a number only to place its mark.
 const number=(text:string)=>{const [n,d='1']=text.split('/'),value=Number(n)/Number(d);if(!Number.isFinite(value))throw Error('A storage figure could not be drawn.');return value;};

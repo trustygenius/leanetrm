@@ -74,7 +74,7 @@ Opt-in managed feed protocols `PowerImportProtocol.PjmComponents` (`60m` DA, `60
 ## 4a. Scheduled component collection (D581)
 
 Status: implemented on branch `claude/iso-component-collection` (migration
-`0544_iso_component_collection.sql`); pending review, merge and deployment.
+`0546_iso_component_collection.sql`); pending review, merge and deployment.
 
 The managed `--collect-power` collector ([hosted-pilot.md](hosted-pilot.md#delivery-prices-and-scheduling))
 also fills `power_data.component_prices` for component sources that an operator

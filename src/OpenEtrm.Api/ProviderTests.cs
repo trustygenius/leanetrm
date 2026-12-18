@@ -57,7 +57,7 @@ public sealed class ProviderTests(CredentialCustody custody,AgentWorker worker,M
     {
         if(!(await Record(connection,body,generation,token,ct)).TryGetProperty("opened",out var opened))return null;
         var key=ModelCalls.Key(custody,opened);
-        var request=new ModelRequest(ModelCalls.Target(opened),opened.GetProperty("testInstructions").GetString()!,[new ModelUserText(opened.GetProperty("testQuestion").GetString()!)],[],
+        var request=new ModelRequest(await ModelCalls.Target(connection,opened,token,ct),opened.GetProperty("testInstructions").GetString()!,[new ModelUserText(opened.GetProperty("testQuestion").GetString()!)],[],
             new(opened.GetProperty("maxOutputTokens").GetInt32(),opened.GetProperty("reasoning").GetString(),false));
         ModelAdapters.Validate(request,key);
         return new(opened.GetProperty("call").GetGuid(),request,key);
