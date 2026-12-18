@@ -21,6 +21,7 @@ static class ModelProviderChecks
     {
         ExplicitIdentifierPolicy();
         await AdditionalProviderChecks.Run();
+        await ChatCompletionsChecks.Run();
         await TextCall();
         await CachedToolLoop();
         await ReasoningStaysInTheReply();

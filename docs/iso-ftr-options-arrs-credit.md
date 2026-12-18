@@ -103,7 +103,7 @@ TypeScript remains presentation-only with plain domain labels (`display-labels.t
 
 ## 6. Explicit remaining limitations (Slices 5–7)
 
-- **Virtuals and convergence bids** (INCs, DECs, PJM UTC, ERCOT DAM PTP) are implemented locally in **Slice 4** on branch `iso-slice-4-virtuals-and-utc` ([iso-virtuals-and-utc.md](iso-virtuals-and-utc.md), D574, migration `0538_iso_virtuals_and_utc.sql`).
+- **Virtuals and convergence bids** (INCs, DECs, PJM UTC, ERCOT DAM PTP) are merged on `master` in **Slice 4** (PR #560, [iso-virtuals-and-utc.md](iso-virtuals-and-utc.md), D574, migration `0538_iso_virtuals_and_utc.sql`; deployment qualification remains separate).
 - **ISO settlement statements, charge-code reconciliation, resettlements and disputes** remain **Slice 5**.
 - **Capacity markets** (PJM RPM, NYISO ICAP, ISO-NE FCM, MISO PRA, CAISO RA) and **ancillary services** remain **Slice 6**.
 - **DA/RT physical energy schedules, IBTs and transmission scheduling** remain **Slice 7**.

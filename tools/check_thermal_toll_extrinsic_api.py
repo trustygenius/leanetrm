@@ -31,6 +31,77 @@ from preview_fixture import trade_booking
 TIMEOUT = 180
 
 
+def check_scenario_previews(
+    client: PreviewClient, workspace: dict[str, Any], trade_id: str
+) -> None:
+    """Exercise the booked plant's binding lead and a clean dark option over HTTP."""
+    steps = [
+        {
+            "start": f"2021-01-10T{hour:02d}:00:00Z",
+            "powerDiscount": 1,
+            "fuelDiscount": 1,
+            "powerLossFraction": 0,
+            "fuelTransportFraction": 0,
+            "fuelAdder": 0,
+            "nodes": [
+                {
+                    "parent": -1 if hour == 0 else 0,
+                    "probability": 1,
+                    "powerPerMwh": 100,
+                    "fuelPerUnit": 3,
+                }
+            ],
+        }
+        for hour in range(24)
+    ]
+    request = {
+        "context": workspace,
+        "tradeId": trade_id,
+        "inputs": {
+            "dispatchLevels": 3,
+            "startupCost": 100,
+            "shutdownCost": 0,
+            "rampUpMinutes": 60,
+            "rampDownMinutes": 120,
+            "steps": steps,
+        },
+    }
+    path = "physical/power-trades/extrinsic/scenarios"
+    preview = client.call(path, request)
+    result = preview["result"]
+    # One notice hour, 60 MW startup, then 22 hours at 100 MW.
+    assert preview["operatingOnly"] and result["expectedMwh"] == 2260, preview
+    assert result["operatingPv"] == 2260 * 99.5 - 19480 * 3 - 100, result
+    assert result["extrinsicPv"] == 0 and result["expectedStarts"] == 1, result
+    steps[1]["start"] = steps[0]["start"]
+    assert client.call(path, request, expected=422)["code"] == "thermal_scenario_input"
+    trade = {
+        "kind": "CleanDark",
+        "payoff": "Call",
+        "currency": "EUR",
+        "signedMwh": 2,
+        "strikePerMwh": 0,
+        "thermalMwhPerTonne": 5,
+        "efficiency": 0.4,
+        "tonnesCo2PerMwh": 1,
+        "discountFactor": 1,
+        "cases": [
+            {
+                "probability": 1,
+                "powerPerMwh": 100,
+                "coalPerTonne": 120,
+                "carbonPerTonneCo2": 30,
+            }
+        ],
+    }
+    path = "physical/power-trades/dark-spread/preview"
+    payload = {"context": workspace, "trade": trade}
+    assert client.call(path, payload)["presentValue"] == 20
+    del trade["tonnesCo2PerMwh"]
+    assert client.call(path, payload, expected=422)["code"] == "dark_spread_input"
+    print("PASS scenario toll and clean dark spread previews and refusals", flush=True)
+
+
 def run_standalone(
     url: str,
     query: Callable[[str], str],
@@ -376,6 +447,8 @@ def run_standalone(
         and Fraction(initial_pos["presentValue"]) == expected_access_fee,
         (initial.get("valuationPolicy"), initial.get("extrinsicModels"), initial_pos),
     )
+
+    check_scenario_previews(client, workspace, trade_id)
 
     # 4. Zero silent default: refusal on non-thermal kind and before curve vols / correlations exist.
     dp2f_params = {

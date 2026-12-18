@@ -2,7 +2,7 @@ import {renderRegularTable} from './regular-table.js';
 import {displayInstant,publicText,friendly} from './market-view.js';
 import {PendingCommand,type RequestCommand} from './pending-command.js';
 import {zonedInput} from './user-time.js';
-import {setupAgentSettings,aiTabNames,type AiTab} from './agent-settings.js';
+import {setupAgentSettings,aiTabNames,type AiTab,type PermissionRoles} from './agent-settings.js';
 import {setupUsageSettings} from './usage-settings.js';
 import {setupPagePrompts} from './page-prompts.js';
 import {setupPageSettings} from './page-settings.js';
@@ -29,35 +29,39 @@ type Endpoint={url:string;check:boolean};
 // The directory states whether its last test ran under the key and terms attested now.
 type LastTest=TestState&{underCurrentAttestation:boolean};
 type Provider={vendor:string;name:string;protocol:string;endpoint:Endpoint|null;mapping:{mapping:string;confirmedOn:string;efforts:string[]}|null;version:number;enabled:boolean;qualified:boolean;
-  credential:{version:number;lastFour:string;setBy:string;setAt:string}|null;terms:Terms|null;attestation:{attestedBy:string;attestedAt:string}|null;lastTest:LastTest|null};
+  credential:{version:number;lastFour:string;setBy:string;setAt:string}|null;terms:Terms|null;attestation:{attestedBy:string;attestedAt:string}|null;lastTest:LastTest|null;
+  localEndpoint?:LocalEndpoint|null};
+// A self-hosted server's base URL, which only provider administrators read or set.
+export type LocalEndpoint={version:number;url:string;setBy:string;setAt:string};
 type Providers={providers:Provider[];audit:Audit[]};
 export type PriceEntry={currency:CurrencyReference|undefined;cacheReadRequired:boolean;rates:Record<Dimension,{value:string;notOffered:boolean}>;tier:string;threshold:string;tierRates:Record<Dimension,string>};
 
 const dimensions:Dimension[]=['uncachedInput','cacheRead','cacheWrite','output'];
 const names:Record<Dimension,string>={uncachedInput:'uncached input',cacheRead:'cache read',cacheWrite:'cache write',output:'output'};
 const changes:Record<string,string>={add_model:'Model added',rename_model:'Display name changed',add_price:'Price added',withdraw_price:'Price withdrawn',replace_key:'Key replaced',
-  record_terms:'Terms recorded',attest:'Attested',enable_provider:'Enabled',disable_provider:'Disabled',
+  record_terms:'Terms recorded',attest:'Attested',enable_provider:'Enabled',disable_provider:'Disabled',set_local_endpoint:'Endpoint set',
   edit_model:'Capabilities recorded',enable_model:'Enabled',disable_model:'Disabled'};
 // Refusals that prove a first attempt wrote nothing, so its retained request can be released.
 const rejections=['model_admin_input','model_admin_conflict','model_identifier_invalid','currency_unavailable','model_unqualified','model_provider_unqualified',
-  'model_provider_disabled','model_mapping_unconfirmed','access_denied','request_format','request_too_large','request_token'];
+  'model_provider_disabled','model_mapping_unconfirmed','access_denied','request_format','request_too_large','request_token','local_endpoint_refused'];
 export const knownAiRejection=(code:string|undefined)=>!!code&&rejections.includes(code);
 // The ranges every entry keeps.
 export const entryRanges='Check the entries: rates are plain decimals per million tokens, below 10^12 with at most 12 decimal places, a tier offers the same rates as its base set, and an interval ends after it starts; a display name has 1 to 80 characters and terms text 1 to 1,000, each with no space at either end and no control, line-separator or text-direction formatting characters; an output limit is 1 to 10,000,000 tokens, efforts are among those offered, and served identifiers are at most 16, each once, never the model’s own; each source is an https link naming a host, and each checked date has begun; a key has 8 to 512 visible ASCII characters.';
 // Commands that send what the administrator typed. Only an entry outside its range makes one of their requests the
 // server cannot read or one larger than it accepts, so the ranges explain those refusals; other commands keep the
 // general message.
-const entered=['models/add','models/rename','models/price','models/edit','providers/terms','providers/key'].map(path=>'settings/ai/'+path);
+const entered=['models/add','models/rename','models/price','models/edit','providers/terms','providers/key','providers/local-endpoint'].map(path=>'settings/ai/'+path);
 export function aiRefusal(error:unknown,path:string){
   const code=(error as {code?:string}).code;
   return entered.includes(path)&&(code==='request_format'||code==='request_too_large')?Object.assign(Error(entryRanges),{code}):error;
 }
 const modelPaths=['add','rename','price','withdraw','edit','enable','disable'].map(path=>'settings/ai/models/'+path);
-const providerPaths=['terms','attest','enable','disable'].map(path=>'settings/ai/providers/'+path),keyPath='settings/ai/providers/key',testPath='settings/ai/providers/test';
+const providerPaths=['terms','attest','enable','disable','local-endpoint'].map(path=>'settings/ai/providers/'+path),keyPath='settings/ai/providers/key',testPath='settings/ai/providers/test';
 // A test refused for these opened nothing. One in progress or whose answer was lost is retained, and so is one refused
 // access_denied, which the answer can be after the test was recorded and sent.
-const testRejections=['model_unpriced','parameter_required','credential_unavailable','agent_runtime_unavailable','page_prompt_required'];
+const testRejections=['model_unpriced','parameter_required','credential_unavailable','agent_runtime_unavailable','page_prompt_required','local_endpoint_refused'];
 export const knownTestRejection=(code:string|undefined)=>code!=='access_denied'&&(knownAiRejection(code)||!!code&&testRejections.includes(code));
+const isLocal=(provider:{vendor:string})=>provider.vendor==='local';
 const inconsistent=()=>Error('The AI settings directory is inconsistent. Refresh AI settings.');
 const grouped=(count:number)=>count.toLocaleString('en-US');
 
@@ -187,7 +191,16 @@ export function lastTestSummary(test:LastTest|null,attested:boolean){
   if(underCurrentAttestation(test))return '';
   return 'This test ran under an earlier key or terms. '+(attested?'Test again to check the current ones.':'Attest the current key and terms, then test again to check them.');
 }
-export function endpointLabel(endpoint:Endpoint|null){return endpoint?(endpoint.check?`${endpoint.url} (check endpoint)`:endpoint.url):'No adapter in this release';}
+export function endpointLabel(endpoint:Endpoint|null,local=false){return endpoint?(endpoint.check?`${endpoint.url} (check endpoint)`:endpoint.url):local?'Not set':'No adapter in this release';}
+// What the Local models section says about the endpoint now in use.
+export function localEndpointSummary(endpoint:LocalEndpoint|null,instant:(at:string)=>string){
+  return endpoint?`Version ${endpoint.version}: ${endpoint.url}, set by ${endpoint.setBy} at ${instant(endpoint.setAt)}.`:'No endpoint is set, so local models cannot be tested or enabled.';
+}
+// The endpoint is sent exactly as entered; the server checks its form and the addresses it reaches.
+export function localEndpointRequest(url:string){
+  if(!url)throw Error('Enter the base URL of the model server, such as http://10.0.0.5:8080/v1.');
+  return {url};
+}
 // A provider's test offers its own models with recorded capabilities; the server refuses any other.
 export function testableModels<M extends {vendor:string;capability:unknown}>(models:M[],vendor:string){return models.filter(m=>m.vendor===vendor&&!!m.capability);}
 // A test names its model and one of the efforts its capability version records; the server decides the rest.
@@ -200,7 +213,7 @@ export function testRequest(entry:{modelId:string;reasoning:string}){
 // Administration › AI (docs/ai-assistant.md §9): Usage, Models & prices, Providers and Agents, each offered by its own
 // permission. Models & prices and Providers read both their directories, since adding a vendor's first model
 // creates its provider and a model's capabilities draw on the usage mapping its provider's adapter applies.
-export function setupAiSettings(options:{api:Api;act:(work:()=>Promise<void>)=>Promise<void>;busy:()=>boolean;zone:()=>string;identity:()=>string;tabs:()=>AiTab[];onAgentsChanged?:()=>void}){
+export function setupAiSettings(options:{api:Api;act:(work:()=>Promise<void>)=>Promise<void>;busy:()=>boolean;zone:()=>string;identity:()=>string;tabs:()=>AiTab[];onAgentsChanged?:()=>void;permissionRoles?:PermissionRoles}){
   const get=<T extends HTMLElement=HTMLElement>(id:string)=>document.getElementById(id) as T;
   const input=(id:string)=>get<HTMLInputElement>(id);
   const text=(id:string)=>get<HTMLInputElement|HTMLTextAreaElement>(id).value;
@@ -267,7 +280,7 @@ export function setupAiSettings(options:{api:Api;act:(work:()=>Promise<void>)=>P
   function select(id:string){if(!models?.models.some(m=>m.id===id))return;selected=id;resetModelForms();render();sync();get('ai-model-card').scrollIntoView({block:'nearest'});}
   function selectProvider(vendor:string){
     if(!providers?.providers.some(p=>p.vendor===vendor))return;
-    selectedVendor=vendor;for(const id of ['ai-terms-form','ai-attest-form'])form(id).reset();render();sync();get('ai-provider-card').scrollIntoView({block:'nearest'});
+    selectedVendor=vendor;for(const id of ['ai-terms-form','ai-attest-form','ai-local-form'])form(id).reset();render();sync();get('ai-provider-card').scrollIntoView({block:'nearest'});
   }
   function fillTestEfforts(){
     const chosen=models?.models.find(m=>m.id===get<HTMLSelectElement>('ai-test-model').value);
@@ -319,7 +332,7 @@ export function setupAiSettings(options:{api:Api;act:(work:()=>Promise<void>)=>P
     renderRegularTable(get('ai-provider-table'),'ai-providers',options.identity(),['Provider','Protocol','State','Usage mapping','Terms','Attestation','Key','Key set by','Key set','Endpoint','Last test'],providers.providers.map(p=>[
       button(p.name,()=>selectProvider(p.vendor),'text-button'),friendly(p.protocol),stateLabel(p),p.mapping?`${friendly(p.mapping.mapping)} · confirmed ${p.mapping.confirmedOn}`:'None confirmed',
       p.terms?`Version ${p.terms.version} · ${p.terms.accountType}`:'Not recorded',p.attestation?`${p.attestation.attestedBy} · ${instant(p.attestation.attestedAt)}`:'Not attested',
-      p.credential?`Ends in ${p.credential.lastFour}`:'Not set',p.credential?.setBy??'',p.credential?instant(p.credential.setAt):'',endpointLabel(p.endpoint),
+      p.credential?`Ends in ${p.credential.lastFour}`:'Not set',p.credential?.setBy??'',p.credential?instant(p.credential.setAt):'',endpointLabel(p.endpoint,isLocal(p)),
       lastTestLabel(p.lastTest,instant)]),[],options.busy);
     renderRegularTable(get('ai-provider-audit'),'ai-provider-audit',options.identity(),['Saved','By','Provider','Change'],providers.audit.map(a=>[instant(a.at),a.actor,vendorName(a.vendor),aiChange(a.action)]),[],options.busy);
     const vendor=provider();get('ai-provider-card').hidden=!vendor;
@@ -327,7 +340,9 @@ export function setupAiSettings(options:{api:Api;act:(work:()=>Promise<void>)=>P
       get('ai-provider-title').textContent=vendor.name;
       get('ai-provider-facts').textContent=publicText(`${friendly(vendor.protocol)} · ${stateLabel(vendor)} · `
         +`${vendor.mapping?`usage mapping ${friendly(vendor.mapping.mapping)}, confirmed ${vendor.mapping.confirmedOn}`:'this release confirms no usage mapping'} · `
-        +(vendor.credential?`key ends in ${vendor.credential.lastFour}`:'no key set')+' · '+(vendor.endpoint?`endpoint ${endpointLabel(vendor.endpoint)}`:'no adapter in this release'));
+        +(vendor.credential?`key ends in ${vendor.credential.lastFour}`:'no key set')+' · '+(vendor.endpoint?`endpoint ${endpointLabel(vendor.endpoint)}`:isLocal(vendor)?'no endpoint set':'no adapter in this release'));
+      get('ai-local-form').hidden=!isLocal(vendor);
+      get('ai-local-current').textContent=isLocal(vendor)?publicText(localEndpointSummary(vendor.localEndpoint??null,instant)):'';
       const terms=vendor.terms;
       get('ai-terms-summary').textContent=publicText(terms?`Version ${terms.version} for “${terms.accountType}”, recorded by ${terms.recordedBy} at ${instant(terms.recordedAt)}.`:'No terms are recorded.');
       renderRegularTable(get('ai-terms-table'),'ai-terms',JSON.stringify([options.identity(),vendor.vendor]),['Terms','Text','Source','Checked on'],
@@ -338,7 +353,7 @@ export function setupAiSettings(options:{api:Api;act:(work:()=>Promise<void>)=>P
       const choices=testableModels(models.models,vendor.vendor);
       fillChoices('ai-test-model','Choose a model…',choices.map(m=>({value:m.id,label:`${m.displayName} · ${m.identifier}`})));fillTestEfforts();
       const note=get('ai-test-note');note.hidden=!!vendor.endpoint&&choices.length>0;
-      note.textContent=vendor.endpoint?'Record a model’s capabilities to test this provider.':`No adapter for ${vendor.name} ships in this release, so it cannot be tested.`;
+      note.textContent=vendor.endpoint?'Record a model’s capabilities to test this provider.':isLocal(vendor)?'Set the endpoint under Local models to test this provider.':`No adapter for ${vendor.name} ships in this release, so it cannot be tested.`;
       const last=vendor.lastTest;
       get('ai-test-summary').textContent=lastTestSummary(last,!!vendor.attestation);
       renderRegularTable(get('ai-test-table'),'ai-test',JSON.stringify([options.identity(),vendor.vendor]),['Test','Value'],
@@ -354,7 +369,7 @@ export function setupAiSettings(options:{api:Api;act:(work:()=>Promise<void>)=>P
     const unattestable=!vendor?.credential||!vendor.terms||!!vendor.attestation;
     const controls=(id:string)=>form(id).querySelectorAll<HTMLInputElement|HTMLSelectElement|HTMLTextAreaElement|HTMLButtonElement>('input,select,textarea,button');
     for(const [id,blocked] of [['ai-model-form',held],['ai-rename-form',held],['ai-price-form',held||noCurrency],['ai-withdraw-form',held],['ai-capability-form',held||unmapped],
-      ['ai-terms-form',providerHeld],['ai-attest-form',providerHeld||unattestable],['ai-test-form',!!testPending.command||missing]] as const)
+      ['ai-terms-form',providerHeld],['ai-local-form',providerHeld],['ai-attest-form',providerHeld||unattestable],['ai-test-form',!!testPending.command||missing]] as const)
       for(const node of controls(id))node.disabled=busy||blocked;
     if(!busy&&!held&&!noCurrency){
       const tier=choice('ai-price-tier')==='tier';
@@ -415,7 +430,7 @@ export function setupAiSettings(options:{api:Api;act:(work:()=>Promise<void>)=>P
     'settings/ai/models/add':()=>form('ai-model-form').reset(),
     'settings/ai/models/rename':command=>{input('ai-rename-name').value=String(command.body.displayName);},
     'settings/ai/models/price':resetPrices,'settings/ai/models/withdraw':resetPrices,'settings/ai/models/edit':resetCapabilities,
-    'settings/ai/providers/terms':()=>form('ai-terms-form').reset(),'settings/ai/providers/attest':()=>form('ai-attest-form').reset()};
+    'settings/ai/providers/terms':()=>form('ai-terms-form').reset(),'settings/ai/providers/local-endpoint':()=>form('ai-local-form').reset(),'settings/ai/providers/attest':()=>form('ai-attest-form').reset()};
   // Once sent, a request keeps its identity until it is confirmed, refused before any write, or discarded.
   async function send(holder:PendingCommand,extra:Record<string,unknown>={}){
     const command=holder.command,identity=options.identity();if(!command)return;
@@ -502,6 +517,10 @@ export function setupAiSettings(options:{api:Api;act:(work:()=>Promise<void>)=>P
       ownerAccess:text('ai-terms-owner'),ownerAccessSource:text('ai-terms-owner-source'),ownerAccessCheckedOn:text('ai-terms-owner-on')});
     await change(providerPending,'settings/ai/providers/terms',{vendor:p.vendor,expectedVersion:p.version,...request});
   });};
+  form('ai-local-form').onsubmit=event=>{event.preventDefault();void options.act(async()=>{
+    const p=currentProvider();if(!isLocal(p))throw inconsistent();
+    await change(providerPending,'settings/ai/providers/local-endpoint',{expectedVersion:p.version,...localEndpointRequest(text('ai-local-url'))});
+  });};
   form('ai-attest-form').onsubmit=event=>{event.preventDefault();void options.act(async()=>{
     const p=currentProvider();
     if(!input('ai-attest-confirm').checked)throw Error('Confirm the attestation statement before attesting.');
@@ -536,6 +555,10 @@ export function setupAiSettings(options:{api:Api;act:(work:()=>Promise<void>)=>P
     for(const name of aiTabNames){const active=name===tab,b=get('ai-tab-'+name);get('ai-'+name).hidden=!active;b.classList.toggle('active',active);b.setAttribute('aria-selected',String(active));}
   }
   return {load,
+    // For a link from an agent's account. The page reads the tab it shows, so the Agents tab is chosen before the page is opened
+    // and the agent after it.
+    startOnAgents(){if(options.tabs().includes('agents'))show('agents');},
+    openAgent(name:string){agents.open(name);},
     sync(){sync();agents.sync();usage.sync();prompts.sync();pageSettings.sync();},
     // A change, key, test or export whose outcome is unconfirmed, on any tab.
     unconfirmed:()=>[pending,providerPending,keyPending,testPending].some(p=>!!p.command)||agents.unconfirmed()||usage.unconfirmed()||prompts.unconfirmed()||pageSettings.unconfirmed(),

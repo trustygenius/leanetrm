@@ -87,14 +87,14 @@ export function closeFooter(market:DashboardMarket,text:(freshness:Freshness,zon
   return {footer,freshen};
 }
 
-/** The widget's body: a tile for every configured curve from the shared read at the session's close, and its freshness footer. */
+/** The widget's body: a tile for every configured curve from the shared read at the session's close, and its freshness footer. `shown` settles once they are drawn. */
 export function levelsBody(config:{curves:string[]},market:DashboardMarket,shapes:SharedShapes){
   if(config.curves.length>curvesPerRead)throw Error('This widget names more curves than one read allows.');
   const {footer,freshen}=closeFooter(market,levelsFooter,'fine-print level-tiles-footer'),body=node('div','level-tiles'),list=node('ul','level-tile-list');
   body.append(node('p','muted','Reading the latest levels…'));
-  void shapes.then(read=>{
+  const shown=shapes.then(read=>{
     list.append(...levelsTiles(read,config.curves).map(tileElement));
     body.replaceChildren(list,footer);
   }).catch(error=>body.replaceChildren(refusalNote(error)));
-  return {body,freshen};
+  return {body,freshen,shown};
 }

@@ -1,6 +1,7 @@
 """Immutable metadata edits and explicit display activation in an owned fixture."""
 import json
 import time
+from collections.abc import Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from uuid import uuid4
 
@@ -214,6 +215,7 @@ def main(checks=run_checks, before_migration=None, fixture_factory=None, argumen
     import shutil
     import subprocess
     import tempfile
+    from check_schema import native_migrations, start_cluster
     from preview_fixture import fixture
 
     if not __debug__ or os.environ.get('PYTHONOPTIMIZE') not in (None, '', '0'):
@@ -244,15 +246,69 @@ def main(checks=run_checks, before_migration=None, fixture_factory=None, argumen
         result=raw_query(transport.prepare(sql) if transport is not None else sql,timeout)
         return transport.receive(result) if transport is not None else result
     query.raw=raw_query
+    data = directory / "data"
+
+    def start() -> None:
+        nonlocal safe_to_remove
+        if not data.exists():
+            run(
+                [
+                    binaries / "initdb",
+                    "-D",
+                    data,
+                    "--auth-local=trust",
+                    "--auth-host=reject",
+                    "--locale=C",
+                    "--encoding=UTF8",
+                    "--username=preview_owner",
+                ]
+            )
+        safe_to_remove = False
+        options = ["-k", str(directory), "-h", "", "-p", "55439"]
+        for setting in ("track_commit_timestamp=on", *server_settings):
+            options.extend(["-c", setting])
+        run(
+            [
+                binaries / "pg_ctl",
+                "-D",
+                data,
+                "-l",
+                directory / "postgres.log",
+                "-w",
+                "-o",
+                shlex.join(options),
+                "start",
+            ]
+        )
+        if Path(query("SHOW data_directory;")).resolve() != data:
+            raise RuntimeError("PostgreSQL started outside the owned directory")
+
+    def stop() -> None:
+        nonlocal safe_to_remove
+        run([binaries / "pg_ctl", "-D", data, "-w", "-m", "fast", "stop"])
+        safe_to_remove = True
+
     try:
-        run([binaries/'initdb','-D',directory/'data','--auth-local=trust','--auth-host=reject','--locale=C','--encoding=UTF8','--username=preview_owner'])
         try:
-            safe_to_remove=False
-            run([binaries/'pg_ctl','-D',directory/'data','-l',directory/'postgres.log','-w','-o',
-                 shlex.join(['-k',str(directory),'-h','','-p','55439',
-                             *(part for setting in ('track_commit_timestamp=on',*server_settings) for part in ('-c',setting))]),'start'])
-            query((root / 'db/bootstrap.sql').read_text())
-            for migration in sorted((root/'db/migrations').glob('*.sql')):
+
+            def prepare(paths: Sequence[Path], kind: str | None) -> Iterator[Path]:
+                return start_cluster(
+                    data,
+                    root / "db/bootstrap.sql",
+                    paths,
+                    kind=kind,
+                    pg_bin=binaries,
+                    start=start,
+                    stop=stop,
+                    query=query,
+                )
+
+            for migration, hook in native_migrations(
+                sorted((root / "db/migrations").glob("*.sql")),
+                prepare,
+                before_migration=before_migration,
+                custom=through_migration is not None or bool(server_settings),
+            ):
                 if through_migration is not None and migration.name[:4]>through_migration:break
                 if migration.name in('0223_bounded_fact_anchor_reads.sql','0225_bounded_observation_matching.sql'):
                     from check_fact_anchor_upgrade import run_checks as check_fact_upgrade
@@ -299,7 +355,8 @@ def main(checks=run_checks, before_migration=None, fixture_factory=None, argumen
                 if migration.name=='0224_reference_display_close_validation.sql':
                     from check_reference_display_scale import upgrade_checks
                     upgrade_checks(query,migration)
-                if before_migration is not None:before_migration(query,migration)
+                if hook is not None:
+                    hook(query, migration)
                 query(migration.read_text())
             from native_read_transport import NativeReadTransport
             native_inputs=directory/'native-read-inputs.json'
@@ -314,8 +371,8 @@ def main(checks=run_checks, before_migration=None, fixture_factory=None, argumen
             if security:query(security)
             checks(query,manifest)
         finally:
-            run([binaries/'pg_ctl','-D',directory/'data','-w','-m','fast','stop'])
-            safe_to_remove=True
+            if not safe_to_remove:
+                stop()
     finally:
         if previous_native_inputs is None:os.environ.pop('OPENETRM_NATIVE_CHECK_INPUTS',None)
         else:os.environ['OPENETRM_NATIVE_CHECK_INPUTS']=previous_native_inputs

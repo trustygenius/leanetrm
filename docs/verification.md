@@ -295,6 +295,45 @@ hardening in `check_frozen_migrations.py`, detached candidate worktree, and
 
 Remaining limits noted explicitly: the seeded trial book is small (35 trades across futures, monthly/daily swaps, heat-rate swaps, and GBP/EUR/CAD discounted swaps) and does not yet cover listed options, PPAs, physical gas/crude/LNG, FX trades, ISO FTRs, or large-book scale; `README.md` is intentionally unchanged until `v0.1.0` is actually tagged; adding `Frozen released migrations` to the `master` branch ruleset and tagging `v0.1.0` remain pending.
 
+## Reusing migrated clusters and build outputs (D597, 13 December 2026)
+
+Local branch checks on macOS 27.2.1 arm64, 14 logical processors and 48 GiB
+of memory, using Python 3.13.18, PostgreSQL 19.0, .NET SDK 10.0.402 and Node
+24.22.0. These results cover the local change before integration.
+
+- All 500 Python tests passed. The frontend suite ran with two workers and
+  Chrome enabled. All 2,985 tests passed with zero skips.
+- Recording the commands before and after the change matched all 397 entries
+  in the complete gate, including their order and membership in the 20 groups.
+  The 124 managed runs used `--no-build` in place of `--no-restore`.
+- Two concurrent index display checks passed. One prepared the native template
+  and the other copied it. The populated index upgrade stopped at its own
+  migration and passed. The reference import preview prepared the standard
+  template and the PPA preview passed on its own copy.
+- The managed group passed with all 124 managed runs. The lifecycle split
+  covered the original 39 commands once each, 18 in actions and 21 in
+  delivery. The full local Python suite passed with 504 tests. All 52
+  impact tests passed after adding a partial-matrix case.
+- Two concurrent native checks exercised the shared prefix on PostgreSQL
+  19. The gas source ancestry check prepared the template through 0261.
+  The lifecycle actions check copied it. Both passed their own remaining
+  upgrade probes and fixture assertions.
+- The preview interruption test reaches `initdb` and removes its private
+  directory with either a `+VERSION` timezone marker or a `tzdata.zi` file
+  alone. Only the required binaries and build outputs are simulated.
+- A clean release build produced the web assets, API and worker. Injected
+  failures at install, build, restore and publish each failed the build step.
+
+In a separate timing sample, the native harness stopped at fixture loading.
+The first start including bootstrap, 540 migrations, upgrade probes, snapshot
+and restart took 26.950 s. The next two starts in separate data directories
+took 1.630 s and 1.895 s, with zero migrations replayed. No contracts or
+valuation scenarios were evaluated in this sample. Peak resident memory was
+33.5 MiB for the harness and 56.25 MiB for the largest waited child. These
+figures exclude the detached database server. Other checks were running on
+the machine. This measures setup only. A full hosted matrix and deployment
+remain unverified.
+
 ## Concurrent verification lanes (D571, PR #474 branch)
 
 Verified on 3 December 2026 on local branch `test-cleanup`, for decision
@@ -576,6 +615,24 @@ repository `global.json` remains untouched at `10.0.402`).
 
 Remaining limits noted explicitly: database, live HTTP API, worker, browser, arm64 cross-architecture, and pinned SDK `10.0.402` CI checks were not run on this branch; API/database job-receipt persistence for `low_rank_factor_mc_binary64_v1` and first-class FTR `Side` definitions remain planned work.
 
+## Feature evidence follow-up — 2026-12-14
+
+[PR #535](https://github.com/trustygenius/leanetrm/pull/535) merged on
+7 December. At final head `e1392b19`, [CI](https://github.com/trustygenius/leanetrm/actions/runs/47879241515)
+passed all 20 verification groups and the aggregate. DCO,
+[Feature video](https://github.com/trustygenius/leanetrm/actions/runs/47879241233)
+and [Feature evidence](https://github.com/trustygenius/leanetrm/actions/runs/47896577695)
+passed. Hosted release publication was skipped on the PR.
+
+The two push runs on merge `efc2bd9e` showed
+[queued](https://github.com/trustygenius/leanetrm/actions/runs/47899893532)
+and [startup failure](https://github.com/trustygenius/leanetrm/actions/runs/47908606252)
+with zero jobs each at inspection. The
+[next master run](https://github.com/trustygenius/leanetrm/actions/runs/47923250344)
+passed with unchanged `ci.yml`. The cause of the earlier statuses is unknown.
+The Cloud checks below describe the original pilot. Current work follows
+[local PR follow-up](feature-evidence.md#local-pr-follow-up).
+
 ## Feature evidence requirement and per-flow recording — 2026-12-07
 
 Commits `712258f` and `cb89e84`, after `ca491206` on PR #535's branch, make the
@@ -692,7 +749,7 @@ the browser executable. This follow-up did not rerun the full database/party
 integration suite locally; the existing recording and hosted CI identify that
 evidence separately.
 
-The [current starting-head video run](https://github.com/zerodrift/leanetrm/actions/runs/47839462538)
+The [pilot starting-head video run](https://github.com/zerodrift/leanetrm/actions/runs/47839462538)
 passed against clean merge `3a329afb2bfdbbad60d19c23526468801e973dc6`, whose
 parents are base `777f2cee` and PR head `6023ba67`. The downloaded
 [bundle](https://github.com/zerodrift/leanetrm/actions/runs/47839462538/artifacts/16068173723)
@@ -6963,7 +7020,10 @@ include whole-portfolio/worker, physical delivery and HTTP/agent/browser workflo
 
 D354 adds the owned `--context-read-check --browser-check` consumer for the
 grouped header, context explanations, failed-Apply recovery and retained knowledge
-across pages. The `--regional-closes-check` consumer also runs managed native
+across pages. Why its failed-Apply recovery stopped at times until 15 December 2026
+is recorded in
+[market-dashboard.md](market-dashboard.md#place-kept-when-read-again--2026-12-15).
+The `--regional-closes-check` consumer also runs managed native
 point/frame/fact reads, predecessor/dependency guards and adversarial SQL. It
 checks strict-subset frame completeness, actual two-frame grant expiry and fresh
 successor reads, hidden anchors, full-close validity and concurrent replacement
@@ -15287,3 +15347,61 @@ synthetic data, with statement and plan logging added for the measurement only:
 No new automated check: the registered check above is the one that fails, and
 only under runner load. Not run: hosted CI, `OpenEtrm.Api.Checks`, and the other
 groups. The header read still runs six times in one catalog request.
+
+### Stored surface revised-input read — 2026-12-16
+
+The `risk` group's "bound option surfaces, sticky moneyness and statistical
+risk" check failed on hosted CI on 16 December with `503 request_cancelled` from
+the first `vol-surfaces/read` after the first fit, and passed when re-run. The
+hosted runner's planner statistics were not observed. Local measurement on
+Linux, 4 CPUs, PostgreSQL 19.0, .NET SDK 10.0.402, synthetic data:
+
+- **Before**, on `master` `ed3d23ee`:
+  `tools/run_preview.py --check --vol-surface-valuation-check` failed at that
+  read in 2 of 2 runs, with SQLSTATE `57014` from
+  `security.vol_surface_inputs_revised` at the 15 s request limit. With
+  statement printing added for the measurement only, the statistics of
+  `market_data.observations` and `market_data.knowledge_events` at that moment
+  described 420 and 422 rows of the baseline catalog alone, from one
+  autoanalyze during the load; the exchange catalog held 1,320 observations and
+  `trading.vol_surface_inputs` had never been analyzed. The plan for the
+  literal exchange catalog estimated one row for each table and nested
+  catalog-wide index scans of both observation aliases and of the knowledge
+  events, with the knowledge-visibility test as a filter on every observation
+  of the catalog.
+- The same statement with only its later revisions moved to a materialized
+  step, still planned for the literal catalog, ran that nested plan in the
+  owning role with 8,531,164 buffer hits for no rows, and the preview check
+  failed in 4 of 4 runs.
+- **After** migration `0545` (the materialized step under a generic plan):
+  the preview check passed in 2 of 2 runs (142 PASS; 288 s and 300 s).
+- `tools/check_vol_surface_inputs_revised.py --pg-bin
+  /usr/lib/postgresql/19/bin`: **11/11 PASS** with the migration. Without it
+  the check fails at its first read with the planner's index and hash
+  strategies disabled (statement bound of 10 s). With the materialized step
+  alone it fails at its first read under statistics gathered before the
+  exchange catalog was loaded; with the generic plan alone it fails at the
+  disabled-strategy read. The function as it stood on `master` answers this
+  check's stale-statistics reads within the bound, so the original failure is
+  shown by the preview check above, not by this one.
+- An independent review compared the earlier and new definitions on one
+  cluster: the same answers at contexts before and after a revision, under the
+  default and the restricted planner, and no read by the new definition over
+  0.1 s in the statistics states it tried (never analyzed, analyzed before the
+  catalog, the preview's state restored by hand, analyzed in full, analyzed
+  while empty). `plan_cache_mode` was back at the caller's value after a return and
+  after a refused call.
+- The other native volatility-surface checks passed with the migration
+  applied: `check_vol_surface_bindings.py` (33 PASS), `_definitions` (44),
+  `_shocks` (17), `_close_sweeps` (55, with a locally built worker),
+  `_sticky_moneyness` (19), `_model_slice_vegas` (18), `_admission_expiry` (3),
+  `_svi_arbitrage` (19) and `_otc_coordinates` (13).
+  `tools/check_module_boundaries.py`, `tools/check_frozen_migrations.py
+  --allow-shallow` and `tests/test_check_all.py`,
+  `tests/test_frozen_migrations.py`, `tests/test_module_boundaries.py`,
+  `tests/test_migration_identity.py` and
+  `tests/test_migration_spliced_conditions.py` passed.
+
+Not run: hosted CI, the remaining `tools/check_all.py` groups, the browser
+suites and `OpenEtrm.Api.Checks`. The hosted failure's statistics were not
+observed; the local failure has the same response, SQLSTATE and frames.

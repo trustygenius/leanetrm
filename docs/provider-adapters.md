@@ -25,6 +25,8 @@ administrators must review capabilities and prices when the provider changes it.
 | xAI | Responses | `xai_responses_v1` | low, medium, high, xhigh |
 | Meta | Responses | `meta_responses_v1` | minimal, low, medium, high, xhigh, max |
 | Google | streamGenerateContent | `generate_content_v1` | minimal, low, medium, high |
+| DeepSeek | Chat completions | `deepseek_chat_v1` | none, low, high, max |
+| Local models | Chat completions | `local_chat_v1` | none, low, medium, high |
 
 A model's sourced capability version must choose its supported subset. These
 mappings target adjustable reasoning models accepting the parameters below;
@@ -108,3 +110,86 @@ Protocol sources checked on 2026-10-23:
   [usage](https://dev.meta.ai/docs/token-counting), [reasoning](https://dev.meta.ai/docs/reasoning).
 - Google: [REST contract](https://ai.google.dev/api/generate-content),
   [thought signatures](https://ai.google.dev/gemini-api/docs/generate-content/thought-signatures).
+
+## Chat completions: DeepSeek and local models
+
+One adapter speaks the streamed chat completions protocol for two vendors.
+DeepSeek has the fixed endpoint `https://api.deepseek.com/chat/completions`.
+`local` is a self-hosted server such as llama.cpp (`llama-server --jinja`) or
+vLLM, at the endpoint the workspace sets. Every request sends `stream`,
+`stream_options.include_usage`, `max_tokens`, function tools with tool choice
+`auto`, and the reasoning effort. For DeepSeek, `none` sends
+`thinking: {"type":"disabled"}` and any other effort sends thinking `enabled`
+with that `reasoning_effort`; DeepSeek documents no parallel tool switch, so none
+is sent. A local server receives `reasoning_effort` as chosen, `none` turning
+thinking off in its chat template, and `parallel_tool_calls: true`.
+
+The parser accepts one choice per chunk, with a `role`, text `content`,
+`reasoning_content` and indexed `tool_calls` fragments, and refuses any other
+delta field. Text is published as it streams; reasoning text never is. A
+completion is final only at `data: [DONE]` after a finish reason: `stop` ends
+the turn, `length` is the output limit and never releases tool work,
+`content_filter` is a refusal, `tool_calls` stops for tools, and
+`insufficient_system_resource` is an overload. Tool calls are assembled by
+index; each needs an id, an offered name and arguments that parse as one JSON
+object. The reply replayed to the model holds its text, its tool calls and its
+`reasoning_content`, which DeepSeek requires back while tools are offered.
+Every chunk must name the requested or an accepted served model.
+
+Usage comes from the one usage object, sent with or after the finish reason. For
+DeepSeek, `prompt_cache_hit_tokens` is cache read and `prompt_cache_miss_tokens`
+uncached input, and their sum must equal `prompt_tokens`;
+`prompt_tokens_details.cached_tokens`, when present, must equal the hits. For a
+local server, `prompt_tokens_details.cached_tokens` is cache read and the rest of
+`prompt_tokens` uncached input. Neither bills cache writes.
+`completion_tokens_details.reasoning_tokens` is informational and at most the
+output. Total must equal prompt plus completion, and any other usage field with
+a nonzero value, such as DeepSeek's `server_tool_use`, leaves usage
+unrecognized. A stream without usage completes with unknown usage, never zero.
+A self-hosted model's price is what an administrator enters; a zero rate set is
+accepted.
+
+### Local endpoint
+
+The endpoint is a workspace setting in Administration › AI › Providers › Local
+models, read and changed only by `ManageModelProviders` holders. It is never
+part of model context or of any other view. Setting it is a versioned, audited
+command (operation id, expected provider version, identical replay, conflict
+otherwise) listed with the provider changes. The first setting creates the
+provider; a later one advances its version and disables it. A local provider
+is qualified only when its current key was entered after its current endpoint,
+so the sealed key is never sent to an address set after it: after an endpoint
+change an administrator enters the key again and attests it before any Test or
+call.
+
+The base URL is absolute `http` or `https`, with no user information, query,
+fragment, backslash or space, and chat completions are posted to
+`<base>/chat/completions`. The API checks it on save, resolving a host name,
+and again before every call. Each call pins the endpoint version it was
+prepared with (`assistant.call_endpoints`). Local calls use their own handler:
+it follows no redirect and, for every connection, resolves the host, checks
+every address and connects only to a checked one, so a DNS change cannot point
+a call elsewhere. Plain `http` reaches only loopback, RFC 1918, `100.64.0.0/10`
+and IPv6 unique local addresses. No scheme reaches unspecified, link-local
+(`169.254.0.0/16`, `fe80::/10`), multicast, metadata (`100.100.100.200`,
+`fd00:ec2::254`, `fd20:ce::254`) or IPv4-embedding (`::/96`, `::ffff:0:0/96`,
+`64:ff9b::/96`, `64:ff9b:1::/48`, `2001::/32`, `2002::/16`) addresses.
+
+A server that reports no `prompt_tokens_details.cached_tokens` has every prompt
+token counted as uncached input. A server must return reasoning in
+`reasoning_content` (llama.cpp with `--jinja`, vLLM with a reasoning parser):
+reasoning left inside `content` would be shown as answer text, and an
+unrecognized delta field fails the call as unreadable.
+
+Several local models share the one endpoint through the model catalog: each
+model's identifier is the name its server serves (for llama.cpp, `--alias`).
+More than one endpoint would need the endpoint keyed by a name chosen with each
+model, and the endpoint version pinned per model rather than per provider.
+
+Checks: `ChatCompletionsChecks` (synthetic recordings for both vendors: text,
+tool continuation with reasoning replay, cache-hit usage, malformed chunks,
+mismatched served model, missing usage, bounds, HTTP failures, endpoint form,
+address classes and refused connections) and
+`tools/check_local_model_providers.py` (HTTP Test, the endpoint command and its
+refusals, pinning, zero price) in the provider adapter preview check.
+

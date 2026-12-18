@@ -8,12 +8,11 @@ value from power/fuel volatility and correlation marks (including unified
 monthly curve marks and opt-in ATM listed-option surface bindings under D537).
 Separately, constrained intertemporal thermal power tolling extrinsic valuation
 (Increment 8 Slice 8C,
-[D577](decisions.md#d577--extrinsic-thermal-power-tolling-valuation-and-policy-governance-increment-8-slice-8c))
-is implemented on branch `power-tolling-extrinsic-8c` and constrained extrinsic
-battery storage optimization (Increment 8 Slice 8D,
-[D579](decisions.md#d579--extrinsic-battery-storage-optimization-cycling-degradation-and-policy-governance-increment-8-slice-8d))
-is implemented on branch `battery-storage-extrinsic-8d` (both pending review,
-merge and deployment); see
+[D577](decisions.md#d577--extrinsic-thermal-power-tolling-valuation-and-policy-governance-increment-8-slice-8c),
+PR #572) and constrained extrinsic battery storage optimization (Increment 8
+Slice 8D,
+[D579](decisions.md#d579--extrinsic-battery-storage-optimization-cycling-degradation-and-policy-governance-increment-8-slice-8d),
+PR #573) are merged on `master` (deployment qualification remains separate); see
 [extrinsic thermal tolling](structured-power-trading.md#extrinsic-thermal-tolling-valuation-d577)
 and
 [extrinsic battery storage](structured-power-trading.md#extrinsic-battery-storage-optimization-d579).

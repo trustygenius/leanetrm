@@ -667,6 +667,18 @@ def run_checks(url,query=None,manifest=None,*,run_worker):
     paid = c.act("swap.payment", payment)
     assert paid['amount']=='40' and paid['version']==2
     assert c.act("swap.payment", payment) == paid
+    from check_side_schedule_inspection import check_lifecycle_swap
+    check_lifecycle_swap(c,partial['id'],thirds_saved,
+        before_context={**settlement_context,'knowledgeMode':'retained','contextId':initial_lifecycle['context']['contextId']},
+        expected_cash={(1,0):'PartPaid',(1,1):'Projected',(0,0):'FixedUnpaid',(0,1):'FixedUnpaid'},
+        expected_total_pv=Fraction(-13169,75),
+        expected_rows={
+            (0,0):dict(quantity='-100/3',price='3',amount='-100',paid='0',outstanding='-100',presentValue='-100',cash='FixedUnpaid'),
+            (1,0):dict(quantity='50/3',price='3.5',amount='58.33',paid='40',outstanding='18.33',presentValue='18.33',cash='PartPaid'),
+            (1,1):dict(quantity='50/3',price='3.155',amount='631/12',paid='0',outstanding='631/12',presentValue='631/12',cash='Projected'),
+            (1,2):dict(quantity='50/3',price='3.21',amount='53.5',paid='0',outstanding='53.5',presentValue='53.5',cash='Projected'),
+        },
+        check_auth=False)
     balance=c.call('swaps/settlement/preview',settlement)['settlement']
     assert balance['version']==2 and len(balance['payments'])==1
     c.act(
@@ -710,6 +722,16 @@ def run_checks(url,query=None,manifest=None,*,run_worker):
     blotter=c.call('trading/blotter',dict(context={**settlement_context,'convention':'trading_workspace_v1'},view=dict(mode='trades',bookIds=[],portfolioIds=[],groupBy=[],measures=[],pivotConvention=None)))
     settled=next(h for h in blotter['holdings'] if h['tradeId']==thirds_saved['tradeId'])
     assert settled['presentValue']==lifecycle['valuation']['remainingValue']
+    check_lifecycle_swap(c,partial['id'],thirds_saved,blotter_pv=settled['presentValue'],
+        expected_cash={(1,0):'Paid',(1,1):'Projected',(0,0):'FixedUnpaid',(0,1):'FixedUnpaid'},
+        expected_total_pv=F(-2327,12),
+        expected_rows={
+            (0,0):dict(quantity='-100/3',price='3',amount='-100',paid='0',outstanding='-100',presentValue='-100',cash='FixedUnpaid'),
+            (1,0):dict(quantity='50/3',price='3.5',amount='58.33',paid='58.33',outstanding='0',presentValue='0',cash='Paid'),
+            (1,1):dict(quantity='50/3',price='3.155',amount='631/12',paid='0',outstanding='631/12',presentValue='631/12',cash='Projected'),
+            (1,2):dict(quantity='50/3',price='3.21',amount='53.5',paid='0',outstanding='53.5',presentValue='53.5',cash='Projected'),
+        },
+        check_auth=False)
     print('PASS settlement-aware HTTP and blotter: paid January excluded once, later months unchanged, currency rounding conserved')
     check_settlement_keeps_facts(projected,settled,'a scheduled swap')
     check_stated_sides(c,settlement_context,thirds_saved['tradeId'],[{'slot':0,'kind':'fixed','coefficient':'-1'},{'slot':1,'kind':'floating','coefficient':'1'}])
@@ -782,6 +804,20 @@ def run_checks(url,query=None,manifest=None,*,run_worker):
     gross_balances=c.call('swaps/settlement/inspect',dict(context=settlement_context,tradeId=offset['tradeId'],revision=None,
         duePolicy='swap_due_nominal_v1',recognitionPolicy='swap_completed_period_trading_pnl_v1'))
     assert len(gross_balances['balances'])==2 and gross_balances['valuation']['determinedOutstanding']=='0'
+    check_lifecycle_swap(c,partial['id'],offset,
+        expected_cash={(0,0):'FixedUnpaid',(1,0):'FixedUnpaid'},
+        expected_total_pv=F(0),
+        expected_rows={
+            (0,0):dict(quantity='-150',price='3.5',amount='-525',paid='0',outstanding='-525',presentValue='-525',cash='FixedUnpaid'),
+            (1,0):dict(quantity='150',price='3.5',amount='525',paid='0',outstanding='525',presentValue='525',cash='FixedUnpaid'),
+        })
+    # Position-specific missing market data on a settled swap falls back to retained plan with native refusal code.
+    unpriced_frame=next(frame for frame in w['frames'] if frame['at'].startswith(UNPRICED_FEBRUARY))
+    unpriced_read=c.call('trading/side-schedules',dict(
+        position=dict(context=dict(snapshotId=unpriced_frame['id'],convention='trading_workspace_v1',knowledgeMode='current'),
+                      tradeId=thirds_saved['tradeId'],bindingId=thirds_saved['bindingId'],revision=thirds_saved['revision'],instrumentType='financial_swap'),
+        sideSlot=1,contribution=None,offset=0,limit=128))['page']
+    assert unpriced_read['rows'] and all(r['lifecycle']['unavailableReason']=='missing_observation' and r['presentValue'] is None for r in unpriced_read['rows']),unpriced_read
     print('PASS floating/floating gross settlement retains two independent obligations even when both memberships share the same generated SidePaymentKey')
     print('PASS swap cash: partial receipt, exact retry, over-allocation refusal, reversal and full receipt')
     print('PASS swap settlement HTTP: exact gross final cash, rational quantity, currency rounding, certified context and stale-head refusal')
@@ -794,4 +830,33 @@ def run_checks(url,query=None,manifest=None,*,run_worker):
         currency=value['currency'],decimalPlaces=2,roundingPolicy='currency_minor_units_to_even_v1')
     c.configure(agent_preview,'swap.determine');c.configure(agent_preview,'swap.payment')
     check_running_amendment(c,w,context,body,ordinary,value['currency'],query)
+    # Discounted settled swap over HTTP with real discount curve (booked after the 2021-02-01 risk check whose
+    # dated rate curve pillar '2021-01-18' precedes 2021-02-01): pin pre-settlement editor DFs (< 1) and verify
+    # determined + part-paid + undetermined rows all discount strictly (PV != outstanding) under bound knowledge.
+    discounted['operationId']=str(uuid4());discounted_saved=c.call('swaps/book',discounted)
+    disc_before=c.call('swaps/editor',dict(context=settlement_context,tradeId=discounted_saved['tradeId'],revision=1))['valuation']
+    disc_dfs={(s,i):F(p['discountFactor']) for s,side in enumerate(disc_before['sides']) for i,p in enumerate(side['payments'])}
+    assert all(0<df<1 for df in disc_dfs.values()),disc_dfs
+    disc_settle=dict(context=settlement_context,tradeId=discounted_saved['tradeId'],expectedRevision=1,membershipOrdinal=1,paymentOrdinal=0,
+        currency=value['currency'],decimalPlaces=2,roundingPolicy='currency_minor_units_to_even_v1')
+    disc_preview=c.call('swaps/settlement/preview',disc_settle)
+    assert disc_preview['calculation']['amount']=='525'
+    disc_det=accept_gross(disc_settle,disc_preview,0)
+    c.act('swap.payment',dict(context=settlement_context,tradeId=discounted_saved['tradeId'],operationId=str(uuid4()),
+        expectedRevision=1,expectedVersion=1,determinationId=disc_det['determinationId'],amount='200',currency=value['currency'],
+        effectiveAt=partial['at'],reference='Synthetic discounted partial receipt',reversesId=None))
+    disc_expected_total=F(-300)*disc_dfs[(0,0)]+F(-600)*disc_dfs[(0,1)]+F(325)*disc_dfs[(1,0)]+F('315.5')*disc_dfs[(1,1)]
+    assert disc_expected_total==F(disc_before['presentValue'])-F(200)*disc_dfs[(1,0)]
+    disc_blotter=c.call('trading/blotter',dict(context={**settlement_context,'convention':'trading_workspace_v1'},
+        view=dict(mode='trades',bookIds=[],portfolioIds=[],groupBy=[],measures=[],pivotConvention=None)))
+    disc_held=next(h for h in disc_blotter['holdings'] if h['tradeId']==discounted_saved['tradeId'])
+    check_lifecycle_swap(c,partial['id'],discounted_saved,blotter_pv=disc_held['presentValue'],
+        expected_total_pv=disc_expected_total,
+        expected_rows={
+            (0,0):dict(quantity='-100',price='3',amount='-300',paid='0',outstanding='-300',discountFactor=disc_dfs[(0,0)],presentValue=F(-300)*disc_dfs[(0,0)],cash='FixedUnpaid'),
+            (0,1):dict(quantity='-200',price='3',amount='-600',paid='0',outstanding='-600',discountFactor=disc_dfs[(0,1)],presentValue=F(-600)*disc_dfs[(0,1)],cash='FixedUnpaid'),
+            (1,0):dict(quantity='150',price='3.5',amount='525',paid='200',outstanding='325',discountFactor=disc_dfs[(1,0)],presentValue=F(325)*disc_dfs[(1,0)],cash='PartPaid'),
+            (1,1):dict(quantity='100',price='3.155',amount='315.5',paid='0',outstanding='315.5',discountFactor=disc_dfs[(1,1)],presentValue=F('315.5')*disc_dfs[(1,1)],cash='Projected'),
+        },
+        check_auth=False)
     return dict(frame=partial,tradeId=mixed_saved['tradeId'],currency=value['currency'],netTradeId=net_fixture['tradeId'])
