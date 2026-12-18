@@ -5,6 +5,6 @@
 as identified by the locked NuGet package metadata. Release packaging copies it
 beside `Npgsql.dll` in the API image.
 
-The image includes the project license and retains the pinned .NET base image's
-notices. The browser build copies the Tabulator, ECharts, zrender and tslib notices
-into its vendor directory.
+The image includes the project license and `NOTICE` file and retains the pinned
+.NET base image's notices. The browser build copies the Tabulator, ECharts,
+zrender and tslib notices into its vendor directory.

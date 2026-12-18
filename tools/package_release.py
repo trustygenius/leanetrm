@@ -40,6 +40,7 @@ def prepare_context(root, api, worker, web, context):
     shutil.copytree(web, context / 'web')
     shutil.copyfile(root / 'deploy/Dockerfile', context / 'Dockerfile')
     shutil.copyfile(root / 'LICENSE', context / 'LICENSE')
+    shutil.copyfile(root / 'NOTICE', context / 'NOTICE')
 
 
 def read_member(archive: tarfile.TarFile, name: str) -> bytes:

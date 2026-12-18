@@ -1360,7 +1360,8 @@ security vulnerabilities privately under the [security policy](SECURITY.md).
 
 Copyright (c) 2026 Trusty Genius LLC.
 
-Licensed under the [Apache License, Version 2.0](LICENSE).
+Licensed under the [Apache License, Version 2.0](LICENSE); see [NOTICE](NOTICE)
+for required attribution notices.
 
 LeanETRM is software, not trading, financial, legal or accounting advice. As
 sections 7 and 8 of the license state, it is provided "as is", without

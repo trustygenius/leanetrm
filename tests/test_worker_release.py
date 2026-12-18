@@ -25,6 +25,8 @@ class WorkerReleaseTests(unittest.TestCase):
             (root / 'web/index.html').write_text('Synthetic interface')
             prepare_context(ROOT, root / 'api', root / 'worker', root / 'web', root / 'context')
             self.assertEqual((root / 'context/worker/OpenEtrm.Worker.dll').read_bytes(), b'synthetic assembly')
+            self.assertEqual((root / 'context/LICENSE').read_bytes(), (ROOT / 'LICENSE').read_bytes())
+            self.assertEqual((root / 'context/NOTICE').read_bytes(), (ROOT / 'NOTICE').read_bytes())
             for name in ['api', 'worker']:
                 self.assertEqual((root / ('context/' + name + '/Npgsql-LICENSE.txt')).read_bytes(),
                                  (ROOT / 'LICENSES/Npgsql-10.0.3.txt').read_bytes())
