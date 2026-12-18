@@ -31,6 +31,7 @@ if(args is ["--point-trader-mark-inputs"]){PointTraderMarkInputSelectionChecks.R
 if(args is ["--point-trader-mark-commands"]){PointTraderMarkCommandChecks.Run();return;}
 if(args is ["--point-trader-mark-receipts"]){PointTraderMarkReceiptChecks.Run();return;}
 if(args is ["--curve-mark-editor"]){CurveMarkEditorChecks.Run();return;}
+if(args is ["--curve-mark-import"]){CurveMarkImportChecks.Run();return;}
 
 if(args is ["--delivery-nomination-batch"]){DeliveryNominationBatchChecks.Run();return;}
 if(args is ["--delivery-workbench"]){DeliveryWorkbenchChecks.Run();return;}
@@ -429,6 +430,7 @@ if (args is ["--schedules"])
     PointTraderMarkInputSelectionChecks.Run();
     PointTraderMarkCommandChecks.Run();
     PointTraderMarkReceiptChecks.Run();
+    CurveMarkImportChecks.Run();
     CashPaymentStatusChecks.Run();
     GasInstantIngressChecks.Run();
     LifecycleContextIngressChecks.Run();

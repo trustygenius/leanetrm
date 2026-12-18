@@ -89,6 +89,58 @@ and all unaffected inputs. UI application requires an explicit action and a
 second actor/header/source check. Financial mark adoption remains a separate
 reviewed operation under its own current certified context.
 
+## Forward-curve file import (D595)
+
+Status: implemented on the branch as a managed HTTP contract. Parsing has its own
+checks, and `tools/check_point_trader_marks_browser.py` reviews, refuses, records,
+retries and corrects a file of one point over HTTP against PostgreSQL 19. A page
+control, files of many points and their timing remain to be done.
+
+A file publishes many points of one exact source at the selected business
+instant, through the producer above. Review and record use
+`POST /api/market-values/import/review` and `/import/record` with the same body:
+
+| Member | Meaning |
+| --- | --- |
+| `operationId` | The import's request identity. |
+| `ownerId` | The owner returned by `market-values/setup`. |
+| `context` | Certified context, value instant and business date. Every row is published at this instant. |
+| `source` | The exact definition revision, reference catalog and revision. |
+| `text` | The file, comma separated, or rows pasted from a spreadsheet (tab separated). |
+| `evidence` | Where the values come from, applied to every row, 1 to 2,000 characters. |
+
+Format `forward_curve_marks_csv_v1`. The first line is exactly
+`curve,delivery_from,delivery_to,value`. Each row names a directly marked curve
+by its code, the contract's delivery period as `YYYY-MM-DD` dates exactly as the
+point's label shows it, and a signed plain decimal of at most 18 places. A
+byte-order mark, CRLF line endings and trailing blank lines are accepted. A file
+holds 1 to 1,000 rows and its request at most 256 KiB. A synthetic sample is in
+[forward-curve-import.csv](examples/forward-curve-import.csv).
+
+Nothing is inferred. A missing value is an error, never a withdrawal. Quoted
+cells, thousands separators, exponents, other date formats, a blank row inside
+the file and a repeated curve and period are refused. Each row must match
+exactly one point under the source, live at the value instant
+(`live_at_value_time_v1`): no match, several matches, an expired contract, a
+competing or non-final current value and a value not known at the cutoff are
+reported against that row.
+
+Every row is checked, and the reply lists every problem as
+`{row, column, code, message}`, where row is the file line (the header is line 1,
+and row 0 is the file as a whole). Review runs each row through the producer
+under rollback and states its effect: `publish`, `acknowledge` an equal current
+value, or `already_recorded` by this import. Record publishes all rows in one
+transaction, or, when any row is refused, nothing; the reply then carries
+`recorded: false` and the errors.
+
+Each row's operation is derived from the import operation, the curve and the
+delivery period. Retrying an import returns each row's first outcome. Sending a
+different value for a point under the same import operation is refused with
+`curve_import_conflict`; a new import publishes it as an ordinary correction.
+An import never offers the edited-inputs view or adopts a value into a trade.
+Recording holds the point setup lock until it commits, so other point
+publications wait for a large file.
+
 ## UI and qualification
 
 The ordinary pane is reachable from an exact curve source even when curve

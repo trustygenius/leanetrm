@@ -44,6 +44,15 @@ internal static class PointTraderMarkEndpoints
         });
         api.MapPost("/market-values/preview",(HttpContext c,PointTraderMarkWriteRequest request)=>Write(c,request,true));
         api.MapPost("/market-values/record",(HttpContext c,PointTraderMarkWriteRequest request)=>Write(c,request,false));
+        // A forward-curve file: review previews every row, record publishes all rows or none (D595).
+        Task<IResult> Import(HttpContext c,CurveMarkImportRequest request,bool record)=>locked(c,async session=>
+        {
+            if(session.MarketContext is not null)throw new MarketDataException("historical_read_only","Return to current working data to publish market values.");
+            if(record)c.Items["point_trader_mark_attempted"]=true;
+            return Results.Ok(await database.WithIdentity(profile(session),null,(connection,ct)=>store.Import(connection,request,record,ct),c.RequestAborted));
+        });
+        api.MapPost("/market-values/import/review",(HttpContext c,CurveMarkImportRequest request)=>Import(c,request,false));
+        api.MapPost("/market-values/import/record",(HttpContext c,CurveMarkImportRequest request)=>Import(c,request,true));
         api.MapPost("/market-values/status",(HttpContext c,PointTraderMarkStatusRequest request)=>locked(c,async session=>
         {
             var result=await database.WithIdentity(profile(session),null,(connection,ct)=>store.Status(connection,request,ct),c.RequestAborted);
