@@ -217,12 +217,15 @@
         "0485_crude_parcels_and_measurement.sql",
         "0492_crude_parcel_cost_scopes.sql",
         "0522_crude_parcel_cost_sources.sql",
-        "0532_crude_parcel_freight_corrections.sql"
+        "0532_crude_parcel_freight_corrections.sql",
+        "0536_crude_parcel_cost_workspace.sql"
       ],
       "sqlObjectOverrides": {},
       "checkScripts": [
         "tools/check_crude_inventory_sales.py",
         "tools/check_crude_lifecycle.py",
+        "tools/check_crude_parcel_cost_assistant.py",
+        "tools/check_crude_parcel_cost_f6.py",
         "tools/check_crude_parcel_cost_upgrade.py",
         "tools/check_crude_parcel_costs.py",
         "tools/check_crude_parcels.py",
@@ -236,6 +239,8 @@
         "tools/crude_fixture.py",
         "tools/crude_formula_fixture.py",
         "tools/crude_parcel_cost_budget_checks.py",
+        "tools/crude_parcel_cost_f6_qualification.py",
+        "tools/crude_parcel_cost_f6_upgrade.py",
         "tools/crude_parcel_cost_fixture.py",
         "tools/crude_parcel_cost_freight_checks.py",
         "tools/crude_parcel_cost_freight_live.py",

@@ -93,9 +93,9 @@ export async function prepareCrudeParcelCosts(browser,{width=1440,height=1000}={
  const purchase=(await book('receive','100000','70')).tradeId;
  const sales=[(await book('deliver','40000','80')).tradeId,(await book('deliver','35000','82')).tradeId];
 
- // Confirm contractual PV is unavailable (no crude forward mark in fixture); operational costing must still proceed.
- const previewValuation=await callApi(evaluate,'crude/operations/read',{context:nativeContext,tradeId:purchase});
- assert.ok(previewValuation&&previewValuation.head,'Native crude purchase readable even when forward mark is absent');
+ // Confirm contractual PV is unavailable once delivery has started (CP15); operational costing must still proceed.
+ const pvRefusal=await callApi(evaluate,'crude/editor',{context:nativeContext,tradeId:purchase},422);
+ assert.equal(pvRefusal.code,'crude_lifecycle','Expected in-term contractual PV refusal before operational costing');
 
  const directory=await callApi(evaluate,'crude/parcels/directory',{context:business});
  const point=directory.choices.deliveryPoints[0];
@@ -216,18 +216,13 @@ export async function runCrudeParcelCostsFlow(browser,setup,{step=async()=>{}}={
  await wait(`window.lastCostWorkspace?.parcel?.enrolled===true&&${idle}`,60000);
  await step('Enroll the fulfilled crude parcel receipt under the accepted book coverage.','[data-crude-costs="parcel-section"]');
 
- // 3. Record native dispatches (40k + 35k), refresh, adopt acquisition + inbound freight estimate -> retain S1
- await nativeWrite(purchase,'dispatch','SYNTH-F5-DISP-40K',{receiptId,allocationId:reservations[0],quantity:'40000',titleTransferred:true},6);
- await nativeWrite(purchase,'dispatch','SYNTH-F5-DISP-35K',{receiptId,allocationId:reservations[1],quantity:'35000',titleTransferred:true},7);
- await click('[data-crude-parcels="refresh"]',60000);
- await wait(`window.lastCostWorkspace?.parcel?.dispatchedQuantity==='75000'&&${idle}`,60000);
- await check('Parcel cost panel displays independent backend quantities and incomplete status',
+ // 3. CP01: Adopt acquisition (7m) + inbound freight estimate (100k) while 75k is reserved and 0 dispatched -> 7.1m stays stock cost
+ await check('Enrolled parcel displays 100000 owned, 75000 reserved, 25000 available and incomplete status before adoption',
   "(()=>{const t=document.querySelector('[data-crude-costs=\"parcel-section\"]').innerText;return t.includes('100000 bbl')&&t.includes('75000 bbl')&&t.includes('25000 bbl')&&t.includes('Incomplete');})()");
 
- // Adopt acquisition (receipt terms -> 7,000,000 USD)
  await click('[data-crude-cost-op="adopt_acquisition"]',60000);
  await wait("!!document.querySelector('[data-crude-cost-field=\"sourceKind\"]')",30000);
- await set('[data-crude-cost-field="effectiveAt"]',`${day}T07:08:00`);
+ await set('[data-crude-cost-field="effectiveAt"]',`${day}T07:05:30`);
  await set('[data-crude-cost-field="sourceKind"]','receipt');
  await set('[data-crude-cost-field="evidence"]','Adopt fixed receipt goods consideration');
  await submit('[data-crude-costs="editor"]',60000);
@@ -235,10 +230,9 @@ export async function runCrudeParcelCostsFlow(browser,setup,{step=async()=>{}}={
  await click('[data-crude-costs="record"]',60000);
  await wait(`window.lastCostAssessment?.input?.acquisitionStatus==='accepted'&&${idle}`,60000);
 
- // Adopt inbound freight estimate (100,000 USD)
  await click('[data-crude-cost-op="adopt_freight"]',60000);
  await wait("!!document.querySelector('[data-crude-cost-field=\"coverage\"]')",30000);
- await set('[data-crude-cost-field="effectiveAt"]',`${day}T07:09:00`);
+ await set('[data-crude-cost-field="effectiveAt"]',`${day}T07:06:00`);
  await set('[data-crude-cost-field="coverage"]','selected_claims');
  await wait("!!document.querySelector('[data-crude-cost-claim=\"claimKey\"]')",30000);
  await set('[data-crude-cost-claim="claimKey"]','SYNTH-INBOUND-01');
@@ -260,10 +254,26 @@ export async function runCrudeParcelCostsFlow(browser,setup,{step=async()=>{}}={
  await set('[data-crude-cost-field="evidence"]','Adopt incurred inbound freight estimate');
  await submit('[data-crude-costs="editor"]',60000);
  await wait(`!!document.querySelector('[data-crude-costs="record"]')&&${idle}`,60000);
- await check('Freight adoption preview shows exact backend totals 7100000, 2840000, 2485000 and 1775000',
+ await click('[data-crude-costs="record"]',60000);
+ await wait(`window.lastCostAssessment?.assessment?.total==='7100000'&&window.lastCostAssessment?.assessment?.remainingCost==='7100000'&&${idle}`,60000);
+ await check('CP01 reserved stock retains full 7100000 USD landed cost (100000 owned, 75000 reserved, 25000 available)',
+  "window.lastCostAssessment.input.reservedQuantity==='75000'&&window.lastCostAssessment.assessment.ownedQuantity==='100000'&&window.lastCostAssessment.assessment.availableQuantity==='25000'&&window.lastCostAssessment.assessment.remainingCost==='7100000'");
+
+ // CP02: Record native dispatches (40k + 35k), refresh, record updated cost determination, and retain S1
+ await nativeWrite(purchase,'dispatch','SYNTH-F5-DISP-40K',{receiptId,allocationId:reservations[0],quantity:'40000',titleTransferred:true},7);
+ await nativeWrite(purchase,'dispatch','SYNTH-F5-DISP-35K',{receiptId,allocationId:reservations[1],quantity:'35000',titleTransferred:true},8);
+ await click('[data-crude-parcels="refresh"]',60000);
+ await wait(`window.lastCostWorkspace?.parcel?.dispatchedQuantity==='75000'&&window.lastCostAssessment?.current===false&&${idle}`,60000);
+ await click('[data-crude-cost-op="record_determination"]',60000);
+ await wait("!!document.querySelector('[data-crude-cost-field=\"evidence\"]')",30000);
+ await set('[data-crude-cost-field="effectiveAt"]',`${day}T07:09:00`);
+ await set('[data-crude-cost-field="evidence"]','Determine landed cost after 40k and 35k dispatches');
+ await submit('[data-crude-costs="editor"]',60000);
+ await wait(`!!document.querySelector('[data-crude-costs="record"]')&&${idle}`,60000);
+ await check('Determination preview shows exact backend totals 7100000, 2840000, 2485000 and 1775000',
   "(()=>{const t=document.querySelector('[data-crude-costs=\"preview\"]').innerText;return t.includes('7100000 USD')&&t.includes('2840000 USD')&&t.includes('2485000 USD')&&t.includes('1775000 USD');})()");
  await click('[data-crude-costs="record"]',60000);
- await wait(`window.lastCostAssessment?.assessment?.total==='7100000'&&${idle}`,60000);
+ await wait(`window.lastCostAssessment?.current===true&&window.lastCostAssessment?.assessment?.remainingCost==='1775000'&&${idle}`,60000);
 
  // Retain immutable Statement #1
  await click('[data-crude-cost-op="retain_statement"]',60000);
@@ -276,11 +286,16 @@ export async function runCrudeParcelCostsFlow(browser,setup,{step=async()=>{}}={
  await wait(`window.lastCostWorkspace?.parcel?.statements?.length===1&&!!window.lastCostStatement&&${idle}`,60000);
  const s1Info=await evaluate(`({id:window.lastCostStatement.statementId,knownAt:window.lastCostStatement.statementKnownAt})`);
  const s1CutoffMs=(Math.floor(Date.parse(s1Info.knownAt)/1000)+1)*1000;
- await step('Adopt acquisition and freight estimate, verify 7100000 USD landed cost, and retain Statement 1.','[data-crude-costs="statement-detail"]');
+ await step('Adopt costs on reserved stock, dispatch 75000 bbl, verify 7100000 USD allocation and retain Statement 1.','[data-crude-costs="statement-detail"]');
 
  // Ensure database clock passes s1CutoffMs before revising freight so historical cutoff sits cleanly between S1 and S2.
- const remainingMs=s1CutoffMs+150-Date.now();
- if(remainingMs>0)await new Promise(resolve=>setTimeout(resolve,remainingMs));
+ let clockAdvanced=false;
+ for(let attempt=0;attempt<30;attempt++){
+  const probe=await callApi(evaluate,'crude/parcels/cost-scope/workspace',{context:setup.business,parcelId:null});
+  if(Date.parse(probe.context.knownAt)>s1CutoffMs){clockAdvanced=true;break;}
+  await new Promise(resolve=>setTimeout(resolve,120));
+ }
+ assert.equal(clockAdvanced,true,'Database clock did not advance past S1 cutoff before freight revision');
 
  // 4. Late freight actualization (100k -> 120k) with dropped reply + full reload recovery -> retain S2
  await click('[data-crude-cost-op="revise_freight"]',60000);
@@ -308,10 +323,27 @@ export async function runCrudeParcelCostsFlow(browser,setup,{step=async()=>{}}={
  await evaluate('window.loseCostRecordReply=true');
  await click('[data-crude-costs="record"]',60000);
  await wait("!document.querySelector('[data-crude-costs=\"pending\"]').hidden",30000);
+ // Open an existing reference link in this tab, retaining its session and pending request.
+ await evaluate("history.replaceState(history.state,'','#reference/currencies')");
  await reloadPageLeaving(browser);
  await installProbes(evaluate);
+ // A different page can enter a historical view before the pending parcel request is restored.
+ await click('#as-of-context>summary');
+ await set('#date-context-on',day);
+ await wait(idle,60000);
+ await click('#date-context-latest',60000);
+ await wait(`window.costUiCalls.some(c=>c.path==='/api/date-schedules/context'&&c.body?.mode==='current'&&c.status===200)&&${idle}`,30000);
+ await click('#apply-view-context',60000);
+ await wait(`document.querySelector('#date-context').dataset.contextMode==='retained'&&${idle}`,30000);
  await click('#nav-facilities-crude',60000);
  await wait("!document.querySelector('[data-crude-costs=\"pending\"]').hidden",30000);
+ await wait(idle,60000);
+ await check('Historical recovery keeps both actions disabled',
+  "document.querySelector('[data-crude-costs=status]').disabled&&document.querySelector('[data-crude-costs=retry]').disabled");
+ await click('#current-view-context',60000);
+ await wait(`document.querySelector('#workspace-mode-label').textContent.includes('current knowledge')&&${idle}`,10000);
+ await check('Returning to current knowledge preserves the pending request',
+  "!document.querySelector('[data-crude-costs=pending]').hidden&&!document.querySelector('[data-crude-costs=status]').disabled");
  await click('[data-crude-costs="status"]',60000);
  await wait(`document.querySelector('[data-crude-costs="pending"]').hidden&&${idle}`,60000);
  await openParcelsOnDay(browser,day);

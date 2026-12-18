@@ -139,11 +139,13 @@ consumer](accounting-close.md) through controlled financial close. Reservations
 retain stock cost; accounting recognition needs its own evidence. Shared finance
 components and typed operations serve all asset classes; no separate crude
 invoice/journal/close application. F0 selects the synthetic book/profile and
-source-visibility/void-repair contracts; implementation qualification remains open.
+source-visibility/void-repair contracts; live-book activation remains separate.
 D533 is the merged physical baseline; F1–F5 operational landed-cost phases (D544,
-D554, D566, D573; migrations `0492`, `0522`, `0532`, `0536`–`0537`; F5 merged in
-PR #565) are merged on `master` (deployment qualification remains separate),
-while F6–F11
+D554, D566, D573; migrations `0492`, `0522`, `0532`, `0536`–`0537`, merged through
+PR #565; deployment qualification remains separate) are merged on `master`, F6
+operational cost-phase qualification (D599, CP01–CP26, populated `0491`→`HEAD`
+upgrade preservation, live `crude_parcels` assistant E2E and CI routing) is
+implemented on branch `codex/parcel-f6-20261214` (pending integration), while F7–F11
 (accruals, AP/AR, journals, COGS, inventory measurement and financial close)
 remain unimplemented.
 
@@ -151,12 +153,12 @@ remain unimplemented.
 
 - Marine charterparties, port-call statements of facts (SOF), notice of readiness (NOR), laytime, and demurrage claims.
 - Pipeline carrier cycle calendars, apportionment/proration, linefill ownership, and tariff tolls.
-- Financial accounting close for parcel landed costs (accruals, AP/AR matching, COGS withdrawals, and financial ledger postings; operational landed-cost enrollment, adoption, statements, late freight adjustment bridges and shared workspace/assistant parity F1–F5 are merged under D544, D554, D566 and D573).
+- Financial accounting close for parcel landed costs (accruals, AP/AR matching, COGS withdrawals, and financial ledger postings; operational landed-cost enrollment, adoption, statements, late freight adjustment bridges and shared workspace/assistant parity F1–F5 are merged under D544, D554, D566 and D573, with F6 qualification D599 on branch `codex/parcel-f6-20261214` pending integration).
 - Multi-grade physical blending, tank commingling, and quality-bank differential adjustments.
 - Partial native-event fulfillment, cross-parcel receipt splitting/reassignment, release or retargeting of fulfilled sources, and correction of adopted receipts.
 - Automatic generation of cash invoices from parcel allocations (cash continues through native trade cash contracts).
 
-## Cost-scope integration (D544, D554, D566 and D573 merged)
+## Cost-scope integration (D544, D554, D566 and D573 merged; D599 pending integration)
 
 The [F1–F2 cost scope](crude-parcel-cost.md#f1f2-implementation-boundary-d544)
 reuses this parcel, plan and native fulfillment. It creates no second physical
@@ -167,11 +169,13 @@ existing behavior. D554 (merged in PR #531) adds reviewed cost adoption, retaine
 statements and typed acquisition invoice/void participation; D566 (merged on
 `master` in PR #554, migration `0532`) adds reviewed replacement freight revisions
 and relational adjustment bridges without changing earlier statements or native
-dispatch rules. D573 (merged on `master` in PR #565, migrations `0536`–`0537`;
-deployment qualification remains separate)
-embeds the presentation-only operational cost panel inside **Parcels &
-movements** for callers holding `ReadParcelCosts` (keeping native operators
-without `ReadParcelCosts` free of cost UI and `/cost-scope/` calls) and enables
-operating-date `crude_parcels` assistant operations. Accounting journals and
+dispatch rules. D573 (merged in PR #565, migrations `0536`–`0537`) embeds the
+presentation-only operational cost panel inside **Parcels & movements** for
+callers holding `ReadParcelCosts` (keeping native operators without
+`ReadParcelCosts` free of cost UI and `/cost-scope/` calls) and enables
+operating-date `crude_parcels` assistant operations. D599 on branch
+`codex/parcel-f6-20261214` (pending integration) completes F6 operational cost-phase
+qualification across CP01–CP26, populated `0491`→`HEAD` upgrade preservation,
+live `crude_parcels` assistant E2E and CI routing. Accounting journals and
 financial close remain F7–F11 work. Financial policy approval and
 withdrawal cannot change native outcomes.

@@ -44,16 +44,20 @@ It configures the workspace issue-reporting policy, submits a local issue report
 through the Report an issue dialog and inspects the retained report in the
 administrator table.
 
-The crude parcel operational landed-cost flow (`crude-parcel-costs`, D573) reuses
-`tests/browser/crude-parcel-costs-flow.mjs`
-from `tests/browser/crude-parcel-costs-ui.mjs` and
+The crude parcel operational landed-cost flow (`crude-parcel-costs`, D573 merged
+in PR #565; extended in F6 D599 on branch `codex/parcel-f6-20261214`) reuses
+`tests/browser/crude-parcel-costs-flow.mjs` from
+`tests/browser/crude-parcel-costs-ui.mjs` and
 `tests/browser/record-crude-parcel-costs.mjs`. It exercises book-coverage
-proposal and independent human approval, parcel cost enrollment, native
-dispatches, acquisition and inbound freight adoption, Statement 1 retention,
-late freight actualization with dropped-reply reload recovery, Statement 2 and
-Statement 1 immutability, live display time-zone switching, read-only historical
-cutoff replay, and native operator visibility separation without
-`ReadParcelCosts`.
+proposal and independent human approval, parcel cost enrollment, reserved vs.
+available stock (`100,000 / 75,000 / 25,000 bbl`) with full `7,100,000 USD`
+stock retention before dispatch (CP01), native dispatches bridged via
+`record_determination` (CP15), acquisition and inbound freight adoption,
+Statement 1 retention, late freight actualization with dropped-reply reload
+recovery through a historical view and **Working data**, Statement 2 and
+Statement 1 immutability, live display time-zone
+switching, read-only historical cutoff replay, and native operator visibility
+separation without `ReadParcelCosts`.
 
 The ISO virtuals flow (`iso-virtuals`, D574) reuses
 `tests/browser/iso-virtuals-flow.mjs` from `tests/browser/iso-virtuals.mjs` and

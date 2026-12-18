@@ -359,7 +359,9 @@ async function act(work:()=>Promise<void>,{keepNotice=false}={}){
 // changes the context the Blotter popped out of this window reads.
 type Move='discards'|'closes'|'keeps'|'page'|'follows';
 let keptWindowEdits=false;
-async function mayLeave(move:Move='discards',modal?:HTMLDialogElement){
+async function mayLeave(action:Move|'working'='discards',modal?:HTMLDialogElement){
+  // Returning to working data keeps a pending parcel cost request for reconciliation.
+  const move=action==='working'?'discards':action;
   keptWindowEdits=false;
   if(move!=='keeps'&&move!=='page'&&futures.windowEdits()){
     if(modal?.open)modal.close();
@@ -385,7 +387,7 @@ async function mayLeave(move:Move='discards',modal?:HTMLDialogElement){
     if(modal?.open&&futures.editing())modal.close();
     return futures.leave();
   }
-  if(page==='facilities'&&move!=='keeps'&&move!=='follows')return facilities.leave();
+  if(page==='facilities'&&move!=='keeps'&&move!=='follows')return facilities.leave(action==='working'&&(contextDirty||!!historicalContext()));
   if(page==='risk'&&move!=='keeps'){if(modal?.open&&riskJobs.edited())modal.close();return riskJobs.leave();}
   if(page!=='custom-curves'||move==='keeps'||move==='follows')return true;
   const scope=move==='closes'?'timeline':'edits';
@@ -409,7 +411,7 @@ async function mayLeaveForDialog(notDone:string,move:Move='discards',modal:HTMLD
 }
 // Runs `work` as an action, once the person has agreed to leave what the page holds. A discarded curve that the work then failed to leave is read again.
 // Settles when the move has finished or been refused.
-function leaving(work:()=>Promise<void>,move:Move='discards'):Promise<void>{return (async()=>{if(busy)return;if(await mayLeave(move))await act(work);})();}
+function leaving(work:()=>Promise<void>,move:Move|'working'='discards'):Promise<void>{return (async()=>{if(busy)return;if(await mayLeave(move))await act(work);})();}
 function action(name:string,run:()=>Promise<void>){const button=el('button',name);button.disabled=busy;button.type='button';button.onclick=()=>void act(run);return button;}
 function decimalTick(){if(!workspace||!curve||listedCurve().marketType!=='futures')return undefined;return val(row('quote_specifications','code',val(selectedCurve(),'quote_code'),true),'clearing_increment');}
 function table(target:string,headers:string[],rows:(string|HTMLElement)[][],numeric:number[]=[],displayRows?:string[][],onRowActivate?:(index:number)=>void){
@@ -1529,7 +1531,7 @@ document.querySelectorAll<HTMLButtonElement>('[data-type]').forEach(b=>b.onclick
 document.querySelectorAll<HTMLButtonElement>('.tab').forEach(b=>b.onclick=()=>{if(busy)return;prefs.tab=b.dataset.view as Preferences['tab'];persist();try{showView(prefs.tab);}catch(error){showFailure(error);}assistant.sync();});
 let scheduleWorkspace:ReturnType<typeof setupScheduleWorkspace>|undefined;
 const schedules=setupShortcutEditor(act,{time:api,load:()=>api('schedules'),preview:draft=>api('schedules/preview',draft),keep:draft=>api('schedules/keep',draft),resolve:body=>api('schedules/resolve',body)},()=>busy,()=>prefs.timeZone);
-function dirtyContext(){appModules.dirtyContext();settlementStatements.reset();settlementDocuments.reset();exchangeIntake.reset();fxWorkspace.reset();marginWorkbench.reset();cancelCurveRead();pageRead?.controller.abort();pageRead=undefined;priceSetup.reset();lifecycle.reset();physicalOperations.reset();facilities.reset();curveDefinitions.contextChanged();volSurfaceDefinitions.contextChanged();riskJobs.contextChanged();volSurfaces.reset();optionChains.reset();scheduleWorkspace?.calendar.reset();dateEditor.contextChanged();gasSetup.reset();crudeSetup.reset();stopLive();marketGeneration++;jobs.contextChanged();customCurves.contextChanged();intervalSeries.reset();intervalCurves.reset();gas.reset();crude.reset();parties.reset();clearReference();referenceNavigation.clear();futures.reset('inputs');contextDirty=true;curveMarks.sync();clearPrices();if(page==='dashboard')dashboard.closeChanged();if(navigation)renderBrowse();renderMarketBoard();text('environment-context-note','Context changed · choose Apply to use it.');renderWorkspaceMode();}
+function dirtyContext(){appModules.dirtyContext();settlementStatements.reset();settlementDocuments.reset();exchangeIntake.reset();fxWorkspace.reset();marginWorkbench.reset();cancelCurveRead();pageRead?.controller.abort();pageRead=undefined;priceSetup.reset();lifecycle.reset();physicalOperations.reset();facilities.reset();curveDefinitions.contextChanged();volSurfaceDefinitions.contextChanged();riskJobs.contextChanged();volSurfaces.reset();optionChains.reset();scheduleWorkspace?.calendar.reset();dateEditor.contextChanged();gasSetup.reset();crudeSetup.reset();stopLive();marketGeneration++;jobs.contextChanged();customCurves.contextChanged();intervalSeries.reset();intervalCurves.reset();gas.reset();crude.reset();parties.reset();clearReference();referenceNavigation.clear();futures.reset('inputs');contextDirty=true;facilities.sync();curveMarks.sync();clearPrices();if(page==='dashboard')dashboard.closeChanged();if(navigation)renderBrowse();renderMarketBoard();text('environment-context-note','Context changed · choose Apply to use it.');renderWorkspaceMode();}
 const parties=setupPartyEditors({api,act,busy:()=>busy,zone:()=>prefs.timeZone,profile:()=>administrationScope+':'+currentProfile,source:()=>{if(contextDirty)throw Error('Apply the changed context first.');return frame().id;}});
 
 const lifecycle=setupLifecycle($('lifecycle-page'),{api,act,busy:()=>busy,zone:()=>prefs.timeZone,
@@ -1684,7 +1686,7 @@ async function returnToWorking(){
 }
 // The time controls of working data show the selected close's effective date at current knowledge, ready to be changed (D217).
 async function initializeContext(){await dateEditor.initialize(directory().frames.find(f=>f.id===select('snapshot').value)?.businessDate??'');}
-$('current-view-context').onclick=()=>leaving(returnToWorking);
+$('current-view-context').onclick=()=>leaving(returnToWorking,'working');
 $('follow-live').onclick=()=>leaving(async()=>{
  const selected=await api<LiveContextUpdate>('market/live',{snapshotId:frame().id,policy:'selected_facts_latest_committed_corrections_v1'});
  if(navigation){navigation.context=selected.context;navigation.live=selected.live;}

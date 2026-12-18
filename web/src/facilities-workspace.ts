@@ -88,7 +88,9 @@ export function setupFacilities(o:Options){
   prepareView(view:FacilityView){const next=firstOf(view);if(next&&(facilityViewOf(section)!==view||!available(section))){section=next;show();}},
   // On the page: moves to the view through the shown section's leave guard, as a tab does.
   chooseView(view:FacilityView):Promise<void>{const next=firstOf(view);return next&&facilityViewOf(section)!==view?chooseSection(next):Promise.resolve();},
-  edited:()=>unique().some(consumer=>consumer.edited()),leave:()=>active().leave(),refresh:()=>active().refresh(),
+  edited:()=>unique().some(consumer=>consumer.edited()),
+  leave:(returningToWorking=false)=>active()===crudeParcels?crudeParcels.leave(returningToWorking):active().leave(),
+  refresh:()=>active().refresh(),
   reset(){for(const consumer of unique())consumer.reset();if(!available(section))section=permitted();show();},
  };
 }

@@ -16,7 +16,7 @@ entries still depend on the account's existing permissions.
 | --- | --- | --- |
 | Gas | Gas day position; per-trade delivery and billing; nominations, route plans and capacity; shared facility quantities and explicit allocations to booked gas deliveries | Pipeline connections; storage statements |
 | Power | REC inventory | Schedules and dispatch; transmission scheduling |
-| Crude | Per-trade delivery, receipts, inventory disposition, dispatch and the supported cash lifecycle; Slice 1 independent parcels & movements across marine/landborne modes with API MPMS 11.1 measurement, discrepancies, splits and many-to-many trade allocations (D533, merged in PR #490; see [crude parcels and measurement](crude-parcels-and-measurement.md)); plus session-API F1–F4 operational landed-cost scopes, adoption, statements and late freight adjustment bridges (D544, D554, D566) | Pipeline cycle calendars, apportionment & linefill; tank commingling & blending across trades; voyages and freight; time charters; laytime and demurrage; carrier-specific rail/truck manifests & charges |
+| Crude | Per-trade delivery, receipts, inventory disposition, dispatch and the supported cash lifecycle; Slice 1 independent parcels & movements across marine/landborne modes with API MPMS 11.1 measurement, discrepancies, splits and many-to-many trade allocations (D533, merged in PR #490; see [crude parcels and measurement](crude-parcels-and-measurement.md)); plus F1–F5 operational landed-cost scopes, adoption, statements, late freight adjustment bridges, embedded **Parcels & movements** operational cost UI and `crude_parcels` assistant parity (D544, D554, D566, D573; merged through PR #565, with F6 qualification D599 on branch `codex/parcel-f6-20261214` pending integration) | Pipeline cycle calendars, apportionment & linefill; tank commingling & blending across trades; voyages and freight; time charters; laytime and demurrage; carrier-specific rail/truck manifests & charges |
 | LNG | Retained cargo schedules; certified load/discharge evidence and fixed-price cash, freight/handling components, documents and payments | Broader cargo reconciliation; terminal operations; voyage operations; time charters; laytime and demurrage |
 
 **TBD is a missing implementation, not an unconfigured or unlicensed feature.**
@@ -34,11 +34,13 @@ certified cash and Slice 1 independent physical parcels, API MPMS 11.1 custody
 measurement, splits and many-to-many trade allocations are merged on `master`
 (PR #490, D533; see [crude parcels and measurement](crude-parcels-and-measurement.md)).
 The [next parcel increment](crude-parcel-plan.md) adds operational landed-cost
-scopes, adoption, statements and late freight adjustment bridges (F1–F4 merged on
-`master`: D544, D554, D566; migrations `0492`, `0522`, `0532`; deployment
-qualification remains separate), followed by consolidated workspace UI (F5) and
-the [shared accounting workflow](accounting-close.md) through financial close
-(F7–F11, still unimplemented).
+scopes, adoption, statements, late freight adjustment bridges, shared embedded
+workspace components and operating-date `crude_parcels` assistant parity (F1–F5
+merged on `master` through PR #565: D544, D554, D566, D573; migrations `0492`,
+`0522`, `0532`, `0536`–`0537`; deployment qualification remains separate; F6
+cost-phase qualification D599 implemented on branch `codex/parcel-f6-20261214`,
+pending integration), followed by the [shared accounting workflow](accounting-close.md)
+through financial close (F7–F11, still unimplemented).
 Physical scheduling retains its native actions, with shared
 finance detail components linked into the cross-asset Settlements workspace.
 No separate commodity matching/journal/close screens or backend engines.

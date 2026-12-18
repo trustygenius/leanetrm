@@ -2,11 +2,12 @@
 
 Status: F0 design selections approved on 2026-12-05; implementation qualification
 and production-book activation remain outstanding. PR #511 merged the #499 F0
-design; PR #514 merged its review corrections. F1–F4 (D544, D554, D566;
-migrations `0492`, `0522`, `0532`) are merged on `master` (deployment
+design; PR #514 merged its review corrections. F1–F5 (D544, D554, D566, D573;
+migrations `0492`, `0522`, `0532`, `0536`–`0537`) are merged on `master` (deployment
 qualification remains separate) for exact cost arithmetic, shared book
-coverage/enrollment, source adoption, operational cost statements and late
-freight adjustment bridges; F5–F11 (consolidated workspace UI, accruals,
+coverage/enrollment, source adoption, operational cost statements, late
+freight adjustment bridges and the parcel cost workspace. F6 qualification
+(D599) is pending integration. F7–F11 (consolidated workspace UI, accruals,
 matching, AP/AR, journals, COGS, inventory measurement and financial close)
 remain planned. The first qualification is the
 [crude parcel increment](crude-parcel-plan.md). Shared contracts and presentation

@@ -198,7 +198,7 @@ test('Crude parcel cost panel enforces ReadParcelCosts visibility, plain labels,
    };
    window.__panel=setupCrudeParcelCosts(document.getElementById('host'),{
     api:__api,act:w=>window.__act=w(),busy:()=>false,zone:()=>__zone,identity:()=>'trader-1',
-    context:()=>__ctx,permission:p=>__perms.has(p),changed:()=>{},
+    context:()=>{if(!__ctx)throw Error('Apply the changed context');return __ctx;},permission:p=>__perms.has(p),changed:()=>{},
    });
    await __panel.load(${JSON.stringify(parcelId)});
   })()`);
@@ -329,14 +329,31 @@ test('Crude parcel cost panel enforces ReadParcelCosts visibility, plain labels,
   await evaluate(`__perms=new Set(['ReadParcelCosts','RecordParcelCosts','ApproveAccountingPolicy']);__panel.sync();`);
   assert.equal(await evaluate('__panel.unconfirmed()'),true,'Restored ReadParcelCosts resumes pending command state');
 
-  // Check status (absent -> enables dismiss), then retry with exact original operationId
+  // Historical cutoff mode must disable both status check and retry.
   await evaluate(`(async()=>{
    Storage.prototype.setItem=__origSetItem;
+   __ctx={effectiveOn:'2021-01-14',knowledgeMode:'retained',retained:{contextId:'51000000-0000-4000-8000-000000000001',effectiveOn:'2021-01-14',knownAt:'2021-01-14T18:00:00Z'},convention:'facility_business_date_end_utc_v1'};
+   __panel.sync();
+  })()`);
+  assert.equal(await evaluate("document.querySelector('[data-crude-costs=status]').disabled"),true,'Historical cutoff must disable pending status check');
+  assert.equal(await evaluate("document.querySelector('[data-crude-costs=retry]').disabled"),true,'Historical cutoff must disable pending retry');
+  await evaluate('__ctx=null;__panel.sync();');
+  assert.equal(await evaluate("document.querySelector('[data-crude-costs=status]').disabled"),true,'An unapplied header must lock pending status');
+  assert.equal(await evaluate("document.querySelector('[data-crude-costs=retry]').disabled"),true,'An unapplied header must lock retry');
+  // A different working date must not change the original request context.
+  await evaluate(`(async()=>{
+   __ctx={effectiveOn:'2021-01-14',knowledgeMode:'current',retained:null,convention:'facility_business_date_end_utc_v1'};
+   __panel.sync();
    document.querySelector('[data-crude-costs="status"]').click();
    await __act;
   })()`);
+  const statusCall=await evaluate("__calls.filter(c=>c.path==='crude/parcels/cost-scope/status').at(-1)");
+  assert.equal(statusCall.body.context.effectiveOn,'2021-01-15','Status recovery must query with the original request operating date, not a switched working date');
+  assert.equal(statusCall.body.context.knowledgeMode,'current','Status recovery must query with the original working knowledge mode');
   assert.equal(await evaluate("document.querySelector('[data-crude-costs=dismiss]').disabled"),false,'Server absent status unlocks dismiss');
   await evaluate(`(async()=>{
+   __ctx={effectiveOn:'2021-01-15',knowledgeMode:'current',retained:null,convention:'facility_business_date_end_utc_v1'};
+   __panel.sync();
    document.querySelector('[data-crude-costs="retry"]').click();
    await __act;
   })()`);
@@ -369,5 +386,19 @@ test('Crude parcel cost panel enforces ReadParcelCosts visibility, plain labels,
    cov.value='selected_claims';cov.dispatchEvent(new Event('change',{bubbles:true}));
   })()`);
   assert.equal(await evaluate("document.querySelectorAll('[data-crude-costs=editor] [data-user-time-now]').length"),3,'adopt_freight must mount Use current time buttons on effectiveAt, serviceFrom and serviceTo (H1)');
+
+  // 6. Withdrawn accounting coverage closes ALL write actions including retain_statement (matching SQL 0532 crude_cost_policy) while keeping existing retained statements readable
+  await evaluate(`(async()=>{
+   __assess.input.withdrawalId='53000000-0000-4000-8000-000000000001';
+   await __panel.load(${JSON.stringify(parcelId)},true);
+  })()`);
+  assert.equal(await evaluate("document.querySelector('[data-crude-costs=actions]').hidden"),true,'Withdrawn coverage must hide all parcel cost write buttons including retain_statement');
+  assert.equal(await evaluate("document.querySelector('[data-crude-cost-op=retain_statement]')"),null,'Withdrawn coverage must not render retain_statement button');
+  assert.match(await evaluate("document.querySelector('[data-crude-costs=withdrawn-coverage-note]').textContent"),/cannot .*retain a new statement/i);
+  await evaluate(`(async()=>{
+   document.querySelector('.tabulator-row[data-row-key="${stmt1Id}"]').click();
+   await __act;
+  })()`);
+  assert.equal(await evaluate("!!document.querySelector('[data-crude-costs=retained-statement]')"),true,'Existing retained statements stay readable after coverage withdrawal');
  }
 ));

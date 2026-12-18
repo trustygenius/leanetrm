@@ -1,4 +1,4 @@
-"""Qualify F3-F5 parcel source admission, late freight revisions, shared UI workspace and retained statements in disposable PostgreSQL."""
+"""Qualify F3-F6 parcel source admission, late freight revisions, shared UI workspace and SQL invariants in disposable PostgreSQL."""
 
 from __future__ import annotations
 
@@ -11,6 +11,11 @@ from pathlib import Path
 from check_crude_parcels import fixture
 from check_reference_editing import main as native_main
 from crude_parcel_cost_budget_checks import run_checks as check_cost_budgets
+from crude_parcel_cost_f6_qualification import run_sql_checks as check_f6_sql
+from crude_parcel_cost_f6_upgrade import indexed_crude_fixture
+from crude_parcel_cost_f6_upgrade import (
+    run_0491_full_history_upgrade_checks as check_0491_full_history_upgrade,
+)
 from crude_parcel_cost_fixture import prepare_crude_parcel_costs_fixture
 from crude_parcel_cost_freight_checks import run_checks as check_freight_corrections
 from crude_parcel_cost_freight_upgrade import run_checks as check_freight_upgrade
@@ -32,7 +37,7 @@ from owned_lifecycle_browser import run as run_browser
 
 
 def main() -> None:
-    """Run genuine native quantity operations, reviewed cost operations and F5 workspace UI together."""
+    """Run genuine native quantity operations, reviewed cost operations, F5 workspace UI and F6 SQL checks."""
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("pg-bin", "dotnet", "browser"):
         parser.add_argument("--" + name, type=Path, required=True)
@@ -40,7 +45,7 @@ def main() -> None:
     parser.add_argument(
         "--upgrade",
         action="store_true",
-        help="Populate F2 before F3, F3 before F4, then verify additive F5 workspace and 0537 assistant upgrades",
+        help="Verify populated F2, F3 and F5 upgrades and preserve pre-cost history from 0491 through the latest migration",
     )
     args = parser.parse_args()
     os.environ["DOTNET"] = str(args.dotnet.resolve())
@@ -85,8 +90,9 @@ def main() -> None:
         check_cost_budgets(query)
         check_freight_corrections(query, manifest, report)
         check_workspace(query, manifest, report)
+        check_f6_sql(query, manifest, report)
         print(
-            "PASS F3-F5 complete source admission, immutable cost statements, late freight corrections and SQL workspace",
+            "PASS F3-F6 complete source admission, immutable cost statements, late freight corrections, SQL workspace and direct-SQL invariants",
             flush=True,
         )
 
@@ -104,6 +110,14 @@ def main() -> None:
             fixture_factory=fixture,
             arguments=["--pg-bin", str(args.pg_bin.resolve())],
             through_migration="0535",
+        )
+        native_main(
+            checks=lambda query, manifest: check_0491_full_history_upgrade(
+                query, manifest, args.dotnet.resolve()
+            ),
+            fixture_factory=indexed_crude_fixture,
+            arguments=["--pg-bin", str(args.pg_bin.resolve())],
+            through_migration="0491",
         )
         return
 

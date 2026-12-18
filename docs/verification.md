@@ -15384,6 +15384,29 @@ started-term metered battery dispatch lifecycle, non-linear cycle-life/rainflow
 degradation, correlation-shock axes in `RiskEngine`, and production activation
 remain future work.
 
+### F6 operational landed-cost qualification (D599)
+
+The original 2026-12-09 run at `ee3d63ec` covered CP01–CP26 with synthetic
+fixtures on PostgreSQL 19, .NET 10 and headless Chrome. It included the
+populated 0491 through 0538 upgrade, parcel and delivery workbench regressions,
+fixed and indexed crude checks, and a 76.13-second recording of the shared
+`crude-parcel-costs` flow. These results describe that revision only.
+
+On 2026-12-14 the integration based on `3e35321a` used disposable PostgreSQL
+19, .NET 10.0.402 and headless Chrome. The 0491 upgrade checks passed through
+0543 (52 migrations), including the physical trade ledger and both current
+and retained indexed balances. The live HTTP and assistant checks, direct SQL
+checks, history limits and the shared browser flow passed. The browser flow
+recovered a dropped reply through a historical view and **Working data**
+without duplicating the adjustment. The SQL and browser parts were verified
+separately after correcting the browser fixture to select an explicit date.
+
+The run also passed 889 managed core checks, the parcel, cost and assistant
+prompt API selections, 74 targeted web tests, 492 Python tests, module
+boundaries, standalone checks, frozen migration checks and roadmap generation.
+This is local evidence for the operational phase. Release and production
+qualification remain separate.
+
 ### Composed gas header read by key — 2026-12-11
 
 The `gas` group's "gas payment entries, named index pricing and exercise rights"

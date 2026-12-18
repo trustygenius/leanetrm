@@ -8,8 +8,12 @@ qualification remains separate): source adoption,
 native invoice-void participation, equal-total acquisition evidence repair and
 retained operational cost statements. F4 late freight revisions and adjustment
 bridges (D566, migration `0532`) merged in PR #554 (deployment qualification
-remains separate); F5 shared workspace components and assistant parity (D573, migrations
-`0536`–`0537`) merged in PR #565 (deployment qualification remains separate); F6–F11 remain planned.
+remains separate); F5 shared workspace components and assistant parity (D573,
+migrations `0536`–`0537`) merged in PR #565 (deployment qualification remains
+separate); F6 operational cost-phase qualification (D599, CP01–CP26, populated
+`0491`→`HEAD` upgrade preservation, live `crude_parcels` assistant E2E and CI
+routing) is implemented on branch `codex/parcel-f6-20261214`, pending integration;
+F7–F11 remain planned.
 No live-book activation, installed financial
 recognition policy, journals or production accounting qualification is claimed.
 The [implementation plan](crude-parcel-plan.md) retains the selected synthetic
@@ -35,7 +39,7 @@ allocation cells. Scalar quantities and amounts retain the shared exact-number
 bounds. Full F2 participation reads refuse more than 10,000 visible dispatches or
 4 MiB of canonical dispatch JSON; they never truncate the scope. These financial
 limits do not enter native dispatch admission. The F3 and F4 boundaries below add
-retained history and wire limits; broader CP26 qualification continues with F6/F11.
+retained history and wire limits; F6 extends CP26 coverage and F11 will cover shared close.
 
 Migration `0492_crude_parcel_cost_scopes.sql` introduces common `accounting.books`
 and immutable `accounting.book_coverage_revisions` for this current consumer.
@@ -235,11 +239,11 @@ activation.
 
 Migrations `0536_crude_parcel_cost_workspace.sql` (`-- module: crude`) and
 `0537_crude_parcels_assistant_page.sql` (`-- module: core`), merged on `master`
-in PR #565 (deployment qualification remains separate), deliver operational landed
-costs inside the shared **Scheduling → Crude → Receipts & dispatches → Parcels &
-movements** workspace and bind the `crude_parcels` page to the existing
-assistant operation framework without adding a separate crude-only finance
-application, parallel inventory screen or new automatic role grants.
+in PR #565 (deployment qualification remains separate), deliver operational
+landed costs inside the shared **Scheduling → Crude → Receipts & dispatches →
+Parcels & movements** workspace and bind the `crude_parcels` page to the
+existing assistant operation framework without adding a separate crude-only
+finance application, parallel inventory screen or new automatic role grants.
 
 - **Workspace read endpoint (`POST /api/crude/parcels/cost-scope/workspace`).**
   Backed by `SECURITY DEFINER` `security.read_crude_cost_workspace(uuid, uuid)`
@@ -268,11 +272,14 @@ application, parallel inventory screen or new automatic role grants.
   rejections, and retains actor-scoped uncertain write payloads in
   `PendingCommand` (`openetrm.crude.parcel.costs.request.<identity>`) for
   server-status lookup and exact-`operationId` retry across browser reloads.
-  Historical cutoff mode is strictly read-only and never leaks post-cutoff
-  statements. Native operators without `ReadParcelCosts` never render the cost
-  panel, issue zero `/cost-scope/` calls, see only structural parcel
-  constraints, and are not trapped by hidden pending state if `ReadParcelCosts`
-  is revoked.
+  Reload recovery preserves the original working operating-date context when
+  checking status or retrying after a working-date switch, while historical
+  cutoff mode disables both **Check status** and **Retry same request** (since
+  the session carries a retained historical context) and remains strictly
+  read-only without leaking post-cutoff statements. Native operators without
+  `ReadParcelCosts` never render the cost panel, issue zero `/cost-scope/`
+  calls, see only structural parcel constraints, and are not trapped by hidden
+  pending state if `ReadParcelCosts` is revoked.
 - **Operating-date `crude_parcels` assistant parity (`0537`).**
   `PageReports`, `AssistantOperations`, `AssistantWorkspace` and
   `0537_crude_parcels_assistant_page.sql` (SHA-256/owner/COLLATE-"C"-ACL
@@ -287,9 +294,78 @@ application, parallel inventory screen or new automatic role grants.
   permissions (`ProposeAccountingPolicy`, `ApproveAccountingPolicy`,
   `EnrollParcelCosts`, `RecordParcelCosts`).
 
-F5 delivers operational cost usability in the shared workspace and assistant;
-F6 cost-phase qualification and F7–F11 shared back-office accounting, accruals,
-AP/AR matching, journals and financial close remain subsequent work.
+## F6 operational cost-phase qualification (D599)
+
+Implemented on branch `codex/parcel-f6-20261214` (pending integration; no new
+database migrations), F6 qualifies the complete F1–F5 operational landed-cost
+phase across CP01–CP26 and wires it into repository CI routing without claiming
+F7–F11 back-office accounting, accruals, AP/AR matching, journals, financial
+close or production-book activation:
+
+- **Full CP01–CP26 direct SQL, live HTTP, concurrency, UI and assistant
+  qualification (`tools/crude_parcel_cost_f6_qualification.py`,
+  `tools/check_crude_parcel_cost_f6.py`, `tools/check_crude_parcel_cost_assistant.py`,
+  `tests/browser/crude-parcel-costs-flow.mjs`).** Covers CP01 pre-dispatch
+  reserved-vs-available stock retention (`100,000 / 75,000 / 25,000 bbl`,
+  `7,100,000 USD` owned stock) and CP15 `record_determination` in the live
+  browser; CP09 partial-receipt/handling-fee/wrong-currency refusals; CP10
+  zero-downstream fulfilled receipt non-correctability, duplicate enrollment,
+  second freight coverage and non-disclosure equivalence across native invoice
+  voiding/replay/status (`editor` without `ReadParcelCosts`); CP11 post-S1 plan
+  isolation and pre-retention statement replay refusal; CP12 concurrent native
+  dispatches preserving reservation bounds and contiguous ordinals; CP14
+  partial-source visibility/revocation hiding and >200 statement pagination cap;
+  CP17/CP18/CP19/CP20/CP21/CP22/CP23/CP25 direct SQL and live HTTP invariants
+  (including managed `CrudeReceiptCash.AllocateInvoice` signed-cash parity);
+  CP26 100-claim lifetime cap with exact retry, semantic no-op, failed-revision
+  rollback and native dispatch/void bounded pending participation at the 20,000-
+  determination ceiling; and live dated `crude_parcels` assistant E2E (dated
+  turns, undated/framed refusals, approval-gated `retain_statement` + retry,
+  historical cutoff read-only, native `editor` non-disclosure and `risk`
+  `RecordParcelCosts` `access_denied` refusal).
+- **Documented CP24 and CP10 structural boundaries (no schema rewrite).**
+  - *CP24 `stateVersion` vs. `constraintRevision` boundary:* `0485`'s
+    `trading.crude_parcel_state_version` intentionally excludes
+    `trading.crude_parcel_cost_enrollments` so pre-existing determinations keep
+    their exact `sourceVersion` manifest digest across upgrades (D541).
+    Enrolling a parcel advances `costStructure.constraintRevision` (`null` →
+    `enrollmentId`), and `0492` structural triggers refuse any incompatible
+    pre-enrollment proposal (`422 crude_cost_structure`), while compatible
+    pre-enrollment proposals remain governed by `expectedStateVersion`
+    (`409 crude_parcel_stale` when outdated).
+  - *CP10 supplier-revision reuse enforcement:* actual freight-line reuse
+    across new supplier or document revisions is enforced directly by the
+    unique partial index `crude_freight_revisions_actual_doc_key_uidx` on
+    `(catalog_id, supplier_id, document_key, line_key) WHERE state = 'actual'`
+    (independent of `supplier_revision` and `document_revision`).
+- **Full populated `0491`→`HEAD` upgrade preservation
+  (`tools/crude_parcel_cost_f6_upgrade.py`, `tools/check_crude_parcel_cost_upgrade.py`).**
+  Populates a disposable PostgreSQL 19 database at migration `0491` with D533
+  parcels (including attested API MPMS 11.1 measurement, governing selection,
+  splits and fulfillments), fixed-price crude receipts/reservations/dispatches/
+  invoices and indexed crude histories; applies every migration `0492..HEAD`;
+  and verifies unchanged rows in the selected parcel, trade ledger, schedule
+  and publication tables (via `pg_tables` discovery), zero automatic cost enrollment, empty `accounting.*`
+  tables, intact D533 command replay and intact pre-upgrade knowledge-cutoff
+  reads.
+- **UI reload-recovery and historical-cutoff fixes (`web/src/crude-parcel-costs-view.ts`).**
+  Preserves `savedBody.context` for working-mode status/retry recovery after
+  switching operating dates, disables both **Check status** and **Retry same
+  request** in historical cutoff mode (matching `OperationalBusinessContext.Select()`),
+  and preserves a pending request when the operator returns to current
+  knowledge. An unapplied header also locks both actions. Withdrawing
+  accounting coverage closes new statement retention while existing
+  statements remain readable under current authority. The browser flow
+  exercises **Record cost determination** after dispatch.
+- **CI routing and ownership (`tools/check_all.py`, `tests/test_check_all.py`,
+  `tests/test_ci_impact.py`, `docs/module-ownership.json`).** Registers
+  `tools/check_crude_parcel_cost_f6.py` in the `physical` CI group alongside
+  `tools/check_crude_parcel_costs.py` and locks crude cost path routing in
+  `tests/test_ci_impact.py`.
+
+F6 completes operational cost-phase qualification only; F7–F11 shared
+back-office accounting, accruals, AP/AR matching, journals, inventory
+measurement and financial close remain subsequent work.
 
 ## Selected first profile
 
@@ -405,9 +481,10 @@ book from the parcel label or resolve a retained source through its latest trade
 
 The selected structural view exposes only source-authorized enrollment identity,
 receipt/quantity/trading-book constraints and available mutations with plain
-reasons. F2 implements it in the existing source detail; the equivalent typed
-agent read remains an F5/F11 integration requirement. There is no extra enrollment
-screen or finance permission for native operators.
+reasons. F2 implements it in the existing source detail; F5 (D573, PR #565)
+exposes the equivalent typed agent read on the `crude_parcels` page (with F11
+extending consolidated cross-asset settlement and close workflows). There is no
+extra enrollment screen or finance permission for native operators.
 It grants no access to accounting-book metadata, costs, adoption, approvals,
 financial heads or period state. Its structural revision changes only when a
 disclosed constraint changes, never on financial activity. Enrollment admission
