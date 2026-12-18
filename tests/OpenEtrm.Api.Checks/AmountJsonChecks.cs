@@ -27,6 +27,7 @@ internal static class AmountJsonChecks
    throw new Exception("Compact noncash display must preserve tick places and exact three-place money rounding.");
   Console.WriteLine("PASS money defaults to three places, noncash display is compact and futures retain tick places");
   StickyMoneynessDisplayChecks();
+  SwapSettlementCurrencyDisplayChecks();
   Console.WriteLine("PASS typed amounts retain exact canonical decimals and exact unit references in JSON");
   var catalog=new UnitCatalogData(revision,new Dictionary<string,ImmutableArray<JsonElement>>{
    ["units"]=[JsonSerializer.SerializeToElement(new{code="energy",dimension_code="energy_dimension",symbol="old symbol"})],
@@ -125,5 +126,35 @@ internal static class AmountJsonChecks
    Reject("numeric_format",()=>UnitOperations.Display([new(invalid,3,null,false)]),$"invalid display input '{invalid}'");
 
   Console.WriteLine("PASS UnitOperations.Display formats >18-digit decimals and large exact rationals up to 4096 bits with exact half-to-even rounding");
+ }
+
+ private static void SwapSettlementCurrencyDisplayChecks()
+ {
+  var requests=ImmutableArray.Create(
+   new DisplayNumberRequest("111559817144503455859/497000000000000000",2,null,false),
+   new DisplayNumberRequest("-4500188209039799630727950060251926939852123/200000000000000000000000000000000000000000",2,null,false),
+   new DisplayNumberRequest("-1836.68237404654315",2,null,false),
+   new DisplayNumberRequest("12345.67890123456789",2,null,false),
+   new DisplayNumberRequest("-1/3",2,null,false),
+   new DisplayNumberRequest("-1/1000",2,null,false),
+   new DisplayNumberRequest("2.005",2,null,false),
+   new DisplayNumberRequest("2.015",2,null,false),
+   new DisplayNumberRequest("-2.005",2,null,false),
+   new DisplayNumberRequest("-2.015",2,null,false),
+   new DisplayNumberRequest("5/200",2,null,false),
+   new DisplayNumberRequest("7/200",2,null,false),
+   new DisplayNumberRequest("-1000",2,null,false),
+   new DisplayNumberRequest("0",2,null,false),
+   new DisplayNumberRequest("2469/2",0,null,false),
+   new DisplayNumberRequest("-2467/2",0,null,false),
+   new DisplayNumberRequest("1234.6",0,null,false));
+  var formatted=UnitOperations.Display(requests);
+  var expected=new[]{
+   "224.47","-22.50","-1,836.68","12,345.68","-0.33","0.00",
+   "2.00","2.02","-2.00","-2.02","0.02","0.04","-1,000.00","0.00",
+   "1,234","-1,234","1,235"};
+  for(var i=0;i<expected.Length;i++)
+   if(formatted[i]!=expected[i])throw new Exception($"settlement display[{i}] ({requests[i].Value} @ {requests[i].DecimalPlaces}dp): expected '{expected[i]}', got '{formatted[i]}'.");
+  Console.WriteLine("PASS UnitOperations.Display formats swap settlement fractions, 15-decimal values, negatives and ties-to-even at currency precision");
  }
 }

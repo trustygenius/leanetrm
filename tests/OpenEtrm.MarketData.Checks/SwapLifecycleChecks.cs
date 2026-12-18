@@ -25,6 +25,7 @@ internal static class SwapLifecycleChecks
         Equal(value.RemainingValue.ToExactString(), "-2300"); Equal(value.DueBalance.ToExactString(), "-2500");
         Equal(value.Realized.ToExactString(), "-800"); Equal(value.Unrealized.ToExactString(), "0");
         Equal(value.DeterminedOutstanding.ToExactString(), "-2300");
+        Equal(value.EstimatedRemainingPv.ToExactString(), "0");
         Equal(value.NetCash.ToExactString(), "1500"); Equal(value.Corrections.ToExactString(), "200");
         var eveningOriginals=new SwapSettlementInputs(trade,binding,quantity,
             [receive with{DueAt=f.Payment.AddHours(18)},adjustment,fixedCash with{DueAt=f.Payment.AddHours(18)}],
@@ -107,8 +108,52 @@ internal static class SwapLifecycleChecks
         var pendingValue=pending.Evaluate(delayedSwap,new(delayed.Model.Build(delayedAt,delayedSwap.DependenciesAt(delayedAt)),provider));
         Equal(pendingValue.Realized.ToExactString(),"0");
         if(pendingValue.Payments.Any(p=>p.Realized))throw new Exception("A period realized its fixed side before the floating side was final.");
+        // Pin EstimatedRemainingPv separately from net RemainingValue:
+        // Fixed leg (-1 * 15 * 200 = -3000) is always final; projected monthly floating leg (+1 * 11 * 200 = +2200) is non-final.
+        var undetermined = new SwapSettlementInputs(trade, binding, quantity, [], zero, zero, completions,
+            "swap_due_nominal_v1", "swap_completed_period_trading_pnl_v1");
+        var projectedAt = f.Snapshot(f.Fixings[0].FixingAt.AddDays(-2));
+        var projected = undetermined.Evaluate(swap, new(f.Model.Build(projectedAt, swap.DependenciesAt(projectedAt)), provider));
+        Equal(projected.RemainingValue.ToExactString(), "-800");
+        Equal(projected.Unrealized.ToExactString(), "-800");
+        Equal(projected.Realized.ToExactString(), "0");
+        Equal(projected.EstimatedRemainingPv.ToExactString(), "2200");
+        Equal(projected.Payments[0].Final, true);
+        Equal(projected.Payments[1].Final, false);
+        var projectedDiscounted = undetermined.Evaluate(discountedSwap,
+            new(f.Model.Build(projectedAt, discountedSwap.DependenciesAt(projectedAt)), new ExplicitDiscounting(ExactDecimal.Parse("0.9"), DiscountFactorSource.Explicit)));
+        Equal(projectedDiscounted.RemainingValue.ToExactString(), "-720");
+        Equal(projectedDiscounted.EstimatedRemainingPv.ToExactString(), "1980");
+        // Once the monthly actual fixing (10 -> +2000) arrives, both legs are final even before determination or delivery completion.
+        var actualAt = f.Snapshot(f.Fixings[0].FixingAt, actuals: 1);
+        var actualOnly = undetermined.Evaluate(swap, new(f.Model.Build(actualAt, swap.DependenciesAt(actualAt)), provider));
+        Equal(actualOnly.RemainingValue.ToExactString(), "-1000");
+        Equal(actualOnly.Unrealized.ToExactString(), "-1000");
+        Equal(actualOnly.Realized.ToExactString(), "0");
+        Equal(actualOnly.EstimatedRemainingPv.ToExactString(), "0");
+        Equal(actualOnly.Payments.All(p => p.Final), true);
+        // Mixed daily-averaged floating leg (actuals 10, 20 + projected 33 -> avg 21 -> +4200) stays estimated until all resets are actual (avg 20 -> +4000).
+        var daily = new IndexFixingChecks.FixingFixture(monthly: false); var dailySwap = daily.Swap();
+        var dailyQuantity = new Quantity(ExactDecimal.Parse("200"), dailySwap.UnitQuantity.Specification);
+        var dailyZero = ExactMoney.Parse("0", dailySwap.Currency);
+        var dailyCompletions = Enumerable.Range(0, 2).Select(n => new SwapPeriodCompletion(n, daily.From, daily.To,
+            new DateTimeOffset(daily.To.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc)), "date_only_utc_v1")).ToImmutableArray();
+        var dailyInputs = new SwapSettlementInputs(Guid.NewGuid(), Guid.NewGuid(), dailyQuantity, [], dailyZero, dailyZero, dailyCompletions,
+            "swap_due_nominal_v1", "swap_completed_period_trading_pnl_v1");
+        var dailyPartialAt = daily.Snapshot(daily.Fixings[1].FixingAt, actuals: 2);
+        var dailyPartial = dailyInputs.Evaluate(dailySwap, new(daily.Model.Build(dailyPartialAt, dailySwap.DependenciesAt(dailyPartialAt)), provider));
+        Equal(dailyPartial.RemainingValue.ToExactString(), "1200");
+        Equal(dailyPartial.EstimatedRemainingPv.ToExactString(), "4200");
+        Equal(dailyPartial.Payments[0].Final, true);
+        Equal(dailyPartial.Payments[1].Final, false);
+        var dailyFinalAt = daily.Snapshot(daily.Fixings[2].FixingAt, actuals: 3);
+        var dailyFinal = dailyInputs.Evaluate(dailySwap, new(daily.Model.Build(dailyFinalAt, dailySwap.DependenciesAt(dailyFinalAt)), provider));
+        Equal(dailyFinal.RemainingValue.ToExactString(), "1000");
+        Equal(dailyFinal.EstimatedRemainingPv.ToExactString(), "0");
+        Equal(dailyFinal.Payments.All(p => p.Final), true);
+        Console.WriteLine("PASS settlement estimated remaining PV: non-final projected legs remain distinct from net remaining value and zero out once all legs are final");
         Console.WriteLine("PASS settlement-aware value: exact coverage, partial payment, nominal due cash, explicit correction due and per-period realization");
-        return 10;
+        return 11;
     }
     private static void Equal<T>(T actual, T expected)
     { if (!Equals(actual, expected)) throw new Exception($"Expected {expected}, got {actual}"); }
