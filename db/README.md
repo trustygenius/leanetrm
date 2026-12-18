@@ -24,8 +24,17 @@ about what an individual migration lacks describe that checkpoint, not the whole
 application. See [current implementation](../docs/implementation.md) and
 [verification](../docs/verification.md) for consumers and qualification.
 
-Recent schema groups and their contracts (548 contiguous migrations on this branch):
+Recent schema groups and their contracts (554 contiguous migrations on this branch):
 
+- [0550](migrations/0550_gas_storage_actuals_and_settlements.sql) through
+  [0554](migrations/0554_gas_storage_owned_holdings_bridge.sql) add
+  [commercial gas storage](../docs/gas-storage-contract.md) actuals, settlement,
+  in-term plans, facility allocations and working-gas transfers. The opt-in
+  settlement role has the standard human trade reads and can post settlements.
+  It cannot record actuals or transfer working gas.
+- [0549](migrations/0549_gas_monthly_following_payment.sql) supports the
+  [AECO monthly payment convention](../docs/aeco-7a.md) on explicitly
+  selected indexed gas terms.
 - [0547](migrations/0547_settlement_remittance_instructions.sql)–[0548](migrations/0548_gas_document_remittance.sql)
   add remittance instructions per legal entity and currency, proposed by one
   person and approved by another, and the opt-in `remittance_administrator` role.

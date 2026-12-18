@@ -314,10 +314,11 @@ public sealed record GasStorageExtrinsicSide : ValueSide
         var (boundVols, _) = RequireLive(context.CalculationAt, context.IsLifecycleProjection);
         var provider = context.PaymentDiscounting(instrument);
         var distinctVols = boundVols.Values.ToImmutableArray();
-        var discounts = ImmutableArray.CreateBuilder<DiscountInput>(paymentPeriods.Length * 2);
+        var capacityDiscounts = capacitySide.DeclareDiscounts(provider);
+        var discounts = ImmutableArray.CreateBuilder<DiscountInput>(paymentPeriods.Length + capacityDiscounts.Length);
         for (var n = 0; n < paymentPeriods.Length; n++)
             discounts.Add(new DiscountInput(PeriodPayment(n), provider));
-        discounts.AddRange(capacitySide.DeclareDiscounts(provider));
+        discounts.AddRange(capacityDiscounts);
         return new UnitPricingContract(instrument, GasStorageExtrinsicInstrument.ModelVersion, Dependencies, Entitlement.Quantity, Currency)
         {
             Time = ValuationTimeDependency.Between(context.CalculationAt, Days[0].GasDay.Start),
@@ -435,7 +436,8 @@ public sealed record GasStorageExtrinsicInstrument : SidedInstrument
         GasStorageCharges charges,
         ImmutableArray<GasStorageContractDay> days,
         GasStorageExtrinsicPolicy policy,
-        GasStorageExtrinsicMarks? marks)
+        GasStorageExtrinsicMarks? marks,
+        ImmutableArray<GasStorageContractDay>? capacityDays = null)
     {
         if (quote is null || charges is null || payment is null || entitlement is null || policy is null || days.IsDefaultOrEmpty)
             throw new MarketDataException("gas_storage_terms",
@@ -444,9 +446,12 @@ public sealed record GasStorageExtrinsicInstrument : SidedInstrument
         var extrinsicSide = new GasStorageExtrinsicSide(
             OperationIdentity.For("gas_storage_extrinsic_side_v1", id, 0),
             entitlement, opening, terminal, quote, payment, charges, days, policy, marks);
+        var capacityPeriods = capacityDays is { IsDefaultOrEmpty: false } cd
+            ? GasStorageExtrinsicSide.ExtractPaymentPeriods(payment, cd)
+            : extrinsicSide.PaymentPeriods;
         var capacitySide = new GasStorageCapacityChargeSide(
             OperationIdentity.For("gas_storage_extrinsic_side_v1", id, 1),
-            entitlement, quote, payment, charges.MonthlyCapacity, extrinsicSide.PaymentPeriods);
+            entitlement, quote, payment, charges.MonthlyCapacity, capacityPeriods);
 
         var one = ExactDecimal.Parse("1");
         var minus = ExactDecimal.Parse("-1");

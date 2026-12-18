@@ -30,12 +30,12 @@ public sealed record GasStorageInstrument : SidedInstrument
     }
 
     public static GasStorageInstrument Compose(Guid id, GasStorageEntitlement entitlement, GasStorageState opening, GasStorageTerminal terminal,
-        QuoteSpecification quote, PaymentRule payment, GasStorageCharges charges, ImmutableArray<GasStorageContractDay> days, ImmutableArray<GasStorageDay> plan)
+        QuoteSpecification quote, PaymentRule payment, GasStorageCharges charges, ImmutableArray<GasStorageContractDay> days, ImmutableArray<GasStorageDay> plan,
+        ImmutableArray<GasStorageContractDay>? capacityDays = null)
     {
-        if (quote is null || charges is null || payment is null || days.IsDefaultOrEmpty || plan.IsDefault || days.Length != plan.Length ||
+        if (quote is null || charges is null || payment is null || days.IsDefault || plan.IsDefault || days.Length != plan.Length ||
             quote.Quantity != entitlement?.Quantity || days.Zip(plan).Any(p => p.First is null || p.Second is null || p.First.GasDay != p.Second.GasDay))
             throw new MarketDataException("gas_storage_terms", "Supply the contract's quote in its own quantity, its charges and payment rule, and one plan row for each gas day.");
-        var admitted = GasStoragePlans.Evaluate(entitlement, opening, terminal, plan, GasStoragePlans.Implementation);
         var unit = new Quantity(ExactDecimal.Parse("1"), quote.Quantity);
         var calendars = new SideCalendarPolicy(CalendarBinding.NotApplicable(), CalendarBinding.NotApplicable(), CalendarBinding.NotApplicable(), SideCalendarPolicy.Implementation);
         OperatingSideTerms Terms(IEnumerable<OperatingSidePeriod> periods) =>
@@ -47,18 +47,39 @@ public sealed record GasStorageInstrument : SidedInstrument
                     return new LocationalOperatingSidePeriod(day.GasDay,day.PaymentFrom,day.PaymentTo,amount,projection(day),adjustment(day));
                 return new OperatingSidePeriod(day.GasDay,day.PaymentFrom,day.PaymentTo,amount,projection?.Invoke(day));
             });
-        // Capacity is charged once for each payment month the term touches, on that month's first gas day.
-        var months = days.GroupBy(day => day.PaymentFrom).Select(month => month.First())
+        // Capacity is charged once for each uncompleted payment month the term touches, on that month's first gas day.
+        var months = CapacityDays(capacityDays is { IsDefaultOrEmpty: false } cd ? cd : days)
             .Select(day => new OperatingSidePeriod(day.GasDay, day.PaymentFrom, day.PaymentTo, new(null, entitlement.MaximumInventory), null));
         Guid Side(int n) => OperationIdentity.For("gas_storage_side_v1", id, n);
         var one = ExactDecimal.Parse("1"); var minus = ExactDecimal.Parse("-1");
+        var capacity = new SideMembership(new FixedSide(Side(4), Terms(months), new FlatPrice(charges.MonthlyCapacity)), minus);
+        if (days.IsEmpty)
+        {
+            // The last flow is locked. Only the uncompleted month's capacity charge remains.
+            if (capacityDays is not { Length: 1 } locked || opening is null || locked[0].GasDay.End != opening.At ||
+                opening.Inventory.Specification != entitlement.Quantity)
+                throw new MarketDataException("gas_storage_terms", "Supply the final locked day and its closing inventory.");
+            GasStoragePlans.ValidateEntitlement(entitlement);
+            GasStoragePlans.ValidateTerminal(entitlement, terminal);
+            GasStoragePlans.RequireCapacity(entitlement, opening.Inventory);
+            if (GasStoragePlans.Compare(opening.Inventory, ExactQuantity.FromQuantity(terminal.MinimumInventory)) < 0 ||
+                GasStoragePlans.Compare(opening.Inventory, ExactQuantity.FromQuantity(terminal.MaximumInventory)) > 0)
+                throw new MarketDataException("gas_storage_terminal", "The locked day must meet the final inventory target.");
+            var zero = new ExactQuantity(0, 1, entitlement.Quantity);
+            var lockedPlan = new GasStoragePlanResult(GasStoragePlans.Implementation, entitlement, opening, terminal, [], zero, zero, opening);
+            return new(id, lockedPlan, quote, [capacity]);
+        }
+        var admitted = GasStoragePlans.Evaluate(entitlement, opening, terminal, plan, GasStoragePlans.Implementation);
         return new(id, admitted, quote, [
             new(new FloatingSide(Side(0), Terms(Flows(day => day.Withdrawal, day => day.Withdrawal, day => day.WithdrawalAdjustment))), one),
             new(new FloatingSide(Side(1), Terms(Flows(day => day.Injection, day => day.Injection, day => day.InjectionAdjustment))), minus),
             new(new FixedSide(Side(2), Terms(Flows(day => day.Injection, null)), new FlatPrice(charges.Injection)), minus),
             new(new FixedSide(Side(3), Terms(Flows(day => day.Withdrawal, null)), new FlatPrice(charges.Withdrawal)), minus),
-            new(new FixedSide(Side(4), Terms(months), new FlatPrice(charges.MonthlyCapacity)), minus)]);
+            capacity]);
     }
+
+    public static IEnumerable<GasStorageContractDay> CapacityDays(ImmutableArray<GasStorageContractDay> days) =>
+        days.GroupBy(day => day.PaymentFrom).Select(month => month.First());
 
     // The instant a month's flows and charges are paid under the contract's payment rule.
     public static DateTimeOffset PaymentAt(PaymentRule payment, DateOnly from, DateOnly to) => FixedSide.PaymentBoundary(payment, from, to);

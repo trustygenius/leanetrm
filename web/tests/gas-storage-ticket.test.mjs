@@ -16,6 +16,7 @@ const fields={book:'book-1',legalEntity:JSON.stringify(['entity-1',3]),counterpa
 const ratchets=[{upTo:'30000',injection:'2000',withdrawal:'500'},{upTo:'70000',injection:'1500',withdrawal:'1000'},{upTo:'',injection:'1000',withdrawal:'1500'}];
 const complete={fields,ratchets};
 const band=(lower,upper,injection,withdrawal)=>({lower,upper,injection,withdrawal});
+const wireBand=(lower,upper,maximumDailyInjection,maximumDailyWithdrawal)=>({lower,upper,maximumDailyInjection,maximumDailyWithdrawal});
 
 test('draft pricing needs the exact economic terms and explicit search, without booking parties or a booking reason',()=>{
  const draft={...complete,fields:{...fields,book:'',legalEntity:'',counterparty:'',reason:''}};
@@ -52,7 +53,7 @@ test('ratchet rows become bands that cover the range: each starts where the last
 test('a complete ticket becomes the exact booking terms with every physical parameter as entered',()=>{
  assert.deepEqual(storageCommand(catalog,complete),{ok:true,body:{bookId:'book-1',legalEntityId:'entity-1',legalEntityRevision:3,counterpartyId:'party-1',counterpartyRevision:1,reason:'Synthetic storage',
   terms:{definitionRevisionId:'definition-a',referenceCatalogId:'reference-catalog',referenceRevisionId:'reference-a',quantity:'gas_quantity',injectionCurve:'gas_a',withdrawalCurve:'gas_b',
-   minimumInventory:'0',maximumInventory:'100000',ratchets:[band('0','30000','2000','500'),band('30000','70000','1500','1000'),band('70000','100000','1000','1500')],
+   minimumInventory:'0',maximumInventory:'100000',ratchets:[wireBand('0','30000','2000','500'),wireBand('30000','70000','1500','1000'),wireBand('70000','100000','1000','1500')],
    injectionFuel:'0.01',withdrawalFuel:'0',ratchetBasis:'ratchet_v1',flowPolicy:'flow_v1',fuelBasis:'fuel_v1',openingInventory:'29000',terminalMinimum:'0',terminalMaximum:'100000',
    injectionCharge:'0.02',withdrawalCharge:'0.03',monthlyCapacityCharge:'0.005',termFrom:'2041-02-01',termTo:'2041-03-01',clock:'clock_a',dayStartMinute:540,
    paymentRule:{frequency:'monthly',rule:'days_after_period_end',days:20,dayOfMonth:null,dayBasis:'calendar_days',shortMonth:null,adjustment:'unadjusted',calendar:null,implementation:'payment_v1'}}}});

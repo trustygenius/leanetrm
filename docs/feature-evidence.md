@@ -30,6 +30,13 @@ The `appearance` flow opens a synthetic dashboard, switches among the three
 themes, changes light and dark modes and reloads to verify the stored choice.
 It shares `tests/browser/appearance-flow.mjs` with the dashboard acceptance suite.
 
+The `gas-storage-activity` flow opens a synthetic booked storage contract
+after three operating days. The operator records a statement, confirms the
+monthly obligation, corrects one price and reviews the signed adjustment.
+`tools/check_gas_storage_activity_browser.py` and the recorder share the
+fixture and `tests/browser/gas-storage-activity-flow.mjs`. Only this disposable
+fixture grants its trader the separate recording and posting permissions.
+
 The dashboard workspace flow (`dashboard-widgets`) reuses
 `tests/browser/dashboard-widgets-flow.mjs` from its acceptance checks. It adds
 market, trade, delivery, selected power and status widgets, moves/resizes a card,

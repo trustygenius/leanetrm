@@ -18,6 +18,7 @@ public sealed record GasIndexedCashRequest([property:JsonRequired]string? Index,
 // periods and use the Side's published-or-forecast price behavior.
 internal static class GasIndexedCash
 {
+ internal const string Following25="next_month_25_following_utc_v1";
  internal const string Observation="named_index_daily_v1",Monthly="named_index_monthly_v1",Point="point_publications_v1",Payment="next_month_day_utc_v1";
  internal static FloatingSide Resolve(PreviewData data,PhysicalGasSide physical,GasCashRequest cash,JsonElement point) =>
   Resolve(data,physical,cash,point,physical.Quantities.From,physical.Quantities.To);
@@ -32,8 +33,9 @@ internal static class GasIndexedCash
   Func<DateOnly,(SwapProjection Projection,IndexFixing Fixing)> publication,CustomCurveProjectionBinding? forecast,Func<MarketDataException> invalid)
  {
   var terms=cash.Indexed??throw invalid();
+  var following=terms is {ObservationConvention:Monthly,PaymentConvention:Following25,PaymentDay:25};
   if(cash.Role!="indexed_consideration"||cash.Price is not null||cash.TariffCode is not null||cash.PaymentAt is not null||
-   terms.PaymentConvention!=Payment||terms.PaymentDay is <1 or >28||string.IsNullOrWhiteSpace(terms.Spread))throw invalid();
+   (!following&&(terms.PaymentConvention!=Payment||terms.PaymentDay is <1 or >28))||string.IsNullOrWhiteSpace(terms.Spread))throw invalid();
   if(from>=to||from<physical.Quantities.From||to>physical.Quantities.To)
    throw new MarketDataException("gas_composition_input","Payment dates must lie within the source's gas days.");
   var spread=ExactDecimal.Parse(terms.Spread);var limit=ExactDecimal.Parse("1000000000000");
@@ -44,8 +46,9 @@ internal static class GasIndexedCash
   foreach(var day in physical.GenerateSchedule().Quantities.Rows.Where(d=>d.OperatingDay>=from&&d.OperatingDay<to))
   {
    var selected=publication(day.OperatingDay);
-   var nextMonth=new DateOnly(day.OperatingDay.Year,day.OperatingDay.Month,1).AddMonths(1);
-   var payment=new DateTimeOffset(nextMonth.AddDays(terms.PaymentDay-1).ToDateTime(TimeOnly.MinValue,DateTimeKind.Utc));
+   var month=new DateOnly(day.OperatingDay.Year,day.OperatingDay.Month,1);
+   var due=following?Aeco7A.PhysicalPayment(month,calendars.For(CalendarPurpose.Payment)):month.AddMonths(1).AddDays(terms.PaymentDay-1);
+   var payment=new DateTimeOffset(due.ToDateTime(TimeOnly.MinValue,DateTimeKind.Utc));
    PaymentDatePolicy.RequireCompletion(payment,day.End);
    periods.Add(new(day.OperatingDay,day.OperatingDay.AddDays(1),selected.Fixing.FixingAt,payment,FloatingAveraging.CalendarDayArithmetic,
     [selected.Projection],[selected.Fixing],null,new UnitPrice(spread,quote),null,forecast,
@@ -67,5 +70,5 @@ internal static class GasIndexedCash
    throw new MarketDataException(code,"Each payment day requires one exact qualified index fixing definition on its projection contract.");
   return fixings[0];
  }
- internal static MarketDataException Terms()=>new("gas_index_terms","Select point publications or a named daily or monthly index, an explicit spread and a next-month UTC payment day from 1 through 28.");
+ internal static MarketDataException Terms()=>new("gas_index_terms","Select point publications or a named daily or monthly index, an explicit spread and a next-month UTC payment day from 1 through 28. A named monthly index also supports the 25th or next payment business day.");
 }

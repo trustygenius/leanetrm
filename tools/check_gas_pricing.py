@@ -1,8 +1,10 @@
 """Independent admission and valuation oracles for synthetic gas payment entries."""
+import json
+from collections.abc import Callable
 from copy import deepcopy
 from fractions import Fraction
-import json
 from uuid import uuid4
+
 from preview_client import PreviewClient, initial_frame
 from preview_fixture import trade_booking
 from synthetic_side_calendars import side_calendar_policy
@@ -32,38 +34,305 @@ def request(c):
     return context,body
 
 
-def run_checks(url,query,manifest,run_worker,admin_load):
-    c=PreviewClient(url);c.bootstrap();c.call('profile',dict(profile='trader'))
-    context,body=request(c)
-    booked=c.call('gas/composition/book',body)
-    assert c.call('gas/composition/book',body)==booked
-    terms=json.loads(query(f"SELECT jsonb_agg(jsonb_build_array(slot,share_n::text,share_d::text,part_kind,part_lower_n::text,part_lower_d::text,part_upper_n::text,part_upper_d::text) ORDER BY slot) FROM trading.gas_component_terms WHERE instrument_id='{booked['instrumentId']}';"))
-    assert terms==[[0,None,None,None,None,None,None,None],[1,'1','1','band','0','1','4','5'],[2,'1','1','band','4','5',None,None],[3,'1','1','shortfall','1','1',None,None],[4,'1','1','shortfall','1','1',None,None]],terms
-    bad=[]
-    eight=deepcopy(body);eight['cashSides']=[{**eight['cashSides'][0],'code':f'pay_{i}'} for i in range(8)];bad.append(eight)
-    linked=deepcopy(body);linked['physicalSides'][0].pop('quantityPolicy');linked['physicalSides'].append({**linked['physicalSides'][0],'code':'linked','quantity':None,'link':dict(source='gas',formula='gross_less_fraction',fraction='0.02')});bad.append(linked)
-    early=deepcopy(body);early['cashSides'][0]['deliveryFrom']='2021-01-12';bad.append(early)
-    equal=deepcopy(body);equal['cashSides'][0]['part']=dict(kind='band',lower='8000',upper='8000');bad.append(equal)
-    missing=deepcopy(body);missing['cashSides'][0].pop('share');bad.append(missing)
+def run_checks(
+    url: str,
+    query: Callable[[str], str],
+    manifest: dict,
+    run_worker: Callable[[], object],
+    admin_load: Callable[[dict], dict],
+) -> dict[str, str]:
+    """Exercise booking, replay, risk, preview and billing on synthetic gas trades."""
+    c = PreviewClient(url)
+    c.bootstrap()
+    c.call("profile", {"profile": "trader"})
+    context, body = request(c)
+    aeco_scenarios(
+        c, context, body["cashSides"][0]["calendarPolicy"]["payment"]["calendar"]
+    )
+    booked = c.call("gas/composition/book", body)
+    assert c.call("gas/composition/book", body) == booked
+    terms = json.loads(
+        query(
+            f"SELECT jsonb_agg(jsonb_build_array(slot,share_n::text,share_d::text,part_kind,part_lower_n::text,part_lower_d::text,part_upper_n::text,part_upper_d::text) ORDER BY slot) FROM trading.gas_component_terms WHERE instrument_id='{booked['instrumentId']}';"
+        )
+    )
+    assert terms == [
+        [0, None, None, None, None, None, None, None],
+        [1, "1", "1", "band", "0", "1", "4", "5"],
+        [2, "1", "1", "band", "4", "5", None, None],
+        [3, "1", "1", "shortfall", "1", "1", None, None],
+        [4, "1", "1", "shortfall", "1", "1", None, None],
+    ], terms
+    bad = []
+    eight = deepcopy(body)
+    eight["cashSides"] = [
+        {**eight["cashSides"][0], "code": f"pay_{i}"} for i in range(8)
+    ]
+    bad.append(eight)
+    linked = deepcopy(body)
+    linked["physicalSides"][0].pop("quantityPolicy")
+    linked["physicalSides"].append(
+        {
+            **linked["physicalSides"][0],
+            "code": "linked",
+            "quantity": None,
+            "link": {
+                "source": "gas",
+                "formula": "gross_less_fraction",
+                "fraction": "0.02",
+            },
+        }
+    )
+    bad.append(linked)
+    early = deepcopy(body)
+    early["cashSides"][0]["deliveryFrom"] = "2021-01-12"
+    bad.append(early)
+    equal = deepcopy(body)
+    equal["cashSides"][0]["part"] = {"kind": "band", "lower": "8000", "upper": "8000"}
+    bad.append(equal)
+    missing = deepcopy(body)
+    missing["cashSides"][0].pop("share")
+    bad.append(missing)
     for invalid in bad:
-        invalid['operationId']=str(uuid4())
-        assert c.call('gas/composition/book',invalid,expected=422)['code']=='gas_composition_input'
-    for convention,index,code in [('daily_published_index_v1','synthetic_entry_daily','gas_index_terms'),('named_index_daily_v1','synthetic_missing_index','gas_index_coverage')]:
-        invalid=deepcopy(body);invalid['operationId']=str(uuid4());invalid['cashSides'][0]['indexed'].update(observationConvention=convention,index=index)
-        assert c.call('gas/composition/book',invalid,expected=422)['code']==code
+        invalid["operationId"] = str(uuid4())
+        assert (
+            c.call("gas/composition/book", invalid, expected=422)["code"]
+            == "gas_composition_input"
+        )
+    for convention, index, code in [
+        ("daily_published_index_v1", "synthetic_entry_daily", "gas_index_terms"),
+        ("named_index_daily_v1", "synthetic_missing_index", "gas_index_coverage"),
+    ]:
+        invalid = deepcopy(body)
+        invalid["operationId"] = str(uuid4())
+        invalid["cashSides"][0]["indexed"].update(
+            observationConvention=convention, index=index
+        )
+        assert c.call("gas/composition/book", invalid, expected=422)["code"] == code
     # An exact period-total fraction and a shorter fixed payment must survive native admission.
-    plain=deepcopy(body);plain.update(operationId=str(uuid4()),profile='fixed_gas_composition_v1')
-    plain['physicalSides'][0]['quantityBasis']='period_total_equal_days'
-    plain['cashSides']=[dict(code='fixed',role='consideration',direction='pay',source='gas',stage='delivery',share='1',price='3',tariffCode=None,paymentAt='2021-02-10T00:00:00Z',
-                           deliveryFrom='2021-01-14',deliveryTo='2021-01-16',calendarPolicy=side_calendar_policy(body['cashSides'][0]['calendarPolicy']['payment']['calendar'],delivery=True,observation=False,payment=True))]
-    partial=c.call('gas/composition/book',plain)
-    assert Fraction(c.call('gas/composition/editor',dict(context=context,tradeId=partial['tradeId']))['valuation']['sides'][1]['presentValue'])==-20000
-    route_checks(c,context,body,booked,run_worker,admin_load)
-    modern_ticket_replay(c,context,body)
-    native_admission(query,manifest,body)
-    billing_checks(c,query,manifest,body,booked,plain)
-    print('PASS gas pricing admission: reduced shares and parts, monthly index, replay, independent refusals and exact partial period-total payment',flush=True)
-    return dict(tradeId=booked['tradeId'],instrumentId=booked['instrumentId'],snapshotId=context['snapshotId'])
+    plain = deepcopy(body)
+    plain.update(operationId=str(uuid4()), profile="fixed_gas_composition_v1")
+    plain["physicalSides"][0]["quantityBasis"] = "period_total_equal_days"
+    plain["cashSides"] = [
+        {
+            "code": "fixed",
+            "role": "consideration",
+            "direction": "pay",
+            "source": "gas",
+            "stage": "delivery",
+            "share": "1",
+            "price": "3",
+            "tariffCode": None,
+            "paymentAt": "2021-02-10T00:00:00Z",
+            "deliveryFrom": "2021-01-14",
+            "deliveryTo": "2021-01-16",
+            "calendarPolicy": side_calendar_policy(
+                body["cashSides"][0]["calendarPolicy"]["payment"]["calendar"],
+                delivery=True,
+                observation=False,
+                payment=True,
+            ),
+        }
+    ]
+    partial = c.call("gas/composition/book", plain)
+    assert (
+        Fraction(
+            c.call(
+                "gas/composition/editor",
+                {"context": context, "tradeId": partial["tradeId"]},
+            )["valuation"]["sides"][1]["presentValue"]
+        )
+        == -20000
+    )
+    route_checks(c, context, body, booked, run_worker, admin_load)
+    modern_ticket_replay(c, context, body)
+    monthly_payment(c, context, body, query, manifest)
+    native_admission(query, manifest, body)
+    billing_checks(c, query, manifest, body, booked, plain)
+    print(
+        "PASS gas pricing admission: reduced shares and parts, monthly index, replay, independent refusals and exact partial period-total payment",
+        flush=True,
+    )
+    return {
+        "tradeId": booked["tradeId"],
+        "instrumentId": booked["instrumentId"],
+        "snapshotId": context["snapshotId"],
+    }
+
+
+def aeco_scenarios(c: PreviewClient, context: dict, calendar: dict) -> None:
+    """Check physical and listed scenarios against independently computed results."""
+    wmr = dict(calendar, code="synthetic_wmr_days")
+    fx = {
+        "benchmark": "wmr_noon_est_v1",
+        "date": "2021-01-04",
+        "cadPerUsd": "1.3",
+        "calendar": wmr,
+    }
+    data = {
+        "context": context,
+        "calendar": calendar,
+        "deliveryMonth": "2021-01-01",
+        "product": "XAH",
+        "dailyQuantity": "100",
+        "spread": "-0.01",
+        "observations": [
+            {
+                "id": "a",
+                "tradeDate": "2020-12-03",
+                "priceCadPerGj": "1",
+                "volumeGj": "2",
+            },
+            {
+                "id": "b",
+                "tradeDate": "2020-12-18",
+                "priceCadPerGj": "4",
+                "volumeGj": "6",
+            },
+        ],
+        "fx": fx,
+    }
+    path = "gas/aeco/preview"
+    usd = c.call(path, data)
+    assert (
+        usd["indexPrice"] == "2.63764"
+        and usd["grossAmount"] == "8145.684"
+        and usd["paymentDate"] == "2021-02-25"
+    ), usd
+    assert usd["canBook"] is False and usd["fx"]["calendar"] == wmr
+    assert usd["fxCalendarDigest"] and usd["fxCalendarDigest"] != usd["calendarDigest"]
+    assert (
+        c.call(path, dict(data, fx=dict(fx, date="2021-01-01")), expected=422)["code"]
+        == "aeco_fx"
+    )
+    missing = dict(fx)
+    del missing["calendar"]
+    c.call(path, dict(data, fx=missing), expected=400)
+    invalid = dict(fx, calendar=dict(wmr, code="synthetic_missing"))
+    assert (
+        c.call(path, dict(data, fx=invalid), expected=422)["code"]
+        == "calendar_reference"
+    )
+    cad = c.call(path, dict(data, product="XAG", fx=None))
+    assert cad["canBook"] is False and cad["fxCalendarDigest"] is None
+    assert cad["indexPrice"] == "3.25" and cad["grossAmount"] == "10044", cad
+    assert c.call(path, dict(data, fx=None), expected=422)["code"] == "aeco_fx"
+    assert (
+        c.call(
+            path,
+            dict(data, calendar=dict(calendar, code="synthetic_missing")),
+            expected=422,
+        )["code"]
+        == "calendar_reference"
+    )
+    terms = {
+        "context": context,
+        "tradingCalendar": calendar,
+        "clearingCalendar": calendar,
+        "deliveryMonth": "2021-01-01",
+        "right": "put",
+        "strike": "3.25",
+        "referencePrice": "ab_nit_7a_usd_mmbtu_first_publication",
+        "publicationDate": "2021-01-01",
+        "priceUsdPerMmbtu": "3",
+    }
+    option = "gas/aeco/fqn/preview"
+    put = c.call(option, terms)
+    assert put["canBook"] is False
+    assert (
+        put["lastTradingDay"] == "2020-12-31" and put["exerciseDay"] == "2021-01-02"
+    ), put
+    assert put["futuresContracts"] == -1 and put["futuresPrice"] == "3.25", put
+    assert c.call(option, dict(terms, right="call"))["futuresContracts"] == 0
+    assert (
+        c.call(option, dict(terms, referencePrice="estimated"), expected=422)["code"]
+        == "aeco_option"
+    )
+    print(
+        "PASS gas AB-NIT physical scenarios and automatic exercise into futures",
+        flush=True,
+    )
+
+
+def monthly_payment(
+    c: PreviewClient,
+    context: dict,
+    source: dict,
+    query: Callable[[str], str],
+    manifest: dict,
+) -> None:
+    """Check payment roll, ticket reconciliation, replay and native admission."""
+    body = deepcopy(source)
+    body["operationId"] = str(uuid4())
+    body["cashSides"] = body["cashSides"][:1]
+    cash = body["cashSides"][0]
+    cash["calendarPolicy"]["payment"]["calendar"]["code"] = "synthetic_payment_days"
+    cash["indexed"].update(
+        paymentConvention="next_month_25_following_utc_v1", paymentDay=25
+    )
+    booked = c.call("gas/composition/book", body)
+    dates = query(f"""SELECT DISTINCT (r.value_at AT TIME ZONE 'UTC')::date
+        FROM trading.instrument_side_schedules s JOIN trading.side_schedule_rows r USING(catalog_id,schedule_id)
+        WHERE s.instrument_id='{booked["instrumentId"]}' AND s.slot=1 AND r.operation='output_guard';""")
+    assert dates == "2021-03-01", dates
+    draft = c.call(
+        "tickets/trade",
+        {
+            "context": context,
+            "tradeId": booked["tradeId"],
+            "bindingId": booked["instrumentId"],
+            "revision": 1,
+        },
+    )["draft"]
+    assert draft["sides"][1]["values"]["floating_payment_day"] == "following_25"
+    for pricing in ("named_daily", "point_publications"):
+        changed = deepcopy(draft)
+        side = changed["sides"][1]
+        side["values"]["floating_pricing"] = pricing
+        request = {
+            "context": context,
+            "draft": changed,
+            "side": side["code"],
+            "field": "floating_payment_day",
+        }
+        conflict = c.call("tickets/choices", request)
+        assert conflict["selectionConflict"] and conflict.get("startingValue") is None
+        assert "following_25" not in {x["value"] for x in conflict["choices"]}
+        side["values"]["floating_payment_day"] = "25"
+        eligible = c.call("tickets/choices", request)
+        assert not eligible.get("selectionConflict") and "25" in {
+            x["value"] for x in eligible["choices"]
+        }
+        del side["values"]["floating_payment_day"]
+        assert c.call("tickets/choices", request)["startingValue"]["value"] == "10"
+    assert (
+        c.call(
+            "tickets/book",
+            {
+                "context": context,
+                "draft": draft,
+                "definitionRevisionId": body["definitionRevisionId"],
+                "operationId": body["operationId"],
+            },
+        )
+        == booked
+    )
+    invalid = deepcopy(body)
+    invalid["operationId"] = str(uuid4())
+    invalid["cashSides"][0]["indexed"]["paymentDay"] = 26
+    assert (
+        c.call("gas/composition/book", invalid, expected=422)["code"]
+        == "gas_index_terms"
+    )
+    staged_booking(query, manifest, body, invalid, "gas_index_terms")
+    invalid["cashSides"][0]["indexed"].update(
+        paymentDay=25, paymentConvention="next_month_day_utc_v1"
+    )
+    staged_booking(query, manifest, body, invalid, "gas_index_schedule")
+    print(
+        "PASS gas monthly payment rolls through closures into March and retains its rule on replay",
+        flush=True,
+    )
 
 
 def modern_ticket_replay(c,context,source):

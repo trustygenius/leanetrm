@@ -64,9 +64,12 @@ def run_checks(query, manifest, psql=None, environment=None):
     check('the two gas roles and the agent-only gas role record owned gas, and Gas service setup alone sets it up',
           holders('RecordGasOwnedHoldings') == {'gas_operator', 'gas_service_admin', 'gas_lifecycle_operator'}
           and holders('ConfigureGasOwnedHoldings') == {'gas_service_admin'})
-    check('only the two gas roles can be on the customer side of custody, and no role that books reads gas operations',
-          holders('ReadGasOperations') & holders('ReadGasOwnedHoldings') == {'gas_operator', 'gas_service_admin'}
-          and not holders('BookTrade') & holders('ReadGasOperations'))
+    check(
+        'the two gas operations roles and storage settlement can read custody, and no booking role reads gas operations',
+        holders('ReadGasOperations') & holders('ReadGasOwnedHoldings')
+        == {'gas_operator', 'gas_service_admin', 'gas_storage_settler'}
+        and not holders('BookTrade') & holders('ReadGasOperations'),
+    )
     check('neither gas role can bind an automatic action policy, which needs RunJobs',
           not holders('RunJobs') & {'gas_operator', 'gas_service_admin'})
     check('grants made by hand before the migration are kept, and the migration installs the rest',

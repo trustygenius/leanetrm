@@ -40,6 +40,7 @@ def run_checks(Client: Callable[[], PreviewClient], check: Callable[..., None]) 
             "facility_operator",
             "gas_operator",
             "gas_service_admin",
+            "gas_storage_settler",
             "market_data_approver",
             "market_data_editor",
             "risk_analyst",
@@ -80,6 +81,7 @@ def run_checks(Client: Callable[[], PreviewClient], check: Callable[..., None]) 
         "facility_limits_admin",
         "gas_operator",
         "gas_service_admin",
+        "gas_storage_settler",
         "trade_supervisor",
     } | bilateral_roles
     operator_roles = {

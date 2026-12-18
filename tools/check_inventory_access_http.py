@@ -17,6 +17,7 @@ READERS = (
     "facility_limits_admin",
     "gas_operator",
     "gas_service_admin",
+    "gas_storage_settler",
     "contracts_officer",
     "credit_officer",
     "trade_confirmations",

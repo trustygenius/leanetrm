@@ -64,7 +64,7 @@ function storageTerms(catalog:StorageCatalog,entry:StorageEntry):{ok:true;terms:
  return {ok:true,terms:{
   ...(e.facilityProfileId?{facilityProfileId:e.facilityProfileId}:{}),definitionRevisionId:catalog.definitionRevisionId,referenceCatalogId:catalog.referenceCatalogId,referenceRevisionId:catalog.referenceRevisionId,
   quantity:curve.quantity,injectionCurve:e.injectionCurve,withdrawalCurve:e.withdrawalCurve,minimumInventory:e.minimumInventory,maximumInventory:e.maximumInventory,
-  ratchets:ratchetBands(entry),injectionFuel:e.injectionFuel,withdrawalFuel:e.withdrawalFuel,ratchetBasis:e.ratchetBasis,flowPolicy:e.flowPolicy,fuelBasis:e.fuelBasis,
+  ratchets:ratchetBands(entry).map(({lower,upper,injection,withdrawal})=>({lower,upper,maximumDailyInjection:injection,maximumDailyWithdrawal:withdrawal})),injectionFuel:e.injectionFuel,withdrawalFuel:e.withdrawalFuel,ratchetBasis:e.ratchetBasis,flowPolicy:e.flowPolicy,fuelBasis:e.fuelBasis,
   openingInventory:e.openingInventory,terminalMinimum:e.terminalMinimum,terminalMaximum:e.terminalMaximum,
   injectionCharge:e.injectionCharge,withdrawalCharge:e.withdrawalCharge,monthlyCapacityCharge:e.monthlyCapacityCharge,
   termFrom:e.termFrom,termTo:e.termTo,clock:e.clock,dayStartMinute:Number(start[1])*60+Number(start[2]),

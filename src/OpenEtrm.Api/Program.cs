@@ -114,6 +114,9 @@ const string malformed="The request is incomplete or malformed.";
     PostgresException p when p.MessageText.StartsWith("gas_storage_",StringComparison.Ordinal)
         =>(p.SqlState=="42501"?403:p.MessageText.Contains("conflict",StringComparison.Ordinal)||p.MessageText.Contains("stale",StringComparison.Ordinal)?409:422,
             p.MessageText,GasStorageStore.Refusal(p.MessageText)),
+    MarketDataException m when m.Code.StartsWith("gas_storage_",StringComparison.Ordinal)
+        =>(m.Code.Contains("conflict",StringComparison.Ordinal)||m.Code.Contains("stale",StringComparison.Ordinal)?409:422,
+            m.Code,m.Message),
     TicketFieldException {Code:"swing_payload"} => (413,"swing_payload","The election command exceeds 4 MiB."),
     PostgresException p when p.MessageText=="swing_booking_frame" => (422,p.MessageText,"Select the owned booking frame and its exact valuation instant."),
     PostgresException p when p.MessageText=="swing_election_conflict" => (409,p.MessageText,"Reload the trade and the current revision for every swing day."),
@@ -2132,6 +2135,8 @@ api.MapPost("/curve-marks/read",(HttpContext c,CurveMarksReadRequest body)=>
 // Gas storage contracts (D432, D433, D576): booking, plan in force, proposed plan, extrinsic stochastic valuation and policy revisions.
 var gasStorage=new GasStorageStore(database);
 var gasStorageExtrinsic=new GasStorageExtrinsicStore(database);
+var gasStorageFacilityAllocations=new GasStorageFacilityAllocationStore(database);
+var gasStorageOwnedBridge=new GasStorageOwnedBridgeStore(database);
 Task<IResult> GasStorageRead(HttpContext c,FuturesReadRequest context,Func<NpgsqlConnection,PreviewData,InputFrame,CancellationToken,Task<object>> work)=>TradingRead(c,
     context??throw new MarketDataException("gas_storage_terms","Select the shared financial context."),async(connection,view,ct)=>
     {
@@ -2143,6 +2148,57 @@ Task<IResult> GasStorageRead(HttpContext c,FuturesReadRequest context,Func<Npgsq
 api.MapPost("/gas-storage/catalog",(HttpContext c,FuturesReadRequest body)=>GasStorageRead(c,body,gasStorage.Choices));
 api.MapPost("/gas-storage/get",(HttpContext c,GasStorageReadRequest body)=>GasStorageRead(c,body.Context,
     (connection,data,frame,ct)=>gasStorage.Read(connection,data,frame,body.TradeId,ct)));
+api.MapPost("/gas-storage/reconcile",(HttpContext c,GasStorageStatementRequest body)=>GasStorageRead(c,body.Context,
+    (connection,data,frame,ct)=>gasStorage.Statement(connection,data,frame,body,ct)));
+api.MapPost("/gas-storage/activity",(HttpContext c,GasStorageActivityRequest body)=>GasStorageRead(c,body.Context,
+    (connection,data,frame,ct)=>gasStorage.Activity(connection,data,frame,body,ct)));
+api.MapPost("/gas-storage/actuals",(HttpContext c,GasStorageActualsRequest body)=>Locked(c,async session=>Results.Ok(
+    await TradingWrite(c,session,body.Context,"RecordGasOperations",
+        (connection,data,frame,ct)=>gasStorage.PrepareActuals(connection,data,frame,body,ct),
+        (connection,frame,prepared,ct)=>SaveStorageActivity(c,connection,prepared,ct)))));
+api.MapPost("/gas-storage/settle",(HttpContext c,GasStorageSettlementRequest body)=>Locked(c,async session=>Results.Ok(
+    await TradingWrite(c,session,body.Context,"PostGasStorageSettlements",
+        (connection,data,frame,ct)=>gasStorage.PrepareSettlement(connection,data,frame,body,ct),
+        (connection,frame,prepared,ct)=>SaveStorageActivity(c,connection,prepared,ct)))));
+Task<JsonElement> SaveStorageActivity(HttpContext c,NpgsqlConnection connection,string prepared,CancellationToken ct)
+{
+    c.Items["gas_storage_attempted"]=true;
+    return gasStorage.SaveActivity(connection,prepared,ct);
+}
+api.MapPost("/gas-storage/activity/status",(HttpContext c,GasStorageStatusRequest body)=>Locked(c,session=>
+    database.WithIdentity(Profile(session),"ReadGasOperations",async(connection,ct)=>
+    {
+        if(Pin(session).Context is not null)throw new MarketDataException("historical_read_only","Recover request outcomes from current working data.");
+        return Results.Ok(await gasStorage.ActivityStatus(connection,body.OperationId,null,ct));
+    },c.RequestAborted)));
+api.MapPost("/gas-storage/facility-allocations/read",(HttpContext c,GasStorageFacilityAllocationReadRequest body)=>GasStorageRead(c,body.Context,
+    (connection,_,_,ct)=>gasStorageFacilityAllocations.ReadFacility(connection,body,ct)));
+api.MapPost("/gas-storage/facility-allocations/trade",(HttpContext c,GasStorageTradeFacilityAllocationRequest body)=>GasStorageRead(c,body.Context,
+    (connection,data,frame,ct)=>gasStorageFacilityAllocations.ReadTrade(connection,data,frame,body,ct)));
+api.MapPost("/gas-storage/facility-allocations/record",(HttpContext c,GasStorageFacilityAllocationRecordRequest body)=>Locked(c,async session=>Results.Ok(
+    await TradingWrite(c,session,body.Context,"RecordFacilityQuantities",
+        (connection,_,frame,ct)=>gasStorageFacilityAllocations.PrepareRecord(connection,frame,body,ct),
+        (connection,_,prepared,ct)=>{c.Items["gas_storage_attempted"]=true;return gasStorageFacilityAllocations.SaveRecord(connection,prepared,ct);}))));
+api.MapPost("/gas-storage/facility-allocations/status",(HttpContext c,GasStorageFacilityAllocationStatusRequest body)=>Locked(c,session=>
+    database.WithIdentity(Profile(session),"ReadFacilityQuantities",async(connection,ct)=>
+    {
+        if(Pin(session).Context is not null)throw new MarketDataException("historical_read_only","Recover request outcomes from current working data.");
+        return Results.Ok(await gasStorageFacilityAllocations.Status(connection,body.OperationId,null,ct));
+    },c.RequestAborted)));
+api.MapPost("/gas-storage/owned-holdings/read",(HttpContext c,GasStorageOwnedReadRequest body)=>GasStorageRead(c,body.Context,
+    (connection,data,frame,ct)=>gasStorageOwnedBridge.Read(connection,data,frame,body,ct)));
+api.MapPost("/gas-storage/owned-holdings/preview",(HttpContext c,GasStorageOwnedPreviewRequest body)=>GasStorageRead(c,body.Context,
+    (connection,data,frame,ct)=>gasStorageOwnedBridge.Preview(connection,data,frame,body,ct)));
+api.MapPost("/gas-storage/owned-holdings/apply",(HttpContext c,GasStorageOwnedApplyRequest body)=>Locked(c,async session=>Results.Ok(
+    await TradingWrite(c,session,body.Context,"RecordGasOwnedHoldings",
+        (connection,data,frame,ct)=>gasStorageOwnedBridge.PrepareApply(connection,data,frame,body,ct),
+        (connection,frame,prepared,ct)=>{c.Items["gas_storage_attempted"]=true;return gasStorageOwnedBridge.SaveApply(connection,frame,prepared,ct);}))));
+api.MapPost("/gas-storage/owned-holdings/status",(HttpContext c,GasStorageOwnedStatusRequest body)=>Locked(c,session=>
+    database.WithIdentity(Profile(session),"ReadGasOwnedHoldings",async(connection,ct)=>
+    {
+        if(Pin(session).Context is not null)throw new MarketDataException("historical_read_only","Recover request outcomes from current working data.");
+        return Results.Ok(await gasStorageOwnedBridge.Status(connection,body.OperationId,null,ct));
+    },c.RequestAborted)));
 api.MapPost("/gas-storage/propose",(HttpContext c,GasStorageProposeRequest body)=>GasStorageRead(c,body.Context,
     (connection,data,frame,ct)=>gasStorage.Propose(connection,data,frame,body,ct)));
 api.MapPost("/gas-storage/proposal",(HttpContext c,GasStorageProposalRequest body)=>GasStorageRead(c,body.Context,
@@ -2158,7 +2214,7 @@ api.MapPost("/gas-storage/book",(HttpContext c,GasStorageBookRequest body)=>Lock
         async(connection,frame,prepared,ct)=>{c.Items["gas_storage_attempted"]=true;return prepared.Receipt??await gasStorage.Save(connection,frame,body,prepared.Prepared!,ct);}))));
 api.MapPost("/gas-storage/plan",(HttpContext c,GasStoragePlanRequest body)=>Locked(c,async session=>Results.Ok(
     await TradingWrite(c,session,body.Context,"BookTrade",
-        (connection,data,frame,ct)=>gasStorage.PreparePlan(connection,data,body,ct),
+        (connection,data,frame,ct)=>gasStorage.PreparePlan(connection,data,frame,body,ct),
         async(connection,frame,replayed,ct)=>{c.Items["gas_storage_attempted"]=true;return replayed??await gasStorage.SavePlan(connection,frame,body,ct);}))));
 api.MapPost("/gas-storage/valuation-policy",(HttpContext c,GasStorageValuationPolicyRecordRequest body)=>Locked(c,async session=>Results.Ok(
     await TradingWrite(c,session,body.Context,"BookTrade",
@@ -2324,6 +2380,8 @@ foreach(var operation in new[]{("receipt","receipt"),("allocation","allocation")
 var gasStore=new PhysicalGasStore(database);
 api.MapPost("/gas/catalog",(HttpContext c,FuturesReadRequest body)=>FuturesRead(c,body,
  (connection,data,frame,ct)=>gasStore.CatalogRead(connection,data,frame,ct),expectedConvention:PhysicalGasStore.Convention));
+gasStore.MapAecoPreviews(api,(c,context,read)=>FuturesRead(c,context,
+ (connection,data,frame,ct)=>read(connection,data,ct),expectedConvention:PhysicalGasStore.Convention));
 var gasBilling=new GasCashBillingStore(database);
 var gasBillingOperating=new GasBillingOperatingStore(database);
 api.MapPost("/gas/billing/worklist",(HttpContext c,GasBillingWorklistRequest body)=>Locked(c,session=>

@@ -111,6 +111,14 @@ public sealed class PhysicalGasStore(PreviewDatabase database)
   new{physicalReferences=(await ReferencePaths(c,data,ct)).Select(ReferencePath).ToArray()};
  internal Task<ImmutableArray<JsonElement>> Books(NpgsqlConnection c,CancellationToken ct)=>
   PreviewDatabase.Rows(c,"SELECT row_to_json(b)::text FROM trading.books b WHERE catalog_id=$1 ORDER BY name",[Catalog],ct);
+ internal void MapAecoPreviews(RouteGroupBuilder api,
+  Func<HttpContext,FuturesReadRequest,Func<NpgsqlConnection,PreviewData,CancellationToken,Task<object>>,Task<IResult>> read)
+ {
+  static FuturesReadRequest Require(FuturesReadRequest context) =>
+   context??throw new MarketDataException("aeco_context","Supply the gas read context.");
+  api.MapPost("/gas/aeco/preview",(HttpContext c,GasAecoPreview body)=>read(c,Require(body.Context),body.Read));
+  api.MapPost("/gas/aeco/fqn/preview",(HttpContext c,GasAecoOptionPreview body)=>read(c,Require(body.Context),body.Read));
+ }
  public async Task<object> CatalogRead(NpgsqlConnection c,PreviewData data,InputFrame frame,CancellationToken ct)
  {
   var (setup,publication)=await CurrentSetup(c,data,ct);
@@ -134,7 +142,7 @@ public sealed class PhysicalGasStore(PreviewDatabase database)
     valuation=matched.Length==1?ValuationDetails(data,matched[0]):null};
   }).ToArray();
   var books=await Books(c,ct);
-  return new{sideCalendars=await SideCalendarPolicies.Catalog(c,ct),gasSetupId=setup,gasSetupPublication=publication,physicalReferences=referencePaths.Select(ReferencePath).ToArray(),locations,pricingIndices=GasNamedIndexCash.Choices(data,await IndexDisplayNames.Read(c,IndexDisplayNames.Keys(data),ct)).ToArray(),tariffs=(await Tariffs(c,data,setup,ct)).Select(t=>new{code=t.Text("code"),name=t.OptionalText("logical_code")??t.Text("code"),pipeline=t.Text("pipeline_code"),product=t.Text("product_code"),quote=t.Text("quote_code"),rate=t.Text("rate"),validFrom=t.Text("valid_from"),validTo=t.Text("valid_to"),basis="contractual_delivery_quantity"}),books,legalEntities=await TradeParties.Catalog(c,Catalog,true,ct),counterparties=await TradeParties.Catalog(c,Catalog,false,ct),
+  return new{aecoProducts=Aeco7A.Products,sideCalendars=await SideCalendarPolicies.Catalog(c,ct),gasSetupId=setup,gasSetupPublication=publication,physicalReferences=referencePaths.Select(ReferencePath).ToArray(),locations,pricingIndices=GasNamedIndexCash.Choices(data,await IndexDisplayNames.Read(c,IndexDisplayNames.Keys(data),ct)).ToArray(),tariffs=(await Tariffs(c,data,setup,ct)).Select(t=>new{code=t.Text("code"),name=t.OptionalText("logical_code")??t.Text("code"),pipeline=t.Text("pipeline_code"),product=t.Text("product_code"),quote=t.Text("quote_code"),rate=t.Text("rate"),validFrom=t.Text("valid_from"),validTo=t.Text("valid_to"),basis="contractual_delivery_quantity"}),books,legalEntities=await TradeParties.Catalog(c,Catalog,true,ct),counterparties=await TradeParties.Catalog(c,Catalog,false,ct),
    scope="Future physical gas delivery with fixed contractual quantities, separate fixed consideration and optional usage fee. This profile admits up to 1200 operating days with exact monthly index coverage, fixed-offset or published captured IANA DST gas days, and no discounting. Actuals and settlement remain unavailable."};
  }
  internal async Task<(ImmutableArray<GasValuationAssignment> Assignments,GasDayClock Clock,JsonElement Mapping)> Metadata(NpgsqlConnection c,PreviewData data,PhysicalGasTerms body,CancellationToken ct,bool swingSource=false,string? bookingSide=null,GasCompositionReads? reads=null,InputFrame? frame=null)

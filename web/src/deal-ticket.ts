@@ -102,7 +102,7 @@ function editor(f:TicketField,value:string,choices:TicketChoice[]|undefined,edit
  if(f.type==='choice'){
   const named=namedChoiceLists.has(f.choices??''),select=el('select','ticket-control'),options=[{value:'',label:'Choose…'},...(choices??[]).map(c=>named?{...c,label:displayName(c.label)}:c)];
   // A value the current choices do not list (a booked or looked-up value) stays shown as it is, never silently emptied.
-  if(value&&!options.some(c=>c.value===value))options.push({value,label:value});
+  if(value&&!options.some(c=>c.value===value))options.push({value,label:f.retainedLabels&&Object.hasOwn(f.retainedLabels,value)?f.retainedLabels[value]:value});
   for(const c of named?distinctChoices(options):options){const option=el('option',undefined,c.label);option.value=c.value;select.append(option);}
   control=select;
  }else{const input=el('input','ticket-control');input.type=f.type==='date'?'date':'text';if(f.type==='decimal')input.inputMode='decimal';control=input;}
