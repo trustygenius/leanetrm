@@ -22,6 +22,47 @@ function extractAuthAssets(){
   return html;
 }
 
+test('sign-in pairs the Daybreak icon with the LeanETRM trademark',options,async()=>{
+  await withBrowserPage(extractAuthAssets(),async evaluate=>{
+    assert.equal(await evaluate("document.querySelector('h1').textContent.trim()"),'LeanETRM™');
+    assert.ok(await evaluate("document.querySelector('h1 svg[aria-hidden=true]')?.getBBox().width>0"));
+    assert.equal(await evaluate("document.querySelector('h1 sup[aria-hidden=true]')?.innerText"),'™');
+  });
+});
+
+test('Daybreak stays visible on startup and when navigation collapses in every theme',options,async()=>{
+  const shell=distIndex.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,'');
+  await withBrowserPage(shell,async(evaluate,command)=>{
+    await command('Emulation.setDeviceMetricsOverride',{width:1024,height:768,deviceScaleFactor:1,mobile:false});
+    await evaluate("document.body.dataset.startupState='loading'");
+    assert.ok(await evaluate("document.querySelector('.startup-brand svg')?.getBBox().width>0"));
+    await evaluate("delete document.body.dataset.startupState");
+    for(const skin of ['daybreak','foundry','energy'])for(const tone of ['light','dark']){
+      await evaluate(`Object.assign(document.documentElement.dataset,{skin:'${skin}',tone:'${tone}'})`);
+      for(const collapsed of [false,true]){
+        const result=await evaluate(`(()=>{
+          document.body.classList.toggle('sidebar-collapsed',${collapsed});
+          const home=document.querySelector('.brand');
+          const mark=home.querySelector('svg[aria-hidden=true]');
+          home.focus();
+          return {
+            name:home.getAttribute('aria-label'),
+            text:home.textContent.trim(),
+            focused:document.activeElement===home,
+            icon:mark.checkVisibility()&&mark.getBBox().width>0,
+            wordmark:home.querySelector('.brand-name').checkVisibility(),
+            trademark:home.querySelector('sup[aria-hidden=true]').checkVisibility(),
+            fits:document.querySelector('#sidebar-toggle').getBoundingClientRect().right<=
+              document.querySelector('.sidebar').getBoundingClientRect().right,
+          };
+        })()`);
+        assert.deepEqual(result,{name:'LeanETRM home',text:'LeanETRM™',focused:true,icon:true,wordmark:!collapsed,trademark:!collapsed,fits:true});
+        assert.deepEqual(await evaluate(`${themeAudit}(document.querySelector('.brand-row'),1).text`),[]);
+      }
+    }
+  });
+});
+
 test('real index.html paints the full-viewport startup wait screen before app.js executes',options,async()=>{
   // Replace app.js execution with a non-executing script carrying the same src prefix so we observe pre-JS first paint.
   const preJsPage=distIndex.replace(/<script type="module" src="(\/app\.js[^"]*)"><\/script>/,'<script type="text/plain" src="$1"></script>');

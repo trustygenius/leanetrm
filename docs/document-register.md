@@ -4,7 +4,7 @@ Status: R1a of the [design](superpowers/specs/2026-12-16-document-repository-des
 is merged under D607, with migration `0555_document_register.sql`; it is not
 deployed. R1b, macro-free packaged word-processor and spreadsheet files, is
 implemented on its pull request branch (migration
-`0556_document_office_files.sql`); it is pending review and is not merged.
+`0557_document_office_files.sql`); it is pending review and is not merged.
 Received invoices (R2, P46 Phase E) and copies of issued documents (R3) are not
 built.
 

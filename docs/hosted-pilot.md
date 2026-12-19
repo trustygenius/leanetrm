@@ -533,6 +533,36 @@ refused until the scanner answers. See the
 - **Not yet stated:** supported starting releases and recovery steps, and the
   scanner service has not been run through the release tooling.
 
+### Translated P&L result shape (D608)
+
+Implemented on branch `public/fx-translated-fee-pnl`, pending review and
+merge. No migration, no stored business-data change and no required stop.
+
+- **Affected interface.** The `reportingCurrency` part of a Trading P&L result
+  (`POST /api/portfolio/pnl/run`, and the same result when saved) within report
+  format `trading_pnl_report_v2`. It adds `policy`, `openingFxCorrection` on the
+  result and on each holding, `commissions` on each holding,
+  `unconvertedPriorFlows` and `sourceState` on each diagnostic. Each fee-bridge row
+  states the `fx_commission_unpaid_paid_bridge_v2` lines, with paid balances in
+  a separate `paid` part that has its own `paidErrorCode` and `paidDetail`. An
+  integration reading the earlier fee-bridge members `openingPaid`,
+  `restatedOpeningPaid` or `closingPaid` must read the new shape.
+- **Saved reports.** A saved report is a retained result and is not converted.
+  One saved before this release keeps its stored figures and still opens. Where
+  it holds fee balances under the earlier bridge, the page states that they were
+  translated by an earlier method and does not lay them out; run the report again
+  for the current lines. Its other figures show as saved.
+- **Behavior.** A restated report no longer needs FX rates for cash older than
+  its opening. An as-known report lists earlier cash for which neither cutoff
+  could read a rate from the same source, instead of withholding the holding.
+  A report whose fee rounding line exceeds what rounding can produce is refused
+  with `fx_commission_bridge`; report that as a defect. The page names each rate
+  the report could not read by currency, use, date and knowledge cutoff with a
+  plain reason, opens results that hold applied rates, and shows translated
+  commission payments beside P&L for the result and for each holding.
+- **Recovery.** Nothing beyond the ordinary release backup; the change writes no
+  business data.
+
 ## Page assistant
 
 The page assistant runs under `--hosted-pilot` ([ai-assistant.md](ai-assistant.md) §11,

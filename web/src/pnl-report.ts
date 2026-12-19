@@ -6,7 +6,7 @@ import {currencyKey} from './currency-labels.js';
 import {bridgeChart} from './pnl-bridge.js';
 import {displayDate} from './market-view.js';
 import {riskDeltaLabel,riskGammaLabel,volatilityDynamicsLabel} from './risk-report.js';
-import {amount,estimates,isZero,unavailable,type Contribution,type Currency,type Endpoint,type GreekEffect,type Position,type Report,type Total,type Values} from './pnl-model.js';
+import {amount,commissionBridgePolicy,estimates,isZero,unavailable,type Contribution,type Currency,type Endpoint,type GreekEffect,type Position,type Report,type ReportingCurrencyLine,type Total,type Values} from './pnl-model.js';
 
 type Shown={instant:(at:string)=>string;currency:number;chooseCurrency:(index:number)=>void};
 const currencyId=(c:Currency)=>currencyKey({code:c.code,...c.revision});
@@ -39,49 +39,104 @@ function greek(effect:GreekEffect,unavailable='Unavailable',missing=(count:numbe
 export function drawReport(host:HTMLElement,report:Report,shown:Shown){
  if(!report.totals.length){
   host.append(node('p',comparedDates(report,shown)),node('p','No gross holdings or cash in this scope.'));
-  if(report.reportingCurrency)host.append(reportingCurrencySection(report));
+  if(report.reportingCurrency)host.append(reportingCurrencySection(report,shown));
   if(report.commissions)host.append(commissionsSection(report));
   return;
  }
  const total=report.totals[shown.currency]??report.totals[0],rows=report.positions.filter(p=>currencyId(p.values.economicPnl.currency)===currencyId(total.currency));
  host.append(hero(report,total,rows.length,shown),metrics(total.values),factorsSection(report,total),bridgeSection(report,total),timeSection(report,total,shown),positionsSection(report,rows));
- if(report.reportingCurrency)host.append(reportingCurrencySection(report));
+ if(report.reportingCurrency)host.append(reportingCurrencySection(report,shown));
  if(report.commissions)host.append(commissionsSection(report));
 }
 
-function reportingCurrencySection(report:Report){
+const totalErrors:Record<string,string>={fx_pnl_incomplete:'at least one position could not be translated.',fx_numeric_range:'the amounts exceed the range this report adds exactly.'};
+const flowKinds:Record<string,string>={economic_cash:'Cash',non_earning_transfer:'Non-earning transfer',commission:'Commission payment'};
+// What a rate converts: a holding's value or an unpaid fee balance at a report date, cash or a fee payment at its own date, or a
+// transfer at its own.
+const rateUses:Record<number,string>={1:'Value or unpaid fees at a report date',2:'Cash or fee payment',3:'Non-earning transfer'};
+const rateUse=(use:number)=>rateUses[use]??'Other';
+// Why the backend could not translate a figure or read a rate, by its reason code.
+const fxReasons:Record<string,string>={
+ fx_rate_missing:'No FX rate is available for this currency and date at this knowledge cutoff.',
+ fx_bundle_missing:'The selected FX source is not available for this date at this knowledge cutoff.',
+ fx_fixing_missing:'The selected FX source has no final fixing for this date at this knowledge cutoff.',
+ fx_table_coverage:'The selected FX table has no rate for this date.',
+ fx_carry_age:'The latest FX close before this date is too old to use.',
+ fx_endpoint_anchor:'This report date does not fall on a scheduled FX close.',
+ rate_coverage:'The interest-rate curves of the selected FX source do not cover this date.',
+ discount_coverage:'The interest-rate curves of the selected FX source do not cover this date.',
+ fx_value_basis:'The value of this holding is not on a basis this report translates.',
+ fx_numeric_range:'The amounts exceed the range this report adds exactly.',
+ pnl_incomplete_valuation:'The value of this holding in its own currency is incomplete.'};
+const fxReason=(code:string|null|undefined)=>fxReasons[code??'']??'Unavailable';
+// A line's amount, or that it is unavailable.
+const line=(stated:ReportingCurrencyLine)=>stated.amount?amount(stated.amount):unavailable();
+function reportingCurrencySection(report:Report,shown:Shown){
  const fx=report.reportingCurrency!;
  const ccy=fx.currencyLabel??fx.currency.code.toUpperCase();
  const part=section('pnl-reporting-fx',`Reporting currency consolidation (${ccy})`);
  part.append(node('p','Consolidated figures are translated by the backend using the selected FX source and knowledge cutoffs. Native currency results above remain unchanged.'));
- if(fx.total){
-  const cards=node('div');cards.className='pnl-metrics';
-  for(const [label,m] of [['Consolidated economic P&L',fx.total.economicPnl],['PV movement',fx.total.valueMovement],['Period cash',fx.total.cash],['Prior cash adjustment',fx.total.priorCash],['Non-earning transfers',fx.total.transfers]] as const){
-   const card=node('div');card.append(node('span',`${label} (${ccy})`),amount(m));cards.append(card);
-  }
-  part.append(cards);
- }else if(fx.totalError){
-  part.append(node('p',`Consolidated total unavailable: ${fx.totalError}`));
- }
+ // Opening FX rates corrected after the opening knowledge cutoff move the consolidated figure; the part they move is stated with
+ // it. Commission payments are stated beside P&L and are no part of it. A line stated as zero is not drawn; one the backend
+ // could not state is drawn as unavailable. A listed commission payment rests on the commission figures, so they are drawn
+ // beside it even when they are zero.
+ const stated=(own?:ReportingCurrencyLine)=>!!own&&(!own.amount||!isZero(own.amount)),correction=stated(fx.openingFxCorrection)?fx.openingFxCorrection!:null;
+ const feeListed=!!fx.unconvertedPriorFlows?.some(f=>f.kind==='commission');
+ const cards=node('div');cards.className='pnl-metrics';
+ const card=(label:string,figure:HTMLElement)=>{const item=node('div');item.append(node('span',`${label} (${ccy})`),figure);cards.append(item);};
+ if(fx.total)for(const [label,m] of [['Consolidated economic P&L',fx.total.economicPnl],['PV movement',fx.total.valueMovement],['Period cash',fx.total.cash],['Prior cash adjustment',fx.total.priorCash],['Non-earning transfers',fx.total.transfers]] as const)card(label,amount(m));
+ else if(fx.totalError)part.append(node('p',`Consolidated total unavailable: ${totalErrors[fx.totalError]??'the translation is incomplete.'}`));
+ if(correction)card(correction.amount?'Included: opening FX rates corrected since the opening':'Opening FX rate correction',line(correction));
+ if(feeListed||stated(fx.commissions))card('Commission payments, not in P&L',line(fx.commissions));
+ if(cards.childElementCount)part.append(cards);
+ if(correction)part.append(node('p',correction.amount
+  ?'FX rates for the opening date were corrected after the opening knowledge cutoff. The amount shown is the opening holdings at the corrected rates less the same holdings at the rates first known. It is part of the consolidated economic P&L, not an addition to it.'
+  :'The part of the consolidated figures that a change in opening FX rates between the two knowledge cutoffs would explain cannot be stated for at least one opening holding. The translated positions show which.'));
  const book=(id:string)=>report.scope.books.find(b=>b.id===id)?.name??id;
  if(fx.positions.length){
-  part.append(node('h4',`Translated positions (${ccy})`),table(['Book','Opening','Closing','PV movement','Period cash','Economic P&L','Status'],
-   fx.positions.map(p=>p.values
-    ?[book(p.position.bookId),amount(p.values.openingValue),amount(p.values.closingValue),amount(p.values.valueMovement),amount(p.values.cash),amount(p.values.economicPnl),'Translated']
-    :[book(p.position.bookId),unavailable(),unavailable(),unavailable(),unavailable(),unavailable(),p.detail??p.errorCode??'Unavailable'])));
+  const each=fx.positions.some(p=>stated(p.openingFxCorrection)),paid=feeListed||fx.positions.some(p=>stated(p.commissions));
+  part.append(node('h4',`Translated positions (${ccy})`),table(['Book','Opening','Closing','PV movement','Period cash','Economic P&L',...(paid?['Commissions']:[]),...(each?['Opening FX rate correction']:[]),'Status'],
+   fx.positions.map(p=>{const own=[...(paid?[p.commissions?line(p.commissions):unavailable()]:[]),...(each?[p.openingFxCorrection?line(p.openingFxCorrection):unavailable()]:[])];return p.values
+    ?[book(p.position.bookId),amount(p.values.openingValue),amount(p.values.closingValue),amount(p.values.valueMovement),amount(p.values.cash),amount(p.values.economicPnl),...own,'Translated']
+    :[book(p.position.bookId),unavailable(),unavailable(),unavailable(),unavailable(),unavailable(),...own,fxReason(p.errorCode)];})));
  }
- if(fx.commissionBridge?.rows.length){
-  part.append(node('h4',`Commission FX remeasurement bridge (${ccy})`),table(['Book','Native currency','Opening unpaid','Determinations','Payments','FX remeasurement','Closing unpaid','Status'],
-   fx.commissionBridge.rows.map(r=>r.values
-    ?[book(r.bookId),r.nativeCurrencyLabel??r.nativeCurrency.code.toUpperCase(),amount(r.values.openingUnpaid),amount(r.values.periodDeterminations),amount(r.values.periodPayments),amount(r.values.fxRemeasurement),amount(r.values.closingUnpaid),'Translated']
-    :[book(r.bookId),r.nativeCurrencyLabel??r.nativeCurrency.code.toUpperCase(),unavailable(),unavailable(),unavailable(),unavailable(),unavailable(),r.detail??r.errorCode??'Unavailable'])));
+ if(fx.unconvertedPriorFlows?.length){
+  part.append(node('h4',`Earlier cash with no FX rate (${fx.unconvertedPriorFlows.length})`),
+   node('p','These amounts settled on or before the opening date and are the same at both knowledge cutoffs. Neither knowledge cutoff can read an FX rate for them, for the same reason and from the same FX source, so they add no prior cash adjustment to the consolidated figures and no correction to the commission payments.'),
+   table(['Book','Type','Effective','Amount','Native currency','Why no rate was read'],
+    fx.unconvertedPriorFlows.map(f=>[book(f.position.bookId),flowKinds[f.kind]??'Other',shown.instant(f.effectiveAt),amount(f.amount),f.nativeCurrencyLabel??f.amount.currency.code.toUpperCase(),fxReason(f.code)])));
+ }
+ const bridge=fx.commissionBridge;
+ if(bridge?.rows.length&&bridge.policy!==commissionBridgePolicy){
+  part.append(node('p','The fee balances in this saved report were translated by an earlier method and are not shown. Run the report again to see them.'));
+ }else if(bridge?.rows.length){
+  const native=(r:typeof bridge.rows[number])=>[book(r.bookId),r.nativeCurrencyLabel??r.nativeCurrency.code.toUpperCase()];
+  const blanks=(count:number)=>Array.from({length:count},unavailable);
+  part.append(node('h4',`Unpaid fees at the opening, as now known (${ccy})`),
+   node('p','Opening unpaid as now known is opening unpaid, plus the correction of the opening FX rate, plus earlier fees and payments corrected since, each at the rate of its own date, plus the FX movement on those corrections from their dates to the opening.'),
+   table(['Book','Native currency','Opening unpaid','Opening FX rate correction','Earlier fee and payment corrections','FX movement on those corrections','Opening unpaid as now known','Status'],
+    bridge.rows.map(r=>r.values
+     ?[...native(r),amount(r.values.openingUnpaid),amount(r.values.openingFxCorrection),amount(r.values.priorCorrections),amount(r.values.priorFxRemeasurement),amount(r.values.restatedOpeningUnpaid),'Translated']
+     :[...native(r),...blanks(5),fxReason(r.errorCode)])),
+   node('h4',`Unpaid fees over the period (${ccy})`),
+   node('p','Closing unpaid is opening unpaid as now known, plus fees determined and reversed, less fees paid, each at the rate of its own date, plus the FX movement on the balance left unpaid between those dates, plus rounding. Rounding is the difference between rounding a balance once and rounding its parts.'),
+   table(['Book','Native currency','Opening unpaid as now known','Fees determined','Fees reversed','Fees paid','FX movement on the unpaid balance','Rounding','Closing unpaid','Status'],
+    bridge.rows.map(r=>r.values
+     ?[...native(r),amount(r.values.restatedOpeningUnpaid),amount(r.values.periodDeterminations),amount(r.values.periodReversals),amount(r.values.periodPayments),amount(r.values.fxRemeasurement),amount(r.values.quantizationAdjustment),amount(r.values.closingUnpaid),'Translated']
+     :[...native(r),...blanks(7),fxReason(r.errorCode)])),
+   node('h4',`Paid fees (${ccy})`),
+   node('p','Each payment is translated at the rate of its own date, so paid fees need a rate for every payment made. Opening paid as now known is opening paid, plus corrections of those rates, plus payments corrected since.'),
+   table(['Book','Native currency','Opening paid','FX rate corrections','Payment corrections','Opening paid as now known','Closing paid','Status'],
+    bridge.rows.map(r=>r.paid
+     ?[...native(r),amount(r.paid.opening),amount(r.paid.fxCorrection),amount(r.paid.corrections),amount(r.paid.restatedOpening),amount(r.paid.closing),'Translated']
+     :[...native(r),...blanks(5),fxReason(r.paidErrorCode)])));
  }
  if(fx.rates.length){
   const details=node('details');
   details.append(node('summary',`Applied FX rates (${fx.rates.length})`),table(['Source currency','Use','Factor (exact rational)','Legs'],
    fx.rates.map(r=>[
     r.queryCurrencyLabel??r.query.currency.code.toUpperCase(),
-    words(r.query.use),
+    rateUse(r.query.use),
     `${r.numerator} / ${r.denominator}`,
     r.legs.map(l=>l.kind==='fx_table'
      ?`${l.baseCurrencyLabel??l.baseCurrency?.code.toUpperCase()}/${l.quoteCurrencyLabel??l.quoteCurrency?.code.toUpperCase()}${l.inverse?' (inverse)':''} · table rev ${l.revision}`
@@ -90,7 +145,8 @@ function reportingCurrencySection(report:Report){
   part.append(details);
  }
  if(fx.diagnostics.length){
-  part.append(table(['FX diagnostic','Detail'],fx.diagnostics.map(d=>[words(d.code),d.detail])));
+  part.append(node('h4',`FX rates that could not be read (${fx.diagnostics.length})`),table(['Currency','Rate used for','Date','Knowledge cutoff','Reason'],
+   fx.diagnostics.map(d=>[d.query.currency.code.toUpperCase(),rateUse(d.query.use),shown.instant(d.query.at),shown.instant(d.query.knownAt),fxReason(d.code)])));
  }
  return part;
 }

@@ -54,11 +54,13 @@
 }
 
 /* Shared shell and controls. Skin selectors never select a business module to fork its layout. */
-.brand-icon{position:relative;display:block;width:29px;height:26px;flex:none;background:none;padding:0;color:var(--sun)}
-.brand-icon::before,.brand-icon::after{content:"";position:absolute;background:currentColor;left:0;width:100%}
-.brand-icon::before{top:0;height:14px;border-radius:20px 20px 0 0}
-.brand-icon::after{top:15px;height:11px;clip-path:polygon(0 0,100% 0,94% 24%,6% 24%,6% 36%,91% 36%,80% 57%,20% 57%,20% 73%,72% 73%,50% 95%,28% 73%,20% 73%,20% 57%,6% 36%,6% 24%)}
+.brand-icon{display:block;flex:none;width:27px;height:27px;fill:var(--brand-mark)}
 .brand-name{font:700 20px/1 var(--font-mark);letter-spacing:-.5px}
+.brand-name sup{margin-left:.12em;font:600 .54em/0 system-ui,sans-serif;vertical-align:super;letter-spacing:0}
+@media(min-width:761px) and (max-width:1190px){
+ .brand{gap:6px}
+ .brand-name{font-size:17px}
+}
 .sidebar .brand,.sidebar .nav-item:hover,.sidebar .nav-item.active,.sidebar .side-note strong{color:var(--sidebar-heading)}
 .sidebar .nav-item{border-radius:var(--radius-sm)}
 .sidebar .nav-group summary{color:var(--sidebar-muted)}

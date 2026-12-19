@@ -1,5 +1,84 @@
 # Local verification and continuous integration
 
+## Translated P&L across knowledge cutoffs (D608, D609, `public/fx-translated-fee-pnl` branch)
+
+Re-verified on 19 December 2026 on branch `public/fx-translated-fee-pnl` over
+`master` at `f91d05ee` (pending review and merge), on Ubuntu 24.04.5 with
+PostgreSQL `19.0`, .NET SDK `10.0.402`, Node `22.23.5` and Python `3.13.18`,
+against isolated disposable PostgreSQL 19 clusters and synthetic data:
+`OpenEtrm.Rates.Checks` (106 checks passed), `OpenEtrm.Api.Checks
+--fx-reporting-selection`, `OpenEtrm.MarketData.Checks --fx-reporting`, the FX
+workspace check (`tools/run_preview.py --check --fx-workspace-check`, exit 0,
+102 `PASS` lines, including the Trading P&L figures below), `npx tsc --noEmit`
+and `node --test` of `tests/fx-workspace-browser.test.mjs` and
+`tests/pnl-view-browser.test.mjs` (60 of 60, with master's
+`tests/startup-screen-browser.test.mjs` 65 of 65), `tests/test_check_all.py`,
+decision-number uniqueness, migration identity, frozen migrations and module
+boundaries. The rest of the web suite and `tools/check_all.py` as a whole were
+not run in that pass.
+
+Verified on 16 December 2026 on `claude/beautiful-ritchie-dy3i05`, the source
+branch on the public fork before consolidation (over that fork's `master` at
+`1a9571f8`; the revisions named in this record are that branch's), on Ubuntu
+24.04.5 (x86_64, 4 cores) with PostgreSQL `19.0`, .NET SDK `10.0.402`, Node `24.22.0`, Python
+`3.13.18` and Chrome for Testing `158.0.8127.88`, against isolated disposable
+PostgreSQL 19 clusters and synthetic data. Nothing below ran on a GitHub runner.
+
+The checks of the measured fee FX line, a corrected earlier fee payment, earlier
+cash in a restated report and a corrected opening rate were written first and
+failed against the translation at `1a9571f8`. The checks added after independent
+review of the change were each seen to fail before their fix: flows listed
+beside an unavailable holding, a correction reported unavailable in a restated
+report, a blank source state and a missing rate recorded for the reporting
+currency itself.
+
+A second independent review, of those fixes, found two defects and four
+weaknesses, all resolved in a follow-up commit on the branch. A source state was
+stated for a path whose unread leg was not its last, although the later legs
+were never read; it is now stated only over the whole path. A commission payment
+was listed without the figure that rests on it; each holding now states its own
+commission payments on the result, and the page draws them. The page no longer
+describes an unavailable opening correction as a correction that happened,
+speaks of a close for a table source or labels an unpaid-fee rate as a holding
+value. Each boundary balance of the fee bridge is converted once, so the
+rounding bound also covers the FX movement line. The wire check was seen to fail
+before the per-holding line was added and the page test before the page change;
+the source-state rule had no check before and none can reach it through a
+database.
+
+A confirmation pass over that follow-up found no wrong figure: 6,000 random fee
+histories gave identical figures before and after the boundary change, with and
+without missing rates. It found two page faults, fixed in a third commit with
+the page test seen failing first: a listed commission payment had no figure
+beside it when that figure was zero, and the sentence for an unavailable opening
+correction named a cause that need not hold. Only
+`tests/fx-workspace-browser.test.mjs` covers that page; it was run again (3 of
+3) and the rest of the web suite was not.
+
+| Check | Result |
+|---|---|
+| `OpenEtrm.Rates.Checks` `--fx-fees`, `--fx-pnl`, `--fx-curves` | Passed: the translated fee bridge, FX P&L across three currencies, across knowledge cutoffs, by row and line, the prepared market, and the FX curve. |
+| `OpenEtrm.Rates.Checks`, whole suite | Exit 0, `106 rate convention checks passed`. |
+| 30,000 random histories against an independent exact-rational calculation (15,000 fee histories, 15,000 P&L cases; a temporary harness, not kept in the repository), run before the second review and again, with another seed, after its fixes | No figure differed in either run. The bridge asked for exactly the rates it read in every case, and the rounding bound stopped no valid history. |
+| 18 single-change variants of the fee bridge, the gross translation and the prepared market, each built and run against `--fx-fees` and `--fx-pnl`, before the second review | 17 failed a check, two of them on the rounding bound (`fx_commission_bridge`). The one that passed walks the period's events in reverse, which changes no total. |
+| One boundary balance of the fee bridge scaled by 1.5, after the second review's fix | Stopped by the rounding bound (`fx_commission_bridge`). Before the fix the same kind of change moved the FX movement line without reaching the bound. |
+| `OpenEtrm.Api` build | 0 warnings, 0 errors. |
+| `OpenEtrm.Api.Checks --fx-reporting-selection`, now run by `tools/check_all.py` | Passed: the selection contract, the source-state rule over a whole path, and the result stating each holding's commission payments beside the unread earlier payments they rest on. |
+| `OpenEtrm.MarketData.Checks --fx-reporting` | Passed, before the second review; nothing it covers changed after. |
+| FX workspace against PostgreSQL 19 (`tools/run_preview.py --fx-workspace-check`), run again after the second review's fixes | Exit 0, 101 `PASS` lines both times. The new Trading P&L step books a USD swap, saves a two-day EUR/USD table and runs the report in EUR: native 82.33709242886222997 to 92.2548992904209971 USD translates at 1.25 and 1.28 to 65.869673943089783976 and 72.074140070641403984 EUR under one cutoff and under two; an opening cutoff before the table and a table without the opening day keep the native totals and withhold the translated total. |
+| Cash and P&L against PostgreSQL 19 (`tools/run_preview.py --check --cash-pnl-check`), before the second review | Exit 0, 107 `PASS` lines. It selects no reporting currency, so the later fixes do not reach it. |
+| Web client (`npm run build`; `node --test --test-concurrency=1 tests/*.test.mjs`), run again after the second review's fixes | 3,015 tests: 3,005 passed and 10 failed (3,006 and 9 in the earlier run), all typed-day-quantity cases in `tests/deal-ticket-browser.test.mjs`. That file fails the same family of cases on an unmodified checkout of `1a9571f8` here, 10 of 27. `tests/fx-workspace-browser.test.mjs` passed 3 of 3. |
+| `tools/check_fx_workspace.py` with the pinned ruff and ty (`uv run --locked`) | `ruff check`, `ruff format --check` and `ty check` passed. |
+| Repository Python unit suite (`python3 -m unittest discover -s tests -p 'test_*.py'`), including decision-number uniqueness, the documentation and feature evidence checks and the pinned list of managed checks, run again after the second review's fixes | 491 tests, `OK`. |
+
+Not run: `tools/check_all.py` as a whole and the other groups of
+`OpenEtrm.Api.Checks` and `OpenEtrm.MarketData.Checks`; a scheduled-bundle read
+or the translated fee bridge over recorded commissions against a database, which
+no check in the repository covers, so nothing executes the store's reading of a
+close or produces a listed earlier flow through a database; and a feature recording, since no recorded
+flow reaches the reporting-currency section of the Trading P&L page. Nothing was
+measured for performance.
+
 ## Feature video build limit (`claude/youthful-edison-1v3np0`)
 
 Verified on 17 December 2026 on branch `claude/youthful-edison-1v3np0` over
@@ -15577,3 +15656,41 @@ Linux, 4 CPUs, PostgreSQL 19.0, .NET SDK 10.0.402, synthetic data:
 Not run: hosted CI, the remaining `tools/check_all.py` groups, the browser
 suites and `OpenEtrm.Api.Checks`. The hosted failure's statistics were not
 observed; the local failure has the same response, SQLSTATE and frames.
+
+### ISO virtual evidence reads — 2026-12-19
+
+The `ppa` group's "ISO virtuals & convergence bids … award intake and browser"
+check failed in a merge-queue run on 17 December: the trader's ISO auctions page
+stayed busy past the browser flow's 10 s wait, and the API's read was then
+cancelled (SQLSTATE `57014` in `IsoVirtualPortfolio.LoadRtEvidence`). Local
+measurement on Linux, 4 CPUs, PostgreSQL 19.0, .NET SDK 10.0.402, synthetic
+data, with statement and plan logging added for the measurement only:
+
+- `security.read_iso_virtual_evidence` tested `security.iso_ftr_visible` on
+  every candidate price row: up to about 2,600 rows from about four
+  publications per read. One page load made about 16 reads; each took 0.6 to
+  1.7 s, about 10 s per page.
+- `tools/run_preview.py --check --iso-virtuals-check --browser-check` on
+  `master` `ea89e118` passed in 3 of 3 runs. With a scratch body that still
+  tested visibility per row, it failed in 2 of 2 runs with the browser timeout
+  seen in CI. The hosted failure was not reproduced on unmodified `master`.
+- **After** migration `0556` (visibility tested once per distinct
+  publication): the same preview check passed in 3 of 3 runs. Across a run,
+  evidence reads took 6.2 s in total (p95 40 ms, maximum 91 ms), against
+  117 s (p95 1.3 s, maximum 2.2 s) with per-row visibility.
+- `tools/check_iso_virtual_evidence_reads.py --pg-bin
+  /usr/lib/postgresql/19/bin`: **7/7 PASS** with the migration; without it the
+  first full read (64 nodes, one day of five-minute prices) exceeds its 5 s
+  statement bound. An independent review timed that read at 0.84 to 1.0 s with
+  the migration and 11.6 to 12.0 s without, compared both bodies' results on one
+  cluster (identical), and confirmed the migration's guard refuses changed
+  grants, settings or helper volatility and applies to a fresh database.
+- `tools/check_module_boundaries.py`, `tests/test_check_all.py`,
+  `tests/test_frozen_migrations.py`, `tests/test_module_boundaries.py`,
+  `tests/test_migration_identity.py`, `tests/test_migration_spliced_conditions.py`
+  and `tests/test_documentation_check.py` passed; ruff and ty pass on the new
+  check.
+
+Not run: hosted CI, the other `tools/check_all.py` groups and
+`OpenEtrm.Api.Checks`. The other ISO readers that test visibility per row were
+not measured.

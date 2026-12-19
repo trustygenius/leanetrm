@@ -275,7 +275,7 @@ internal static class GasStorageInTermChecks
                 Equal(a.CapacityChargePresentValue.ToExactString(), b.CapacityChargePresentValue.ToExactString(), pol.Model + " CapacityChargePresentValue");
             }
 
-            // 4. D603 month-boundary capacity handoff:
+            // 4. D606 month-boundary capacity handoff:
             //    - On Feb 28 12:00 UTC (final day of Feb still in progress): Feb is NOT yet settleable in D600,
             //      so UncompletedDays retains Feb and CapacityChargePresentValue stays -3000 (2 months)!
             var feb28Mid = Fixture.Utc("2041-02-28T12:00:00Z");

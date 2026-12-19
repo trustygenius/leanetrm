@@ -15,10 +15,10 @@
   --border:#1e2740;--border-strong:#2f3b5c;--border-hover:#4a5a86;
   --text:#f3f5fa;--text-2:#b9c1d6;--text-3:#8d97b0;--text-disabled:#626d8a;
   /* The accent fills controls and marks what is selected (3:1 or better on every surface) under --on-accent text (4.5:1 or better,
-     hovered too); text in the accent's colour is --accent-text. --brand-cool and --brand-warm are the brand's pair: the mark's
-     gradient, the focus ring and highlights. */
+     hovered too); text in the accent's colour is --accent-text. --brand-mark is the Daybreak sunrise. The cool and warm accents
+     are used for focus rings and highlights. */
   --accent:#3462ff;--accent-hover:#2a54e6;--accent-soft:#131d3d;--accent-border:#2a3f85;--accent-text:#a9c8ff;--on-accent:#fff;
-  --brand-cool:#8bb6ff;--brand-warm:#ffb267;--focus:var(--brand-cool);
+  --brand-mark:#f5661b;--brand-cool:#8bb6ff;--brand-warm:#ffb267;--focus:var(--brand-cool);
   --spread:var(--brand-warm);--warn:#ffcf8a;--warn-soft:#2a2010;--warn-border:#5a4520;
   --danger:#ff8f80;--danger-soft:#2a1414;--danger-border:#5a2a26;
   /* Commodity identity and polarity. Fills are for dots, bars and marks (3:1 or better on every surface); text that carries a gain
@@ -4006,7 +4006,7 @@ body[data-startup-state=failed] #startup-screen{display:block;position:static;ma
 body[data-startup-state=failed] .startup-card{max-width:640px;box-shadow:var(--shadow);border-color:var(--danger-border)}
 .startup-head{display:flex;align-items:center;justify-content:space-between;gap:16px;min-width:0}
 .startup-brand{display:flex;align-items:center;gap:14px;min-width:0}
-.startup-brand .brand-icon{width:34px;height:36px;font-size:28px;flex-shrink:0}
+.startup-brand .brand-icon{width:36px;height:36px}
 .startup-heading-copy{min-width:0}
 .startup-heading-copy .eyebrow{margin-bottom:2px}
 .startup-heading-copy h2{font-size:20px;line-height:1.25;margin:0;color:var(--text)}

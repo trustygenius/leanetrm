@@ -3,7 +3,9 @@
 Implemented on this branch — workspace appearance (D383, amended). A shared
 theme picker offers Daybreak Grid by default, Foundry Daybreak and Energy Grid
 in light and dark modes. Preferences stay in the browser. The workbench and
-both pop-out windows share the selected palette.
+both pop-out windows share the selected palette. The default landing page,
+sign-in, startup and navigation now use the Daybreak sunrise. The desktop
+sidebar keeps the icon as the home link when collapsed.
 
 On this branch the [Power previews](structured-power-trading.md#scenario-tolls-and-dark-spreads)
 support binding startup notice and ramp durations for thermal scenarios, plus
@@ -134,8 +136,8 @@ database row caching or UI changes. See
 [D584](decisions.md#d584--curves-load-sql-and-api-latency-optimizations-branch-perfcurves-load-optimization)
 and [verification](verification.md#curves-load-performance-optimizations-d584-perfcurves-load-optimization-branch).
 
-Migration `0545_vol_surface_inputs_revised_plan.sql` (implemented on branch
-`claude/vol-surface-read-timeout`, pending review and merge; `-- module: core`)
+Migration `0545_vol_surface_inputs_revised_plan.sql` (merged on `master` in
+PR #626; `-- module: core`)
 keeps the stored surface's `inputsRevised` read inside the request limit when
 planner statistics predate a bulk-loaded catalog; see
 [vol surfaces](vol-surfaces.md#stored-revisions). Read from the SQL only, not
@@ -147,6 +149,15 @@ revisions bound by catalog alone. Other statements planned for a literal
 catalog have not been reviewed for the statistics state that `0545` addresses,
 and the previews do not refresh planner statistics after their bulk loads
 except before the lifecycle schedulers start.
+
+Migration `0556_iso_virtual_evidence_publications.sql` (implemented on branch
+`claude/iso-virtual-evidence-read`, pending review and merge;
+`-- module: power`) tests knowledge visibility in
+`security.read_iso_virtual_evidence` once per distinct publication instead of
+once per price row, so ISO virtual valuation reads stay well inside the page
+wait; see [ISO virtuals](iso-virtuals-and-utc.md#3-database-persistence-security-d238-and-d375).
+The other ISO readers of `0527`, `0533` and `0538` still test visibility on
+each row they consider and have not been measured on large books.
 
 Gas portfolio preparation reuses bounded composition reads within each resolved
 source, preserving exact binding revisions, retained cutoffs and per-binding
@@ -412,7 +423,20 @@ observed FX table persistence (`0520`), unpaid/paid fee balance bridge
 persisted `fx_convert` nodes (`0529`), regional intake (`0530`) and bookable
 FX hedges (`0531`). Full population replay and FX maturity cash-settlement
 lifecycle (`fx_delivery_due`) remain open; component checks are not installation
-qualification. D551 implements configured native price and volatility shocks;
+qualification.
+[D608](decisions.md#d608--translated-pl-across-knowledge-cutoffs-measured-fee-lines-cash-recognized-at-both-endpoints-and-corrected-opening-rates)
+(implemented on branch `public/fx-translated-fee-pnl`, pending review and
+merge) measures every translated fee-bridge line, reads no rate for cash both
+endpoints recognize unchanged, lists earlier cash with no readable rate on stated
+evidence and states a corrected opening rate within gross P&L. Selected by the
+owner and not yet implemented: the cash fixing `fx_scheduled_final_mid_v2`, so
+that cash and a holding at one instant read one rate, with its migration and
+upgrade check; and a rate on the date basis of date-discounted values. The FX
+workspace check runs Trading P&L with a table-backed FX selection against a
+database. Also open: database-backed checks of scheduled-bundle reads and of the
+translated fee bridge over recorded commissions, which no check in the
+repository runs today, and a recorded browser flow that reaches the
+reporting-currency section of the Trading P&L page. D551 implements configured native price and volatility shocks;
 see [curve risk settings](curve-risk-settings.md). These plans do not qualify a
 populated installation or authorize deployment; executed component checks and
 unrun gates are distinguished in the qualification plan.
@@ -445,8 +469,7 @@ explicit. Planned delivery areas include:
   editor. Phase B's first slice (D523, merged in PR #463) adds
   [document series, billing details and issued invoices and net
   statements](settlement-documents.md) with a Documents page. Its second slice
-  (D603, migrations 0547–0548, implemented on branch `feat/remittance-instructions`,
-  PR pending) adds [remittance instructions](settlement-documents.md#remittance-instructions)
+  (D603, migrations 0547–0548, merged in PR #625) adds [remittance instructions](settlement-documents.md#remittance-instructions)
   per legal entity and currency, proposed by one person and approved by another,
   printed on every new document; the full credit note and replacement, and dispatch
   evidence remain.
@@ -1091,7 +1114,7 @@ on this branch retain statement revisions and post exact
 monthly obligations with explicit review and signed adjustments for both bundled
 (D600) and service-fee-only volumetric lease statements (D601, migration `0551`),
 and support [started-term valuation and daily rolling re-optimization](gas-storage-contract.md#started-term-valuation-and-in-term-plans-d606)
-(D606, migration `0552`, including D603 uncompleted-month capacity handoff and
+(D606, migration `0552`, including the uncompleted-month capacity handoff and
 D220 portfolio exclusions). The same work includes [physical storage facility allocations and statement adoption](gas-storage-contract.md#physical-facility-allocations-and-statement-adoption-d604)
 (D604, migration `0553`) and the [Owned Gas Holdings working-gas title bridge](gas-storage-contract.md#working-gas-title-bridge-to-owned-gas-holdings-d605)
 (D605, migration `0554`). Transfers retain the account action bindings and

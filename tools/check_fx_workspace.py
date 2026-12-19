@@ -2,7 +2,7 @@
 
 import time
 from collections.abc import Callable
-from decimal import Decimal
+from decimal import ROUND_HALF_EVEN, Decimal, localcontext
 from fractions import Fraction
 from typing import Any
 from urllib.parse import quote
@@ -108,6 +108,309 @@ def prepare(market: str, manifest: dict[str, Any]) -> str:
         head, sep, tail = market.rpartition("COMMIT;")
         return head + eur_obs_sql + sep + tail
     return market + eur_obs_sql
+
+
+def check_translated_pnl(
+    url: str,
+    trader: PreviewClient,
+    editor: PreviewClient,
+    frame: dict[str, Any],
+    book: str,
+    context: dict[str, Any],
+    table_request: dict[str, Any],
+    reporting_fx: dict[str, Any],
+) -> None:
+    """Run Trading P&L with a table FX selection against the database (D608).
+
+    A USD swap held over two closes is reported in EUR from a table holding one EUR/USD rate for each close's day. Each
+    expected amount is the native amount divided by that day's rate and rounded once, independently of the application.
+    """
+
+    def translated(native: dict[str, Any], rate: str) -> Decimal:
+        with localcontext() as exact:
+            exact.prec = 80
+            return (Decimal(native["amount"]) / Decimal(rate)).quantize(
+                Decimal("1e-18"), rounding=ROUND_HALF_EVEN
+            )
+
+    def amount(money: dict[str, Any]) -> Decimal:
+        return Decimal(money["amount"])
+
+    risk = PreviewClient(url)
+    risk.bootstrap()
+    risk.call("profile", {"profile": "risk"})
+    policies = risk.call("portfolio/pnl/policies")
+    workspace = risk.call("workspace")
+    prior = max(
+        (
+            f
+            for f in workspace["frames"]
+            if f["id"] in workspace["initialFrameIds"] and f["at"] < frame["at"]
+        ),
+        key=lambda f: f["at"],
+    )
+    assert (prior["at"][:10], frame["at"][:10]) == ("2020-12-17", "2020-12-18"), (
+        prior["at"],
+        frame["at"],
+    )
+
+    swaps = {**context, "convention": "independent_side_financial_swap_v2"}
+    offer = trader.call("swaps/catalog", swaps)
+    index = min(
+        (
+            i
+            for i in offer["indices"]
+            if i["commodity"] == "test_gas"
+            and i["currencyCode"] == "usd"
+            and "monthly_index_price" in i["averaging"]
+        ),
+        key=lambda i: i["curve"],
+    )
+    january = {
+        "deliveryFrom": "2021-01-01",
+        "deliveryTo": "2021-02-01",
+        "currency": index["currencyCode"],
+    }
+    monthly = {
+        "frequency": "monthly",
+        "adjustment": "unadjusted",
+        "calendar": None,
+        "implementation": "monthly_payment_date_rules_v1",
+    }
+    swap = trader.call(
+        "swaps/book",
+        {
+            **swaps,
+            **trade_booking(),
+            "snapshotId": prior["id"],
+            "operationId": str(uuid4()),
+            "definitionRevisionId": index["definitionRevisionId"],
+            "commodity": index["commodity"],
+            "bookId": book,
+            "quantity": "1000",
+            "fixedCoefficient": "-1",
+            "discounting": True,
+            "fixed": {
+                "calendarPolicy": all_dates_policy(observation=False),
+                **january,
+                "price": "3",
+                "paymentSchedule": {
+                    **monthly,
+                    "rule": "day_of_following_month",
+                    "days": None,
+                    "dayOfMonth": 18,
+                    "dayBasis": None,
+                    "shortMonth": "reject",
+                },
+            },
+            "floating": {
+                "calendarPolicy": all_dates_policy(observation=True),
+                **january,
+                "spread": "0",
+                "settlement": {
+                    "mode": "curve_target",
+                    "index": None,
+                    "projectionPolicy": None,
+                },
+                "curve": index["curve"],
+                "index": index["index"],
+                "resetFrequency": "monthly",
+                "averagingMethod": "none",
+                "paymentSchedule": {
+                    **monthly,
+                    "rule": "days_after_period_end",
+                    "days": 46,
+                    "dayOfMonth": None,
+                    "dayBasis": "calendar_days",
+                    "shortMonth": None,
+                },
+            },
+        },
+    )
+
+    def cutoff() -> str:
+        return risk.call(
+            "futures/catalog",
+            {**context, "convention": "contract_lot_execution_pnl_v2"},
+        )["context"]["knownAt"]
+
+    before_table = cutoff()
+    time.sleep(0.05)
+    table = editor.call(
+        "fx/tables/save",
+        {
+            **table_request,
+            "requestId": str(uuid4()),
+            "code": "pnl_two_closes",
+            "name": "Synthetic FX table for two closes",
+            "expectedRevision": 0,
+            "spotDate": "2020-12-17",
+            "effectiveAt": "2020-12-17T16:00:00Z",
+            "reason": "One EUR/USD rate for each close of a translated P&L",
+            "entries": [
+                {
+                    "baseCurrency": "eur",
+                    "quoteCurrency": "usd",
+                    "valueDate": "2020-12-17",
+                    "rate": "1.25",
+                    "isSpot": True,
+                },
+                {
+                    "baseCurrency": "eur",
+                    "quoteCurrency": "usd",
+                    "valueDate": "2020-12-18",
+                    "rate": "1.28",
+                    "isSpot": False,
+                },
+            ],
+        },
+    )
+    assert table["revision"] == 1, table
+    after_table = cutoff()
+    time.sleep(0.05)
+    later = cutoff()
+    assert before_table < after_table < later, (before_table, after_table, later)
+
+    def endpoint(at: dict[str, Any]) -> dict[str, Any]:
+        return {
+            "snapshotId": at["id"],
+            "convention": "trading_workspace_v1",
+            "knowledgeMode": "at",
+        }
+
+    two_closes = {
+        **reporting_fx,
+        "table": {**reporting_fx["table"], "tableId": table["tableId"], "revision": 1},
+    }
+    request = {
+        "opening": endpoint(prior),
+        "closing": endpoint(frame),
+        "knownAt": later,
+        "bookIds": [book],
+        "portfolioIds": [],
+        "tradeIds": [swap["tradeId"]],
+        "accountingPolicy": policies["accounting"],
+        "attributionPolicy": policies["attribution"],
+        "factorPolicy": policies["factors"],
+        "factorBump": policies["factorBump"]["offered"],
+        "time": {
+            "mode": "opening_to_closing_clock_v1",
+            "policy": policies["clockPolicy"],
+            "clock": None,
+        },
+    }
+
+    def run(fx: dict[str, Any], opening_known: str | None = None) -> dict[str, Any]:
+        known = (
+            {}
+            if opening_known is None
+            else {
+                "knownAt": None,
+                "knowledge": {
+                    "mode": "original_endpoints_v1",
+                    "openingKnownAt": opening_known,
+                    "closingKnownAt": later,
+                },
+            }
+        )
+        return risk.call(
+            "portfolio/pnl/run", {**request, **known, "fx": fx}, timeout=300
+        )["report"]
+
+    native = risk.call("portfolio/pnl/run", request, timeout=300)["report"]
+    values = native["totals"][0]["values"]
+    assert native.get("reportingCurrency") is None, native.get("reportingCurrency")
+    assert amount(values["openingValue"]) != 0 != amount(values["valueMovement"]), (
+        values
+    )
+    assert all(amount(values[k]) == 0 for k in ("cash", "priorCash", "transfers")), (
+        values
+    )
+
+    opening = translated(values["openingValue"], "1.25")
+    closing = translated(values["closingValue"], "1.28")
+    expected = {
+        "openingValue": opening,
+        "closingValue": closing,
+        "valueMovement": closing - opening,
+        "cash": Decimal(0),
+        "priorCash": Decimal(0),
+        "transfers": Decimal(0),
+        "economicPnl": closing - opening,
+    }
+
+    def complete(report: dict[str, Any]) -> None:
+        assert report["totals"] == native["totals"], (
+            "An FX selection changed a native total."
+        )
+        fx = report["reportingCurrency"]
+        assert (
+            fx["policy"],
+            fx["numericalPolicy"],
+            fx["currencyLabel"],
+            fx["totalError"],
+        ) == (
+            "fx_gross_pnl_translation_v1",
+            "fx_reporting_leaf_half_even_18_v1",
+            "EUR",
+            None,
+        ), fx
+        (position,) = fx["positions"]
+        for stated in (fx["total"], position["values"]):
+            assert {k: amount(v) for k, v in stated.items()} == expected, (
+                stated,
+                expected,
+            )
+            assert {v["currency"]["code"] for v in stated.values()} == {"eur"}, stated
+        for line in (fx["openingFxCorrection"], position["openingFxCorrection"]):
+            assert line["errorCode"] is None and amount(line["amount"]) == 0, line
+        assert position["errorCode"] is None and fx["unconvertedPriorFlows"] == [], fx
+        bridge = fx["commissionBridge"]
+        assert (
+            bridge["policy"] == "fx_commission_unpaid_paid_bridge_v2"
+            and bridge["rows"] == []
+        ), bridge
+
+    def unavailable(report: dict[str, Any], correction: str | None) -> None:
+        assert report["totals"] == native["totals"], (
+            "A missing FX rate changed a native total."
+        )
+        fx = report["reportingCurrency"]
+        (position,) = fx["positions"]
+        assert (fx["total"], fx["totalError"]) == (None, "fx_pnl_incomplete"), fx
+        assert (position["values"], position["errorCode"]) == (
+            None,
+            "fx_rate_missing",
+        ), position
+        assert fx["unconvertedPriorFlows"] == [], fx["unconvertedPriorFlows"]
+        if correction is None:
+            assert amount(fx["openingFxCorrection"]["amount"]) == 0, fx[
+                "openingFxCorrection"
+            ]
+        else:
+            assert (
+                fx["openingFxCorrection"]["amount"],
+                fx["openingFxCorrection"]["errorCode"],
+            ) == (None, correction), fx["openingFxCorrection"]
+            assert position["openingFxCorrection"]["errorCode"] == "fx_rate_missing", (
+                position
+            )
+
+    # One cutoff, and two cutoffs that both read the selected table revision.
+    complete(run(two_closes))
+    complete(run(two_closes, opening_known=after_table))
+    # The opening cutoff precedes the table: its opening rate is unknown then, and nothing is assumed.
+    unavailable(
+        run(two_closes, opening_known=before_table), "fx_opening_correction_incomplete"
+    )
+    # A table with no rate on the opening day.
+    unavailable(run(reporting_fx), None)
+    print(
+        f"PASS Trading P&L reportingFx HTTP (D608): native {values['openingValue']['amount']} -> {values['closingValue']['amount']} USD "
+        f"translated at 1.25 and 1.28 to {opening} -> {closing} EUR under one and two cutoffs; an opening cutoff before the table "
+        "and a table without the opening day leave native totals and withhold the translated total",
+        flush=True,
+    )
 
 
 def run_checks(
@@ -1669,6 +1972,10 @@ def run_checks(
         "Blotter explicit fxValuation vs fx_table_not_selected, FX-only sensitivity run (fwd Delta=+1000000/-400000, swap Delta=-500000), "
         "and durable instrument_fx_v1 + reporting_fx_v1 worker bit-for-bit parity despite post-queue Rev 4",
         flush=True,
+    )
+
+    check_translated_pnl(
+        url, trader, editor, frame, book, base_ctx, save_body, reporting_fx
     )
 
     # 9. Recorded close hydration (header-only close frame -> MarketCloses.Hydrate) & approver historical write refusal.

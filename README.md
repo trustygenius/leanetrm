@@ -9,6 +9,7 @@ of that workflow. NGL operations, full parcel/cargo accounting, ISO charge
 reconciliation remain planned, alongside
 the accounting gaps below. See the [practitioner coverage map](docs/front-to-back-coverage.md).
 
+The Daybreak sunrise in the sidebar links to the workspace home page.
 Choose **Theme** in the workspace header for Daybreak Grid (the default),
 Foundry Daybreak or Energy Grid. All three are free and each has a light and
 dark mode. See the [visual system](docs/blotter-desk.md#visual-system).

@@ -1253,6 +1253,7 @@ class CheckAllTests(unittest.TestCase):
                     "--calendar-authoring",
                     "--gas-ticket",
                     "--gas-payment-split",
+                    "--fx-reporting-selection",
                     "--crude-indexed-commands",
                     "--crude-parcels",
                     "--crude-parcel-costs",
@@ -2346,6 +2347,36 @@ class CheckAllTests(unittest.TestCase):
                     [
                         sys.executable,
                         "tools/check_vol_surface_otc_coordinates.py",
+                        "--pg-bin",
+                        "/pg",
+                    ]
+                ]
+                if group in ("all", "database")
+                else [],
+                group,
+            )
+
+    def test_iso_virtual_evidence_reads_check_runs_in_database_group(self) -> None:
+        for group in ("all", *ALL_GROUPS):
+            commands: list[list[str]] = []
+            run_checks(
+                Path("/pg"),
+                Path("/sdk"),
+                Path("/browser"),
+                group=group,
+                run=lambda command, **options: commands.append(command),
+            )
+            native = [
+                command
+                for command in commands
+                if "tools/check_iso_virtual_evidence_reads.py" in command
+            ]
+            self.assertEqual(
+                native,
+                [
+                    [
+                        sys.executable,
+                        "tools/check_iso_virtual_evidence_reads.py",
                         "--pg-bin",
                         "/pg",
                     ]

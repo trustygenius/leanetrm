@@ -140,6 +140,10 @@ CHECK_PROJECTS = (
     ("tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj", ("--gas-payment-split",)),
     (
         "tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj",
+        ("--fx-reporting-selection",),
+    ),
+    (
+        "tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj",
         ("--crude-indexed-commands",),
     ),
     ("tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj", ("--crude-parcels",)),
@@ -794,6 +798,16 @@ def run_checks(
     check(
         "ISO virtuals, convergence bids and UTC migration upgrade (0538)",
         [sys.executable, "tools/check_iso_virtuals.py", "--pg-bin", str(pg_bin)],
+        suite="database",
+    )
+    check(
+        "ISO virtual evidence reads by publication (0556)",
+        [
+            sys.executable,
+            "tools/check_iso_virtual_evidence_reads.py",
+            "--pg-bin",
+            str(pg_bin),
+        ],
         suite="database",
     )
     check('owned reference metadata database',[sys.executable,'tools/check_reference_editing.py','--pg-bin',str(pg_bin)], suite='database')

@@ -13,7 +13,7 @@ in PR #564** (deployment qualification remains separate).
 migration `0550`), **service-fee volumetric lease statements and Workbench
 activity UI** ([D601](decisions.md#d601--service-fee-volumetric-gas-storage-statements-and-workbench-activity-ui),
 migration `0551`), **started-term valuation with daily rolling
-re-optimization** ([D606](decisions.md#d606--started-term-commercial-gas-storage-valuation-rolling-re-optimization-and-d603-capacity-handoff),
+re-optimization** ([D606](decisions.md#d606--started-term-commercial-gas-storage-valuation-rolling-re-optimization-and-month-end-capacity-handoff),
 migration `0552`), **facility allocations** (D604, migration `0553`) and
 **working-gas transfers** (D605, migration `0554`) are implemented in this
 change. Deployment is pending.
@@ -280,7 +280,7 @@ with `gas_storage_started`:
    (`GasStoragePlans.Movement`). Missing plans refuse with `gas_storage_plan`;
    inadmissible flows from actual closing inventory refuse with
    `gas_storage_in_term_plan_breach`.
-3. **Uncompleted payment months (D603)** keep fixed monthly capacity charges in
+3. **Uncompleted payment months** keep fixed monthly capacity charges in
    remaining forward PV until every gas day in that month completes and becomes
    settleable in D600, eliminating month-end valuation gaps and double-counting.
    Posted monthly settlements remain separate from forward PV.
@@ -686,7 +686,7 @@ baseline on `master`).
   `gas_storage_actuals_breach`, `gas_storage_in_term_plan_breach`, Day 0 locking,
   exact rational mid-day withdrawal fuel math, BalMo-to-prompt mid-term bit-for-bit
   parity against fresh remaining-term contracts across deterministic PV, range
-  search, 1F DP, 2F LSMC and Rolling Intrinsic + CSO, D603 Feb 28 -> Mar 1
+  search, 1F DP, 2F LSMC and Rolling Intrinsic + CSO, D606 Feb 28 -> Mar 1
   month-boundary capacity charge handoff, final-day `HasForwardDays` vs `Matured`
   distinction, trailing future-actuals / non-contiguous grid refusal, and CSO
   `explicit_matrix_v1` principal-submatrix projection.

@@ -15,6 +15,11 @@ scope; [D511](decisions.md#d511--fx-first-delivery-contracts) selects the CIP
 curve and P&L contracts; and
 [D510](decisions.md#d510--original-and-restated-native-pl-contexts) covers
 independent endpoint cutoffs.
+[D608](decisions.md#d608--translated-pl-across-knowledge-cutoffs-measured-fee-lines-cash-recognized-at-both-endpoints-and-corrected-opening-rates)
+(implemented on branch `public/fx-translated-fee-pnl`, pending review and
+merge) measures every line of the translated fee bridge, reads no rate for cash
+that cancels between the two endpoints, and states a corrected opening rate
+within gross P&L.
 
 Implemented (merged on `master` via PR #531 and PR #554):
 - Managed same-anchor CIP FX curves, scheduled fixing selection, exact-date
@@ -56,6 +61,33 @@ Remaining open: population replay, database/report adapter for `FxDatedCash`,
 cross-currency correlation marks / `CorrelationShift`, Black-76 quanto/compo and
 cross-currency HRCO payoffs (Phase 4A), FX maturity cash-settlement lifecycle
 (`fx_delivery_due`), and hosted deployment qualification.
+
+Known gaps in reporting-currency P&L, recorded with D608:
+- **One instant, two rates.** A holding valued at an endpoint converts with the
+  bundle anchored at that instant, while cash effective at the same instant
+  converts with the latest bundle released by then, which is the previous
+  anchor's until the release time. Cash received exactly at the closing instant
+  therefore translates at a different rate than the same amount still held. The
+  owner has selected the latest scheduled anchor at or before the cash instant,
+  known by the report cutoff, as `fx_scheduled_final_mid_v2`; it is not
+  implemented.
+- **Date-discounted values.** Swaps, options, FX forwards and PPAs discount by
+  date, with a factor of one on the close's date, while the endpoint rate is
+  anchored at the close instant. Converting such a value with that rate mixes two
+  timing bases. The owner has selected a rate built from the same bundle's
+  date-based factors for those holdings; it is not implemented, and the
+  translation does not yet check the timing basis of a declared current PV.
+- **As-known history.** An as-known run reads a rate under both cutoffs for every
+  unchanged earlier flow, within the 4,096-query limit of one report.
+- **Database-backed checks.** The FX workspace check runs Trading P&L with a
+  table-backed FX selection against a database: one and two cutoffs, an opening
+  cutoff before the table and a table with no opening-day rate. The Trading P&L
+  page selects only that kind of source. Reads from scheduled CIP bundles are
+  reachable through the API only, and no check in the repository runs them, or
+  the translated fee bridge over recorded commissions, against a database. No
+  database check therefore reads a close for a rate or produces a listed earlier
+  flow; the source-state rule and the listing are covered by domain and API
+  checks only.
 
 ## Value basis and first consumers
 
@@ -238,14 +270,20 @@ currency combination is a coverage gap, not zero.
 
 Missing FX for one source currency need not hide other native currency totals.
 Commission payment translation has its own completeness status: missing fee FX
-does not suppress otherwise complete gross reporting P&L.
+does not suppress otherwise complete gross reporting P&L. The opening FX
+correction and the paid fee balances likewise have their own status. A rate that
+no leaf reads is not a missing input: cash recognized unchanged at both endpoints
+under one conversion reads none, and an unchanged earlier flow that neither
+cutoff can convert from one retained source is listed instead of withholding its
+holding ([cash recognized at both endpoints](#cash-recognized-at-both-endpoints)).
 Native accounting failures keep their existing refusal behavior. Authorization,
 malformed context and integrity failures do not produce financial partial results.
 Unavailable optional Greeks affect explanation only, not a complete actual P&L.
 
 ## P&L, revisions and fees
 
-Use original endpoint PVs and event-effective cash conversions:
+Use original endpoint PVs and event-effective cash conversions
+(`fx_gross_pnl_translation_v1`, stated on each result; D608):
 
 ```text
 gross P&L = closing value - opening value + period economic cash
@@ -258,18 +296,112 @@ payment revisions when historical FX changes. An unchanged EUR +100 receipt
 corrected from 1.10 to 1.12 USD/EUR has native adjustment zero and reporting
 prior-cash adjustment USD +2.
 
-An as-known report retains opening FX under opening knowledge; a later correction
-of that opening quote does not rewrite it or become a cash adjustment. A restated
-run recomputes both endpoints under its later cutoff. Historical cash corrections
-appear separately because the native accounting contract compares accumulated
-cash facts across cutoffs. This asymmetry is intentional.
+### Cash recognized at both endpoints
+
+Each endpoint recognizes its own flows under its own cutoff, so a flow effective
+on or before the opening enters twice: subtracted as the opening knew it and
+added as the closing knows it. The translation pairs the two by native allocation
+identity. A pair with the same amount and effective instant that reads the same
+conversion is the same leaf added and subtracted; it is left out and no rate is
+read for it. This is an identity, not a policy.
+
+- A restated run has one cutoff, so every flow recognized at the opening is such
+  a pair. It reads rates only for the endpoints and for cash after the opening.
+  Cash from before FX coverage does not make a restated holding unavailable.
+- An as-known run converts an unchanged earlier flow under both cutoffs, which is
+  how a corrected rate becomes a prior-cash adjustment. Where neither cutoff can
+  read the rate, for the same stated reason and from the same retained source,
+  the two unknown rates are one rate and the adjustment is nothing. The flow is
+  then listed (`unconvertedPriorFlows`) with the reason, since that was not
+  established by converting it.
+- For a scheduled bundle the source is established only by a failure the close
+  itself settles: no close in force for the leg's fixing day, a close that does
+  not match the selected session version and anchor, a close that does not retain
+  the selected definition, or a close that does not pin the final fixing. It is
+  the same source when both cutoffs meet that failure on the same fixing day with
+  the same close in force there, or none at both, on the last leg of the path,
+  after reading the same closes for every earlier leg. A leg that fails before
+  the last leaves the later legs unread, and they may differ between the
+  cutoffs, so no source is established. For a table selection it is the same
+  source when both cutoffs read the exact selected table revision. The source
+  state each unread rate resolved to is retained with the result's diagnostics.
+- A listed flow stands beside the figure that rests on it: a cash flow or
+  transfer beside its holding's stated values, a commission payment beside its
+  holding's stated commission payments. The result states commission payments
+  for each holding as well as in total.
+- Anything less stays unavailable: a source that differs between the cutoffs, a
+  failure that depends on something else a cutoff resolves (the currency discount
+  mapping, the FX profile, release or receipt evidence), a different reason, a
+  rate under only one cutoff, or a revised amount or effective instant, which is
+  two different leaves.
+- A flow is listed only beside the figure it explains. Where the holding's
+  translated values or the fee line are themselves unavailable, nothing is listed
+  for them.
+
+Commission payments and non-earning transfers are paired the same way within
+their own lines.
+
+### A corrected opening rate
+
+An as-known report keeps the opening value at the rate the opening cutoff knew; a
+later correction of that rate does not rewrite it. Period cash converts under
+closing knowledge, so the correction still reaches gross P&L, through cash
+settled after the opening or through the closing value. The report states that
+part as `openingFxCorrection`: the opening holdings at the opening rate under the
+closing cutoff, less the same holdings at the rate under the opening cutoff, as
+two separately rounded leaves. It is a part of gross P&L, never an addition to
+it, is nothing in a restated run, and is unavailable alone when the corrected
+opening rate cannot be read. Where the native figures are the same under both
+cutoffs, this line and the knowledge adjustments on earlier cash and transfers
+are the whole difference between an as-known and a restated run of the same
+period.
+Historical cash corrections appear separately because the native accounting
+contract compares accumulated cash facts across cutoffs. This asymmetry is
+intentional.
+
+### Fees
 
 Commission balances remain nominal and separate. Native signed unpaid U=A-P,
-where A is recognized determinations/reversals and P is payments. For the fee
-balance bridge, recompute opening unpaid/FX under closing knowledge, state the
-difference as a prior-knowledge adjustment, then add translated period fee facts,
-subtract payments and add independently calculated FX movement on outstanding
-balances between events, plus explicit quantization adjustments.
+where A is recognized determinations/reversals and P is payments. The fee
+balance bridge (`fx_commission_unpaid_paid_bridge_v2`, D608) is calculated under
+closing knowledge and has no residual line:
+
+```text
+restated opening unpaid = opening unpaid + opening FX correction
+                        + prior corrections + prior FX movement
+closing unpaid = restated opening unpaid + determinations + reversals
+               - payments + FX movement + rounding
+```
+
+- **Opening FX correction** is the opening-knowledge balance at the opening rate
+  under the closing cutoff, less the same balance at the rate the opening cutoff
+  knew.
+- **Prior corrections** are fees and payments effective on or before the opening
+  whose recognition differs between the cutoffs, each at the rate of its own
+  effective instant. **Prior FX movement** carries those corrections from their
+  own rates to the opening rate. The three lines sum to the prior-knowledge
+  adjustment and each is calculated from native amounts and selected rates.
+- **Determinations, reversals and payments** after the opening each enter at the
+  rate of their own effective instant.
+- **FX movement** is measured on the native balance outstanding between
+  consecutive events: that balance is one leaf, moved from one boundary's rate to
+  the next, from the opening endpoint rate through each event's rate to the
+  closing endpoint rate. A zero balance reads no rate.
+- **Rounding** is the quantization adjustment: at each boundary, the difference
+  between rounding the outstanding balance once and rounding its parts one by
+  one. It is bounded by half a unit of the last place for each converted amount
+  it is made of.
+
+Every line is measured from native balances and selected rates, and the lines
+add to the closing balance by construction; none is the difference of the
+others. The balance at each boundary is converted once, and that one amount
+enters both the FX movement and the rounding, so a wrong boundary amount shows
+in the rounding line. The report holds the rounding line to its bound. An amount beyond it is
+not rounding, and the report stops (`fx_commission_bridge`) rather than state it
+as rounding or as FX. Paid balances are levels at each payment's own rate and
+therefore need a rate for every payment made:
+`restated opening paid = opening paid + FX correction + corrections`. The paid
+side has its own availability and does not withhold the unpaid bridge.
 This restated-opening bridge explains a balance; it is not the gross-P&L identity.
 Prior corrections must not also be added a second time as event flows.
 
@@ -307,7 +439,13 @@ calendar cases are independent of real holiday schedules.
 | Value-basis refusal | A true PV with unit discount remains eligible; an undated undiscounted option/model total is unavailable, not assigned an inferred T |
 | Overdue cash and actual payment | EUR +100 due yesterday remains unpaid: at X=1.10 its current value is USD 110. Hold X fixed; payment today replaces that remaining value with USD +110 economic cash, giving zero gross P&L. No backward forward, shifted due date or inferred payment |
 | Market/FX | EUR PV 100 unchanged, X 1.10→1.20: USD P&L 10. EUR PV 100→105 instead: USD 16, including the .50 interaction |
-| Fees | EUR unpaid -100 at X=1.10; pay -40 at 1.15; close at 1.20: USD opening -110, payment -46, FX movement -8, closing -72. Correct payment to -45 in a later view: payment -51.75, FX movement -7.75, closing -66 |
+| Fees | EUR unpaid -100 at X=1.10; pay -40 at 1.15; close at 1.20: USD opening -110, payment -46, FX movement -8 (the -100 balance from 1.10 to 1.15 is -5, the -60 balance from 1.15 to 1.20 is -3), rounding 0, closing -72. Correct payment to -45 in a later view: payment -51.75, FX movement -7.75, closing -66 |
+| Fee rounding | Three EUR -1 fees unpaid at an opening X=1/3, closing at X=2/3: each fee rounds on its own, so restated opening is USD -0.999999999999999999 and closing -2.000000000000000001; FX movement on the EUR -3 balance is exactly -1 and rounding is -0.000000000000000002. No line is a difference of the others |
+| Earlier fee payment corrected | EUR -100 fee with -40 paid at 1.05 before an opening at 1.10; the payment is later corrected to -45. Opening unpaid USD -66; prior corrections +5.25 at the payment's own rate and prior FX movement +0.25 to the opening rate, summing to the +5.50 prior-knowledge adjustment; restated opening -60.50. Paid: opening -42, corrections -5.25, restated opening -47.25. Closing at 1.20: FX movement -5.50, closing unpaid -66 |
+| Cash from before FX coverage | EUR 100 held, opening X=1.10, closing 1.20, with a receipt, a commission payment and a transfer 400 days earlier and no rate for those days. Restated: only the two endpoint rates are read and P&L is USD 10. As known, neither cutoff reading a rate from the same source: P&L USD 10, no adjustment, three flows listed. A close published between the cutoffs, an unestablished source, a different reason or a rate under one cutoff only: the holding is unavailable. An estimated native value: no translated row, and only the commission payment behind the stated fee line is listed |
+| Rows and lines | EUR 100 at 1.10 to EUR 130 at 1.20 with a EUR 10 receipt at 1.15, a EUR 25 transfer at 1.30 and a EUR -3 commission payment at 1.25, beside GBP 50 at 1.50 to 1.60: EUR holding movement USD 46, period cash 11.50, transfers 32.50, P&L 25, commission payments -3.75; GBP holding P&L 5; total P&L 30. Without the GBP closing rate: that holding and the total are unavailable, the EUR holding and the commission line are unchanged |
+| Fee before and after the opening | A first EUR -100 fee charged in the period at 1.15, closing 1.20: no opening rate is read; determinations USD -115, FX movement -5, closing -120. A EUR -10 fee effective before the opening and first known after the opening cutoff, alone: opening 0, prior corrections -10.50, prior FX movement -0.50, restated opening -11. A EUR -40 payment recorded before the opening at 1.05 and later corrected to a period date at 1.15, against a EUR -100 fee: opening unpaid -66, prior corrections -42, prior FX movement -2, restated opening -110, period payments -46, FX movement -8, closing -72; paid opening -42, corrections +42, restated opening 0, closing -46 |
+| Corrected opening rate | EUR 100 held at an opening rate of 1.10, corrected to 1.12 after the opening cutoff, and received two hours later. As known: native P&L 0, USD period cash 112, gross P&L 2, opening FX correction 2. Still held at a closing rate of 1.20 instead: gross P&L 10, of which opening FX correction 2. Restated: opening 112, P&L 0, correction 0 |
 | Missing input | Missing Friday bundle prevents Sunday conversion despite a valid Thursday bundle. Native totals survive; requested translated total is unavailable with affected identities |
 | Age | Scheduled-gap inputs admit exactly 168 elapsed hours, reject one instant beyond, and never skip an expected release |
 | Synthetic USD-only holiday | Trade Fri 2026-11-20; weekends closed, Mon 23 USD closed only: EUR/USD spot Tue 24. Instead close USD Tue 24 only: spot Wed 25 |
