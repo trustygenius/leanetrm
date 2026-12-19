@@ -224,7 +224,7 @@ internal sealed class FxReportingStore(PreviewDatabase database)
             TimeOnly.Parse(definition.Text("anchor_time"),CultureInfo.InvariantCulture),TimeOnly.Parse(definition.Text("release_time"),CultureInfo.InvariantCulture),
             definition.Text("fixing_policy"),definition.Text("carry_policy"));
         // Endpoint PV is at its own bundle anchor, even when publication follows
-        // the anchor. Cash instead selects the latest scheduled released bundle.
+        // the anchor. Cash selects the bundle the definition's fixing policy expects.
         var anchor=query.Use==FxPnlRateUse.Endpoint?query.At:schedule.Expected(query.At).Anchor;
         var day=sourceClock.OperatingDate(anchor);
         if(query.Use==FxPnlRateUse.Endpoint&&(!schedule.Calendar.BusinessDays.Contains(day)||

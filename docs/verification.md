@@ -1,9 +1,95 @@
 # Local verification and continuous integration
 
+## Scheduled FX cash fixing at the anchor (D642, `public/fx-cash-fixing-anchor` branch)
+
+Re-verified on 25 December 2026 on branch `public/fx-cash-fixing-anchor`, one
+commit over `master` at `23757873` (pending review and merge), where D610 and
+migration 0556 belong to other changes: the decision is renumbered D642 and the
+migration `0573_fx_cash_fixing_at_anchor.sql`, and the earlier records below
+name them by these numbers (D610 and 0556 on the branches they ran on). None of
+master's migrations 0556 to 0572 touches `market_data.fx_curves`. With PostgreSQL
+`19.0`, .NET SDK `10.0.402`, Node `22.23.5` and Python `3.13.18`, against
+isolated disposable PostgreSQL 19 clusters and synthetic data: the populated
+upgrade check over 0573 (exit 0), `OpenEtrm.Rates.Checks` (107 checks passed),
+`OpenEtrm.MarketData.Checks --fx-reporting`, `OpenEtrm.Api.Checks
+--fx-reporting-selection`, the FX workspace check (exit 0, 102 `PASS` lines),
+`npx tsc --noEmit` and `node --test` of `tests/fx-workspace-browser.test.mjs` and
+`tests/pnl-view-browser.test.mjs` (61 of 61), `tests/test_check_all.py`,
+documentation tests, decision-number uniqueness, migration identity, frozen
+migrations (573 contiguous), module boundaries, and ruff and ty on the upgrade
+check. The rest of the web suite and `tools/check_all.py` as a whole were not
+run in that pass.
+
+Re-verified on 19 December 2026 on branch `public/fx-cash-fixing-anchor`, one
+commit over the translated P&L change on `master` at `f91d05ee` (pending review
+and merge), with PostgreSQL `19.0`, .NET SDK `10.0.402`, Node `22.23.5` and
+Python `3.13.18`, against isolated disposable PostgreSQL 19 clusters and
+synthetic data: the populated upgrade check (`tools/check_fx_cash_fixing_upgrade.py`,
+exit 0), `OpenEtrm.Rates.Checks` (107 checks passed), `OpenEtrm.MarketData.Checks
+--fx-reporting`, `OpenEtrm.Api.Checks --fx-reporting-selection`, the FX
+workspace check (exit 0, 102 `PASS` lines), `npx tsc --noEmit` and `node --test`
+of `tests/fx-workspace-browser.test.mjs` and `tests/pnl-view-browser.test.mjs`
+(60 of 60), `tests/test_check_all.py`, decision-number uniqueness, migration
+identity, frozen migrations, module boundaries, and ruff and ty on the upgrade
+check. The rest of the web suite and `tools/check_all.py` as a whole were not
+run in that pass.
+
+Verified on 17 December 2026 on `claude/fx-cash-anchor-v2`, the source branch
+on the public fork before consolidation (stacked on
+`claude/beautiful-ritchie-dy3i05`, over that fork's `master` at `1a9571f8`; the
+revisions named in this record are that branch's), on Ubuntu 24.04.5 (x86_64, 4 cores) with PostgreSQL `19.0`, .NET SDK
+`10.0.402`, Node `24.22.0` and Python `3.13.18`, against isolated disposable
+PostgreSQL 19 clusters and synthetic data. Nothing below ran on a GitHub runner.
+
+The schedule checks and the cash fixing checks were written first. With the
+policy only made nameable they failed on behavior: the schedule still expected
+the earlier bundle at the later anchor, and cash at the closing instant still
+selected the previous bundle. Before migration 0573 the upgrade check's own
+fixture shows the schema refusing the anchor policy.
+
+An independent review of the change found one defect and gaps in the checks and
+the record. The defect: walking back from the payment's local day, the schedule
+resolved both local times of every publication day, so a day it should pass over
+stopped the selection when a clock change made its other time ambiguous or
+non-existent. The change had introduced this for version 1 as well, which
+before it returned the previous day's bundle there and does again. A check with a New York clock reproduced it under each
+policy (`clock_rule`) before the fix. The review also showed four single-change
+variants of the selection that no check caught; each now fails a check: the
+anchor policy skipping the knowledge of the bundle's curve inputs, a bundle
+published before its scheduled release being accepted, cash at the anchor being
+refused against a late publication, and the walk back stopping after eight days.
+The remaining findings were corrections to this record, to the decision and the
+pilot guide, the migration's lock order, stronger upgrade assertions and the
+cash fixing column in the FX workspace, all made.
+
+| Check | Result |
+|---|---|
+| `OpenEtrm.MarketData.Checks --fx-reporting` (`FxFixingScheduleChecks`) | Passed: at an anchor and two minutes after it the anchor policy expects that anchor's bundle and the released-bundle policy the previous one; one microsecond before the anchor the anchor policy expects the previous bundle; one microsecond before the release the released-bundle policy expects the previous bundle and at the release the new one; a weekend under each; the anchor policy's 168-hour ceiling across a closed week; with a New York clock, a passed-over day whose 01:30 anchor occurs twice (1 November 2026) under the released-bundle policy and one whose 02:05 release does not exist (8 March 2026) under the anchor policy; an anchor found on the ninth local day back, 167 hours 20 minutes old; each schedule states its policy; an unknown policy is refused. |
+| `OpenEtrm.Rates.Checks --fx-curves` (`FxForwardCurveChecks`, cash fixing) | Passed: selection under both policies at the anchor, before the release, at the release and after it; a bundle published late, read by the anchor policy for cash at the anchor and after it and refused by the released-bundle policy; a bundle published before its scheduled release, refused under both; a cutoff before the bundle is known; a cutoff that knows the fixing but not its curve inputs, refused under the anchor policy; a corrected bundle resolving by the cutoff under each policy; and translated P&L of EUR 100 held at 1.10 and received at the next close of 1.20, USD 10 under the anchor policy as when still held, USD 0 under the released-bundle policy. |
+| Five single-change variants of `FxFixingSelection` and `FxFixingSchedule`, each built and run against the two checks above | All five failed a check: the anchor policy skipping curve-input knowledge, early publication accepted under both policies and under the anchor policy alone, cash at the anchor refused before a late publication, and the walk back cut to eight days. |
+| `OpenEtrm.Rates.Checks`, whole suite | Exit 0, `107 rate convention checks passed`. |
+| `OpenEtrm.MarketData.Checks`, whole suite | Exit 0, `889 managed core checks passed`. |
+| `OpenEtrm.Api` build | 0 warnings, 0 errors. |
+| Populated upgrade over migration 0573 (`tools/check_fx_cash_fixing_upgrade.py`) | Exit 0. A sealed synthetic FX curve definition under `fx_scheduled_final_mid_v1` is unchanged by the migration, column for column, and refuses an update like every sealed definition; the table's other constraints are unchanged and the replaced one reads exactly `fixing_policy = ANY (ARRAY['fx_scheduled_final_mid_v1', 'fx_scheduled_final_mid_v2'])`; a new definition revision names either policy and seals; `security.read_fx_curves`, called as an authorized reader, states the policy of each of the three revisions; `fx_scheduled_final_mid_v3` and a locally changed constraint are refused. The fixture holds no saved report. |
+| FX workspace against PostgreSQL 19 with all 545 migrations (`tools/run_preview.py --fx-workspace-check`) | Exit 0, 101 `PASS` lines. It reads no scheduled bundle. |
+| Web client (`npm run build`; `node --test --test-concurrency=1 tests/*.test.mjs`) | 3,015 tests: 3,005 passed and 10 failed, the typed-day-quantity cases of `tests/deal-ticket-browser.test.mjs` that also fail on an unmodified checkout of `1a9571f8` here. `tests/fx-workspace-browser.test.mjs` passed 3 of 3: the curve list offers "Latest released fixing" and "Fixing of the latest anchor" under "Cash fixing" for two definition revisions and shows no policy identifier. That assertion failed before the column was added. |
+| Repository Python unit suite (`python3 -m unittest discover -s tests -p 'test_*.py'`), including the pinned list of suite checks, decision-number uniqueness and the frozen-migration and module-boundary tests | 491 tests, `OK`. |
+| `tools/check_module_boundaries.py`; `tools/check_frozen_migrations.py --allow-shallow` | Both exit 0. The second verified the migrations as contiguous in a shallow clone with no release tag. |
+| `tools/check_fx_cash_fixing_upgrade.py` with the pinned ruff and ty (`uv run --locked`) | `ruff check`, `ruff format --check` and `ty check` passed. |
+
+Not run: `tools/check_all.py` as a whole; a Feature video recording, since the
+change to the client is one column in an existing list; the migration against
+concurrent FX operations, whose lock order is established by reading the
+functions and not by a check; and any read of a scheduled bundle for a rate
+against a database under either policy, which no check in the repository covers
+because no interface authors an FX curve definition. Nothing was measured for
+performance.
+
 ## Translated P&L across knowledge cutoffs (D608, D609, `public/fx-translated-fee-pnl` branch)
 
 Re-verified on 19 December 2026 on branch `public/fx-translated-fee-pnl` over
-`master` at `f91d05ee` (pending review and merge), on Ubuntu 24.04.5 with
+`master` at `f91d05ee`, then rebased onto `1ab93208` and merged as pull
+request #639, on Ubuntu 24.04.5 with
 PostgreSQL `19.0`, .NET SDK `10.0.402`, Node `22.23.5` and Python `3.13.18`,
 against isolated disposable PostgreSQL 19 clusters and synthetic data:
 `OpenEtrm.Rates.Checks` (106 checks passed), `OpenEtrm.Api.Checks

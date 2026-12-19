@@ -838,6 +838,16 @@ def run_checks(
         ],
         suite="database",
     )
+    check(
+        "populated scheduled FX cash fixing upgrade (0573)",
+        [
+            sys.executable,
+            "tools/check_fx_cash_fixing_upgrade.py",
+            "--pg-bin",
+            str(pg_bin),
+        ],
+        suite="database",
+    )
     # The projection-source qualifier also runs the complete native journal.
     for part in ('sources','adoption','projection_sources'):
         check('owned futures margin '+part,[sys.executable,f'tools/check_futures_margin_{part}.py','--pg-bin',str(pg_bin)],suite='lifecycle')
