@@ -14061,6 +14061,16 @@ cross-currency heat-rate call options (Phase 4A) and FX maturity cash-settlement
 lifecycle remain unimplemented future work. Hosted deployment remains a separate
 gate.
 
+Correction, 2026-12-19 (branch `public/fx-fixing-corrections`, pending review
+and merge). The decision stands; its fixing release did not implement
+corrections. `security.record_fx_fixing` (0520) held the observation a
+correction replaces in a variable named like a column of
+`market_data.observations`, and PL/pgSQL refused the lookup as an ambiguous
+column reference, so every correction failed and only first releases could be
+recorded. No check corrected a fixing until the FX workspace check did.
+Migration 0574 replaces only that exact function with the variable renamed;
+inputs, outcomes, replay, authorization and stored data are unchanged.
+
 
 ## D553 — Positive quote multipliers across regional commodity modules, captured IANA DST gas-day clocks and multi-currency display hygiene
 

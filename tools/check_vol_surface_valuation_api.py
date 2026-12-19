@@ -5,6 +5,8 @@
 - Bit-for-bit parity of base PV and sticky-strike shocked risk (up/down P&L, delta, gamma) with CalibrationTreePrices == 0,
 - Exact worker replay pinning (risk.job_vol_surfaces + risk.read_job_vol_surfaces) immune to later binding changes and refits."""
 import json
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
 from datetime import datetime
 from decimal import Decimal
 from uuid import uuid4
@@ -32,6 +34,103 @@ SOLVED_ON_SERIES = 'nymex_on_20261201_c3.25'
 SOLVED_LO_SERIES = 'nymex_lo_20270101_p58.00'
 PAYMENT_DATE = '2026-10-19'
 TIMEOUT = 300
+# The catalog-keyed tables security.vol_surface_inputs_revised joins to find later revisions.
+SURFACE_INPUT_TABLES = (
+    "market_data.observations",
+    "market_data.knowledge_events",
+    "trading.vol_surface_inputs",
+)
+
+
+@contextmanager
+def statistics_predating_catalog(
+    query: Callable[[str], str], catalog: str, tables: tuple[str, ...]
+) -> Generator[None]:
+    """Recreate the planner statistics ANALYZE left before the catalog's rows existed.
+
+    A table with other catalogs' rows gets their row count, their share of its
+    pages and their catalog_id frequencies, so this catalog is absent from its
+    statistics; its other columns keep their current statistics. A table holding
+    only this catalog's rows reads as never analyzed. Autovacuum is held off on
+    the tables meanwhile; afterwards each is analyzed and its option restored.
+    """
+    names = "ARRAY[" + ",".join(f"'{t}'" for t in tables) + "]::regclass[]"
+    options = json.loads(
+        query(
+            "SELECT json_object_agg(c.oid::regclass,(SELECT o FROM unnest(c.reloptions)o WHERE o LIKE 'autovacuum_enabled=%')) "
+            f"FROM pg_class c WHERE c.oid=ANY({names});"
+        )
+    )
+    # Setting the option waits for maintenance running on these tables, and
+    # autovacuum reads it again before each table it starts.
+    query(
+        "BEGIN;"
+        + "".join(f"ALTER TABLE {t} SET(autovacuum_enabled=false);" for t in tables)
+        + "COMMIT;"
+    )
+    try:
+        listed = {}
+        for table in tables:
+            schema, name = table.split(".")
+            others = json.loads(
+                query(
+                    "SELECT coalesce(json_agg(json_build_array(catalog_id,n) ORDER BY n DESC,catalog_id),'[]') "
+                    f"FROM(SELECT catalog_id,count(*) n FROM {table} WHERE catalog_id<>'{catalog}' GROUP BY catalog_id)f;"
+                )
+            )
+            listed[table] = sorted(c for c, _ in others) or None
+            if not others:
+                query(
+                    f"SELECT pg_clear_relation_stats('{schema}','{name}');"
+                    f"SELECT pg_clear_attribute_stats('{schema}','{name}',attname::text,false) FROM pg_attribute "
+                    f"WHERE attrelid='{table}'::regclass AND attnum>0 AND NOT attisdropped;"
+                )
+                continue
+            rows = sum(n for _, n in others)
+            values = "{" + ",".join(c for c, _ in others) + "}"
+            frequencies = "{" + ",".join(str(n / rows) for _, n in others) + "}"
+            # The restore functions answer false, with a warning, for input they cannot apply.
+            restored = query(
+                f"""SELECT pg_restore_relation_stats('schemaname','{schema}','relname','{name}','reltuples',{rows}::real,
+                 'relpages',greatest(1,round(pg_relation_size('{table}')::numeric/current_setting('block_size')::integer
+                  *{rows}/(SELECT count(*) FROM {table})))::integer);
+                SELECT pg_clear_attribute_stats('{schema}','{name}','catalog_id',false);
+                SELECT pg_restore_attribute_stats('schemaname','{schema}','relname','{name}','attname','catalog_id',
+                 'inherited',false,'null_frac',0::real,'avg_width',16,'n_distinct',{len(others)}::real,
+                 'most_common_vals','{values}'::text,'most_common_freqs','{frequencies}'::real[]);"""
+            )
+            assert restored.split() == ["t", "t"], (table, restored)
+        state = f"""SELECT json_object_agg(c.oid::regclass,json_build_object('tuples',c.reltuples,'pages',c.relpages,
+              'catalogs',(SELECT array_agg(v ORDER BY v) FROM unnest(s.most_common_vals::text::uuid[])v),
+              'frequencies',s.most_common_freqs))
+            FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace LEFT JOIN pg_stats s
+             ON(s.schemaname,s.tablename,s.attname,s.inherited)=(n.nspname,c.relname,'catalog_id',false)
+            WHERE c.oid=ANY({names});"""
+        recreated = json.loads(query(state))
+        assert {t: v["catalogs"] for t, v in recreated.items()} == listed, (
+            recreated,
+            listed,
+        )
+        assert all(
+            v["tuples"] == -1 for t, v in recreated.items() if listed[t] is None
+        ), recreated
+        yield
+        assert json.loads(query(state)) == recreated, (
+            "Planner statistics changed during the read"
+        )
+    finally:
+        try:
+            query("".join(f"ANALYZE {t};" for t in tables))
+        finally:
+            query(
+                "BEGIN;"
+                + "".join(
+                    f"ALTER TABLE {t} "
+                    + (f"SET({o});" if o else "RESET(autovacuum_enabled);")
+                    for t, o in options.items()
+                )
+                + "COMMIT;"
+            )
 
 
 def run_checks(url, query, manifest, *, run_worker):
@@ -263,11 +362,27 @@ def run_checks(url, query, manifest, *, run_worker):
         'sensitivities': {**SENSITIVITIES, 'volatilityBump': '0.05', 'volatilityBumpBasis': 'relative'},
     }, timeout=TIMEOUT)
     run_worker()
-    fitted_1 = trader.call('vol-surfaces/read', {
-        'context': {**current_ctx, 'convention': OPTION}, 'product': 'nymex_on', 'model': MODEL,
-        'axis': 'log_moneyness_v1', 'points': ['0'],
-        'surfaceDefinition': {'id': def_on['id'], 'version': def_on['version']},
-    }, timeout=TIMEOUT)
+    # The read must answer while the market data statistics list other catalogs'
+    # values but not this one's: after a bulk load into analyzed tables until
+    # autovacuum analyzes them again, or for a small new catalog in a large table.
+    with statistics_predating_catalog(query, catalog, SURFACE_INPUT_TABLES):
+        fitted_1 = trader.call(
+            "vol-surfaces/read",
+            {
+                "context": {**current_ctx, "convention": OPTION},
+                "product": "nymex_on",
+                "model": MODEL,
+                "axis": "log_moneyness_v1",
+                "points": ["0"],
+                "surfaceDefinition": {"id": def_on["id"], "version": def_on["version"]},
+            },
+            timeout=TIMEOUT,
+        )
+    check(
+        "surface read answers while planner statistics predate the catalog market data",
+        fitted_1["state"] == "fitted",
+        fitted_1["state"],
+    )
     s1_rev = fitted_1['revision']['id']
     s1_solved_series = next(s for s in fitted_1['surface']['series'] if s['series']['code'] == SOLVED_ON_SERIES)
     check('nymex_on_default v1 fits cleanly in risk worker with relative basis and dual vega + relativeVega',

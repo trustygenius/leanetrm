@@ -59,7 +59,7 @@ const fxWorkspaceFixture=()=>({
   sourceClockCode:'london_fx',
   baseRateCurveCode:'eur_ois',quoteRateCurveCode:'usd_ois',spotLag:2,anchorTime:'16:00:00',releaseTime:'16:05:00',settlementTime:'16:00:00',
   fixingPolicy:'fx_scheduled_final_mid_v1',
-  fixings:[{observationId:'60000000-0000-4000-8000-000000000001',firstObservationId:'60000000-0000-4000-8000-000000000001',correctsObservationId:null,anchorAt:'2026-11-05T16:00:00Z',publishedAt:'2026-11-05T16:05:00Z',knownAt:'2026-11-05T16:05:01Z',value:'1.1',sourceEventId:'wmr-2026-11-05',sourceRevisionId:'1'}],
+  fixings:[{observationId:'60000000-0000-4000-8000-000000000001',firstObservationId:'60000000-0000-4000-8000-000000000001',correctsObservationId:null,anchorAt:'2026-11-05T16:00:00Z',publishedAt:'2026-11-05T16:05:00Z',knownAt:'2026-11-05T16:05:01Z',value:'1.1',sourceEventId:'eur-usd-2026-11-05',sourceRevisionId:'1'}],
  },{
   definitionRevisionId:'10000000-0000-4000-8000-0000000000a2',code:'eur_usd_cip',referenceCatalogId:refRev.catalogId,referenceRevisionId:refRev.revisionId,
   baseCurrency:'eur',quoteCurrency:'usd',spotSeriesId:'50000000-0000-4000-8000-000000000002',sourceCode:'synthetic_fx',
@@ -179,6 +179,59 @@ test('FX workspace renders human labels, backend CSV save, triangulation path ch
  const cashCall=await evaluate("window.__calls.find(c=>c.path==='fx/dated-cash')");
  assert.deepEqual(cashCall.body.paths[0].currency.revision,refRev);
  assert.equal(cashCall.body.paths[0].legs[0].baseCurrency,'eur');
+}));
+
+test('FX workspace grids show each of their columns and name each row by its record',{skip:!browserAvailable,timeout:browserTestTimeout},()=>withBrowserPage('<div id="host"></div>',async evaluate=>{
+ await evaluate(`(async()=>{
+  const {setupFxWorkspace}=await import('/fx-workspace.js');
+  const ws=${JSON.stringify(fxWorkspaceFixture())};
+  window.__fxUi=setupFxWorkspace(document.querySelector('#host'),{api:async path=>path.startsWith('fx/workspace')?ws:{},zone:()=>'America/New_York',busy:()=>false,act:async fn=>{await fn();},snapshotId:()=>null});
+  await window.__fxUi.load();
+ })()`);
+ const grids=`Object.fromEntries([...document.querySelectorAll('#host [id^="column-filters-"]')].map(filters=>[filters.id.slice(15),{
+  columns:[...filters.parentElement.querySelectorAll('.tabulator-col-title')].map(title=>title.textContent),
+  rows:[...filters.parentElement.querySelectorAll('.tabulator-row')].map(row=>row.dataset.rowKey)}]))`;
+ const shown={};
+ for(const [tab,expected] of [['tables',['fx-tables-grid','fx-table-rates-grid']],['curves',['fx-curves-grid','fx-fixings-grid']],['defaults',['fx-discount-defaults-grid']]]){
+  await evaluate(`document.querySelector('[data-fx-tab="${tab}"]').click()`);
+  await waitFor(evaluate,`${JSON.stringify(expected)}.every(key=>!!document.querySelector('#column-filters-'+key)?.parentElement.querySelector('.tabulator-row'))`);
+  Object.assign(shown,await evaluate(grids));
+ }
+ assert.deepEqual(shown,{
+  'fx-tables-grid':{columns:['Table','Revision','Spot date','Pairs','Pillars','Interpolation','Extrapolation','Effective time'],rows:['40000000-0000-4000-8000-000000000001:1']},
+  'fx-table-rates-grid':{columns:['Pair','Value date','Rate','Tenor type'],rows:['eur:usd:2026-11-05','usd:cad:2026-11-05','gbp:usd:2026-11-05']},
+  'fx-curves-grid':{columns:['Curve','Pair','Base rate curve','Quote rate curve','Spot lag','Source','Anchor / Release','Cash fixing','Latest fixing'],rows:[defRev.revisionId+':eur_usd_cip','10000000-0000-4000-8000-0000000000a2:eur_usd_cip']},
+  'fx-fixings-grid':{columns:['Anchor time','Published time','Known time','Value','Source event','Revision'],rows:['60000000-0000-4000-8000-000000000001']},
+  'fx-discount-defaults-grid':{columns:['Currency','Discount rate curve','Effective time','Known time','Status'],rows:['70000000-0000-4000-8000-000000000001']},
+ });
+}));
+
+test('FX dated cash shows every projected item, including items given the same name',{skip:!browserAvailable,timeout:browserTestTimeout},()=>withBrowserPage('<div id="host"></div>',async evaluate=>{
+ await evaluate(`(async()=>{
+  const {setupFxWorkspace}=await import('/fx-workspace.js');
+  const ws=${JSON.stringify(fxWorkspaceFixture())};
+  const item=(nativeAmount,forwardNominalAmount,spotCurrentAmount)=>({id:'Cash-1',paymentDate:'2026-12-05',nativeAmount,nativeCurrency:'eur',forwardNominalAmount,spotCurrentAmount,reportingCurrency:'usd',forwardRate:'1.13',spotRate:'1.1',unavailableReason:null});
+  const api=async(path,body)=>{
+   if(path.startsWith('fx/workspace'))return ws;
+   if(path==='fx/tables/paths')return{pathsByCurrency:body.sourceCurrencies.map(c=>({currencyCode:c,suggestedPaths:[{legs:[{baseCurrency:'eur',quoteCurrency:'usd',inverse:false}]}]}))};
+   if(path==='fx/dated-cash')return{code:'desk_fx_eod',revision:1,spotDate:'2026-11-05',reportingCurrency:'usd',numericalPolicy:'fx_reporting_exact_rational_4096_v1',
+    totalError:null,totalForwardNominal:'2260',totalSpotCurrent:'2200',items:[item('1000','1130','1100'),item('1000','1130','1100')]};
+   return {};
+  };
+  const ui=setupFxWorkspace(document.querySelector('#host'),{api,zone:()=>'America/New_York',busy:()=>false,act:async fn=>{await fn();},snapshotId:()=>null});
+  await ui.load();
+  document.querySelector('[data-fx-tab="dated-cash"]').click();
+  document.querySelector('.fx-rate-row input[inputmode="decimal"]').value='1000';
+  document.querySelector('[data-fx="cash-run"]').click();
+ })()`);
+ await waitFor(evaluate,"document.querySelector('[data-fx=\"cash-output\"]').textContent.includes('Forward nominal total: 2260 USD')");
+ await waitFor(evaluate,"!!document.querySelector('#column-filters-fx-dated-cash-grid')?.parentElement.querySelector('.tabulator-row')");
+ const shown=await evaluate(`(()=>{
+  const grid=document.querySelector('#column-filters-fx-dated-cash-grid').parentElement;
+  return{columns:[...grid.querySelectorAll('.tabulator-col-title')].map(title=>title.textContent),
+   items:[...grid.querySelectorAll('.tabulator-row')].map(row=>row.querySelector('.tabulator-cell').textContent)};
+ })()`);
+ assert.deepEqual(shown,{columns:['Item','Payment date','Native amount','Forward FX rate','Forward nominal','Spot FX rate','Spot current','Status'],items:['Cash-1','Cash-1']});
 }));
 
 test('FX workspace reset() discards stale in-flight loads and preserves requestId across 503 retries',{skip:!browserAvailable,timeout:browserTestTimeout},()=>withBrowserPage('<div id="host"></div>',async evaluate=>{
