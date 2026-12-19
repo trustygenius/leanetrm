@@ -16676,11 +16676,11 @@ report and a background run of the same close can differ in coverage.
 
 ## D603 — Remittance instructions with second-person approval on counterparty documents
 
-Status: implemented and locally verified on branch `feat/remittance-instructions`
+Status: implemented and merged in PR #625, through the migration rollup of PR #632
 (migrations `0547_settlement_remittance_instructions.sql` and
-`0548_gas_document_remittance.sql`), pending review in PR #625. They were
-renumbered from 0545–0546 after #626 took 0545 and #624 took 0546. The owner chose the key, legal
-entity and currency, on 2026-12-16.
+`0548_gas_document_remittance.sql`). The migrations were renumbered from 0545–0546
+after #626 took 0545 and #624 took 0546. The owner chose the key, legal entity and
+currency, on 2026-12-16.
 
 The second slice of P46 Phase B, over D523. The design's policy 6 requires that a
 change of remittance instructions take effect only after a different person

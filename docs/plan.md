@@ -447,8 +447,7 @@ explicit. Planned delivery areas include:
   editor. Phase B's first slice (D523, merged in PR #463) adds
   [document series, billing details and issued invoices and net
   statements](settlement-documents.md) with a Documents page. Its second slice
-  (D603, migrations 0547–0548, implemented on branch `feat/remittance-instructions`,
-  PR pending) adds [remittance instructions](settlement-documents.md#remittance-instructions)
+  (D603, migrations 0547–0548, merged in PR #625) adds [remittance instructions](settlement-documents.md#remittance-instructions)
   per legal entity and currency, proposed by one person and approved by another,
   printed on every new document; the full credit note and replacement, and dispatch
   evidence remain.
