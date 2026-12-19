@@ -140,6 +140,10 @@ CHECK_PROJECTS = (
     ("tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj", ("--gas-payment-split",)),
     (
         "tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj",
+        ("--fx-reporting-selection",),
+    ),
+    (
+        "tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj",
         ("--crude-indexed-commands",),
     ),
     ("tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj", ("--crude-parcels",)),

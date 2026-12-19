@@ -70,17 +70,19 @@ internal sealed class FxReportingStore(PreviewDatabase database)
         if(queries.Length>4096)throw new MarketDataException("fx_reporting_capacity","Select at most 4,096 distinct FX currency/instant/knowledge/purpose queries.");
         if(selection.Table is {} tableSelection)
             return await PrepareFromTable(connection,selection,tableSelection,queries,ct);
-        var rates=new List<KeyValuePair<FxPnlRateQuery,FxReportingRate>>();
+        var rates=new List<KeyValuePair<FxPnlRateQuery,FxReportingRate>>();var missing=new List<KeyValuePair<FxPnlRateQuery,FxMissingRate>>();
         var receipts=ImmutableArray.CreateBuilder<FxSourceReceipt>();var diagnostics=ImmutableArray.CreateBuilder<object>();
         var cache=new Dictionary<(FxReportingLegSelection,FxPnlRateQuery),(FxReportingRate Rate,FxSourceReceipt Receipt)>();
         var bundleCache=new Dictionary<(FxReportingLegSelection,DateOnly,DateTimeOffset,DateTimeOffset),CachedBundle>();
         foreach(var query in queries)
         {
             ct.ThrowIfCancellationRequested();
+            var closes=new List<string>();var legs=0;
             try
             {
                 var path=selection.Paths.SingleOrDefault(p=>p.Currency==query.Currency)??
                     throw new MarketDataException("fx_rate_missing","No exact currency path was selected for this amount.");
+                legs=path.Legs.Length;
                 FxReportingRate? rate=null;
                 foreach(var leg in path.Legs)
                 {
@@ -88,6 +90,7 @@ internal sealed class FxReportingStore(PreviewDatabase database)
                     {
                         source=await Read(connection,leg,query,ct,bundleCache:bundleCache);cache.Add((leg,query),source);receipts.Add(source.Receipt);
                     }
+                    closes.Add(source.Receipt.CloseId.ToString());
                     rate=rate is null?source.Rate:rate.Then(source.Rate);
                 }
                 if(rate!.Source!=query.Currency||rate.Target!=selection.Currency)
@@ -95,21 +98,27 @@ internal sealed class FxReportingStore(PreviewDatabase database)
                 rates.Add(KeyValuePair.Create(query,rate));
             }
             catch(MarketDataException error)when(Missing(error))
-            {diagnostics.Add(new{query,code=error.Code,detail=error.Message});}
+            {
+                var state=SourceState(closes,legs,(error as CloseSettled)?.State);
+                missing.Add(KeyValuePair.Create(query,new FxMissingRate(error.Code,error.Message,state)));
+                diagnostics.Add(new{query,code=error.Code,detail=error.Message,sourceState=state});
+            }
         }
-        return new(new(selection.Currency,selection.NumericalPolicy,rates),receipts.ToImmutable(),diagnostics.ToImmutable());
+        return new(new(selection.Currency,selection.NumericalPolicy,rates,missing),receipts.ToImmutable(),diagnostics.ToImmutable());
     }
 
     private async Task<FxReportingPrepared> PrepareFromTable(NpgsqlConnection connection,FxReportingSelection selection,
         FxTableSelection tableSelection,FxPnlRateQuery[] queries,CancellationToken ct)
     {
-        var rates=new List<KeyValuePair<FxPnlRateQuery,FxReportingRate>>();
+        var rates=new List<KeyValuePair<FxPnlRateQuery,FxReportingRate>>();var missing=new List<KeyValuePair<FxPnlRateQuery,FxMissingRate>>();
         var receipts=ImmutableArray.CreateBuilder<FxSourceReceipt>();
         var diagnostics=ImmutableArray.CreateBuilder<object>();
         var tableCache=new Dictionary<(DateTimeOffset KnownAt,DateOnly Day),(FxObservedTable Table,ReadInputCoordinates Inputs,JsonElement Raw)>();
         foreach(var query in queries)
         {
             ct.ThrowIfCancellationRequested();
+            // Once the exact selected revision is read at this cutoff, it is the whole source of this query's rate.
+            string? state=null;
             try
             {
                 var path=tableSelection.Paths.SingleOrDefault(p=>p.Currency==query.Currency)??
@@ -122,6 +131,7 @@ internal sealed class FxReportingStore(PreviewDatabase database)
                     tableCache.Add(cacheKey,loaded);
                 }
                 var table=loaded.Table;
+                state=$"{table.TableId}:{table.Revision.ToString(CultureInfo.InvariantCulture)}";
                 if(table.ReferenceRevision!=selection.Currency.Revision)
                     throw new MarketDataException("fx_bundle","The selected FX table uses a different currency reference revision.");
                 var legs=path.Legs.Select(l=>new FxTableLeg(new(selection.Currency.Revision,l.BaseCurrency),new(selection.Currency.Revision,l.QuoteCurrency),l.Inverse)).ToImmutableArray();
@@ -139,9 +149,12 @@ internal sealed class FxReportingStore(PreviewDatabase database)
                 receipts.Add(new(null,query,loaded.Inputs,loaded.Inputs,table.TableId,evidence,tableSelection));
             }
             catch(MarketDataException error)when(Missing(error))
-            {diagnostics.Add(new{query,code=error.Code,detail=error.Message});}
+            {
+                missing.Add(KeyValuePair.Create(query,new FxMissingRate(error.Code,error.Message,state)));
+                diagnostics.Add(new{query,code=error.Code,detail=error.Message,sourceState=state});
+            }
         }
-        return new(new(selection.Currency,selection.NumericalPolicy,rates),receipts.ToImmutable(),diagnostics.ToImmutable());
+        return new(new(selection.Currency,selection.NumericalPolicy,rates,missing),receipts.ToImmutable(),diagnostics.ToImmutable());
     }
 
     private static JsonElement TableReceiptEvidence(JsonElement rawTable,string reportingCurrencyCode,DateOnly valueDate,OpenEtrm.Shared.Numerics.SignedRatio factor)=>
@@ -172,6 +185,18 @@ internal sealed class FxReportingStore(PreviewDatabase database)
         },ct);
     }
 
+    // A conversion unread for a reason the close in force on its fixing day settles alone: there is none, or what that
+    // close retains is not the selected fixing. Nothing else read under the cutoff decides it, so two cutoffs that
+    // resolve the same state cannot differ in this rate.
+    private sealed class CloseSettled(string code,string message,DateOnly day,Guid? close):MarketDataException(code,message)
+    {
+        internal string State=>day.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture)+":"+(close?.ToString()??"none");
+    }
+    // What an unread rate's whole path resolved to: the closes that supplied every other leg, then what the last
+    // leg's own close settles. A leg that fails before the last leaves the later legs unread, and those may differ
+    // between two cutoffs, so no state is stated and the rate is simply unavailable.
+    internal static string? SourceState(IReadOnlyList<string> closes,int legs,string? unread)=>
+        unread is not null&&closes.Count==legs-1?string.Join(";",closes.Append(unread)):null;
     private static bool Missing(MarketDataException e)=>e.Code is "fx_rate_missing" or "fx_fixing_missing" or "fx_bundle_missing" or
         "fx_carry_age" or "fx_endpoint_anchor" or "rate_coverage" or "discount_coverage" or "fx_table_coverage";
 
@@ -222,13 +247,13 @@ internal sealed class FxReportingStore(PreviewDatabase database)
             await SelectedClose.BindSession(connection,catalog,selected.Session,ct);
             Guid id;
             await using(var command=ScheduleStore.Command(connection,"SELECT security.close_in_force($1,$2,$3)",catalog,selected.Session,day))
-                id=await command.ExecuteScalarAsync(ct) is Guid found?found:throw new MarketDataException("fx_bundle_missing","The scheduled FX close is missing at this knowledge cutoff.");
+                id=await command.ExecuteScalarAsync(ct) is Guid found?found:throw new CloseSettled("fx_bundle_missing","The scheduled FX close is missing at this knowledge cutoff.",day,null);
             if(retained is not null&&retained.CloseId!=id)throw new MarketDataException("fx_receipt","The retained FX close is unavailable at its original input coordinates.");
             var root=await MarketCloses.Frame(connection,catalog,id,sourceContext.ContextId,ct);
             if(root.At!=anchor||root.Close?.SessionVersion!=selected.SessionVersion)
-                throw new MarketDataException("fx_bundle_missing","The close in force does not match the selected FX session version and exact anchor.");
+                throw new CloseSettled("fx_bundle_missing","The close in force does not match the selected FX session version and exact anchor.",day,id);
             if(root.SourceInputs?.GetValueOrDefault(selected.DefinitionRevisionId) is not {} part)
-                throw new MarketDataException("fx_bundle_missing","The selected FX definition is not a retained source of this close.");
+                throw new CloseSettled("fx_bundle_missing","The selected FX definition is not a retained source of this close.",day,id);
             var frame=part.Project(root);
             await TradingContext.Bind(connection,catalog,frame,sourceContext,ct);
             var data=await MarketInputSelection.Root(database,connection,frame,ct);
@@ -237,7 +262,7 @@ internal sealed class FxReportingStore(PreviewDatabase database)
                 new(data.DefinitionRevision,definition.Id("spot_series_id")),R("source_code"),definition.Text("basis_policy"));
             var snapshot=data.Snapshot(frame).WithKnowledge(sourceContext.ContextId!.Value,query.KnownAt);
             var spot=snapshot.Selections.SingleOrDefault(s=>s.Input==new InputKey(pair.SpotSeries,InputUse.FrozenFact))?.Observation??
-                throw new MarketDataException("fx_fixing_missing","The close does not pin the selected final FX fixing as a frozen fact.");
+                throw new CloseSettled("fx_fixing_missing","The close does not pin the selected final FX fixing as a frozen fact.",day,id);
             var releases=await PreviewDatabase.Rows(connection,"SELECT row_to_json(r)::text FROM market_data.fx_fixing_releases r WHERE(catalog_id,observation_id)=($1,$2)",[catalog,spot.Key.Id],ct);
             if(releases.Length!=1)throw new MarketDataException("fx_fixing_missing","The fixing lacks its immutable original release evidence.");
             var release=releases[0];
@@ -313,29 +338,33 @@ internal sealed class FxReportingStore(PreviewDatabase database)
             }
         }
     }
-    internal static IEnumerable<FxPnlRateQuery> Queries(PnlAccountingPoint point)=>
-        point.Positions.Select(p=>new FxPnlRateQuery(p.RemainingValue.Currency,point.At,point.KnownAt,FxPnlRateUse.Endpoint))
-            .Concat(point.Flows.Where(f=>f.EffectiveAt<=point.At).Select(f=>new FxPnlRateQuery(f.Amount.Currency,f.EffectiveAt,point.KnownAt,
-                f.Kind==AccountingFlowKind.NonEarningTransfer?FxPnlRateUse.Transfer:FxPnlRateUse.Cash)));
     internal static FxPnlPoint Point(PnlAccountingPoint point)=>new(point,point.Positions.ToImmutableDictionary(p=>p.Position,
         p=>p.ValueBasis==ValuationValueBasis.CurrentPresentValue?FxPnlValueBasis.CurrentPresentValue:FxPnlValueBasis.Unsupported));
     internal static object Wire(FxPnlReport result,ImmutableArray<object> diagnostics,FxCommissionReport? commissionBridge=null,ReferenceDisplay? labels=null)
     {
         string Label(ReferenceKey key)=>labels is not null?labels.Currency(key):key.Code.ToUpperInvariant();
+        object Line(FxPnlLine line)=>new{amount=line.Amount is {} amount?Money(amount):null,line.ErrorCode,line.Detail};
         return new
         {
-            result.Currency,currencyLabel=Label(result.Currency),result.NumericalPolicy,result.TotalError,total=result.Total is {} total?Amounts(total):null,
-            commissions=new{amount=result.Commissions.Amount is {} fees?Money(fees):null,result.Commissions.ErrorCode,result.Commissions.Detail},
+            result.Currency,currencyLabel=Label(result.Currency),result.NumericalPolicy,result.Policy,result.TotalError,total=result.Total is {} total?Amounts(total):null,
+            commissions=Line(result.Commissions),openingFxCorrection=Line(result.OpeningFxCorrection),
+            unconvertedPriorFlows=result.UnconvertedPriorFlows.Select(f=>new{f.Flow.Position,f.Flow.AllocationId,kind=Kind(f.Flow.Kind),f.Flow.EffectiveAt,
+                amount=Money(f.Flow.Amount),nativeCurrencyLabel=Label(f.Flow.Amount.Currency),f.Code,f.Detail}),
             commissionBridge=commissionBridge is null?null:new
             {
                 commissionBridge.Policy,commissionBridge.Currency,currencyLabel=Label(commissionBridge.Currency),commissionBridge.OpeningComplete,commissionBridge.ClosingComplete,
                 rows=commissionBridge.Rows.Select(r=>new{r.Native.BookId,nativeCurrency=r.Native.Currency,nativeCurrencyLabel=Label(r.Native.Currency),r.ErrorCode,r.Detail,
-                    values=r.Values is not {} v?null:new{openingUnpaid=Money(v.OpeningUnpaid),restatedOpeningUnpaid=Money(v.RestatedOpeningUnpaid),
-                        priorKnowledgeAdjustment=Money(v.PriorKnowledgeAdjustment),periodDeterminations=Money(v.PeriodDeterminations),
-                        periodReversals=Money(v.PeriodReversals),periodPayments=Money(v.PeriodPayments),fxRemeasurement=Money(v.FxRemeasurement),
-                        closingUnpaid=Money(v.ClosingUnpaid),openingPaid=Money(v.OpeningPaid),restatedOpeningPaid=Money(v.RestatedOpeningPaid),closingPaid=Money(v.ClosingPaid)}})
+                    values=r.Values is not {} v?null:new{openingUnpaid=Money(v.OpeningUnpaid),openingFxCorrection=Money(v.OpeningFxCorrection),
+                        priorCorrections=Money(v.PriorCorrections),priorFxRemeasurement=Money(v.PriorFxRemeasurement),
+                        priorKnowledgeAdjustment=Money(v.PriorKnowledgeAdjustment),restatedOpeningUnpaid=Money(v.RestatedOpeningUnpaid),
+                        periodDeterminations=Money(v.PeriodDeterminations),periodReversals=Money(v.PeriodReversals),periodPayments=Money(v.PeriodPayments),
+                        fxRemeasurement=Money(v.FxRemeasurement),quantizationAdjustment=Money(v.QuantizationAdjustment),closingUnpaid=Money(v.ClosingUnpaid)},
+                    r.PaidErrorCode,r.PaidDetail,
+                    paid=r.Paid is not {} paid?null:new{opening=Money(paid.Opening),fxCorrection=Money(paid.FxCorrection),corrections=Money(paid.Corrections),
+                        restatedOpening=Money(paid.RestatedOpening),closing=Money(paid.Closing)}})
             },
-            positions=result.Positions.Select(p=>new{p.Native.Position,values=p.Values is {} values?Amounts(values):null,p.ErrorCode,p.Detail}),diagnostics,
+            positions=result.Positions.Select(p=>new{p.Native.Position,values=p.Values is {} values?Amounts(values):null,p.ErrorCode,p.Detail,
+                commissions=Line(p.Commissions),openingFxCorrection=Line(p.OpeningFxCorrection)}),diagnostics,
             rates=result.Market.Rates.Select(r=>new{query=r.Key,queryCurrencyLabel=Label(r.Key.Currency),numerator=r.Value.Factor.Numerator.ToString(CultureInfo.InvariantCulture),
                 denominator=r.Value.Factor.Denominator.ToString(CultureInfo.InvariantCulture),legs=r.Value.Legs.Select(l=>l.Quote is {} q
                     ?(object)new{kind="fx_curve",l.Inverse,q.Fixing.Pair,q.Fixing.BundleId,q.Fixing.Revision,q.Fixing.PublishedAt,q.Fixing.KnownAt,q.Fixing.SpotAt,
@@ -349,6 +378,11 @@ internal sealed class FxReportingStore(PreviewDatabase database)
                         l.TableQuote.InterpolationPolicy,l.TableQuote.ExtrapolationPolicy,l.TableQuote.KnownAt})})
         };
     }
+    private static string Kind(AccountingFlowKind kind)=>kind switch
+    {
+        AccountingFlowKind.EconomicCash=>"economic_cash",AccountingFlowKind.NonEarningTransfer=>"non_earning_transfer",
+        AccountingFlowKind.Commission=>"commission",_=>throw new MarketDataException("fx_pnl_context","A listed flow has no stated kind.")
+    };
     private static object Amounts(FxPnlAmounts a)=>new{openingValue=Money(a.OpeningValue),closingValue=Money(a.ClosingValue),valueMovement=Money(a.ValueMovement),
         cash=Money(a.PeriodCash),priorCash=Money(a.PriorCashKnowledgeAdjustment),transfers=Money(a.NonEarningTransfers),economicPnl=Money(a.EconomicPnl)};
     private static object Money(ExactMoney m)=>new{amount=m.ToExactString(),m.Currency};

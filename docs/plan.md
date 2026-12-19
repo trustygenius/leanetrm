@@ -414,7 +414,20 @@ observed FX table persistence (`0520`), unpaid/paid fee balance bridge
 persisted `fx_convert` nodes (`0529`), regional intake (`0530`) and bookable
 FX hedges (`0531`). Full population replay and FX maturity cash-settlement
 lifecycle (`fx_delivery_due`) remain open; component checks are not installation
-qualification. D551 implements configured native price and volatility shocks;
+qualification.
+[D608](decisions.md#d608--translated-pl-across-knowledge-cutoffs-measured-fee-lines-cash-recognized-at-both-endpoints-and-corrected-opening-rates)
+(implemented on branch `public/fx-translated-fee-pnl`, pending review and
+merge) measures every translated fee-bridge line, reads no rate for cash both
+endpoints recognize unchanged, lists earlier cash with no readable rate on stated
+evidence and states a corrected opening rate within gross P&L. Selected by the
+owner and not yet implemented: the cash fixing `fx_scheduled_final_mid_v2`, so
+that cash and a holding at one instant read one rate, with its migration and
+upgrade check; and a rate on the date basis of date-discounted values. The FX
+workspace check runs Trading P&L with a table-backed FX selection against a
+database. Also open: database-backed checks of scheduled-bundle reads and of the
+translated fee bridge over recorded commissions, which no check in the
+repository runs today, and a recorded browser flow that reaches the
+reporting-currency section of the Trading P&L page. D551 implements configured native price and volatility shocks;
 see [curve risk settings](curve-risk-settings.md). These plans do not qualify a
 populated installation or authorize deployment; executed component checks and
 unrun gates are distinguished in the qualification plan.

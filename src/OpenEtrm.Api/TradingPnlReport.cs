@@ -483,8 +483,7 @@ internal sealed class TradingPnlReport(PreviewDatabase database)
         if(request.Fx is {} conversion)
         {
             fx=await new FxReportingStore(database).Prepare(connection,conversion,
-                FxReportingStore.Queries(openingPoint).Concat(FxReportingStore.Queries(closingPoint))
-                    .Concat(FxCommissionPnl.Queries(first.Commissions,last.Commissions)),ct);
+                FxReportingPnl.Queries(openingPoint,closingPoint).Concat(FxCommissionPnl.Queries(first.Commissions,last.Commissions)),ct);
             fxReport=FxReportingPnl.Compare(FxReportingStore.Point(openingPoint),FxReportingStore.Point(closingPoint),fx.Market);
             fxCommissionBridge=FxCommissionPnl.Compare(commissions,fx.Market);
         }

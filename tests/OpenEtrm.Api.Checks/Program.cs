@@ -172,7 +172,7 @@ if(args is ["--curve-risk-axes"])
 if(args is ["--curve-display"]){CurveDisplayChecks.Run();return;}
 if(args is ["--pnl-persistence",var pnlFixture]){await PnlPersistenceChecks.Run(pnlFixture);await PnlEndpointSourceChecks.Run(pnlFixture);return;}
 if(args is ["--pnl-knowledge"]){PnlKnowledgeChecks.Run();return;}
-if(args is ["--fx-reporting-selection"]){FxReportingSelectionChecks.Run();return;}
+if(args is ["--fx-reporting-selection"]){FxReportingSelectionChecks.Run();FxReportingWireChecks.Run();return;}
 if(args is ["--pnl-close-selection",var pnlCloses]){await PnlCloseSelectionChecks.Run(pnlCloses);return;}
 if(args is ["--pnl-artifacts"]){PnlArtifactChecks.Run();return;}
 if(args is ["--pnl-factors"]){PnlFactorSelectionChecks.Run();return;}
