@@ -21,7 +21,7 @@ public sealed record GasStorageActualsRecord(
 /// Result of slicing a commercial gas storage contract at a valuation instant (D606).
 /// Pre-term contracts pass through unchanged. Started-term contracts validate every completed gas day
 /// against reconciled D600 actuals, lock any in-progress gas day from the active plan revision,
-/// retain every uncompleted payment month for capacity charges (D603), and expose strictly forward
+/// retain every uncompleted payment month for capacity charges, and expose strictly forward
 /// gas days starting from the reconciled opening inventory.
 /// </summary>
 public sealed record GasStorageRemainingTermResult(
@@ -163,7 +163,7 @@ public static class GasStorageInTerm
             balance = observed.Closing;
         }
 
-        // D603: capacity charges leave forward PV only when every gas day of a month has completed
+        // D606: capacity charges leave forward PV only when every gas day of a month has completed
         // (matching the exact gas_storage_post_month settlement eligibility boundary).
         var uncompletedDays = completedCount < days.Length
             ? days.AsSpan(completedCount..).ToImmutableArray()
