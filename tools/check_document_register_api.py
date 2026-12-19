@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import base64
+import io
+import zipfile
 from collections.abc import Callable
 from uuid import uuid4
 
@@ -18,6 +20,37 @@ GRANTS = (
     "ReadTermSheets",
 )
 UNAVAILABLE = "document_scanner_unavailable"
+RELATIONSHIPS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/"
+WORD = "application/vnd.openxmlformats-officedocument.wordprocessingml."
+
+
+def synthetic_document(*, macro: bool = False) -> bytes:
+    """Build a minimal packaged word-processor document, optionally carrying a macro project."""
+    extra = (
+        '<Default Extension="bin" ContentType="application/vnd.ms-office.vbaProject"/>'
+        if macro
+        else ""
+    )
+    types = (
+        '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+        '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+        f'<Default Extension="xml" ContentType="application/xml"/>{extra}'
+        f'<Override PartName="/word/document.xml" ContentType="{WORD}document.main+xml"/></Types>'
+    )
+    relationship = f'<Relationship Id="rId1" Type="{RELATIONSHIPS}officeDocument" Target="word/document.xml"/>'
+    main = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+    body = f'<w:document xmlns:w="{main}"><w:body><w:p><w:r><w:t>Synthetic term sheet</w:t></w:r></w:p></w:body></w:document>'
+    package = io.BytesIO()
+    with zipfile.ZipFile(package, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("[Content_Types].xml", types)
+        archive.writestr(
+            "_rels/.rels",
+            f'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">{relationship}</Relationships>',
+        )
+        archive.writestr("word/document.xml", body)
+        if macro:
+            archive.writestr("word/vbaProject.bin", b"synthetic")
+    return package.getvalue()
 
 
 def run_checks(
@@ -291,6 +324,58 @@ COMMIT;""")
         flush=True,
     )
 
+    # A packaged office file is validated from its content, scanned and stored for the kinds that admit one.
+    document = synthetic_document()
+    working = {
+        **term_sheet("Synthetic working copy", document),
+        "filename": "working.docx",
+    }
+    stored_before, scans = stored(), scanner.scanned
+    copy = officer.call("documents/file", command(working))
+    got = officer.call(
+        "documents/download", {**view, "source": "record", "id": copy["id"]}
+    )
+    assert (
+        base64.b64decode(got["content"]) == document
+        and got["filename"] == "working.docx"
+    )
+    assert stored() == stored_before + 1 and scanner.scanned == scans + 1
+    macros = refusal(
+        "documents/file",
+        command({**working, "content": encoded(synthetic_document(macro=True))}),
+        "desk_document_content",
+    )
+    assert "macros" in macros["message"], macros
+    refusal(
+        "documents/file",
+        command({**working, "filename": "working.xlsx"}),
+        "desk_document_content",
+    )
+    refusal(
+        "documents/file",
+        command({**working, "filename": "working.docm"}),
+        "desk_document",
+    )
+    refusal(
+        "documents/file",
+        command(
+            {**working, "content": encoded(clean + document), "filename": "both.pdf"}
+        ),
+        "desk_document",
+    )
+    refusal(
+        "desk/agreement",
+        command({**agreement("office_master", document), "filename": "executed.docx"}),
+        "desk_document",
+    )
+    assert stored() == stored_before + 1 and scanner.scanned == scans + 1, (
+        "A refused file is neither scanned nor stored"
+    )
+    print(
+        "PASS a macro-free document is validated, scanned and stored; macros, a wrong extension, a PDF with an archive and an office agreement file are refused unscanned",
+        flush=True,
+    )
+
     # The largest admitted file passes the route's body limit; one byte more is refused before it is scanned.
     large = (
         blank_agreement_pdf()
@@ -304,7 +389,7 @@ COMMIT;""")
             command(term_sheet("Largest synthetic sheet", large)),
             timeout=60,
         )["reference"]
-        == "TS-000002"
+        == "TS-000003"
     )
     scans = scanner.scanned
     refusal(

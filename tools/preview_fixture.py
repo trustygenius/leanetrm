@@ -419,11 +419,11 @@ def security_fixture(catalog,reference_catalog):
     return '\n'.join(security)
 
 
-def clean_scan(catalog: str, content: bytes) -> str:
-    """State a clean synthetic scan of `content`, for the transaction that stores it."""
+def clean_scan(catalog: str, content: bytes, kind: str = "pdf") -> str:
+    """State a clean synthetic scan of `content` as a file of `kind`, for the transaction that stores it."""
     receipt = {
         "digest": sha256(content).hexdigest(),
-        "fileKind": "pdf",
+        "fileKind": kind,
         "byteSize": len(content),
         "engine": "synthetic-check",
         "engineVersion": "1",
