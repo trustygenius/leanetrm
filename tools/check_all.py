@@ -799,6 +799,16 @@ def run_checks(
         [sys.executable, "tools/check_iso_virtuals.py", "--pg-bin", str(pg_bin)],
         suite="database",
     )
+    check(
+        "ISO virtual evidence reads by publication (0556)",
+        [
+            sys.executable,
+            "tools/check_iso_virtual_evidence_reads.py",
+            "--pg-bin",
+            str(pg_bin),
+        ],
+        suite="database",
+    )
     check('owned reference metadata database',[sys.executable,'tools/check_reference_editing.py','--pg-bin',str(pg_bin)], suite='database')
     check('price index display authorization',[sys.executable,'tools/check_index_display.py','--pg-bin',str(pg_bin)], suite='database')
     check('populated price index display upgrade',[sys.executable,'tools/check_index_display_upgrade.py','--pg-bin',str(pg_bin)], suite='database')

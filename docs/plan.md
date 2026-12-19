@@ -136,8 +136,8 @@ database row caching or UI changes. See
 [D584](decisions.md#d584--curves-load-sql-and-api-latency-optimizations-branch-perfcurves-load-optimization)
 and [verification](verification.md#curves-load-performance-optimizations-d584-perfcurves-load-optimization-branch).
 
-Migration `0545_vol_surface_inputs_revised_plan.sql` (implemented on branch
-`claude/vol-surface-read-timeout`, pending review and merge; `-- module: core`)
+Migration `0545_vol_surface_inputs_revised_plan.sql` (merged on `master` in
+PR #626; `-- module: core`)
 keeps the stored surface's `inputsRevised` read inside the request limit when
 planner statistics predate a bulk-loaded catalog; see
 [vol surfaces](vol-surfaces.md#stored-revisions). Read from the SQL only, not
@@ -149,6 +149,15 @@ revisions bound by catalog alone. Other statements planned for a literal
 catalog have not been reviewed for the statistics state that `0545` addresses,
 and the previews do not refresh planner statistics after their bulk loads
 except before the lifecycle schedulers start.
+
+Migration `0556_iso_virtual_evidence_publications.sql` (implemented on branch
+`claude/iso-virtual-evidence-read`, pending review and merge;
+`-- module: power`) tests knowledge visibility in
+`security.read_iso_virtual_evidence` once per distinct publication instead of
+once per price row, so ISO virtual valuation reads stay well inside the page
+wait; see [ISO virtuals](iso-virtuals-and-utc.md#3-database-persistence-security-d238-and-d375).
+The other ISO readers of `0527`, `0533` and `0538` still test visibility on
+each row they consider and have not been measured on large books.
 
 Gas portfolio preparation reuses bounded composition reads within each resolved
 source, preserving exact binding revisions, retained cutoffs and per-binding

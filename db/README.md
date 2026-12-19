@@ -24,8 +24,14 @@ about what an individual migration lacks describe that checkpoint, not the whole
 application. See [current implementation](../docs/implementation.md) and
 [verification](../docs/verification.md) for consumers and qualification.
 
-Recent schema groups and their contracts (555 contiguous migrations on this branch):
+Recent schema groups and their contracts (556 contiguous migrations on this branch):
 
+- [0556](migrations/0556_iso_virtual_evidence_publications.sql) replaces
+  `security.read_iso_virtual_evidence`: it selects the candidate real-time
+  prices first and tests knowledge visibility once per distinct publication
+  instead of once per price row. Rows, order, refusals, ownership and grants
+  are unchanged; the migration refuses a database whose function is not the
+  one 0538 defines (`-- module: power`).
 - [0555](migrations/0555_document_register.sql) adds the document register,
   per-kind document authority, recorded downloads, and transaction-bound
   malware-scan receipts over the agreement file store (D607, `-- module: core`).
