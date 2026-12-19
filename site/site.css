@@ -67,20 +67,19 @@ main {
   align-items: center;
   gap: 10px;
   margin: 0 0 28px;
-  font-size: 19px;
-  font-weight: 650;
+  font: 700 22px/1 var(--serif);
   letter-spacing: -0.5px;
 }
-.brand-mark {
-  display: inline-grid;
-  place-items: center;
-  width: 27px;
-  height: 30px;
-  padding-right: 2px;
-  border-radius: 6px;
-  background: linear-gradient(135deg, #8bb6ff, #ffb267);
-  color: #0a0e1a;
-  font: italic 25px/1 var(--serif);
+.brand-icon {
+  width: 28px;
+  height: 28px;
+  fill: #f5661b;
+}
+.brand-name sup {
+  margin-left: 0.12em;
+  font: 600 0.54em/0 system-ui, sans-serif;
+  vertical-align: super;
+  letter-spacing: 0;
 }
 h1 {
   margin: 0 0 16px;

@@ -369,6 +369,10 @@ read trades.
 
 ## Visual system
 
+The Daybreak sunrise identifies the workspace on the sign-in and loading
+screens. Select the LeanETRM™ logo to return home. On desktop, collapsing
+navigation leaves the sunrise as the home link in every theme.
+
 Use **Theme** beside the page heading to switch among three free themes.
 Daybreak Grid starts in dark mode. Foundry Daybreak starts in light mode and
 Energy Grid in dark mode. Choose **Light** or **Dark** to change the current
