@@ -1091,7 +1091,7 @@ on this branch retain statement revisions and post exact
 monthly obligations with explicit review and signed adjustments for both bundled
 (D600) and service-fee-only volumetric lease statements (D601, migration `0551`),
 and support [started-term valuation and daily rolling re-optimization](gas-storage-contract.md#started-term-valuation-and-in-term-plans-d606)
-(D606, migration `0552`, including D603 uncompleted-month capacity handoff and
+(D606, migration `0552`, including the uncompleted-month capacity handoff and
 D220 portfolio exclusions). The same work includes [physical storage facility allocations and statement adoption](gas-storage-contract.md#physical-facility-allocations-and-statement-adoption-d604)
 (D604, migration `0553`) and the [Owned Gas Holdings working-gas title bridge](gas-storage-contract.md#working-gas-title-bridge-to-owned-gas-holdings-d605)
 (D605, migration `0554`). Transfers retain the account action bindings and

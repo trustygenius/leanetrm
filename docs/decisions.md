@@ -16811,7 +16811,7 @@ supports statement paste preview, immutable actuals recording, monthly settlemen
 review with `requiresReview` alerts, signed prior-period adjustment history and
 `PendingCommand` remount recovery.
 
-## D606 — Started-term commercial gas storage valuation, rolling re-optimization and D603 capacity handoff
+## D606 — Started-term commercial gas storage valuation, rolling re-optimization and month-end capacity handoff
 
 Once a booked gas storage contract reaches its first gas day (`valuationAt >= days[0].starts_at`),
 `GasStorageInTerm.Slice` partitions the contract into four explicit regions:
@@ -16827,7 +16827,7 @@ Once a booked gas storage contract reaches its first gas day (`valuationAt >= da
    the active plan revision using exact rational movement (`GasStoragePlans.Movement`);
    missing plans refuse with `gas_storage_plan` and flows rendered inadmissible
    by actual closing inventory refuse with `gas_storage_in_term_plan_breach`.
-3. **Uncompleted payment months (D603 capacity handoff)**: remaining monthly
+3. **Uncompleted payment months (month-end capacity handoff)**: remaining monthly
    capacity charges derive from all uncompleted gas days (`days[completedCount..]`)
    rather than strictly forward days, so a delivery month's capacity fee leaves
    forward PV at the exact instant (`ends_at <= valuationAt`) that month becomes
