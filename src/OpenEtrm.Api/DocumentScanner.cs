@@ -111,15 +111,33 @@ public static class DocumentFile
 {
     public const int MaximumBytes=8*1024*1024;
     public const string Refusal="Choose a PDF of at most 8 MB with a plain filename ending in .pdf.";
+    public const string OfficeRefusal="Choose a PDF, or a .docx or .xlsx file without macros, of at most 8 MB with a plain filename.";
 
-    public static byte[] RequirePdf(string? base64,string? filename)
+    /// <summary>A PDF, for a kind of document that takes nothing else.</summary>
+    public static byte[] RequirePdf(string? base64,string? filename)=>Admit(base64,filename,false).Content;
+
+    /// <summary>
+    /// The bytes and kind (<c>pdf</c>, <c>docx</c> or <c>xlsx</c>) of an offered file. The kind comes from the content, and
+    /// the filename's extension must agree with it. <paramref name="office"/> is whether packaged office files may be offered at all.
+    /// </summary>
+    public static (byte[] Content,string Kind) Admit(string? base64,string? filename,bool office)
     {
+        var refusal=office?OfficeRefusal:Refusal;
         byte[] content;
         try{content=Convert.FromBase64String(base64??"");}
-        catch(FormatException){throw new MarketDataException("desk_document",Refusal);}
-        if(content.Length is <10 or >MaximumBytes||!content.AsSpan().StartsWith("%PDF-"u8)||filename is null||filename.Length>180
-            ||!filename.EndsWith(".pdf",StringComparison.OrdinalIgnoreCase)||filename.Any(c=>c is '/' or '\\'||char.IsControl(c)))
-            throw new MarketDataException("desk_document",Refusal);
-        return content;
+        catch(FormatException){throw new MarketDataException("desk_document",refusal);}
+        if(content.Length is <10 or >MaximumBytes||filename is null||filename.Length>180||filename.Any(c=>c is '/' or '\\'||char.IsControl(c)))
+            throw new MarketDataException("desk_document",refusal);
+        var stated=Path.GetExtension(filename).ToLowerInvariant() switch{".pdf"=>"pdf",".docx" when office=>"docx",".xlsx" when office=>"xlsx",
+            _=>throw new MarketDataException("desk_document",refusal)};
+        if(stated=="pdf")
+        {
+            // A file that is a PDF and an archive at once is neither.
+            if(!content.AsSpan().StartsWith("%PDF-"u8)||OfficeFile.EndsInArchive(content))throw new MarketDataException("desk_document",refusal);
+            return (content,stated);
+        }
+        if(OfficeFile.Validate(content)!=stated)
+            throw new OfficeFileRefusal("extension","The file's name says one kind of file and its content another. Save it again under the right extension, or file a PDF.");
+        return (content,stated);
     }
 }

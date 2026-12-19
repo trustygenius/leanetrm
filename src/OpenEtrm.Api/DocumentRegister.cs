@@ -23,20 +23,23 @@ internal static class DocumentRegister
         string.IsNullOrWhiteSpace(endpoint)?new MissingDocumentScanner():ClamdScanner.Parse(endpoint,TimeSpan.FromSeconds(30));
 
     /// <summary>States a verdict for these exact bytes. A clean receipt admits them to the store in this transaction only.</summary>
-    internal static async Task Record(NpgsqlConnection connection,Guid catalog,byte[] content,ScanVerdict verdict,CancellationToken ct)
+    internal static async Task Record(NpgsqlConnection connection,Guid catalog,byte[] content,string kind,ScanVerdict verdict,CancellationToken ct)
     {
-        var receipt=JsonSerializer.Serialize(new{digest=Convert.ToHexStringLower(SHA256.HashData(content)),fileKind="pdf",byteSize=content.Length,
+        var receipt=JsonSerializer.Serialize(new{digest=Convert.ToHexStringLower(SHA256.HashData(content)),fileKind=kind,byteSize=content.Length,
             engine=verdict.Engine,engineVersion=verdict.EngineVersion,signatureVersion=verdict.SignatureVersion,
             verdict=verdict.Clean?"clean":"detected",detection=verdict.Detection is {Length:>200} name?name[..200]:verdict.Detection});
         await using var command=ScheduleStore.Command(connection,"SELECT desk.record_scan($1,$2::jsonb)",catalog,receipt);
         await command.ExecuteNonQueryAsync(ct);
     }
 
-    /// <summary>The content of a file a command offers for storage, or null when the command carries none.</summary>
-    internal static byte[]? Offered(JsonElement record,string member)=>
+    /// <summary>Whether a command carries a file, told without reading it.</summary>
+    internal static bool Offers(JsonElement record,string member)=>record.TryGetProperty(member,out var encoded)&&encoded.ValueKind!=JsonValueKind.Null;
+
+    /// <summary>The file a command offers for storage and its kind, or null when the command carries none.</summary>
+    internal static (byte[] Content,string Kind)? Offered(JsonElement record,string member,bool office)=>
         record.TryGetProperty(member,out var encoded)&&encoded.ValueKind!=JsonValueKind.Null
-            ?DocumentFile.RequirePdf(encoded.ValueKind==JsonValueKind.String?encoded.GetString():null,
-                record.TryGetProperty("filename",out var name)&&name.ValueKind==JsonValueKind.String?name.GetString():null)
+            ?DocumentFile.Admit(encoded.ValueKind==JsonValueKind.String?encoded.GetString():null,
+                record.TryGetProperty("filename",out var name)&&name.ValueKind==JsonValueKind.String?name.GetString():null,office)
             :null;
 
     /// <summary>
@@ -61,7 +64,7 @@ internal static class DocumentRegister
         {
             var unscanned=await Read(false);
             var verdict=await scanner.Scan(unscanned.Content,ct);
-            await Record(connection,catalog,unscanned.Content,verdict,ct);
+            await Record(connection,catalog,unscanned.Content,Path.GetExtension(unscanned.Filename).TrimStart('.').ToLowerInvariant(),verdict,ct);
             // No runtime read answers for a bare digest, so the state shown is the verdict just recorded.
             scan=JsonSerializer.SerializeToElement(new{state=verdict.Clean?"clean":"detected",engine=verdict.Engine,engineVersion=verdict.EngineVersion,
                 signatureVersion=verdict.SignatureVersion,detection=verdict.Detection});
