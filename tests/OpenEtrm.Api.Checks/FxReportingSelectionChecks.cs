@@ -36,6 +36,16 @@ internal static class FxReportingSelectionChecks
         Refuse(tableSel with{Table=tableSel.Table! with{Paths=[new(C("eur"),[eurLeg]),new(C("eur"),[eurLeg])]}});
         Refuse(tableSel with{Table=tableSel.Table! with{Paths=[new(C("usd"),[eurLeg])]}});
         Refuse(tableSel with{Table=tableSel.Table! with{Paths=[new(C("eur"),[eurLeg,eurLeg,eurLeg])]}});
-        Console.WriteLine("PASS explicit FX reporting selection: exact-reference currency, distinct ordered CIP/table paths, versioned numerical/current-PV contracts.");
+        // What an unread rate's source resolved to is stated only when it covers the whole path: every other leg's
+        // close, then what the last leg's own close settles. An unread leg before the last leaves later legs unread,
+        // and those may differ between two cutoffs.
+        if(FxReportingStore.SourceState([],1,"2031-01-02:none")!="2031-01-02:none"||
+            FxReportingStore.SourceState(["first"],2,"2031-01-02:none")!="first;2031-01-02:none")
+            throw new Exception("A path whose only unread leg is its last must state the closes it read and what settled the unread leg.");
+        if(FxReportingStore.SourceState([],2,"2031-01-02:none") is not null||FxReportingStore.SourceState(["first"],3,"2031-01-02:none") is not null||
+            FxReportingStore.SourceState(["first"],2,null) is not null)
+            throw new Exception("An unread leg before the last, or a failure no close settles, must not state a source.");
+        Console.WriteLine("PASS explicit FX reporting selection: exact-reference currency, distinct ordered CIP/table paths, versioned numerical/current-PV contracts; "+
+            "an unread rate states its source only over the whole path.");
     }
 }

@@ -56,6 +56,30 @@ ledger facts recognized under the two cutoffs. A fee balance bridge may restate
 its opening to explain changes in unpaid balances, but labels that adjustment
 separately and does not substitute this shape for gross economic P&L.
 
+In a reporting currency (D608, implemented on branch
+`public/fx-translated-fee-pnl`, pending review and merge), a corrected opening
+FX rate still reaches an as-known result through cash settled after the opening
+and through the closing value. The result states that part of gross P&L as the
+opening FX rate correction, for the total and for each holding. Cash that both
+endpoints recognize unchanged under one cutoff reads no rate, so a restated
+result needs no FX history older than its opening. An as-known result lists
+earlier cash for which neither cutoff could read a rate from the same source and
+gives it no adjustment; weaker evidence leaves the holding unavailable. The page
+shows these as "Included: opening FX rates corrected since the opening", an
+"Opening FX rate correction" column and an "Earlier cash with no FX rate" table.
+Translated commission payments are shown beside P&L, as "Commission payments,
+not in P&L" and a "Commissions" column, so a listed commission payment has the
+figure it rests on.
+A correction that cannot be stated shows as unavailable, with or without a
+consolidated total, and one stated as zero is not drawn. Each rate the result
+could not read is listed under "FX rates that could not be read" by currency,
+use, date and knowledge cutoff with a plain reason; unavailable holdings and fee
+balances give the same reasons.
+The translated fee balances are laid out in three tables, the unpaid balance at
+the opening as now known, the unpaid balance over the period and paid fees, each
+line measured rather than derived; see the
+[FX design](fx-reporting-design.md#pl-revisions-and-fees).
+
 ## Current explain and volatility policy
 
 P&L explain is incomplete. Current reporting reconciles endpoint value, cash and

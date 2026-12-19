@@ -3760,6 +3760,13 @@ inspection only and link to its definition. Rate curves are not risk factors and
 stay out of VaR and scenario risk: tenors are configuration, and any future rate
 risk would be shocked through market instruments.
 
+Amended 2026-12-16 by
+[D609](#d609--rate-curves-are-parallel-scenario-inputs-not-statistical-risk-factors):
+the sentence above is superseded for scenario risk. A rate curve is a scenario
+input under the parallel policy `parallel_annual_zero_rate_additive_v1` (D551,
+D565). It remains outside VaR and every statistical factor set, and has no tenor
+or key-rate shocks.
+
 A definition owns its currency, mark unit, day count, compounding, interpolation
 and extrapolation, each required and never defaulted; it no longer names an
 interest-rate specification. Offered: ACT/365 Fixed and ACT/360; simple,
@@ -10821,6 +10828,13 @@ uses its explicitly captured source clock's anchor date without a next-day roll;
 the settlement clock/time are required inputs (`fx_source_local_date_explicit_spot_time_v1`).
 Additional source day-roll rules require another supported policy.
 
+Amended 2026-12-16 by
+[D608](#d608--translated-pl-across-knowledge-cutoffs-measured-fee-lines-cash-recognized-at-both-endpoints-and-corrected-opening-rates):
+the failure scope gains one stated case, an earlier flow whose rate neither
+cutoff can read from the same retained source, which is a listed zero adjustment;
+the fee bridge measures every line and stops when its lines do not reconcile; and
+the cash fixing `fx_scheduled_final_mid_v2` is selected but not implemented.
+
 ## D512 — Volatility surfaces as priced market objects
 
 Approved design contract, decided by the owner on 2026-12-01. See the
@@ -17028,3 +17042,157 @@ at issue.
 
 Remaining with the owner and counsel: retention periods, legal hold, disposal,
 redaction and backup retention.
+
+## D608 — Translated P&L across knowledge cutoffs: measured fee lines, cash recognized at both endpoints and corrected opening rates
+
+Decided by the owner, 2026-12-16. Implemented on branch
+`public/fx-translated-fee-pnl`, pending review and merge; deployment
+qualification remains separate. Each defect below was reproduced by a failing
+check before the change.
+
+A review of reporting-currency P&L (D511, D552) found four defects:
+
+1. The translated fee bridge reported FX remeasurement as the closing balance
+   less every other line. A residual absorbs rounding and any unexplained
+   difference, where D511 requires separately calculated quantization
+   adjustments.
+2. A payment made before the opening and corrected afterwards left a translated
+   amount with no line. EUR -40 corrected to -45, paid at 1.05 with the opening
+   at 1.10, left USD 0.25 unexplained.
+3. Cash effective on or before the opening was converted under both cutoffs even
+   when the two conversions were identical, so a restated report needed a rate
+   for every day of the cash history and stayed unavailable for cash older than
+   FX coverage.
+4. A correction to the opening rate reached an as-known report through cash
+   settled after the opening, with nothing stating it.
+
+**Fee bridge `fx_commission_unpaid_paid_bridge_v2`.** Replaces version 1, whose
+code is removed. Every line is calculated from native amounts and selected
+rates, under closing knowledge:
+
+```text
+restated opening unpaid = opening unpaid + opening FX correction
+                        + prior corrections + prior FX movement
+closing unpaid = restated opening unpaid + determinations + reversals
+               - payments + FX movement + rounding
+restated opening paid = opening paid + FX correction + corrections
+```
+
+A fee or payment enters at the rate of its own effective instant. FX movement is
+measured on the native balance outstanding between consecutive events, as one
+leaf moved from one boundary's rate to the next. Rounding is the quantization
+adjustment: the difference, at each boundary, between rounding the balance once
+and rounding its parts one by one. A correction to an earlier fee or payment
+enters at its own rate (prior corrections) and is carried to the opening rate
+(prior FX movement); the prior-knowledge adjustment stays as their sum with the
+opening FX correction. Every line is measured, so the identities hold by
+construction and are not a control. The balance at each boundary is converted
+once and that amount enters both the FX movement and the rounding, so the
+rounding line carries any wrong boundary amount. The control is on that line: beyond
+half a unit of the last place for each converted amount it is made of, a
+difference is not rounding, and the report stops with `fx_commission_bridge`
+rather than state it as rounding or as FX. The paid side needs a rate for every
+payment made and has its own availability.
+
+**Gross translation `fx_gross_pnl_translation_v1`.** Names the translation D511
+selected and states it on each result.
+
+- A flow both endpoints recognize with the same amount and effective instant,
+  whose two conversions are the same query, is one leaf added and subtracted. It
+  is left out and reads no rate. A restated report therefore reads rates only for
+  its endpoints and for cash after the opening.
+- In an as-known report, an unchanged earlier flow whose rate neither cutoff can
+  read contributes no knowledge adjustment only when both reads fail for the
+  same stated reason and from the same retained source. For a scheduled bundle
+  only a failure the close itself settles establishes the source: no close in
+  force for the leg's fixing day, or a close that does not match the selected
+  session version and anchor, does not retain the selected definition or does
+  not pin the final fixing. Both cutoffs must meet it on the same fixing day with
+  the same close in force there, or none at both, on the last leg of the path
+  and after the same closes for every earlier leg; a leg that fails before the
+  last leaves later legs unread, so it establishes no source. For a table
+  selection both cutoffs must read the exact selected table revision. The flow
+  is listed with its reason (`unconvertedPriorFlows`), and only beside the
+  figure that rests on it: a holding's stated values, or a holding's stated
+  commission payments, which the result states for each holding. The source
+  state of each unread rate is retained in the result's diagnostics. A source that
+  differs, a failure that depends on anything else a cutoff resolves (the
+  currency discount mapping, the FX profile, release or receipt evidence), a
+  different reason, a rate under one cutoff only, or a revised amount or instant
+  leaves the holding unavailable.
+- `openingFxCorrection` states, for the report and each holding, the opening
+  holdings at the opening rate under the closing cutoff less the same holdings
+  at the rate the opening cutoff knew. It is a part of gross P&L, not an addition
+  to it; cash conversion is unchanged. It is nothing in a restated report,
+  whatever the holdings lack, and is unavailable alone when the corrected rate
+  cannot be read or the native opening value is only an estimate.
+
+This amends D511's failure scope by the one stated case: an unread rate that is
+provably the same unknown under both cutoffs is a listed zero adjustment, not an
+unavailable total. Every other missing FX, basis or date input still makes the
+reporting-currency total unavailable.
+
+Rejected: keeping a residual beside a separate rounding line; re-adding the
+measured lines as a run-time reconciliation, which cannot fail and controls
+nothing; treating an unread earlier rate as zero on weaker evidence, such as a
+failure under the closing cutoff alone or an equal reason code and close where
+the failure depends on what each cutoff resolves; rewriting the as-known opening
+value at the corrected rate; and excluding the correction from period cash.
+
+Transition (D541). No stored business data changes and there is no migration.
+The `reportingCurrency` part of a Trading P&L result changes within report format
+`trading_pnl_report_v2`: it adds `policy`, `openingFxCorrection` on the result
+and on each holding, `commissions` on each holding, `unconvertedPriorFlows` and
+`sourceState` on each diagnostic, and each fee-bridge row carries
+the version 2 lines with a separate `paid` part and its own `paidErrorCode` and
+`paidDetail`. An integration that reads the version 1 fee-bridge members
+`openingPaid`, `restatedOpeningPaid` or `closingPaid` must read the new shape.
+Saved reports are retained results and are not converted. One saved with a
+version 1 fee bridge keeps its stored figures; the page states that those fee
+balances were translated by an earlier method and does not lay them out, and
+running the report again gives the current lines. There is no required stop and
+nothing to recover beyond the ordinary release backup. The
+[pilot operations guide](hosted-pilot.md#translated-pl-result-shape-d608) records
+this.
+
+Remaining, selected by the owner and not implemented: the cash fixing
+`fx_scheduled_final_mid_v2`, which converts cash with the bundle of the latest
+scheduled anchor at or before the cash instant so that cash and a holding at one
+instant read one rate; and a rate on the date basis of date-discounted values.
+An as-known report still reads a rate under both cutoffs for every unchanged
+earlier flow, within the 4,096-query limit of one report. The FX workspace
+check runs Trading P&L with a table-backed FX selection against a database; no
+check in the repository runs a scheduled-bundle read, or the translated fee
+bridge over recorded commissions, against a database. The page reads a rate's
+use as the number the result stores, which a result with an applied rate
+needs in order to open. The
+[FX design](fx-reporting-design.md#pl-revisions-and-fees) defines the lines and
+the acceptance cases.
+
+## D609 — Rate curves are parallel scenario inputs, not statistical risk factors
+
+Recorded 2026-12-16 to reconcile the record; no behavior changes. D359 said rate
+curves "are not risk factors and stay out of VaR and scenario risk". D551 and
+D565 have since shipped rate scenarios, so that sentence no longer describes the
+application and is superseded as follows.
+
+- A rate curve is a scenario input under exactly one policy,
+  `parallel_annual_zero_rate_additive_v1`: one additive shift to every annual
+  zero-rate tenor of an exact curve, applied to an immutable market scenario
+  before ordinary PV, with the curve keeping its own compounding, day count,
+  interpolation and extrapolation.
+- Its consumers are Trading P&L rate rho and its attribution of an evidenced
+  common rate change (D551), and cross-currency cash Sides and FX hedges, whose
+  discounting exposes each currency's own curve so that a base-currency and a
+  quote-currency shift reprice independently (D565).
+- What D359 excluded stays excluded. Rate curves are not statistical factors:
+  they have no factor history and no place in VaR, PCA or Monte Carlo. Tenors
+  remain configuration, so there are no tenor, key-rate or nonparallel shocks.
+  The Risk and Blotter catalogs offer no rate axis; that increment and
+  curve-owned rate defaults remain planned in
+  [curve risk settings](curve-risk-settings.md#interest-rate-and-fx-delivery-plan).
+  Any future statistical rate risk would still be shocked through market
+  instruments.
+
+D359 and [curve definitions](curve-definitions.md#rate-curves-at-a-close-d359)
+are amended to say so.

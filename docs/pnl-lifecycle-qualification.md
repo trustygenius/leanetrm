@@ -108,7 +108,10 @@ identity cannot prove that omitted cash or wrong prices are correct.
 
 Separately reconcile commission unpaid balances from opening to closing through
 effective determinations, reversals, payments and late corrections, preserving
-each owned book and currency. A paid reversal leaves a receivable until an actual
+each owned book and currency. In a reporting currency every bridge line is
+measured, FX movement on the balance outstanding between events and rounding
+included, and a rounding line beyond what rounding its converted amounts can
+produce stops the report (D608). A paid reversal leaves a receivable until an actual
 refund. Keep incomplete fees visibly incomplete even where gross P&L is complete.
 Existing economic charge Sides retain their own treatment.
 
@@ -124,7 +127,11 @@ unpaid balance followed by actual payment without moving its original due date.
 Under the selected FX failure boundary,
 missing translation inputs preserve complete native results while making the
 requested reporting-currency total unavailable; partial converted rows cannot
-be presented as a complete result. Numerical qualification must include many
+be presented as a complete result. The one stated exception (D608) is an
+unchanged earlier flow whose rate neither cutoff can read, for the same reason
+and from the same retained source: it carries no adjustment and is listed.
+Qualify that the listing appears only on that evidence and only beside a stated
+figure, and that a restated run reads no rate for cash recognized at its opening. Numerical qualification must include many
 distinct fixing denominators, stable allocation boundaries across partitions,
 signed ties and corrections under the selected leaf-rounding policy.
 

@@ -35,14 +35,27 @@ export type CommissionBridge={openingComplete:boolean;closingComplete:boolean;op
  rows:{bookId:string;currency:Currency;currencyLabel?:string;openingUnpaid:Money;restatedOpeningUnpaid:Money;priorKnowledgeAdjustment:Money;periodDeterminations:Money;periodReversals:Money;
   periodPayments:Money;closingUnpaid:Money;openingPaid:Money;restatedOpeningPaid:Money;closingPaid:Money}[]};
 export type ReportingCurrencyAmounts={openingValue:Money;closingValue:Money;valueMovement:Money;cash:Money;priorCash:Money;transfers:Money;economicPnl:Money};
+// A stated line that can be unavailable while the lines beside it are stated.
+export type ReportingCurrencyLine={amount:Money|null;errorCode:string|null;detail:string|null};
+// Unpaid fees: the opening restated under closing knowledge, then the period to the closing. Paid fees are stated apart and can be
+// unavailable alone, since they need a rate for every payment ever made.
 export type ReportingCurrencyCommissionRow={bookId:string;nativeCurrency:Currency;nativeCurrencyLabel?:string;errorCode:string|null;detail:string|null;
- values:{openingUnpaid:Money;restatedOpeningUnpaid:Money;priorKnowledgeAdjustment:Money;periodDeterminations:Money;periodReversals:Money;periodPayments:Money;fxRemeasurement:Money;closingUnpaid:Money;openingPaid:Money;restatedOpeningPaid:Money;closingPaid:Money}|null};
-export type ReportingCurrencyPnl={currency:Currency;currencyLabel?:string;numericalPolicy:string;totalError:string|null;total:ReportingCurrencyAmounts|null;
- commissions:{amount:Money|null;errorCode:string|null;detail:string|null};
+ values:{openingUnpaid:Money;openingFxCorrection:Money;priorCorrections:Money;priorFxRemeasurement:Money;priorKnowledgeAdjustment:Money;restatedOpeningUnpaid:Money;
+  periodDeterminations:Money;periodReversals:Money;periodPayments:Money;fxRemeasurement:Money;quantizationAdjustment:Money;closingUnpaid:Money}|null;
+ paidErrorCode:string|null;paidDetail:string|null;paid:{opening:Money;fxCorrection:Money;corrections:Money;restatedOpening:Money;closing:Money}|null};
+// One rate the report asked for. Use is 1 for a holding's value or an unpaid fee balance at a report date, 2 for cash or a fee
+// payment and 3 for a transfer.
+export type ReportingCurrencyRateQuery={currency:Currency;at:string;knownAt:string;use:number};
+export const commissionBridgePolicy='fx_commission_unpaid_paid_bridge_v2';
+// A report saved before the consolidation named its policy states neither the opening FX correction nor unconverted earlier cash,
+// and one saved before each holding stated its own commission payments has only the report's.
+export type ReportingCurrencyPnl={currency:Currency;currencyLabel?:string;numericalPolicy:string;policy?:string;totalError:string|null;total:ReportingCurrencyAmounts|null;
+ commissions:ReportingCurrencyLine;openingFxCorrection?:ReportingCurrencyLine;
+ unconvertedPriorFlows?:{position:{tradeId:string;bindingId:string;bookId:string};allocationId:string;kind:string;effectiveAt:string;amount:Money;nativeCurrencyLabel?:string;code:string;detail:string}[];
  commissionBridge?:{policy:string;currency:Currency;currencyLabel?:string;openingComplete:boolean;closingComplete:boolean;rows:ReportingCurrencyCommissionRow[]}|null;
- positions:{position:{tradeId:string;bindingId:string;bookId:string};values:ReportingCurrencyAmounts|null;errorCode:string|null;detail:string|null}[];
- diagnostics:{query?:unknown;code:string;detail:string}[];
- rates:{query:{currency:Currency;at:string;knownAt:string;use:string};queryCurrencyLabel?:string;numerator:string;denominator:string;legs:{kind?:string;inverse:boolean;tableId?:string;revision?:number;baseCurrency?:Currency;baseCurrencyLabel?:string;quoteCurrency?:Currency;quoteCurrencyLabel?:string;valueDate?:string}[]}[]};
+ positions:{position:{tradeId:string;bindingId:string;bookId:string};values:ReportingCurrencyAmounts|null;errorCode:string|null;detail:string|null;commissions?:ReportingCurrencyLine;openingFxCorrection?:ReportingCurrencyLine}[];
+ diagnostics:{query:ReportingCurrencyRateQuery;code:string;detail:string}[];
+ rates:{query:ReportingCurrencyRateQuery;queryCurrencyLabel?:string;numerator:string;denominator:string;legs:{kind?:string;inverse:boolean;tableId?:string;revision?:number;baseCurrency?:Currency;baseCurrencyLabel?:string;quoteCurrency?:Currency;quoteCurrencyLabel?:string;valueDate?:string}[]}[]};
 export type Report={id:string;version:string;scope:{books:{id:string;name:string}[];tradeSelection:string};
  rateFactors?:RateFactor[];
  volatilityDynamics?:string|null;deltaMeasure?:string|null;gammaMeasure?:string|null;mixedGammaMeasure?:string|null;vegaMeasure?:string|null;

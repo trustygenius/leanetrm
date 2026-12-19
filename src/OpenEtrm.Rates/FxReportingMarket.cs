@@ -48,6 +48,10 @@ public sealed class FxReportingRate
     }
 }
 
+// Why a prepared query has no rate. SourceState identifies the retained source the reader had resolved when it failed:
+// each leg's fixing day with the close in force there, or that none is. It is null when the reader could not establish it.
+public sealed record FxMissingRate(string Code,string Detail,string? SourceState);
+
 // An operation prepares exact endpoint and event-effective rates before this
 // consumer runs. Missing entries cannot trigger source discovery or stale carry.
 public sealed class FxReportingMarket
@@ -55,15 +59,22 @@ public sealed class FxReportingMarket
     public ReferenceKey Currency{get;}
     public string NumericalPolicy{get;}
     public ImmutableDictionary<FxPnlRateQuery,FxReportingRate> Rates{get;}
-    public FxReportingMarket(ReferenceKey currency,string numericalPolicy,IEnumerable<KeyValuePair<FxPnlRateQuery,FxReportingRate>> rates)
+    public ImmutableDictionary<FxPnlRateQuery,FxMissingRate> Missing{get;}
+    public FxReportingMarket(ReferenceKey currency,string numericalPolicy,IEnumerable<KeyValuePair<FxPnlRateQuery,FxReportingRate>> rates,
+        IEnumerable<KeyValuePair<FxPnlRateQuery,FxMissingRate>>? missing=null)
     {
         _=ExactMoney.Parse("0",currency);FxReportingNumerics.Select(numericalPolicy);
         if(rates is null)throw new MarketDataException("fx_rate_context","Supply the exact prepared FX selections explicitly.");
-        var selected=rates.ToArray();
+        var selected=rates.ToArray();var absent=(missing??[]).ToArray();
         if(selected.Select(p=>p.Key).Distinct().Count()!=selected.Length||selected.Any(p=>p.Key is null||p.Value is null||
             !Enum.IsDefined(p.Key.Use)||p.Key.Currency!=p.Value.Source||currency!=p.Value.Target||p.Key.At!=p.Value.At||p.Key.KnownAt!=p.Value.KnownAt))
             throw new MarketDataException("fx_rate_context","Every selected conversion must match one distinct exact currency, instant, purpose and knowledge cutoff.");
-        Currency=currency;NumericalPolicy=numericalPolicy;Rates=selected.ToImmutableDictionary();
+        // The reporting currency converts at one, so it has no rate to be missing.
+        if(absent.Any(p=>p.Key is null||p.Value is null||p.Key.Currency==currency||string.IsNullOrWhiteSpace(p.Value.Code)||string.IsNullOrWhiteSpace(p.Value.Detail)||
+                p.Value.SourceState is not null&&string.IsNullOrWhiteSpace(p.Value.SourceState))||
+            absent.Select(p=>p.Key).Concat(selected.Select(p=>p.Key)).Distinct().Count()!=absent.Length+selected.Length)
+            throw new MarketDataException("fx_rate_context","A query is either one selected conversion or one stated reason it has none.");
+        Currency=currency;NumericalPolicy=numericalPolicy;Rates=selected.ToImmutableDictionary();Missing=absent.ToImmutableDictionary();
     }
     public ExactMoney Convert(ExactMoney amount,DateTimeOffset at,DateTimeOffset knownAt,FxPnlRateUse use)
     {
@@ -73,5 +84,15 @@ public sealed class FxReportingMarket
         if(!Rates.TryGetValue(new(amount.Currency,at,knownAt,use),out var rate))
             throw new MarketDataException("fx_rate_missing","A required exact currency conversion is unavailable at this effective instant and knowledge cutoff.");
         return FxReportingNumerics.Translate(amount,Currency,rate.Factor,NumericalPolicy);
+    }
+    // Two cutoffs that both fail to read one instant's rate, for the same reason, from the same retained source state.
+    // Whatever that rate is, it is the same rate under both, so an unchanged amount converted at both differs by nothing.
+    public bool SameSourceMissing(FxPnlRateQuery first,FxPnlRateQuery second,out FxMissingRate reason)
+    {
+        reason=null!;
+        if(first is null||second is null||(first.Currency,first.At,first.Use)!=(second.Currency,second.At,second.Use)||
+            !Missing.TryGetValue(first,out var before)||!Missing.TryGetValue(second,out var after)||
+            before.SourceState is null||before.SourceState!=after.SourceState||before.Code!=after.Code)return false;
+        reason=after;return true;
     }
 }

@@ -64,6 +64,14 @@ public static class FxReportingNumerics
         }
         return ExactMoney.FromFraction(total,ExactDecimal.WorkingScale,currency);
     }
+    // Whether an amount is no more than rounding that many leaves can leave behind: half a unit of the last place each.
+    public static bool WithinRounding(ExactMoney amount,int leaves,string policy)
+    {
+        Select(policy);
+        if(amount is null||leaves<0)throw new MarketDataException("fx_leaf","Supply the amount and the number of quantized leaves behind it.");
+        var value=Require(amount.Ratio);
+        return BigInteger.Abs(value.Numerator)*2*ExactDecimal.WorkingScale<=leaves*value.Denominator;
+    }
     public static void Select(string policy)
     {if(policy!=Policy)throw new MarketDataException("fx_numeric_policy","Select the explicit 18-place, half-even reporting leaf policy.");}
     private static MarketDataException Range()=>new("fx_numeric_range","The selected FX numerical policy's exact leaf or aggregate range was exceeded.");
