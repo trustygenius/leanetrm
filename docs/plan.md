@@ -3,7 +3,9 @@
 Implemented on this branch — workspace appearance (D383, amended). A shared
 theme picker offers Daybreak Grid by default, Foundry Daybreak and Energy Grid
 in light and dark modes. Preferences stay in the browser. The workbench and
-both pop-out windows share the selected palette.
+both pop-out windows share the selected palette. The default landing page,
+sign-in, startup and navigation now use the Daybreak sunrise. The desktop
+sidebar keeps the icon as the home link when collapsed.
 
 On this branch the [Power previews](structured-power-trading.md#scenario-tolls-and-dark-spreads)
 support binding startup notice and ramp durations for thermal scenarios, plus
