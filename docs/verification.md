@@ -15577,3 +15577,41 @@ Linux, 4 CPUs, PostgreSQL 19.0, .NET SDK 10.0.402, synthetic data:
 Not run: hosted CI, the remaining `tools/check_all.py` groups, the browser
 suites and `OpenEtrm.Api.Checks`. The hosted failure's statistics were not
 observed; the local failure has the same response, SQLSTATE and frames.
+
+### ISO virtual evidence reads — 2026-12-19
+
+The `ppa` group's "ISO virtuals & convergence bids … award intake and browser"
+check failed in a merge-queue run on 17 December: the trader's ISO auctions page
+stayed busy past the browser flow's 10 s wait, and the API's read was then
+cancelled (SQLSTATE `57014` in `IsoVirtualPortfolio.LoadRtEvidence`). Local
+measurement on Linux, 4 CPUs, PostgreSQL 19.0, .NET SDK 10.0.402, synthetic
+data, with statement and plan logging added for the measurement only:
+
+- `security.read_iso_virtual_evidence` tested `security.iso_ftr_visible` on
+  every candidate price row: up to about 2,600 rows from about four
+  publications per read. One page load made about 16 reads; each took 0.6 to
+  1.7 s, about 10 s per page.
+- `tools/run_preview.py --check --iso-virtuals-check --browser-check` on
+  `master` `ea89e118` passed in 3 of 3 runs. With a scratch body that still
+  tested visibility per row, it failed in 2 of 2 runs with the browser timeout
+  seen in CI. The hosted failure was not reproduced on unmodified `master`.
+- **After** migration `0556` (visibility tested once per distinct
+  publication): the same preview check passed in 3 of 3 runs. Across a run,
+  evidence reads took 6.2 s in total (p95 40 ms, maximum 91 ms), against
+  117 s (p95 1.3 s, maximum 2.2 s) with per-row visibility.
+- `tools/check_iso_virtual_evidence_reads.py --pg-bin
+  /usr/lib/postgresql/19/bin`: **7/7 PASS** with the migration; without it the
+  first full read (64 nodes, one day of five-minute prices) exceeds its 5 s
+  statement bound. An independent review timed that read at 0.84 to 1.0 s with
+  the migration and 11.6 to 12.0 s without, compared both bodies' results on one
+  cluster (identical), and confirmed the migration's guard refuses changed
+  grants, settings or helper volatility and applies to a fresh database.
+- `tools/check_module_boundaries.py`, `tests/test_check_all.py`,
+  `tests/test_frozen_migrations.py`, `tests/test_module_boundaries.py`,
+  `tests/test_migration_identity.py`, `tests/test_migration_spliced_conditions.py`
+  and `tests/test_documentation_check.py` passed; ruff and ty pass on the new
+  check.
+
+Not run: hosted CI, the other `tools/check_all.py` groups and
+`OpenEtrm.Api.Checks`. The other ISO readers that test visibility per row were
+not measured.
