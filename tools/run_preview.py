@@ -244,7 +244,7 @@ def main():
     parser.add_argument(
         "--fx-workspace-check",
         action="store_true",
-        help="Qualify FX Markets workspace HTTP endpoints, D238/D375, conversion, dated cash, blotter reportingFx and FX risk",
+        help="Qualify FX Markets workspace HTTP endpoints, D238/D375, conversion, dated cash, blotter reportingFx and FX risk; with --browser-check, the FX markets page as each person sees it",
     )
     parser.add_argument('--cash-pnl-check',action='store_true',help='Qualify currency cash and two-close P&L in an owned exchange fixture')
     parser.add_argument(
@@ -454,10 +454,6 @@ def main():
             parser.error('--desk-fields-check has no browser scenarios; omit --browser-check')
         if args.iso_topology_check and args.browser_check:
             parser.error('--iso-topology-check has no browser scenarios; omit --browser-check')
-        if args.fx_workspace_check and args.browser_check:
-            parser.error(
-                "--fx-workspace-check has no browser scenarios; omit --browser-check"
-            )
         if args.vol_surface_svi_check and args.browser_check:
             parser.error(
                 "--vol-surface-svi-check has no browser scenarios; omit --browser-check"
@@ -755,6 +751,18 @@ def main():
                 from check_fact_anchor_upgrade import run_checks as check_assistant_page_upgrade
                 check_assistant_page_upgrade(query,migration,number='0415',guard='assistant_page_identity_upgrade',
                                              signatures=('assistant.is_prompt_page(text)',))
+            if args.fx_workspace_check and migration.name.startswith("0574_"):
+                from check_fact_anchor_upgrade import (
+                    run_checks as check_fx_fixing_upgrade,
+                )
+
+                check_fx_fixing_upgrade(
+                    query,
+                    migration,
+                    number="0574",
+                    guard="fx_fixing_upgrade",
+                    signatures=("security.record_fx_fixing(uuid,jsonb)",),
+                )
             if args.gas_swing_check and migration.name[:4] in ('0403','0404','0405'):
                 swing_chain.append(migration)
                 continue
@@ -2748,6 +2756,31 @@ def main():
                     run_worker=risk_worker_runner(),
                     native_check=fx_receipts,
                 )
+                if args.browser_check:
+                    target = temporary / "browser-target.json"
+                    target.write_text(
+                        json.dumps(
+                            {
+                                "suite": "business_browser_v1",
+                                "url": url,
+                                "runId": run_id,
+                            }
+                        )
+                    )
+                    browser_process = subprocess.Popen(
+                        [
+                            "node",
+                            str(ROOT / "tests/browser/run.mjs"),
+                            str(target),
+                            str(args.browser.resolve()),
+                            "--fx-markets",
+                        ],
+                        cwd=ROOT,
+                        env=env,
+                        start_new_session=True,
+                    )
+                    if browser_process.wait(timeout=180):
+                        raise RuntimeError("Owned FX markets browser checks failed")
             elif args.execution_commissions_check:
                 from check_execution_brokers import run_checks as check_execution_brokers
                 check_execution_brokers(url,query,manifest)

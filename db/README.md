@@ -24,8 +24,14 @@ about what an individual migration lacks describe that checkpoint, not the whole
 application. See [current implementation](../docs/implementation.md) and
 [verification](../docs/verification.md) for consumers and qualification.
 
-Recent schema groups and their contracts (573 contiguous migrations on this branch):
+Recent schema groups and their contracts (574 contiguous migrations on this branch):
 
+- [0574](migrations/0574_fx_fixing_corrections.sql) replaces
+  `security.record_fx_fixing` so an FX fixing correction can be recorded: 0520
+  held the corrected observation in a variable named like an observations
+  column, and PL/pgSQL refused every correction as ambiguous. Inputs, outcomes,
+  stored commands and authorization are unchanged; it replaces only the exact
+  function 0520 installed (D552, `-- module: core`).
 - [0573](migrations/0573_fx_cash_fixing_at_anchor.sql) admits a second scheduled
   FX cash fixing policy on `market_data.fx_curves`: `fx_scheduled_final_mid_v2`
   converts cash with the bundle of the latest scheduled anchor at or before the
