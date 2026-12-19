@@ -71,7 +71,20 @@ def checks(query: Callable[[str], str], manifest: dict) -> None:
             + "'"
             for a in arguments
         )
-        scan = clean_scan(catalog, scanned) if scanned is not None else ""
+        # The receipt names the kind the offered filename states, as the API's would after validating the content.
+        named = next(
+            (
+                a["filename"]
+                for a in arguments
+                if isinstance(a, dict) and a.get("filename")
+            ),
+            "paper.pdf",
+        )
+        scan = (
+            clean_scan(catalog, scanned, named.rsplit(".", 1)[-1].lower())
+            if scanned is not None
+            else ""
+        )
         return json.loads(
             run(
                 f"{scan}SELECT desk.{function}('{catalog}',{values});", who
@@ -542,6 +555,105 @@ COMMIT;""")
         flush=True,
     )
 
+    # A term sheet or a supporting document may be a packaged office file; signed papers stay PDF.
+    # The database tests the container signature and the receipt's kind; the API validates the content.
+    package = b"PK\x03\x04" + b"synthetic package " * 8
+    office = {
+        **terms,
+        "title": "Synthetic strip, working copy",
+        "filename": "strip.docx",
+    }
+    refused(
+        lambda: file("approver", package, False, **office), "desk_document_unscanned"
+    )
+    as_pdf = clean_scan(catalog, package, "pdf")
+    command = {
+        "action": "file",
+        "content": base64.b64encode(package).decode(),
+        "links": [],
+        **office,
+    }
+    refused(
+        lambda: run(
+            as_pdf
+            + f"SELECT desk.file_document('{catalog}','{uuid4()}','{json.dumps(command)}'::jsonb);",
+            "approver",
+        ),
+        "desk_document_unscanned",
+    )
+    working = file("approver", package, **office)
+    assert content("approver", "record", working["id"]) == package
+    sheet_file = change(
+        "approver",
+        "replace",
+        working["recordId"],
+        1,
+        package + b"2",
+        filename="strip.xlsx",
+    )
+    listed = call("document_details", "approver", "record", sheet_file["id"])
+    assert [r["filename"] for r in listed["revisions"]] == ["strip.xlsx", "strip.docx"]
+    workbook = file(
+        "editor",
+        package + b"3",
+        links=three[:1],
+        **{**supporting, "title": "Synthetic schedule", "filename": "schedule.xlsx"},
+    )
+    assert workbook["reference"].startswith("AS-")
+    for refusal in (
+        lambda: file(
+            "editor",
+            package + b"4",
+            links=[fields(kind="confirmation", id=confirmation["id"])],
+            **{**paper, "filename": "signed.docx"},
+        ),
+        lambda: file("approver", package + b"6", **{**office, "filename": "strip.pdf"}),
+        lambda: file(
+            "approver",
+            pdf("named as a workbook"),
+            **{**office, "filename": "strip.xlsx"},
+        ),
+        lambda: call(
+            "record",
+            "editor",
+            uuid4(),
+            {
+                **agreement,
+                "code": "office_master",
+                "filename": "executed.docx",
+                "pdf": base64.b64encode(package).decode(),
+            },
+            scanned=package,
+        ),
+    ):
+        refused(refusal, "desk_document")
+    # No receipt can name a macro-enabled kind, and a file so named is refused whatever receipt it carries.
+    refused(
+        lambda: file(
+            "approver", package + b"5", **{**office, "filename": "strip.docm"}
+        ),
+        "desk_scan",
+    )
+    macro = {
+        "action": "file",
+        "content": base64.b64encode(package).decode(),
+        "links": [],
+        **office,
+        "filename": "strip.docm",
+    }
+    refused(
+        lambda: run(
+            clean_scan(catalog, package, "docx")
+            + f"SELECT desk.file_document('{catalog}','{uuid4()}','{json.dumps(macro)}'::jsonb);",
+            "approver",
+        ),
+        "desk_document",
+    )
+    print(
+        "PASS a term sheet or supporting document may be a packaged office file with a receipt of its kind; signed papers stay PDF",
+        flush=True,
+    )
+
     # Paging follows one order and neither repeats nor skips.
     everything = register("editor", withdrawn=True)["rows"]
     pages, cursor = [], None
@@ -592,7 +704,7 @@ COMMIT;""")
         query(
             f"SELECT count(*) FROM desk.document_downloads WHERE catalog_id='{catalog}';"
         )
-        == "5"
+        == "6"
     ), "A list is not a download"
     print(
         "PASS each download is recorded once and a filer sees only their own",

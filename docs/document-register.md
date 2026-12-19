@@ -1,10 +1,12 @@
 # Document register
 
 Status: R1a of the [design](superpowers/specs/2026-12-16-document-repository-design.md)
-is implemented on its pull request branch under D607, with migration
-`0555_document_register.sql`. It is pending review and is not merged or deployed. Office
-file formats (R1b), received invoices (R2, P46 Phase E) and copies of issued
-documents (R3) are not built.
+is merged under D607, with migration `0555_document_register.sql`; it is not
+deployed. R1b, macro-free packaged word-processor and spreadsheet files, is
+implemented on its pull request branch (migration
+`0556_document_office_files.sql`); it is pending review and is not merged.
+Received invoices (R2, P46 Phase E) and copies of issued documents (R3) are not
+built.
 
 The register keeps legal papers with the application: agreement files,
 agreement supporting documents, term sheets and trade confirmation files. A
@@ -15,7 +17,7 @@ its content is never read by the application.
 
 | Record | Meaning |
 | --- | --- |
-| `desk.documents` | File content, keyed by workspace and SHA-256. Unchanged from migration 0377: PDF only, 10 bytes to 8 MiB, immutable. Identical content is stored once |
+| `desk.documents` | File content, keyed by workspace and SHA-256: 10 bytes to 8 MiB, immutable, a PDF or (R1b) a packaged office file by its signature. Identical content is stored once |
 | `desk.scan_receipts` | One entry per scan: content digest, size, engine, engine and signature versions, verdict, instant. Append-only |
 | `desk.document_records` | One revision of a filed document: kind, reference, title, document date, status, filename, content digest, parties, who and when |
 | `desk.document_links` | What a revision is filed against: an agreement revision, an admitted trade revision or a confirmation revision, by exact key |
@@ -28,9 +30,10 @@ table refuses update and delete.
 
 Nothing enters `desk.documents` without a clean scan of its exact bytes.
 
-- The API validates an offered file (PDF header, size, a plain filename ending
-  in `.pdf`), sends its bytes to the scanner and, on a clean verdict, records a
-  receipt and stores the file in one transaction.
+- The API validates an offered file (its kind from its content, its size and a
+  plain filename whose extension agrees), sends its bytes to the scanner and,
+  on a clean verdict, records a receipt naming that kind and stores the file in
+  one transaction.
 - The database enforces the binding: an insert into `desk.documents` is refused
   (`desk_document_unscanned`) unless a clean receipt for that digest and size
   was written in the same transaction. The database cannot run a scanner. It
@@ -81,6 +84,87 @@ Checks and local preview use `tools/scanner_stand_in.py`, which speaks the same
 protocol and reports a detection only for a file containing a synthetic marker.
 It is not a scanner. Its receipts name the engine `PreviewStandIn`, and release
 images do not carry it.
+
+## File kinds (R1b)
+
+| Kind of document | PDF | `.docx`, `.xlsx` |
+| --- | --- | --- |
+| Agreement file | Yes | No |
+| Trade confirmation | Yes | No |
+| Agreement supporting document | Yes | Yes |
+| Term sheet | Yes | Yes |
+
+A packaged office file is admitted by what it contains
+(`src/OpenEtrm.Api/OfficeFile.cs`). Nothing opens, renders or converts it.
+
+- **Container.** One disk, no ZIP64, nothing before the first entry or after
+  the directory, entries back to back, local headers that agree with the
+  directory, stored or deflated entries only, none encrypted, plain ASCII names
+  with no duplicate, case variant or climb out of a folder, and no extra field
+  longer than 32 bytes. At most 1,000 entries. Every entry is inflated and
+  checked against its declared size and checksum; a package that inflates past
+  64 MiB is refused whatever it declares. A file with a PDF header and an
+  archive directory record near its end is refused as either.
+- **Parts.** Exactly one main part, a document or a workbook, which the
+  package's root relationship must lead to. Every other part must be of a
+  named kind: styles, settings, fonts, numbering, notes, headers, footers,
+  comments, themes, properties, sensitivity labels, custom data items, PNG,
+  JPEG and GIF pictures; and for a workbook worksheets, chart sheets, shared
+  strings, tables, drawings, charts, comments and printer settings. Anything
+  else is refused, which covers macro projects and macro sheets, macro-enabled
+  and template files, embedded objects and controls, pivot caches, slicers,
+  glossaries, other picture formats and nested packages. A part's name and its
+  stated kind must agree on whether it is markup, a picture must be the format
+  it is labelled as, relationships are recognised by where they are, and a
+  part stated twice is refused.
+- **Relationships.** Each must be of a named kind and point at a part inside
+  the package. The one outside target allowed is a hyperlink to an `http`,
+  `https` or `mailto` address, and only a hyperlink element may use it. That
+  refuses remote templates, remote pictures, linked workbooks, data
+  connections, query tables and foreign-format chunks.
+- **Every piece of markup gets every rule**, by element and attribute name,
+  whatever kind, vocabulary or namespace the part claims:
+  - A field must be of a kind that computes from the document itself (page
+    numbers, dates, references, tables of contents, hyperlinks, document
+    properties and similar). A data-exchange, included-picture, included-text
+    or linking field is refused, as is one that runs a command, one of an
+    unknown kind, and one whose kind another field produces. An instruction is
+    read whole when it is split across runs.
+  - A formula, in a cell, a defined name, conditional formatting, data
+    validation or a table, is refused when it opens a data-exchange channel,
+    names another workbook, or calls `WEBSERVICE`, `RTD`, `CALL`, `REGISTER`,
+    `EXEC` or `IMAGE`, under any of the prefixes a suite writes. A formula
+    longer than 8,192 characters is refused.
+  - A picture or drawing that names an outside address, a foreign-format
+    chunk and a query definition are refused.
+- XML is parsed with document type definitions prohibited. One piece of markup
+  is at most 16 MiB and nested at most 256 deep.
+- The extension must agree with the content. A password-protected file and a
+  legacy binary file are not packages and are refused.
+
+Each refusal says what was found, in plain words. Known limits:
+
+- The formula rule is a list of known fetching functions, not an allowlist,
+  and nothing judges what an admitted hyperlink points at.
+- Bytes after the compressed data inside an entry are not detected.
+- Strict-conformance files are refused, as are pivot tables, slicers,
+  glossaries and EMF, WMF, SVG and TIFF pictures, so some ordinary files will
+  be turned away. Files saved by Microsoft Word and Excel have not been tested;
+  none were available. Files written by LibreOffice and by two open-source
+  libraries were admitted.
+- Validation holds the inflated package in memory, up to the 64 MiB bound and
+  the parser's working space. Before the per-part bound was added a review
+  measured about 520 MiB for a crafted 8 MiB upload; the bounded figure has not
+  been measured again.
+- An end-of-directory record more than about 64 KiB before the end of a PDF is
+  not looked for; an archive reader does not find one there either.
+
+Passing these checks means the file carries none of the content named here. It
+is not a statement that the file is safe.
+
+The database admits a `.docx` or `.xlsx` only for a term sheet or an agreement
+supporting document, only with the container signature, and only with a clean
+receipt of that kind from the same transaction.
 
 ## Kinds, links and authority
 
@@ -205,6 +289,20 @@ On the pull request branch before publication, with PostgreSQL 19.0 and .NET SDK
   leaves the default list and returns when asked for. A recording was produced
   locally; the Feature video workflow run of the branch is the published evidence.
 - `tools/check_bilateral_desk.py` with the agreement upload behind the gate.
+- R1b: `tests/OpenEtrm.Api.Checks --office-files` (ordinary documents and
+  workbooks admitted with and without data descriptors; each refusal rule; the
+  disguises an independent review got past the first version; container
+  cases); the office cases of `tools/check_document_register.py` and
+  `tools/check_document_register_api.py`.
+- R1b, not kept in the repository: an independent adversarial review executed
+  about ninety crafted files and a fuzzer against the first version of the
+  validator; after the rework every one of its attack files is refused and its
+  ordinary files are admitted. Its second pass, about a million further fuzzed
+  inputs and new constructions against the rework, found no admitted file with
+  fetching content and no exception other than a refusal; its remaining finding,
+  memory use, led to the per-part and depth bounds, which it has not re-measured. Documents and workbooks saved by LibreOffice,
+  including a round trip of a workbook with a chart and comments, and files
+  written by two open-source libraries, were admitted.
 
 Not run: the full verification suite (`tools/check_all.py`), the complete
 browser acceptance suite with this flow in place, and the web unit tests.
