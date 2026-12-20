@@ -37,7 +37,7 @@ const rejections=['model_admin_input','model_admin_conflict','agent_retired','ag
 export const knownAgentRejection=(code:string|undefined)=>!!code&&rejections.includes(code);
 const paths=['create','save-operating-role','publish','retire'].map(path=>'settings/ai/agents/'+path);
 const roleAdvice='Allow only roles that use agents and hold every permission its tools need.';
-function toolName(code:string){if(!Object.hasOwn(toolNames,code))throw inconsistent();return toolNames[code];}
+export function toolName(code:string){if(!Object.hasOwn(toolNames,code))throw inconsistent();return toolNames[code];}
 
 // The Administration › AI tabs in their order (D152), each offered by its own permission (§9): Usage needs ReadModelUsage,
 // Models & prices and Providers need ManageModelProviders, and Agents needs ManageAgents.

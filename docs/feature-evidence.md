@@ -26,6 +26,12 @@ generated footage or edited-in outcomes. Video supplements behavioral checks;
 it does not prove accounting correctness, authorization, performance or release
 qualification by itself.
 
+The `agent-access` flow compares a risk analyst with a trader who also holds
+a gas operating permission and has granted consent. The operating-role
+acceptance checks and the recorder share `tests/browser/agent-access-flow.mjs`.
+The recording uses installed roles and a synthetic provider configuration.
+It makes no model calls.
+
 The `appearance` flow opens a synthetic dashboard, switches among the three
 themes, changes light and dark modes and reloads to verify the stored choice.
 It shares `tests/browser/appearance-flow.mjs` with the dashboard acceptance suite.

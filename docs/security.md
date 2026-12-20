@@ -917,7 +917,7 @@ administrator role, and never runs under a delegated context:
   administrator in the grant audit; history stays. Disabling the principal requests the
   cancel of the agent's turns.
 
-Grants (migration 0068, step 5) delegate an agent version's reads to its agent
+Grants (migration 0068, step 5) delegate an agent version's requested permissions to its agent
 ([ai-assistant.md](ai-assistant.md) §7.1). Each grant command runs in a person's own
 request context, unexpired and undelegated, as an enabled member; agents and services
 are refused:
@@ -925,7 +925,7 @@ are refused:
 - **Grant** needs current `UseAgents`, and `CreateDelegations`, which every delegated
   read requires of its delegator. The request names only the agent version; the database
   takes the delegator from the bound context and the agent principal, the permissions of
-  the version's tools and the expiry, now plus the version's grant duration, from the
+  the version's tools and operating role and the expiry, now plus the grant duration, from the
   stored version. That version must be the agent's published version, by an allowed role
   held now, or its newest version while still a draft, by a holder of `ManageAgents`
   (`agent_not_allowed`); the agent must be active (`agent_retired`); the user must hold
@@ -936,8 +936,9 @@ are refused:
   keeps one current grant per user and agent, even for the owner.
 - **Coverage:** a grant covers a version while it is unrevoked and unexpired, from the
   user to the version's agent, given for a version with the same model identity, and
-  lists every permission the version needs. A newer capability version of that model
-  asks nothing again, and a covering grant keeps its own expiry.
+  lists every permission the version needs. The granted version must also include
+  each requested page digest, walkthrough or issue submission tool. A newer
+  capability version of that model alone needs no new grant. The expiry stays fixed.
 - **Revoke** names a grant, needs no `UseAgents` and succeeds only for its delegator;
   another user's grant is answered exactly like an unknown one (`grant_unknown`).
   Revoking a grant already revoked, replaced or ended by Retire answers when it ended
@@ -953,6 +954,20 @@ are refused:
   records, each naming its person, agent and version, model and permissions and nothing
   a turn holds. Revoke stays the delegator's. Mapped at `GET /api/assistant/grants/workspace`
   in both local preview and hosted mode under the same authenticated session checks.
+- **Effective agent access** (migration 0558) is a read-only check for one
+  human workspace member at `GET /api/admin/agent-access?person=<principal UUID>`.
+  The bound caller needs `ManageIdentities`, `ManageAccess` and `ManageAgents`
+  without delegation, rechecked before returning. Unknown, nonhuman and
+  out-of-workspace targets are refused alike. The report includes only
+  active agents' published versions. No questions, instructions, credentials,
+  conversation data or business records are read into the report.
+  `assistant.covering_grant` checks current consent, including model and
+  tool-specific restrictions. `assistant.turn_authorized` checks the person's
+  combined permissions, an eligible role, and the current identities and grant.
+  `assistant.agent_permission` evaluates each required delegated permission.
+  A tool passes when the request passes and all its declared permissions pass.
+  The report rejects a role or grant window crossing during evaluation with
+  `agent_access_changed`. Execution always checks authority again.
 - **Repeats and admission:** request identities are scoped by the audit a command
   writes. A repeat answers only the identical request from the same user, whose
   principal row serializes their commands, and grant, Revoke and Retire each refuse an

@@ -4,6 +4,7 @@ import {PendingCommand as PendingAdministration} from './pending-command.js';
 import {inForceRow,historyRow,type WorkspaceGrants} from './agent-grants.js';
 import type {RequestCommand as AdministrativeCommand} from './pending-command.js';
 import {accessChange,setupAccessLog,type Member} from './access-log.js';
+import {setupAgentAccess} from './agent-access.js';
 import {setupAccessReview} from './access-review.js';
 import {setupApiTokens} from './api-tokens-view.js';
 export {accessChange} from './access-log.js';
@@ -29,6 +30,7 @@ export function setupAdministration(run:(work:()=>Promise<void>)=>Promise<void>,
   let directory:Directory|undefined,selected:Member|undefined,grants:WorkspaceGrants|undefined;
   const pending=new PendingAdministration(knownAdministrationRejection);
   const storageKey=()=>`openetrm.admin.request.${profile()}`;
+  const agentAccess=setupAgentAccess(api,busy,zone,profile,()=>clearDirectory());
   const accessLog=setupAccessLog(run,api,busy,zone,profile);
   const accessReview=setupAccessReview(run,api,busy,zone,profile,()=>directory?.members,{role:code=>roleName(code),kind:code=>kindName(code)},()=>clearDirectory());
   const tokensHost=document.getElementById('admin-tokens-card');
@@ -41,7 +43,7 @@ export function setupAdministration(run:(work:()=>Promise<void>)=>Promise<void>,
     get('admin-new').hidden=true;
     for(const id of ['admin-members','admin-audit','admin-roles','admin-role-permissions','admin-grants','admin-grant-history'])get(id).replaceChildren();
     for(const id of ['admin-grants-card','admin-grant-history-card'])get(id).hidden=true;
-    accessLog.clear();accessReview.clear();apiTokens?.clear();
+    agentAccess.clear();accessLog.clear();accessReview.clear();apiTokens?.clear();
   }
   function fill(member?:Member){
     selected=member;get<HTMLFormElement>('admin-form').reset();
@@ -92,7 +94,20 @@ export function setupAdministration(run:(work:()=>Promise<void>)=>Promise<void>,
     }
     renderRegularTable(get('admin-role-permissions'),'admin-role-permissions',profile(),['Permission',...assignable.map(role=>role.name)],
       permissions.map(permission=>{const name=el('span',friendly(permission));name.title=permission;return [name,...assignable.map(role=>role.permissions.includes(permission)?'Granted':'')];}),[],busy);
-    renderRegularTable(get('admin-members'),'admin-members',profile(),['Name','Kind','Workspace access','Roles',''],directory.members.map(m=>[displayName(m.name),kindName(m.kind),m.enabled?'Active':'Suspended',m.roles.map(roleName).join(', ')||'No roles',m.kind==='agent'?agentAction(m):button('Edit',()=>fill(m))]),[],busy);
+    const inspect=agentEditor?.available();
+    renderRegularTable(get('admin-members'),'admin-members',profile(),['Name','Kind','Workspace access','Roles','',...inspect?['']:[]],
+      directory.members.map(m=>{
+        const cells=[displayName(m.name),kindName(m.kind),m.enabled?'Active':'Suspended',m.roles.map(roleName).join(', ')||'No roles',
+          m.kind==='agent'?agentAction(m):button('Edit',()=>fill(m))];
+        if(inspect){
+          if(m.kind==='human'){
+            const check=button('Agent access',()=>void run(()=>agentAccess.load(m.id)));
+            check.title=m.login;check.dataset.agentAccess='';check.setAttribute('aria-label',publicText(`Check agent access for ${m.name} (${m.login})`));
+            cells.push(check);
+          }else cells.push('');
+        }
+        return cells;
+      }),[],busy);
     renderRegularTable(get('admin-audit'),'admin-audit',profile(),['Saved','By','Account','Change'],directory.audit.map(a=>[displayInstant(a.at,zone()),a.actor,a.after.name,accessChange(a.before,a.after)]),[],busy);
     renderGrants();
     apiTokens?.syncMembers();
@@ -149,5 +164,5 @@ export function setupAdministration(run:(work:()=>Promise<void>)=>Promise<void>,
   get('admin-new').onclick=()=>{if(!busy()&&directory&&!pending.command)fill();};get('admin-refresh').onclick=()=>void run(load);
   // Opens the roles table on one permission, for a link from where that permission is needed.
   function showPermission(permission:string){render(permission);get('admin-role-permissions').closest('.card')?.scrollIntoView({block:'start'});}
-  return {load,showPermission,unconfirmed:()=>!!pending.command||accessReview.unconfirmed()||!!apiTokens?.unconfirmed(),leave(){apiTokens?.leave();},sync(){apiTokens?.sync();},reset(){clearDirectory();pending.clear();accessReview.reset();apiTokens?.reset();},refresh(){render();accessReview.refresh();apiTokens?.refresh();}};
+  return {load,showPermission,unconfirmed:()=>!!pending.command||accessReview.unconfirmed()||!!apiTokens?.unconfirmed(),leave(){agentAccess.clear();apiTokens?.leave();},sync(){apiTokens?.sync();},reset(){clearDirectory();pending.clear();accessReview.reset();apiTokens?.reset();},refresh(){render();agentAccess.render();accessReview.refresh();apiTokens?.refresh();}};
 }

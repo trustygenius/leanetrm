@@ -3019,6 +3019,11 @@ administration/worker gates. Real-provider task outcomes and hosted rollout
 remain unqualified; the broader acceptance criteria below remain open.
 
 
+On this branch, **Users & access** shows the current permissions of each
+published agent for a selected person. The [read-only check](ai-assistant.md#checking-agent-access)
+uses the saved roles and current grant. It covers version and tool permissions.
+Specific records, runtime policy and approval are still checked at execution.
+
 Design the operation schemas from milestone 3 for agent use; this milestone adds
 the model runtime and client adapters rather than a separate business-rule path.
 

@@ -68,9 +68,10 @@ agents with immutable versions, and create, save, Publish and Retire (§5.4, §9
 Users & access no longer creates or changes agents. Administration › AI offers each tab by its
 own permission, and its Agents tab creates agents, saves drafts, publishes, marks an agent
 whose published model version is no longer current, and retires. Users grant an agent
-version its reads and revoke their grants through the API (§7.1): one current grant per
-user and agent, covering later versions with the same model identity and permissions,
-with a grant audit, and Retire revokes an agent's open grants. In the profile dialog a
+version its requested permissions and revoke consent through the API (§7.1).
+Each person has at most one current grant per agent. A later version needs
+coverage for its model, permissions and tool-specific consent. Retire revokes
+the agent's open grants. In the profile dialog a
 person reads their grants in force when they ask and revokes them, and Users & access
 shows those who administer a workspace's access every grant in force there and the
 latest grant audit records, read-only. Turns are recorded in the database (§5.1, §7.2,
@@ -387,7 +388,7 @@ audit as history.
   permission its switched-on tools need; a database check enforces it
   (`agent_role_lacks_permission`, naming role and permission).
 - The base **agent reader** role holds `ReadMarketData`, `ReadTrades`,
-  `ReadTradeParties`, `ReadJobs` and `UseAssistantWorkspace`. The former direct
+  `ReadTradeParties`, `ReadJobs`, `UseAssistantWorkspace` and `SubmitIssueReports`. The former direct
   custom-curve draft permission is withdrawn; changes use the shared approval
   boundary. Native guards restrict agent-only roles to agent principals and
   prevent ordinary human or service roles from being assigned to agents.
@@ -581,6 +582,29 @@ qualification remains open.
 
 ## 7. Agent runtime
 
+### Checking agent access
+
+In **Administration → Users & access**, choose **Agent access** beside a person.
+This requires permission to administer both accounts and agents. The report
+uses saved roles, even while the account form contains unsaved changes.
+It shows each active agent's published version, eligible roles, roles the
+person holds and any reasons a new request is blocked. Select a row to see
+the enabled tools and the permissions required by the tools and operating role.
+The two role columns identify every current source of a permission. **In
+covering grant** means the person's consent covers this version as a whole.
+
+Active roles add permissions. For example, Trader can be an eligible role for a
+workspace assistant and Gas delivery operations can supply the additional
+permission to record gas holdings. Adding Viewer leaves both contributions
+intact. Losing the only source of a required permission blocks the entire
+request, even if consent is still on file. For a permitted request, the agent
+must also hold each permission its tool needs.
+
+The result is a point-in-time permission check. Run it again after changes.
+Draft testing, session preferences such as history search, model availability,
+page settings, policy limits, record visibility and approvals have their own
+checks. No tool runs and no grant changes when opening the report.
+
 ### 7.1 Authority and grants
 
 - **Current authority**, evaluated in PostgreSQL: user and membership enabled; the
@@ -597,8 +621,9 @@ qualification remains open.
   panel asks: "Allow Page guide, which sends your questions and the data it reads to
   <provider> (<model>) through the vendor account your administrators configured,
   whose owner may be able to see them, to read trades, trade parties and market data
-  on your behalf until 2026-11-17?", naming only the permissions of the version's
-  switched-on read tools, which are what the grant lists.
+  on your behalf until 2026-11-17?" The description includes the permissions of
+  the version's enabled tools and additional operating role. For gas it names
+  both reading holdings and recording holdings after review.
 - **Grant.** The request names only the agent version; any other field is rejected and
   writes nothing. A security-definer operation takes the delegator from the bound
   human context and the principal, permissions and expiry (now plus the version's
@@ -608,8 +633,10 @@ qualification remains open.
   that agent in the same transaction: one current grant per user and agent.
 - **Coverage.** A grant covers version V when unrevoked, unexpired, from the user to
   V's agent, given for a version with V's provider and model identity, and listing
-  every permission V needs. A new model version under the same identifier does not ask
-  again, and a covering grant keeps its own expiry.
+  every permission V needs. Page digest, walkthrough and issue submission each
+  require the tool to have been enabled on the granted version too. A new model
+  version under the same identifier alone does not require fresh consent.
+  A covering grant keeps its own expiry.
 - **Revoke** takes a delegation id, succeeds only for its delegator, needs no
   `UseAgents`, and answers another user's id exactly like an unknown one
   (`grant_unknown`). Revocation, replacement included, cancels the grant's running

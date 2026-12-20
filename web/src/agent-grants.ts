@@ -15,28 +15,32 @@ export type GrantRecord=Model&{operationId:string;at:string;outcome:string;deleg
 export type WorkspaceGrants={current:GrantInForce[];history:GrantRecord[];vendors:Vendor[]};
 
 const inconsistent=()=>Error('The agent grants are inconsistent. Refresh them.');
-// What a grant lets its agent read, named by the permission each read needs, in a fixed order; and the one thing a grant
-// may let it write, saving curve drafts under the person's own market-definition authoring (D260).
-const reads:[string,string][]=[['ReadTrades','trades'],['ReadTradeParties','trade parties'],['ReadMarketData','market data'],['ReadJobs','your jobs']];
-const draftsPermission='WriteMarketDefinitions',drafts='prepare curve drafts for approval',saves='prepares curve drafts for approval';
-const issueReportsPermission='SubmitIssueReports';
-function writesDrafts(permissions:string[]){
-  if(new Set(permissions).size!==permissions.length||!permissions.every(p=>p===draftsPermission||p===issueReportsPermission||p==='UseAssistantWorkspace'||reads.some(([code])=>code===p)))throw inconsistent();
-  return permissions.includes(draftsPermission);
-}
+// Keep every explicitly requested read visible when a version also asks for workspace access.
+const reads:[string,string][]=[
+  ['UseAssistantWorkspace','your currently authorized workspace pages'],['ReadTrades','trades'],['ReadTradeParties','trade parties'],
+  ['ReadMarketData','market data'],['ReadJobs','your jobs'],['ReadGasOwnedHoldings','gas holdings']
+];
+const known=new Set([...reads.map(([code])=>code),'WriteMarketDefinitions','SubmitIssueReports','RecordGasOwnedHoldings']);
 export function readsPhrase(permissions:string[]){
-  writesDrafts(permissions);
-  if(permissions.includes('UseAssistantWorkspace'))return 'your currently authorized workspace pages';
+  if(new Set(permissions).size!==permissions.length||!permissions.every(p=>known.has(p)))throw inconsistent();
   const named=reads.filter(([code])=>permissions.includes(code)).map(([,name])=>name);
   return named.length>1?`${named.slice(0,-1).join(', ')} and ${named.at(-1)}`:named[0]??'no workspace data';
 }
-// Everything a grant lets its agent do, as the consent asks it: "read market data and save curve drafts you could save yourself".
 export function grantPhrase(permissions:string[]){
-  return `read ${readsPhrase(permissions)}${permissions.includes('UseAssistantWorkspace')?', run previews and prepare changes that require your separate approval before saving':''}${writesDrafts(permissions)?` and ${drafts}`:''}${permissions.includes(issueReportsPermission)?' and submit issue reports when workspace policy allows':''}`;
+  const actions=[`read ${readsPhrase(permissions)}`];
+  if(permissions.includes('UseAssistantWorkspace'))actions.push('run previews and prepare changes that require your separate approval before saving');
+  if(permissions.includes('WriteMarketDefinitions'))actions.push('prepare curve drafts for approval');
+  if(permissions.includes('RecordGasOwnedHoldings'))actions.push('record gas holdings after review');
+  if(permissions.includes('SubmitIssueReports'))actions.push('submit issue reports when workspace policy allows');
+  return new Intl.ListFormat('en',{style:'long',type:'conjunction'}).format(actions);
 }
-// What a grant allows, as its rows show it: its reads, then any drafts or issue reports.
 function allowsPhrase(permissions:string[],separator:string){
-  return `${readsPhrase(permissions)}${permissions.includes('UseAssistantWorkspace')?`${separator}previews; changes require separate user approval`:''}${writesDrafts(permissions)?`${separator}${saves}`:''}${permissions.includes(issueReportsPermission)?`${separator}submits issue reports when policy allows`:''}`;
+  const actions=[readsPhrase(permissions)];
+  if(permissions.includes('UseAssistantWorkspace'))actions.push('previews with separate user approval for changes');
+  if(permissions.includes('WriteMarketDefinitions'))actions.push('prepares curve drafts for approval');
+  if(permissions.includes('RecordGasOwnedHoldings'))actions.push('can record gas holdings after review');
+  if(permissions.includes('SubmitIssueReports'))actions.push('submits issue reports when policy allows');
+  return actions.join(separator);
 }
 const outcomes:Record<string,string>={granted:'Granted',replaced:'Replaced by a newer grant',revoked:'Revoked',retired:'Ended by Retire'};
 export function grantOutcome(outcome:string){if(!Object.hasOwn(outcomes,outcome))throw inconsistent();return outcomes[outcome];}

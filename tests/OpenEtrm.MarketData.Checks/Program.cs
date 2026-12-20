@@ -655,6 +655,29 @@ Check("delegation scope and expiry are checked independently", () =>
 Check("delegator must retain permission to delegate", () => Deny(() =>
     new SecurityState(Guid.NewGuid(), principals, bindings, [role with { Permissions = ImmutableHashSet.Create(Permission.ReadMarketData) }], grants, [delegation])
         .AuthorizeCurrent(agent, scope, Permission.ReadMarketData, now, delegationId)));
+Check("an agent can combine separate current roles without borrowing from an unrelated or inactive grant", () =>
+{
+    var reader = new Role(Guid.NewGuid(), [Permission.ReadMarketData]);
+    var delegator = new Role(Guid.NewGuid(), [Permission.CreateDelegations]);
+    var unrelated = new Role(Guid.NewGuid(), [Permission.ReadTrades]);
+    var authority = grants[0] with { RoleId = delegator.Id };
+    var first = grants[0] with { Id = Guid.NewGuid(), RoleId = reader.Id };
+    var second = first with { Id = Guid.NewGuid() };
+    var agentReader = grants[1] with { RoleId = reader.Id };
+    var extra = agentReader with { Id = Guid.NewGuid(), RoleId = unrelated.Id };
+    AuthorizationDecision Read(params RoleGrant[] current) =>
+        new SecurityState(Guid.NewGuid(), principals, bindings, [reader, delegator, unrelated], [..current], [delegation])
+            .AuthorizeCurrent(agent, scope, Permission.ReadMarketData, now, delegationId);
+    Equal(Read(authority, first, agentReader, extra).EffectivePrincipalId, human);
+    Equal(Read(extra, agentReader, first, authority).EffectivePrincipalId, human);
+    var revoked = first with { Revoked = true };
+    Equal(Read(authority, revoked, second, agentReader).EffectivePrincipalId, human);
+    Deny(() => Read(authority, revoked, second with { To = now }, agentReader));
+    Deny(() => Read(authority, revoked, second with { From = now.AddMinutes(1) }, agentReader));
+    Deny(() => Read(authority, revoked, second with { Scope = scope with { WorkspaceId = Guid.NewGuid() } }, agentReader));
+    Deny(() => Read(first, second, agentReader, extra));
+    Deny(() => Read(authority, first, second, extra));
+});
 Check("delegation cannot be borrowed by another agent", () =>
 {
     var other = new Principal(Guid.NewGuid(), PrincipalKind.Agent, true);
