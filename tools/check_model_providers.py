@@ -1,4 +1,5 @@
 """Model-provider administration and write-only credential custody; owned synthetic preview only."""
+
 import json
 import os
 import secrets
@@ -7,7 +8,16 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from uuid import UUID, uuid4
-from assistant_context import Contexts, expect, holding, refused, state, waiting
+
+from assistant_context import (
+    ADMINISTRATOR_ROLE,
+    Contexts,
+    expect,
+    holding,
+    refused,
+    state,
+    waiting,
+)
 from preview_client import PreviewClient
 
 VENDORS = ['anthropic', 'openai', 'google', 'xai', 'meta', 'deepseek', 'local']
@@ -62,17 +72,93 @@ def run_checks(url, query, psql, manifest, temporary, environment, dotnet, admin
           query(f"SELECT count(*) {tables} AND(has_table_privilege('preview_runtime',c.oid,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') "
                 "OR has_any_column_privilege('preview_runtime',c.oid,'SELECT,INSERT,UPDATE,REFERENCES'));") == '0')
     functions = "SELECT string_agg(proname,',' ORDER BY proname) FROM pg_proc WHERE pronamespace='assistant'::regnamespace"
-    public_operations = set(('add_model,add_price,agent_directory,append_turn_text,ask_turn,attest,close_test,close_turn_call,conversation,conversations,'
-        'create_agent,credential_slot,curve_proposal,disable_model,disable_provider,edit_model,enable_model,enable_provider,end_turn,end_turn_session,'
-        'export_usage,grant_agent,grants,mark_read,model_directory,open_test,open_turn_call,pin_turn,provider_directory,publish_agent,'
-        'record_terms,record_tool_step,rename_model,replace_credential,retire_agent,revoke_grant,save_agent_version,start_turn,start_worker,'
-        'stop_turn,turn_stream,unfinished_turn,usable_agents,usage_directory,usage_report,use_agent_admission,use_grant_admission,withdraw_price,'
-        'workspace_grants,action_proposal,authorize_action,action_outcome,record_action_outcome,page_prompt_directory,save_page_prompt,page_setting_directory,save_page_setting,workspace_sources,resolve_turn_context,search_history,'
-        'register_turn_inputs,turn_read_inputs,issue_report_policy_directory,save_issue_report_policy,my_issue_reports,request_issue_report,'
-        'admit_issue_report_dispatch,admit_issue_report_resend,complete_issue_report,issue_report_status,admit_issue_report_lookup,abandon_issue_report,'
-        'request_agent_issue_report,complete_agent_issue_report,workspace_issue_reports,admit_issue_report_publish,complete_workspace_issue_report,'
-        'workspace_issue_report_status,admit_workspace_issue_report_lookup,admit_workspace_issue_report_resend,abandon_workspace_issue_report,'
-        'local_endpoint,set_local_endpoint,call_endpoint').split(','))
+    public_operations = {
+        "abandon_issue_report",
+        "abandon_workspace_issue_report",
+        "action_outcome",
+        "action_proposal",
+        "add_model",
+        "add_price",
+        "admit_issue_report_dispatch",
+        "admit_issue_report_lookup",
+        "admit_issue_report_publish",
+        "admit_issue_report_resend",
+        "admit_workspace_issue_report_lookup",
+        "admit_workspace_issue_report_resend",
+        "agent_directory",
+        "append_turn_text",
+        "ask_turn",
+        "attest",
+        "authorize_action",
+        "call_endpoint",
+        "close_test",
+        "close_turn_call",
+        "complete_agent_issue_report",
+        "complete_issue_report",
+        "complete_workspace_issue_report",
+        "conversation",
+        "conversations",
+        "create_agent",
+        "credential_slot",
+        "curve_proposal",
+        "disable_model",
+        "disable_provider",
+        "edit_model",
+        "effective_agent_access",
+        "enable_model",
+        "enable_provider",
+        "end_turn",
+        "end_turn_session",
+        "export_usage",
+        "grant_agent",
+        "grants",
+        "issue_report_policy_directory",
+        "issue_report_status",
+        "local_endpoint",
+        "mark_read",
+        "model_directory",
+        "my_issue_reports",
+        "open_test",
+        "open_turn_call",
+        "page_prompt_directory",
+        "page_setting_directory",
+        "pin_turn",
+        "provider_directory",
+        "publish_agent",
+        "record_action_outcome",
+        "record_terms",
+        "record_tool_step",
+        "register_turn_inputs",
+        "rename_model",
+        "replace_credential",
+        "request_agent_issue_report",
+        "request_issue_report",
+        "resolve_turn_context",
+        "retire_agent",
+        "revoke_grant",
+        "save_agent_version",
+        "save_issue_report_policy",
+        "save_page_prompt",
+        "save_page_setting",
+        "search_history",
+        "set_local_endpoint",
+        "start_turn",
+        "start_worker",
+        "stop_turn",
+        "turn_read_inputs",
+        "turn_stream",
+        "unfinished_turn",
+        "usable_agents",
+        "usage_directory",
+        "usage_report",
+        "use_agent_admission",
+        "use_grant_admission",
+        "withdraw_price",
+        "workspace_grants",
+        "workspace_issue_report_status",
+        "workspace_issue_reports",
+        "workspace_sources",
+    }
     private_definers = {
         "ask_turn_core",
         "pin_market_turn",
@@ -89,6 +175,42 @@ def run_checks(url, query, psql, manifest, temporary, environment, dotnet, admin
     check('runtime execution is limited to the named application operations and excludes private pin/trigger helpers',
           set(query(f"{functions} AND prosecdef;").split(',')) == public_operations | private_definers
           and set(query(f"{functions} AND has_function_privilege('preview_runtime',oid,'EXECUTE');").split(',')) == public_operations)
+    target = query(
+        "SELECT principal_id FROM security.workspace_memberships "
+        f"WHERE workspace_id='{contexts.workspace}' AND tenant_id='{contexts.tenant}' AND login_handle='viewer';"
+    )
+    report = f"assistant.effective_agent_access('{target}')"
+    contexts.runtime("admin", f"SELECT {report};")
+    denied_read = expect(f"PERFORM {report};", "42501")
+    contexts.second_workspace(denied_read)
+    contexts.delegated_agent(
+        denied_read, "ManageAgents", also=("ManageIdentities", "ManageAccess")
+    )
+    for permission in ("ManageAgents", "ManageIdentities", "ManageAccess"):
+        contexts.rolled_back(
+            f"DELETE FROM security.role_permissions WHERE permission='{permission}' AND role_id={ADMINISTRATOR_ROLE};",
+            "admin",
+            "human_interactive",
+            contexts.workspace,
+            "NULL",
+            denied_read,
+        )
+    check(
+        "agent access reports require all three administration permissions in the person's workspace and refuse delegation"
+    )
+
+    failure = contexts.expiring(
+        psql,
+        environment,
+        "context",
+        "LOCK TABLE assistant.agents IN ACCESS EXCLUSIVE MODE",
+        f"SELECT {report};",
+    )
+    check(
+        "a report waiting for agent versions rechecks the administrator's expired context",
+        failure is not None and "42501" in failure,
+    )
+
     for table in ('providers', 'credentials', 'administration_audit'):
         contexts.runtime('admin', expect(f'PERFORM 1 FROM assistant.{table};', '42501'))
         check(f'the runtime reads {table} only through administration operations')

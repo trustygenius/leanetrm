@@ -881,7 +881,10 @@ statement reconciliation and financial-accounting work for each.
   cancellation. Commands and durable jobs retain their existing contracts;
   see [coverage and limits](docs/async-reads.md)
 - **Access control:** roles enforced by PostgreSQL row-level security, with people
-  and AI agents as separate principals; agent actions require an explicit delegation
+  and AI agents as separate principals. Agent actions require an explicit delegation.
+  In **Users & access**, administrators who also manage agents can check
+  [effective permissions](docs/ai-assistant.md#checking-agent-access) for a
+  person across published versions, including the roles and consent behind each result.
 - **Programmatic API (v1, D531):**
   admin-issued, SHA-256-hashed, expiring, revocable scoped bearer tokens for
   `human` and `service` principals (live scope-and-role intersection; no write

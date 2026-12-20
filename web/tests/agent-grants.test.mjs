@@ -31,6 +31,15 @@ test('a grant whose tools save curve drafts says so plainly, beside what it read
   assert.throws(()=>grantPhrase(['SealMarketDefinitions']),/agent grants are inconsistent/);
 });
 
+test('gas operating consent and grant records state both access to holdings and authority to record them',()=>{
+  const permissions=['ReadGasOwnedHoldings','ReadMarketData','ReadTrades','RecordGasOwnedHoldings','UseAssistantWorkspace'];
+  assert.match(grantPhrase(permissions),/workspace pages.*gas holdings.*record gas holdings.*review/);
+  assert.match(grantItem({...grant,permissions},vendors,instant).reads,/gas holdings.*record gas holdings/);
+  assert.match(inForceRow({...grant,permissions},vendors,instant)[3],/gas holdings.*record gas holdings/);
+  assert.match(historyRow({...grant,permissions,outcome:'granted'},vendors,instant)[4],/gas holdings.*record gas holdings/);
+  assert.throws(()=>grantPhrase([...permissions,'BookTrade']),/inconsistent/);
+});
+
 test('a grant whose tools include SubmitIssueReports states that clearly beside what it reads',()=>{
   const reporting=['ReadMarketData','SubmitIssueReports'];
   assert.equal(readsPhrase(reporting),'market data');

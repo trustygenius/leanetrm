@@ -464,6 +464,7 @@ const string malformed="The request is incomplete or malformed.";
     PostgresException p when p.SqlState=="P0001" && p.MessageText is "model_provider_unqualified" or "model_provider_disabled" or "model_unqualified" or "model_mapping_unconfirmed"
         or "model_unpriced" or "test_in_progress" or "model_changed" or "model_disabled" or "agent_retired" or "agent_operating_role_conflict"
         => (409,p.MessageText,ModelCatalog.Refusal(p.MessageText)),
+    PostgresException p when p.SqlState=="P0001" && p.MessageText=="agent_access_changed" => (409,p.MessageText,"Access changed during the check. Check agent access again."),
     PostgresException p when p.SqlState=="P0001" && p.MessageText=="agent_role_lacks_permission" => (422,p.MessageText,AgentAdministration.RoleRefusal(AgentAdministration.Lacking(p.Hint))),
     PostgresException p when p.SqlState=="P0001" && p.MessageText is "agent_not_allowed" or "grant_permission_missing" => (403,p.MessageText,AgentGrants.Refusal(p.MessageText,p.Hint)),
     PostgresException p when p.SqlState=="P0001" && p.MessageText=="grant_unknown" => (404,p.MessageText,AgentGrants.Refusal(p.MessageText)),
@@ -3385,6 +3386,10 @@ api.MapGet("/admin",(Func<HttpContext,Task<IResult>>)(c=>Locked(c,session=>
         directory["canCreate"]=JsonSerializer.SerializeToElement(hosted is null);
         return Results.Ok(directory);
     },c.RequestAborted))));
+// The database also checks identity and agent administration in this workspace.
+api.MapGet("/admin/agent-access",(HttpContext c,Guid person)=>Locked(c,session=>
+    database.WithIdentity(Profile(session),"ManageAccess",async(connection,ct)=>
+        Results.Ok(await ModelProviders.Read(connection,"SELECT assistant.effective_agent_access($1)::text",[person],ct)),c.RequestAborted)));
 // The workspace's access log for an explicit period, a page at a time after the last entry read (D504). Values the
 // database cannot carry, such as NUL or a malformed day or instant, are refused here with the database's own codes.
 const int AccessAuditPage=500;

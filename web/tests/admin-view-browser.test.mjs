@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {contrast} from './theme-tokens.mjs';
 import {readFile} from 'node:fs/promises';
 import {browserAvailable,browserTestTimeout,withBrowserPage} from './browser-page.mjs';
 
@@ -24,6 +25,7 @@ async function setup(evaluate,reply=directory){
    requests.push({path,body});
    if(path===deniedPath)throw Object.assign(Error('Access ended.'),{code:'access_denied'});
    if(path==='admin')return window.deliveredDirectory=structuredClone(reply);
+   if(path==='admin/agent-access?person=synthetic-member')return window.report;
    if(path==='assistant/grants/workspace')return {current:[],history:[],vendors:[]};
    if(path==='admin/update')return reply.members[0];
    if(path==='admin/reviews')return {reviews:window.reviews??[]};
@@ -31,10 +33,46 @@ async function setup(evaluate,reply=directory){
     note:body.note,accounts:body.members.length,members:body.members};
    if(path==='admin/tokens')return {allowedScopes:['ReadMarketData','ReadTrades','RunScenario'],maxLifetimeDays:366,tokens:[],audit:[]};
    throw Error('Unexpected synthetic API request.');
-  },()=>false,()=>'UTC',()=>'synthetic-administrator',async()=>{});
+  },()=>false,()=>'UTC',()=>'synthetic-administrator',async()=>{},{available:()=>true});
   await view.load();
  })()`);
 }
+test('Agent access shows saved permission decisions, preserves edits and clears on denial or a late reply',options,()=>withBrowserPage('<link rel="stylesheet" href="/app.css">'+page,async evaluate=>{
+ await setup(evaluate);
+ const open="document.querySelector('#admin-members [data-agent-access]').click();action";
+ await evaluate(`document.querySelector('#admin-name').value='Unsaved';
+ window.report={person:'Synthetic person',login:'synthetic_person',checkedAt:'2026-01-03T12:00:00Z',agents:[
+ {agent:'Market guide',version:4,canAsk:false,blockers:['grant'],allowedRoles:['Trader'],matchedRoles:['Trader'],
+ tools:[{code:'read_trades',permissions:['ReadMarketData','ReadTrades'],allowed:false}],
+ permissions:[{permission:'ReadTrades',personRoles:['Trader','Risk analyst'],agentRoles:['Agent reader'],delegated:false,allowed:false}]}]}`);
+ await evaluate(open);
+ assert.match(await evaluate("document.querySelector('#admin-agent-access-title').textContent"),/Synthetic person.*synthetic_person/);
+ assert.match(await evaluate("document.querySelector('#admin-agent-access').innerText"),/Market guide.*Blocked.*grant/i);
+ await evaluate("document.querySelector('#admin-agent-access tbody tr').click()");
+ assert.match(await evaluate("document.querySelector('#admin-agent-tools tbody').innerText"),/Read trades.*Blocked/);
+ assert.match(await evaluate("document.querySelector('#admin-agent-permissions tbody').innerText"),/Read Trades.*Blocked.*Trader, Risk analyst.*Agent reader/);
+ for(const skin of ['daybreak','energy','foundry'])for(const tone of ['light','dark']){
+  const state=await evaluate(`(()=>{
+   Object.assign(document.documentElement.dataset,{skin:'${skin}',tone:'${tone}'});
+   const table=document.querySelector('#admin-agent-permissions'),style=getComputedStyle(table);
+   return [document.activeElement.id,document.querySelector('#admin-name').value,table.offsetWidth,
+    ...['--text','--surface'].map(token=>style.getPropertyValue(token).trim())];
+  })()`);
+  assert.deepEqual(state.slice(0,2),['admin-agent-detail-title','Unsaved']);
+  assert.ok(state[2]>0&&contrast(state[3],state[4])>=4.5,skin+' '+tone);
+ }
+ await evaluate("window.savedReport=report;report=new Promise(resolve=>window.deliver=resolve);void 0");
+ await evaluate(open.replace(';action',';view.reset();deliver(savedReport);action'));
+ assert.equal(await evaluate("document.querySelector('#admin-agent-access-card').hidden"),true);
+ assert.equal(await evaluate("document.querySelector('#admin-agent-permissions').textContent"),'');
+ await evaluate("report=savedReport;view.load()");await evaluate(open);
+ await evaluate("deniedPath='admin/agent-access?person=synthetic-member'");
+ assert.equal(await evaluate(open+".then(()=>null,e=>e.code)"),'access_denied');
+ await assertCleared(evaluate);
+ assert.equal(await evaluate("document.querySelector('#admin-agent-access').textContent"),'');
+ assert.equal(await evaluate('requests.some(r=>r.body)'),false);
+}));
+
 async function matrix(evaluate){
  return evaluate(`({headers:[...document.querySelectorAll('#admin-role-permissions thead tr:first-child th')].map(n=>n.textContent),
   rows:[...document.querySelectorAll('#admin-role-permissions tbody tr')].map(r=>[...r.cells].map(c=>c.textContent))})`);
