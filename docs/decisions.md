@@ -704,7 +704,7 @@ through the evidence and acceptance criteria in the plan.
 | P46 | Add counterparty settlement statements and documents above the native cash ledgers | [Counterparty statements design](superpowers/specs/2026-12-02-counterparty-statements-design.md), proposed 2026-12-02 and revised after independent review: effective-dated settlement terms keyed by agreement code; statements per agreement, delivery month and exact currency over existing native documents; numbered, gapless invoices, net statements and set-based adjustment documents; then a statement of account, cash application, received-invoice matching and further products. No second payable, no new rounding, no inferred netting, terms or due dates, and no FX. Gas is the first consumer. On 2026-12-02 the owner selected the maintainer's recommendation for all eight policies: all three procedures elected per agreement, due grouping by local date or instant, gapless chronological series per legal entity, a printable page with optional stored dispatch PDF, a single digest-bound reviewed issue, second-person approval of remittance changes, a full credit note with replacement, and gas first. Phase A (settlement terms, the statement read and its screens) is implemented under D515 and merged (PR #455), not deployed. Phase B's first slice (document series, billing details, issuing invoices and net statements, the Documents page) is implemented under D523 and merged (PR #463), not deployed; remittance instructions, the full credit note and dispatch remain |
 | P47 | Add one cross-product read of determined obligations and recorded cash to the Settlements group | Proposed implementation of D507 beside P46: [line contract, counting rules, source inventory, phases and acceptance cases](plan.md#settlements-view-d507). It shares P46 Phase C's typed product adapters and adds the sources that design does not list: futures variation margin, listed-option premium, commissions, owned gas and net-settlement cash. External cash and its gross applications are separate measures; superseding payment revisions count once at the knowledge cutoff; each response states its coverage. It adds no table, role or document store of its own. Validate with the plan's independent examples and a stated read workload before widening beyond the first sources |
 | P48 | Scale valuation, risk and market storage to FTR-grade nodal curve grids (20k–50k curves, 50k+ location spreads) | Proposed 2026-12-05 ([FTR-scale architecture design](ftr-scale-architecture-design.md)); Phase 0, managed P48A (`Int128` + opt-in `deterministic_binary64_v1`), Slice 1B storage (`0504_curve_grid_slabs_and_partitioning.sql`), and sparse graph/risk dispatch are merged on `master` via PR #531; the `.NET 10` P48D SoA curve DAG & FTR compute kernel (`FtrSoaEngine`, `CurveDagSoa`, `PortfolioSoa`, `MarketSlabView`) is merged via PR #536; P48C Side-level CSR, intra-hub cancellation skipping, `DeterministicCounterRng` and `LowRankFactorMonteCarlo` are merged via PR #537; persisted `deterministic_binary64_v1` risk receipts (`0524`), `SealedCurveModelCache` and `CurveGridSlabRoutes` are merged via PR #538; and persisted FTR obligation/option/ARR `Instrument`/`Side` booking and UI (D561, D567) are merged via PR #554 (deployment qualification remains separate). Revised 2026-12-14: further ultra-scale acceleration beyond the merged worker pool and C# kernels (wiring `RiskEngine.CalculateBinary64` and `FtrSoaEngine` to persisted FTR/FX trades and slabs, persisted P48C low-rank MC job wiring, multi-node throughput tuning, reverse-mode AAD, distributed sharding and native/Rust kernels) is outside this repository's plan |
-| P49 | Add a document register over the existing content store | Proposed in the [design](superpowers/specs/2026-12-16-document-repository-design.md) and selected by the owner on 2026-12-16 (D607). R1a, the scan gate and the register for agreement supporting documents, term sheets and confirmation files (PDF), is implemented on its pull request branch; R1b office formats, R2 received invoices (P46 Phase E) and R3 dispatched copies remain. Adds no store and no storage setting |
+| P49 | Add a document register over the existing content store | Proposed in the [design](superpowers/specs/2026-12-16-document-repository-design.md) and selected by the owner on 2026-12-16 (D607). R1a, the scan gate and the register for agreement supporting documents, term sheets and confirmation files (PDF), is merged; R1b office formats are implemented on a pending pull request branch; R2 received invoices (P46 Phase E) and R3 dispatched copies remain. Adds no store and no storage setting |
 
 ### Local proposal — structured power products
 
@@ -16990,8 +16990,8 @@ transfers with `PendingCommand` recovery.
 
 ## D607 — Document register and a scan gate over the existing content store
 
-Status: R1a implemented on its pull request branch (migration
-`0555_document_register.sql`); pending review, not merged or deployed. The
+Status: R1a merged (migration `0555_document_register.sql`), not deployed. R1b
+is implemented on its pending pull request branch. The
 [contract](document-register.md) states the operations, refusals, screens and
 the checks actually run; the
 [design](superpowers/specs/2026-12-16-document-repository-design.md) holds the
@@ -17025,7 +17025,9 @@ Decided.
 - D507's interim controls apply to every kind: documents are kept and no delete
   operation is built.
 
-Delivered in parts. R1a is PDF only; office formats are R1b, with their own
+Delivered in parts. R1a is PDF only; office formats are R1b (migration
+`0557_document_office_files.sql`, implemented on its own pending pull request
+branch), with their own
 validator, cases and review.
 
 Transition (D541). The scanner service is a prerequisite: from the release that

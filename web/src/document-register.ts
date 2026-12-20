@@ -137,10 +137,18 @@ export function setupDocumentRegister(root:HTMLElement,o:Options){
   const row=rows.find(r=>r.recordId===saved.recordId);if(row)await open(row);
   message.textContent=`${saved.reference} is recorded.`;
  }
- async function pdf(input:HTMLInputElement){
-  const chosen=input.files?.[0];
-  if(!chosen)throw Error('Choose the PDF to file.');
-  if(chosen.size>maximumBytes||!chosen.name.toLowerCase().endsWith('.pdf'))throw Error('Choose a PDF of at most 8 MB.');
+ // A term sheet or a supporting document may be a word-processor or spreadsheet file; signed papers are PDF.
+ const takesOffice=(kindOf:string)=>kindOf==='term_sheet'||kindOf==='agreement_supporting';
+ const fileLabel=(kindOf:string)=>takesOffice(kindOf)?'File (PDF, or .docx or .xlsx without macros, up to 8 MB)':'PDF (up to 8 MB)';
+ function picker(kindOf:string){
+  const input=node('input');input.type='file';input.dataset.register='pdf';
+  input.accept=takesOffice(kindOf)?'.pdf,.docx,.xlsx':'.pdf';return input;
+ }
+ async function chosenFile(input:HTMLInputElement,kindOf:string){
+  const chosen=input.files?.[0],name=chosen?.name.toLowerCase()??'';
+  if(!chosen)throw Error('Choose the file to store.');
+  if(chosen.size>maximumBytes||!(name.endsWith('.pdf')||takesOffice(kindOf)&&(name.endsWith('.docx')||name.endsWith('.xlsx'))))
+   throw Error(takesOffice(kindOf)?'Choose a PDF, or a .docx or .xlsx file without macros, of at most 8 MB.':'Choose a PDF of at most 8 MB.');
   return {filename:chosen.name,content:await base64(chosen)};
  }
  const change=(d:Details,action:string,body:Record<string,unknown>)=>send({action,recordId:d.recordId,expectedRevision:d.revision,...body});
@@ -148,8 +156,8 @@ export function setupDocumentRegister(root:HTMLElement,o:Options){
   const form=node('form',undefined,'desk-form'),save=node('button',action==='replace'?'Replace file':action==='correct'?'Save correction':'Withdraw');
   save.type='submit';form.noValidate=true;form.dataset.register='change';editor.replaceChildren(node('h4',`${save.textContent} · ${d.reference}`),form);
   if(action==='replace'){
-   const input=node('input');input.type='file';input.accept='application/pdf';form.append(labelled('PDF (up to 8 MB)',input),save);
-   form.onsubmit=event=>{event.preventDefault();void o.act(async()=>change(d,action,await pdf(input)));};
+   const input=picker(d.class);form.append(labelled(fileLabel(d.class),input),save);
+   form.onsubmit=event=>{event.preventDefault();void o.act(async()=>change(d,action,await chosenFile(input,d.class)));};
   }else if(action==='withdraw'){
    const reason=node('textarea');reason.maxLength=500;reason.dataset.register='reason';form.append(labelled('Reason (the document and its file are kept)',reason),save);
    form.onsubmit=event=>{event.preventDefault();void o.act(async()=>{if(!reason.value.trim())throw Error('State why the document is withdrawn.');await change(d,action,{reason:reason.value.trim()});});};
@@ -193,15 +201,16 @@ export function setupDocumentRegister(root:HTMLElement,o:Options){
  }
  function showFiling(){
   detail.replaceChildren();
-  const form=node('form',undefined,'desk-form'),filing=node('select'),input=node('input'),save=node('button','File document'),body=node('div');
-  form.noValidate=true;input.type='file';input.accept='application/pdf';save.type='submit';filing.dataset.register='filing-class';form.dataset.register='filing';input.dataset.register='pdf';
+  const form=node('form',undefined,'desk-form'),filing=node('select'),save=node('button','File document'),body=node('div'),file=node('div');
+  form.noValidate=true;save.type='submit';filing.dataset.register='filing-class';form.dataset.register='filing';
   options(filing,read!.classes.filter(c=>c.canFile),c=>c.class,c=>classNames[c.class]??friendly(c.class));
-  let terms=termFields(filing.value);
-  const redraw=()=>{terms=termFields(filing.value);body.replaceChildren(...terms.fields);};
+  let terms=termFields(filing.value),input=picker(filing.value);
+  // The kind decides the links offered and which files the picker takes.
+  const redraw=()=>{terms=termFields(filing.value);input=picker(filing.value);body.replaceChildren(...terms.fields);file.replaceChildren(labelled(fileLabel(filing.value),input));};
   filing.onchange=redraw;redraw();
-  form.append(labelled('Kind',filing),body,labelled('PDF (up to 8 MB)',input),save);
+  form.append(labelled('Kind',filing),body,file,save);
   editor.replaceChildren(node('h4','File a document'),node('p','The file is scanned for malware before it is stored. A file is refused if the scanner reports a detection or does not answer.'),form);
-  form.onsubmit=event=>{event.preventDefault();void o.act(async()=>send({action:'file',class:filing.value,...terms.read(),...await pdf(input)}));};
+  form.onsubmit=event=>{event.preventDefault();void o.act(async()=>send({action:'file',class:filing.value,...terms.read(),...await chosenFile(input,filing.value)}));};
  }
  function forget(){epoch++;read=undefined;rows=[];directory=undefined;retained=undefined;clear();more.hidden=true;message.textContent='';}
  filters.onsubmit=event=>{event.preventDefault();if(!o.busy())void o.act(()=>load());};

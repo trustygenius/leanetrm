@@ -1282,6 +1282,7 @@ class CheckAllTests(unittest.TestCase):
                     "--iso-topology",
                     "--perspectives",
                     "--document-scanner",
+                    "--office-files",
                     "--iso-ftr",
                     "--close-risk",
                     "--automation",

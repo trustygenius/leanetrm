@@ -1673,31 +1673,33 @@ api.MapPost("/documents/download",(HttpContext c,DocumentDownloadRequest body)=>
 // A file reaches the store only after a clean scan of its exact bytes. A detection is recorded and refused.
 // Nothing is scanned for a caller who may not store a file, and an operation that already has its outcome is answered
 // from it without a scan, so a retry does not depend on the scanner.
-async Task<IResult> StoreScanned(HttpContext c,PreviewSession session,string permission,string admission,Guid operation,byte[]? content,Func<NpgsqlConnection,CancellationToken,Task<IResult>> store)
+async Task<IResult> StoreScanned(HttpContext c,PreviewSession session,string permission,string admission,Guid operation,bool offers,Func<(byte[] Content,string Kind)?> offered,Func<NpgsqlConnection,CancellationToken,Task<IResult>> store)
 {
-    ScanVerdict? verdict=null;
-    if(content is not null){
+    ScanVerdict? verdict=null;(byte[] Content,string Kind)? file=null;
+    if(offers){
         var recorded=await database.WithIdentity(Profile(session),permission,async(connection,ct)=>{
             await using var admit=ScheduleStore.Command(connection,"SELECT desk.upload_admission($1,$2,$3)",database.Manifest.CatalogId,admission,operation);
             return (bool)(await admit.ExecuteScalarAsync(ct))!;},c.RequestAborted);
-        if(!recorded)verdict=await documentScanner.Scan(content,c.RequestAborted);
+        // The file is read, validated and scanned only for a caller who may store one and has not already done so.
+        if(!recorded){file=offered();if(file is not null)verdict=await documentScanner.Scan(file.Value.Content,c.RequestAborted);}
     }
+    var content=file?.Content;
     if(verdict is {Clean:false}){
         await database.WithIdentity(Profile(session),permission,async(connection,ct)=>{
             await DeskAdmission.Capture(database,connection,permission,ct);
-            await DocumentRegister.Record(connection,database.Manifest.CatalogId,content!,verdict,ct);return true;},c.RequestAborted);
+            await DocumentRegister.Record(connection,database.Manifest.CatalogId,content!,file!.Value.Kind,verdict,ct);return true;},c.RequestAborted);
         throw new MarketDataException("document_detected",DocumentRegister.Detected);
     }
     return await database.WithIdentity(Profile(session),permission,async(connection,ct)=>{
         await DeskAdmission.Capture(database,connection,permission,ct);
-        if(verdict is not null)await DocumentRegister.Record(connection,database.Manifest.CatalogId,content!,verdict,ct);
+        if(verdict is not null)await DocumentRegister.Record(connection,database.Manifest.CatalogId,content!,file!.Value.Kind,verdict,ct);
         return await store(connection,ct);
     },c.RequestAborted);
 }
 api.MapPost("/documents/file",(HttpContext c,DeskCommand body)=>Locked(c,session=>{
     if(session.MarketContext is not null)throw new MarketDataException("historical_read_only","Return to working data before filing or changing a document.");
     if(body.Record.ValueKind!=JsonValueKind.Object)throw new MarketDataException("desk_terms",BilateralDesk.Error("desk_terms"));
-    return StoreScanned(c,session,"ReadTradeParties","document",body.OperationId,DocumentRegister.Offered(body.Record,"content"),async(connection,ct)=>
+    return StoreScanned(c,session,"ReadTradeParties","document",body.OperationId,DocumentRegister.Offers(body.Record,"content"),()=>DocumentRegister.Offered(body.Record,"content",true),async(connection,ct)=>
         Results.Ok(await LifecycleNative.Read(connection,"SELECT desk.file_document($1,$2,$3::jsonb)::text",ct,database.Manifest.CatalogId,body.OperationId,body.Record.GetRawText())));
 }));
 foreach(var kind in new[]{"agreement","credit","confirmation"}){
@@ -1706,7 +1708,7 @@ foreach(var kind in new[]{"agreement","credit","confirmation"}){
         if(session.MarketContext is not null)throw new MarketDataException("historical_read_only","Return to working data before recording a desk decision.");
         if(body.Record.ValueKind!=JsonValueKind.Object||!body.Record.TryGetProperty("kind",out var type)||type.ValueKind!=JsonValueKind.String||type.GetString()!=kind)
             throw new MarketDataException("desk_terms","The record must identify the selected operation.");
-        return StoreScanned(c,session,permission,"agreement",body.OperationId,kind=="agreement"?DocumentRegister.Offered(body.Record,"pdf"):null,async(connection,ct)=>
+        return StoreScanned(c,session,permission,"agreement",body.OperationId,kind=="agreement"&&DocumentRegister.Offers(body.Record,"pdf"),()=>DocumentRegister.Offered(body.Record,"pdf",false),async(connection,ct)=>
             Results.Ok(await LifecycleNative.Read(connection,"SELECT desk.record($1,$2,$3::jsonb)::text",ct,database.Manifest.CatalogId,body.OperationId,body.Record.GetRawText())));
     }));
 }
