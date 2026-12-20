@@ -1,3 +1,4 @@
+-- module: core
 -- Explain the current authority of a published assistant for a workspace member.
 -- Only the bound administrator can read the result. No request context is issued
 -- and no grant, turn or tool invocation is created.
