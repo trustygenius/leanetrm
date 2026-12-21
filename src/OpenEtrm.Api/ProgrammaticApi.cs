@@ -383,9 +383,9 @@ public static class ProgrammaticApi
                 if (!body.Context.IsCurrent)
                 {
                     snapshot = await ResolveExplicitContext(connection, catalog, body.Context, ct);
-                    await PinnedContext.BindExact(connection, catalog, snapshot.Context, ct);
                 }
-                var history = await MarketCloses.History(connection, catalog, new(body.Session, body.BusinessDate), ct);
+                var pin = snapshot is null ? PinnedContext.Current() : PinnedContext.Retained(snapshot.Context);
+                var history = await MarketCloses.History(connection, catalog, pin, new(body.Session, body.BusinessDate), ct);
                 return Results.Ok(new
                 {
                     context = snapshot?.Context,

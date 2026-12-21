@@ -875,6 +875,9 @@ statement reconciliation and financial-accounting work for each.
   **As of** selection. **Back** restores the previous cutoff and chosen close.
   Saved calculations retain their original inputs. See [historical context](docs/context.md)
   and [regional closes](docs/regional-closes.md).
+- **Close details** show which revision was in force at the applied knowledge
+  cutoff and when it was recorded. Expand the close convention for the exact
+  recording time and earlier revisions visible at that cutoff.
 - **Live corrections:** push updates through the shared header context, with visible refresh/stale status; [policy and limits](docs/live-calculation.md)
 - **Asynchronous reads:** selected curve, trading, Risk and option-strategy reads complete
   independently through correlated SSE responses, with per-view progress and

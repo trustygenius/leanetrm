@@ -992,8 +992,7 @@ api.MapPost("/close-sessions/grants",(HttpContext c,CloseSessionGrant body)=>Clo
 api.MapPost("/close-sessions/grants/revoke",(HttpContext c,CloseSessionRevoke body)=>CloseGrantOperation(c,async(connection,ct)=>await CloseSessions.Revoke(connection,body,ct)));
 api.MapPost("/market/closes/history",(HttpContext c,MarketCloseHistoryRequest body)=>Locked(c,session=>database.WithIdentity(Profile(session),"ReadMarketData",async(connection,ct)=>
 {
-    await Pin(session).Bind(connection,database.Manifest.CatalogId,ct);
-    return Results.Ok(await MarketCloses.History(connection,database.Manifest.CatalogId,body,ct));
+    return Results.Ok(await MarketCloses.History(connection,database.Manifest.CatalogId,Pin(session),body,ct));
 },c.RequestAborted)));
 api.MapPost("/market/closes/register",(HttpContext c,MarketCloseRegister body)=>Locked(c,session=>
     database.WithIdentity(Profile(session),"PublishMarketData",async(connection,ct)=>

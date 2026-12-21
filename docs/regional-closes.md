@@ -176,7 +176,10 @@ due business day.
   lists, per business day, only the close in force. Displayed days remain in the
   person's time zone (D162); the business day shown is the session's.
 - Each day can open its history: every replaced close with its name, who
-  recorded it, when, and its instant. History entries cannot be selected.
+  recorded it (when available in Working data) and the exact recording time.
+  Historical views omit recorder names because membership names can change.
+  The market date shows the selected revision and when it was recorded.
+  **Earlier closes for this day** lists superseded recordings as read-only history.
 - An operation that names a replaced close for new work is refused
   (`close_replaced`, naming the close in force). This covers the header, risk
   submissions, custom-curve previews, curve-definition previews (D318) and
@@ -291,6 +294,11 @@ release declared unsupported:
 - Workspace and navigation frames carry `close` (session, version, business
   day and `replacedBy`);
   a frame without `close` is a working snapshot.
+- The `revision` returned by close history counts visible predecessors plus
+  one for the close in force. It is specific to the session and day, independent
+  of the session convention's version, and null without a visible close in force.
+  The header checks the close's original identity before showing its recording
+  time and clears stale details on selection changes, pending edits and identity loss.
 - Pilot close definitions name `session`; pilot and close-risk reports carry
   `close.session`, `close.businessDate`, `close.replaced` and `close.inForce`.
 - The expanded As of details has a **Close convention** choice, offers unrecorded snapshots as

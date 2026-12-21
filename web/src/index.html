@@ -165,14 +165,17 @@
         <div class="context-as-of">
         <div id="market-close-controls" class="context-market" role="group" aria-label="Market close">
           <div class="date-control"><label for="market-date-open" title="Choose the recorded prices and business date for this view">Market close</label><div id="market-date-calendar"></div><select id="snapshot" hidden aria-hidden="true" tabindex="-1"><option value="">Choose a date…</option></select>
-            <details id="close-history" class="close-history" hidden><summary>Earlier closes for this day</summary><ul id="close-history-list"></ul></details></div>
+            <span id="close-revision" role="status" hidden></span></div>
         </div>
         <div id="business-date-field" class="context-field" hidden><label for="date-context-on">Business date</label><input id="date-context-on" data-context-coordinate="Business date" type="hidden"></div>
         <div class="as-of-widget">
         <details id="as-of-context" class="as-of-context"><summary id="as-of-context-summary" aria-describedby="knowledge-context-help"><span id="as-of-close">As of details</span></summary><div class="as-of-panel">
           <div id="close-session-control" class="date-control session-control"><label for="close-session">Close convention</label><select id="close-session" title="Choose the calendar and cutoff used for recorded closes" aria-describedby="close-session-help"><option value="">Choose a session…</option></select>
             <span id="close-session-status" class="field-help" role="status" hidden>Your default close convention is no longer available. Choose a published convention to see prices.</span>
-            <span id="close-instant" class="field-help" role="status" hidden></span></div>
+            <span id="close-instant" class="field-help" role="status" hidden></span>
+            <span id="close-recording" class="field-help" hidden></span>
+            <details id="close-history" class="close-history" hidden><summary>Earlier closes for this day</summary><ul id="close-history-list"></ul></details>
+          </div>
           <div id="date-context" class="context-controls" hidden><div class="knowledge-panel"><span id="knowledge-summary" class="field-help">Current knowledge</span>            <div class="context-field context-knowledge"><label for="date-context-view">As known on · <span data-user-time-zone></span></label><input id="date-context-view" data-context-coordinate="As known on" type="datetime-local" step="1" required></div>
             <p id="context-date-help" class="field-help"></p><p id="workspace-mode-label" role="status" class="field-help">Working data</p><p id="header-calculation-time" class="field-help context-read"></p><p id="environment-context-note" role="status" class="field-help">Current workspace · exact selected inputs</p>
             <div class="schedule-actions"><button id="date-context-latest" type="button" class="text-button">Use current knowledge</button><button id="follow-live" type="button" class="text-button" title="Follow committed corrections to these selected facts. Effective date, market date, observation times and contracts stay fixed.">Follow live corrections</button></div>

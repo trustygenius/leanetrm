@@ -88,7 +88,7 @@ The live, machine-readable OpenAPI 3.1.0 contract (including `x-required-permiss
 | `GET /api/v1/schema` | *(any valid token)* | Returns the OpenAPI 3.1.0 contract JSON for `/api/v1/*`. |
 | `POST /api/v1/contexts/resolve` | `ReadMarketData` | Resolves deterministic temporal/knowledge coordinates (`context`, `coverageFrom`, `certifiedThrough`, `restoreKey`). |
 | `POST /api/v1/closes` | `ReadMarketData` | Lists in-force durable recorded closes under `context` with explicit `limit` (1–128). |
-| `POST /api/v1/closes/history` | `ReadMarketData` | Reads close replacement history (`inForce` and `replaced`) for an explicit `session` and `businessDate` under `context`. |
+| `POST /api/v1/closes/history` | `ReadMarketData` | Reads `inForce`, `replaced` and `revision` for the requested session and day under `context`. Revision starts at 1, counts only visible recordings and is null without a close in force. Historical entries have `recordedBy: null` because display names reflect current membership. |
 | `POST /api/v1/market/navigation` | `ReadMarketData` | Reads visible curves, definitions and display metadata under `context` and optional `closeId`. |
 | `POST /api/v1/curves/evaluate` | `ReadMarketData` | Evaluates a commodity or rate curve at `closeId` and `context` (optional `includeSources`, `contractDisplay`, `sourceScope`, `definitionScope`). |
 | `POST /api/v1/curves/shapes` | `ReadMarketData` | Reads contract price shapes for 1–64 distinct curves at `closeId` and `context`. |

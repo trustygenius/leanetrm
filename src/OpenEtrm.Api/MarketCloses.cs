@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using Npgsql;
 using OpenEtrm.MarketData;
@@ -117,10 +118,23 @@ public static partial class MarketCloses
             reader.GetFieldValue<DateOnly>(11),reader.GetGuid(12) is var current&&current!=id?current:null){RequestId=reader.GetGuid(8)};
     }
     // A session business day's visible recorded closes, newest first: the close in force and the history it replaced.
-    public static async Task<JsonElement> History(NpgsqlConnection connection,Guid catalog,MarketCloseHistoryRequest request,CancellationToken ct)
+    public static async Task<JsonObject> History(NpgsqlConnection connection,Guid catalog,PinnedContext pin,
+        MarketCloseHistoryRequest request,CancellationToken ct)
     {
+        await pin.Bind(connection,catalog,ct);
         await using var command=ScheduleStore.Command(connection,"SELECT security.close_history($1,$2,$3)::text",catalog,request.Session,request.BusinessDate);
-        return JsonSerializer.Deserialize<JsonElement>((string)(await command.ExecuteScalarAsync(ct))!);
+        var history=JsonNode.Parse((string)(await command.ExecuteScalarAsync(ct))!)!.AsObject();
+        var earlier=history["replaced"]!.AsArray();
+        var selected=history["inForce"];
+        // Count only this authorized history, independent of session version and calendar limits.
+        history["revision"]=selected is null?null:earlier.Count+1;
+        if(pin.Context is not null)
+        {
+            // Recorder display names come from current membership, not the close's retained facts.
+            if(selected is not null)selected["recordedBy"]=null;
+            foreach(var row in earlier)row!["recordedBy"]=null;
+        }
+        return history;
     }
     public static Task<MarketCloseFrames> Frames(NpgsqlConnection connection,Guid catalog,Guid? contextId,CancellationToken ct,int limit=128)=>
         Frames(connection,catalog,contextId,ct,limit,null,loadParts:true);
