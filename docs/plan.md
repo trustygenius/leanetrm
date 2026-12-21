@@ -13,6 +13,15 @@ dark and clean dark spread swaps and options. Remaining work includes scenario
 calibration, screen entry, persisted policy selection, spread booking and
 settlement, portfolio risk integration and independent numerical qualification.
 
+Implemented on this branch: the
+[explicit clean spark spread](structured-power-trading.md#explicit-clean-spark-spread)
+calculates gross spark, carbon cost and net clean spark per electrical MWh
+from supplied prices with declared currency, units, delivery alignment, fuel
+location and gas delivery basis. Remaining work includes an HTTP preview and
+screen entry, prices resolved from selected curves, other fuel and emissions
+units, a declared heating-value basis, explicit delivery charges and variable
+operating cost. Spread booking, exercise and settlement are not started.
+
 Versioned releases and tested upgrades (D572, merged on `master` in PR #555;
 tagging `v0.1.0` and branch-ruleset protection remain pending): adds monthly
 SemVer release procedures ([RELEASING.md](../RELEASING.md)), initial release

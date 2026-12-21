@@ -368,6 +368,14 @@ linked guide defines the supported contract and limits.
   swaps, calls and puts support joint power, coal and carbon scenarios.
   Both previews are read-only API calculations on this branch.
 
+- [Explicit clean spark spread](docs/structured-power-trading.md#explicit-clean-spark-spread)
+  gives gross spark, carbon cost and net clean spark per electrical MWh from
+  supplied power, gas and carbon allowance prices, a heat rate and an
+  emissions intensity. Currency, units, delivery alignment, fuel location and
+  whether the gas price includes delivery are declared, and the spread is
+  never floored. On this branch it is a managed calculation without an HTTP
+  route or screen.
+
 - **Thermal tolls:** supplied-plan feasibility covers minimum/maximum output,
   ramps, startup/shutdown limits, minimum up/down times, startup notice, start
   budgets and fuel consumption. Guaranteed and modeled fuel remain separate.
