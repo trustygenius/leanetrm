@@ -16,6 +16,7 @@ const script=(await transform([
  statusFn,
  extractFunction('setPage'),
  extractFunction('refreshLiveScreen'),
+ extractFunction('openWorkingDay'),
  extractFunction('returnToWorking'),
 ].join('\n'),{loader:'ts',target:'es2022'})).code;
 
@@ -84,10 +85,11 @@ function createHarness(overrides={}){
   build:async()=>{},
   history:async()=>{},
   currentInputs:async()=>{},
-  selectNewestClose:async()=>({kind:'choose',date:'2026-12-11'}),
+  selectWorkspaceClose:async()=>({kind:'choose',date:'2026-12-11'}),
   initializeContext:async()=>{},
-  askNewestClose:noop,
-  currentPlace:()=>({page:'fx-markets',context:{effectiveOn:'2026-12-11',knownAt:'2026-12-11T22:00:00Z'}}),
+  askWorkspaceClose:noop,
+  closeSession:'test',loadCloseSessions:noop,marketCalendar:{selectedChanged:noop},
+  currentPlace:()=>({page:'fx-markets',session:'test',context:{effectiveOn:'2026-12-11',knownAt:'2026-12-11T22:00:00Z'}}),
   api:async()=>({frame:{id:'paused-1'},context:{effectiveOn:'2026-12-11',knownAt:'2026-12-11T22:00:00Z'}}),
   stopLive:noop,
   connectLive:noop,
@@ -118,7 +120,7 @@ function createHarness(overrides={}){
   deliverySetup:{show:noop},
   curveWorkspace:{show:noop},
   referenceConsole:{show:noop,sync:noop},
-  dateEditor:{showContext:noop,load:async()=>{}},
+  dateEditor:{showContext:noop,load:async()=>{},initialize:async()=>{}},
   jobs:{contextChanged:noop},
   customCurves:{liveRefresh:async()=>{},load:async()=>{}},
   volSurfaceDefinitions:{load:async()=>{}},
@@ -150,7 +152,7 @@ test('refreshLiveScreen reloads fxWorkspace when a live update arrives on fx-mar
  assert.equal(getFxLoads(),1,'refreshLiveScreen must reload fxWorkspace when page is fx-markets');
 });
 
-test('returnToWorking reloads fxWorkspace on fx-markets when multiple or no newest closes exist',async()=>{
+test('returnToWorking reloads fxWorkspace on fx-markets when the selected day has multiple closes',async()=>{
  const {ctx,getFxLoads}=createHarness({page:'fx-markets'});
  await ctx.returnToWorking();
  assert.equal(getFxLoads(),1,'returnToWorking must reload fxWorkspace when choice.kind is not single');

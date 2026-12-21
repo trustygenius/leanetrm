@@ -406,7 +406,7 @@ export async function sidePanelChecks({command,evaluate,wait,click,set,check,idl
   await answer(0);
   await check('keeping edits retains the form without reading current inputs',`${editing}&&document.querySelector('#trade-lots').value==='5'&&${currentReads}===${currentBefore}`);
   await click('#current-view-context');await asks();await answer(1);await wait(idle);
-  await check('agreeing reads working data at its newest close and gives the form up',`${currentReads}>${currentBefore}&&document.querySelector('#trade-editing').hidden&&document.querySelector('#snapshot').value!==''&&document.querySelector('#market-date-badge').textContent==='Latest close'`);
+  await check('agreeing reads working data at the selected close and gives the form up',`${currentReads}>${currentBefore}&&document.querySelector('#trade-editing').hidden&&document.querySelector('#snapshot').value===${JSON.stringify(closeNow)}`);
   await set('#snapshot',closeNow);await wait(redrawn(idle));
   await openTimeControls();await amend(refB);await typeInto('#trade-lots','5');await typeInto('#trade-reason','Synthetic busy check');
   await evaluate("document.querySelector('#trade-amend-form').requestSubmit();window.contextDisabledWhileBusy=document.querySelector('#date-context-view').disabled");await wait(idle);

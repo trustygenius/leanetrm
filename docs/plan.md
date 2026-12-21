@@ -3601,10 +3601,11 @@ Physical delivery, cross-currency factors and interval-price × energy payoffs
 remain outside this contract.
 
 The Blotter desk's newest close (D219) takes the same latest instant: one
-mechanism, the workspace's availability calendar, chooses the close when working
-data opens or is returned to and states it with a **Latest close** badge; several
-closes at that instant still ask (D162), and a historical view selects none by
-itself. The As of control, its badge and knowledge controls sit in the page header,
+workspace calendar chooses the newest close on opening and shows **Latest
+close**. Several closes at that instant still ask (D162). **Working data**
+keeps the applied market day and convention while resolving the revision at
+current knowledge. An unavailable day stays unpriced. The As of control,
+its badge and knowledge controls sit in the page header,
 which names the knowledge in use and offers live corrections.
 
 

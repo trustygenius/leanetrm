@@ -53,7 +53,7 @@ import {showReadContext} from './read-context-label.js';
 import {setupCustomCurves} from './custom-curves-view.js';
 import {setupPriceSetup,type PriceSetupView} from './price-setup.js';
 import {LiveUpdates,liveContextUpdate,type LiveSelection,type LiveContextUpdate,type LiveStatus} from './live-context.js';
-import {setupMarketCalendar,type MarketDates} from './market-calendar.js';
+import {setupMarketCalendar,closesOnDate,uniqueClose,curveCloseDepth,curveCloseStrip,type MarketDates} from './market-calendar.js';
 import {comparableDates,otherSessionRefusal,sessionOffer,linkedFrame,workingSnapshot,type FrameClose} from './close-sessions.js';
 import {setupCloseDetails} from './close-details.js';
 import {closeConventionProfile} from './close-convention-profile.js';
@@ -151,10 +151,18 @@ let closeSession:string|null=null,closeSessionNames:ReadonlyMap<string,string>=n
 // The name of the close convention in use, or null while none is chosen.
 const closeSessionName=()=>closeSession===null?null:closeSessionNames.get(closeSession)??closeSession;
 let navigation:MarketNavigation|undefined,marketGeneration=0;
-type WorkspacePlace={context:Context|null;restoreKey?:string;frame:string;session:string|null};
+type WorkspacePlace={context:Context|null;restoreKey?:string;frame:string;session:string|null;unresolved?:WorkingTarget};
 const viewHistory:WorkspacePlace[]=[];
+// Preserve an unresolved selection across refused reads and retries without
+// treating the editable date field as an applied market date.
+type WorkingTarget={date:string;session:string|null;workingId?:string};
+let pendingWorkingTarget:WorkingTarget|undefined;
 const inspectedContexts=new Map<string,{context:Context;restoreKey?:string}>();
-function currentPlace():WorkspacePlace{return {context:historicalContext()??null,restoreKey:navigation?.restoreKey,frame:select('snapshot').value,session:closeSession};}
+function currentPlace():WorkspacePlace{
+ const context=historicalContext()??null,frame=select('snapshot').value;
+ return {context,restoreKey:navigation?.restoreKey,frame,session:closeSession,
+  unresolved:!context&&!frame?pendingWorkingTarget:undefined};
+}
 
 // The curve shapes the market board and the library draw, read at one close for one directory and account (markets-desk.md).
 let boardShapes:{owner:MarketNavigation;scope:string;shapes:ReadonlyMap<string,CurveShape|string>}|undefined;
@@ -563,26 +571,43 @@ async function openMarketCalendar(date?:string):Promise<void>{
 // close is selected as if the person had picked it, several closes at that instant ask, and none selects nothing. The page
 // that is showing then reads it.
 const workspaceDates=(session:string):MarketDatesRequest=>({curve:null,timeZone:prefs.timeZone,session,definition:null,maximumDates:1});
-async function selectNewestClose():Promise<CloseChoice>{
- if(closeSession===null)return {kind:'none'};
- const catalog=await readMarketDates(workspaceDates(closeSession));
- if(!catalog)return {kind:'none'};
- const choice=newestClose(catalog);
+async function selectWorkspaceClose(target?:WorkingTarget):Promise<CloseChoice>{
+ const date=target?.date,workingId=target?.workingId;
+ if(closeSession===null||target&&target.session!==closeSession)return {kind:'none'};
+ // A one-date (newest only) read cannot resolve an older selection. Keep the full
+ // workspace result for the badge, even on a page without its own curve scope.
+ const session=closeSession,request=workspaceDates(session);
+ if(date)delete request.maximumDates;
+ const catalog=await readMarketDates(request);
+ if(!catalog||closeSession!==session)return {kind:'none'};
  workspaceCloses=catalog;
- if(choice.kind==='single'){select('snapshot').value=choice.closeId;closeChanged();await initializeContext();}
+ let choice:CloseChoice;
+ if(!date)choice=newestClose(catalog);
+ else if(workingId){
+  // An unrecorded snapshot has no session close revision to follow.
+  const snapshot=directory().frames.find(f=>f.id===workingId&&!f.close&&f.businessDate===date);
+  choice=snapshot?{kind:'single',closeId:snapshot.id,date}:{kind:'none'};
+ }else{
+  const closeId=uniqueClose(catalog,date);
+  if(closeId){
+   const close=directory().frames.find(f=>f.id===closeId)?.close;
+   if(!close||close.session!==session||close.businessDate!==date||close.replacedBy)throw datesMismatch();
+   choice={kind:'single',closeId,date};
+  }else choice=closesOnDate(catalog,date).length?{kind:'choose',date}:{kind:'none'};
+ }
+ if(choice.kind==='single'){select('snapshot').value=choice.closeId;closeChanged();if(!historicalContext())await initializeContext();}
  return choice;
 }
-// Several closes at the workspace's latest instant ask which (D162): the question is put on the workspace calendar it comes from, which
-// offers them whatever the page's own calendar covers. The page's calendar is read again when it is next opened.
-function askNewestClose(date:string){
+// Resolve ambiguity on the same workspace calendar, independent of the page's own scope (D162).
+function askWorkspaceClose(date:string){
  if(!workspaceCloses)return;
  marketDatesLoaded=false;marketCalendar.update(workspaceCloses);marketCalendar.show(date);
 }
 // A click on Newer close available. Selecting it loads the page like a close the person picked.
 async function openNewestClose(){
- const choice=await selectNewestClose();
+ const choice=await selectWorkspaceClose();
  if(choice.kind==='single')await loadSelectedClose();
- else if(choice.kind==='choose')askNewestClose(choice.date);
+ else if(choice.kind==='choose')askWorkspaceClose(choice.date);
 }
 // A newer close can arrive while a session is open. Opening a page and returning to the window ask again, in the
 // background and without polling. The badge reports what the check found and only a click on it selects the newer close.
@@ -711,14 +736,16 @@ let curveClosesRead:AbortController|undefined;
 // Reads the closes of the curve in view unless they are held: 'held' when they can be drawn, 'none' when there are none to show,
 // 'stale' when another curve came into view meanwhile.
 async function loadCurveCloses():Promise<'held'|'none'|'stale'>{
- if(!curve||closeSession===null)return 'none';
- const code=curve,key=JSON.stringify([code,closeSession,prefs.timeZone,historicalContext()?.contextId??null]);
+ if(!curve||!navigation||closeSession===null)return 'none';
+ const offered=offeredFrames().filter(frame=>frame.close);
+ const maximumDates=curveCloseDepth(offered,select('snapshot').value);
+ const code=curve,key=JSON.stringify([code,closeSession,prefs.timeZone,historicalContext()?.contextId??null,maximumDates]);
  if(curveCloses?.key===key)return 'held';
  curveClosesRead?.abort();
  const reading=curveClosesRead=new AbortController();
  let catalog:MarketDates|undefined;
  // A read that failed or no longer applies is not remembered, so the next render asks again.
- try{catalog=await readAvailability({curve:code,timeZone:prefs.timeZone,session:closeSession,definition:null,maximumDates:10},reading.signal);}catch{catalog=undefined;}
+ try{catalog=await readAvailability({curve:code,timeZone:prefs.timeZone,session:closeSession,definition:null,maximumDates},reading.signal);}catch{catalog=undefined;}
  finally{if(curveClosesRead===reading)curveClosesRead=undefined;}
  if(reading.signal.aborted||curve!==code)return 'stale';
  if(!catalog)return 'none';
@@ -730,7 +757,7 @@ function drawCurveCloses(state:'held'|'none'|'stale'){
  if(state==='stale')return;
  if(state==='none'||!curveCloses){host.hidden=true;host.replaceChildren();return;}
  const list=el('ol');list.className='vol-close-list';
- for(const close of curveCloses.closes){const current=close.id===select('snapshot').value,chip=el('button');chip.type='button';chip.className='vol-close-chip';chip.dataset.close=close.id;chip.setAttribute('aria-current',String(current));chip.append(el('span',displayDate(close.businessDate)));chip.disabled=busy||!!curveRead;if(!current)chip.onclick=()=>void offerClose(close.id,{page:'market',curve:code});const item=el('li');item.append(chip);list.append(item);}
+ for(const close of curveCloseStrip(curveCloses.closes,select('snapshot').value)){const current=close.id===select('snapshot').value,chip=el('button');chip.type='button';chip.className='vol-close-chip';chip.dataset.close=close.id;chip.setAttribute('aria-current',String(current));chip.append(el('span',displayDate(close.businessDate)));chip.disabled=busy||!!curveRead;if(!current)chip.onclick=()=>void offerClose(close.id,{page:'market',curve:code});const item=el('li');item.append(chip);list.append(item);}
  const label=el('span','Closes');label.className='vol-closes-label';host.replaceChildren(label,list);host.hidden=!curveCloses.closes.length;
 }
 function deferCurveCloses(signal?:AbortSignal){
@@ -1216,11 +1243,12 @@ function readWorkspaceCatalog(signal?:AbortSignal){
   return api<Workspace>(`workspace/catalog?${parameters}`,undefined,signal);
 }
 // Only an explicitly saved, still-published default initializes a new view.
-async function loadCloseSessions(read=api){
+async function loadCloseSessions(read=api,selected?:string|null){
  const choice=await closeConventionDefaults.load(preferenceIdentity(),read);
  const published=new Map(choice.conventions.map(s=>[s.code,s.name]));closeSessionNames=published;
- closeSession=choice.session!==null&&published.has(choice.session)?choice.session:null;
- const withdrawn=choice.session!==null&&closeSession===null;
+ const session=selected===undefined?choice.session:selected;
+ closeSession=session!==null&&published.has(session)?session:null;
+ const withdrawn=session!==null&&closeSession===null;
  choose('close-session',[{value:'',name:withdrawn?'Default unavailable · choose a convention':'Choose a convention…'},...[...published].map(([value,name])=>({value,name}))],closeSession??'');
  $('close-session-status').hidden=!withdrawn;
  $<HTMLDetailsElement>('as-of-context').open=false;
@@ -1369,7 +1397,7 @@ async function loadIdentity(initialAccess?:unknown,startup?:StartupScreenControl
   endOfDay.reset();$('end-of-day-page').hidden=true;settlementStatements.reset();$('settlement-statements-page').hidden=true;settlementDocuments.reset();$('settlement-documents-page').hidden=true;documentRegister.reset();$('document-register-page').hidden=true;exchangeIntake.reset();$('exchange-intake-page').hidden=true;fxWorkspace.reset();$('fx-markets-page').hidden=true;marginWorkbench.reset();$('margin-page').hidden=true;lifecycle.reset();$('lifecycle-page').hidden=true;physicalOperations.reset();$('physical-operations-page').hidden=true;deliverySetup.reset();referenceConsole.reset();curveWorkspace.reset();customCurves.reset();$('custom-curves-page').hidden=true;volSurfaces.reset(true);$('vol-surfaces-page').hidden=true;optionChains.reset();$('options-page').hidden=true;riskJobs.reset();riskViewsNav.reset();$('risk-page').hidden=true;facilities.reset();facilityViewsNav.reset();$('facilities-page').hidden=true;jobs.reset();$('jobs-page').hidden=true;dashboard.reset();$('dashboard-page').hidden=true;
 
   intervalSeries.reset();intervalCurves.reset();gas.reset();crude.reset();lng.reset();$('lng-page').hidden=true;gasSetup.reset();crudeSetup.reset();$('crude-setup-page').hidden=true;$('gas-setup-page').hidden=true;$('gas-page').hidden=true;$('crude-page').hidden=true;referenceEditor.reset();$('interval-series-page').hidden=true;$('interval-curves-page').hidden=true;parties.reset();unitConverter.reset();futures.reset(null);blotterViews={listed:[],shown:null};renderBlotterViews();schedules.reset();dateEditor.reset();priceSetup.reset();curveDefinitions.reset();$('curve-definitions-page').hidden=true;volSurfaceDefinitions.reset();$('vol-surface-definitions-page').hidden=true;scheduleWorkspace?.reset();administration.reset();aiSettings.reset();agentGrants.reset();contextDirty=false;$('parties-page').hidden=true;$('futures-page').hidden=true;$('blotter-away').hidden=true;$('no-access-page').hidden=true;
-  $('context-toolbar').hidden=true;curve='';clearPrices();clearReference();referenceTable='';referenceReturn=undefined;referenceNavigation.clear();marketGeneration++;workspace=undefined;consoleTables=undefined;navigation=undefined;setCurveNames([]);permissions=[];choose('snapshot',[{value:'',name:'Choose a date…'}],'');marketCalendar.reset();workspaceCloses=undefined;closeBasis=undefined;select('snapshot').closest<HTMLElement>('.date-control')!.hidden=true;$('curves').replaceChildren();$('market-page').hidden=true;$('reference-page').hidden=true;$('schedules-page').hidden=true;$('price-setup-page').hidden=true;$('admin-page').hidden=true;$('ai-page').hidden=true;accessPolicy.reset();assistantPolicy.reset();issueReportPolicy.reset();issueReports.reset();$('date-context').hidden=true;
+  $('context-toolbar').hidden=true;curve='';clearPrices();clearReference();referenceTable='';referenceReturn=undefined;referenceNavigation.clear();marketGeneration++;workspace=undefined;consoleTables=undefined;navigation=undefined;setCurveNames([]);permissions=[];choose('snapshot',[{value:'',name:'Choose a date…'}],'');marketCalendar.reset();pendingWorkingTarget=undefined;workspaceCloses=undefined;closeBasis=undefined;select('snapshot').closest<HTMLElement>('.date-control')!.hidden=true;$('curves').replaceChildren();$('market-page').hidden=true;$('reference-page').hidden=true;$('schedules-page').hidden=true;$('price-setup-page').hidden=true;$('admin-page').hidden=true;$('ai-page').hidden=true;accessPolicy.reset();assistantPolicy.reset();issueReportPolicy.reset();issueReports.reset();$('date-context').hidden=true;
   if(initialAccess===undefined)permissions=(await api<{permissions:string[]}>('access')).permissions;
   else{
     const access=initialAccess as StartupAccess|null;
@@ -1415,7 +1443,7 @@ async function loadIdentity(initialAccess?:unknown,startup?:StartupScreenControl
       startup.finishStep('market',marketDetail);
       startup.startStep('context',historicalContext()?'Restoring historical view context…':'Selecting latest market close and knowledge cutoff…');
     }
-    if(!historicalContext()){opening=openedLink?await selectLinkedClose(openedLink.close):await selectNewestClose();await initializeContext();}else if(openedLink){$('close-window-note').hidden=false;text('close-window-note','This window’s close was not opened: this session is in a historical view. Return to working data, then choose it in As of.');}
+    if(!historicalContext()){opening=openedLink?await selectLinkedClose(openedLink.close):await selectWorkspaceClose();await initializeContext();}else if(openedLink){$('close-window-note').hidden=false;text('close-window-note','This window’s close was not opened: this session is in a historical view. Return to working data, then choose it in As of.');}
     if(startup?.active()){
       const retained=historicalContext(),shown=directory().frames.find(f=>f.id===select('snapshot').value);
       const contextDetail=retained?`Historical view · ${displayDate(retained.effectiveOn)}`:shown?[shown.businessDate?displayDate(shown.businessDate):'',shown.name?displayName(shown.name):''].filter(Boolean).join(' · ')||'Selected market close':opening.kind==='choose'?'Multiple closes available':'Current working context';
@@ -1461,7 +1489,7 @@ async function loadIdentity(initialAccess?:unknown,startup?:StartupScreenControl
     }
     if(startup?.active()&&hasPendingPageRead())startup.updateStatus(`Loading ${landingLabel} data…`,{subProgress:0.8});
     closeCheckDue=false; // the read that chose the close is this page's check for a newer one
-    if(opening.kind==='choose')askNewestClose(opening.date);
+    if(opening.kind==='choose')askWorkspaceClose(opening.date);
     openedLink=null;
   }
   else{$('no-access-page').hidden=false;text('page-title','Workspace access');text('status','This account has no current workspace permissions.');}
@@ -1473,7 +1501,7 @@ select('close-session').onchange=()=>{
  const chosen=select('close-session').value;select('close-session').value=closeSession??'';
  if(!chosen||chosen===closeSession)return;
  leaving(async()=>{
-  closeSession=chosen;select('close-session').value=chosen;$('close-session-status').hidden=true;renderWorkspaceMode();
+  pendingWorkingTarget=undefined;closeSession=chosen;select('close-session').value=chosen;$('close-session-status').hidden=true;renderWorkspaceMode();
   void loadLastCloses();
   clearPrices();renderFrames('');await openNewestClose();
  },'closes');
@@ -1481,6 +1509,7 @@ select('close-session').onchange=()=>{
 $('open').onclick=()=>void (async()=>{if(!await mayLeaveForDialog('The user was not switched'))return;await profileAction($('open'),async()=>{text('environment-context-note','Current workspace · exact selected inputs');const next=select('profile').value;futures.ended('account_changed');savedPreferences.invalidate();try{await api('profile',{profile:next});}catch(error){await blotterBack();throw error;}currentProfile=next;try{await loadIdentity();}finally{renderProfileIdentity();}await profileChoices();$<HTMLDialogElement>('profile-dialog').close();});})();
 // A newly selected As of close replaces what the previous one showed, and the badge takes its basis afresh.
 function closeChanged(){
+  pendingWorkingTarget=undefined;
   appModules.closeChanged();settlementStatements.reset();settlementDocuments.reset();exchangeIntake.reset();fxWorkspace.reset();marginWorkbench.reset();
   cancelCurveRead();pageRead?.controller.abort();pageRead=undefined;
   void renderCurveCloses();
@@ -1647,7 +1676,8 @@ $('back-view-context').onclick=()=>leaving(async()=>{
  const previous=viewHistory.at(-1);if(!previous)return;
  if(previous.session!==null&&!closeSessionNames.has(previous.session))throw Error('The previous close convention is unavailable.');
  closeSession=previous.session;select('close-session').value=closeSession??'';
- if(previous.context)await restoreCutoff(previous.context,previous.restoreKey);else await currentInputs();
+ if(previous.context)await restoreCutoff(previous.context,previous.restoreKey);
+ else await openWorkingDay(previous.unresolved);
  if(previous.frame){
   if(!offeredFrames().some(f=>f.id===previous.frame))throw Error('The previously selected close is unavailable.');
   renderFrames(previous.frame);closeChanged();if(!previous.context)await initializeContext();
@@ -1659,7 +1689,11 @@ async function restoreCutoff(context:Context,restoreKey?:string){
  if(snapshot.context.contextId!==context.contextId)throw Error('The saved selection could not be restored exactly.');
  await viewContext(snapshot);
 }
-async function currentInputs(){appModules.currentInputsReset();settlementStatements.reset();settlementDocuments.reset();exchangeIntake.reset();fxWorkspace.reset();marginWorkbench.reset();priceSetup.reset();lifecycle.reset();physicalOperations.reset();facilities.reset();curveDefinitions.contextChanged();volSurfaceDefinitions.contextChanged();scheduleWorkspace?.calendar.reset();dateEditor.invalidatePreview();jobs.contextChanged();customCurves.contextChanged();intervalSeries.reset();intervalCurves.reset();gas.reset();crude.reset();parties.reset();unitConverter.reset();futures.reset('inputs');await api('market/current',{});contextDirty=false;knowledgeEdited=false;dateEditor.clearContext();clearPrices();await reload('');$<HTMLDetailsElement>('as-of-context').open=false;text('environment-context-note','Working data uses current knowledge. These controls select a historical context when applied.');}
+async function currentInputs(target?:WorkingTarget){
+ pendingWorkingTarget=target;
+ workspaceCloses=undefined;closeBasis=undefined;
+ volSurfaces.reset();optionChains.reset();
+ appModules.currentInputsReset();settlementStatements.reset();settlementDocuments.reset();exchangeIntake.reset();fxWorkspace.reset();marginWorkbench.reset();priceSetup.reset();lifecycle.reset();physicalOperations.reset();facilities.reset();curveDefinitions.contextChanged();volSurfaceDefinitions.contextChanged();scheduleWorkspace?.calendar.reset();dateEditor.invalidatePreview();jobs.contextChanged();customCurves.contextChanged();intervalSeries.reset();intervalCurves.reset();gas.reset();crude.reset();parties.reset();unitConverter.reset();futures.reset('inputs');await api('market/current',{});contextDirty=false;knowledgeEdited=false;dateEditor.clearContext();clearPrices();await reload('');$<HTMLDetailsElement>('as-of-context').open=false;text('environment-context-note','Working data uses current knowledge. These controls select a historical context when applied.');}
 async function useBusinessDateCurrent(){
   if(page!=='facilities')throw Error('Use an operating business date in Facilities.');
   const effectiveOn=$<HTMLInputElement>('date-context-on').value;
@@ -1669,18 +1703,30 @@ async function useBusinessDateCurrent(){
   await facilities.load();
 }
 $('use-business-date-current').onclick=()=>leaving(useBusinessDateCurrent);
-// Returning to working data opens it on its newest close, as opening the workspace does (D217, D219), and the page that is
-// showing reads it. A latest instant with several closes opens the calendar on its date and selects nothing.
+async function openWorkingDay(target?:WorkingTarget){
+  await currentInputs(target);
+  if(!target)return;
+  await loadCloseSessions(api,target.session);renderFrames('');
+  await dateEditor.initialize(target.date);marketCalendar.selectedChanged();
+}
+// Working data changes knowledge. Preserve the applied market day, even if
+// no close was known then. Never use an unapplied business-date edit.
 async function returnToWorking(){
   const previous=currentPlace(),wasHistorical=!!previous.context;
-  await currentInputs();
+  const frame=navigation?.frames.find(f=>f.id===previous.frame);
+  const date=previous.context?.effectiveOn??frame?.businessDate;
+  const target=date&&(frame||!usesBusinessDate(page))
+    ?{date,session:previous.session,workingId:frame&&!frame.close?frame.id:undefined}
+    :previous.unresolved;
+  await openWorkingDay(target);
   if(wasHistorical){viewHistory.push(previous);renderWorkspaceMode();}
-  const choice=await selectNewestClose();await initializeContext();
+  const choice=await selectWorkspaceClose(target);
+  if(target&&choice.kind==='none')notice(`No current close is selected for ${displayDate(target.date)}. Choose an available close in As of.`);
   if(await appModules.loadCurrentInputsPage(page,wasHistorical)){}else if(page==='facilities')await facilities.load();else if(page==='reference')await loadReference();else if(page==='interval-series')await intervalSeries.load();
   else if(choice.kind==='single')await loadSelectedClose();
   else if(page==='custom-curves')await customCurves.load();else if(page==='vol-surface-definitions')await volSurfaceDefinitions.load();else if(page==='interval-curves')await intervalCurves.load();else if(page==='fx-markets')await fxWorkspace.load();
   if(page==='schedules'){await dateEditor.load();}
-  if(choice.kind==='choose')askNewestClose(choice.date);
+  if(choice.kind==='choose')askWorkspaceClose(choice.date);
 }
 // The time controls of working data show the selected close's effective date at current knowledge, ready to be changed (D217).
 async function initializeContext(){await dateEditor.initialize(directory().frames.find(f=>f.id===select('snapshot').value)?.businessDate??'');}
@@ -1702,7 +1748,7 @@ $('schedules-page').prepend($('schedules-page-prompt'));
 // existing pricing, trading and knowledge-context widgets. The calendar is its UI.
 const marketCalendar=setupMarketCalendar($('market-date-calendar'),{
  zone:()=>prefs.timeZone,busy:()=>busy,enabled:()=>!!navigation&&can('ReadMarketData')&&!contextDirty,
- businessDate:()=>historicalContext()?.effectiveOn??'',
+ businessDate:()=>historicalContext()?.effectiveOn??pendingWorkingTarget?.date??'',
  selected:()=>select('snapshot').value,current:()=>navigation?.frames.find(frame=>frame.id===select('snapshot').value),
  open:()=>void act(()=>openMarketCalendar()),newer:()=>leaving(openNewestClose,'closes'),select:chooseClose,
  workspace:{enabled:()=>page==='market',open:()=>void act(async()=>{await selectCurve('');await openMarketCalendar();})}

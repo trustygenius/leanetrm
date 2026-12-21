@@ -167,14 +167,13 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
  await check('opening a page checks the whole workspace for a newer close once, in the background',`${dateReads}===window.readsBeforeNavigation+1&&window.marketDateRequests.at(-1).body.curve===null&&window.marketDateRequests.at(-1).body.definition===null&&document.querySelector('#error').hidden`);
  await evaluate("window.callsBeforeEmpty=window.marketDateCalls.filter(p=>p.endsWith('/market/dates')).length");await click('#market-date-open');
  await check('an empty custom graph explains its scope without falling back to workspace dates',"document.querySelector('#market-date-dialog').open&&document.querySelector('#market-date-scope').textContent.includes('Complete a curve graph')&&window.marketDateCalls.filter(p=>p.endsWith('/market/dates')).length===window.callsBeforeEmpty");
- // Returning to working data opens the session's newest close, whatever the page's own calendar can show: here, a custom graph
- // with no curve yet.
+ // An empty graph has no curve scope. Working data still resolves the selected workspace day.
  await click('#market-date-close');
  await set('#date-context-on','2020-12-17');await wait(idle);await click('#date-context-latest');await click('#apply-view-context');
  await wait("document.querySelector('#workspace-mode-label').textContent==='Historical view · read only'&&"+idle);
  await click('#current-view-context');await wait(settled);
- await check('returning to working data on a page whose calendar has no scope yet opens the session\'s newest close',
-  `!document.querySelector('#market-date-dialog').open&&document.querySelector('#snapshot').value!==''&&${badge}.textContent==='Latest close'&&document.querySelector('#error').hidden`,
+ await check('Working data keeps the selected session day on a page without a curve scope',
+  `!document.querySelector('#market-date-dialog').open&&document.querySelector('#snapshot').value!==''&&document.querySelector('#date-context-on').value==='2020-12-17'&&${badge}.textContent==='Selected close'&&document.querySelector('#error').hidden`,
   `JSON.stringify({open:document.querySelector('#market-date-dialog').open,snapshot:document.querySelector('#snapshot').value,badge:${badge}.hidden?'(hidden)':${badge}.textContent,error:document.querySelector('#error').hidden?'(hidden)':document.querySelector('#error').textContent})`);
  await set('#custom-curves-template','ng_average');
  // Full-history coverage uses the API's existing 20-second request deadline.
@@ -226,7 +225,8 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
  await click('.curve-button[data-curve="ng_monthly"]');await wait("document.querySelectorAll('#curve-closes .vol-close-chip').length>1&&"+idle,30000);
  await check('the advisory close strip starts after the selected prices are drawn',
    "window.curveCloseStarts.some(item=>item.curve==='ng_monthly')&&window.curveCloseStarts.filter(item=>item.curve==='ng_monthly').every(item=>item.drawn)");
- await check('a curve lists the closes it can be priced at, the one in view marked',"document.querySelectorAll('#curve-closes .vol-close-chip[aria-current=true]').length===1&&!document.querySelector('#curve-closes').hidden");
+ await check('the curve marks its selected Dec 18 close even with ten newer closes available',
+  "document.querySelector('#date-context-on').value==='2020-12-18'&&document.querySelectorAll('#curve-closes .vol-close-chip').length===10&&document.querySelectorAll('#curve-closes .vol-close-chip[aria-current=true]').length===1&&document.querySelector('#curve-closes .vol-close-chip[aria-current=true]').dataset.close===document.querySelector('#snapshot').value&&!document.querySelector('#curve-closes').hidden");
  const older="[...document.querySelectorAll('#curve-closes .vol-close-chip[aria-current=false]')].at(-1)";
  await evaluate("window.asOfBefore=document.querySelector('#snapshot').value;window.olderClose="+older+".dataset.close");
  await evaluate(older+".click()");await wait("document.querySelector('#close-choice-dialog')?.open");

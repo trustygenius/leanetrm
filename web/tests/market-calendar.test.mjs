@@ -1,10 +1,22 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {asOfLabel,calendarMonth,shiftCalendarMonth,closesOnDate,uniqueClose,unavailableClosesMessage} from '../dist/market-calendar.js';
+import {curveCloseDepth,curveCloseStrip,asOfLabel,calendarMonth,shiftCalendarMonth,closesOnDate,uniqueClose,unavailableClosesMessage} from '../dist/market-calendar.js';
 
 const catalog={timeZone:'America/Chicago',curve:'synthetic_curve',selectionPolicy:'exact_snapshot_no_close_substitution_v1',minDate:'2024-02-03',maxDate:'2024-02-06',dates:[
  {date:'2024-02-03',frames:[{id:'one',at:'2024-02-04T01:00:00Z',name:'First close',businessDate:'2024-02-04'}]},
  {date:'2024-02-06',frames:[{id:'two',at:'2024-02-06T15:00:00Z',name:'Early close',businessDate:'2024-02-06'},{id:'three',at:'2024-02-06T21:00:00Z',name:'Late close',businessDate:'2024-02-06'}]}],unavailable:[]};
+test('the ten curve dates include an older selected close only when the curve calendar qualifies its exact id',()=>{
+ const offered=Array.from({length:14},(_,i)=>({id:String(31-i),businessDate:'2020-12-'+(31-i)}));
+ assert.equal(curveCloseDepth(offered,'18'),14);
+ assert.equal(curveCloseDepth(offered,'30'),10);
+ assert.equal(curveCloseDepth(offered,'working'),10);
+ const ids=rows=>rows.map(r=>r.id);
+ assert.deepEqual(ids(curveCloseStrip(offered,'18')),['31','30','29','28','27','26','25','24','23','18']);
+ assert.deepEqual(ids(curveCloseStrip(offered.slice(0,13),'18')),ids(offered.slice(0,10)));
+ assert.deepEqual(ids(curveCloseStrip(offered,'30')),ids(offered.slice(0,10)));
+ assert.deepEqual(curveCloseStrip([],'18'),[]);
+});
+
 test('calendar grid is presentation-only and includes leap day in its correct weekday',()=>{
  const cells=calendarMonth('2024-02');assert.equal(cells.length,42);assert.equal(cells[4],'2024-02-01');assert.equal(cells[32],'2024-02-29');assert.equal(cells.filter(Boolean).length,29);
 });
