@@ -431,7 +431,14 @@ Profile stores an explicitly chosen default for opening the workspace; a header
 override applies only to the current view. Saving a default leaves that view unchanged.
 A missing or unavailable default does not select another convention. Pages that
 use effective records show Business date instead of market-close controls. Knowledge selects the information cutoff; changing it requires Apply.
-Working data returns to current knowledge and the latest available close.
+**Working data** returns to current knowledge. On a market page it keeps the
+applied market date and close convention, including when no close was known at
+the historical cutoff. It asks the workspace calendar for the close in force
+now. A later correction can therefore change the revision on that same day.
+If no close is offered for the day, the date stays visible without a selected
+close. Multiple matches require a choice. Retrying keeps that day. An unrecorded
+working snapshot can be reopened only by its exact identifier. Opening the
+workspace afresh still starts at the newest available close.
 
 The implemented D375 policy selects the close known in force for its session/day
 at the knowledge cutoff, and its prices obey that cutoff. The keyboard-accessible

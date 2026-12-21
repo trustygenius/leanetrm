@@ -100,8 +100,9 @@ export async function run({command,evaluate,wait,click,set,check,shot,idle,fitsW
   await check('an unapplied context change shows no figures or lines of the applied context, and says to apply it',
    "!document.querySelector('#market-board-empty').hidden&&document.querySelector('#market-board-empty-title').textContent==='Apply the changed context'&&document.querySelector('#market-board-groups').hidden&&!document.querySelector('.market-card')&&!document.querySelector('.curve-button .sparkline')");
   await click('#current-view-context');await wait("document.querySelectorAll('.market-card[data-state=priced]').length>0");
-  await check('returning to working data reads the newest close for the board again',
-   `document.querySelector('#snapshot').value===${JSON.stringify(newest)}&&window.__shapeReads.at(-1).snapshotId===${JSON.stringify(newest)}&&document.querySelectorAll('.market-card[data-state=priced]').length>0&&document.querySelector('#error').hidden`);
+  await check('discarding a date edit reloads the previously selected close on the board',
+   `document.querySelector('#snapshot').value===${JSON.stringify(older)}&&window.__shapeReads.at(-1).snapshotId===${JSON.stringify(older)}&&document.querySelectorAll('.market-card[data-state=priced]').length>0&&document.querySelector('#error').hidden`);
+  await set('#snapshot',newest);await wait(idle+"&&document.querySelectorAll('.market-card[data-state=priced]').length>0");
   // A read that fails says so on each card it was for, draws nothing, and is read again by the next load of the board.
   await evaluate('window.__failShapes=true');await set('#snapshot',older);await wait(idle+"&&!!document.querySelector('.market-card[data-state=failed]')");
   await check('a curve-shapes read that fails says why on each of its cards, with no price or line',

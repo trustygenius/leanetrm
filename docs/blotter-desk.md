@@ -117,10 +117,10 @@ defaults (D217):
    shows a **Latest close** badge. If several closes share that instant, such as
    a close and its correction versions, the calendar opens on that date and
    asks. Nothing is selected silently (D162).
-3. Choosing another close replaces the badge with **Selected close**. A reload,
-   or a return to working data, starts from the newest close again.
-   (Builder's call: whether a session remembers a chosen close, as long as the
-   badge says which applies.)
+3. Choosing another close replaces the badge with **Selected close**. Reloading
+   starts from the newest close again. **Working data** keeps the chosen session
+   and market date and resolves the close now in force for that day. Missing or
+   ambiguous availability leaves the close unselected.
 4. Knowledge mode stays working data at current knowledge, as today.
 5. If a newer close becomes available during a session, the control shows
    **Newer close available** with a one-click switch. It never switches by

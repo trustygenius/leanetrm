@@ -189,9 +189,11 @@ due business day.
   appears when a later close for that session takes over. A replacement of the
   close being viewed also shows that message.
 - **The chosen session is remembered per person (owner decision).** Choosing a
-  session saves it as that person's preference; a reload, a return to working
-  data or signing in again opens on the newest close in force of that session,
-  and an account switch loads the other person's own preference. The header
+  session in Profile saves it as that person's preference. Reloading or signing
+  in opens on the newest close in force for the saved session. **Working data**
+  keeps the selected session and market day, including a header override, and
+  looks up the revision in force now. An unavailable session or day cannot
+  substitute a different close. Account switches load the new person's preference. The header
   always names the session in use. Nothing chooses a session for a person who
   has not chosen one: their pages show the session choice and no prices. If the
   remembered session is no longer published or visible to them, the page says
