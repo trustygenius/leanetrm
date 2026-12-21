@@ -439,6 +439,19 @@ help disclosure explains this rule and remains in document flow. The header
 uses the person's display time zone. Its controls retain native edit guards,
 explicit context capture, source authority and read-only historical behavior.
 
+The market date shows the selected **Revision** and **Recorded** time. For
+example, a Monday close recorded on Tuesday can appear with Tuesday's cutoff.
+Monday's cutoff cannot reveal that recording. A later replacement changes the
+revision only once that replacement is visible. Expand the convention to see
+the close time, exact recording time and earlier visible closes. Changing
+the display zone changes the timestamps and leaves the business day alone.
+
+With no available close at the cutoff, valuations lack a price snapshot.
+A limited list with no match can only describe the recent closes it contains.
+If a close is available but unselected, choose one. With a close selected,
+check any unvalued Blotter row for missing inputs, pending settlement or
+incomplete setup. A failed history lookup affects the recording label alone.
+
 While knowledge edits are unapplied, Dashboard widgets discard prior visible
 values and say to Apply or return to Working data. A failed Apply retains that
 guidance rather than mislabelling the draft as a missing latest-close calendar.

@@ -1019,7 +1019,9 @@ def run_preview_qualification(
                 "businessDate": target_close["businessDate"],
             },
         )
-        assert close_hist["history"] is not None
+        assert close_hist["history"]["inForce"]["id"] == close_id
+        assert close_hist["history"]["inForce"]["recordedBy"] is None
+        assert close_hist["history"]["revision"] >= 1
 
         nav, _ = human_api.call(
             "/api/v1/market/navigation", {"context": pinned_ctx, "closeId": close_id}
@@ -1520,6 +1522,9 @@ def run_preview_qualification(
         assert hist_chain["history"]["inForce"]["id"] == new_close_id and any(
             c["id"] == close_id for c in hist_chain["history"]["replaced"]
         ), hist_chain
+        assert (
+            hist_chain["history"]["revision"] == close_hist["history"]["revision"] + 1
+        )
         check(
             "D375 close replacement filters /closes and /curves/history to in-force closes while preserving pre-replacement cutoffs",
             True,

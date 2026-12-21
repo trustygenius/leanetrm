@@ -3582,7 +3582,10 @@ date), a collapsed As known on cutoff with a short explanation, and explicit
 Apply/Working data actions when needed. They scroll with the page and have no
 floating, dragging or minimized state. Jobs & Infrastructure exposes this context
 for saved reports; operational status and job controls remain current.
-Market and business dates remain coupled in historical reads. Application entry
+Market and business dates remain coupled in historical reads. The selector
+shows the [visible recording and revision](context.md#shared-context-header-and-selected-fact-reads-d354)
+for the applied close. It distinguishes an unavailable close from a missing
+selection or a failed history read. Application entry
 and stylesheet URLs carry emitted-content fingerprints.
 Interval data opens the latest trailing day;
 delivery prices open the latest available source/day, with explicit empty states.

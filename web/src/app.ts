@@ -55,6 +55,7 @@ import {setupPriceSetup,type PriceSetupView} from './price-setup.js';
 import {LiveUpdates,liveContextUpdate,type LiveSelection,type LiveContextUpdate,type LiveStatus} from './live-context.js';
 import {setupMarketCalendar,type MarketDates} from './market-calendar.js';
 import {comparableDates,otherSessionRefusal,sessionOffer,linkedFrame,workingSnapshot,type FrameClose} from './close-sessions.js';
+import {setupCloseDetails} from './close-details.js';
 import {closeConventionProfile} from './close-convention-profile.js';
 import {newestDate,newestClose,closeBadge,latestInstant,type CloseBadge,type CloseChoice} from './latest-close.js';
 import {setupIntervalSeries} from './interval-series-view.js';
@@ -241,6 +242,7 @@ function syncControls(){
   appModules.syncControls();settlementStatements.sync();settlementDocuments.sync();documentRegister.sync();exchangeIntake.sync();marginWorkbench.sync();deliverySetup.sync();referenceConsole.sync();riskViewsNav.sync();lifecycle.sync();physicalOperations.sync();pointTraderMark.sync();curveMarks.sync();curveWorkspace.sync();facilities.sync();facilityViewsNav.sync();syncFacilitiesTitle();desks.sync();syncScheduling();perspectives.sync();futures.sync();futures.follow();administration.sync();accessPolicy.sync();assistantPolicy.sync();issueReportPolicy.sync();issueReports.sync();riskJobs.sync();parties.sync();agentGrants.sync();jobs.sync();endOfDay.sync();dashboard.sync();aiSettings.sync();referenceEditor.sync();dateEditor.sync();priceSetup.sync();volSurfaceDefinitions.sync();intervalSeries.sync();intervalCurves.sync();gas.sync();crude.sync();gasSetup.sync();crudeSetup.sync();marketCalendar.sync();renderCloseBadge();if(initialWorkspaceReady)customCurves.sync();assistant.sync();contractPanel.sync(busy);contractPanel.place();customCurves.place();refreshContextPanels();document.body.setAttribute('aria-busy',String(busy||!!curveRead||!!pageRead?.pending));if(startupScreen.active()&&initialWorkspaceReady&&!busy&&!curveRead&&!pageRead?.pending&&Boolean($('error').hidden))startupScreen.complete();markWorkspaceReady();
 
 }
+const closeDetails=setupCloseDetails((body,signal)=>api('market/closes/history',body,signal));
 function renderWorkspaceMode(){
   const historical=!!historicalContext();
   $('date-context').dataset.contextMode=contextDirty?'draft':historical?'retained':'current';
@@ -268,7 +270,9 @@ function renderAsOfClose(){
   text('as-of-close',named);
   $('as-of-context-summary').setAttribute('aria-label',byBusinessDate?named:`As of details · ${named}`);
   $('as-of-context').dataset.close=byBusinessDate?'none':closeSession===null?'choose':'named';
-  const shown=byBusinessDate?undefined:navigation?.frames.find(f=>f.id===select('snapshot').value);
+  const applied=byBusinessDate||contextDirty||asyncIdentityLost||sessionEnded||!can('ReadMarketData')?undefined:navigation;
+  const shown=applied?.frames.find(f=>f.id===select('snapshot').value);
+  closeDetails.sync(applied,select('snapshot').value,closeSession,prefs.timeZone,busy);
   $('close-instant').hidden=!shown?.close;
   text('close-instant',shown?.close?`This close is at ${instant(shown.at)}, ${prefs.timeZone}.`:'');
 }
@@ -1231,21 +1235,13 @@ async function loadProfileCloseConvention(){
  choose('default-close-session',options,choice.session??'');
  select('default-close-session').options[0].disabled=choice.session!==null;
 }
-// A day's replaced closes are history: listed under the close in force, never offered as a choice.
-async function showCloseHistory(){
- const host=$('close-history'),shown=directory().frames.find(f=>f.id===select('snapshot').value);host.hidden=true;
- if(!shown?.close)return;
- const history=await api<{replaced:{id:string;name:string;recordedBy:string|null;recordedAt:string}[]}>('market/closes/history',{session:shown.close.session,businessDate:shown.close.businessDate});
- if(select('snapshot').value!==shown.id)return;
- $('close-history-list').replaceChildren(...history.replaced.map(c=>el('li',`${displayName(c.name)} · recorded ${instant(c.recordedAt)}${c.recordedBy?' by '+c.recordedBy:''} · replaced`)));
- host.hidden=!history.replaced.length;
-}
 let navigationSnapshot='';
 async function loadNavigation(snapshot='',read=api){
   cancelCurveRead();pageRead?.controller.abort();pageRead=undefined;readClient.reset();
   riskJobs.contextChanged();
   if(!nativeCurveInspector.element.hidden){nativeCurveInspector.element.hidden=true;curveDefinitions.element.hidden=false;}
   const started=++marketGeneration,profile=currentProfile,scope=administrationScope;
+  closeDetails.clear();
   workspace=undefined;navigation=undefined;clearReference();referenceNavigation.clear();setCurveNames([]);$('curves').replaceChildren();
   const next=validateMarketNavigation(await read<MarketNavigation>(`workspace/navigation${snapshot?`?snapshotId=${encodeURIComponent(snapshot)}`:''}`));
   if(started!==marketGeneration||currentProfile!==profile||administrationScope!==scope||next.profile!==profile||contextDirty)
@@ -1364,6 +1360,7 @@ async function loadIdentity(initialAccess?:unknown,startup?:StartupScreenControl
   schedulingRoadmap.show(null);perspectives.reset();lastListedBlotterViews='';
   cancelCurveRead();pageRead?.controller.abort();pageRead=undefined;readClient.reset();
   closeConventionDefaults.invalidate();
+  closeDetails.clear();
   gasLocations.reset();$('gas-locations-page').hidden=true;
   parkLoan.reset();$('park-loan-page').hidden=true;
   transportTicket.reset();$('transport-page').hidden=true;
@@ -1488,7 +1485,7 @@ function closeChanged(){
   cancelCurveRead();pageRead?.controller.abort();pageRead=undefined;
   void renderCurveCloses();
   if(select('snapshot').value!==linkedFrameId)$('close-window-note').hidden=true;
-  shownClose=select('snapshot').value;closeBasis=undefined;void showCloseHistory();
+  shownClose=select('snapshot').value;closeBasis=undefined;renderAsOfClose();
   marketCalendar.selectedChanged();dateEditor.contextChanged();priceSetup.reset();curveDefinitions.contextChanged();volSurfaceDefinitions.contextChanged();customCurves.snapshotChanged();riskJobs.contextChanged();gas.reset();crude.reset();parties.reset();futures.reset('inputs');clearPrices();
   // The board and the library show nothing of the previous close while the new one is read.
   if(navigation)renderBrowse();renderMarketBoard();

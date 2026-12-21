@@ -2,6 +2,8 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
  await command('Page.navigate',{url:url+'/'});await wait(idle);await persona('risk');await click('#nav-market');
  await evaluate("[...document.querySelectorAll('.curve-button')].find(button=>button.querySelector('span').textContent==='Gas futures').click()");await wait(idle);
  await check('a curve is read before leaving it for another context',"document.querySelector('#contracts tbody tr')&&document.querySelector('#error').hidden");
+ await wait("document.querySelector('#close-revision').textContent.includes('Recorded')",15000);
+ await check('the market date has a visible numbered close and its recording time',"/Revision [1-9][0-9]* · Recorded/.test(document.querySelector('#close-revision').innerText)&&!document.querySelector('#as-of-context').open");
  await click('#nav-dashboard');
  await evaluate("document.querySelector('#dashboard-add details').open=true");
  await set('#dashboard-add select[aria-label="Widget kind"]','latest_levels');
@@ -15,6 +17,7 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
  };window.refuseContextApply=true;`);
  await click('#as-of-context>summary');await set('#date-context-view','2020-12-17T12:00:00');
  await check('an unapplied knowledge edit replaces prior widget values with Apply guidance',"!document.querySelector('.level-tile .kpi-figure')&&document.querySelector('#dashboard-widgets').textContent.includes('Apply the changed context')&&!document.querySelector('#dashboard-widgets').textContent.includes('market calendar is not loaded')");
+ await check('unapplied changes clear the previous close recording',"['close-revision','close-recording','close-history-list'].every(id=>!document.getElementById(id).textContent)");
  await click('#apply-view-context');
  await check('a failed Apply keeps explicit recovery controls and does not blame the calendar',"!document.querySelector('#error').hidden&&document.querySelector('#apply-view-context').checkVisibility()&&!document.querySelector('#current-view-context').disabled&&document.querySelector('#dashboard-widgets').textContent.includes('Apply the changed context')&&!document.querySelector('#dashboard-widgets').textContent.includes('Reload the dashboard')");
  await evaluate("window.refuseContextApply=false;window.fetch=window.contextOriginalFetch");
@@ -29,6 +32,7 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
  await command('Emulation.setDeviceMetricsOverride',{width:1440,height:1050,deviceScaleFactor:1,mobile:false});
  await click('#as-of-context>summary');await click('#date-context-latest');await click('#apply-view-context');
  await wait("document.querySelector('.level-tiles-footer')||document.querySelector('.dashboard-refusal')");
+ await wait("document.querySelector('#close-revision').textContent.includes('Recorded')",15000);
  await check('a genuine historical context reads the Dashboard after the injected failure',"document.querySelector('#error').hidden&&document.querySelector('#knowledge-summary').textContent==='Historical · read only'&&document.querySelector('.level-tiles-footer')?.textContent.includes('Historical')","document.querySelector('#dashboard-widgets').textContent");
  for(const page of ['market','risk','physical-operations','jobs']){
   await click('#nav-'+page);

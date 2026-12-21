@@ -37,11 +37,17 @@ def run_checks(url, query, manifest, verify_pnl_closes=None):
     record(editor, 'test_utc_close', '2020-12-18', expected=403)
     grant(admin, query, manifest, 'approver', 'test_utc_close')
     body = {'requestId': str(uuid4()), 'snapshotId': frame['id'], 'name': 'Synthetic UTC close', 'session': 'test_utc_close', 'businessDate': '2020-12-18'}
+    history_request = {"session": "test_utc_close", "businessDate": "2020-12-18"}
+    empty = viewer.call("market/closes/history", history_request)
+    assert empty["revision"] is None and empty["inForce"] is None
+    assert empty["replaced"] == []
     first = approver.call('market/closes/register', body)
     assert first == approver.call('market/closes/register', body), 'A retried recording created another close'
     assert approver.call('market/closes/register', {**body, 'name': 'Different replay'}, expected=409)['code'] == 'pilot_close_conflict'
     assert (first['session'], first['sessionVersion'], first['businessDate'], instant(first['at'])) == ('test_utc_close', 1, '2020-12-18', instant('2020-12-18T16:00:00Z')), first
     assert first['replacedBy'] is None
+    original = viewer.call("market/closes/history", history_request)
+    assert original["revision"] == 1 and original["inForce"]["id"] == first["id"]
     print('PASS a close is recorded for a session business day at its cutoff, idempotently and only under a session grant', flush=True)
 
     # A cutoff must fall on its business day's UTC date, as every valuation reads it there: the late session's 22:00 cutoff on
@@ -99,7 +105,8 @@ def run_checks(url, query, manifest, verify_pnl_closes=None):
     assert [f['id'] for f in day['frames']] == [latest['id']] and day['replaced'] == 1, day
     assert day['frames'][0]['businessDate'] == '2020-12-18'
     viewer.call('market/dates', {'curve': None, 'timeZone': 'UTC'}, expected=400)
-    history = viewer.call('market/closes/history', {'session': 'test_utc_close', 'businessDate': '2020-12-18'})
+    history = viewer.call("market/closes/history", history_request)
+    assert history["revision"] == 2
     assert history['inForce']['id'] == latest['id'] and sorted(c['id'] for c in history['replaced']) == replaced, history
     assert all(c['recordedBy'] == 'Synthetic approver' and c['recordedAt'] for c in history['replaced']), history['replaced']
     workspace = viewer.call('workspace')
@@ -131,6 +138,26 @@ def run_checks(url, query, manifest, verify_pnl_closes=None):
     assert historical.call('evaluate', {'snapshotId': closes[newer['id']]['id'], 'curve': 'future'})['points']
     day = next(d for d in historical.call('market/dates', {'curve': None, 'timeZone': 'UTC', 'session': 'test_utc_close'})['dates'] if d['date'] == '2020-12-18')
     assert [f['id'] for f in day['frames']] == [closes[newer['id']]['id']], day
+    retained = historical.call("market/closes/history", history_request)
+    current = viewer.call("market/closes/history", history_request)
+    assert retained["revision"] == 3 and retained["inForce"]["id"] == newer["id"]
+    assert current["revision"] == 4 and current["inForce"]["id"] == after["id"]
+    assert current["inForce"]["recordedBy"] == "Synthetic approver"
+    assert all(
+        row["recordedBy"] is None
+        for row in [retained["inForce"], *retained["replaced"]]
+    )
+    assert {item["id"] for item in retained["replaced"]} == {first["id"], latest["id"]}
+    recorded = datetime.fromisoformat(retained["inForce"]["recordedAt"])
+    assert (
+        recorded
+        <= datetime.fromisoformat(original_known_at)
+        < datetime.fromisoformat(current["inForce"]["recordedAt"])
+    )
+    print(
+        "PASS the selected revision and recording time exclude later replacements",
+        flush=True,
+    )
     print('PASS historical views keep the close known at their cutoff', flush=True)
 
     # Neither regional session nor a newer recorded close releases a price first published after the cutoff.
