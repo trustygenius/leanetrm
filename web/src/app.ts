@@ -53,7 +53,7 @@ import {showReadContext} from './read-context-label.js';
 import {setupCustomCurves} from './custom-curves-view.js';
 import {setupPriceSetup,type PriceSetupView} from './price-setup.js';
 import {LiveUpdates,liveContextUpdate,type LiveSelection,type LiveContextUpdate,type LiveStatus} from './live-context.js';
-import {setupMarketCalendar,closesOnDate,uniqueClose,type MarketDates} from './market-calendar.js';
+import {setupMarketCalendar,closesOnDate,uniqueClose,curveCloseDepth,curveCloseStrip,type MarketDates} from './market-calendar.js';
 import {comparableDates,otherSessionRefusal,sessionOffer,linkedFrame,workingSnapshot,type FrameClose} from './close-sessions.js';
 import {setupCloseDetails} from './close-details.js';
 import {closeConventionProfile} from './close-convention-profile.js';
@@ -736,14 +736,16 @@ let curveClosesRead:AbortController|undefined;
 // Reads the closes of the curve in view unless they are held: 'held' when they can be drawn, 'none' when there are none to show,
 // 'stale' when another curve came into view meanwhile.
 async function loadCurveCloses():Promise<'held'|'none'|'stale'>{
- if(!curve||closeSession===null)return 'none';
- const code=curve,key=JSON.stringify([code,closeSession,prefs.timeZone,historicalContext()?.contextId??null]);
+ if(!curve||!navigation||closeSession===null)return 'none';
+ const offered=offeredFrames().filter(frame=>frame.close);
+ const maximumDates=curveCloseDepth(offered,select('snapshot').value);
+ const code=curve,key=JSON.stringify([code,closeSession,prefs.timeZone,historicalContext()?.contextId??null,maximumDates]);
  if(curveCloses?.key===key)return 'held';
  curveClosesRead?.abort();
  const reading=curveClosesRead=new AbortController();
  let catalog:MarketDates|undefined;
  // A read that failed or no longer applies is not remembered, so the next render asks again.
- try{catalog=await readAvailability({curve:code,timeZone:prefs.timeZone,session:closeSession,definition:null,maximumDates:10},reading.signal);}catch{catalog=undefined;}
+ try{catalog=await readAvailability({curve:code,timeZone:prefs.timeZone,session:closeSession,definition:null,maximumDates},reading.signal);}catch{catalog=undefined;}
  finally{if(curveClosesRead===reading)curveClosesRead=undefined;}
  if(reading.signal.aborted||curve!==code)return 'stale';
  if(!catalog)return 'none';
@@ -755,7 +757,7 @@ function drawCurveCloses(state:'held'|'none'|'stale'){
  if(state==='stale')return;
  if(state==='none'||!curveCloses){host.hidden=true;host.replaceChildren();return;}
  const list=el('ol');list.className='vol-close-list';
- for(const close of curveCloses.closes){const current=close.id===select('snapshot').value,chip=el('button');chip.type='button';chip.className='vol-close-chip';chip.dataset.close=close.id;chip.setAttribute('aria-current',String(current));chip.append(el('span',displayDate(close.businessDate)));chip.disabled=busy||!!curveRead;if(!current)chip.onclick=()=>void offerClose(close.id,{page:'market',curve:code});const item=el('li');item.append(chip);list.append(item);}
+ for(const close of curveCloseStrip(curveCloses.closes,select('snapshot').value)){const current=close.id===select('snapshot').value,chip=el('button');chip.type='button';chip.className='vol-close-chip';chip.dataset.close=close.id;chip.setAttribute('aria-current',String(current));chip.append(el('span',displayDate(close.businessDate)));chip.disabled=busy||!!curveRead;if(!current)chip.onclick=()=>void offerClose(close.id,{page:'market',curve:code});const item=el('li');item.append(chip);list.append(item);}
  const label=el('span','Closes');label.className='vol-closes-label';host.replaceChildren(label,list);host.hidden=!curveCloses.closes.length;
 }
 function deferCurveCloses(signal?:AbortSignal){

@@ -17,14 +17,14 @@ const date='2026-12-10',latest='2026-12-18',session='evening';
 const close=(id,day)=>({id,businessDate:day,close:{session,businessDate:day},at:day+'T21:00:00Z'});
 async function working({ids=['revision-2'],historical=true,frame='revision-1',withdrawn=false,retry=false,refuse=false,snapshotId,backToEmpty=false}={}){
  const previous={context:historical?{effectiveOn:date}:null,session,frame};
- const snapshot={value:frame},loaded=[],asked=[],days=[];
+ const snapshot={value:frame},convention={value:session},loaded=[],asked=[],days=[];
  const current=[...ids.map(id=>close(id,date)),close('newest',latest)];
  if(snapshotId)current.push({id:snapshotId,businessDate:date});
  const button={};
  const ctx={page:'futures',$:()=>button,leaving:action=>action(),closeSessionNames:new Map([[session,'Evening']]),loadContextPage:async()=>{},closeSession:session,navigation:{frames:frame?[snapshotId?{id:frame,businessDate:date}:close(frame,date)]:[]},
   viewHistory:[],renderWorkspaceMode(){},usesBusinessDate:()=>false,
   pendingWorkingTarget:undefined,api(){},currentInputs:async target=>{ctx.pendingWorkingTarget=target;previous.context=null;snapshot.value='';ctx.navigation={frames:current};},
-  loadCloseSessions:async()=>{if(withdrawn)ctx.closeSession=null;},renderFrames(){},select:()=>snapshot,closeChanged(){},historicalContext:()=>previous.context,marketCalendar:{selectedChanged(){}},
+  loadCloseSessions:async()=>{if(withdrawn)ctx.closeSession=null;},renderFrames(){},select:id=>id==='snapshot'?snapshot:convention,closeChanged(){},historicalContext:()=>previous.context,marketCalendar:{selectedChanged(){}},
   workspaceDates:session=>({session,maximumDates:1}),prefs:{timeZone:'America/Chicago'},
   readMarketDates:async request=>{
    assert.equal(request.session,session);

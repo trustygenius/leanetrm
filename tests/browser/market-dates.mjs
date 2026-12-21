@@ -225,7 +225,8 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
  await click('.curve-button[data-curve="ng_monthly"]');await wait("document.querySelectorAll('#curve-closes .vol-close-chip').length>1&&"+idle,30000);
  await check('the advisory close strip starts after the selected prices are drawn',
    "window.curveCloseStarts.some(item=>item.curve==='ng_monthly')&&window.curveCloseStarts.filter(item=>item.curve==='ng_monthly').every(item=>item.drawn)");
- await check('a curve lists the closes it can be priced at, the one in view marked',"document.querySelectorAll('#curve-closes .vol-close-chip[aria-current=true]').length===1&&!document.querySelector('#curve-closes').hidden");
+ await check('the curve marks its selected Dec 18 close even with ten newer closes available',
+  "document.querySelector('#date-context-on').value==='2020-12-18'&&document.querySelectorAll('#curve-closes .vol-close-chip').length===10&&document.querySelectorAll('#curve-closes .vol-close-chip[aria-current=true]').length===1&&document.querySelector('#curve-closes .vol-close-chip[aria-current=true]').dataset.close===document.querySelector('#snapshot').value&&!document.querySelector('#curve-closes').hidden");
  const older="[...document.querySelectorAll('#curve-closes .vol-close-chip[aria-current=false]')].at(-1)";
  await evaluate("window.asOfBefore=document.querySelector('#snapshot').value;window.olderClose="+older+".dataset.close");
  await evaluate(older+".click()");await wait("document.querySelector('#close-choice-dialog')?.open");

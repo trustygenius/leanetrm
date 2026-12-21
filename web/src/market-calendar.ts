@@ -17,6 +17,21 @@ export function shiftCalendarMonth(month:string,direction:number){const value=ne
 export function closesOnDate(catalog:Pick<MarketDates,'dates'>,date:string){return catalog.dates.find(group=>group.date===date)?.frames??[];}
 export function uniqueClose(catalog:Pick<MarketDates,'dates'>,date:string){const closes=closesOnDate(catalog,date);return closes.length===1?closes[0].id:undefined;}
 
+// A curve shows up to ten qualified closes (D361). Ask for enough dates
+// to reach the selection even when every newer session day qualifies.
+const stripSize=10;
+type StripClose=Pick<MarketClose,'id'|'businessDate'>;
+export function curveCloseDepth(offered:readonly StripClose[],selectedId:string){
+ const selected=offered.find(close=>close.id===selectedId);
+ return selected?Math.max(stripSize,1+offered.filter(close=>close.businessDate>selected.businessDate).length):stripSize;
+}
+export function curveCloseStrip(newestFirst:readonly StripClose[],selectedId:string){
+ const shown=newestFirst.slice(0,stripSize);
+ const selected=newestFirst.find(close=>close.id===selectedId);
+ if(selected&&!shown.includes(selected))shown[stripSize-1]=selected;
+ return shown;
+}
+
 /** Explain supplied availability refusals; never infer another close or relax pricing rules. */
 export function unavailableClosesMessage(catalog:Pick<MarketDates,'dates'|'unavailable'>):string{
  if(catalog.dates.length)return '';

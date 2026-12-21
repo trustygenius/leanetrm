@@ -366,7 +366,9 @@ Implementation calls, recorded for review:
 ## Closes shown on the page (D361)
 
 Curves & prices states each listed curve's last close and lists the closes a curve can
-be priced at, read for the chosen session. Choosing a close there prompts to switch the
+be priced at, read for the chosen session. The list shows up to ten closes. When
+the selected close is older than the ten newest, it takes the last slot only if
+the curve calendar includes that exact close. Choosing a close there prompts to switch the
 As of or open a separate window at that recorded close; see [decisions](decisions.md).
 The header's **As of details** widget holds the session and knowledge controls, collapsed
 by default, beneath the Market close (D384). Its collapsed line names the close
