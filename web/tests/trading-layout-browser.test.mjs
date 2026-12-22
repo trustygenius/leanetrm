@@ -37,6 +37,20 @@ async function blotterFixture(work){
  });
 }
 
+test('a two-line trade summary leaves two full position rows visible beside open Details',{skip:!browserAvailable,timeout:browserTestTimeout},async()=>{
+ await blotterFixture(async(evaluate,command)=>{
+  await command('Emulation.setDeviceMetricsOverride',{width:1440,height:1050,deviceScaleFactor:1,mobile:false});
+  // The minimum Positions pane above Details still needs room for the anchor and the next 46 px trade row.
+  await evaluate(`(async()=>{
+   document.querySelector('#blotter-pane-grid').closest('.dock-group').style.maxHeight='250px';
+   document.getElementById('futures-summary').textContent='100 trade bindings · 30 evaluated futures contract prices. 20 positions with unavailable prices, 10 positions with incomplete schedules, 5 positions awaiting valuation and 3 positions outside the selected market date.';
+   await settle();grid.relayout();await settle();
+  })()`);
+  const {rows,footer}=await evaluate("({rows:box('#desk-positions .tabulator-tableholder'),footer:box('.blotter-pane-grid .table-workspace-footer')})");
+  assert.ok(rows.client>=92&&rows.bottom<=footer.top+1,JSON.stringify({rows,footer}));
+ });
+});
+
 test('the Blotter fills a wide window and uses the space above its compact footer',{skip:!browserAvailable,timeout:browserTestTimeout},async()=>{
  await blotterFixture(async evaluate=>{
   const geometry=await evaluate("({frame:box('#blotter-workspace'),footer:box('#workspace-footer'),width:innerWidth,height:innerHeight,scroll:document.documentElement.scrollHeight})");

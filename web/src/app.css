@@ -2065,8 +2065,10 @@ main:has(>section:not([hidden]) .floating-context){--dock-band:140px}
 #blotter-dock .dock-panels:has(>#blotter-pane-grid:not([hidden])){display:flex;flex-direction:column;padding:0;overflow:hidden}
 .blotter-pane-grid:not([hidden]){display:flex;flex:1 1 0;flex-direction:column;min-height:0}
 .blotter-pane-grid>:not(#desk-positions){flex:none}
-.blotter-pane-grid .table-workspace-heading{padding:8px 12px 4px}
-.blotter-pane-grid .table-workspace-footer{padding:6px 12px 8px}
+.blotter-pane-grid .table-workspace-heading{padding:4px 12px}
+/* Wrap a long summary beside Calculation scope so it leaves room for the rows above it. */
+.blotter-pane-grid .table-workspace-footer{padding:4px 12px;row-gap:4px}
+.blotter-pane-grid #futures-summary{flex:1 1 320px}
 #desk-positions{display:flex;flex:1 1 0;flex-direction:column;min-height:0}
 #desk-positions>:not(.standard-data-grid){flex:none}
 #desk-positions>.standard-data-grid{flex:1 1 0;min-height:120px}
