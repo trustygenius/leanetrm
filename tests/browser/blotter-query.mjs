@@ -18,6 +18,7 @@ export async function run({command,evaluate,wait,click,set,persona,check,idle,ur
   window.fetch=async(input,init)=>{
    const path=String(input);
    if(path.startsWith('/api/trading/'))window.queryReads.push({path,body:JSON.parse(init.body)});
+   if(path==='/api/table-views/blotter'&&window.failViews)return Response.json({code:'preview_error',message:'Synthetic view failure'},{status:503});
    if(path==='/api/trading/directory'&&window.failDirectory)return Response.json({kind:'invalid'});
    const response=await send(input,init);
    if(path==='/api/trading/positions'&&response.ok)window.queryFacts=await response.clone().json();
@@ -76,6 +77,14 @@ export async function run({command,evaluate,wait,click,set,persona,check,idle,ur
   await check('closed panes free the space while matching rows stay visible',`document.querySelector('#blotter-pane-summary').hidden&&document.querySelector('#blotter-pane-charts').hidden&&${selected}`);
   await click('#blotter-reset-layout');
   await check('Restore layout restores Summary and Charts without changing or rerunning the query',`!document.querySelector('#blotter-pane-summary').hidden&&!document.querySelector('#blotter-pane-charts').hidden&&${selected}`);
+  // A different landing page has already read sidebar views. Recheck the
+  // exact saved version on first opening, even if that list is cached.
+  await click('#nav-market');await reopen();
+  await evaluate('window.failViews=true');await click('#nav-futures');
+  await check('a failed saved-view lookup offers retry without using cached criteria',
+   "document.querySelector('#blotter-query-retry').checkVisibility()&&document.querySelector('#blotter-query-run').disabled&&"+empty);
+  await evaluate('window.failViews=false');await click('#blotter-query-retry');await wait(ready);
+  await set('#blotter-saved','Synthetic opening query');await wait(complete);
   await click('#blotter-settings>summary');await click('#blotter-delete');await reopen();await wait(ready);
   await check('deleting the chosen view restores query-first startup',empty);
   await click('#nav-market');await evaluate('window.failDirectory=true');await click('#nav-futures');

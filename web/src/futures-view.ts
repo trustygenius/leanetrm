@@ -1534,22 +1534,26 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
     if(tie?.out()||retainedOnly)return;
     restore();
     const started=generation;
-    await ensureViews(query.initial()&&savedViews.some(v=>query.opens(versions.get(v.name))));
-    if(started!==generation||signal?.aborted||get('futures-page').hidden)return;
-    if(query.initial()){
-      const saved=savedViews.find(v=>query.opens(versions.get(v.name)));
-      if(saved)useSaved(saved);
-      else query.start();
-    }
-    if(!query.active())return load('directory',false,true,reuse);
-    try{await readDirectory(signal);}
-    catch(error){
-      if(started===generation&&!signal?.aborted){
+    const current=()=>started===generation&&!signal?.aborted&&!get('futures-page').hidden;
+    const opening=()=>savedViews.find(v=>query.opens(versions.get(v.name)));
+    try{
+      await ensureViews(query.initial()&&!!opening());
+      if(!current())return;
+      if(query.initial()){
+        const saved=opening();
+        if(saved)useSaved(saved);
+        else query.start();
+      }
+      if(!query.active())return load('directory',false,true,reuse);
+      await readDirectory(signal);
+    }catch(error){
+      if(current()&&(query.initial()||query.active())){
+        if(query.initial()){forgetViews();query.start();}
         catalog=entryAuthority=undefined;directoryFailed=true;viewControls();
       }
       throw error;
     }finally{
-      if(started===generation&&!signal?.aborted){
+      if(current()&&query.active()){
         get('futures-page').classList.remove('checking-cache');query.show();sync();
       }
     }
