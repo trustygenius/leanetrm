@@ -1,3 +1,4 @@
+import {openPositions} from './blotter-query.mjs';
 import {swapLifecycleFixture} from './lifecycle-swaps.mjs';
 const q=JSON.stringify;
 
@@ -26,7 +27,7 @@ export async function run(driver){
  await check('review leaves the current risk result intact until the lifecycle fact is recorded',"!document.querySelector('#desk-run').hidden","({error:document.querySelector('#error').textContent,notice:document.querySelector('#notice').textContent})");
  await f.record();
  const first=await f.inspect();await check('recorded shared determination retains the signed original once',q(first.settlement.version===1&&first.settlement.determinations.length===1&&first.balances.length===1&&first.balances[0].amount==='-300'));
- await click('#nav-futures');await wait(idle,60000);
+ await openPositions(click,wait);await wait(idle,60000);
  await check('a confirmed lifecycle fact invalidates the current risk result before returning to the Blotter',"document.querySelector('#desk-run').hidden&&[...document.querySelectorAll('#blotter-strip .strip-item')].some(i=>i.querySelector('.strip-label')?.textContent.startsWith('Risk')&&i.querySelector('.strip-value')?.textContent==='Not run')","({resultHidden:document.querySelector('#desk-run').hidden,notice:document.querySelector('#notice').textContent,strip:document.querySelector('#blotter-strip').textContent})");
  await f.action('swap.payment',0);await f.field('Determination',first.balances[0].determinationId);await f.field('Observed signed payment','-100');await f.observedTime();await f.field('Payment reference','Synthetic browser observed payment');await f.review();await f.record();
  const paid=await f.inspect();await check('observed payment reduces the exact gross balance without recognizing profit again',q(paid.settlement.version===2&&paid.cashMovements.length===1&&paid.balances[0].outstanding==='-200'&&paid.valuation.netCash==='-100'));

@@ -1,3 +1,4 @@
+import {openPositions} from './blotter-query.mjs';
 // How the browser checks drive the physical gas deal ticket (docs/deal-ticket.md): its selectors, choices the backend lists, and the January
 // terms at a synthetic point the scenarios enter.
 import {idle} from './owned-browser.mjs';
@@ -113,7 +114,7 @@ export async function blotterAt({set,wait,click},{id,session}){
   await wait(`${controlsReady}&&document.querySelector('#close-session').value===${q(session)}&&[...${snapshot}.options].some(option=>option.value===${q(id)})`,ticketWaitMs);
  }
  await set('#snapshot',id);await wait(`${controlsReady}&&${selected}`,ticketWaitMs);
- await click('#nav-futures',ticketWaitMs);
+ await openPositions(click,wait,ticketWaitMs);
  const priced="document.querySelector('#futures-page').dataset.pricingState==='complete'";
  await wait(`document.querySelector('#page-title').textContent==='Blotter'&&${selected}&&${priced}&&${idle}`,ticketWaitMs);
 }

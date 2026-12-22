@@ -840,8 +840,12 @@ statement reconciliation and financial-accounting work for each.
 
 ### Workbench, history and access
 
-- **Blotter:** booked positions appear while initial valuation runs, with bounded
-  pricing memory and bounded parallel PPA, gas and swap calculations. A PPA
+- **Blotter** opens on **Find trades**. Choose portfolios or books, search
+  trade rows, or explicitly show all trades. A named view can reopen
+  automatically in this browser. Close Summary, Details or Charts with × and
+  use **Restore layout** to recover the default panes. Unfiltered trade views
+  preview booked positions while valuation runs, with bounded pricing memory
+  and bounded parallel PPA, gas and swap calculations. A PPA
   booking gives the page back once saved, its booked row pending until its
   values arrive (D517). Opening a
   new future reads its current catalog without repricing the portfolio. PPA frame

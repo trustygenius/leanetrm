@@ -41,6 +41,8 @@ export async function run({command,evaluate,wait,click,set,persona,check,shot,id
    }}),{status:200,headers:{'Content-Type':'application/x-ndjson'}});
   };})()`);
   await evaluate("document.querySelector('#nav-futures').click()");
+  await wait("document.querySelector('#blotter-query')?.checkVisibility()&&!document.querySelector('#blotter-query-run').disabled");
+  await evaluate("document.querySelector('#blotter-query-run').click()");
   await wait(`typeof window.__releaseStream==='function'&&${holdFacts?"typeof window.__releaseFacts==='function'":"document.querySelector('#blotter-load-text').textContent.includes('complete')"}&&document.body.getAttribute('aria-busy')==='false'`);
  }
  try{

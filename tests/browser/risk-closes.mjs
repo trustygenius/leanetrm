@@ -1,3 +1,4 @@
+import {openPositions} from './blotter-query.mjs';
 import {selectRecentJob} from './risk-history-selection.mjs';
 import {setupWorkspaceProbe} from './workspace-probe.mjs';
 // A run's results are drawn only against the read of the close, context and books they were run at (D222): a run made at one close,
@@ -20,7 +21,7 @@ export async function run({command,evaluate,wait,click,set,persona,check,idle,ur
   const inline="(()=>{const bar=document.querySelector('#desk-run');return !bar.hidden&&!document.querySelector('#desk-lens').hidden&&document.querySelector('#desk-lens [data-lens=risk]').getAttribute('aria-pressed')==='true';})()";
   const elsewhere="(()=>!document.querySelector('#desk-run').hidden&&document.querySelector('#desk-lens').hidden&&[...document.querySelectorAll('#desk-run-notes li')].some(li=>li.textContent.startsWith('This run was made at another close, context or books than the Blotter read on screen'))&&[...document.querySelectorAll('#blotter-strip .strip-item')].filter(i=>i.querySelector('.strip-label').textContent.startsWith('Risk'))[0].querySelector('.strip-value').textContent==='Results made elsewhere'&&!document.querySelector('#risk-export').hidden)()";
   const workspace="window.__riskReads.filter(r=>r.path==='/api/trading/workspace')";
-  const blotterAt=async close=>{await set('#snapshot',close);await wait(idle);await click('#nav-futures');await wait("document.querySelector('#desk-positions .tabulator-row:not(.tabulator-group)')&&!document.querySelector('#blotter-risk').disabled&&"+idle);};
+  const blotterAt=async close=>{await set('#snapshot',close);await wait(idle);await openPositions(click,wait);await wait("document.querySelector('#desk-positions .tabulator-row:not(.tabulator-group)')&&!document.querySelector('#blotter-risk').disabled&&"+idle);};
   const openReport=async()=>{await click('#blotter-risk');await wait(panelRisk+"&&!document.querySelector('#risk-fields').disabled&&"+idle);};
   const fromHistory=async value=>{await selectRecentJob({wait,set},value);await wait("!document.querySelector('#desk-run').hidden&&"+idle,60000);};
 

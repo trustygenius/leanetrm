@@ -1,3 +1,4 @@
+import {openPositions} from './blotter-query.mjs';
 import {closeOn} from './gas-ticket.mjs';
 
 const q=JSON.stringify;
@@ -210,7 +211,7 @@ export async function openStorageContract(browser,{width=1440,height=1000},workf
   if(held.position.unavailableReason!=='gas_storage_actuals_missing'||held.position.presentValue!=null)
    throw Error('Expected a visible contract with missing completed-day actuals, got '+held.position.unavailableReason);
  }
- await click('#nav-futures',30000);
+ await openPositions(click,wait,30000);
  const session=selected.session;
  if(session){await set('#close-session',session);await wait(idle,30000);}
  await set('#snapshot',selected.id);

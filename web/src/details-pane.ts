@@ -6,7 +6,7 @@ import {askInPanel,askLeave,modeLabel,sameMode,type PanelMode,type SidePanel} fr
 /**
  * The pane over `host`, the dock's Details body. `unsaved` says whether leaving the mode shown would lose edits, which the person is asked
  * about first, before another mode is shown or the details collapse. `step` hears ◂ and ▸, `collapsed` that the person collapsed the
- * details (⌄ or Escape), `expand` that a mode wants the pane in view, and `changed` every change of the mode. `rest` is what the pane
+ * details (× or Escape), `expand` that a mode wants the pane in view, and `changed` every change of the mode. `rest` is what the pane
  * shows when it holds nothing: nothing below the Blotter's positions, and the instrument chooser on New trade's page, where the pane is
  * the page and never closes.
  */
@@ -14,13 +14,16 @@ export function setupDetailsPane(host:HTMLElement,o:{unsaved:()=>boolean;busy:()
   const node=<K extends keyof HTMLElementTagNameMap>(tag:K,id:string,className=''):HTMLElementTagNameMap[K]=>{const n=document.createElement(tag);if(id)n.id=id;if(className)n.className=className;return n;};
   const pane=node('section','position-details','details-pane');pane.tabIndex=-1;pane.hidden=true;
   const button=(id:string,text:string,label:string)=>{const b=node('button',id,'icon-button details-control');b.type='button';b.textContent=text;b.setAttribute('aria-label',label);return b;};
-  const previous=button('details-previous','◂','Previous position'),next=button('details-next','▸','Next position'),collapse=button('details-collapse','⌄','Collapse details');
+  const previous=button('details-previous','◂','Previous position'),next=button('details-next','▸','Next position'),collapse=button('details-collapse','×','Close details');
+  collapse.title='Close details';
   const heading=node('h2','details-title','details-title'),bar=node('div','','details-bar');bar.append(previous,next,heading,collapse);
   const part=(name:string,className='')=>node('div',`${pane.id}-${name}`,className);
   const parts={prompt:part('prompt','side-panel-prompt'),head:part('head'),tabs:part('tabs'),body:part('body'),view:part('view'),form:part('form','details-form')};
   parts.prompt.setAttribute('role','alertdialog');parts.prompt.setAttribute('aria-label','Unsaved changes');parts.prompt.hidden=parts.form.hidden=true;
   parts.body.append(parts.view,parts.form);pane.append(bar,parts.prompt,parts.head,parts.tabs,parts.body);
   const empty=node('p','details-empty','field-help');empty.textContent='Select a position and press Enter, or open one, to see it here.';
+  const closeEmpty=button('details-empty-close','×','Close empty details');
+  closeEmpty.title=collapse.title;empty.prepend(closeEmpty);
   host.replaceChildren(empty,pane);
   let mode:PanelMode=null,question:AbortController|undefined,aboutEdits=false;
   const abandonQuestion=()=>{question?.abort();question=undefined;};
@@ -44,7 +47,7 @@ export function setupDetailsPane(host:HTMLElement,o:{unsaved:()=>boolean;busy:()
     return mode===null||!o.unsaved()||ask(askLeave(pane),true);
   }
   function form(on:boolean){parts.view.hidden=on;parts.form.hidden=!on;}
-  function place(){const steps=mode?.kind!=='position'||o.busy();previous.disabled=next.disabled=steps;collapse.disabled=o.busy();}
+  function place(){const steps=mode?.kind!=='position'||o.busy();previous.disabled=next.disabled=steps;closeEmpty.disabled=collapse.disabled=o.busy();}
   function draw(){
     form(false);empty.hidden=mode!==null;pane.hidden=mode===null;pane.dataset.mode=mode?.kind??'';
     pane.setAttribute('aria-label',mode===null?'Details':mode.kind==='position'?'Position details':modeLabel(mode));
@@ -90,11 +93,11 @@ export function setupDetailsPane(host:HTMLElement,o:{unsaved:()=>boolean;busy:()
   }
   previous.onclick=()=>{if(!previous.disabled)o.step(-1);};
   next.onclick=()=>{if(!next.disabled)o.step(1);};
-  collapse.onclick=()=>void close();
+  closeEmpty.onclick=collapse.onclick=()=>void close();
   pane.addEventListener('keydown',event=>{if(event.key==='Escape'&&!event.defaultPrevented){event.preventDefault();void close();}});
   const shell:SidePanel={show,leave,ask,form,reset,place,current:()=>mode,element:name=>parts[name],reveal:o.expand,focusForm};
   return {shell,show,
-    /** Collapses the details as ⌄ and Escape do, asking first about edits they hold. */
+    /** Collapses the details as × and Escape do, asking first about edits they hold. */
     collapse:close,
     /**
      * The unsaved edits the pane holds began or ended: a question about them is withdrawn with the last of them. Looked at once the change

@@ -1,3 +1,4 @@
+import {openPositions} from './blotter-query.mjs';
 import {chooseCalendars} from './side-calendars.mjs';
 import {inspectPositionSide,scheduleRows} from './position-schedules.mjs';
 import {chooseSwapSides} from './swap-sides.mjs';
@@ -53,7 +54,7 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
  await click('#swap-scheduled-open');await wait(ticket);await wait(idle);
  await check('the scheduled ticket takes the swap ticket\'s place on New trade\'s page, under the title New swap',"(()=>{const swap=document.querySelector('#swap-editing');return document.querySelector('#position-details').dataset.mode==='new'&&document.querySelector('#page-title').textContent==='New swap'&&document.querySelector('#side-panel-title').textContent==='New swap'&&swap.hidden&&document.querySelector('#editor-shelf').contains(swap)&&!document.querySelector('#position-details-form').contains(swap);})()");
  // Leaving New trade's page asks about the ticket's edits, as collapsing the details asks about an amendment's.
- await click('[data-scheduled-structure=fixed_floating]');await click('#nav-futures');
+ await click('[data-scheduled-structure=fixed_floating]');await openPositions(click,wait);
  await check('adding a scheduled pair counts as an unsaved edit before any field is typed',"!document.querySelector('#position-details-prompt').hidden");await click('#position-details-prompt button.secondary');
  await set('#scheduled-commodity','test_gas');
  const market=await evaluate("[...document.querySelector('#scheduled-market').options].find(o=>o.value)?.value");await set('#scheduled-market',market);

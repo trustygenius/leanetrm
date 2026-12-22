@@ -40,6 +40,7 @@ import {batchReads} from './batch-reads.js';
 import {visibleReads} from './visible-read.js';
 import {chooserGroups,newTradeControl,productName,setupNewTrade,type NewMode,type NewProduct} from './new-trade.js';
 import {createTableWorkspace} from './table-workspace.js';
+import {setupBlotterQuery} from './blotter-query.js';
 import {setupBookScopePicker} from './scope-picker.js';
 import {renderDataGrid} from './data-grid.js';
 import {contractPositions,deltaLadder,ladderExport,ladderCsv,type LadderCell,type LadderValue} from './delta-ladder.js';
@@ -164,6 +165,23 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
   // Group headers wrap at the grid's visible width, which the stylesheet reads from here.
   {const positions=get('desk-positions');new ResizeObserver(()=>positions.style.setProperty('--desk-visible-width',`${positions.querySelector('.tabulator-tableholder')?.clientWidth??positions.clientWidth}px`)).observe(positions);}
   let catalog:Catalog|undefined,holdings:Holdings|undefined,summaries:Summary[]|undefined,owner='',snapshot='',uncertain=false,generation=0;
+  const query=setupBlotterQuery({
+    key:()=>JSON.stringify([options.profile(),options.window.example]),
+    run:search=>asked(async()=>{
+      view.query=search;
+      await load('directory',false,true);
+    }),
+    start:()=>asked(async()=>{
+      replaceRead('inputs');view=newBlotterView();draftBase=undefined;showPanes();
+      field('blotter-name').value=field('blotter-saved').value='';
+      workspace.closeMenus();query.start();viewControls();await browse();
+    }),
+  });
+  for(const id of ['blotter-books','blotter-portfolios'])get(id).addEventListener('change',()=>{
+    if(!query.active())return;
+    view.bookIds=selected('blotter-books');view.portfolioIds=selected('blotter-portfolios');
+  });
+  get('blotter-query-retry').onclick=()=>asked(()=>browse());
   // Ticket choices have their own fresh read. They never replace the context or
   // authority attached to the retained Blotter rows.
   let futuresCatalog:Catalog|undefined;
@@ -194,7 +212,9 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
   const pendingText=(value:PendingValue)=>value.state==='failed'?`Valuation failed · ${value.code}`:value.state==='waiting'?'Values waiting':'Valuing…';
   function drawFactsPreview(){
     // A first read draws its booked facts until its values arrive; a read that follows a booking draws them over the grid kept on screen.
-    if(!facts||holdings||kept&&!booked||view.mode!=='trades'){clearFactsPreview();return;}
+    // The preview cannot apply grid filters. Never show unrelated bookings before matching rows arrive.
+    const filtered=view.query.trim()!==''||Object.keys(view.columnFilters).length>0;
+    if(!facts||holdings||view.mode!=='trades'||!booked&&(kept||filtered)){clearFactsPreview();return;}
     const node=<K extends keyof HTMLElementTagNameMap>(tag:K,value?:string)=>{const n=document.createElement(tag);if(value!==undefined)n.textContent=publicText(value);return n;};
     const value=booked?pendingText(pendingValue()):undefined;
     const preview=node('table'),caption=node('caption',`Showing ${facts.positions.length} of ${facts.total} booked positions · ${value??(loading?.state==='failed'?'Valuation failed · values unavailable':'Values pending')}`);
@@ -279,7 +299,7 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
   // Which of its two presentations the page shows, the Blotter or New trade's page (`present`), and the mode of a new trade of no product.
   let presentation:'desk'|'entry'='desk';
   const newTrade:NewMode={kind:'new',product:null};
-  const dock=setupDock(get('blotter-dock'),{label:'Blotter panes',rules:blotterDockRules,narrow:options.narrow,initial:view.panes,ownCollapse:['details'],maximizable:true,
+  const dock=setupDock(get('blotter-dock'),{label:'Blotter panes',rules:blotterDockRules,narrow:options.narrow,initial:view.panes,ownCollapse:['details'],closeButtons:true,maximizable:true,
     tabs:[{id:'summary',label:'Summary',body:get('blotter-pane-summary')},{id:'grid',label:'Positions',body:get('blotter-pane-grid')},{id:'details',label:'Details',body:get('blotter-pane-details')},{id:'charts',label:'Charts',body:get('blotter-pane-charts')}],
     changed:arrangement=>{
       // Charts put away to make room for the details are this visit's, never the view's; once brought back by the person they are theirs again.
@@ -334,6 +354,7 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
   }
   // A view the Blotter turns to brings its arrangement with it.
   function showPanes(){chartsMadeWay=false;if(JSON.stringify(dock.arrangement())!==JSON.stringify(view.panes))dock.set(view.panes);}
+  get('blotter-new-query').hidden=options.window.kind==='popout';
   get('blotter-reset-layout').onclick=()=>void perform({kind:'resetLayout'});
   get('blotter-popout').onclick=()=>void perform({kind:options.window.kind==='main'?'popOut':'bringBack'});
   if(options.window.kind==='main')get('blotter-bring-back').onclick=()=>void perform({kind:'bringBack'});
@@ -398,7 +419,7 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
   let position!:ReturnType<typeof setupPositionPanel>;
   const editing=()=>!!position?.unsaved()||editor.unsaved()||swapEditor.unsaved()||booking.unsaved()||options.tickets.unsaved()||risk.edited();
   const detailsPane=setupDetailsPane(get('blotter-pane-details'),{unsaved:editing,busy,step:direction=>void stepPosition(direction),
-    collapsed:()=>{if(presentation==='desk'&&!deskPanel.closed())focusSelected();},expand:()=>{dock.reveal('details');makeRoom();fitRoom();},changed:modeChanged,
+    collapsed:()=>{if(presentation==='desk'){dock.collapse('details');if(!deskPanel.closed())focusSelected();}},expand:()=>{dock.reveal('details');makeRoom();fitRoom();},changed:modeChanged,
     rest:()=>presentation==='entry'?newTrade:null});
   const panel=detailsPane.shell;
   // A form of the details started or stopped holding unsaved edits: the page asks before it is left while one does, and the details take
@@ -544,7 +565,7 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
   function handOff(){return parseBlotterViews(JSON.stringify([readView()]))[0];}
   // A view the other window handed over, shown as the person left it there: unsaved.
   function adopt(handed:BlotterView){
-    restore();view=cloneRead(handed);draftBase=undefined;table=undefined;showPanes();field('blotter-name').value=view.name;field('blotter-saved').value='';viewControls();
+    restore();query.results();view=cloneRead(handed);draftBase=undefined;table=undefined;showPanes();field('blotter-name').value=view.name;field('blotter-saved').value='';viewControls();
     // A narrow window shows the positions among the stacked panes, as it does once it has become narrow.
     if(options.narrow())dock.reveal('grid');
   }
@@ -756,16 +777,16 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
   async function readDirectory(signal?:AbortSignal){
     const source=options.source(),stale=unchecked();snapshot=source.snapshotId;
     if(source.context&&!source.context.contextId)throw Error('Select a retained historical context before opening a ticket.');
-    const scope=whereAmI(),request=readContext();
+    const started=generation,scope=whereAmI(),request=readContext();
     let directory:Catalog;
     // A read that fails leaves no unchecked catalog in force: the page then says the choices could not be read.
     try{directory=await api<Catalog>('trading/directory',{...request,convention:'trading_workspace_v1'},signal);}
-    catch(error){if(scope===whereAmI()){if(stale)catalog=undefined;directoryFailed=!catalog;}throw error;}
-    signal?.throwIfAborted();if(scope!==whereAmI())throw Error('The account or financial context changed.');
+    catch(error){if(started===generation&&scope===whereAmI()){if(stale)catalog=undefined;directoryFailed=!catalog;}throw error;}
+    signal?.throwIfAborted();if(started!==generation||scope!==whereAmI())throw Error('The account or financial context changed.');
     if(directory.kind!=='directory'||Object.hasOwn(directory,'contracts')||!directory.context?.contextId||!Array.isArray(directory.books)||source.context&&directory.context.contextId!==source.context.contextId)throw Error('The trading directory returned an inconsistent context.');
     directoryFailed=false;
     entryAuthority={canBook:directory.canBook,bookingUnavailableReason:directory.bookingUnavailableReason};
-    if(catalog&&!stale)return;
+    if(catalog&&!stale&&!query.active())return;
     catalog=directory;viewControls();
   }
   /** Shows New trade's page without reading: it says why booking is unavailable until a catalog is read. */
@@ -911,17 +932,29 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
     get('blotter-chart-card').querySelectorAll<HTMLButtonElement>('[data-plot-kind]').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.plotKind===view.chart.kind)));
     choose('blotter-saved',[...savedViews.map(v=>({id:v.name,name:v.name})),...earlierViews.map(name=>({id:name,name:`${name} · ${earlierFormatLabel}`}))],field('blotter-saved').value||draftBase?.name||'','Current view · not saved');
     get<HTMLInputElement>('blotter-sidebar').checked=view.sidebar;
+    query.selected(draftBase?.version);
     if(viewsLoaded)options.onViews(sidebarViews(savedViews),draftBase?.name??null);
   }
   async function layoutApi<T>(path:string,body?:unknown):Promise<T>{
+    const current=viewsGeneration;
     try{return await api<T>(path,body);}catch(error){
+      if(current!==viewsGeneration)throw error;
       if((error as {code?:string}).code==='access_denied'){forgetViews();viewControls();clear();}
       throw error;
     }
   }
-  function forgetViews(){savedViews=[];earlierViews=[];versions.clear();viewsLoaded=false;}
+  let viewsRead:Promise<void>|undefined,viewsGeneration=0;
+  function ensureViews(refresh=false){
+    if(viewsRead)return viewsRead;
+    if(viewsLoaded&&!refresh)return Promise.resolve();
+    const read=loadViews().finally(()=>{if(viewsRead===read)viewsRead=undefined;});
+    return viewsRead=read;
+  }
+  function forgetViews(){viewsGeneration++;viewsRead=undefined;savedViews=[];earlierViews=[];versions.clear();viewsLoaded=false;}
   async function loadViews(){
+    const profile=options.profile(),current=++viewsGeneration;
     const saved=await layoutApi<{version:string;layout:{name:string}}[]>('table-views/blotter');
+    if(current!==viewsGeneration||profile!==options.profile())throw Error('The account changed while reading saved views.');
     const read=readSavedViews(saved.map(v=>v.layout));
     savedViews=read.views;earlierViews=read.earlier;versions=new Map(saved.map(v=>[v.layout.name,v.version]));viewsLoaded=true;viewControls();
   }
@@ -989,7 +1022,7 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
   function restore(){
     if(owner===options.profile()){takeStoredRequest();return;}
     dock.restore();
-    owner=options.profile();pending.clear();uncertain=false;view=newBlotterView();showPanes();forgetViews();draftBase=undefined;field('blotter-name').value='';text('blotter-view-note','Named views are saved to your account. Dates and market inputs are selected separately.');get('blotter-column-choices').replaceChildren();text('blotter-table-title','Positions');workspace.closeMenus();viewControls();
+    query.reset();owner=options.profile();pending.clear();uncertain=false;view=newBlotterView();showPanes();forgetViews();draftBase=undefined;field('blotter-name').value='';text('blotter-view-note','Named views are saved to your account. Dates and market inputs are selected separately.');get('blotter-column-choices').replaceChildren();text('blotter-table-title','Positions');workspace.closeMenus();viewControls();
     takeStoredRequest();
   }
   // The risk report is the panel's Risk report mode, and the strip says whether it is open, a queued run is under way, or a run's results
@@ -1177,7 +1210,7 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
     if(control.reason===null)button.removeAttribute('aria-describedby');else button.setAttribute('aria-describedby','new-trade-availability');
   }
   function sync(){
-    scopePicker.sync();
+    scopePicker.sync();query.sync(busy(),!!catalog);
     markKeptSubmission();
     // Release the rows before restoring their control's focus. On entry to
     // busy, position.sync captures that focus before the rows become inert.
@@ -1242,7 +1275,7 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
     // Another account ends a Blotter popped out for the last one, which the account's change said first.
     if(cause===null&&tie?.out()){tie.end('account_changed');placeWindow();}
     // Another account starts on the Blotter, never on a page of the last one's.
-    if(cause===null)present('desk');
+    if(cause===null){present('desk');query.reset();view=newBlotterView();draftBase=undefined;showPanes();field('blotter-name').value='';}
     directoryFailed=false;
     if(cause)replaceRead(cause);else clear();restore();forgetViews();viewControls();snapshot='';get('futures-pending').hidden=true;}
   // A new read of the Blotter replaces the one a run on screen was made at: the run is cleared and the page says why (D222). A live
@@ -1495,15 +1528,41 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
     if(booked)markKept();else if(kept)markStale(failedStale[read]);
     drawStrip();drawFactsPreview();syncBooked();sync();
   }
+  // Navigation and context changes may refresh a chosen query. Before the first
+  // choice, read only the authorized directory and the account's saved views.
+  async function browse(reuse=false,signal?:AbortSignal){
+    if(tie?.out()||retainedOnly)return;
+    restore();
+    const started=generation;
+    await ensureViews(query.initial()&&savedViews.some(v=>query.opens(versions.get(v.name))));
+    if(started!==generation||signal?.aborted||get('futures-page').hidden)return;
+    if(query.initial()){
+      const saved=savedViews.find(v=>query.opens(versions.get(v.name)));
+      if(saved)useSaved(saved);
+      else query.start();
+    }
+    if(!query.active())return load('directory',false,true,reuse);
+    try{await readDirectory(signal);}
+    catch(error){
+      if(started===generation&&!signal?.aborted){
+        catalog=entryAuthority=undefined;directoryFailed=true;viewControls();
+      }
+      throw error;
+    }finally{
+      if(started===generation&&!signal?.aborted){
+        get('futures-page').classList.remove('checking-cache');query.show();sync();
+      }
+    }
+  }
   async function load(bookingCatalog:BookingCatalog='directory',live=false,background=false,reuse=false,serverVersion?:string,follow?:Booking){
     bookedFacts=undefined;
     // A Blotter in a window of its own is read there; one that keeps only its retained request reads nothing.
     if(tie?.out()||retainedOnly)return;
     // A read awaiting its values has only its book scope to change; its other controls belong to the view.
     if(!live)factsRequest=undefined;
-    const account=owner;restore();if(!viewsLoaded)await loadViews();view=parseBlotterViews(JSON.stringify([!holdings&&loading?{...view,bookIds:selected('blotter-books'),portfolioIds:selected('blotter-portfolios')}:readView()]))[0];const source=options.source();
+    const account=owner;restore();if(!viewsLoaded)await ensureViews();view=parseBlotterViews(JSON.stringify([!holdings&&loading?{...view,bookIds:selected('blotter-books'),portfolioIds:selected('blotter-portfolios')}:readView()]))[0];const source=options.source();
     if(source.context&&!source.context.contextId)throw Error('Select a retained historical context before reading holdings.');
-    snapshot=source.snapshotId;
+    query.results();snapshot=source.snapshotId;
     const inputs=JSON.stringify([source.snapshotId,source.context?.contextId??null,view.bookIds,view.portfolioIds]);
     const request:ReadRequest={snapshotId:source.snapshotId,convention:source.convention,knowledgeMode:source.context?'retained':'current',...(source.context?retainedKnowledge(source.context):{})};
     const selectedView={mode:view.mode,bookIds:[...view.bookIds],portfolioIds:[...view.portfolioIds],groupBy:view.mode==='pivot'?[...view.groupBy]:[],measures:view.mode==='pivot'?[...view.measures]:[],pivotConvention:view.mode==='pivot'?'trading_blotter_totals_v1':null,priceNumericalPolicy:view.mode==='pivot'&&view.measures.some(m=>isPriceMeasure(m)&&m.endsWith('Mean'))?priceMeanPolicy:null};
@@ -1861,23 +1920,25 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
   get('blotter-apply').onclick=()=>asked(load);
   get('blotter-save').onclick=()=>asked(async()=>{
     const draft=readView();const next=parseBlotterViews(JSON.stringify([{...draft,name:field('blotter-name').value}]))[0];
+    const startup=query.saving();
     const saved=await layoutApi<{version:string;layout:BlotterView}>('table-views/blotter',{layout:next,expectedVersion:draftBase?.name===next.name?draftBase.version:versions.get(next.name)??null});
+    if(!query.saved(startup,versions.get(next.name),saved.version))options.notice('The view was saved, but this browser could not remember the opening choice.');
     versions.set(next.name,saved.version);draftBase={name:next.name,version:saved.version};savedViews=[...savedViews.filter(v=>v.name!==next.name),saved.layout];earlierViews=earlierViews.filter(name=>name!==next.name);
     view=cloneRead(saved.layout);showPanes();viewControls();field('blotter-saved').value=next.name;text('blotter-view-note','Saved to your account. Dates and market inputs are selected separately.');table=undefined;workspace.closeMenus();await load();
   });
   // An earlier-format view is named so it can be saved again under its name, and explained as a notice, not an error.
   // A saved view the person chooses becomes the view the Blotter reads, the base of its next save.
-  function useSaved(saved:BlotterView){draftBase={name:saved.name,version:versions.get(saved.name)!};table=undefined;view=cloneRead(saved);showPanes();field('blotter-name').value=view.name;field('blotter-saved').value=view.name;viewControls();}
+  function useSaved(saved:BlotterView){query.results();draftBase={name:saved.name,version:versions.get(saved.name)!};table=undefined;view=cloneRead(saved);showPanes();field('blotter-name').value=view.name;field('blotter-saved').value=view.name;viewControls();}
   // Choosing the unsaved current view is no choice: the list shows the view the Blotter shows again.
   field('blotter-saved').onchange=()=>{const name=field('blotter-saved').value;if(name)void perform({kind:'selectView',name});else field('blotter-saved').value=draftBase?.name??'';};
   get('blotter-views-reload').onclick=()=>asked(async()=>{
     const name=field('blotter-saved').value;
-    await loadViews();
+    await ensureViews(true);
     const saved=savedViews.find(v=>v.name===name);
     if(saved){useSaved(saved);await load();}
     text('blotter-view-note',saved?'The selected account layout has been reloaded.':'Saved-view list refreshed. Choose a view to restore it.');
   });
-  get('blotter-delete').onclick=()=>void act(async()=>{const name=field('blotter-saved').value;if(!name)throw Error('Choose a saved view to delete.');await layoutApi('table-views/blotter/delete',{name,expectedVersion:draftBase?.name===name?draftBase.version:versions.get(name)});if(draftBase?.name===name)draftBase=undefined;savedViews=savedViews.filter(v=>v.name!==name);earlierViews=earlierViews.filter(n=>n!==name);versions.delete(name);viewControls();field('blotter-name').value='';text('blotter-view-note','Saved view deleted. The displayed data is unchanged.');});
+  get('blotter-delete').onclick=()=>void act(async()=>{const name=field('blotter-saved').value;if(!name)throw Error('Choose a saved view to delete.');await layoutApi('table-views/blotter/delete',{name,expectedVersion:draftBase?.name===name?draftBase.version:versions.get(name)});query.deleted(versions.get(name));if(draftBase?.name===name)draftBase=undefined;savedViews=savedViews.filter(v=>v.name!==name);earlierViews=earlierViews.filter(n=>n!==name);versions.delete(name);viewControls();field('blotter-name').value='';text('blotter-view-note','Saved view deleted. The displayed data is unchanged.');});
   // A trade-row export states the trade fields of the rows the filters show, the desk's own and the added columns, exactly.
   function tradeExport(grid:ReturnType<typeof renderDataGrid>):{headers:string[];rows:string[][];numeric:number[]}{
     const read=holdings!,columns=tradeColumns.filter(([key])=>(deskFields as readonly string[]).includes(key)||key==='currency'||view.columns.includes(key));
@@ -1898,7 +1959,7 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
   get('blotter-retry').onclick=()=>{const follow=booked;asked(()=>load('directory',false,true,false,undefined,follow));};
   // A Blotter view a navigation target names, applied as Apply applies the view's controls.
   async function show(selection:BlotterSelection){
-    restore();if(!viewsLoaded)await loadViews();
+    restore();if(!viewsLoaded)await ensureViews();
     const next:BlotterView={...cloneRead(view),mode:selection.mode,bookIds:[...selection.bookIds],portfolioIds:[...selection.portfolioIds],
       groupBy:[...selection.groupBy],splitBy:[],measures:[...selection.measures]};
     if(view.mode!==next.mode||JSON.stringify([view.groupBy,view.splitBy,view.measures])!==JSON.stringify([next.groupBy,next.splitBy,next.measures]))relayout(next);
@@ -1945,10 +2006,10 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
       chartsMadeWay=false;view.panes=panes;dock.set(panes);requestAnimationFrame(fitRoom);
     },
     collapsePane:async({pane,collapsed})=>{if(pane==='details')await showDetails(!collapsed);else if(collapsed)dock.collapse(pane);else dock.reveal(pane);},
-    // The default arrangement has the details collapsed: details that show something collapse first, as ⌄ collapses them, asking about their
+    // The default arrangement has the details collapsed: details that show something collapse first, as × closes them, asking about their
     // edits, which kept keep the layout as it is; and a page busy before or after the question is refused (guard), as every change is.
     resetLayout:async()=>guard({busy,act,leave:async()=>{if(panel.current()!==null)await detailsPane.collapse();return panel.current()===null;}},
-      async()=>{chartsMadeWay=false;view.panes=defaultBlotterArrangement();dock.set(view.panes);}),
+      async()=>{chartsMadeWay=false;view.panes=defaultBlotterArrangement();dock.set(view.panes);if(options.narrow())dock.reveal('grid');}),
     // The Blotter pops out into a window of its own with the view it shows, its unsaved edits among them, once the person has said what
     // the details hold may go.
     popOut:async()=>{
@@ -2047,7 +2108,7 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
     const control=form&&[...form.querySelectorAll<HTMLElement>('input:not([type=hidden]),select,textarea,button')].find(element=>element.getClientRects().length&&!element.closest('[hidden]')&&!element.matches(':disabled'));
     const target=control??[get('position-details'),get('desk-positions'),get('page-title'),get('futures-page')].find(element=>element?.getClientRects().length&&!element.closest('[hidden]'));if(!target)throw Error('The native page control is unavailable.');return target;
   }
-  return {load:({background=true}:{background?:boolean}={})=>load('directory',false,background),open:()=>{leavePage();return load('directory',false,true,true);},reset,sync,show,
+  return {load:({background=true}:{background?:boolean}={})=>load('directory',false,background),browse,open:(signal?:AbortSignal)=>{leavePage();return browse(true,signal);},reset,sync,show,
     /** Whether New trade's page is shown in place of the Blotter. */
     entry:()=>presentation==='entry',showEntry,enterEntry,showDesk,
     /** Whether New trade's page holds the booking choices it shows: false after a read of them failed, which pressing New trade repeats. */
@@ -2105,10 +2166,10 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
       if(!target||target.hidden||target.closest('[hidden]'))throw Error('The requested pane is unavailable.');target.scrollIntoView({block:'nearest',behavior:'instant'});return target;
     },
     // The person's saved views, read for the sidebar when they are not read yet.
-    async views(){restore();if(!viewsLoaded)await loadViews();},
+    async views(){restore();await ensureViews();},
     // Shows the saved view a sidebar entry names, read afresh with the other saved views; the page then reads the Blotter.
     async openView(name:string){
-      restore();await loadViews();
+      restore();await ensureViews(true);
       const saved=savedViews.find(v=>v.name===name);if(!saved)throw Error(`The saved view ${name} is no longer saved to your account.`);
       if(draftBase?.name!==name||draftBase.version!==versions.get(name))useSaved(saved);
     },
@@ -2125,6 +2186,7 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
     // report at the corrected inputs, carrying a setup's choices over; it clears a risk run with a note. No live view can book, so no form of
     // a new trade is held while corrections arrive.
     async liveRefresh(){
+      if(query.initial()||query.active())return;
       const plan=liveRefreshPlan({panel:panel.current(),unsaved:editing(),riskRun:risk.runState(),riskRetained:risk.unconfirmed()});
       patchValues=true;
       try{

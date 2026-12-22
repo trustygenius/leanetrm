@@ -513,7 +513,7 @@ export async function sidePanelChecks({command,evaluate,wait,click,set,check,idl
   await evaluate(`(()=>{const send=window.fetch;window.fetch=async(input,init)=>{const path=typeof input==='string'?input:input.url;let response=await send(input,init);
     if(window.__hideNewestDate&&path.endsWith('/market/dates')&&response.ok&&JSON.parse(init.body).curve===null){const body=JSON.parse(init.body);if(body.maximumDates)response=await send(input,{...init,body:JSON.stringify({...body,maximumDates:body.maximumDates+1})});const data=await response.json();data.dates.pop();data.maxDate=data.dates.at(-1)?.date??null;response=new Response(JSON.stringify(data),{status:200,headers:{'Content-Type':'application/json'}});}
     return response;};})()`);
-  await evaluate('window.__hideNewestDate=true');await persona('trader');await wait(redrawn(idle));
+  await evaluate('window.__hideNewestDate=true');await persona('trader');await click('#blotter-query-run');await wait(redrawn(idle));
   const olderClose=await evaluate("document.querySelector('#snapshot').value"),olderReference=await evaluate(`${rowsRead}.find(holding=>holding.instrumentType==='future').tradeReference`);
   // A close chosen in the calendar waits for the person to agree to what choosing it gives up. Until they do, the control that every read and command
   // takes its close from, the calendar and the badge stay on the close the Blotter shows, and so does what the form sends while the question is open.
@@ -565,7 +565,7 @@ export async function sidePanelChecks({command,evaluate,wait,click,set,check,idl
   await check('keeping the edits ends nothing, says that nobody was signed out, and leaves the form',`${editing}&&document.querySelector('#trade-lots').value==='5'&&!document.querySelector('#notice').hidden&&document.querySelector('#notice').textContent.includes('You were not signed out')&&location.pathname!=='/auth'`,`[document.querySelector('#notice').textContent,location.pathname]`);
   await click('#profile-open');await set('#profile','risk');await click('#open');await asks();await answer(1);await wait(idle);
   await check('and agreeing switches to the other user and gives the form up',`${userName}!==${JSON.stringify(userBefore)}&&${profileCalls}>${profilesBefore}&&document.querySelector('#trade-editing').hidden`,`[${userName},${profileCalls},${profilesBefore}]`);
-  await persona('trader');await wait(redrawn(idle));
+  await persona('trader');await click('#blotter-query-run');await wait(redrawn(idle));
 
   // On a narrow page the details take the panes' one group in place of the positions, with scrollable content and an accessible page.
   for(const width of [760,390]){

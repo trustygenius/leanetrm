@@ -1,3 +1,4 @@
+import {openPositions} from './blotter-query.mjs';
 // A started-delivery gas trade's measures, and its Sides' delivery, settlement and quantity-basis states, as the trade view draws them.
 import {closeOn,openBookedSchedules,q} from './gas-ticket.mjs';
 import {filterSchedule,scheduleCells} from './position-schedules.mjs';
@@ -9,7 +10,7 @@ export async function run(actions){
  // The Blotter prices every trade of the fixture, so its settling gets longer than the ordinary wait.
  const frame=await closeOn(evaluate,'2026-11-06');
  await set('#close-session',frame.session);await wait(idle,60000);await set('#snapshot',frame.id);await wait(idle,60000);
- await click('#nav-futures');await wait("document.querySelector('#page-title').textContent==='Blotter'&&"+idle,60000);
+ await openPositions(click,wait);await wait("document.querySelector('#page-title').textContent==='Blotter'&&"+idle,60000);
  const open=async holding=>{
   await set('#blotter-filters .table-search',holding.tradeReference);
   const row=`#desk-positions [data-row-key="${holding.tradeId}:${holding.instrumentId}"] .desk-reference`;

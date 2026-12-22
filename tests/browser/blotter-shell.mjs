@@ -1,3 +1,4 @@
+import {openPositions} from './blotter-query.mjs';
 // The Blotter fills the window beside the navigation with docked panes, the summary strip, the positions grid, details and charts, and
 // the page itself never scrolls. The trader collapses, moves and resizes the panes; the arrangement, collapsed panes included, is saved in
 // the named view, Reset layout restores the default, and a narrow window shows the panes as tabs of one group until it is wide again,
@@ -20,7 +21,7 @@ export async function run({command,evaluate,wait,click,set,persona,check,idle,ur
   await command('Page.navigate',{url});await wait(idle);
   await persona('risk');
   const frame=await evaluate("(async()=>{const w=await(await window.workspaceFetch('/api/workspace')).json();return w.frames.find(f=>f.at.startsWith('2020-12-18')&&w.initialFrameIds.includes(f.id)).id;})()");
-  const open=async()=>{await set('#snapshot',frame);await wait(idle);await click('#nav-futures');await wait(loaded);await evaluate(frames);};
+  const open=async()=>{await set('#snapshot',frame);await wait(idle);await openPositions(click,wait);await wait(loaded);await evaluate(frames);};
   await open();
   const defaultShape=await evaluate(drawn);
   await check('the default arrangement is the summary strip over the positions over collapsed details and charts',

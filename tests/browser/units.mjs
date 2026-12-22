@@ -1,9 +1,10 @@
+import {openPositions} from './blotter-query.mjs';
 export async function run({command,wait,click,set,submit,check,evaluate,idle,url}){
  await command('Runtime.enable');await command('Page.enable');
  // A reference category is chosen as a person does: its group tab, then its own tab.
  const referenceTab=async(group,name)=>{await evaluate(`[...document.querySelectorAll('#reference-console li button')].find(t=>t.textContent===${JSON.stringify(name)}).click()`);await wait(idle);};
  await command('Page.navigate',{url:url+'/'});await wait("document.querySelectorAll('.curve-button').length>0&&"+idle);
- await click('#profile-open');await set('#profile','trader');await click('#open');await click('#example');await click('#nav-futures');
+ await click('#profile-open');await set('#profile','trader');await click('#open');await click('#example');await openPositions(click,wait);
  await wait("!!document.querySelector('#desk-positions .tabulator-row:not(.tabulator-group)')");
  // Desk figures are backend display text, signed where they are signed; their units and measures stand beside them.
  const figures="[...document.querySelectorAll('#desk-positions .desk-figure')].every(n=>/^[+\\u2212]?[\\d,]+(?:\\.\\d+)?$/.test(n.textContent))";

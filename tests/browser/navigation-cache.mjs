@@ -1,3 +1,4 @@
+import {openPositions} from './blotter-query.mjs';
 // Returning to a page retains its location; completed Blotter reads require a fresh server check before reuse.
 export async function run({command,evaluate,wait,click,set,submit,persona,check,idle,url}){
   await command('Page.enable');await command('Runtime.enable');
@@ -11,7 +12,7 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
     await open('#reference/interest_rate_definitions');
     await check('Reference data accepts the explicitly selected category catalog',"!document.querySelector('#reference-page').hidden&&document.querySelector('#error').hidden&&document.querySelector('#reference tbody tr')!==null");
     const frame=await evaluate("(async()=>{const w=await(await window.workspaceFetch('/api/workspace')).json();return w.frames.find(f=>f.at.startsWith('2020-12-18')&&w.initialFrameIds.includes(f.id)).id;})()");
-    await set('#snapshot',frame);await wait(idle);await click('#nav-futures');
+    await set('#snapshot',frame);await wait(idle);await openPositions(click,wait);
     await wait("document.querySelector('#futures-page').dataset.pricingState==='complete'&&"+idle);
     const reads=()=>evaluate("window.__navigationReads.filter(r=>['/api/trading/workspace','/api/trading/workspace/stream','/api/trading/directory','/api/trading/positions'].includes(r.path)).length");
     await wait("document.querySelectorAll('#desk-positions .tabulator-row').length>0");

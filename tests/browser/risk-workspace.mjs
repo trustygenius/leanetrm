@@ -1,3 +1,4 @@
+import {openPositions} from './blotter-query.mjs';
 import {selectRecentJob} from './risk-history-selection.mjs';
 // Risk owns its setup; both entry points show the same exact report widget. All data is the owned synthetic preview's.
 import {runJointChecks} from './joint-risk-workspace.mjs';
@@ -83,7 +84,7 @@ export async function run({command,evaluate,wait,click,set,persona,check,shot,id
  await check('a factor exposes book totals and the positions its shock moves',"document.querySelector('#risk-workspace-results .risk-factor-detail').textContent.includes('Positions this shock moves')&&document.querySelector('#risk-workspace-results .risk-factor-detail table')");
  await shot('risk-workspace-heatmap');
 
- await click('#nav-futures');await wait("!document.querySelector('#blotter-risk').disabled&&"+idle,60000);await click('#blotter-risk');await wait("!document.querySelector('#risk-fields').disabled&&"+idle);
+ await openPositions(click,wait);await wait("!document.querySelector('#blotter-risk').disabled&&"+idle,60000);await click('#blotter-risk');await wait("!document.querySelector('#risk-fields').disabled&&"+idle);
  await click('#risk-form input[value=custom]');await set('#risk-factor',target);await set('#risk-bump','0.05');await click('#risk-run');await wait("!document.querySelector('#desk-run').hidden&&"+idle,60000);
  await evaluate("document.querySelector('#desk-risk-full').open=true");await wait("document.querySelector('#desk-risk-full-results canvas')");
  await check('the Blotter renders the same exact financial values through the shared full-report widget',

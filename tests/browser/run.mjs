@@ -37,6 +37,7 @@ import {run as operatingSettings} from './operating-settings.mjs';
 import {run as factorHistory} from './factor-history.mjs';
 import {run as crudeSetup} from './crude-setup.mjs';
 import {run as riskWorkspace} from './risk-workspace.mjs';
+import {run as blotterQuery} from './blotter-query.mjs';
 import {run as blotterStreaming} from './blotter-streaming.mjs';
 import {run as unifiedTrading} from './unified-trading.mjs';
 import {run as physicalLng} from './physical-lng.mjs';
@@ -129,7 +130,7 @@ import {run as pageVisibility} from './page-visibility.mjs';
 async function issueReportsSuite(browser){await openIssueReporting(browser);await runIssueReportsFlow(browser);}
 // Opening every sidebar entry shares this suite's browser: each owned browser opens a preview session, and the preview caps them.
 async function marketNavigation(browser){await startupRequests(browser);await dateContext(browser);await marketNavigationRead(browser);await curveRendering(browser);await marketsDesk(browser);await deliveryDesk(browser);await startupAccess(browser);await reference(browser);await marketContext(browser);await scheduleExamples(browser);await referenceEditor(browser);await navigationCache(browser);await lazyReads(browser);await pageVisibility(browser);}
-async function tradingNavigation(browser){await blotterStreaming(browser);await futuresLoading(browser);await futuresAdmission(browser);await futures(browser);await newTradePage(browser);}
+async function tradingNavigation(browser){await blotterQuery(browser);await blotterStreaming(browser);await futuresLoading(browser);await futuresAdmission(browser);await futures(browser);await newTradePage(browser);}
 // The Dashboard shares the risk suite's browser: each owned browser opens a preview session, and the preview caps them.
 async function ppaEntry(browser){await ppa(browser);await ppaComposed(browser);}
 async function riskAndDashboard(browser){await risk(browser);await riskWorkspace(browser);await dashboard(browser);}

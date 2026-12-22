@@ -53,6 +53,8 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
   // Exercise the first valuation after an input change, rather than reopening an unchanged cached read.
   await click('#nav-market');await set('#snapshot',frame);await wait(idle);await evaluate('window.__futuresResponses=[]');const firstRead=0;
   await evaluate("window.__holdWorkspace=true;document.querySelector('#nav-futures').click()");
+  await wait("document.querySelector('#blotter-query')?.checkVisibility()&&!document.querySelector('#blotter-query-run').disabled");
+  await evaluate("document.querySelector('#blotter-query-run').click()");
   // The count of booked positions is read beside the held valuation.
   await wait("typeof window.__releaseWorkspace==='function'&&document.body.getAttribute('aria-busy')==='false'&&window.__futuresResponses.some(r=>r.path==='/api/trading/positions')&&/^Valuing \\d+ positions$/.test(document.querySelector('#blotter-load-text').textContent)");
   await check('no position is drawn while the priced workspace request is held, and the status counts the booked positions being valued',"(()=>{const page=window.__futuresResponses.filter(r=>r.path==='/api/trading/positions').at(-1)?.data;return page?.total>0&&document.querySelectorAll('#desk-positions .tabulator-row:not(.tabulator-group)').length===0&&document.querySelector('#blotter-load-text').textContent==='Valuing '+page.total+' positions'&&document.querySelector('#futures-page').dataset.pricingState==='pending';})()");
@@ -466,7 +468,7 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
   await evaluate(`(()=>{const send=window.fetch;window.__noCloses=true;window.fetch=async(input,init)=>{const response=await send(input,init);if(!window.__noCloses||input!=='/api/market/dates'||!response.ok)return response;const data=await response.json();return new Response(JSON.stringify({...data,dates:[],unavailable:[],minDate:null,maxDate:null}),{status:200,headers:{'Content-Type':'application/json'}});};})()`);
   await persona('layout_browser');await evaluate('window.__noCloses=false');await click('#nav-futures');
   await check('switching accounts without a market date clears the prior layout immediately',"document.querySelector('#snapshot').value===''&&document.querySelector('#blotter-saved').options.length===1&&document.querySelector('#blotter-name').value===''&&document.querySelector('#blotter-column-choices').children.length===0&&document.querySelector('#blotter-mode').value==='trades'");
-  await persona('trader');await set('#snapshot',frame);await wait(idle);await click('#nav-futures');
+  await persona('trader');await set('#snapshot',frame);await wait(idle);await click('#nav-futures');await click('#blotter-query-run');
   await menu('blotter-settings');await set('#blotter-name','Denied view');await evaluate(`(()=>{const send=window.fetch;window.fetch=async(input,init)=>{if(input==='/api/table-views/blotter'&&init?.method==='POST')return new Response(JSON.stringify({code:'access_denied',message:'Synthetic access denial'}),{status:403,headers:{'Content-Type':'application/json'}});return send(input,init);};})()`);await click('#blotter-save');
   await check('denied account save clears cached rows and never claims success',"document.querySelector('#desk-positions').children.length===0&&!document.querySelector('#error').hidden&&document.querySelector('#blotter-saved').options.length===1");
   await persona('viewer');
@@ -474,7 +476,7 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
   await check('market-only viewer sees no trading navigation or cached holdings',"document.querySelector('#nav-futures').hidden&&document.querySelector('#futures-page').hidden&&document.querySelector('#desk-positions').children.length===0");
   await setupTradingReplies(evaluate);
   await evaluate(`(()=>{const send=window.fetch;window.__futuresRequests=[];window.__futuresResponses=[];window.fetch=async(input,init)=>{if(input==='/api/futures/book')window.__futuresRequests.push(JSON.parse(init.body));const response=await send(input,init);if(input==='/api/trading/workspace'||input==='/api/trading/blotter'||input==='/api/futures/catalog')window.__futuresResponses.push({path:input,data:await response.clone().json()});return response;};})()`);
-  await persona('trader');await set('#snapshot',frame);await wait(idle);await click('#nav-futures');
+  await persona('trader');await set('#snapshot',frame);await wait(idle);await click('#nav-futures');await click('#blotter-query-run');
   await click('#profile-open');await set('#zone','America/Chicago');await submit('#preferences-form');
   await newTrade({click,wait},'futures');await set('#futures-contract',contract);await set('#futures-book',book);await set('#futures-lots','1');
   await set('#futures-execution','3');await evaluate("for(const id of ['futures-legal-entity','futures-counterparty','futures-clearing-broker']){const s=document.getElementById(id);s.selectedIndex=1;s.dispatchEvent(new Event('input',{bubbles:true}));}");await submit('#futures-form');

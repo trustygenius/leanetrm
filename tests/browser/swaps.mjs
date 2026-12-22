@@ -1,3 +1,4 @@
+import {openPositions} from './blotter-query.mjs';
 import {chooseCalendars} from './side-calendars.mjs';
 import {profileMinuteLabel} from './known-at.mjs';
 import {inspectPositionSide,scheduleRows} from './position-schedules.mjs';
@@ -38,7 +39,7 @@ export async function run({command,evaluate,wait,click,set:setValue,submit,perso
  await evaluate(`(async()=>{const token=(await(await window.workspaceFetch('/api/bootstrap')).json()).csrfToken;const post=async(path,body)=>{const r=await window.workspaceFetch('/api/'+path,{method:'POST',headers:{'Content-Type':'application/json','X-Preview-CSRF':token},body:JSON.stringify(body)});if(!r.ok)throw Error(await r.text());return r.json();};const calendar=(await(await window.workspaceFetch('/api/date-schedules')).json()).calendars.find(c=>c.reference.code==='test_business').reference;const v=await post('date-schedules/save',{definition:{name:'Synthetic delivery anchors',symbol:'oe.editor_anchors',firstMonth:'2020-12',lastMonth:'2021-03',anchor:'day',day:1,shortMonth:'reject',adjustment:'unadjusted',calendar:null},calendar,selection:'context_month',effectiveFrom:'2020-12-01',effectiveTo:'2021-04-01'});window.__dateVersion={id:v.id,version:v.version,generation:v.generation};})()`);
  await persona('approver');await evaluate(`(async()=>{const token=(await(await window.workspaceFetch('/api/bootstrap')).json()).csrfToken;const r=await window.workspaceFetch('/api/date-schedules/publish',{method:'POST',headers:{'Content-Type':'application/json','X-Preview-CSRF':token},body:JSON.stringify(window.__dateVersion)});if(!r.ok)throw Error(await r.text());})()`);
  await persona('trader');const frame=await evaluate("(async()=>{const w=await(await window.workspaceFetch('/api/workspace')).json();return w.frames.find(f=>f.at.startsWith('2020-12-18')&&w.initialFrameIds.includes(f.id)).id;})()");
- await set('#snapshot',frame);await wait(idle);await click('#nav-futures');
+ await set('#snapshot',frame);await wait(idle);await openPositions(click,wait);
  await startNewTrade({click,wait});
  await check('trade entry offers all fifteen products and selects none',"[...document.querySelectorAll('#new-trade-product button[aria-pressed]')].map(b=>b.id+':'+b.querySelector('.instrument-name').textContent+':'+b.getAttribute('aria-pressed')).join()==='new-trade-futures:Future:false,new-trade-options:Futures option:false,new-trade-swaps:Swap:false,new-trade-fx:FX forward / swap:false,new-trade-ppa:PPA:false,new-trade-rec:REC forward:false,new-trade-ftr:ISO FTR/CRR obligation:false,new-trade-gas:Physical gas:false,new-trade-park-loan:Park and loan:false,new-trade-lng:Physical LNG:false,new-trade-gas-locations:Two-location gas:false,new-trade-crude:Physical crude:false,new-trade-toll:Heat-rate call option:false,new-trade-transport:Transport:false,new-trade-storage:Gas storage:false'","[...document.querySelectorAll('#new-trade-product button')].map(b=>b.id+':'+b.getAttribute('aria-pressed'))");
  await closeNewTrade({click,evaluate,wait});
@@ -353,7 +354,7 @@ export async function run({command,evaluate,wait,click,set:setValue,submit,perso
   window.__customProjection={catalogId:catalog.sources.find(s=>s.code==='base_forward').catalogId,curveId:saved.id,version:saved.version,outputNode:definition.output,position:1,selection:'single_output_position_v1',implementation:'published_custom_curve_projection_v1'};
  })()`);
  await persona('approver');await evaluate("window.__customCall('custom-curves/publish',{requestId:crypto.randomUUID(),shockDefault:{basis:'absolute',amount:'0.01',ticks:null},...window.__customVersion})");
- await persona('trader');await set('#snapshot',frame);await wait(idle);await click('#nav-futures');
+ await persona('trader');await set('#snapshot',frame);await wait(idle);await openPositions(click,wait);
  await start('base_forward','monthly');await fill('0','monthly','none');await set('#swap-quantity','10');
  const published=await evaluate("(()=>{const i=window.__swaps.filter(r=>r.path==='/api/swaps/catalog').at(-1).data.indices.find(i=>i.curve==='base_forward'),choice=i.customProjections.find(p=>p.reference.curveId===window.__customProjection.curveId);if(!choice)throw Error('Published compatible projection missing');window.__customProjection=choice.reference;return JSON.stringify(choice.reference);})()");
  await set('#swap-price-source',published);await click('#swaps-draft-price');
@@ -437,7 +438,7 @@ export async function run({command,evaluate,wait,click,set:setValue,submit,perso
  await check('a swap\'s Open curve lands on its curve with its contract open in the panel, so the contract\'s point was found',
   `document.querySelector('#curve-title').textContent===${JSON.stringify(receiveMarket)}&&!document.querySelector('#contract-panel').hidden&&document.querySelector('#contract-panel-head .side-panel-reference').textContent.startsWith(${JSON.stringify(receiveMarket)})&&document.querySelector('#error').hidden&&document.querySelector('#notice').hidden`,
   "[document.querySelector('#curve-title').textContent,document.querySelector('#contract-panel-head').textContent,document.querySelector('#error').textContent,document.querySelector('#notice').textContent]");
- await click('#nav-futures');await wait("!!document.querySelector('#desk-positions .tabulator-row:not(.tabulator-group)')");
+ await openPositions(click,wait);await wait("!!document.querySelector('#desk-positions .tabulator-row:not(.tabulator-group)')");
 
  await start('daily_gas');await fill('3');await set('#swap-spread','0.1');
  await set('#swap-commodity',other.commodity);

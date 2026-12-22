@@ -1,5 +1,12 @@
 # Delivery plan and acceptance criteria
 
+Implemented on this branch — [Blotter queries](blotter-workbench.md#scope-and-personal-sidebar-views).
+Opening the page reads the directory and saved views. Reading positions starts
+with a query or a chosen saved view, including an optional browser preference
+for automatic opening. Users can close and restore the secondary panes. Book
+and portfolio selection scopes the server read. Text search filters the grid
+after valuation and does not reduce pricing work.
+
 Implemented on this branch — workspace appearance (D383, amended). A shared
 theme picker offers Daybreak Grid by default, Foundry Daybreak and Energy Grid
 in light and dark modes. Preferences stay in the browser. The workbench and

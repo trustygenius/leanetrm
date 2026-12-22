@@ -2522,7 +2522,26 @@ body.assistant-open.assistant-overlay main .floating-context{display:none}
 .scope-empty{margin:8px 4px;font-size:12px;color:var(--text-3)}
 .scope-picker-panel{position:absolute;z-index:25;left:0;right:0;box-shadow:var(--shadow)}
 #blotter-scope[open]>.table-menu-panel{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 16px;overflow:visible;max-height:none}
+#blotter-scope .table-scope-fields{display:contents}
 #blotter-scope .scope-picker{margin-bottom:8px}
+#details-empty-close{float:right}
+#blotter-new-query{margin-left:auto}
+#blotter-new-query,#blotter-reset-layout{padding:3px 8px;min-height:26px;font-size:12px}
+#blotter-dock .dock-collapse,#details-collapse{font-size:18px;min-height:28px;min-width:28px}
+#blotter-query{overflow:auto;min-height:0;padding:clamp(16px,3vw,36px);background:var(--surface)}
+#blotter-query>*{max-width:680px;margin-inline:auto}
+#blotter-query h2{font-size:20px;margin-block:0 22px}
+#blotter-query .table-scope-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:0 16px}
+#blotter-query .table-scope-fields>div{min-width:0}
+#blotter-query .scope-picker-panel{position:static;box-shadow:none}
+#blotter-query>label,#blotter-query .scope-label{display:block;font-size:13px;color:var(--text-2);margin-bottom:6px}
+#blotter-query-text{display:block;width:100%;min-height:40px}
+#blotter-query-run{display:block;width:100%;margin-top:20px}
+#blotter-query .field-help{margin-block:10px;line-height:1.5;color:var(--text-2)}
+#blotter-query :is(input,button):focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+#futures-page:not([data-entry]) #blotter-workspace[data-query] :is(.table-workspace-stage,.table-workspace-rows,.table-menu,.table-workspace-actions>button:not(#futures-new)){display:none}
+#futures-page:not([data-entry]) #blotter-workspace[data-query]>.table-workspace{overflow:auto}
+#futures-page[data-entry] #blotter-query{display:none}
 #blotter-scope .field-help{grid-column:1/-1;margin:0;font-size:12px}
 #blotter-scope-apply{grid-column:2;justify-self:end;margin-top:8px}
 @media(max-width:600px){#blotter-scope[open]>.table-menu-panel{grid-template-columns:minmax(0,1fr)}#blotter-scope-apply{grid-column:1}}

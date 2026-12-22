@@ -1,3 +1,4 @@
+import {openPositions} from './blotter-query.mjs';
 const q=JSON.stringify;
 
 async function postJson(evaluate,path,body){
@@ -188,7 +189,7 @@ export async function openBatteryExtrinsic(browser,{width=1440,height=1000}={}){
   },
  });
 
- await click('#nav-futures',30000);
+ await openPositions(click,wait,30000);
  if(closeSession){await set('#close-session',closeSession);await wait(idle,30000);}
  await set('#snapshot',snapshotId);
  await wait(idle,30000);

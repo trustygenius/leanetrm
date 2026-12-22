@@ -47,7 +47,7 @@ function observeLoad(expectedKeys){
   window.blotterObserver=observer;
  };
 }
-const result={scope:'all authorized books',protocol:'Blotter click to every expected grid row installed and two animation frames. Each sample starts in a freshly loaded page after selecting the exact benchmark close. Login, page bootstrap and close selection are outside the clock. API process is already warm; completed requests only.',navigation:[]};
+const result={scope:'all authorized books',protocol:'Blotter click through Show all trades to every expected grid row installed and two animation frames. Each sample starts in a freshly loaded page after selecting the exact benchmark close. Login, page bootstrap and close selection are outside the clock. API process is already warm; completed requests only.',navigation:[]};
 await withOwnedBrowser(targetFile,browser,async({command,evaluate,wait,persona,set,idle,url})=>{
  await command('Emulation.setDeviceMetricsOverride',{width:1440,height:1050,deviceScaleFactor:1,mobile:false});
  await command('Page.addScriptToEvaluateOnNewDocument',{source:`(${observeLoad.toString()})(${JSON.stringify(target.rowKeys)});`});
@@ -76,6 +76,8 @@ await withOwnedBrowser(targetFile,browser,async({command,evaluate,wait,persona,s
   if(await evaluate("document.querySelectorAll('#desk-positions .tabulator-row:not(.tabulator-group)').length>0"))
    throw Error('A fresh-page sample must not already contain a financial grid.');
   await evaluate("window.beginBlotterMeasurement();document.getElementById('nav-futures').click();true");
+  await wait("document.getElementById('blotter-query-run')?.checkVisibility()&&!document.getElementById('blotter-query-run').disabled");
+  await evaluate("document.getElementById('blotter-query-run').click();true");
   await collect('navigation');await wait(idle,60000);
  }
 });

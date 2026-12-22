@@ -1,3 +1,4 @@
+import {openPositions} from './blotter-query.mjs';
 // Listed futures options from New trade (D288): the series picked through lists that cascade from the backend catalog, one field per row;
 // the coming-soon items drawn and never sent; the backend's refusal of margined premium shown; a booking whose response is lost retried
 // under its own request identity into one trade; the trade in the Blotter with its settlement and PV; the fallback series labelled with its
@@ -34,7 +35,7 @@ export async function run({command,evaluate,wait,click,set,persona,check,idle,ur
     if(option){const body=init?.body?JSON.parse(init.body):null,answer=await response.clone().json().catch(()=>null);window.optionCalls.push({path:option[1],body,status:response.status,answer});
      if(option[1]==='book'&&window.loseNextBooking){window.loseNextBooking=false;throw new TypeError('Failed to fetch');}}
     return response;});})()`);
-  await persona('trader');await click('#example');await click('#nav-futures');
+  await persona('trader');await click('#example');await openPositions(click,wait);
   await wait("!!document.querySelector('#desk-positions .tabulator-row[data-row-key]')&&!!window.blotterRows&&"+idle,60000);
  }
  // The last booking answered with its trade, which the Blotter, read again once the trade is saved, holds.
@@ -173,10 +174,10 @@ export async function run({command,evaluate,wait,click,set,persona,check,idle,ur
  await check('and is offered again once the updated values are shown',`(()=>{const offered=${offered};return offered.lifecycle&&offered.chain;})()`,offered);
  // A switched account selects no market date by default (D334), so it opens the same example inputs.
  // A role without booking authority reads the same holding with every lifecycle action off, and the backend's reason why.
- await evaluate('window.blotterRows=null');await persona('risk');await click('#example');await click('#nav-futures');await wait("!!window.blotterRows&&"+idle,60000);await find(receipt.tradeId);await details(row);await terms();
+ await evaluate('window.blotterRows=null');await persona('risk');await click('#example');await openPositions(click,wait);await wait("!!window.blotterRows&&"+idle,60000);await find(receipt.tradeId);await details(row);await terms();
  await check('a reader keeps the option facts and shared-workspace navigation without a retired financial form',
   "!!document.querySelector('#option-open-lifecycle')&&!document.querySelector('#option-exercise')&&!document.querySelector('#option-abandon')&&document.querySelector('.option-lifecycle').textContent.includes('saved action policies')");
- await evaluate('window.blotterRows=null');await persona('trader');await click('#example');await click('#nav-futures');await wait("!!window.blotterRows&&"+idle,60000);
+ await evaluate('window.blotterRows=null');await persona('trader');await click('#example');await openPositions(click,wait);await wait("!!window.blotterRows&&"+idle,60000);
 
  // The series that settles at intrinsic is booked as a person books it, and its position says which mode values it.
  await newTrade({click,wait},'options');
@@ -257,7 +258,7 @@ export async function run({command,evaluate,wait,click,set,persona,check,idle,ur
  await check('leaving the ticket with typed entries asks first whether to discard them',`!!${discard}&&document.querySelector('#page-title').textContent!=='Vol surfaces'`);
  await evaluate(`${discard}.click()`);
  await surfaceOpened('the ticket\'s Volatility surface opens Vol surfaces on the chosen series\' product at the ticket\'s context',chosen.product,ticketRead,chosen.definitionRevisionId);
- await click('#nav-futures');await wait("document.querySelector('#page-title').textContent==='Blotter'&&!!document.querySelector('#desk-positions .tabulator-row[data-row-key]')&&"+idle,60000);
+ await openPositions(click,wait);await wait("document.querySelector('#page-title').textContent==='Blotter'&&!!document.querySelector('#desk-positions .tabulator-row[data-row-key]')&&"+idle,60000);
  await find(receipt.tradeId);await details(row);
  await evaluate("[...document.querySelectorAll('#position-details [role=tab]')].find(t=>t.textContent==='Terms')?.click()");
  await wait("!!document.querySelector('#option-trade-vol-surface')&&"+idle,30000);

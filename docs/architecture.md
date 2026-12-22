@@ -1756,8 +1756,8 @@ business permissions and financial context. The [visual system](blotter-desk.md#
 describes the choices and how rendered charts follow them.
 
 Ordinary table screens share the table renderer and a reusable table workspace
-for column, filter, pivot and named-view controls. Blotter displays the table
-immediately; optional configuration opens from its toolbar. Pivot arithmetic
+for column, filter, pivot and named-view controls. The Blotter opens on a
+query or an explicitly chosen saved view. The toolbar configures results. Pivot arithmetic
 remains a managed operation supplied by the consuming screen. Row/column pivots
 reshape those exact returned groups without browser aggregation. The shared grid
 retains exact decimal strings for sorting and export. A shared chart component
@@ -1773,7 +1773,14 @@ column filters with visible row counts. Connected pricing worksheets keep their
 complete contract mappings. Filtering never changes calculation inputs or access;
 filter state is discarded when its authorized data/context scope changes.
 
-Trading opens a **Blotter** of individual trade bindings. Named views select
+Opening the **Blotter** reads the authorized directory and account views.
+The first position read and valuation require an explicit query, an opened
+view or a direct action such as inspecting a trade. A user may opt into
+automatically running a saved view on this browser. Only its exact version
+identifier is remembered for the workspace, account and example. A missing
+or superseded version returns to the query. The same tab can resume a
+requested result subject to its usual freshness and authority checks.
+Named views select
 columns, portfolio/book filters, row filters and an explicit pivot layout. Pivots
 use the managed backend, preserving exact quantity and currency partitions; they
 do not merge obligations. Saving a view does not save or choose market inputs,

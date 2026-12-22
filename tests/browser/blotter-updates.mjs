@@ -1,3 +1,4 @@
+import {openPositions} from './blotter-query.mjs';
 import {sideSession,correctSyntheticBase} from './side-session.mjs';
 import {workspaceProbeScript} from './workspace-probe.mjs';
 export async function run({command,evaluate,wait,click,set,submit,persona,check,idle,url}){
@@ -8,7 +9,7 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
   if(input==='/api/trading/workspace'&&window.__failValues){window.__failValues=false;window.__valueFailures++;return new Response(JSON.stringify({code:'request_failed'}),{status:503,headers:{'Content-Type':'application/json'}});}
   const response=await read(input,init);if(input==='/api/trading/changes'&&window.__holdChangedHead&&response.ok&&(await response.clone().json()).version!==JSON.parse(init.body).version){window.__holdChangedHead=false;await new Promise(resolve=>window.__releaseChangedHead=resolve);}if(input==='/api/market/input-curve-shapes'){window.__shapeReads++;if(window.__holdShape){window.__holdShape=false;await new Promise(resolve=>window.__releaseShape=resolve);}}if(input==='/api/trading/workspace'&&response.ok)window.__valueReads.push(await response.clone().json());return response;});})()`);
  const frame=await evaluate("(async()=>{const w=await(await window.workspaceFetch('/api/workspace')).json();return w.frames.find(f=>f.at.startsWith('2020-12-18')&&w.initialFrameIds.includes(f.id)).id;})()");
- await set('#snapshot',frame);await wait(idle);await click('#nav-futures');await wait("window.__valueReads.length&&document.querySelector('#futures-page').dataset.pricingState==='complete'&&"+idle);
+ await set('#snapshot',frame);await wait(idle);await openPositions(click,wait);await wait("window.__valueReads.length&&document.querySelector('#futures-page').dataset.pricingState==='complete'&&"+idle);
  const held=await evaluate("window.__valueReads.at(-1).blotter.holdings.find(h=>h.instrumentType==='future')");
  await set('#blotter-filters .table-search',held.tradeReference);await wait("document.querySelectorAll('#desk-positions .tabulator-row:not(.tabulator-group)').length===1");
  await click('#desk-positions .tabulator-row:not(.tabulator-group)');await wait("!!document.querySelector('#position-details-view .side-terms-list')&&!!document.querySelector('#desk-positions .tabulator-row:not(.tabulator-group)')&&"+idle);

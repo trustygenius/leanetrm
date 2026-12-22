@@ -64,8 +64,8 @@ export async function run({command,evaluate,wait,click,set,persona,check,idle,ur
   await check('an automatic retained-curve read cannot post a stale error over a newer explicit selection',`document.querySelector('#contracts').textContent===${JSON.stringify(latest)}&&document.querySelector('#error').hidden`,"({error:document.querySelector('#error').textContent,read:document.querySelector('#market-page').dataset.readState})");
   await check('read submissions acknowledge without embedding their calculation result',
    "__reads.posts.some(p=>p.operation==='curve.evaluate.v1')&&__reads.acks.every(a=>a.status===202&&a.body.state==='accepted'&&!('result' in a.body))");
-  await evaluate("__reads.hold.push('trading.freshness.v1');document.querySelector('#nav-futures').click()");await wait('__reads.held.length===1',30000);
-  await check('initial trade freshness is local to the blotter and does not disable Risk navigation',"!document.querySelector('#nav-risk-var').disabled&&document.querySelector('#futures-page').dataset.readState==='pending'");
+  await evaluate("__reads.hold.push('trading.directory.v1');document.querySelector('#nav-futures').click()");await wait('__reads.held.length===1',30000);
+  await check('the initial book directory is local to the blotter and does not disable Risk navigation',"!document.querySelector('#nav-risk-var').disabled&&document.querySelector('#futures-page').dataset.readState==='pending'");
   await evaluate("document.querySelector('#nav-risk-var').click();__reads.release()");
   await wait("document.querySelector('#risk-page').dataset.readState!=='pending'&&!document.querySelector('#risk-page').hidden",30000);
   await wait("document.querySelector('#risk-history-panel').dataset.readState==='ready'",30000);
@@ -90,8 +90,10 @@ export async function run({command,evaluate,wait,click,set,persona,check,idle,ur
    "!document.querySelector('#nav-market').disabled&&!document.querySelector('#nav-risk-runs').disabled&&document.querySelector('#risk-parametric-fields').disabled&&document.querySelector('#workspace-risk-report').getAttribute('aria-busy')==='true'");
   await evaluate("document.querySelector('#nav-risk-runs').click();__reads.release()");await wait(idle,30000);
   await check('completed VaR keeps the explicitly selected report-history view',"document.querySelector('#nav-risk-runs').classList.contains('active')&&document.querySelector('#error').hidden");
-  await check('actual curves, trades and risk reads share the admitted transport',
-   "['curve.evaluate.v1','trading.freshness.v1','trading.directory.v1','portfolio.risk.scope.v1','portfolio.risk.catalog.v1'].every(operation=>__reads.posts.some(post=>post.operation===operation))");
+  await check('leaving the query page sends no position or pricing request',
+   "!__reads.posts.some(p=>/^trading\\.(freshness|positions|workspace)\\./.test(p.operation))");
+  await check('actual curve, trading directory and risk reads share the admitted transport',
+   "['curve.evaluate.v1','trading.directory.v1','portfolio.risk.scope.v1','portfolio.risk.catalog.v1'].every(operation=>__reads.posts.some(post=>post.operation===operation))");
   const origin=await evaluate("sessionStorage.setItem('synthetic-held-startup-read','trading.directory.v1');performance.timeOrigin");
   await command('Page.reload');await wait(`performance.timeOrigin!==${origin}&&window.__reads?.held.length===1`,30000);
   await evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');

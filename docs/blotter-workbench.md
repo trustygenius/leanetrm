@@ -4,7 +4,7 @@ Status: implemented locally; not qualified for production. It builds on
 [blotter-desk.md](blotter-desk.md) and replaces that document's desk layout
 and position expansion. Its decisions are D272–D277 in
 [decisions.md](decisions.md) (the page report's layout is D271).
-Local page performance: the Blotter p50/p95 was 555/618 ms against the 1000 ms
+Before query-first opening, the local Blotter p50/p95 was 555/618 ms against the 1000 ms
 budget on a synthetic fixture (24 trades, 16 swaps, 92 contracts, 12 curves,
 40 ms latency, 5 samples); that is a local figure, not a qualification.
 
@@ -57,8 +57,9 @@ list without moving it, and actions on a position from the position itself.
    arrangement is part of a saved Blotter view.
 6. The Blotter can pop out into its own window that stays tied to the main
    window.
-7. First load shows booked details and valuation progress; financial rows wait
-   for the complete report (D479).
+7. Show a query before loading positions. Once requested, show valuation
+   progress and preview booked details only where the preview respects the
+   query. Financial rows wait for the complete report (D479).
 8. A context menu on the selected row offers the actions a trader takes on a
    position, including a pre-filled close-out reviewed before booking.
 9. Every Blotter action is one operation that the UI and the assistant both
@@ -176,8 +177,9 @@ The default arrangement, top to bottom:
 
 ## Panes: arrange, resize, collapse
 
-- Panes are the Summary strip, Positions grid, Details and Charts. Each has a
-  header with its title, a drag grip and a collapse control (⌄ / ⌃).
+- Close Summary, Details or Charts with ×. Reopen it with ⌃ on its bar.
+  In a tab group containing Positions, closing a secondary pane shows
+  Positions again. Choose the tab to return to it.
 - Dragging a pane header onto another pane's edge docks it on that side;
   onto its centre makes them tabs in one group. This is the Curve builder
   dock interaction, generalized: `curve-dock-model.ts` becomes a shared dock
@@ -194,9 +196,9 @@ The default arrangement, top to bottom:
   is saved in the named Blotter view. This bumps `BlotterView` to version 6;
   version 5 views follow the existing earlier-version rule. An unsaved
   arrangement persists for the browser session like other unsaved view
-  edits. **Reset layout** restores the default arrangement; with the details
-  open it first asks about their edits, as collapsing them does, and is
-  refused while the page is busy.
+  edits. **Restore layout** beside Positions brings back Summary and Charts,
+  with Details closed until a row opens. It preserves the query and asks
+  before discarding edits. It is unavailable while the page is busy.
 
 ## Positions grid
 
@@ -231,6 +233,26 @@ The default arrangement, top to bottom:
 
 ## Scope and personal sidebar views
 
+Start with **Find trades**. Choose portfolios or books, optionally type a
+trade ID, market or instrument, then press **Run query** or Enter. With no
+criteria, **Show all trades** explicitly requests all authorized books.
+**New query** starts again. Opening the page alone does not read positions
+or start a valuation. A return within the same tab can resume a chosen
+result after the usual freshness check.
+
+Books and portfolios determine which trades are valued. Search and column
+filters narrow the displayed rows only. Totals and charts still cover the
+selected books and portfolios. To save the criteria and pane layout, open
+**Save view** from the results, give the view a name and save. Select a
+saved view to run it at the current close.
+
+Check **Open this view automatically in this browser** when saving to run
+that version next time. The preference is scoped to this account, workspace
+and example. It stores only the saved version identifier. Clear the box and
+save again, or delete the view, to stop automatic opening. A changed or
+missing version or unavailable browser storage leaves the query open.
+A saved view never selects dates, market inputs or authority.
+
 Blotter and Risk share searchable checkbox pickers for portfolios and books.
 Choosing portfolios shows their included books, using exact memberships from
 the authorized directory. Empty book selection means all readable books within
@@ -238,7 +260,8 @@ that portfolio scope. Selecting both retains the backend's intersection.
 A selected book outside the chosen portfolios stays visible with an explanation
 and a remove action; no scope is silently broadened. Unavailable saved IDs have
 generic labels rather than names from an earlier directory. Blotter stages these
-choices until **Apply filters**; Risk applies them after its unsaved-setup guard.
+choices until the query runs or **Apply filters** is pressed on the result.
+Risk applies them after its unsaved-setup guard.
 
 To keep a product or other filtered view, choose its filters and columns, open
 **Save view**, name it, select **Pin to sidebar**, and save. Pins use the existing
@@ -259,7 +282,7 @@ positions and native booking operations remain in the common Blotter.
   schedule, which D253 placed under the row, shows in the Details pane with
   the sides table.
 - Header: ◂ ▸ (previous and next position in grid order), the position's
-  title, and ⌄ to collapse. The common pane header offers maximize/restore,
+  title, and × to close. The common pane header offers maximize/restore,
   as it does for Summary, Positions and Charts. Maximizing temporarily fills
   the dock with Details without changing its saved arrangement or remounting
   the editor. Collapse or reset restores the arrangement.
@@ -295,7 +318,8 @@ positions and native booking operations remain in the common Blotter.
   under the toolbar and a status line show what is happening: "Valuing
   positions" while the read runs, and "Valuing positions · 74 of 120 complete" as
   the backend completes positions.
-- D479 shows the first authorized page of at most 64 booked positions in a
+- For a requested trade view without search or column filters, D479 shows
+  the first authorized page of at most 64 booked positions in a
   separate read-only preview while values are pending. It states the displayed
   count and whole-scope count, and lists trade, book, instrument, market, delivery
   and booked quantity. It has no prices, totals, filters, grouping or row actions,

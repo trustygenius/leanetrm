@@ -270,6 +270,8 @@ export function renderDataGrid(host:HTMLElement,key:string,scope:string,headers:
     // The totals are one row pinned below all the rows, never repeated under each group.
     ...(options.totals?{columnCalcs:'table'}:{}),
     ...(options.tree?{dataTree:true,dataTreeStartExpanded:(row:GridRow)=>options.tree?.open.has(keyOf(row))??false}:{}),
+    // Apply saved criteria before the grid mounts its first rows.
+    ...(state.query||state.columns.some(value=>value!==null)?{initialFilter:matches}:{}),
     initialSort:options.layout.sort.filter(s=>options.keys.includes(s.key)).map(s=>({column:field(options.keys.indexOf(s.key)),dir:s.direction})),
   });
   // The person's place: every change of the rows, their grouping, sorting, filters or columns, and of the grid's width, keeps the first row

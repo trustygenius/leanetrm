@@ -1,3 +1,4 @@
+import {openPositions} from './blotter-query.mjs';
 import {chooseCalendars} from './side-calendars.mjs';
 import {reloadPage,reloadPageLeaving} from './reload-page.mjs';
 import {sideSession} from './side-session.mjs';
@@ -68,7 +69,7 @@ export async function run({command,evaluate,listen,wait,click,set,persona,check,
  const physical=await evaluate("document.querySelector('#ppa-trade-title').dataset.tradeId");
  await check('double submission creates only revision one',`${text('ppa-trade-title')}.includes('revision 1')&&document.querySelectorAll('#ppa-history tbody tr').length===1`);
  const physicalReference=await evaluate(`window.ppaShared.find(p=>p.tradeId===${JSON.stringify(physical)}).tradeReference`);
- await reload();await captureFrames();await click('#nav-futures');await set('#blotter-filters .table-search',physicalReference);await wait("!!document.querySelector('#desk-positions .tabulator-row:not(.tabulator-group)')&&"+idle);await click('#desk-positions .tabulator-row:not(.tabulator-group)');await wait("!!document.querySelector('#ppa-manage')&&"+idle);await click('#ppa-manage');if(await evaluate("document.querySelector('#ppa-inspection').hidden"))await chooseFrame(fixture.baseFrameAt);
+ await reload();await captureFrames();await openPositions(click,wait);await set('#blotter-filters .table-search',physicalReference);await wait("!!document.querySelector('#desk-positions .tabulator-row:not(.tabulator-group)')&&"+idle);await click('#desk-positions .tabulator-row:not(.tabulator-group)');await wait("!!document.querySelector('#ppa-manage')&&"+idle);await click('#ppa-manage');if(await evaluate("document.querySelector('#ppa-inspection').hidden"))await chooseFrame(fixture.baseFrameAt);
  await check('freshly reopened PPA exposes its required actuals policy outside the hidden entry ticket',"document.querySelector('#ppa-ticket').hidden&&!document.querySelector('#ppa-pending-actuals').value&&document.querySelector('#ppa-pending-actuals').checkVisibility({checkVisibilityCSS:true,checkOpacity:true})&&!document.querySelector('#ppa-pending-actuals').closest('details:not([open])')");await set('#ppa-pending-actuals','require_actuals_v1');
  await click('#ppa-value-trade');await nativeReady();await first('ppa-detail-binding');
  await check('native inspection retains both fall-back hours and server price provenance',`${text('ppa-preview-rows')}.includes('Nov 2, 2031, 1:00 AM GMT-4')&&${text('ppa-preview-rows')}.includes('Nov 2, 2031, 1:00 AM GMT-5')&&document.querySelector('.ppa-schedule-evidence').textContent.includes('priceComponents')&&document.querySelector('#error').hidden`,text('ppa-error'));

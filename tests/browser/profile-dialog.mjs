@@ -1,3 +1,4 @@
+import {openPositions} from './blotter-query.mjs';
 // The profile dialog is modal, so the page banner behind it is inert. Failures of
 // its own actions must stay visible, announced and retryable inside it while open.
 export async function run({command,evaluate,wait,click,set,persona,check,shot,idle,url}){
@@ -21,7 +22,7 @@ export async function run({command,evaluate,wait,click,set,persona,check,shot,id
   async function release(){await evaluate('window.__release()');await wait(idle);}
   await persona('trader');
   const frame=await evaluate("(async()=>{const w=await(await window.workspaceFetch('/api/workspace')).json();return w.frames.find(f=>f.at.startsWith('2020-12-18')&&w.initialFrameIds.includes(f.id)).id;})()");
-  await set('#snapshot',frame);await wait(idle);await click('#nav-futures');
+  await set('#snapshot',frame);await wait(idle);await openPositions(click,wait);
   await click('#profile-open');
   await check('personal settings starts with chat history search unchecked',"!document.querySelector('#assistant-search-history').checked&&!document.querySelector('#assistant-composer #assistant-search-history')");
   await evaluate("document.querySelector('#assistant-search-history').checked=true");

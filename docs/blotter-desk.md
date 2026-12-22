@@ -18,10 +18,9 @@ target from a long list. New futures open an inline form below the table, new
 swaps open a modal, and amending opens a modal that covers the Blotter. Nothing
 links a position to its curve.
 
-The Blotter becomes a trading desk: the first page a trader sees, showing
-current positions at the newest close, a summary of the book, and every
-follow-on action (inspect a curve, book, amend, run risk) beside the positions
-instead of on another page.
+The Blotter is the first page a trader sees. [Find trades](blotter-workbench.md#scope-and-personal-sidebar-views)
+asks which positions to show at the selected close. A chosen view brings
+the book summary and follow-on actions alongside those positions.
 
 ## Goals
 
