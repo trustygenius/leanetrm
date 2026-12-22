@@ -39,10 +39,10 @@ export function createTableWorkspace(host:HTMLElement,options:WorkspaceOptions){
   const note=node('p','Save your filters and layout as a named view. Pin it for one-click access from the sidebar. Dates and market inputs are selected separately.','view-note');note.className='field-help';savePanel.append(note);
   const columnsPanel=menu('Columns','columns'),columnChoices=node('div',undefined,'column-choices');columnChoices.className='table-field-choices';columnsPanel.append(columnChoices);
   const columnNote=node('p','Filters on hidden columns stay active. Pivot units and currencies stay visible.');columnNote.className='field-help';columnsPanel.append(columnNote);
-  const scopePanel=menu('Book / portfolio','scope');
+  const scopePanel=menu('Trade filters','scope');
   const scopeFields=node('div');scopeFields.className='table-scope-fields';scopePanel.append(scopeFields);
   for(const [key,label] of options.scopes){const select=node('select',undefined,key);select.multiple=true;select.size=4;labeled(scopeFields,label+' · none selected means all',select);}
-  const scopeHelp=node('p','Choose portfolios to narrow the available books. No selection includes all readable books in that scope.');scopeHelp.className='field-help';scopePanel.append(scopeHelp);
+  const scopeHelp=node('p','Choose portfolios or books to narrow the choices. An empty field includes all its values.');scopeHelp.className='field-help';scopePanel.append(scopeHelp);
   const scopeApply=button('Apply filters','scope-apply');scopeApply.onclick=()=>{options.onScope();};scopePanel.append(scopeApply);
   const pivotPanel=menu('Pivot','pivot');
   const mode=node('select',undefined,'mode');mode.append(new Option(options.rowLabel,options.rowMode),new Option('Pivot table','pivot'));labeled(pivotPanel,'Display',mode);

@@ -840,8 +840,10 @@ statement reconciliation and financial-accounting work for each.
 
 ### Workbench, history and access
 
-- **Blotter** opens on **Find trades**. Choose portfolios or books, search
-  trade rows, or explicitly show all trades. A named view can reopen
+- **Blotter** opens on **Find trades**. Select portfolios, books,
+  indexes, instrument types and commodities in searchable multi-select lists.
+  Only indexes used by readable trades in the selected books appear. Search
+  within the results or explicitly show all trades. A named view can reopen
   automatically in this browser. Close Summary, Details or Charts with × and
   use **Restore layout** to recover the default panes. Unfiltered trade views
   preview booked positions while valuation runs, with bounded pricing memory

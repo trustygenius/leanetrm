@@ -273,15 +273,18 @@ def capture(args: argparse.Namespace, output: Path) -> None:
             )
         if args.flow == "blotter-query":
             from seed_preview_positions import seed_positions
+            from seed_preview_swaps import seed_swaps
             from seed_session_closes import seed as record_closes
 
             record_closes(query, manifest)
 
-            def book_futures(url: str) -> None:
+            def book_trades(url: str) -> None:
                 root = frames.parent
-                seed_positions(url, (root / ".openetrm-preview").read_text(), root)
+                run_id = (root / ".openetrm-preview").read_text()
+                seed_positions(url, run_id, root)
+                seed_swaps(url, run_id, root)
 
-            prepare = book_futures
+            prepare = book_trades
         run(
             query,
             manifest,

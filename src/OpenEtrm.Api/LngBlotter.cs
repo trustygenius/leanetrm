@@ -11,8 +11,8 @@ namespace OpenEtrm.Api;
 internal static class LngBlotter
 {
  internal static async Task<LngRun> Run(NpgsqlConnection connection,PreviewDatabase database,InputFrame frame,
-  ImmutableArray<Guid> books,ImmutableArray<Guid> portfolios,CancellationToken ct,TradePositionSelection? position=null)=>
-  new(connection,database,frame,await LngPositions.Read(connection,database.Manifest,books,portfolios,ct,position));
+  ImmutableArray<Guid> books,ImmutableArray<Guid> portfolios,CancellationToken ct,TradePositionSelection? position=null,ImmutableHashSet<Guid>? trades=null)=>
+  new(connection,database,frame,BlotterRun.Selected(await LngPositions.Read(connection,database.Manifest,books,portfolios,ct,position),trades,p=>p.Trade));
  internal sealed class LngRun(NpgsqlConnection connection,PreviewDatabase database,InputFrame frame,ImmutableArray<LngPosition> positions):IBlotterProductRun
  {
   public int Positions=>positions.Length;

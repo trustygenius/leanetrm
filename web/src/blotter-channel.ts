@@ -65,7 +65,9 @@ function pageState(state:unknown):PageState{
   }
   if(reported.page==='futures'&&Object.hasOwn(reported,'digestView')){
     const {digestView,...base}=reported;
-    const read=shape({mode:oneOf('trades','pivot'),bookIds:strings,portfolioIds:strings,groupBy:strings,measures:strings,primaryMeasure:orNull(str)})(digestView);
+    const fields={mode:oneOf('trades','pivot'),bookIds:strings,portfolioIds:strings,groupBy:strings,measures:strings,primaryMeasure:orNull(str)};
+    const read=isObject(digestView)&&Object.hasOwn(digestView,'tradeFilters')
+      ?shape({...fields,tradeFilters:shape({indexes:strings,instrumentTypes:strings,commodities:strings})})(digestView):shape(fields)(digestView);
     return {...pageState(base),digestView:read};
   }
   const {page,...fields}=state as Record<string,unknown>;

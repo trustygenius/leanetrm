@@ -21,7 +21,8 @@ public sealed record FuturesStatusRequest(Guid OperationId);
 
 [System.Text.Json.Serialization.JsonUnmappedMemberHandling(System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow)]
 public sealed record FuturesBlotterView(string? Mode,ImmutableArray<Guid> BookIds,ImmutableArray<Guid> PortfolioIds,
-    ImmutableArray<string> GroupBy,ImmutableArray<string> Measures,string? PivotConvention,string? PriceNumericalPolicy=null);
+    ImmutableArray<string> GroupBy,ImmutableArray<string> Measures,string? PivotConvention,string? PriceNumericalPolicy=null,
+    [property:System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] TradeFilters? TradeFilters=null);
 [System.Text.Json.Serialization.JsonUnmappedMemberHandling(System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow)]
 public sealed record FuturesBlotterRequest(FuturesReadRequest Context,FuturesBlotterView View,
     [property:System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] FxReportingSelection? ReportingFx=null,
@@ -154,8 +155,9 @@ public sealed partial class FuturesStore(PreviewDatabase database)
         =>Price(await Scope(connection,data,frame,view,ct,selected));
     // The Blotter's futures: the positions in scope, read before any is valued, then valued together as one unit, since the shared
     // D220 build isolates position-specific failures across all of them at once.
-    internal async Task<FuturesBlotterRun> BlotterRun(NpgsqlConnection connection,PreviewData data,InputFrame frame,FuturesBlotterView view,CancellationToken ct)
-        =>new(this,await Scope(connection,data,frame,view??throw Error("blotter_view","Supply an explicit blotter view."),ct));
+    internal async Task<FuturesBlotterRun> BlotterRun(NpgsqlConnection connection,PreviewData data,InputFrame frame,FuturesBlotterView view,CancellationToken ct,
+        ImmutableHashSet<Guid>? trades=null)
+        =>new(this,await Scope(connection,data,frame,view??throw Error("blotter_view","Supply an explicit blotter view."),ct,trades:trades));
     internal sealed class FuturesBlotterRun(FuturesStore store,HeldScope scope):IBlotterProductRun
     {
         public int Positions{get;}=scope.Resolved.Trades.Sum(t=>t.Instruments.Length);
@@ -307,13 +309,13 @@ public sealed partial class FuturesStore(PreviewDatabase database)
     internal static ImmutableArray<Trade> InSource(IEnumerable<Trade> trades,DefinitionRevision source)=>
         [..trades.Select(t=>(Trade:t,Instruments:t.Instruments.Where(p=>FuturesExecution.Require(p).MarketBinding.Contract.Key.Revision==source).ToImmutableArray()))
             .Where(t=>!t.Instruments.IsEmpty).Select(t=>new Trade(t.Trade.Id,t.Trade.BookId,t.Instruments,t.Trade.Booking))];
-    private async Task<HeldScope> Scope(NpgsqlConnection connection,PreviewData data,InputFrame frame,FuturesBlotterView? view,CancellationToken ct,TradePositionSelection? selected=null)
+    private async Task<HeldScope> Scope(NpgsqlConnection connection,PreviewData data,InputFrame frame,FuturesBlotterView? view,CancellationToken ct,TradePositionSelection? selected=null,ImmutableHashSet<Guid>? trades=null)
     {
         var books=await Books(connection,ct);
         var dimensions=ImmutableArray<BlotterDimension>.Empty;var measures=ImmutableArray<BlotterMeasure>.Empty;
         if(view is not null)
         {
-            if(view.Mode is not("trades" or "pivot") || view.BookIds.IsDefault || view.PortfolioIds.IsDefault || view.GroupBy.IsDefault || view.Measures.IsDefault ||
+            if(view.TradeFilters is not null||view.Mode is not("trades" or "pivot") || view.BookIds.IsDefault || view.PortfolioIds.IsDefault || view.GroupBy.IsDefault || view.Measures.IsDefault ||
                 view.BookIds.Distinct().Count()!=view.BookIds.Length || view.PortfolioIds.Distinct().Count()!=view.PortfolioIds.Length ||
                 view.BookIds.Any(id=>!books.Any(b=>b.Id("id")==id)) || view.PortfolioIds.Any(id=>!books.Any(b=>b.Id("portfolio_id")==id)))
                 throw Error("blotter_view","Choose an explicit view and available exact books/portfolios.");
@@ -322,7 +324,7 @@ public sealed partial class FuturesStore(PreviewDatabase database)
             if(view.Mode=="pivot")FuturesBlotter.Validate(dimensions,measures,view.PivotConvention??"");
             else if(dimensions.Length!=0 || measures.Length!=0 || view.PivotConvention is not null)throw Error("blotter_view","Trade rows do not select pivot rules.");
         }
-        var resolved=await ReadTrades(connection,data,books,view?.BookIds??[],view?.PortfolioIds??[],ct,selected);
+        var resolved=await ReadTrades(connection,data,books,view?.BookIds??[],view?.PortfolioIds??[],ct,selected,trades);
         // Reporting keeps authorized booked terms even when this recorded close omits their source.
         // Risk and retained execution still require every source through the strict Inputs operation.
         var covered=frame.OriginCloseId is not null&&frame.SourceInputs is {} matrix

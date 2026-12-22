@@ -11,8 +11,8 @@ namespace OpenEtrm.Api;
 internal static class CrudeBlotter
 {
  internal static async Task<CrudeRun> Run(NpgsqlConnection connection,PreviewDatabase database,InputFrame frame,
-  ImmutableArray<Guid> books,ImmutableArray<Guid> portfolios,CancellationToken ct,TradePositionSelection? position=null)=>
-  new(connection,database,frame,await CrudePositions.Read(connection,database.Manifest,books,portfolios,ct,position));
+  ImmutableArray<Guid> books,ImmutableArray<Guid> portfolios,CancellationToken ct,TradePositionSelection? position=null,ImmutableHashSet<Guid>? trades=null)=>
+  new(connection,database,frame,BlotterRun.Selected(await CrudePositions.Read(connection,database.Manifest,books,portfolios,ct,position),trades,p=>p.Trade));
  internal sealed class CrudeRun(NpgsqlConnection connection,PreviewDatabase database,InputFrame frame,ImmutableArray<CrudePosition> positions):IBlotterProductRun
  {
   public int Positions=>positions.Length;

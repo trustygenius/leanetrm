@@ -23,7 +23,7 @@ export type PageFocus={tradeIds:string[];pivotCell:PivotCellFocus|null};
 export type PanelReport={panelId:string;kind:string;selection:Record<string,unknown>;layout?:BlotterLayoutShown;view?:BlotterDigestView;focus?:PageFocus;businessDate?:string};
 export type PageReport={panels:PanelReport[];focusedPanelId:string};
 export type BlotterDigestView=BlotterSelection&{primaryMeasure:string|null};
-export type BlotterSelection={mode:'trades'|'pivot';bookIds:string[];portfolioIds:string[];groupBy:string[];measures:string[]};
+export type BlotterSelection={tradeFilters?:import('./blotter-layout.js').TradeFilters;mode:'trades'|'pivot';bookIds:string[];portfolioIds:string[];groupBy:string[];measures:string[]};
 export type TradeShown={tradeId:string;instrumentType:TradingInstrumentType;revision:number;reference:string};
 /** A new trade being entered in the Blotter's panel: of its product, or of none until the person chooses one. */
 export type EntryShown={product:NewProduct|null};

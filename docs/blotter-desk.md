@@ -19,8 +19,9 @@ swaps open a modal, and amending opens a modal that covers the Blotter. Nothing
 links a position to its curve.
 
 The Blotter is the first page a trader sees. [Find trades](blotter-workbench.md#scope-and-personal-sidebar-views)
-asks which positions to show at the selected close. A chosen view brings
-the book summary and follow-on actions alongside those positions.
+lets the user choose portfolios, books, indexes, instrument types and
+commodities at the selected close. A saved view restores those choices.
+Summaries and charts cover the resulting trades before grid searches.
 
 ## Goals
 

@@ -46,6 +46,11 @@ static class TableViewChecks
             ["chart"]=new {visible=true,measure="quantity",kind="bar"}
         };
         TableViews.Validate(Element(layout));
+        var filters=new {indexes=new[]{"north","south"},instrumentTypes=new[]{"future","financial_swap"},commodities=new[]{"gas"}};
+        TableViews.Validate(Element(With(layout,("tradeFilters",filters))));
+        Refuses(With(layout,("tradeFilters",new{indexes=new[]{"north","north"},filters.instrumentTypes,filters.commodities})),"duplicate indexes");
+        Refuses(With(layout,("tradeFilters",new{filters.indexes,filters.instrumentTypes})),"missing commodity selection");
+        Refuses(With(layout,("tradeFilters",new{filters.indexes,filters.instrumentTypes,filters.commodities,book="invalid"})),"unrecognized trade selector");
         Console.WriteLine("PASS account layout accepts explicit presentation choices");
         var commissionLayout=With(layout,("columns",new[]{"book","commissions","unit"}),
             ("columnFilters",new Dictionary<string,string>{{"commissions","Unpaid"}}),

@@ -49,7 +49,7 @@ The 18 admitted operations cover these existing consumers:
 | Consumer | Reads |
 | --- | --- |
 | Curves | Evaluation with optional source/workspace detail, history and curve shapes. |
-| Trading | Freshness, directory, position pages, workspace, Blotter and futures/swap editors. |
+| Trading | Freshness, directory (including [traded choices](blotter-workbench.md#scope-and-personal-sidebar-views)), position pages, workspace, Blotter and futures/swap editors. |
 | Risk | Scope, catalog, scenario and statistical calculation, and dated-factor history. |
 | Retained Risk | Recent job list, exact job read and paged statistical archive. |
 | Options | The analysis of a strategy of option legs on one expiry (D409). |

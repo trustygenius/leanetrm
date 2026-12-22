@@ -53,7 +53,7 @@ public sealed partial class TradeReads
             // The catalog and every product of the Blotter list the same book directory of this bound read.
             using var books=BookScope.Share(connection);
             var catalog=directory?await futures.Directory(connection,ct):await futures.Catalog(connection,data,view.CalculationFrame,ReferenceReadScope.TradeValuation,ct);
-            return await Complete(catalog,await blotter.Begin(connection,data,view.CalculationFrame,report,summaries,ct,fxValuation),data);
+            return await Complete(catalog,await blotter.Begin(connection,data,view.CalculationFrame,report,summaries,ct,fxValuation,view),data);
         },ct,directory?EmptyDirectory:null,
             referenceScope:ReferenceReadScope.TradeValuation,
             observationScope:ObservationReadScope.ExactPins);
@@ -62,7 +62,7 @@ public sealed partial class TradeReads
     {
         if(reportingFx is not null&&string.Equals(report.Mode,"pivot",StringComparison.OrdinalIgnoreCase))
             throw new MarketDataException("blotter_reporting_fx_pivot","Reporting-currency translation on the blotter is supported in Trades view; switch out of Pivot view or clear the reporting currency.");
-        return Read(connection,view,async data=>await AttachReportingFx(connection,data,view,(await blotter.Read(connection,data,view.CalculationFrame,report,[],ct,fxValuation)).Blotter,reportingFx,ct),ct);
+        return Read(connection,view,async data=>await AttachReportingFx(connection,data,view,(await blotter.Read(connection,data,view.CalculationFrame,report,[],ct,fxValuation,view)).Blotter,reportingFx,ct),ct);
     }
     private async Task<object> AttachReportingFx(NpgsqlConnection connection,PreviewData? data,TradingView view,object blotterObj,FxReportingSelection? reportingFx,CancellationToken ct)
     {
@@ -86,8 +86,16 @@ public sealed partial class TradeReads
     public Task<object> PhysicalPositions(NpgsqlConnection connection,TradingView view,ImmutableArray<Guid> books,ImmutableArray<Guid> portfolios,string? desk,int offset,int limit,CancellationToken ct)=>ReadBound(connection,view,
         async()=>await new TradePositionFacts(database).Physical(connection,books,portfolios,desk,offset,limit,ct),ct);
     public Task<object> Positions(NpgsqlConnection connection,TradingView view,ImmutableArray<Guid> bookIds,ImmutableArray<Guid> portfolioIds,
-        int offset,int limit,CancellationToken ct)=>ReadBound(connection,view,
-            async()=>await new TradePositionFacts(database).Read(connection,view,bookIds,portfolioIds,offset,limit,ct),ct);
+        int offset,int limit,CancellationToken ct,TradeFilters? filters=null)=>ReadBound(connection,view,
+            async()=>await new TradePositionFacts(database).Read(connection,view,bookIds,portfolioIds,offset,limit,ct,filters),ct);
+    internal Task<object> Choices(NpgsqlConnection connection,TradingView view,TradeChoiceScope scope,CancellationToken ct)=>
+        ReadBound(connection,view,async()=>
+        {
+            using var books=BookScope.Share(connection);
+            await MarketBundle.RequireReferenceVisibility(connection,database.Manifest,ct);
+            var facts=await new TradePositionFacts(database).All(connection,view,scope.BookIds,scope.PortfolioIds,ct);
+            return new{tradeChoices=await TradeTerms.Choices(connection,facts,ct)};
+        },ct);
     // A saved risk run definition's latest completed run under the view.
     public Task<object> LatestRiskRun(NpgsqlConnection connection,TradingView view,Guid definitionId,Guid? runId,CancellationToken ct)=>
         ReadBound(connection,view,()=>RiskRunDefinitions.Latest(connection,database.Manifest.CatalogId,definitionId,view,runId,ct),ct);

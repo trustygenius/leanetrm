@@ -264,7 +264,7 @@ internal sealed class PpaBlotterContribution : IProductBlotterContribution
     }
 
     public async Task<IBlotterProductRun?> BeginRunAsync(BlotterRunContext context, CancellationToken ct) =>
-        await PpaBlotter.Run(context.Connection, context.Database, context.Data, context.Frame, context.BookIds, context.PortfolioIds, ct);
+        await PpaBlotter.Run(context.Connection, context.Database, context.Data, context.Frame, context.BookIds, context.PortfolioIds, ct, trades: context.Trades);
 
     public Task<ImmutableArray<JsonObject>> ReadPositionAsync(BlotterRunContext context, TradePositionSelection selected, CancellationToken ct) =>
         PpaBlotter.Read(context.Connection, context.Database, context.Data, context.Frame, [], [], ct, selected);
@@ -285,7 +285,7 @@ internal sealed class OperatingBlotterContribution : IProductBlotterContribution
     }
 
     public async Task<IBlotterProductRun?> BeginRunAsync(BlotterRunContext context, CancellationToken ct) =>
-        await OperatingBlotter.Run(context.Connection, context.Database, context.Frame, context.BookIds, context.PortfolioIds, ct);
+        await OperatingBlotter.Run(context.Connection, context.Database, context.Frame, context.BookIds, context.PortfolioIds, ct, trades: context.Trades);
 
     public async Task<ImmutableArray<JsonObject>> ReadPositionAsync(BlotterRunContext context, TradePositionSelection selected, CancellationToken ct)
     {
@@ -311,7 +311,7 @@ internal sealed class RecBlotterContribution : IProductBlotterContribution
     }
 
     public async Task<IBlotterProductRun?> BeginRunAsync(BlotterRunContext context, CancellationToken ct) =>
-        await RecBlotter.Run(context.Connection, context.Database, context.Frame, context.BookIds, context.PortfolioIds, ct);
+        await RecBlotter.Run(context.Connection, context.Database, context.Frame, context.BookIds, context.PortfolioIds, ct, trades: context.Trades);
 
     public async Task<ImmutableArray<JsonObject>> ReadPositionAsync(BlotterRunContext context, TradePositionSelection selected, CancellationToken ct)
     {
@@ -337,7 +337,7 @@ internal sealed class HeatRateCallBlotterContribution : IProductBlotterContribut
     }
 
     public async Task<IBlotterProductRun?> BeginRunAsync(BlotterRunContext context, CancellationToken ct) =>
-        await HeatRateCallBlotter.Run(context.Connection, context.Database, context.Frame, context.BookIds, context.PortfolioIds, ct);
+        await HeatRateCallBlotter.Run(context.Connection, context.Database, context.Frame, context.BookIds, context.PortfolioIds, ct, trades: context.Trades);
 
     public async Task<ImmutableArray<JsonObject>> ReadPositionAsync(BlotterRunContext context, TradePositionSelection selected, CancellationToken ct)
     {
@@ -386,9 +386,14 @@ internal sealed class PpaPositionContribution : IProductPositionContribution
         var aliases = ppaReferences.ToDictionary(r => r.Id("trade_id"));
         var headers = await PreviewDatabase.Rows(context.Connection, """
             SELECT row_to_json(r)::text FROM(
-             SELECT i.instrument_id,i.reference_catalog_id,i.reference_revision_id,u.symbol AS unit
+             SELECT i.instrument_id,i.reference_catalog_id,i.reference_revision_id,u.symbol AS unit,q.commodity_code,co.name commodity_name,
+              ARRAY(SELECT DISTINCT code FROM trading.ppa_memberships m
+               JOIN trading.ppa_sides s ON(s.catalog_id,s.id)=(m.catalog_id,m.side_id)
+               CROSS JOIN LATERAL unnest(ARRAY[s.settlement_target_index_code,s.settlement_index_code]) AS ix(code)
+               WHERE(m.catalog_id,m.instrument_id)=(i.catalog_id,i.instrument_id) AND code IS NOT NULL) AS indexes
              FROM trading.ppa_instruments i
              LEFT JOIN ref_data.quantity_specifications q ON(q.catalog_id,q.revision_id,q.code)=(i.reference_catalog_id,i.reference_revision_id,i.unit_quantity_code)
+             LEFT JOIN ref_data.commodities co ON(co.catalog_id,co.revision_id,co.code)=(q.catalog_id,q.revision_id,q.commodity_code)
              LEFT JOIN ref_data.units u ON(u.catalog_id,u.revision_id,u.code)=(q.catalog_id,q.revision_id,q.unit_code)
              WHERE i.catalog_id=$1 AND i.instrument_id=ANY($2::uuid[]))r
             """, [context.Manifest.CatalogId, ppas.Bindings.Select(b => b.Id("instrument_id")).Distinct().ToArray()], ct);
@@ -406,7 +411,12 @@ internal sealed class PpaPositionContribution : IProductPositionContribution
                 throw TradePositionFacts.Missing();
             var alias = aliases[binding.Id("trade_id")];
             var (row, deliveryFrom, deliveryTo, quantity, unit) = ParseBindingFact(binding, head, header, alias);
-            context.AddFact(row, "ppa", null, deliveryFrom, deliveryTo, quantity, unit);
+            var source = new ReferenceRevision(header.Id("reference_catalog_id"), header.Id("reference_revision_id"));
+            var terms = TradeTerms.Commodity(header) with
+            {
+                Indexes = [.. header.GetProperty("indexes").EnumerateArray().Select(code => new ReferenceKey(source, code.GetString()!))]
+            };
+            context.AddFact(row, "ppa", null, deliveryFrom, deliveryTo, quantity, unit, terms);
         }
     }
 
@@ -446,7 +456,7 @@ internal sealed class OperatingPositionContribution : IProductPositionContributi
     public async Task ReadFactsAsync(PositionFactsContext context, List<(int Reference, TradePositionFact Position)> facts, HashSet<Guid> references, CancellationToken ct)
     {
         foreach (var operating in await OperatingPositions.Read(context.Connection, context.Manifest, context.BookIds, context.PortfolioIds, ct))
-            facts.Add((operating.Head.GetProperty("trade_reference").GetInt32(), operating.Fact()));
+            facts.Add((operating.Head.GetProperty("trade_reference").GetInt32(), operating.Fact() with { Terms = TradeTerms.Commodity(operating.Physical) }));
     }
 
     public async Task<(ImmutableArray<JsonElement> Rows, bool AllAvailable)> ReadRiskTradeChoicesAsync(
@@ -468,7 +478,7 @@ internal sealed class RecPositionContribution : IProductPositionContribution
     public async Task ReadFactsAsync(PositionFactsContext context, List<(int Reference, TradePositionFact Position)> facts, HashSet<Guid> references, CancellationToken ct)
     {
         foreach (var rec in await RecPositions.Read(context.Connection, context.Manifest, context.BookIds, context.PortfolioIds, ct))
-            facts.Add((rec.Head.GetProperty("trade_reference").GetInt32(), rec.Fact()));
+            facts.Add((rec.Head.GetProperty("trade_reference").GetInt32(), rec.Fact() with { Terms = TradeTerms.Commodity(rec.Product) }));
     }
 
     public async Task<(ImmutableArray<JsonElement> Rows, bool AllAvailable)> ReadRiskTradeChoicesAsync(
@@ -490,7 +500,11 @@ internal sealed class HeatRateCallPositionContribution : IProductPositionContrib
     public async Task ReadFactsAsync(PositionFactsContext context, List<(int Reference, TradePositionFact Position)> facts, HashSet<Guid> references, CancellationToken ct)
     {
         foreach (var option in await HeatRateCallPositions.Read(context.Connection, context.Manifest, context.BookIds, context.PortfolioIds, ct))
-            facts.Add((option.Head.GetProperty("trade_reference").GetInt32(), option.Fact()));
+            facts.Add((option.Head.GetProperty("trade_reference").GetInt32(), option.Fact() with
+            {
+                Terms = new([new(option.Terms.Text("power_commodity_code"),option.Terms.Text("power_commodity")),
+                    new(option.Terms.Text("fuel_commodity_code"),option.Terms.Text("fuel_commodity"))],[])
+            }));
     }
 
     public async Task<(ImmutableArray<JsonElement> Rows, bool AllAvailable)> ReadRiskTradeChoicesAsync(
@@ -809,7 +823,7 @@ internal sealed class IsoFtrBlotterContribution : IProductBlotterContribution
     }
 
     public async Task<IBlotterProductRun?> BeginRunAsync(BlotterRunContext context, CancellationToken ct) =>
-        await IsoFtrBlotter.Run(context.Connection, context.Database, context.Frame, context.BookIds, context.PortfolioIds, ct);
+        await IsoFtrBlotter.Run(context.Connection, context.Database, context.Frame, context.BookIds, context.PortfolioIds, ct, trades: context.Trades);
 
     public async Task<ImmutableArray<JsonObject>> ReadPositionAsync(BlotterRunContext context, TradePositionSelection selected, CancellationToken ct)
     {
@@ -835,7 +849,7 @@ internal sealed class IsoFtrOptionBlotterContribution : IProductBlotterContribut
     }
 
     public async Task<IBlotterProductRun?> BeginRunAsync(BlotterRunContext context, CancellationToken ct) =>
-        await IsoFtrOptionBlotter.Run(context.Connection, context.Database, context.Frame, context.BookIds, context.PortfolioIds, ct);
+        await IsoFtrOptionBlotter.Run(context.Connection, context.Database, context.Frame, context.BookIds, context.PortfolioIds, ct, trades: context.Trades);
 
     public async Task<ImmutableArray<JsonObject>> ReadPositionAsync(BlotterRunContext context, TradePositionSelection selected, CancellationToken ct)
     {
@@ -861,7 +875,7 @@ internal sealed class IsoArrBlotterContribution : IProductBlotterContribution
     }
 
     public async Task<IBlotterProductRun?> BeginRunAsync(BlotterRunContext context, CancellationToken ct) =>
-        await IsoArrBlotter.Run(context.Connection, context.Database, context.Frame, context.BookIds, context.PortfolioIds, ct);
+        await IsoArrBlotter.Run(context.Connection, context.Database, context.Frame, context.BookIds, context.PortfolioIds, ct, trades: context.Trades);
 
     public async Task<ImmutableArray<JsonObject>> ReadPositionAsync(BlotterRunContext context, TradePositionSelection selected, CancellationToken ct)
     {
@@ -887,7 +901,7 @@ internal sealed class IsoVirtualBlotterContribution : IProductBlotterContributio
     }
 
     public async Task<IBlotterProductRun?> BeginRunAsync(BlotterRunContext context, CancellationToken ct) =>
-        await IsoVirtualBlotter.Run(context.Connection, context.Database, context.Frame, context.BookIds, context.PortfolioIds, ct);
+        await IsoVirtualBlotter.Run(context.Connection, context.Database, context.Frame, context.BookIds, context.PortfolioIds, ct, trades: context.Trades);
 
     public async Task<ImmutableArray<JsonObject>> ReadPositionAsync(BlotterRunContext context, TradePositionSelection selected, CancellationToken ct)
     {
@@ -906,7 +920,7 @@ internal sealed class IsoFtrPositionContribution : IProductPositionContribution
     public async Task ReadFactsAsync(PositionFactsContext context, List<(int Reference, TradePositionFact Position)> facts, HashSet<Guid> references, CancellationToken ct)
     {
         foreach (var isoFtr in await IsoFtrPositions.Read(context.Connection, context.Manifest, context.BookIds, context.PortfolioIds, ct))
-            facts.Add((TradePositionFacts.Integer(isoFtr.Head, "trade_reference"), isoFtr.Fact()));
+            facts.Add((TradePositionFacts.Integer(isoFtr.Head, "trade_reference"), isoFtr.Fact() with { Terms = TradeTerms.Commodity(isoFtr.Instrument) }));
     }
 
     public async Task<(ImmutableArray<JsonElement> Rows, bool AllAvailable)> ReadRiskTradeChoicesAsync(
@@ -928,7 +942,7 @@ internal sealed class IsoFtrOptionPositionContribution : IProductPositionContrib
     public async Task ReadFactsAsync(PositionFactsContext context, List<(int Reference, TradePositionFact Position)> facts, HashSet<Guid> references, CancellationToken ct)
     {
         foreach (var isoOpt in await IsoFtrOptionPositions.Read(context.Connection, context.Manifest, context.BookIds, context.PortfolioIds, ct))
-            facts.Add((TradePositionFacts.Integer(isoOpt.Head, "trade_reference"), isoOpt.Fact()));
+            facts.Add((TradePositionFacts.Integer(isoOpt.Head, "trade_reference"), isoOpt.Fact() with { Terms = TradeTerms.Commodity(isoOpt.Instrument) }));
     }
 
     public async Task<(ImmutableArray<JsonElement> Rows, bool AllAvailable)> ReadRiskTradeChoicesAsync(
@@ -950,7 +964,7 @@ internal sealed class IsoArrPositionContribution : IProductPositionContribution
     public async Task ReadFactsAsync(PositionFactsContext context, List<(int Reference, TradePositionFact Position)> facts, HashSet<Guid> references, CancellationToken ct)
     {
         foreach (var isoArr in await IsoArrPositions.Read(context.Connection, context.Manifest, context.BookIds, context.PortfolioIds, ct))
-            facts.Add((TradePositionFacts.Integer(isoArr.Head, "trade_reference"), isoArr.Fact()));
+            facts.Add((TradePositionFacts.Integer(isoArr.Head, "trade_reference"), isoArr.Fact() with { Terms = TradeTerms.Commodity(isoArr.Instrument) }));
     }
 
     public async Task<(ImmutableArray<JsonElement> Rows, bool AllAvailable)> ReadRiskTradeChoicesAsync(
@@ -972,7 +986,7 @@ internal sealed class IsoVirtualPositionContribution : IProductPositionContribut
     public async Task ReadFactsAsync(PositionFactsContext context, List<(int Reference, TradePositionFact Position)> facts, HashSet<Guid> references, CancellationToken ct)
     {
         foreach (var isoVirtual in await IsoVirtualPositions.Read(context.Connection, context.Manifest, context.BookIds, context.PortfolioIds, ct))
-            facts.Add((TradePositionFacts.Integer(isoVirtual.Head, "trade_reference"), isoVirtual.Fact()));
+            facts.Add((TradePositionFacts.Integer(isoVirtual.Head, "trade_reference"), isoVirtual.Fact() with { Terms = TradeTerms.Commodity(isoVirtual.Instrument) }));
     }
 
     public async Task<(ImmutableArray<JsonElement> Rows, bool AllAvailable)> ReadRiskTradeChoicesAsync(

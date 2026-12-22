@@ -38,7 +38,7 @@ public sealed partial class TradingBlotter(PreviewDatabase database,FuturesStore
  };
  internal static void ValidateView(FuturesBlotterView view)
  {
-  if(view is null||view.Mode is not("trades" or "pivot")||view.GroupBy.IsDefault||view.Measures.IsDefault||
+  if(view is null||view.TradeFilters?.Valid()==false||view.Mode is not("trades" or "pivot")||view.GroupBy.IsDefault||view.Measures.IsDefault||
    view.GroupBy.Distinct().Count()!=view.GroupBy.Length||view.Measures.Distinct().Count()!=view.Measures.Length||
    view.GroupBy.Any(d=>d is not("portfolio" or "book" or "market" or "contract" or "instrumentType" or "commodity"))||
    view.Measures.Any(m=>m is not("tradeCount" or "lots" or "quantity" or "executionPnl" or "presentValue")&&!PriceMeasures.ContainsKey(m))||
@@ -63,7 +63,8 @@ public sealed partial class TradingBlotter(PreviewDatabase database,FuturesStore
  {
   static bool SameOnce(ImmutableArray<Guid> a,ImmutableArray<Guid> b)=>
    !a.IsDefault&&!b.IsDefault&&a.Distinct().Count()==a.Length&&b.Distinct().Count()==b.Length&&a.ToHashSet().SetEquals(b);
-  return SameOnce(first.BookIds,second.BookIds)&&SameOnce(first.PortfolioIds,second.PortfolioIds);
+  return SameOnce(first.BookIds,second.BookIds)&&SameOnce(first.PortfolioIds,second.PortfolioIds)&&
+   (first.TradeFilters is {} filters?filters.SameAs(second.TradeFilters):second.TradeFilters is null);
  }
  // The caller has already bound the exact certified market and trading cut.
  internal async Task<BlotterRun?> ReadEmptyDirectory(NpgsqlConnection connection,InputFrame frame,FuturesBlotterView view,ImmutableArray<FuturesBlotterView> summaries,CancellationToken ct)
@@ -101,35 +102,52 @@ public sealed partial class TradingBlotter(PreviewDatabase database,FuturesStore
   await MarketBundle.RequireObservationPins(connection,source,frame.ObservationIds,ct);
   return BlotterRun.Empty(view,summaries,sideSchedules);
  }
- public async Task<BlotterRead> Read(NpgsqlConnection connection,PreviewData data,InputFrame frame,FuturesBlotterView view,ImmutableArray<FuturesBlotterView> summaries,CancellationToken ct,FxValuationSelection? fxValuation=null)
-  =>await (await Begin(connection,data,frame,view,summaries,ct,fxValuation)).Collect(ct);
+ public async Task<BlotterRead> Read(NpgsqlConnection connection,PreviewData data,InputFrame frame,FuturesBlotterView view,ImmutableArray<FuturesBlotterView> summaries,CancellationToken ct,FxValuationSelection? fxValuation=null,TradingView? trading=null)
+  =>await (await Begin(connection,data,frame,view,summaries,ct,fxValuation,trading)).Collect(ct);
  // A view's valuation run: each product's positions in scope, read before any is valued.
- internal async Task<BlotterRun> Begin(NpgsqlConnection connection,PreviewData data,InputFrame frame,FuturesBlotterView view,ImmutableArray<FuturesBlotterView> summaries,CancellationToken ct,FxValuationSelection? fxValuation=null)
+ internal async Task<BlotterRun> Begin(NpgsqlConnection connection,PreviewData data,InputFrame frame,FuturesBlotterView view,ImmutableArray<FuturesBlotterView> summaries,CancellationToken ct,FxValuationSelection? fxValuation=null,TradingView? trading=null)
  {
   ValidateView(view);ValidateSummaries(view,summaries);
   // Every product's positions are selected from the one book directory this bound read lists.
   using var directory=BookScope.Share(connection);
-  var tradeView=view with {Mode="trades",GroupBy=[],Measures=[],PivotConvention=null,PriceNumericalPolicy=null};
+  ImmutableHashSet<(Guid Trade,Guid Binding)>? matches=null;
+  ILookup<string,Guid>? byType=null;
+  if(view.TradeFilters is {} filters)
+  {
+   if(trading is null||trading.Context.ContextId!=frame.ContextId)throw Invalid();
+   var facts=await new TradePositionFacts(database).All(connection,trading,view.BookIds,view.PortfolioIds,ct);
+   var selected=filters.Select(facts);
+   byType=selected.ToLookup(f=>f.Position.InstrumentType,f=>f.Position.TradeId);
+   matches=selected.Select(f=>(f.Position.TradeId,f.Position.BindingId)).ToImmutableHashSet();
+   if(matches.IsEmpty)return BlotterRun.Empty(view,summaries,sideSchedules);
+  }
+  // Empty ID lists mean all trades to some product readers. Skip an excluded product entirely.
+  async Task<T?> Product<T>(ImmutableArray<string> types,Func<ImmutableHashSet<Guid>?,Task<T>> read) where T:class?
+  {
+   var ids=byType is null?null:types.SelectMany(type=>byType[type]).ToImmutableHashSet();
+   return ids is {IsEmpty:true}?null:await read(ids);
+  }
+  var tradeView=view with {TradeFilters=null,Mode="trades",GroupBy=[],Measures=[],PivotConvention=null,PriceNumericalPolicy=null};
   var blotterContext=new OpenEtrm.Api.Modules.BlotterRunContext(database,connection,data,frame,view.BookIds,view.PortfolioIds);
-  var futuresRun=await futures.BlotterRun(connection,data,frame,tradeView,ct);
-  var swapRun=await swaps.BlotterRun(connection,data,frame,view.BookIds,view.PortfolioIds,ct);
+  var futuresRun=await Product(["future"],ids=>futures.BlotterRun(connection,data,frame,tradeView,ct,ids));
+  var swapRun=await Product(["financial_swap","heat_rate"],ids=>swaps.BlotterRun(connection,data,frame,view.BookIds,view.PortfolioIds,ct,trades:ids));
   var preGas=ImmutableArray.CreateBuilder<IBlotterProductRun>();
   foreach(var contribution in OpenEtrm.Api.Modules.HostProductModules.Default.BlotterContributions.Where(c=>c.Order<50))
-   if(await contribution.BeginRunAsync(blotterContext,ct) is {} moduleRun)preGas.Add(moduleRun);
-  var gasRun=await GasBlotter.Run(connection,database,frame,view.BookIds,view.PortfolioIds,ct);
-  var parkLoanRun=await GasParkLoanBlotter.Run(connection,database,frame,view.BookIds,view.PortfolioIds,ct);
-  var custodyRun=await GasParkCustodyBlotter.Run(connection,database,frame,view.BookIds,view.PortfolioIds,ct);
-  var transportRun=await GasTransportFinancialBlotter.Run(connection,database,frame,view.BookIds,view.PortfolioIds,ct);
-  var crudeRun=await CrudeBlotter.Run(connection,database,frame,view.BookIds,view.PortfolioIds,ct);
-  var lngRun=await LngBlotter.Run(connection,database,frame,view.BookIds,view.PortfolioIds,ct);
-  var optionRun=await FuturesOptionBlotter.Run(connection,database,data,frame,view.BookIds,view.PortfolioIds,ct);
+   if(await Product(contribution.InstrumentTypes,ids=>contribution.BeginRunAsync(blotterContext with{Trades=ids},ct)) is {} moduleRun)preGas.Add(moduleRun);
+  var gasRun=await Product([GasPositions.Type],ids=>GasBlotter.Run(connection,database,frame,view.BookIds,view.PortfolioIds,ct,trades:ids));
+  var parkLoanRun=await Product([GasParkLoanPositions.Type],ids=>GasParkLoanBlotter.Run(connection,database,frame,view.BookIds,view.PortfolioIds,ct,trades:ids));
+  var custodyRun=await Product([GasParkCustodyPositions.Type],ids=>GasParkCustodyBlotter.Run(connection,database,frame,view.BookIds,view.PortfolioIds,ct,trades:ids));
+  var transportRun=await Product([GasTransportFinancialTicket.Product],ids=>GasTransportFinancialBlotter.Run(connection,database,frame,view.BookIds,view.PortfolioIds,ct,trades:ids));
+  var crudeRun=await Product([CrudePositions.Type],ids=>CrudeBlotter.Run(connection,database,frame,view.BookIds,view.PortfolioIds,ct,trades:ids));
+  var lngRun=await Product([LngPositions.Type],ids=>LngBlotter.Run(connection,database,frame,view.BookIds,view.PortfolioIds,ct,trades:ids));
+  var optionRun=await Product([FuturesOptionPositions.Type],ids=>FuturesOptionBlotter.Run(connection,database,data,frame,view.BookIds,view.PortfolioIds,ct,trades:ids));
   var additional=ImmutableArray.CreateBuilder<IBlotterProductRun>();
   foreach(var contribution in OpenEtrm.Api.Modules.HostProductModules.Default.BlotterContributions.Where(c=>c.Order>=50))
-   if(await contribution.BeginRunAsync(blotterContext,ct) is {} moduleRun)additional.Add(moduleRun);
-  additional.Add(await GasStorageBlotter.Run(connection,database,frame,view.BookIds,view.PortfolioIds,ct));
-  additional.Add(await FxTradeBlotter.Run(connection,database,data,frame,view.BookIds,view.PortfolioIds,fxValuation,ct));
+   if(await Product(contribution.InstrumentTypes,ids=>contribution.BeginRunAsync(blotterContext with{Trades=ids},ct)) is {} moduleRun)additional.Add(moduleRun);
+  if(await Product([GasStoragePositions.Type],ids=>GasStorageBlotter.Run(connection,database,frame,view.BookIds,view.PortfolioIds,ct,trades:ids)) is {} storage)additional.Add(storage);
+  if(await Product([FxTradePositions.ForwardType,FxTradePositions.SwapType],ids=>FxTradeBlotter.Run(connection,database,data,frame,view.BookIds,view.PortfolioIds,fxValuation,ct,trades:ids)) is {} fx)additional.Add(fx);
   var formats=await DealAmountFormats.All(connection,manifest.CatalogId,ct);
-  return new(view,summaries,futuresRun,swapRun,formats,sideSchedules,gasRun,crudeRun,optionRun,lngRun,parkLoanRun,custodyRun,transportRun,preGas.ToImmutable(),additional.ToImmutable());
+  return new(view,summaries,futuresRun,swapRun,formats,sideSchedules,gasRun,crudeRun,optionRun,lngRun,parkLoanRun,custodyRun,transportRun,preGas.ToImmutable(),additional.ToImmutable(),matches);
  }
  // The report of a view and, grouped from the same valuation, each requested summary in request order.
  public sealed record BlotterRead(object Blotter,ImmutableArray<Summary> Summaries);

@@ -146,7 +146,7 @@ internal static class FuturesOptionPositions
         var series=await PreviewDatabase.Rows(connection,"""
             SELECT row_to_json(x)::text FROM(
              SELECT k.id contract_id,k.revision_id definition_revision_id,s.catalog_id reference_catalog_id,s.revision_id reference_revision_id,s.code series_code,
-              s.option_right,trim_scale(s.strike)::text strike,s.underlying_series_code,s.expiry_at,pr.code product_code,pr.name product_name,fp.name underlying_product_name,
+              s.option_right,trim_scale(s.strike)::text strike,s.underlying_series_code,s.expiry_at,pr.code product_code,pr.name product_name,fp.name underlying_product_name,COALESCE(basis.index_code,terms.index_code) index_code,
               trim_scale(ref_data.futures_option_multiplier(s.catalog_id,s.revision_id,s.code))::text multiplier,
               pr.lot_quantity_code,ex.code exchange_code,ex.name exchange_name,co.code commodity_code,co.name commodity_name,q.currency_code,q.quantity_code quote_quantity_code,trim_scale(q.multiplier)::text quote_multiplier,cu.display_code currency,
               pr.contrary_instructions_allowed,pr.exercise_style,u.symbol unit,qu.symbol quote_unit,us.delivery_from,us.delivery_to,c.code curve_code,c.name curve_name
@@ -163,6 +163,8 @@ internal static class FuturesOptionPositions
              JOIN ref_data.units qu ON(qu.catalog_id,qu.revision_id,qu.code)=(qn.catalog_id,qn.revision_id,qn.unit_code)
              JOIN ref_data.futures_series us ON(us.catalog_id,us.revision_id,us.code)=(s.catalog_id,s.revision_id,s.underlying_series_code)
              JOIN ref_data.futures_products fp ON(fp.catalog_id,fp.revision_id,fp.code)=(us.catalog_id,us.revision_id,us.product_code)
+             LEFT JOIN ref_data.futures_product_terms terms ON(terms.catalog_id,terms.revision_id,terms.product_code)=(fp.catalog_id,fp.revision_id,fp.code)
+             LEFT JOIN ref_data.futures_basis_settlements basis ON(basis.catalog_id,basis.revision_id,basis.series_code)=(us.catalog_id,us.revision_id,us.code)
              JOIN market_data.curve_members m ON(m.catalog_id,m.revision_id,m.contract_id)=(k.catalog_id,k.revision_id,k.id)
              JOIN market_data.curves c ON(c.catalog_id,c.revision_id,c.code)=(m.catalog_id,m.revision_id,m.curve_code)
              WHERE k.catalog_id=$1 AND k.id=ANY($2::uuid[]) ORDER BY k.id)x

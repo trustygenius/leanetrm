@@ -238,16 +238,30 @@ The default arrangement, top to bottom:
 
 ## Scope and personal sidebar views
 
-Start with **Find trades**. Choose portfolios or books, optionally type a
-trade ID, market or instrument, then press **Run query** or Enter. With no
+Start with **Find trades**. Select portfolios, books, instrument types,
+commodities or indexes. Optionally type a trade ID, market or instrument,
+then press **Run query** or Enter. With no
 criteria, **Show all trades** explicitly requests all authorized books.
 **New query** starts again. Opening the page alone does not read positions
 or start a valuation. A return within the same tab can resume a chosen
 result after the usual freshness check.
 
-Books and portfolios determine which trades are valued. Search and column
-filters narrow the displayed rows only. Totals and charts still cover the
-selected books and portfolios. To save the criteria and pane layout, open
+Open any of the three trade pickers to request the choices for the selected
+books and portfolios. The index list shows only indexes on readable trades
+at the selected cutoff. Search by name or code across the entire list.
+**Show more** extends the first 60 choices. Select several values with the
+checkboxes and remove a selection with ×. A blank field imposes no restriction.
+
+A trade can match any selected value in a field. It must match every field
+in use. For example, choosing two indexes and **Swaps** includes swaps on
+either index. A matching trade retains all its bindings. **Trade filters**
+on the results lets you revise the choices and **Apply filters** runs them.
+A saved code with no current matches stays selected until removed.
+
+The server applies these criteria to the booking preview, valuation, totals,
+pivots and charts. Search and column filters narrow the displayed rows only.
+**Run risk** on a filtered query uses its matching trade IDs. The existing
+limit of 1–256 explicitly selected trades applies. To save the criteria and pane layout, open
 **Save view** from the results, give the view a name and save. Select a
 saved view to run it at the current close.
 
@@ -257,6 +271,21 @@ and example. It stores only the saved version identifier. Clear the box and
 save again, or delete the view, to stop automatic opening. A changed or
 missing version or unavailable browser storage leaves the query open.
 A saved view never selects dates, market inputs or authority.
+
+The directory accepts an optional `tradeChoices` object containing
+`bookIds` and `portfolioIds`. That projection returns distinct choices without
+individual trade rows, prices or market observations. The query uses exact
+retained references to look up names. Index matching uses the code across
+revisions, including explicit futures product or basis series indexes,
+option underlyings, swap projection and settlement indexes, indexed PPA sides
+and named gas cash indexes. Curve names and implied market exposures do
+not identify an index. The server combines explicitly referenced commodities
+on cross-commodity swaps and heat-rate calls.
+
+Position pages and Blotter views accept optional `tradeFilters` with three
+arrays of unique codes, `indexes`, `instrumentTypes` and `commodities`.
+Each field accepts up to 256 selections. Summaries must name the same
+scope. Existing version 6 layouts without the field remain valid.
 
 Blotter and Risk share searchable checkbox pickers for portfolios and books.
 Choosing portfolios shows their included books, using exact memberships from

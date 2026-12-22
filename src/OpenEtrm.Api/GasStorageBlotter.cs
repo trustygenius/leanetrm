@@ -13,8 +13,8 @@ namespace OpenEtrm.Api;
 internal static class GasStorageBlotter
 {
     internal static async Task<ContractRun> Run(NpgsqlConnection connection,PreviewDatabase database,InputFrame frame,
-        ImmutableArray<Guid> books,ImmutableArray<Guid> portfolios,CancellationToken ct,TradePositionSelection? position=null)=>
-        new(connection,database,frame,await GasStoragePositions.Read(connection,database.Manifest,books,portfolios,ct,position));
+        ImmutableArray<Guid> books,ImmutableArray<Guid> portfolios,CancellationToken ct,TradePositionSelection? position=null,ImmutableHashSet<Guid>? trades=null)=>
+        new(connection,database,frame,BlotterRun.Selected(await GasStoragePositions.Read(connection,database.Manifest,books,portfolios,ct,position),trades,p=>p.Trade));
     internal sealed class ContractRun(NpgsqlConnection connection,PreviewDatabase database,InputFrame frame,ImmutableArray<GasStoragePosition> positions):IBlotterProductRun
     {
         public int Positions=>positions.Length;

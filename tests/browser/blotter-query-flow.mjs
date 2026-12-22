@@ -34,11 +34,18 @@ export async function withTradeQuery({command,evaluate,wait,click,set,persona,ch
   await click('#blotter-query-run');await wait(complete);
   await check('an explicit all-trades query reads the synthetic positions','window.queryFacts.total>1');
   await step('Show all trades requests the positions in this synthetic workspace.');
-  const {bookId,tradeReference}=await evaluate('window.queryFacts.positions[0]');
+  const {bookId,tradeReference,instrumentType}=await evaluate('window.queryFacts.positions[0]');
   await click('#blotter-new-query');await wait(ready);
   await click('#blotter-books-picker>summary');await click('#blotter-books-picker input[value="'+bookId+'"]');
+  await click('#blotter-instrumentTypes-picker>summary');
+  await wait("document.querySelector('#blotter-instrumentTypes-picker input[type=checkbox]')!==null");
+  await click('#blotter-instrumentTypes-picker input[value="'+instrumentType+'"]');
+  await click('#blotter-commodities-picker>summary');
+  await check('the selected book offers only traded choices without reading more rows',
+   "document.querySelector('#blotter-commodities').options.length>0&&window.queryReads.filter(r=>r.path==='/api/trading/positions').length===1");
+  await click('#blotter-commodities-picker>summary');
   await set('#blotter-query-text',tradeReference);
-  await step('Start a new query and choose a book and a trade reference.');
+  await step('Choose a book, an instrument type and a trade reference.');
   await click('#nav-market');await click('#nav-futures');await wait(ready);
   await check('an unsubmitted query keeps both the book and the search across navigation',
    `document.querySelector('#blotter-books').value===${JSON.stringify(bookId)}&&document.querySelector('#blotter-query-text').value===${JSON.stringify(tradeReference)}`);
@@ -46,11 +53,12 @@ export async function withTradeQuery({command,evaluate,wait,click,set,persona,ch
   await click('#blotter-query-run');await wait(complete);
   const selected=`(()=>{const facts=window.queryReads.filter(r=>r.path==='/api/trading/positions');
     const rows=[...document.querySelectorAll('#desk-positions .tabulator-row[data-row-key]')];
-    return facts.length===1&&JSON.stringify(facts[0].body.bookIds)===JSON.stringify([${JSON.stringify(bookId)}])&&
+    return facts.length===1&&JSON.stringify(facts[0].body.tradeFilters?.instrumentTypes)===JSON.stringify([${JSON.stringify(instrumentType)}])&&
+      JSON.stringify(facts[0].body.bookIds)===JSON.stringify([${JSON.stringify(bookId)}])&&
     !window.previewed&&rows.length>0&&rows.every(row=>row.textContent.includes(${JSON.stringify(tradeReference)}));})()`;
   await wait(selected);
   await check('the chosen book scopes the read and only matching trade rows appear',selected);
-  await step('The book sets the valuation scope. Search narrows the rows on screen.');
+  await step('The book and instrument type set the totals. Search narrows the rows on screen.');
   await click('#blotter-settings>summary');await set('#blotter-name','Synthetic opening query');
   await click('#blotter-startup');
   await step('Name the view and choose to open it automatically in this browser.');

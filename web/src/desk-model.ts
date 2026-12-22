@@ -104,6 +104,7 @@ const instruments:Readonly<Record<string,InstrumentDescriptor>>={
   fx_swap:{measure:'presentValue',label:'PV',pill:'FX',plural:'FX swaps',price:'fixedPrice',priceLabel:'Rate'},
   ...Object.fromEntries(hostProductModules.instrumentTypes.map(spec=>[spec.code,{measure:spec.measure,label:spec.label,pill:spec.pill,plural:spec.plural,price:spec.price,priceLabel:spec.priceLabel}])),
 };
+export const instrumentName=(type:string)=>instrument(type).plural;
 /** The pill and value label a position of an instrument type is shown with. */
 export const instrumentWords=(instrumentType:string)=>{const {pill,label}=instrument(instrumentType);return {pill,label};};
 /** The value cells an instrument type shows: its mark and its own value measure; a position the close cannot value says why in them. */

@@ -25,6 +25,9 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
  await click('#profile-close');await wait(`window.__valueRequests>${modalReads}&&`+idle,30000);
  await evaluate("document.querySelector('#desk-positions .tabulator-tableholder').scrollLeft=10000");await wait("!!document.querySelector('#desk-positions svg.sparkline')&&!document.querySelector('#desk-positions .sparkline-loading,#desk-positions .curve-updating')");
  await evaluate("(()=>{const row=document.querySelector('#desk-positions .tabulator-row:not(.tabulator-group)');window.__keptGrid=document.querySelector('#desk-positions .standard-data-grid');window.__keptRow=row;window.__keptMarket=row.querySelector('.desk-market');window.__keptReference=row.querySelector('.desk-reference');window.__oldMark=row.querySelector('[tabulator-field=c4]').textContent;window.__keptDetail=document.querySelector('#position-details-view .side-panel-section');window.__keptBookBars=document.querySelector('#desk-chart-books .desk-book-bars');window.__keptMix=document.querySelector('#desk-chart-mix .desk-mix');window.__keptPvCanvas=document.querySelector('#desk-chart-pv canvas');})()");
+ await click('#blotter-scope>summary');await click('#blotter-instrumentTypes-picker>summary');
+ await wait("document.querySelector('#blotter-instrumentTypes-picker input[value=future]')!==null");
+ await click('#blotter-instrumentTypes-picker input[value=future]');await click('#blotter-scope>summary');
  const beforePinnedCorrection=await evaluate('window.__valueReads.length');
  await evaluate("window.__keptShape=document.querySelector('#desk-positions svg.sparkline');window.__holdShape=true");
  // A correction outside the explicit selected pins must not reinterpret those marks.
@@ -32,6 +35,10 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
  await wait(`window.__valueReads.length>${beforePinnedCorrection}&&typeof window.__releaseShape==='function'&&`+idle,30000);
  await check('a refreshed visible curve keeps its previous graphic visibly updating until its new native read completes',"document.querySelector('#desk-positions svg.sparkline')===window.__keptShape&&!!window.__keptShape.closest('.curve-updating[aria-busy=true]')");
  await evaluate('window.__releaseShape()');await wait("!document.querySelector('#desk-positions .curve-updating')");
+ await check('a background refresh leaves unapplied trade filters pending',
+  "!window.__valueReads.at(-1).blotter.view.tradeFilters&&document.querySelector('#blotter-instrumentTypes').value==='future'");
+ await click('#blotter-scope>summary');await click('#blotter-instrumentTypes-picker>summary');
+ await click('#blotter-instrumentTypes-picker .scope-all');await click('#blotter-scope>summary');
  await check('a server publication with unchanged pinned values retains the grid, details and completed graphics',"document.querySelector('#desk-positions .standard-data-grid')===window.__keptGrid&&document.querySelector('#desk-positions .tabulator-row:not(.tabulator-group)')===window.__keptRow&&document.querySelector('#desk-positions .desk-reference')===window.__keptReference&&document.querySelector('#position-details-view .side-panel-section')===window.__keptDetail&&document.querySelector('#desk-chart-books .desk-book-bars')===window.__keptBookBars&&document.querySelector('#desk-chart-mix .desk-mix')===window.__keptMix&&document.querySelector('#desk-chart-pv canvas')===window.__keptPvCanvas&&window.__keptRow.querySelector('[tabulator-field=c4]').textContent===window.__oldMark","({reads:window.__valueReads.length,error:document.querySelector('#error').textContent})");
  // Completed risk must not cause a nonincremental redraw before the next update.
  await click('#blotter-risk');await wait("!document.querySelector('#risk-fields').disabled");await click('input[name=risk-choice][value=held]');

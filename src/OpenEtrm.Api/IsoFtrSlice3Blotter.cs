@@ -15,8 +15,9 @@ internal static class IsoFtrOptionBlotter
         ImmutableArray<Guid> books,
         ImmutableArray<Guid> portfolios,
         CancellationToken ct,
-        TradePositionSelection? position = null) =>
-        new(connection, database, frame, await IsoFtrOptionPositions.Read(connection, database.Manifest, books, portfolios, ct, position));
+        TradePositionSelection? position = null,
+        ImmutableHashSet<Guid>? trades = null) =>
+        new(connection, database, frame, BlotterRun.Selected(await IsoFtrOptionPositions.Read(connection, database.Manifest, books, portfolios, ct, position),trades,p=>p.Trade));
 
     private static bool IsPositionUnavailable(MarketDataException ex) => ex.Code is
         "iso_ftr_mta_missing" or
@@ -99,8 +100,9 @@ internal static class IsoArrBlotter
         ImmutableArray<Guid> books,
         ImmutableArray<Guid> portfolios,
         CancellationToken ct,
-        TradePositionSelection? position = null) =>
-        new(connection, database, frame, await IsoArrPositions.Read(connection, database.Manifest, books, portfolios, ct, position));
+        TradePositionSelection? position = null,
+        ImmutableHashSet<Guid>? trades = null) =>
+        new(connection, database, frame, BlotterRun.Selected(await IsoArrPositions.Read(connection, database.Manifest, books, portfolios, ct, position),trades,p=>p.Trade));
 
     private static bool IsPositionUnavailable(MarketDataException ex) => ex.Code is
         "iso_arr_clearing_missing" or

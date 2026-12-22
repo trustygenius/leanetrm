@@ -36,3 +36,11 @@ test('changing what risk is set up for says so when it takes a run off the desk,
   assert.equal(scopeChangeNotice(true,null),'The risk run on the desk was cleared: risk is now set up for the books on screen.');
   assert.equal(scopeChangeNotice(false,{reference:'TRD-7'}),null);
 });
+
+test('a filtered book requests risk for exactly the matching trades and never broadens empty or oversized sets',()=>{
+ const run=ids=>blotterRiskScope(context,view,null,()=>true,ids);
+ assert.deepEqual(run(['t1','t2']).tradeIds,['t1','t2']);
+ assert.throws(()=>run([]));
+ assert.throws(()=>run(Array.from({length:257},(_,i)=>String(i))));
+ assert.deepEqual(blotterRiskScope(context,view,{tradeId:'t1',reference:'TR-1'},()=>true,['t1','t2']).tradeIds,['t1']);
+});

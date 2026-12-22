@@ -29,7 +29,8 @@ internal sealed record BlotterRunContext(
     PreviewData Data,
     InputFrame Frame,
     ImmutableArray<Guid> BookIds,
-    ImmutableArray<Guid> PortfolioIds);
+    ImmutableArray<Guid> PortfolioIds,
+    ImmutableHashSet<Guid>? Trades=null);
 
 internal interface IProductBlotterContribution
 {
@@ -50,7 +51,7 @@ internal sealed record PositionFactsContext(
     ImmutableArray<Guid> PortfolioIds,
     ImmutableDictionary<Guid, string> SelectedBooks,
     Guid[] ScopeBooks,
-    Action<JsonElement, string, string?, string, string, string?, string?> AddFact);
+    Action<JsonElement, string, string?, string, string, string?, string?, TradeTerms> AddFact);
 
 internal interface IProductPositionContribution
 {

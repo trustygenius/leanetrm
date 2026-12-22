@@ -18,13 +18,14 @@ export function riskScopeSummary(scope:{portfolios:readonly string[];books:reado
 
 /**
  * The scope the Blotter's risk report asks for: the books and portfolios of the read on screen, narrowed to one trade when the person
- * asked for that trade's risk. No trade named means every trade of those books, which is stated by leaving the trades out. `held` says
+ * asked for that trade's risk. A filtered view names the matching trades. An unfiltered one leaves the trades out. `held` says
  * whether the read on screen holds a trade.
  */
-export function blotterRiskScope(context:Record<string,unknown>,view:{bookIds:readonly string[];portfolioIds:readonly string[]},trade:{tradeId:string;reference:string}|null,held:(tradeId:string)=>boolean){
+export function blotterRiskScope(context:Record<string,unknown>,view:{bookIds:readonly string[];portfolioIds:readonly string[]},trade:{tradeId:string;reference:string}|null,held:(tradeId:string)=>boolean,matching?:readonly string[]|null){
  // A trade the read on screen no longer holds is refused by name: its books are never asked for in its place.
  if(trade&&!held(trade.tradeId))throw Error(`Trade ${trade.reference} is no longer among the positions on screen. Choose Run risk to set up risk for the books on screen.`);
- return {context:{...context},bookIds:[...view.bookIds],portfolioIds:[...view.portfolioIds],...(trade?{tradeIds:[trade.tradeId]}:{})};
+ if(!trade&&matching&&(!matching.length||matching.length>256))throw Error('Select between 1 and 256 matching trades to run risk on a filtered query.');
+ return {context:{...context},bookIds:[...view.bookIds],portfolioIds:[...view.portfolioIds],...(trade?{tradeIds:[trade.tradeId]}:matching?{tradeIds:[...matching]}:{})};
 }
 /** Whether a run's scope names trades and this one is not among them: such a position is not in the run, which is not the same as unvalued. */
 export const outsideRunScope=(scope:Pick<RiskScope,'tradeIds'>|undefined,tradeId:string):boolean=>scope?.tradeIds!=null&&!scope.tradeIds.includes(tradeId);

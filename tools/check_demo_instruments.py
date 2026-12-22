@@ -27,14 +27,25 @@ def run_checks(url, manifest, query, *, run_worker, owned_root, run_id, psql, en
     from seed_preview_positions import seed_positions
     from seed_preview_swaps import seed_swaps
     seed_positions(url, run_id, owned_root)
-    seed_swaps(url, run_id, owned_root)
+    swaps = seed_swaps(url, run_id, owned_root)
     heat = seed_heat_rates(c)
     assert len(heat) == 8 and seed_heat_rates(c) == heat
     workspace = c.call('trading/workspace', dict(context=context, view=view, bookingCatalog='directory', summaries=[]))
     rows = workspace['blotter']['holdings']
     assert len(rows) == 33 and {r['instrumentType'] for r in rows} == {'future', 'financial_swap', 'heat_rate', 'ppa'}
     print('PASS all eight heat-rate and five PPA bindings appear in the shared blotter', flush=True)
+    check_trade_queries(c, context, view, {trade['tradeId'] for trade in swaps})
     from check_blotter_stream import run_checks as check_stream
+    scope = {'bookIds': view['bookIds'], 'portfolioIds': []}
+    before = c.call('trading/directory', {**original_context, 'tradeChoices': scope})
+    assert before['tradeChoices']['instrumentTypes'] == ['ppa']
+    for kind in ('future', 'financial_swap', 'heat_rate', 'ppa'):
+        filtered = {**view, 'tradeFilters': {'indexes': [], 'instrumentTypes': [kind], 'commodities': []}}
+        result = c.call('trading/blotter', {'context': context, 'view': filtered})
+        assert {r['bindingId'] for r in result['holdings']} == {r['bindingId'] for r in rows if r['instrumentType'] == kind}
+        if kind not in ('financial_swap', 'heat_rate'):
+            assert result['work']['swapValuations'] == 0
+    print('PASS choices respect the retained cutoff and a type query values only its selected bindings', flush=True)
     check_stream(c, context, view, rows, original_context, query, psql, environment, Path(owned_root)/'app.log')
     from check_position_facts import run_checks as check_facts
     check_facts(c,context,view,rows,query,psql,environment,owned_root)
@@ -77,3 +88,36 @@ def run_checks(url, manifest, query, *, run_worker, owned_root, run_id, psql, en
     assert completed['state'] == 'completed', completed
     assert completed['result']['factors'] == report['factors']
     print('PASS retained worker reproduces the mixed report with identical factors and exact values', flush=True)
+
+
+def check_trade_queries(client, context, view, swaps):
+    def choices(book):
+        scope = {'bookIds': [book], 'portfolioIds': []}
+        response = client.call('trading/directory', {**context, 'tradeChoices': scope})
+        assert 'holdings' not in response and 'positions' not in response
+        return response['tradeChoices']
+
+    a, b = (choices(book) for book in BOOKS)
+    assert a['instrumentTypes'] == ['future'] and 'financial_swap' in b['instrumentTypes'], (a, b)
+    assert {'test_power', 'test_gas'} <= {c['code'] for c in b['commodities']}
+    indexes = [i['code'] for i in b['indexes']]
+    assert len(set(indexes)) == len(indexes) >= 2, b
+    assert any(code not in {i['code'] for i in a['indexes']} for code in indexes)
+
+    def matches_for(codes, commodities):
+        filters = {'indexes': codes, 'instrumentTypes': ['financial_swap'], 'commodities': commodities}
+        scoped = {**view, 'bookIds': [BOOKS[1]], 'tradeFilters': filters}
+        report = client.call('trading/blotter', {'context': context, 'view': scoped})
+        page = client.call('trading/positions', {'context': context, 'bookIds': [BOOKS[1]], 'portfolioIds': [],
+                                                'tradeFilters': filters, 'offset': 0, 'limit': 64})
+        matches = {r['tradeId'] for r in report['holdings']}
+        assert page['total'] == len(matches) == report['work']['swapTrades']
+        assert matches == {r['tradeId'] for r in page['positions']}
+        return matches
+
+    power = matches_for(indexes, ['test_power'])
+    gas = matches_for(indexes, ['test_gas'])
+    assert len(power) == len(gas) == 8 and power | gas == swaps, (power, gas, swaps)
+    assert not matches_for(['unused_index'], [])
+    assert set().union(*(matches_for([code], []) for code in indexes)) == swaps
+    print('PASS traded indexes, instrument types and commodities select identical booked and valued trades', flush=True)

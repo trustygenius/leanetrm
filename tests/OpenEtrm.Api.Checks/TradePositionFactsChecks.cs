@@ -12,6 +12,20 @@ static class TradePositionFactsChecks
             "ppa",null,"2031-11-01T04:00:00Z","2031-12-01T05:00:00Z","80","MW");
         ImmutableArray<(int Reference,TradePositionFact Position)> values=[(1000000,Position(first,"TR-1000000")),
             (999999,Position(second,"TR-999999")),(999999,Position(first,"TR-999999"))];
+        var request=System.Text.Json.JsonSerializer.Deserialize<TradingPositionsRequest>("""
+            {"context":{"snapshotId":"00000000-0000-0000-0000-000000000001","convention":"trading_workspace_v1","knowledgeMode":"current"},
+             "bookIds":[],"portfolioIds":[],"offset":0,"limit":10,
+             "tradeFilters":{"indexes":["north","south"],"instrumentTypes":["ppa"],"commodities":["power"]}}
+            """,TradingBlotter.Json);
+        var filters=request?.TradeFilters??throw new Exception("A position read must accept a trade query.");
+        var power=new TradeTerms([new("power","Synthetic power")],[new(new(Guid.NewGuid(),Guid.NewGuid()),"south")]);
+        var indexed=Position(first,"TR-3") with{Terms=power};
+        var other=indexed with{BindingId=second,Terms=new([],[])};
+        var matches=filters.Select([(1,Position(first,"TR-1") with{Terms=power with{Indexes=[]}}),
+            (2,Position(first,"TR-2") with{Terms=power,InstrumentType="future"}),(3,indexed),(3,other),
+            (4,Position(first,"TR-4") with{Terms=power with{Commodities=[new("gas","Synthetic gas")]}})]);
+        if(matches.Length!=2||matches[0].Position!=indexed||matches[1].Position!=other)
+            throw new Exception("Either index must match, all selected fields must match and a matched trade keeps every binding.");
         var page=TradePositionFacts.Page(values,0,2);
         if(page.Total!=3||page.NextOffset!=2||page.Positions.Select(p=>p.BindingId).SequenceEqual(new[]{first,second}) is false||
             page.Positions.Any(p=>p.TradeReference!="TR-999999"))

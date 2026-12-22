@@ -31,8 +31,14 @@ internal sealed class BlotterRun(FuturesBlotterView view,ImmutableArray<FuturesB
     SwapStore.SwapBlotterRun? swaps,
     Dictionary<Guid,Dictionary<string,DealAmountFormats.Selection>> formats,Func<string,bool> sideSchedules,IBlotterProductRun? gas=null,IBlotterProductRun? crude=null,
     IBlotterProductRun? options=null,IBlotterProductRun? lng=null,IBlotterProductRun? parkLoan=null,IBlotterProductRun? custody=null,IBlotterProductRun? transport=null,
-    ImmutableArray<IBlotterProductRun> preGas=default,ImmutableArray<IBlotterProductRun> additional=default)
+    ImmutableArray<IBlotterProductRun> preGas=default,ImmutableArray<IBlotterProductRun> additional=default,
+    ImmutableHashSet<(Guid Trade,Guid Binding)>? matches=null)
 {
+    // Product-specific SQL trade lists can have a smaller bound than the Blotter.
+    // Narrow the authorized book read before doing any valuation or calibration.
+    internal static ImmutableArray<T> Selected<T>(ImmutableArray<T> positions,ImmutableHashSet<Guid>? trades,Func<T,Guid> id)=>
+        trades is null?positions:[..positions.Where(p=>trades.Contains(id(p)))];
+
     // A run of an empty directory has no products (D160).
     internal static BlotterRun Empty(FuturesBlotterView view,ImmutableArray<FuturesBlotterView> summaries,Func<string,bool> sideSchedules)=>new(view,summaries,null,null,[],sideSchedules);
 
@@ -69,6 +75,8 @@ internal sealed class BlotterRun(FuturesBlotterView view,ImmutableArray<FuturesB
             {
                 foreach(var row in unit)
                 {
+                    if(matches is not null&&!matches.Contains((Guid.Parse(row["tradeId"]!.GetValue<string>()),
+                        Guid.Parse(row["bindingId"]!.GetValue<string>()))))throw TradingBlotter.Invalid();
                     TradingBlotter.Listed(row,formats.GetValueOrDefault(Guid.Parse(row["tradeId"]!.GetValue<string>())),sideSchedules);
                 }
                 yield return unit;
@@ -81,6 +89,7 @@ internal sealed class BlotterRun(FuturesBlotterView view,ImmutableArray<FuturesB
     // The report and summaries of the complete rows, which Units gave in order.
     internal TradingBlotter.BlotterRead Finish(IReadOnlyList<JsonObject> rows)
     {
+        if(matches is not null&&matches.Count!=Positions)throw TradingBlotter.Invalid();
         if(rows.Count!=Positions)throw new InvalidOperationException($"The run valued {rows.Count} positions of the {Positions} it holds.");
         if(rows.Select(r=>r["tradeId"]!.GetValue<string>()+r["bindingId"]!.GetValue<string>()).Distinct().Count()!=rows.Count)throw TradingBlotter.Invalid();
         List<JsonObject> all=[..rows];

@@ -3689,8 +3689,9 @@ ReadPlan Plan(PreviewSession session,ReadInput input)
         Guid? head=input.Body switch{FuturesEditorRequest body=>body.TradeId,SwapEditorRequest body=>body.TradeId,_=>null};
         Func<NpgsqlConnection,TradingView,CancellationToken,Task<object>> operation=input.Body switch
         {
-            FuturesReadRequest=>tradeReads.Directory,
-            TradingPositionsRequest body=>(connection,view,ct)=>tradeReads.Positions(connection,view,body.BookIds,body.PortfolioIds,body.Offset,body.Limit,ct),
+            TradingDirectoryRequest {TradeChoices:{} scope}=>(connection,view,ct)=>tradeReads.Choices(connection,view,scope,ct),
+            TradingDirectoryRequest=>tradeReads.Directory,
+            TradingPositionsRequest body=>(connection,view,ct)=>tradeReads.Positions(connection,view,body.BookIds,body.PortfolioIds,body.Offset,body.Limit,ct,body.TradeFilters),
             TradingWorkspaceRequest body=>(connection,view,ct)=>tradeReads.Workspace(connection,view,body.View,
                 body.Summaries.IsDefault?[]:body.Summaries,directory,ct,body.ReportingFx,body.FxValuation),
             FuturesBlotterRequest body=>(connection,view,ct)=>tradeReads.Blotter(connection,view,body.View,ct,body.ReportingFx,body.FxValuation),
@@ -3775,7 +3776,7 @@ api.MapPost("/history",(HttpContext c,HistoryRequest body)=>ServeRead(c,"curve.h
     if(!session.HasDiscoveredFrames)await RefreshFrames(session,ct,reuseRecordedInputs:true,loadParts:false);
 }));
 api.MapPost("/trading/freshness",(HttpContext c,FuturesReadRequest body)=>ServeRead(c,"trading.freshness.v1",body));
-api.MapPost("/trading/directory",(HttpContext c,FuturesReadRequest body)=>ServeRead(c,"trading.directory.v1",body));
+api.MapPost("/trading/directory",(HttpContext c,TradingDirectoryRequest body)=>ServeRead(c,"trading.directory.v1",body));
 api.MapPost("/trading/positions",(HttpContext c,TradingPositionsRequest body)=>ServeRead(c,"trading.positions.v1",
     Selected(body,body.Context,"position_facts","Supply the selected context.")));
 // The progressive form keeps its own gate release and recheck; the ordinary form is the registered read.

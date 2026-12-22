@@ -953,7 +953,13 @@ public static class ProgrammaticSchema
                             ["groupBy"] = ArrayOf(StringSchema()),
                             ["measures"] = ArrayOf(StringSchema()),
                             ["pivotConvention"] = Nullable(StringSchema()),
-                            ["priceNumericalPolicy"] = Nullable(StringSchema())
+                            ["priceNumericalPolicy"] = Nullable(StringSchema()),
+                            ["tradeFilters"] = StrictObject(new JsonObject
+                            {
+                                ["indexes"] = ArrayOf(StringSchema()),
+                                ["instrumentTypes"] = ArrayOf(StringSchema()),
+                                ["commodities"] = ArrayOf(StringSchema())
+                            }, ["indexes", "instrumentTypes", "commodities"])
                         },
                         ["bookIds", "portfolioIds", "groupBy", "measures"]),
                     ["RiskJobRun"] = StrictObject(

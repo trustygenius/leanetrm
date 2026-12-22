@@ -41,6 +41,7 @@ import {visibleReads} from './visible-read.js';
 import {chooserGroups,newTradeControl,productName,setupNewTrade,type NewMode,type NewProduct} from './new-trade.js';
 import {createTableWorkspace} from './table-workspace.js';
 import {setupBlotterQuery} from './blotter-query.js';
+import {setupTradePickers,type TradeChoices} from './trade-pickers.js';
 import {setupBookScopePicker} from './scope-picker.js';
 import {renderDataGrid} from './data-grid.js';
 import {contractPositions,deltaLadder,ladderExport,ladderCsv,type LadderCell,type LadderValue} from './delta-ladder.js';
@@ -156,7 +157,7 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
   const workspace=createTableWorkspace(get('blotter-workspace'),{
     key:'blotter',rowMode:'trades',rowLabel:'Individual trades',dimensions:groupChoices,measures:measureChoices,
     pivotHelp:'Totals keep instrument types, quantity specifications and currencies separate. Blank measures are unavailable. Lot totals require dated-contract grouping. Price measures keep quote multipliers separate; averages use 18 decimal places, ties to even. Changing display mode clears row filters.',
-    scopes:[['portfolios','Portfolios'],['books','Books']],actions:[['risk','Run risk'],['refresh','Refresh'],['export','Export'],['new','New trade'],['popout',options.window.kind==='main'?'Pop out':'Bring back']],onApply:()=>asked(()=>load('directory',false,true)),onScope:()=>void perform({kind:'chooseScope',bookIds:selected('blotter-books'),portfolioIds:selected('blotter-portfolios')}),
+    scopes:[['portfolios','Portfolios'],['books','Books'],['instrumentTypes','Instrument types'],['commodities','Commodities'],['indexes','Indexes']],actions:[['risk','Run risk'],['refresh','Refresh'],['export','Export'],['new','New trade'],['popout',options.window.kind==='main'?'Pop out':'Bring back']],onApply:()=>asked(()=>load('directory',false,true)),onScope:()=>void perform({kind:'chooseScope',bookIds:selected('blotter-books'),portfolioIds:selected('blotter-portfolios')}),
     note:get('new-trade-availability'),body:get('blotter-dock'),rows:get('blotter-pane-grid'),rowGroups:rowGroups.map(group=>[group,rowGroupLabels[group]] as const),lens:get('desk-lens'),
   });
   // Existing booking controls share the table toolbar.
@@ -165,6 +166,18 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
   // Group headers wrap at the grid's visible width, which the stylesheet reads from here.
   {const positions=get('desk-positions');new ResizeObserver(()=>positions.style.setProperty('--desk-visible-width',`${positions.querySelector('.tabulator-tableholder')?.clientWidth??positions.clientWidth}px`)).observe(positions);}
   let catalog:Catalog|undefined,holdings:Holdings|undefined,summaries:Summary[]|undefined,owner='',snapshot='',uncertain=false,generation=0;
+  const tradePickers=setupTradePickers({
+    busy,scope:()=>({bookIds:selected('blotter-books'),portfolioIds:selected('blotter-portfolios')}),
+    read:async(tradeChoices,signal)=>{
+      const context=catalog!.context;
+      const response=await api<{tradeChoices:TradeChoices;context:Context}>('trading/directory',{
+        ...readContext(),convention:'trading_workspace_v1',...retainedKnowledge(context),tradeChoices
+      },signal);
+      if(!response.tradeChoices||response.context.contextId!==context.contextId)throw Error('Inconsistent trade choices.');
+      return response.tradeChoices;
+    },
+    denied:()=>{clear();options.notice('Trade choices are no longer available. Refresh the Blotter.');},
+  });
   const query=setupBlotterQuery({
     key:()=>JSON.stringify([options.profile(),options.window.example]),
     run:search=>asked(async()=>{
@@ -177,9 +190,9 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
       workspace.closeMenus();query.start();viewControls();await browse();
     }),
   });
-  for(const id of ['blotter-books','blotter-portfolios'])get(id).addEventListener('change',()=>{
+  for(const id of ['blotter-books','blotter-portfolios','blotter-indexes','blotter-commodities','blotter-instrumentTypes'])get(id).addEventListener('change',()=>{
     if(!query.active())return;
-    view.bookIds=selected('blotter-books');view.portfolioIds=selected('blotter-portfolios');
+    Object.assign(view,draftScope());
   });
   get('blotter-query-retry').onclick=()=>asked(()=>browse());
   // Ticket choices have their own fresh read. They never replace the context or
@@ -362,11 +375,11 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
   // other modes, so its results stay while a position is looked at; a new read of the Blotter clears it. Asked for from a position's
   // details, it is for that one trade of those books, until the toolbar's Run risk asks for the books again: the desk holds one run.
   let riskTrade:{tradeId:string;reference:string}|null=null;
-  const risk=setupRisk({api,act,busy,failed:options.failed,failureCleared:()=>{options.failureCleared();options.noticeCleared();},zone:options.zone,profile:options.profile,canRun:()=>options.canRunRisk()&&!!holdings,canRecordShockDefaults:options.canRecordShockDefaults,onDenied:clear,onChange:riskChanged,edited:unsavedChanged,scopeNote:()=>riskTrade?tradeScopeNote({tradeIds:[riskTrade.tradeId]},()=>riskTrade?.reference):null,scope:()=>{
+  const risk=setupRisk({api,act,busy,failed:options.failed,failureCleared:()=>{options.failureCleared();options.noticeCleared();},zone:options.zone,profile:options.profile,canRun:()=>options.canRunRisk()&&!!holdings,canRecordShockDefaults:options.canRecordShockDefaults,onDenied:clear,onChange:riskChanged,edited:unsavedChanged,scopeNote:()=>tradeScopeNote({tradeIds:riskTrade?[riskTrade.tradeId]:readPlace?.tradeIds},tradeReference),scope:()=>{
     if(!lastReadRequest)throw Error('Load the blotter before running risk.');
     // A trade the read on screen no longer holds is refused once, by name, and given up: the next report is asked for anew.
     const trade=riskTrade;
-    try{return blotterRiskScope((lastReadRequest as {context:Record<string,unknown>}).context,view,trade,id=>!holdings||holdings.holdings.some(h=>h.tradeId===id));}
+    try{return blotterRiskScope((lastReadRequest as {context:Record<string,unknown>}).context,view,trade,id=>!holdings||holdings.holdings.some(h=>h.tradeId===id),readPlace?.tradeIds);}
     catch(error){riskTrade=null;throw error;}
   }});
   const fullReport=setupRiskResults(get('desk-risk-full-results'),options.zone,options.riskReportUrl),fullReportPanel=get<HTMLDetailsElement>('desk-risk-full');
@@ -555,7 +568,7 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
   const guarded=(work:()=>Promise<void>,kept?:()=>void)=>guard({busy,leave,act},work,kept);
   const asked=(work:()=>Promise<void>,kept?:()=>void)=>void guarded(work,kept).catch(error=>{if((error as {shown?:boolean}).shown!==true)options.failed(error);});
   // Forms and pending reads are released; completed values remain hidden until current authority is checked again.
-  function leavePage(){entryAuthority=undefined;present('desk');const keep=panel.current()?.kind==='position'&&position.retainable();get('futures-page').classList.add('checking-cache');pauseFullReport();cancelRead();clearFactsPreview();dropForms();if(!keep)deskPanel.reset();}
+  function leavePage(){tradePickers.forgetChoices();entryAuthority=undefined;present('desk');const keep=panel.current()?.kind==='position'&&position.retainable();get('futures-page').classList.add('checking-cache');pauseFullReport();cancelRead();clearFactsPreview();dropForms();if(!keep)deskPanel.reset();}
   // A trade request whose outcome is not confirmed is owned by the window that sent it, which keeps its Check status and Retry.
   // A main window's unconfirmed requests stay with it; a pop-out's go back with the Blotter (handOver).
   const retainedStays=(move:string)=>{
@@ -787,7 +800,7 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
     directoryFailed=false;
     entryAuthority={canBook:directory.canBook,bookingUnavailableReason:directory.bookingUnavailableReason};
     if(catalog&&!stale&&!query.active())return;
-    catalog=directory;viewControls();
+    tradePickers.forgetChoices();catalog=directory;viewControls();
   }
   /** Shows New trade's page without reading: it says why booking is unavailable until a catalog is read. */
   function showEntry(){if(tie?.out())return;present('entry');announce();sync();}
@@ -911,6 +924,7 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
     captureLayout();const next=cloneRead(view);next.mode=field('blotter-mode').value as BlotterView['mode'];next.sidebar=get<HTMLInputElement>('blotter-sidebar').checked;
     if(get<HTMLSelectElement>('blotter-books').options.length)next.bookIds=selected('blotter-books');
     if(get<HTMLSelectElement>('blotter-portfolios').options.length)next.portfolioIds=selected('blotter-portfolios');
+    if(catalog)next.tradeFilters=tradePickers.value();
     next.rowGroup=(field('blotter-row-group').value||null) as RowGroup;
     next.splitBy=Array.from(get('blotter-split-dimensions').querySelectorAll<HTMLInputElement>('input:checked'),n=>n.value);
     next.chart={visible:get<HTMLInputElement>('blotter-show-chart').checked,measure:field('blotter-chart-measure').value,kind:field('blotter-chart-kind').value as BlotterView['chart']['kind']};
@@ -923,11 +937,16 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
 
   // A changed display mode, grouping or measure starts its own columns and drops the filters of the last one.
   function relayout(next:BlotterView){next.columns=next.mode==='pivot'?pivotColumns(next.groupBy,next.measures):newBlotterView().columns;next.query='';next.columnFilters={};next.grid={order:[],widths:{},sort:[]};}
-  function viewControls(){
+  function draftScope(){
+    return {bookIds:selected('blotter-books'),portfolioIds:selected('blotter-portfolios'),tradeFilters:tradePickers.value()};
+  }
+  function viewControls(keepDraft=false){
     field('blotter-mode').value=view.mode;get('blotter-pivot-fields').hidden=view.mode!=='pivot';
     // Trade rows group by the desk's choice; a pivot groups by its own dimensions and has the configurable chart.
     field('blotter-row-group').value=view.rowGroup??'';get('blotter-row-group-control').hidden=view.mode==='pivot';get('blotter-chart-settings').hidden=view.mode!=='pivot';
-    scopePicker.set(catalog?.books??[],view);
+    const scope=keepDraft?draftScope():view;
+    scopePicker.set(catalog?.books??[],scope);
+    tradePickers.set(scope.tradeFilters,catalog?.context.contextId);
     workspace.pivot(view.groupBy,view.measures,view.splitBy);get<HTMLInputElement>('blotter-show-chart').checked=view.chart.visible;field('blotter-chart-measure').value=view.chart.measure;field('blotter-chart-kind').value=view.chart.kind;
     get('blotter-chart-card').querySelectorAll<HTMLButtonElement>('[data-plot-kind]').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.plotKind===view.chart.kind)));
     choose('blotter-saved',[...savedViews.map(v=>({id:v.name,name:v.name})),...earlierViews.map(name=>({id:name,name:`${name} · ${earlierFormatLabel}`}))],field('blotter-saved').value||draftBase?.name||'','Current view · not saved');
@@ -1210,7 +1229,7 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
     if(control.reason===null)button.removeAttribute('aria-describedby');else button.setAttribute('aria-describedby','new-trade-availability');
   }
   function sync(){
-    scopePicker.sync();query.sync(busy(),!!catalog);
+    scopePicker.sync();tradePickers.sync();query.sync(busy(),!!catalog);
     markKeptSubmission();
     // Release the rows before restoring their control's focus. On entry to
     // busy, position.sync captures that focus before the rows become inert.
@@ -1262,6 +1281,7 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
     // closes; anything else the details hold closes now.
     const keepDetails=keepGrid&&panel.current()?.kind==='position';
     if(keepGrid){if(!keepDetails)table?.selectRow(null);markStale(staleReason);}else markStale(null);
+    tradePickers.clear();
     pivotFocus=null;cancelRead();facts=undefined;factsRequest=undefined;booked=undefined;bookedFacts=undefined;arrived=[];showLoad(undefined);get('futures-page').dataset.pricingState='empty';delete get('futures-page').dataset.pricingContext;readInputs=undefined;readPlace=undefined;chartState=undefined;drawn=undefined;lens='values';ladderTable=undefined;ladderShown=undefined;inline=undefined;preparing=undefined;lensFor=undefined;booking.reset();editor.reset();swapEditor.reset();risk.reset();catalog=undefined;holdings=undefined;summaries=undefined;shapes=undefined;drafts.reset();table=undefined;if(!keepDetails)deskPanel.reset();lastReadRequest=undefined;
     // A grid kept on screen keeps the label of the read it came from until a read replaces both.
     if(kept?.context&&kept.asOf)options.onReadContext(kept.asOf,kept.context.knownAt);else showReadContext(get('header-calculation-time'),null);
@@ -1564,13 +1584,18 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
     if(tie?.out()||retainedOnly)return;
     // A read awaiting its values has only its book scope to change; its other controls belong to the view.
     if(!live)factsRequest=undefined;
-    const account=owner;restore();if(!viewsLoaded)await ensureViews();view=parseBlotterViews(JSON.stringify([!holdings&&loading?{...view,bookIds:selected('blotter-books'),portfolioIds:selected('blotter-portfolios')}:readView()]))[0];const source=options.source();
+    const account=owner;restore();if(!viewsLoaded)await ensureViews();
+    // Price updates revalue the applied scope. Only an explicit read commits edits in Trade filters.
+    if(live&&holdings)captureLayout();
+    else view=parseBlotterViews(JSON.stringify([!holdings&&loading?{...view,...(catalog?draftScope():{})}:readView()]))[0];
+    const source=options.source();
     if(source.context&&!source.context.contextId)throw Error('Select a retained historical context before reading holdings.');
     query.results();snapshot=source.snapshotId;
-    const inputs=JSON.stringify([source.snapshotId,source.context?.contextId??null,view.bookIds,view.portfolioIds]);
+    const inputs=JSON.stringify([source.snapshotId,source.context?.contextId??null,view.bookIds,view.portfolioIds,view.tradeFilters]);
     const request:ReadRequest={snapshotId:source.snapshotId,convention:source.convention,knowledgeMode:source.context?'retained':'current',...(source.context?retainedKnowledge(source.context):{})};
-    const selectedView={mode:view.mode,bookIds:[...view.bookIds],portfolioIds:[...view.portfolioIds],groupBy:view.mode==='pivot'?[...view.groupBy]:[],measures:view.mode==='pivot'?[...view.measures]:[],pivotConvention:view.mode==='pivot'?'trading_blotter_totals_v1':null,priceNumericalPolicy:view.mode==='pivot'&&view.measures.some(m=>isPriceMeasure(m)&&m.endsWith('Mean'))?priceMeanPolicy:null};
-    const summaryViews=deskSummaryViews(view.bookIds,view.portfolioIds);
+    const filters=view.tradeFilters?{tradeFilters:view.tradeFilters}:{};
+    const selectedView={...filters,mode:view.mode,bookIds:[...view.bookIds],portfolioIds:[...view.portfolioIds],groupBy:view.mode==='pivot'?[...view.groupBy]:[],measures:view.mode==='pivot'?[...view.measures]:[],pivotConvention:view.mode==='pivot'?'trading_blotter_totals_v1':null,priceNumericalPolicy:view.mode==='pivot'&&view.measures.some(m=>isPriceMeasure(m)&&m.endsWith('Mean'))?priceMeanPolicy:null};
+    const summaryViews=deskSummaryViews(view.bookIds,view.portfolioIds).map(summary=>({...summary,...filters}));
     const cacheKey=JSON.stringify([options.profile(),source,selectedView,summaryViews,view.chart,view.splitBy]);
     let version:string|undefined=serverVersion;
     if(!live&&bookingCatalog==='directory'){
@@ -1613,7 +1638,7 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
         let found:BookedFacts|undefined;
         // The count of booked positions is read beside the valuation, which waits for it only to check the bindings it values.
         factsRead=(async()=>{
-          const query={context:{...request,convention:'trading_workspace_v1',...retainedKnowledge(directory.context)},bookIds:selectedView.bookIds,portfolioIds:selectedView.portfolioIds};
+          const query={...filters,context:{...request,convention:'trading_workspace_v1',...retainedKnowledge(directory.context)},bookIds:selectedView.bookIds,portfolioIds:selectedView.portfolioIds};
           const page=await api<unknown>('trading/positions',{...query,offset:0,limit:factPageSize});
           requireCurrentRead(started,scope);
           let read=readPositionFacts(page,factPageSize);
@@ -1698,8 +1723,9 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
         const previous={catalog,holdings,summaries,shapes,lastReadRequest,readPlace};
         catalog=combined.catalog;holdings=combined.blotter;summaries=combined.summaries;shapes=live?previous.shapes:undefined;drafts.reset();
         const reportRequest={context:{...request,convention:'trading_workspace_v1',...retainedKnowledge(selected)},view:selectedView};lastReadRequest=reportRequest;
-        readPlace=carryReadReferences({contextId:selected.contextId,asOf:combined.blotter.asOf,snapshotId:request.snapshotId,bookIds:[...selectedView.bookIds],portfolioIds:[...selectedView.portfolioIds]},selected);
-        try{viewControls();acceptValuedRows(holdings.holdings.slice(arrived.length));if(serverVersion)await (table??ladderTable)?.updated();}catch(error){({catalog,holdings,summaries,shapes,lastReadRequest,readPlace}=previous);throw error;}
+        readPlace=carryReadReferences({contextId:selected.contextId,asOf:combined.blotter.asOf,snapshotId:request.snapshotId,bookIds:[...selectedView.bookIds],portfolioIds:[...selectedView.portfolioIds],
+          ...(selectedView.tradeFilters?{tradeIds:[...new Set(holdings.holdings.map(row=>row.tradeId))]}:{})},selected);
+        try{viewControls(live);acceptValuedRows(holdings.holdings.slice(arrived.length));if(serverVersion)await (table??ladderTable)?.updated();}catch(error){({catalog,holdings,summaries,shapes,lastReadRequest,readPlace}=previous);throw error;}
         facts=undefined;factsRequest=undefined;booked=undefined;readInputs=inputs;showLoad(undefined);
         if(view.mode==='trades')loadShapes(started,scope,source,live);
         await loadChart(reportRequest,started,scope);requireCurrentRead(started,scope);if(get('futures-page').hidden)return;
@@ -1805,11 +1831,11 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
     // Trade rows have the desk's charts; a pivot keeps its configurable chart.
     if(!view.chart.visible||view.mode!=='pivot')return;
     const dimensions=view.groupBy,splitBy=view.splitBy;
-    const chartRequest={context:reportRequest.context,view:{mode:'pivot',bookIds:view.bookIds,portfolioIds:view.portfolioIds,groupBy:dimensions,measures:[view.chart.measure],pivotConvention:'trading_blotter_totals_v1',priceNumericalPolicy:isPriceMeasure(view.chart.measure)&&view.chart.measure.endsWith('Mean')?priceMeanPolicy:null}};
+    const chartRequest={context:reportRequest.context,view:{tradeFilters:view.tradeFilters,mode:'pivot',bookIds:view.bookIds,portfolioIds:view.portfolioIds,groupBy:dimensions,measures:[view.chart.measure],pivotConvention:'trading_blotter_totals_v1',priceNumericalPolicy:isPriceMeasure(view.chart.measure)&&view.chart.measure.endsWith('Mean')?priceMeanPolicy:null}};
     const report=await api<Holdings>('trading/blotter',chartRequest);requireCurrentRead(started,scope);
     // A chart of a valuation measure leaves unvalued positions out and says so; booked quantities count every position.
     const excluded=valuationMeasure(view.chart.measure)?valuationNote(report.unvaluedPositions):null;
-    text('blotter-chart-scope','Follows the pivot rows and columns · selected books and portfolios, before table row filters.'+(excluded?' '+excluded:''));
+    text('blotter-chart-scope','Follows the pivot rows and columns · selected trades, before table row filters.'+(excluded?' '+excluded:''));
     chartState={panels:pivotChartPanels(report.groups,dimensions,splitBy,view.chart.measure,options.zone()),request:chartRequest};renderChartPanels();
   }
   function renderChartPanels(){
@@ -1950,7 +1976,7 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
     const references=grid.shownRows().map(i=>financialReferenceFields(read.holdings[i])),keys=references.length?Object.keys(references[0]):Object.keys(financialReferenceFields({}));
     return {headers:[...columns.map(c=>c[1]),...keys],rows:rows.map((r,i)=>[...r,...keys.map(k=>references[i][k])]),numeric:columns.flatMap(([key],i)=>numericFields.includes(key)?[i]:[])};
   }
-  get('blotter-export').onclick=()=>{if(busy()||!(table||ladderTable)||!holdings||!lastReadRequest)return;const grid=(table??ladderTable)!,filterKeys=table?tableColumns:ladderShown?.headers??[];const pivot=view.mode==='pivot';const metadata=[['Blotter snapshot'],['As of',holdings.asOf],['Knowledge cutoff',holdings.context.knownAt],['Convention',holdings.convention],['Display',view.mode],['Grouping',pivot?view.groupBy.join(' / '):rowGroupLabel(view.rowGroup)],['Measures',pivot?view.measures.join(' / '):'Trade rows'],['Portfolios',view.portfolioIds.length?catalog!.books.filter(b=>view.portfolioIds.includes(b.portfolio_id)).map(b=>b.portfolio).filter((v,i,a)=>a.indexOf(v)===i).join(' / '):'All authorized portfolios'],['Books',view.bookIds.length?catalog!.books.filter(b=>view.bookIds.includes(b.id)).map(b=>b.name).join(' / '):'All books in selected portfolios'],['Search',grid.state().query],['Column filters',JSON.stringify(Object.fromEntries(grid.state().columns.flatMap((v,i)=>v===null?[]:[[filterKeys[i],v]])))],['Numerical policy',holdings.pivotNumericalPolicy],['Pivot convention',pivot?'trading_blotter_totals_v1':'Not applicable'],['Positions not valued at this close',String(excludedPositions(holdings.unvaluedPositions))],[]];
+  get('blotter-export').onclick=()=>{if(busy()||!(table||ladderTable)||!holdings||!lastReadRequest)return;const grid=(table??ladderTable)!,filterKeys=table?tableColumns:ladderShown?.headers??[];const pivot=view.mode==='pivot';const metadata=[['Blotter snapshot'],['As of',holdings.asOf],['Knowledge cutoff',holdings.context.knownAt],['Convention',holdings.convention],['Display',view.mode],['Grouping',pivot?view.groupBy.join(' / '):rowGroupLabel(view.rowGroup)],['Measures',pivot?view.measures.join(' / '):'Trade rows'],['Portfolios',view.portfolioIds.length?catalog!.books.filter(b=>view.portfolioIds.includes(b.portfolio_id)).map(b=>b.portfolio).filter((v,i,a)=>a.indexOf(v)===i).join(' / '):'All authorized portfolios'],['Books',view.bookIds.length?catalog!.books.filter(b=>view.bookIds.includes(b.id)).map(b=>b.name).join(' / '):'All books in selected portfolios'],...(view.tradeFilters?[['Trade filters',JSON.stringify(view.tradeFilters)]]:[]),['Search',grid.state().query],['Column filters',JSON.stringify(Object.fromEntries(grid.state().columns.flatMap((v,i)=>v===null?[]:[[filterKeys[i],v]])))],['Numerical policy',holdings.pivotNumericalPolicy],['Pivot convention',pivot?'trading_blotter_totals_v1':'Not applicable'],['Positions not valued at this close',String(excludedPositions(holdings.unvaluedPositions))],[]];
     // The Ladder lens exports the ladder's rows the filters show, exactly, with the run they come from (D230).
     const ladder=ladderTable&&ladderShown?ladderCsv(ladderShown,ladderTable.shownRows()):undefined;
     const shown=ladder??(pivot?{headers:[...table!.headers(),'Exact cell references'],rows:table!.visibleRows().map((row,i)=>[...row,JSON.stringify(table!.columnKeys().flatMap((key,column)=>{const source=pivotExportReferences[table!.shownRows()[i]]?.[key];return source?[{column,title:table!.headers()[column],...source}]:[];}))]),numeric:table!.numeric()}:tradeExport(table!));
@@ -1964,7 +1990,7 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
   // A Blotter view a navigation target names, applied as Apply applies the view's controls.
   async function show(selection:BlotterSelection){
     restore();if(!viewsLoaded)await ensureViews();
-    const next:BlotterView={...cloneRead(view),mode:selection.mode,bookIds:[...selection.bookIds],portfolioIds:[...selection.portfolioIds],
+    const next:BlotterView={...cloneRead(view),mode:selection.mode,tradeFilters:selection.tradeFilters,bookIds:[...selection.bookIds],portfolioIds:[...selection.portfolioIds],
       groupBy:[...selection.groupBy],splitBy:[],measures:[...selection.measures]};
     if(view.mode!==next.mode||JSON.stringify([view.groupBy,view.splitBy,view.measures])!==JSON.stringify([next.groupBy,next.splitBy,next.measures]))relayout(next);
     view=next;viewControls();await load();
@@ -2260,7 +2286,7 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
       return {focus:{tradeIds:view.mode==='trades'?[...new Set((table?.selectedKeys()??[]).flatMap(key=>{const row=holdings?.holdings.find(h=>rowKey(h)===key);return row?[row.tradeId]:[];}))]:[],pivotCell:view.mode==='pivot'?pivotFocus:null},
         risk:panel.current()?.kind==='risk',trade:shownTrade(),entry:newTradeShown(),lens:lensShown()||ladderOn()?'risk' as const:'values' as const,
         view:{mode:view.mode,bookIds:[...view.bookIds],portfolioIds:[...view.portfolioIds],groupBy:[...view.groupBy],measures:[...view.measures]},
-        digestView:{mode:view.mode,bookIds:[...view.bookIds],portfolioIds:[...view.portfolioIds],groupBy:view.mode==='pivot'?[...view.groupBy]:[],
+        digestView:{...(view.tradeFilters?{tradeFilters:cloneRead(view.tradeFilters)}:{}),mode:view.mode,bookIds:[...view.bookIds],portfolioIds:[...view.portfolioIds],groupBy:view.mode==='pivot'?[...view.groupBy]:[],
           measures:view.mode==='pivot'?[...view.measures]:view.columns.filter(m=>['tradeCount','lots','quantity','executionPnl','presentValue'].includes(m)),
           primaryMeasure:(view.mode==='pivot'?view.measures[0]:view.grid.sort[0]?.key) && ['lots','quantity','executionPnl','presentValue'].includes(view.mode==='pivot'?view.measures[0]:view.grid.sort[0]?.key)?(view.mode==='pivot'?view.measures[0]:view.grid.sort[0].key):null},
         // A pane is open as the dock draws it (BlotterLayoutShown).
