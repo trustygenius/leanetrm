@@ -1586,8 +1586,8 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
     const account=owner;restore();if(!viewsLoaded)await ensureViews();
     // Price updates and navigation keep the applied scope. Keep pending edits
     // separate even when the freshness check requires a new directory.
-    const returningDraft=reuse&&holdings&&catalog?draftScope():undefined;
-    if((live||returningDraft)&&holdings)captureLayout();
+    const returningDraft=reuse&&catalog?draftScope():undefined;
+    if(returningDraft||(live&&holdings))captureLayout();
     else view=parseBlotterViews(JSON.stringify([!holdings&&loading?{...view,...(catalog?draftScope():{})}:readView()]))[0];
     const source=options.source();
     if(source.context&&!source.context.contextId)throw Error('Select a retained historical context before reading holdings.');

@@ -42,11 +42,20 @@ export async function run(browser){
    "document.querySelector('#blotter-query-retry').checkVisibility()&&document.querySelector('#blotter-query-run').disabled&&!document.querySelector('#blotter-books').options.length");
   await evaluate('window.failDirectory=false');await click('#blotter-query-retry');await wait(ready);
   await check('retrying restores the query without reading trades',empty);
-  await pendingFilters(browser,complete);
+  await pendingFilters(browser,complete,false);
+  await click('#blotter-new-query');await wait(ready);
+  await pendingFilters(browser,complete,true);
  });
 }
 
-async function pendingFilters({evaluate,click,wait,check},complete){
+async function pendingFilters({evaluate,click,wait,check},complete,leaveEarly){
+ if(leaveEarly){
+  await click('#blotter-instrumentTypes-picker>summary');
+  await wait("!!document.querySelector('#blotter-instrumentTypes-picker input[value=future]')");
+  await click('#blotter-instrumentTypes-picker input[value=future]');
+  await click('#blotter-instrumentTypes-picker>summary');
+ }
+ await evaluate('window.queryReads=[];delete window.resumeValuation');
  await evaluate(`(()=>{
   const send=window.fetch;
   window.fetch=async(path,init)=>{
@@ -63,6 +72,16 @@ async function pendingFilters({evaluate,click,wait,check},complete){
  await evaluate("document.querySelector('#blotter-scope').open=true;document.querySelector('#blotter-instrumentTypes-picker>summary').click()");
  await wait("document.querySelector('#blotter-instrumentTypes-picker input[value=future]')?.checkVisibility()");
  await evaluate("document.querySelector('#blotter-instrumentTypes-picker input[value=future]').click();document.querySelector('#blotter-scope').open=false");
+ if(leaveEarly){
+  await check('clearing a filter while pricing edits the draft',"!document.querySelector('#blotter-instrumentTypes').value");
+  await evaluate("document.querySelector('#nav-market').click()");
+  await wait("document.querySelector('#futures-page').hidden");
+  await evaluate('window.resumeValuation()');
+  await click('#nav-futures');await wait(complete);
+  await check('a cancelled valuation resumes its applied filter even if the draft is empty',
+   "window.queryReads.filter(r=>r.path==='/api/trading/positions').at(-1)?.body.tradeFilters?.instrumentTypes[0]==='future'&&!document.querySelector('#blotter-instrumentTypes').value");
+  return;
+ }
  await check('the picker accepts an edit while pricing',"document.querySelector('#blotter-instrumentTypes').value==='future'");
  await evaluate('window.resumeValuation()');await wait(complete);
  const pending="document.querySelector('#blotter-instrumentTypes').value==='future'&&!window.queryReads.some(r=>r.path==='/api/trading/positions'&&r.body.tradeFilters)";
