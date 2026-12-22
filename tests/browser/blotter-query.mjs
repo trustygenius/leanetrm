@@ -42,5 +42,31 @@ export async function run(browser){
    "document.querySelector('#blotter-query-retry').checkVisibility()&&document.querySelector('#blotter-query-run').disabled&&!document.querySelector('#blotter-books').options.length");
   await evaluate('window.failDirectory=false');await click('#blotter-query-retry');await wait(ready);
   await check('retrying restores the query without reading trades',empty);
+  await pendingFilters(browser,complete);
  });
+}
+
+async function pendingFilters({evaluate,click,wait,check},complete){
+ await evaluate(`(()=>{
+  const send=window.fetch;
+  window.fetch=async(path,init)=>{
+   if(String(path).startsWith('/api/trading/workspace')){
+    window.fetch=send;
+    await new Promise(resolve=>{window.resumeValuation=resolve;});
+   }
+   return send(path,init);
+  };
+ })()`);
+ // The normal click helper waits for valuation to finish.
+ await evaluate("document.querySelector('#blotter-query-run').click()");
+ await wait("!!window.resumeValuation&&document.body.getAttribute('aria-busy')==='false'");
+ await evaluate("document.querySelector('#blotter-scope').open=true;document.querySelector('#blotter-instrumentTypes-picker>summary').click()");
+ await wait("document.querySelector('#blotter-instrumentTypes-picker input[value=future]')?.checkVisibility()");
+ await evaluate("document.querySelector('#blotter-instrumentTypes-picker input[value=future]').click();document.querySelector('#blotter-scope').open=false");
+ await check('the picker accepts an edit while pricing',"document.querySelector('#blotter-instrumentTypes').value==='future'");
+ await evaluate('window.resumeValuation()');await wait(complete);
+ const pending="document.querySelector('#blotter-instrumentTypes').value==='future'&&!window.queryReads.some(r=>r.path==='/api/trading/positions'&&r.body.tradeFilters)";
+ await check('a late valuation preserves an unapplied instrument selection',pending);
+ await click('#nav-market');await click('#nav-futures');await wait(complete);
+ await check('returning to results leaves the selection pending until Apply',pending);
 }

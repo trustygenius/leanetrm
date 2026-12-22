@@ -940,11 +940,10 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
   function draftScope(){
     return {bookIds:selected('blotter-books'),portfolioIds:selected('blotter-portfolios'),tradeFilters:tradePickers.value()};
   }
-  function viewControls(keepDraft=false){
+  function viewControls(scope:Pick<BlotterView,'bookIds'|'portfolioIds'|'tradeFilters'>=view){
     field('blotter-mode').value=view.mode;get('blotter-pivot-fields').hidden=view.mode!=='pivot';
     // Trade rows group by the desk's choice; a pivot groups by its own dimensions and has the configurable chart.
     field('blotter-row-group').value=view.rowGroup??'';get('blotter-row-group-control').hidden=view.mode==='pivot';get('blotter-chart-settings').hidden=view.mode!=='pivot';
-    const scope=keepDraft?draftScope():view;
     scopePicker.set(catalog?.books??[],scope);
     tradePickers.set(scope.tradeFilters,catalog?.context.contextId);
     workspace.pivot(view.groupBy,view.measures,view.splitBy);get<HTMLInputElement>('blotter-show-chart').checked=view.chart.visible;field('blotter-chart-measure').value=view.chart.measure;field('blotter-chart-kind').value=view.chart.kind;
@@ -1585,8 +1584,10 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
     // A read awaiting its values has only its book scope to change; its other controls belong to the view.
     if(!live)factsRequest=undefined;
     const account=owner;restore();if(!viewsLoaded)await ensureViews();
-    // Price updates revalue the applied scope. Only an explicit read commits edits in Trade filters.
-    if(live&&holdings)captureLayout();
+    // Price updates and navigation keep the applied scope. Keep pending edits
+    // separate even when the freshness check requires a new directory.
+    const returningDraft=reuse&&holdings&&catalog?draftScope():undefined;
+    if((live||returningDraft)&&holdings)captureLayout();
     else view=parseBlotterViews(JSON.stringify([!holdings&&loading?{...view,...(catalog?draftScope():{})}:readView()]))[0];
     const source=options.source();
     if(source.context&&!source.context.contextId)throw Error('Select a retained historical context before reading holdings.');
@@ -1632,7 +1633,7 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
         requireCurrentRead(started,scope);if(get('futures-page').hidden)return;
         if(directory.kind!=='directory'||Object.hasOwn(directory,'contracts')||!directory.context?.contextId||!Array.isArray(directory.books)||
           source.context&&directory.context.contextId!==source.context.contextId)throw Error('The trading directory returned an inconsistent context. Refresh the Blotter.');
-        catalog=directory;viewControls();
+        catalog=directory;viewControls(returningDraft);
         // A revision that leaves the trade no positions has no booked rows to draw: the grid on screen stays, stale, with its own label.
         if(follow?.bindingIds.length){booked={...follow};markKept();}
         let found:BookedFacts|undefined;
@@ -1725,7 +1726,7 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
         const reportRequest={context:{...request,convention:'trading_workspace_v1',...retainedKnowledge(selected)},view:selectedView};lastReadRequest=reportRequest;
         readPlace=carryReadReferences({contextId:selected.contextId,asOf:combined.blotter.asOf,snapshotId:request.snapshotId,bookIds:[...selectedView.bookIds],portfolioIds:[...selectedView.portfolioIds],
           ...(selectedView.tradeFilters?{tradeIds:[...new Set(holdings.holdings.map(row=>row.tradeId))]}:{})},selected);
-        try{viewControls(live);acceptValuedRows(holdings.holdings.slice(arrived.length));if(serverVersion)await (table??ladderTable)?.updated();}catch(error){({catalog,holdings,summaries,shapes,lastReadRequest,readPlace}=previous);throw error;}
+        try{viewControls(live||controller?draftScope():view);acceptValuedRows(holdings.holdings.slice(arrived.length));if(serverVersion)await (table??ladderTable)?.updated();}catch(error){({catalog,holdings,summaries,shapes,lastReadRequest,readPlace}=previous);throw error;}
         facts=undefined;factsRequest=undefined;booked=undefined;readInputs=inputs;showLoad(undefined);
         if(view.mode==='trades')loadShapes(started,scope,source,live);
         await loadChart(reportRequest,started,scope);requireCurrentRead(started,scope);if(get('futures-page').hidden)return;
