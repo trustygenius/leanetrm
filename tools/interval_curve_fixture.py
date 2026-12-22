@@ -4,7 +4,7 @@ from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
-from preview_fixture import CAT, REV, R, M, TENANT, WORKSPACE, TOU_PRODUCTS, identity
+from preview_fixture import CAT, REV, R, M, TENANT, WORKSPACE, TOU_PRODUCTS, HOLIDAY_CALENDAR as HOLIDAYS, identity
 from demo_date_plan import declare_outside_plan
 
 MARKED = 'test_power_hourly_marked'
@@ -15,7 +15,6 @@ SCALED = 'test_power_hourly_scaled'
 FLAT = 'test_power_flat_monthly'
 UNCOVERED = 'test_power_hourly_uncovered'  # Its block's January 2032 lies outside the holiday calendar, so it cannot resolve.
 HOURLY_PROFILE = 'test_hourly_eastern'
-HOLIDAYS = 'synthetic_eastern_holidays'
 FACTOR = 'test_power_shape_factor'
 # Operating-day spans of the marked curve, in ordinal order: 2 and 3 November 2031 (25 + 24 hours on the New York clock;
 # 01:00 on the 2nd repeats), then 14 and 15 December 2020, delivered before and during the first fixture frame.
@@ -75,9 +74,7 @@ def moved(security):
 
 def prepare(reference, market, security, manifest):
     manifest = deepcopy(manifest)
-    refs = [f"INSERT INTO ref_data.calendars VALUES({R},'{HOLIDAYS}','synthetic_eastern',96,'2020-01-01','2032-01-01');",
-            f"INSERT INTO ref_data.calendar_days VALUES({R},'{HOLIDAYS}','2031-11-27',false,'Synthetic weekday holiday');",
-            f"INSERT INTO ref_data.delivery_profiles VALUES({R},'{HOURLY_PROFILE}','uniform','synthetic_eastern','{HOLIDAYS}','per_delivery_hour',60);",
+    refs = [f"INSERT INTO ref_data.delivery_profiles VALUES({R},'{HOURLY_PROFILE}','uniform','synthetic_eastern','{HOLIDAYS}','per_delivery_hour',60);",
             f"INSERT INTO ref_data.value_specifications VALUES({R},'{FACTOR}','dimensionless',NULL,NULL,0,10);"]
     refs += [f"INSERT INTO ref_data.commodity_units VALUES({R},'test_power','megawatt','power');",
              f"INSERT INTO ref_data.measurement_bases VALUES({R},'test_capacity','test_power','power');",
@@ -92,7 +89,7 @@ def prepare(reference, market, security, manifest):
     # Published TOU products move ahead of the definitions that bind blocks to them.
     tou = [line for line in market.split('\n') if line.startswith(('INSERT INTO market_data.tou_product', 'DO $tou_fixture$'))]
     market = '\n'.join(line for line in market.split('\n') if line not in tou)
-    definitions = [line.replace("'test_business','weekly_mask_explicit_closures_v1'",f"'{HOLIDAYS}','weekly_mask_explicit_closures_v1'") for line in tou] + [
+    definitions = tou + [
         identities,
         f"INSERT INTO market_data.interval_series VALUES('{CAT}','{shape}','test_power_hourly_shape','Synthetic hourly shape · offsets','additive_price_shape',"
         f"{R},'test_power_outright',NULL,NULL,'synthetic_eastern',60,'{EDITOR}','{TENANT}','{WORKSPACE}','{now}');",

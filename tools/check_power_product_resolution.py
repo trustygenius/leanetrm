@@ -91,8 +91,6 @@ INSERT INTO ref_data.commodity_locations SELECT(jsonb_populate_record(NULL::ref_
 INSERT INTO ref_data.price_index_definitions SELECT(jsonb_populate_record(NULL::ref_data.price_index_definitions,to_jsonb(r)||jsonb_build_object('code','{INDEX}','location_code','{LOCATION}','calendar_code','{HOLIDAYS}'))).* FROM ref_data.price_index_definitions r WHERE(catalog_id,revision_id,code)=({R},'test_power_price');
 INSERT INTO ref_data.settlement_targets VALUES({R},'test_product_target','index','{INDEX}',NULL);
 """
-    for day in ('2020-11-26', '2020-12-25', '2021-01-01'):
-        refs += f"INSERT INTO ref_data.calendar_days VALUES({R},'{HOLIDAYS}','{day}',false,'NERC holiday') ON CONFLICT DO NOTHING;\n"
     definitions = []
     for branch, code in enumerate((PEAK, OFF)):
         definitions.append(f"INSERT INTO market_data.curves VALUES({M},'{code}',{R},'test_power','{LOCATION}','test_power_outright','test_hourly_eastern','test_product_target','direct','fixture','trader_mark','Synthetic product resolution {branch}');")

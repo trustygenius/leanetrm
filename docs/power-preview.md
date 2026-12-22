@@ -23,9 +23,12 @@ they are not readable and the page refuses rather than substituting them. The
 preview starts with seven common ISO conventions (PJM, NYISO, ISO-NE: Monday–
 Friday HE08–HE23 Eastern prevailing; ERCOT, SPP: HE07–HE22 Central prevailing;
 CAISO/WECC: Monday–Saturday HE07–HE22 Pacific prevailing; MISO: HE07–HE22 fixed
-EST). Verify them against the product specification before any settlement use. Holidays are the closed dates of the curve's
-settlement index calendar inside the delivery period; the calendar must cover
-the whole period, and clients cannot supply their own holiday list. An IANA
+EST). Verify them against the product specification before any settlement use.
+Holidays are the closed dates of the published product's own calendar inside the
+delivery period; the calendar must cover the whole period, and clients cannot
+supply their own holiday list. The result names that calendar and, separately,
+the calendar of the curve's settlement index, whose closures are not product
+holidays. An IANA
 clock rule's declared tzdb release must equal the release of the installed
 zoneinfo data (`+VERSION`, else the `tzdata.zi` header, under `$TZDIR` or the
 system directory); otherwise the calculation is refused with `clock_tzdb`. The
@@ -48,6 +51,26 @@ UTC boundaries retain operating date, local hour, offset and repeat occurrence.
 Fall has 25 actual hourly intervals, with the repeated local hour twice, rather
 than a fictitious HE25. Spring has 23; fixed EST retains 24. Missing/ambiguous
 midnight boundaries and transitions cutting through a cell fail explicitly.
+
+## Preview holiday calendar
+
+The local preview binds all seven seeded products to one synthetic reference
+calendar, `synthetic_eastern_holidays`, on the Eastern market clock. It closes
+Saturdays and Sundays and covers 1 January 2020 through 31 December 2031. In
+each of those twelve years it closes the six NERC holidays: New Year's Day,
+Memorial Day, Independence Day, Labor Day, Thanksgiving Day and Christmas Day,
+so a published peak block has no hours on those days and the off-peak block
+takes all of them.
+
+`tools/preview_fixture.py` lists the 72 dates one by one. They are synthetic
+sample data, not a published holiday schedule. A holiday that falls on a
+Saturday or Sunday stays on its own date: the calendar adds no observed weekday
+and states no market's rule for weekend holidays. In the preview, the Monday
+after a Sunday holiday is therefore an ordinary peak day, and a Saturday holiday
+is off-peak for the Monday–Saturday product. A delivery period that reaches
+outside the covered years is refused, not treated as free of holidays. The
+interval-curve, PPA and power product checks use the same calendar. The
+preview's power settlement index keeps the separate `test_business` calendar.
 
 ## Calculation contract
 
@@ -168,7 +191,7 @@ TOU masks, `quantityBasis`, exact `quantitySpecification`, `quantities` and
 `numericalPolicy`. `deliveryDate` must lie inside the selected forward's delivery
 period. The exact published product clock must match the physical source clock;
 no resampling, clock conversion or hourly/quarter-hour price substitution occurs.
-The holiday list comes from the selected index's covered reference calendar.
+The holiday list comes from the published product's covered reference calendar.
 
 Every quantity row supplies exact UTC `start`/`end`, decimal-string `value` and:
 

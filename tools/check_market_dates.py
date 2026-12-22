@@ -142,7 +142,8 @@ def run_checks(url,query=None,manifest=None,log=None):
     assert latest_average['dates']==average['dates'][-1:]
     if query and manifest:
         business=deepcopy(templates['ng_average']['definition'])
-        calendar=client.call('custom-curves')['calendars'][0]['code']
+        # The business calendar: its explicit closures are the rows whose reads are counted below.
+        calendar=next(c['code'] for c in client.call('custom-curves')['calendars'] if c['code']=='test_business')
         next(node for node in business['nodes'] if node['kind']=='dates')['parameters'].update(mode='prior_business',calendar=calendar)
         anchor_day=query(f"SELECT min(business_date) FROM ref_data.calendar_days WHERE catalog_id='{manifest['referenceCatalogId']}' AND revision_id='{manifest['referenceRevisionId']}' AND calendar_code='{calendar}';")
         query(f"""CREATE SEQUENCE public.synthetic_calendar_materializations;
