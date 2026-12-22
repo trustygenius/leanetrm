@@ -185,8 +185,13 @@ The default arrangement, top to bottom:
   dock interaction, generalized: `curve-dock-model.ts` becomes a shared dock
   model used by both pages. The same moves are available from the pane
   header's menu (keyboard: context-menu key or Shift+F10).
-- Dividers resize. A collapsed pane shows a one-line bar with its title and
-  ⌃; its space goes to its neighbours.
+- Drag a divider to resize adjacent panes. Each collapsed pane in the
+  vertical stack keeps a 40 px bar with its title and ⌃.
+- In the default layout, opening Details temporarily collapses Charts
+  when space is tight. If Positions and Details still cannot fit at
+  250 px and 240 px respectively, they share the remaining height evenly,
+  down to 160 px each. Closing Details brings Charts back unless you
+  closed Charts yourself.
 - The Positions grid cannot be collapsed or closed.
 - Each pane can temporarily maximize to fill the dock and restore its previous
   arrangement. The saved split ratios, grid and editor state stay in place.
