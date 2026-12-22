@@ -226,26 +226,36 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
 
   // A run still being calculated belongs to the inputs it was asked for at, as one on the desk does. An update from the server stops it: the
   // page says so until the person's next action, and gives the setup back to run again. The update is another account's changed roles, which
-  // move no value. The run's answer is held, so that the update always reaches the run before it.
+  // move no value. Release the held response as soon as this run is cancelled. Holding it through a second
+  // workspace refresh can exhaust the read channel's deadline for a terminal response after cancellation.
   const authority=await adminSession(url);
   const updateFromServer=async roles=>{const reads=await evaluate(workspaceReads),member=(await authority.call('admin')).members.find(m=>m.login==='shock_default_risk_browser');
     await authority.replaceRoles(member,roles);await wait(`${workspaceReads}>${reads}&&${idle}`,30000);};
-  const startRun=async()=>{await evaluate(`(()=>{const send=window.fetch;window.__answerRun=undefined;window.fetch=async(...args)=>{if(String(args[0])!=='/api/portfolio/risk')return send(...args);
-    window.fetch=send;const answer=await send(...args);await new Promise(resolve=>{window.__answerRun=resolve;});return answer;};document.querySelector('#risk-form').requestSubmit();})()`);
-    await wait("typeof window.__answerRun==='function'",60000);};
+  const startRun=async()=>{await evaluate(`(()=>{
+    const send=window.fetch;window.__runAnswer='waiting';
+    window.fetch=async(input,init)=>{
+      if(String(input)!=='/api/portfolio/risk')return send(input,init);
+      window.fetch=send;const answer=await send(input,init);
+      window.__runAnswer='held';
+      if(!init.signal.aborted)await new Promise(resolve=>init.signal.addEventListener('abort',resolve,{once:true}));
+      window.__runAnswer='returned';return answer;
+    };
+    document.querySelector('#risk-form').requestSubmit();
+  })()`);
+    await wait("window.__runAnswer==='held'",60000);};
   const stopped='Risk run stopped before it finished';
   const setupBack=`${panelRisk}&&!document.querySelector('#risk-carried').hidden&&document.querySelector('input[name=risk-choice][value=parallel]').checked&&!document.querySelector('#risk-run').disabled`;
   const runState=`({notice:${notice},setup:document.querySelector('input[name=risk-choice]:checked')?.value??null,carried:document.querySelector('#risk-carried').textContent,progress:document.querySelector('#risk-progress').textContent})`;
   await startRun();await updateFromServer(['risk_analyst']);
   await check('an update from the server that reaches a run still being calculated stops it, says so, and gives its setup back to run again',
     `${noRun}&&(${notice})===${JSON.stringify(stopped+' · server updates changed the inputs')}&&${setupBack}`,runState);
-  await updateFromServer(['risk_analyst','market_data_editor']);await evaluate('window.__answerRun()');
+  await updateFromServer(['risk_analyst','market_data_editor']);await wait("window.__runAnswer==='returned'");
   await check('the next update leaves what was said on the page, and the stopped run\'s late answer shows no results',
     `${noRun}&&(${notice})===${JSON.stringify(stopped+' · server updates changed the inputs')}&&${setupBack}`,runState);
   await submit('#risk-form',60000);await wait(inline+'&&'+idle,60000);
   await check('running the setup again shows its results and takes the message about the stopped run away',`(${notice})===''&&document.querySelector('#desk-run-title').textContent.includes('Parallel shift')`,runState);
   await click('#desk-run-clear');
-  await startRun();await refresh();await evaluate('window.__answerRun()');
+  await startRun();await refresh();await wait("window.__runAnswer==='returned'");
   await check('Refresh stops a run still being calculated too, and the page says so',`${noRun}&&(${notice})===${JSON.stringify(stopped+' · the Blotter was read again')}`,runState);
   await openReport();
 
