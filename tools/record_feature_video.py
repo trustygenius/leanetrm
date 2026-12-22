@@ -271,6 +271,17 @@ def capture(args: argparse.Namespace, output: Path) -> None:
                     manifest, "https://preview.invalid", curve_sources=curve_sources
                 )
             )
+        if args.flow == "blotter-query":
+            from seed_preview_positions import seed_positions
+            from seed_session_closes import seed as record_closes
+
+            record_closes(query, manifest)
+
+            def book_futures(url: str) -> None:
+                root = frames.parent
+                seed_positions(url, (root / ".openetrm-preview").read_text(), root)
+
+            prepare = book_futures
         run(
             query,
             manifest,
