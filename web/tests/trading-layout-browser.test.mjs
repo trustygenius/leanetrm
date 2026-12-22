@@ -163,6 +163,7 @@ test('the Blotter closes and reopens panes and keeps the positions grid in place
    assert.equal(await evaluate(`document.querySelector('${close}')?.textContent`),'×');
    await evaluate(`document.querySelector('${close}').click()`);
    assert.equal(await evaluate(`dock.showing('${id}')`),false);
+   assert.equal(await evaluate(`box(document.querySelector('#blotter-pane-${id}').closest('.dock-group')).height`),40,'a collapsed bar fits the space reserved beside Details');
    assert.equal(await evaluate("dock.showing('grid')&&grid.ready()"),true);
    await evaluate(`document.querySelector('[aria-label="Expand ${name}"]').click()`);
    assert.equal(await evaluate(`dock.showing('${id}')`),true);

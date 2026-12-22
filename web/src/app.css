@@ -2054,6 +2054,8 @@ main:has(>section:not([hidden]) .floating-context){--dock-band:140px}
 /* Every pane keeps at least the height of its head or bar, so that one squeezed by its neighbours' minimums still names itself inside the
    dock, and the room the splits below keep beside the details holds either. */
 #blotter-dock .dock-group{min-height:40px}
+/* A 28px expand button and both borders fit the 40px bar reserved below Details. */
+#blotter-dock .dock-split[data-direction=column]>.dock-group>.dock-bar{padding-block:5px}
 /* Open details keep room of their own; the Charts pane makes way for them where the arrangement leaves less, and on a dock too short for
    both minimums the grid and the details share it evenly (--grid-room, --details-room: futures-view.ts fitRoom). */
 #blotter-dock .dock-group:has(>.dock-panels>#blotter-pane-details:not([hidden]) #position-details:not([hidden])){min-height:var(--details-room,240px)}
