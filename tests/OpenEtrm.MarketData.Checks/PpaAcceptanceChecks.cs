@@ -761,6 +761,42 @@ internal static class PpaAcceptanceChecks
             var corrected=PpaContractualChange.Calculate(first,Value(monday,"53",true));
             Money(corrected.Change,"-239");Money(corrected.CaptureCorrections,"1");Money(change.Change,"-240");
         });
+        Check("real-time peak contractual change holds the mark on hours awaiting their price",()=>{
+            // 1 MW of December 2020 weekday 5x16 bought at 40. Real-time prices of 30 are collected for every hour that
+            // ended at least two hours before valuation; later ended hours await theirs for up to three hours.
+            var december=new PpaAcceptanceFixture(month:new(2020,12,1));
+            var friday=PpaAcceptanceFixture.At("2020-12-18T16:00:00Z");var monday=PpaAcceptanceFixture.At("2020-12-21T16:00:00Z");
+            var known=PpaAcceptanceFixture.At("2026-11-11T00:00:00Z");
+            var instrument=december.Physical(hours:new(BlockMembership.Peak,new(7,23,false),[new(2020,12,25)]));
+            var scope=new DeliveryCoverage(december.From,december.To);var seed=december.Market(december.From.AddDays(-1),energy:"52");
+            var native=(ShapedIntervalCurve)seed.Curves[december.C("synthetic_energy")].Curve;
+            var flat=new FlatIntervalCurve(native.Key,native.Unit,native.Definition.Grid,native.Definition.Blocks,FlatIntervalCurve.ReplaceActuals)
+                {ActualRule=new("interval_end",180,IntervalActualRule.HeldMark)};
+            ValueMeasureSet Value(DateTimeOffset valuation,string forward,PendingActualsPolicy pending=PendingActualsPolicy.EstimateUntilActual,int collectedLagHours=2)
+            {
+                var observations=seed.Snapshot.Selections.Select(o=>o.Input==seed.Bumps["synthetic_energy"].Input?o with{
+                    Observation=o.Observation with{Key=new(december.Definitions.CatalogId,Guid.NewGuid()),ObservedAt=valuation,Value=D(forward)}}:o).ToImmutableArray();
+                var snapshot=new MarketSnapshot(Guid.NewGuid(),december.Definitions,valuation,valuation,InputSelectionPolicy.ExactPinnedFinalObservationsNoAgeFiltering,observations)
+                    .WithKnowledge(december.QuantityKnowledge,known);
+                var actuals=december.Hours.Where(h=>h.End<=valuation.AddHours(-collectedLagHours))
+                    .Select(h=>new IntervalActual(h.Start,h.End,new(D("30"),december.EnergyPrice),known,Guid.NewGuid(),1)).ToArray();
+                var curve=PreparedCurve.Prepare(flat,[(scope.From,scope.To)],[],actuals,valuation,known);
+                var market=seed with{Snapshot=snapshot,Build=seed.Model.Build(snapshot,curve.Dependencies(december.Month)),Curves=new Dictionary<CurveKey,PreparedCurve>{{flat.Key,curve}}};
+                return ValueMeasures.From(december.Prepare(market,[instrument],pending:pending).Session(market.Build).Value(instrument,scope,discount));
+            }
+            int Count(ValueMeasureSet value,RowPriceState state)=>value.Rows.Count(r=>r.Kind==ComponentKind.Delivery&&r.PriceComponents.Single().State==state);
+            var first=Value(friday,"52");var second=Value(monday,"53");
+            Equal(Count(first,RowPriceState.Actual),210);Equal(Count(first,RowPriceState.Estimated),2);Equal(Count(first,RowPriceState.Projected),140);
+            Equal(Count(second,RowPriceState.Actual),226);Equal(Count(second,RowPriceState.Estimated),2);Equal(Count(second,RowPriceState.Projected),124);
+            Money(first.ValueExcludingOverdue,"-396");Money(second.ValueExcludingOverdue,"-622");
+            var change=PpaContractualChange.Calculate(first,second);
+            Money(change.Change,"-226");Money(change.Fixing,"-352");Money(change.ForwardMarks,"126");Money(change.CaptureCorrections,"0");
+            Equal(change.OpeningActualIntervals,210);Equal(change.ClosingActualIntervals,226);Equal(change.FixingIntervals,16);Equal(change.RemainingForwardIntervals,126);
+            Equal(change.OpeningAwaitingIntervals,2);Equal(change.ClosingAwaitingIntervals,2);
+            Reject("ppa_pnl_scope",()=>PpaContractualChange.Calculate(second,first));
+            Reject("actuals_required",()=>Value(friday,"52",PendingActualsPolicy.RequireActuals));
+            Reject("interval_actual_missing",()=>Value(friday,"52",collectedLagHours:4));
+        });
         Check("economic classes reconcile realised cash and delivery independently from future unrealised value",()=>{
             var past=f.Physical("50");var observed=f.Market(PpaAcceptanceFixture.At("2031-12-10T00:00:00Z"),actuals:_=>"40");
             var inputs=f.Prepare(observed,[past]);var realised=ValueMeasures.From(inputs.Session(observed.Build).Value(past,hour,discount)).Scale(D("10"));

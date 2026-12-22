@@ -563,6 +563,30 @@ merge. No migration, no stored business-data change and no required stop.
 - **Recovery.** Nothing beyond the ordinary release backup; the change writes no
   business data.
 
+### Real-time held marks and stated delivery settlement coverage (D638, D639, migration 0559)
+
+Implemented on branch `fix/power-daily-peak-window`, pending review and merge.
+No stored business-data change and no required stop.
+
+- **Migration.** `0559_power_held_mark_settlement.sql` extends the power
+  publication guards and the actual-only prefix guard. It verifies the digest of
+  each function it replaces and stops, changing nothing, if one differs. Drain
+  preview admission before applying it, as for other schema changes.
+- **Affected interface.** `POST /api/power/settlement` requires `coverage`:
+  `complete_operating_day_v1` for the earlier behavior, or
+  `collected_intervals_v1` to settle only the intervals the request names. A
+  request without it is refused. The response adds a `coverage` part.
+- **Curve outputs.** Published outputs keep their settlement policy. The
+  curve editor offers the held-mark policy with its required minutes. An output
+  whose TOU product has peak hours other than 07:00 to 23:00 now delivers its
+  daily sections on the product's own hours (D638); review such an output's
+  daily marks after the release.
+- **Valuation.** An output on the held-mark policy needs
+  `estimate_until_actual_v1` to value an hour that is awaiting its price;
+  `require_actuals_v1` refuses, as it does for any pending actual.
+- **Recovery.** Nothing beyond the ordinary release backup; the change writes no
+  business data.
+
 ## Page assistant
 
 The page assistant runs under `--hosted-pilot` ([ai-assistant.md](ai-assistant.md) §11,

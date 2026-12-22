@@ -12,13 +12,17 @@ public sealed record PowerIntervalAmountInput(string Start,string End,string Val
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record PowerActualSettlementRequest(Guid SnapshotId,string Curve,Guid ContractId,string DeliveryDate,string KnownAt,
     string Product,int ProductVersion,[property:JsonRequired]string Block,int Minutes,string NonHolidays,string Holidays,string QuantityBasis,
-    ReferenceKey QuantitySpecification,PowerIntervalAmountInput[] Quantities,string NumericalPolicy);
+    ReferenceKey QuantitySpecification,PowerIntervalAmountInput[] Quantities,string NumericalPolicy,[property:JsonRequired]string Coverage);
 
 // An unsaved delivery-value calculation over collected facts, not a declaration
 // of vendor finality, a booked obligation, or evidence that payment took place.
 public static class PowerActualSettlement
 {
     public const string Implementation="observed_interval_power_settlement_v1";
+    // The request states whether it settles the whole operating day or only the
+    // intervals it names, each of which needs its collected price.
+    public const string CompleteDay="complete_operating_day_v1";
+    public const string CollectedIntervals="collected_intervals_v1";
     internal static async Task<PreviewData> ReadData(PreviewDatabase database,NpgsqlConnection connection,CancellationToken ct)
     {
         var manifest=database.Manifest;
@@ -41,6 +45,9 @@ public static class PowerActualSettlement
     {
         if(body.NumericalPolicy!=PowerSettlementPolicy.Preview.Implementation)
             throw new MarketDataException("settlement_policy","Select the explicit supported settlement numerical policy.");
+        if(body.Coverage is not(CompleteDay or CollectedIntervals))
+            throw new MarketDataException("settlement_coverage_policy","Choose whether to settle the complete operating day or only named intervals whose prices are collected.");
+        var named=body.Coverage==CollectedIntervals;
         var terms=PowerPreview.SelectContract(data,frame,body.Curve,body.ContractId);
         if(terms.Contract.Kind!=ContractKind.Forward)
             throw new MarketDataException("power_contract","Delivery settlement requires a selected power forward contract.");
@@ -69,24 +76,41 @@ public static class PowerActualSettlement
         var selected=PowerHours.Compile(day,next,clock,mask,holidays,body.Minutes);
         if(selected.Length==0)throw new MarketDataException("settlement_coverage","The selected delivery day has no contracted intervals.");
         var history=await PowerHistory.ReadPrices(connection,sourceId,fullDay[0].Start,fullDay[^1].End,cutoff,ct);
-        // Require a fully collected native day before selecting the contract's
-        // mask. Neither a partial day nor a forward quote fills a missing actual.
         const string incomplete="The physical source does not completely cover this operating day at the selected knowledge cutoff.";
         const string mismatched="Delivery observations must match every exact native UTC interval and the selected cutoff.";
-        if(history.Rows.Length!=fullDay.Length)throw new MarketDataException("settlement_coverage",incomplete);
-        var prices=IntervalAlignment.Align(fullDay,history.Rows,r=>r.Start,r=>r.End,"settlement_coverage",incomplete,mismatched);
         if(history.Rows.Any(r=>r.KnownAt>cutoff))throw new MarketDataException("settlement_coverage",mismatched);
+        var intervals=selected;
+        if(named)
+        {
+            // Settle exactly the contracted intervals the request names. Neither a
+            // forward quote nor a neighbouring interval fills a missing price.
+            const string unnamed="Supply one quantity for each distinct contracted interval of the delivery day to settle.";
+            if(body.Quantities is null || body.Quantities.Length==0 || body.Quantities.Any(q=>q is null))
+                throw new MarketDataException("settlement_coverage",unnamed);
+            var requested=body.Quantities.Select(q=>SchedulePreview.ParseAt(q.Start)).ToHashSet();
+            intervals=[..selected.Where(p=>requested.Contains(p.Start))];
+            if(intervals.Length!=body.Quantities.Length)throw new MarketDataException("settlement_coverage",unnamed);
+            var native=fullDay.ToDictionary(p=>p.Start,p=>p.End);
+            if(history.Rows.Any(r=>!native.TryGetValue(r.Start,out var end) || end!=r.End))
+                throw new MarketDataException("settlement_coverage",mismatched);
+        }
+        // The complete day requires every native interval before the contract's mask is applied.
+        else if(history.Rows.Length!=fullDay.Length)throw new MarketDataException("settlement_coverage",incomplete);
+        var collected=history.Rows.Select(r=>r.Start).ToHashSet();
+        if(named && intervals.FirstOrDefault(p=>!collected.Contains(p.Start)) is {} awaited)
+            throw new MarketDataException("settlement_coverage",$"The interval starting {awaited.Start:O} has no collected price at the selected knowledge cutoff.");
+        var prices=IntervalAlignment.Align(named?intervals:fullDay,history.Rows,r=>r.Start,r=>r.End,"settlement_coverage",incomplete,mismatched);
         var input=data.References["quantity_specifications"].SingleOrDefault(q=>new ReferenceKey(data.ReferenceRevision,q.Text("code"))==body.QuantitySpecification);
         if(input.ValueKind==JsonValueKind.Undefined || body.QuantityBasis switch
             {"interval_power"=>input.Text("unit_code")!="megawatt" || input.Text("dimension_code")!="power",
              "interval_energy"=>input.Text("unit_code")!="megawatt_hour" || input.Text("dimension_code")!="energy",_=>true})
             throw new MarketDataException("power_quantity","Choose interval MW with explicit shape or already-shaped interval MWh and an exact compatible specification.");
-        if(body.Quantities is null || body.Quantities.Length!=selected.Length || body.Quantities.Any(q=>q is null))
+        if(body.Quantities is null || body.Quantities.Length!=intervals.Length || body.Quantities.Any(q=>q is null))
             throw new MarketDataException("settlement_coverage","Supply one quantity for each selected native UTC interval.");
         if(body.Quantities.Any(q=>string.IsNullOrWhiteSpace(q.Value)))
             throw new MarketDataException("power_quantity","Each interval requires an explicit numeric quantity; an unknown value is not zero.");
         var energy=PowerPreview.QuantityDefinition(data,terms.Energy);
-        var quantities=PowerIntervalQuantities.Compile(selected,body.Quantities.Select(q=>new PowerIntervalQuantity(
+        var quantities=PowerIntervalQuantities.Compile(intervals,body.Quantities.Select(q=>new PowerIntervalQuantity(
             SchedulePreview.ParseAt(q.Start),SchedulePreview.ParseAt(q.End),new(ExactDecimal.Parse(q.Value),body.QuantitySpecification),
             q.Shape is null?null:ExactDecimal.Parse(q.Shape))).ToArray(),PowerPreview.QuantityDefinition(data,input),energy);
         var currency=data.References["currencies"].Single(c=>c.Text("code")==terms.Quote.Text("currency_code"));
@@ -95,9 +119,13 @@ public static class PowerActualSettlement
         var market=source.Text("market");
         var index=new PowerIndex(new(data.ReferenceRevision,terms.Index.Text("code")),new(data.ReferenceRevision,terms.Quote.Text("currency_code")),
             energy.Unit,energy.Key,"Collected delivery price",market=="DA"?"Day-ahead":"Real-time");
-        var fixings=selected.Select(p=>new PowerFixing(p.Start,p.End,index,prices[p.Start].Price.Value,null)).ToArray();
+        var fixings=intervals.Select(p=>new PowerFixing(p.Start,p.End,index,prices[p.Start].Price.Value,null)).ToArray();
         var settled=PowerSettlement.Calculate(quantities,energy,fixings,index,PowerSettlementPolicy.Preview);
-        return new {implementation=Implementation,summary=settled.Summary,energy=settled.Energy,cash=settled.Cash,
+        // Totals cover the settled intervals only; every other contracted interval is listed.
+        var coverage=new {policy=body.Coverage,contractedIntervals=selected.Length,settledIntervals=intervals.Length,
+            outstanding=selected.Except(intervals).Select(p=>new {start=p.Start,end=p.End,label=PowerHours.Label(p,true),
+                priceCollected=collected.Contains(p.Start)}).ToArray()};
+        return new {implementation=Implementation,coverage,summary=settled.Summary,energy=settled.Energy,cash=settled.Cash,
             saved=false,publicationStatus="collected",quantityImplementation=PowerIntervalQuantities.Implementation,knownAt=cutoff,historyContextId=history.ContextId,sourceId,source,
             deliveryDate=body.DeliveryDate,quantityBasis=body.QuantityBasis,product=product.Code,productVersion=product.Version,body.Block,mask,
             clock=new {clock.Id,clock.Fingerprint,rules=clock.Rules},

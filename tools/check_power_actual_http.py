@@ -44,7 +44,8 @@ def run_checks(url, query, manifest):
                 'deliveryDate': day, 'knownAt': cutoff, 'product': key, 'productVersion': 1, 'block': block,
                 'minutes': minutes, 'nonHolidays': preset['nonHolidays'], 'holidays': preset['holidays'],
                 'numericalPolicy': catalog['numericalPolicy'], 'quantityBasis': basis,
-                'quantitySpecification': specification, 'quantities': quantities}
+                'quantitySpecification': specification, 'quantities': quantities,
+                'coverage': 'complete_operating_day_v1'}
 
     def verify(body, prices, receipt, revision):
         result = client.call('power/settlement', body)
@@ -173,6 +174,114 @@ def run_checks(url, query, manifest):
     partial['quantities'] = partial['quantities'][7:23]
     assert client.call('power/settlement', partial, expected=422)['code'] == 'settlement_coverage'
     print('PASS actual power HTTP: full native-day coverage is required even when the selected peak mask itself has complete rows', flush=True)
+
+    # The request states its coverage. Settling only collected intervals names
+    # each interval to settle; nothing fills an interval whose price is missing.
+    unstated = deepcopy(partial)
+    del unstated["coverage"]
+    client.call("power/settlement", unstated, expected=400)
+    assert (
+        client.call(
+            "power/settlement",
+            {**partial, "coverage": "whatever_is_there"},
+            expected=422,
+        )["code"]
+        == "settlement_coverage_policy"
+    )
+    collected = {**partial, "coverage": "collected_intervals_v1"}
+    peak = client.call("power/settlement", collected)
+    assert [fraction(row["contribution"]) for row in peak["rows"]] == [
+        Fraction(q["value"]) for q in partial["quantities"]
+    ]
+    assert peak["coverage"] == {
+        "policy": "collected_intervals_v1",
+        "contractedIntervals": 16,
+        "settledIntervals": 16,
+        "outstanding": [],
+    }
+    assert Decimal(peak["summary"]["amount"]) == sum(
+        Decimal(q["value"]) for q in partial["quantities"]
+    )
+    whole = request("pjm", partial_day, partial_start, 24, 60, partial_cutoff)
+    assert (
+        client.call("power/settlement", whole, expected=422)["code"]
+        == "settlement_coverage"
+    )
+    arrived = {
+        **whole,
+        "coverage": "collected_intervals_v1",
+        "quantities": whole["quantities"][7:10],
+    }
+    morning = client.call("power/settlement", arrived)
+    assert [instant(row["start"]) for row in morning["rows"]] == [
+        partial_start + timedelta(hours=n) for n in (7, 8, 9)
+    ]
+    assert [fraction(row["contribution"]) for row in morning["rows"]] == [3, 4, 5]
+    assert (
+        Decimal(morning["summary"]["amount"]) == 12
+        and morning["summary"]["hours"] == "3"
+    )
+    coverage = morning["coverage"]
+    assert (
+        coverage["policy"],
+        coverage["contractedIntervals"],
+        coverage["settledIntervals"],
+    ) == ("collected_intervals_v1", 24, 3)
+    assert [
+        (instant(o["start"]), o["priceCollected"]) for o in coverage["outstanding"]
+    ] == [
+        (partial_start + timedelta(hours=n), 10 <= n < 23)
+        for n in range(24)
+        if n not in (7, 8, 9)
+    ]
+    for quantities in (
+        [],
+        whole["quantities"][6:10],
+        whole["quantities"][7:10] + whole["quantities"][7:8],
+        [
+            {
+                **whole["quantities"][7],
+                "start": (partial_start + timedelta(hours=7, minutes=30)).isoformat(),
+            }
+        ],
+        [
+            {
+                **whole["quantities"][7],
+                "start": (partial_start + timedelta(days=1, hours=7)).isoformat(),
+                "end": (partial_start + timedelta(days=1, hours=8)).isoformat(),
+            }
+        ],
+    ):
+        assert (
+            client.call(
+                "power/settlement", {**arrived, "quantities": quantities}, expected=422
+            )["code"]
+            == "settlement_coverage"
+        )
+    assert (
+        client.call(
+            "power/settlement", {**arrived, "knownAt": quarter["knownAt"]}, expected=422
+        )["code"]
+        == "settlement_coverage"
+    )
+    full = client.call(
+        "power/settlement", {**body, "coverage": "collected_intervals_v1"}
+    )
+    assert full["coverage"] == {
+        "policy": "collected_intervals_v1",
+        "contractedIntervals": 23,
+        "settledIntervals": 23,
+        "outstanding": [],
+    }
+    assert full["summary"] == first_result["summary"] and first_result["coverage"] == {
+        **full["coverage"],
+        "policy": "complete_operating_day_v1",
+    }
+    print(
+        "PASS actual power HTTP: stated coverage; collected intervals settle 3 of 24 hours with 21 outstanding listed; "
+        "an uncollected, repeated, misaligned or other-day interval and an earlier cutoff refuse",
+        flush=True,
+    )
 
     anonymous = PreviewClient(url)
     anonymous.bootstrap()

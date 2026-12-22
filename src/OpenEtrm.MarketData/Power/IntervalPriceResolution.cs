@@ -17,6 +17,9 @@ public sealed record IntervalActualRule(string Anchor,int OffsetMinutes,string V
 {
     public const string SupportedVersion="interval_actual_due_v1";
     public const string PjmDayAheadReplay="pjm_da_normal_release_replay_v1";
+    // An ended interval holds its live native mark as an estimate until its actual is due.
+    public const string HeldMark="interval_actual_due_held_mark_v1";
+    public const int MaximumOffsetMinutes=10080;
     public PowerClock? ReleaseClock { get; init; }
     public DateTimeOffset DueAt(DateTimeOffset start,DateTimeOffset end)=>(Anchor=="interval_start"?start:end).AddMinutes(OffsetMinutes);
     // A modeled normal release for retrospective DA valuation, not evidence of
@@ -52,11 +55,13 @@ public sealed record IntervalAggregate(DateTimeOffset Start,DateTimeOffset End,E
 public static class IntervalPricing
 {
     public const string AggregatePolicy="duration_weighted_price_mean_v1";
+    // Each operating day's duration-weighted mean, averaged with one equal weight per day.
+    public const string DailyMeansPolicy="mean_of_daily_means_v1";
 
     // An actual known at the cutoff prices its interval once the interval has ended at the valuation instant; before
     // then only an actual already known at that instant (a day-ahead fixing) does, so no later publication is used in
-    // hindsight. Otherwise a due interval is an error, an ended one is unresolved, and a live one takes its forward;
-    // an ended interval's forward is never used.
+    // hindsight. Otherwise a due interval is an error, an ended one is unresolved, and a live one takes its forward.
+    // An ended interval's forward is used only under the held-mark rule, as its estimate while the actual is awaited.
     public static ImmutableArray<IntervalPriceResolution> Resolve(IReadOnlyList<DeliveryInterval> intervals,PriceUnit unit,
         IReadOnlyDictionary<DateTimeOffset,IntervalPrice> forwards,IReadOnlyList<IntervalActual> actuals,IntervalActualRule rule,
         DateTimeOffset valuationAt,DateTimeOffset knownAt)
@@ -72,6 +77,10 @@ public static class IntervalPricing
                     {Publication="collected",LiveMarketRiskCoverage="observed"};
             if(valuationAt>=due)
                 throw new MarketDataException("interval_actual_missing",$"The actual for the interval starting {i.Start:O} was due at {due:O} and is missing.");
+            if(valuationAt>=i.End&&rule.Version==IntervalActualRule.HeldMark)
+                return forwards.TryGetValue(i.Start,out var held)
+                    ?new IntervalPriceResolution(i,IntervalPriceState.Unresolved,null,held.Lineage,null,due){Estimate=held.Price,Reason=new("awaiting_actual",due)}
+                    :throw new MarketDataException("request_member","An interval awaiting its actual needs its held forward price.");
             if(valuationAt>=i.End)
                 return new IntervalPriceResolution(i,IntervalPriceState.Unresolved,null,[],null,due)
                     {Reason=new("no_estimate",due),Publication="unavailable",LiveMarketRiskCoverage="unavailable"};
@@ -111,9 +120,10 @@ public static class IntervalPricing
         IReadOnlyList<IntervalActual> actuals,IntervalActualRule rule,DateTimeOffset knownAt)
     {
         if(rule is null || !(rule.Version==IntervalActualRule.SupportedVersion&&rule.ReleaseClock is null ||
-            rule.Version==IntervalActualRule.PjmDayAheadReplay&&rule.ReleaseClock?.Id=="America/New_York"&&rule.Anchor=="interval_end"&&rule.OffsetMinutes==0) ||
+            rule.Version==IntervalActualRule.PjmDayAheadReplay&&rule.ReleaseClock?.Id=="America/New_York"&&rule.Anchor=="interval_end"&&rule.OffsetMinutes==0 ||
+            rule.Version==IntervalActualRule.HeldMark&&rule.ReleaseClock is null&&rule.Anchor=="interval_end"&&rule.OffsetMinutes>0) ||
             rule.Anchor is not ("interval_start" or "interval_end") ||
-            rule.OffsetMinutes is <0 or >10080)
+            rule.OffsetMinutes is <0 or >IntervalActualRule.MaximumOffsetMinutes)
             throw Invalid("Choose the supported actual-due rule.");
         var byStart=IntervalAlignment.ByStart(actuals,a=>a.Start,a=>a.End,"interval_actual","Actual prices must be distinct UTC intervals.");
         if(actuals.Any(a=>a.KnownAt>knownAt))throw Invalid("Actual prices must be known by the cutoff.");

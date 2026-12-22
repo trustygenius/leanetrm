@@ -122,6 +122,8 @@ def actual_products(client, query, manifest, frame, product):
     import json
     from uuid import uuid4
     from datetime import date, datetime, timezone
+    from collections.abc import Callable
+    from check_power_held_mark import sparse_capture
     from power_collection_fixture import Collector
     client.call('profile', {'profile': 'editor'})
     catalog = client.call('price-publications?snapshotId=' + frame['id'])
@@ -161,17 +163,8 @@ def actual_products(client, query, manifest, frame, product):
         body['terms']['memberships'][0]['side']['location'] = LOCATION
         body['detailMonths'] = [day.replace(day=1).isoformat()]
         return client.call('ppa/preview', body, expected=expected)
-    def partial(day, chosen):
-        # Trusted sparse capture fixture. Certification uses real commit time;
-        # no publication/finality assertion or collector completeness is inferred.
-        token = str(uuid4()); c = manifest['catalogId']; grid = cells(day)
-        rows = ','.join(f"('{token}','{manifest['powerProductSource']}','{at.isoformat()}','{(at+timedelta(hours=1)).isoformat()}',{at.astimezone(ZONE).hour+1},1,'{c}')" for at in grid if chosen(at))
-        query(f"""BEGIN;
-          INSERT INTO power_data.attempts(id,job_id,generation,worker_pid,security_generation,from_date,through_date,started_at,state,finished_at,error_code,catalog_id)
-          SELECT '{token}',id,generation,pg_backend_pid(),(SELECT generation FROM security.epoch),'{day}','{day}',clock_timestamp(),'succeeded',clock_timestamp(),NULL,catalog_id FROM power_data.jobs WHERE id='{collector.jobs['rt']}';
-          INSERT INTO power_data.batches(id,catalog_id,publication_xid) VALUES('{token}','{c}',pg_current_xact_id());
-          INSERT INTO power_data.prices(batch_id,source_id,starts_at,ends_at,price,provider_revision,catalog_id) VALUES {rows};COMMIT;""")
-        query(f"SELECT power_data.certify('{c}');")
+    def partial(day: date, chosen: Callable[[datetime], bool]) -> None:
+        sparse_capture(query, manifest, manifest['powerProductSource'], collector.jobs['rt'], [at for at in cells(day) if chosen(at)])
     is_peak = lambda at: 7 <= at.astimezone(ZONE).hour < 23
     weekday, next_day = date(2020,12,14), date(2020,12,15)
     partial(weekday, is_peak)

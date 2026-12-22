@@ -46,6 +46,7 @@ records the full-month peak and shaped ATC examples.
 | Hourly price shape | Explicit additive offsets calibrated over each full native daily 1x16/1x8 block | Monthly sources remain flat; no monthly shaping statistic is inferred |
 | Captured prices | Curve-owned PJM hourly DA/RT source with exact publication/index/location/units/clock | Captured prices are not an assertion of official finality |
 | DA replay | Explicit normal prior-day 13:30 Eastern release rule | Modeled availability; real capture and correction knowledge times remain unchanged |
+| Held mark until due | An ended hour keeps its live mark as an estimate until a stated number of minutes after it ends | The lag is a required term of the output; a missing price after it refuses |
 | Actual-only history | An activation may enroll a month-start prefix before its forward domain | Selected prefix hours require captured actuals and have no forward dependency |
 | Booking and valuation | Future contracts and explicit bounded in-term fixed physical admissions use native Instrument/Side PV | In-term profile is one complete active month with the declared payment rules |
 | Close comparison | Fixed contractual value change decomposes into fixing, forward marks and capture corrections | Unchanged holding/model, two exact ordered recorded closes and certified cutoffs, before payment |
@@ -109,6 +110,10 @@ Daily and monthly marks can have different statistics. The current daily
 additive shape preserves each native block's duration-weighted mean. ICE monthly
 off-peak uses an average of daily averages, which is generally different from a
 pooled-hour mean. Monthly shaping therefore remains outside this admission.
+The captured-price product inspection reports either statistic on request
+(D640): the pooled duration-weighted mean, or the mean of each operating day's
+own average with one weight per day. Both are diagnostics over collected
+prices; a monthly mark is not converted from one to the other.
 The public specifications for [daily peak](https://www.ice.com/api/productguide/spec/6590471/pdf),
 [daily off-peak](https://www.ice.com/api/productguide/spec/6590503/pdf) and
 [monthly off-peak](https://www.ice.com/api/productguide/spec/6590428/pdf) describe
@@ -158,7 +163,20 @@ released operating days and the capture revision visible at the explicit
 certified cutoff. It does not backdate capture knowledge, assert an observed
 release or make revisions final. Later corrections remain new visible facts.
 
-An actual-only prefix belongs to an exact activation revision. A fresh
+`captured_held_mark_until_due_v1` (D639) is for prices published after
+delivery, such as real-time LMPs. It carries `settlementDueMinutes`, from 1 to
+10080, with no assumed value. An hour that has ended, whose price is neither
+collected nor due, is awaiting its actual: it keeps its live native mark, or
+its shaped forecast, as an estimate and stays a dependency of that mark. A
+valuation under `estimate_until_actual_v1` values it and labels it estimated;
+`require_actuals_v1` refuses. After the due instant a missing price refuses,
+and an awaiting hour whose native contract has expired refuses the same way,
+because there is no mark to hold. The lag is a fixed number of minutes, not a market
+operator's publication timetable.
+
+An actual-only prefix belongs to an exact activation revision. It may be
+enrolled for a day-ahead release-replay output or, in either market, for a
+held-mark output. A fresh
 activation may carry the unchanged enrollment only from its immediate
 predecessor after validating the new output. Retries return the first outcome;
 incompatible outputs or changed prefix facts refuse atomically.

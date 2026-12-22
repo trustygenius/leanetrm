@@ -8,6 +8,10 @@ public sealed record PowerIntervalSettlement(Guid PublicationId,int PublicationV
 {
     public const string Captured = "captured_required_for_ended_v1";
     public const string PjmDayAheadReplay = IntervalActualRule.PjmDayAheadReplay;
+    // Captured prices fix each interval as they arrive. An ended interval keeps its native mark as an estimate
+    // until DueMinutes after its end; from then on a missing captured price refuses.
+    public const string HeldMarkUntilDue = "captured_held_mark_until_due_v1";
+    public int? DueMinutes { get; init; }
 }
 
 public sealed record PowerIntervalTerms(Guid ProductId,int ProductVersion,string Profile,string Market,DateOnly From,DateOnly To,DateOnly? Cutover);
@@ -36,7 +40,7 @@ public static partial class RecipeEngine
         return(series,DailyAdditiveShape);
     }
     public static readonly ImmutableArray<string> PowerSettlementParameters=
-        ["settlementPublication","settlementVersion","settlementIndex","settlementSource","settlementPolicy","projectionPolicy"];
+        ["settlementPublication","settlementVersion","settlementIndex","settlementSource","settlementPolicy","settlementDueMinutes","projectionPolicy"];
     public static readonly ImmutableArray<string> PowerIntervalParameters=
         ["implementation","product","productVersion","profile","profileMapping","market","from","to","cutover",..PowerSettlementParameters,..PowerShapeParameters];
     public const string DailyThenMonthlyForward="daily_then_monthly_forward_v1";
@@ -81,12 +85,20 @@ public static partial class RecipeEngine
         if(!PowerSettlementParameters.Any(node.Parameters.ContainsKey))return null;
         if(!Guid.TryParse(Required(node,"settlementPublication"),out var publication)||publication==Guid.Empty||
             !Guid.TryParse(Required(node,"settlementSource"),out var source)||source==Guid.Empty||
-            !Identity(Required(node,"settlementIndex"))||Required(node,"settlementPolicy") is not(PowerIntervalSettlement.Captured or PowerIntervalSettlement.PjmDayAheadReplay)||
+            !Identity(Required(node,"settlementIndex"))||Required(node,"settlementPolicy") is not(PowerIntervalSettlement.Captured or
+                PowerIntervalSettlement.PjmDayAheadReplay or PowerIntervalSettlement.HeldMarkUntilDue)||
             node.Parameters["settlementPolicy"]==PowerIntervalSettlement.PjmDayAheadReplay&&node.Parameters.GetValueOrDefault("market")!="DA"||
             Required(node,"projectionPolicy")!=FlatIntervalCurve.ReplaceActuals)
             throw Invalid("Choose exact physical settlement publication/index/source and explicit eligibility and projection policies.");
+        var held=node.Parameters["settlementPolicy"]==PowerIntervalSettlement.HeldMarkUntilDue;
+        if(!held&&node.Parameters.ContainsKey("settlementDueMinutes"))
+            throw Invalid("Only the held-mark settlement policy declares minutes until a captured price is due.");
+        // One saved text per lag: "0180" and "180" would be the same term under two identities.
+        if(held&&node.Parameters.GetValueOrDefault("settlementDueMinutes") is {} minutes&&minutes.StartsWith('0'))
+            throw Invalid("State the minutes until a captured price is due without a leading zero.");
         return new(publication,Number(node,"settlementVersion",1,1000),node.Parameters["settlementIndex"],source,
-            node.Parameters["settlementPolicy"],node.Parameters["projectionPolicy"]);
+            node.Parameters["settlementPolicy"],node.Parameters["projectionPolicy"])
+            {DueMinutes=held?Number(node,"settlementDueMinutes",1,IntervalActualRule.MaximumOffsetMinutes):null};
     }
 
     // A transparent subtype of the existing splice graph: exact identity maps,

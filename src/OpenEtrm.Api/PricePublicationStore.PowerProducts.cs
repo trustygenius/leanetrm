@@ -15,7 +15,11 @@ internal sealed partial class PricePublicationStore
         {
             products = products.Available.Select(p => new { p.Code, p.Name, p.Version }),
             blocks = PowerPreview.Blocks.Select(b => new { code = b.Code, name = b.Name }),
-            averaging = new[] { new { code = IntervalPricing.AggregatePolicy, name = "Native-hour duration-weighted mean (diagnostic)" } }
+            averaging = new[]
+            {
+                new { code = IntervalPricing.AggregatePolicy, name = "Native-hour duration-weighted mean (diagnostic)" },
+                new { code = IntervalPricing.DailyMeansPolicy, name = "Mean of each day's average, one weight per day (diagnostic)" }
+            }
         };
     }
 
@@ -24,7 +28,7 @@ internal sealed partial class PricePublicationStore
     {
         ScheduleReads.RequireCurrent(pin);
         if (request.Capture is null || string.IsNullOrWhiteSpace(request.Product) ||
-            request.Averaging != IntervalPricing.AggregatePolicy)
+            request.Averaging is not (IntervalPricing.AggregatePolicy or IntervalPricing.DailyMeansPolicy))
             throw new MarketDataException("power_price_average", "Select an exact published TOU product, membership and supported diagnostic averaging policy.");
         var read = await ReadPowerCapture(connection, pin, request.Capture, ct, calendarDays: true);
         var products = (PowerPreview.ProductSet)await new ScheduleReads(database).PublishedProducts(connection, pin, ct);

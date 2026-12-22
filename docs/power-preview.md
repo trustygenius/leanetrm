@@ -146,6 +146,16 @@ forward mark's source. Each curve revision permits one source, with exact catalo
 reference, commodity, location, currency and MWh compatibility. A new mapping
 requires a draft model version; published mappings and sources remain immutable.
 
+The request states its `coverage` (D639). `complete_operating_day_v1` requires
+every native interval of the operating day at the cutoff, which suits a
+day-ahead source whose day is published together. `collected_intervals_v1`
+settles exactly the contracted intervals the request supplies quantities for,
+which suits a real-time source whose prices arrive hour by hour. Each named
+interval needs its collected price; a missing one refuses and nothing fills it.
+The response's `coverage` gives the contracted and settled interval counts and
+lists every other contracted interval with whether its price is collected. The
+totals cover the settled intervals only.
+
 The operation uses current definitions and an explicit `knownAt` cutoff for price
 history. It refuses historical-view mode because historical TOU publication is not
 implemented. This is not an as-of reconstruction of every definition: the result

@@ -108,11 +108,16 @@ internal static class PowerIntervalCurves
         var curve=new FlatIntervalCurve(key,unit,new(clock,60,holidays),blocks,settlement?.Projection??"flat_forward_only_v1")
         {
             Output=output,
-            // This policy requires a captured price for every ended interval.
-            // This is a valuation requirement, not an ISO publication deadline.
-            ActualRule=settlement is null?null:settlement.Eligibility==PowerIntervalSettlement.PjmDayAheadReplay
-                ?new("interval_end",0,IntervalActualRule.PjmDayAheadReplay){ReleaseClock=clock}
-                :new("interval_end",0,IntervalActualRule.SupportedVersion)
+            // The captured policy requires a price for every ended interval. The held-mark policy
+            // requires it only once the curve's declared minutes have passed. Either is a
+            // valuation requirement, not an ISO publication deadline.
+            ActualRule=settlement?.Eligibility switch
+            {
+                null=>null,
+                PowerIntervalSettlement.PjmDayAheadReplay=>new("interval_end",0,IntervalActualRule.PjmDayAheadReplay){ReleaseClock=clock},
+                PowerIntervalSettlement.HeldMarkUntilDue=>new("interval_end",settlement.DueMinutes!.Value,IntervalActualRule.HeldMark),
+                _=>new("interval_end",0,IntervalActualRule.SupportedVersion)
+            }
         };
         if(data.CalendarDaysRead)
             _=BlockShaping.CompileFlat(curve.Grid,curve.Blocks,clock.StartOfDay(terms.From).ToUniversalTime(),clock.StartOfDay(terms.To).ToUniversalTime());
@@ -138,10 +143,10 @@ internal static class PowerIntervalCurves
     internal static Definition WithActualPrefix(PreviewData data,Definition definition,DeliveryCoverage prefix)
     {
         var clock=definition.Curve.Grid.Clock;var day=clock.OperatingDate(prefix.From);
-        if(definition.Settlement?.Eligibility!=PowerIntervalSettlement.PjmDayAheadReplay||
+        if(definition.Settlement?.Eligibility is not(PowerIntervalSettlement.PjmDayAheadReplay or PowerIntervalSettlement.HeldMarkUntilDue)||
             prefix.To!=clock.StartOfDay(definition.Terms.From).ToUniversalTime()||
             day!=new DateOnly(definition.Terms.From.Year,definition.Terms.From.Month,1)||prefix.From!=clock.StartOfDay(day).ToUniversalTime())
-            throw Invalid("An actual-only prefix must start at the forward front month's local boundary and retain the explicit DA replay policy.");
+            throw Invalid("An actual-only prefix must start at the forward front month's local boundary and retain the explicit DA replay or held-mark policy.");
         var profile=data.References["delivery_profiles"].Single(r=>r.Text("code")==definition.Terms.Profile);
         var calendar=data.References["calendars"].Single(r=>r.Text("code")==profile.Text("calendar_code"));
         var holidays=data.CalendarDaysRead?[..PowerPreview.Holidays(data,calendar,day,definition.Terms.To)]:definition.Curve.Grid.Holidays;

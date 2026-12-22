@@ -105,6 +105,9 @@ internal sealed class PowerIntervalCurveOperator : ICustomCurveOperatorContribut
 
     public ImmutableArray<string> AllowedParameters(RecipeNode node) => RecipeEngine.PowerIntervalParameters;
 
+    static readonly string[] SettlementPolicies =
+        [PowerIntervalSettlement.Captured, PowerIntervalSettlement.PjmDayAheadReplay, PowerIntervalSettlement.HeldMarkUntilDue];
+
     public object OperatorDescriptor()
     {
         static object Option(string value, string label) => new { value, label };
@@ -135,13 +138,15 @@ internal sealed class PowerIntervalCurveOperator : ICustomCurveOperatorContribut
                 Field("shapeSeries", "Hourly price shape", "power_shape", when: new { key = "shapePolicy", values = new[] { RecipeEngine.DailyAdditiveShape } }),
                 Field("settlementPolicy", "Physical settlement", "select", [
                     Option(PowerIntervalSettlement.Captured, "Captured LMPs · corrections as known · required for ended hours"),
-                    Option(PowerIntervalSettlement.PjmDayAheadReplay, "PJM DA replay · normal D−1 13:30 EPT availability · corrections as known")
+                    Option(PowerIntervalSettlement.PjmDayAheadReplay, "PJM DA replay · normal D−1 13:30 EPT availability · corrections as known"),
+                    Option(PowerIntervalSettlement.HeldMarkUntilDue, "Captured LMPs · ended hours keep the forecast until their price is due · corrections as known")
                 ], required: false),
-                Field("settlementPublication", "Settlement publication", "power_publication", when: new { key = "settlementPolicy", values = new[] { PowerIntervalSettlement.Captured, PowerIntervalSettlement.PjmDayAheadReplay } }),
-                Field("settlementVersion", "Exact publication version", "integer", when: new { key = "settlementPolicy", values = new[] { PowerIntervalSettlement.Captured, PowerIntervalSettlement.PjmDayAheadReplay } }),
-                Field("settlementIndex", "Settlement index", "power_settlement_index", when: new { key = "settlementPolicy", values = new[] { PowerIntervalSettlement.Captured, PowerIntervalSettlement.PjmDayAheadReplay } }),
-                Field("settlementSource", "Captured hourly source", "power_source", when: new { key = "settlementPolicy", values = new[] { PowerIntervalSettlement.Captured, PowerIntervalSettlement.PjmDayAheadReplay } }),
-                Field("projectionPolicy", "Unfixed hours", "select", [Option(FlatIntervalCurve.ReplaceActuals, "Keep native futures + basis forecast · refuse expired unfixed anchors")], when: new { key = "settlementPolicy", values = new[] { PowerIntervalSettlement.Captured, PowerIntervalSettlement.PjmDayAheadReplay } })
+                Field("settlementDueMinutes", "Minutes after an hour ends before its captured price is required", "integer", when: new { key = "settlementPolicy", values = new[] { PowerIntervalSettlement.HeldMarkUntilDue } }),
+                Field("settlementPublication", "Settlement publication", "power_publication", when: new { key = "settlementPolicy", values = SettlementPolicies }),
+                Field("settlementVersion", "Exact publication version", "integer", when: new { key = "settlementPolicy", values = SettlementPolicies }),
+                Field("settlementIndex", "Settlement index", "power_settlement_index", when: new { key = "settlementPolicy", values = SettlementPolicies }),
+                Field("settlementSource", "Captured hourly source", "power_source", when: new { key = "settlementPolicy", values = SettlementPolicies }),
+                Field("projectionPolicy", "Unfixed hours", "select", [Option(FlatIntervalCurve.ReplaceActuals, "Keep native futures + basis forecast · refuse expired unfixed anchors")], when: new { key = "settlementPolicy", values = SettlementPolicies })
             },
             inputPorts = new object[]
             {

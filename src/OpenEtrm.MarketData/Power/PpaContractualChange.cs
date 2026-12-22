@@ -4,9 +4,12 @@ namespace OpenEtrm.MarketData.Power;
 
 // An unchanged, undiscounted fixed-physical contract before its payment dates.
 // This reconciles native Side PV rows; it records no cash or physical transfer.
+// A delivered interval awaiting its actual is still priced at a mark: it counts
+// with the remaining forwards until the actual fixes it.
 public sealed record PpaContractualChange(ExactMoney Opening,ExactMoney Closing,ExactMoney Change,
     ExactMoney Fixing,ExactMoney ForwardMarks,ExactMoney CaptureCorrections,
-    int OpeningActualIntervals,int ClosingActualIntervals,int FixingIntervals,int RemainingForwardIntervals)
+    int OpeningActualIntervals,int ClosingActualIntervals,int FixingIntervals,int RemainingForwardIntervals,
+    int OpeningAwaitingIntervals,int ClosingAwaitingIntervals)
 {
     public const string Implementation="fixed_power_contractual_change_v1";
     public static PpaContractualChange Calculate(ValueMeasureSet opening,ValueMeasureSet closing)
@@ -16,7 +19,8 @@ public sealed record PpaContractualChange(ExactMoney Opening,ExactMoney Closing,
             opening.Rows.IsDefaultOrEmpty||opening.Rows.Length!=closing.Rows.Length)throw Invalid();
         var zero=ExactMoney.FromMoney(new(default,opening.Currency));
         var fixing=zero;var marks=zero;var corrections=zero;var firstTotal=zero;var secondTotal=zero;
-        int firstActual=0,lastActual=0,fixedCount=0,remaining=0;
+        int firstActual=0,lastActual=0,fixedCount=0,remaining=0,firstAwaiting=0,lastAwaiting=0;
+        static bool Marked(RowPriceState state)=>state is RowPriceState.Projected or RowPriceState.Estimated;
         static (Guid,SideSlot,DateTimeOffset,DateTimeOffset,ComponentKind) Key(ScheduleRowValue row)=>
             (row.SideId,row.Slot,row.Interval.Start,row.Interval.End,row.Kind);
         if(opening.Rows.Concat(closing.Rows).Any(r=>r.NativeInterval is null||r.NativeSlot is null||r.QuantityState!=VolumeState.Contractual||
@@ -33,17 +37,20 @@ public sealed record PpaContractualChange(ExactMoney Opening,ExactMoney Closing,
                 if(before!=RowPriceState.Fixed||after!=RowPriceState.Fixed||difference.CompareTo(zero)!=0)throw Invalid();
                 continue;
             }
-            if(first.Kind!=ComponentKind.Delivery||before is not(RowPriceState.Actual or RowPriceState.Projected)||after is not(RowPriceState.Actual or RowPriceState.Projected))throw Invalid();
+            if(first.Kind!=ComponentKind.Delivery||before!=RowPriceState.Actual&&!Marked(before)||after!=RowPriceState.Actual&&!Marked(after)||
+                before==RowPriceState.Estimated&&after==RowPriceState.Projected)throw Invalid();
             if(before==RowPriceState.Actual)firstActual++;
             if(after==RowPriceState.Actual)lastActual++;
-            if(before==RowPriceState.Projected&&after==RowPriceState.Actual){fixing=fixing.Add(difference);fixedCount++;}
-            else if(before==RowPriceState.Projected&&after==RowPriceState.Projected){marks=marks.Add(difference);remaining++;}
+            if(before==RowPriceState.Estimated)firstAwaiting++;
+            if(after==RowPriceState.Estimated)lastAwaiting++;
+            if(Marked(before)&&after==RowPriceState.Actual){fixing=fixing.Add(difference);fixedCount++;}
+            else if(Marked(before)&&Marked(after)){marks=marks.Add(difference);remaining++;}
             else if(before==RowPriceState.Actual&&after==RowPriceState.Actual)corrections=corrections.Add(difference);
             else throw Invalid();
         }
         if(firstTotal.CompareTo(opening.ValueExcludingOverdue)!=0||secondTotal.CompareTo(closing.ValueExcludingOverdue)!=0)throw Invalid();
         var change=closing.ValueExcludingOverdue.Subtract(opening.ValueExcludingOverdue);
         if(fixing.Add(marks).Add(corrections).CompareTo(change)!=0)throw Invalid();
-        return new(opening.ValueExcludingOverdue,closing.ValueExcludingOverdue,change,fixing,marks,corrections,firstActual,lastActual,fixedCount,remaining);
+        return new(opening.ValueExcludingOverdue,closing.ValueExcludingOverdue,change,fixing,marks,corrections,firstActual,lastActual,fixedCount,remaining,firstAwaiting,lastAwaiting);
     }
 }

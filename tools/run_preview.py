@@ -1126,6 +1126,8 @@ def main():
         if args.power_flat_check:
             from check_power_output_settlement import prepare as prepare_power_output_settlement
             market=prepare_power_output_settlement(market,manifest)
+            from check_power_held_mark import prepare as prepare_power_held_mark
+            market=prepare_power_held_mark(market,manifest)
         if args.ephemeral_context_check or args.side_calendar_check or args.ppa_check or args.ppa_bookings_check or args.with_ppa or args.demo_instruments_check or args.retained_schedule_check or args.blotter_stream_benchmark or args.blotter_stage_benchmark:
             from ppa_fixture import prepare as prepare_ppa
             reference,market,security,manifest=prepare_ppa(reference,market,security,manifest)

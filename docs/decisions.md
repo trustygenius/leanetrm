@@ -17224,6 +17224,16 @@ refusal.
   its published TOU version at each read; nothing was persisted with the fixed
   window.
 
+Transition: this changes what the application makes of stored data for one
+kind of output. A published output with daily sections on a product whose peak
+is not HE08–23 now resolves two hours of each day from the other daily mark, so
+a new valuation of a trade on it differs from one made before the release. No
+migration or upgrade tool applies, because no stored term is converted; any
+earlier release is a supported starting point. Retained results keep their
+recorded values and are not recalculated. The
+[pilot operations guide](hosted-pilot.md#real-time-held-marks-and-stated-delivery-settlement-coverage-d638-d639-migration-0559)
+tells an installation to review such an output's daily marks after the release.
+
 Still outside this decision: a daily window that differs from the product's
 monthly peak hours, daily contracts that are listed only on some days of the
 week, and any monthly price-shaping statistic. See
@@ -17233,3 +17243,103 @@ Qualification: a native check compiles the daily sections of a Central product
 whose peak is 06:00–22:00 over a weekday, a holiday and a Saturday and compares
 each source's owned hours with an explicit hour list; the existing Eastern
 mixed-tenor, shaping and booked-close checks keep their recorded values.
+
+## D639 — A real-time hour holds its mark until its captured price is due
+
+A day-ahead market clears once: every hour of an operating day is published
+together, before delivery. Real-time prices are published hour by hour, after
+each hour has been delivered. `captured_required_for_ended_v1` requires the
+captured price of every ended hour, so an in-term real-time contract could not
+be valued between the end of an hour and the collection of its price, and the
+one-day delivery settlement refused any operating day that was not collected in
+full. Neither refusal was wrong, but together they left a real-time position
+without a value for most of each delivery day.
+
+- A curve output may select `captured_held_mark_until_due_v1` with a required
+  `settlementDueMinutes` of 1 to 10080. The lag is a term of the saved output.
+  No lag is assumed, and the other settlement policies refuse the parameter.
+- An hour that has ended, whose captured price is not yet known at the cutoff
+  and not yet due, is **awaiting its actual**. It keeps the live native mark it
+  had as a forecast, or its shaped forecast where a daily price shape applies,
+  as an estimate with its due instant. It remains a live dependency of that
+  mark, so risk still reprices it.
+- The valuation request decides whether an estimate is admitted, as for every
+  other pending actual: `estimate_until_actual_v1` values the hour at the held
+  mark and labels it estimated; `require_actuals_v1` refuses with
+  `actuals_required`.
+- Once the due instant has passed, a missing price refuses with
+  `interval_actual_missing`. A price collected before it is due replaces the
+  held mark. An awaiting hour whose native contract has expired has no mark to
+  hold, so it also refuses with `interval_actual_missing`. A report that lists
+  trades it could not value excludes that trade and still values the others.
+- An actual-only history prefix may be enrolled for an output on this policy,
+  in either market. A prefix hour has no mark, so its captured price is always
+  required. The day-ahead release replay still requires a day-ahead output.
+- The close comparison `fixed_power_contractual_change_v1` admits awaiting
+  hours. A held mark is a forward mark: awaiting or projected at the earlier
+  close and actual at the later one is fixing; marked at both is forward marks.
+  The result counts the awaiting hours at each close. An hour that was awaiting
+  at the earlier close and is projected at the later one, or actual and then
+  marked, refuses.
+- `POST /api/power/settlement` now requires `coverage`.
+  `complete_operating_day_v1` is the existing contract: every native interval
+  of the day is collected. `collected_intervals_v1` settles exactly the
+  contracted intervals the request supplies quantities for; each needs its
+  collected price at the cutoff, and nothing fills a missing one. The response
+  reports the contracted and settled interval counts and lists every other
+  contracted interval with whether its price is collected. Its totals cover the
+  settled intervals only.
+
+Day-ahead outputs are unchanged. The release replay already fixes a whole
+operating day at its modelled release, and the captured-at-valuation policy
+keeps its meaning.
+
+Transition. Migration `0559_power_held_mark_settlement.sql` extends the
+publication guards and the actual-only prefix guard; it changes no stored row
+and no published output. Existing outputs keep their policy. Callers of
+`POST /api/power/settlement` must add `coverage`; a request without it is
+refused. The curve preview labels an awaiting hour `Awaiting actual`.
+
+Still outside this decision: a lag that follows a market operator's publication
+timetable rather than a fixed number of minutes, a mark for an awaiting hour
+after its native contract has expired, settlement of an interval from anything
+other than its collected price, and saved or invoiced settlement. See
+[physical power curves](power-curve-composition.md#physical-mapping-and-graph-composition)
+and [booked power contractual value change](power-booked-roll.md).
+
+## D640 — A captured power product can be averaged day by day
+
+The captured-price product inspection offered one statistic: the mean of every
+selected interval weighted by its duration (`duration_weighted_price_mean_v1`).
+Monthly power futures specifications describe a different one for a month: a
+price for each day, found by averaging that day's selected hours, and then the
+average of those daily prices. The two agree when every day has the same
+number of selected hours, as weekday peak days do. They differ for off-peak,
+where a weekday has 8 selected hours and a weekend day or holiday has 24.
+
+- The inspection also offers `mean_of_daily_means_v1`. Each operating day with
+  selected intervals contributes its own duration-weighted mean once, whatever
+  its number of intervals; the result is the arithmetic mean of those days. A
+  23-hour or 25-hour day is one day.
+- The request still names its averaging policy. No policy is implied by the
+  product, block or market.
+- Both statistics are diagnostics over collected prices. Neither is an
+  exchange's published settlement price, and neither changes a valuation.
+- Monthly curve sources stay flat across their hours. A monthly off-peak mark is
+  not converted between the two statistics, because that needs an hourly shape
+  the mark does not carry (D381).
+
+The public specifications for the [daily peak](https://www.ice.com/api/productguide/spec/6590471/pdf),
+[daily off-peak](https://www.ice.com/api/productguide/spec/6590503/pdf) and
+[monthly off-peak](https://www.ice.com/api/productguide/spec/6590428/pdf)
+contracts, read on 2026-12-22, describe a daily peak contract for hours ending
+0800 to 2300 and a daily off-peak contract for hours ending 0100 to 0700 and
+2400, with no separate weekend wording, and a monthly off-peak price built from
+daily averages. That matches D638's daily sections on every calendar day. Which
+days an exchange lists is not established by those documents and is not assumed
+here.
+
+Qualification: a native check compares both statistics on a Friday of 8
+off-peak hours at 20 and a Saturday of 24 at 40 (35 pooled, 30 by day), on
+uneven prices with exact fractions, on a single day and across a 23-hour day.
+The HTTP and browser checks read the same two days through the inspection.
