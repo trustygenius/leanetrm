@@ -6,7 +6,11 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
  await evaluate(workspaceProbeScript+`(()=>{const send=window.fetch;window.__valueReads=[];window.__valueRequests=0;window.__updateSignals=[];window.__headFailures=window.__valueFailures=window.__shapeReads=0;window.fetch=window.__workspaceProbe(send,async(input,init,read)=>{
   if(input==='/api/trading/workspace')window.__valueRequests++;
   if(input==='/api/trading/changes'){window.__updateSignals.push(init.signal);if(window.__failHead){window.__failHead=false;window.__headFailures++;return new Response(JSON.stringify({code:'request_failed'}),{status:500,headers:{'Content-Type':'application/json'}});}}
-  if(input==='/api/trading/workspace'&&window.__failValues){window.__failValues=false;window.__valueFailures++;return new Response(JSON.stringify({code:'request_failed'}),{status:503,headers:{'Content-Type':'application/json'}});}
+  // Fail the HTTP submission. An already delivered event has no HTTP status.
+  if(window.__failValues&&(input==='/api/trading/workspace'||(input==='/api/async-reads'&&JSON.parse(init.body).operation==='trading.workspace.v1'))){
+   window.__failValues=false;window.__valueFailures++;
+   return Response.json({code:'request_failed'},{status:503});
+  }
   const response=await read(input,init);if(input==='/api/trading/changes'&&window.__holdChangedHead&&response.ok&&(await response.clone().json()).version!==JSON.parse(init.body).version){window.__holdChangedHead=false;await new Promise(resolve=>window.__releaseChangedHead=resolve);}if(input==='/api/market/input-curve-shapes'){window.__shapeReads++;if(window.__holdShape){window.__holdShape=false;await new Promise(resolve=>window.__releaseShape=resolve);}}if(input==='/api/trading/workspace'&&response.ok)window.__valueReads.push(await response.clone().json());return response;});})()`);
  const frame=await evaluate("(async()=>{const w=await(await window.workspaceFetch('/api/workspace')).json();return w.frames.find(f=>f.at.startsWith('2020-12-18')&&w.initialFrameIds.includes(f.id)).id;})()");
  await set('#snapshot',frame);await wait(idle);await openPositions(click,wait);await wait("window.__valueReads.length&&document.querySelector('#futures-page').dataset.pricingState==='complete'&&"+idle);
