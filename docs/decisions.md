@@ -4422,7 +4422,9 @@ price is broadcast into an invented daily reference contract.
 Daily peak means HE08–23 and daily off-peak HE01–07 plus HE24 on every calendar
 day, including holidays. Monthly products retain the exact published TOU version
 and its holiday calendar. The daily windows are policy terms, independent of the
-monthly TOU window. Daily fixed-total futures lots remain independent of physical
+monthly TOU window. ([D638](#d638--daily-power-sections-use-the-selected-products-peak-hours)
+supersedes the fixed window: a daily section takes its hours from the selected
+product.) Daily fixed-total futures lots remain independent of physical
 MW and selected-hour counts. The durable contract-date mapping permits equal
 adjacent last-trading instants for weekend deliveries; decreasing instants refuse.
 Other relative-roll and legacy date-preview consumers retain their own admission.
@@ -17199,3 +17201,35 @@ application and is superseded as follows.
 
 D359 and [curve definitions](curve-definitions.md#rate-curves-at-a-close-d359)
 are amended to say so.
+
+## D638 — Daily power sections use the selected product's peak hours
+
+D377 fixed the daily sections of a mixed-tenor power lookup at HE08–23 and its
+complement, whichever published TOU product the output selected. That window is
+the Eastern convention. An output on a product whose peak is HE07–22 kept its
+monthly sections on the product's hours and its daily sections on HE08–23, so the
+daily peak mark priced HE23 and the daily off-peak mark priced HE07, without any
+refusal.
+
+- A daily peak section delivers the selected product version's peak hours,
+  hour beginning `[start, end)` in its clock, on every calendar day: weekdays,
+  Saturdays, Sundays and holidays alike. The daily off-peak section is that
+  day's complement. The product's Saturday flag and holiday calendar still
+  apply to its monthly sections only.
+- A daily block without a peak window refuses with `interval_block`. No window
+  is assumed.
+- Outputs on a product whose peak is HE08–23 are unchanged: same hours, anchors,
+  prices and dependencies.
+- No stored row changes. Block definitions are compiled from the saved graph and
+  its published TOU version at each read; nothing was persisted with the fixed
+  window.
+
+Still outside this decision: a daily window that differs from the product's
+monthly peak hours, daily contracts that are listed only on some days of the
+week, and any monthly price-shaping statistic. See
+[physical power curves](power-curve-composition.md#physical-mapping-and-graph-composition).
+
+Qualification: a native check compiles the daily sections of a Central product
+whose peak is 06:00–22:00 over a weekday, a holiday and a Saturday and compares
+each source's owned hours with an explicit hour list; the existing Eastern
+mixed-tenor, shaping and booked-close checks keep their recorded values.

@@ -87,7 +87,7 @@ internal static class PowerIntervalCurves
                 new[]{"kind","clock_code","calendar_code","quantity_basis","interval_minutes"}.Any(key=>native.OptionalText(key)!=profile.OptionalText(key)))
                 throw Invalid("Native sources must have one exact outright MWh quote/location and match every selected output-grid term.");
         }
-        ImmutableArray<IntervalBlockDefinition> blocks=[..sources.Select(source=>new IntervalBlockDefinition(new(data.DefinitionRevision,source.Curve.Text("code")),source.Membership,source.Membership is BlockMembership.DailyPeak or BlockMembership.DailyOffPeak?null:product.Peak,
+        ImmutableArray<IntervalBlockDefinition> blocks=[..sources.Select(source=>new IntervalBlockDefinition(new(data.DefinitionRevision,source.Curve.Text("code")),source.Membership,product.Peak,
             source.Contracts))];
         if(terms.Cutover is {} cutover)
             blocks=[..blocks.Select(b=>IntervalBlocks.Section(b,

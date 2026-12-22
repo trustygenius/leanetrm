@@ -22,7 +22,7 @@ internal static class PowerAtcShapingChecks
         var series=contracts.Select(c=>new MarketSeries(new(f.Definitions,Guid.NewGuid()),c.Key,quote.Key,null)).ToImmutableArray();
         var curves=Enumerable.Range(0,2).Select(n=>new Curve(f.C(n==0?"synthetic_daily_peak":"synthetic_daily_off"),quote.Key,f.Asset.Location,f.R("synthetic_all_hours"),
             new(SettlementKind.Index,f.R("synthetic_energy_index"),null),CurveRule.Direct,[..contracts.Where((_,i)=>i%2==n).Select(c=>c.Key)],[],ObservationRole.TraderMark,f.R("synthetic_source"),null)).ToImmutableArray();
-        var blocks=curves.Select((c,i)=>new IntervalBlockDefinition(c.Key,i==0?BlockMembership.DailyPeak:BlockMembership.DailyOffPeak,null,
+        var blocks=curves.Select((c,i)=>new IntervalBlockDefinition(c.Key,i==0?BlockMembership.DailyPeak:BlockMembership.DailyOffPeak,new TouPeak(7,23,false),
             [..contracts.Where((_,n)=>n%2==i)])).ToImmutableArray();
         var grid=new DeliveryGrid(f.Clock,60,[new(2020,12,25)]);
         var curve=new FlatIntervalCurve(f.C("synthetic_energy"),f.EnergyPrice,grid,blocks,FlatIntervalCurve.ReplaceActuals)

@@ -81,7 +81,10 @@ trade-owned dictionary selects prices.
 
 The bounded hourly output admits flat native monthly peak/off-peak branches,
 daily native 16/8 branches, and explicit whole-month cutovers. Every demanded
-hour has exactly one owner. A daily 1x16 source includes its own daily hours on
+hour has exactly one owner. A daily section takes its sixteen peak hours from the
+selected TOU product version: HE08–23 for an Eastern product, HE07–22 for a
+Central or Pacific one (D638). A daily block without a product window refuses. A
+daily 1x16 source includes its own daily hours on
 weekends and holidays; a weekday peak trade still consumes only its independently
 selected weekday peak hours. No weekend price branch is added on top of an
 already complete off-peak complement.

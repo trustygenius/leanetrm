@@ -49,8 +49,8 @@ internal static class PowerFlatChecks
         var dailyFrom=new DateOnly(2020,12,19);var cutover=new DateOnly(2021,3,1);
         ImmutableArray<MarketContract> Daily(int offset)=>[..Enumerable.Range(0,72).Select(day=>new MarketContract(f.K(offset+day),ContractKind.Forward,
             dailyFrom.AddDays(day),dailyFrom.AddDays(day+1),at.AddHours(12+24*day),null))];
-        var dailyPeak=new IntervalBlockDefinition(f.C("daily_peak"),BlockMembership.DailyPeak,null,Daily(3000));
-        var dailyOff=new IntervalBlockDefinition(f.C("daily_off"),BlockMembership.DailyOffPeak,null,Daily(4000));
+        var dailyPeak=new IntervalBlockDefinition(f.C("daily_peak"),BlockMembership.DailyPeak,peak,Daily(3000));
+        var dailyOff=new IntervalBlockDefinition(f.C("daily_off"),BlockMembership.DailyOffPeak,peak,Daily(4000));
         ImmutableArray<IntervalBlockDefinition> Sections(DateOnly boundary)=>[
             IntervalBlocks.Section(dailyPeak,dailyFrom,boundary,true),IntervalBlocks.Section(dailyOff,dailyFrom,boundary,true),
             IntervalBlocks.Section(pk,boundary,new(2021,4,1),false),IntervalBlocks.Section(off,boundary,new(2021,4,1),false)];
@@ -70,6 +70,28 @@ internal static class PowerFlatChecks
             .All(v=>earlier.Anchors[earlier.Owners[v.index]].Request.Curve==off.Curve),true);
         Refuses("power_forward_period",()=>IntervalBlocks.Section(pk,new(2021,1,2),new(2021,4,1),false));
         Refuses("interval_block_partition",()=>BlockShaping.PrepareFlat(grid,sections.SetItem(0,sections[0] with{Contracts=sections[0].Contracts.RemoveAt(0)}),stitchedFrom,to,at,"flat_forward_only_v1"));
+        // A daily section delivers the selected product's own peak hours on every calendar day. A Central product whose
+        // peak is 06:00-22:00 owns those sixteen hours on a weekday, a holiday and a Saturday alike.
+        var central=PowerClock.Capture(TimeZoneInfo.FindSystemTimeZoneById("America/Chicago"));
+        var centralPeak=new TouPeak(6,22,false);
+        var centralFrom=new DateOnly(2020,12,24);
+        ImmutableArray<MarketContract> CentralDays(int offset)=>[..Enumerable.Range(0,3).Select(day=>new MarketContract(f.K(offset+day),ContractKind.Forward,
+            centralFrom.AddDays(day),centralFrom.AddDays(day+1),at.AddHours(24*(5+day)),null))];
+        var centralDailyPeak=new IntervalBlockDefinition(f.C("central_daily_peak"),BlockMembership.DailyPeak,centralPeak,CentralDays(5000));
+        var centralDailyOff=new IntervalBlockDefinition(f.C("central_daily_off"),BlockMembership.DailyOffPeak,centralPeak,CentralDays(5100));
+        var centralDays=BlockShaping.PrepareFlat(new(central,60,[new(2020,12,25)]),[centralDailyPeak,centralDailyOff],
+            Fixture.Utc("2020-12-24T06:00:00Z"),Fixture.Utc("2020-12-27T06:00:00Z"),at,"flat_forward_only_v1");
+        Equal(centralDays.Intervals.Length,72);
+        foreach(var date in new[]{new DateOnly(2020,12,24),new DateOnly(2020,12,25),new DateOnly(2020,12,26)})
+        {
+            int[] Hours(CurveKey source)=>[..centralDays.Intervals.Select((cell,index)=>(cell,index)).Where(v=>v.cell.OperatingDate==date&&
+                centralDays.Anchors[centralDays.Owners[v.index]].Request.Curve==source).Select(v=>v.cell.HourBeginning)];
+            Equal(string.Join(",",Hours(centralDailyPeak.Curve)),"6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21");
+            Equal(string.Join(",",Hours(centralDailyOff.Curve)),"0,1,2,3,4,5,22,23");
+        }
+        Refuses("interval_block",()=>IntervalBlocks.Mask(BlockMembership.DailyPeak,60,null));
+        Refuses("interval_block",()=>IntervalBlocks.Mask(BlockMembership.DailyOffPeak,60,null));
+        Console.WriteLine("PASS daily product hours: a 06:00-22:00 Central product owns its own sixteen daily hours on weekday, holiday and Saturday; no window refuses");
         var spreadQuote=f.Quotes.Single(q=>q.Key.Code=="power_basis");
         var sourceCurves=ImmutableArray.CreateBuilder<Curve>();
         var series=ImmutableArray.CreateBuilder<MarketSeries>();
