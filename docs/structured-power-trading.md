@@ -313,6 +313,81 @@ or freight conversion. The result includes average coal and carbon costs,
 forward spread, expected payoff, PV, and the split between payoff on the
 forward spread and incremental option value, all before premium.
 
+## Explicit clean spark spread
+
+`CleanSparkSpread.Calculate` gives the gas-to-power margin per electrical MWh
+at supplied prices. The model is `clean_spark_spread_explicit_v1`. It is a
+managed calculation in `OpenEtrm.MarketData` with its own checks. No HTTP
+route, screen, trade, market mark, risk position or settlement uses it yet.
+
+Every input carries its own declarations. Nothing is defaulted.
+
+| Input | Declared with the value |
+| --- | --- |
+| Power price | Reference, currency, unit `MWh`, first and last delivery day |
+| Gas price | Reference, currency, unit `MMBtu`, first and last delivery day, fuel location, whether the price includes delivery |
+| Heat rate | Fuel unit `MMBtu` per power unit `MWh` |
+| Carbon allowance price | Reference, currency, unit `tCO2` (metric tonne of CO2) |
+| Emissions intensity | Emissions unit `tCO2` per power unit `MWh` |
+| Delivery alignment | `SameDeliveryDays` or `GasCoversPowerDeliveryDays` |
+
+```text
+FuelCostPerMwh      = GasPrice × HeatRate
+GrossSparkPerMwh    = PowerPrice − FuelCostPerMwh
+CarbonCostPerMwh    = CarbonAllowancePrice × EmissionsIntensity
+NetCleanSparkPerMwh = GrossSparkPerMwh − CarbonCostPerMwh
+```
+
+With synthetic power at 80 USD/MWh, delivered gas at 5 USD/MMBtu, a heat rate
+of 7 MMBtu/MWh, allowances at 30 USD/tCO2 and 0.4 tCO2/MWh, fuel costs 35,
+gross spark is 45, carbon costs 12 and net clean spark is 33 USD/MWh. With
+power at 30 USD/MWh the same inputs give −5 gross and −17 net. Results are
+signed and never floored at zero.
+
+- **References.** A reference is the caller's name for the price it supplies.
+  The calculation repeats the names in its result. It does not look a price
+  up, resolve a curve or check the value against market data.
+- **Currency.** The power, gas and allowance prices must be in the same
+  three-letter currency, which becomes the result currency. No price is
+  converted.
+- **Units.** Only the units in the table are accepted, and none is converted.
+  A gas price per GJ, a heat rate in another fuel unit or an allowance price
+  per short ton is refused. The heating-value basis is not declared. The gas
+  price and the heat rate must already be on the same basis.
+- **Delivery alignment.** Delivery days are inclusive and are each market's
+  own labelled days. `SameDeliveryDays` requires the gas days to equal the
+  power days. `GasCoversPowerDeliveryDays` requires the gas days to include
+  every power day, such as a monthly gas price against one power day. The
+  calculation does not reconcile gas-day and power-day clock hours, and it
+  does not shape or average a price within its period.
+- **Fuel location and delivery.** The gas price names the location it applies
+  at and states whether it already includes delivery to the generating unit.
+  The result repeats both. No transport charge, fuel retention or delivery
+  adder is inferred or added. With an undelivered price, the fuel cost and
+  both spreads are before delivery cost.
+- **Values.** Power and gas prices can be negative. The heat rate and the
+  emissions intensity must be positive. The allowance price can be zero but
+  not negative.
+
+The refusal code is `clean_spark_spread_input`. It covers a missing value,
+reference or declaration, mixed currencies, other units, delivery days that
+are reversed or do not match the declared alignment, and values outside the
+ranges above. Amounts are exact decimals. A result needing more than 18
+fractional digits, or reaching 10^24, is refused rather than rounded.
+
+This spread is not a product. It has no quantity, strike, volatility,
+exercise, discounting or present value, so it is not a
+[heat-rate call](heat-rate-call-option.md) payoff or a dark spread swap or
+option. It applies no plant limit, startup, ramp or commitment decision, so
+it is not thermal dispatch. It books nothing and settles nothing. The thermal
+toll, gas transport, heat-rate swap and heat-rate call calculations are
+unchanged.
+
+Remaining work: an HTTP preview and screen entry, prices resolved from
+selected curves instead of supplied values, other fuel and emissions units, a
+declared heating-value basis, explicit delivery charges and variable
+operating cost.
+
 ## Extrinsic thermal tolling valuation (D577)
 
 Merged on `master` in PR #572 (deployment qualification remains separate),

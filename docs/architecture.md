@@ -4341,6 +4341,12 @@ commitment graph. Dark spread products price joint cases on explicit coal
 conversion and optional carbon terms. User-supplied scenarios have no authority
 to alter pinned marks or the portfolio valuation policy.
 
+The [explicit clean spark spread](structured-power-trading.md#explicit-clean-spark-spread)
+is a separate managed function of supplied power, gas and carbon allowance
+prices, a heat rate and an emissions intensity. It returns exact signed
+amounts per electrical MWh. It reads no market data and has no route, Side or
+Instrument, so it enters no valuation, risk or settlement.
+
 ### Extrinsic thermal power tolling (D577)
 
 Merged on `master` in PR #572 (deployment qualification remains separate),
