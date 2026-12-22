@@ -1,4 +1,3 @@
-import {openPositions} from './blotter-query.mjs';
 const q=JSON.stringify;
 
 async function postJson(evaluate,path,body){
@@ -189,10 +188,10 @@ export async function openBatteryExtrinsic(browser,{width=1440,height=1000}={}){
   },
  });
 
- await openPositions(click,wait,30000);
+ await click('#nav-futures',30000);
  if(closeSession){await set('#close-session',closeSession);await wait(idle,30000);}
  await set('#snapshot',snapshotId);
- await wait(idle,30000);
+ await wait(idle,30000);await click('#blotter-query-run',30000);
  const rowKey=`${booked.tradeId}:${booked.bindingId}`;
  await wait(`!!document.querySelector('#desk-positions [data-row-key=${q(rowKey)}]')&&${idle}`,30000);
  return {tradeId:booked.tradeId,bindingId:booked.bindingId,rowKey};
