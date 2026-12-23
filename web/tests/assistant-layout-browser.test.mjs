@@ -79,7 +79,9 @@ test('the widest docked assistant preserves a usable workspace and follows navig
 
 test('a narrow window overlays the assistant and restores the chosen dock width when space returns',{skip:!browserAvailable},async()=>{
  await fixture(async(evaluate,viewport)=>{
-  await evaluate("press('End')");
+  // Widening the dock can wrap the query form and add a scrollbar. Let the
+  // resize observer apply that gutter before capturing the width to restore.
+  await evaluate("press('End');"+settle);
   const original=await evaluate('geometry()');
   await viewport(1024);
   const narrow=await evaluate('geometry()');
