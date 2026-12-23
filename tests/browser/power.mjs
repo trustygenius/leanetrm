@@ -28,7 +28,10 @@ export async function run({command,wait,click,set,submit,persona,check,evaluate,
   await check('published hour cells cannot independently override the selected product',"[...document.querySelectorAll('#power-normal-grid button')].every(b=>b.disabled)&&!document.querySelector('#power-result').hidden");
   await check('power screen contains no GUIDs',"!/[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[0-9a-f]{4}-[0-9a-f]{12}/i.test(document.querySelector('#power-page').innerText)");
   await shot('power-tou-standalone');
+  const sampleCurve=await evaluate("document.querySelector('#power-curve').value");
   await click('#nav-market');await click('#curve-query-all');await check('original curve management remains available',"!document.querySelector('#market-page').hidden&&document.querySelectorAll('.curve-button').length===11");
+  // The query returns to the board. Select the sample again to carry its contracts into Power.
+  await click('.curve-button[data-curve="'+sampleCurve+'"]');
   // Reopening the page starts a fresh check: economic choices are made again, never remembered as defaults.
   await click('#nav-power');await set('#power-product','pjm');await set('#power-block','all');await set('#power-minutes','60');await set('#power-price-type','Test');await set('#power-timing','End of day');
   await evaluate("(()=>{const s=document.querySelector('#power-contract');s.value=[...s.options].find(o=>o.textContent.startsWith('2021-03-01')).value;s.dispatchEvent(new Event('change'));})()");
