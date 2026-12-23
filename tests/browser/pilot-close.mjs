@@ -30,7 +30,11 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
  if(!await evaluate("document.querySelector('#pilot-close-editor').open"))await click('#pilot-close-editor summary');
  await click('#pilot-close-load');
  await evaluate(`document.querySelector('#pilot-close-anchor-form').closest('details').open=true;
-  for(const id of ['anchor','anchor-session']){const field=document.querySelector('#pilot-close-'+id);field.value=[...field.options].find(o=>o.value).value;}
+  // The fixture also offers partial closes for other sessions. Use the full close registered for this session.
+  const anchor=document.querySelector('#pilot-close-anchor');
+  const retained=[...anchor.options].filter(o=>o.textContent.startsWith('Synthetic retained close · '));
+  if(retained.length!==1)throw Error('Expected one retained close for the pilot session.');
+  anchor.value=retained[0].value;
   document.querySelector('#pilot-close-anchor-session').value='test_pilot_utc';
   document.querySelector('#pilot-close-anchor-scope').value='live_contract_outputs_v1';
   sessionStorage.removeItem('synthetic-live-capture-commands');sessionStorage.removeItem('synthetic-live-capture-intercepted');`);
@@ -43,6 +47,8 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
  const {identifier}=await command('Page.addScriptToEvaluateOnNewDocument',{source:hook});await evaluate(hook);
  try{
   await submit('#pilot-close-anchor-form');
+  await check('live capture succeeded before its receipt was altered',
+   "sessionStorage.getItem('synthetic-live-capture-intercepted')==='true'","document.querySelector('#error').textContent");
   await check('a malformed committed live-capture response retains its original command',"!document.querySelector('#job-pending').hidden&&!document.querySelector('#error').hidden&&JSON.parse(sessionStorage.getItem('synthetic-live-capture-commands')).length===1");
   await command('Page.navigate',{url:url+'/'});await wait("document.body?.dataset.startupState==='ready'&&"+idle);await click('#nav-jobs');await evaluate(hook);
   await check('reloading preserves the unconfirmed live-capture command',"!document.querySelector('#job-pending').hidden&&JSON.parse(sessionStorage.getItem('synthetic-live-capture-commands')).length===1");
