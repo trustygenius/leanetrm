@@ -1,3 +1,4 @@
+import {openPositions} from './blotter-query.mjs';
 import {selectRecentJob} from './risk-history-selection.mjs';
 import {workspaceProbeScript} from './workspace-probe.mjs';
 import {setupTradingReplies} from './trading-responses.mjs';
@@ -48,7 +49,7 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
   await persona('risk');
   // The date's own close, never a close another check registered from it at the same instant.
   const frame=await evaluate("(async()=>{const w=await(await window.workspaceFetch('/api/workspace')).json();return w.frames.find(f=>f.at.startsWith('2020-12-18')&&w.initialFrameIds.includes(f.id)).id;})()");
-  await set('#snapshot',frame);await wait(idle);await click('#nav-futures');await wait("document.querySelector('#desk-positions .tabulator-row:not(.tabulator-group)')&&!document.querySelector('#blotter-risk').disabled");
+  await set('#snapshot',frame);await wait(idle);await openPositions(click,wait);await wait("document.querySelector('#desk-positions .tabulator-row:not(.tabulator-group)')&&!document.querySelector('#blotter-risk').disabled");
   await check('portfolio risk includes a mixed book selection without hiding swap holdings',"(()=>{const holdings=window.__tradingReports(window.__riskReads).at(-1).data.holdings;return !document.querySelector('#blotter-risk').hidden&&document.querySelector('#blotter-risk').textContent==='Run risk'&&holdings.some(row=>row.instrumentType==='future')&&holdings.some(row=>row.instrumentType==='financial_swap');})()");
   await check('Risk Analyst can inspect holdings and run scenarios without booking authority, and is told so rather than offered New trade',"document.querySelector('#profile-label').textContent==='Risk Analyst'&&document.querySelector('#futures-new').disabled&&document.querySelector('#new-trade-availability').textContent.includes('Book Trade permission')&&document.querySelector('#futures-book-submit').disabled&&!document.querySelector('#blotter-risk').disabled");
   await check('the risk tile says no report has run at this close and offers to run one',tileSays('Not run')+"&&!document.querySelector('#blotter-risk').disabled");
@@ -80,7 +81,7 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
   await evaluate(`(async()=>{const b=await(await window.workspaceFetch('/api/bootstrap')).json();const r=await window.workspaceFetch('/api/admin/create',{method:'POST',headers:{'Content-Type':'application/json','X-Preview-CSRF':b.csrfToken},body:JSON.stringify({operationId:crypto.randomUUID(),login:'shock_default_risk_browser',name:'Synthetic risk and curve editor account',kind:'human',roles:['risk_analyst','market_data_editor']})});if(!r.ok)throw Error(await r.text());})()`);
   await persona('shock_default_risk_browser');
   await set('#close-session','demo_close_1600');await wait(idle);
-  await set('#snapshot',frame);await wait(idle);await click('#nav-futures');await wait("document.querySelector('#desk-positions .tabulator-row:not(.tabulator-group)')&&!document.querySelector('#blotter-risk').disabled");
+  await set('#snapshot',frame);await wait(idle);await openPositions(click,wait);await wait("document.querySelector('#desk-positions .tabulator-row:not(.tabulator-group)')&&!document.querySelector('#blotter-risk').disabled");
   await openReport();await choose('held');
   await check('with curve-edit authority the report offers a first default for each of those curves, in trading ticks and with a reason',
     `!document.querySelector('#risk-defaults-entry').hidden&&${missingNote}.startsWith(${unsized}.length+' curve')&&${missingNote}.includes('Review a first default for each')`,missingNote);
@@ -110,7 +111,7 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
 
   // Back as Risk Analyst: curves now carry their configured defaults at this close.
   await persona('risk');
-  await set('#snapshot',frame);await wait(idle);await click('#nav-futures');await wait("document.querySelector('#desk-positions .tabulator-row:not(.tabulator-group)')&&!document.querySelector('#blotter-risk').disabled");
+  await set('#snapshot',frame);await wait(idle);await openPositions(click,wait);await wait("document.querySelector('#desk-positions .tabulator-row:not(.tabulator-group)')&&!document.querySelector('#blotter-risk').disabled");
   await openReport();await choose('held');
   await check('Shock every held contract now resolves every held target from its curve\'s configured default shock',
     `(()=>{const targets=${heldTargets};return !document.querySelector('#risk-preset').hidden&&document.querySelector('#risk-custom').hidden&&targets.length>0&&targets.every(t=>t.shockDefault?.status==='configured'&&!!t.shockDefault.size);})()`);
@@ -225,26 +226,36 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
 
   // A run still being calculated belongs to the inputs it was asked for at, as one on the desk does. An update from the server stops it: the
   // page says so until the person's next action, and gives the setup back to run again. The update is another account's changed roles, which
-  // move no value. The run's answer is held, so that the update always reaches the run before it.
+  // move no value. Release the held response as soon as this run is cancelled. Holding it through a second
+  // workspace refresh can exhaust the read channel's deadline for a terminal response after cancellation.
   const authority=await adminSession(url);
   const updateFromServer=async roles=>{const reads=await evaluate(workspaceReads),member=(await authority.call('admin')).members.find(m=>m.login==='shock_default_risk_browser');
     await authority.replaceRoles(member,roles);await wait(`${workspaceReads}>${reads}&&${idle}`,30000);};
-  const startRun=async()=>{await evaluate(`(()=>{const send=window.fetch;window.__answerRun=undefined;window.fetch=async(...args)=>{if(String(args[0])!=='/api/portfolio/risk')return send(...args);
-    window.fetch=send;const answer=await send(...args);await new Promise(resolve=>{window.__answerRun=resolve;});return answer;};document.querySelector('#risk-form').requestSubmit();})()`);
-    await wait("typeof window.__answerRun==='function'",60000);};
+  const startRun=async()=>{await evaluate(`(()=>{
+    const send=window.fetch;window.__runAnswer='waiting';
+    window.fetch=async(input,init)=>{
+      if(String(input)!=='/api/portfolio/risk')return send(input,init);
+      window.fetch=send;const answer=await send(input,init);
+      window.__runAnswer='held';
+      if(!init.signal.aborted)await new Promise(resolve=>init.signal.addEventListener('abort',resolve,{once:true}));
+      window.__runAnswer='returned';return answer;
+    };
+    document.querySelector('#risk-form').requestSubmit();
+  })()`);
+    await wait("window.__runAnswer==='held'",60000);};
   const stopped='Risk run stopped before it finished';
   const setupBack=`${panelRisk}&&!document.querySelector('#risk-carried').hidden&&document.querySelector('input[name=risk-choice][value=parallel]').checked&&!document.querySelector('#risk-run').disabled`;
   const runState=`({notice:${notice},setup:document.querySelector('input[name=risk-choice]:checked')?.value??null,carried:document.querySelector('#risk-carried').textContent,progress:document.querySelector('#risk-progress').textContent})`;
   await startRun();await updateFromServer(['risk_analyst']);
   await check('an update from the server that reaches a run still being calculated stops it, says so, and gives its setup back to run again',
     `${noRun}&&(${notice})===${JSON.stringify(stopped+' · server updates changed the inputs')}&&${setupBack}`,runState);
-  await updateFromServer(['risk_analyst','market_data_editor']);await evaluate('window.__answerRun()');
+  await updateFromServer(['risk_analyst','market_data_editor']);await wait("window.__runAnswer==='returned'");
   await check('the next update leaves what was said on the page, and the stopped run\'s late answer shows no results',
     `${noRun}&&(${notice})===${JSON.stringify(stopped+' · server updates changed the inputs')}&&${setupBack}`,runState);
   await submit('#risk-form',60000);await wait(inline+'&&'+idle,60000);
   await check('running the setup again shows its results and takes the message about the stopped run away',`(${notice})===''&&document.querySelector('#desk-run-title').textContent.includes('Parallel shift')`,runState);
   await click('#desk-run-clear');
-  await startRun();await refresh();await evaluate('window.__answerRun()');
+  await startRun();await refresh();await wait("window.__runAnswer==='returned'");
   await check('Refresh stops a run still being calculated too, and the page says so',`${noRun}&&(${notice})===${JSON.stringify(stopped+' · the Blotter was read again')}`,runState);
   await openReport();
 
@@ -494,9 +505,9 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
   await click('#profile-open');await set('#zone','America/Chicago');await submit('#preferences-form');await click('#blotter-risk');await wait(panelRisk);
   await selectRecentJob({wait,set},retainedJob);await wait(idle);
   await check('retained job timestamp labels follow the selected display zone',"document.querySelector('label[for=risk-job-history]').textContent.includes('America/Chicago')&&document.querySelector('#risk-job-history').selectedOptions[0].textContent.includes('10:00 AM')");
-  await persona('trader');await set('#snapshot',frame);await wait(idle);await click('#nav-futures');
+  await persona('trader');await set('#snapshot',frame);await wait(idle);await openPositions(click,wait);
   await check('Trader permissions do not enable the risk report, and the risk tile says why',`document.querySelector('#blotter-risk').disabled&&document.querySelector('#blotter-risk').title.includes('Risk Analyst role')&&[...document.querySelectorAll('#blotter-strip .strip-item')].filter(i=>i.querySelector('.strip-label').textContent.startsWith('Risk')).map(i=>i.textContent).join(' ').includes('Risk Analyst role')&&document.querySelector('#position-details').dataset.mode!=='risk'`);
-  await persona('risk');await set('#snapshot',frame);await wait(idle);await click('#nav-futures');await wait("document.querySelector('#desk-positions .tabulator-row:not(.tabulator-group)')&&!document.querySelector('#blotter-risk').disabled");
+  await persona('risk');await set('#snapshot',frame);await wait(idle);await openPositions(click,wait);await wait("document.querySelector('#desk-positions .tabulator-row:not(.tabulator-group)')&&!document.querySelector('#blotter-risk').disabled");
   await openReport();
   // Controlled transport ordering exercises presentation races independently of
   // the database suite's worker/cancellation transaction races.
@@ -540,7 +551,7 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
   await leaveForMarkets();
   const replaced=await evaluate('performance.timeOrigin');await command('Page.reload');await wait(`performance.timeOrigin!==${replaced}&&document.querySelector('#profile-label')?.textContent==='Risk Analyst'&&${idle}`);
   await evaluate(hook);await setupTradingReplies(evaluate);
-  await set('#snapshot',frame);await wait(idle);await click('#nav-futures');await wait("document.querySelector('#desk-positions .tabulator-row:not(.tabulator-group)')&&!document.querySelector('#blotter-risk').disabled");
+  await set('#snapshot',frame);await wait(idle);await openPositions(click,wait);await wait("document.querySelector('#desk-positions .tabulator-row:not(.tabulator-group)')&&!document.querySelector('#blotter-risk').disabled");
   await click('#blotter-risk');await wait(panelRisk+'&&'+idle);
   await selectRecentJob({wait,set},'run:'+splitRun);
   await check('after a reload the job history lists the split run as one run, not each of its parts',
@@ -603,7 +614,7 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
   await persona('context_risk_browser');
   // A new account chooses its close session before it reads prices (D334).
   await set('#close-session','demo_close_1600');await wait(idle);
-  await set('#snapshot',frame);await wait(idle);await click('#nav-futures');await wait("document.querySelector('#desk-positions .tabulator-row:not(.tabulator-group)')&&!document.querySelector('#blotter-risk').disabled");
+  await set('#snapshot',frame);await wait(idle);await openPositions(click,wait);await wait("document.querySelector('#desk-positions .tabulator-row:not(.tabulator-group)')&&!document.querySelector('#blotter-risk').disabled");
   await runOnDesk();
   await pressRow(':has(.desk-pill-fut)');await wait("document.querySelector('#position-details')?.getAttribute('aria-label')==='Position details'&&"+idle);
   await click('#side-panel-amend');await wait("!document.querySelector('#trade-editing').hidden&&"+idle);

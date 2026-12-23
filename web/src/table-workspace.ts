@@ -32,13 +32,17 @@ export function createTableWorkspace(host:HTMLElement,options:WorkspaceOptions){
   function labeled(parent:HTMLElement,label:string,control:HTMLElement){const wrap=node('div'),caption=node('label',label);if(control.id)caption.htmlFor=control.id;wrap.append(caption,control);parent.append(wrap);}
   const savePanel=menu('Save view','settings'),name=node('input',undefined,'name');name.maxLength=60;name.placeholder='Name this view';labeled(savePanel,'View name',name);
   const sidebar=node('input',undefined,'sidebar');sidebar.type='checkbox';const sidebarChoice=node('label');sidebarChoice.className='table-menu-check';sidebarChoice.append(sidebar,' Pin to sidebar');savePanel.append(sidebarChoice);
-  const saveActions=node('div');saveActions.className='table-menu-actions';saveActions.append(button('Save view','save'),button('Delete view','delete'),button('Reload views','views-reload'),button('Reset layout','reset-layout'));savePanel.append(saveActions);
+  const startup=node('input',undefined,'startup');startup.type='checkbox';
+  const startupChoice=node('label');startupChoice.className='table-menu-check';
+  startupChoice.append(startup,' Open this view automatically in this browser');savePanel.append(startupChoice);
+  const saveActions=node('div');saveActions.className='table-menu-actions';saveActions.append(button('Save view','save'),button('Delete view','delete'),button('Reload views','views-reload'));savePanel.append(saveActions);
   const note=node('p','Save your filters and layout as a named view. Pin it for one-click access from the sidebar. Dates and market inputs are selected separately.','view-note');note.className='field-help';savePanel.append(note);
   const columnsPanel=menu('Columns','columns'),columnChoices=node('div',undefined,'column-choices');columnChoices.className='table-field-choices';columnsPanel.append(columnChoices);
   const columnNote=node('p','Filters on hidden columns stay active. Pivot units and currencies stay visible.');columnNote.className='field-help';columnsPanel.append(columnNote);
-  const scopePanel=menu('Book / portfolio','scope');
-  for(const [key,label] of options.scopes){const select=node('select',undefined,key);select.multiple=true;select.size=4;labeled(scopePanel,label+' · none selected means all',select);}
-  const scopeHelp=node('p','Choose portfolios to narrow the available books. No selection includes all readable books in that scope.');scopeHelp.className='field-help';scopePanel.append(scopeHelp);
+  const scopePanel=menu('Trade filters','scope');
+  const scopeFields=node('div');scopeFields.className='table-scope-fields';scopePanel.append(scopeFields);
+  for(const [key,label] of options.scopes){const select=node('select',undefined,key);select.multiple=true;select.size=4;labeled(scopeFields,label+' · none selected means all',select);}
+  const scopeHelp=node('p','Choose portfolios or books to narrow the choices. An empty field includes all its values.');scopeHelp.className='field-help';scopePanel.append(scopeHelp);
   const scopeApply=button('Apply filters','scope-apply');scopeApply.onclick=()=>{options.onScope();};scopePanel.append(scopeApply);
   const pivotPanel=menu('Pivot','pivot');
   const mode=node('select',undefined,'mode');mode.append(new Option(options.rowLabel,options.rowMode),new Option('Pivot table','pivot'));labeled(pivotPanel,'Display',mode);
@@ -61,7 +65,7 @@ export function createTableWorkspace(host:HTMLElement,options:WorkspaceOptions){
   const actions=node('div');actions.className='table-workspace-actions';for(const [id,label] of options.actions)actions.append(button(label,id));toolbar.append(actions);
   // One line above the rows: what they are, and the pivot's axes.
   const heading=node('div');heading.className='table-workspace-heading';
-  const title=node('h3',options.rowLabel,'table-title');title.className='table-workspace-title';heading.append(title);
+  const title=node('h3',options.rowLabel,'table-title');title.className='table-workspace-title';heading.append(title,button('New query','new-query'),button('Restore layout','reset-layout'));
   const definition=node('div',undefined,'definition');definition.className='table-view-definition';definition.hidden=true;const content=node('div',undefined,'rows');content.className='table-wrap';
   options.rows.prepend(heading,definition,content);
   const stage=node('div');stage.className='table-workspace-stage';stage.append(options.body);

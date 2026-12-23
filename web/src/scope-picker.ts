@@ -3,7 +3,7 @@ import {displayName} from './market-view.js';
 export type ScopeBook={id:string;name:string;portfolio_id:string;portfolio:string};
 export type BookScope={bookIds:string[];portfolioIds:string[]};
 
-export function setupMultiSelect(select:HTMLSelectElement,o:{label:string;all:()=>string;busy:()=>boolean;available?:(option:HTMLOptionElement)=>boolean}){
+export function setupMultiSelect(select:HTMLSelectElement,o:{label:string;all:()=>string;busy:()=>boolean;available?:(option:HTMLOptionElement)=>boolean;open?:()=>void;pageSize?:number}){
  const element=<K extends keyof HTMLElementTagNameMap>(tag:K,className='')=>{const n=document.createElement(tag);n.className=className;return n;};
  const caption=element('span','scope-label');caption.id=select.id+'-label';caption.textContent=o.label;
  const label=select.labels[0];
@@ -19,8 +19,12 @@ export function setupMultiSelect(select:HTMLSelectElement,o:{label:string;all:()
  const chips=element('div','scope-chips'),all=element('button','scope-all');all.type='button';
  const list=element('div','scope-options');list.setAttribute('role','group');list.setAttribute('aria-label',o.label);
  const empty=element('p','scope-empty');empty.textContent='No matching choices';empty.hidden=true;
- panel.append(search,chips,all,list,empty);root.append(summary,panel);select.after(root);
+ const more=element('button','scope-more');more.type='button';more.hidden=true;
+ empty.setAttribute('role','status');
+ panel.append(search,chips,all,list,empty,more);root.append(summary,panel);select.after(root);
  let drawn='',selectedStamp='',lastFocus:HTMLElement|undefined;
+ let limit=o.pageSize??Infinity,optionsByValue=new Map<string,HTMLOptionElement>();
+ const optionFor=(value:string)=>optionsByValue.get(value);
  const available=(option:HTMLOptionElement)=>!option.disabled&&(o.available?.(option)??true);
  const reason=(option:HTMLOptionElement)=>option.disabled?'No longer available':available(option)?'':'Outside selected portfolios';
  const emit=()=>{select.dispatchEvent(new Event('change',{bubbles:true}));sync();};
@@ -30,14 +34,21 @@ export function setupMultiSelect(select:HTMLSelectElement,o:{label:string;all:()
   empty.hidden=visible>0;
  }
  function sync(){
-  const options=Array.from(select.options),selected=options.filter(option=>option.selected),rows=options.filter(option=>available(option)||option.selected);
+  const options=Array.from(select.options),selected=options.filter(option=>option.selected);
+  let rows=options.filter(option=>available(option)||option.selected);
+  optionsByValue=new Map(options.map(option=>[option.value,option]));
+  if(o.pageSize){
+   const query=search.value.trim().toLocaleLowerCase(),matching=rows.filter(row=>row.text.toLocaleLowerCase().includes(query));
+   rows=matching.slice(0,limit);more.hidden=matching.length<=limit;
+   more.textContent='Show more · '+rows.length+' of '+matching.length;
+  }
   const shape=JSON.stringify(rows.map(option=>[option.value,option.text,reason(option)]));
   if(shape!==drawn){
    drawn=shape;list.replaceChildren(...rows.map(option=>{
     const row=element('label','scope-option'),checkbox=element('input'),text=element('span'),name=element('span'),note=element('small');
     checkbox.type='checkbox';checkbox.value=option.value;name.textContent=option.text;note.textContent=reason(option);note.hidden=!note.textContent;
     text.append(name,note);row.append(checkbox,text);row.dataset.search=option.text.toLocaleLowerCase();
-    checkbox.onchange=()=>{const current=Array.from(select.options).find(row=>row.value===checkbox.value);if(current)current.selected=checkbox.checked;emit();};return row;
+    checkbox.onchange=()=>{const current=optionFor(checkbox.value);if(current)current.selected=checkbox.checked;emit();};return row;
    }));
   }
   const selection=JSON.stringify(selected.map(option=>[option.value,option.text,reason(option)]));
@@ -45,32 +56,34 @@ export function setupMultiSelect(select:HTMLSelectElement,o:{label:string;all:()
    selectedStamp=selection;chips.replaceChildren(...selected.map(option=>{
     const chip=element('span','scope-chip'),name=element('span'),remove=element('button');name.textContent=option.text;
     remove.type='button';remove.textContent='×';remove.setAttribute('aria-label','Remove '+option.text);chip.dataset.unavailable=String(!available(option));
-    remove.onclick=()=>{summary.focus();const current=Array.from(select.options).find(row=>row.value===option.value);if(current)current.selected=false;emit();};chip.append(name,remove);return chip;
+    remove.onclick=()=>{summary.focus();const current=optionFor(option.value);if(current)current.selected=false;emit();};chip.append(name,remove);return chip;
    }));
   }
   value.textContent=selected.length?selected.slice(0,2).map(option=>option.text).join(', ')+(selected.length>2?` +${selected.length-2}`:''):o.all();
   count.textContent=String(selected.length);count.hidden=!selected.length;all.textContent='Use '+o.all().toLowerCase();all.hidden=!selected.length;
   root.dataset.unavailable=String(selected.some(option=>!available(option)));
   const disabled=o.busy()||select.disabled;
-  summary.setAttribute('aria-disabled',String(disabled||!options.length));search.disabled=all.disabled=disabled;
+  summary.setAttribute('aria-disabled',String(disabled||(!options.length&&!o.open)));search.disabled=all.disabled=disabled;
   for(const button of chips.querySelectorAll('button'))button.disabled=disabled;
   for(const checkbox of list.querySelectorAll<HTMLInputElement>('input')){
-   const option=options.find(option=>option.value===checkbox.value)!;checkbox.checked=option.selected;checkbox.disabled=disabled||!available(option);
+   const option=optionFor(checkbox.value)!;checkbox.checked=option.selected;checkbox.disabled=disabled||!available(option);
   }
-  if(!options.length){search.value='';root.open=false;}
+  if(!options.length&&!o.open){search.value='';root.open=false;}
   filter();
   if(lastFocus&&!lastFocus.isConnected)lastFocus=undefined;
   if(!disabled&&lastFocus&&document.activeElement===document.body&&!(lastFocus as HTMLInputElement).disabled)lastFocus.focus({preventScroll:true});
  }
  all.onclick=()=>{summary.focus();for(const option of select.options)option.selected=false;emit();};
- search.oninput=filter;
+ search.oninput=()=>{limit=o.pageSize??Infinity;list.scrollTop=0;if(o.pageSize)sync();else filter();};
+ more.onclick=()=>{limit+=o.pageSize??0;sync();};
+ if(o.open)root.ontoggle=()=>{if(root.open)o.open!();else{search.value='';limit=o.pageSize??Infinity;sync();}};
  summary.onclick=event=>{if(summary.getAttribute('aria-disabled')==='true')event.preventDefault();};
  root.addEventListener('keydown',event=>{if(event.key==='Escape'&&root.open){event.preventDefault();event.stopPropagation();root.open=false;summary.focus();}});
  root.addEventListener('focusin',event=>{lastFocus=event.target as HTMLElement;});
  document.addEventListener('pointerdown',event=>{if(!root.contains(event.target as Node)){lastFocus=undefined;root.open=false;}});
  select.addEventListener('change',sync);
  new MutationObserver(sync).observe(select,{childList:true,subtree:true,attributes:true,attributeFilter:['disabled','label']});
- sync();return {sync,element:root};
+ sync();return {sync,element:root,message(text:string){empty.textContent=text||'No matching choices';}};
 }
 
 export function setupBookScopePicker(o:{books:HTMLSelectElement;portfolios:HTMLSelectElement;busy:()=>boolean}){

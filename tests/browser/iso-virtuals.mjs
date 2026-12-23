@@ -1,3 +1,4 @@
+import {openPositions} from './blotter-query.mjs';
 import {runIsoVirtualsFlow} from './iso-virtuals-flow.mjs';
 
 export async function run({command,evaluate,wait,click,set,persona,check,shot,idle,url}){
@@ -12,7 +13,7 @@ export async function run({command,evaluate,wait,click,set,persona,check,shot,id
   const frame=await evaluate("(async()=>{const w=await(await window.workspaceFetch('/api/workspace')).json();return w.frames.find(f=>f.at.startsWith('2020-12-18')&&w.initialFrameIds.includes(f.id)).id;})()");
   await set('#snapshot',frame);
   await wait(idle,20000);
-  await click('#nav-futures');
+  await openPositions(click,wait);
   await wait("!!document.querySelector('#desk-positions .tabulator-row[data-row-key]')&&document.querySelector('#futures-page').dataset.pricingState==='complete'&&"+idle,30000);
   await set('#blotter-row-group','');
   await wait(idle,15000);
@@ -54,7 +55,7 @@ export async function run({command,evaluate,wait,click,set,persona,check,shot,id
   await persona('risk');
   await set('#snapshot',frame);
   await wait(idle,20000);
-  await click('#nav-futures');
+  await openPositions(click,wait);
   await wait("!!document.querySelector('#desk-positions .tabulator-row[data-row-key]')&&document.querySelector('#futures-page').dataset.pricingState==='complete'&&"+idle,30000);
   await set('#blotter-row-group','');
   await wait(idle,15000);

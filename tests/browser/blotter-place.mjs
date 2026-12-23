@@ -1,3 +1,4 @@
+import {openPositions} from './blotter-query.mjs';
 // The Blotter's grid is built once and changed in place: the trader's place in it, the first row in view and the selected row, survives
 // a change of grouping, columns, sort, filters, a new read, the window's width and the lens. A selection the filters hide is cleared and
 // said so, and the grid does not jump to its top. While the Blotter is read again, everything it keeps on screen is marked stale.
@@ -39,7 +40,7 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
     // The Risk Analyst can read the Blotter and run risk, whose results turn the lens.
     await persona('risk');
     const frame=await evaluate("(async()=>{const w=await(await window.workspaceFetch('/api/workspace')).json();return w.frames.find(f=>f.at.startsWith('2020-12-18')&&w.initialFrameIds.includes(f.id)).id;})()");
-    await set('#snapshot',frame);await wait(idle);await click('#nav-futures');
+    await set('#snapshot',frame);await wait(idle);await openPositions(click,wait);
     await wait(`!!document.querySelector('#desk-positions .tabulator-row[data-row-key]')&&document.querySelector('#futures-page').dataset.pricingState==='complete'&&${idle}`);
     // The rows in display order, read by scrolling the virtual grid through them.
     const order=await evaluate(`(async()=>{const h=document.querySelector('#desk-positions .tabulator-tableholder'),keys=[];

@@ -181,7 +181,7 @@ export async function run(actions){
  await check('at an elapsed undecided deadline the trade states its schedule refusal and still offers Record exercise',
   at(status)+'?.textContent.includes("elapsed physical exercise group requires its determination")&&!'+at(action)+'.disabled&&!!'+at(bookedTicket+' [data-term-row="0"]')+'&&!'+at(bookedTicket+' .ticket-exercise-groups'));
 
- await blotterAt(actions,close);await newTrade(actions,'gas');
+ await blotterAt(actions,close);await set('#blotter-filters .table-search','');await newTrade(actions,'gas');
  await until('!!'+at(ticket));
  await t.tradeTerms();await t.physicalTerms('physical-1','receive','10000',{point:'synthetic_quantity_point'});
  await set(control('physical-1','delivery_from'),'2021-01-13');await set(control('physical-1','delivery_to'),'2021-01-16');
@@ -195,7 +195,10 @@ export async function run(actions){
  await wait('!!window.__exerciseBooking?.receipt?.tradeId',60000);
  const unpriced=await evaluate('window.__exerciseBooking.receipt');
  await wait("document.querySelector('#page-title').textContent==='Blotter'&&"+idle,60000);
- await set('#blotter-filters .table-search','');
+ // The full book can place this trade outside the rows mounted in the grid. Use its new reference.
+ const opened=at('#position-details-head .side-panel-reference');
+ await wait(opened+'?.checkVisibility()&&'+opened+'.textContent!=='+q(reference),30000);
+ await set('#blotter-filters .table-search',await evaluate(opened+'.textContent'));
  const unpricedRow='#desk-positions [data-row-key="'+unpriced.tradeId+':'+unpriced.instrumentId+'"] .desk-reference';
  await wait(at(unpricedRow)+'?.checkVisibility()&&'+idle,30000);await click(unpricedRow);await openBookedSchedules(actions);
  await wait(at(status)+'?.textContent.includes("Supply distinct curve and delivery-month marks")&&'+at(action)+'?.checkVisibility()',30000);

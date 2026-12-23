@@ -33,7 +33,7 @@ test('the header steps to the previous and next position, names itself and colla
  const f=fixture();await f.show(position('t1'));
  f.labelled('Previous position').click();f.labelled('Next position').click();
  assert.deepEqual(f.steps,[-1,1]);
- assert.ok(f.labelled('Collapse details'),'the header collapses the details');
+ assert.ok(f.labelled('Close details'),'the header collapses the details');
  assert.equal(f.host.descendants().some(node=>node.textContent==='Close position view'),false);
  f.title('Synthetic trade 7 · Synthetic market');
  assert.ok(f.host.descendants().some(node=>node.textContent==='Synthetic trade 7 · Synthetic market'),'the header carries the title it is given');
@@ -74,10 +74,10 @@ test('Escape collapses the details, and a question still pending resolves as abo
 
 test('collapsing with unsaved edits asks first, and Keep editing keeps the details open',async()=>{
  const f=fixture();await f.show(position('t1'));f.edit(true);
- f.labelled('Collapse details').click();await settle();
+ f.labelled('Close details').click();await settle();
  f.answer('Keep editing');await settle();
  assert.deepEqual(f.shell.current(),position('t1'));assert.equal(f.collapsed.length,0);
- f.labelled('Collapse details').click();await settle();f.answer('Discard changes');await settle();
+ f.labelled('Close details').click();await settle();f.answer('Discard changes');await settle();
  assert.equal(f.shell.current(),null);assert.equal(f.collapsed.length,1);
 });
 
@@ -129,7 +129,7 @@ test('the steps are offered only while a position is shown',async()=>{
  assert.equal(f.labelled('Previous position').disabled,false);assert.equal(f.labelled('Next position').disabled,false);
 });
 
-test('the page collapses the details as ⌄ does, as for Escape on a grid row: asking first about edits',async()=>{
+test('the page collapses the details as × does, as for Escape on a grid row: asking first about edits',async()=>{
  const f=fixture();await f.show(position('t1'));f.edit(true);
  const collapsing=f.collapse();await settle();f.answer('Keep editing');await collapsing;
  assert.deepEqual(f.shell.current(),position('t1'));assert.equal(f.collapsed.length,0);

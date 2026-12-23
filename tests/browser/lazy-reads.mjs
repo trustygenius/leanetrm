@@ -1,3 +1,4 @@
+import {openPositions} from './blotter-query.mjs';
 // Reads on a hidden settings tab must wait for the person to open that tab.
 export async function run({command,evaluate,wait,click,persona,check,idle,url}){
   await command('Runtime.enable');await command('Page.enable');
@@ -18,7 +19,7 @@ export async function run({command,evaluate,wait,click,persona,check,idle,url}){
     await evaluate("(()=>{const button=document.querySelector('.curve-button[data-curve=future]');button.closest('details').open=true;button.scrollIntoView({block:'center'});})()");
     await wait("window.__lazyShapes.some(read=>read.curves.includes('future'))");
     await check('rendering curve detail rebinds newly visible library shape reads',"window.__lazyShapes.some(read=>read.curves.includes('future'))");
-    await persona('trader');await click('#nav-futures');await wait(idle);
+    await persona('trader');await openPositions(click,wait);await wait(idle);
     await click('#nav-market');await evaluate('window.__lazyShapes=[];window.__lazyDeskShapes=[]');await click('#nav-futures');await wait(idle);
     await check('returning to a cached Blotter does not fetch hidden curve cells',"window.__lazyDeskShapes.length===0","({reads:window.__lazyShapes,positionHidden:document.querySelector('#position-details').hidden,details:document.querySelector('#position-details').textContent})");
     await click('#desk-positions .tabulator-row:not(.tabulator-group)');

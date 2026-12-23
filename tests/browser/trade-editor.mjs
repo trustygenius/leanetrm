@@ -1,3 +1,4 @@
+import {openPositions} from './blotter-query.mjs';
 import {setupWorkspaceProbe} from './workspace-probe.mjs';
 import {chooseFutures} from './futures-selection.mjs';
 import {newTrade} from './new-trade.mjs';
@@ -34,7 +35,7 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
   });})()`);
   await persona('trader');
   const frame=await evaluate("(async()=>{const w=await(await window.workspaceFetch('/api/workspace')).json();return w.frames.find(f=>f.at.startsWith('2020-12-18')&&w.initialFrameIds.includes(f.id)).id;})()");
-  await set('#snapshot',frame);await wait(idle);await click('#nav-futures');
+  await set('#snapshot',frame);await wait(idle);await openPositions(click,wait);
   await check('Power TOUs and Reference data are in the Reference Data console',"document.querySelector('#reference-console #nav-power')&&document.querySelectorAll('#nav-group-reference #nav-reference [data-area]:not([hidden])').length===7&&!document.querySelector('#nav-group-markets #nav-reference')");
   await click('#nav-power');await check('Power TOUs header identifies Reference Data',"document.querySelector('#page-section').textContent==='REFERENCE DATA'");await click('#reference-area-products');await wait(idle);await check('a Reference Data area opens its first table and is the one marked',"document.querySelector('#nav-reference .active')?.id==='reference-area-products'&&document.querySelector('#reference-console [aria-current=page]')?.id.startsWith('nav-table-')&&document.querySelector('#page-section').textContent==='REFERENCE DATA'");await click('#reference-area-curves');await click('#nav-table-currencies');await check('Reference data header identifies Reference Data',"document.querySelector('#page-section').textContent==='REFERENCE DATA'");await click('#nav-futures');
   await check('visible product branding is LeanETRM',"document.title.includes('LeanETRM')&&document.querySelector('.brand').textContent.includes('LeanETRM')");
@@ -187,7 +188,7 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
   const historicalRead=await evaluate("window.__tradingReports(window.__editorReplies).at(-1).data.context.contextId");
   await click('#current-view-context');await wait("!!document.querySelector('#desk-positions .tabulator-row:not(.tabulator-group)')&&"+idle);
   await check('Working data reads the selected day under current knowledge and identifies it as latest',`document.querySelector('#workspace-mode-label').textContent.includes('Working data')&&document.querySelector('#snapshot').value!==''&&document.querySelector('#market-date-badge').textContent==='Latest close'&&window.__tradingReports(window.__editorReplies).at(-1).data.context.contextId!==${JSON.stringify(historicalRead)}&&!document.querySelector('#futures-new').disabled`,"[document.querySelector('#workspace-mode-label').textContent,document.querySelector('#snapshot').value,document.querySelector('#market-date-badge').textContent,window.__tradingReports(window.__editorReplies).at(-1).data.context,document.querySelector('#futures-new').disabled]");
-  await persona('risk');await set('#snapshot',frame);await wait(idle);await click('#nav-futures');
+  await persona('risk');await set('#snapshot',frame);await wait(idle);await openPositions(click,wait);
   await check('New trade follows the backend\'s permission: an account that may not book is not offered it, and is told why in the backend\'s words on the page, with nothing of a new trade open',`document.querySelector('#futures-new').disabled&&${shown('#new-trade-availability')}&&document.querySelector('#new-trade-availability').textContent==='Your current role does not have Book Trade permission.'&&document.querySelector('#futures-new').getAttribute('aria-describedby')==='new-trade-availability'&&!document.querySelector('#futures-new').title&&document.querySelector('#position-details').hidden&&document.querySelector('#futures-new-trade').hidden&&document.querySelector('#swap-editing').hidden`);
   await evaluate("window.__revisionSort=true");await click('#futures-refresh');
   await check('revision sorting uses coherent booked facts and complete priced revisions',"(()=>{const facts=window.__editorReplies.filter(r=>r.path==='/api/trading/positions').at(-1).data,priced=window.__tradingReports(window.__editorReplies).at(-1).data;return facts.positions.every(f=>priced.holdings.some(h=>h.bindingId===f.bindingId&&h.revision===String(f.revision)))&&document.querySelector('#futures-page').dataset.pricingState==='complete';})()");

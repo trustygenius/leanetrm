@@ -10,24 +10,33 @@ namespace OpenEtrm.Api;
 
 // Presentation pointers only; no browser amounts or unsaved economic terms.
 internal sealed record BlotterDigestView(string Mode,ImmutableArray<Guid> BookIds,ImmutableArray<Guid> PortfolioIds,
-    ImmutableArray<string> GroupBy,ImmutableArray<string> Measures,string? PrimaryMeasure)
+    ImmutableArray<string> GroupBy,ImmutableArray<string> Measures,string? PrimaryMeasure,TradeFilters? TradeFilters=null)
 {
     internal static readonly ImmutableArray<string> MeasureKeys=["lots","quantity","executionPnl","presentValue"];
     internal static BlotterDigestView Parse(JsonElement json)
     {
-        var m=new ToolInput(json);m.Exactly("mode","bookIds","portfolioIds","groupBy","measures","primaryMeasure");
+        var m=new ToolInput(json);
+        string[] fields=["mode","bookIds","portfolioIds","groupBy","measures","primaryMeasure"];
+        m.Exactly(json.TryGetProperty("tradeFilters",out _)?[..fields,"tradeFilters"]:fields);
         var mode=m.Choice("mode","trades","pivot");
         var group=m.Choices("groupBy","portfolio","book","market","contract","instrumentType","commodity");
         var measures=m.Choices("measures",["tradeCount",..MeasureKeys,..TradingBlotter.PriceMeasures.Keys]);
         if(mode=="trades"&&!group.IsEmpty||mode=="pivot"&&(group.IsEmpty||measures.IsEmpty))throw ToolInput.Invalid();
         var primary=m.Has("primaryMeasure")?m.Choice("primaryMeasure",MeasureKeys):null;
         if(primary is not null&&!measures.Contains(primary))throw ToolInput.Invalid();
-        var result=new BlotterDigestView(mode,m.Ids("bookIds"),m.Ids("portfolioIds"),group,measures,primary);
+        TradeFilters? filters=null;
+        if(json.TryGetProperty("tradeFilters",out var raw))
+        {
+            try{filters=raw.Deserialize<TradeFilters>(AsyncReadContract.Json);}
+            catch(JsonException){throw ToolInput.Invalid();}
+            if(filters?.Valid()!=true)throw ToolInput.Invalid();
+        }
+        var result=new BlotterDigestView(mode,m.Ids("bookIds"),m.Ids("portfolioIds"),group,measures,primary,filters);
         if(mode=="pivot")TradingBlotter.ValidateView(new(mode,result.BookIds,result.PortfolioIds,group,measures,TradingBlotter.PivotConvention,
             measures.Any(m=>TradingBlotter.PriceMeasures.TryGetValue(m,out var p)&&p.Statistic==OpenEtrm.MarketData.PriceStatistic.ArithmeticMean)?OpenEtrm.MarketData.PriceStatistics.MeanPolicy:null));
         return result;
     }
-    internal FuturesBlotterView Trades=>new("trades",BookIds,PortfolioIds,[],[],null);
+    internal FuturesBlotterView Trades=>new("trades",BookIds,PortfolioIds,[],[],null,TradeFilters:TradeFilters);
 }
 
 internal sealed record DigestContent(string Text,ImmutableArray<NavigationTarget> Targets,int Rows);
@@ -105,6 +114,8 @@ internal static class PageDigest
         var report=workspace["blotter"]!.AsObject();
         var rows=report["holdings"]!.AsArray().Select(n=>n!.DeepClone().AsObject()).ToList();
         var lines=new List<string>{Header("blotter",pin),$"View: {view.Mode} | books: {Scope(view.BookIds)} | portfolios: {Scope(view.PortfolioIds)} | groupBy: {string.Join(',',view.GroupBy)} | measures: {string.Join(',',view.Measures)}"};
+        if(view.TradeFilters is {} filters)
+            lines.Add($"Trade filters | indexes={string.Join(',',filters.Indexes)} | instrument types={string.Join(',',filters.InstrumentTypes)} | commodities={string.Join(',',filters.Commodities)}");
         foreach(var type in rows.GroupBy(r=>Text(r["instrumentType"])).OrderBy(g=>g.Key,StringComparer.Ordinal))
             lines.Add($"Positions: {type.Key}={Count(type.Count())}");
         lines.Add($"Status: valued={Count(rows.Count(r=>r["unavailableReason"] is null))} | unavailable={Count(rows.Count(r=>r["unavailableReason"] is not null))} | drafts/close-out drafts: unavailable (unsaved browser state)");

@@ -1,3 +1,4 @@
+import {openPositions} from './blotter-query.mjs';
 import {blotterAt} from './gas-ticket.mjs';
 import {setupWorkspaceProbe} from './workspace-probe.mjs';
 
@@ -55,7 +56,7 @@ export async function swapLifecycleFixture(driver,name,{net=false,shared=false}=
   window.__swapWrites=[];const send=window.fetch;window.fetch=async(input,init)=>{const path=String(input),body=init?.body?JSON.parse(init.body):null,response=await send(input,init);if(path==='/api/lifecycle/execute'){window.__swapWrites.push({body,status:response.status,outcome:response.ok?await response.clone().json():null});if(window.__loseSwapReply&&response.ok){window.__loseSwapReply=false;throw new TypeError('Synthetic reply lost after the committed lifecycle action');}}return response;};
  })()`);
  Object.assign(selected,await evaluate('window.__swapFixture'));
- async function legacy(){await click('#nav-futures');await wait(idle);await set('#blotter-filters .table-search',selected.reference);
+ async function legacy(){await openPositions(click,wait);await wait(idle);await set('#blotter-filters .table-search',selected.reference);
   await wait(`[...document.querySelectorAll('#desk-positions .tabulator-row[data-row-key]')].filter(r=>r.getClientRects().length&&r.dataset.rowKey.startsWith(${q(selected.tradeId+':')})).length===1`);
   await evaluate(`[...document.querySelectorAll('#desk-positions .tabulator-row[data-row-key]')].find(r=>r.dataset.rowKey.startsWith(${q(selected.tradeId+':')})).click()`);await wait('!document.querySelector("#position-details").hidden&&'+idle);
   await click('#position-details-tabs-terms');await wait('!!document.querySelector("#side-panel-settlement")&&'+idle);await click('#side-panel-settlement');await wait('!document.querySelector("#swap-settlement").hidden&&'+idle);

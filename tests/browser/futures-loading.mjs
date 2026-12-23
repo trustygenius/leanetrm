@@ -48,6 +48,8 @@ export async function run({command,evaluate,wait,click,set,persona,check,idle,ur
     await wait(idle+`&&document.querySelector('#snapshot').value===${JSON.stringify(selected)}`);
     // A first load whose valuation fails draws no row, never a zero total, and says why with a Retry; the toolbar stays usable.
     await evaluate("window.__failValuation=true;document.querySelector('#nav-futures').click()");
+    await wait("document.querySelector('#blotter-query')?.checkVisibility()&&!document.querySelector('#blotter-query-run').disabled");
+    await evaluate("document.querySelector('#blotter-query-run').click()");
     await wait("document.querySelector('#futures-page').dataset.pricingState==='failed'&&"+idle);
     await check('a first load whose valuation fails draws no row and says why, with a Retry in the grid pane',
       `${valuedRows}===0&&${shown('#blotter-load-status')}&&document.querySelector('#blotter-load-text').textContent.startsWith('Valuation failed · ')&&${shown('#blotter-retry')}&&document.querySelector('#blotter-pane-grid').contains(document.querySelector('#blotter-retry'))&&document.querySelector('#blotter-progress').hidden`,

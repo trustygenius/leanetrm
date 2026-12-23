@@ -1,3 +1,4 @@
+import {openPositions} from './blotter-query.mjs';
 import {withOwnedBrowser} from './owned-browser.mjs';
 import {startNewTrade} from './new-trade.mjs';
 import {gasTicket} from './gas-ticket.mjs';
@@ -42,7 +43,7 @@ async function run(driver){
   }
  }
  async function openTrade(c){
-  await click('#nav-futures',60000);await wait(idle,60000);
+  await openPositions(click,wait,60000);await wait(idle,60000);
   const row=`document.querySelector('#blotter-pane-grid [data-row-key="${c.tradeId}:${c.instrumentId}"]')`;
   await wait(`!!(${row})&&${idle}`,60000);const before=await evaluate("calls.filter(call=>call.path==='/api/tickets/trade').length");await evaluate(`(${row}).click()`);
   await wait(`calls.filter(call=>call.path==='/api/tickets/trade').length>${before}&&calls.findLast(call=>call.path==='/api/tickets/trade').body.tradeId===${q(c.tradeId)}&&calls.findLast(call=>call.path==='/api/tickets/trade').body.bindingId===${q(c.instrumentId)}&&document.querySelector('#position-details').dataset.mode==='position'&&!!document.querySelector('#position-details .deal-ticket[data-mode=booked]')&&${idle}`,60000);
@@ -109,7 +110,7 @@ async function run(driver){
   return recorded;
  }
 
- await at('initial');await click('#nav-futures',60000);await wait(idle,60000);
+ await at('initial');await openPositions(click,wait,60000);await wait(idle,60000);
  await wait(`workspaceStreams.at(-1)?.finished===true&&${idle}`,60000);
  const empty=await evaluate('workspaceStreams.at(-1)'),terminal=empty.frames?.at(-1);
  if(empty.status!==200||empty.body.context.snapshotId!==f.closes.initial||empty.frames?.[0]?.type!=='start'||empty.frames[0].positions!==0||terminal?.type!=='complete'||terminal.positions!==0||terminal.valued!==0||empty.frames.some(frame=>frame.type==='error'))throw Error('The empty exact R2 workspace must complete without a substituted source: '+JSON.stringify(empty));

@@ -1,3 +1,4 @@
+import {openPositions} from './blotter-query.mjs';
 import {withOwnedBrowser} from './owned-browser.mjs';
 import {startNewTrade} from './new-trade.mjs';
 import {gasTicket} from './gas-ticket.mjs';
@@ -168,7 +169,7 @@ async function run(driver){
   await source(c,'independently recorded bank payment',c.expectedUnpaid);
  }
  async function inspectHistory(c){
-  await click('#nav-futures',60000);await wait(`document.querySelector('#blotter-books')?.options.length>0&&${idle}`,60000);
+  await openPositions(click,wait,60000);await wait(`document.querySelector('#blotter-books')?.options.length>0&&${idle}`,60000);
   if(!await evaluate("document.querySelector('#blotter-scope').open"))await click('#blotter-scope>summary');
   if(!await evaluate("document.querySelector('#blotter-books-picker').open"))await click('#blotter-books-picker>summary');
   const selected=await evaluate("[...document.querySelectorAll('#blotter-books-picker input[type=checkbox]:checked')].map(input=>input.value)");

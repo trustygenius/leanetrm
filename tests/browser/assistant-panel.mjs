@@ -1,3 +1,4 @@
+import {openPositions} from './blotter-query.mjs';
 import {sideSession} from './side-session.mjs';
 import {newTrade,openPpaBookings,closeNewTrade} from './new-trade.mjs';
 import {qualifyProvider,pricedModel} from './model-fixture.mjs';
@@ -164,7 +165,7 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
   await click('#contract-panel-close');
 
   // Unsaved edits on the page being left hold a live move (§10.1).
-  await click('#nav-futures');await newTrade({click,wait},'futures');
+  await openPositions(click,wait);await newTrade({click,wait},'futures');
   await evaluate(`${q('#futures-lots')}.focus()`);await command('Input.insertText',{text:'7'});
   await script({tools:[['toolu_panel_05','navigate',{page:'schedules',target:null}]]},{text:'Here are the schedules.'});
   await ask('Take me to the schedules.');await wait(finished);
@@ -189,7 +190,7 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
   // A trade open in the panel is not a dialog (D221): the assistant stays open beside it and can be asked about it, and Looking at names
   // the trade at its revision.
   // The page assistant's fixture holds no trades, so the one these checks ask about is booked here, from the Blotter's own New trade.
-  await click('#nav-futures');await newTrade({click,wait},'futures');
+  await openPositions(click,wait);await newTrade({click,wait},'futures');
   await chooseFutures({evaluate,set,click});await evaluate("document.querySelector('#futures-book').selectedIndex=1;");
   await set('#futures-lots','4');await set('#futures-execution','2.9');
   await evaluate("for(const id of ['futures-legal-entity','futures-counterparty','futures-clearing-broker']){const s=document.getElementById(id);s.selectedIndex=1;s.dispatchEvent(new Event('input',{bubbles:true}));}");

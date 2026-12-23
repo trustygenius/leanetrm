@@ -214,7 +214,7 @@ export async function openStorageContract(browser,{width=1440,height=1000},workf
  const session=selected.session;
  if(session){await set('#close-session',session);await wait(idle,30000);}
  await set('#snapshot',selected.id);
- await wait(idle,30000);
+ await wait(idle,30000);await click('#blotter-query-run',30000);
  const rowKey=`${booked.tradeId}:${booked.instrumentId}`;
  await wait(`!!document.querySelector('#desk-positions [data-row-key=${q(rowKey)}]')&&${idle}`,30000);
  return {tradeId:booked.tradeId,instrumentId:booked.instrumentId,rowKey,

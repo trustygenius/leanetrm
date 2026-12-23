@@ -1382,7 +1382,7 @@ function renderProfileIdentity(){const name=[...select('profile').options].find(
 async function profileChoices(initial?:ProfileChoices){const boot=initial??await api<ProfileChoices>(bootstrapPath);deadlines.read(boot.requestDeadlines);setHostMode(boot.mode);$('preview-access').hidden=hostedPilot;$('sign-out').hidden=!hostedPilot;choose('profile',[...boot.profiles,...boot.customProfiles.filter(p=>!boot.profiles.some(base=>base.id===p.id))].map(p=>({value:p.id,name:p.name})),currentProfile);renderProfileIdentity();}
 $('sign-out').onclick=()=>void (async()=>{if(!await mayLeaveForDialog('You were not signed out'))return;await act(async()=>{futures.ended('signed_out');try{await api('logout',{});}catch(error){await blotterBack();throw error;}location.assign('/auth');});})();
 // A sign-out or account change that failed after it ended the popped-out Blotter shows the Blotter here again, read afresh, rather than an empty page.
-async function blotterBack(){if(page==='futures'&&select('snapshot').value){futures.reset('read');await futures.load();}}
+async function blotterBack(){if(page==='futures'&&select('snapshot').value){futures.reset('read');await futures.browse();}}
 async function loadIdentity(initialAccess?:unknown,startup?:StartupScreenController){
   viewHistory.length=0;inspectedContexts.clear();
   schedulingRoadmap.show(null);perspectives.reset();lastListedBlotterViews='';
@@ -1534,7 +1534,7 @@ async function loadSelectedClose(){
   if(await appModules.loadSelectedClose(page,false))return;
   if(!select('snapshot').value)return;
   if(await appModules.loadSelectedClose(page,true))return;
-  if(page==='exchange-intake')await exchangeIntake.load();else if(page==='fx-markets')await fxWorkspace.load();else if(page==='margin')await marginWorkbench.load();else if(page==='facilities')await facilities.load();else if(page==='risk')await riskJobs.load();else if(page==='crude')await crude.load();else if(page==='parties')await parties.load();else if(page==='futures')await futures.load();else if(page==='custom-curves')await customCurves.load();else if(page==='interval-curves')await intervalCurves.load();else if(page==='market'){if(curve)await build();await loadBoard();}else if(page==='dashboard')await dashboard.load();else if(page==='vol-surfaces')await volSurfaces.refresh();else if(page==='options')await optionChains.refresh();
+  if(page==='exchange-intake')await exchangeIntake.load();else if(page==='fx-markets')await fxWorkspace.load();else if(page==='margin')await marginWorkbench.load();else if(page==='facilities')await facilities.load();else if(page==='risk')await riskJobs.load();else if(page==='crude')await crude.load();else if(page==='parties')await parties.load();else if(page==='futures')await futures.browse();else if(page==='custom-curves')await customCurves.load();else if(page==='interval-curves')await intervalCurves.load();else if(page==='market'){if(curve)await build();await loadBoard();}else if(page==='dashboard')await dashboard.load();else if(page==='vol-surfaces')await volSurfaces.refresh();else if(page==='options')await optionChains.refresh();
 }
 // A close the person chooses waits for them to agree to what choosing it gives up. The hidden select that every read and command takes its close from
 // stays on the close the page shows until they do, so that nothing made while the question is open uses a close they have not confirmed, and keeping
@@ -1998,7 +1998,7 @@ async function showPage(next:string){
     case 'admin':await setPage('admin');await accessPolicy.load();await issueReportPolicy.load();if(can('ManageIdentities'))await administration.load();return;
     case 'ai':await setPage('ai');await assistantPolicy.load();await aiSettings.load();return;
     // A Blotter in a window of its own is brought to the front, and drawn nowhere else.
-    case 'futures':await setPage('futures');if(futures.poppedOut()){futures.front();return;}if(select('snapshot').value)readPage('futures',()=>futures.open());return;
+    case 'futures':await setPage('futures');if(futures.poppedOut()){futures.front();return;}if(select('snapshot').value)readPage('futures',signal=>futures.open(signal));return;
     default:throw Error('This page could not load. Please refresh.');
   }
 }

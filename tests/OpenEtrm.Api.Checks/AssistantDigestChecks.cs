@@ -26,6 +26,14 @@ static class AssistantDigestChecks
         catch(OpenEtrm.MarketData.MarketDataException e) when(e.Code=="page_report_invalid"){}
         try{BlotterDigestView.Parse(JsonSerializer.SerializeToElement(new{mode="pivot",bookIds=Array.Empty<Guid>(),portfolioIds=Array.Empty<Guid>(),groupBy=new[]{"book"},measures=new[]{"lots"},primaryMeasure="lots"}));throw new Exception("Digest accepted a lots pivot the page refuses.");}
         catch(OpenEtrm.MarketData.MarketDataException e) when(e.Code=="blotter_view"){}
+        var query=BlotterDigestView.Parse(JsonSerializer.SerializeToElement(new{mode="trades",bookIds=Array.Empty<Guid>(),
+            portfolioIds=Array.Empty<Guid>(),groupBy=Array.Empty<string>(),measures=Array.Empty<string>(),primaryMeasure=(string?)null,
+            tradeFilters=new{indexes=new[]{"north"},instrumentTypes=Array.Empty<string>(),commodities=Array.Empty<string>()}}));
+        if(query.Trades.TradeFilters?.Indexes.Single()!="north")throw new Exception("The page summary must retain the selected index.");
+        var filtered=new ToolCall(AgentTools.Operation("trades.blotter_v1"),new BlotterArguments(query.Trades));
+        var target=NavigationTargets.Issue(filtered,new JsonObject{["holdings"]=new JsonArray()},1)[0].Target;
+        if(target.Selection?["tradeFilters"]?["indexes"]?[0]?.GetValue<string>()!="north")
+            throw new Exception("Following a filtered page must restore the index the read used.");
         var prices=new JsonObject{["executionPriceMean"]="3.123456789"};
         ToolAmountDisplay.Annotate(DisplayWalk.Viewer(prices));
         if(prices["executionPriceMean"] is not JsonObject amount||amount["display"]?.GetValue<string>()!="3.1235")

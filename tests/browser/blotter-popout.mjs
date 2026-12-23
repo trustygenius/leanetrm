@@ -1,3 +1,4 @@
+import {openPositions} from './blotter-query.mjs';
 import {sideSession} from './side-session.mjs';
 import {newTrade} from './new-trade.mjs';
 import {qualifyProvider,pricedModel} from './model-fixture.mjs';
@@ -37,7 +38,7 @@ export async function run({command,evaluate,wait,click,set,persona,check,idle,ur
   await set('#snapshot',dates[0]);await wait(idle,30000);
 
   // A position of this run's own, booked from the Blotter's New trade.
-  await click('#nav-futures',30000);await newTrade({click,wait},'futures');
+  await openPositions(click,wait,30000);await newTrade({click,wait},'futures');
   await chooseFutures({evaluate,set,click});await evaluate("document.querySelector('#futures-book').selectedIndex=1;");
   await set('#futures-lots','3');await set('#futures-execution','2.7');
   await evaluate("for(const id of ['futures-legal-entity','futures-counterparty','futures-clearing-broker']){const s=document.getElementById(id);s.selectedIndex=1;s.dispatchEvent(new Event('input',{bubbles:true}));}");
@@ -184,7 +185,7 @@ export async function run({command,evaluate,wait,click,set,persona,check,idle,ur
   await check('a sign-out that fails shows the main window\'s own Blotter again, read afresh, never an empty page',`!${q('#futures-page')}.hidden&&!!document.querySelector('#desk-positions .tabulator-row[data-row-key]')`);
   await signedOut.close();
 
-  await click('#nav-futures',30000);await wait(`!!document.querySelector('#desk-positions .tabulator-row[data-row-key]')&&${idle}`,60000);
+  await openPositions(click,wait,30000);await wait(`!!document.querySelector('#desk-positions .tabulator-row[data-row-key]')&&${idle}`,60000);
   const changed=await popOut();
   await persona('editor');
   await changed.wait(`${endedText}==='The account changed in the main window'`,30000);
@@ -193,7 +194,7 @@ export async function run({command,evaluate,wait,click,set,persona,check,idle,ur
 
   // A trade request the pop-out sent whose outcome is not known goes back with the Blotter to the main window, which then owns it: its Retry
   // sends the request under the identity it was first sent with.
-  await click('#nav-futures',30000);await wait(`!!document.querySelector('#desk-positions .tabulator-row[data-row-key]')&&${idle}`,60000);
+  await openPositions(click,wait,30000);await wait(`!!document.querySelector('#desk-positions .tabulator-row[data-row-key]')&&${idle}`,60000);
   // Books a future in `driver`'s Blotter whose first send is lost, so its outcome is not known, and gives the identity it was sent under.
   async function holdBooking(driver){
     await newTradeInPopOut(driver,'futures');
@@ -252,7 +253,7 @@ export async function run({command,evaluate,wait,click,set,persona,check,idle,ur
   const before=await evaluate('performance.timeOrigin');await evaluate('setTimeout(()=>location.reload(),0);true');
   for(let n=0;n<100;n++){if(await command('Page.handleJavaScriptDialog',{accept:true}).then(()=>true,()=>false))break;if(await evaluate(`performance.timeOrigin!==${before}`).catch(()=>false))break;await new Promise(r=>setTimeout(r,50));}
   await wait(`performance.timeOrigin!==${before}&&${idle}`,60000);
-  await click('#nav-futures',30000);await wait(`!!document.querySelector('#desk-positions .tabulator-row[data-row-key]')&&${q('#futures-pending')}.hidden&&${idle}`,60000);
+  await openPositions(click,wait,30000);await wait(`!!document.querySelector('#desk-positions .tabulator-row[data-row-key]')&&${q('#futures-pending')}.hidden&&${idle}`,60000);
 
   // A main window that reloads is handed the pop-out's request once it is back, never while it is going.
   const reloading=await popOut(),reloaded=await holdBooking(reloading);await reported();
@@ -298,7 +299,8 @@ export async function run({command,evaluate,wait,click,set,persona,check,idle,ur
     await other.command('Emulation.setDeviceMetricsOverride',{width:1440,height:1050,deviceScaleFactor:1,mobile:false});
     await other.command('Page.navigate',{url:url+'/'});await other.wait(idle,30000);
     if(!await other.evaluate(`!!${q('#snapshot')}.value`)){await other.evaluate(`(()=>{const s=${q('#snapshot')};s.value=${JSON.stringify(dates[0])};s.dispatchEvent(new Event('change',{bubbles:true}));})()`);await other.wait(idle,30000);}
-    await other.evaluate(`${q('#nav-futures')}.click()`);await other.wait(`!!document.querySelector('#desk-positions .tabulator-row[data-row-key]')&&${idle}`,60000);
+    await other.evaluate(`${q('#nav-futures')}.click()`);await other.wait(`${q('#blotter-query-run')}.checkVisibility()&&${idle}`);
+    await other.evaluate(`${q('#blotter-query-run')}.click()`);await other.wait(`!!document.querySelector('#desk-positions .tabulator-row[data-row-key]')&&${idle}`,60000);
     return other;
   }
   const second=await mainWindow(),orphan=await popOut(second);

@@ -43,6 +43,15 @@ monthly obligation, corrects one price and reviews the signed adjustment.
 fixture and `tests/browser/gas-storage-activity-flow.mjs`. Only this disposable
 fixture grants its trader the separate recording and posting permissions.
 
+The `blotter-query` recorder uses the standard preview's synthetic closes
+and futures and swap bookings in its disposable database. The recording starts
+on **Find trades** with no position read. It selects multiple traded indexes,
+then narrows to gas swaps. It limits a new query to one book, an instrument
+type and a trade reference, saves it as the opening view, and reloads. It closes Summary
+and Charts, then restores the layout without repeating the position read.
+The recorder and the Blotter browser checks share
+`tests/browser/blotter-query-flow.mjs`.
+
 The dashboard workspace flow (`dashboard-widgets`) reuses
 `tests/browser/dashboard-widgets-flow.mjs` from its acceptance checks. It adds
 market, trade, delivery, selected power and status widgets, moves/resizes a card,

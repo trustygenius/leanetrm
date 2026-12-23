@@ -22,7 +22,19 @@ export const deskFields=['instrumentType','tradeReference','commodity','market',
 /** How the desk groups trade rows; `null` is a flat list. Pivot views group by their own dimensions. */
 export const rowGroups=['book','market','instrumentType'] as const;
 export type RowGroup=typeof rowGroups[number]|null;
-export type BlotterView={version:typeof blotterVersion;name:string;sidebar:boolean;mode:'trades'|'pivot';rowGroup:RowGroup;columns:string[];bookIds:string[];portfolioIds:string[];groupBy:string[];measures:string[];query:string;columnFilters:Record<string,string>;splitBy:string[];grid:GridLayout;panes:Arrangement;chart:{visible:boolean;measure:string;kind:'bar'|'line'|'heatmap'}};
+export const tradeFields=['indexes','instrumentTypes','commodities'] as const;
+export type TradeFilters=Record<typeof tradeFields[number],string[]>;
+function readTradeFilters(value:unknown):TradeFilters{
+ if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).length!==tradeFields.length)throw Error('Invalid saved trade filters.');
+ const filters=value as TradeFilters;
+ for(const field of tradeFields){
+  const codes=filters[field];
+  if(!Array.isArray(codes)||codes.length>256||new Set(codes).size!==codes.length||
+   codes.some(code=>typeof code!=='string'||!/^[a-z][a-z0-9_.-]{0,63}$/.test(code)))throw Error('Invalid saved trade filters.');
+ }
+ return filters;
+}
+export type BlotterView={tradeFilters?:TradeFilters;version:typeof blotterVersion;name:string;sidebar:boolean;mode:'trades'|'pivot';rowGroup:RowGroup;columns:string[];bookIds:string[];portfolioIds:string[];groupBy:string[];measures:string[];query:string;columnFilters:Record<string,string>;splitBy:string[];grid:GridLayout;panes:Arrangement;chart:{visible:boolean;measure:string;kind:'bar'|'line'|'heatmap'}};
 export const newBlotterView=():BlotterView=>({version:blotterVersion,name:'Trade rows',sidebar:false,mode:'trades',rowGroup:'book',columns:[...deskFields],bookIds:[],portfolioIds:[],groupBy:[],measures:[],query:'',columnFilters:{},splitBy:[],grid:{order:['tradeReference','instrumentType'],widths:{},sort:[]},panes:defaultBlotterArrangement(),chart:{visible:false,measure:'quantity',kind:'bar'}});
 /** The columns a pivot of these row dimensions and measures can show, each once, in display order. */
 export const pivotColumns=(groupBy:readonly string[],measures:readonly string[])=>[...new Set([...groupBy,...measures,'instrumentType','unit','currency',...(measures.some(isPriceMeasure)?['priceUnit']:[])])];
@@ -78,7 +90,7 @@ export function parseBlotterViews(raw:string):BlotterView[]{
   if(!grid||!Array.isArray(grid.order)||grid.order.length>128||grid.order.some((x:unknown)=>typeof x!=='string'||!validLayoutField(x))||new Set(grid.order).size!==grid.order.length||!grid.widths||typeof grid.widths!=='object'||Array.isArray(grid.widths)||Object.entries(grid.widths).some(([key,width])=>!validLayoutField(key)||!Number.isInteger(width)||Number(width)<40||Number(width)>3000)||Object.keys(grid.widths).length>128||!validSort(grid.sort))throw Error('Invalid saved grid layout.');
   if(!chart||typeof chart.visible!=='boolean'||!measureChoices.some(c=>c[0]===chart.measure)||!['bar','line','heatmap'].includes(chart.kind))throw Error('Invalid saved chart choices.');
   if(chart.visible&&chart.measure==='lots'&&v.mode==='pivot'&&!groupBy.includes('contract'))throw Error('Lot charts require dated-contract grouping.');
-  return {version:blotterVersion,name:v.name.trim(),sidebar:v.sidebar,mode:v.mode,rowGroup:v.rowGroup as RowGroup,columns,bookIds:ids(v.bookIds),portfolioIds:ids(v.portfolioIds),groupBy,measures,query:v.query,columnFilters:{...v.columnFilters},splitBy,grid:cloneRead(grid),panes,chart:{visible:chart.visible,measure:chart.measure,kind:chart.kind}};
+  return {version:blotterVersion,name:v.name.trim(),sidebar:v.sidebar,mode:v.mode,rowGroup:v.rowGroup as RowGroup,...(v.tradeFilters===undefined?{}:{tradeFilters:readTradeFilters(v.tradeFilters)}),columns,bookIds:ids(v.bookIds),portfolioIds:ids(v.portfolioIds),groupBy,measures,query:v.query,columnFilters:{...v.columnFilters},splitBy,grid:cloneRead(grid),panes,chart:{visible:chart.visible,measure:chart.measure,kind:chart.kind}};
  });
  if(new Set(result.map(v=>v.name)).size!==result.length)throw Error('Saved view names must be unique.');return result;
 }

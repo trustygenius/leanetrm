@@ -2054,6 +2054,8 @@ main:has(>section:not([hidden]) .floating-context){--dock-band:140px}
 /* Every pane keeps at least the height of its head or bar, so that one squeezed by its neighbours' minimums still names itself inside the
    dock, and the room the splits below keep beside the details holds either. */
 #blotter-dock .dock-group{min-height:40px}
+/* A 28px expand button and both borders fit the 40px bar reserved below Details. */
+#blotter-dock .dock-split[data-direction=column]>.dock-group>.dock-bar{padding-block:5px}
 /* Open details keep room of their own; the Charts pane makes way for them where the arrangement leaves less, and on a dock too short for
    both minimums the grid and the details share it evenly (--grid-room, --details-room: futures-view.ts fitRoom). */
 #blotter-dock .dock-group:has(>.dock-panels>#blotter-pane-details:not([hidden]) #position-details:not([hidden])){min-height:var(--details-room,240px)}
@@ -2065,8 +2067,10 @@ main:has(>section:not([hidden]) .floating-context){--dock-band:140px}
 #blotter-dock .dock-panels:has(>#blotter-pane-grid:not([hidden])){display:flex;flex-direction:column;padding:0;overflow:hidden}
 .blotter-pane-grid:not([hidden]){display:flex;flex:1 1 0;flex-direction:column;min-height:0}
 .blotter-pane-grid>:not(#desk-positions){flex:none}
-.blotter-pane-grid .table-workspace-heading{padding:8px 12px 4px}
-.blotter-pane-grid .table-workspace-footer{padding:6px 12px 8px}
+.blotter-pane-grid .table-workspace-heading{padding:4px 12px}
+/* Wrap a long summary beside Calculation scope so it leaves room for the rows above it. */
+.blotter-pane-grid .table-workspace-footer{padding:4px 12px;row-gap:4px}
+.blotter-pane-grid #futures-summary{flex:1 1 320px}
 #desk-positions{display:flex;flex:1 1 0;flex-direction:column;min-height:0}
 #desk-positions>:not(.standard-data-grid){flex:none}
 #desk-positions>.standard-data-grid{flex:1 1 0;min-height:120px}
@@ -2522,7 +2526,32 @@ body.assistant-open.assistant-overlay main .floating-context{display:none}
 .scope-empty{margin:8px 4px;font-size:12px;color:var(--text-3)}
 .scope-picker-panel{position:absolute;z-index:25;left:0;right:0;box-shadow:var(--shadow)}
 #blotter-scope[open]>.table-menu-panel{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 16px;overflow:visible;max-height:none}
+#blotter-scope .table-scope-fields{display:contents}
 #blotter-scope .scope-picker{margin-bottom:8px}
+#blotter-scope .table-scope-fields>div:last-child{grid-column:1/-1}
+#blotter-scope[open]>.table-menu-panel:has(.scope-picker[open]){max-height:70vh;overflow:auto}
+#blotter-scope .scope-picker-panel{position:static;box-shadow:none}
+#details-empty-close{float:right}
+#blotter-new-query{margin-left:auto}
+#blotter-new-query,#blotter-reset-layout{padding:3px 8px;min-height:26px;font-size:12px}
+#blotter-dock .dock-collapse,#details-collapse{font-size:18px;min-height:28px;min-width:28px}
+#blotter-query{overflow:auto;min-height:0;padding:clamp(16px,3vw,36px);background:var(--surface)}
+#blotter-query>*{max-width:680px;margin-inline:auto}
+#blotter-query h2{font-size:20px;margin-block:0 22px}
+#blotter-query .table-scope-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:0 16px}
+#blotter-query .table-scope-fields>div{min-width:0}
+#blotter-query .table-scope-fields>div:last-child{grid-column:1/-1}
+.scope-more:not([hidden]){display:block;width:100%;margin-top:6px}
+.scope-picker .scope-value,.scope-picker .scope-option span{overflow-wrap:anywhere}
+#blotter-query .scope-picker-panel{position:static;box-shadow:none}
+#blotter-query>label,#blotter-query .scope-label{display:block;font-size:13px;color:var(--text-2);margin-bottom:6px}
+#blotter-query-text{display:block;width:100%;min-height:40px}
+#blotter-query-run{display:block;width:100%;margin-top:20px}
+#blotter-query .field-help{margin-block:10px;line-height:1.5;color:var(--text-2)}
+#blotter-query :is(input,button):focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+#futures-page:not([data-entry]) #blotter-workspace[data-query] :is(.table-workspace-stage,.table-workspace-rows,.table-menu,.table-workspace-actions>button:not(#futures-new)){display:none}
+#futures-page:not([data-entry]) #blotter-workspace[data-query]>.table-workspace{overflow:auto}
+#futures-page[data-entry] #blotter-query{display:none}
 #blotter-scope .field-help{grid-column:1/-1;margin:0;font-size:12px}
 #blotter-scope-apply{grid-column:2;justify-self:end;margin-top:8px}
 @media(max-width:600px){#blotter-scope[open]>.table-menu-panel{grid-template-columns:minmax(0,1fr)}#blotter-scope-apply{grid-column:1}}

@@ -1,3 +1,4 @@
+import {openPositions} from './blotter-query.mjs';
 export async function run({command,evaluate,wait,click,set,submit,persona,check,shot,idle,fitsWidth,url}){
  await command('Runtime.enable');await command('Page.enable');
  await command('Emulation.setDeviceMetricsOverride',{width:1440,height:1050,deviceScaleFactor:1,mobile:false});
@@ -87,7 +88,7 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
  await command('Page.reload');await wait("document.querySelector('#as-of-context')&&!document.querySelector('#date-context').hidden&&document.querySelectorAll('.curve-button').length>0&&"+idle);
  await check('ordinary reload keeps the matching script and stylesheet usable',"document.querySelector('script[src^=\"/app.js?v=\"]')&&document.querySelector('link[href^=\"/app.css?v=\"]')&&document.querySelector('#error').hidden");
  // Exercise the inline controls against a real synthetic amendment, independently of desk layout benchmarks.
- await persona('trader');await click('#nav-futures');
+ await persona('trader');await openPositions(click,wait);
  await wait("document.querySelector('#desk-positions .tabulator-row:not(.tabulator-group):has(.desk-pill-fut)')&&"+idle);
  await click('#desk-positions .tabulator-row:not(.tabulator-group):has(.desk-pill-fut)');await click('#side-panel-amend');
  await wait("!document.querySelector('#trade-editing').hidden&&"+idle);

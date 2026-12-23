@@ -262,7 +262,18 @@ def capture(args: argparse.Namespace, output: Path) -> None:
         if crude_costs:
             packet |= prepare_crude_parcel_costs_fixture(query, manifest)
         else:
-            query(trading_fixture(manifest["catalogId"]))
+            if args.flow == "blotter-query":
+                from seed_fixture_market import load_market
+                from swap_fixture import fixture as swap_fixture
+
+                market, inputs = swap_fixture()
+                load_market(query, market, "", manifest)
+                manifest["inputMarkets"] = [inputs]
+            query(
+                trading_fixture(
+                    manifest["catalogId"], swap_defaults=args.flow == "blotter-query"
+                )
+            )
             if args.flow == "gas-storage-activity":
                 grant_storage_activity(query)
             curve_sources, prepare = iso_flow_fixture(args.flow, query, manifest)
@@ -271,6 +282,20 @@ def capture(args: argparse.Namespace, output: Path) -> None:
                     manifest, "https://preview.invalid", curve_sources=curve_sources
                 )
             )
+        if args.flow == "blotter-query":
+            from seed_preview_positions import seed_positions
+            from seed_preview_swaps import seed_swaps
+            from seed_session_closes import seed as record_closes
+
+            record_closes(query, manifest, input_markets=manifest["inputMarkets"])
+
+            def book_trades(url: str) -> None:
+                root = frames.parent
+                run_id = (root / ".openetrm-preview").read_text()
+                seed_positions(url, run_id, root)
+                seed_swaps(url, run_id, root)
+
+            prepare = book_trades
         run(
             query,
             manifest,

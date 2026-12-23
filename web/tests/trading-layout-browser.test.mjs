@@ -21,7 +21,7 @@ async function blotterFixture(work){
    window.workspace=createTableWorkspace(get('blotter-workspace'),{key:'blotter',rowMode:'trades',rowLabel:'Positions',dimensions:[['book','Book']],measures:[['value','Value']],scopes:[['books','Books']],
     actions:[['risk','Run risk'],['refresh','Refresh'],['export','Export'],['new','New trade'],['popout','Pop out']],rowGroups:[['book','Book']],pivotHelp:'Synthetic units',onApply(){},onScope(){},body:get('blotter-dock'),rows:get('blotter-pane-grid')});
    get('blotter-rows').id='desk-positions';
-   window.dock=setupDock(get('blotter-dock'),{label:'Blotter panes',rules:blotterDockRules,narrow:()=>false,initial:defaultBlotterArrangement(),maximizable:true,ownCollapse:['details'],
+   window.dock=setupDock(get('blotter-dock'),{label:'Blotter panes',rules:blotterDockRules,narrow:()=>false,initial:defaultBlotterArrangement(),maximizable:true,ownCollapse:['details'],closeButtons:true,
     tabs:['summary','grid','details','charts'].map((id,i)=>({id,label:['Summary','Positions','Details','Charts'][i],body:get('blotter-pane-'+id)})),changed(){}});
    dock.collapse('charts');
    window.pane=setupDetailsPane(get('blotter-pane-details'),{unsaved:()=>false,busy:()=>false,step(){},collapsed:()=>dock.collapse('details'),expand:()=>dock.reveal('details'),changed(){},rest:()=>null});
@@ -36,6 +36,20 @@ async function blotterFixture(work){
   await evaluate('workspace.clear();dock.destroy()');
  });
 }
+
+test('a two-line trade summary leaves two full position rows visible beside open Details',{skip:!browserAvailable,timeout:browserTestTimeout},async()=>{
+ await blotterFixture(async(evaluate,command)=>{
+  await command('Emulation.setDeviceMetricsOverride',{width:1440,height:1050,deviceScaleFactor:1,mobile:false});
+  // The minimum Positions pane above Details still needs room for the anchor and the next 46 px trade row.
+  await evaluate(`(async()=>{
+   document.querySelector('#blotter-pane-grid').closest('.dock-group').style.maxHeight='250px';
+   document.getElementById('futures-summary').textContent='100 trade bindings · 30 evaluated futures contract prices. 20 positions with unavailable prices, 10 positions with incomplete schedules, 5 positions awaiting valuation and 3 positions outside the selected market date.';
+   await settle();grid.relayout();await settle();
+  })()`);
+  const {rows,footer}=await evaluate("({rows:box('#desk-positions .tabulator-tableholder'),footer:box('.blotter-pane-grid .table-workspace-footer')})");
+  assert.ok(rows.client>=92&&rows.bottom<=footer.top+1,JSON.stringify({rows,footer}));
+ });
+});
 
 test('the Blotter fills a wide window and uses the space above its compact footer',{skip:!browserAvailable,timeout:browserTestTimeout},async()=>{
  await blotterFixture(async evaluate=>{
@@ -117,5 +131,51 @@ test('a reduced desktop workspace wraps the Blotter search and action buttons in
   const outside=await evaluate("(()=>{const host=document.querySelector('#blotter-workspace').getBoundingClientRect();return [...document.querySelectorAll('.table-search,.table-workspace-actions button')].filter(n=>n.getClientRects().length).flatMap(n=>{const r=n.getBoundingClientRect();return r.left<host.left-1||r.right>host.right+1?[{label:n.textContent||n.getAttribute('aria-label'),left:r.left-host.left,right:r.right-host.right}]:[];});})()");
   assert.deepEqual(outside,[],'the toolbar keeps every visible search/action border inside the available workspace');
   await evaluate('workspace.clear()');
+ });
+});
+
+test('a saved trade search never mounts nonmatching rows, even during the first draw',{skip:!browserAvailable,timeout:browserTestTimeout},async()=>{
+ await blotterFixture(async evaluate=>{
+  const result=await evaluate(`(async()=>{
+   workspace.clear();
+   const added=new Set();
+   const observer=new MutationObserver(changes=>{
+    for(const change of changes)for(const n of change.addedNodes)if(n.dataset?.rowKey)added.add(n.dataset.rowKey);
+   });
+   observer.observe(document.querySelector('#desk-positions'),{childList:true,subtree:true});
+   const result=workspace.update('blotter','filtered',['Trade'],[['TR-001'],['TR-002']],[],()=>false,{
+    keys:['trade'],rowKeys:['one','two'],layout:{order:[],widths:{},sort:[]},initial:{query:'TR-002',columns:[null]},onLayout(){}});
+   await settle();await result.updated();observer.disconnect();
+   return {drawn:[...added],shown:result.shownRows()};
+  })()`);
+  assert.deepEqual(result,{drawn:['two'],shown:[1]});
+ });
+});
+
+test('the Blotter closes and reopens panes and keeps the positions grid in place',{skip:!browserAvailable,timeout:browserTestTimeout},async()=>{
+ await blotterFixture(async evaluate=>{
+  assert.equal(await evaluate("document.querySelector('#details-collapse').textContent"),'×');
+  assert.equal(await evaluate("document.querySelector('#blotter-reset-layout').checkVisibility()"),true);
+  assert.equal(await evaluate("document.querySelector('#blotter-new-query').checkVisibility()"),true);
+  for(const [id,name] of [['summary','Summary'],['charts','Charts']]){
+   const close='#blotter-dock [aria-label="Close '+name+'"]';
+   await evaluate(`dock.reveal('${id}')`);
+   assert.equal(await evaluate(`document.querySelector('${close}')?.textContent`),'×');
+   await evaluate(`document.querySelector('${close}').click()`);
+   assert.equal(await evaluate(`dock.showing('${id}')`),false);
+   assert.equal(await evaluate(`box(document.querySelector('#blotter-pane-${id}').closest('.dock-group')).height`),40,'a collapsed bar fits the space reserved beside Details');
+   assert.equal(await evaluate("dock.showing('grid')&&grid.ready()"),true);
+   await evaluate(`document.querySelector('[aria-label="Expand ${name}"]').click()`);
+   assert.equal(await evaluate(`dock.showing('${id}')`),true);
+  }
+  assert.equal(await evaluate("document.querySelector('[data-collapse=grid]')"),null);
+  await evaluate("pane.collapse().then(()=>dock.reveal('details'))");
+  assert.equal(await evaluate("document.querySelector('#details-empty button')?.textContent"),'×');
+  await evaluate("document.querySelector('#details-empty button').click()");
+  assert.equal(await evaluate("dock.showing('details')"),false);
+  await evaluate(`dock.set({layout:{kind:'group',tabs:['grid','details','charts','summary'],active:'details'},collapsed:[]});dock.collapse('details')`);
+  assert.equal(await evaluate("dock.showing('grid')"),true);
+  await evaluate("dock.reveal('charts');dock.collapse('details')");
+  assert.equal(await evaluate("dock.showing('charts')"),true);
  });
 });

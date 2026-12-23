@@ -16,7 +16,7 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
     return new Response(JSON.stringify(data),{status:200,headers:{'Content-Type':'application/json'}});
   };`);
   await persona('trader');
-  await evaluate("(()=>{const snapshot=document.querySelector('#snapshot');snapshot.value=[...snapshot.options].at(-1).value;snapshot.dispatchEvent(new Event('change',{bubbles:true}));})()");await wait(idle);await click('#nav-futures');
+  await evaluate("(()=>{const snapshot=document.querySelector('#snapshot');snapshot.value=[...snapshot.options].at(-1).value;snapshot.dispatchEvent(new Event('change',{bubbles:true}));})()");await wait(idle);await click('#nav-futures');await click('#blotter-query-run');
   async function choose(){await newTrade({click,wait},'futures');await chooseFutures({evaluate,set,click});}
   await choose();
   await check('unknown actual first trading remains separate from explicit sample eligibility',"(()=>{const terms=[...document.querySelectorAll('#futures-contract-terms .side-term')];const value=label=>terms.find(row=>row.querySelector('dt').textContent.startsWith(label))?.querySelector('dd').textContent;return value('Actual first trading')==='Source time unavailable'&&value('Trading eligibility from')?.includes('Dec 15, 2020')&&value('Eligibility source')?.includes('sample trading eligibility')&&!document.querySelector('#futures-terms').textContent.includes('1970')&&document.querySelector('#error').hidden;})()");

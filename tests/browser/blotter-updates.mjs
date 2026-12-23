@@ -1,3 +1,4 @@
+import {openPositions} from './blotter-query.mjs';
 import {sideSession,correctSyntheticBase} from './side-session.mjs';
 import {workspaceProbeScript} from './workspace-probe.mjs';
 export async function run({command,evaluate,wait,click,set,submit,persona,check,idle,url}){
@@ -5,10 +6,14 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
  await evaluate(workspaceProbeScript+`(()=>{const send=window.fetch;window.__valueReads=[];window.__valueRequests=0;window.__updateSignals=[];window.__headFailures=window.__valueFailures=window.__shapeReads=0;window.fetch=window.__workspaceProbe(send,async(input,init,read)=>{
   if(input==='/api/trading/workspace')window.__valueRequests++;
   if(input==='/api/trading/changes'){window.__updateSignals.push(init.signal);if(window.__failHead){window.__failHead=false;window.__headFailures++;return new Response(JSON.stringify({code:'request_failed'}),{status:500,headers:{'Content-Type':'application/json'}});}}
-  if(input==='/api/trading/workspace'&&window.__failValues){window.__failValues=false;window.__valueFailures++;return new Response(JSON.stringify({code:'request_failed'}),{status:503,headers:{'Content-Type':'application/json'}});}
+  // Fail the HTTP submission. An already delivered event has no HTTP status.
+  if(window.__failValues&&(input==='/api/trading/workspace'||(input==='/api/async-reads'&&JSON.parse(init.body).operation==='trading.workspace.v1'))){
+   window.__failValues=false;window.__valueFailures++;
+   return Response.json({code:'request_failed'},{status:503});
+  }
   const response=await read(input,init);if(input==='/api/trading/changes'&&window.__holdChangedHead&&response.ok&&(await response.clone().json()).version!==JSON.parse(init.body).version){window.__holdChangedHead=false;await new Promise(resolve=>window.__releaseChangedHead=resolve);}if(input==='/api/market/input-curve-shapes'){window.__shapeReads++;if(window.__holdShape){window.__holdShape=false;await new Promise(resolve=>window.__releaseShape=resolve);}}if(input==='/api/trading/workspace'&&response.ok)window.__valueReads.push(await response.clone().json());return response;});})()`);
  const frame=await evaluate("(async()=>{const w=await(await window.workspaceFetch('/api/workspace')).json();return w.frames.find(f=>f.at.startsWith('2020-12-18')&&w.initialFrameIds.includes(f.id)).id;})()");
- await set('#snapshot',frame);await wait(idle);await click('#nav-futures');await wait("window.__valueReads.length&&document.querySelector('#futures-page').dataset.pricingState==='complete'&&"+idle);
+ await set('#snapshot',frame);await wait(idle);await openPositions(click,wait);await wait("window.__valueReads.length&&document.querySelector('#futures-page').dataset.pricingState==='complete'&&"+idle);
  const held=await evaluate("window.__valueReads.at(-1).blotter.holdings.find(h=>h.instrumentType==='future')");
  await set('#blotter-filters .table-search',held.tradeReference);await wait("document.querySelectorAll('#desk-positions .tabulator-row:not(.tabulator-group)').length===1");
  await click('#desk-positions .tabulator-row:not(.tabulator-group)');await wait("!!document.querySelector('#position-details-view .side-terms-list')&&!!document.querySelector('#desk-positions .tabulator-row:not(.tabulator-group)')&&"+idle);
@@ -24,6 +29,9 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
  await click('#profile-close');await wait(`window.__valueRequests>${modalReads}&&`+idle,30000);
  await evaluate("document.querySelector('#desk-positions .tabulator-tableholder').scrollLeft=10000");await wait("!!document.querySelector('#desk-positions svg.sparkline')&&!document.querySelector('#desk-positions .sparkline-loading,#desk-positions .curve-updating')");
  await evaluate("(()=>{const row=document.querySelector('#desk-positions .tabulator-row:not(.tabulator-group)');window.__keptGrid=document.querySelector('#desk-positions .standard-data-grid');window.__keptRow=row;window.__keptMarket=row.querySelector('.desk-market');window.__keptReference=row.querySelector('.desk-reference');window.__oldMark=row.querySelector('[tabulator-field=c4]').textContent;window.__keptDetail=document.querySelector('#position-details-view .side-panel-section');window.__keptBookBars=document.querySelector('#desk-chart-books .desk-book-bars');window.__keptMix=document.querySelector('#desk-chart-mix .desk-mix');window.__keptPvCanvas=document.querySelector('#desk-chart-pv canvas');})()");
+ await click('#blotter-scope>summary');await click('#blotter-instrumentTypes-picker>summary');
+ await wait("document.querySelector('#blotter-instrumentTypes-picker input[value=future]')!==null");
+ await click('#blotter-instrumentTypes-picker input[value=future]');await click('#blotter-scope>summary');
  const beforePinnedCorrection=await evaluate('window.__valueReads.length');
  await evaluate("window.__keptShape=document.querySelector('#desk-positions svg.sparkline');window.__holdShape=true");
  // A correction outside the explicit selected pins must not reinterpret those marks.
@@ -31,6 +39,10 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
  await wait(`window.__valueReads.length>${beforePinnedCorrection}&&typeof window.__releaseShape==='function'&&`+idle,30000);
  await check('a refreshed visible curve keeps its previous graphic visibly updating until its new native read completes',"document.querySelector('#desk-positions svg.sparkline')===window.__keptShape&&!!window.__keptShape.closest('.curve-updating[aria-busy=true]')");
  await evaluate('window.__releaseShape()');await wait("!document.querySelector('#desk-positions .curve-updating')");
+ await check('a background refresh leaves unapplied trade filters pending',
+  "!window.__valueReads.at(-1).blotter.view.tradeFilters&&document.querySelector('#blotter-instrumentTypes').value==='future'");
+ await click('#blotter-scope>summary');await click('#blotter-instrumentTypes-picker>summary');
+ await click('#blotter-instrumentTypes-picker .scope-all');await click('#blotter-scope>summary');
  await check('a server publication with unchanged pinned values retains the grid, details and completed graphics',"document.querySelector('#desk-positions .standard-data-grid')===window.__keptGrid&&document.querySelector('#desk-positions .tabulator-row:not(.tabulator-group)')===window.__keptRow&&document.querySelector('#desk-positions .desk-reference')===window.__keptReference&&document.querySelector('#position-details-view .side-panel-section')===window.__keptDetail&&document.querySelector('#desk-chart-books .desk-book-bars')===window.__keptBookBars&&document.querySelector('#desk-chart-mix .desk-mix')===window.__keptMix&&document.querySelector('#desk-chart-pv canvas')===window.__keptPvCanvas&&window.__keptRow.querySelector('[tabulator-field=c4]').textContent===window.__oldMark","({reads:window.__valueReads.length,error:document.querySelector('#error').textContent})");
  // Completed risk must not cause a nonincremental redraw before the next update.
  await click('#blotter-risk');await wait("!document.querySelector('#risk-fields').disabled");await click('input[name=risk-choice][value=held]');

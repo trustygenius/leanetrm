@@ -61,3 +61,37 @@ test('equal book names in different portfolios have distinct choices, chips and 
   assert.equal(await evaluate("document.querySelector('#books-picker .scope-value').textContent"),'North · Hedge book, South · Hedge book');
  });
 });
+
+test('trade pickers search beyond the visible page, retain multiple indexes and discard a late book response',{skip:!browserAvailable},async()=>{
+ const markup=['books','portfolios','indexes','instrumentTypes','commodities'].map(k=>'<label><select id="blotter-'+k+'" multiple></select></label>').join('');
+ await withBrowserPage(markup,async evaluate=>{
+  await evaluate(`(async()=>{
+   const {setupTradePickers}=await import('/trade-pickers.js');
+   window.el=id=>document.getElementById('blotter-'+id);
+   window.choices={indexes:Array.from({length:180},(_,i)=>({name:'Synthetic hub '+i,code:'hub_'+i})),instrumentTypes:['future'],commodities:[{name:'Gas',code:'gas'}]};
+   window.requests=[];window.bookIds=[];
+   window.pickers=setupTradePickers({busy:()=>false,scope:()=>({bookIds,portfolioIds:[]}),denied:()=>{},read:()=>new Promise(resolve=>requests.push(resolve))});
+   window.show=()=>new Promise(resolve=>{const panel=el('indexes-picker');panel.addEventListener('toggle',resolve,{once:true});panel.open=true;});
+   pickers.set(undefined,'first');
+   window.panel=el('indexes-picker');
+   window.searchFor=query=>{const input=panel.querySelector('input[type=search]');input.value=query;input.dispatchEvent(new Event('input'));};
+  })()`);
+  assert.equal(await evaluate('requests.length'),0);
+  await evaluate('show().then(()=>requests.shift()(choices))');
+  assert.equal(await evaluate("panel.querySelectorAll('input[type=checkbox]').length"),60);
+  assert.equal(await evaluate("el('instrumentTypes').options[0].text"),'Futures');
+  await evaluate("panel.querySelector('input[value=hub_2]').click();searchFor('hub_179');panel.querySelector('input[value=hub_179]').click()");
+  assert.deepEqual(await evaluate('pickers.value().indexes'),['hub_2','hub_179']);
+  await evaluate("panel.querySelector('.scope-chip button').click();window.bookIds=['other'];el('books').dispatchEvent(new Event('change'))");
+  assert.deepEqual(await evaluate('pickers.value().indexes'),['hub_179']);
+  await evaluate("show().then(()=>{window.bookIds=[];pickers.set(pickers.value(),'first');requests.shift()(choices);})");
+  assert.equal(await evaluate("panel.textContent.includes('Synthetic hub')"),false);
+  assert.deepEqual(await evaluate('pickers.value().indexes'),['hub_179']);
+  await evaluate("show().then(()=>requests.shift()(choices))");
+  await evaluate("pickers.forgetChoices()");
+  assert.equal(await evaluate("panel.textContent.includes('Synthetic hub')"),false);
+  assert.deepEqual(await evaluate('pickers.value().indexes'),['hub_179']);
+  await evaluate("show().then(()=>{pickers.clear();requests.shift()(choices);})");
+  assert.equal(await evaluate("panel.textContent.includes('Synthetic hub')||el('indexes').options.length>0"),false);
+ });
+});

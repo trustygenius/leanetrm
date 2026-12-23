@@ -28,6 +28,13 @@ def run_checks(client, context, view, expected, query, psql, environment, owned_
     past=next(frame for frame in historical.call('workspace/catalog')['frames'] if frame.get('contextId')==selected['contextId'] and frame['at']==first['asOf'])
     history=historical.call('trading/directory',{**pinned,'snapshotId':past['id'],'contextId':selected['contextId']},timeout=2)
     assert history['context']==selected and history['asOf']==first['asOf'] and history['canBook'] is False,history
+    scope = {'bookIds': view['bookIds'], 'portfolioIds': view['portfolioIds']}
+    choices = client.call('trading/directory', {**pinned, 'tradeChoices': scope})
+    assert choices['context'] == first['context'] and not {'holdings', 'positions', 'contracts'}.intersection(choices)
+    assert set(choices['tradeChoices']['instrumentTypes']) == {row['instrumentType'] for row in expected}
+    historic_choices = historical.call('trading/directory', {**pinned, 'snapshotId': past['id'],
+                                      'contextId': selected['contextId'], 'tradeChoices': scope})
+    assert historic_choices['context'] == selected and historic_choices['tradeChoices'] == choices['tradeChoices']
     keys=lambda rows:{(r['tradeId'],r['bindingId'],int(r['revision'])) for r in rows}
     facts=list(first['positions']);next_offset=first['nextOffset']
     while next_offset is not None:
@@ -111,6 +118,9 @@ def _directory_authority(client,context,query,root):
     assert access in ('owner','read_only')
     try:
         query(f'DELETE FROM security.reference_catalog_scopes WHERE {scope};')
+        picker = {**context, 'tradeChoices': {'bookIds': [], 'portfolioIds': []}}
+        refused = client.call('trading/directory', picker, expected=403)
+        assert refused['code'] == 'access_denied' and set(refused) == {'code', 'message'}
         refused=client.call('trading/directory',context,expected=403)
         assert refused['code']=='access_denied' and set(refused)=={'code','message'},refused
     finally:
@@ -124,6 +134,9 @@ def _directory_authority(client,context,query,root):
             expected,code=(403,'access_denied') if permission=='ReadTrades' else (422,'knowledge_coverage')
             refused=client.call('trading/directory',context,expected=expected)
             assert refused['code']==code and set(refused)=={'code','message'},refused
+            picker = {**context, 'tradeChoices': {'bookIds': [], 'portfolioIds': []}}
+            refused = client.call('trading/directory', picker, expected=expected)
+            assert refused['code'] == code and set(refused) == {'code', 'message'}
         finally:
             query(f"INSERT INTO security.role_permissions VALUES('{role}','{permission}');")
     print('PASS trading directory: metadata loads within two seconds while pricing is blocked, preserves retained context/read-only rights, and refuses revoked source/trading authority',flush=True)

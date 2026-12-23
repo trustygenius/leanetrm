@@ -15,8 +15,9 @@ internal static class IsoVirtualBlotter
         ImmutableArray<Guid> books,
         ImmutableArray<Guid> portfolios,
         CancellationToken ct,
-        TradePositionSelection? position = null) =>
-        new(connection, database, frame, await IsoVirtualPositions.Read(connection, database.Manifest, books, portfolios, ct, position));
+        TradePositionSelection? position = null,
+        ImmutableHashSet<Guid>? trades = null) =>
+        new(connection, database, frame, BlotterRun.Selected(await IsoVirtualPositions.Read(connection, database.Manifest, books, portfolios, ct, position),trades,p=>p.Trade));
 
     private static string? UnavailableReasonCode(MarketDataException ex) => ex.Code switch
     {

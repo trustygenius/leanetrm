@@ -288,6 +288,8 @@ static partial class PageReports
                     !view.PortfolioIds.ToHashSet().SetEquals(selected.PortfolioIds)||
                     view.Mode=="pivot"&&(!view.GroupBy.SequenceEqual(selected.GroupBy)||!view.Measures.SequenceEqual(selected.Measures)))
                     throw ToolInput.Invalid();
+                if(view.TradeFilters is not null)
+                    call=call with{Arguments=new BlotterArguments(selected with{TradeFilters=view.TradeFilters})};
             }
             return new(panelId,id,selection,panel,page.Operations.Contains(call.Operation.Id)&&Shows(id,call)?call:null,layout,businessDate);
         }

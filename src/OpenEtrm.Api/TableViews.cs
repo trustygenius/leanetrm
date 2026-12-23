@@ -73,6 +73,13 @@ public static class TableViews
         {
             var fields=new[]{"version","name","sidebar","mode","rowGroup","columns","bookIds","portfolioIds","groupBy","measures","query","columnFilters","splitBy","grid","panes","chart"};
             if(layout.ValueKind!=JsonValueKind.Object)throw Invalid();
+            if(layout.TryGetProperty("tradeFilters",out var filtersElement))
+            {
+                fields=[..fields,"tradeFilters"];
+                if(filtersElement.ValueKind!=JsonValueKind.Object||filtersElement.EnumerateObject().Count()!=3||
+                   filtersElement.EnumerateObject().Any(p=>p.Name is not("indexes" or "instrumentTypes" or "commodities"))||
+                   filtersElement.Deserialize<TradeFilters>(AsyncReadContract.Json)?.Valid()!=true)throw Invalid();
+            }
             if(layout.GetProperty("version").GetInt32()!=Version||layout.EnumerateObject().Count()!=fields.Length||layout.EnumerateObject().Select(p=>p.Name).Distinct().Count()!=fields.Length||layout.EnumerateObject().Any(p=>!fields.Contains(p.Name)))throw Invalid();
             var name=layout.GetProperty("name").GetString();
             if(string.IsNullOrWhiteSpace(name)||name!=name.Trim()||name.Length>60||name.Any(char.IsControl))throw Invalid();
@@ -116,7 +123,7 @@ public static class TableViews
             if(chart.GetProperty("visible").GetBoolean()&&chartMeasure=="lots"&&mode=="pivot"&&!dimensions.Contains("contract"))throw Invalid();
             if(System.Text.Encoding.UTF8.GetByteCount(layout.GetRawText())>24000)throw Invalid();
         }
-        catch(Exception e) when(e is InvalidOperationException or KeyNotFoundException or FormatException or OverflowException){throw Invalid();}
+        catch(Exception e) when(e is JsonException or InvalidOperationException or KeyNotFoundException or FormatException or OverflowException){throw Invalid();}
     }
 
     public static async Task<JsonElement[]> Read(NpgsqlConnection connection,CancellationToken ct)

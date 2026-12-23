@@ -49,7 +49,8 @@ internal static class AsyncReadContract
         "curve.evaluate.v1"=>typeof(BuildRequest),
         "curve.history.v1"=>typeof(HistoryRequest),
         "curve.shapes.v1"=>typeof(CurveShapesRequest),
-        "trading.directory.v1" or "trading.freshness.v1"=>typeof(FuturesReadRequest),
+        "trading.directory.v1"=>typeof(TradingDirectoryRequest),
+        "trading.freshness.v1"=>typeof(FuturesReadRequest),
         "trading.positions.v1"=>typeof(TradingPositionsRequest),
         "trading.workspace.v1"=>typeof(TradingWorkspaceRequest),
         "trading.blotter.v1"=>typeof(FuturesBlotterRequest),
@@ -87,7 +88,8 @@ internal static class AsyncReadContract
                 return Market(evaluate.SnapshotId);
             case HistoryRequest history:return Market(history.SnapshotId);
             case CurveShapesRequest shapes:return Market(shapes.SnapshotId);
-            case FuturesReadRequest directory:return Trading(directory);
+            case TradingDirectoryRequest directory:return Trading(new(directory.SnapshotId,directory.Convention,directory.KnowledgeMode,directory.ContextId));
+            case FuturesReadRequest freshness:return Trading(freshness);
             case TradingPositionsRequest positions:return Trading(positions.Context);
             case TradingWorkspaceRequest workspace:return Trading(workspace.Context);
             case FuturesBlotterRequest blotter:return Trading(blotter.Context);

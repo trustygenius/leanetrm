@@ -1,3 +1,4 @@
+import {openPositions} from './blotter-query.mjs';
 import {closeOwnedPageFromControl} from './owned-browser.mjs';
 import {setupWorkspaceProbe} from './workspace-probe.mjs';
 import {inspectPositionSide,scheduleRows} from './position-schedules.mjs';
@@ -14,7 +15,7 @@ export async function run({command,evaluate,wait,click,set,persona,check,idle,ur
  await setupWorkspaceProbe(evaluate);
  await evaluate(`(()=>{const send=window.fetch;window.popoutReads=[];window.fetch=window.__workspaceProbe(send,async(input,init,send)=>{const args=[input,init];const response=await send(...args);if(args[0]==='/api/trading/workspace'&&response.ok)window.popoutReads.push({path:args[0],body:JSON.parse(args[1].body),value:await response.clone().json()});return response;});})()`);
  const snapshot=await evaluate("(async()=>{const data=await(await window.workspaceFetch('/api/workspace')).json();return data.frames.find(f=>f.at.startsWith('2020-12-18T16:00:00')&&data.initialFrameIds.includes(f.id)).id;})()");
- await set('#snapshot',snapshot);await wait(idle,30000);await click('#nav-futures',30000);await wait(idle,30000);
+ await set('#snapshot',snapshot);await wait(idle,30000);await openPositions(click,wait,30000);await wait(idle,30000);
  const report=await evaluate("window.popoutReads.filter(r=>r.path==='/api/trading/workspace').at(-1).value.blotter"),parentWindow=await command('Browser.getWindowForTarget');let last;
  for(const type of ['future','financial_swap','heat_rate','ppa']){
   const selected=report.holdings.find(h=>h.instrumentType===type&&h.unavailableReason===null);if(!selected)throw Error('The owned popup fixture needs a valued '+type);

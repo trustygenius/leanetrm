@@ -15593,6 +15593,14 @@ which no automatic run includes, stops at its retry check with and without this
 change: an update whose read fails once is not read again until the next change
 or Refresh.
 
+Follow-up on 22 December 2026 on the trade filter branch. All nine
+`--blotter-updates` browser checks passed with synthetic futures in a
+disposable PostgreSQL 19 preview. The probe now returns the temporary HTTP
+503 on submission. Injecting it into an event after submission lost the HTTP
+status. The same run verified that a refresh preserves pending trade filters.
+The query browser checks also passed when leaving during valuation and
+returning with a pending selection cleared.
+
 `tools/run_preview.py --check --exchange-check --browser-check` passed (620
 checks in 548 s), the two checks of Open Lifecycle among them.
 

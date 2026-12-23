@@ -9,8 +9,9 @@ node tools/benchmark_hosted_journey.mjs https://workspace.example \
   "$CHROME_BIN" /path/to/private-results --allow-hosted-readonly
 ```
 
-Sign in manually in its window. The runner opens Blotter immediately after the
-application's workspace-ready mark, then opens up to three available curves and
+Sign in manually in its window with no automatic opening view selected.
+The runner opens Blotter after the workspace-ready mark and chooses **Show
+all trades**. It then opens up to three available curves and
 each offered booking form. It does not enter trade terms or submit bookings.
 The login clock starts at the observed login POST; credential-entry time is
 excluded. Every fresh-session measurement needs a fresh sign-in. Authenticated

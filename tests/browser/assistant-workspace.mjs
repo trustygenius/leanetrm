@@ -1,3 +1,4 @@
+import {openPositions} from './blotter-query.mjs';
 import {sideSession} from './side-session.mjs';
 import {press} from './blotter-window.mjs';
 import {openPhysical} from './physical-workspace.mjs';
@@ -51,7 +52,7 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
   await check('native page reports, labels and server prompt admission have the same catalog',`${reportCatalog}.then(result=>result.matched)`,reportCatalog);
   await check('Contract pricing and Publications refuse an assistant report until they have an admitted read contract',`import('/assistant-pages.js').then(({pageReport})=>{try{pageReport({page:'configuration'});return false;}catch(error){return error.message==='The assistant’s page is inconsistent. Reload it.';}})`);
   await check('an administrator can explicitly configure both new workspace tools',"['read_page_digest','present_walkthrough'].every(code=>[...document.querySelectorAll('#ai-agent-tools input')].some(i=>i.value===code))&&document.querySelector('#error').hidden");
-  await persona('trader');await click('#nav-futures');await wait(idle);
+  await persona('trader');await openPositions(click,wait);await wait(idle);
   await wait("document.querySelectorAll('#desk-positions .tabulator-row[data-row-key]').length>=3");
   await evaluate(`(()=>{
     const rows=[...document.querySelectorAll('#desk-positions .tabulator-row[data-row-key]')].slice(0,3);

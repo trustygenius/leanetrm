@@ -1,3 +1,4 @@
+import {openPositions} from './blotter-query.mjs';
 import {workspaceProbeScript} from './workspace-probe.mjs';
 import {closeNewTrade} from './new-trade.mjs';
 // A Blotter row's menu (blotter-workbench.md, Row context menu) opens on a right-click and from the keyboard, and Close out… opens the
@@ -46,7 +47,7 @@ async function openBlotter({command,evaluate,wait,click,set,persona,idle,url,err
   // What the page showed when it did not settle: its busy state, status line, error and page.
   const observed=async error=>{throw Error(error.message+' · observed '+JSON.stringify(await evaluate("({busy:document.body?.getAttribute('aria-busy'),status:document.querySelector('#status')?.textContent,error:document.querySelector('#error')?.textContent,title:document.querySelector('#page-title')?.textContent,pricing:document.querySelector('#futures-page')?.dataset.pricingState,href:location.href,reads:performance.getEntriesByType('resource').filter(e=>e.name.includes('/api/')).map(e=>e.name.split('/api/')[1]+' '+e.responseStatus+' '+Math.round(e.duration))})").catch(e=>e.message))+' · errors '+JSON.stringify(errors));};
   await command('Page.navigate',{url});await wait(idle,30000).catch(observed);await persona(who);await evaluate(recorder);
-  await selectFrame({evaluate,set,wait,idle},at);await wait(idle,30000).catch(observed);await click('#nav-futures',30000);
+  await selectFrame({evaluate,set,wait,idle},at);await wait(idle,30000).catch(observed);await openPositions(click,wait,30000);
   await wait(`!!document.querySelector('#desk-positions .tabulator-row[data-row-key]')&&document.querySelector('#futures-page').dataset.pricingState==='complete'&&${idle}`,30000).catch(observed);
 }
 /** Shows only the row of `reference`, and gives its key. */

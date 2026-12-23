@@ -141,6 +141,8 @@ try{
  const workspaceReady=await evaluate("performance.timeOrigin+performance.getEntriesByName('leanetrm:workspace-ready')[0].startTime");
  stage='blotter';
  await evaluate("(()=>{const b=document.getElementById('nav-futures');if(!b||b.hidden||b.disabled)throw Error('Blotter is unavailable to this account.');window.__hostedJourney.blotterClicked=performance.timeOrigin+performance.now();b.click();})()");
+ await wait("document.getElementById('blotter-query-run')?.checkVisibility()&&!document.getElementById('blotter-query-run').disabled");
+ await evaluate("document.getElementById('blotter-query-run').click();true");
  await wait("window.__hostedJourney?.gridPainted!==undefined||!!window.__hostedJourney?.failure");
  const measured=await evaluate("({...window.__hostedJourney,expectedKeys:undefined})");
  if(measured.failure)throw Error(measured.failure);

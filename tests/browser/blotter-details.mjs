@@ -1,3 +1,4 @@
+import {openPositions} from './blotter-query.mjs';
 // Opening a position shows it in the docked Details pane below the grid, never inside the grid's rows: the trader keeps their place. The
 // keyboard moves the selection and the details follow it; the last chosen tab is kept from position to position; unsaved edits are asked
 // about before the details show another position or collapse; Escape, on the row or in the details, collapses them and gives focus back to
@@ -22,7 +23,7 @@ export async function run({command,evaluate,wait,click,set,persona,check,idle,ur
   await persona('trader');
   const frame=await evaluate("(async()=>{const w=await(await window.workspaceFetch('/api/workspace')).json();return w.frames.find(f=>f.at.startsWith('2020-12-18')&&w.initialFrameIds.includes(f.id)).id;})()");
   await set('#snapshot',frame);await wait(idle);
-  await click('#nav-futures');
+  await openPositions(click,wait);
   await wait(`!!document.querySelector('#desk-positions .tabulator-row[data-row-key]')&&document.querySelector('#futures-page').dataset.pricingState==='complete'&&${idle}`);
   // Flat rows in the order on screen, the first shown, so stepping along them stays within the rows in view.
   await set('#blotter-row-group','');await wait(idle);

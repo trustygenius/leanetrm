@@ -133,3 +133,11 @@ test('a pivot by instrument type lists each of its columns once and saves as a v
  const view={...newBlotterView(),mode:'pivot',groupBy:['instrumentType'],measures:['tradeCount'],columns:pivotColumns(['instrumentType'],['tradeCount'])};
  assert.deepEqual(parseBlotterViews(JSON.stringify([view]))[0],view);
 });
+
+test('saved queries retain several indexes, instrument types and commodities and refuse damaged selections',()=>{
+ const tradeFilters={indexes:['north','south'],instrumentTypes:['future','financial_swap'],commodities:['gas','power']};
+ const read=filters=>parseBlotterViews(JSON.stringify([{...newBlotterView(),tradeFilters:filters}]))[0];
+ assert.deepEqual(read(tradeFilters).tradeFilters,tradeFilters);
+ for(const bad of [null,{}, {...tradeFilters,indexes:['north','north']},{...tradeFilters,instrumentTypes:'future'},
+  {...tradeFilters,commodities:['']},{...tradeFilters,snapshotId:'untrusted'}])assert.throws(()=>read(bad));
+});

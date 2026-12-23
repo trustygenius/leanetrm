@@ -21,7 +21,7 @@ export type Dock={arrangement():Arrangement;set(a:Arrangement):void;reveal(tab:s
  *  control in its body, which asks first about what it holds, so its group's head draws none while it is shown. `maximizable` adds
  *  temporary maximize/restore controls; the arrangement, bodies and their edits stay in place. `actions` sits at the end of the first
  *  group's head. */
-export function setupDock(host:HTMLElement,o:{tabs:readonly Tab[];narrow:()=>boolean;rules:DockRules;initial:Arrangement;changed:(a:Arrangement)=>void;shown?:(id:string)=>void;opened?:(open:string[])=>void;actions?:HTMLElement;label?:string;ownCollapse?:readonly string[];maximizable?:boolean;editable?:()=>boolean}):Dock{
+export function setupDock(host:HTMLElement,o:{tabs:readonly Tab[];narrow:()=>boolean;rules:DockRules;initial:Arrangement;changed:(a:Arrangement)=>void;shown?:(id:string)=>void;opened?:(open:string[])=>void;actions?:HTMLElement;label?:string;ownCollapse?:readonly string[];closeButtons?:boolean;maximizable?:boolean;editable?:()=>boolean}):Dock{
   const {rules}=o,label=new Map(o.tabs.map(t=>[t.id,t.label]));
   const flat=(a:Arrangement):Arrangement=>({layout:collapse(a.layout),collapsed:a.collapsed});
   let saved=o.initial,narrow=o.narrow(),shown=narrow?flat(saved):saved,dragged:string|undefined,maximized:string|null=null;
@@ -86,7 +86,6 @@ export function setupDock(host:HTMLElement,o:{tabs:readonly Tab[];narrow:()=>boo
       const maximize=document.createElement('button');maximize.type='button';maximize.className='dock-maximize';
       head.append(maximize);
     }
-    if(!rules.fixed.includes(g.active)&&!o.ownCollapse?.includes(g.active))head.append(collapseButton(g.active,false));
     for(const edge of depth>=rules.maxDepth?['centre' as const]:edges){const zone=div('dock-zone');zone.dataset.edge=edge;dropTarget(zone,index,edge);zones.append(zone);}
     dropTarget(strip,index,'centre');
     group.append(head,panels,zones);mark(g);return group;
@@ -94,7 +93,9 @@ export function setupDock(host:HTMLElement,o:{tabs:readonly Tab[];narrow:()=>boo
   /** The button that puts a tab's pane away to a bar, or, on the bar, brings it back. */
   function collapseButton(tab:string,away:boolean){
     const b=document.createElement('button');b.type='button';b.className='dock-collapse';b.dataset.collapse=tab;b.textContent=away?'⌃':'⌄';
-    b.setAttribute('aria-expanded',String(!away));b.setAttribute('aria-label',`${away?'Expand':'Collapse'} ${label.get(tab)}`);
+    if(!away&&o.closeButtons)b.textContent='×';
+    b.title=`${away?'Expand':o.closeButtons?'Close':'Collapse'} ${label.get(tab)}`;
+    b.setAttribute('aria-expanded',String(!away));b.setAttribute('aria-label',b.title);
     b.onclick=()=>toggle(tab);
     return b;
   }
@@ -126,7 +127,20 @@ export function setupDock(host:HTMLElement,o:{tabs:readonly Tab[];narrow:()=>boo
   }
   const ratioOf=(at:number)=>splitsOf(shown.layout)[at].ratio;
   /** Shows a group's selected tab. */
-  function mark(g:Group){const away=shown.collapsed.includes(g.active);for(const id of g.tabs){const active=id===g.active,b=buttons.get(id)!;b.setAttribute('aria-selected',String(active));b.tabIndex=active?0:-1;bodies.get(id)!.hidden=!active||away;}}
+  function mark(g:Group){
+    const away=shown.collapsed.includes(g.active);
+    for(const id of g.tabs){
+      const active=id===g.active,b=buttons.get(id)!;
+      b.setAttribute('aria-selected',String(active));b.tabIndex=active?0:-1;bodies.get(id)!.hidden=!active||away;
+    }
+    // Switching tabs can change which pane the header closes without rebuilding the group.
+    if(away)return;
+    const head=buttons.get(g.active)!.closest('.dock-head')!;
+    const previous=head.querySelector<HTMLButtonElement>(':scope > .dock-collapse');
+    if(previous?.dataset.collapse===g.active)return;
+    previous?.remove();
+    if(!rules.fixed.includes(g.active)&&!o.ownCollapse?.includes(g.active))head.append(collapseButton(g.active,false));
+  }
   /** Whether a side shows only collapsed bars: a collapsed group, or a split of such sides. */
   const barred=(l:DockLayout):boolean=>l.kind==='group'?shown.collapsed.includes(l.active):l.children.every(barred);
   /** Sizes each split's two sides by its ratio; a side of collapsed bars keeps its own size and the other takes the rest. */
@@ -200,7 +214,10 @@ export function setupDock(host:HTMLElement,o:{tabs:readonly Tab[];narrow:()=>boo
   /** Puts away or brings back the pane showing `tab`; the button that did it, now drawn the other way, keeps focus. */
   function toggle(tab:string){
     if(maximized)restore();
-    apply(toggleCollapsed(narrow?shown:saved,tab,rules));
+    if(!shown.collapsed.includes(tab)){
+      const next=collapseTab(tab);
+      if(next){buttons.get(next)?.focus({preventScroll:true});return;}
+    }else apply(toggleCollapsed(narrow?shown:saved,tab,rules));
     host.querySelector<HTMLElement>(`[data-collapse="${tab}"]`)?.focus({preventScroll:true});
   }
 
@@ -226,7 +243,19 @@ export function setupDock(host:HTMLElement,o:{tabs:readonly Tab[];narrow:()=>boo
   function maximize(id:string){if(!o.maximizable||!bodies.has(id))return;endDrag();menu.close();reveal(id);maximized=id;size();announce();}
   function restore(){if(!maximized)return;maximized=null;size();announce();}
   /** Puts away the pane showing `tab`, as its collapse control does, without moving focus. */
-  function collapseTab(id:string){if(maximized===id)restore();if(!shown.collapsed.includes(id))apply(toggleCollapsed(narrow?shown:saved,id,rules));}
+  function collapseTab(id:string){
+    if(maximized===id)restore();
+    if(shown.collapsed.includes(id))return;
+    // A tab next to fixed Positions closes back to Positions, including when
+    // Details closes itself. Closing an inactive tab leaves its neighbour alone.
+    if(o.closeButtons){
+      const group=groupsOf(shown.layout).find(g=>g.tabs.includes(id));
+      if(group?.active!==id)return;
+      const fixed=group.tabs.find(tab=>rules.fixed.includes(tab));
+      if(fixed){reveal(fixed);return fixed;}
+    }
+    apply(toggleCollapsed(narrow?shown:saved,id,rules));
+  }
   /** Replaces the arrangement with one the caller chose (a reset, a restore); `changed` is not told. */
   function set(next:Arrangement){maximized=null;saved=next;shown=narrow?flat(saved):saved;render();}
   /** Follows a change of the page's width: narrow shows one group, wide again the saved arrangement. */

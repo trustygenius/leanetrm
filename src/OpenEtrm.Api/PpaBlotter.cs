@@ -29,7 +29,7 @@ internal static class PpaBlotter
     }
     // The Blotter's PPAs: the bindings of the trades in scope, read before any is valued.
     internal static async Task<PpaBlotterRun> Run(NpgsqlConnection connection,PreviewDatabase database,PreviewData data,
-        InputFrame frame,ImmutableArray<Guid> bookIds,ImmutableArray<Guid> portfolioIds,CancellationToken ct,TradePositionSelection? position=null)
+        InputFrame frame,ImmutableArray<Guid> bookIds,ImmutableArray<Guid> portfolioIds,CancellationToken ct,TradePositionSelection? position=null,ImmutableHashSet<Guid>? trades=null)
     {
         var books=await BookScope.Read(connection,database.Manifest.CatalogId,ct);
         var selected=BookScope.Select(books,bookIds,portfolioIds)
@@ -37,6 +37,7 @@ internal static class PpaBlotter
         if(selected.IsEmpty)return new([]);
         var context=(await new KnowledgeResolver(database.Manifest.CatalogId).Read(connection,frame.ContextId??throw new PreviewDeniedException(),ct)).Context;
         var scope=await PpaPortfolio.Scope(connection,data,frame,context,selected,ct);
+        if(trades is not null)scope=scope.Without(scope.Heads.Keys.Where(t=>!trades.Contains(t)).ToHashSet());
         if(position is not null)
         {
             scope=scope.Without(scope.Heads.Keys.Where(t=>t!=position.TradeId).ToHashSet());

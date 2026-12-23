@@ -1,3 +1,4 @@
+import {openPositions} from './blotter-query.mjs';
 import {chooseCalendars} from './side-calendars.mjs';
 import {run as contractObservationAuthoring} from './contract-observation-authoring.mjs';
 import {mkdtemp,copyFile} from 'node:fs/promises';
@@ -12,7 +13,7 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
  const {frame,session}=await evaluate("(async()=>{const w=await(await window.workspaceFetch('/api/workspace')).json();const f=w.frames.find(f=>f.at.startsWith('2020-12-18')&&w.initialFrameIds.includes(f.id));return {frame:f.id,session:f.close?.session??null};})()");
  // The As of list offers the chosen session's closes (D334), so the frame's own session is chosen first.
  if(session){await set('#close-session',session);await wait(idle);}
- await set('#snapshot',frame);await wait(idle,30000);await click('#nav-futures',30000);
+ await set('#snapshot',frame);await wait(idle,30000);await openPositions(click,wait,30000);
  const catalog=await evaluate(`(async()=>{const token=(await(await window.workspaceFetch('/api/bootstrap')).json()).csrfToken;window.syntheticPost=async(path,body)=>{const r=await window.workspaceFetch('/api/'+path,{method:'POST',headers:{'Content-Type':'application/json','X-Preview-CSRF':token},body:JSON.stringify(body)});if(!r.ok)throw Error(await r.text());return r.json();};const c=await window.syntheticPost('swaps/catalog',{snapshotId:${JSON.stringify(frame)},convention:'independent_side_financial_swap_v2',knowledgeMode:'current'});const send=window.fetch;window.fetch=async(input,init)=>{const r=await send(input,init);if(String(input).endsWith('/api/swaps/book')&&r.ok)window.syntheticScheduledBook={request:JSON.parse(init.body),result:await r.clone().json()};return r;};return c;})()`);
  // The scheduled ticket is in the details' form part, open for entry.
  const ticket="(()=>{const root=document.querySelector('#scheduled-swap-editor'),form=root?.closest('#position-details-form,#position-details-form');return !!root&&!root.hidden&&!!form&&form.contains(root)&&!form.hidden;})()";

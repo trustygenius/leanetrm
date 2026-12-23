@@ -1,3 +1,4 @@
+import {openPositions} from './blotter-query.mjs';
 import {inspectPositionSide,scheduleRows} from './position-schedules.mjs';
 import {visibleCurveCellsReady} from './curve-cells.mjs';
 import {workspaceProbeScript} from './workspace-probe.mjs';
@@ -61,7 +62,7 @@ export async function run({command,evaluate,wait,click,persona,set,submit,check,
  // The template's graph is an unsaved edit, which the question asks about before the page is left.
  await click('#custom-curves-page-prompt button:not(.secondary)');
  await check('pausing pins the displayed cutoff in both server and header before other screens read',`window.liveResponses.filter(r=>r.path==='/api/workspace/navigation').at(-1).data.context.knownAt===${JSON.stringify(before)}&&window.liveResponses.filter(r=>r.path==='/api/workspace/navigation').at(-1).data.live===null&&document.querySelector('#live-status').textContent.includes('Paused')&&document.querySelector('#error').hidden`);
- await persona('risk');await click('#example');await click('#nav-futures');await click('#follow-live');
+ await persona('risk');await click('#example');await openPositions(click,wait);await click('#follow-live');
  await waitForRefresh("document.querySelector('#live-status').dataset.state==='live'&&"+idle);
  // A refresh that fails while a curve read is still waiting must not leave the kept desk loading for ever.
  const shapesLoading="document.querySelectorAll('#desk-positions .sparkline-loading,#desk-positions .curve-updating').length";
@@ -237,7 +238,7 @@ export async function run({command,evaluate,wait,click,persona,set,submit,check,
  await click('#details-collapse');
  // New trade follows the backend: a live view cannot book, as a historical one cannot, so a trader there is not offered it and is told why, in the
  // backend's words, which say that the view is live. No form of a new trade is open there, and none is held while corrections arrive.
- await persona('trader');await click('#example');await click('#nav-futures');
+ await persona('trader');await click('#example');await openPositions(click,wait);
  if(await evaluate("!document.querySelector('#follow-live').hidden"))await click('#follow-live');
  try{await waitForRefresh("document.querySelector('#live-status').dataset.state==='live'&&!!document.querySelector('#desk-positions .tabulator-row:not(.tabulator-group)')&&"+idle);}
  catch(error){console.error('Owned trader live refresh state',JSON.stringify(await evaluate("({profile:document.querySelector('#profile').value,live:document.querySelector('#live-status').dataset.state,liveText:document.querySelector('#live-status').textContent,error:document.querySelector('#error').textContent,errorHidden:document.querySelector('#error').hidden,busy:document.body.getAttribute('aria-busy'),pending:[...document.querySelectorAll('[aria-busy=true]')].map(node=>node.id),pricing:document.querySelector('#futures-page').dataset.pricingState,rows:document.querySelectorAll('#desk-positions .tabulator-row:not(.tabulator-group)').length,blotter:document.querySelector('#blotter-load-status').textContent,probe:window.__asyncReadProbeErrors,reads:window.liveResponses.filter(item=>/workspace|async-reads|trading/.test(item.path)).slice(-12).map(item=>({path:item.path,code:item.data?.code,context:item.data?.context??item.data?.blotter?.context,state:item.data?.state}))})").catch(cause=>({diagnosticFailure:cause.message}))));throw error;}
@@ -258,7 +259,7 @@ export async function run({command,evaluate,wait,click,persona,set,submit,check,
  await click('#futures-refresh');await wait("!!document.querySelector('#desk-positions .tabulator-row:not(.tabulator-group)')&&"+idle);
  console.log('LIVE browser synthetic workload:',JSON.stringify(await evaluate("({requests:window.liveRequests.length,longTasks:window.liveTasks.length,maxLongTaskMilliseconds:Math.max(0,...window.liveTasks),heapBytes:performance.memory?.usedJSHeapSize})")));
  // The pop-out Blotter follows live corrections as the main window reads them: a new generation is read again keeping what its details hold (D222).
- await persona('risk');await click('#example');await click('#nav-futures');
+ await persona('risk');await click('#example');await openPositions(click,wait);
  if(await evaluate("!document.querySelector('#follow-live').hidden"))await click('#follow-live');
  await waitForRefresh("document.querySelector('#live-status').dataset.state==='live'&&!!document.querySelector('#desk-positions .tabulator-row[data-row-key]')&&"+idle,60000);
  const popup=await popOut({command,evaluate,url,tab});

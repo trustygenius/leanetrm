@@ -483,6 +483,16 @@
   <section id="futures-page" hidden>
     <div id="futures-retained"><div id="futures-pending" class="profile-note retained-request" role="status" hidden><p id="futures-pending-text"></p><div class="schedule-actions"><button id="futures-reconcile" type="button" class="secondary">Check status</button><button id="futures-retry" type="button" class="secondary">Retry original request</button></div></div></div>
     <p id="new-trade-availability" class="table-workspace-note" role="status" hidden></p>
+    <section id="blotter-query" role="search" aria-labelledby="blotter-query-heading" hidden>
+      <h2 id="blotter-query-heading">Find trades</h2>
+      <div id="blotter-query-scope"></div>
+      <label for="blotter-query-text">Search trade rows</label>
+      <input id="blotter-query-text" type="search" maxlength="200" placeholder="Trade ID, market or instrument" autocomplete="off" aria-describedby="blotter-query-help">
+      <p id="blotter-query-help" class="field-help">Choose one or more values in each field. Indexes include only those used by trades in the selected books. Search narrows the rows shown. Totals and charts cover the full selection.</p>
+      <button id="blotter-query-retry" type="button" hidden>Retry loading query options</button>
+      <button id="blotter-query-run" type="button">Show all trades</button>
+      <p class="field-help">Use Save view after running a query to open it again next time.</p>
+    </section>
     <div id="blotter-workspace"></div>
     <div id="desk-lens" class="desk-lens-bar" hidden><div class="desk-lens" role="group" aria-label="Positions lens"><button type="button" data-lens="values" aria-pressed="true">Values</button><button type="button" data-lens="risk" aria-pressed="false">Risk</button><button type="button" data-lens="ladder" aria-pressed="false">Ladder</button></div><div id="desk-ladder-value" class="desk-lens" role="group" aria-label="Ladder values" hidden><button type="button" data-ladder-value="delta" aria-pressed="true">Delta</button><button type="button" data-ladder-value="upPnl" aria-pressed="false">Up P&amp;L</button><button type="button" data-ladder-value="downPnl" aria-pressed="false">Down P&amp;L</button></div></div>
     <div id="blotter-dock" class="blotter-dock">
