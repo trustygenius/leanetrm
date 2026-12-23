@@ -1,5 +1,5 @@
 export async function run({command,evaluate,wait,click,set,submit,persona,check,idle,url}){
- await command('Page.navigate',{url:url+'/'});await wait("document.body.dataset.startupState==='ready'&&"+idle);
+ await command('Page.navigate',{url:url+'/'});await wait("document.body?.dataset.startupState==='ready'&&"+idle);
  await persona('viewer');
  await check('market readers can open the shared contract-date library',"!document.querySelector('#nav-schedules').hidden&&!!document.querySelector('#nav-date-rules')");
  await persona('editor');await click('#nav-schedules');await click('#nav-date-rules');

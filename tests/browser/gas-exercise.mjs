@@ -6,7 +6,7 @@ import {blotterAt,bookedTicket,closeOn,decemberClose,gasTicket,openBookedSchedul
 export async function run(actions){
  const {command,evaluate,wait,set,click,check,persona,idle,url,fixture,tab}=actions;
  await command('Emulation.setDeviceMetricsOverride',{width:1440,height:1100,deviceScaleFactor:1,mobile:false});
- await command('Page.navigate',{url});await wait("document.body.dataset.startupState==='ready'&&"+idle);await persona('trader');
+ await command('Page.navigate',{url});await wait("document.body?.dataset.startupState==='ready'&&"+idle);await persona('trader');
  const close=await decemberClose(evaluate);
  await blotterAt(actions,close);await newTrade(actions,'gas');
  const t=gasTicket(actions),{ticket,control,until}=t;

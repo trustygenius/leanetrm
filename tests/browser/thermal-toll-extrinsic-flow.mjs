@@ -27,7 +27,7 @@ export async function openThermalTollExtrinsic(browser,{width=1440,height=1000}=
  await command('Page.enable');
  await command('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false});
  await command('Page.navigate',{url:url+'/'});
- await wait("document.body.dataset.startupState==='ready'&&"+idle,30000);
+ await wait("document.body?.dataset.startupState==='ready'&&"+idle,30000);
 
  // 1. Editor saves the synthetic combined-cycle thermal facility and records volatility + correlation marks.
  await persona('editor');

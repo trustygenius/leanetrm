@@ -12,7 +12,7 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
  const selected=text=>`document.querySelector('#interval-series-selected').textContent===${JSON.stringify(text)}`;
  const press=async key=>{for(const type of ['keyDown','keyUp'])await command('Input.dispatchKeyEvent',{type,key,code:key,windowsVirtualKeyCode:{ArrowDown:40,ArrowUp:38,Enter:13}[key]});};
  await command('Runtime.enable');await command('Page.enable');await command('Page.navigate',{url:url+'/'});
- await wait("document.body.dataset.startupState==='ready'&&"+idle);
+ await wait("document.body?.dataset.startupState==='ready'&&"+idle);
  // Every revise exchange is recorded; loseNextRevise drops one committed reply, as a broken connection would.
  await evaluate("window.reviseExchanges=[];window.loseNextRevise=false;{const original=window.fetch;window.fetch=async(...args)=>{const response=await original(...args);if(String(args[0]).endsWith('/interval-series/revise')){window.reviseExchanges.push({body:JSON.parse(args[1].body),status:response.status,payload:await response.clone().json()});if(window.loseNextRevise){window.loseNextRevise=false;throw Error('Synthetic lost committed reply');}}return response;};}");
  await observeCatalogClock(evaluate,'/api/interval-series');

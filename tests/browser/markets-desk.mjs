@@ -43,7 +43,7 @@ export async function run({command,evaluate,wait,click,set,check,shot,idle,fitsW
   };`});
  try{
   await command('Page.navigate',{url:url+'/'});
-  await wait(idle+"&&document.body.dataset.startupState==='ready'&&performance.getEntriesByName('leanetrm:workspace-ready').length===1");
+  await wait(idle+"&&document.body?.dataset.startupState==='ready'&&performance.getEntriesByName('leanetrm:workspace-ready').length===1");
   await click('#nav-market');await wait(idle);
   await check('Curves & prices waits for a query before listing curves or reading their shapes',
    "document.querySelector('#curve-query-run').checkVisibility()&&!document.querySelector('.curve-button,.market-card')&&!window.__shapeReads.length&&!window.__lastCloseRequests");
@@ -314,7 +314,7 @@ export async function deliveryDesk({command,evaluate,wait,click,set,submit,check
   await evaluate(`(()=>{const host=document.querySelector('#delivery-price-${name}-calendar');for(let i=0;i<24&&!host.querySelector('button[data-date="${date}"]');i++)host.querySelector('[aria-label="Next month with data"]').click();host.querySelector('button[data-date="${date}"]').click();})()`);};
  try{
   await command('Page.navigate',{url:url+'/'});
-  await wait(idle+"&&document.body.dataset.startupState==='ready'&&performance.getEntriesByName('leanetrm:workspace-ready').length===1");
+  await wait(idle+"&&document.body?.dataset.startupState==='ready'&&performance.getEntriesByName('leanetrm:workspace-ready').length===1");
   // Interval labels in a zone whose clock repeats an hour on 2026-11-01.
   const zone=await evaluate("document.querySelector('#zone').value");
   await click('#profile-open');await set('#zone','America/Chicago');await submit('#preferences-form');

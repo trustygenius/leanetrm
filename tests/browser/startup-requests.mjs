@@ -35,9 +35,9 @@ export async function run({command,evaluate,wait,click,submit,persona,check,idle
   `});
   try{
   await command('Page.navigate',{url:url+'/'});
-  await wait("document.body.dataset.startupState==='ready'&&"+idle);
+  await wait("document.body?.dataset.startupState==='ready'&&"+idle);
   await wait("performance.getEntriesByName('leanetrm:workspace-ready','mark').length===1");
-  await check('initial hydration publishes one native ready mark after data and idle',"performance.getEntriesByName('leanetrm:workspace-ready','mark').length===1&&document.body.dataset.startupState==='ready'&&"+idle);
+  await check('initial hydration publishes one native ready mark after data and idle',"performance.getEntriesByName('leanetrm:workspace-ready','mark').length===1&&document.body?.dataset.startupState==='ready'&&"+idle);
   await check('startup explicitly requests navigation without executable workspace detail',"window.__startupRequests.includes('/api/workspace/navigation')&&!window.__startupRequests.includes('/api/workspace/catalog')&&!window.__startupRequests.includes('/api/workspace')&&window.__startupNavigationKind==='market_navigation'&&window.__startupNavigationHasDetail===false");
   await check('workspace navigation does not format undisplayed observation history',"!window.__startupRequests.includes('/api/amounts/display')");
   await check('initial profile choices reuse the initial bootstrap',"window.__startupRequests.filter(path=>path==='/api/bootstrap').length===1");

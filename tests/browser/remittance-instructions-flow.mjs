@@ -21,7 +21,7 @@ async function openAs({evaluate,wait,click,set,submit,persona,idle},login){
 export async function openRemittanceInstructions(browser){
  const {command,evaluate,wait,click,set,submit,persona,idle,url}=browser;
  await command('Runtime.enable');await command('Page.enable');await command('Page.navigate',{url:url+'/'});
- await wait("document.body.dataset.startupState==='ready'&&"+idle);
+ await wait("document.body?.dataset.startupState==='ready'&&"+idle);
  await persona('admin');
  const stamp=Date.now(),people={};
  for(const [role,name] of [['proposer','Synthetic remittance proposer'],['approver','Synthetic remittance approver']]){

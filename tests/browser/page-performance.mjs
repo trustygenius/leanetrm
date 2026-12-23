@@ -21,7 +21,7 @@ await withOwnedBrowser(process.argv[2],process.argv[3],async({command,evaluate,w
  for(let i=0;i<target.samples;i++){
   await command('Network.clearBrowserCache');await command('Storage.clearDataForOrigin',{origin:url,storageTypes:'all'});
   await command('Page.navigate',{url:url+'/'});
-  await wait(idle+"&&document.querySelector('#error').hidden&&document.body.dataset.startupState==='ready'&&performance.getEntriesByName('leanetrm:workspace-ready','mark').length===1");
+  await wait(idle+"&&document.querySelector('#error').hidden&&document.body?.dataset.startupState==='ready'&&performance.getEntriesByName('leanetrm:workspace-ready','mark').length===1");
   starts.push(await evaluate(`(()=>{
    const visit=performance.getEntriesByType('navigation')[0],path=entry=>new URL(entry.name).pathname;
    return {readyMs:performance.getEntriesByName('leanetrm:workspace-ready','mark')[0].startTime,loadedMs:visit.domContentLoadedEventStart,requests:window.__pageRequests,

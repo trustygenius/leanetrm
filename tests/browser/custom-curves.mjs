@@ -17,8 +17,8 @@ export async function run({command,evaluate,wait,click,set,persona,check,shot,id
  const pickTemplate=async(code,advanced=true)=>{await set('#custom-curves-template',code);await discardAsked();if(advanced)await click('#custom-curves-mode-visual');};
  await command('Runtime.enable');await command('Page.enable');await command('Emulation.setDeviceMetricsOverride',{width:1440,height:1100,deviceScaleFactor:1,mobile:false});
  await command('Page.addScriptToEvaluateOnNewDocument',{source:`window.customAuthoringReads=[];{const original=window.fetch;window.fetch=(input,init)=>{window.customAuthoringReads.push(new URL(typeof input==='string'?input:input.url,location.href).pathname);return original(input,init);};}`});
- await command('Page.navigate',{url:url+'/'});await wait("document.body.dataset.startupState==='ready'&&"+idle);
- await evaluate("localStorage.setItem('openetrm.custom-curves.layout.v2',JSON.stringify({layout:{kind:'group',tabs:['outputs','graph','configuration','versions','lineage','history'],active:'outputs'},collapsed:[]}))");await command('Page.reload');await wait("document.body.dataset.startupState==='ready'&&"+idle);
+ await command('Page.navigate',{url:url+'/'});await wait("document.body?.dataset.startupState==='ready'&&"+idle);
+ await evaluate("localStorage.setItem('openetrm.custom-curves.layout.v2',JSON.stringify({layout:{kind:'group',tabs:['outputs','graph','configuration','versions','lineage','history'],active:'outputs'},collapsed:[]}))");await command('Page.reload');await wait("document.body?.dataset.startupState==='ready'&&"+idle);
  await persona('editor');
  const selectedClose=await evaluate("[...document.querySelector('#snapshot').options].find(option=>option.textContent.includes('Dec 18')&&option.textContent.includes('4:00')).value");
  await set('#snapshot',selectedClose);await wait(idle);await click('#nav-custom-curves');
@@ -76,7 +76,7 @@ export async function run({command,evaluate,wait,click,set,persona,check,shot,id
  await evaluate("document.querySelector('.custom-curve-main').scrollIntoView({block:'start'})");await shot('custom-curves-side-by-side');
  // The template's graph is an unsaved edit, which the browser would ask about on reload; a blank new curve holds none.
  await click('#custom-curves-new');await discardAsked();
- const before=await evaluate('performance.timeOrigin');await command('Page.reload');await wait(`performance.timeOrigin!==${before}&&document.body.dataset.startupState==='ready'&&${idle}`);
+ const before=await evaluate('performance.timeOrigin');await command('Page.reload');await wait(`performance.timeOrigin!==${before}&&document.body?.dataset.startupState==='ready'&&${idle}`);
  await persona('editor');await set('#snapshot',selectedClose);await wait(idle);await click('#nav-custom-curves');await pickTemplate('ng_prompt');
  await check('a reload keeps the arrangement',sideBySide,groups);
  await click('#custom-curves-reset-layout');

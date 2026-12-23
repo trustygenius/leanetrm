@@ -1,7 +1,7 @@
 // D318: Curves & prices defines a curve from the mapping tools/check_curve_definitions.py publishes and previews its rolling contract
 // window at the close the header selects.
 export async function run({command,evaluate,wait,click,set,submit,persona,check,idle,url}){
- await command('Page.navigate',{url:url+'/'});await wait("document.body.dataset.startupState==='ready'&&"+idle);
+ await command('Page.navigate',{url:url+'/'});await wait("document.body?.dataset.startupState==='ready'&&"+idle);
  await persona('viewer');
  const close=at=>evaluate(`(async()=>{const w=await(await window.workspaceFetch('/api/workspace')).json();return w.frames.find(f=>f.at.startsWith(${JSON.stringify(at)})).id;})()`);
  await set('#snapshot',await close('2021-01-15T16:00:00'));await wait(idle,30000);
@@ -150,7 +150,7 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
  await check('a derived curve starts with the exact source and a distinct unset identity',
   "document.querySelector('#custom-curves-code').value===''&&document.querySelector('[data-object-id=source]').dataset.role==='curve'&&document.querySelector('#custom-curves-page').textContent.includes('New derived curve')&&document.querySelector('#error').hidden");
  await click('#curve-price-contracts');await wait("!document.querySelector('#custom-curves-page-prompt').hidden");await click('#custom-curves-page-prompt button:last-child');await wait(idle);
- await persona('viewer');await wait("document.body.dataset.startupState==='ready'&&"+idle);
+ await persona('viewer');await wait("document.body?.dataset.startupState==='ready'&&"+idle);
  await click('#nav-market');await click('#curve-query-all');
  await check('a reader retains inspection actions with an authoring permission reason',"document.querySelectorAll('#curves [data-curve-configure]').length===document.querySelectorAll('#curves .curve-button[data-curve]').length&&[...document.querySelectorAll('#curves [data-curve-configure]')].every(b=>b.dataset.canEdit==='false'&&b.title.includes('permission'))");
  await click(gear);await wait("!document.querySelector('#curve-definition').hidden&&"+idle);

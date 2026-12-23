@@ -21,7 +21,7 @@ export async function run({command,evaluate,wait,click,set,persona,check,idle,ur
    return response;
   };`});
  try{
-  await command('Page.navigate',{url:url+'/'});await wait(idle+"&&document.body.dataset.startupState==='ready'&&performance.getEntriesByName('leanetrm:workspace-ready').length===1");
+  await command('Page.navigate',{url:url+'/'});await wait(idle+"&&document.body?.dataset.startupState==='ready'&&performance.getEntriesByName('leanetrm:workspace-ready').length===1");
   // Start on Curves & prices whichever page the account opens on.
   await click('#nav-market');await click('.tab[data-view=prices]');await click('#curve-query-all');
   await check('initial directory reads only the explicit navigation contract',"window.__navigationReads.includes('/api/workspace/navigation')&&!window.__navigationReads.includes('/api/workspace/catalog')&&!window.__navigationReads.includes('/api/workspace')&&performance.getEntriesByName('leanetrm:workspace-ready').length===1");

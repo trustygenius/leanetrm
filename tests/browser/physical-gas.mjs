@@ -9,7 +9,7 @@ import {run as gasSetup} from './gas-setup.mjs';
 export async function runReferenceOnly(actions){
  const {command,wait,check,persona,idle,url}=actions;
  const {ticket,control,choose}=gasTicket(actions);
- await command('Page.navigate',{url:url+'/'});await wait("document.body.dataset.startupState==='ready'&&"+idle);await persona('trader');
+ await command('Page.navigate',{url:url+'/'});await wait("document.body?.dataset.startupState==='ready'&&"+idle);await persona('trader');
  await newTrade(actions,'gas');await wait(`document.querySelectorAll(${q(ticket+' .ticket-card')}).length===2`);
  for(const [id,value] of [['product','test_gas'],['pipeline','test_pipeline_a'],['zone','synthetic_gas_zone_b']])await choose('physical-1',id,value);
  await wait(`document.querySelectorAll(${q(control('physical-1','delivery_point')+' option')}).length===2`);
@@ -21,7 +21,7 @@ export async function run(actions){
  const {command,evaluate,wait,set,check,persona,shot,idle,url}=actions;
  const {ticket,card,field,control,choose,current,until,tradeTerms,physicalTerms,cashTerms,setInstant,addSide}=gasTicket(actions);
  const listed=(code,id)=>`[...document.querySelectorAll(${q(control(code,id)+' option')})].map(o=>o.value).filter(Boolean)`;
- await command('Page.navigate',{url:url+'/'});await wait("document.body.dataset.startupState==='ready'&&"+idle);await persona('trader');
+ await command('Page.navigate',{url:url+'/'});await wait("document.body?.dataset.startupState==='ready'&&"+idle);await persona('trader');
  await blotterAt(actions,await decemberClose(evaluate));
  await newTrade(actions,'gas');
  await wait(`document.querySelectorAll(${q(ticket+' .ticket-card')}).length===2`);

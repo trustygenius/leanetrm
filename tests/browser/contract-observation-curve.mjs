@@ -41,7 +41,7 @@ export async function run({command,evaluate,wait,click,set,persona,check,idle,ur
 
  await command('Runtime.enable');await command('Page.enable');await command('Emulation.setDeviceMetricsOverride',{width:1440,height:1100,deviceScaleFactor:1,mobile:false});
  await command('Page.addScriptToEvaluateOnNewDocument',{source:`window.observationRequests=[];{const send=window.fetch;window.fetch=async(...args)=>{const response=await send(...args),path=new URL(String(args[0]),location.href).pathname;if(path.startsWith('/api/custom-curves/'))window.observationRequests.push({path,body:args[1]?.body?JSON.parse(args[1].body):null,status:response.status,data:await response.clone().json()});return response;};}`});
- await command('Page.navigate',{url:url+'/'});await wait("document.body.dataset.startupState==='ready'&&"+idle);await persona('editor');
+ await command('Page.navigate',{url:url+'/'});await wait("document.body?.dataset.startupState==='ready'&&"+idle);await persona('editor');
  // The fixture's 12:00 closes are recorded under their own session.
  await set('#close-session',frame.close.session);await wait(idle);await set('#snapshot',frame.id);await wait(idle);
  await check('the fixture close is selected',`document.querySelector('#snapshot').value===${JSON.stringify(frame.id)}`,"[...document.querySelector('#snapshot').options].map(o=>o.value+' '+o.textContent)");

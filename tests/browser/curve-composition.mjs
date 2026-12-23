@@ -20,7 +20,7 @@ export async function run({command,evaluate,wait,click,set,persona,check,idle,ur
  // Focus moves the way it does in a focused window, so that focus events reach the page.
  await command('Emulation.setFocusEmulationEnabled',{enabled:true});
  await command('Page.addScriptToEvaluateOnNewDocument',{source:`window.blendReads=[];{const send=window.fetch;window.fetch=async(...args)=>{const response=await send(...args);if(String(args[0]).includes('/custom-curves'))window.blendReads.push({path:String(args[0]),body:args[1]?.body?JSON.parse(args[1].body):null,status:response.status,data:await response.clone().json()});return response;};}`});
- await command('Page.navigate',{url:url+'/'});await wait("document.body.dataset.startupState==='ready'&&"+idle);
+ await command('Page.navigate',{url:url+'/'});await wait("document.body?.dataset.startupState==='ready'&&"+idle);
  await persona('editor');const selectedClose=await evaluate("[...document.querySelector('#snapshot').options].find(o=>o.textContent.includes('Dec 18')&&o.textContent.includes('4:00')).value");await set('#snapshot',selectedClose);await wait(idle);await click('#nav-custom-curves');await click('#custom-curves-start-new');await openView('configuration');
  await openView('graph');await evaluate("document.querySelector('#custom-curves-combine').open=true");
  await check('Combine curves is part of Build',"(()=>{const tab=document.querySelector('#custom-curves-tab-graph'),blend=document.querySelector('#curve-blend');return tab.contains(blend)&&!blend.hidden&&blend.localName!=='details'&&document.querySelector('#custom-curves-combine').open;})()");

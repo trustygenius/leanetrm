@@ -33,7 +33,7 @@ export async function openStorageContract(browser,{width=1440,height=1000},workf
  await command('Page.enable');
  await command('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false});
  await command('Page.navigate',{url:url+'/'});
- await wait("document.body.dataset.startupState==='ready'&&"+idle,30000);
+ await wait("document.body?.dataset.startupState==='ready'&&"+idle,30000);
 
  // 1. Operator defines the synthetic physical storage facility and commercial storage profile.
  await persona('operator');

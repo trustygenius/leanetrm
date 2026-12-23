@@ -50,7 +50,7 @@ export async function run({command,evaluate,wait,click,persona,check,idle,fitsWi
   await settled(`${calls('vol-surfaces/read')}.length>${reads}&&${answered}`,30000);
  }
  try{
-  await command('Page.navigate',{url:url+'/?example=exchange'});await wait("document.body.dataset.startupState==='ready'&&"+idle,60000);
+  await command('Page.navigate',{url:url+'/?example=exchange'});await wait("document.body?.dataset.startupState==='ready'&&"+idle,60000);
   await persona('viewer');
   await check('Options is not listed for a market reader without Read trades',"document.querySelector('#nav-options')?.hidden===true");
   await persona('risk');

@@ -11,7 +11,7 @@ const healthy="document.querySelector('#error').hidden";
 
 async function openMarket(page,url,idle){
   await page.command('Page.navigate',{url:url+'/'});
-  await page.wait("document.body.dataset.startupState==='ready'&&"+idle,30000);
+  await page.wait("document.body?.dataset.startupState==='ready'&&"+idle,30000);
   await page.click('#nav-market',30000);await page.click('#curve-query-all',30000);
   await page.wait('!!document.querySelector('+JSON.stringify(curveButton)+')&&'+idle,30000);
   await observeCurveReads(page);
@@ -193,7 +193,7 @@ export async function run(main){
     await other.command('Page.navigate',{url:url+'/api/health'});
     await other.wait("location.pathname==='/api/health'");
     await other.evaluate('history.back()');
-    await other.wait("location.pathname==='/'&&document.body.dataset.startupState==='ready'&&"+idle,30000);
+    await other.wait("location.pathname==='/'&&document.body?.dataset.startupState==='ready'&&"+idle,30000);
     if(!await other.evaluate("!!document.querySelector('.curve-button')"))await other.click('#curve-query-all',30000);
     await other.wait(`location.pathname==='/'&&document.querySelector('${curveButton}')?.getClientRects().length&&${idle}`,30000);
     const afterBack=await repriceAfterNavigation(other,otherHistorical,context,idle);

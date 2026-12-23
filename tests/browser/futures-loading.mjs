@@ -19,7 +19,7 @@ export async function run({command,evaluate,wait,click,set,persona,check,idle,ur
   const choice=`${unchosen}&&${shown('#new-trade-product')}&&document.querySelector('#new-trade-product').dataset.state==='choose'&&${shown('#position-details-view [role=status]')}&&document.querySelector('#position-details-view').textContent.includes('Choose an instrument type')`;
   // Wide enough that the positions and the details show side by side, as the place checks need.
   await command('Page.enable');await command('Runtime.enable');await command('Emulation.setDeviceMetricsOverride',{width:1440,height:1050,deviceScaleFactor:1,mobile:false});await command('Page.navigate',{url});
-  await wait(idle+"&&document.body.dataset.startupState==='ready'");
+  await wait(idle+"&&document.body?.dataset.startupState==='ready'");
   await setupWorkspaceProbe(evaluate);
   await evaluate(`(()=>{const send=window.fetch;window.__loadingOriginalFetch=send;window.__loadingReads=[];window.fetch=window.__workspaceProbe(send,async(input,init,send)=>{
     if(String(input)==='/api/trading/positions'){if(window.__holdFacts){window.__holdFacts=false;await new Promise(resolve=>{window.__releaseFacts=resolve;});}const response=await send(input,init);window.__loadingFacts=await response.clone().json();return response;}

@@ -1,7 +1,7 @@
 // A saved-change notice describes one action; the next action clears it.
 export async function run({command,evaluate,wait,click,set,submit,persona,check,idle,url}){
   await command('Runtime.enable');await command('Page.enable');await command('Emulation.setDeviceMetricsOverride',{width:1440,height:1050,deviceScaleFactor:1,mobile:false});
-  await command('Page.navigate',{url:url+'/'});await wait("document.body.dataset.startupState==='ready'&&"+idle);
+  await command('Page.navigate',{url:url+'/'});await wait("document.body?.dataset.startupState==='ready'&&"+idle);
   await persona('editor');await click('#nav-market');await click('#curve-query-all');
   const frame=await evaluate("(async()=>{const w=await(await window.workspaceFetch('/api/workspace')).json();return w.frames.find(f=>w.initialFrameIds.includes(f.id)&&f.at.startsWith('2020-12-15')).id;})()");
   await set('#snapshot',frame);await wait(idle);

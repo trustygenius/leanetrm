@@ -8,7 +8,7 @@ export async function run(actions){
  const {command,evaluate,wait,set,click,check,persona,idle,url}=actions;
  const {ticket,card,control,choose,until,current,tradeTerms,physicalTerms,addSide}=gasTicket(actions);
  await command('Emulation.setDeviceMetricsOverride',{width:1440,height:1050,deviceScaleFactor:1,mobile:false});
- await command('Page.navigate',{url});await wait("document.body.dataset.startupState==='ready'&&"+idle);await persona('trader');
+ await command('Page.navigate',{url});await wait("document.body?.dataset.startupState==='ready'&&"+idle);await persona('trader');
  await blotterAt(actions,await decemberClose(evaluate));await newTrade(actions,'gas');await tradeTerms();
  await physicalTerms('physical-1','receive','100',{point:'synthetic_gas_point_indexed'});
  await until(`document.querySelector(${q(control('cash-1','cash_source'))})?.value==='physical-1'&&document.querySelector(${q(control('cash-1','cash_direction'))})?.value==='pay'`);
