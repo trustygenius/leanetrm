@@ -805,6 +805,10 @@ profile's lifecycle and explicit no-discounting policy are unchanged.
   Delivery schedule. The latter is a visible editable starting value. A linked
   composition refuses it on that field. Reopening an earlier trade explicitly
   shows Contract quantity; the two-location entry keeps that choice locked.
+- On a phone, choosing a two-location gas trade collapses the instrument
+  chooser. The compact setup keeps the confirmation choices, both pricing
+  choices and **Assemble Sides** together. Use **Change instrument** to
+  reopen the chooser.
 - Under Delivery schedule (D445), the schedule uses final allocation, provisional
   allocation, scheduled, then labelled contract fallback for value and accrual.
   Payment and usage-fee Sides inherit their source selection. Each day shows its

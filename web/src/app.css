@@ -3611,9 +3611,13 @@ header>div:first-child{flex:1 1 160px}
  .outlook-filters>button{justify-self:start}
 }
 @container (max-width:630px){
- #gas-locations-page .location-structure .location-options{grid-template-columns:1fr}
- #gas-locations-page .location-route{gap:10px;margin-top:16px}
- #gas-locations-page .location-endpoint{padding:12px}
+ #gas-locations-page .location-setup{padding:10px 12px}
+ #gas-locations-page .location-structure{gap:10px}
+ #gas-locations-page .location-structure .location-options{grid-template-columns:1fr;gap:6px}
+ #gas-locations-page .location-structure .location-options label{padding:6px 10px}
+ #gas-locations-page .location-route{gap:8px;margin-top:10px}
+ #gas-locations-page .location-endpoint{padding:8px 10px}
+ #gas-locations-page .location-initial-actions{margin-top:10px}
  #gas-locations-page .location-endpoint .location-options{display:flex;flex-wrap:wrap}
  #gas-locations-page .location-work-head{align-items:flex-start;flex-direction:column}
  #gas-location-editors .ticket-deck{display:flex;flex-direction:column;gap:12px}
