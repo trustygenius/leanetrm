@@ -25,7 +25,8 @@ await withOwnedBrowser(process.argv[2],process.argv[3],async browser=>{
   await check('the combined query selects only the eight synthetic gas swaps',
    "window.queryFacts.total===8&&window.queryFacts.positions.every(p=>p.instrumentType==='financial_swap')");
   await step('The positions, totals and charts now cover the matching swaps.');
-  await click('#blotter-new-query');await wait(ready);await evaluate('window.queryReads=[]');
+  // Count only previews and requests from the new query, after the gas results have been cleared.
+  await click('#blotter-new-query');await wait(ready);await evaluate('window.queryReads=[];window.previewed=false');
   await saveAndRestore(step);
   await click('#nav-market');
   await check('the market opens on an empty query',"!document.querySelector('.market-card,.curve-button')");
