@@ -24,7 +24,8 @@ export async function run({command,evaluate,listen,wait,click,set,persona,check,
  }
  await command('Runtime.enable');await command('Page.enable');await command('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false});await command('Page.navigate',{url:url+'/'});await wait("document.querySelectorAll('.curve-button').length>0&&"+idle);await persona('trader');
  await click('#profile-open');await set('#zone','America/New_York');await click('#preferences-form button[type=submit]');
- await captureFrames();await openPpaBookings({click,wait,evaluate});
+ // The column and prior-total checks below need a valued grid before the first booking.
+ await captureFrames();await openPositions(click,wait);await openPpaBookings({click,wait,evaluate});
  await check('PPA exact market input choice is visible without opening Context',"document.querySelector('#ppa-frame').checkVisibility({checkVisibilityCSS:true,checkOpacity:true})&&!document.querySelector('#ppa-frame').closest('details:not([open])')");await chooseFrame(fixture.baseFrameAt);
  await check('PPA trade entry has every section visible together and no wizard navigation',"!document.querySelector('#ppa-next')&&!document.querySelector('#ppa-back')&&['ppa-book','ppa-from','ppa-components','ppa-preview','ppa-submit'].every(id=>document.getElementById(id).getClientRects().length>0)");
  await check('choosing an exact PPA frame opens its booking ticket in the common panel',"!document.querySelector('#ppa-ticket').hidden&&document.querySelector('#position-details-form').contains(document.querySelector('#ppa-ticket'))");
