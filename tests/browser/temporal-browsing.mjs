@@ -2,7 +2,7 @@
 export async function run({command,evaluate,wait,click,set,submit,persona,check,shot,idle,fitsWidth,errors,url}){
  await command('Runtime.enable');await command('Page.enable');
  await command('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false});
- await command('Page.navigate',{url:url+'/'});await wait("document.querySelectorAll('.curve-button').length>0&&"+idle);
+ await command('Page.navigate',{url:url+'/'});await wait("document.body.dataset.startupState==='ready'&&"+idle);
  await check('initial market date is the latest offered instant',`(()=>{const s=document.querySelector('#snapshot'),dates=[...s.options].filter(o=>o.value).map(o=>o.textContent);return !!s.value&&dates.length>0&&document.querySelector('#date-context-on').value!=='';})()`);
  await set('#snapshot','');await wait(idle);await click('#profile-open');await submit('#preferences-form');
  await check('an explicit empty market selection is retained when saving display preferences',"document.querySelector('#snapshot').value===''");

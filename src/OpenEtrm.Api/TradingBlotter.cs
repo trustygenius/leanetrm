@@ -116,7 +116,7 @@ public sealed partial class TradingBlotter(PreviewDatabase database,FuturesStore
   {
    if(trading is null||trading.Context.ContextId!=frame.ContextId)throw Invalid();
    var facts=await new TradePositionFacts(database).All(connection,trading,view.BookIds,view.PortfolioIds,ct);
-   var selected=filters.Select(facts);
+   var selected=filters.Select(facts,DateWorkspace.Date(trading.Context.EffectiveOn),trading.Frame.At);
    byType=selected.ToLookup(f=>f.Position.InstrumentType,f=>f.Position.TradeId);
    matches=selected.Select(f=>(f.Position.TradeId,f.Position.BindingId)).ToImmutableHashSet();
    if(matches.IsEmpty)return BlotterRun.Empty(view,summaries,sideSchedules);

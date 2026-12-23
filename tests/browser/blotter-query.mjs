@@ -6,7 +6,8 @@ import {idle as pageIdle} from './owned-browser.mjs';
 export async function openPositions(click,wait,timeout=30000){
  await click('#nav-futures',timeout);
  await wait(`(()=>{const run=document.querySelector('#blotter-query-run');
-  if(run?.checkVisibility()){if(run.disabled)return false;run.click();}
+  if(run?.checkVisibility()){if(run.disabled)return false;
+   document.querySelector('#blotter-stages-picker .scope-all').click();run.click();}
   return true;})()`,timeout);
  await wait(pageIdle,timeout);
 }
@@ -84,7 +85,7 @@ async function pendingFilters({evaluate,click,wait,check},complete,leaveEarly){
  }
  await check('the picker accepts an edit while pricing',"document.querySelector('#blotter-instrumentTypes').value==='future'");
  await evaluate('window.resumeValuation()');await wait(complete);
- const pending="document.querySelector('#blotter-instrumentTypes').value==='future'&&!window.queryReads.some(r=>r.path==='/api/trading/positions'&&r.body.tradeFilters)";
+ const pending="document.querySelector('#blotter-instrumentTypes').value==='future'&&!window.queryReads.some(r=>r.path==='/api/trading/positions'&&r.body.tradeFilters?.instrumentTypes.length)";
  await check('a late valuation preserves an unapplied instrument selection',pending);
  await click('#nav-market');await click('#nav-futures');await wait(complete);
  await check('returning to results leaves the selection pending until Apply',pending);

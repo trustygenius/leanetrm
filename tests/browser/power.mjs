@@ -1,7 +1,7 @@
 export async function run({command,wait,click,set,submit,persona,check,evaluate,idle,url,shot}){
   await command('Runtime.enable');await command('Page.enable');await command('Emulation.setDeviceMetricsOverride',{width:1440,height:1050,deviceScaleFactor:1,mobile:false});
   await command('Page.addScriptToEvaluateOnNewDocument',{source:`{const original=window.fetch;window.fetch=async(...args)=>{const response=await original(...args);if(!String(args[0]).endsWith('/power/catalog')||!response.ok)return response;const data=await response.clone().json();data.quantityChoices.push({...data.quantityChoices[0],commodityCode:'synthetic_other_commodity',label:'Synthetic other commodity quantity',specification:{...data.quantityChoices[0].specification,code:'synthetic_other_quantity'}});return new Response(JSON.stringify(data),{status:response.status,headers:{'Content-Type':'application/json'}});};}`});
-  await command('Page.navigate',{url:url+'/'});await wait("document.querySelectorAll('.curve-button').length>0&&"+idle);
+  await command('Page.navigate',{url:url+'/'});await wait("document.body.dataset.startupState==='ready'&&"+idle);
   const basis=async kind=>{await evaluate("(()=>{const s=document.querySelector('#power-quantity-basis');s.value=[...s.options].find(o=>o.textContent.startsWith("+JSON.stringify(kind==='flat_power'?'Flat MW':'Total MWh')+")).value;s.dispatchEvent(new Event('change'));})()");};
   await click('#example');await click('#nav-power');
   await check('Power TOUs lists the published ISO products for readers without authoring tools',"document.querySelectorAll('#tou-list tbody tr').length>=7&&document.querySelector('#tou-list').textContent.includes('Mon–Sat HE07–HE22')&&document.querySelector('#tou-editor').hidden");
@@ -28,7 +28,7 @@ export async function run({command,wait,click,set,submit,persona,check,evaluate,
   await check('published hour cells cannot independently override the selected product',"[...document.querySelectorAll('#power-normal-grid button')].every(b=>b.disabled)&&!document.querySelector('#power-result').hidden");
   await check('power screen contains no GUIDs',"!/[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[0-9a-f]{4}-[0-9a-f]{12}/i.test(document.querySelector('#power-page').innerText)");
   await shot('power-tou-standalone');
-  await click('#nav-market');await check('original curve management remains available',"!document.querySelector('#market-page').hidden&&document.querySelectorAll('.curve-button').length===11");
+  await click('#nav-market');await click('#curve-query-all');await check('original curve management remains available',"!document.querySelector('#market-page').hidden&&document.querySelectorAll('.curve-button').length===11");
   // Reopening the page starts a fresh check: economic choices are made again, never remembered as defaults.
   await click('#nav-power');await set('#power-product','pjm');await set('#power-block','all');await set('#power-minutes','60');await set('#power-price-type','Test');await set('#power-timing','End of day');
   await evaluate("(()=>{const s=document.querySelector('#power-contract');s.value=[...s.options].find(o=>o.textContent.startsWith('2021-03-01')).value;s.dispatchEvent(new Event('change'));})()");

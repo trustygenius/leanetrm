@@ -4,7 +4,7 @@ export async function run(a){
  const {command,evaluate,wait,click,set,submit,persona,check,shot,idle,url,fitsWidth}=a;
  await captureSideTerms(a);
  await command('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false});
- await command('Page.navigate',{url});await wait("document.querySelectorAll('.curve-button').length>0&&"+idle);await persona('trader');
+ await command('Page.navigate',{url});await wait("document.body.dataset.startupState==='ready'&&"+idle);await persona('trader');
  async function chooseFrame(){const frame=await evaluate("(async()=>{const w=await(await window.workspaceFetch('/api/workspace')).json();return w.frames.find(f=>w.initialFrameIds.includes(f.id)&&f.at.startsWith('2020-12-18')).id;})()");await set('#snapshot',frame);await wait(idle);}
  await chooseFrame();await click('#nav-futures');await wait(idle);await newTrade(a,'lng');
  const physical=['commodity','product','loadFacility','loadCustody','dischargeFacility','dischargeCustody','energyQuantityCode','clock'];

@@ -23,10 +23,18 @@ export const deskFields=['instrumentType','tradeReference','commodity','market',
 export const rowGroups=['book','market','instrumentType'] as const;
 export type RowGroup=typeof rowGroups[number]|null;
 export const tradeFields=['indexes','instrumentTypes','commodities'] as const;
-export type TradeFilters=Record<typeof tradeFields[number],string[]>;
-function readTradeFilters(value:unknown):TradeFilters{
- if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).length!==tradeFields.length)throw Error('Invalid saved trade filters.');
+export const stageChoices={active:'Active (unexpired)',expired:'Expired',closed:'Closed',undated:'No end recorded'};
+export const revisionChoices={original:'Original',amended:'Amended'};
+export type TradeFilters=Record<typeof tradeFields[number],string[]>&{stages?:string[];revisions?:string[]};
+export function readTradeFilters(value:unknown):TradeFilters{
+ if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).some(k=>![...tradeFields,'stages','revisions'].includes(k)))throw Error('Invalid saved trade filters.');
  const filters=value as TradeFilters;
+ for(const field of ['stages','revisions'] as const){
+  if(!Object.hasOwn(filters,field))continue;
+  const codes=filters[field],choices=field==='stages'?stageChoices:revisionChoices;
+  if(!Array.isArray(codes)||new Set(codes).size!==codes.length||codes.some(code=>typeof code!=='string'||!Object.hasOwn(choices,code)))
+   throw Error('Invalid saved trade filters.');
+ }
  for(const field of tradeFields){
   const codes=filters[field];
   if(!Array.isArray(codes)||codes.length>256||new Set(codes).size!==codes.length||

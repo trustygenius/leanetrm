@@ -6,7 +6,7 @@ import {filterSchedule,scheduleCells} from './position-schedules.mjs';
 export async function run(actions){
  const {command,evaluate,wait,click,set,check,persona,idle,url,fixture}=actions;
  await command('Emulation.setDeviceMetricsOverride',{width:1440,height:1100,deviceScaleFactor:1,mobile:false});
- await command('Page.navigate',{url});await wait("document.querySelectorAll('.curve-button').length>0&&"+idle);await persona('trader');
+ await command('Page.navigate',{url});await wait("document.body.dataset.startupState==='ready'&&"+idle);await persona('trader');
  // The Blotter prices every trade of the fixture, so its settling gets longer than the ordinary wait.
  const frame=await closeOn(evaluate,'2026-11-06');
  await set('#close-session',frame.session);await wait(idle,60000);await set('#snapshot',frame.id);await wait(idle,60000);

@@ -7,7 +7,7 @@ import {newTarget,popOut,press} from './blotter-window.mjs';
 export async function run({command,evaluate,wait,click,set,persona,check,shot,idle,url,tab}){
  await command('Runtime.enable');await command('Page.enable');
  await command('Emulation.setDeviceMetricsOverride',{width:1440,height:1100,deviceScaleFactor:1,mobile:false});
- await command('Page.navigate',{url:url+'/?example=exchange'});await wait("document.querySelectorAll('.curve-button').length>0&&"+idle);
+ await command('Page.navigate',{url:url+'/?example=exchange'});await wait("document.body.dataset.startupState==='ready'&&"+idle);
  await setupWorkspaceProbe(evaluate);
  await evaluate(`(()=>{const send=window.fetch;window.__exchangeCatalog=null;window.__exchangeWorkspaceReads=0;window.__exchangeCatalogReads=0;window.fetch=window.__workspaceProbe(send,async(input,init,send)=>{const path=String(input);if(path.endsWith('/api/trading/workspace'))window.__exchangeWorkspaceReads++;if(path.endsWith('/api/futures/catalog'))window.__exchangeCatalogReads++;const response=await send(input,init);if(path.endsWith('/api/futures/catalog')&&response.ok){const data=await response.clone().json();if(data.kind==='priced_contracts')window.__exchangeCatalog=data;}return response;});})()`);
  await persona('trader');await click('#example');await openPositions(click,wait);
@@ -30,12 +30,12 @@ export async function run({command,evaluate,wait,click,set,persona,check,shot,id
  await select('ice_wah','Nov');await check('basis future shows its exact benchmark and independent quote meaning',"(()=>{const t=document.querySelector('#futures-terms').textContent,c=window.__exchangeCatalog.contracts.find(c=>c.curve==='ice_wah'&&c.basisSettlement?.benchmarkSeries.code==='nymex_ng_20261101');return c?.index==='waha_bidweek'&&c.indexName==='Waha Bidweek'&&typeof c.benchmarkName==='string'&&!c.benchmarkName.includes('_')&&t.includes(c.indexName+' minus '+c.benchmarkName)&&!t.includes('waha_bidweek')&&t.includes('own market factor');})()");
  await check('unconfirmed daily maturities are excluded from trading',"!window.__exchangeCatalog.contracts.some(c=>['ice_css','ice_pda'].includes(c.curve))");
  await shot('exchange-contract-entry');
- await command('Page.navigate',{url:url+'/'});await wait("document.querySelectorAll('.curve-button').length>0&&"+idle);await persona('trader');await click('#example');await openPositions(click,wait);
+ await command('Page.navigate',{url:url+'/'});await wait("document.body.dataset.startupState==='ready'&&"+idle);await persona('trader');await click('#example');await openPositions(click,wait);
  await newTrade({click,wait},'futures');
  await check('returning to the original example restores its independent dated catalog',"document.querySelector('#example-dataset').value==='baseline'&&document.querySelector('#futures-contract').options.length===1");
  // The Blotter popped out of the exchange example reads that example, and so does a position's own window opened from it. A fresh page, as
  // pressing Pop out is a person's gesture, after which the page would ask before it is left holding the edits above.
- await command('Page.navigate',{url:url+'/?example=exchange'});await wait("document.querySelectorAll('.curve-button').length>0&&"+idle);
+ await command('Page.navigate',{url:url+'/?example=exchange'});await wait("document.body.dataset.startupState==='ready'&&"+idle);
  await click('#example');await openPositions(click,wait);await wait("!!document.querySelector('#desk-positions .tabulator-row[data-row-key]')&&"+idle,30000);
  const popup=await popOut({command,evaluate,url,tab});
  await check('the pop-out Blotter reads the exchange example it was popped out of',JSON.stringify(await popup.evaluate("performance.getEntriesByType('resource').some(r=>['/examples/exchange/api/trading/workspace','/examples/exchange/api/trading/workspace/stream'].includes(new URL(r.name).pathname))&&!performance.getEntriesByType('resource').some(r=>['/api/trading/workspace','/api/trading/workspace/stream'].includes(new URL(r.name).pathname))")));

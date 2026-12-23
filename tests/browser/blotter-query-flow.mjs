@@ -30,10 +30,28 @@ export async function withTradeQuery({command,evaluate,wait,click,set,persona,ch
  }finally{await command('Page.removeScriptToEvaluateOnNewDocument',{identifier});}
 
  async function saveAndRestore(step=async()=>{}){
-  await step('Find trades opens before any positions are loaded.');
+  await check('Active is selected on a fresh query without retrieving positions',
+   "document.querySelector('#blotter-stages').value==='active'&&!document.querySelector('#blotter-revisions').value&&"+empty);
+  await step('New queries start with active trades at the selected close.');
+  await click('#blotter-stages-picker>summary');await click('#blotter-stages-picker .scope-all');
+  await click('#blotter-stages-picker>summary');
   await click('#blotter-query-run');await wait(complete);
-  await check('an explicit all-trades query reads the synthetic positions','window.queryFacts.total>1');
+  await check('an explicit all-trades query reads the synthetic positions',"window.queryFacts.total>1&&!window.queryReads.find(r=>r.path==='/api/trading/positions').body.tradeFilters");
   await step('Show all trades requests the positions in this synthetic workspace.');
+  await click('#blotter-new-query');await wait(ready);
+  await click('#blotter-stages-picker>summary');
+  await click('#blotter-stages-picker input[value=active]');
+  await click('#blotter-stages-picker input[value=expired]');
+  await click('#blotter-revisions-picker>summary');
+  await click('#blotter-revisions-picker input[value=amended]');
+  await click('#blotter-revisions-picker>summary');
+  await step('Combine Expired and Amended, or clear either field to include all choices.');
+  await click('#blotter-query-run');await wait(complete);
+  await check('expiry and amendment reach the same position query',
+   "(()=>{const f=window.queryReads.filter(r=>r.path==='/api/trading/positions').at(-1).body.tradeFilters;return f.stages.join()==='expired'&&f.revisions.join()==='amended'&&window.queryFacts.positions.every(p=>p.revision>1);})()");
+  await click('#blotter-new-query');await wait(ready);await evaluate('window.queryReads=[]');
+  await click('#blotter-query-run');await wait(complete);
+  await check('a new query returns to active trades',"window.queryFacts.total>0&&window.queryReads.find(r=>r.path==='/api/trading/positions').body.tradeFilters.stages.join()==='active'");
   const {bookId,tradeReference,instrumentType}=await evaluate('window.queryFacts.positions[0]');
   await click('#blotter-new-query');await wait(ready);
   await click('#blotter-books-picker>summary');await click('#blotter-books-picker input[value="'+bookId+'"]');
@@ -53,7 +71,7 @@ export async function withTradeQuery({command,evaluate,wait,click,set,persona,ch
   await click('#blotter-query-run');await wait(complete);
   const selected=`(()=>{const facts=window.queryReads.filter(r=>r.path==='/api/trading/positions');
     const rows=[...document.querySelectorAll('#desk-positions .tabulator-row[data-row-key]')];
-    return facts.length===1&&JSON.stringify(facts[0].body.tradeFilters?.instrumentTypes)===JSON.stringify([${JSON.stringify(instrumentType)}])&&
+    return facts.length===1&&facts[0].body.tradeFilters?.stages?.join()==='active'&&JSON.stringify(facts[0].body.tradeFilters?.instrumentTypes)===JSON.stringify([${JSON.stringify(instrumentType)}])&&
       JSON.stringify(facts[0].body.bookIds)===JSON.stringify([${JSON.stringify(bookId)}])&&
     !window.previewed&&rows.length>0&&rows.every(row=>row.textContent.includes(${JSON.stringify(tradeReference)}));})()`;
   await wait(selected);

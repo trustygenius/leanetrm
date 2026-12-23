@@ -238,15 +238,39 @@ The default arrangement, top to bottom:
 
 ## Scope and personal sidebar views
 
-Start with **Find trades**. Select portfolios, books, instrument types,
-commodities or indexes. Optionally type a trade ID, market or instrument,
-then press **Run query** or Enter. With no
-criteria, **Show all trades** explicitly requests all authorized books.
+**Find trades** starts with **Active (unexpired)** at the selected close.
+Change **Lifecycle stages** or clear it with **Use all lifecycle stages**.
+Choose **Original** or **Amended** independently under **Revisions**.
+For example, choose only **Expired** and **Amended** to find expired trades
+whose latest visible booking is a revision. Either control accepts multiple
+choices. Both are available without a directory lookup for traded terms.
+
+- **Active** includes future starts. Futures use the booked contract expiry
+  and futures options use their own series expiry. Other contracts use the
+  end of delivery. A timed end is compared with the close instant. An
+  exclusive date end is compared with the business date. The end itself
+  counts as expired.
+- **Closed** includes fully exercised or assigned options. Recorded option
+  expiry counts as **Expired**. Partially closed lots follow the expiry of
+  the remaining position. The premium binding stays with its option.
+- With several delivery bindings the trade stays active while any continues.
+  **No end recorded** covers missing end information when no binding is
+  known to be active.
+- **Original** means visible revision 1. **Amended** means a later visible
+  revision. These filters select whole official trades at the chosen
+  cutoff. They do not change ledger state or settle outstanding cash.
+
+Select portfolios, books, instrument types, commodities or indexes.
+Optionally type a trade ID, market or instrument, then press **Run query**
+or Enter. With no criteria, **Show all trades** requests all authorized books.
+Saved views without stage or revision criteria still include every stage or
+revision respectively. Reopening a saved Active query evaluates it at the
+newly selected close.
 **New query** starts again. Opening the page alone does not read positions
 or start a valuation. A return within the same tab can resume a chosen
 result after the usual freshness check.
 
-Open any of the three trade pickers to request the choices for the selected
+Open the instrument, commodity or index picker to request the choices for the selected
 books and portfolios. The index list shows only indexes on readable trades
 at the selected cutoff. Search by name or code across the entire list.
 **Show more** extends the first 60 choices. Select several values with the
@@ -284,10 +308,13 @@ and named gas cash indexes. Curve names and implied market exposures do
 not identify an index. The server combines explicitly referenced commodities
 on cross-commodity swaps and heat-rate calls.
 
-Position pages and Blotter views accept optional `tradeFilters` with three
-arrays of unique codes, `indexes`, `instrumentTypes` and `commodities`.
-Each field accepts up to 256 selections. Summaries must name the same
-scope. Existing version 6 layouts without the field remain valid.
+Position pages and Blotter views accept optional `tradeFilters`. The
+`indexes`, `instrumentTypes` and `commodities` arrays are required when
+the filter is present and each accepts up to 256 unique codes.
+Two optional arrays select `stages` (`active`, `expired`, `closed`, `undated`)
+and `revisions` (`original`, `amended`). An absent or empty array adds no
+restriction. Summaries must name the same scope. Existing version 6 layouts
+remain valid. Only the fresh query form preselects `active`.
 
 Blotter and Risk share searchable checkbox pickers for portfolios and books.
 Choosing portfolios shows their included books, using exact memberships from

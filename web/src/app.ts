@@ -188,7 +188,7 @@ function cancelCurveRead(){curveRead?.abort();curveRead=undefined;$('market-page
 function invalidateReadIdentity(){
  if(asyncIdentityLost)return;asyncIdentityLost=true;readClient.close();cancelCurveRead();pageRead?.controller.abort();pageRead=undefined;
  curve='';workspace=undefined;result=undefined;historyData=undefined;boardObserver?.cancel();boardObserver=undefined;boardShapes=undefined;
- clearPrices();futures.reset(null);riskJobs.reset();$('curves').replaceChildren();$('market-board-groups').replaceChildren();
+ forgetCurveQuery();clearPrices();futures.reset(null);riskJobs.reset();$('curves').replaceChildren();text('curve-count','');$('curve-detail').hidden=true;$('market-board').hidden=true;
  text('error','The account or market context changed in another view. Reload the page to read its current authorized data.');$('error').hidden=false;syncControls();
 }
 function readPage(name:string,work:(signal:AbortSignal)=>Promise<void>){
@@ -215,7 +215,7 @@ const data=()=>{if(!workspace)throw Error('Market data is still loading.');retur
 const directory=()=>{if(!navigation)throw Error('Market navigation is still loading.');return navigation;};
 const frame=()=>{const found=directory().frames.find(f=>f.id===select('snapshot').value);if(!found)throw Error('Choose a market date above.');return found;};
 const selectedCurve=()=>exactRow(allCurves(data()),'code',curve);
-const listedCurve=()=>{const found=directory().curves.find(c=>c.code===curve);if(!found)throw Error('Some market details are missing or inconsistent. Refresh and try again.');return found;};
+const listedCurve=(code=curve)=>{const found=directory().curves.find(c=>c.code===code);if(!found)throw Error('Some market details are missing or inconsistent. Refresh and try again.');return found;};
 function pointValueSelection(){
  const listed=navigation?.curves.find(item=>item.code===curve);if(!listed)return;
  const snapshot=select('snapshot').value;
@@ -241,6 +241,7 @@ function syncControls(){
   renderWorkspaceMode();
   // A view that keeps its controls' states itself (data-own-controls: the deal ticket, coming-soon entries) is left as it drew them.
   document.querySelectorAll<HTMLButtonElement|HTMLInputElement|HTMLSelectElement|HTMLTextAreaElement>('button,input,select,textarea').forEach(n=>{if(!n.closest('[data-own-controls]'))n.disabled=busy;});
+  if(asyncIdentityLost||sessionEnded)for(const control of document.querySelectorAll<HTMLInputElement|HTMLButtonElement>('#curve-query input,#curve-query button'))control.disabled=true;
   if(!busy){$('save').toggleAttribute('disabled',!canCorrect());select('snapshot').disabled=['admin','ai'].includes(page);$('follow-live').toggleAttribute('disabled',!select('snapshot').value);}
   $('use-business-date-current').toggleAttribute('disabled',busy||!$<HTMLInputElement>('date-context-on').value);
   for(const chip of document.querySelectorAll<HTMLButtonElement>('#curve-closes button'))chip.disabled=busy||!!curveRead;
@@ -643,15 +644,30 @@ function renderFrames(value:string){const frames=offeredFrames(),working=new Set
  choose('snapshot',[{value:'',name:closeSession===null?'Choose a session first':frames.length?'Choose a date…':'No inputs for this context date'},
   ...frameOptions(frames,prefs.timeZone).map(o=>working.has(o.value)?{...o,name:workingSnapshot(o.name)}:o)],value);select('snapshot').title=`Times shown in ${prefs.timeZone}`;shownClose=select('snapshot').value;invalidateMarketDates();}
 // The board's shapes are those of one close of one directory, read for one account and context: any change of them leaves none read.
-const boardScope=()=>JSON.stringify([administrationScope,currentProfile,select('snapshot').value,contextDirty]);
+// Undefined waits for the user's first query. An explicitly empty search matches the selected market and type.
+let curveQuery:string|undefined;
+const curveSearch=$<HTMLInputElement>('curve-query-text');
+function forgetCurveQuery(){
+  curveQuery=undefined;curveSearch.value='';forgetLastCloses();
+  boardObserver?.cancel();boardObserver=undefined;boardLoading=undefined;boardShapes=undefined;observeBoard=()=>{};
+  $('market-board-groups').replaceChildren();text('market-board-title','Choose curves');
+}
+const boardScope=()=>JSON.stringify([administrationScope,currentProfile,select('snapshot').value,closeSession,contextDirty,curveQuery,prefs.market,prefs.marketType]);
 function readShapes():ReadonlyMap<string,CurveShape|string>{const kept=boardShapes;return kept&&kept.owner===navigation&&kept.scope===boardScope()?kept.shapes:new Map();}
-const board=()=>marketBoard(directory(),{by:prefs.browseBy,commodity:prefs.market,type:prefs.marketType},readShapes());
+function board(){
+  if(asyncIdentityLost||sessionEnded)return [];
+  if(curveQuery!==undefined)return marketBoard(directory(),{by:prefs.browseBy,commodity:prefs.market,type:prefs.marketType,query:curveQuery},readShapes());
+  // A direct link can open a single curve without opting into a full library.
+  if(!curve)return [];
+  const owner=directory();
+  return marketBoard({...owner,curves:owner.curves.filter(c=>c.code===curve)},{by:prefs.browseBy,commodity:null,type:'all'},readShapes());
+}
 // Choosing a curve, from the library or from its card on the board, or no curve, which shows the board again.
 async function selectCurve(code:string,signal?:AbortSignal){
   signal?.throwIfAborted();
-  const previous=curve?listedCurve().source:null;
+  const previous=curve?directory().curves.find(c=>c.code===curve)?.source:null;
+  const selected=code?listedCurve(code).source:null;
   curve=code;
-  const selected=curve?listedCurve().source:null;
   if(JSON.stringify(previous)!==JSON.stringify(selected))workspace=undefined;
   invalidateMarketDates();
   const priced=curve&&select('snapshot').value&&!$('curve-detail').hidden&&!$('curve-chart').classList.contains('empty');
@@ -680,23 +696,31 @@ function chooseCurve(code:string){
 }
 // The market board, while no curve is shown: every listed curve at the selected close, or what to choose before there is one.
 function renderMarketBoard(){
-  const shown=!curve||!workspace,close=navigation&&!contextDirty?navigation.frames.find(f=>f.id===select('snapshot').value):undefined;
-  $('market-board').hidden=!shown;$('market-board-empty').hidden=!!close;$('market-board-groups').hidden=!close;
-  text('market-board-status',close?`Prices at the close of ${instant(close.at)}`:'');
-  text('market-board-empty-title',contextDirty?'Apply the changed context':'Choose a market date');
-  text('market-board-empty-help',contextDirty?'View the changed context, then choose a close in As of to see every curve at it.':'Pick a close in As of above to see every curve at that close, or choose a curve from the list.');
-  if(shown&&close)renderBoard($('market-board-groups'),board(),chooseCurve,busy,curve=>lastCloses.get(curve)?.businessDate??null,code=>{const configuration=directory().curveConfigurations.find(c=>c.curve===code);return configuration?curveConfigurationButton(curveName(code),configuration):null;});else $('market-board-groups').replaceChildren();
+  const shown=!asyncIdentityLost&&!sessionEnded&&(!curve||!workspace),close=navigation&&!contextDirty?navigation.frames.find(f=>f.id===select('snapshot').value):undefined;
+  const waiting=curveQuery===undefined,groups=shown&&!waiting&&navigation?board():[];
+  const count=groups.reduce((total,group)=>total+group.cards.length,0),display=!!close&&count>0;
+  $('curve-query-new').hidden=waiting&&!curve;
+  $('market-board').hidden=!shown;$('market-board-empty').hidden=display;$('market-board-groups').hidden=!display;
+  text('market-board-title',waiting?'Choose curves':String(count)+(count===1?' curve':' curves')+(curveQuery?' matching “'+curveQuery+'”':''));
+  text('market-board-status',close&&!waiting?'Prices at the close of '+instant(close.at):'');
+  text('market-board-empty-title',waiting?'Find curves at this close':!count?'No matching curves':contextDirty?'Apply the changed context':'Choose a market date');
+  text('market-board-empty-help',waiting?'Enter a name or code, or use the market and type filters. Run the query to see matching curves.':
+    !count?'Try another name, code, market or type.':contextDirty?'Apply the changed context to see prices.':'Choose a close in As of or open a curve from the list.');
+  if(shown&&display)renderBoard($('market-board-groups'),groups,chooseCurve,busy,curve=>lastCloses.get(curve)?.businessDate??null,code=>{const configuration=directory().curveConfigurations.find(c=>c.curve===code);return configuration?curveConfigurationButton(curveName(code),configuration):null;});else $('market-board-groups').replaceChildren();
+  // Last-close labels can replace cards after the first batch was observed.
+  observeBoard();
 }
 // Optional card and library sparklines read only after their element enters the viewport.
 // Every delayed reply is tied to the same account directory, close and context.
 let boardObserver:{cancel:()=>void;reset:(targets:Iterable<Element>)=>void}|undefined,observeBoard=()=>{};
 let boardLoading:{owner:object;generation:number;scope:string;reading:()=>boolean}|undefined;
 async function loadBoard(){
+  if(page==='market'&&curveQuery!==undefined&&!lastClosesRequested)void loadLastCloses();
   if(page==='market'&&navigation&&boardLoading?.owner===navigation&&boardLoading.generation===marketGeneration&&boardLoading.scope===boardScope()&&boardLoading.reading()){
-    renderBrowse();renderMarketBoard();observeBoard();return;
+    renderBrowse();renderMarketBoard();return;
   }
   boardObserver?.cancel();boardObserver=undefined;
-  if(page!=='market'||contextDirty||!navigation||!select('snapshot').value)return;
+  if(page!=='market'||contextDirty||!navigation||curveQuery===undefined||!select('snapshot').value)return;
   const owner=directory(),started=marketGeneration,scope=boardScope(),source={snapshotId:frame().id,context:historicalContext()};
   const current=()=>boardObserver===observer&&page==='market'&&!contextDirty&&navigation===owner&&started===marketGeneration&&scope===boardScope();
   const reader=batchReads<string,CurveShape|string>({maximum:curvesPerRead,current,
@@ -706,7 +730,7 @@ async function loadBoard(){
     },
     received:(read,curves)=>{
       const shapes=new Map(readShapes());for(const code of curves)shapes.set(code,read.get(code)??'Curve shape unavailable · the read did not return this curve');
-      boardShapes={owner,scope,shapes};renderBrowse();renderMarketBoard();observe();
+      boardShapes={owner,scope,shapes};renderBrowse();renderMarketBoard();
     }});
   const visibility=visibleReads(current,target=>{void reader.get([(target as HTMLElement).dataset.curve!]);});
   const observer={reset:visibility.reset,cancel:()=>{reader.cancel();visibility.cancel();}};
@@ -718,17 +742,20 @@ async function loadBoard(){
     }
     observer.reset(targets);
   };
-  boardObserver=observer;observeBoard=observe;boardLoading={owner,generation:started,scope,reading:reader.busy};renderBrowse();renderMarketBoard();observe();
+  boardObserver=observer;observeBoard=observe;boardLoading={owner,generation:started,scope,reading:reader.busy};renderBrowse();renderMarketBoard();
 }
 // Every curve keeps an inspection destination, even when its authoring is unavailable.
 // Each listed curve's newest close in the chosen session, from the backend. A read that fails leaves the curves naming none.
-let lastCloses:ReadonlyMap<string,{curve:string;id:string;businessDate:string;at:string}>=new Map(),lastClosesRead=0;
+let lastCloses:ReadonlyMap<string,{curve:string;id:string;businessDate:string;at:string}>=new Map(),lastClosesRead=0,lastClosesRequested=false;
 const lastCloseText=(code:string)=>{const last=lastCloses.get(code);return last?` · last close ${displayDate(last.businessDate)}`:'';};
+function forgetLastCloses(){lastClosesRead++;lastCloses=new Map();lastClosesRequested=false;}
 async function loadLastCloses(){
- const started=++lastClosesRead,owner=directory(),session=closeSession;lastCloses=new Map();
- if(session===null)return;
- try{const read=await api<{curves:{curve:string;id:string;businessDate:string;at:string}[]}>('market/last-closes',{session});if(started===lastClosesRead&&navigation===owner){lastCloses=new Map(read.curves.map(item=>[item.curve,item]));renderBrowse();renderMarketBoard();}}
- catch{/* a curve then names no last close */}
+ forgetLastCloses();
+ if(!navigation||contextDirty||sessionEnded||asyncIdentityLost||closeSession===null||curveQuery===undefined||!board().length)return;
+ lastClosesRequested=true;
+ const started=lastClosesRead,owner=navigation,session=closeSession;
+ try{const read=await api<{curves:{curve:string;id:string;businessDate:string;at:string}[]}>('market/last-closes',{session});if(started===lastClosesRead&&navigation===owner&&closeSession===session&&!contextDirty&&!sessionEnded&&!asyncIdentityLost){lastCloses=new Map(read.curves.map(item=>[item.curve,item]));renderBrowse();renderMarketBoard();}}
+ catch{if(started===lastClosesRead)lastClosesRequested=false;}
 }
 // The closes the curve in view can price, newest first. Reading them is separate from pricing, so a close the curve is missing from still lists the closes it has.
 let curveCloses:{key:string;closes:{id:string;businessDate:string}[]}|undefined;
@@ -818,8 +845,7 @@ function renderBrowse(){
     section.ontoggle=()=>{if(!section.isConnected||navigation!==owner)return;const closed=prefs.collapsedCurveGroups.includes(key);if(closed===!section.open)return;prefs.collapsedCurveGroups=section.open?prefs.collapsedCurveGroups.filter(k=>k!==key):[...prefs.collapsedCurveGroups,key].slice(-64);persist();};
     // Named commodity and curve-kind icons distinguish identity; the sparkline is decorative.
     group.cards.forEach(c=>{const button=el('button'),line=librarySparkline(c),commodity=commodityIcon(c);button.dataset.curve=c.curve;button.className='curve-button'+(c.curve===curve?' selected':'');button.disabled=busy;button.setAttribute('aria-pressed',String(c.curve===curve));button.append(...commodity?[commodity]:[],kindBadge(c.curveKind),el('span',c.name),el('small',c.type+lastCloseText(c.curve)),...(line?[line]:[]));button.onclick=()=>chooseCurve(c.curve);const configuration=directory().curveConfigurations.find(item=>item.curve===c.curve);section.append(configuration?curveRow(button,c.name,configuration):button);});return section;}));
-  if(!groups.length)$('curves').append(el('p','No curves match these choices.'));
-  observeBoard();
+  if(curveQuery!==undefined&&!groups.length)$('curves').append(el('p','No curves match these choices.'));
 }
 function renderContext(){
   const example=directory().example;$('example').hidden=!example;text('example-help',example?`${curveName(example.curve)} · ${instant(example.at)}`:'No market inputs have been imported.');renderLayout();renderBrowse();renderMarketBoard();$('curve-detail').hidden=!curve||!workspace;
@@ -1265,6 +1291,7 @@ async function loadProfileCloseConvention(){
 }
 let navigationSnapshot='';
 async function loadNavigation(snapshot='',read=api){
+  forgetLastCloses();
   cancelCurveRead();pageRead?.controller.abort();pageRead=undefined;readClient.reset();
   riskJobs.contextChanged();
   if(!nativeCurveInspector.element.hidden){nativeCurveInspector.element.hidden=true;curveDefinitions.element.hidden=false;}
@@ -1315,7 +1342,26 @@ function connectLive(selection:LiveSelection){
  });
  stream.onerror=()=>{if(liveStream===stream)liveUpdates?.disconnected();};
 }
-async function reload(selected:string){await loadNavigation();curveCloses=undefined;renderFrames(selected);if(curve)await loadWorkspace();renderContext();await loadBoard();void loadLastCloses();void renderCurveCloses();}
+async function reload(selected:string){await loadNavigation();curveCloses=undefined;renderFrames(selected);if(curve)await loadWorkspace();renderContext();await loadBoard();void renderCurveCloses();}
+async function runCurveQuery(action:'run'|'new'|'all'){
+  if(busy||!navigation||page!=='market'||asyncIdentityLost||sessionEnded)return;
+  const owner=navigation,search=curveSearch.value.trim();
+  if(!await mayLeave('page')||owner!==navigation||page!=='market'||busy||asyncIdentityLost||sessionEnded)return;
+  if(pageRead?.page==='market'){pageRead.controller.abort();pageRead=undefined;}
+  cancelCurveRead();
+  await act(async()=>{
+    if(action!=='run'){
+      curveSearch.value='';prefs.market=null;prefs.marketType='all';persist();
+    }
+    if(action==='new')forgetCurveQuery();
+    else curveQuery=action==='all'?'':search;
+    await selectCurve('');
+  });
+  if(action==='new')curveSearch.focus();
+}
+$('curve-query').onsubmit=event=>{event.preventDefault();void runCurveQuery('run');};
+$('curve-query-all').onclick=()=>void runCurveQuery('all');
+$('curve-query-new').onclick=()=>void runCurveQuery('new');
 async function updateFilters(){
   prefs.browseBy=select('browse-by').value as Preferences['browseBy'];prefs.market=select('commodity').value||null;persist();
   if(curve&&!navigationGroups(directory(),prefs.browseBy,prefs.market,prefs.marketType).some(g=>g.curves.some(c=>c.code===curve))){curve='';invalidateMarketDates();clearPrices();}
@@ -1397,6 +1443,7 @@ async function loadIdentity(initialAccess?:unknown,startup?:StartupScreenControl
   endOfDay.reset();$('end-of-day-page').hidden=true;settlementStatements.reset();$('settlement-statements-page').hidden=true;settlementDocuments.reset();$('settlement-documents-page').hidden=true;documentRegister.reset();$('document-register-page').hidden=true;exchangeIntake.reset();$('exchange-intake-page').hidden=true;fxWorkspace.reset();$('fx-markets-page').hidden=true;marginWorkbench.reset();$('margin-page').hidden=true;lifecycle.reset();$('lifecycle-page').hidden=true;physicalOperations.reset();$('physical-operations-page').hidden=true;deliverySetup.reset();referenceConsole.reset();curveWorkspace.reset();customCurves.reset();$('custom-curves-page').hidden=true;volSurfaces.reset(true);$('vol-surfaces-page').hidden=true;optionChains.reset();$('options-page').hidden=true;riskJobs.reset();riskViewsNav.reset();$('risk-page').hidden=true;facilities.reset();facilityViewsNav.reset();$('facilities-page').hidden=true;jobs.reset();$('jobs-page').hidden=true;dashboard.reset();$('dashboard-page').hidden=true;
 
   intervalSeries.reset();intervalCurves.reset();gas.reset();crude.reset();lng.reset();$('lng-page').hidden=true;gasSetup.reset();crudeSetup.reset();$('crude-setup-page').hidden=true;$('gas-setup-page').hidden=true;$('gas-page').hidden=true;$('crude-page').hidden=true;referenceEditor.reset();$('interval-series-page').hidden=true;$('interval-curves-page').hidden=true;parties.reset();unitConverter.reset();futures.reset(null);blotterViews={listed:[],shown:null};renderBlotterViews();schedules.reset();dateEditor.reset();priceSetup.reset();curveDefinitions.reset();$('curve-definitions-page').hidden=true;volSurfaceDefinitions.reset();$('vol-surface-definitions-page').hidden=true;scheduleWorkspace?.reset();administration.reset();aiSettings.reset();agentGrants.reset();contextDirty=false;$('parties-page').hidden=true;$('futures-page').hidden=true;$('blotter-away').hidden=true;$('no-access-page').hidden=true;
+  forgetCurveQuery();
   $('context-toolbar').hidden=true;curve='';clearPrices();clearReference();referenceTable='';referenceReturn=undefined;referenceNavigation.clear();marketGeneration++;workspace=undefined;consoleTables=undefined;navigation=undefined;setCurveNames([]);permissions=[];choose('snapshot',[{value:'',name:'Choose a date…'}],'');marketCalendar.reset();pendingWorkingTarget=undefined;workspaceCloses=undefined;closeBasis=undefined;select('snapshot').closest<HTMLElement>('.date-control')!.hidden=true;$('curves').replaceChildren();$('market-page').hidden=true;$('reference-page').hidden=true;$('schedules-page').hidden=true;$('price-setup-page').hidden=true;$('admin-page').hidden=true;$('ai-page').hidden=true;accessPolicy.reset();assistantPolicy.reset();issueReportPolicy.reset();issueReports.reset();$('date-context').hidden=true;
   if(initialAccess===undefined)permissions=(await api<{permissions:string[]}>('access')).permissions;
   else{
@@ -1493,8 +1540,6 @@ async function loadIdentity(initialAccess?:unknown,startup?:StartupScreenControl
     openedLink=null;
   }
   else{$('no-access-page').hidden=false;text('page-title','Workspace access');text('status','This account has no current workspace permissions.');}
-  // Read after the first page, since each request of a session waits for the one before it.
-  if(read)void loadLastCloses();
   if(unopened!==undefined)throw unopened;
 }
 select('close-session').onchange=()=>{
@@ -1502,7 +1547,7 @@ select('close-session').onchange=()=>{
  if(!chosen||chosen===closeSession)return;
  leaving(async()=>{
   pendingWorkingTarget=undefined;closeSession=chosen;select('close-session').value=chosen;$('close-session-status').hidden=true;renderWorkspaceMode();
-  void loadLastCloses();
+  void loadLastCloses();renderBrowse();renderMarketBoard();
   clearPrices();renderFrames('');await openNewestClose();
  },'closes');
 };
@@ -1558,7 +1603,7 @@ document.querySelectorAll<HTMLButtonElement>('[data-type]').forEach(b=>b.onclick
 document.querySelectorAll<HTMLButtonElement>('.tab').forEach(b=>b.onclick=()=>{if(busy)return;prefs.tab=b.dataset.view as Preferences['tab'];persist();try{showView(prefs.tab);}catch(error){showFailure(error);}assistant.sync();});
 let scheduleWorkspace:ReturnType<typeof setupScheduleWorkspace>|undefined;
 const schedules=setupShortcutEditor(act,{time:api,load:()=>api('schedules'),preview:draft=>api('schedules/preview',draft),keep:draft=>api('schedules/keep',draft),resolve:body=>api('schedules/resolve',body)},()=>busy,()=>prefs.timeZone);
-function dirtyContext(){appModules.dirtyContext();settlementStatements.reset();settlementDocuments.reset();exchangeIntake.reset();fxWorkspace.reset();marginWorkbench.reset();cancelCurveRead();pageRead?.controller.abort();pageRead=undefined;priceSetup.reset();lifecycle.reset();physicalOperations.reset();facilities.reset();curveDefinitions.contextChanged();volSurfaceDefinitions.contextChanged();riskJobs.contextChanged();volSurfaces.reset();optionChains.reset();scheduleWorkspace?.calendar.reset();dateEditor.contextChanged();gasSetup.reset();crudeSetup.reset();stopLive();marketGeneration++;jobs.contextChanged();customCurves.contextChanged();intervalSeries.reset();intervalCurves.reset();gas.reset();crude.reset();parties.reset();clearReference();referenceNavigation.clear();futures.reset('inputs');contextDirty=true;facilities.sync();curveMarks.sync();clearPrices();if(page==='dashboard')dashboard.closeChanged();if(navigation)renderBrowse();renderMarketBoard();text('environment-context-note','Context changed · choose Apply to use it.');renderWorkspaceMode();}
+function dirtyContext(){forgetLastCloses();appModules.dirtyContext();settlementStatements.reset();settlementDocuments.reset();exchangeIntake.reset();fxWorkspace.reset();marginWorkbench.reset();cancelCurveRead();pageRead?.controller.abort();pageRead=undefined;priceSetup.reset();lifecycle.reset();physicalOperations.reset();facilities.reset();curveDefinitions.contextChanged();volSurfaceDefinitions.contextChanged();riskJobs.contextChanged();volSurfaces.reset();optionChains.reset();scheduleWorkspace?.calendar.reset();dateEditor.contextChanged();gasSetup.reset();crudeSetup.reset();stopLive();marketGeneration++;jobs.contextChanged();customCurves.contextChanged();intervalSeries.reset();intervalCurves.reset();gas.reset();crude.reset();parties.reset();clearReference();referenceNavigation.clear();futures.reset('inputs');contextDirty=true;facilities.sync();curveMarks.sync();clearPrices();if(page==='dashboard')dashboard.closeChanged();if(navigation)renderBrowse();renderMarketBoard();text('environment-context-note','Context changed · choose Apply to use it.');renderWorkspaceMode();}
 const parties=setupPartyEditors({api,act,busy:()=>busy,zone:()=>prefs.timeZone,profile:()=>administrationScope+':'+currentProfile,source:()=>{if(contextDirty)throw Error('Apply the changed context first.');return frame().id;}});
 
 const lifecycle=setupLifecycle($('lifecycle-page'),{api,act,busy:()=>busy,zone:()=>prefs.timeZone,

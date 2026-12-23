@@ -5,7 +5,7 @@ export async function run(actions){
  const {command,evaluate,wait,click,set,check,persona,idle,url,gasAmendment:fixture}=actions;
  const ticket='#gas-ticket .deal-ticket',helpers=gasTicket(actions,ticket);
  await command('Emulation.setDeviceMetricsOverride',{width:1440,height:1050,deviceScaleFactor:1,mobile:false});
- await command('Page.navigate',{url});await wait("document.querySelectorAll('.curve-button').length>0&&"+idle);await persona('trader');
+ await command('Page.navigate',{url});await wait("document.body.dataset.startupState==='ready'&&"+idle);await persona('trader');
  await blotterAt(actions,await decemberClose(evaluate));
  await set('#blotter-filters .table-search',fixture.tradeReference);
  const row=`#desk-positions [data-row-key="${fixture.tradeId}:${fixture.instrumentId}"] .desk-reference`;

@@ -352,7 +352,14 @@
         <div class="browse-controls"><div><label for="commodity">Market</label><select id="commodity"><option value="">All markets</option></select></div><div><label for="browse-by">Group by</label><select id="browse-by"><option value="commodity">Commodity</option><option value="marketType">Market type</option></select></div></div></div>
       <div id="curves"></div></section>
     <div class="market-content">
-      <section id="market-board" data-assistant-presentation-target class="market-board" aria-labelledby="market-board-title"><header class="market-board-head"><div><p class="eyebrow">Market board</p><h2 id="market-board-title">Every curve at this close</h2><p id="market-board-status" class="market-board-status"></p></div><div class="market-board-sample"><button id="example" type="button" class="secondary">Open sample prices</button><p id="example-help" class="fine-print"></p></div></header><div id="market-board-empty" class="market-board-empty"><div class="market-board-empty-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 17l5-5 4 4 8-9"/><path d="M15 7h5v5"/></svg></div><h3 id="market-board-empty-title">Choose a market date</h3><p id="market-board-empty-help">Pick a close in As of above to see every curve at that close, or choose a curve from the list.</p></div><div id="market-board-groups"></div></section>
+      <form id="curve-query" role="search" aria-label="Find curves">
+        <label for="curve-query-text">Find curves</label>
+        <input id="curve-query-text" type="search" placeholder="Curve name or code" maxlength="200" autocomplete="off">
+        <button id="curve-query-run" type="submit">Run query</button>
+        <button id="curve-query-all" class="secondary" type="button">Show all curves</button>
+        <button id="curve-query-new" class="text-button" type="button" hidden>New query</button>
+      </form>
+      <section id="market-board" data-assistant-presentation-target class="market-board" aria-labelledby="market-board-title"><header class="market-board-head"><div><p class="eyebrow">Market board</p><h2 id="market-board-title">Choose curves</h2><p id="market-board-status" class="market-board-status"></p></div><div class="market-board-sample"><button id="example" type="button" class="secondary">Open sample prices</button><p id="example-help" class="fine-print"></p></div></header><div id="market-board-empty" class="market-board-empty"><div class="market-board-empty-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 17l5-5 4 4 8-9"/><path d="M15 7h5v5"/></svg></div><h3 id="market-board-empty-title">Choose a market date</h3><p id="market-board-empty-help">Search by name or code, or choose a market and curve type.</p></div><div id="market-board-groups"></div></section>
       <section id="curve-detail" data-assistant-presentation-target hidden>
         <div class="curve-header"><div><nav class="curve-crumbs" aria-label="Curves"><button id="curve-all-markets" type="button" class="text-button"><span aria-hidden="true">‹</span> All markets</button><span class="eyebrow" id="curve-kind"></span></nav><div class="curve-title-row"><span id="curve-kind-badge"></span><h2 id="curve-title"></h2></div></div><div class="curve-header-actions"><span id="unit" class="unit-pill"></span><button id="curve-power" type="button" class="secondary" hidden>Power hours &amp; settlements</button><button id="curve-definition-link" type="button" class="secondary" hidden>Curve definition</button></div></div>
         <nav id="curve-closes" class="vol-closes" aria-label="Closes this curve can be priced at" hidden></nav>
@@ -488,9 +495,9 @@
       <div id="blotter-query-scope"></div>
       <label for="blotter-query-text">Search trade rows</label>
       <input id="blotter-query-text" type="search" maxlength="200" placeholder="Trade ID, market or instrument" autocomplete="off" aria-describedby="blotter-query-help">
-      <p id="blotter-query-help" class="field-help">Choose one or more values in each field. Indexes include only those used by trades in the selected books. Search narrows the rows shown. Totals and charts cover the full selection.</p>
+      <p id="blotter-query-help" class="field-help">Active includes future starts. Clear Lifecycle stages for all trades. Combine a stage with Original or Amended. Indexes come from trades in the selected books. Search narrows the rows shown. Totals and charts cover the full selection.</p>
       <button id="blotter-query-retry" type="button" hidden>Retry loading query options</button>
-      <button id="blotter-query-run" type="button">Show all trades</button>
+      <button id="blotter-query-run" type="button">Run query</button>
       <p class="field-help">Use Save view after running a query to open it again next time.</p>
     </section>
     <div id="blotter-workspace"></div>

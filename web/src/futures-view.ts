@@ -157,7 +157,7 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
   const workspace=createTableWorkspace(get('blotter-workspace'),{
     key:'blotter',rowMode:'trades',rowLabel:'Individual trades',dimensions:groupChoices,measures:measureChoices,
     pivotHelp:'Totals keep instrument types, quantity specifications and currencies separate. Blank measures are unavailable. Lot totals require dated-contract grouping. Price measures keep quote multipliers separate; averages use 18 decimal places, ties to even. Changing display mode clears row filters.',
-    scopes:[['portfolios','Portfolios'],['books','Books'],['instrumentTypes','Instrument types'],['commodities','Commodities'],['indexes','Indexes']],actions:[['risk','Run risk'],['refresh','Refresh'],['export','Export'],['new','New trade'],['popout',options.window.kind==='main'?'Pop out':'Bring back']],onApply:()=>asked(()=>load('directory',false,true)),onScope:()=>void perform({kind:'chooseScope',bookIds:selected('blotter-books'),portfolioIds:selected('blotter-portfolios')}),
+    scopes:[['stages','Lifecycle stages'],['revisions','Revisions'],['portfolios','Portfolios'],['books','Books'],['instrumentTypes','Instrument types'],['commodities','Commodities'],['indexes','Indexes']],actions:[['risk','Run risk'],['refresh','Refresh'],['export','Export'],['new','New trade'],['popout',options.window.kind==='main'?'Pop out':'Bring back']],onApply:()=>asked(()=>load('directory',false,true)),onScope:()=>void perform({kind:'chooseScope',bookIds:selected('blotter-books'),portfolioIds:selected('blotter-portfolios')}),
     note:get('new-trade-availability'),body:get('blotter-dock'),rows:get('blotter-pane-grid'),rowGroups:rowGroups.map(group=>[group,rowGroupLabels[group]] as const),lens:get('desk-lens'),
   });
   // Existing booking controls share the table toolbar.
@@ -178,6 +178,10 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
     },
     denied:()=>{clear();options.notice('Trade choices are no longer available. Refresh the Blotter.');},
   });
+  function startQuery(){
+    view.tradeFilters={indexes:[],instrumentTypes:[],commodities:[],stages:['active']};
+    query.start();
+  }
   const query=setupBlotterQuery({
     key:()=>JSON.stringify([options.profile(),options.window.example]),
     run:search=>asked(async()=>{
@@ -187,10 +191,10 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
     start:()=>asked(async()=>{
       replaceRead('inputs');view=newBlotterView();draftBase=undefined;showPanes();
       field('blotter-name').value=field('blotter-saved').value='';
-      workspace.closeMenus();query.start();viewControls();await browse();
+      workspace.closeMenus();startQuery();viewControls();await browse();
     }),
   });
-  for(const id of ['blotter-books','blotter-portfolios','blotter-indexes','blotter-commodities','blotter-instrumentTypes'])get(id).addEventListener('change',()=>{
+  for(const id of ['blotter-stages','blotter-revisions','blotter-books','blotter-portfolios','blotter-indexes','blotter-commodities','blotter-instrumentTypes'])get(id).addEventListener('change',()=>{
     if(!query.active())return;
     Object.assign(view,draftScope());
   });
@@ -1561,13 +1565,13 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
       if(query.initial()){
         const saved=opening();
         if(saved)useSaved(saved);
-        else query.start();
+        else startQuery();
       }
       if(!query.active())return load('directory',false,true,reuse);
       await readDirectory(signal);
     }catch(error){
       if(current()&&(query.initial()||query.active())){
-        if(query.initial()){forgetViews();query.start();}
+        if(query.initial()){forgetViews();startQuery();}
         catalog=entryAuthority=undefined;directoryFailed=true;viewControls();
       }
       throw error;

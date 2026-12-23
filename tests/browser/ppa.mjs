@@ -10,7 +10,7 @@ export async function run({command,evaluate,listen,wait,click,set,persona,check,
  const {nativeReady,chooseFrame,first,fill,payment,terms}=ppaTicket({evaluate,wait,click,set});
  const text=id=>`document.querySelector('#${id}').textContent`;
  const captureFrames=()=>evaluate(ppaCaptureScript);
- const reload=async()=>{await reloadPage({command,evaluate,wait});await wait("document.querySelectorAll('.curve-button').length>0&&"+idle);};
+ const reload=async()=>{await reloadPage({command,evaluate,wait});await wait("document.body.dataset.startupState==='ready'&&"+idle);};
  async function manageSaved(){
   const id=await evaluate('window.ppaSavedTrade');
   const reference=await evaluate(`window.ppaShared.find(p=>p.tradeId===${JSON.stringify(id)}).tradeReference`);
@@ -22,7 +22,7 @@ export async function run({command,evaluate,listen,wait,click,set,persona,check,
   if(!firstContract){await openPpaBookings({click,wait,evaluate});await chooseFrame(fixture.baseFrameAt);}firstContract=false;
   await terms(composition,()=>check('physical power keeps an explicit reference location choice without a curve override',"document.querySelector('#ppa-component-0-location').value===''&&[...document.querySelector('#ppa-component-0-location').options].some(o=>o.value==='synthetic_unmapped_power_location')&&document.querySelector('#ppa-component-0-curve').disabled&&document.querySelector('#ppa-component-0-curve').closest('label').hidden"));
  }
- await command('Runtime.enable');await command('Page.enable');await command('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false});await command('Page.navigate',{url:url+'/'});await wait("document.querySelectorAll('.curve-button').length>0&&"+idle);await persona('trader');
+ await command('Runtime.enable');await command('Page.enable');await command('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false});await command('Page.navigate',{url:url+'/'});await wait("document.body.dataset.startupState==='ready'&&"+idle);await persona('trader');
  await click('#profile-open');await set('#zone','America/New_York');await click('#preferences-form button[type=submit]');
  // The column and prior-total checks below need a valued grid before the first booking.
  await captureFrames();await openPositions(click,wait);await openPpaBookings({click,wait,evaluate});
@@ -121,7 +121,7 @@ export async function run({command,evaluate,listen,wait,click,set,persona,check,
  await evaluate("window.ppaOriginalFetch=window.fetch;window.ppaWrites=[];window.fetch=async(...args)=>{const path=String(args[0]);if(path.endsWith('/ppa/book')){window.ppaWrites.push(JSON.parse(args[1].body));const response=await window.ppaOriginalFetch(...args);if(window.ppaWrites.length===1&&response.ok)throw Error('Synthetic lost reply');return response;}return window.ppaOriginalFetch(...args);}");
  await click('#ppa-submit',60000);await check('uncertain booking keeps the original immutable request',"!document.querySelector('#ppa-pending').hidden&&document.querySelector('#ppa-submit').disabled&&window.ppaWrites.length===1");const sent=await evaluate('window.ppaWrites[0]');
  // The panel holds the unconfirmed request, so a page the person has used asks before it unloads; they leave, and the request stays.
- await reloadPageLeaving({command,evaluate,wait});await wait("document.querySelectorAll('.curve-button').length>0&&"+idle);await captureFrames();await openPpaBookings({click,wait,evaluate});await chooseFrame(fixture.baseFrameAt);
+ await reloadPageLeaving({command,evaluate,wait});await wait("document.body.dataset.startupState==='ready'&&"+idle);await captureFrames();await openPpaBookings({click,wait,evaluate});await chooseFrame(fixture.baseFrameAt);
  await check('reload retains only the current actor’s original pending operation',`!document.querySelector('#ppa-pending').hidden&&${text('ppa-pending-body')}.includes('${sent.operationId}')&&document.querySelector('#ppa-new').disabled`);
  await evaluate("window.ppaOriginalFetch=window.fetch;window.ppaWrites=[];window.fetch=async(...args)=>{if(String(args[0]).endsWith('/ppa/book'))window.ppaWrites.push(JSON.parse(args[1].body));return window.ppaOriginalFetch(...args);}");await click('#ppa-retry',60000);await manageSaved();
  await check('retry after reload recovers one operation identity and unchanged economics',`window.ppaWrites.length===1&&JSON.stringify(window.ppaWrites[0])===${JSON.stringify(JSON.stringify(sent))}&&document.querySelector('#ppa-pending').hidden&&document.querySelector('#error').hidden`,text('error'));await evaluate('window.fetch=window.ppaOriginalFetch');
@@ -178,6 +178,6 @@ export async function run({command,evaluate,listen,wait,click,set,persona,check,
  await persona('risk');await wait("document.querySelector('#page-title').textContent==='Blotter'&&"+idle);
  await check('a reader who cannot book has no sidebar entry or New trade to PPA bookings',"!document.querySelector('#nav-ppa')&&document.querySelector('#futures-new').disabled");
  await persona('viewer');await check('identity change removes cached PPA records and the sidebar\'s saved views',"document.querySelector('#nav-blotter-views').children.length===0&&document.querySelector('#ppa-retained-terms').textContent===''&&document.querySelector('#ppa-blotter').children.length===0");
- await click('#nav-market');await check('ordinary enlarged-fixture market navigation remains usable',"!document.querySelector('#market-page').hidden&&document.querySelectorAll('.curve-button').length>0&&document.querySelector('#error').hidden",text('error'));
+ await click('#nav-market');await check('ordinary enlarged-fixture market navigation remains usable',"!document.querySelector('#market-page').hidden&&document.querySelector('#curve-query-run').checkVisibility()&&document.querySelector('#error').hidden",text('error'));
  await check('no uncaught browser errors',JSON.stringify(errors)+'.length===0');
 }

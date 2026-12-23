@@ -4,8 +4,11 @@ import {withTradeQuery} from './blotter-query-flow.mjs';
 
 await withOwnedBrowser(process.argv[2],process.argv[3],async browser=>{
  await withTradeQuery(browser,({saveAndRestore,ready,complete})=>recordWorkflow(browser,browser.fixture.frames,async step=>{
-  const {click,wait,evaluate,check}=browser;
+  const {click,wait,evaluate,check,set}=browser;
   await step('Find trades lists no positions until you run a query.');
+  await click('#blotter-stages-picker>summary');
+  await step('Active includes unexpired trades. Select several stages or clear them all.');
+  await click('#blotter-stages-picker .scope-all');
   await click('#blotter-indexes-picker>summary');
   await wait("document.querySelectorAll('#blotter-indexes-picker input[type=checkbox]').length>=2");
   await step('The index picker lists only indexes on trades in the selected books.');
@@ -24,5 +27,13 @@ await withOwnedBrowser(process.argv[2],process.argv[3],async browser=>{
   await step('The positions, totals and charts now cover the matching swaps.');
   await click('#blotter-new-query');await wait(ready);await evaluate('window.queryReads=[]');
   await saveAndRestore(step);
- }),1000);
+  await click('#nav-market');
+  await check('the market opens on an empty query',"!document.querySelector('.market-card,.curve-button')");
+  await step('Curves & prices also opens with a query.');
+  await set('#curve-query-text','power');await click('#curve-query-run');
+  await wait("!!document.querySelector('.market-card[data-state=priced]')");
+  await step('Search by name or code to see just the matching curves and prices.');
+  await click('#curve-query-new');await click('#curve-query-all');
+  await step('Show all curves opens the full authorized list.');
+ },{holdMs:3200}),1000);
 });

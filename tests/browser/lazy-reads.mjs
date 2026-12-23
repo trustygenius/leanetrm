@@ -11,7 +11,7 @@ export async function run({command,evaluate,wait,click,persona,check,idle,url}){
   `});
   try{
     await command('Page.navigate',{url:url+'/'});await wait(idle);
-    await persona('viewer');await wait("document.querySelectorAll('.curve-button').length>0&&"+idle);await click('#nav-market');await click('#curve-all-markets');
+    await persona('viewer');await wait("document.body.dataset.startupState==='ready'&&"+idle);await click('#nav-market');await click('#curve-all-markets');await click('#curve-query-all');
     await evaluate("[...document.querySelectorAll('.curve-button')].find(button=>button.querySelector('span')?.textContent==='Local power forwards').click()");await wait(idle);
     await check('an unrevealed library curve has no optional shape read',"!window.__lazyShapes.some(read=>read.curves.includes('future'))");
     await evaluate("(()=>{window.__deferLibraryCurve='';const button=document.querySelector('.curve-button[data-curve=future]');button.closest('details').open=false;})()");

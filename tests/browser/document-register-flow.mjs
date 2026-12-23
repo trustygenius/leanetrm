@@ -10,7 +10,7 @@ export async function openDocumentRegister({command,wait,click,set,submit,check,
  const authority=await sharedAuthority(url),editor=(await authority.call('admin')).members.find(m=>m.login==='editor');
  const granted=await authority.replaceRoles(editor,[...new Set([...editor.roles,'contracts_officer'])]);
  await command('Runtime.enable');await command('Page.enable');await command('Page.navigate',{url:url+'/'});
- await wait("document.querySelectorAll('.curve-button').length>0&&"+idle);
+ await wait("document.body.dataset.startupState==='ready'&&"+idle);
  await click('#profile-open');await set('#profile','editor');await click('#open');await click('#example');
  await click('#profile-open');await set('#zone','UTC');await submit('#preferences-form');
  await click('#nav-document-register');

@@ -9,7 +9,7 @@ export async function run(actions){
  const {command,evaluate,wait,set,click,submit,persona,check,shot,idle,url,fixture,fitsWidth}=actions;
  const open=()=>openPhysical({click,evaluate,wait},'facilities');
  await command('Emulation.setDeviceMetricsOverride',{width:1440,height:1050,deviceScaleFactor:1,mobile:false});
- await command('Page.navigate',{url:url+'/'});await wait("document.querySelectorAll('.curve-button').length>0&&"+idle);await persona('trader');
+ await command('Page.navigate',{url:url+'/'});await wait("document.body.dataset.startupState==='ready'&&"+idle);await persona('trader');
  const {frame,session}=await evaluate("(async()=>{const w=await(await window.workspaceFetch('/api/workspace')).json();const f=w.frames.find(f=>f.at.startsWith('2021-01-15T08:')&&w.initialFrameIds.includes(f.id));return {frame:f.id,session:f.close?.session??null};})()");
  // Reload reopens the profile default (D370), so save this fixture's convention explicitly before its view override.
  if(session){

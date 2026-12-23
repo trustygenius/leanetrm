@@ -6,7 +6,7 @@ import {blotterAt,decemberClose,gasTicket,openBookedSchedules,q} from './gas-tic
 export async function run(actions){
  const {command,evaluate,wait,set,click,check,persona,idle,url}=actions;
  await command('Emulation.setDeviceMetricsOverride',{width:1440,height:1100,deviceScaleFactor:1,mobile:false});
- await command('Page.navigate',{url});await wait("document.querySelectorAll('.curve-button').length>0&&"+idle);await persona('trader');
+ await command('Page.navigate',{url});await wait("document.body.dataset.startupState==='ready'&&"+idle);await persona('trader');
  await blotterAt(actions,await decemberClose(evaluate));await newTrade(actions,'gas');
  const t=gasTicket(actions),{ticket,card,control,field,choose,until}=t;
  await t.tradeTerms();await t.physicalTerms('physical-1','receive','10000',{point:'synthetic_quantity_point'});
@@ -50,7 +50,7 @@ export async function run(actions){
   const context=saved.body.context,tradeId=saved.receipt.tradeId;
   const quantities=await call('gas/quantities/read',{context,tradeId,selectionPolicy:'operational_projection_v1'});
   await call('gas/quantities/record',{context,tradeId,expectedRevision:1,operationId:crypto.randomUUID(),obligationId:quantities.rows[0].obligationId,kind:'scheduled',status:'provisional',day:'2021-01-14',quantity:'9000',evidence:'Synthetic browser pricing quantity',expectedPreviousId:null});return saved.receipt;})()`);
- await command('Page.navigate',{url});await wait("document.querySelectorAll('.curve-button').length>0&&"+idle);await blotterAt(actions,await decemberClose(evaluate));
+ await command('Page.navigate',{url});await wait("document.body.dataset.startupState==='ready'&&"+idle);await blotterAt(actions,await decemberClose(evaluate));
  const row=`#desk-positions [data-row-key="${saved.tradeId}:${saved.instrumentId}"] .desk-reference`;
  await wait(`!!document.querySelector(${q(row)})&&`+idle,30000);await click(row);await openBookedSchedules(actions);
  await wait("!!document.querySelector('#position-details .ticket-tab[data-tab=\"floating-2\"]')",30000);

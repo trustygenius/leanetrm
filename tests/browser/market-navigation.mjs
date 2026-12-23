@@ -21,9 +21,9 @@ export async function run({command,evaluate,wait,click,set,persona,check,idle,ur
    return response;
   };`});
  try{
-  await command('Page.navigate',{url:url+'/'});await wait(idle+"&&document.querySelectorAll('.curve-button').length>0&&performance.getEntriesByName('leanetrm:workspace-ready').length===1");
+  await command('Page.navigate',{url:url+'/'});await wait(idle+"&&document.body.dataset.startupState==='ready'&&performance.getEntriesByName('leanetrm:workspace-ready').length===1");
   // Start on Curves & prices whichever page the account opens on.
-  await click('#nav-market');await click('.tab[data-view=prices]');
+  await click('#nav-market');await click('.tab[data-view=prices]');await click('#curve-query-all');
   await check('initial directory reads only the explicit navigation contract',"window.__navigationReads.includes('/api/workspace/navigation')&&!window.__navigationReads.includes('/api/workspace/catalog')&&!window.__navigationReads.includes('/api/workspace')&&performance.getEntriesByName('leanetrm:workspace-ready').length===1");
   await set('#commodity','test_gas');await check('navigation filters do not hydrate pricing data',"!window.__navigationReads.includes('/api/workspace/catalog')&&document.querySelectorAll('.curve-button').length>0");
   await set('#commodity','');
@@ -39,12 +39,14 @@ export async function run({command,evaluate,wait,click,set,persona,check,idle,ur
   await evaluate("[...document.querySelectorAll('.curve-button')].find(b=>b.textContent.startsWith('Local power forwards')).click()");await wait(idle);
   await check('repeated pricing uses the ordinary evaluation response without reloading catalog metadata',"window.__pricingReads.length===2&&window.__pricingReads[1].includeWorkspace!==true&&window.__navigationReads.filter(p=>p==='/api/workspace/catalog').length===1&&document.querySelector('#error').hidden");
   await persona('viewer');
+  await check('changing accounts clears the previous curve query',"!document.querySelector('.curve-button,.market-card')");
+  await click('#nav-market');await click('#curve-query-all');
   await check('changing profiles selects the uniquely latest offered market date',"(async()=>{const frames=(await(await window.workspaceFetch('/api/workspace/navigation')).json()).frames,newest=Math.max(...frames.map(f=>Date.parse(f.at))),latest=frames.filter(f=>Date.parse(f.at)===newest);return document.querySelector('#snapshot').value===(latest.length===1?latest[0].id:'');})()");
   // This check is about a curve chosen with no date selected, so the date the person arrived on is cleared first.
   await set('#snapshot','');await wait(idle);
   await evaluate("[...document.querySelectorAll('.curve-button')].find(b=>b.textContent.startsWith('Local power forwards')).click()");await wait(idle);
   await check('choosing a curve without a date loads its explicit details without manufacturing prices',"document.querySelector('#snapshot').value===''&&!document.querySelector('#curve-detail').hidden&&document.querySelector('#contracts').children.length===0&&document.querySelector('#error').hidden");
-  await persona('viewer');await set('#snapshot',selected);await wait(idle);
+  await persona('viewer');await click('#nav-market');await click('#curve-query-all');await set('#snapshot',selected);await wait(idle);
   await evaluate("window.__holdWorkspace=true;[...document.querySelectorAll('.curve-button')].find(b=>b.textContent.startsWith('Local power forwards')).click()");await wait("typeof window.__releaseWorkspace==='function'");
   await check('workspace hydration stays busy without publishing partial prices',"document.body.getAttribute('aria-busy')==='true'&&document.querySelector('#contracts').children.length===0");
   await evaluate("(()=>{const s=document.querySelector('#snapshot');s.value=[...s.options].find(o=>o.value&&o.value!==s.value).value;window.__releaseWorkspace();})()");await wait(idle);
@@ -53,7 +55,7 @@ export async function run({command,evaluate,wait,click,set,persona,check,idle,ur
   await click('#profile-open');await click('#preferences-form button[type=submit]');
   await check('presentation refresh after a cancelled hydration never treats navigation as full pricing data',"document.querySelector('#contracts').children.length===0&&document.querySelector('#curve-detail').hidden&&document.querySelector('#error').hidden");
   for(const mode of ['missing','revision','sources','lineage','trace']){
-   await persona('viewer');await set('#snapshot',selected);await wait(idle);
+   await persona('viewer');await click('#nav-market');await click('#curve-query-all');await set('#snapshot',selected);await wait(idle);
    await evaluate(`window.__breakHydration=${JSON.stringify(mode)};[...document.querySelectorAll('.curve-button')].find(b=>b.textContent.startsWith('Local power forwards')).click()`);await wait(idle);
    await check('invalid hydration '+mode+' rejects before publishing prices or sources',"!document.querySelector('#error').hidden&&document.querySelector('#contracts').children.length===0&&document.querySelector('#inputs').children.length===0");
    await evaluate("window.__catalogsBeforeRetry=window.__navigationReads.filter(p=>p==='/api/workspace/catalog').length;[...document.querySelectorAll('.curve-button')].find(b=>b.textContent.startsWith('Local power forwards')).click()");await wait(idle);

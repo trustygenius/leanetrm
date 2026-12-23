@@ -10,8 +10,12 @@ export async function run({command,evaluate,wait,click,set,check,shot,idle,fitsW
  await command('Runtime.enable');await command('Page.enable');
  await command('Emulation.setDeviceMetricsOverride',{width:1440,height:900,deviceScaleFactor:1,mobile:false});
  const {identifier}=await command('Page.addScriptToEvaluateOnNewDocument',{source:`
-  window.__shapeReads=[];window.__evaluates=0;window.__contractViewReads=[];const send=window.fetch;window.fetch=async(input,init)=>{
+  window.__lastCloseRequests=0;window.__shapeReads=[];window.__evaluates=0;window.__contractViewReads=[];const send=window.fetch;window.fetch=async(input,init)=>{
    const path=new URL(typeof input==='string'?input:input.url,location.href).pathname;
+   if(path==='/api/market/last-closes'){
+    window.__lastCloseRequests++;
+    if(window.__holdLast)await new Promise(resolve=>window.releaseLast=()=>{window.__holdLast=false;resolve();});
+   }
    if(path==='/api/evaluate')window.__evaluates++;
    if(path==='/api/evaluate'&&window.__failEvaluate){window.__failEvaluate=false;return new Response(JSON.stringify({code:'request_failed'}),{status:503,headers:{'Content-Type':'application/json'}});}
    if(path==='/api/evaluate'&&window.__holdEvaluate)await new Promise(resolve=>window.__releaseEvaluate=()=>{window.__holdEvaluate=false;window.__releaseEvaluate=undefined;resolve();});
@@ -39,8 +43,24 @@ export async function run({command,evaluate,wait,click,set,check,shot,idle,fitsW
   };`});
  try{
   await command('Page.navigate',{url:url+'/'});
-  await wait(idle+"&&document.querySelectorAll('.curve-button').length>0&&performance.getEntriesByName('leanetrm:workspace-ready').length===1");
+  await wait(idle+"&&document.body.dataset.startupState==='ready'&&performance.getEntriesByName('leanetrm:workspace-ready').length===1");
   await click('#nav-market');await wait(idle);
+  await check('Curves & prices waits for a query before listing curves or reading their shapes',
+   "document.querySelector('#curve-query-run').checkVisibility()&&!document.querySelector('.curve-button,.market-card')&&!window.__shapeReads.length&&!window.__lastCloseRequests");
+  await set('#curve-query-text','no_such_synthetic_curve');await click('#curve-query-run');
+  await check('a miss reports no matches without reading shapes',
+   "document.querySelector('#market-board-empty-title').textContent==='No matching curves'&&!document.querySelector('.curve-button,.market-card')&&!window.__shapeReads.length&&!window.__lastCloseRequests");
+  await set('#curve-query-text',' HUB_power ');await click('#curve-query-run');
+  await wait("document.querySelector('.market-card[data-curve=hub_power][data-state=priced]')");
+  await check('the requested code alone appears in the board, library and shape reads',
+   "document.querySelectorAll('.market-card').length===1&&document.querySelectorAll('.curve-button').length===1&&document.querySelector('.curve-button').dataset.curve==='hub_power'&&window.__shapeReads.length===1&&window.__shapeReads.every(r=>r.curves.join()==='hub_power')");
+  await set('#curve-query-text','a pending edit');
+  await check('typing keeps the applied query intact',"!!document.querySelector('.market-card[data-curve=hub_power]')");
+  await click('#curve-query-new');await wait(idle);
+  await check('New query clears results and the pending search',
+   "!document.querySelector('.curve-button,.market-card')&&!document.querySelector('#curve-query-text').value");
+  await evaluate('window.__shapeReads=[];window.__holdLast=true');
+  await click('#curve-query-all');await wait(idle);
   await check('Curves & prices opens on the market board at the newest close, with no curve chosen',
    "(async()=>{const frames=(await(await window.workspaceFetch('/api/workspace/navigation')).json()).frames,newest=Math.max(...frames.map(f=>Date.parse(f.at))),latest=frames.filter(f=>Date.parse(f.at)===newest);"+
    "return latest.length===1&&document.querySelector('#snapshot').value===latest[0].id&&!document.querySelector('#market-board').hidden&&document.querySelector('#market-board-empty').hidden&&document.querySelector('#curve-detail').hidden&&document.querySelector('#market-board-status').textContent.startsWith('Prices at the close of ')&&document.querySelector('#error').hidden;})()");
@@ -50,6 +70,8 @@ export async function run({command,evaluate,wait,click,set,check,shot,idle,fitsW
    "return library.length>1&&JSON.stringify(board)===JSON.stringify(library);})()",
    "[...document.querySelectorAll('.market-board-group h3')].map(h=>h.textContent)");
   await wait("document.querySelectorAll('.market-card[data-state=priced]').length>0");
+  await wait("!!window.releaseLast");await evaluate("window.releaseLast()");
+  await wait("document.querySelector('#curves').textContent.includes('last close')");
   // The grouped header can leave later cards below the viewport. Reveal each
   // card before requiring its optional shape; unseen cards need no eager read.
   const shapedCurves=await evaluate("[...document.querySelectorAll('.market-card')].filter(c=>c.dataset.state!=='rates').map(c=>c.dataset.curve)");
@@ -82,6 +104,8 @@ export async function run({command,evaluate,wait,click,set,check,shot,idle,fitsW
   await evaluate('window.scrollTo(0,0)');await shot('markets-board-desktop');
   await command('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});await evaluate('window.scrollTo(0,0)');
   await check('the board fits a 390px screen without page-wide horizontal scrolling',fitsWidth);
+  await check('the mobile library keeps search within one screen of the filters',
+   "document.querySelector('#curve-query').getBoundingClientRect().top-document.querySelector('#curve-library').getBoundingClientRect().top<innerHeight");
   await evaluate("document.querySelector('#market-board').scrollIntoView()");await shot('markets-board-mobile');
   await command('Emulation.setDeviceMetricsOverride',{width:1440,height:900,deviceScaleFactor:1,mobile:false});
   // Nothing of the previous close is shown while another close is read: every card waits for its read, and no library row has a line.
@@ -96,9 +120,14 @@ export async function run({command,evaluate,wait,click,set,check,shot,idle,fitsW
   await check('the newly chosen close then fills the board and the library from its own read',
    `window.__shapeReads.at(-1).snapshotId===${JSON.stringify(older)}&&document.querySelectorAll('.market-card[data-state=priced]').length>0&&document.querySelectorAll('.curve-button .sparkline').length===document.querySelectorAll('.market-card[data-state=priced]').length&&document.querySelector('#error').hidden`);
   // An unapplied context change puts away what the applied context showed.
+  await wait("document.querySelector('#curves').textContent.includes('last close')");
+  await evaluate('window.__beforeEdit=window.__lastCloseRequests');
   await evaluate("document.querySelector('#date-context-on').value='2020-12-17';document.querySelector('#date-context-on').dispatchEvent(new Event('input',{bubbles:true}))");
   await check('an unapplied context change shows no figures or lines of the applied context, and says to apply it',
    "!document.querySelector('#market-board-empty').hidden&&document.querySelector('#market-board-empty-title').textContent==='Apply the changed context'&&document.querySelector('#market-board-groups').hidden&&!document.querySelector('.market-card')&&!document.querySelector('.curve-button .sparkline')");
+  await click('#curve-query-run');
+  await check('an unapplied business date hides the previous dates and requests no new ones',
+   "!document.querySelector('#curves').textContent.includes('last close')&&window.__lastCloseRequests===window.__beforeEdit");
   await click('#current-view-context');await wait("document.querySelectorAll('.market-card[data-state=priced]').length>0");
   await check('discarding a date edit reloads the previously selected close on the board',
    `document.querySelector('#snapshot').value===${JSON.stringify(older)}&&window.__shapeReads.at(-1).snapshotId===${JSON.stringify(older)}&&document.querySelectorAll('.market-card[data-state=priced]').length>0&&document.querySelector('#error').hidden`);
@@ -285,7 +314,7 @@ export async function deliveryDesk({command,evaluate,wait,click,set,submit,check
   await evaluate(`(()=>{const host=document.querySelector('#delivery-price-${name}-calendar');for(let i=0;i<24&&!host.querySelector('button[data-date="${date}"]');i++)host.querySelector('[aria-label="Next month with data"]').click();host.querySelector('button[data-date="${date}"]').click();})()`);};
  try{
   await command('Page.navigate',{url:url+'/'});
-  await wait(idle+"&&document.querySelectorAll('.curve-button').length>0&&performance.getEntriesByName('leanetrm:workspace-ready').length===1");
+  await wait(idle+"&&document.body.dataset.startupState==='ready'&&performance.getEntriesByName('leanetrm:workspace-ready').length===1");
   // Interval labels in a zone whose clock repeats an hour on 2026-11-01.
   const zone=await evaluate("document.querySelector('#zone').value");
   await click('#profile-open');await set('#zone','America/Chicago');await submit('#preferences-form');

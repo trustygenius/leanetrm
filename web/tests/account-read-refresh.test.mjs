@@ -42,7 +42,7 @@ test('permission refresh retires pending reads before temporarily clearing accou
  let locationResets=0,parkLoanResets=0,transportResets=0,pointResets=0,markResets=0,perspectiveResets=0,roadmapShown='gas';const productResets=[];
  const context={currentProfile:'synthetic-reader',viewHistory:[{}],inspectedContexts:new Map([['old',{}]]),navigation:{context:{contextId:'synthetic-retained-context',knownThrough:4}},
   permissions:['ReadMarketData'],marketGeneration:0,curveRead:curveController,pageRead:{controller:pageController},schedulingRoadmap:{show:desk=>{roadmapShown=desk;}},perspectives:{reset(){perspectiveResets++;}},lastListedBlotterViews:'[]',
-  $:node,select:node,choose:noop,clearPrices:noop,clearReference:noop,setCurveNames:noop,renderBlotterViews:noop,scheduleWorkspace:undefined,
+  $:node,select:node,choose:noop,forgetCurveQuery:noop,clearPrices:noop,clearReference:noop,setCurveNames:noop,renderBlotterViews:noop,scheduleWorkspace:undefined,
   gasLocations:{reset(){locationResets++;}},parkLoan:{reset(){parkLoanResets++;}},transportTicket:{reset(){transportResets++;}},pointTraderMark:{reset(){pointResets++;}},curveMarks:{reset(){markResets++;}}};
  for(const name of views)
   context[name]={reset:noop,invalidate:noop,clear:noop};
@@ -108,7 +108,7 @@ async function opening(permissions=['ReadMarketData']){
   preferenceIdentity:()=>'synthetic-reader',validateMarketNavigation:value=>value,setCurveNames:names=>{if(names.length)applied.push('curves '+names);},
   choose:(id,options)=>{if(id==='close-session')applied.push('close conventions '+(options.length-1));},showPage:async page=>{applied.push('page '+page);},
   perspectives:{reset:noop,landing:()=>null,async load(read){applied.push('perspectives '+(await read('perspectives/catalog')).length);}}};
- for(const name of ['schedulingRoadmap','clearPrices','clearReference','renderBlotterViews','gasLocations','parkLoan','transportTicket','pointTraderMark','curveMarks','assistant','desks','appModules','readClient'])
+ for(const name of ['schedulingRoadmap','forgetCurveQuery','forgetLastCloses','clearPrices','clearReference','renderBlotterViews','gasLocations','parkLoan','transportTicket','pointTraderMark','curveMarks','assistant','desks','appModules','readClient'])
   context[name]=Object.assign(()=>{},{show:noop,reset:noop,start:noop,resetAll:noop});
  for(const name of views)context[name]={reset:noop,invalidate:noop,clear:noop,contextChanged:noop,views:async()=>{}};
  context.savedPreferences=preferenceSession(api,noop);context.closeConventionDefaults=closeConventionProfile(api);

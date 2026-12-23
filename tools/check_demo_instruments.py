@@ -45,6 +45,19 @@ def run_checks(url, manifest, query, *, run_worker, owned_root, run_id, psql, en
         assert {r['bindingId'] for r in result['holdings']} == {r['bindingId'] for r in rows if r['instrumentType'] == kind}
         if kind not in ('financial_swap', 'heat_rate'):
             assert result['work']['swapValuations'] == 0
+    # The same booked scope at this close includes the original weekday futures.
+    # A historical cutoff from before their booking must never acquire those rows.
+    for selected, revision, expected in (
+        (context, 'original', {r['bindingId'] for r in rows if r['instrumentType'] == 'future'}),
+        (context, 'amended', set()),
+        (original_context, 'original', set()),
+    ):
+        criteria = {'indexes': [], 'instrumentTypes': ['future'], 'commodities': [],
+                    'stages': ['active'], 'revisions': [revision]}
+        page = c.call('trading/positions', {**scope, 'context': selected, 'tradeFilters': criteria, 'offset': 0, 'limit': 64})
+        report = c.call('trading/blotter', {'context': selected, 'view': {**view, 'tradeFilters': criteria}})
+        assert {p['bindingId'] for p in page['positions']} == expected == {r['bindingId'] for r in report['holdings']}
+    print('PASS active and revision criteria agree for booking facts and valued rows at both cutoffs', flush=True)
     print('PASS choices respect the retained cutoff and a type query values only its selected bindings', flush=True)
     check_stream(c, context, view, rows, original_context, query, psql, environment, Path(owned_root)/'app.log')
     from check_position_facts import run_checks as check_facts

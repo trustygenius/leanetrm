@@ -33,7 +33,7 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
  const open=async address=>{await command('Page.navigate',{url:'about:blank'});await command('Page.navigate',{url:url+'/#reference/'+address});
   await wait(`(document.querySelector('#reference-edit-actions')||document.querySelector('#error')?.hidden===false)&&${idle}`);};
  const save=async()=>{await click('#reference-edit-save');await click('#reference-edit-confirm');};
- await command('Page.navigate',{url:url+'/'});await wait("document.querySelectorAll('.curve-button').length>0&&"+idle);
+ await command('Page.navigate',{url:url+'/'});await wait("document.body.dataset.startupState==='ready'&&"+idle);
 
  await persona('viewer');await open('units/megawatt_hour');
  await check('a reader sees the item and its display version with no Edit',`!${visible('reference-edit')}&&${facts}['Display version']!==undefined&&!('Reference revision' in ${facts})&&${quiet}`);
@@ -65,7 +65,7 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
    `(()=>{const b=${commits}.at(-1).body,read=${editorRead()};return ${commits}.length===1&&b.table==='units'&&b.code==='megawatt_hour'&&JSON.stringify(b.values)===${JSON.stringify(JSON.stringify({symbol:sample}))}&&b.expectedVersion===read.displayVersion&&b.baseRevisionId===read.baseRevisionId&&typeof b.operationId==='string';})()`);
   await check('a lost commit response retains its exact request and blocks a new edit',`${visible('reference-edit-pending')}&&!document.querySelector('#reference-edit-retry').disabled&&!document.querySelector('#error').hidden`);
   // The reload opens the market page first, so a curve whose unit the committed label names is shown in the same session.
-  await command('Page.navigate',{url:url+'/'});await wait("document.querySelectorAll('.curve-button').length>0&&"+idle);await click('#example');
+  await command('Page.navigate',{url:url+'/'});await wait("document.body.dataset.startupState==='ready'&&"+idle);await click('#example');
   await evaluate("location.hash='#reference/units/megawatt_hour'");await wait(`document.querySelector('#reference-edit-actions')&&${idle}`);
   await check('a reload restores the unconfirmed request for reconciliation',`${visible('reference-edit-pending')}&&!document.querySelector('#reference-edit-retry').disabled&&document.querySelector('#reference-edit').disabled`);
   await click('#reference-edit-retry');

@@ -493,8 +493,9 @@ statement reconciliation and financial-accounting work for each.
 
 ### Market data, curves and reference setup
 
-- **Curves.** Use **Curves & prices** for contract prices and hourly or sub-hourly
-  prices. Open **Curve builder** from Reference Data to author a curve. Futures,
+- **Curves.** In **Curves & prices**, enter a curve name or code, narrow
+  by market and type, and choose **Run query**. **Show all curves** lists
+  every authorized curve. Open a result for contract or interval prices. Open **Curve builder** from Reference Data to author a curve. Futures,
   gas and power forwards, basis and interest rates are built from explicitly selected prices, with a diagram showing which inputs built each
   contract's price. The custom-curve workbench supports visual/formula recipes and
   explicit weighted contract baskets, reusable published curve outputs and guided
@@ -840,7 +841,11 @@ statement reconciliation and financial-accounting work for each.
 
 ### Workbench, history and access
 
-- **Blotter** opens on **Find trades**. Select portfolios, books,
+- **Blotter** opens on **Find trades** with **Active** selected. This includes
+  future starts and uses contract expiry or, where none is recorded, the end
+  of delivery at the selected close. Choose **Expired**, clear the stage for
+  all trades, or combine stages with **Original** or **Amended**.
+  Select portfolios, books,
   indexes, instrument types and commodities in searchable multi-select lists.
   Only indexes used by readable trades in the selected books appear. Search
   within the results or explicitly show all trades. A named view can reopen

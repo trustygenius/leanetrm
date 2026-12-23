@@ -42,7 +42,7 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
 
   await command('Runtime.enable');await command('Page.enable');await command('Emulation.setDeviceMetricsOverride',{width:1440,height:1050,deviceScaleFactor:1,mobile:false});
   await command('Page.addScriptToEvaluateOnNewDocument',{source:recorder});
-  await command('Page.navigate',{url:url+'/'});await wait("document.querySelectorAll('.curve-button').length>0&&"+idle);
+  await command('Page.navigate',{url:url+'/'});await wait("document.body.dataset.startupState==='ready'&&"+idle);
   const q=selector=>`document.querySelector(${JSON.stringify(selector)})`;
   const shown=selector=>`!${q(selector)}.hidden`;
   const latest="document.querySelector('#assistant-turns > li:last-child')";

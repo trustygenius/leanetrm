@@ -43,7 +43,7 @@ the pages show to the backend.
 
 ## Goals
 
-1. Each page opens on something useful: a market board, the selected custom
+1. Each page opens on a curve query, the selected custom
    curve, or the newest delivery day. Every opening choice is stated on screen.
 2. Summary tiles on each page, fed only by backend fields.
 3. Prices over time are drawn with KLineChart (`klinecharts`), with analytics
@@ -193,10 +193,23 @@ side panel's modes; they are now tabs in its dock (Curve builder, above).
 └─────────┘└─────────────────────────────────────────────────────────└───────────────────────┘
 ```
 
-**Market board.** With no curve selected, the board replaces the welcome card:
-one card per visible curve, grouped as the library groups them. Each card shows
+**Find curves.** Opening the page lists no curves and starts no board
+shape reads. Type part of a curve name or code, choose a market or type
+if useful, then press Enter or **Run query**. Search ignores case and
+surrounding spaces. **Show all curves** clears market, type and search and
+lists every authorized curve. **New query** clears results. A direct link
+can open one curve without listing the rest.
+
+The library and board share the submitted search. Typing keeps the current
+results until submission. Changing market or type narrows the submitted
+search immediately. Grouping only changes the display. Returning from a
+curve keeps the query. Changing accounts or reloading clears the search.
+The authorized navigation directory still supplies names and codes.
+Curve searches are local to the page and cannot be saved as named views.
+
+**Market board.** Each matching curve has a card, grouped as in the library. Each card shows
 the curve name, market type, price unit, front contract and price, contract
-count and a sparkline, from one batched read at the selected close. Cards for
+count and a sparkline. Visible cards and library rows share batched reads at the selected close. Cards for
 curves the close cannot price say why ("No remaining contracts"). Choosing a
 card selects the curve, as the library does.
 

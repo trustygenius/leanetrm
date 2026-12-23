@@ -1,8 +1,8 @@
 // Curve details are drawn when visited, from the selected result, without rebuilding hidden views.
 export async function run({command,evaluate,wait,click,set,persona,check,idle,url}){
  await command('Runtime.enable');await command('Page.enable');
- await command('Page.navigate',{url});await wait(idle+"&&document.querySelectorAll('.curve-button').length>0");
- await persona('editor');await click('#nav-market');await click('.tab[data-view=prices]');
+ await command('Page.navigate',{url});await wait(idle+"&&document.body.dataset.startupState==='ready'");
+ await persona('editor');await click('#nav-market');await click('.tab[data-view=prices]');await click('#curve-query-all');
  const selected=await evaluate("[...document.querySelector('#snapshot').options].find(o=>o.textContent.includes('Dec 18')).value");
  await set('#snapshot',selected);await wait(idle);
  const choose=async name=>{await evaluate(`([...document.querySelectorAll('.curve-button')].find(b=>b.textContent.startsWith(${JSON.stringify(name)}))).click()`);await wait(idle+"&&document.querySelector('#market-page').dataset.readState==='ready'");};

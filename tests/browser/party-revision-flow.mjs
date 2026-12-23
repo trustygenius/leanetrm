@@ -1,6 +1,6 @@
 export async function openPartyEditor({command,wait,click,set,submit,check,idle,url}){
  await command('Runtime.enable');await command('Page.enable');await command('Page.navigate',{url:url+'/'});
- await wait("document.querySelectorAll('.curve-button').length>0&&"+idle);
+ await wait("document.body.dataset.startupState==='ready'&&"+idle);
  await click('#profile-open');await set('#profile','editor');await click('#open');await click('#example');
  await click('#profile-open');await set('#zone','UTC');await submit('#preferences-form');
  await click('#nav-parties');

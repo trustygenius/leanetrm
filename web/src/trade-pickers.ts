@@ -1,4 +1,4 @@
-import {tradeFields,type TradeFilters} from './blotter-layout.js';
+import {stageChoices,revisionChoices,tradeFields,type TradeFilters} from './blotter-layout.js';
 import {instrumentName} from './desk-model.js';
 import {setupMultiSelect,type BookScope} from './scope-picker.js';
 
@@ -7,6 +7,12 @@ export type TradeChoices={indexes:Choice[];instrumentTypes:string[];commodities:
 const labels={indexes:'Indexes',instrumentTypes:'Instrument types',commodities:'Commodities'};
 
 export function setupTradePickers(o:{busy:()=>boolean;scope:()=>BookScope;read:(scope:BookScope,signal:AbortSignal)=>Promise<TradeChoices>;denied:()=>void}){
+ const fixed=([['stages','Lifecycle stages',stageChoices],['revisions','Revisions',revisionChoices]] as const).map(([key,label,items])=>{
+  const select=document.getElementById('blotter-'+key) as HTMLSelectElement;
+  select.replaceChildren(...Object.entries(items).map(([code,name])=>new Option(name,code)));
+  const picker=setupMultiSelect(select,{label,all:()=>'All '+label.toLowerCase(),busy:o.busy});
+  return {key,select,picker};
+ });
  const fields=tradeFields.map(key=>{
   const select=document.getElementById('blotter-'+key) as HTMLSelectElement;
   const picker=setupMultiSelect(select,{label:labels[key],all:()=>'All '+labels[key].toLowerCase(),busy:o.busy,open:()=>void load(),pageSize:60});
@@ -16,9 +22,14 @@ export function setupTradePickers(o:{busy:()=>boolean;scope:()=>BookScope;read:(
  function value(){
   const filters:TradeFilters={indexes:[],instrumentTypes:[],commodities:[]};
   for(const {key,select} of fields)filters[key]=Array.from(select.selectedOptions,option=>option.value);
-  return tradeFields.some(key=>filters[key].length)?filters:undefined;
+  for(const {key,select} of fixed)if(select.selectedOptions.length)filters[key]=Array.from(select.selectedOptions,option=>option.value);
+  return Object.values(filters).some(codes=>codes.length)?filters:undefined;
  }
  function draw(filters?:TradeFilters,message=''){
+  for(const {key,select,picker} of fixed){
+   for(const option of select.options)option.selected=filters?.[key]?.includes(option.value)??false;
+   picker.sync();
+  }
   for(const {key,select,picker} of fields){
    const selected=new Set(filters?.[key]);
    const items=key==='instrumentTypes'?choices?.instrumentTypes.map(code=>({code,name:instrumentName(code)})):choices?.[key];
@@ -52,11 +63,11 @@ export function setupTradePickers(o:{busy:()=>boolean;scope:()=>BookScope;read:(
  }
  function forgetChoices(){const current=value();invalidate();draw(current);}
  for(const key of ['books','portfolios'])document.getElementById('blotter-'+key)!.addEventListener('change',forgetChoices);
- return {value,forgetChoices,sync:()=>fields.forEach(({picker})=>picker.sync()),
+ return {value,forgetChoices,sync:()=>[...fixed,...fields].forEach(({picker})=>picker.sync()),
   set(filters?:TradeFilters,contextId=''){
    if(context!==contextId||bookScope!==JSON.stringify(o.scope())){invalidate();context=contextId;}
    draw(filters);
   },
-  clear(){invalidate();context='';draw();}
+  clear(){invalidate();context='';for(const {picker} of fixed)picker.element.open=false;draw();}
  };
 }

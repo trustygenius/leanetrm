@@ -5,7 +5,7 @@ import {blotterAt,bookedTicket,closeOn,decemberClose,gasTicket,openBookedPositio
 export async function run(actions){
  const {command,evaluate,wait,set,click,check,persona,idle,url}=actions;
  await command('Emulation.setDeviceMetricsOverride',{width:1440,height:1100,deviceScaleFactor:1,mobile:false});
- await command('Page.navigate',{url});await wait("document.querySelectorAll('.curve-button').length>0&&"+idle);await persona('trader');
+ await command('Page.navigate',{url});await wait("document.body.dataset.startupState==='ready'&&"+idle);await persona('trader');
  const ended=await closeOn(evaluate,'2021-01-05');
  await blotterAt(actions,await decemberClose(evaluate));await newTrade(actions,'gas');
  const t=gasTicket(actions),{ticket,card,control,choose,until}=t;
@@ -28,7 +28,7 @@ export async function run(actions){
  await check('the ticket books a complete cash-out pair','window.cashoutBooking.receipt.revision===1');
  const key=`${saved.receipt.tradeId}:${saved.receipt.instrumentId}`;
  async function open(){
-  await command('Page.navigate',{url});await wait("document.querySelectorAll('.curve-button').length>0&&"+idle);
+  await command('Page.navigate',{url});await wait("document.body.dataset.startupState==='ready'&&"+idle);
   await blotterAt(actions,ended);
   // The full native fixture has more bindings than the grid mounts. Use the
   // trade's authorized public reference to find its row through the real search.

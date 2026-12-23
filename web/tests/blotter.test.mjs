@@ -138,6 +138,9 @@ test('saved queries retain several indexes, instrument types and commodities and
  const tradeFilters={indexes:['north','south'],instrumentTypes:['future','financial_swap'],commodities:['gas','power']};
  const read=filters=>parseBlotterViews(JSON.stringify([{...newBlotterView(),tradeFilters:filters}]))[0];
  assert.deepEqual(read(tradeFilters).tradeFilters,tradeFilters);
- for(const bad of [null,{}, {...tradeFilters,indexes:['north','north']},{...tradeFilters,instrumentTypes:'future'},
+ const selected={...tradeFilters,stages:['active','expired'],revisions:['amended']};
+ assert.deepEqual(read(selected).tradeFilters,selected);
+ for(const bad of [{...selected,stages:['unknown']},{...selected,revisions:['current']},{...selected,revisions:null},
+  {...selected,stages:['expired','expired']},null,{}, {...tradeFilters,indexes:['north','north']},{...tradeFilters,instrumentTypes:'future'},
   {...tradeFilters,commodities:['']},{...tradeFilters,snapshotId:'untrusted'}])assert.throws(()=>read(bad));
 });

@@ -1,7 +1,7 @@
 // D318: Curves & prices defines a curve from the mapping tools/check_curve_definitions.py publishes and previews its rolling contract
 // window at the close the header selects.
 export async function run({command,evaluate,wait,click,set,submit,persona,check,idle,url}){
- await command('Page.navigate',{url:url+'/'});await wait("document.querySelectorAll('.curve-button').length>0&&"+idle);
+ await command('Page.navigate',{url:url+'/'});await wait("document.body.dataset.startupState==='ready'&&"+idle);
  await persona('viewer');
  const close=at=>evaluate(`(async()=>{const w=await(await window.workspaceFetch('/api/workspace')).json();return w.frames.find(f=>f.at.startsWith(${JSON.stringify(at)})).id;})()`);
  await set('#snapshot',await close('2021-01-15T16:00:00'));await wait(idle,30000);
@@ -113,7 +113,7 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
  await click('#curve-definition-stale button');await click('#curve-definition-save');await wait(idle);
  await check('reviewed changed rows are adopted on save',"document.querySelector('#error').hidden&&document.querySelector('#curve-definition-stale').hidden&&document.querySelector('#curve-definition-status').textContent.includes('Saved draft')",
   "({error:document.querySelector('#error').textContent,status:document.querySelector('#curve-definition-status').textContent})");
- await click('#nav-market');await wait(idle);
+ await click('#nav-market');await wait(idle);await click('#curve-query-all');
  // Editing is an explicit destination, separate from the recorded-price surface.
  await check('market cards offer a separate configuration destination',
   "!document.querySelector('#market-board').hidden&&document.querySelectorAll('#market-board [data-curve-configure]').length===document.querySelectorAll('#market-board .market-card').length&&!document.querySelector('#market-board [id^=curve-definition-]')");
@@ -150,11 +150,12 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
  await check('a derived curve starts with the exact source and a distinct unset identity',
   "document.querySelector('#custom-curves-code').value===''&&document.querySelector('[data-object-id=source]').dataset.role==='curve'&&document.querySelector('#custom-curves-page').textContent.includes('New derived curve')&&document.querySelector('#error').hidden");
  await click('#curve-price-contracts');await wait("!document.querySelector('#custom-curves-page-prompt').hidden");await click('#custom-curves-page-prompt button:last-child');await wait(idle);
- await persona('viewer');await wait("document.querySelectorAll('.curve-button').length>0&&"+idle);
+ await persona('viewer');await wait("document.body.dataset.startupState==='ready'&&"+idle);
+ await click('#nav-market');await click('#curve-query-all');
  await check('a reader retains inspection actions with an authoring permission reason',"document.querySelectorAll('#curves [data-curve-configure]').length===document.querySelectorAll('#curves .curve-button[data-curve]').length&&[...document.querySelectorAll('#curves [data-curve-configure]')].every(b=>b.dataset.canEdit==='false'&&b.title.includes('permission'))");
  await click(gear);await wait("!document.querySelector('#curve-definition').hidden&&"+idle);
  await check('read-only definition inspection preserves its exact pin and explains access',"document.querySelector('#curve-definition-code').value==='usd_rolling'&&document.querySelector('#curve-definition-status').textContent.includes('permission')&&document.querySelector('#curve-definition-save').hidden");
- await persona('editor');await wait(`document.querySelector(${JSON.stringify(gear)})&&`+idle);
+ await persona('editor');await click('#nav-market');await click('#curve-query-all');await wait(`document.querySelector(${JSON.stringify(gear)})&&`+idle);
  await click('#as-of-context>summary');await click('#date-context-latest');await click('#apply-view-context');await wait("document.querySelector('#date-context').dataset.contextMode==='retained'&&"+idle,30000);
  await check('a historical view retains inspection actions with a read-only reason',"document.querySelectorAll('#curves .curve-button[data-curve]').length>0&&[...document.querySelectorAll('#curves [data-curve-configure]')].every(b=>b.dataset.canEdit==='false'&&b.title.includes('Historical'))",
   "({error:document.querySelector('#error').textContent,buttons:document.querySelectorAll('#curves .curve-button[data-curve]').length,gears:document.querySelectorAll('#curves [data-curve-configure]').length,mode:document.querySelector('#date-context').dataset.contextMode,known:document.querySelector('#date-context-view').value})");

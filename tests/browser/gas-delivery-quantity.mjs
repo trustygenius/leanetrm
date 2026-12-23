@@ -4,7 +4,7 @@ import {gasTicket,blotterAt,decemberClose,openBookedSchedules,q} from './gas-tic
 export async function run(actions){
  const {command,evaluate,wait,click,set,check,persona,idle,url,fixture}=actions;
  await command('Emulation.setDeviceMetricsOverride',{width:1440,height:1100,deviceScaleFactor:1,mobile:false});
- await command('Page.navigate',{url});await wait("document.querySelectorAll('.curve-button').length>0&&"+idle);await persona('trader');
+ await command('Page.navigate',{url});await wait("document.body.dataset.startupState==='ready'&&"+idle);await persona('trader');
  await blotterAt(actions,await decemberClose(evaluate));await newTrade(actions,'gas');
  const t=gasTicket(actions),{control,field,choose,until}=t;
  await until(`document.querySelector(${q(control('physical-1','quantity_policy'))})?.value==='delivery_schedule_v1'`);

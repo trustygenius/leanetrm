@@ -95,7 +95,7 @@ The live, machine-readable OpenAPI 3.1.0 contract (including `x-required-permiss
 | `POST /api/v1/curves/history` | `ReadMarketData` | Reads contract or rate-tenor history across visible in-force closes under an explicit `revisionPolicy` (`exact_snapshot_pins_v1` or `as_known_at_cutoff_v1`). |
 | `POST /api/v1/trading/directory` | `ReadMarketData`, `ReadTrades` | Reads visible books, portfolios and trade parties at `closeId` and `context`. |
 | `POST /api/v1/trading/positions` | `ReadMarketData`, `ReadTrades` | Reads paged retained booking facts (`bookIds`, `portfolioIds`, explicit `offset >= 0`, `limit` 1–64). |
-| `POST /api/v1/trading/blotter` | `ReadMarketData`, `ReadTrades` | Evaluates the trading blotter (`view`, including optional [trade filters](blotter-workbench.md#scope-and-personal-sidebar-views)) with exact pricing and measures. |
+| `POST /api/v1/trading/blotter` | `ReadMarketData`, `ReadTrades` | Evaluates the trading blotter (`view`, including optional [trade filters](blotter-workbench.md#scope-and-personal-sidebar-views) with optional `stages` and `revisions` arrays) with exact pricing and measures. |
 | `POST /api/v1/trading/swaps/read` | `ReadMarketData`, `ReadTrades` | Reads swap state, valuation and visible revision history (`tradeId`, optional `revision`). |
 | `POST /api/v1/trading/futures/read` | `ReadMarketData`, `ReadTrades` | Reads futures state, valuation and visible revision history (`tradeId`, optional `revision`). |
 | `POST /api/v1/risk/catalog` | `ReadMarketData`, `ReadTrades`, `RunScenario` | Returns available risk factors, scenario targets, pricing policies and limits for a portfolio scope. |

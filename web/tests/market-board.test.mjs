@@ -27,6 +27,15 @@ test('the board groups and orders its cards exactly as the library groups its cu
  }
 });
 
+test('a submitted name or code narrows the selected market and type and drops empty groups',()=>{
+ const find=filters=>marketBoard(navigation,{...all,...filters},new Map()).map(g=>g.cards.map(c=>c.curve));
+ assert.deepEqual(find({query:'  GAS forw '}),[['gas_forward']]);
+ assert.deepEqual(find({query:'S_FuT',type:'futures'}),[['gas_futures']]);
+ assert.deepEqual(find({query:'forward',commodity:'test_power'}),[['power_forward']]);
+ assert.deepEqual(find({query:'gas',type:'rates'}),[]);
+ assert.deepEqual(find({query:'   '}),find({}));
+});
+
 test('a card names its curve, its commodity and market type, and takes its commodity identity color',()=>{
  const board=marketBoard(navigation,all,new Map());
  assert.deepEqual([card(board,'gas_futures').name,card(board,'gas_futures').kind],['Gas futures','Gas · Futures']);

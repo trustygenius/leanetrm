@@ -1,5 +1,5 @@
 export async function run({command,evaluate,wait,click,set,submit,persona,check,shot,idle,fitsWidth,url}){
- await command('Page.navigate',{url:url+'/'});await wait(idle);await persona('risk');await click('#nav-market');
+ await command('Page.navigate',{url:url+'/'});await wait(idle);await persona('risk');await click('#nav-market');await click('#curve-query-all');
  await evaluate("[...document.querySelectorAll('.curve-button')].find(button=>button.querySelector('span').textContent==='Gas futures').click()");await wait(idle);
  await check('a curve is read before leaving it for another context',"document.querySelector('#contracts tbody tr')&&document.querySelector('#error').hidden");
  await wait("document.querySelector('#close-revision').textContent.includes('Recorded')",15000);

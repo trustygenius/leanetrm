@@ -22,7 +22,7 @@ export async function run({command,evaluate,wait,click,set,persona,check,idle,ur
  const artifacts=await mkdtemp(join(tmpdir(),'openetrm-futures-options-'));console.log('FUTURES_OPTION_VISUAL_ARTIFACTS='+artifacts);
  const picture=async(driver,name)=>{const shot=await driver.command('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});await writeFile(join(artifacts,name+'.png'),Buffer.from(shot.data,'base64'));};
  async function openBlotter(){
-  await command('Page.navigate',{url:url+'/?example=exchange'});await wait("document.querySelectorAll('.curve-button').length>0&&"+idle);
+  await command('Page.navigate',{url:url+'/?example=exchange'});await wait("document.body.dataset.startupState==='ready'&&"+idle);
   await setupWorkspaceProbe(evaluate);
   // Every option request and its answer, the workspace reads' rows, and two switches: one loses the next booking's response after the
   // backend has answered it, as a dropped connection would; the other holds the next workspace read until `showUpdate` is called.

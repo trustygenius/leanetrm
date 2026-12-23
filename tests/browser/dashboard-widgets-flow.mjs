@@ -3,7 +3,7 @@ import {reloadPage} from './reload-page.mjs';
 export async function openDashboard({command,evaluate,wait,click,persona,idle,url},{width=1600,height=1100}={}){
  await command('Runtime.enable');await command('Page.enable');
  await command('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false});
- await command('Page.navigate',{url:url+'/'});await wait("document.querySelectorAll('.curve-button').length>0&&"+idle);await persona('trader');
+ await command('Page.navigate',{url:url+'/'});await wait("document.body.dataset.startupState==='ready'&&"+idle);await persona('trader');
  await click('#example');
  await click('#nav-dashboard');
  // The fixture owns this account's test layout. Use its ordinary CSRF/session transport to reset only it.

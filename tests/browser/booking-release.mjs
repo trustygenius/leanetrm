@@ -92,7 +92,7 @@ export async function bookingSession(a){
  const relaxed={...a,wait:(expression,ms)=>wait(expression.split(idle).join(notBusy),ms),
   click:async(selector,ms)=>{await evaluate(`document.querySelector(${JSON.stringify(selector)}).click()`);await wait(notBusy,ms);}};
  await command('Runtime.enable');await command('Page.enable');await command('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false});
- await command('Page.navigate',{url:url+'/'});await wait("document.querySelectorAll('.curve-button').length>0&&"+idle);await persona('trader');
+ await command('Page.navigate',{url:url+'/'});await wait("document.body.dataset.startupState==='ready'&&"+idle);await persona('trader');
  await click('#profile-open');await set('#zone','America/New_York');await click('#preferences-form button[type=submit]');
  await evaluate(ppaCaptureScript);await evaluate(releaseProbeScript);
  async function book(reason,{hold=true,pending=false}={}){

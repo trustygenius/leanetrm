@@ -63,7 +63,7 @@ test('equal book names in different portfolios have distinct choices, chips and 
 });
 
 test('trade pickers search beyond the visible page, retain multiple indexes and discard a late book response',{skip:!browserAvailable},async()=>{
- const markup=['books','portfolios','indexes','instrumentTypes','commodities'].map(k=>'<label><select id="blotter-'+k+'" multiple></select></label>').join('');
+ const markup=['books','portfolios','stages','revisions','indexes','instrumentTypes','commodities'].map(k=>'<label><select id="blotter-'+k+'" multiple></select></label>').join('');
  await withBrowserPage(markup,async evaluate=>{
   await evaluate(`(async()=>{
    const {setupTradePickers}=await import('/trade-pickers.js');
@@ -72,10 +72,15 @@ test('trade pickers search beyond the visible page, retain multiple indexes and 
    window.requests=[];window.bookIds=[];
    window.pickers=setupTradePickers({busy:()=>false,scope:()=>({bookIds,portfolioIds:[]}),denied:()=>{},read:()=>new Promise(resolve=>requests.push(resolve))});
    window.show=()=>new Promise(resolve=>{const panel=el('indexes-picker');panel.addEventListener('toggle',resolve,{once:true});panel.open=true;});
-   pickers.set(undefined,'first');
+   pickers.set({indexes:[],commodities:[],instrumentTypes:[],stages:['active']},'first');
    window.panel=el('indexes-picker');
    window.searchFor=query=>{const input=panel.querySelector('input[type=search]');input.value=query;input.dispatchEvent(new Event('input'));};
   })()`);
+  assert.deepEqual(await evaluate('pickers.value().stages'),['active']);
+  await evaluate("el('stages-picker').querySelector('input[value=expired]').click();el('revisions-picker').querySelector('input[value=amended]').click()");
+  assert.deepEqual(await evaluate('pickers.value()'),{indexes:[],commodities:[],instrumentTypes:[],stages:['active','expired'],revisions:['amended']});
+  await evaluate("el('stages-picker').querySelector('.scope-all').click();el('revisions-picker').querySelector('.scope-all').click()");
+  assert.equal(await evaluate('!!pickers.value()'),false);
   assert.equal(await evaluate('requests.length'),0);
   await evaluate('show().then(()=>requests.shift()(choices))');
   assert.equal(await evaluate("panel.querySelectorAll('input[type=checkbox]').length"),60);

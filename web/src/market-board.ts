@@ -10,7 +10,7 @@ import {kpi,node} from './tiles.js';
 import {kindBadge,type CurveKind} from './curve-kinds.js';
 import {commodityIconPath} from './commodity-icons.js';
 
-type BoardFilters={by:'commodity'|'marketType';commodity:string|null;type:string};
+type BoardFilters={by:'commodity'|'marketType';commodity:string|null;type:string;query?:string};
 /**
  * What a card shows of its curve at the close: nothing yet, before the board reads it; that its read failed, and why, until a later read
  * succeeds; that a rates curve is read on its own page, as the curve-shapes read has no rates; the front contract and price, count and
@@ -57,7 +57,9 @@ function card(curve:NavigationCurve,colors:ReadonlyMap<string,string>,shape:Curv
 export function marketBoard(navigation:MarketNavigation,filters:BoardFilters,shapes:ReadonlyMap<string,CurveShape|string>):BoardGroup[]{
   // Colors follow every commodity of the directory, so that a filter never changes a commodity's color.
   const colors=commodityColors(navigation.curves.flatMap(c=>c.category?[c.category.code]:[]));
-  return navigationGroups(navigation,filters.by,filters.commodity,filters.type).map(({key,name,curves})=>({key,name,cards:curves.map(c=>card(c,colors,shapes.get(c.code)))}));
+  const query=filters.query?.trim().toLowerCase();
+  const matches=query?navigation.curves.filter(c=>c.code.toLowerCase().includes(query)||curveName(c.code).toLowerCase().includes(query)):navigation.curves;
+  return navigationGroups({...navigation,curves:matches},filters.by,filters.commodity,filters.type).map(({key,name,curves})=>({key,name,cards:curves.map(c=>card(c,colors,shapes.get(c.code)))}));
 }
 /** Commodity identity uses the icon its reference data names as well as colour. Rates retain their existing curve-kind icon. */
 export function commodityIcon(card:Pick<BoardCard,'commodity'|'color'>){
