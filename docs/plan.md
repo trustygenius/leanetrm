@@ -12,9 +12,10 @@ bookings at the selected cutoff. Text search filters the grid after valuation
 and does not reduce pricing work.
 
 Implemented on this branch — [Curves & prices](markets-desk.md#curves--prices)
-shows its query before the list and board. A submitted name or code narrows
-the selected market and type. A user can also request all curves. Searches
-use existing navigation metadata and last for the current session.
+opens on a full-width query. Users can request a whole market, narrow it
+by name, code or type, or request all curves. A side list appears only
+when the matches can be grouped. Searches use existing navigation metadata
+and last for the current session.
 
 Implemented on this branch — workspace appearance (D383, amended). A shared
 theme picker offers Daybreak Grid by default, Foundry Daybreak and Energy Grid

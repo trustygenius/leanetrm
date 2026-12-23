@@ -1775,8 +1775,11 @@ consuming operation.
 
 Navigation and curve-list side panels and their menu groups can collapse as
 remembered user layout choices. Curves & prices starts with an empty result.
-Its board and library share a submitted search over authorized navigation
-metadata. Visible matches request shapes at the selected close. Ordinary tables support display-only search and
+Its board and library share a submitted name or code, market and market type
+over authorized navigation metadata. Only results spanning multiple commodities
+or market types have a side list. Grouping changes presentation within that
+result. Visible matches request shapes at the selected close.
+Ordinary tables support display-only search and
 column filters with visible row counts. Connected pricing worksheets keep their
 complete contract mappings. Filtering never changes calculation inputs or access;
 filter state is discarded when its authorized data/context scope changes.

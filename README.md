@@ -493,9 +493,11 @@ statement reconciliation and financial-accounting work for each.
 
 ### Market data, curves and reference setup
 
-- **Curves.** In **Curves & prices**, enter a curve name or code, narrow
-  by market and type, and choose **Run query**. **Show all curves** lists
-  every authorized curve. Open a result for contract or interval prices. Open **Curve builder** from Reference Data to author a curve. Futures,
+- **Curves.** In **Curves & prices**, choose a **Market** and **Run query**
+  to see the whole market. Optionally narrow it by name, code or market type.
+  **Show all curves** lists every authorized curve. The side list appears
+  when the results span multiple commodities or types. Open a result for
+  contract or interval prices. Open **Curve builder** from Reference Data to author a curve. Futures,
   gas and power forwards, basis and interest rates are built from explicitly selected prices, with a diagram showing which inputs built each
   contract's price. The custom-curve workbench supports visual/formula recipes and
   explicit weighted contract baskets, reusable published curve outputs and guided

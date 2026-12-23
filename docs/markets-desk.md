@@ -193,19 +193,22 @@ side panel's modes; they are now tabs in its dock (Curve builder, above).
 └─────────┘└─────────────────────────────────────────────────────────└───────────────────────┘
 ```
 
-**Find curves.** Opening the page lists no curves and starts no board
-shape reads. Type part of a curve name or code, choose a market or type
-if useful, then press Enter or **Run query**. Search ignores case and
-surrounding spaces. **Show all curves** clears market, type and search and
-lists every authorized curve. **New query** clears results. A direct link
-can open one curve without listing the rest.
+**Find curves.** The page opens on a full-width query with no curve list
+or board reads. To see a whole market, choose **Market**, leave the name
+blank, keep **Market type** on **All** and choose **Run query**. To narrow
+the results, enter part of a name or code, choose a type, or do both.
+Search ignores case and surrounding spaces. Pressing Enter in the search
+field also runs the query.
 
-The library and board share the submitted search. Typing keeps the current
-results until submission. Changing market or type narrows the submitted
-search immediately. Grouping only changes the display. Returning from a
-curve keeps the query. Changing accounts or reloading clears the search.
-The authorized navigation directory still supplies names and codes.
-Curve searches are local to the page and cannot be saved as named views.
+All three fields apply together. Editing them leaves the submitted results
+in place. **Show all curves** clears the fields and lists every authorized
+curve. **New query** clears the fields and results. Returning from a curve
+keeps the query. A direct link can open one curve without listing the rest.
+Changing accounts or reloading clears the search. Market and type retain
+their last submitted profile settings. The authorized navigation directory
+supplies the choices at each close. If a new close no longer offers the
+submitted market, its results and any open details clear. Curve searches
+cannot be saved as named views.
 
 **Market board.** Each matching curve has a card, grouped as in the library. Each card shows
 the curve name, market type, price unit, front contract and price, contract
@@ -227,9 +230,14 @@ cards. Curves without a commodity have no commodity marker; rates retain their
 existing interest-rate kind badge. No icon is inferred from a commodity's code
 or name, and no commodity is inferred from a curve name.
 
-**Library.** Unchanged in behavior, with the commodity icon, the kind badge and
-the curve's sparkline beside each name. `.curve-button` keeps its markup; its
-spans stay its text.
+**Library.** The side list appears only if the matching curves span multiple
+commodities or market types. For example, a gas query with futures and
+forwards groups them by market type. Gas futures alone use the full board.
+When both groupings are useful, **Group by** changes the list and board
+together. Using the only available grouping leaves the user's preference
+for broader queries intact. Each list entry shows its commodity icon,
+kind badge and available sparkline. A curve can still open from the board
+without a selected close. Choose a market date to see prices.
 
 **Selected curve.**
 

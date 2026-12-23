@@ -105,6 +105,7 @@ async function opening(permissions=['ReadMarketData']){
   viewHistory:[],inspectedContexts:new Map(),lastListedBlotterViews:'',$:node,select:node,hostedPilot:false,openedLink:null,sidebarGroups:[],location:{hash:''},sessionStorage:{},closeSessionNames:new Map(),nativeCurveInspector:{element:{hidden:true}},
   can:permission=>context.permissions.includes(permission),pageAvailable:()=>true,restoredPage:()=>null,firstPage:()=>'market',startupPageName:page=>page,riskAddress:()=>false,isRiskView:()=>false,isFacilityView:()=>false,historicalContext:()=>false,
   clearTableFilters:noop,renderTimeZones:()=>applied.push('time zone '+context.prefs.timeZone),renderFrames:noop,renderContext:noop,renderWorkspaceMode:noop,stopLive:noop,initializeContext:noop,selectWorkspaceClose:async()=>({kind:'none'}),loadLastCloses:async()=>{},
+  showCurveType:type=>applied.push('type '+type),updateCurveMarkets:()=>applied.push('market '+context.draftMarket),
   preferenceIdentity:()=>'synthetic-reader',validateMarketNavigation:value=>value,setCurveNames:names=>{if(names.length)applied.push('curves '+names);},
   choose:(id,options)=>{if(id==='close-session')applied.push('close conventions '+(options.length-1));},showPage:async page=>{applied.push('page '+page);},
   perspectives:{reset:noop,landing:()=>null,async load(read){applied.push('perspectives '+(await read('perspectives/catalog')).length);}}};
@@ -125,9 +126,9 @@ test('the reads that open an account start together, and their answers apply in 
  for(const [path,answer] of [['close-sessions/choice',{session:'synthetic-close'}],['close-sessions/catalog',{sessions:[{code:'synthetic-close',name:'Synthetic close',state:'published'}]}],
   ['workspace/navigation',{profile:'synthetic-reader',curveNames:['synthetic_gas']}],['perspectives/catalog',['Synthetic view']]]){asked.get(path).resolve(answer);await flush();}
  assert.deepEqual(applied,[],'nothing is shown before the preferences it is shown in');
- asked.get('settings/preferences').resolve({ownerId:'synthetic-owner',current:{version:1,preferences:{...newPreferences('UTC'),timeZone:'Europe/Oslo'}}});
+ asked.get('settings/preferences').resolve({ownerId:'synthetic-owner',current:{version:1,preferences:{...newPreferences('UTC'),timeZone:'Europe/Oslo',market:'gas',marketType:'futures'}}});
  await opened;
- assert.deepEqual(applied,['time zone Europe/Oslo','perspectives 1','curves synthetic_gas','close conventions 1','page market']);
+ assert.deepEqual(applied,['type futures','time zone Europe/Oslo','perspectives 1','curves synthetic_gas','market gas','close conventions 1','page market']);
 });
 
 test('an account asks only for what its permissions cover',async()=>{

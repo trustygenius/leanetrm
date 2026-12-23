@@ -11,6 +11,7 @@ export async function run({command,evaluate,wait,click,set,check,shot,idle,fitsW
  await command('Emulation.setDeviceMetricsOverride',{width:1440,height:900,deviceScaleFactor:1,mobile:false});
  const {identifier}=await command('Page.addScriptToEvaluateOnNewDocument',{source:`
   window.__lastCloseRequests=0;window.__shapeReads=[];window.__evaluates=0;window.__contractViewReads=[];const send=window.fetch;window.fetch=async(input,init)=>{
+   const shapeReads=window.__shapeReads;
    const path=new URL(typeof input==='string'?input:input.url,location.href).pathname;
    if(path==='/api/market/last-closes'){
     window.__lastCloseRequests++;
@@ -25,8 +26,14 @@ export async function run({command,evaluate,wait,click,set,check,shot,idle,fitsW
     if(window.__conflictHistory&&response.ok){const data=await response.json();data.chart={conflict:{at:data.points[0].at,message:'Several closes recorded different prices at '+data.points[0].at+'.'}};delete data.overlays;response=new Response(JSON.stringify(data),{status:200,headers:{'Content-Type':'application/json'}});}
     window.__historyReads=[...(window.__historyReads??[]),{body:JSON.parse(init.body),data:response.ok?await response.clone().json():null}];return response;}
    if(path==='/api/market/curve-shapes'&&window.__holdShapes)await new Promise(resolve=>window.__releaseShapes=()=>{window.__holdShapes=false;window.__releaseShapes=undefined;resolve();});
-   if(path==='/api/market/curve-shapes'&&window.__failShapes){window.__failShapes=false;window.__shapeReads.push({curves:JSON.parse(init.body).curves,snapshotId:JSON.parse(init.body).snapshotId,shapes:null});return new Response(JSON.stringify({code:'request_failed'}),{status:503,headers:{'Content-Type':'application/json'}});}
+   if(path==='/api/market/curve-shapes'&&window.__failShapes){window.__failShapes=false;shapeReads.push({curves:JSON.parse(init.body).curves,snapshotId:JSON.parse(init.body).snapshotId,shapes:null});return new Response(JSON.stringify({code:'request_failed'}),{status:503,headers:{'Content-Type':'application/json'}});}
    const response=await send(input,init);
+   if(path==='/api/workspace/navigation'&&response.ok&&window.__omitGas){
+    const directory=await response.json();
+    directory.curves=directory.curves.filter(c=>c.category?.code!=='test_gas');
+    directory.curveConfigurations=directory.curveConfigurations.filter(item=>directory.curves.some(c=>c.code===item.curve));
+    return Response.json(directory);
+   }
    if(path==='/api/evaluate'&&response.ok){
     const body=JSON.parse(init.body),data=await response.clone().json();window.__contractViewReads.push({body,data});
     // Presentation fixture only: the native API checks independently qualify a
@@ -38,7 +45,7 @@ export async function run({command,evaluate,wait,click,set,check,shot,idle,fitsW
      return new Response(JSON.stringify(data),{status:200,headers:{'Content-Type':'application/json'}});
     }
    }
-   if(path==='/api/market/curve-shapes')window.__shapeReads.push({curves:JSON.parse(init.body).curves,snapshotId:JSON.parse(init.body).snapshotId,shapes:response.ok?(await response.clone().json()).curves:null});
+   if(path==='/api/market/curve-shapes')shapeReads.push({curves:JSON.parse(init.body).curves,snapshotId:JSON.parse(init.body).snapshotId,shapes:response.ok?(await response.clone().json()).curves:null});
    return response;
   };`});
  try{
@@ -47,31 +54,62 @@ export async function run({command,evaluate,wait,click,set,check,shot,idle,fitsW
   await click('#nav-market');await wait(idle);
   await check('Curves & prices waits for a query before listing curves or reading their shapes',
    "document.querySelector('#curve-query-run').checkVisibility()&&!document.querySelector('.curve-button,.market-card')&&!window.__shapeReads.length&&!window.__lastCloseRequests");
+  const fullBoard="!document.querySelector('#curve-library').checkVisibility()&&document.querySelector('.market-content').clientWidth===document.querySelector('.market-layout').clientWidth";
+  await check('the query offers market and type before results and gives the whole width to the board',
+   "document.querySelector('#curve-query #commodity')?.checkVisibility()&&document.querySelector('#curve-query [data-type=all]')?.checkVisibility()&&"+fullBoard);
+  await shot('markets-query');
   await set('#curve-query-text','no_such_synthetic_curve');await click('#curve-query-run');
   await check('a miss reports no matches without reading shapes',
    "document.querySelector('#market-board-empty-title').textContent==='No matching curves'&&!document.querySelector('.curve-button,.market-card')&&!window.__shapeReads.length&&!window.__lastCloseRequests");
+  await check('a miss leaves no curve sidebar',fullBoard);
   await set('#curve-query-text',' HUB_power ');await click('#curve-query-run');
   await wait("document.querySelector('.market-card[data-curve=hub_power][data-state=priced]')");
-  await check('the requested code alone appears in the board, library and shape reads',
-   "document.querySelectorAll('.market-card').length===1&&document.querySelectorAll('.curve-button').length===1&&document.querySelector('.curve-button').dataset.curve==='hub_power'&&window.__shapeReads.length===1&&window.__shapeReads.every(r=>r.curves.join()==='hub_power')");
+  await check('one curve takes the full board and reads only its own shape',
+   "document.querySelectorAll('.market-card').length===1&&window.__shapeReads.length===1&&window.__shapeReads[0].curves.join()==='hub_power'&&"+fullBoard);
   await set('#curve-query-text','a pending edit');
   await check('typing keeps the applied query intact',"!!document.querySelector('.market-card[data-curve=hub_power]')");
   await click('#curve-query-new');await wait(idle);
   await check('New query clears results and the pending search',
    "!document.querySelector('.curve-button,.market-card')&&!document.querySelector('#curve-query-text').value");
+  await set('#commodity','test_gas');
+  await check('choosing a market alone waits for Run query',"!document.querySelector('.market-card')&&"+fullBoard);
+  await click('#curve-query-run');await wait(idle);
+  await check('a market by itself lists every curve in it and groups the matches by type',
+   "(async()=>{const curves=(await(await window.workspaceFetch('/api/workspace/navigation')).json()).curves.filter(c=>c.category?.code==='test_gas');"+
+   "const cards=[...document.querySelectorAll('.market-card')].map(c=>c.dataset.curve);return cards.length===curves.length&&curves.every(c=>cards.includes(c.code))&&document.querySelector('#curve-library').checkVisibility()&&!document.querySelector('#browse-by').checkVisibility()&&document.querySelectorAll('#curves .curve-group').length===new Set(curves.map(c=>c.marketType)).size;})()");
+  await wait("!!document.querySelector('.market-card[data-state=priced]')");
+  await wait("document.querySelector('#curves .curve-button .sparkline')");
+  await check('the short Gas forwards name still fits on one line with the mini chart',
+   "(()=>{const label=[...document.querySelectorAll('#curves .curve-button span')].find(s=>s.textContent==='Gas forwards');"+
+   "const line=document.createRange();line.selectNodeContents(label);return line.getClientRects().length===1&&label.scrollWidth<=label.clientWidth;})()");
+  await shot('markets-query-gas');
+  await click('#curve-query [data-type=futures]');await wait(idle);
+  await check('the pending type keeps the submitted market results',"document.querySelectorAll('.market-board-group').length>1");
+  await click('#curve-query-run');await wait(idle);
+  await check('one market and type use just the cards',"!!document.querySelector('.market-card')&&document.querySelectorAll('.market-board-group').length===1&&"+fullBoard);
+  await wait("!!document.querySelector('.market-card:not([data-state=unread])')");
+  await click('#curve-query-new');await wait(idle);
+  await check('New query resets market, type and the side panel',
+   "!document.querySelector('#commodity').value&&document.querySelector('[data-type=all]').getAttribute('aria-pressed')==='true'&&"+fullBoard);
   await evaluate('window.__shapeReads=[];window.__holdLast=true');
   await click('#curve-query-all');await wait(idle);
   await check('Curves & prices opens on the market board at the newest close, with no curve chosen',
    "(async()=>{const frames=(await(await window.workspaceFetch('/api/workspace/navigation')).json()).frames,newest=Math.max(...frames.map(f=>Date.parse(f.at))),latest=frames.filter(f=>Date.parse(f.at)===newest);"+
    "return latest.length===1&&document.querySelector('#snapshot').value===latest[0].id&&!document.querySelector('#market-board').hidden&&document.querySelector('#market-board-empty').hidden&&document.querySelector('#curve-detail').hidden&&document.querySelector('#market-board-status').textContent.startsWith('Prices at the close of ')&&document.querySelector('#error').hidden;})()");
+  await check('both ways of grouping are available for the full result',"document.querySelector('#browse-by').checkVisibility()&&document.querySelector('#browse-by').value==='commodity'");
   await check('the board has a card for each listed curve, in the library\'s groups and order',
    "(()=>{const library=[...document.querySelectorAll('#curves .curve-group')].map(g=>[g.querySelector('summary').textContent,...[...g.querySelectorAll('.curve-button')].map(b=>b.querySelector('span').textContent)]);"+
    "const board=[...document.querySelectorAll('.market-board-group')].map(g=>[g.querySelector('h3').textContent,...[...g.querySelectorAll('.market-card-open')].map(b=>b.textContent)]);"+
    "return library.length>1&&JSON.stringify(board)===JSON.stringify(library);})()",
    "[...document.querySelectorAll('.market-board-group h3')].map(h=>h.textContent)");
   await wait("document.querySelectorAll('.market-card[data-state=priced]').length>0");
-  await wait("!!window.releaseLast");await evaluate("window.releaseLast()");
+  await wait("!!window.releaseLast");
+  await set('#commodity','test_gas');await click('#curve-query [data-type=futures]');
+  await set('#browse-by','marketType');await evaluate("window.releaseLast()");
   await wait("document.querySelector('#curves').textContent.includes('last close')");
+  await check('regrouping and a late close response preserve the draft without filtering the current results',
+   "document.querySelector('#commodity').value==='test_gas'&&document.querySelector('[data-type=futures]').getAttribute('aria-pressed')==='true'&&document.querySelector('#browse-by').value==='marketType'&&!!document.querySelector('.market-card[data-curve=hub_power]')&&!!document.querySelector('.market-board-group-name')&&[...document.querySelectorAll('.market-board-group-name')].some(heading=>heading.textContent==='Futures')");
+  await set('#commodity','');await click('#curve-query [data-type=all]');await set('#browse-by','commodity');
   // The grouped header can leave later cards below the viewport. Reveal each
   // card before requiring its optional shape; unseen cards need no eager read.
   const shapedCurves=await evaluate("[...document.querySelectorAll('.market-card')].filter(c=>c.dataset.state!=='rates').map(c=>c.dataset.curve)");
@@ -83,7 +121,7 @@ export async function run({command,evaluate,wait,click,set,check,shot,idle,fitsW
   await check('revealing the listed cards reads each shape once in batches of at most 64, rates aside, and evaluates nothing before a curve is chosen',
    "(()=>{const shaped=[...document.querySelectorAll('.market-card')].filter(c=>c.dataset.state!=='rates').map(c=>c.dataset.curve),read=window.__shapeReads.flatMap(r=>r.curves);"+
    "return shaped.length>0&&window.__shapeReads.length>0&&window.__shapeReads.every(r=>r.curves.length>0&&r.curves.length<=64&&r.shapes)&&read.length===shaped.length&&new Set(read).size===shaped.length&&shaped.every(c=>read.includes(c))&&window.__evaluates===0;})()",
-   "({reads:window.__shapeReads.map(r=>r.curves.length),evaluates:window.__evaluates})");
+   "({cards:[...document.querySelectorAll('.market-card')].map(c=>c.dataset.curve),reads:window.__shapeReads.map(r=>r.curves),evaluates:window.__evaluates})");
   await check('each priced card shows the backend\'s unit, front contract, exact front price and contract count, with its curve drawn',
    "(()=>{const shapes=new Map(window.__shapeReads.flatMap(r=>r.shapes).map(s=>[s.curve,s])),priced=[...document.querySelectorAll('.market-card[data-state=priced]')];"+
    "return priced.length>0&&priced.every(card=>{const s=shapes.get(card.dataset.curve);return s.front&&card.querySelector('.kpi-figure').textContent===s.front.price&&card.querySelector('.market-card-unit').textContent===s.unit&&"+
@@ -104,8 +142,9 @@ export async function run({command,evaluate,wait,click,set,check,shot,idle,fitsW
   await evaluate('window.scrollTo(0,0)');await shot('markets-board-desktop');
   await command('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});await evaluate('window.scrollTo(0,0)');
   await check('the board fits a 390px screen without page-wide horizontal scrolling',fitsWidth);
-  await check('the mobile library keeps search within one screen of the filters',
-   "document.querySelector('#curve-query').getBoundingClientRect().top-document.querySelector('#curve-library').getBoundingClientRect().top<innerHeight");
+  await check('the phone shows the entire query before the library',
+   "document.querySelector('#curve-query').getBoundingClientRect().bottom<=document.querySelector('#curve-library').getBoundingClientRect().top&&document.querySelector('#curve-query').getBoundingClientRect().height<innerHeight");
+  await shot('markets-query-mobile');
   await evaluate("document.querySelector('#market-board').scrollIntoView()");await shot('markets-board-mobile');
   await command('Emulation.setDeviceMetricsOverride',{width:1440,height:900,deviceScaleFactor:1,mobile:false});
   // Nothing of the previous close is shown while another close is read: every card waits for its read, and no library row has a line.
@@ -274,6 +313,18 @@ export async function run({command,evaluate,wait,click,set,check,shot,idle,fitsW
   await check('the panel opens again on exact closes with no overlay',`!document.querySelector('#contract-panel').hidden&&${history}.body.revisionPolicy==='exact_snapshot_pins_v1'&&!${history}.body.overlays&&document.querySelector('#history-overlays summary').textContent==='Overlays'`);
   await set('#snapshot',newest);await wait(idle);
   await check('changing the close closes the panel',"document.querySelector('#contract-panel').hidden&&document.querySelector('#error').hidden");
+  await click('#curve-query-new');await evaluate('window.__omitGas=true');
+  await set('#snapshot',older);await wait(idle);
+  const gasChoice="!!document.querySelector('#commodity option[value=test_gas]')";
+  await check('before a query the market picker follows changes in the close directory',"!"+gasChoice+"&&"+fullBoard);
+  await evaluate('window.__omitGas=false');await set('#snapshot',newest);await wait(idle);
+  await check('a newly available market is offered without first listing curves',gasChoice+"&&"+fullBoard);
+  await set('#commodity','test_gas');await click('#curve-query-run');await wait(idle);
+  await wait("!!document.querySelector('.market-card[data-state=priced] .market-card-open')");
+  await click('.market-card[data-state=priced] .market-card-open');await wait("!document.querySelector('#curve-detail').hidden&&"+idle);
+  await evaluate('window.__omitGas=true');await set('#snapshot',older);await wait(idle);
+  await check('losing the selected market clears its details and results without expanding to other markets',
+   "!"+gasChoice+"&&document.querySelector('#curve-detail').hidden&&!document.querySelector('.market-card,.curve-button')&&document.querySelector('#market-board-title').textContent==='Choose curves'&&"+fullBoard);
  }finally{await command('Page.removeScriptToEvaluateOnNewDocument',{identifier});await command('Emulation.clearDeviceMetricsOverride');}
 }
 

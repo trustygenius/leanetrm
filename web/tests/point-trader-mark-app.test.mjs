@@ -50,13 +50,21 @@ test('leaving the ordinary market page asks about an unpublished value before gi
  assert.equal(await leave('keeps'),true);assert.equal(leaves,1,'display-only changes keep the value edits');
 });
 
-test('market filters keep the selected source when a publisher draft is kept, and apply only after leave admission',async()=>{
+test('a curve query only replaces the selected source after the publisher agrees to leave it',async()=>{
  let admitted=false;const calls=[];
- const context={busy:false,prefs:{marketType:'all'},mayLeave:async()=>admitted,renderContext:()=>calls.push('restore'),
-  act:async work=>{calls.push('action');await work();},updateFilters:async()=>calls.push('filter')};
- const change=await entry('changeMarketFilters',context);await change('forwards');
- assert.equal(context.prefs.marketType,'all');assert.deepEqual(calls,['restore']);
- admitted=true;await change('forwards');assert.equal(context.prefs.marketType,'forwards');assert.deepEqual(calls,['restore','action','filter']);
+ const context={busy:false,navigation:{},page:'market',asyncIdentityLost:false,sessionEnded:false,pageRead:undefined,
+  prefs:{market:null,marketType:'all'},curveQuery:'earlier',curveSearch:{value:'  hub '},draftMarket:'gas',draftType:'forwards',
+  mayLeave:async move=>{assert.equal(move,'page');return admitted;},cancelCurveRead:()=>calls.push('cancel'),
+  act:work=>work(),persist:()=>calls.push('save'),selectCurve:async code=>calls.push(['select',code])};
+ const submit=await entry('runCurveQuery',context);
+ for(const action of ['run','new','all'])await submit(action);
+ assert.deepEqual(context.prefs,{market:null,marketType:'all'});assert.equal(context.curveQuery,'earlier');assert.deepEqual(calls,[]);
+ admitted=true;
+ const pending=submit('run');context.navigation={};await pending;
+ assert.deepEqual(calls,[],'a replacement directory retires a pending submission');
+ await submit('run');
+ assert.deepEqual(context.prefs,{market:'gas',marketType:'forwards'});assert.equal(context.curveQuery,'hub');
+ assert.deepEqual(calls,['cancel','save',['select','']]);
 });
 
 test('sample price navigation uses the same unsaved-source leave gate before clearing the selected curve',async()=>{
