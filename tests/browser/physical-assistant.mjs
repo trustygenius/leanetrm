@@ -8,7 +8,7 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
  const script=async responses=>{if(!(await fetch(new URL('/respond',control),{method:'POST',body:JSON.stringify(responses)})).ok)throw Error('Synthetic provider refused its script.');};
  const open=page=>openPhysical({click,evaluate,wait},page);
  await command('Page.enable');await command('Runtime.enable');
- await command('Page.navigate',{url:url+'/'});await wait("document.querySelectorAll('.curve-button').length>0&&"+idle);await persona('trader');
+ await command('Page.navigate',{url:url+'/'});await wait("document.body?.dataset.startupState==='ready'&&"+idle);await persona('trader');
  await evaluate(`window.__physicalAsks=[];{const send=window.fetch;window.fetch=async(path,options)=>{if(String(path).endsWith('/assistant/turns/ask'))window.__physicalAsks.push(JSON.parse(options.body));return send(path,options);};}`);
  const frames=await evaluate("(async()=>{const w=await(await window.workspaceFetch('/api/workspace/navigation')).json();return w.frames;})()");
  const before=frames.find(f=>f.at.startsWith('2020-12-18')),after=frames.find(f=>f.at.startsWith('2021-01-15T08:'));

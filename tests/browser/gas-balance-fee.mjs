@@ -1,3 +1,4 @@
+import {openPositions} from './blotter-query.mjs';
 import {withOwnedBrowser} from './owned-browser.mjs';
 import {startNewTrade} from './new-trade.mjs';
 import {gasTicket} from './gas-ticket.mjs';
@@ -135,7 +136,8 @@ async function run(driver){
  };
 
  const bookAgreement=async(input,{entryContext='before',advanceAt=f.advanceAt,returnAt=f.returnAt,cutoffAt=f.balanceFee.accrualThroughAt,feeDueAt=f.feeDueAt}={})=>{
-  await at(entryContext);await click('#nav-futures',60000);await startNewTrade(driver);await click('#new-trade-park-loan',60000);
+  // The whole-book check includes agreements past their return window.
+  await at(entryContext);await openPositions(click,wait,60000);await startNewTrade(driver);await click('#new-trade-park-loan',60000);
   await wait(`!!document.querySelector(${q(control(null,'profile'))})&&${idle}`,60000);
   await check('an unselected commercial profile exposes no assumed fee law',`document.querySelector(${q(ticket+' [data-field=fixed_fee_amount]')})===null&&document.querySelector(${q(ticket+' [data-field=fee_rate_amount]')})===null`);
   await choose(null,'profile',f.profile);await until(`!!document.querySelector(${q(control(null,'fee_rate_amount'))})&&!document.querySelector(${q(control(null,'fee_rate_amount'))}).disabled`);

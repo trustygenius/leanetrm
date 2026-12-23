@@ -1,3 +1,4 @@
+import {openPositions} from './blotter-query.mjs';
 import {visibleCurveCells,visibleCurveCellsReady} from './curve-cells.mjs';
 import {setupWorkspaceProbe} from './workspace-probe.mjs';
 /** D220 at Dec 31, 2020, a close that values some positions and not others: every total says what it leaves out. */
@@ -16,7 +17,8 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
     try{window.__replies.push({path,data:await response.clone().json()});}catch{}return response;});
     const create=URL.createObjectURL;URL.createObjectURL=b=>{window.__blotterCsv=b;return create(b);};
     const click=HTMLAnchorElement.prototype.click;HTMLAnchorElement.prototype.click=function(){if(this.download==='leanetrm-blotter.csv')return;return click.call(this);};})()`);
-  await persona('trader');await click('#blotter-query-run');await wait(loaded);
+  // Compare the full book, including expired futures awaiting settlement, in both roles.
+  await persona('trader');await openPositions(click,wait);await wait(loaded);
   await check('the Blotter opens on Dec 31, 2020, a close that values some positions and not others',
     `(()=>{const r=${table};return r.asOf.startsWith('2020-12-31')&&r.unvaluedPositions>0&&r.holdings.some(h=>h.unavailableReason===null)&&document.querySelector('#error').hidden;})()`,table+'.asOf');
   await check('an unvalued position shows the Not valued chip with its reason, and blank value cells, never zero',
@@ -68,7 +70,7 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
   await check('a cross-tab shows the count beside each column group',
     "document.querySelector('#blotter-table-title').textContent==='Pivot table'&&[...document.querySelectorAll('#desk-positions .tabulator-col-title')].filter(t=>t.textContent.trim()==='Not valued').length===2");
   // The risk report says which positions this close cannot value, each with its reason, and a run's results say they leave them out.
-  await persona('risk');await click('#blotter-query-run');await wait(loaded+"&&!document.querySelector('#blotter-risk').disabled");
+  await persona('risk');await openPositions(click,wait);await wait(loaded+"&&!document.querySelector('#blotter-risk').disabled");
   await click('#blotter-risk');await wait("document.querySelector('#position-details').dataset.mode==='risk'&&!document.querySelector('#risk-fields').disabled&&"+idle);
   const catalog="window.__replies.filter(r=>r.path==='/api/portfolio/risk/catalog').at(-1).data";
   await check('the risk report lists the positions this close cannot value, each with its reason, which a run leaves out',

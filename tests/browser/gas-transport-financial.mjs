@@ -235,10 +235,10 @@ async function run(driver){
  }
  await check('recorded knowledge and both acknowledgement variants preserve closed rights and independent fee cash',`document.querySelector('#snapshot').value===${q(f.closes.expiry)}`);
  // Market authoring uses the ordinary source editor, independently of financial adoption.
- await asActor('viewer');await at('initial');await click('#nav-market',60000);await click('.curve-button[data-curve=provider_transport_rights]',60000);await click('[data-view=inputs]',60000);
+ await asActor('viewer');await at('initial');await click('#nav-market',60000);await click('#curve-query-all',60000);await click('.curve-button[data-curve=provider_transport_rights]',60000);await click('[data-view=inputs]',60000);
  await wait("!!document.querySelector('#inputs tbody tr button')&&"+idle,60000);await click('#inputs tbody tr button',60000);
  await check('financial read authority cannot correct the separately published whole-package source',"document.querySelector('#correction-form').hidden&&document.querySelector('#changes-title').textContent.includes('Versions')");
- await asActor('editor');await at('initial');await click('#nav-market',60000);await click('.curve-button[data-curve=provider_transport_rights]',60000);await click('[data-view=inputs]',60000);
+ await asActor('editor');await at('initial');await click('#nav-market',60000);await click('#curve-query-all',60000);await click('.curve-button[data-curve=provider_transport_rights]',60000);await click('[data-view=inputs]',60000);
  await wait("!!document.querySelector('#inputs tbody tr button')&&"+idle,60000);await click('#inputs tbody tr button',60000);
  await check('ordinary market authoring exposes the exact signed R2 source without a financial adoption control',`!document.querySelector('#correction-form').hidden&&document.querySelector('#correction-value').value==='-20'&&[...document.querySelectorAll('[data-transport-financial-command]')].every(form=>!form.getClientRects().length)&&calls.findLast(call=>call.path==='/api/evaluate').result.inputSelection.source.definitionRevisionId===${q(f.valuationDefinition)}`);
  await set('#correction-value','-21');await submit('#correction-form',60000);

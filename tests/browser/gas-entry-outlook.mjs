@@ -40,8 +40,10 @@ export async function checkGasEntryOutlook(actions){
  await check('a booked Side opens its native gas position at the selected close',"document.querySelector('#position-details').checkVisibility()&&document.querySelector('#page-title').textContent==='Blotter'");
  await newTrade(actions,'gas-locations');
  await usePhoneViewport();
- await check('a chosen instrument leaves room for trade entry on a phone',
-  "document.querySelector('#new-trade-switch')?.checkVisibility()&&!document.querySelector('#new-trade-product').checkVisibility()&&document.querySelector('#gas-location-assemble').getBoundingClientRect().top<innerHeight");
+ const assemble="document.querySelector('#gas-location-assemble').getBoundingClientRect()";
+ await check('a chosen instrument leaves room for the whole Assemble Sides button on a phone',
+  "document.querySelector('#new-trade-switch')?.checkVisibility()&&!document.querySelector('#new-trade-product').checkVisibility()&&"+
+  "document.querySelector('#gas-location-assemble').checkVisibility()&&"+assemble+".top>=0&&"+assemble+".bottom<=innerHeight","({assemble:"+assemble+".toJSON(),height:innerHeight})");
  await click('#new-trade-switch');await check('the same grouped chooser reopens on demand',"document.querySelector('#new-trade-product').checkVisibility()&&document.querySelector('#new-trade-gas-locations').getAttribute('aria-pressed')==='true'");
  await click('#new-trade-switch');await command('Emulation.setDeviceMetricsOverride',{width:1440,height:960,deviceScaleFactor:1,mobile:false});
  const root='#gas-locations-page';

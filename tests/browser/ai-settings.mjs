@@ -4,7 +4,7 @@ import {sideSession} from './side-session.mjs';
 // unique to this run and assertions look only at this run's rows.
 export async function run({command,evaluate,wait,click,set,submit,persona,check,shot,idle,fitsWidth,errors,url}){
   await command('Runtime.enable');await command('Page.enable');await command('Emulation.setDeviceMetricsOverride',{width:1440,height:1050,deviceScaleFactor:1,mobile:false});
-  await command('Page.navigate',{url:url+'/'});await wait("document.querySelectorAll('.curve-button').length>0&&"+idle);
+  await command('Page.navigate',{url:url+'/'});await wait("document.body?.dataset.startupState==='ready'&&"+idle);
   await evaluate(`window.__requests=[];window.__originalFetch=window.fetch;window.fetch=async(...args)=>{window.__requests.push({path:String(args[0]),body:args[1]?.body?JSON.parse(args[1].body):null});return window.__originalFetch(...args);};window.__api=async(path,body)=>{const boot=await(await window.workspaceFetch('/api/bootstrap',undefined,window.__originalFetch)).json();const r=await window.workspaceFetch('/api/'+path,{method:'POST',headers:{'Content-Type':'application/json','X-Preview-CSRF':boot.csrfToken},body:JSON.stringify(body)},window.__originalFetch);return {status:r.status,data:await r.json()};};`);
   await check('a viewer is offered no AI settings',"document.querySelector('#nav-ai').hidden&&document.querySelector('#ai-page').hidden");
   const stamp=Date.now(),manager='browser_ai_admin_'+stamp,pricer='browser_ai_pricing_'+stamp,anthropic='browser-model-'+stamp,openai='browser-openai-'+stamp;

@@ -42,7 +42,7 @@ test('permission refresh retires pending reads before temporarily clearing accou
  let locationResets=0,parkLoanResets=0,transportResets=0,pointResets=0,markResets=0,perspectiveResets=0,roadmapShown='gas';const productResets=[];
  const context={currentProfile:'synthetic-reader',viewHistory:[{}],inspectedContexts:new Map([['old',{}]]),navigation:{context:{contextId:'synthetic-retained-context',knownThrough:4}},
   permissions:['ReadMarketData'],marketGeneration:0,curveRead:curveController,pageRead:{controller:pageController},schedulingRoadmap:{show:desk=>{roadmapShown=desk;}},perspectives:{reset(){perspectiveResets++;}},lastListedBlotterViews:'[]',
-  $:node,select:node,choose:noop,clearPrices:noop,clearReference:noop,setCurveNames:noop,renderBlotterViews:noop,scheduleWorkspace:undefined,
+  $:node,select:node,choose:noop,forgetCurveQuery:noop,clearPrices:noop,clearReference:noop,setCurveNames:noop,renderBlotterViews:noop,scheduleWorkspace:undefined,
   gasLocations:{reset(){locationResets++;}},parkLoan:{reset(){parkLoanResets++;}},transportTicket:{reset(){transportResets++;}},pointTraderMark:{reset(){pointResets++;}},curveMarks:{reset(){markResets++;}}};
  for(const name of views)
   context[name]={reset:noop,invalidate:noop,clear:noop};
@@ -105,10 +105,11 @@ async function opening(permissions=['ReadMarketData']){
   viewHistory:[],inspectedContexts:new Map(),lastListedBlotterViews:'',$:node,select:node,hostedPilot:false,openedLink:null,sidebarGroups:[],location:{hash:''},sessionStorage:{},closeSessionNames:new Map(),nativeCurveInspector:{element:{hidden:true}},
   can:permission=>context.permissions.includes(permission),pageAvailable:()=>true,restoredPage:()=>null,firstPage:()=>'market',startupPageName:page=>page,riskAddress:()=>false,isRiskView:()=>false,isFacilityView:()=>false,historicalContext:()=>false,
   clearTableFilters:noop,renderTimeZones:()=>applied.push('time zone '+context.prefs.timeZone),renderFrames:noop,renderContext:noop,renderWorkspaceMode:noop,stopLive:noop,initializeContext:noop,selectWorkspaceClose:async()=>({kind:'none'}),loadLastCloses:async()=>{},
+  showCurveType:type=>applied.push('type '+type),updateCurveMarkets:()=>applied.push('market '+context.draftMarket),
   preferenceIdentity:()=>'synthetic-reader',validateMarketNavigation:value=>value,setCurveNames:names=>{if(names.length)applied.push('curves '+names);},
   choose:(id,options)=>{if(id==='close-session')applied.push('close conventions '+(options.length-1));},showPage:async page=>{applied.push('page '+page);},
   perspectives:{reset:noop,landing:()=>null,async load(read){applied.push('perspectives '+(await read('perspectives/catalog')).length);}}};
- for(const name of ['schedulingRoadmap','clearPrices','clearReference','renderBlotterViews','gasLocations','parkLoan','transportTicket','pointTraderMark','curveMarks','assistant','desks','appModules','readClient'])
+ for(const name of ['schedulingRoadmap','forgetCurveQuery','forgetLastCloses','clearPrices','clearReference','renderBlotterViews','gasLocations','parkLoan','transportTicket','pointTraderMark','curveMarks','assistant','desks','appModules','readClient'])
   context[name]=Object.assign(()=>{},{show:noop,reset:noop,start:noop,resetAll:noop});
  for(const name of views)context[name]={reset:noop,invalidate:noop,clear:noop,contextChanged:noop,views:async()=>{}};
  context.savedPreferences=preferenceSession(api,noop);context.closeConventionDefaults=closeConventionProfile(api);
@@ -125,9 +126,9 @@ test('the reads that open an account start together, and their answers apply in 
  for(const [path,answer] of [['close-sessions/choice',{session:'synthetic-close'}],['close-sessions/catalog',{sessions:[{code:'synthetic-close',name:'Synthetic close',state:'published'}]}],
   ['workspace/navigation',{profile:'synthetic-reader',curveNames:['synthetic_gas']}],['perspectives/catalog',['Synthetic view']]]){asked.get(path).resolve(answer);await flush();}
  assert.deepEqual(applied,[],'nothing is shown before the preferences it is shown in');
- asked.get('settings/preferences').resolve({ownerId:'synthetic-owner',current:{version:1,preferences:{...newPreferences('UTC'),timeZone:'Europe/Oslo'}}});
+ asked.get('settings/preferences').resolve({ownerId:'synthetic-owner',current:{version:1,preferences:{...newPreferences('UTC'),timeZone:'Europe/Oslo',market:'gas',marketType:'futures'}}});
  await opened;
- assert.deepEqual(applied,['time zone Europe/Oslo','perspectives 1','curves synthetic_gas','close conventions 1','page market']);
+ assert.deepEqual(applied,['type futures','time zone Europe/Oslo','perspectives 1','curves synthetic_gas','market gas','close conventions 1','page market']);
 });
 
 test('an account asks only for what its permissions cover',async()=>{

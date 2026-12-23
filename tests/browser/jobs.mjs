@@ -3,7 +3,7 @@ import {sideSession} from './side-session.mjs';
 export async function run({command,evaluate,wait,click,set,submit,persona,check,idle,url}){
   await command('Runtime.enable');await command('Page.enable');
   await command('Page.addScriptToEvaluateOnNewDocument',{source:`window.collectionRequests=[];{const original=window.fetch;window.fetch=async(...args)=>{const response=await original(...args);if(window.losePoolReceipt&&String(args[0]).endsWith('/infrastructure/pool/scale')&&response.ok){window.losePoolReceipt=false;return new Response('{}',{status:200});}if(String(args[0]).endsWith('/jobs/collection/update')){const body=JSON.parse(args[1].body);window.collectionRequests.push({body,status:response.status});if(window.badCollectionReceipt&&response.ok){window.badCollectionReceipt=false;return new Response(JSON.stringify({requestId:body.requestId,id:body.id,generation:body.expectedGeneration}),{status:200});}if(window.dropCollectionSave&&response.ok){window.dropCollectionSave=false;throw Error('Synthetic lost committed collection update');}}return response;};}`});
-  await command('Page.navigate',{url:url+'/'});await wait("document.querySelectorAll('.curve-button').length>0&&"+idle);
+  await command('Page.navigate',{url:url+'/'});await wait("document.body?.dataset.startupState==='ready'&&"+idle);
   await persona('viewer');await click('#nav-jobs');
   await check('ordinary members can open Jobs',"!document.querySelector('#jobs-page').hidden&&document.querySelector('#page-title').textContent==='Jobs'");
   await check('workspace member sees pool status without scale or log actions',"document.querySelector('#jobs-worker-pool').textContent.includes('Requested: 0')&&![...document.querySelectorAll('#jobs-worker-pool button')].some(b=>['Run 1 worker','Run 2 workers','Stop after current jobs','Worker app logs','Node events'].includes(b.textContent))&&document.querySelector('#jobs-worker-pool').textContent.includes('read-only')");
@@ -35,7 +35,7 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
   await evaluate("(()=>{const original=window.fetch;let lost=false;window.fetch=async(...args)=>{const response=await original(...args);if(!lost&&String(args[0]).endsWith('/jobs/update')){lost=true;throw Error('Synthetic lost response');}return response;};})()");
   await set('#job-timeout','46');await submit('#job-create');
   await check('a lost edit response retains its exact request',"!document.querySelector('#job-pending').hidden&&Object.keys(sessionStorage).some(k=>k.startsWith('openetrm.jobs.request.')&&sessionStorage[k].includes('jobs/update'))");
-  await command('Page.navigate',{url:url+'/'});await wait("document.querySelectorAll('.curve-button').length>0&&"+idle);await click('#nav-jobs');
+  await command('Page.navigate',{url:url+'/'});await wait("document.body?.dataset.startupState==='ready'&&"+idle);await click('#nav-jobs');
   await check('the retained edit survives a page reload',"!document.querySelector('#job-pending').hidden&&document.querySelector('#job-submit').disabled");
   await click('#job-retry-request');
   await check('an exact edit retry reconciles after reload',"document.querySelector('#job-pending').hidden&&document.querySelector('#jobs-table').textContent.includes('Synthetic browser revised')&&document.querySelector('#error').hidden");

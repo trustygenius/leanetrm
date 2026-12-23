@@ -43,7 +43,7 @@ the pages show to the backend.
 
 ## Goals
 
-1. Each page opens on something useful: a market board, the selected custom
+1. Each page opens on a curve query, the selected custom
    curve, or the newest delivery day. Every opening choice is stated on screen.
 2. Summary tiles on each page, fed only by backend fields.
 3. Prices over time are drawn with KLineChart (`klinecharts`), with analytics
@@ -193,10 +193,26 @@ side panel's modes; they are now tabs in its dock (Curve builder, above).
 └─────────┘└─────────────────────────────────────────────────────────└───────────────────────┘
 ```
 
-**Market board.** With no curve selected, the board replaces the welcome card:
-one card per visible curve, grouped as the library groups them. Each card shows
+**Find curves.** The page opens on a full-width query with no curve list
+or board reads. To see a whole market, choose **Market**, leave the name
+blank, keep **Market type** on **All** and choose **Run query**. To narrow
+the results, enter part of a name or code, choose a type, or do both.
+Search ignores case and surrounding spaces. Pressing Enter in the search
+field also runs the query.
+
+All three fields apply together. Editing them leaves the submitted results
+in place. **Show all curves** clears the fields and lists every authorized
+curve. **New query** clears the fields and results. Returning from a curve
+keeps the query. A direct link can open one curve without listing the rest.
+Changing accounts or reloading clears the search. Market and type retain
+their last submitted profile settings. The authorized navigation directory
+supplies the choices at each close. If a new close no longer offers the
+submitted market, its results and any open details clear. Curve searches
+cannot be saved as named views.
+
+**Market board.** Each matching curve has a card, grouped as in the library. Each card shows
 the curve name, market type, price unit, front contract and price, contract
-count and a sparkline, from one batched read at the selected close. Cards for
+count and a sparkline. Visible cards and library rows share batched reads at the selected close. Cards for
 curves the close cannot price say why ("No remaining contracts"). Choosing a
 card selects the curve, as the library does.
 
@@ -214,9 +230,14 @@ cards. Curves without a commodity have no commodity marker; rates retain their
 existing interest-rate kind badge. No icon is inferred from a commodity's code
 or name, and no commodity is inferred from a curve name.
 
-**Library.** Unchanged in behavior, with the commodity icon, the kind badge and
-the curve's sparkline beside each name. `.curve-button` keeps its markup; its
-spans stay its text.
+**Library.** The side list appears only if the matching curves span multiple
+commodities or market types. For example, a gas query with futures and
+forwards groups them by market type. Gas futures alone use the full board.
+When both groupings are useful, **Group by** changes the list and board
+together. Using the only available grouping leaves the user's preference
+for broader queries intact. Each list entry shows its commodity icon,
+kind badge and available sparkline. A curve can still open from the board
+without a selected close. Choose a market date to see prices.
 
 **Selected curve.**
 

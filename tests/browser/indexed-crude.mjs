@@ -14,7 +14,7 @@ export async function run(actions){
  async function prices(value){const result=await fetch(control,{method:'POST',body:value});if(!result.ok)throw Error('Synthetic assessment publication failed.');}
  await prices('74');
  await command('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false});
- await command('Page.navigate',{url:url+'/'});await wait("document.querySelectorAll('.curve-button').length>0&&"+idle);await persona('trader');
+ await command('Page.navigate',{url:url+'/'});await wait("document.body?.dataset.startupState==='ready'&&"+idle);await persona('trader');
  await selectDeliveryFrame(actions,'2020-12-18');await click('#nav-futures');await wait(idle);await newTrade(actions,'crude');
  await wait("document.querySelector('#crude-commodity').options.length>1&&"+idle);
  for(const id of ['crude-book','crude-entity','crude-party'])await set('#'+id,await evaluate(`document.querySelector('#${id}').options[1].value`));

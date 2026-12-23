@@ -32,7 +32,7 @@ export async function run({command,evaluate,wait,click,set,persona,check,idle,ur
  const choose=name=>evaluate(`document.querySelector('.curve-button[data-curve="'+${JSON.stringify(name)}+'"]')?.click()`);
  try{
   await command('Page.navigate',{url});await wait(idle,30000);await persona('risk');
-  await click('#nav-market');
+  await click('#nav-market');await click('#curve-query-all');
   const selected=await evaluate("[...document.querySelector('#snapshot').options].find(o=>o.textContent.includes('Dec 18')).value");
   await set('#snapshot',selected);await wait(idle,30000);
   const curves=await evaluate("['local_power',...[...document.querySelectorAll('.curve-button')].map(button=>button.dataset.curve).filter(code=>code!=='local_power')].slice(0,2)");
@@ -99,7 +99,7 @@ export async function run({command,evaluate,wait,click,set,persona,check,idle,ur
   await evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
   await check('native startup readiness waits for the actual initial Risk scope result',"document.querySelector('#risk-page').dataset.readState==='pending'&&performance.getEntriesByName('leanetrm:workspace-ready','mark').length===0");
   await evaluate('__reads.release()');await wait("performance.getEntriesByName('leanetrm:workspace-ready','mark').length===1&&"+idle,30000);
-  await evaluate('__reads.holdNextCatalog=true');await persona('viewer');await click('#nav-market');
+  await evaluate('__reads.holdNextCatalog=true');await persona('viewer');await click('#nav-market');await click('#curve-query-all');
   await choose(curves[0]);await wait('__reads.catalogsHeld.length===1',30000);
   const heldCurve=await evaluate('__reads.heldCatalogCurve');const currentCurve=curves.find(code=>code!==heldCurve);
   await choose(currentCurve);await wait("document.querySelector('#market-page').dataset.readState!=='pending'&&document.querySelector('#contracts tbody tr')",30000);

@@ -115,7 +115,9 @@ internal static class PageDigest
         var rows=report["holdings"]!.AsArray().Select(n=>n!.DeepClone().AsObject()).ToList();
         var lines=new List<string>{Header("blotter",pin),$"View: {view.Mode} | books: {Scope(view.BookIds)} | portfolios: {Scope(view.PortfolioIds)} | groupBy: {string.Join(',',view.GroupBy)} | measures: {string.Join(',',view.Measures)}"};
         if(view.TradeFilters is {} filters)
-            lines.Add($"Trade filters | indexes={string.Join(',',filters.Indexes)} | instrument types={string.Join(',',filters.InstrumentTypes)} | commodities={string.Join(',',filters.Commodities)}");
+            lines.Add($"Trade filters | indexes={string.Join(',',filters.Indexes)} | instrument types={string.Join(',',filters.InstrumentTypes)} | commodities={string.Join(',',filters.Commodities)}"+
+                (filters.Stages.IsDefaultOrEmpty?"":$" | stages={string.Join(',',filters.Stages)}")+
+                (filters.Revisions.IsDefaultOrEmpty?"":$" | revisions={string.Join(',',filters.Revisions)}"));
         foreach(var type in rows.GroupBy(r=>Text(r["instrumentType"])).OrderBy(g=>g.Key,StringComparer.Ordinal))
             lines.Add($"Positions: {type.Key}={Count(type.Count())}");
         lines.Add($"Status: valued={Count(rows.Count(r=>r["unavailableReason"] is null))} | unavailable={Count(rows.Count(r=>r["unavailableReason"] is not null))} | drafts/close-out drafts: unavailable (unsaved browser state)");

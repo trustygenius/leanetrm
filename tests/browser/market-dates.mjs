@@ -10,7 +10,9 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
    const curveCloses=path.endsWith('/market/dates')&&(b=>b.curve&&b.maximumDates)(JSON.parse(args[1].body));
    if(curveCloses)window.curveCloseStarts.push({curve:JSON.parse(args[1].body).curve,drawn:!!document.querySelector('#contracts tbody tr')});
    if(!curveCloses)window.marketDateCalls.push(path);
-   let response;if(path.endsWith('/market/dates')&&window.denyCalendar){window.denyCalendar=false;response=new Response(JSON.stringify({code:'access_denied'}),{status:403,headers:{'Content-Type':'application/json'}});}else response=await original(...args);
+   // Only the full calendar consumes this denial. A detached close strip or
+   // a newest-close refresh can reach the same endpoint before the dialog.
+   let response;if(path.endsWith('/market/dates')&&window.denyCalendar&&!JSON.parse(args[1].body).maximumDates){window.denyCalendar=false;response=new Response(JSON.stringify({code:'access_denied'}),{status:403,headers:{'Content-Type':'application/json'}});}else response=await original(...args);
    // Before its newest date arrives, the workspace calendar ends one date earlier. Showing that to the app stands in for a
    // close that becomes available during a session; every other read, and every frame, is the backend's own.
    if(path.endsWith('/market/dates')&&window.hideNewestDate&&response.ok){
@@ -44,7 +46,7 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
    return response;
   };
  `});
- await command('Page.navigate',{url:url+'/'});await wait("document.querySelectorAll('.curve-button').length>0&&"+idle);
+ await command('Page.navigate',{url:url+'/'});await wait("document.body?.dataset.startupState==='ready'&&"+idle);
  // Reads of the calendar started, and every one of them answered, so a check of the latest answer never races a background check.
  const dateReads="window.marketDateCalls.filter(p=>p.endsWith('/market/dates')).length";
  const settled="window.marketDateRequests.length===window.marketDateCalls.filter(p=>p.endsWith('/market/dates')||p.endsWith('/custom-curves/preview')).length";
@@ -98,6 +100,7 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
  await check('one click on Newer close available selects the newest close from a person\'s choice too',`(()=>{const read=window.marketDateRequests.at(-1);return document.querySelector('#snapshot').value===read.payload.dates.at(-1).frames[0].id&&${badge}.textContent==='Latest close'&&!${badge}.querySelector('button')&&document.querySelector('#error').hidden;})()`);
  await evaluate(`window.readsBeforeSwitch=${dateReads}`);await persona('editor');
  await check('a switched user opens on the newest close as well',`${dateReads}===window.readsBeforeSwitch+1&&document.querySelector('#snapshot').value===window.marketDateRequests.at(-1).payload.dates.at(-1).frames[0].id&&${badge}.textContent==='Latest close'`);
+ await click('#nav-market');await click('#curve-query-all');
  // Saving a correction selects its corrected close, a new close on the same day. Availability is read again, so the newest
  // close, corrected, is still the latest close; the day now has two closes and needs an explicit choice.
  await evaluate("[...document.querySelectorAll('.curve-button')].find(b=>b.textContent.includes('Synthetic NG monthly futures')).click()");await wait(idle);
@@ -217,8 +220,8 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
 
  // D361: a curve states its last close and the closes it can be priced at. A close chosen on the page is the person's to take: it switches the As of, opens a
  // separate window at that close, or changes nothing.
- await click('#current-view-context');await wait("document.querySelector('#date-context').dataset.contextMode==='current'&&document.querySelectorAll('.curve-button').length>0&&document.querySelector('#snapshot').value!==''&&"+idle,30000);
- await click('#nav-market');await wait("!document.querySelector('#market-page').hidden&&"+idle,30000);
+ await click('#current-view-context');await wait("document.querySelector('#date-context').dataset.contextMode==='current'&&document.body?.dataset.startupState==='ready'&&document.querySelector('#snapshot').value!==''&&"+idle,30000);
+ await click('#nav-market');await wait("!document.querySelector('#market-page').hidden&&"+idle,30000);await click('#curve-query-all');
  await wait("document.querySelector('.curve-button[data-curve=\"ng_monthly\"] small')?.textContent.includes('last close')",30000);
  await check('a listed curve states its last close, as the backend names it',`(async()=>{const session=document.querySelector('#close-session').value;const read=await(await window.workspaceFetch('/api/market/last-closes',{method:'POST',headers:{'Content-Type':'application/json','X-Preview-CSRF':(await(await window.workspaceFetch('/api/bootstrap')).json()).csrfToken},body:JSON.stringify({session})})).json();const last=read.curves.find(c=>c.curve==='ng_monthly');const label=new Intl.DateTimeFormat('en',{year:'numeric',month:'short',day:'numeric',timeZone:'UTC'}).format(new Date(last.businessDate+'T00:00:00Z'));return document.querySelector('.curve-button[data-curve="ng_monthly"] small').textContent.includes('last close '+label)&&document.querySelector('.market-card[data-curve="ng_monthly"] .market-card-last-close').textContent.includes(label);})()`);
  await evaluate('window.curveCloseStarts=[]');
@@ -240,18 +243,19 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
  await wait("document.querySelector('#curve-closes .vol-close-chip[aria-current=true]')?.dataset.close===window.olderClose&&"+idle,30000);
  await check('switching moves the As of to that close and marks it',"document.querySelector('#curve-closes .vol-close-chip[aria-current=true]').dataset.close===window.olderClose&&document.querySelector('#market-date-badge').textContent!=='Latest close'");
  const address=await evaluate("window.windowAddress");
- await command('Page.navigate',{url:address});await wait("document.querySelectorAll('.curve-button').length>0&&document.querySelector('#close-window-note').textContent.length>0&&"+idle,30000);
+ await command('Page.navigate',{url:address});await wait("document.body?.dataset.startupState==='ready'&&document.querySelector('#close-window-note').textContent.length>0&&"+idle,30000);
  await check('a separate window opens at that close, on that curve, and says so',"document.querySelector('#snapshot').value===new URLSearchParams(location.search).get('close')||document.querySelector('#close-window-note').textContent.startsWith('Separate window')");
  // Global idle does not include the curve's detached availability read. Wait
  // for that actual consumer, independently of the completed pricing read.
  await wait("document.querySelector('#curve-title').textContent.length>0&&document.querySelector('#curve-closes .vol-close-chip[aria-current=true]')!==null&&"+idle,30000);
- await check('the separate window shows the curve at the linked close',"document.querySelector('.curve-button[data-curve=ng_monthly][aria-pressed=true]')!==null&&document.querySelector('#curve-closes .vol-close-chip[aria-current=true]').dataset.close===new URLSearchParams(location.search).get('close')", "({title:document.querySelector('#curve-title').textContent,selected:document.querySelector('#snapshot').value,closes:window.curveCloseRequests})");
+ await check('the separate window shows the curve at the linked close',"document.querySelector('#curve-title').textContent.includes('Synthetic NG monthly futures')&&!document.querySelector('#curve-library').checkVisibility()&&document.querySelector('#curve-closes .vol-close-chip[aria-current=true]').dataset.close===new URLSearchParams(location.search).get('close')", "({title:document.querySelector('#curve-title').textContent,selected:document.querySelector('#snapshot').value,closes:window.curveCloseRequests})");
  await set('#snapshot',await evaluate("document.querySelector('#curve-closes .vol-close-chip[aria-current=false]').dataset.close"));await wait(idle,30000);
  await check('choosing another close in that window retires its separate-window note',"document.querySelector('#close-window-note').hidden");
  await command('Page.navigate',{url:url+'/?page=market&curve=ng_monthly&close=00000000-0000-4000-8000-000000000000'});await wait("document.querySelector('#close-window-note')?.textContent.length>0&&"+idle,30000);
  await check('a close this view does not offer is named as unavailable and nothing is chosen for it',"document.querySelector('#close-window-note').textContent.includes('not available')&&document.querySelector('#snapshot').value===''");
  await command('Page.navigate',{url:address});
  await wait("document.querySelector('#curve-closes .vol-close-chip[aria-current=true]')!==null&&"+idle,30000);
+ await click('#curve-query-all');
  await evaluate('window.holdNextCurveCloses=true');
  await click('.curve-button[data-curve="interest_rates"]',30000);
  await wait("typeof window.releaseCurveCloses==='function'&&!window.heldCurveCloseSignal.aborted",30000);

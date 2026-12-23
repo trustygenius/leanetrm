@@ -10,7 +10,7 @@ import {kpi,node} from './tiles.js';
 import {kindBadge,type CurveKind} from './curve-kinds.js';
 import {commodityIconPath} from './commodity-icons.js';
 
-type BoardFilters={by:'commodity'|'marketType';commodity:string|null;type:string};
+type BoardFilters={by:'commodity'|'marketType';commodity:string|null;type:string;query?:string};
 /**
  * What a card shows of its curve at the close: nothing yet, before the board reads it; that its read failed, and why, until a later read
  * succeeds; that a rates curve is read on its own page, as the curve-shapes read has no rates; the front contract and price, count and
@@ -48,16 +48,32 @@ export function figures(shape:CurveShape|string,name:string):Exclude<CardFigures
   return {state:'priced',unit:shape.unit!,front:{delivery,price:front.price},count:contracts(count),
     line:{state:'drawn',points:line.points,marks,title:`${name} · forward curve, ${line.range}\nFront: ${delivery} · ${front.price} ${shape.unit}`}};
 }
-function card(curve:NavigationCurve,colors:ReadonlyMap<string,string>,shape:CurveShape|string|undefined):BoardCard{
+function card(curve:NavigationCurve,colors:ReadonlyMap<string,string>,shape:CurveShape|string|undefined|null):BoardCard{
   const name=curveName(curve.code);
   return {curve:curve.code,name,type:marketTypeName(curve.marketType),kind:navigationCurveKind(curve),curveKind:curve.kind,commodity:curve.category,color:curve.category?colors.get(curve.category.code)!:null,
-    figures:curve.marketType==='rates'?{state:'rates'}:shape===undefined?{state:'unread'}:figures(shape,name)};
+    figures:shape===null?unavailable('Choose a market date to see prices.'):curve.marketType==='rates'?{state:'rates'}:shape===undefined?{state:'unread'}:figures(shape,name)};
 }
-/** The board's cards, in the library's groups and order under the library's filters, from the shapes read so far at the close. */
-export function marketBoard(navigation:MarketNavigation,filters:BoardFilters,shapes:ReadonlyMap<string,CurveShape|string>):BoardGroup[]{
+/**
+ * The board and library share a grouping of the submitted matches.
+ * A null map means no close is selected. An absent entry awaits its read.
+ */
+export function marketBoard(navigation:MarketNavigation,filters:BoardFilters,shapes:ReadonlyMap<string,CurveShape|string>|null){
   // Colors follow every commodity of the directory, so that a filter never changes a commodity's color.
   const colors=commodityColors(navigation.curves.flatMap(c=>c.category?[c.category.code]:[]));
-  return navigationGroups(navigation,filters.by,filters.commodity,filters.type).map(({key,name,curves})=>({key,name,cards:curves.map(c=>card(c,colors,shapes.get(c.code)))}));
+  const query=filters.query?.trim().toLowerCase();
+  const matches=query?navigation.curves.filter(c=>c.code.toLowerCase().includes(query)||curveName(c.code).toLowerCase().includes(query)):navigation.curves;
+  const groupBy=(by:BoardFilters['by'])=>navigationGroups({...navigation,curves:matches},by,filters.commodity,filters.type);
+  const preferred=groupBy(filters.by),first=preferred[0]?.curves[0];
+  // A subset may have just one market or type. Keep the user's preference for the next broader query.
+  const other=filters.by==='commodity'?'marketType':'commodity';
+  const otherKey=(c:NavigationCurve)=>other==='commodity'?c.category?.code:c.marketType;
+  const canSwitch=!!first&&preferred.some(group=>group.curves.some(c=>otherKey(c)!==otherKey(first)));
+  const by=preferred.length===1&&canSwitch?other:filters.by;
+  const selected=by===filters.by?preferred:groupBy(by);
+  const groups=selected.map(({key,name,curves})=>({
+    key,name,cards:curves.map(c=>card(c,colors,shapes===null?null:shapes.get(c.code)))
+  }));
+  return {groups,by,canChoose:preferred.length>1&&canSwitch};
 }
 /** Commodity identity uses the icon its reference data names as well as colour. Rates retain their existing curve-kind icon. */
 export function commodityIcon(card:Pick<BoardCard,'commodity'|'color'>){

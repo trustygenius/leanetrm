@@ -19,6 +19,8 @@ public sealed record PhysicalDirectoryRequest([property:JsonRequired] FuturesRea
 public sealed record TradePositionFact(Guid TradeId,Guid BindingId,int Revision,string TradeReference,Guid BookId,string Book,
     string InstrumentType,string? MarketLabel,string? DeliveryFrom,string? DeliveryTo,string? BookedQuantity,string? BookedUnit)
 {
+    internal DateTimeOffset? ExpiresAt{get;init;}
+    internal string? OptionState{get;init;}
     internal TradeTerms Terms{get;init;}=new([],[]);
 }
 public sealed record TradePositionsPage(ImmutableArray<TradePositionFact> Positions,int Total,int? NextOffset);
@@ -43,7 +45,7 @@ internal sealed class TradePositionFacts(PreviewDatabase database)
     {
         RequirePage(offset,limit);
         var facts=await All(connection,view,bookIds,portfolioIds,ct);
-        return Page(filters?.Select(facts)??facts,offset,limit);
+        return Page(filters?.Select(facts,DateWorkspace.Date(view.Context.EffectiveOn),view.Frame.At)??facts,offset,limit);
     }
     internal async Task<ImmutableArray<(int Reference,TradePositionFact Position)>> All(NpgsqlConnection connection,TradingView view,
         ImmutableArray<Guid> bookIds,ImmutableArray<Guid> portfolioIds,CancellationToken ct)
@@ -59,7 +61,7 @@ internal sealed class TradePositionFacts(PreviewDatabase database)
             if(ordinal<=0||revision is <1 or >256||!selected.TryGetValue(RequiredId(row,"book_id"),out var book)||string.IsNullOrWhiteSpace(book)||
                 string.IsNullOrWhiteSpace(from)||string.IsNullOrWhiteSpace(to)||(quantity is null)!=(unit is null))throw Missing();
             facts.Add((ordinal,new(RequiredId(row,"trade_id"),RequiredId(row,"binding_id"),revision,TradingReference.Trade(row),
-                row.Id("book_id"),book,type,market,from,to,quantity,unit){Terms=metadata}));
+                row.Id("book_id"),book,type,market,from,to,quantity,unit){Terms=metadata,ExpiresAt=type=="future"?row.Instant("expiry_at"):null}));
         }
         var futures=await Futures(connection,scopeBooks,ct);
         foreach(var row in futures)references.Add(RequiredId(row,"reference_catalog_id"));
@@ -118,7 +120,8 @@ internal sealed class TradePositionFacts(PreviewDatabase database)
         foreach(var transport in await GasTransportFinancialPositions.Read(connection,database,view.CalculationFrame,bookIds,portfolioIds,ct))
             facts.Add((transport.Agreement.GetProperty("tradeReference").GetInt32(),transport.Fact() with{Terms=TradeTerms.Commodity(transport.Metadata)}));
         foreach(var option in await FuturesOptionPositions.Read(connection,manifest,bookIds,portfolioIds,ct))
-            facts.AddRange(option.Facts().Select(fact=>(Integer(option.Head,"trade_reference"),fact with{Terms=TradeTerms.From([option.Series])})));
+            facts.AddRange(option.Facts().Select(fact=>(Integer(option.Head,"trade_reference"),fact with{
+                Terms=TradeTerms.From([option.Series]),ExpiresAt=option.Series.Instant("expiry_at"),OptionState=option.LifecycleState})));
         foreach(var fx in await FxTradePositions.Read(connection,manifest,bookIds,portfolioIds,ct))
             facts.Add((Integer(fx.Head,"trade_reference"),fx.Fact() with{Terms=new([new("fx","Foreign exchange")],[])}));
         var headChecked=OpenEtrm.Api.Modules.HostProductModules.Default.HeadCheckInstrumentTypes;
@@ -191,11 +194,12 @@ internal sealed class TradePositionFacts(PreviewDatabase database)
         WITH heads AS(SELECT DISTINCT ON(trade_id) * FROM trading.trade_revisions WHERE catalog_id=$1 ORDER BY trade_id,revision DESC)
         SELECT row_to_json(f)::text FROM(
          SELECT r.trade_id,r.binding_id,r.revision,r.book_id,trim_scale(r.lots)::text AS lots,tr.reference_number AS trade_reference,
-          m.reference_catalog_id,m.reference_revision_id,c.name AS market_label,s.delivery_from,s.delivery_to,
+          m.reference_catalog_id,m.reference_revision_id,c.name AS market_label,s.delivery_from,s.delivery_to,contract.expiry_at,
           co.code AS commodity_code,co.name AS commodity_name,COALESCE(b.index_code,t.index_code) AS index_code
          FROM heads r LEFT JOIN trading.trade_references tr ON(tr.catalog_id,tr.trade_id)=(r.catalog_id,r.trade_id)
          LEFT JOIN trading.futures_revision_markets m ON(m.catalog_id,m.trade_id,m.revision,m.instrument_id)=(r.catalog_id,r.trade_id,r.revision,r.instrument_id)
          LEFT JOIN market_data.curves c ON(c.catalog_id,c.revision_id,c.code)=(m.catalog_id,m.definition_revision_id,m.curve_code)
+         LEFT JOIN market_data.contracts contract ON(contract.catalog_id,contract.revision_id,contract.id)=(m.catalog_id,m.definition_revision_id,m.contract_id)
          LEFT JOIN ref_data.futures_series s ON(s.catalog_id,s.revision_id,s.code)=(m.reference_catalog_id,m.reference_revision_id,m.series_code)
          LEFT JOIN ref_data.futures_products p ON(p.catalog_id,p.revision_id,p.code)=(s.catalog_id,s.revision_id,s.product_code)
          LEFT JOIN ref_data.commodities co ON(co.catalog_id,co.revision_id,co.code)=(p.catalog_id,p.revision_id,p.commodity_code)

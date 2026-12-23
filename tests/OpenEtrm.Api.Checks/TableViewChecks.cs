@@ -48,6 +48,9 @@ static class TableViewChecks
         TableViews.Validate(Element(layout));
         var filters=new {indexes=new[]{"north","south"},instrumentTypes=new[]{"future","financial_swap"},commodities=new[]{"gas"}};
         TableViews.Validate(Element(With(layout,("tradeFilters",filters))));
+        TableViews.Validate(Element(With(layout,("tradeFilters",new{filters.indexes,filters.instrumentTypes,filters.commodities,stages=new[]{"expired","closed"},revisions=new[]{"amended"}}))));
+        Refuses(With(layout,("tradeFilters",new{filters.indexes,filters.instrumentTypes,filters.commodities,stages=new[]{"draft"}})),"unknown lifecycle stage");
+        Refuses(With(layout,("tradeFilters",new{filters.indexes,filters.instrumentTypes,filters.commodities,revisions=new[]{"invalid"}})),"unknown revision");
         Refuses(With(layout,("tradeFilters",new{indexes=new[]{"north","north"},filters.instrumentTypes,filters.commodities})),"duplicate indexes");
         Refuses(With(layout,("tradeFilters",new{filters.indexes,filters.instrumentTypes})),"missing commodity selection");
         Refuses(With(layout,("tradeFilters",new{filters.indexes,filters.instrumentTypes,filters.commodities,book="invalid"})),"unrecognized trade selector");

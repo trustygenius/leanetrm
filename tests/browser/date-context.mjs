@@ -85,7 +85,7 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
  await click('#jobs-refresh');
  await check('report date selection preserves the current operational directory contract',"(()=>{const reads=window.jobsContextReads,last=reads.at(-1);return reads.length>=2&&new URL(last.url).searchParams.get('knownAt')===null&&!Object.hasOwn(last.data,'context')&&JSON.stringify(last.data.jobs.map(j=>[j.id,j.state,j.version]))===JSON.stringify(reads[0].data.jobs.map(j=>[j.id,j.state,j.version]))&&document.querySelector('#workspace-mode-label').textContent.includes('Historical view')&&document.querySelector('#error').hidden;})()");
  await click('#current-view-context');await click('#nav-market');await evaluate("window.fetch=window.jobsContextFetch");
- await command('Page.reload');await wait("document.querySelector('#as-of-context')&&!document.querySelector('#date-context').hidden&&document.querySelectorAll('.curve-button').length>0&&"+idle);
+ await command('Page.reload');await wait("document.querySelector('#as-of-context')&&!document.querySelector('#date-context').hidden&&document.body?.dataset.startupState==='ready'&&"+idle);
  await check('ordinary reload keeps the matching script and stylesheet usable',"document.querySelector('script[src^=\"/app.js?v=\"]')&&document.querySelector('link[href^=\"/app.css?v=\"]')&&document.querySelector('#error').hidden");
  // Exercise the inline controls against a real synthetic amendment, independently of desk layout benchmarks.
  await persona('trader');await openPositions(click,wait);

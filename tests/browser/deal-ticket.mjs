@@ -14,7 +14,7 @@ export async function run(actions){
 
  // A desk-sized window shows the Blotter's grid beside the Details pane; the last step narrows it.
  await command('Emulation.setDeviceMetricsOverride',{width:1440,height:1050,deviceScaleFactor:1,mobile:false});
- await command('Page.navigate',{url:url+'/'});await wait("document.querySelectorAll('.curve-button').length>0&&"+idle);await persona('trader');
+ await command('Page.navigate',{url:url+'/'});await wait("document.body?.dataset.startupState==='ready'&&"+idle);await persona('trader');
  const frame=await decemberClose(evaluate);await blotterAt(actions,frame);
  await newTrade(actions,'gas');
  await wait(`document.querySelectorAll(${q(ticket+' .ticket-card')}).length===2`);
@@ -95,7 +95,7 @@ export async function run(actions){
    return ${q(soonIds)}.every(id=>!sent.includes(id))&&b.draft.sides.every(s=>s.kind!=='floating');})&&${q(soonIds)}.length===10`,`({soon:${q(soonIds)},bodies:ticketBodies.length})`);
  await check('a booking whose response is lost keeps its request and locks the ticket',`document.querySelector('#gas-ticket > div').inert&&document.querySelector('#gas-ticket .ticket-booking').textContent.includes('The booking is not confirmed')`,"document.querySelector('#gas-ticket .ticket-booking').textContent");
  const bookedReceipt=await evaluate('window.__ticketBooked');
- await command('Page.navigate',{url:url+'/'});await wait("document.querySelectorAll('.curve-button').length>0&&"+idle);
+ await command('Page.navigate',{url:url+'/'});await wait("document.body?.dataset.startupState==='ready'&&"+idle);
  await set('#snapshot',frame.id);await wait(idle);
  await evaluate("window.__pendingChangeWaits=0;{const send=window.fetch;window.fetch=(input,init)=>{if(String(input)==='/api/trading/changes')window.__pendingChangeWaits++;return send(input,init);};}");
  await click('#nav-futures');await wait("document.querySelector('#page-title').textContent==='Blotter'&&"+idle);

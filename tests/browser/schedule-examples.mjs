@@ -1,5 +1,5 @@
 export async function run({command,evaluate,wait,click,set,submit,persona,check,idle,url}){
- await command('Page.navigate',{url:url+'/'});await wait("document.querySelectorAll('.curve-button').length>0&&"+idle);await persona('editor');
+ await command('Page.navigate',{url:url+'/'});await wait("document.body?.dataset.startupState==='ready'&&"+idle);await persona('editor');
  await evaluate(`window.scheduleExampleRequests=[];{const original=window.fetch;window.fetch=async(...args)=>{const response=await original(...args);if(String(args[0]).includes('/date-schedules'))window.scheduleExampleRequests.push({path:String(args[0]),body:args[1]?.body?JSON.parse(args[1].body):null,payload:await response.clone().json()});return response;};}`);
  await click('#nav-schedules');
  await check('a real published monthly gas schedule is visible in the shared library',"document.querySelector('#dates-saved').textContent.includes('oe.sample_gas_months')&&document.querySelector('#dates-saved').textContent.includes('Published')");

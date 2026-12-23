@@ -22,7 +22,7 @@ export async function run({command,evaluate,wait,click,set,persona,check,idle,ur
  const artifacts=await mkdtemp(join(tmpdir(),'openetrm-futures-options-'));console.log('FUTURES_OPTION_VISUAL_ARTIFACTS='+artifacts);
  const picture=async(driver,name)=>{const shot=await driver.command('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});await writeFile(join(artifacts,name+'.png'),Buffer.from(shot.data,'base64'));};
  async function openBlotter(){
-  await command('Page.navigate',{url:url+'/?example=exchange'});await wait("document.querySelectorAll('.curve-button').length>0&&"+idle);
+  await command('Page.navigate',{url:url+'/?example=exchange'});await wait("document.body?.dataset.startupState==='ready'&&"+idle);
   await setupWorkspaceProbe(evaluate);
   // Every option request and its answer, the workspace reads' rows, and two switches: one loses the next booking's response after the
   // backend has answered it, as a dropped connection would; the other holds the next workspace read until `showUpdate` is called.
@@ -232,7 +232,9 @@ export async function run({command,evaluate,wait,click,set,persona,check,idle,ur
  await click('#lifecycle-page [data-lifecycle=retry]',60000);await wait("document.querySelector('#lifecycle-page [data-lifecycle=pending]').hidden&&"+idle,60000);
  const exercises=await evaluate('window.lifecycleOptionWrites'),exercised=exercises.at(-1);
  await check('shared option retry returns one native event and linked future under the original request',q(exercises.length===2&&exercises.every(c=>c.status===200&&c.answer.eventId===exercises[0].answer.eventId)&&JSON.stringify(exercises[0].body)===JSON.stringify(exercises[1].body)&&exercised.body.selection.lots==='1'&&typeof exercised.answer.futuresTradeId==='string'));
- await openBlotter();
+ // Reopen on the market page where the sample close is chosen. The
+ // lifecycle page needs a close and this example has no default selection.
+ await click('#nav-market');await openBlotter();
  const after=await evaluate(`window.blotterRows.filter(r=>r.tradeId===${q(receipt.tradeId)}||r.tradeId===${q(exercised.answer.futuresTradeId)})`);
  await check('the Blotter holds one linked future and the option remaining lot after the shared event',q(after.filter(r=>r.instrumentType==='future').length===1&&after.some(r=>r.tradeId===exercised.answer.futuresTradeId&&r.instrumentType==='future'&&r.lots==='1')&&after.some(r=>r.component==='option'&&r.openLots==='1'&&r.lifecycleState==='partially_closed'&&r.linkedFuturesTradeIds.join()===exercised.answer.futuresTradeId)));
 

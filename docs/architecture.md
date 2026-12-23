@@ -1760,7 +1760,13 @@ describes the choices and how rendered charts follow them.
 
 Ordinary table screens share the table renderer and a reusable table workspace
 for column, filter, pivot and named-view controls. The Blotter opens on a
-query or an explicitly chosen saved view. The toolbar configures results. Pivot arithmetic
+query or an explicitly chosen saved view. A fresh query selects active trades.
+The managed read uses the pinned business date for date boundaries and the
+frame instant for timed expiry. It resolves the lifecycle stage and latest
+visible revision across all bindings of an official trade before paging or
+valuation. [Query scope](blotter-workbench.md#scope-and-personal-sidebar-views)
+does not alter ledger status, exercise, settlement or marking eligibility.
+The toolbar configures results. Pivot arithmetic
 remains a managed operation supplied by the consuming screen. Row/column pivots
 reshape those exact returned groups without browser aggregation. The shared grid
 retains exact decimal strings for sorting and export. A shared chart component
@@ -1771,7 +1777,12 @@ of financial contexts. Exports recheck current authority through the pinned
 consuming operation.
 
 Navigation and curve-list side panels and their menu groups can collapse as
-remembered user layout choices. Ordinary tables support display-only search and
+remembered user layout choices. Curves & prices starts with an empty result.
+Its board and library share a submitted name or code, market and market type
+over authorized navigation metadata. Only results spanning multiple commodities
+or market types have a side list. Grouping changes presentation within that
+result. Visible matches request shapes at the selected close.
+Ordinary tables support display-only search and
 column filters with visible row counts. Connected pricing worksheets keep their
 complete contract mappings. Filtering never changes calculation inputs or access;
 filter state is discarded when its authorized data/context scope changes.

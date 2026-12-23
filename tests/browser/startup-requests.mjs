@@ -35,15 +35,15 @@ export async function run({command,evaluate,wait,click,submit,persona,check,idle
   `});
   try{
   await command('Page.navigate',{url:url+'/'});
-  await wait("document.querySelectorAll('.curve-button').length>0&&"+idle);
+  await wait("document.body?.dataset.startupState==='ready'&&"+idle);
   await wait("performance.getEntriesByName('leanetrm:workspace-ready','mark').length===1");
-  await check('initial hydration publishes one native ready mark after data and idle',"performance.getEntriesByName('leanetrm:workspace-ready','mark').length===1&&document.querySelectorAll('.curve-button').length>0&&"+idle);
+  await check('initial hydration publishes one native ready mark after data and idle',"performance.getEntriesByName('leanetrm:workspace-ready','mark').length===1&&document.body?.dataset.startupState==='ready'&&"+idle);
   await check('startup explicitly requests navigation without executable workspace detail',"window.__startupRequests.includes('/api/workspace/navigation')&&!window.__startupRequests.includes('/api/workspace/catalog')&&!window.__startupRequests.includes('/api/workspace')&&window.__startupNavigationKind==='market_navigation'&&window.__startupNavigationHasDetail===false");
   await check('workspace navigation does not format undisplayed observation history',"!window.__startupRequests.includes('/api/amounts/display')");
   await check('initial profile choices reuse the initial bootstrap',"window.__startupRequests.filter(path=>path==='/api/bootstrap').length===1");
   await check('anonymous local startup requests explicit access metadata then authorizes its chosen identity afresh',"window.__bootstrapAccess[0].requested==='true'&&window.__bootstrapAccess[0].profile===null&&window.__bootstrapAccess[0].access===null&&window.__startupRequests.includes('/api/profile')&&window.__startupRequests.includes('/api/access')");
   await check('browser session bootstrap explicitly omits unused frame pins',"JSON.stringify(window.__bootstrapFrameModes)===JSON.stringify(['false'])&&JSON.stringify(window.__bootstrapFrameCounts)===JSON.stringify([0])");
-  await check('startup hydrates stored curve names without a separate directory request',"!window.__startupRequests.includes('/api/curve-names')&&document.querySelectorAll('.curve-button').length>0");
+  await check('startup hydrates stored curve names without a separate directory request',"!window.__startupRequests.includes('/api/curve-names')&&document.querySelector('#example-help').textContent.includes('Local power forwards')&&!document.querySelector('.curve-button,.market-card')");
   await check('independent dataset and session bootstrap reads overlap',"window.__bootstrapOverlapsExamples===true");
   await check('verified local preview is labeled from its explicit bootstrap mode',"document.querySelector('#workspace-host-mode').textContent==='Synthetic preview'&&document.querySelector('#workspace-footer').textContent.includes('disposable local preview')");
   await click('#profile-open');

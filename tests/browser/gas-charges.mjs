@@ -7,7 +7,7 @@ export async function run(actions){
  const {command,evaluate,wait,set,click,check,persona,idle,url}=actions;
  await command('Emulation.setDeviceMetricsOverride',{width:1440,height:1100,deviceScaleFactor:1,mobile:false});
  await command('Page.navigate',{url});
- await wait("document.querySelectorAll('.curve-button').length>0&&"+idle);
+ await wait("document.body?.dataset.startupState==='ready'&&"+idle);
  await persona('trader');
  const bookingClose=await closeOn(evaluate,'2021-04-01');
  const accrualClose=await closeOn(evaluate,'2021-04-11');

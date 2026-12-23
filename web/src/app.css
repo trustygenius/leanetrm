@@ -241,8 +241,6 @@ summary::marker{color:var(--text-3)}
 #ai-page>.tabs{max-width:100%;overflow-x:auto}
 #ai-page>.tabs>.ai-tab{flex-shrink:0}
 .filter-tabs{display:flex;flex-wrap:wrap;gap:4px}
-.library-filters .filter-tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
-.library-filters .filter-tabs button{padding:5px 4px}
 .filter-tabs button{font-size:12px;padding:5px 8px;background:transparent;color:var(--text-2);border:1px solid var(--border);font-weight:500;border-radius:999px}
 .filter-tabs button:hover{background:var(--surface-3)}
 .filter-tabs button.active{background:var(--accent-soft);color:var(--accent-text);border-color:var(--accent-border)}
@@ -285,16 +283,15 @@ td.numeric{text-align:right;font-family:var(--mono);font-variant-numeric:tabular
 #curve-count{background:var(--surface-3);color:var(--text-2);border-radius:999px;padding:0 7px;font-size:11px;letter-spacing:0}
 .library-chevron{font-size:18px;line-height:14px;margin-left:auto}
 .library-filters{display:grid;gap:8px;padding:0 2px 12px;margin-bottom:8px;border-bottom:1px solid var(--border)}
-.browse-controls{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
-.browse-controls label{margin:0 0 3px;font-size:11.5px;color:var(--text-3)}
-.browse-controls select{width:100%;font-size:12.5px;min-height:32px;padding:5px 8px}
+.library-filters label{margin:0 0 3px;font-size:11.5px;color:var(--text-3)}
+.library-filters select{width:100%;font-size:12.5px;min-height:32px;padding:5px 8px}
 .curve-group{margin-bottom:6px}
 .curve-group summary{display:flex;justify-content:space-between;align-items:center;list-style:none;font-size:12px;color:var(--text-3);font-weight:600;padding:6px 6px}
-.curve-button{display:grid;grid-template-columns:20px 20px minmax(0,1fr) auto;grid-template-areas:"dot kind name line" "dot kind type line";align-items:center;column-gap:9px;row-gap:1px;width:100%;text-align:left;white-space:normal;background:none;border:1px solid transparent;color:var(--text);padding:7px 8px 7px 10px;border-radius:var(--radius-sm);font-weight:500;font-size:13px}
+.curve-button{display:grid;grid-template-columns:20px 20px minmax(0,1fr) auto;grid-template-areas:"dot kind name name" "type type type line";align-items:center;column-gap:7px;row-gap:5px;width:100%;text-align:left;white-space:normal;background:none;border:1px solid transparent;color:var(--text);padding:7px 8px 7px 10px;border-radius:var(--radius-sm);font-weight:500;font-size:13px}
 .curve-button .commodity-icon{grid-area:dot;align-self:start}
 .curve-button .curve-kind{grid-area:kind;align-self:start}
-.curve-button span{grid-area:name;min-width:0}
-.curve-button small{grid-area:type}
+.curve-button span{grid-area:name;min-width:0;overflow-wrap:anywhere}
+.curve-button small{grid-area:type;min-width:0;overflow-wrap:anywhere}
 .curve-button .sparkline{grid-area:line}
 .curve-button:hover{background:var(--surface-3);border-color:transparent}
 .curve-button small{font-size:11.5px;color:var(--text-3);font-weight:400}
@@ -303,7 +300,26 @@ td.numeric{text-align:right;font-family:var(--mono);font-variant-numeric:tabular
 .library-collapsed .curve-library{padding:8px 4px}
 .library-collapsed .library-title,.library-collapsed #curve-count,.library-collapsed .library-filters{display:none}
 .library-collapsed .library-chevron{transform:rotate(180deg);margin:0 auto}
+.market-layout:has(> .curve-library[hidden]){grid-template-columns:minmax(0,1fr)}
 .market-content{min-width:0}
+#curve-query{display:flex;align-items:flex-end;flex-wrap:wrap;gap:14px;padding:16px;margin-bottom:20px;border:1px solid var(--border);background:var(--surface);border-radius:var(--radius)}
+#curve-query label,#curve-type-label{display:block;font-size:12px;font-weight:600;color:var(--text-2);margin:0 0 5px}
+.curve-search{flex:2 1 200px;min-width:0}
+.curve-market{flex:1 1 154px;min-width:0}
+#curve-query :is(input,select){width:100%;min-width:0;min-height:36px}
+.curve-types{flex:1 1 260px;min-width:0}
+.curve-types .filter-tabs{gap:2px;padding:3px;background:var(--surface-3);border-radius:8px}
+.curve-types .filter-tabs button{flex:auto;border:0;border-radius:6px;min-height:30px;padding:5px 7px}
+.curve-types .filter-tabs button.active{background:var(--surface);color:var(--accent-text);box-shadow:0 1px 2px var(--shade)}
+.curve-query-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.curve-query-actions button{min-height:36px}
+#curve-query :is(input,select,button):focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+#market-board-title{overflow-wrap:anywhere}
+@container workspace (max-width:620px){
+  #curve-query{gap:12px;padding:12px}
+  #curve-query>div{flex-basis:100%}
+  .curve-query-actions button{flex:auto}
+}
 /* Commodity dots remain on trading views; curve lists and the market board use named icons. */
 .commodity-dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--commodity);flex:none}
 /* A curve that is leaving stays in view while its successor is read; it dims only when that read is not immediate. */
@@ -544,8 +560,6 @@ dialog label{margin-top:16px}
   .header-actions{flex-wrap:wrap}
   .date-control select{width:220px}
   .market-layout{grid-template-columns:220px minmax(0,1fr);gap:16px}
-  .library-filters .filter-tabs{grid-template-columns:repeat(2,minmax(0,1fr))}
-  .browse-controls{grid-template-columns:minmax(0,1fr)}
   .profile-text{display:none}
 }
 @media(max-width:760px){
@@ -567,6 +581,7 @@ dialog label{margin-top:16px}
   .session-control select{flex:0 1 150px;width:150px}
   .market-layout,.library-collapsed .market-layout{grid-template-columns:minmax(0,1fr)}
   .curve-library{position:static;max-height:none}
+  #curves{max-height:36vh;overflow:auto}
   .library-collapsed .library-title,.library-collapsed #curve-count{display:inline}
   .library-collapsed .library-chevron{margin:0 0 0 auto}
   .curve-header{flex-direction:column}
@@ -876,10 +891,6 @@ button.ticket-soon:is(*,:hover){display:inline-flex;align-items:center;justify-c
 .sidebar .nav-text{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #nav-group-scheduling .nav-text{overflow:visible;white-space:normal;line-height:1.35}
 /* Curve-type filter as one segmented control. */
-.library-filters .filter-tabs{gap:2px;padding:3px;background:var(--surface-3);border-radius:8px}
-.library-filters .filter-tabs button{border:0;border-radius:6px;padding:5px 2px;font-size:12px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.library-filters .filter-tabs button:hover{background:var(--surface-3)}
-.library-filters .filter-tabs button.active{background:var(--surface);color:var(--accent-text);box-shadow:0 1px 2px var(--shade)}
 .chart-toolbar>span strong{color:var(--text);font-weight:600}
 /* A chart subtitle sits on its own line under the title, never run into it. */
 .chart-toolbar>span small{display:block}
@@ -1204,7 +1215,6 @@ body.assistant-open:not(.assistant-overlay) .side-panel[data-placement=overlay]{
 /* Party editor: the form reads as part of the card, with history clearly separated. */
 #party-fields{border:0;padding:0;margin:0;min-width:0}
 #party-pending+h3{margin-top:28px;padding-top:20px;border-top:1px solid var(--border)}
-.library-filters .filter-tabs{display:flex}.library-filters .filter-tabs button{flex:1 1 auto;padding:5px 7px}
 #party-new{margin-top:12px}
 /* Long editors (power check, schedules): numbered steps and an action bar that stays in reach. */
 #power-form,#dates-form{counter-reset:power-step}
@@ -2393,6 +2403,7 @@ body.assistant-open.assistant-overlay main .floating-context{display:none}
 @container workspace (max-width:760px){
   .market-layout,.library-collapsed .market-layout{grid-template-columns:minmax(0,1fr)}
   .curve-library{position:static;max-height:none}
+  #curves{max-height:36vh;overflow:auto}
   .library-collapsed .library-title,.library-collapsed #curve-count{display:inline}
   .library-collapsed .library-chevron{margin:0 0 0 auto}
   .curve-header{flex-direction:column}
@@ -2525,11 +2536,10 @@ body.assistant-open.assistant-overlay main .floating-context{display:none}
 .scope-option:has(input:disabled){color:var(--text-3);cursor:default}
 .scope-empty{margin:8px 4px;font-size:12px;color:var(--text-3)}
 .scope-picker-panel{position:absolute;z-index:25;left:0;right:0;box-shadow:var(--shadow)}
-#blotter-scope[open]>.table-menu-panel{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 16px;overflow:visible;max-height:none}
+#blotter-scope[open]>.table-menu-panel{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 16px;overflow:auto;max-height:70vh}
 #blotter-scope .table-scope-fields{display:contents}
 #blotter-scope .scope-picker{margin-bottom:8px}
 #blotter-scope .table-scope-fields>div:last-child{grid-column:1/-1}
-#blotter-scope[open]>.table-menu-panel:has(.scope-picker[open]){max-height:70vh;overflow:auto}
 #blotter-scope .scope-picker-panel{position:static;box-shadow:none}
 #details-empty-close{float:right}
 #blotter-new-query{margin-left:auto}
@@ -3604,9 +3614,13 @@ header>div:first-child{flex:1 1 160px}
  .outlook-filters>button{justify-self:start}
 }
 @container (max-width:630px){
- #gas-locations-page .location-structure .location-options{grid-template-columns:1fr}
- #gas-locations-page .location-route{gap:10px;margin-top:16px}
- #gas-locations-page .location-endpoint{padding:12px}
+ #gas-locations-page .location-setup{padding:10px 12px}
+ #gas-locations-page .location-structure{gap:10px}
+ #gas-locations-page .location-structure .location-options{grid-template-columns:1fr;gap:6px}
+ #gas-locations-page .location-structure .location-options label{padding:6px 10px}
+ #gas-locations-page .location-route{gap:8px;margin-top:10px}
+ #gas-locations-page .location-endpoint{padding:8px 10px}
+ #gas-locations-page .location-initial-actions{margin-top:10px}
  #gas-locations-page .location-endpoint .location-options{display:flex;flex-wrap:wrap}
  #gas-locations-page .location-work-head{align-items:flex-start;flex-direction:column}
  #gas-location-editors .ticket-deck{display:flex;flex-direction:column;gap:12px}

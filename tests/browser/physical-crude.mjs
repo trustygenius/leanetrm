@@ -9,7 +9,7 @@ export async function run(actions){
  await captureSideTerms(actions);
  const operationsVisible="document.querySelector('#crude-operations').getClientRects().length>0&&document.querySelector('#crude-operation-kind').getClientRects().length>0";
  await command('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false});
- await command('Page.navigate',{url:url+'/'});await wait("document.querySelectorAll('.curve-button').length>0&&"+idle);await persona('trader');
+ await command('Page.navigate',{url:url+'/'});await wait("document.body?.dataset.startupState==='ready'&&"+idle);await persona('trader');
  const chooseFrame=async()=>{const id=await evaluate(`(async()=>{const w=await(await window.workspaceFetch('/api/workspace')).json();return w.frames.find(f=>w.initialFrameIds.includes(f.id)&&f.at.startsWith('2020-12-18')).id;})()`);await set('#snapshot',id);await wait(idle);};
  await chooseFrame();await click('#nav-futures');await wait(idle);await newTrade(actions,'crude');await wait("document.querySelector('#crude-commodity').options.length>1&&"+idle);
  await check('crude shares the common New trade page without a duplicate directory',"document.querySelector('#page-title').textContent==='New physical crude trade'&&document.querySelector('#futures-page').hasAttribute('data-entry')&&document.querySelector('#position-details-form').contains(document.querySelector('#crude-page'))&&getComputedStyle(document.querySelector('#crude-book-directory')).display==='none'");

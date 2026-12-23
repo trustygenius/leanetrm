@@ -10,7 +10,7 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
  const timed=action=>evaluate(`new Promise(accept=>{const started=performance.now();${action};
   const settled=()=>document.body.getAttribute('aria-busy')==='false'?requestAnimationFrame(()=>setTimeout(()=>accept(Math.round(performance.now()-started)))):setTimeout(settled,20);setTimeout(settled,20);})`);
  await command('Runtime.enable');await command('Page.enable');await command('Page.navigate',{url:url+'/'});
- await wait("document.querySelectorAll('.curve-button').length>0&&"+idle);
+ await wait("document.body?.dataset.startupState==='ready'&&"+idle);
  await check('whole-minute and nonzero-second controls preserve the exact server cutoff',`(async()=>{
   const {zonedInput}=await import('/user-time.js'),input=document.createElement('input');input.type='datetime-local';input.step='1';
   const control=zonedInput(input,()=> 'America/New_York',async()=>{throw Error('An unedited cutoff must retain its exact instant.');});

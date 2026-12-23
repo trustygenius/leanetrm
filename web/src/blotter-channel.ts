@@ -3,7 +3,7 @@ import {tradingInstrumentTypes} from './trading-instrument-types.js';
 // Messages carry selections only, never figures: the pop-out reads every value itself under its own session cookie. Both
 // ends read each message strictly (own session, version 1, known kind, no extra fields) and drop what they refuse. Every message but the
 // main window's context and ending, which concern every window of its session, names the pop-out instance it concerns (blotter-popout.ts).
-import {parseBlotterViews,validLayoutField,type BlotterView} from './blotter-layout.js';
+import {parseBlotterViews,readTradeFilters,validLayoutField,type BlotterView} from './blotter-layout.js';
 import type {PageState} from './assistant-pages.js';
 import type {GridLayout} from './data-grid.js';
 import {newProducts} from './new-trade.js';
@@ -67,7 +67,7 @@ function pageState(state:unknown):PageState{
     const {digestView,...base}=reported;
     const fields={mode:oneOf('trades','pivot'),bookIds:strings,portfolioIds:strings,groupBy:strings,measures:strings,primaryMeasure:orNull(str)};
     const read=isObject(digestView)&&Object.hasOwn(digestView,'tradeFilters')
-      ?shape({...fields,tradeFilters:shape({indexes:strings,instrumentTypes:strings,commodities:strings})})(digestView):shape(fields)(digestView);
+      ?shape({...fields,tradeFilters:readTradeFilters})(digestView):shape(fields)(digestView);
     return {...pageState(base),digestView:read};
   }
   const {page,...fields}=state as Record<string,unknown>;

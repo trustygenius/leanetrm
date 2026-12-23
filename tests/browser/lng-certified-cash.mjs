@@ -9,7 +9,7 @@ export async function run(a){
  const {command,evaluate,wait,click,set,submit,persona,check,idle,url,fitsWidth}=a;
  const ready=idle+"&&!document.querySelector('#physical-operations-refresh').disabled";
  await command('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false});
- await command('Page.navigate',{url});await wait("document.querySelectorAll('.curve-button').length>0&&"+idle);await persona('trader');
+ await command('Page.navigate',{url});await wait("document.body?.dataset.startupState==='ready'&&"+idle);await persona('trader');
  await selectDeliveryFrame(a,'2020-12-18');await click('#nav-futures');await wait(idle);await newTrade(a,'lng');
  for(const key of ['book','entity','party'])await set('#lng-'+key,await evaluate(`document.querySelector('#lng-${key}').options[1].value`));
  for(const [key,value] of [['commodity','synthetic_lng'],['product','synthetic_lng_product'],['loadFacility','synthetic_lng_load_terminal'],['loadCustody','synthetic_lng_load_custody'],['dischargeFacility','synthetic_lng_discharge_terminal'],['dischargeCustody','synthetic_lng_discharge_custody'],['energyQuantityCode','synthetic_lng_energy'],['clock','test_utc'],['profile','fixed_certified_cargo_cash_v1'],['quantityCode','synthetic_lng_mass'],['quantityUnit','metric_tonne'],['edition','incoterms_2020'],['rule','incoterms_2020_cif'],['namedPlace','synthetic_lng_named_port'],['direction','receive'],['considerationDirection','pay'],['loadFrom','2021-01-03T00:00'],['loadTo','2021-01-04T00:00'],['dischargeFrom','2021-01-14T00:00'],['dischargeTo','2021-01-15T00:00'],['paymentAt','2021-02-01'],['quantity','980'],['fixedPrice','10']])await set('#lng-'+key,value);

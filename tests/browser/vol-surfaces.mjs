@@ -77,7 +77,7 @@ export async function run({command,evaluate,wait,click,set,persona,check,idle,fi
   await settled(`${calls('vol-surfaces/read')}.length>${reads}&&${answered(product)}`,30000);
  }
  try{
-  await command('Page.navigate',{url:url+'/?example=exchange'});await wait("document.querySelectorAll('.curve-button').length>0&&"+idle,60000);
+  await command('Page.navigate',{url:url+'/?example=exchange'});await wait("document.body?.dataset.startupState==='ready'&&"+idle,60000);
   const listed="(()=>{const n=document.querySelector('#nav-vol-surfaces');return !!n&&!n.hidden&&!!n.closest('#nav-group-markets');})()";
   await persona('admin');
   await check('the page is not listed without Read market data',"document.querySelector('#nav-vol-surfaces')?.hidden===true");

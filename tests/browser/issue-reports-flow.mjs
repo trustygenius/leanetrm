@@ -1,6 +1,6 @@
 export async function openIssueReporting({command,wait,click,set,submit,persona,check,idle,url}){
  await command('Runtime.enable');await command('Page.enable');await command('Page.navigate',{url:url+'/'});
- await wait("document.querySelectorAll('.curve-button').length>0&&"+idle);
+ await wait("document.body?.dataset.startupState==='ready'&&"+idle);
  await persona('admin');
  await click('#profile-open');await set('#zone','UTC');await submit('#preferences-form');
  await check('access administrator sees the Issue reporting card on Users & access',

@@ -142,7 +142,7 @@ try{
  stage='blotter';
  await evaluate("(()=>{const b=document.getElementById('nav-futures');if(!b||b.hidden||b.disabled)throw Error('Blotter is unavailable to this account.');window.__hostedJourney.blotterClicked=performance.timeOrigin+performance.now();b.click();})()");
  await wait("document.getElementById('blotter-query-run')?.checkVisibility()&&!document.getElementById('blotter-query-run').disabled");
- await evaluate("document.getElementById('blotter-query-run').click();true");
+ await evaluate("document.querySelector('#blotter-stages-picker .scope-all').click();document.getElementById('blotter-query-run').click();true");
  await wait("window.__hostedJourney?.gridPainted!==undefined||!!window.__hostedJourney?.failure");
  const measured=await evaluate("({...window.__hostedJourney,expectedKeys:undefined})");
  if(measured.failure)throw Error(measured.failure);
@@ -171,6 +171,7 @@ try{
  await save();
  stage='curves';
  const marketStart=await screenClick('#nav-market');await finiteReads(marketStart);
+ await finiteReads(await screenClick('#curve-query-all'));
  const curveCount=await evaluate("[...document.querySelectorAll('.curve-button')].filter(n=>n.checkVisibility()&&!n.disabled).length");
  report.curvesOffered=curveCount;
  for(let i=0;i<Math.min(3,curveCount);i++){

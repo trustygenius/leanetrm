@@ -33,7 +33,7 @@ export async function openStorageContract(browser,{width=1440,height=1000},workf
  await command('Page.enable');
  await command('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false});
  await command('Page.navigate',{url:url+'/'});
- await wait("document.querySelectorAll('.curve-button').length>0&&"+idle,30000);
+ await wait("document.body?.dataset.startupState==='ready'&&"+idle,30000);
 
  // 1. Operator defines the synthetic physical storage facility and commercial storage profile.
  await persona('operator');
@@ -214,7 +214,15 @@ export async function openStorageContract(browser,{width=1440,height=1000},workf
  const session=selected.session;
  if(session){await set('#close-session',session);await wait(idle,30000);}
  await set('#snapshot',selected.id);
- await wait(idle,30000);await click('#blotter-query-run',30000);
+ await wait(idle,30000);
+ if(workflow==='activity'){
+  // The operator enters actuals on January 15 for delivery that ended January 4.
+  await click('#blotter-stages-picker>summary');
+  await click('#blotter-stages-picker input[value=active]');
+  await click('#blotter-stages-picker input[value=expired]');
+  await click('#blotter-stages-picker>summary');
+ }
+ await click('#blotter-query-run',30000);
  const rowKey=`${booked.tradeId}:${booked.instrumentId}`;
  await wait(`!!document.querySelector('#desk-positions [data-row-key=${q(rowKey)}]')&&${idle}`,30000);
  return {tradeId:booked.tradeId,instrumentId:booked.instrumentId,rowKey,

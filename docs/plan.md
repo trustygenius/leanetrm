@@ -4,10 +4,18 @@ Implemented on this branch — [Blotter queries](blotter-workbench.md#scope-and-
 Opening the page reads the directory and saved views. Reading positions starts
 with a query or a chosen saved view, including an optional browser preference
 for automatic opening. Users can close and restore the secondary panes.
-Portfolio, book, index, instrument type and commodity selections scope the
-server read. Opening a trade picker requests distinct choices from visible
+Portfolio, book, index, instrument type, commodity, lifecycle and revision
+selections scope the server read. Fresh queries use Active, including future
+starts. Saved queries keep their own criteria. Opening a market-based trade
+picker requests distinct choices from visible
 bookings at the selected cutoff. Text search filters the grid after valuation
 and does not reduce pricing work.
+
+Implemented on this branch — [Curves & prices](markets-desk.md#curves--prices)
+opens on a full-width query. Users can request a whole market, narrow it
+by name, code or type, or request all curves. A side list appears only
+when the matches can be grouped. Searches use existing navigation metadata
+and last for the current session.
 
 Implemented on this branch — workspace appearance (D383, amended). A shared
 theme picker offers Daybreak Grid by default, Foundry Daybreak and Energy Grid
@@ -4693,6 +4701,9 @@ and [assistant workspace](assistant-workspace.md), adds its contract to
 `docs/settlements.md`, and records only the checks actually run.
 
 ### Trade statuses (D542)
+
+The Blotter's lifecycle and revision filters operate on official trades.
+The record classes and grouping in the plan below remain separate work.
 
 Owner direction, 2026-12-05: a trade can be saved as a draft or as proposed, as
 a record on the trade ledger with the permissions of any other trade; credit

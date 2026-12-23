@@ -17,7 +17,7 @@ export async function run(actions){
  };
  const reveal=selector=>evaluate('new Promise(resolve=>{'+at(selector)+'.scrollIntoView({block:"center"});requestAnimationFrame(()=>requestAnimationFrame(resolve));})');
  await screen(1440,1000);await command('Page.navigate',{url});
- await wait("document.querySelectorAll('.curve-button').length>0&&"+idle);await persona('trader');
+ await wait("document.body?.dataset.startupState==='ready'&&"+idle);await persona('trader');
  await blotterAt(actions,await decemberClose(evaluate));await newTrade(actions,'gas');
  const t=gasTicket(actions),section=t.ticket+' [data-term-section="swingRights"]',row=section+' [data-term-row="0"]';
  const control=id=>row+' [data-field="swing_'+id+'"] .ticket-control';
@@ -245,7 +245,7 @@ async function sharedAmendment(actions,trade){
  const ticket='#gas-ticket .deal-ticket',helpers=gasTicket(actions,ticket),section='#gas-ticket [data-role=swing-split]';
  // Start from a fresh workspace: the saved split amendment still holds the details.
  await command('Page.navigate',{url});
- await wait("document.querySelectorAll('.curve-button').length>0&&"+idle,30000);await persona('trader');
+ await wait("document.body?.dataset.startupState==='ready'&&"+idle,30000);await persona('trader');
  await blotterAt(actions,await decemberClose(evaluate));
  await openCutJanuary(actions,trade,'Synthetic browser shared budget');
  await click(section+' [data-role=swing-split-budget] input[value=shared]');

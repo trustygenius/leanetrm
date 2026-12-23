@@ -76,8 +76,8 @@ public static class TableViews
             if(layout.TryGetProperty("tradeFilters",out var filtersElement))
             {
                 fields=[..fields,"tradeFilters"];
-                if(filtersElement.ValueKind!=JsonValueKind.Object||filtersElement.EnumerateObject().Count()!=3||
-                   filtersElement.EnumerateObject().Any(p=>p.Name is not("indexes" or "instrumentTypes" or "commodities"))||
+                if(filtersElement.ValueKind!=JsonValueKind.Object||filtersElement.EnumerateObject().Select(p=>p.Name).Distinct().Count()!=filtersElement.EnumerateObject().Count()||
+                   filtersElement.EnumerateObject().Any(p=>p.Name is not("indexes" or "instrumentTypes" or "commodities" or "stages" or "revisions"))||
                    filtersElement.Deserialize<TradeFilters>(AsyncReadContract.Json)?.Valid()!=true)throw Invalid();
             }
             if(layout.GetProperty("version").GetInt32()!=Version||layout.EnumerateObject().Count()!=fields.Length||layout.EnumerateObject().Select(p=>p.Name).Distinct().Count()!=fields.Length||layout.EnumerateObject().Any(p=>!fields.Contains(p.Name)))throw Invalid();

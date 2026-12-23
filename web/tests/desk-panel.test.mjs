@@ -152,9 +152,10 @@ test('a trade is found in a read by its id and kind, and by its binding when it 
 
 test('a trade the read does not hold, or holds as several positions, is refused instead of guessed',()=>{
  assert.throws(()=>tradeIndex(read,{tradeId:first.tradeId,instrumentType:first.instrumentType}),{message:'That trade holds several positions in this read, so the panel cannot tell which one is meant.'});
- assert.throws(()=>tradeIndex(read,{tradeId:'missing',instrumentType:'future'}),{message:'That trade is not in this Blotter read. Choose the books it is in, then open it again.'});
- assert.throws(()=>tradeIndex(read,{tradeId:other.tradeId,instrumentType:first.instrumentType}),{message:'That trade is not in this Blotter read. Choose the books it is in, then open it again.'},'the same id of another kind is another trade');
- assert.throws(()=>tradeIndex(read,{tradeId:first.tradeId,instrumentType:first.instrumentType,bindingId:'unknown'}),{message:'That trade is not in this Blotter read. Choose the books it is in, then open it again.'});
+ const outside={message:'That trade is outside the current Blotter results. Check the books, lifecycle stages and other filters, then run the query again.'};
+ assert.throws(()=>tradeIndex(read,{tradeId:'missing',instrumentType:'future'}),outside);
+ assert.throws(()=>tradeIndex(read,{tradeId:other.tradeId,instrumentType:first.instrumentType}),outside,'the same id of another kind is another trade');
+ assert.throws(()=>tradeIndex(read,{tradeId:first.tradeId,instrumentType:first.instrumentType,bindingId:'unknown'}),outside);
 });
 
 test('opening a position can name the tab it opens on, and the tab is only the first drawing\'s',async()=>{

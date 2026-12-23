@@ -958,7 +958,9 @@ public static class ProgrammaticSchema
                             {
                                 ["indexes"] = ArrayOf(StringSchema()),
                                 ["instrumentTypes"] = ArrayOf(StringSchema()),
-                                ["commodities"] = ArrayOf(StringSchema())
+                                ["commodities"] = ArrayOf(StringSchema()),
+                                ["stages"] = ArrayOf(EnumSchema("active", "expired", "closed", "undated")),
+                                ["revisions"] = ArrayOf(EnumSchema("original", "amended"))
                             }, ["indexes", "instrumentTypes", "commodities"])
                         },
                         ["bookIds", "portfolioIds", "groupBy", "measures"]),
