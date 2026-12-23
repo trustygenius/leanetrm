@@ -185,6 +185,7 @@ export async function run(main){
     assert.equal(await other.evaluate('location.hash'),address);
     assert.equal(await other.evaluate(mode),otherHistorical.mode,'Reloading a reference item must preserve historical knowledge');
     await other.click('#nav-market',30000);
+    await other.click('#curve-query-all',30000);
     await repriceAfterNavigation(other,otherHistorical,context,idle);
     await check('Reloading a reference item preserves its historical cutoff and prices',healthy);
 

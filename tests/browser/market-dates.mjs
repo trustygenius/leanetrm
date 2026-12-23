@@ -10,7 +10,9 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
    const curveCloses=path.endsWith('/market/dates')&&(b=>b.curve&&b.maximumDates)(JSON.parse(args[1].body));
    if(curveCloses)window.curveCloseStarts.push({curve:JSON.parse(args[1].body).curve,drawn:!!document.querySelector('#contracts tbody tr')});
    if(!curveCloses)window.marketDateCalls.push(path);
-   let response;if(path.endsWith('/market/dates')&&window.denyCalendar){window.denyCalendar=false;response=new Response(JSON.stringify({code:'access_denied'}),{status:403,headers:{'Content-Type':'application/json'}});}else response=await original(...args);
+   // Only the full calendar consumes this denial. A detached close strip or
+   // a newest-close refresh can reach the same endpoint before the dialog.
+   let response;if(path.endsWith('/market/dates')&&window.denyCalendar&&!JSON.parse(args[1].body).maximumDates){window.denyCalendar=false;response=new Response(JSON.stringify({code:'access_denied'}),{status:403,headers:{'Content-Type':'application/json'}});}else response=await original(...args);
    // Before its newest date arrives, the workspace calendar ends one date earlier. Showing that to the app stands in for a
    // close that becomes available during a session; every other read, and every frame, is the backend's own.
    if(path.endsWith('/market/dates')&&window.hideNewestDate&&response.ok){
