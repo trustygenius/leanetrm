@@ -12,9 +12,15 @@ const healthy="document.querySelector('#error').hidden";
 async function openMarket(page,url,idle){
   await page.command('Page.navigate',{url:url+'/'});
   await page.wait("document.body?.dataset.startupState==='ready'&&"+idle,30000);
-  await page.click('#nav-market',30000);await page.click('#curve-query-all',30000);
-  await page.wait('!!document.querySelector('+JSON.stringify(curveButton)+')&&'+idle,30000);
+  await queryCurves(page,idle);
   await observeCurveReads(page);
+}
+
+async function queryCurves(page,idle){
+  await page.click('#nav-market',30000);
+  await page.wait("document.querySelector('#curve-query-all')?.checkVisibility()&&"+idle,30000);
+  await page.click('#curve-query-all',30000);
+  await page.wait(`document.querySelector('${curveButton}')?.getClientRects().length&&${idle}`,30000);
 }
 
 async function observeCurveReads(page){
@@ -184,19 +190,18 @@ export async function run(main){
     await other.wait(`${item}===${JSON.stringify(name)}&&${idle}`,30000);
     assert.equal(await other.evaluate('location.hash'),address);
     assert.equal(await other.evaluate(mode),otherHistorical.mode,'Reloading a reference item must preserve historical knowledge');
-    await other.click('#nav-market',30000);
-    await other.click('#curve-query-all',30000);
+    await queryCurves(other,idle);
     await repriceAfterNavigation(other,otherHistorical,context,idle);
     await check('Reloading a reference item preserves its historical cutoff and prices',healthy);
 
-    // Leave this document, then traverse its real browser history. Chromium may
-    // resume the old document from BFCache or construct it again from its entry.
+    // Back may briefly resume a cached document. Its pageshow handler reloads it,
+    // so the query must run in the new document that reattaches to this view.
+    const previous=await other.evaluate('performance.timeOrigin');
     await other.command('Page.navigate',{url:url+'/api/health'});
     await other.wait("location.pathname==='/api/health'");
     await other.evaluate('history.back()');
-    await other.wait("location.pathname==='/'&&document.body?.dataset.startupState==='ready'&&"+idle,30000);
-    if(!await other.evaluate("!!document.querySelector('.curve-button')"))await other.click('#curve-query-all',30000);
-    await other.wait(`location.pathname==='/'&&document.querySelector('${curveButton}')?.getClientRects().length&&${idle}`,30000);
+    await other.wait(`location.pathname==='/'&&performance.timeOrigin!==${previous}&&document.body?.dataset.startupState==='ready'&&${idle}`,30000);
+    await queryCurves(other,idle);
     const afterBack=await repriceAfterNavigation(other,otherHistorical,context,idle);
     await check('Browser Back to a historical workspace executes a fresh curve read for the original close',healthy);
 
