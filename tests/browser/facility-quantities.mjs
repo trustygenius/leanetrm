@@ -1,3 +1,4 @@
+import {openPositions} from './blotter-query.mjs';
 import {reloadPage} from './reload-page.mjs';
 import {openPhysical} from './physical-workspace.mjs';
 import {openBookedSchedules} from './gas-ticket.mjs';
@@ -88,7 +89,8 @@ export async function run(actions){
  // Under the historical view the Blotter prices the whole book before it is idle, on opening, on each As of change and on
  // opening a trade: about 4 s on a workstation, so these steps take the 30 s wait the first close change above uses.
  const blotter={wait:(expression,milliseconds=30000)=>wait(expression,milliseconds),click:(selector,milliseconds=30000)=>click(selector,milliseconds)};
- await blotter.click('#nav-futures');
+ // Inspection can follow an allocation to a trade whose delivery has ended.
+ await openPositions(blotter.click,blotter.wait);
  const inspectionFrame=await evaluate("(async()=>{const w=await(await window.workspaceFetch('/api/workspace')).json();return w.frames.find(f=>f.at.startsWith('2021-01-31T08:')&&w.initialFrameIds.includes(f.id)).id;})()");
  await set('#snapshot',inspectionFrame);
  await blotter.wait("document.querySelector('#snapshot').value==="+q(inspectionFrame)+"&&"+idle);

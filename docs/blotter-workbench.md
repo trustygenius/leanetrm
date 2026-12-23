@@ -280,6 +280,9 @@ A trade can match any selected value in a field. It must match every field
 in use. For example, choosing two indexes and **Swaps** includes swaps on
 either index. A matching trade retains all its bindings. **Trade filters**
 on the results lets you revise the choices and **Apply filters** runs them.
+A link to a trade respects the current selection. For example, if delivery
+has ended and the trade is outside an Active query, include **Expired**,
+apply the filters and open the trade again.
 A valuation finishing in the background, a market update or a return to
 the results leaves unapplied trade selections pending.
 A saved code with no current matches stays selected until removed.

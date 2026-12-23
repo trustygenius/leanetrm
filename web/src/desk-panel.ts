@@ -26,7 +26,7 @@ const rowsOfTrade=(holdings:readonly TradeKey[],trade:{tradeId:string;instrument
  */
 export function tradeIndex(holdings:readonly TradeKey[],trade:{tradeId:string;instrumentType:string;bindingId?:string}):number{
   const found=rowsOfTrade(holdings,trade);
-  if(!found.length)throw Error('That trade is not in this Blotter read. Choose the books it is in, then open it again.');
+  if(!found.length)throw Error('That trade is outside the current Blotter results. Check the books, lifecycle stages and other filters, then run the query again.');
   if(found.length>1)throw Error('That trade holds several positions in this read, so the panel cannot tell which one is meant.');
   return found[0];
 }
