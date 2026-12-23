@@ -71,6 +71,44 @@ TOU_PRODUCTS = [
     ('caiso', 'CAISO / WECC · Pacific prevailing', 'pacific', 6, 22, True)]
 
 
+# The delivery-holiday calendar of the published TOU products: a synthetic calendar on the Eastern market clock that
+# closes the six NERC holidays of each covered year, 2020 to 2031. Every date is listed, in the order of
+# HOLIDAY_NAMES. A holiday that falls on a Saturday or Sunday stays on its own date: the calendar adds no observed
+# weekday and states no market's observance rule.
+HOLIDAY_CALENDAR = 'synthetic_eastern_holidays'
+HOLIDAY_NAMES = ("New Year's Day", 'Memorial Day', 'Independence Day', 'Labor Day', 'Thanksgiving Day', 'Christmas Day')
+HOLIDAY_DATES = {
+    2020: ('01-01', '05-25', '07-04', '09-07', '11-26', '12-25'),
+    2021: ('01-01', '05-31', '07-04', '09-06', '11-25', '12-25'),
+    2022: ('01-01', '05-30', '07-04', '09-05', '11-24', '12-25'),
+    2023: ('01-01', '05-29', '07-04', '09-04', '11-23', '12-25'),
+    2024: ('01-01', '05-27', '07-04', '09-02', '11-28', '12-25'),
+    2025: ('01-01', '05-26', '07-04', '09-01', '11-27', '12-25'),
+    2026: ('01-01', '05-25', '07-04', '09-07', '11-26', '12-25'),
+    2027: ('01-01', '05-31', '07-04', '09-06', '11-25', '12-25'),
+    2028: ('01-01', '05-29', '07-04', '09-04', '11-23', '12-25'),
+    2029: ('01-01', '05-28', '07-04', '09-03', '11-22', '12-25'),
+    2030: ('01-01', '05-27', '07-04', '09-02', '11-28', '12-25'),
+    2031: ('01-01', '05-26', '07-04', '09-01', '11-27', '12-25')}
+
+
+def holiday_calendar(reference: str) -> list[str]:
+    """Reference rows for HOLIDAY_CALENDAR; its market clock must already be in the same revision."""
+    first, last = min(HOLIDAY_DATES), max(HOLIDAY_DATES)
+    rows = [
+        f"INSERT INTO ref_data.calendars VALUES({reference},'{HOLIDAY_CALENDAR}','synthetic_eastern',96,'{first}-01-01','{last + 1}-01-01');"
+    ]
+    for year, dates in HOLIDAY_DATES.items():
+        for name, day in zip(HOLIDAY_NAMES, dates, strict=True):
+            description = f"{name} · NERC holiday, synthetic calendar".replace(
+                "'", "''"
+            )
+            rows.append(
+                f"INSERT INTO ref_data.calendar_days VALUES({reference},'{HOLIDAY_CALENDAR}','{year}-{day}',false,'{description}');"
+            )
+    return rows
+
+
 def tou_products(catalog, reference, clocks, published_at, product_id, calendar):
     """Published TOU product rows for one market catalog, bound to that catalog's clock rules."""
     rows = []
@@ -172,12 +210,13 @@ def fixture(root, current_schema=True, fixing_frames=False, date_plan=None, wind
             f"INSERT INTO ref_data.quote_specifications VALUES ({R},'test_resource_right_quote','test_power','outright','test_resource_right_quantity','usd',1,0.01,0.01,-1000000,1000000);"])
     for kind in ['pipeline','node','region','terminal','delivery_point']:
         extra_ref.append(f"INSERT INTO ref_data.locations (catalog_id,revision_id,code,name,type_code,clock_code) VALUES ({R},'test_{kind}_a','Synthetic {kind.replace('_',' ')} A','test_{kind}','test_utc');")
-    # Market clocks for the TOU products, and weekday closures in the business calendar.
+    # Market clocks and the holiday calendar for the TOU products, and weekday closures in the business calendar.
     tzdb=installed_tzdb()
     for code,zone in [('synthetic_eastern','America/New_York'),('synthetic_central','America/Chicago'),('synthetic_pacific','America/Los_Angeles')]:
         extra_ref.append(f"INSERT INTO ref_data.clock_rules (catalog_id,revision_id,code,kind,iana_zone,tzdb_version) VALUES ({R},'{code}','iana','{zone}','{tzdb}');")
     extra_ref.append(f"INSERT INTO ref_data.clock_rules (catalog_id,revision_id,code,kind,fixed_offset_seconds) VALUES ({R},'synthetic_fixed_est','fixed_offset',-18000);")
     extra_ref.append(f"INSERT INTO ref_data.clock_rules (catalog_id,revision_id,code,kind,fixed_offset_seconds) VALUES ({R},'synthetic_fixed_east','fixed_offset',39600);")
+    extra_ref.extend(holiday_calendar(R))
     for closed in ['2021-01-01','2021-03-15']:
         extra_ref.append(f"INSERT INTO ref_data.calendar_days VALUES ({R},'test_business','{closed}',false,'Synthetic weekday closure');")
     now=datetime.now(timezone.utc).isoformat()
@@ -341,7 +380,7 @@ def fixture(root, current_schema=True, fixing_frames=False, date_plan=None, wind
     if current_schema:
         market=named_curves(market)
         clocks={'eastern':'synthetic_eastern','central':'synthetic_central','pacific':'synthetic_pacific','fixed_est':'synthetic_fixed_est'}
-        tou=tou_products(CAT,R,clocks,now,lambda n:identity('d',n),'test_business')
+        tou=tou_products(CAT,R,clocks,now,lambda n:identity('d',n),HOLIDAY_CALENDAR)
         market=market.rsplit('COMMIT;',1)[0]+'\n'.join(tou)+'\nCOMMIT;\n'
     manifest={'mode':'local-synthetic-preview','catalogId':CAT,'revisionId':REV,'referenceCatalogId':RCAT,'referenceRevisionId':RREV,
               'tenantId':TENANT,'workspaceId':WORKSPACE,'frames':frames,'futuresConvention':'contract_lot_execution_pnl_v2',

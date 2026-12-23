@@ -22,9 +22,13 @@ export async function run({command,wait,click,set,submit,persona,check,evaluate,
   await set('#power-product','miso');await submit('#power-form');
   await check('MISO comparison visibly retains 744 hours',"document.querySelector('#power-summary').textContent.includes('744 hours')");
   await set('#power-product','pjm');await set('#power-block','peak');await submit('#power-form');
-  await check('reference calendar holiday removes a peak weekday and is shown',"document.querySelector('#power-summary').textContent.includes('352 hours')&&document.querySelector('#power-holiday-note').textContent.includes('Mar 15, 2021')");
+  await check('a closure in the index calendar is not a product holiday',"document.querySelector('#power-summary').textContent.includes('368 hours')&&document.querySelector('#power-holiday-note').textContent.includes('none in this period')");
+  // May 2021 has 21 weekdays; Memorial Day, Monday 31 May, is closed in the product calendar: 20 peak days of 16 hours.
+  await evaluate("(()=>{const s=document.querySelector('#power-contract');s.value=[...s.options].find(o=>o.textContent.startsWith('2021-05-01')).value;s.dispatchEvent(new Event('change'));})()");
+  await submit('#power-form');
+  await check('product calendar holiday removes a peak weekday and is shown',"document.querySelector('#power-summary').textContent.includes('320 hours')&&document.querySelector('#power-holiday-note').textContent.includes('May 31, 2021')");
   await set('#power-labels','HB');await submit('#power-form');
-  await check('HB display is available without shifting hours',"document.querySelector('#power-summary').textContent.includes('352 hours')&&document.querySelector('#power-intervals').textContent.includes('HB07')");
+  await check('HB display is available without shifting hours',"document.querySelector('#power-summary').textContent.includes('320 hours')&&document.querySelector('#power-intervals').textContent.includes('HB07')");
   await check('published hour cells cannot independently override the selected product',"[...document.querySelectorAll('#power-normal-grid button')].every(b=>b.disabled)&&!document.querySelector('#power-result').hidden");
   await check('power screen contains no GUIDs',"!/[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[0-9a-f]{4}-[0-9a-f]{12}/i.test(document.querySelector('#power-page').innerText)");
   await shot('power-tou-standalone');

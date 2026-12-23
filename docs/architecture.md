@@ -1020,6 +1020,9 @@ one active catalogue; regional close sessions remain independent official closes
 D381 adds firm hourly contractual MW factors and explicitly daily-native
 additive price shaping to the existing physical Side and mixed-tenor lookup.
 See [the ATC contract](power-booked-roll.md#hourly-atc-example).
+D638 gives the daily sections of that lookup the selected TOU product's peak
+hours on every calendar day, in place of one fixed HE08–23 window. See
+[the decision](decisions.md#d638--daily-power-sections-use-the-selected-products-peak-hours).
 
 D380 adds [bounded booked power valuation and contractual value change](power-booked-roll.md).
 DA release replay, capture corrections and actual-only history are explicit

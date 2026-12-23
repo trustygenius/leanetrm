@@ -162,10 +162,14 @@ public sealed partial class PreparedCurve
                             throw new MarketDataException("interval_actual_missing",$"The actual-only prefix requires an eligible captured price for {interval.Start:O}.");
                         if(valuationAt>=flat.ActualRule!.DueAt(interval.Start,interval.End))
                             throw new MarketDataException("interval_actual_missing",$"The actual for {interval.Start:O} is due and missing.");
-                        if(interval.End<=valuationAt)continue;
+                        // An ended interval before its due instant needs no mark, unless the rule holds that mark as its estimate.
+                        if(interval.End<=valuationAt&&flat.ActualRule.Version!=IntervalActualRule.HeldMark)continue;
                         var anchor=anchors[compiled.Owners[i]];
+                        // An ended hour with no mark left to hold is missing its actual, as under the captured-required rule.
+                        if(interval.End<=valuationAt&&anchor.Contract.Expiry<=valuationAt)
+                            throw new MarketDataException("interval_actual_missing",$"The actual for {interval.Start:O} is awaited and its native mark has expired.");
                         if(anchor.Contract.Expiry<=valuationAt)
-                            throw new MarketDataException("interval_flat_delivered","An unfixed live interval requires a live native mark; expired-anchor projection is not admitted.");
+                            throw new MarketDataException("interval_flat_delivered","An unfixed interval requires a live native mark; expired-anchor projection is not admitted.");
                         live.Add(anchor.Request);
                     }
                     dependencies=[..anchors.Where(a=>live.Contains(a.Request)).Select(a=>a.Request)];
@@ -379,7 +383,7 @@ public sealed class IntervalPriceResolver
                 :[..flat.Intervals.Select(p=>new IntervalPriceResolution(p.Delivery,IntervalPriceState.Projected,forward[p.Start].Price,forward[p.Start].Lineage,null,null))];
             result=[..result.Select((p,i)=>p with{
                 ConstructionSource=flat.Owners[i]<0?null:flat.Anchors[flat.Owners[i]].Request,
-                Anchor=p.State==IntervalPriceState.Projected?inputs[flat.Anchors[flat.Owners[i]].Request].Anchor:null})];
+                Anchor=p.State==IntervalPriceState.Projected||p.Estimate is not null?inputs[flat.Anchors[flat.Owners[i]].Request].Anchor:null})];
         }
         else if(prepared.Curve is PeriodContractCurve pc)
         {

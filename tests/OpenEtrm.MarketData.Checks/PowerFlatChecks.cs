@@ -49,8 +49,8 @@ internal static class PowerFlatChecks
         var dailyFrom=new DateOnly(2020,12,19);var cutover=new DateOnly(2021,3,1);
         ImmutableArray<MarketContract> Daily(int offset)=>[..Enumerable.Range(0,72).Select(day=>new MarketContract(f.K(offset+day),ContractKind.Forward,
             dailyFrom.AddDays(day),dailyFrom.AddDays(day+1),at.AddHours(12+24*day),null))];
-        var dailyPeak=new IntervalBlockDefinition(f.C("daily_peak"),BlockMembership.DailyPeak,null,Daily(3000));
-        var dailyOff=new IntervalBlockDefinition(f.C("daily_off"),BlockMembership.DailyOffPeak,null,Daily(4000));
+        var dailyPeak=new IntervalBlockDefinition(f.C("daily_peak"),BlockMembership.DailyPeak,peak,Daily(3000));
+        var dailyOff=new IntervalBlockDefinition(f.C("daily_off"),BlockMembership.DailyOffPeak,peak,Daily(4000));
         ImmutableArray<IntervalBlockDefinition> Sections(DateOnly boundary)=>[
             IntervalBlocks.Section(dailyPeak,dailyFrom,boundary,true),IntervalBlocks.Section(dailyOff,dailyFrom,boundary,true),
             IntervalBlocks.Section(pk,boundary,new(2021,4,1),false),IntervalBlocks.Section(off,boundary,new(2021,4,1),false)];
@@ -70,6 +70,28 @@ internal static class PowerFlatChecks
             .All(v=>earlier.Anchors[earlier.Owners[v.index]].Request.Curve==off.Curve),true);
         Refuses("power_forward_period",()=>IntervalBlocks.Section(pk,new(2021,1,2),new(2021,4,1),false));
         Refuses("interval_block_partition",()=>BlockShaping.PrepareFlat(grid,sections.SetItem(0,sections[0] with{Contracts=sections[0].Contracts.RemoveAt(0)}),stitchedFrom,to,at,"flat_forward_only_v1"));
+        // A daily section delivers the selected product's own peak hours on every calendar day. A Central product whose
+        // peak is 06:00-22:00 owns those sixteen hours on a weekday, a holiday and a Saturday alike.
+        var central=PowerClock.Capture(TimeZoneInfo.FindSystemTimeZoneById("America/Chicago"));
+        var centralPeak=new TouPeak(6,22,false);
+        var centralFrom=new DateOnly(2020,12,24);
+        ImmutableArray<MarketContract> CentralDays(int offset)=>[..Enumerable.Range(0,3).Select(day=>new MarketContract(f.K(offset+day),ContractKind.Forward,
+            centralFrom.AddDays(day),centralFrom.AddDays(day+1),at.AddHours(24*(5+day)),null))];
+        var centralDailyPeak=new IntervalBlockDefinition(f.C("central_daily_peak"),BlockMembership.DailyPeak,centralPeak,CentralDays(5000));
+        var centralDailyOff=new IntervalBlockDefinition(f.C("central_daily_off"),BlockMembership.DailyOffPeak,centralPeak,CentralDays(5100));
+        var centralDays=BlockShaping.PrepareFlat(new(central,60,[new(2020,12,25)]),[centralDailyPeak,centralDailyOff],
+            Fixture.Utc("2020-12-24T06:00:00Z"),Fixture.Utc("2020-12-27T06:00:00Z"),at,"flat_forward_only_v1");
+        Equal(centralDays.Intervals.Length,72);
+        foreach(var date in new[]{new DateOnly(2020,12,24),new DateOnly(2020,12,25),new DateOnly(2020,12,26)})
+        {
+            int[] Hours(CurveKey source)=>[..centralDays.Intervals.Select((cell,index)=>(cell,index)).Where(v=>v.cell.OperatingDate==date&&
+                centralDays.Anchors[centralDays.Owners[v.index]].Request.Curve==source).Select(v=>v.cell.HourBeginning)];
+            Equal(string.Join(",",Hours(centralDailyPeak.Curve)),"6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21");
+            Equal(string.Join(",",Hours(centralDailyOff.Curve)),"0,1,2,3,4,5,22,23");
+        }
+        Refuses("interval_block",()=>IntervalBlocks.Mask(BlockMembership.DailyPeak,60,null));
+        Refuses("interval_block",()=>IntervalBlocks.Mask(BlockMembership.DailyOffPeak,60,null));
+        Console.WriteLine("PASS daily product hours: a 06:00-22:00 Central product owns its own sixteen daily hours on weekday, holiday and Saturday; no window refuses");
         var spreadQuote=f.Quotes.Single(q=>q.Key.Code=="power_basis");
         var sourceCurves=ImmutableArray.CreateBuilder<Curve>();
         var series=ImmutableArray.CreateBuilder<MarketSeries>();
@@ -147,6 +169,36 @@ internal static class PowerFlatChecks
         var later=da with{KnownAt=fixingAt.AddMinutes(1)};
         var hindsight=PreparedCurve.Prepare(resolving,[(fixingAt,fixingTo)],[],[later],fixingAt,later.KnownAt);
         Equal(hindsight.Dependencies(new(2021,1,1)).Length,1);
+        // A real-time hour ends before its price is collected. Under the held-mark rule it keeps its native mark as an
+        // estimate until the declared lag has passed; from then on a missing price refuses. The earlier due rule keeps
+        // supplying no estimate for an ended hour.
+        IntervalPriceResolution[] Hourly(FlatIntervalCurve selected,DateTimeOffset valuation,params IntervalActual[] collected)
+        {
+            var inputs=PreparedCurve.Prepare(selected,[(fixingFrom,fixingTo)],[],collected,valuation,valuation);
+            var market=new MarketSnapshot(Guid.NewGuid(),f.Revision,valuation,valuation,InputSelectionPolicy.ExactPinnedFinalObservationsNoAgeFiltering,observations.ToImmutable());
+            return [..new IntervalPriceResolver(model.Build(market,inputs.Dependencies(new(2021,1,1))),ImmutableDictionary<CurveKey,PreparedCurve>.Empty.Add(curve.Key,inputs)).Prices(curve.Key,new(2021,1,1))];
+        }
+        var unheld=Hourly(resolving,fixingAt);
+        Equal(unheld[0].State,IntervalPriceState.Unresolved);Equal(unheld[0].Estimate is null,true);Equal(unheld[0].Reason!.Code,"no_estimate");
+        var holding=resolving with{ActualRule=new("interval_end",120,IntervalActualRule.HeldMark)};
+        var awaiting=Hourly(holding,fixingAt);
+        Equal(awaiting[0].State,IntervalPriceState.Unresolved);Equal(awaiting[0].Price is null,true);Equal(awaiting[0].Estimate!.ToExactString(),"52");
+        Equal(awaiting[0].Reason,new PriceUnavailable("awaiting_actual",fixingAt.AddHours(2)));Equal(awaiting[0].DueAt,fixingAt.AddHours(2));
+        Equal(awaiting[0].Anchor!.Request,new CurveRequest(pk.Curve,pk.Contracts[0].Key));Equal(awaiting[0].Actual is null,true);
+        Equal(awaiting[1].State,IntervalPriceState.Projected);Equal(awaiting[1].Price!.ToExactString(),"52");
+        Equal(PreparedCurve.Prepare(holding,[(fixingFrom,fixingAt)],[],[],fixingAt,fixingAt).Dependencies(new(2021,1,1)).Single(),new CurveRequest(pk.Curve,pk.Contracts[0].Key));
+        var arrived=Hourly(holding,fixingAt,actual);
+        Equal(arrived[0].State,IntervalPriceState.Actual);Equal(arrived[0].Price!.ToExactString(),"7");Equal(arrived[0].Estimate is null,true);
+        var beforeDue=Hourly(holding,fixingAt.AddMinutes(119));
+        Equal(beforeDue.All(p=>p.State==IntervalPriceState.Unresolved&&p.Estimate!.ToExactString()=="52"),true);
+        Refuses("interval_actual_missing",()=>Hourly(holding,fixingAt.AddHours(2)));
+        var lastTraded=Fixture.Utc("2021-01-29T23:00:00Z");
+        // The hour's own price is what is missing, so a report excludes the trade as it does for any missing actual.
+        Refuses("interval_actual_missing",()=>PreparedCurve.Prepare(holding,[(lastTraded.AddHours(-1),lastTraded)],[],[],lastTraded,lastTraded));
+        foreach(var unsupported in new IntervalActualRule[]{new("interval_end",0,IntervalActualRule.HeldMark),new("interval_start",120,IntervalActualRule.HeldMark),
+            new("interval_end",120,IntervalActualRule.HeldMark){ReleaseClock=clock}})
+            Refuses("interval_actual",()=>Hourly(holding with{ActualRule=unsupported},fixingAt));
+        Console.WriteLine("PASS held native mark: an ended hour estimates at its live mark until its declared lag, then refuses; arrival fixes it; an expired mark refuses");
         var replayRule=new IntervalActualRule("interval_end",0,IntervalActualRule.PjmDayAheadReplay){ReleaseClock=clock};
         Equal(replayRule.ReleaseAt(new(2021,3,15)),Fixture.Utc("2021-03-14T17:30:00Z"));
         Equal(replayRule.ReleaseAt(new(2020,11,2)),Fixture.Utc("2020-11-01T18:30:00Z"));
@@ -188,6 +240,11 @@ internal static class PowerFlatChecks
         Equal(prefixResolver.Prices(curve.Key,new(2021,1,1)).Single().Price!.ToExactString(),"52");
         Refuses("interval_actual_missing",()=>PreparedCurve.Prepare(prefixCurve,[(decemberHour,decemberHour.AddHours(1))],[],[],at,learned));
         Refuses("interval_flat_delivered",()=>PreparedCurve.Prepare(resolving,[(Fixture.Utc("2021-01-30T05:00:00Z"),Fixture.Utc("2021-01-30T06:00:00Z"))],[],[],Fixture.Utc("2021-01-29T23:00:00Z"),Fixture.Utc("2021-01-29T23:00:00Z")));
+        // A prefix has no native marks to hold: an hour awaiting its price refuses there, and fixes once collected.
+        var heldPrefix=holding with{ActualPrefix=prefixCurve.ActualPrefix};var soon=decemberHour.AddMinutes(90);
+        Refuses("interval_actual_missing",()=>PreparedCurve.Prepare(heldPrefix,[(decemberHour,decemberHour.AddHours(1))],[],[],soon,learned));
+        var collectedPrefix=PreparedCurve.Prepare(heldPrefix,[(decemberHour,decemberHour.AddHours(1))],[],[prefixActual],soon,learned);
+        Equal(collectedPrefix.Dependencies(new(2020,12,1)).Length,0);Equal(collectedPrefix.Period(new(2020,12,1)).Actuals.ContainsKey(decemberHour),true);
         var stitchedCurve=curve with{Key=f.C("daily_monthly"),Blocks=sections};
         var stitchedPrepared=PreparedCurve.Prepare(stitchedCurve,[(stitchedFrom,to)],[],[],at,at);
         ImmutableArray<CurveRequest> stitchedDependencies=[..stitchedPrepared.Months.SelectMany(m=>stitchedPrepared.Dependencies(m)).Distinct()];
@@ -268,6 +325,17 @@ internal static class PowerFlatChecks
             .SetItem("settlementPolicy","pjm_da_normal_release_replay_v1")})});
         Refuses("recipe_definition",()=>RecipeEngine.Validate(definition with{Nodes=definition.Nodes.SetItem(2,settledNode with{Parameters=settledNode.Parameters.Remove("settlementIndex")})}));
         Refuses("recipe_definition",()=>RecipeEngine.Validate(definition with{Nodes=definition.Nodes.SetItem(2,settledNode with{Parameters=settledNode.Parameters.SetItem("settlementPolicy","assume_final")})}));
+        // The held-mark policy states its lag on the curve: whole minutes from 1 to 10,080. No lag is assumed, and the
+        // other policies take none.
+        RecipeDefinition Settled(RecipeNode node)=>definition with{Nodes=definition.Nodes.SetItem(2,node)};
+        var heldNode=settledNode with{Parameters=settledNode.Parameters.SetItem("settlementPolicy",PowerIntervalSettlement.HeldMarkUntilDue).SetItem("market","RT")};
+        Refuses("recipe_definition",()=>RecipeEngine.Validate(Settled(heldNode)));
+        foreach(var minutes in new[]{"0","-5","10081","90.5","soon",""})
+            Refuses("recipe_definition",()=>RecipeEngine.Validate(Settled(heldNode with{Parameters=heldNode.Parameters.SetItem("settlementDueMinutes",minutes)})));
+        var lagged=heldNode with{Parameters=heldNode.Parameters.Add("settlementDueMinutes","180")};
+        RecipeEngine.Validate(Settled(lagged));
+        Equal(RecipeEngine.PowerSettlementSettings(lagged)!.DueMinutes,180);Equal(RecipeEngine.PowerSettlementSettings(settledNode)!.DueMinutes,null);
+        Refuses("recipe_definition",()=>RecipeEngine.Validate(Settled(settledNode with{Parameters=settledNode.Parameters.Add("settlementDueMinutes","180")})));
 
         Refuses("recipe_definition",()=>RecipeEngine.Validate(definition with{Nodes=definition.Nodes.SetItem(2,definition.Nodes[2] with{Parameters=definition.Nodes[2].Parameters.Remove("implementation")})}));
         var stitched=definition with{Code="daily_monthly_location",Nodes=[

@@ -191,7 +191,7 @@ def run_checks(url, query, manifest):
           len(whole['points']) == 721 + 744 and len(grouped) == 4
           and all(mean(points) == Fraction(marks_by_block[key]) for key, points in grouped.items()))
     oracle = shaped_prices(date(2031,11,1),date(2031,12,1),{'peak':60,'off':40},'additive',lambda _,h: Fraction(h-12,4),[date(2031,11,27)])
-    oracle.update(shaped_prices(date(2031,12,1),date(2032,1,1),{'peak':70,'off':45},'additive',lambda _,h: Fraction(h-12,4)))
+    oracle.update(shaped_prices(date(2031,12,1),date(2032,1,1),{'peak':70,'off':45},'additive',lambda _,h: Fraction(h-12,4),[date(2031,12,25)]))
     compare_oracle(whole['points'],oracle)
     check('independent fractions oracle matches every additive HTTP cell across both months',True)
     by_start = {instant(p['interval']['start']): p for p in whole['points']}
@@ -226,7 +226,7 @@ def run_checks(url, query, manifest):
         shock={'seriesId':target['seriesId'],'quote':'test_power_outright','size':'1','convention':'absolute_quote_input_symmetric_v1','up':up}
         shocked=values(NOVEMBER,JANUARY,shaped,first_cut,resolve=True,shock=shock)['points']
         expected=dict(oracle)
-        expected.update(shaped_prices(date(2031,12,1),date(2032,1,1),{'peak':70,'off':45},'additive',lambda _,h:Fraction(h-12,4),bump={'peak':1 if up else -1}))
+        expected.update(shaped_prices(date(2031,12,1),date(2032,1,1),{'peak':70,'off':45},'additive',lambda _,h:Fraction(h-12,4),[date(2031,12,25)],bump={'peak':1 if up else -1}))
         compare_oracle(shocked,expected)
     invalid_shock={**shock,'size':None}
     check('an explicit null bump is a structured numeric refusal',values(NOVEMBER,JANUARY,shaped,first_cut,resolve=True,shock=invalid_shock,expected=422)['code']=='numeric_format')
@@ -299,7 +299,7 @@ def run_checks(url, query, manifest):
           and instant(ending[0]['dueAt']) == instant(VALUED_AT) + timedelta(hours=1)
           and [price(p) for p in ending[1:]] == expected and [p['forward']['observationIds'] for p in ending[1:]] == lineage)
     balance=resolved(ENDING_FROM,ENDING_TO,collected,code=shaped)['points']
-    expected_balance=shaped_prices(date(2020,12,15),date(2021,1,1),{'peak':62,'off':42},'additive',lambda _,h:Fraction(h-12,4))
+    expected_balance=shaped_prices(date(2020,12,15),date(2021,1,1),{'peak':62,'off':42},'additive',lambda _,h:Fraction(h-12,4),[date(2020,12,25)])
     compare_oracle(balance[1:],{at:value for at,value in expected_balance.items() if instant(VALUED_AT)<=at<instant(ENDING_TO)})
     check('selected live balance blocks cover every remaining current-day hour and retain an unresolved ended estimate',
           [p['state'] for p in balance]==['unresolved']+['projected']*13 and balance[0]['estimate'] is not None
@@ -312,7 +312,7 @@ def run_checks(url, query, manifest):
         target=curves['balances']['peak']
         shock={'seriesId':target['seriesId'],'quote':'test_power_outright','size':'1','convention':'absolute_quote_input_symmetric_v1','up':up}
         shocked=values(ENDING_FROM,remainder_to,shaped,collected,resolve=True,shock=shock)['points']
-        oracle_balance=shaped_prices(date(2020,12,15),date(2021,1,1),{'peak':62,'off':42},'additive',lambda _,h:Fraction(h-12,4),bump={'peak':1 if up else -1})
+        oracle_balance=shaped_prices(date(2020,12,15),date(2021,1,1),{'peak':62,'off':42},'additive',lambda _,h:Fraction(h-12,4),[date(2020,12,25)],bump={'peak':1 if up else -1})
         compare_oracle(shocked[1:],{at:value for at,value in oracle_balance.items() if instant(VALUED_AT)<=at<instant(remainder_to)})
     check('independent oracle matches every remaining-month balance cell in base/up/down scenarios',True)
     shaped_actuals=resolved(DELIVERED_FROM,DELIVERED_TO,collected,code=shaped)['points']

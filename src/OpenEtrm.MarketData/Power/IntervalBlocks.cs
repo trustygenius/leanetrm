@@ -12,19 +12,20 @@ public sealed record TouPeak(int StartHour,int EndHour,bool Saturday);
 public sealed record DeliveryGrid(PowerClock Clock,int IntervalMinutes,ImmutableArray<DateOnly> Holidays);
 
 // A block curve: each date-only constituent's delivery period crossed with one TOU membership.
-// An all-hours block has no TOU peak window.
+// An all-hours block has no TOU peak window. A daily block delivers the window's hours on every
+// calendar day, holidays and weekends included; its off-peak is that day's complement.
 public sealed record IntervalBlockDefinition(CurveKey Curve,BlockMembership Membership,TouPeak? Peak,ImmutableArray<MarketContract> Contracts);
 
 public static class IntervalBlocks
 {
     public static TimeOfUse Mask(BlockMembership membership,int minutes,TouPeak? peak)=>membership switch
     {
-        BlockMembership.DailyPeak when peak is null=>TimeOfUse.DailyBlock(minutes,7,23),
-        BlockMembership.DailyOffPeak when peak is null=>TimeOfUse.DailyBlock(minutes,7,23).Complement(),
         BlockMembership.All=>TimeOfUse.All(minutes),
         BlockMembership.Peak when peak is not null=>TimeOfUse.WeekdayBlock(minutes,peak.StartHour,peak.EndHour,peak.Saturday),
         BlockMembership.OffPeak when peak is not null=>TimeOfUse.WeekdayBlock(minutes,peak.StartHour,peak.EndHour,peak.Saturday).Complement(),
-        _=>throw new MarketDataException("interval_block","A peak or off-peak block needs its TOU peak window.")
+        BlockMembership.DailyPeak when peak is not null=>TimeOfUse.DailyBlock(minutes,peak.StartHour,peak.EndHour),
+        BlockMembership.DailyOffPeak when peak is not null=>TimeOfUse.DailyBlock(minutes,peak.StartHour,peak.EndHour).Complement(),
+        _=>throw new MarketDataException("interval_block","A peak, off-peak or daily block needs its TOU peak window.")
     };
 
     // Select complete source periods only. Missing coverage is a partition error;

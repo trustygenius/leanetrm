@@ -271,5 +271,7 @@ def run_checks(url, query, manifest, *, booked_roll=False):
         booked_forward(client,manifest,frame,product)
         shaped_forward(client,manifest,frame,product)
     actual_products(client,query,manifest,frame,product)
+    from check_power_held_mark import run_checks as held_mark_checks
+    held_mark_checks(client,query,manifest,frame,product)
     from check_power_output_settlement import run_checks as settlement_checks
     settlement_checks(client,query,manifest,frame,revised,second_publication,binding)

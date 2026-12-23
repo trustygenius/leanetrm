@@ -254,8 +254,8 @@ public static class BlockShaping
         if(!Enum.IsDefined(definition.Method))throw UnknownMethod();
         if(definition.Grid is null || definition.Blocks.IsDefaultOrEmpty)
             throw new MarketDataException("interval_shape","A shaped curve needs a delivery grid and its blocks.");
-        if(definition.Blocks.Any(b=>(b.Membership is BlockMembership.Peak or BlockMembership.OffPeak)!=(b.Peak is not null)))
-            throw new MarketDataException("interval_block","Only a peak or off-peak block is bound to a TOU peak window.");
+        if(definition.Blocks.Any(b=>(b.Membership==BlockMembership.All)==(b.Peak is not null)))
+            throw new MarketDataException("interval_block","Every block except an all-hours block is bound to a TOU peak window.");
     }
 
     private static MarketDataException Unpartitioned()=>

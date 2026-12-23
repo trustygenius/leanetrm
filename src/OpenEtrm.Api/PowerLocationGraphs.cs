@@ -39,7 +39,7 @@ internal static class PowerLocationGraphs
             catalog,request.DefinitionRevisionId,request.Location,request.CurveId,request.RequestId,request.ExpectedActivationRevision,request.ActualFrom,contract);
         try{return JsonSerializer.Deserialize<JsonElement>((string)(await command.ExecuteScalarAsync(ct)??throw new PreviewDeniedException()));}
         catch(PostgresException error)when(error.SqlState=="P0001"&&(error.MessageText=="power_location_conflict"||error.MessageText.StartsWith("power_prefix_",StringComparison.Ordinal)||error.MessageText.StartsWith("curve_activation_",StringComparison.Ordinal)))
-        {throw new MarketDataException(error.MessageText,"An actual-only history prefix requires a compatible DA release-replay output, local month boundary and explicit activation revision.");}
+        {throw new MarketDataException(error.MessageText,"An actual-only history prefix requires a compatible DA release-replay or held-mark output, local month boundary and explicit activation revision.");}
     }
     internal static async Task<JsonElement> Publish(NpgsqlConnection connection,Guid catalog,PowerLocationBindingRequest request,CancellationToken ct)
     {

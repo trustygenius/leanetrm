@@ -352,13 +352,15 @@ linked guide defines the supported contract and limits.
   See [break-even pricing](docs/ppa-break-even.md) and
   [settlement previews](docs/settlement-preview.md).
 - **Physical power:** published daily/monthly product curves, curve-owned hourly
-  LMP resolution, explicit DA availability replay, booked fixed physical Sides
+  LMP resolution, explicit DA availability replay, a held mark for real-time
+  hours until their price is due, booked fixed physical Sides
   and shaped ATC quantities/prices. Close comparisons reconcile fixing, marks
   and captured corrections for unchanged contractual quantities. ISO statement
   charge reconciliation and resettlements remain open. See
   [support and limits](docs/power-curve-composition.md).
 - **Power interval delivery value:** calculate submitted MW/MWh quantities at
-  captured DA/RT interval prices with explicit clock, unit and source evidence.
+  captured DA/RT interval prices with explicit clock, unit and source evidence,
+  for a complete operating day or for named intervals whose prices are collected.
   The result is an unsaved calculation, not an accepted settlement or payment.
   See [interval delivery value](docs/power-preview.md#collected-interval-delivery-value).
 

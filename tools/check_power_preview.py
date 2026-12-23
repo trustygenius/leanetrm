@@ -45,7 +45,21 @@ def run_checks(Client, check):
     peak=c.call('power/preview',request(block='peak'))
     off=c.call('power/preview',request(block='off'))
     check('on-peak and off-peak partition the actual UTC intervals',set(r['start'] for r in peak['rows']).isdisjoint(r['start'] for r in off['rows']) and len(peak['rows'])+len(off['rows'])==len(result['rows']))
-    check('published product calendar closure removes exactly one 16-hour peak weekday',peak['summary']['hours']=='352' and peak['holidays']==['2021-03-15'] and peak['holidayCalendar']['code']=='test_business' and peak['sourceIndexCalendar']=='test_business')
+    # The product's own calendar decides its holidays. The index calendar closes 15 March 2021 and the product calendar
+    # does not, so March keeps its 23 weekdays of 16 peak hours.
+    check('a closure in the settlement index calendar is not a product holiday',peak['summary']['hours']=='368' and peak['holidays']==[]
+          and peak['holidayCalendar']['code']=='synthetic_eastern_holidays' and peak['sourceIndexCalendar']=='test_business')
+    check('every published product binds the holiday calendar',all(p['calendar']['code']=='synthetic_eastern_holidays' for p in catalog['products']))
+    # May 2021 has 744 hours and 21 weekdays. Memorial Day, Monday 31 May, is closed: 20 peak days of 16 hours, and the
+    # holiday's 24 Eastern daylight hours (04:00Z to 04:00Z) are all off-peak.
+    may=next(k for k in curve['contracts'] if k['from']=='2021-05-01')
+    memorial={b:c.call('power/preview',{**request(block=b),'contractId':may['id']}) for b in ('all','peak','off')}
+    on_holiday=lambda rows:[r for r in rows if '2021-05-31T04:00:00'<=r['start'][:19]<'2021-06-01T04:00:00']
+    check('Memorial Day is off-peak for a published product',[memorial[b]['summary']['hours'] for b in ('all','peak','off')]==['744','320','424']
+          and all(m['holidays']==['2021-05-31'] for m in memorial.values())
+          and on_holiday(memorial['peak']['rows'])==[] and len(on_holiday(memorial['off']['rows']))==24)
+    january=next(k for k in curve['contracts'] if k['from']=='2021-01-01')
+    check("New Year's Day is a product holiday",c.call('power/preview',{**request(block='peak'),'contractId':january['id']})['holidays']==['2021-01-01'])
     c.call('power/preview',{**body,'holidayDates':['2021-03-16']},expected=400)
     check('clients cannot supply their own holiday list')
     custom=c.call('power/preview',{**body,'priceType':'Custom test','timing':'Custom timing'})

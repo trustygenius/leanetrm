@@ -42,15 +42,21 @@ public static class PowerSettlement
                 throw new MarketDataException("lmp_components","LMP components must sum exactly to the total.");
         return result;
     }
-    // Native-duration price diagnostic, independent of a trade's cash quantities
-    // and of any exchange's separately qualified monthly settlement statistic.
+    // Price diagnostics, independent of a trade's cash quantities. The pooled mean
+    // weighs every selected interval by its duration. The mean of daily means gives
+    // each operating day's own duration-weighted mean one equal weight, so a day of
+    // 8 selected hours counts as much as a day of 24. Neither is an exchange's
+    // published settlement price.
     public static ExactUnitPrice Average(PowerInterval[] periods,PowerFixing[] rows,PowerIndex index,string implementation)
     {
-        if(implementation!=IntervalPricing.AggregatePolicy)
-            throw new MarketDataException("power_price_average","Select the supported explicit native-duration mean.");
+        if(implementation is not(IntervalPricing.AggregatePolicy or IntervalPricing.DailyMeansPolicy))
+            throw new MarketDataException("power_price_average","Select a supported explicit price mean.");
         var fixings=Validate(periods,rows,index);
-        var (numerator,denominator)=DurationWeights.Mean([..periods.Select(p=>
+        (BigInteger Numerator,BigInteger Denominator) Pooled(IEnumerable<PowerInterval> cells)=>DurationWeights.Mean([..cells.Select(p=>
             (p.End-p.Start,fixings[p.Start].Total.ScaledValue,Scale))]);
+        var (numerator,denominator)=implementation==IntervalPricing.AggregatePolicy?Pooled(periods)
+            :DurationWeights.Mean([..periods.GroupBy(p=>p.OperatingDate).Select(day=>
+                {var mean=Pooled(day);return (TimeSpan.FromDays(1),mean.Numerator,mean.Denominator);})]);
         return ExactUnitPrice.FromFraction(numerator,denominator,new(index.Currency,index.EnergyQuantity,ExactDecimal.Parse("1")));
     }
     public static PowerQuantitySettlement Calculate(PowerQuantitySchedule schedule,PowerFixing[] rows,PowerIndex index,PowerSettlementPolicy policy)

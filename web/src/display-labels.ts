@@ -136,6 +136,8 @@ export const operatingQuantityLabels:Readonly<Record<string,string>>={
  consumption_fuel:'Modeled consumption fuel',previous_output:'Previous output',physical_energy:'Physical energy',payment_energy:'Payment energy',
  delivery_obligation:'Delivery obligation',replacement_energy:'Replacement energy',surplus_energy:'Surplus energy',eligible_actual_energy:'Eligible actual energy',
 };
+export const powerAveragingLabels:Readonly<Record<string,string>>={
+ duration_weighted_price_mean_v1:'Native-hour average',mean_of_daily_means_v1:'Mean of daily averages'};
 export const operatingResourceKindLabels:Readonly<Record<string,string>>={battery:'Battery storage',thermal:'Thermal generation',solar:'Solar output'};
 export const operatingValueTermLabels:Readonly<Record<string,string>>={
  remaining_operating_value_v1:'Remaining operating value',resource_right_holder_v1:'Holder of the complete operating right',

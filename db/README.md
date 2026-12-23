@@ -24,8 +24,15 @@ about what an individual migration lacks describe that checkpoint, not the whole
 application. See [current implementation](../docs/implementation.md) and
 [verification](../docs/verification.md) for consumers and qualification.
 
-Recent schema groups and their contracts (556 contiguous migrations on this branch):
+Recent schema groups and their contracts (559 contiguous migrations on this branch):
 
+- [0559](migrations/0559_power_held_mark_settlement.sql) admits the
+  `captured_held_mark_until_due_v1` settlement policy and its required
+  `settlementDueMinutes` in the power publication guards, and lets an
+  actual-only prefix be enrolled for an output on that policy in either market
+  (D639, `-- module: power`). It replaces four functions by exact text and
+  refuses a database in which any of them is not the one it expects. No table
+  or stored row changes.
 - [0556](migrations/0556_iso_virtual_evidence_publications.sql) replaces
   `security.read_iso_virtual_evidence`: it selects the candidate real-time
   prices first and tests knowledge visibility once per distinct publication

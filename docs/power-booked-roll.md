@@ -32,6 +32,12 @@ does not change a capture's real knowledge time. Unreleased hours retain the
 declared futures-plus-basis forecast; expired unfixed anchors refuse. The existing
 capture-at-valuation policy remains separately selectable and unchanged.
 
+`captured_held_mark_until_due_v1` (D639) serves prices that arrive after
+delivery. The output states how many minutes after an hour ends its captured
+price is required. Until then the ended hour keeps its live mark as an estimate,
+which a valuation admits under `estimate_until_actual_v1` and refuses under
+`require_actuals_v1`. After that instant a missing price refuses.
+
 A location graph whose forward domain begins during the month may explicitly
 enroll an actual-only prefix from that month's first day to the forward boundary.
 It creates no past forward contracts, marks or dependencies. Missing selected
@@ -54,6 +60,19 @@ projected-to-projected rows contribute forward marks, and actual-to-actual rows
 contribute capture corrections. Unchanged fixed consideration cancels. Those
 components must sum exactly to the native PV change. A future hour can be
 price-fixed while still physically undelivered.
+
+An hour awaiting its actual under the held-mark policy is a marked row, like a
+projected one. Awaiting at the earlier close and actual at the later is fixing;
+marked at both closes is forward marks. The result reports the number of
+awaiting hours at each close. Awaiting then projected, or actual then marked,
+refuses. Both closes must admit estimates for such a row to be valued.
+
+A second synthetic Side oracle prices the same contract on a real-time index
+with a 180-minute lag and captures of 30. At 16:00 UTC on December 18, with a
+mark of 52, 210 hours are actual, 2 are awaiting and 140 are projected, for a
+PV of -396. On December 21, with a mark of 53, they are 226, 2 and 124, for
+-622. The change of -226 is -352 fixing over 16 hours plus 126 forward marks
+over 126 hours.
 
 The independent synthetic Side oracle buys 1 MW of December 2020 weekday 5x16 at
 40 USD/MWh. At 16:00 UTC on December 18 and 21, DA captures of 30 and forecasts
