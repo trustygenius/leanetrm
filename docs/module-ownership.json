@@ -538,7 +538,8 @@
         "0561_thermal_gas_day.sql",
         "0563_iso_generation.sql",
         "0564_iso_generation_valuation.sql",
-        "0565_iso_generation_settlement.sql"
+        "0565_iso_generation_settlement.sql",
+        "0566_iso_generation_accounting.sql"
       ],
       "sqlObjectOverrides": {
         "power_data.prices": "power",

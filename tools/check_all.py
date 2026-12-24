@@ -1188,7 +1188,7 @@ def run_checks(
         suite="ppa",
     )
     preview_check(
-        "PJM generation positions and interval fact replay (0560, 0561)",
+        "PJM generation booking, settlement, risk and trading P&L (0560–0564)",
         [
             sys.executable,
             "tools/check_iso_generation_http.py",

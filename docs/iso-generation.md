@@ -6,8 +6,8 @@ half-open range of PJM operating dates. Positive cash is receivable.
 
 The calculation, fact APIs, blotter, portfolio valuation and risk are implemented
 on this branch, along with daily determinations and a monthly settlement read.
-Accounting, fuel and operator charges remain separate work. Energy revenue
-excludes operator charges.
+Trading P&L reconciles determined energy cash and separately lists reported
+uplift and make-whole amounts. Fuel remains separate work.
 
 ## Settlement calculation
 
@@ -46,9 +46,8 @@ The blotter shows **Unpaid generation revenue** for one whole position.
 Portfolio valuation uses the same two Sides, with an explicit discount factor
 of one. The payment date removes that month's revenue even if there is an
 unresolved gap in the month. The position stays visible at zero once all
-months are due. Until generation accounting is available, trading P&L refuses
-a scope containing the position. A decline in unpaid revenue on the payment
-date does not measure a trading loss.
+months are due. Trading P&L checks the determination of each due day
+independently of this remaining value.
 
 The selected knowledge context fixes the trade, its four series and the price
 publications. The read uses one hourly day-ahead source and one native
@@ -223,8 +222,65 @@ are unchanged, the next receipt has no adjustments.
 
 For the 17,000 example above, correcting one meter reading by +10 MWh at
 80 adds 800. The new receipt totals 17,800. The original still reads 17,000.
-The settlement read covers energy revenue only. Trading P&L remains unavailable
-until the position supplies accounting facts.
+The settlement read covers energy revenue only.
+
+## Trading P&L
+
+Choose the book or its generation positions in the Risk scope. In **Trading
+P&L**, choose the prior and current dates. Use **As known at each endpoint**
+to see the effect of corrections. **Restated at one cutoff** uses the same
+knowledge for both valuations and both cash balances.
+
+Each determined day without gaps has one energy allocation in the booked currency. Its identity
+is the first determination ID. Its revision is the latest sequence visible
+at the selected cutoff. The publication time of the receipt establishes when
+the amount was known. Changing a meter reading alone leaves determined cash
+unchanged. Publish the next determination to revise cash.
+
+The booked payment rule applies to the calendar month of the PJM operating
+day, including a partial month. A known determination is included in the
+ledger before payment. It contributes to cash from UTC midnight on the
+payment date, when the month leaves remaining value. If the latest visible
+determination is absent or contains gaps on a due day, the report refuses
+with `iso_generation_determination_required`, identifying the resource and
+operating date. Resolve gaps and determine the day before running again.
+An earlier complete receipt cannot replace a later one with gaps.
+
+For example, a 30 November determination for 24,000 pays on 18 December
+under a rule of 18 calendar days after month end. A later determination
+adds 800. Each row below compares two dates with the stated knowledge.
+
+| Comparison | Opening PV | Closing PV | Period cash | Prior cash adjustment | Economic P&L |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Before payment | 24,000 | 24,000 | 0 | 0 | 0 |
+| Across payment, original receipt | 24,000 | 0 | 24,000 | 0 | 0 |
+| After payment, correction learned in the period | 0 | 0 | 0 | 800 | 800 |
+| Across payment, restated with the correction | 24,800 | 0 | 24,800 | 0 | 0 |
+
+The settlement page classifies realised and estimated lines by delivery
+and evidence. The P&L page reconciles changes in unpaid value with contractual
+cash. A gap-free determination may include estimates under the booked meter
+rule. Contractual cash does not establish that funds were received.
+
+### Operator-supplied amounts
+
+Use `POST /api/iso/generation/operator-amount` with trade read and amendment
+authority in the current workspace. Supply `requestId`, `tradeId`,
+`operatingDate`, `kind` (`uplift` or `make_whole`) and `amount` as an exact
+signed decimal string in the position currency. Positive amounts are
+receivable. Choose an ended day in the participation term. The route records
+the operator's figure as received. It performs no charge estimation.
+
+Each item has its own revision history for that position and day. The same
+amount returns the current record. A different amount with a new request ID
+appends a revision. Retrying an earlier request returns its original result.
+The report uses the same monthly boundary as energy and shows each stated
+amount, revision and change from opening. For example, uplift of 75 and a
+make-whole charge of −10 show a separate change of 65. Revising uplift to
+70 after payment shows a change of −5. These figures stay in native currency,
+outside energy revenue, commissions, estimated amounts and economic P&L.
+The generation instrument has no declared reporting-currency conversion
+basis. Use the native results when translated P&L is unavailable.
 
 ## Verification
 
@@ -233,4 +289,6 @@ monthly payment boundaries, file validation and clock changes. The `ppa`
 check group includes the isolated PostgreSQL 19 HTTP check for booking,
 location conflicts, protected writes, corrections, withdrawals, retained
 valuation, hub separation, payment dates, open price risk, scope refusals, exact
-settlement reconciliation, basis and determination history.
+settlement reconciliation, basis, determination history, P&L corrections,
+saved report replay and signed operator amounts. The P&L model and browser
+checks cover separate presentation and offsetting items.

@@ -87,6 +87,16 @@ internal static class IsoGenerationRoutes
         host.Api.MapPost("/iso/generation/receipt", (HttpContext context, JsonElement body) =>
             op(context, "ReadTrades", null, async (connection, pin, ct) =>
                 Results.Ok(await store.Receipt(connection, pin, Parse<GenerationReceipt>(body), ct))));
+        host.Api.MapPost("/iso/generation/operator-amount", (HttpContext context, JsonElement body) =>
+        {
+            var request = Parse<GenerationOperatorAmount>(body);
+            var digest = Digest(body.GetRawText());
+            return op(context, "AmendTrade", null, async (connection, _, ct) =>
+            {
+                context.Items["iso_write_attempted"] = true;
+                return Results.Ok(await store.RecordOperatorAmount(connection, request, digest, ct));
+            }, (connection, ct) => store.ReplayOperatorAmount(connection, request.RequestId, digest, ct));
+        });
         host.Api.MapPost("/iso/generation/determine", (HttpContext context, JsonElement body) =>
         {
             var request = Parse<GenerationDetermine>(body);
@@ -114,6 +124,7 @@ internal static class IsoGenerationRoutes
         "iso_generation_request_conflict" => "Use the original command to replay this request or a new request ID for a correction.",
         "iso_generation_order_conflict" => "A newer settlement exists. Reload the day and choose current inputs.",
         "iso_generation_reference" => "Select an effective PJM comparison node on the same reference revision.",
+        "iso_generation_operator" => "Supply a signed uplift or make-whole amount for an ended operating day in the position term.",
         "iso_generation_open" => "Wait until the PJM operating day has ended before determining it.",
         "iso_generation_reason" => "Keep the revision reason including the operator reference and document digest within 500 characters.",
         _ => "Check the participation term, generation policies and native interval values."

@@ -17378,7 +17378,7 @@ node's revenue separate from any hub hedge. Only an open deviation consumes
 a forward mark. A missing required input in an unpaid month refuses the
 valuation or risk scope with the resource, interval and reason. The blotter
 can still identify that holding. Trading P&L requires accounting facts for
-every holding and remains unavailable for these positions.
+every holding, including days already removed from value.
 
 Record settlement only by explicit command after the PJM day ends. Retain
 the native lines and their evidence with every determination so that a
@@ -17388,3 +17388,21 @@ before checking time order. A repeated determination returns that receipt.
 A change appends a sequence and records the differences from its predecessor.
 A comparison node explains settled basis independently of the receipt.
 The monthly read includes paid days and identifies stale determinations.
+
+For generation the booked monthly rule fixes when revenue becomes contractual
+cash in trading P&L. This product-specific convention makes no assertion about
+funds received. Each operating day keeps the identity of its first determination
+and the sequence of its latest visible determination. Use the publication
+receipt for knowledge time. The input cutoff on a determination can precede
+the decision to publish it. Include future-dated amounts at both endpoints.
+A due day without a complete latest determination refuses the report by name,
+even if an older revision had no gaps.
+
+A product valuation contribution can supply a ledger to reauthorize a saved
+report at the original trading context. Reuse the same projection for held
+accounting facts and this read. The shared report deals only in owned flows.
+State signed operator figures separately on the same monthly boundary.
+Keep them outside energy, estimated totals, commission payments, economic
+P&L and its currency conversion. Power migration 0565 adds the immutable
+operator amounts and extends the generation command receipt kinds. Existing
+determinations, booked terms and saved results remain unchanged.

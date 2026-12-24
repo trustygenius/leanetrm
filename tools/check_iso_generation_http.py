@@ -18,7 +18,7 @@ from interval_curve_fixture import HOLIDAYS
 from interval_curve_fixture import prepare as curves
 from ppa_bookings_fixture import prepare as bookings
 from ppa_fixture import prepare as assets
-from preview_client import PreviewClient, initial_frame
+from preview_client import PreviewClient, example_frame, initial_frame
 from preview_fixture import (
     CAT,
     CURRENCY,
@@ -40,6 +40,7 @@ DAY = "2026-11-01"
 START = "2026-11-01T04:00:00Z"
 ROOT = "iso/generation/"
 RISK_BOOK = "d1000000-0000-0000-0000-000000000002"
+PNL_BOOK = "d1000000-0000-0000-0000-000000000003"
 MARK = "unit_rt_mark"
 
 
@@ -89,6 +90,8 @@ def synthetic(root: Path) -> tuple[str, str, str, dict[str, Any]]:
         1,
     )
     market = market.rsplit("COMMIT;", 1)[0] + "\n".join(observations) + "\nCOMMIT;"
+    after = next(f for f in manifest["frames"] if f["at"].startswith("2020-12-18"))
+    manifest["frames"].append({**after, "at": "2020-12-19T16:00:00Z"})
     return ref, market, grants, manifest
 
 
@@ -330,9 +333,9 @@ def check_http(url: str, query: Callable[[str], str], manifest: dict[str, Any]) 
         {
             **book,
             "requestId": str(uuid4()),
-            "bookId": RISK_BOOK,
-            "snapshotId": initial_frame(trader.call("workspace"), "2020-12-17")["id"],
-            "tradeDate": "2020-12-17",
+            "bookId": PNL_BOOK,
+            "snapshotId": example_frame(trader, "2020-12-16T16:00:00Z")["id"],
+            "tradeDate": "2020-12-16",
             "deliveryFrom": "2020-11-30",
             "deliveryTo": "2020-12-01",
             "payment": {**book["payment"], "days": 18},
@@ -437,7 +440,10 @@ def check_portfolio(
             "trading/blotter",
             {
                 "context": selected,
-                "view": {**TRADES_VIEW, "bookIds": [RISK_BOOK]},
+                "view": {
+                    **TRADES_VIEW,
+                    "bookIds": [PNL_BOOK if position == november else RISK_BOOK],
+                },
             },
         )
         (row,) = [r for r in reply["holdings"] if r["tradeId"] == position]
@@ -630,33 +636,7 @@ def check_portfolio(
     assert _exact(holding(context, november)[0]["presentValue"]) == 0
     record("meter", 0, 0, [40], november)
 
-    policies = risk.call("portfolio/pnl/policies")
-    endpoint = {**context, "knowledgeMode": "at"}
-    refused = risk.call(
-        "portfolio/pnl/run",
-        {
-            "opening": {
-                **endpoint,
-                "snapshotId": initial_frame(workspace, "2020-12-17")["id"],
-            },
-            "closing": endpoint,
-            "knownAt": trader.call("interval-series")["knownAt"],
-            "bookIds": [RISK_BOOK],
-            "portfolioIds": [],
-            "tradeIds": [trade],
-            "accountingPolicy": policies["accounting"],
-            "attributionPolicy": policies["attribution"],
-            "factorPolicy": policies["factors"],
-            "factorBump": policies["factorBump"]["offered"],
-            "time": {
-                "mode": "opening_to_closing_clock_v1",
-                "policy": policies["clockPolicy"],
-                "clock": None,
-            },
-        },
-        expected=422,
-    )
-    assert refused["code"] == "pnl_accounting_coverage", refused
+    check_accounting(risk, trader, workspace, november, record)
     record("meter", 0, 0, [None])
     for ids in ([trade], None):
         error = risk.call(
@@ -906,6 +886,190 @@ def check_portfolio(
     print("PASS RT-09, RT-11, TM-11 and E2E-04 step 10 portfolio and risk replay")
 
 
+def check_accounting(
+    risk: PreviewClient,
+    trader: PreviewClient,
+    workspace: dict[str, Any],
+    trade: str,
+    record: Callable[[str, int, int, list[int | str | None], str], None],
+) -> None:
+    """Reconcile a whole book before, on and after the November payment date."""
+    policies = risk.call("portfolio/pnl/policies")
+    day = {"tradeId": trade, "operatingDate": "2020-11-30"}
+
+    def cutoff() -> str:
+        return trader.call("interval-series")["knownAt"]
+
+    def endpoint(date: int) -> dict[str, str]:
+        hour = 19 if date == 18 else 16
+        frame = example_frame(risk, f"2020-12-{date}T{hour}:00:00Z", workspace)
+        return {
+            "snapshotId": frame["id"],
+            "convention": "trading_workspace_v1",
+            "knowledgeMode": "at",
+        }
+
+    def report(
+        first: str,
+        last: str,
+        *,
+        opening: int = 17,
+        reject: bool = False,
+        fx: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        result = risk.call(
+            "portfolio/pnl/run",
+            {
+                "opening": endpoint(opening),
+                "closing": endpoint(opening + 1),
+                "fx": fx,
+                "knowledge": {
+                    "mode": "original_endpoints_v1",
+                    "openingKnownAt": first,
+                    "closingKnownAt": last,
+                },
+                "bookIds": [PNL_BOOK],
+                "portfolioIds": [],
+                "tradeIds": [trade] if opening == 18 else None,
+                "accountingPolicy": policies["accounting"],
+                "attributionPolicy": policies["attribution"],
+                "factorPolicy": policies["factors"],
+                "factorBump": policies["factorBump"]["offered"],
+                "time": {
+                    "mode": "opening_to_closing_clock_v1",
+                    "policy": policies["clockPolicy"],
+                    "clock": None,
+                },
+            },
+            expected=422 if reject else 200,
+        )
+        if reject:
+            assert result["code"] == "iso_generation_determination_required", result
+            assert (
+                "2020-11-30" in result["message"] and "test_hub_a" in result["message"]
+            )
+            return result
+        (total,) = result["report"]["totals"]
+        (holding,) = result["report"]["positions"]
+        assert holding["position"]["tradeId"] == trade
+        assert total["values"] == holding["values"]
+        assert total["bridge"][-1]["end"] == total["values"]["economicPnl"]
+        return result
+
+    def determine() -> dict[str, Any]:
+        return trader.call(ROOT + "determine", {**day, "requestId": str(uuid4())})
+
+    def amounts(run: dict[str, Any]) -> list[str]:
+        values = run["report"]["totals"][0]["values"]
+        return [
+            values[key]["amount"]
+            for key in (
+                "openingValue",
+                "closingValue",
+                "cash",
+                "priorCash",
+                "economicPnl",
+            )
+        ]
+
+    missing = cutoff()
+    report(missing, missing, reject=True)
+    first = determine()
+    assert first["totals"]["net"] == "24000"
+    settled = cutoff()
+    clean = report(settled, settled)
+    assert amounts(clean) == ["24000", "0", "24000", "0", "0"]
+    assert not clean["report"]["positions"][0]["operatorLines"]
+    report(missing, missing, reject=True)
+
+    url = ROOT + "operator-amount"
+    command = {**day, "requestId": str(uuid4()), "kind": "uplift", "amount": "75"}
+    risk.call(url, command, expected=403)
+    for invalid in (
+        {"operatingDate": "2020-12-01"},
+        {"kind": "energy"},
+        {"amount": ""},
+    ):
+        trader.call(url, {**command, **invalid}, expected=422)
+    uplift = trader.call(url, command)
+    assert uplift["revision"] == 1 and uplift["amount"] == "75"
+    repeat = {**command, "requestId": str(uuid4()), "amount": "75.00"}
+    assert trader.call(url, repeat) == uplift
+    trader.call(url, {**command, "amount": "76"}, expected=409)
+    trader.call(
+        url,
+        {**command, "requestId": str(uuid4()), "kind": "make_whole", "amount": "-10"},
+    )
+    stated = cutoff()
+    before = report(stated, stated, opening=16)
+    assert amounts(before) == ["24000", "24000", "0", "0", "0"]
+    assert not before["report"]["positions"][0]["operatorLines"]
+    run = report(stated, stated)
+    assert amounts(run) == amounts(clean)
+    position = run["report"]["positions"][0]
+    assert position["values"]["operatorSupplied"]["amount"] == "65"
+    assert {
+        (line["label"], line["amount"]["amount"], line["operatingDate"])
+        for line in position["operatorLines"]
+    } == {("Uplift", "75", "2020-11-30"), ("Make-whole", "-10", "2020-11-30")}
+    assert (
+        run["report"]["totals"][0]["bridge"] == clean["report"]["totals"][0]["bridge"]
+    )
+    # The generation instrument has no declared FX value basis. Requesting
+    # translation cannot turn a statement into translated economic cash.
+    translated = report(
+        stated,
+        stated,
+        fx={
+            "currency": run["report"]["totals"][0]["currency"],
+            "numericalPolicy": "fx_reporting_leaf_half_even_18_v1",
+            "valuePolicy": "fx_declared_current_pv_v1",
+            "paths": [],
+        },
+    )["report"]["reportingCurrency"]
+    assert (
+        translated["total"] is None and translated["totalError"] == "fx_pnl_incomplete"
+    ), translated
+    assert translated["positions"][0]["errorCode"] == "fx_value_basis"
+    corrected = trader.call(url, {**command, "requestId": str(uuid4()), "amount": "70"})
+    assert corrected["revision"] == 2
+    assert trader.call(url, command) == trader.call(url, repeat) == uplift
+
+    # The recognised amount stays at 24,000 until a new receipt is published.
+    record("meter", 0, 0, [50], trade)
+    stale = cutoff()
+    assert amounts(report(stated, stale, opening=18)) == ["0"] * 5
+    second = determine()
+    assert second["sequence"] == 2 and second["totals"]["net"] == "24800"
+    revised = cutoff()
+    later = report(stated, revised, opening=18)
+    assert amounts(later) == ["0", "0", "0", "800", "800"]
+    assert later["report"]["totals"][0]["values"]["operatorSupplied"]["amount"] == "-5"
+    (adjustment,) = later["report"]["positions"][0]["operatorLines"]
+    assert adjustment["revision"] == 2 and adjustment["stated"]["amount"] == "70"
+    assert adjustment["amount"]["amount"] == "-5"
+    assert amounts(report(stated, revised)) == ["24000", "0", "24800", "0", "800"]
+    assert amounts(report(revised, revised)) == ["24800", "0", "24800", "0", "0"]
+    record("meter", 0, 0, [None], trade)
+    assert determine()["totals"]["gaps"] == 1
+    report(stated, cutoff(), reject=True)
+    assert amounts(report(stated, stated)) == amounts(clean)
+    saved = risk.call(
+        "portfolio/pnl/save",
+        {
+            "requestId": str(uuid4()),
+            "artifact": run["artifact"],
+            "name": "Generation payment",
+        },
+    )
+    assert saved["report"] == run["report"]
+    record("meter", 0, 0, [40], trade)
+    assert determine()["sequence"] == 4
+    print(
+        "PASS RT-18 operator amounts and E2E-04 step 14 generation P&L across payment and correction"
+    )
+
+
 def revision(series: str) -> dict[str, Any]:
     """Attempt an otherwise valid catalog edit at the start of a new series."""
     return {
@@ -1071,7 +1235,14 @@ def main() -> None:
             1,
             "2020-01-01 00:00:00+00",
         )
-        query(trading_fixture(catalog).removesuffix("COMMIT;") + default + "\nCOMMIT;")
+        pnl_book = f"""INSERT INTO trading.books VALUES ('{catalog}','{PNL_BOOK}',
+            'd0000000-0000-0000-0000-000000000001','Generation',1,'2020-01-01 00:00:00+00');"""
+        query(
+            trading_fixture(catalog).removesuffix("COMMIT;")
+            + pnl_book
+            + default
+            + "\nCOMMIT;"
+        )
         query(catalogue_fixture(manifest, manifest["identityIssuer"]))
         with owned_preview_api(query, manifest, args.dotnet) as (url, _, _):
             check_http(url, query, manifest)

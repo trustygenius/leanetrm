@@ -41,7 +41,7 @@ internal sealed class IsoGenerationPositions : IProductPositionContribution
     }
 }
 
-internal sealed class IsoGenerationPortfolio : IProductValuationContribution
+internal sealed class IsoGenerationPortfolio : IProductPnlLedger
 {
     internal const string Type = "iso_generation";
     internal const string Measure = "iso_generation_present_value";
@@ -49,6 +49,10 @@ internal sealed class IsoGenerationPortfolio : IProductValuationContribution
     public string Key => Type;
     public int EvidenceOrder => 80;
     public void ValidatePolicy(PortfolioValuationPolicy policy) { }
+
+    public Task<ImmutableArray<AccountingFlow>> ReadLedger(PreviewDatabase database, NpgsqlConnection connection,
+        InputFrame frame, DateTimeOffset knownAt, ImmutableArray<RiskTradeChoice> trades, CancellationToken ct) =>
+        new IsoGenerationStore(database).Ledger(connection, frame, knownAt, trades, ct);
 
     public async Task<ProductPortfolioPreparation?> PrepareAsync(PortfolioPrepareContext context, CancellationToken ct)
     {
@@ -58,12 +62,12 @@ internal sealed class IsoGenerationPortfolio : IProductValuationContribution
             context.Selection.Ids.Contains(row.GetProperty("head").Id("trade_id"))).ToImmutableArray();
         if (selected.IsEmpty) return null;
         return await Prepare(context.Connection, context.Database, context.Frame, context.KnownAt, selected,
-            MarketInputSelection.WithRoot(context.Data, context.Frame, context.Supplemental), context.RequireRetainedGraphs, ct);
+            MarketInputSelection.WithRoot(context.Data, context.Frame, context.Supplemental), context.RequireRetainedGraphs, ct, includeAccounting: true);
     }
 
     private static async Task<ProductPortfolioPreparation> Prepare(NpgsqlConnection connection, PreviewDatabase database,
         InputFrame frame, DateTimeOffset knownAt, ImmutableArray<JsonElement> rows,
-        ImmutableArray<(PreviewData Data, InputFrame Frame)> supplied, bool requirePinned, CancellationToken ct)
+        ImmutableArray<(PreviewData Data, InputFrame Frame)> supplied, bool requirePinned, CancellationToken ct, bool includeAccounting)
     {
         if (frame.ContextId is not { } context) throw new PreviewDeniedException();
         var store = new IsoGenerationStore(database);
@@ -78,6 +82,7 @@ internal sealed class IsoGenerationPortfolio : IProductValuationContribution
             var snapshot = MarketSnapshotBinding.Bind(source.Data.Snapshot(source.Frame), context, knownAt);
             var identities = new InstrumentIdentityMap(database.Manifest.CatalogId);
             var trades = ImmutableArray.CreateBuilder<Trade>();
+            var accounting = ImmutableDictionary.CreateBuilder<MeasureBinding, BindingAccountingFacts>();
             foreach (var (row, booking) in group)
             {
                 AsyncReadVisibility.Bundle(database.Manifest with
@@ -90,6 +95,9 @@ internal sealed class IsoGenerationPortfolio : IProductValuationContribution
                 var trade = head.Id("trade_id");
                 var binding = head.Id("binding_id");
                 var instrument = identities.Retain(await store.Instrument(connection, row, booking, source.Data, snapshot, ct));
+                if (includeAccounting && await store.Accounting(connection, head, instrument.DayAhead.Position,
+                        context, snapshot.ValuationAt, knownAt, false, ct) is { } facts)
+                    accounting.Add(new(trade, binding), facts);
                 var quantity = instrument.UnitQuantity;
                 trades.Add(new(trade, booking.BookId, [new TradeInstrument(binding, instrument, quantity)]));
                 evidence.Add(new(trade, TradePositionFacts.Integer(head, "revision"), binding, instrument.Id,
@@ -103,7 +111,8 @@ internal sealed class IsoGenerationPortfolio : IProductValuationContribution
             // As for ISO virtuals, carry contractual amounts at par. The generation
             // Sides own the due boundary and declare only open deviation marks.
             var setup = new ValuationSetup(ValuationMeasure.PresentValue, ImmutableDictionary<Guid, FuturesMarketBinding>.Empty,
-                new ExplicitDiscounting(ExactDecimal.Parse("1"), DiscountFactorSource.Undiscounted));
+                new ExplicitDiscounting(ExactDecimal.Parse("1"), DiscountFactorSource.Undiscounted))
+                { AccountingFacts = accounting.ToImmutable() };
             sources.Add(new(source.Data, source.Frame, snapshot, ValuationPortfolio.FromTrades(trades.ToImmutable(), setup), Measure));
         }
         return new(sources.ToImmutable(), evidence.ToImmutable());
@@ -115,7 +124,7 @@ internal sealed class IsoGenerationPortfolio : IProductValuationContribution
         var context = PinnedContext.Exact((await new KnowledgeResolver(run.Database.Manifest.CatalogId)
             .Read(run.Connection, id, ct)).Context);
         var prepared = await Prepare(run.Connection, run.Database, run.Frame, SchedulePreview.ParseAt(context.KnownAt),
-            [row], [(run.Data, run.Frame)], false, ct);
+            [row], [(run.Data, run.Frame)], false, ct, includeAccounting: false);
         var source = prepared.Sources.Single();
         var dependencies = source.Portfolio.Declare(source.Snapshot).SelectMany(c => c.Dependencies).Distinct().ToImmutableArray();
         var market = await CustomCurves.PrepareMarket(run.Connection, run.Database, source.Data, source.Frame,
