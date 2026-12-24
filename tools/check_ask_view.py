@@ -248,3 +248,10 @@ def run_checks(
         "the assistant may read this setting and cannot propose a change to it",
         operations == {"settings.ai.ask-view_v1": "read"},
     )
+
+    # The browser checks that follow sign in to the workspace, so Ask is not left enabled for them.
+    admin.call(SETTINGS + "/save", request(3, enabled=False, suggestedQuestions=[]))
+    check(
+        "a workspace whose Ask is turned off again offers it to nobody",
+        trader.call("assistant/ask-view") == NOT_ENABLED,
+    )
