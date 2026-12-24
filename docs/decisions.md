@@ -488,9 +488,9 @@ remaining bounds are recorded with the executable consumers in the linked contra
 | D148 | Instruments report their own market factors through a common method | `Instrument.MarketFactors(UnitValuationContext)` returns an immutable typed `QuoteFactor` list with exact series/use, contract, quote/unit, selected observation and source metadata. Implementers own the declaration; curve consumers may use the context's shared dependency resolver. Books ask each unique instrument once, validate complete pinned factors, then union/deduplicate by factor identity. The risk engine does not inspect product fields or infer exposure. Discovery retains hedged and locally zero-sensitivity dependencies, omits unrelated inputs and gives independent all-in marks no inferred upstream factors. Selected books/portfolios scope the API's suggested list; bump size/convention remain explicit. Current factor discovery covers live commodity quote inputs; rate/volatility/parameter shock families require explicit future contracts |
 | D149 | Ship the page assistant in three phases, starting with a local-preview core | Phase 1 ([ai-assistant.md](ai-assistant.md)) runs only under `--local-preview` and is inert under `--hosted-pilot`; phase 2 adds agent notes and phase 3 the hosted baseline. This brings a bounded Milestone 5 slice forward without meeting its acceptance criteria. Phase 3 waits on four undecided gates: retention, approval to enable a provider, per-catalog data scope and API egress control; D192 decides them and runs phase 1 hosted |
 | D150 | Allow model-provider vendor names as an exception to the AGENTS.md company-name rule | Anthropic, OpenAI, Google, xAI, Meta and DeepSeek (amended 2026-12-16, plus self-hosted chat-completions servers such as llama.cpp and vLLM) and their public API identifiers may appear in source, documentation, fixtures and commit messages. No real token prices ship. Meta is shown but cannot be enabled until its usage fields are confirmed from published documentation |
-| D151 | A docked assistant answers page questions and navigates | Agents use the fixed read tools, Navigate and Show card; more tools come later. No tool reads delivery-price data. Cards are application-drawn tables, bar charts, line charts and value tiles; no embedded page views and no agent-written code. Server-sent events, not SignalR, carry the stream |
+| D151 | A docked assistant answers page questions and navigates | Agents use the fixed read tools, Navigate and Show card; more tools come later. No tool reads delivery-price data. Cards are application-drawn (kinds replaced by D642: this row named tables, bar charts, line charts and value tiles); no embedded page views and no agent-written code. Server-sent events, not SignalR, carry the stream |
 | D152 | Administer models and agents in Settings › AI; only agent managers create agents | Usage, Models & prices, Providers and Agents tabs. The Agents form follows the mock, with saved drafts and Publish replacing "Test in pop-up"; an unsaved definition never runs. Only `ManageAgents` holders create agents; users pick among agents allowed for their role, and trader, risk analyst and market data editor get `UseAgents`. Model administrators price models through an operator-assigned role holding `ReadMarketData` |
-| D153 | Bound phase 1 cost per turn and report the cost of every call | Per-turn limits plus usage and cost by model, user and agent. Answers are completed turns; other turns' cost is a separate line. Usage days use a viewer-picked zone, prefilled from Profile, over half-open ranges (D25). Day-over-day and period P&L comparison is the next slice and monthly spending caps a later one; until caps exist this deviates from the architecture §9 provider budgets and Milestone 5 resource budgets |
+| D153 | Bound phase 1 cost per turn and report the cost of every call | Per-turn limits plus usage and cost by model, user and agent. Answers are completed turns; other turns' cost is a separate line. Usage days use a viewer-picked zone, prefilled from Profile, over half-open ranges (D25). Day-over-day and period P&L comparison is the next slice and spending caps a later one (decided by D643); until caps exist this deviates from the architecture §9 provider budgets and Milestone 5 resource budgets |
 | D154 | Re-grant on a provider or model change; replay on the user's own access | A version that changes provider or model needs a new grant, and every grant has a maximum duration. Stored conversation content replays when the asking user can currently read its sources; replay needs no grant |
 | D155 | Keep conversation memory and one agent per conversation | Follow-ups send earlier turns as labeled history (ai-assistant.md §7.6). A conversation keeps its agent; the last explicit agent choice is a browser-local preference (D45). A background indicator and an unread History marker show turns that finished while the panel was closed |
 | D156 | Agent notes add a common notebook alongside agent notebooks | Phase 2 designs agent notebooks plus one workspace notebook that every agent can read and write. P35 records the proposed note authority; whether agent notebooks are also per user is settled with that design |
@@ -689,7 +689,7 @@ through the evidence and acceptance criteria in the plan.
 | P31 | Run turns in one interim in-process worker per database | ai-assistant.md §7.4: advisory-lock generation, fencing tokens, serialized admission, a stuck-turn backstop and an interrupted state. Milestone 4 durable runs and phase 3 leases replace it |
 | P32 | Declare per-turn limits and a versioned runtime set | ai-assistant.md §7.5: input is checked against reported usage, never estimated; only transport and overload retry, before publication and with known input; nothing is truncated. Administrator pause, single-turn cancellation and run inspection (architecture §9 Operations; ai-assistant.md §2) are deferred |
 | P33 | Stream turn events with final events and cookie plus Sec-Fetch admission | ai-assistant.md §8: one stream per unfinished turn, answer text pushed in memory once its publication recheck commits and every other event read with the replay recheck (D184), a single-line JSON wire format and `session_ended` on assistant routes |
-| P34 | Keep answer text plain and cards free of agent-supplied numbers and text | ai-assistant.md §9–§10: answers render no tables, links or images; card specifications bind this turn's reads, with targets issued and stored at creation; provider tests run under a deadline and a per-test token |
+| P34 | Keep answer text plain and cards free of agent-supplied numbers and text | ai-assistant.md §9–§10: answers render no tables, links or images; card specifications bind this turn's reads (D642, which also states the one exception, a trade ticket's proposed terms), with targets issued and stored at creation; provider tests run under a deadline and a per-test token |
 | P35 | Govern agent notes like earlier turns | ai-assistant.md §11: a note keeps its source set and pinned context; reading it adds its sources to the reading turn; it reaches a model only after the replay and source-access checks pass and the turn's grant covers its sources as it must an earlier turn's (§7.6), and a person only through the replay recheck; text a user typed is shared only after its author confirms it |
 | P36 | Hold page-assistant state in exact-version, immutable or append-only tables | ai-assistant.md §5.1: prices and the display name belong to the model identity, so a rename never leaves a model unpriced; agent versions pin an exact model version and turns an exact agent version; grants reuse the existing delegation tables with a grant audit |
 | P37 | Superseded by D192: keep phase 1 inert under `--hosted-pilot` while its migrations ship | ai-assistant.md §11: no assistant routes, worker, provider client or agent pool when hosted, checked by `tools/check_hosted_http.py`; hosted provisioning grants an explicit list of human roles. The first hosted release after phase 1 waits for operator baseline qualification (D135) |
@@ -17344,3 +17344,87 @@ Qualification: a native check compares both statistics on a Friday of 8
 off-peak hours at 20 and a Saturday of 24 at 40 (35 pooled, 30 by day), on
 uneven prices with exact fractions, on a single day and across a 23-hour day.
 The HTTP and browser checks read the same two days through the inspection.
+
+## D641 — Ask is the assistant panel opened over the whole workspace
+
+Decided on 2026-12-24. Not built.
+
+An installation may make asking the first thing a person sees after sign-in. The
+assistant already has agent choice, consent, History, streaming, Stop, Retry and
+usage in one panel, which is a full-width sheet on narrow windows.
+
+- Ask is that panel opened full screen. **Traditional** returns to the workspace,
+  which stays loaded underneath, and **Ask** opens it again. No page is removed.
+- One versioned, audited record per workspace enables it and holds the suggested
+  questions, edited with `ManageAssistantPrompts`. No record means not enabled.
+  The page settings of D549 only narrow what the assistant may do, so they are not
+  used to turn something on.
+- The choice is remembered with the account's preferences. Preferences saved before
+  a choice stay valid without it, which reads as no choice made yet.
+- A link, reference address or risk address opens the page it names for that visit.
+
+Rejected: a separate Ask screen, which would need its own copy of the conversation
+and lose unsaved work and the selected close on each switch; and browser storage for
+the choice, which would not follow the account.
+
+[The Ask view contract](ask-view.md) gives the behaviour in full.
+
+## D642 — Cards bind the turn's reads through a server registry
+
+Decided on 2026-12-24. Not built. Replaces the four card kinds of D151 and refines
+P34.
+
+- The kinds are records table, time series, position or P&L summary, trade ticket,
+  and a receipt the server attaches to every other card. The bar chart is dropped
+  until a question needs it.
+- The model names a step of its turn and a registered view of that step's operation.
+  It supplies no value, title, label, unit or styling. An operation without a
+  registry entry cannot be drawn.
+- The server projects, formats, titles and stores the rows a card draws. Whole tool
+  results are still not stored.
+- A trade ticket shows terms the person stated, which no read returned. They appear
+  as proposed terms from one stored proposal, and only the existing review can
+  authorize it.
+- When no card fits, the panel says so and offers a page. It draws no other layout.
+
+Rejected: letting the model send values or a layout for the server to check
+afterwards, because a check cannot show that a plausible number came from a read; and
+storing every tool result so that any later card could use it, which would keep more
+business data than the cards need.
+
+[The contract](ask-view.md#cards-d642) lists the refusals, limits and replay rules.
+
+## D643 — One usage cap per account and period, in one currency
+
+Decided on 2026-12-24. Not built. Adds the spending cap that D153 left to a later
+slice.
+
+- One versioned, audited record per workspace, edited with `ManageAgents`, states the
+  amount, the currency, a calendar day or month in a named time zone, and how many
+  calls without a recorded cost are allowed. All are required. No record means no cap.
+- The recorded model calls are the only ledger. Costs in different currencies are
+  never added, and a call without a recorded cost is never counted as zero.
+- The cap is checked when a question is admitted and before each further model call. A
+  call's cost is known only when it ends, so an account can pass the cap by at most one
+  call.
+
+Rejected: estimating a call's cost in advance to stop short of the cap, because the
+estimate would be a figure no provider reported.
+
+[The contract](ask-view.md#usage-cap-d643) states the refusals.
+
+## D644 — A saved card keeps a question's inputs, never its values
+
+Decided on 2026-12-24. Not built.
+
+- A saved card holds the kind, view, fields, read operation and inputs under a name.
+  Opening it reads again as the signed-in person, at the selected close and cutoff,
+  through the registry of D642 and without a model call.
+- Only reads that take their dates from the selected context can be saved. A fixed date
+  would show old data as current.
+- A changed operation version makes the saved card refuse.
+
+This gives the mapping from a source-bound read to a definition that D315 required
+before anything could be kept. It adds no store of values.
+
+[The contract](ask-view.md#saved-cards-d644) gives the limits.
