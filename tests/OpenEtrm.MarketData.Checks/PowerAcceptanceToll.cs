@@ -12,6 +12,7 @@ internal sealed partial class PowerAcceptanceChecks
     private void Toll()
     {
         TollFeesAndWriter();
+        TollDelivery();
 
         Check("TL-08: available capacity limits generation to 400 MW", () =>
         {
