@@ -9,6 +9,64 @@ internal sealed partial class PowerAcceptanceChecks
 {
     private void Valuation()
     {
+        Check("VAL-13: a two-hour notice has a separate cutoff for each start before hour 2", () =>
+        {
+            var cutoff = TimeSpan.FromHours(1);
+            foreach (var policy in TollPolicies())
+            {
+                foreach (var (gap, first) in new[]
+                {
+                    (TimeSpan.FromMinutes(90), 1), (TimeSpan.FromMinutes(30), 2),
+                    (cutoff, 1), (cutoff - TimeSpan.FromMicroseconds(1), 2)
+                })
+                {
+                    var result = EvaluateBeforeOpen(policy, gap, lead: 2, minDown: 2, hours: 3);
+                    for (int t = 0; t < 3; t++)
+                        Equal(D(t == first ? "1" : "0"), result.ExpectedIntervals[t].ExpectedStartProbability,
+                            $"{policy.Model} gap {gap} start at hour {t}");
+                    Equal(first == 1 ? "19000" : "9500", result.OperatingPresentValue.ToExactString(),
+                        "margin from the first feasible hour");
+                }
+            }
+        });
+
+        Check("VAL-13: the full notice applies through an outage even when the lead exceeds the horizon", () =>
+        {
+            foreach (var policy in TollPolicies())
+            {
+                // Only hour 1 is available. Its three-hour notice is due two hours before opening.
+                foreach (var (minutes, starts) in new[] { (120, "1"), (119, "0") })
+                {
+                    var result = EvaluateBeforeOpen(policy, TimeSpan.FromMinutes(minutes), lead: 3, minDown: 1,
+                        hours: 2, availability: t => t == 1 ? "500" : "0");
+                    Equal(D(starts), result.ExpectedIntervals[1].ExpectedStartProbability, $"{policy.Model} gap {minutes}m");
+                }
+            }
+        });
+
+        Check("TM-17, VAL-08, VAL-12: hour 1 commitment precedes opening prices across all booked models", () =>
+        {
+            var at = thermal.BuildHorizon(1).Initial.At - TimeSpan.FromMinutes(90);
+            var env = ThermalTollExtrinsicChecks.ThermalEnv.Create("50", "4", at);
+            var plant = env.BuildTerms(minOut: "500", maxOut: "500", startupMax: "500", shutdownMax: "500",
+                minUpHours: 1, minDownHours: 2, leadHours: 2, heatRate: "7", noLoad: "0", startupFuel: "0");
+            foreach (var policy in TollPolicies())
+            {
+                // Fixed output and a single eligible hour. The forward margin is +0.10 or -0.10 per MWh.
+                foreach (var (cost, starts) in new[] { ("21.9", "1"), ("22.1", "0") })
+                {
+                    var right = BookedToll(policy, plant, 2, "0.8", variableCost: cost, market: env, elapsedMinutes: 240);
+                    var result = env.Evaluate(right);
+                    Equal(D("0"), result.ExpectedIntervals[0].ExpectedStartProbability, "hour 0 cutoff passed");
+                    Equal(D(starts), result.ExpectedIntervals[1].ExpectedStartProbability, $"{policy.Model} at cost {cost}");
+                    var benchmark = Benchmark(right, env);
+                    Equal(result.OperatingPresentValue, benchmark.PolicyOperatingPv, "same commitment without detail");
+                    Equal(true, benchmark.PerfectForesightOperatingPv.CompareTo(benchmark.PolicyOperatingPv) > 0,
+                        $"{policy.Model} only the benchmark can select profitable paths");
+                }
+            }
+        });
+
         Check("TM-17: valuation-time notice binds before the first price observation on every booked model", () =>
         {
             // Fixed 500 MW makes the expected payoff of a binding start linear. The two
@@ -160,9 +218,11 @@ internal sealed partial class PowerAcceptanceChecks
         });
     }
 
-    private ThermalTollBenchmark Benchmark(ThermalTollExtrinsicInstrument instrument)
+    private ThermalTollBenchmark Benchmark(ThermalTollExtrinsicInstrument instrument,
+        ThermalTollExtrinsicChecks.ThermalEnv? market = null)
     {
-        var build = thermal.Model.Build(thermal.Snapshot, instrument.Dependencies);
+        var env = market ?? thermal;
+        var build = env.Model.Build(env.Snapshot, instrument.Dependencies);
         return ThermalTollBenchmark.Evaluate(instrument, build, new ExplicitDiscounting(D("1"),
             DiscountFactorSource.Undiscounted));
     }

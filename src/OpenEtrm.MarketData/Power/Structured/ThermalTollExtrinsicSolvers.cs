@@ -106,23 +106,23 @@ internal static class ThermalTollExtrinsicSolvers
     internal sealed record ThermalStateGraph(
         int Intervals,
         int NoticeSteps,
-        TimeSpan StartupLeadTime,
+        double[] RequiredOpeningGapYears,
         int DispatchLevels,
         int PeakStates,
         int TotalStates,
         int[] StateCounts,
         Transition[][][] Transitions) // [t][state][action]
     {
-        // The graph is cached across valuations. State zero waits. Other opening states
-        // carry one irrevocable commitment made before the first market observation.
-        // Notice can follow later. Require the full lead even when the grid is shorter.
+        // The graph is cached across valuations. State zero waits. Each subsequent
+        // state commits before any price observation, in order of increasing notice gap.
         internal int OpeningChoices { get; private init; } = 1;
 
         internal ThermalStateGraph AtValuation(double yearsToOpen)
         {
-            if (StateCounts[0] == 1) return this;
-            bool canCommit = yearsToOpen >= StartupLeadTime.Ticks / TicksPerYearDouble;
-            return this with { OpeningChoices = canCommit ? StateCounts[0] : 1 };
+            int choices = 1;
+            while (choices < RequiredOpeningGapYears.Length && yearsToOpen >= RequiredOpeningGapYears[choices])
+                choices++;
+            return choices == OpeningChoices ? this : this with { OpeningChoices = choices };
         }
 
         // One market observation prices the whole block. A binding instruction and
@@ -249,7 +249,8 @@ internal static class ThermalTollExtrinsicSolvers
         if (!initKey.Online && remainingStarts > 0)
         {
             var firstStart = CeilDiv((minDownPlusLead - initial.ElapsedInState).Ticks, stepTicks);
-            for (int t = firstStart; t < noticeSteps; t++)
+            // Latest start first keeps the choices still open at valuation contiguous after waiting.
+            for (int t = noticeSteps - 1; t >= firstStart; t--)
                 if (onlineLevels[t].Length > 0)
                     layerStates[0].Add(initKey with { Pending = t + 1 });
         }
@@ -468,7 +469,17 @@ internal static class ThermalTollExtrinsicSolvers
             }
         }
 
-        return new ThermalStateGraph(n, noticeSteps, terms.StartupLeadTime, dispatchLevels,
+        // Availability and terminal constraints can leave holes in the possible start times.
+        // Use each surviving start's actual offset and the full lead, even on a shorter grid.
+        var requiredOpeningGapYears = new double[stateCounts[0]];
+        for (int s = 1; s < layerStates[0].Count; s++)
+        {
+            int index = remap[0][s];
+            if (index < 0) continue;
+            long offsetTicks = (layerStates[0][s].Pending - 1) * stepTicks;
+            requiredOpeningGapYears[index] = (terms.StartupLeadTime.Ticks - offsetTicks) / TicksPerYearDouble;
+        }
+        return new ThermalStateGraph(n, noticeSteps, requiredOpeningGapYears, dispatchLevels,
             peakStates, totalStates, stateCounts, compactTransitions);
     }
 
@@ -635,11 +646,11 @@ internal static class ThermalTollExtrinsicSolvers
             : 0;
     }
 
-    // Compare unconditional values at valuation. Keep the option to wait on a tie.
+    // Compare unconditional values at valuation. Prefer waiting on a tie, then the earliest start.
     private static int BestOpening(ReadOnlySpan<double> values)
     {
         int best = 0;
-        for (int s = 1; s < values.Length; s++)
+        for (int s = values.Length - 1; s > 0; s--)
             if (values[s] > values[best]) best = s;
         return best;
     }
