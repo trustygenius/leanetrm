@@ -134,6 +134,50 @@ internal static class ThermalTollExtrinsicSolvers
         }
     }
 
+    // One interval's actions in contiguous arrays. Actions with the same energy and fuel share one payoff.
+    private sealed record DispatchTable(int States, int NextStates, int[] FirstAction, int[] NextState,
+        int[] PayoffIndex, (double Energy, double Fuel)[] Payoffs)
+    {
+        internal static DispatchTable Create(Transition[][] transitions, int nextStates)
+        {
+            var actions = transitions.SelectMany(state => state).ToArray();
+            var payoffs = actions.Select(tr => (tr.EnergyMwh, tr.TotalFuel)).Distinct().ToArray();
+            var firstAction = new int[transitions.Length + 1];
+            for (var s = 0; s < transitions.Length; s++) firstAction[s + 1] = firstAction[s] + transitions[s].Length;
+            return new DispatchTable(transitions.Length, nextStates, firstAction,
+                [.. actions.Select(tr => tr.NextState)],
+                [.. actions.Select(tr => Array.IndexOf(payoffs, (tr.EnergyMwh, tr.TotalFuel)))], payoffs);
+        }
+
+        // Value every state at one market node, with one lead point in each vector lane. The first action
+        // wins a tie. The caller supplies room for the payoffs because a lattice repeats this at every node.
+        internal void Optimize(Vector<double> netPower, Vector<double> fuel, int node, Vector<double>[] payoffs,
+            Vector<double>[] continuation, Vector<double>[] values, int[][]? bestActions)
+        {
+            for (var k = 0; k < payoffs.Length; k++) payoffs[k] = netPower * Payoffs[k].Energy - fuel * Payoffs[k].Fuel;
+            var firstAction = FirstAction;
+            var nextState = NextState;
+            var payoffIndex = PayoffIndex;
+            var state = node * States;
+            var next = node * NextStates;
+            for (var s = 0; s < firstAction.Length - 1; s++)
+            {
+                var best = new Vector<double>(double.NegativeInfinity);
+                var bestAction = Vector<long>.Zero;
+                for (var a = firstAction[s]; a < firstAction[s + 1]; a++)
+                {
+                    var value = payoffs[payoffIndex[a]] + continuation[next + nextState[a]];
+                    var better = Vector.GreaterThan(value, best);
+                    best = Vector.ConditionalSelect(better, value, best);
+                    if (bestActions is not null)
+                        bestAction = Vector.ConditionalSelect(better, new Vector<long>(a - firstAction[s]), bestAction);
+                }
+                values[state + s] = best;
+                for (var lane = 0; lane < bestActions?.Length; lane++) bestActions[lane][state + s] = (int)bestAction[lane];
+            }
+        }
+    }
+
     // =========================================================================
     // Exact Physical Unit-Commitment / Ramp / Min-Up-Down / Starts State Graph
     // =========================================================================
@@ -942,29 +986,38 @@ internal static class ThermalTollExtrinsicSolvers
     // commitment over all lead points before choosing the common opening state.
     // When several openings compete, replay only for detail instead of retaining
     // the action tables for every quadrature point simultaneously.
-    private static double PriceLatticeOpenings(ThermalStateGraph graph, double[] weights,
-        Func<int, int[][]?, double[]> backward, Action<int, double, int[][]> forward,
+    // The backward pass values several consecutive lead points together, one in each lane. It returns
+    // their opening values by state and then lane, and fills actions by lane and then interval.
+    private static double PriceLatticeOpenings(ThermalStateGraph graph, double[] weights, int lanes,
+        Func<int, int[][][]?, double[]> backward, Action<int, double, int[][]> forward,
         bool includeDetail, CancellationToken ct, bool twoFactor)
     {
         var values = new double[graph.OpeningChoices][];
         for (int s = 0; s < values.Length; s++) values[s] = new double[weights.Length];
-        void Evaluate(int q)
+        int[][][] NewActions() => [.. Enumerable.Range(0, lanes).Select(_ => new int[graph.Intervals][])];
+        void Evaluate(int batch)
         {
             ct.ThrowIfCancellationRequested();
-            var actions = includeDetail && values.Length == 1 ? new int[graph.Intervals][] : null;
-            var roots = backward(q, actions);
-            for (int s = 0; s < values.Length; s++) values[s][q] = weights[q] * roots[s];
-            if (actions is not null) forward(0, weights[q], actions);
+            var first = batch * lanes;
+            var actions = includeDetail && values.Length == 1 ? NewActions() : null;
+            var roots = backward(first, actions);
+            for (int q = first; q < Math.Min(first + lanes, weights.Length); q++)
+            {
+                for (int s = 0; s < values.Length; s++) values[s][q] = weights[q] * roots[s * lanes + q - first];
+                if (actions is not null) forward(0, weights[q], actions[q - first]);
+            }
         }
 
         // Preserve the serial 1F sum and the deterministic parallel 2F price reduction.
-        if (includeDetail || !twoFactor)
+        // Detail adds to shared totals, so the pass that fills them stays serial.
+        var batches = CeilDiv(weights.Length, lanes);
+        if (!twoFactor || (includeDetail && values.Length == 1))
         {
-            for (int q = 0; q < weights.Length; q++) Evaluate(q);
+            for (int batch = 0; batch < batches; batch++) Evaluate(batch);
         }
         else
         {
-            Parallel.For(0, weights.Length, new ParallelOptions { CancellationToken = ct }, Evaluate);
+            Parallel.For(0, batches, new ParallelOptions { CancellationToken = ct }, Evaluate);
         }
 
         var expected = new double[values.Length];
@@ -976,12 +1029,13 @@ internal static class ThermalTollExtrinsicSolvers
         int opening = BestOpening(expected);
         if (includeDetail && values.Length > 1)
         {
-            for (int q = 0; q < weights.Length; q++)
+            for (int first = 0; first < weights.Length; first += lanes)
             {
                 ct.ThrowIfCancellationRequested();
-                var actions = new int[graph.Intervals][];
-                backward(q, actions);
-                forward(opening, weights[q], actions);
+                var actions = NewActions();
+                backward(first, actions);
+                for (int q = first; q < Math.Min(first + lanes, weights.Length); q++)
+                    forward(opening, weights[q], actions[q - first]);
             }
         }
         return expected[opening];
@@ -1177,7 +1231,8 @@ internal static class ThermalTollExtrinsicSolvers
             }
         }
 
-        var totalPv = PriceLatticeOpenings(graph, ghWeights, EvaluateLeadPoint, Forward, includeDetail, ct, twoFactor: false);
+        var totalPv = PriceLatticeOpenings(graph, ghWeights, lanes: 1, (q, actions) => EvaluateLeadPoint(q, actions?[0]), Forward,
+            includeDetail, ct, twoFactor: false);
         var expectedRows = ImmutableArray<ThermalTollExpectedInterval>.Empty;
         double sumEnergy = 0.0, sumFuel = 0.0, sumStarts = 0.0;
         if (includeDetail)
@@ -1505,6 +1560,7 @@ internal static class ThermalTollExtrinsicSolvers
 
         // Work budget check.
         var maxMarketNodes = 1;
+        var maxLayer = 0; // node values before or after a decision
         long singleLeadEvals = 0;
         for (var t = 0; t < n; t++)
         {
@@ -1513,6 +1569,7 @@ internal static class ThermalTollExtrinsicSolvers
             var wF = treeF.MaxIdx[sIdx] - treeF.MinIdx[sIdx] + 1;
             var mNodes = wP * wF;
             if (mNodes > maxMarketNodes) maxMarketNodes = mNodes;
+            maxLayer = Math.Max(maxLayer, mNodes * Math.Max(graph.StateCounts[t], graph.StateCounts[t + 1]));
             singleLeadEvals += (long)mNodes * graph.StateCounts[t];
         }
         var totalEvals = singleLeadEvals * leadCount * (includeDetail && graph.OpeningChoices > 1 ? 2 : 1);
@@ -1552,12 +1609,18 @@ internal static class ThermalTollExtrinsicSolvers
         DispatchPrice Price(int t, int q, int i, int j) =>
             new(pLeadFactor[t][q] * pTermFactor[t][i] - varCostEff[t], fLeadFactor[t][q] * fTermFactor[t][j]);
 
-        double[] EvaluateLeadPoint(int q, int[][]? optActions)
+        var tables = graph.Transitions.Select((layer, t) => DispatchTable.Create(layer, graph.StateCounts[t + 1])).ToArray();
+
+        // Load consecutive lead points into vector lanes. The last point fills any lanes left over.
+        Vector<double> Lanes(double[] leadFactor, int first) =>
+            new([.. Enumerable.Range(first, Vector<double>.Count).Select(q => leadFactor[Math.Min(q, leadCount - 1)])]);
+
+        // Lead points share the lattice and differ only in price. Two buffers hold every layer from the
+        // end of delivery back to its start. The trees never narrow, so a step between epochs fits as well.
+        double[] EvaluateLeadPoints(int first, int[][][]? optActions)
         {
-            var lastSIdx = treeP.EpochStepIndex[epochs - 1];
-            var lastWp = treeP.MaxIdx[lastSIdx] - treeP.MinIdx[lastSIdx] + 1;
-            var lastWf = treeF.MaxIdx[lastSIdx] - treeF.MinIdx[lastSIdx] + 1;
-            var nextV = new double[lastWp * lastWf * graph.StateCounts[n]];
+            var nextV = new Vector<double>[maxLayer];
+            var curV = new Vector<double>[nextV.Length];
 
             for (var t = n - 1; t >= 0; t--)
             {
@@ -1565,55 +1628,30 @@ internal static class ThermalTollExtrinsicSolvers
                 var sIdx = treeP.EpochStepIndex[e];
                 var wP = treeP.MaxIdx[sIdx] - treeP.MinIdx[sIdx] + 1;
                 var wF = treeF.MaxIdx[sIdx] - treeF.MinIdx[sIdx] + 1;
-                var sCount = graph.StateCounts[t];
-                var nextSCount = graph.StateCounts[t + 1];
-
-                double[] contAfter;
                 if (t < n - 1 && intervalEpoch[t + 1] > e)
-                {
-                    contAfter = Propagate2FBackward(nextV, sIdx, treeP.EpochStepIndex[e + 1], nextSCount, treeP, treeF, jointSteps);
-                }
-                else
-                {
-                    contAfter = nextV;
-                }
+                    Propagate2FBackward(ref nextV, ref curV, sIdx, treeP.EpochStepIndex[e + 1], graph.StateCounts[t + 1], treeP, treeF, jointSteps);
 
-                var curV = new double[wP * wF * sCount];
-                var actions = optActions is not null ? (optActions[t] = new int[wP * wF * sCount]) : null;
-                var tTrans = graph.Transitions[t];
-
+                var table = tables[t];
+                var payoffs = new Vector<double>[table.Payoffs.Length];
+                var actions = optActions is null ? null : new int[optActions.Length][];
+                for (var lane = 0; lane < actions?.Length; lane++)
+                    optActions![lane][t] = actions[lane] = new int[wP * wF * table.States];
+                var pLead = Lanes(pLeadFactor[t], first);
+                var fLead = Lanes(fLeadFactor[t], first);
+                var varCost = new Vector<double>(varCostEff[t]);
+                // The prices of Price(), which the perfect-foresight benchmark reads.
                 for (var i = 0; i < wP; i++)
                 {
+                    var netPower = pLead * pTermFactor[t][i] - varCost;
                     for (var j = 0; j < wF; j++)
-                    {
-                        var price = Price(t, q, i, j);
-                        var nodeIdx = i * wF + j;
-                        var curOff = nodeIdx * sCount;
-                        var contOff = nodeIdx * nextSCount;
-
-                        for (var s = 0; s < sCount; s++)
-                        {
-                            var trs = tTrans[s];
-                            var best = double.NegativeInfinity;
-                            var bestA = 0;
-                            for (var a = 0; a < trs.Length; a++)
-                            {
-                                var tr = trs[a];
-                                var val = price.Payoff(tr) + contAfter[contOff + tr.NextState];
-                                if (val > best)
-                                {
-                                    best = val;
-                                    bestA = a;
-                                }
-                            }
-                            curV[curOff + s] = best;
-                            if (actions is not null) actions[curOff + s] = bestA;
-                        }
-                    }
+                        table.Optimize(netPower, fLead * fTermFactor[t][j], i * wF + j, payoffs, nextV, curV, actions);
                 }
-                nextV = curV;
+                (nextV, curV) = (curV, nextV);
             }
-            return nextV;
+
+            var roots = new double[graph.OpeningChoices * Vector<double>.Count];
+            for (var s = 0; s < graph.OpeningChoices; s++) nextV[s].CopyTo(roots, s * Vector<double>.Count);
+            return roots;
         }
 
         void Forward(int opening, double weight, int[][] optActions)
@@ -1661,7 +1699,8 @@ internal static class ThermalTollExtrinsicSolvers
             }
         }
 
-        var totalPv = PriceLatticeOpenings(graph, leadW, EvaluateLeadPoint, Forward, includeDetail, ct, twoFactor: true);
+        var totalPv = PriceLatticeOpenings(graph, leadW, Vector<double>.Count, EvaluateLeadPoints, Forward,
+            includeDetail, ct, twoFactor: true);
 
         var expectedRows = ImmutableArray<ThermalTollExpectedInterval>.Empty;
         double sumEnergy = 0.0, sumFuel = 0.0, sumStarts = 0.0;
@@ -1690,13 +1729,24 @@ internal static class ThermalTollExtrinsicSolvers
             () => LatticePerfectForesight(graph, leadW, blockSize, treeP, treeF, jointSteps, Price, ct));
     }
 
-    private static double[] Propagate2FBackward(
-        double[] values, int fromStep, int toStep, int stateCount,
+    // Offsets of the nine joint moves, in the order of their probabilities in a joint step table.
+    private static void FindChildren(OneFactorOuStep power, OneFactorOuStep fuel, int nextLoP, int nextLoF, int nextWf,
+        int stateCount, int[] child)
+    {
+        for (var k = 0; k < 9; k++)
+        {
+            var p = (k / 3) switch { 0 => power.ChildDown, 1 => power.ChildMid, _ => power.ChildUp };
+            var f = (k % 3) switch { 0 => fuel.ChildDown, 1 => fuel.ChildMid, _ => fuel.ChildUp };
+            child[k] = ((p - nextLoP) * nextWf + f - nextLoF) * stateCount;
+        }
+    }
+
+    // Replace the values after an epoch by their expectation at its start. Each step reads one buffer and fills the other.
+    private static void Propagate2FBackward(
+        ref Vector<double>[] values, ref Vector<double>[] spare, int fromStep, int toStep, int stateCount,
         DeliveryOuTree treeP, DeliveryOuTree treeF, double[][] jointSteps)
     {
-        var cur = values;
-        Span<int> pChildren = stackalloc int[3];
-        Span<int> fChildren = stackalloc int[3];
+        var child = new int[9];
         for (var s = toStep - 1; s >= fromStep; s--)
         {
             var wP = treeP.MaxIdx[s] - treeP.MinIdx[s] + 1;
@@ -1707,41 +1757,23 @@ internal static class ThermalTollExtrinsicSolvers
             var trsP = treeP.Transitions[s];
             var trsF = treeF.Transitions[s];
             var table = jointSteps[s];
-            var prev = new double[wP * wF * stateCount];
+            var next = values;
+            var current = spare;
 
-            for (var i = 0; i < wP; i++)
+            for (var node = 0; node < wP * wF; node++)
             {
-                var tp = trsP[i];
-                pChildren[0] = (tp.ChildDown - nextLoP) * nextWf;
-                pChildren[1] = (tp.ChildMid - nextLoP) * nextWf;
-                pChildren[2] = (tp.ChildUp - nextLoP) * nextWf;
-                for (var j = 0; j < wF; j++)
+                FindChildren(trsP[node / wF], trsF[node % wF], nextLoP, nextLoF, nextWf, stateCount, child);
+                var weights = node * 9;
+                var target = node * stateCount;
+                for (var st = 0; st < stateCount; st++)
                 {
-                    var tf = trsF[j];
-                    fChildren[0] = tf.ChildDown - nextLoF;
-                    fChildren[1] = tf.ChildMid - nextLoF;
-                    fChildren[2] = tf.ChildUp - nextLoF;
-                    var nodeIdx = i * wF + j;
-                    var pOff = nodeIdx * stateCount;
-                    var tOff = nodeIdx * 9;
-
-                    for (var r = 0; r < 3; r++)
-                    {
-                        var pBase = pChildren[r];
-                        for (var c = 0; c < 3; c++)
-                        {
-                            var prob = table[tOff + r * 3 + c];
-                            if (prob == 0.0) continue;
-                            var cOff = (pBase + fChildren[c]) * stateCount;
-                            for (var st = 0; st < stateCount; st++)
-                                prev[pOff + st] += prob * cur[cOff + st];
-                        }
-                    }
+                    var sum = Vector<double>.Zero;
+                    for (var k = 0; k < 9; k++) sum += table[weights + k] * next[child[k] + st];
+                    current[target + st] = sum;
                 }
             }
-            cur = prev;
+            (values, spare) = (current, next);
         }
-        return cur;
     }
 
     private static double[] Propagate2FForward(
@@ -1749,8 +1781,7 @@ internal static class ThermalTollExtrinsicSolvers
         DeliveryOuTree treeP, DeliveryOuTree treeF, double[][] jointSteps)
     {
         var cur = probs;
-        Span<int> pChildren = stackalloc int[3];
-        Span<int> fChildren = stackalloc int[3];
+        var child = new int[9];
         for (var s = fromStep; s < toStep; s++)
         {
             var wP = treeP.MaxIdx[s] - treeP.MinIdx[s] + 1;
@@ -1764,38 +1795,16 @@ internal static class ThermalTollExtrinsicSolvers
             var table = jointSteps[s];
             var next = new double[nextWp * nextWf * stateCount];
 
-            for (var i = 0; i < wP; i++)
+            for (var node = 0; node < wP * wF; node++)
             {
-                var tp = trsP[i];
-                pChildren[0] = (tp.ChildDown - nextLoP) * nextWf;
-                pChildren[1] = (tp.ChildMid - nextLoP) * nextWf;
-                pChildren[2] = (tp.ChildUp - nextLoP) * nextWf;
-                for (var j = 0; j < wF; j++)
+                FindChildren(trsP[node / wF], trsF[node % wF], nextLoP, nextLoF, nextWf, stateCount, child);
+                var weights = node * 9;
+                var source = node * stateCount;
+                for (var st = 0; st < stateCount; st++)
                 {
-                    var tf = trsF[j];
-                    fChildren[0] = tf.ChildDown - nextLoF;
-                    fChildren[1] = tf.ChildMid - nextLoF;
-                    fChildren[2] = tf.ChildUp - nextLoF;
-                    var nodeIdx = i * wF + j;
-                    var pOff = nodeIdx * stateCount;
-                    var tOff = nodeIdx * 9;
-
-                    for (var r = 0; r < 3; r++)
-                    {
-                        var pBase = pChildren[r];
-                        for (var c = 0; c < 3; c++)
-                        {
-                            var w = table[tOff + r * 3 + c];
-                            if (w == 0.0) continue;
-                            var cOff = (pBase + fChildren[c]) * stateCount;
-                            for (var st = 0; st < stateCount; st++)
-                            {
-                                var p = cur[pOff + st];
-                                if (p <= 0.0) continue;
-                                next[cOff + st] += p * w;
-                            }
-                        }
-                    }
+                    var p = cur[source + st];
+                    if (p <= 0.0) continue;
+                    for (var k = 0; k < 9; k++) next[child[k] + st] += p * table[weights + k];
                 }
             }
             cur = next;
