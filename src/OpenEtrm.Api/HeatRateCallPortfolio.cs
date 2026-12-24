@@ -146,6 +146,8 @@ internal static class HeatRateCallPortfolio
         terms.TryGetProperty("holiday_calendar_code",out var hc)?hc.GetRawText():"null",
         terms.Text("exercise_rule"),terms.GetProperty("exercise_lead_business_days").GetRawText(),
         terms.Text("exercise_local_cutoff"),terms.TryGetProperty("exercise_calendar_code",out var ec)?ec.GetRawText():"null",
+        terms.TryGetProperty("fuel_date_mode",out var mode)?mode.GetRawText():"null",
+        terms.TryGetProperty("gas_index_lag_days",out var lag)?lag.GetRawText():"null",
         terms.GetProperty("payment_rule").GetProperty("id").GetRawText());
     // Each stored mark revision names both volatility inputs, so every option on the pair and month shares them.
     private static async Task<ImmutableDictionary<DateOnly,SpreadCallMark>> Marks(NpgsqlConnection connection,Guid catalog,Guid definition,string power,string fuel,DateOnly[] months,CancellationToken ct)

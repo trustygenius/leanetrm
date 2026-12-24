@@ -39,12 +39,15 @@ public sealed record PnlAccountingPoint(Guid ContextId,Guid SnapshotId,DateTimeO
             ValueSources=[..points.SelectMany(p=>p.ValueSources).Distinct()]};
     }
 }
+public sealed record PnlOperatorLine(OperatorStatement Statement,int Revision,ExactMoney Stated,ExactMoney Change);
 public sealed record PnlAccountingPosition(AccountingPositionKey Position,ReferenceKey Currency,bool HeldAtOpening,bool HeldAtClosing,
     ExactMoney OpeningValue,ExactMoney ClosingValue,ExactMoney ValueMovement,ExactMoney PeriodCash,
     ExactMoney PriorCashKnowledgeAdjustment,ExactMoney NonEarningTransfers,ExactMoney EconomicPnl,ExactMoney CommissionPayments)
 {
     public ImmutableArray<MissingDayAssessment> OpeningMissingAssessments{get;init;}=[];
     public ImmutableArray<MissingDayAssessment> ClosingMissingAssessments{get;init;}=[];
+    public ImmutableArray<PnlOperatorLine> OperatorLines{get;init;}=[];
+    public ExactMoney? OperatorSupplied=>OperatorLines.IsEmpty?null:OperatorLines.Select(l=>l.Change).Aggregate((a,b)=>a.Add(b));
     public int OpeningUnassessedDays{get;init;}
     public int ClosingUnassessedDays{get;init;}
     public bool Incomplete=>OpeningUnassessedDays!=0||ClosingUnassessedDays!=0;
@@ -66,7 +69,8 @@ public static class TradingPnlAccounting
         var oldFlows=opening.Flows.ToDictionary(f=>f.AllocationId);var newFlows=closing.Flows.ToDictionary(f=>f.AllocationId);
         foreach(var (id,prior) in oldFlows)
         {
-            if(!newFlows.TryGetValue(id,out var now)||prior.Position!=now.Position||prior.Kind!=now.Kind||prior.Amount.Currency!=now.Amount.Currency||
+            if(!newFlows.TryGetValue(id,out var now)||prior.Position!=now.Position||prior.Kind!=now.Kind||prior.Statement!=now.Statement||
+                (prior.Statement is not null&&prior.EffectiveAt!=now.EffectiveAt)||prior.Amount.Currency!=now.Amount.Currency||
                 now.Revision<prior.Revision||now.Revision==prior.Revision&&now!=prior||
                 now.Revision>prior.Revision&&(now.KnownAt<=prior.KnownAt||now.KnownAt<=opening.KnownAt))
                 throw Error("pnl_cash_revision","A known allocation needs its exact retained revision or a later-known correction; it cannot disappear or change ownership.");
@@ -100,9 +104,20 @@ public static class TradingPnlAccounting
             var transfers=Sum(flowsAtClosing[position],AccountingFlowKind.NonEarningTransfer).Subtract(Sum(flowsAtOpening[position],AccountingFlowKind.NonEarningTransfer));
             // Commission payments recognized at the closing and not at the opening, kept out of economic P&L (D496).
             var commissions=Sum(flowsAtClosing[position],AccountingFlowKind.Commission).Subtract(Sum(flowsAtOpening[position],AccountingFlowKind.Commission));
+            // Show each signed change, including two items that net to zero. A future
+            // statement at the opening contributes its full amount when it falls due.
+            var statements=ImmutableArray.CreateBuilder<PnlOperatorLine>();
+            foreach(var flow in flowsAtClosing[position].Where(f=>f.Kind==AccountingFlowKind.OperatorSupplied))
+            {
+                var recognized=oldFlows.TryGetValue(flow.AllocationId,out var before)&&before.EffectiveAt<=opening.At;
+                if(recognized&&before==flow)continue;
+                var change=recognized?flow.Amount.Subtract(before!.Amount):flow.Amount;
+                statements.Add(new(flow.Statement!,flow.Revision,flow.Amount,change));
+            }
             rows.Add(new(position,currency,prior is not null,current is not null,old,now,movement,period,restated,transfers,
                 movement.Add(period).Add(restated).Subtract(transfers),commissions)
             {
+                OperatorLines=[..statements.OrderBy(l=>l.Statement.OperatingDate).ThenBy(l=>l.Statement.Label,StringComparer.Ordinal)],
                 OpeningUnassessedDays=prior?.UnassessedDays??0, ClosingUnassessedDays=current?.UnassessedDays??0,
                 OpeningMissingAssessments=prior?.MissingAssessments??[], ClosingMissingAssessments=current?.MissingAssessments??[]
             });
@@ -122,6 +137,9 @@ public static class TradingPnlAccounting
         if(point.Flows.Any(f=>f is null||f.AllocationId==Guid.Empty||f.Revision<=0||!Key(f.Position)||f.Amount is null||!Enum.IsDefined(f.Kind))||
             point.Flows.Select(f=>f.AllocationId).Distinct().Count()!=point.Flows.Length)
             throw Error("pnl_cash_revision","Each flow requires one explicitly resolved cash-allocation revision and exact owned amount.");
+        if(point.Flows.Any(f=>(f.Kind==AccountingFlowKind.OperatorSupplied)!=(f.Statement is not null)||
+            f.Statement is {} item&&(item.OperatingDate==default||string.IsNullOrWhiteSpace(item.Label))))
+            throw Error("pnl_operator_statement","Each operator amount requires its operating date and item.");
         if(point.Flows.Any(f=>!TradingInstant.IsSupported(f.EffectiveAt)||!TradingInstant.IsSupported(f.KnownAt)||f.KnownAt>point.KnownAt))
             throw Error("pnl_cash_context","A flow must be known at its selected endpoint and retain exact UTC effective and knowledge instants.");
     }

@@ -91,6 +91,12 @@ internal static class PowerSidePresentation
         values.Add(new("Quote multiplier", quoteUnit.Multiplier.ToString()));
         if (price.Mode == "fixed" && price.FixedPrice is { } amount && price.CurveCode is null && price.ContractId is null)
             values.Add(new("Fixed price", amount));
+        else if (price.Mode == StructuredPowerPreview.GasDayProjection && price.CurveCode is { } fuelCurve &&
+            price.FixedPrice is null && price.ContractId is null && side.QuantitySource is "guaranteed_fuel" or "consumption_fuel")
+        {
+            values.Add(new("Market curve", fuelCurve));
+            values.Add(new("Gas day starts", "09:00 Central (America/Chicago)"));
+        }
         else if (price.Mode == "selected_contract_flat_v1" && price.FixedPrice is null && price.CurveCode is { } curve && price.ContractId is { } contract)
         {
             values.Add(new("Market curve", curve));

@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using OpenEtrm.MarketData.Power;
 using OpenEtrm.MarketData.Risk;
 using OpenEtrm.Shared.Temporal;
 
@@ -291,12 +292,13 @@ public sealed partial record FloatingSide : Side
     public override SideValuation PV(SideValuationContext context)=>SideValuationContext.EvaluatePaymentSide(context,this,GenerateSchedule());
 }
 
-[EconomicDefinition("FinancialSwapInstrument_v2")]
-public sealed record FinancialSwapInstrument : SidedInstrument, IBinary64CompilableInstrument
+[EconomicDefinition(FinancialSwapInstrument.DatedIdentity)]
+public sealed record FinancialSwapInstrument : SidedInstrument, IBinary64CompilableInstrument, IEconomicContractVersionProvider
 {
-    public override UnitPricingContract Declare(UnitValuationContext context)=>base.Declare(context) with
-    {ValueBasis=Discounting?ValuationValueBasis.CurrentPresentValue:ValuationValueBasis.Unqualified};
+    internal const string DatedIdentity = "FinancialSwapInstrument_v2";
     public const string Implementation = "independent_side_financial_swap_v2";
+    private readonly string contractVersion = DatedIdentity;
+    string IEconomicContractVersionProvider.EconomicContractVersion => contractVersion;
     public const string Discounted = "common_payment_factor_v1";
     public const string Undiscounted = "explicitly_undiscounted_v1";
     [IdentityField]
@@ -305,18 +307,39 @@ public sealed record FinancialSwapInstrument : SidedInstrument, IBinary64Compila
     public Side First => Sides[0].Side;
     public FixedSide Fixed => First as FixedSide??throw new MarketDataException("swap_par_rate","A fixed rate requires a fixed/floating swap.");
     public FloatingSide Floating => (FloatingSide)Sides[1].Side;
-    public override ReferenceKey Currency => Floating.Quote.Currency;
+    public override ReferenceKey Currency => Floating.Currency;
     public override Quantity UnitQuantity => Floating.UnitQuantity;
 
-    public FinancialSwapInstrument(Guid id, ImmutableArray<SideMembership> sides, string implementation, bool discounting) : base(id, sides)
+    internal SidedInstrument? IntervalPlan { get; }
+
+    private FinancialSwapInstrument(Guid id, ImmutableArray<SideMembership> sides, bool discounting) : base(id, sides)
     {
         Discounting = discounting;
         var one = ExactDecimal.Parse("1"); var minusOne = ExactDecimal.Parse("-1");
-        if (implementation != Implementation || sides.Length != 2 || sides[0].Side is not (FixedSide or FloatingSide) ||
-            sides[1].Side is not FloatingSide b ||
+        if (sides.Length != 2 || First is not (FixedSide or FloatingSide) || sides[1].Side is not FloatingSide ||
             !(sides[0].Coefficient == one && sides[1].Coefficient == minusOne ||
                 sides[0].Coefficient == minusOne && sides[1].Coefficient == one))
             throw new MarketDataException("swap_instrument", "A financial swap requires two independent compatible sides, at least one floating, with opposite explicit unit coefficients.");
+    }
+
+    // The product supplies the plan. Reuse its exact signed memberships so the
+    // swap cannot price a different schedule from the one held by the trade.
+    internal FinancialSwapInstrument(SidedInstrument plan, string version, bool discounting)
+        : this(plan.Id, plan.Sides, discounting)
+    {
+        if (First is not FixedSide || !First.IsNativeIntervalSide || !Floating.IsNativeIntervalSide ||
+            string.IsNullOrWhiteSpace(version) || version == DatedIdentity)
+            throw new MarketDataException("swap_instrument", "An interval swap requires a versioned plan with native fixed and floating payments.");
+        IntervalPlan = plan;
+        contractVersion = version;
+    }
+
+    public FinancialSwapInstrument(Guid id, ImmutableArray<SideMembership> sides, string implementation, bool discounting)
+        : this(id, sides, discounting)
+    {
+        var b = Floating;
+        if (implementation != Implementation || First.IsNativeIntervalSide || b.IsNativeIntervalSide)
+            throw new MarketDataException("swap_instrument", "Select the dated swap implementation with two dated payment sides.");
         var (currency,quantity)=sides[0].Side switch
         {
             FixedSide fixedSide=>(fixedSide.Price.Unit.Currency,fixedSide.UnitQuantity),
@@ -327,6 +350,36 @@ public sealed record FinancialSwapInstrument : SidedInstrument, IBinary64Compila
             throw new MarketDataException("swap_instrument","Both sides must be normalized to the same exact currency and quantity basis.");
     }
 
+    internal override SidedInstrument WithRetainedSides(IReadOnlyDictionary<Guid, Side> retained) =>
+        IntervalPlan is null ? base.WithRetainedSides(retained) :
+            new FinancialSwapInstrument(IntervalPlan.WithRetainedSides(retained), contractVersion, Discounting);
+    internal override IEnumerable<(SideSlot Slot, Guid SideId)> RetainedSiblingSlots =>
+        IntervalPlan?.RetainedSiblingSlots ?? base.RetainedSiblingSlots;
+
+    public override void ValidateBinding(Quantity quantity, DeliveryCoverage? coverage)
+    {
+        if (IntervalPlan is null) base.ValidateBinding(quantity, coverage);
+        else IntervalPlan.ValidateBinding(quantity, coverage);
+    }
+    public override long WorkRows(UnitValuationContext context) => IntervalPlan?.WorkRows(context) ?? base.WorkRows(context);
+    public override UnitPricingContract Declare(UnitValuationContext context)
+    {
+        var contract = IntervalPlan is null ? base.Declare(context) : IntervalPlan.Declare(context) with { ModelVersion = contractVersion };
+        return contract with { ValueBasis = Discounting ? ValuationValueBasis.CurrentPresentValue : ValuationValueBasis.Unqualified };
+    }
+    public override ExactMoney Value(UnitValuationContext context) => IntervalPlan?.Value(context) ?? base.Value(context);
+
+    public override void ValidateValuationState(IBindingValuationState? state)
+    {
+        if (IntervalPlan is not null && state is not null)
+            throw new MarketDataException("settlement_scope", "Dated swap determinations cannot replace interval cash flows.");
+        base.ValidateValuationState(state);
+    }
+    protected internal override void RequireBeforeValuation(SideValuationContext context)
+    {
+        if (IntervalPlan is not null)
+            throw new MarketDataException("swap_valuation", "Value interval swaps with prepared interval inputs and delivery coverage.");
+    }
     protected internal override void RequireAfterValuation(InstrumentValuation value) => RequireDiscounting(value, Discounting);
     internal static InstrumentValuation RequireDiscounting(InstrumentValuation value, bool discounting)
     {

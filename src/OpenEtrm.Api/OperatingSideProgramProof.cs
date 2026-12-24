@@ -16,8 +16,15 @@ internal static class OperatingSideProgramProof
         {
             using var document=JsonDocument.Parse(program.Document.EconomicIdentity);
             var economic=document.RootElement;var fixedPrice=side.Price.Mode=="fixed";
-            if(fixedPrice?side.Price.FixedPrice is null||side.Price.CurveCode is not null||side.Price.ContractId is not null:
-                side.Price.Mode!="selected_contract_flat_v1"||side.Price.FixedPrice is not null||side.Price.CurveCode is null||side.Price.ContractId is null)throw Invalid();
+            var gasDay = side.Price.Mode == StructuredPowerPreview.GasDayProjection;
+            if (side.Price switch
+            {
+                { Mode: "fixed", FixedPrice: not null, CurveCode: null, ContractId: null } => false,
+                { Mode: OperatingContractScheduleSource.Selection, FixedPrice: null, CurveCode: not null, ContractId: not null } => false,
+                { Mode: StructuredPowerPreview.GasDayProjection, FixedPrice: null, CurveCode: not null, ContractId: null }
+                    when side.QuantitySource is "guaranteed_fuel" or "consumption_fuel" => false,
+                _ => true
+            }) throw Invalid();
             if(program.Document.Family!="operating"||economic.GetProperty("contract").GetString()!=(fixedPrice?"FixedSide_operating_v1":"FloatingSide_operating_v1"))throw Invalid();
             var terms=economic.GetProperty("OperatingDefinition");var delivery=side.Kind=="delivery";
             if(terms.GetProperty("contract").GetString()!="operating_side_terms_v1"||
@@ -36,7 +43,7 @@ internal static class OperatingSideProgramProof
             if(periods.Length is <1 or >StructuredPowerPreview.MaximumPreviewIntervals||periods.Length!=guards.Length)throw Invalid();
             foreach(var period in periods)
             {
-                if(period.GetProperty("contract").GetString()!="operating_side_period_v1")throw Invalid();
+                if(period.GetProperty("contract").GetString()!=(gasDay ? "gas_day_operating_side_period_v1" : "operating_side_period_v1"))throw Invalid();
                 var source=period.GetProperty("Quantity");
                 if(source.GetProperty("contract").GetString()!="operating_quantity_term_v1")throw Invalid();
                 if(side.QuantitySource=="horizon_right")
@@ -69,7 +76,8 @@ internal static class OperatingSideProgramProof
                 if(!JsonElement.DeepEquals(payment,expected)||guards.Any(row=>row.Output.Parameters.GetValueOrDefault("paymentRule")!=payment.GetRawText()))throw Invalid();
             }
             var prices=program.Document.Instructions.Where(row=>row.Output.Operation is "constant_price" or "operating_contract_price").ToArray();
-            if(prices.Length==0)throw Invalid();
+            if(prices.Length==0 || !fixedPrice && (prices.Length != periods.Length ||
+                prices.Select(x => x.Output.PaymentOrdinal).Distinct().Count() != periods.Length))throw Invalid();
             foreach(var price in prices)
             {
                 if(price.Output.Unit!=unit.Quantity||price.Output.Currency!=unit.Currency||price.Output.QuoteMultiplier is not {} multiplier||ExactDecimal.Parse(multiplier)!=unit.Multiplier)throw Invalid();
@@ -80,10 +88,29 @@ internal static class OperatingSideProgramProof
                     var denominator=BigInteger.Parse(price.Output.Parameters["denominator"],System.Globalization.CultureInfo.InvariantCulture);
                     if(price.Output.Operation!="constant_price"||denominator<=0||numerator*expected.Denominator!=expected.Numerator*denominator)throw Invalid();
                 }
-                else if(side.Price.Mode!="selected_contract_flat_v1"||price.Output.Operation!="operating_contract_price"||price.Bindings.Length!=2||
-                    price.Bindings.Count(binding=>binding.Kind=="quote"&&binding.Reference==Reference(quote[1]))!=1||
-                    price.Bindings.Count(binding=>binding.Kind=="contract_price"&&binding.Market is {} market&&
-                        market.Curve.Revision==definition&&market.Contract.Revision==definition&&market.Curve.Code==side.Price.CurveCode&&market.Contract.Id==side.Price.ContractId)!=1)throw Invalid();
+                else
+                {
+                    if (price.Output.Operation != OperatingContractScheduleSource.Operation ||
+                        price.Output.Parameters["selection"] != side.Price.Mode || price.Bindings.Length != 2 ||
+                        price.Output.PaymentOrdinal is not int index || index < 0 || index >= periods.Length ||
+                        price.Bindings.Count(b => b.Port == "quote" && b.Kind == "quote" && b.Reference == Reference(quote[1])) != 1)
+                        throw Invalid();
+                    var period = periods[index];
+                    var request = period.GetProperty("Projection");
+                    RequireArray(request, "request", 3);
+                    var curve = request[1];
+                    var contract = request[2];
+                    RequireArray(curve, "curve", 3);
+                    RequireArray(contract, "contract", 3);
+                    var id = contract[2].GetGuid();
+                    if (Definition(curve[1]) != definition || Definition(contract[1]) != definition ||
+                        curve[2].GetString() != side.Price.CurveCode || id == Guid.Empty || !gasDay && id != side.Price.ContractId ||
+                        price.Output.Interval is not { } interval || interval.Start != period.GetProperty("From").GetDateTimeOffset() ||
+                        interval.End != period.GetProperty("To").GetDateTimeOffset()) throw Invalid();
+                    var expected = new CurveRequest(new(definition, side.Price.CurveCode!), new(definition, id));
+                    if (!price.Bindings.Any(b => b.Port == "market" && b.Kind == "contract_price" && b.Market == expected))
+                        throw Invalid();
+                }
             }
             return unit;
         }

@@ -12,7 +12,7 @@ using OpenEtrm.MarketData.Trading;
 
 namespace OpenEtrm.Api.Power;
 
-// D570 Stage 1 Power product module: composes all nine Power families
+// D570 Stage 1 Power product module: composes the Power families
 // (iso_markets, rec_forward, heat_rate_call, operating_right, ppa, power_infrastructure)
 // behind Core's ProductModuleRegistry.
 internal sealed class PowerModule : IProductModule
@@ -42,6 +42,7 @@ internal sealed class PowerModule : IProductModule
         ("/api/iso/ftr/awards/import", 4 * 1024 * 1024),
         ("/api/iso/ftr/awards/book", 4 * 1024 * 1024),
         ("/api/iso/ftr/funding-factors/record", 4 * 1024 * 1024),
+        ("/api/iso/generation/record", 4 * 1024 * 1024),
         ("/api/iso/virtuals/awards/import", 4 * 1024 * 1024),
         ("/api/iso/virtuals/awards/book", 4 * 1024 * 1024),
         ("/examples/exchange/api/iso/lmp/import", 4 * 1024 * 1024),
@@ -50,6 +51,7 @@ internal sealed class PowerModule : IProductModule
         ("/examples/exchange/api/iso/ftr/awards/import", 4 * 1024 * 1024),
         ("/examples/exchange/api/iso/ftr/awards/book", 4 * 1024 * 1024),
         ("/examples/exchange/api/iso/ftr/funding-factors/record", 4 * 1024 * 1024),
+        ("/examples/exchange/api/iso/generation/record", 4 * 1024 * 1024),
         ("/examples/exchange/api/iso/virtuals/awards/import", 4 * 1024 * 1024),
         ("/examples/exchange/api/iso/virtuals/awards/book", 4 * 1024 * 1024)
     ];
@@ -63,6 +65,7 @@ internal sealed class PowerModule : IProductModule
             new IsoFtrOptionFamily(),
             new IsoArrFamily(),
             new IsoVirtualFamily(),
+            new IsoGenerationFamily(),
             new PpaFamily(),
             new OperatingRightFamily(),
             new RecForwardFamily(),
@@ -76,10 +79,27 @@ internal sealed class PowerModule : IProductModule
         Families = families;
     }
 
-    public void MapRoutes(ProductRouteHost host) => PowerRoutes.Map(host);
+    internal ReadDeliverySupply? DeliverySupply { get; init; }
+
+    public void MapRoutes(ProductRouteHost host)
+    {
+        PowerRoutes.Map(host);
+        IsoGenerationRoutes.Map(host, DeliverySupply);
+        ThermalTollDeliveryRoutes.Map(host, DeliverySupply);
+    }
 
     public (int Status, string Code, string Message)? TryMapError(Exception error, PathString apiPath, HttpContext context) => error switch
     {
+        PostgresException p when p.MessageText.StartsWith("thermal_toll_delivery_", StringComparison.Ordinal)
+            => (p.SqlState == "42501" ? 403 : p.MessageText.EndsWith("_conflict", StringComparison.Ordinal) ? 409 : 422,
+                p.MessageText, p.MessageText switch
+                {
+                    "thermal_toll_delivery_conflict" => "Reload the exclusive link and its current revision, or retry the original command unchanged.",
+                    "thermal_toll_delivery_denied" => "Current access to both trades is required.",
+                    "thermal_toll_delivery_unlinked" => "No link between these trades is visible at this cutoff.",
+                    "thermal_toll_delivery_evidence" => "Provide a covered native interval and evidence of the outage or start.",
+                    _ => "Match the whole thermal holder to its covering generation position and supply explicit monthly terms."
+                }),
         PostgresException p when p.MessageText.StartsWith("thermal_toll_", StringComparison.Ordinal)
             => (p.SqlState == "42501" ? 403 : p.MessageText.Contains("conflict", StringComparison.Ordinal) || p.MessageText.Contains("stale", StringComparison.Ordinal) ? 409 : 422,
                 p.MessageText, ThermalTollExtrinsicStore.Refusal(p.MessageText)),
@@ -113,7 +133,7 @@ internal sealed class PowerModule : IProductModule
         PostgresException p when p.SqlState == "P0001" && p.MessageText is "operating_request_conflict" or "operating_right_overlap"
             => (409, p.MessageText, "Recover the original command or select an uncommitted complete operating-right horizon."),
         PostgresException p when p.SqlState == "P0001" && p.MessageText == "operating_booking_clock"
-            => (422, p.MessageText, "Booking operating plans on non-UTC clocks is Coming soon. This profile requires an explicitly selected UTC fixed-offset clock."),
+            => (422, p.MessageText, "Select a fixed UTC clock or a published IANA clock for a thermal plan."),
         PostgresException p when p.SqlState == "P0001" && (p.MessageText.StartsWith("operating_booking_", StringComparison.Ordinal) ||
             p.MessageText.StartsWith("operating_schedule", StringComparison.Ordinal) || p.MessageText.StartsWith("operating_battery_", StringComparison.Ordinal) ||
             p.MessageText.StartsWith("operating_thermal_", StringComparison.Ordinal) || p.MessageText.StartsWith("operating_solar_", StringComparison.Ordinal) ||
@@ -126,6 +146,11 @@ internal sealed class PowerModule : IProductModule
             => (m.Code is "iso_denied" or "iso_ftr_denied" or "iso_virtual_denied" or "iso_virtual_unavailable" ? 403 : m.Code.EndsWith("_missing", StringComparison.Ordinal) ? 404 : m.Code.Contains("conflict", StringComparison.Ordinal) || m.Code is "iso_ftr_award_already_booked" or "iso_virtual_award_already_booked" ? 409 : 422, m.Code, m.Message),
         PostgresException p when apiPath.StartsWithSegments("/api/iso") && p.MessageText == "trade_limit_reached"
             => (422, "trade_limit_reached", "This workspace has reached its active trade limit."),
+        PostgresException p when p.MessageText == "iso_generation_series_conflict"
+            => (409, p.MessageText, "Record this series through its generation position."),
+        PostgresException p when p.MessageText.StartsWith("iso_generation_", StringComparison.Ordinal)
+            => (p.SqlState == "42501" ? 403 : p.MessageText.EndsWith("_conflict", StringComparison.Ordinal) ? 409 : 422,
+                p.MessageText, IsoGenerationRoutes.Refusal(p.MessageText)),
         PostgresException p when p.MessageText.StartsWith("iso_virtual_", StringComparison.Ordinal)
             => (p.SqlState == "42501" || p.MessageText is "iso_virtual_denied" or "iso_virtual_unavailable" ? 403 : p.SqlState == "P0002" || p.MessageText.EndsWith("_missing", StringComparison.Ordinal) ? 404 : p.SqlState is "40001" or "23505" || p.MessageText.Contains("conflict", StringComparison.Ordinal) || p.MessageText == "iso_virtual_award_already_booked" ? 409 : 422,
                 p.MessageText, IsoVirtualStore.Refusal(p.MessageText)),
@@ -185,6 +210,18 @@ internal sealed class IsoMarketsFamily : IProductFamily
     public string Code => "iso_markets";
     public string DisplayName => "ISO markets";
     public string ModuleId => PowerModule.ModuleKey;
+}
+
+internal sealed class IsoGenerationFamily : IProductFamily
+{
+    public string Code => IsoGenerationPortfolio.Type;
+    public string DisplayName => "ISO generation";
+    public string ModuleId => PowerModule.ModuleKey;
+    public string MeasureCode => IsoGenerationPortfolio.Measure;
+    public string MeasureLabel => IsoGenerationPortfolio.MeasureLabel;
+    public IProductBlotterContribution Blotter { get; } = new IsoGenerationBlotter();
+    public IProductPositionContribution Positions { get; } = new IsoGenerationPositions();
+    public IProductValuationContribution Valuation { get; } = new IsoGenerationPortfolio();
 }
 
 internal sealed class PpaFamily : IProductFamily

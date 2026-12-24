@@ -62,8 +62,61 @@ internal sealed record CalibratedBlock(UnitPrice Mark,ImmutableHashSet<Observati
         Mark==mark.Price && Lineage.SetEquals(mark.Lineage) && Cells.SameValues(cells);
 }
 
+// Durations and actuals are invariant across scenarios. Daily marks and the
+// monthly mean must be read again whenever any of their inputs changes.
+internal sealed record MonthlyResidual(CurveRequest Month,long TotalTicks,long RemainingTicks,ExactUnitPrice FixedSum,
+    ImmutableDictionary<CurveRequest,long> DailyTicks)
+{
+    internal ExactUnitPrice Price(Func<CurveRequest,ExactUnitPrice> mark)
+    {
+        var remaining=mark(Month).ScaleFraction(TotalTicks,1).Subtract(FixedSum);
+        foreach(var (day,ticks) in DailyTicks)
+            remaining=remaining.Subtract(mark(day).ScaleFraction(ticks,1));
+        return remaining.ScaleFraction(1,RemainingTicks);
+    }
+}
+
 public static class BlockShaping
 {
+    // The unmarked hours of each product share one flat price. Actuals replace
+    // their cells first, so a partially fixed daily mark contributes only once.
+    internal static ImmutableArray<MonthlyResidual> Residuals(MonthlyPartition partition,PriceUnit unit,
+        IReadOnlyDictionary<DateTimeOffset,IntervalActual> actuals,IReadOnlySet<CurveRequest> live,
+        IntervalActualRule rule,DateTimeOffset valuationAt)
+    {
+        var residuals=ImmutableArray.CreateBuilder<MonthlyResidual>();
+        foreach(var product in partition.Products)
+        {
+            if(!live.Contains(product.Request))
+            {
+                // With only daily marks and actuals there is no price left to
+                // solve for. A fully fixed product has no live constraint.
+                if(product.Cells.Any(c=>partition.Daily.TryGetValue(c.Start,out var day)&&live.Contains(day))&&
+                    product.Cells.All(c=>actuals.ContainsKey(c.Start)||partition.Daily.ContainsKey(c.Start)))
+                    throw new MarketDataException("interval_block_partition","The daily marks leave no residual delivery for the monthly quote.");
+                continue;
+            }
+            long total=0,remaining=0;
+            var fixedSum=ExactUnitPrice.FromExactDecimal(default,unit);
+            var daily=ImmutableDictionary.CreateBuilder<CurveRequest,long>();
+            foreach(var cell in product.Cells)
+            {
+                var ticks=(cell.End-cell.Start).Ticks;
+                total+=ticks;
+                if(actuals.TryGetValue(cell.Start,out var actual))
+                    fixedSum=fixedSum.Add(ExactUnitPrice.FromPrice(actual.Price).ScaleFraction(ticks,1));
+                else if(cell.End<=valuationAt||rule.DueAt(cell.Start,cell.End)<=valuationAt)
+                    throw new MarketDataException("interval_actual_missing",$"Whole-month calibration needs the missing actual for {cell.Start:O}.");
+                else if(partition.Daily.TryGetValue(cell.Start,out var day))
+                    daily[day]=daily.GetValueOrDefault(day)+ticks;
+                else remaining+=ticks;
+            }
+            if(remaining!=total)
+                residuals.Add(new(product.Request,total,remaining,fixedSum,daily.ToImmutable()));
+        }
+        return residuals.ToImmutable();
+    }
+
     public static FlatBlockProjection PrepareFlat(DeliveryGrid grid,ImmutableArray<IntervalBlockDefinition> blocks,
         DateTimeOffset from,DateTimeOffset to,DateTimeOffset valuationAt,string policy)
     {

@@ -653,8 +653,17 @@ def main():
         else:
             from demo_date_plan import compile_plan
             date_plan=compile_plan(dotnet,dll,temporary) if not args.check and not gas_demo else None
-            reference,market,security,manifest=fixture(ROOT,fixing_frames=fixing_frames,date_plan=date_plan,window_frames=args.contract_dates_check,publish_clocks=False,
-                market_effective_to="2042-02-01" if args.gas_swing_workload_check else "2022-01-01")
+            reference, market, security, manifest = fixture(
+                ROOT,
+                fixing_frames=fixing_frames,
+                date_plan=date_plan,
+                window_frames=args.contract_dates_check,
+                publish_clocks=False,
+                thermal_transitions=args.thermal_toll_extrinsic_check,
+                market_effective_to="2042-02-01"
+                if args.gas_swing_workload_check
+                else "2022-01-01",
+            )
             if args.curve_marks_check and args.browser_check:
                 from check_curve_marks_http import add_grid_curves
                 market=add_grid_curves(market)

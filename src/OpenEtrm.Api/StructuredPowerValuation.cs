@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using OpenEtrm.MarketData;
 using OpenEtrm.MarketData.Power;
+using OpenEtrm.MarketData.Power.Structured;
 using OpenEtrm.MarketData.Trading;
 using OpenEtrm.Shared.Temporal;
 
@@ -8,20 +9,26 @@ namespace OpenEtrm.Api;
 
 public static partial class StructuredPowerPreview
 {
+    public const string RightWriterPerspective = "resource_right_writer_v1";
+    public const string MonthlyCapacityBasis = "monthly_capacity_v1";
+
     private sealed record ValuedPlan(StructuredPowerValuationResult Value,OperatingRightInstrument Instrument,ImmutableDictionary<Guid,string> Names);
     static ValuedPlan Value(PreviewData data,InputFrame frame,DateTimeOffset knownAt,Guid id,
         StructuredPowerResolvedTerms resolved,DeliveryInterval[] grid,IReadOnlyDictionary<string,OperatingOutputPort> ports,
         ImmutableArray<OperatingScenarioQuantityCell> cells,StructuredPowerValuationInput input)
     {
-        ValidateValuationProfile(input.Perspective,input.Measure,input.Discounting);
+        var kind=resolved.CanonicalTerms.Kind;
+        ValidateValuationProfile(input.Perspective,input.Measure,input.Discounting,allowWriter:kind=="thermal");
+        var monthly=input.AccessFeeBasis==MonthlyCapacityBasis;
+        if((monthly||input.Perspective==RightWriterPerspective)&&grid[0].Start<=frame.At)
+            throw Error("operating_delivery_lifecycle","Monthly toll fees and writer valuation require an unstarted thermal right.");
         if(input.EnergyPrice is null||input.PaymentRule is null)
-            throw Error("structured_power_policy","Select the explicit right-holder perspective, remaining-value measure, energy price and payment rule.");
+            throw Error("structured_power_policy","Select the energy price and payment rule.");
         if(input.StartupPrice is not null||input.StartupQuoteCode is not null||input.StartupFeeBasis is not null)
             throw Error("structured_power_unavailable","Startup fees need an admitted start-count quote; the complete resource-right unit cannot be reused as a start.");
         var definitions=new List<StructuredPowerOperatingSideInput>();
-        void Add(string name,string source,StructuredPowerPriceInput price,ExactDecimal sign,bool once=false)=>
-            definitions.Add(new(name,name,once?"horizon_right":source,sign.ToString(),"payment",price,input.PaymentRule));
-        var kind=resolved.CanonicalTerms.Kind;
+        void Add(string name,string source,StructuredPowerPriceInput price,ExactDecimal sign)=>
+            definitions.Add(new(name,name,source,sign.ToString(),"payment",price,input.PaymentRule));
         Add(kind=="battery"?"discharging_energy":kind=="thermal"?"energy_output":"payment_energy",kind=="solar"?"payment":"energy",input.EnergyPrice,One);
         if(kind=="battery")
         {
@@ -44,12 +51,16 @@ public static partial class StructuredPowerPreview
         else if(input.VariableQuantityBasis is not null)throw Error("structured_power_policy","A variable-fee quantity basis requires an explicit variable price.");
         if(input.AccessPrice is {} access)
         {
-            if(input.AccessQuoteCode is null||input.AccessFeeBasis!="preview_horizon_once_v1")throw Error("structured_power_policy","A horizon access fee requires its exact complete-right quote and explicit once-per-preview-horizon basis.");
-            Add("access_fee","",new("fixed",input.AccessQuoteCode,access,null,null),MinusOne,true);
+            if(input.AccessQuoteCode is null||input.AccessFeeBasis is not ("preview_horizon_once_v1" or MonthlyCapacityBasis))
+                throw Error("structured_power_policy","Supply the complete-right quote and select a one-time access fee or monthly thermal capacity fee.");
+            if(monthly&&(kind!="thermal"||Decimal(access).Sign<0))
+                throw Error("structured_power_policy","A monthly capacity fee requires a thermal right and a nonnegative price.");
+            Add(monthly?"capacity_fee":"access_fee",monthly?MonthlyCapacityBasis:"horizon_right",
+                new("fixed",input.AccessQuoteCode,access,null,null),MinusOne);
         }
         else if(input.AccessQuoteCode is not null||input.AccessFeeBasis is not null)throw Error("structured_power_policy","Access fee reference and basis require an explicit fee amount.");
         return Assemble(data,frame,knownAt,id,resolved,grid,ports,cells,input.CurrencyCode,input.RightQuantityCode,
-            definitions.ToArray(),legacy:true);
+            definitions.ToArray(),input.Perspective,legacy:true);
     }
 
     internal const string CompositionImplementation="operating_side_composition_v2";
@@ -59,13 +70,13 @@ public static partial class StructuredPowerPreview
         ImmutableArray<OperatingScenarioQuantityCell> cells,StructuredPowerCompositionInput input)
     {
         ValidateComposition(input,resolved.CanonicalTerms.Kind);
-        return Assemble(data,frame,knownAt,id,resolved,grid,ports,cells,input.CurrencyCode,input.RightQuantityCode,input.Sides,legacy:false);
+        return Assemble(data,frame,knownAt,id,resolved,grid,ports,cells,input.CurrencyCode,input.RightQuantityCode,input.Sides,input.Perspective,legacy:false);
     }
 
-    internal static void ValidateValuationProfile(string perspective,string measure,bool discounting)
+    internal static void ValidateValuationProfile(string perspective,string measure,bool discounting,bool allowWriter=false)
     {
-        if(perspective!=RightHolderPerspective||measure!=RemainingValueMeasure)
-            throw Error("structured_power_policy","Select the explicit right-holder perspective and remaining-value measure.");
+        if((perspective!=RightHolderPerspective&&!(allowWriter&&perspective==RightWriterPerspective))||measure!=RemainingValueMeasure)
+            throw Error("structured_power_policy","Select a supported contract perspective and the remaining-value measure.");
         if(discounting)throw Error("structured_power_unavailable","Discounting requires a separately admitted currency-rate operation; select explicitly undiscounted.");
     }
 
@@ -81,9 +92,37 @@ public static partial class StructuredPowerPreview
         ValidateValuationProfile(input.Perspective,input.Measure,input.Discounting);
     }
 
+    internal const string GasDayProjection = OperatingContractScheduleSource.GasDaySelection;
+
+    internal static ThermalGasDay FuelClock(PreviewData data)
+    {
+        var clocks = data.References["clock_rules"].Where(row => row.Text("kind") == "iana" &&
+            row.OptionalText("iana_zone") == ThermalGasDay.CentralZone).Take(2).ToArray();
+        if (clocks.Length != 1)
+            throw Error("structured_power_price", "Gas-day pricing requires one published Central clock in the reference revision.");
+        return new(PublishedClocks.Resolve(data, clocks[0].Text("code")));
+    }
+
+    // The frame selects the dated strip. A separately selected flat contract would
+    // conflict with that instruction. Both valuation paths use the same clock capture.
+    internal static ImmutableArray<CurveRequest> GasDayFuelRequests(PreviewData data, InputFrame frame,
+        StructuredPowerPriceInput price, QuoteSpecification quote, DeliveryInterval[] grid)
+    {
+        if (price.Mode != GasDayProjection || price.FixedPrice is not null || price.ContractId is not null ||
+            price.CurveCode is not { } curve || data.DefinitionRows("curves", "code", curve).Take(2).ToArray() is not [var definition] ||
+            definition.Text("quote_code") != quote.Key.Code)
+            throw Error("structured_power_price", "Select one gas-day fuel curve in the native quote without a fixed price or flat contract.");
+        var gasDay = FuelClock(data);
+        var contracts = data.Requests(frame, curve).Select(request =>
+            data.HasCurveMember(curve, request.Contract.Id) && data.ContractRows(request.Contract.Id).Take(2).ToArray() is [var contract]
+                ? contract : throw Error("structured_power_price", "Each selected gas contract must be an exact member of the fuel curve."));
+        return gasDay.FuelRequests(grid, new(data.DefinitionRevision, curve), [.. contracts]);
+    }
+
     static ValuedPlan Assemble(PreviewData data,InputFrame frame,DateTimeOffset knownAt,Guid id,
         StructuredPowerResolvedTerms resolved,DeliveryInterval[] grid,IReadOnlyDictionary<string,OperatingOutputPort> ports,
-        ImmutableArray<OperatingScenarioQuantityCell> cells,string currencyCode,string rightCode,StructuredPowerOperatingSideInput[] definitions,bool legacy)
+        ImmutableArray<OperatingScenarioQuantityCell> cells,string currencyCode,string rightCode,StructuredPowerOperatingSideInput[] definitions,
+        string perspective,bool legacy)
     {
         Reference(data,"currencies",currencyCode);var currency=new ReferenceKey(data.ReferenceRevision,currencyCode);
         var right=Quantity(data,rightCode);
@@ -97,16 +136,20 @@ public static partial class StructuredPowerPreview
                 throw Error("structured_power_price","Select an authorized outright quote in the exact native quantity and preview currency.");
             return matches[0];
         }
-        void Add(StructuredPowerOperatingSideInput definition,string portName,QuantitySpecification quantity,bool once)
+        void Add(StructuredPowerOperatingSideInput definition,string portName,QuantitySpecification quantity,bool rightPayment)
         {
             var price=definition.Price;var name=definition.Name;var sign=Decimal(definition.Coefficient);
+            if(perspective==RightWriterPerspective)sign*=MinusOne;
             var payment=definition.Kind=="payment"?OperatingPayment(definition.PaymentRule!):null;
             if(price is null)throw Error("structured_power_price","Supply an explicit price for every valued side.");
             var quote=Quote(price.QuoteCode,quantity);CurveRequest? projection=null;FixedPriceTerm? fixedPrice=null;
+            ImmutableArray<CurveRequest> gasDayRequests=[];
             switch(price.Mode)
             {
                 case "fixed" when price.FixedPrice is {} amount&&price.CurveCode is null&&price.ContractId is null:
                     fixedPrice=new FlatPrice(new(Decimal(amount),PriceUnit.FromQuote(quote)));break;
+                case GasDayProjection when portName is "fuel" or "guaranteed_fuel" or "consumption_fuel":
+                    gasDayRequests=GasDayFuelRequests(data,frame,price,quote,grid);break;
                 case "selected_contract_flat_v1" when price.FixedPrice is null&&price.CurveCode is {} curve&&price.ContractId is {} contract:
                 {
                     var requests=data.Requests(frame,curve);var selected=requests.Where(x=>x.Contract.Id==contract).Take(2).ToArray();
@@ -117,13 +160,22 @@ public static partial class StructuredPowerPreview
                         throw Error("structured_power_price","The explicitly selected price contract must be authorized and cover every operating date in this flat-contract model.");
                     projection=selected[0];break;
                 }
-                default:throw Error("structured_power_price","Select exactly one fixed price or an explicit selected-contract flat projection.");
+                default:throw Error("structured_power_price","Select a fixed price, a flat contract or a gas-day projection for thermal fuel.");
             }
-            var sideId=legacy?Identity(new{id,name}):Identity(new{id,key=definition.Key});var selectedGrid=once?grid.Take(1):grid;
-            var periods=selectedGrid.Select(interval=>
+            var sideId=legacy?Identity(new{id,name}):Identity(new{id,key=definition.Key});
+            var selectedGrid=definition.QuantitySource switch
+            {
+                "horizon_right"=>grid.Take(1),
+                MonthlyCapacityBasis=>ThermalTollMonthlyCapacityFee.BillingIntervals(grid),
+                _=>grid
+            };
+            var periods=selectedGrid.Select((interval,index)=>
             {
                 var month=new DateOnly(interval.OperatingDate.Year,interval.OperatingDate.Month,1);
-                return new OperatingSidePeriod(interval,month,month.AddMonths(1),once?new(null,new(One,right.Key)):new(ports[portName],null),projection);
+                OperatingQuantityTerm source=rightPayment?new(null,new(One,right.Key)):new(ports[portName],null);
+                return gasDayRequests.IsEmpty
+                    ? new OperatingSidePeriod(interval,month,month.AddMonths(1),source,projection)
+                    : new GasDayOperatingSidePeriod(interval,month,month.AddMonths(1),source,gasDayRequests[index]);
             }).ToImmutableArray();
             var terms=new OperatingSideTerms(unit,quote,payment,definition.Kind=="payment"?ComponentKind.Payment:ComponentKind.Delivery,periods,OperatingSideTerms.SupportedImplementation,
                 new SideCalendarPolicy(CalendarBinding.NotApplicable(),CalendarBinding.NotApplicable(),CalendarBinding.NotApplicable(),SideCalendarPolicy.Implementation));
@@ -132,11 +184,11 @@ public static partial class StructuredPowerPreview
         }
         foreach(var definition in definitions)
         {
-            var once=definition.QuantitySource=="horizon_right";
+            var rightPayment=definition.QuantitySource is "horizon_right" or MonthlyCapacityBasis;
             var portName=definition.QuantitySource;
-            if(!legacy&&!once)portName=SourcePort(definition.QuantitySource);
-            var quantity=once?right:portName is "fuel" or "guaranteed_fuel" or "consumption_fuel"?resolved.Fuel!:resolved.Energy;
-            Add(definition,portName,quantity,once);
+            if(!legacy&&!rightPayment)portName=SourcePort(definition.QuantitySource);
+            var quantity=rightPayment?right:portName is "fuel" or "guaranteed_fuel" or "consumption_fuel"?resolved.Fuel!:resolved.Energy;
+            Add(definition,portName,quantity,rightPayment);
         }
         var instrument=new OperatingRightInstrument(id,resolved.Resource.Asset,unit,currency,memberships.ToImmutable());
         var dependencies=instrument.Dependencies;var snapshot=data.Snapshot(frame);
@@ -153,7 +205,7 @@ public static partial class StructuredPowerPreview
             return new StructuredPowerSideResult(sideId,names[sideId],contribution.Coefficient.ToString(),quotes[sideId],evaluated.PresentValue,contribution.Contribution,rows);
         }).ToImmutableArray();
         var currencyLabel=data.ReferenceRows("currencies","code",currency.Code).SingleOrDefault().OptionalText("display_code")??currency.Code.ToUpperInvariant();
-        return new(new(RemainingValueMeasure,RightHolderPerspective,currency,unit,value.PresentValue,sides,value.NumericalPolicy){CurrencyLabel=currencyLabel},instrument,names.ToImmutableDictionary());
+        return new(new(RemainingValueMeasure,perspective,currency,unit,value.PresentValue,sides,value.NumericalPolicy){CurrencyLabel=currencyLabel},instrument,names.ToImmutableDictionary());
     }
     internal static PaymentRule OperatingPayment(PpaPaymentInput input) => ReferenceLookups.OperatingPayment(input);
 

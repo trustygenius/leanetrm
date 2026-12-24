@@ -15702,3 +15702,54 @@ data, with statement and plan logging added for the measurement only:
 Not run: hosted CI, the other `tools/check_all.py` groups and
 `OpenEtrm.Api.Checks`. The other ISO readers that test visibility per row were
 not measured.
+
+### Hourly start notice in the 2-factor toll lattice — 2026-12-24
+
+On `power-acceptance` at `27a2d641`, the `thermal-toll-extrinsic` recording and
+the `physical` group's extrinsic toll check failed with
+`503 request_cancelled`. Valuing a 24-hour toll with Greeks passed the API's
+15-second limit inside `SolveTwoFactorLatticeDp`. A binding notice caps each
+price block at the notice. With a one-hour notice the day needs 24 blocks,
+where 8 were enough before, and the evaluated states rise from 6.5 to 46.9
+million. The recording failed the same way locally before the change.
+
+The blocks are unchanged. Each vector lane now values one lead point, and the
+solver reuses its buffers and action tables. Measured on Linux, 4 CPUs at
+2.3 GHz, 256-bit vectors, .NET SDK 10.0.402, synthetic data, median of three
+runs. The request total adds one detail valuation and twelve repricings and
+excludes database reads.
+
+| Build | Detail | One repricing | Request total |
+|---|---|---|---|
+| Debug, before | 5.4 s | 1.0 s | 17 s |
+| Debug, after | 1.5 s | 0.21 s | 4 s |
+| Release, before | 1.2 s | 0.40 s | 6 s |
+| Release, after | 0.61 s | 0.09 s | 1.7 s |
+
+- **Same results.** 564 synthetic tolls across the three models gave the same
+  numbers before and after. An independent review compared the raw bits of
+  1,607 cases at vector widths 2, 4 and 8 and found no difference. The review
+  preceded a smaller buffer bound. After it, the 276 2-factor cases again gave
+  the same numbers at all three widths.
+- `OpenEtrm.MarketData.Checks --thermal-toll-extrinsic`: 10/10 passed. The new
+  working-memory check failed first, at 357 MB for one repricing against a
+  limit of 64 MB. It now allocates 33 MB.
+- `OpenEtrm.MarketData.Checks` without arguments and with `--power-acceptance`
+  passed.
+- `tools/check_workspace_trade_ceiling.py` failed first on `27a2d641`: migration
+  `0562` had extended `security.save_ppa_booking`. It passes with that guard
+  stated in the check.
+- `tools/check_all.py --group database` passed in two parts. The first part
+  stopped where the machine lacked the `en_US.UTF-8` locale; the second ran the
+  remaining 30 checks.
+- `tools/check_all.py --group physical`: the eight checks from the extrinsic
+  toll check onward passed. The hosted run had passed the earlier ones. The
+  toll check passed again after the last solver edit.
+- `tools/check_e2e_04_operating_week.py` and
+  `tools/record_feature_video.py --flow thermal-toll-extrinsic` passed.
+- `tools/check_module_boundaries.py`, `tools/check_frozen_migrations.py
+  --allow-shallow` and the repository's runner, module, migration and
+  documentation tests passed.
+
+Not run: hosted CI on these changes, the other `tools/check_all.py` groups and
+ARM hardware.

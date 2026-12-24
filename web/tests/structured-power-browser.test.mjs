@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {browserAvailable,browserTestTimeout,withBrowserPage} from './browser-page.mjs';
+import {themeAudit} from './theme-audit.mjs';
 import {operatingFieldLayouts} from './side-layout-fixtures.mjs';
 const markup=readFileSync(new URL('../src/index.html',import.meta.url),'utf8').replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,'');
 const pins={definitionCatalogId:'dc',definitionRevisionId:'dr',referenceCatalogId:'rc',referenceRevisionId:'rr'};
@@ -205,4 +206,40 @@ test('saving parameters does not save the supplied plan and Refresh really disca
   [...document.querySelectorAll('#operating-facility-choice-prompt button')].find(b=>b.textContent==='Discard changes').click();await last;
   return {kept,discarded:plan.value===''&&!widget.unsaved()};
  })()`);assert.deepEqual(result,{kept:true,discarded:true});
+}));
+
+test('the saved facility uses its kind and published clock for trade review', {skip:!browserAvailable,timeout:browserTestTimeout},()=>withBrowserPage(markup,async evaluate=>{
+ const choices={...catalog,clocks:[...catalog.clocks,{code:'east',label:'America/New_York'},{code:'other',label:'Other clock'}],
+  operatingBookingClockCodes:['utc'],thermalPlanClockCodes:['utc','east']};
+ const result=await evaluate(`(async()=>{
+  const {setupStructuredPower}=await import('/structured-power-view.js'),host=document.getElementById('physical-power-page');host.hidden=false;
+  const choices=${JSON.stringify(choices)},trades={books:[],legalEntities:[],counterparties:[],convention:'right',canBook:true};
+  const facility={id:'plant',version:1,effectiveFrom:'2031-01-01T00:00:00Z',effectiveTo:'2032-01-01T00:00:00Z',terms:{
+   kind:'thermal',facilityCode:'existing',clockCode:'east',intervalMinutes:60,powerQuantityCode:'mw',energyQuantityCode:'mwh',
+   fuelQuantityCode:'fuel',thermal:{maximumOutputMw:'85'},solar:{stage:'delivered'}}};
+  let last;
+  const widget=setupStructuredPower(host,{zone:()=> 'UTC',api:async path=>path.endsWith('power-trades/catalog')?trades:
+   path.endsWith('/catalog')?choices:path.endsWith('/list')?[facility]:structuredClone(facility),
+   act:work=>last=work(),busy:()=>false,source:()=>({snapshotId:'cut',contextKey:'scope'}),identity:()=>'synthetic',
+   trading:{available:()=>true,openTrade:async()=>{}}});
+  await widget.load();
+  while(!host.querySelector('.operating-facility-directory .tabulator-row'))await new Promise(r=>setTimeout(r,10));
+  host.querySelector('.operating-facility-directory .tabulator-row').click();await last;
+  const review=[...host.querySelectorAll('button')].find(b=>b.textContent==='Review operating trade');
+  const clock=[...host.querySelectorAll('label')].find(n=>n.firstChild.textContent==='Operating clock').querySelector('select');
+  const selected=()=>[clock.value,!review.disabled,/preview only/i.test(clock.selectedOptions[0].textContent)];
+  const states=[selected()],appearance=[];
+  clock.closest('details').open=true;
+  clock.focus();
+  for(const skin of ['daybreak','foundry','energy'])for(const tone of ['light','dark']){
+   Object.assign(document.documentElement.dataset,{skin,tone});widget.sync();
+   appearance.push([document.activeElement===clock,clock.selectedOptions[0].textContent,${themeAudit}(clock,1).text]);
+  }
+  for(const [kind,clockCode] of [['thermal','other'],['solar','east'],['solar','utc'],['thermal','utc']]){
+   Object.assign(facility.terms,{kind,clockCode});await widget.load();states.push(selected());
+  }
+  return {states,appearance};
+ })()`);
+ for(const appearance of result.appearance)assert.deepEqual(appearance,[true,'America/New_York',[]]);
+ assert.deepEqual(result.states,[['east',true,false],['other',false,true],['east',false,true],['utc',true,false],['utc',true,false]]);
 }));
