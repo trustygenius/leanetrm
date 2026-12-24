@@ -32,6 +32,13 @@ acceptance checks and the recorder share `tests/browser/agent-access-flow.mjs`.
 The recording uses installed roles and a synthetic provider configuration.
 It makes no model calls.
 
+The `assistant-answer` flow shows a person's first question to the page
+assistant: the consent, the answer with its steps, the page it opens, Back, and
+the usage line. A loopback fake provider returns answers the flow scripts, so
+the recording shows how the panel behaves and says nothing about how a real
+model answers. The assistant panel's acceptance suite and the recorder share
+`tests/browser/assistant-answer-flow.mjs`.
+
 The `appearance` flow opens a synthetic dashboard, switches among the three
 themes, changes light and dark modes and reloads to verify the stored choice.
 It shares `tests/browser/appearance-flow.mjs` with the dashboard acceptance suite.
@@ -137,9 +144,19 @@ Most flows run against the standard synthetic trading and catalogue fixtures
 (`tools/preview_fixture.py`), with the background worker off and a 180-second
 browser limit; `crude-parcel-costs` prepares the shared disposable crude parcel
 and financial cost fixture (`tools/crude_parcel_cost_fixture.py`,
-`tools/check_crude_parcels.py`) with a 240-second browser limit. Another flow
-that needs specialized data, the worker or more time extends the recorder first,
-in its own reviewed change.
+`tools/check_crude_parcels.py`) with a 240-second browser limit.
+
+A flow named in `ASSISTANT_FLOWS` (`tools/record_feature_video.py`) shows
+assistant answers. The recorder starts the fake provider the assistant checks
+use (`tools/fake_model_provider.py`), points the owned API at it and gives the
+flow its control address. The API's proxy settings name a listener that must
+never be reached. The recording fails if the API makes a model call the flow did
+not script, leaves a scripted answer unused, or sends a request to that
+listener. Other flows get no fake provider, so they must not ask the assistant
+a question.
+
+Another flow that needs specialized data, the worker or more time extends the
+recorder first, in its own reviewed change.
 
 PostgreSQL refuses to run as root. In a container that runs commands as root,
 use an unprivileged user namespace for recording and checks to preserve file
@@ -188,22 +205,22 @@ The supplemental **Feature video** workflow runs when a pull request changes the
 GUI under `web/src/`, a flow (`tests/browser/record-*.mjs`,
 `tests/browser/*-flow.mjs`), the recorder or a harness file it calls directly
 (`tests/browser/owned-browser.mjs`, `tools/check_reference_editing.py`,
-`tools/owned_lifecycle_browser.py`, `tools/preview_fixture.py`). Its first job
-selects from the tested merge's diff each flow whose recording script or shared
-flow changed, and every flow when `web/src/`, the recorder, its harness or its
-workflow changed or the diff cannot be read. No map says which flows show a
-given GUI file, so a GUI change records them all; each flow is one more job
-beside CI, so consolidate related actions in existing flows. Changes to the
-application behind the GUI are checked by CI and are not re-recorded. Manual
-dispatch records every
-flow, and a dispatched run on the pull request's branch counts as its recording.
-Each flow records in its own job, which uploads only a completed bundle, plus
-the same video as one unzipped file, `FLOW-SHA-ATTEMPT.mp4`, so reviewers need
-not unpack a zip. Both are retained for 30 days. On a PR, checkout records the
-tested merge commit; match the manifest commit to that run's SHA, not just the
-PR head. Link the run and tested revision in the PR. Refresh evidence after
-behavior changes; do not present an older clip as evidence for a newer
-implementation. Expired artifacts can be regenerated.
+`tools/fake_model_provider.py`, `tools/owned_lifecycle_browser.py`,
+`tools/preview_fixture.py`). Its first job selects from the tested merge's diff
+each flow whose recording script or shared flow changed, and every flow when
+`web/src/`, the recorder, its harness or its workflow changed or the diff cannot
+be read. No map says which flows show a given GUI file, so a GUI change records
+them all; each flow is one more job beside CI, so consolidate related actions in
+existing flows. Changes to the application behind the GUI are checked by CI and
+are not re-recorded. Manual dispatch records every flow, and a dispatched run on
+the pull request's branch counts as its recording. Each flow records in its own
+job, which uploads only a completed bundle, plus the same video as one unzipped
+file, `FLOW-SHA-ATTEMPT.mp4`, so reviewers need not unpack a zip. Both are
+retained for 30 days. On a PR, checkout records the tested merge commit; match
+the manifest commit to that run's SHA, not just the PR head. Link the run and
+tested revision in the PR. Refresh evidence after behavior changes; do not
+present an older clip as evidence for a newer implementation. Expired artifacts
+can be regenerated.
 
 Recording is not added to branch protection and is not a new required aggregate
 CI gate. Existing correctness checks remain required. Coverage grows with the

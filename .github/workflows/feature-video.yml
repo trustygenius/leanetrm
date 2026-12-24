@@ -8,6 +8,7 @@ on:
       - 'tools/feature_video_flows.py'
       - 'tools/record_feature_video.py'
       - 'tools/check_reference_editing.py'
+      - 'tools/fake_model_provider.py'
       - 'tools/owned_lifecycle_browser.py'
       - 'tools/preview_fixture.py'
       - 'tests/test_feature_video.py'

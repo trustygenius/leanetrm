@@ -58,7 +58,8 @@ def build_assets(dotnet: Path) -> None:
     )
 
 
-def run(query,manifest,dotnet,browser,children,fixture,script,*,worker_enabled=True,timeout=240,artifacts=(),api_bin=None,prepare=None):
+def run(query,manifest,dotnet,browser,children,fixture,script,*,worker_enabled=True,timeout=240,artifacts=(),api_bin=None,prepare=None,provider: str | None=None,api_environment: dict[str, str] | None=None):
+    # `provider` is a fake model provider's control address, for the browser; `api_environment` is the API's alone.
     api_source=api_artifact(ROOT/'src/OpenEtrm.Api/bin/Debug/net10.0' if api_bin is None else api_bin)
     root=Path(query('SHOW unix_socket_directories;')).resolve()
     run_id=str(uuid4());(root/'.openetrm-preview').write_text(run_id)
@@ -85,10 +86,10 @@ def run(query,manifest,dotnet,browser,children,fixture,script,*,worker_enabled=T
     worker_environment={**environment,'OPENETRM_WORKER_CONNECTION_FILE':str(root/'scheduler-connection'),
         'OPENETRM_PILOT_RUNTIME_CONNECTION_FILE':str(root/'runtime-connection'),'OPENETRM_PILOT_MANIFEST_FILE':str(root/'manifest.json'),
         'OPENETRM_WORKER_POLL_SECONDS':'1','OPENETRM_WORKER_LEASE_SECONDS':'30'}
-    target=root/'browser-target.json';target.write_text(json.dumps(dict(suite='business_browser_v1',runId=run_id,url=url,lifecycle=fixture)));target.chmod(0o600)
+    target=root/'browser-target.json';target.write_text(json.dumps(dict(suite='business_browser_v1',runId=run_id,url=url,lifecycle=fixture,provider=provider)));target.chmod(0o600)
     try:
         with (root/'api.log').open('w') as api_log,(root/'worker.log').open('w') as worker_log:
-            api=subprocess.Popen([str(dotnet),str(root/'api/OpenEtrm.Api.dll'),'--local-preview'],cwd=ROOT,env=environment,stdout=api_log,stderr=subprocess.STDOUT,start_new_session=True);children.append(api)
+            api=subprocess.Popen([str(dotnet),str(root/'api/OpenEtrm.Api.dll'),'--local-preview'],cwd=ROOT,env={**environment,**(api_environment or {})},stdout=api_log,stderr=subprocess.STDOUT,start_new_session=True);children.append(api)
             deadline=time.monotonic()+25
             while True:
                 if api.poll() is not None:raise RuntimeError((root/'api.log').read_text())

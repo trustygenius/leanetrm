@@ -9,7 +9,8 @@ import re
 import shutil
 import subprocess
 import tempfile
-from collections.abc import Callable
+from collections.abc import Callable, Generator
+from contextlib import contextmanager, nullcontext
 from itertools import pairwise
 from pathlib import Path
 from typing import TypedDict
@@ -17,6 +18,8 @@ from typing import TypedDict
 from feature_video_flows import flow_script
 
 ROOT = Path(__file__).resolve().parents[1]
+# These flows show assistant answers, so a loopback fake answers their model calls.
+ASSISTANT_FLOWS = frozenset({"assistant-answer"})
 
 
 class Frame(TypedDict):
@@ -222,6 +225,44 @@ def iso_flow_fixture(
     return [iso["definitionRevisionId"]], book_positions
 
 
+class ProviderOptions(TypedDict, total=False):
+    """The harness options that point a flow at its fake model provider."""
+
+    provider: str
+    api_environment: dict[str, str]
+
+
+@contextmanager
+def fake_provider() -> Generator[ProviderOptions]:
+    """Answer the recorded assistant from loopback; yield the harness options for it.
+
+    Raises:
+        RuntimeError: A model call the flow did not script, a scripted answer
+            nothing asked for, or a request that left for another address.
+    """
+    from fake_model_provider import FakeProvider, Trap, provider_environment
+
+    fake, trap = FakeProvider(), Trap()
+    try:
+        yield {
+            "provider": fake.control(),
+            "api_environment": provider_environment(fake, trap),
+        }
+        if (
+            len(fake.received) != fake.controlled
+            or fake.script
+            or trap.connections != 0
+        ):
+            raise RuntimeError(
+                "The recorded flow and its fake provider disagree: "
+                f"{fake.controlled} answers scripted, {len(fake.received)} model "
+                f"calls received, {trap.connections} requests sent elsewhere"
+            )
+    finally:
+        fake.close()
+        trap.close()
+
+
 def capture(args: argparse.Namespace, output: Path) -> None:
     """Build current assets and run the shared flow against newly owned resources."""
     from check_gas_storage_activity_browser import (
@@ -296,18 +337,24 @@ def capture(args: argparse.Namespace, output: Path) -> None:
                 seed_swaps(url, run_id, root)
 
             prepare = book_trades
-        run(
-            query,
-            manifest,
-            args.dotnet,
-            args.browser,
-            children,
-            packet,
-            flow_script(args.flow),
-            worker_enabled=False,
-            timeout=240 if crude_costs else 180,
-            prepare=prepare,
-        )
+        with (
+            fake_provider()
+            if args.flow in ASSISTANT_FLOWS
+            else nullcontext(ProviderOptions()) as provided
+        ):
+            run(
+                query,
+                manifest,
+                args.dotnet,
+                args.browser,
+                children,
+                packet,
+                flow_script(args.flow),
+                worker_enabled=False,
+                timeout=240 if crude_costs else 180,
+                prepare=prepare,
+                **provided,
+            )
         duration = encode(frames, output, args.ffmpeg, args.ffprobe)
         (output / "duration.json").write_text(json.dumps(duration))
 

@@ -11,11 +11,20 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import cast
 from unittest.mock import patch
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 from feature_video_flows import RECORDER, available_flows, changed_flows, flow_script
-from record_feature_video import Timeline, capture, main, require_node, timeline_inputs
+from record_feature_video import (
+    ASSISTANT_FLOWS,
+    Timeline,
+    capture,
+    main,
+    require_node,
+    timeline_inputs,
+)
 
 
 def synthetic_flows(test: unittest.TestCase, *names: str) -> Path:
@@ -102,6 +111,7 @@ class FlowTests(unittest.TestCase):
             ["tools/owned_lifecycle_browser.py"],
             ["tools/preview_fixture.py"],
             ["tools/check_reference_editing.py"],
+            ["tools/fake_model_provider.py"],
         ):
             with self.subTest(paths=paths):
                 self.assertEqual(changed_flows(paths), ["alpha", "beta"])
@@ -233,6 +243,116 @@ class TimelineTests(unittest.TestCase):
                 b"synthetic capture",
             )
             self.assertFalse((root / "output").exists())
+
+
+class AssistantProviderTests(unittest.TestCase):
+    """The recorded assistant is answered by a loopback fake, never a real provider."""
+
+    def record(self, flow: str, browser: Callable[..., None]) -> None:
+        """Capture ``flow`` with ``browser`` standing in for the owned API and page."""
+        flows = synthetic_flows(self, "alpha", "beta")
+        self.enterContext(
+            patch("record_feature_video.ASSISTANT_FLOWS", frozenset({"alpha"}))
+        )
+        root = flows / flow
+        root.mkdir()
+        (root / "output").mkdir()
+
+        def owned(
+            checks: Callable[[Callable[[str], str], dict[str, object]], None],
+            **_keywords: object,
+        ) -> None:
+            checks(lambda _sql: str(root), {"catalogId": "synthetic"})
+
+        with (
+            patch.dict(os.environ),
+            patch("record_feature_video.subprocess.run"),
+            patch("record_feature_video.encode", return_value=31.0),
+            patch("owned_lifecycle_browser.build_assets"),
+            patch("preview_fixture.trading_fixture", return_value="fixture"),
+            patch("preview_fixture.catalogue_fixture", return_value="fixture"),
+            patch("owned_lifecycle_browser.run", side_effect=browser),
+            patch("check_reference_editing.main", side_effect=owned),
+        ):
+            capture(
+                argparse.Namespace(
+                    dotnet=root / "dotnet",
+                    browser=root / "chrome",
+                    pg_bin=root,
+                    flow=flow,
+                    ffmpeg=root / "ffmpeg",
+                    ffprobe=root / "ffprobe",
+                ),
+                root / "output",
+            )
+
+    @staticmethod
+    def post(url: str, body: object) -> str:
+        """Send one synthetic request to a loopback listener."""
+        request = Request(url, json.dumps(body).encode(), method="POST")
+        with urlopen(request, timeout=5) as response:
+            return response.read().decode()
+
+    def test_an_assistant_flow_is_answered_as_it_scripts(self) -> None:
+        reached: list[str] = []
+
+        def browser(*_arguments: object, **options: object) -> None:
+            environment = cast(dict[str, str], options["api_environment"])
+            endpoint = environment["OPENETRM_PROVIDER_CHECK_ENDPOINT"]
+            self.assertRegex(endpoint, r"^http://127\.0\.0\.1:\d+$")
+            for name in ("http_proxy", "https_proxy", "HTTPS_PROXY", "ALL_PROXY"):
+                self.assertRegex(environment[name], r"^http://127\.0\.0\.1:\d+$")
+                self.assertNotEqual(environment[name], endpoint)
+            self.assertEqual(environment["NO_PROXY"], "")
+            self.post(f"{options['provider']}/respond", [{"text": "Scripted answer."}])
+            answer = self.post(endpoint, {"model": "synthetic-model"})
+            self.assertIn("Scripted answer.", answer)
+            reached.append(endpoint)
+
+        self.record("alpha", browser)
+        self.assertEqual(len(reached), 1)
+        with self.assertRaises(OSError):
+            self.post(reached[0], {"model": "synthetic-model"})
+
+    def test_other_flows_have_no_provider(self) -> None:
+        seen: list[dict[str, object]] = []
+        self.record("beta", lambda *_arguments, **options: seen.append(options))
+        self.assertEqual(len(seen), 1)
+        self.assertNotIn("provider", seen[0])
+        self.assertNotIn("api_environment", seen[0])
+
+    def test_a_recording_with_a_stray_or_missing_request_is_refused(self) -> None:
+        def unused(*_arguments: object, **options: object) -> None:
+            self.post(f"{options['provider']}/respond", [{"text": "Never asked for."}])
+
+        def unscripted(*_arguments: object, **options: object) -> None:
+            environment = cast(dict[str, str], options["api_environment"])
+            with self.assertRaises(HTTPError):
+                self.post(environment["OPENETRM_PROVIDER_CHECK_ENDPOINT"], {})
+
+        def strayed(*_arguments: object, **options: object) -> None:
+            environment = cast(dict[str, str], options["api_environment"])
+            with self.assertRaises(OSError):
+                self.post(environment["HTTPS_PROXY"], {})
+
+        for browser in (unused, unscripted, strayed):
+            with (
+                self.subTest(browser=browser.__name__),
+                self.assertRaisesRegex(RuntimeError, "fake provider"),
+            ):
+                self.record("alpha", browser)
+
+    def test_a_failed_flow_keeps_its_own_error(self) -> None:
+        def failed(*_arguments: object, **options: object) -> None:
+            self.post(f"{options['provider']}/respond", [{"text": "Not reached."}])
+            raise RuntimeError("The browser check failed")
+
+        with self.assertRaisesRegex(RuntimeError, "The browser check failed"):
+            self.record("alpha", failed)
+
+    def test_every_assistant_flow_has_a_recording_script(self) -> None:
+        self.assertTrue(ASSISTANT_FLOWS)
+        self.assertLessEqual(ASSISTANT_FLOWS, set(available_flows()))
 
 
 class PublicationTests(unittest.TestCase):
