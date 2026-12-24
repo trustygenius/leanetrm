@@ -85,10 +85,21 @@ internal sealed class PowerModule : IProductModule
     {
         PowerRoutes.Map(host);
         IsoGenerationRoutes.Map(host, DeliverySupply);
+        ThermalTollDeliveryRoutes.Map(host, DeliverySupply);
     }
 
     public (int Status, string Code, string Message)? TryMapError(Exception error, PathString apiPath, HttpContext context) => error switch
     {
+        PostgresException p when p.MessageText.StartsWith("thermal_toll_delivery_", StringComparison.Ordinal)
+            => (p.SqlState == "42501" ? 403 : p.MessageText.EndsWith("_conflict", StringComparison.Ordinal) ? 409 : 422,
+                p.MessageText, p.MessageText switch
+                {
+                    "thermal_toll_delivery_conflict" => "Reload the exclusive link and its current revision, or retry the original command unchanged.",
+                    "thermal_toll_delivery_denied" => "Current access to both trades is required.",
+                    "thermal_toll_delivery_unlinked" => "No link between these trades is visible at this cutoff.",
+                    "thermal_toll_delivery_evidence" => "Provide a covered native interval and evidence of the outage or start.",
+                    _ => "Match the whole thermal holder to its covering generation position and supply explicit monthly terms."
+                }),
         PostgresException p when p.MessageText.StartsWith("thermal_toll_", StringComparison.Ordinal)
             => (p.SqlState == "42501" ? 403 : p.MessageText.Contains("conflict", StringComparison.Ordinal) || p.MessageText.Contains("stale", StringComparison.Ordinal) ? 409 : 422,
                 p.MessageText, ThermalTollExtrinsicStore.Refusal(p.MessageText)),

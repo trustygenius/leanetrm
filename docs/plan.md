@@ -3326,8 +3326,13 @@ The continuation implements saved trading and hedging plus durable REC inventory
    state/quantities without turning a forecast into an actual.
    On this branch, thermal rights can be booked on published IANA clocks.
    The saved schedule and extrinsic scenarios preserve 23- and 25-hour days.
-   Battery and solar bookings still require fixed UTC. Started-term thermal
-   delivery and measured fuel reconciliation remain separate work.
+   Battery and solar bookings still require fixed UTC. The
+   [saved thermal toll delivery report](structured-power-trading.md#saved-thermal-toll-delivery)
+   reconciles awards, readings, measured fuel, selected supply and monthly
+   charges. Remaining work includes the live handoff in operating Sides,
+   portfolio, risk and extrinsic valuation, purchase valuation and accounting.
+   Keep the delivery-start guard in ordinary valuation until those paths
+   reconcile energy and cash across all three trades.
 2. Price saved rights and separately booked financial hedges under one captured
    market/scenario context. Report gross sides, separate base measures and
    operating/hedge/net price changes using ordinary holdings; hedges do not

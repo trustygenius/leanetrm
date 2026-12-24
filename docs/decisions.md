@@ -17428,3 +17428,27 @@ authority and history rules. Compare the facility's consumption heat rate
 times awarded energy with whole gas-day supply. A pipeline cut sets an
 energy limit. The desk records which hours lose output. Keep measured burn
 independent of the award and the operator's imbalance statement.
+
+## D611 — Reconcile a saved thermal holder with generation delivery
+
+Power migration 0569 adds an exclusive, ordered pair of saved trade
+revisions. A link requires a whole thermal holder and a covering PJM
+position already bound to the facility's fuel meter and profile. The
+existing operating and generation admission rules continue to prevent
+overlapping claims in each product. Either trade may be booked first.
+The pair identifies one physical output stream regardless of booking order.
+
+Keep the original bookings, programs and receipts unchanged. Pin a monthly
+capacity fee on the link and refuse a simultaneous one-time access charge.
+Each term correction covers the complete original horizon. Each outage
+assessment or start charge carries a source and a bounded effective span.
+Use trading publications for knowledge order and command receipts for
+retries. Withdrawing a fact preserves its history.
+
+Reuse the two generation Sides at the report instant and the complete
+native grid for slots that have no open award. Compare commitments through
+the same delivery reader used by generation. Keep measured burn separate
+from contract fuel, evidence of an owner outage separate from operational
+availability, and settlement determinations separate from the current
+estimate. Report corrections by interval and charge without posting them.
+The saved delivery read leaves operating valuation and accounting unchanged.

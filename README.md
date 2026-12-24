@@ -343,6 +343,9 @@ linked guide defines the supported contract and limits.
   appear separately. A thermal resource can also compare its hourly fuel
   burn and award commitments with nominated, confirmed, scheduled and
   allocated supply for each 09:00 Central gas day.
+  [Saved toll delivery](docs/structured-power-trading.md#saved-thermal-toll-delivery)
+  reconciles a holder's plan with generation, fuel and outage evidence at
+  a chosen cutoff and shows signed changes since an earlier cutoff.
 - **PPAs and capacity agreements:** fixed or indexed physical PPAs, virtual
   fixed-for-floating PPAs, basis-cash compositions and accredited-capacity
   agreements. Compose independent delivery/payment Sides, optional charges and

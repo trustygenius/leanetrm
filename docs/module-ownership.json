@@ -543,7 +543,8 @@
         "0565_iso_generation_accounting.sql",
         "0566_power_whole_month_quotes.sql",
         "0567_iso_generation_fuel.sql",
-        "0568_thermal_operating_clocks.sql"
+        "0568_thermal_operating_clocks.sql",
+        "0569_thermal_toll_delivery.sql"
       ],
       "sqlObjectOverrides": {
         "power_data.prices": "power",
@@ -601,6 +602,7 @@
         "tools/check_rec_inventory.py",
         "tools/check_settlement_preview.py",
         "tools/check_structured_power.py",
+        "tools/check_thermal_toll_delivery_http.py",
         "tools/check_thermal_toll_extrinsic.py",
         "tools/check_thermal_toll_extrinsic_api.py",
         "tools/check_tou_products.py",

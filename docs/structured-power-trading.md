@@ -237,6 +237,64 @@ Blotter, position facts, Side inspection and portfolio valuation consume the sam
 saved identities. There is no amendment, dispatch execution, metered performance,
 fuel nomination, invoice or payment operation for this profile.
 
+## Saved thermal toll delivery
+
+Use the delivery report to compare one complete thermal holder with a PJM
+generation position in the same book and legal entity. Both trades must be
+visible. The generation term must cover every hour of the toll, including
+both occurrences of a repeated hour. Bind the generation fuel meter and desk
+profile to the exact facility version first. The meter must measure
+nonnegative output. Choose a flat guaranteed heat rate and zero guaranteed
+startup and no-load fuel. Four consecutive quarter-hours can form one hour.
+
+All operations below use POST under `/api/physical/power-trades/delivery/`.
+Supply `tollId` and `generationId` on every call. Writes require `AmendTrade`,
+reads require `ReadTrades`, and both require access to the physical and
+market data. Each write takes a new `requestId` and the last `expectedVersion`
+for that operation on this pair, initially zero. Retry the identical command
+to recover the first receipt. A correction needs a new request ID.
+
+| Operation | Additional fields and effect |
+| --- | --- |
+| `link` | Specify `contractedMw`, `monthlyFee`, nullable `creditRate`, `fuelRule` and `supply`. Each supply entry selects a `gasDay` and `obligationId` at the bound point. An empty array selects none. A new version replaces the terms and selection for the whole original span. The two trade identities stay fixed. |
+| `outage` | Give a UTC five-minute aligned span `[from,to)`, a nonblank `source`, a `cause` and owner-only available MW in `value`. Causes are `owner_forced`, `planned`, `fuel_supply`, `dispatch` and `unspecified`. The latest assessment on each slot supersedes earlier evidence. A null value withdraws it. |
+| `start` | Give one covered UTC hour in `[from,to)`, a nonblank `source`, null `cause` and the charge in `value`. The latest amount applies once. A null amount withdraws it. |
+| `read` | Specify `valuationAt` and `knownAt` in working data. Optionally supply an earlier `compareKnownAt` for signed adjustments at the same valuation instant and a `snapshotId` for curve marks at that instant. |
+
+Amounts and quantities use exact decimal strings on input. The toll retains
+its booked currency, payment rule, variable cost and price selections. A
+one-time access fee precludes linking. Monthly capacity charges apply once
+per local month touched, including partial months. Only ended slots with a
+forced owner outage and an operational derate earn credit. For each slot,
+multiply its duration in hours by
+`max(0, contracted MW − max(operational MW, owner-only MW))`.
+Multiply the monthly sum by the elected rate and cap the credit at the fee.
+A null rate elects no credit.
+
+On open hours the toll keeps uninstructed plan headroom. Generation owns the
+award and its signed deviations. An instruction without an award leaves
+planning quantities visible and suppresses value. An explicit zero award is
+a fact. After delivery, only twelve actual readings and measured burn close
+an hour. Under `guaranteed`, the owner supplies the signed difference between
+burn and contractual fuel. Under `metered`, the holder supplies the burn.
+The report values that obligation in kind. It creates no fuel invoice.
+
+A gas-day commitment comparison requires identical participation spans,
+resource revision, point, heat rate, obligations and cutoff. Shorter spans
+show their own requirement and the separate generation commitment. A
+missing schedule leaves coverage against confirmation provisional. Selected
+supply quantities establish neither title allocation nor purchase value.
+Combined and cash totals are withheld for those selections. Plant margin
+and combined totals are withheld once any covered generation month is due.
+
+The report preserves the planned output and modelled burn separately from
+meter readings, alongside native lines, gaps, sources and determination identity.
+A stale determination requires separate review in generation settlement.
+The comparison reports signed changes per span and charge, including
+withdrawals. It never writes a determination or posts cash. Portfolio,
+risk, ordinary operating valuation and extrinsic calculations retain their
+existing contracts. Do not add this report to their values.
+
 ## Financial hedge comparison
 
 `operating_right_price_hedge_v1` requires one saved operating trade, explicit

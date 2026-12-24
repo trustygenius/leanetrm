@@ -1188,10 +1188,22 @@ def run_checks(
         suite="ppa",
     )
     preview_check(
-        "PJM generation booking, settlement, risk and trading P&L (0560–0564)",
+        "PJM generation booking, settlement, risk and trading P&L (0561–0565)",
         [
             sys.executable,
             "tools/check_iso_generation_http.py",
+            "--pg-bin",
+            str(pg_bin),
+            "--dotnet",
+            str(dotnet),
+        ],
+        suite="ppa",
+    )
+    preview_check(
+        "Saved thermal toll delivery and corrections (0569)",
+        [
+            sys.executable,
+            "tools/check_thermal_toll_delivery_http.py",
             "--pg-bin",
             str(pg_bin),
             "--dotnet",
