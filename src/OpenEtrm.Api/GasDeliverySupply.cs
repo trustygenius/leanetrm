@@ -46,21 +46,31 @@ internal static class GasDeliverySupply
                 p.BindingRevision == int.Parse(receipt.Text("origin_revision"), CultureInfo.InvariantCulture) && p.Coverage?.Contains(day) != false))
                 throw Invalid();
 
+        // Every table's access policies repeat those of its parents. Planning a join from the
+        // obligations down to the revisions takes seconds, so read the series on their own first.
+        var series = (await PreviewDatabase.Rows(connection, """
+            SELECT jsonb_build_object('id',s.id,'obligation',s.obligation_id,'kind',s.kind)::text
+            FROM trading.gas_quantity_series s WHERE s.catalog_id=$1 AND s.obligation_id=ANY($2::uuid[])
+            """, [catalog, obligations], ct)).ToDictionary(s => s.Id("id"));
         var history = await PreviewDatabase.Rows(connection, """
-            SELECT jsonb_build_object('trade',o.trade_id,'obligation',o.id,'id',r.id,'kind',s.kind,'status',r.status,
+            SELECT jsonb_build_object('series',r.series_id,'id',r.id,'status',r.status,
               'revision',r.revision,'effective',r.effective_at,'known',k.known_from,'amount',r.quantity::text)::text
-            FROM trading.gas_delivery_obligations o
-            JOIN trading.gas_quantity_series s ON(s.catalog_id,s.obligation_id)=(o.catalog_id,o.id)
-            JOIN trading.gas_quantity_revisions r ON(r.catalog_id,r.series_id)=(s.catalog_id,s.id)
+            FROM trading.gas_quantity_revisions r
             JOIN trading.knowledge_receipts k ON(k.catalog_id,k.publication_order)=(r.catalog_id,r.publication_order)
-            WHERE o.catalog_id=$1 AND o.id=ANY($2::uuid[]) AND r.day=$3
-            """, [catalog, obligations, day], ct);
+            WHERE r.catalog_id=$1 AND r.series_id=ANY($2::uuid[]) AND r.day=$3
+            """, [catalog, series.Keys.ToArray(), day], ct);
+        var trades = receipts.ToDictionary(r => r.Id("id"), r => r.Id("trade_id"));
         return result with
         {
-            Revisions = [.. history.Select(r => new DeliveryRevision(r.Id("trade"), r.Id("obligation"), r.Id("id"),
-                r.Text("kind"), r.Text("status"), int.Parse(r.Text("revision"), CultureInfo.InvariantCulture),
-                r.GetProperty("effective").GetDateTimeOffset(), r.GetProperty("known").GetDateTimeOffset(),
-                r.OptionalText("amount") is { } value ? ExactDecimal.Parse(value) : null))]
+            Revisions = [.. history.Select(r =>
+            {
+                var source = series[r.Id("series")];
+                var obligation = source.Id("obligation");
+                return new DeliveryRevision(trades[obligation], obligation, r.Id("id"),
+                    source.Text("kind"), r.Text("status"), int.Parse(r.Text("revision"), CultureInfo.InvariantCulture),
+                    r.GetProperty("effective").GetDateTimeOffset(), r.GetProperty("known").GetDateTimeOffset(),
+                    r.OptionalText("amount") is { } value ? ExactDecimal.Parse(value) : null);
+            })]
         };
     }
 }

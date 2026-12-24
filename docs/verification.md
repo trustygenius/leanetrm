@@ -15753,3 +15753,35 @@ excludes database reads.
 
 Not run: hosted CI on these changes, the other `tools/check_all.py` groups and
 ARM hardware.
+
+### Gas supply history behind fuel coverage — 2026-12-24
+
+The merge-queue run on `48b417e2` stopped in
+`tools/check_iso_generation_http.py`. The last fuel coverage read returned
+`503 request_cancelled` at the API's 15-second limit. The same check had passed
+on the branch.
+
+PostgreSQL spent 2.5 to 4 seconds planning the gas delivery history query and
+less than 0.4 seconds running it. The query joined obligations, series and
+revisions, and the row policies of each table repeat those of its parents. The
+history is now read in two steps: the series, then their revisions with receipt
+times. The row policies are unchanged.
+
+Measured on Linux, 4 CPUs, Debug build, PostgreSQL 19, synthetic data with one
+gas obligation:
+
+| Fuel coverage read | Before | After |
+|---|---|---|
+| Check running alone | 3.0 to 5.3 s | up to 1.3 s |
+| With 12 busy processes | up to 4.5 s | up to 1.3 s |
+
+The 15-second stall was not reproduced, neither under this load nor after
+refreshing the planner statistics during the check. The slow query is the
+likely cause, not a proven one.
+
+`tools/check_iso_generation_http.py`,
+`tools/check_thermal_toll_delivery_http.py` and
+`tools/check_e2e_04_operating_week.py` passed with the change. No check bounds
+the planning time.
+
+Not run: hosted CI on this change and the other `tools/check_all.py` groups.
