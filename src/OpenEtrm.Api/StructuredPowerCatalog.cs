@@ -22,6 +22,7 @@ public sealed record StructuredPowerCatalogResult(StructuredPowerPins Pins,Immut
 {
     public ImmutableArray<StructuredPowerPriceContract> PriceContracts { get; init; }=[];
     public ImmutableArray<string> OperatingBookingClockCodes { get; init; }=[];
+    public ImmutableArray<string> ThermalPlanClockCodes { get; init; }=[];
     public ImmutableDictionary<string,EntryFieldLayout> ValuationFieldGroups{get;init;}=ImmutableDictionary<string,EntryFieldLayout>.Empty;
     public string CompositionImplementation=>StructuredPowerPreview.CompositionImplementation;
     public ImmutableArray<StructuredPowerSideChoice> SideChoices=>StructuredPowerPreview.SideChoices;
@@ -37,6 +38,13 @@ public static partial class StructuredPowerPreview
         new("thermal","horizon_right","Complete right once; first operating month billing","right"),new("battery","horizon_right","Complete right once; first operating month billing","right"),new("solar","horizon_right","Complete right once; first operating month billing","right")];
     private static string SourcePort(string source)=>source switch
     {"energy_output" or "discharging_energy"=>"energy","charging_energy"=>"charge","grid_throughput"=>"variable","payment_energy"=>"payment",_=>source};
+    private static bool IsFixedUtc(JsonElement clock) =>
+        clock.Text("kind") == "fixed_offset" && clock.Number("fixed_offset_seconds") == default;
+
+    internal static bool SupportsBookingClock(PreviewData data, string kind, JsonElement clock) =>
+        IsFixedUtc(clock) || kind == "thermal" && clock.Text("kind") == "iana" &&
+        data.References.GetValueOrDefault("clock_captures", []).Count(c => c.Text("clock_code") == clock.Text("code")) == 1;
+
     public static StructuredPowerCatalogResult Catalog(PreviewData data,bool canSave,bool canPreview)
     {
         static string Label(JsonElement row)=>Text(row,"name")??Text(row,"symbol")??row.Text("code");
@@ -45,16 +53,21 @@ public static partial class StructuredPowerPreview
             [..rows.Select(row=>new StructuredPowerChoice(row.Text("code"),Label(row)))]:[];
         ImmutableArray<StructuredPowerLocationChoice> Locations()=>data.References.TryGetValue("locations",out var rows)?
             [..rows.Select(row=>new StructuredPowerLocationChoice(row.Text("code"),Label(row),Text(row,"clock_code")))]:[];
+        var clocks=data.References["clock_rules"].Select(row=>new StructuredPowerChoice(
+            row.Text("code"),Text(row,"iana_zone")??Label(row)));
         var quantities=data.References["quantity_specifications"].Select(row=>new StructuredPowerQuantityChoice(row.Text("code"),Label(row),row.Text("commodity_code"),row.Text("unit_code"),row.Text("dimension_code"))).ToArray();
         var powerQuantities=quantities.Where(x=>x.UnitCode=="megawatt"&&x.DimensionCode=="power").ToImmutableArray();
         var powerCommodities=powerQuantities.Select(x=>x.CommodityCode).ToHashSet(StringComparer.Ordinal);
         var energyQuantities=quantities.Where(x=>x.UnitCode=="megawatt_hour"&&x.DimensionCode=="energy"&&(powerCommodities.Count==0||powerCommodities.Contains(x.CommodityCode))).ToImmutableArray();
         return new(new(data.DefinitionRevision.CatalogId,data.DefinitionRevision.RevisionId,data.ReferenceRevision.CatalogId,data.ReferenceRevision.RevisionId),
-            Locations(),Choices("clock_rules"),[new("battery","Battery storage",[5,15,30,60]),new("thermal","Thermal tolling",[15,60]),new("solar","Solar output right",[15,60])],
+            Locations(),[..clocks],[new("battery","Battery storage",[5,15,30,60]),new("thermal","Thermal tolling",[15,60]),new("solar","Solar output right",[15,60])],
             powerQuantities,energyQuantities,
             [..quantities.Where(x=>x.DimensionCode=="energy")],[..quantities.Where(x=>x.UnitCode=="resource_right"&&CompleteRightDimension(data,x.DimensionCode))],
             Choices("currencies"),[..data.Quotes.Where(x=>x.Kind==QuoteKind.Outright).Select(x=>new StructuredPowerQuoteChoice(x.Key.Code,$"{x.Key.Code} · {x.Currency.Code} per {x.Quantity.Code} × {x.Multiplier}",x.Quantity.Code,x.Currency.Code,x.Multiplier.ToString()))],OpenEtrm.MarketData.Trading.PaymentRule.Implementation,canSave,canPreview)
-        {OperatingBookingClockCodes=[..data.References["clock_rules"].Where(r=>r.Text("kind")=="fixed_offset"&&r.Number("fixed_offset_seconds")==default).Select(r=>r.Text("code"))],
+        {
+            // Battery and solar use the common list. Thermal rights also admit published operating clocks.
+            OperatingBookingClockCodes=[..data.References["clock_rules"].Where(IsFixedUtc).Select(r=>r.Text("code"))],
+            ThermalPlanClockCodes=[..data.References["clock_rules"].Where(r=>SupportsBookingClock(data,"thermal",r)).Select(r=>r.Text("code"))],
             ValuationFieldGroups=EntrySideFieldGroups.Operating()};
     }
 }

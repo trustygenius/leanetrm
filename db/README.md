@@ -26,7 +26,7 @@ application. See [current implementation](../docs/implementation.md) and
 
 Recent schema groups and their contracts (560 contiguous migrations on this branch):
 
-- [0560](migrations/0560_ask_view.sql) adds the versioned, audited
+- [0570](migrations/0570_ask_view.sql) adds the versioned, audited
   [Ask view](../docs/ask-view.md) record of a workspace, with its two
   editor functions and the read for people who may use agents, and admits the
   optional `assistantView` member in saved preferences (D641, `-- module: core`).

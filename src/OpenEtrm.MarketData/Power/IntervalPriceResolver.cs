@@ -12,7 +12,10 @@ public sealed record FlatIntervalCurve(CurveKey Key,PriceUnit Unit,DeliveryGrid 
     public IntervalActualRule? ActualRule { get; init; }
     public DeliveryCoverage? ActualPrefix { get; init; }
     public ShapedCurveDefinition? PriceShape { get; init; }
+    // ReplaceActuals leaves the quoted balance price on each unfixed hour.
+    // WholeMonth preserves the duration-weighted price of each complete product.
     public const string ReplaceActuals = "flat_native_mark_replace_actual_v1";
+    public const string WholeMonth = "flat_whole_month_residual_v1";
 }
 public sealed record MarkedIntervalCurve(CurveKey Key,PriceUnit Unit,IntervalActualRule Rule,PowerClock Clock,int IntervalMinutes,
     ImmutableArray<MarketContract> Contracts):PriceCurve(Key,Unit);
@@ -32,6 +35,7 @@ internal sealed record PreparedPriceMonth(ImmutableArray<DeliveryInterval> Inter
     ImmutableArray<(CurveRequest Request,MarketContract Contract)> Sources)
 {
     internal FlatBlockProjection? Flat { get; init; }
+    internal ImmutableArray<MonthlyResidual> Residuals { get; init; } = [];
 }
 
 // Invariant inputs are copied and compiled once per authorized request. Object identity is deliberately
@@ -72,7 +76,8 @@ public sealed partial class PreparedCurve
 
     public PreparedCurve WithPriceShape(ShapedCurveDefinition declared,IReadOnlyList<SeriesCell> shape)
     {
-        if(Curve is not FlatIntervalCurve{PriceShape:null} flat||declared.Method!=ShapeMethod.Additive||declared.ShapeSeries==Guid.Empty||declared.Code!=flat.Key.Code||
+        if(Curve is not FlatIntervalCurve{PriceShape:null} flat||flat.Policy==FlatIntervalCurve.WholeMonth||
+            declared.Method!=ShapeMethod.Additive||declared.ShapeSeries==Guid.Empty||declared.Code!=flat.Key.Code||
             declared.CalibrationPolicy!=BlockShaping.CalibrationPolicy||declared.OperatorVersion!=BlockShaping.OperatorVersion||
             declared.Grid.Clock.Fingerprint!=flat.Grid.Clock.Fingerprint||declared.Grid.IntervalMinutes!=flat.Grid.IntervalMinutes||
             !declared.Grid.Holidays.SequenceEqual(flat.Grid.Holidays)||declared.Blocks.IsDefaultOrEmpty||
@@ -110,6 +115,12 @@ public sealed partial class PreparedCurve
         {
             if(flat.ActualRule?.ReleaseClock is {} releaseClock&&releaseClock.Fingerprint!=flat.Grid.Clock.Fingerprint)
                 throw Invalid("Actual release and delivery must retain the same exact clock rules.");
+            if(flat.Policy==FlatIntervalCurve.WholeMonth)
+            {
+                if(flat.ActualRule is null||flat.ActualRule.Version==IntervalActualRule.HeldMark||flat.ActualPrefix is not null||flat.PriceShape is not null||shape.Count!=0||flat.Grid.Holidays.IsDefault)
+                    throw new MarketDataException("interval_flat_policy","Whole-month pricing requires an actual rule and a complete flat product grid without a prefix, held-mark rule or shape.");
+                return PrepareMonths(flat,spans,actuals,valuationAt,knownAt);
+            }
             var replace=flat.Policy==FlatIntervalCurve.ReplaceActuals;
             if(shape.Count!=0&&flat.PriceShape is null||(!replace&&(actuals.Count!=0||flat.ActualRule is not null))||replace&&flat.ActualRule is null)
                 throw new MarketDataException("interval_flat_policy","Select an explicit actual rule for native-mark replacement; forward-only curves take no shape or actuals.");
@@ -230,20 +241,7 @@ public sealed partial class PreparedCurve
         if(curve is MarkedIntervalCurve marked)IntervalContracts.Validate(clock,minutes,marked.Contracts);
         if(curve is ShapedIntervalCurve shaped && !shaped.Definition.BalanceBlocks.IsEmpty && shaped.SelectedAnchors is null)
             throw Invalid("Balance-block resolution requires the exact frame-selected anchors.");
-        var byMonth=new Dictionary<DateOnly,List<(DateTimeOffset From,DateTimeOffset To)>>();
-        foreach(var span in spans)
-        {
-            // Split before checking the bounded grid: multi-year consumers never compile a multi-year block.
-            for(var from=span.From;from<span.To;)
-            {
-                var month=Month(DateOnly.FromDateTime(clock.LocalAt(from).DateTime));
-                var to=clock.StartOfDay(month.AddMonths(1)).ToUniversalTime();if(to>span.To)to=span.To;
-                IntervalPrices.RequireWindow(clock,minutes,from,to);
-                if(!byMonth.TryGetValue(month,out var ranges))byMonth[month]=ranges=[];
-                ranges.Add((from,to));from=to;
-            }
-        }
-        if(byMonth.Count>1200)throw Invalid("At most 1,200 operating months can be prepared.");
+        var byMonth=MonthWindows(spans,clock,minutes);
         var shapeData=curve is ShapedIntervalCurve?IntervalData.From(shape,minutes):null;
         foreach(var (month,ranges) in byMonth.OrderBy(p=>p.Key))
         {
@@ -302,6 +300,64 @@ public sealed partial class PreparedCurve
         }
         return new(curve,valuationAt,knownAt,periods.ToImmutable());
     }
+    private static Dictionary<DateOnly,List<(DateTimeOffset From,DateTimeOffset To)>> MonthWindows(
+        ImmutableArray<(DateTimeOffset From,DateTimeOffset To)> spans,PowerClock clock,int minutes)
+    {
+        var byMonth=new Dictionary<DateOnly,List<(DateTimeOffset From,DateTimeOffset To)>>();
+        foreach(var span in spans)
+        {
+            // Split before checking the bounded grid: multi-year consumers never compile a multi-year block.
+            for(var from=span.From;from<span.To;)
+            {
+                var month=Month(DateOnly.FromDateTime(clock.LocalAt(from).DateTime));
+                var to=clock.StartOfDay(month.AddMonths(1)).ToUniversalTime();if(to>span.To)to=span.To;
+                IntervalPrices.RequireWindow(clock,minutes,from,to);
+                if(!byMonth.TryGetValue(month,out var ranges))byMonth[month]=ranges=[];
+                ranges.Add((from,to));from=to;
+            }
+        }
+        if(byMonth.Count>1200)throw Invalid("At most 1,200 operating months can be prepared.");
+        return byMonth;
+    }
+
+    private static PreparedCurve PrepareMonths(FlatIntervalCurve curve,ImmutableArray<(DateTimeOffset From,DateTimeOffset To)> spans,
+        IReadOnlyList<IntervalActual> actuals,DateTimeOffset valuationAt,DateTimeOffset knownAt)
+    {
+        var grid=curve.Grid;
+        var rule=curve.ActualRule!;
+        var periods=ImmutableDictionary.CreateBuilder<DateOnly,PreparedPriceMonth>();
+        foreach(var (month,ranges) in MonthWindows(spans,grid.Clock,grid.IntervalMinutes))
+        {
+            var all=PowerHours.Compile(month,month.AddMonths(1),grid.Clock,TimeOfUse.All(grid.IntervalMinutes),
+                [..grid.Holidays.Where(d=>Month(d)==month)],grid.IntervalMinutes);
+            var partition=IntervalBlocks.PartitionMonth(grid,curve.Blocks,month,
+                [..all.Where(p=>ranges.Any(r=>p.Start>=r.From&&p.End<=r.To))]);
+            var output=partition.Output;
+            var relevant=actuals.Where(a=>a.Start<all[^1].End&&a.End>all[0].Start).ToArray();
+            var byStart=IntervalPricing.ValidateInputs([..all.Select(p=>p.Delivery)],curve.Unit,relevant,rule,knownAt);
+            var eligible=all.Where(p=>byStart.TryGetValue(p.Start,out var a)&&rule.Eligible(a,p.Delivery,valuationAt))
+                .ToImmutableDictionary(p=>p.Start,p=>byStart[p.Start]);
+            var live=new HashSet<CurveRequest>();
+            for(var i=0;i<output.Intervals.Length;i++)
+            {
+                var cell=output.Intervals[i];
+                if(eligible.ContainsKey(cell.Start))continue;
+                if(valuationAt>=rule.DueAt(cell.Start,cell.End))
+                    throw new MarketDataException("interval_actual_missing",$"The actual for {cell.Start:O} is due and missing.");
+                if(cell.End>valuationAt)live.Add(output.Anchors[output.Owners[i]].Request);
+            }
+            var residuals=BlockShaping.Residuals(partition,curve.Unit,eligible,live,rule,valuationAt);
+            foreach(var residual in residuals)live.UnionWith(residual.DailyTicks.Keys);
+            var dependencies=output.Anchors.Where(a=>live.Contains(a.Request)).ToArray();
+            if(dependencies.Any(a=>a.Contract.Expiry<=valuationAt))
+                throw new MarketDataException("interval_flat_delivered","Every mark used in a whole-month projection must be live.");
+            var selected=output.Intervals.Where(p=>eligible.ContainsKey(p.Start)).ToImmutableDictionary(p=>p.Start,p=>eligible[p.Start]);
+            periods.Add(month,new([..output.Intervals.Select(p=>p.Delivery)],selected,[..dependencies.Select(a=>a.Request)],null,[],output.Anchors)
+                {Flat=output,Residuals=residuals});
+        }
+        return new(curve,valuationAt,knownAt,periods.ToImmutable());
+    }
+
     private static DateOnly Month(DateOnly day)=>new(day.Year,day.Month,1);
     private static DateTimeOffset Utc(DateOnly day)=>new(day.ToDateTime(TimeOnly.MinValue,DateTimeKind.Utc));
     private static MarketDataException Invalid(string message)=>new("interval_price_source",message);
@@ -369,6 +425,12 @@ public sealed class IntervalPriceResolver
                     throw new MarketDataException("interval_flat_delivered","Flat forward-only construction cannot consume a frozen source transition.");
                 return (Price:scenario.Pricing.Price(anchor.Request,default),Anchor:new IntervalAnchor(anchor.Request,InputUse.Variable,mark.Lineage));
             });
+            foreach(var residual in period.Residuals)
+            {
+                var anchor=inputs[residual.Month].Anchor;
+                var lineage=anchor.Lineage.Union(residual.DailyTicks.Keys.SelectMany(day=>inputs[day].Anchor.Lineage));
+                inputs[residual.Month]=(residual.Price(request=>inputs[request].Price),anchor with{Lineage=lineage});
+            }
             var forward=flat.Intervals.Select((interval,i)=>(interval,owner:flat.Owners[i])).Where(p=>p.owner>=0)
                 .Select(p=>(p.interval,anchor:flat.Anchors[p.owner].Request))
                 .Where(p=>inputs.ContainsKey(p.anchor)).ToDictionary(p=>p.interval.Start,p=>new IntervalPrice(p.interval.Delivery,inputs[p.anchor].Price,inputs[p.anchor].Anchor.Lineage));
@@ -381,9 +443,16 @@ public sealed class IntervalPriceResolver
             result=prepared.Curve is FlatIntervalCurve {ActualRule:{} rule}
                 ?IntervalPricing.Resolve(period.Intervals,prepared.Unit,forward,[..period.Actuals.Values],rule,prepared.ValuationAt,prepared.KnownAt)
                 :[..flat.Intervals.Select(p=>new IntervalPriceResolution(p.Delivery,IntervalPriceState.Projected,forward[p.Start].Price,forward[p.Start].Lineage,null,null))];
-            result=[..result.Select((p,i)=>p with{
-                ConstructionSource=flat.Owners[i]<0?null:flat.Anchors[flat.Owners[i]].Request,
-                Anchor=p.State==IntervalPriceState.Projected||p.Estimate is not null?inputs[flat.Anchors[flat.Owners[i]].Request].Anchor:null})];
+            result=[..result.Select((p,i)=>
+            {
+                if(flat.Owners[i]<0)return p;
+                var source=flat.Anchors[flat.Owners[i]].Request;
+                // A residual has construction provenance but no single market
+                // point. A direct graph binding would silently lose calibration.
+                var direct=(p.State==IntervalPriceState.Projected||p.Estimate is not null)&&
+                    (period.Residuals.IsEmpty||!period.Residuals.Any(r=>r.Month==source));
+                return p with{ConstructionSource=source,Anchor=direct?inputs[source].Anchor:null};
+            })];
         }
         else if(prepared.Curve is PeriodContractCurve pc)
         {

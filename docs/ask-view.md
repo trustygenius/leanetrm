@@ -10,7 +10,7 @@ state, and the change that builds a part updates it here.
 
 | Part | Decision | State |
 | --- | --- | --- |
-| Installation record, suggested questions and remembered choice | D641 | Built (migration 0560) |
+| Installation record, suggested questions and remembered choice | D641 | Built (migration 0570) |
 | Settings form, full-screen panel and the Traditional and Ask controls | D641 | Built |
 
 ## The view (D641)

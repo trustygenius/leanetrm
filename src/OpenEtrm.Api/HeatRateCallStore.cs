@@ -13,7 +13,9 @@ namespace OpenEtrm.Api;
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record HeatRateCallExerciseRuleInput([property:JsonRequired]string Implementation,[property:JsonRequired]int LeadBusinessDays,
-    [property:JsonRequired]string LocalCutoff,[property:JsonRequired]string Calendar);
+    [property:JsonRequired]string LocalCutoff,[property:JsonRequired]string Calendar,
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]string? FuelDateMode=null,
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]int? GasIndexLagDays=null);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record HeatRateCallTermsInput([property:JsonRequired]Guid DefinitionRevisionId,[property:JsonRequired]Guid ReferenceCatalogId,
     [property:JsonRequired]Guid ReferenceRevisionId,[property:JsonRequired]string Quantity,[property:JsonRequired]string CapacityQuantity,
@@ -63,7 +65,7 @@ public sealed class HeatRateCallStore(PreviewDatabase database,TouProductStore p
         "heat_rate_call_policy"=>"Select the supported exercise style, model, day count and exercise rule versions.",
         "heat_rate_call_terms"=>"Supply a nonzero capacity, a positive heat rate, a nonnegative strike and two outright curves of different commodities in one currency.",
         "heat_rate_call_exercise"=>"Every exercise must fall after the booking instant, inside the delivery period and in delivery order.",
-        "heat_rate_call_contract"=>"Each delivery day needs exactly one contract delivering it on the power curve and on the fuel curve.",
+        "heat_rate_call_contract"=>"Select exactly one dated contract per power delivery day and one covering its required fuel dates.",
         "heat_rate_call_source" or "spread_mark_source"=>"The selected market definition or reference revision is not available to this account.",
         "heat_rate_call_book"=>"Select a book that existed at the booking instant.",
         "spread_mark_stale"=>"These marks changed since they were read. Reload them and mark again.",
@@ -93,7 +95,7 @@ public sealed class HeatRateCallStore(PreviewDatabase database,TouProductStore p
         var calendars=new[]{t.Hours.Calendar,t.ExerciseRule.Calendar,t.PaymentRule.Calendar}.OfType<string>().Select(Key).ToArray();
         if(t.Hours.Calendar is null)throw Invalid("Select the delivery holiday calendar.");
         data=await SideCalendarPolicies.PrepareReferences(connection,data,calendars,ct);
-        var holidays=CalendarDefinitions.From(data,Key(t.Hours.Calendar));var exerciseDays=CalendarDefinitions.From(data,Key(t.ExerciseRule.Calendar));
+        var holidays=CalendarDefinitions.From(data,Key(t.Hours.Calendar));
         var membership=PowerPreview.Membership(t.Hours.Membership);var firstMonth=new DateOnly(from.Year,from.Month,1);var endMonth=new DateOnly(to.AddDays(-1).Year,to.AddDays(-1).Month,1).AddMonths(1);
         DeliveryHours hours;
         if(membership==BlockMembership.All)
@@ -109,13 +111,23 @@ public sealed class HeatRateCallStore(PreviewDatabase database,TouProductStore p
             var policy=new SideCalendarPolicy(CalendarBinding.Owned(holidays),CalendarBinding.NotApplicable(),CalendarBinding.NotApplicable(),SideCalendarPolicy.Implementation);
             hours=version.Binding(data.DefinitionRevision.CatalogId).Bind(membership,Key(t.Clock),policy,firstMonth,endMonth);
         }
+        return PrepareSchedule(data, frame, request, from, to, hours);
+    }
+
+    // Authorised calendars and the chosen block are resolved once by the caller.
+    internal static HeatRateCallPrepared PrepareSchedule(PreviewData data, InputFrame frame, HeatRateCallBookRequest request,
+        DateOnly from, DateOnly to, DeliveryHours hours)
+    {
+        var t = request.Terms;
+        ReferenceKey Key(string code) => new(data.ReferenceRevision, code);
+        var exerciseDays = CalendarDefinitions.From(data, Key(t.ExerciseRule.Calendar));
         QuoteSpecification Quote(string curve)
         {
             var definitions=data.DefinitionRows("curves","code",curve).ToArray();
             return definitions.Length==1&&data.QuoteRows(definitions[0].Text("quote_code")).ToArray() is [var quote]?quote:throw Invalid("Select one exact power curve and one exact fuel curve.");
         }
         HeatRateCallCurve Curve(string curve)=>new(new(data.DefinitionRevision,curve),
-            [..data.Requests(frame,curve).Select(r=>data.ContractRows(r.Contract.Id).ToArray() is [var contract]?contract:throw Invalid("Every curve contract needs one exact definition."))]);
+            [..data.Requests(frame,curve).Select(r=>data.HasCurveMember(curve,r.Contract.Id)&&data.ContractRows(r.Contract.Id).ToArray() is [var contract]?contract:throw Invalid("Every curve contract needs one exact definition."))]);
         var power=Quote(t.PowerCurve);
         if(!TimeOnly.TryParseExact(t.ExerciseRule.LocalCutoff,"HH:mm",CultureInfo.InvariantCulture,DateTimeStyles.None,out var cutoff))throw Invalid("Supply the exercise cutoff as HH:mm.");
         var p=t.PaymentRule;PaymentCalendar? paymentDays=p.Calendar is null?null:CalendarDefinitions.From(data,Key(p.Calendar)) is var c?new(c.Key,c.BusinessDays):null;
@@ -124,7 +136,16 @@ public sealed class HeatRateCallStore(PreviewDatabase database,TouProductStore p
             SwapPaymentOptions.Parse(SwapPaymentOptions.Adjustments,p.Adjustment),paymentDays,p.Implementation);
         var delivery=new HeatRateCallDelivery(from,to,PpaQuantitiesStore.Clock(data,t.Clock),t.IntervalMinutes,hours,
             PpaQuantitiesStore.Quantity(data,t.CapacityQuantity),PpaQuantitiesStore.Quantity(data,power.Quantity.Code));
-        var rule=new HeatRateCallExerciseRule(t.ExerciseRule.LeadBusinessDays,cutoff,new(exerciseDays.Key,exerciseDays.BusinessDays),t.ExerciseRule.Implementation);
+        var rule=new HeatRateCallExerciseRule(t.ExerciseRule.LeadBusinessDays,cutoff,new(exerciseDays.Key,exerciseDays.BusinessDays),t.ExerciseRule.Implementation)
+        {
+            FuelGasDay = t.ExerciseRule.FuelDateMode switch
+            {
+                null when t.ExerciseRule.GasIndexLagDays is null => null,
+                StructuredPowerPreview.GasDayProjection => StructuredPowerPreview.FuelClock(data),
+                _ => throw Invalid("Select the Central gas-day convention before specifying a gas index lag.")
+            },
+            GasIndexLagDays = t.ExerciseRule.GasIndexLagDays
+        };
         var exercises=HeatRateCallSchedule.Expand(delivery,rule,payment,Curve(t.PowerCurve),Curve(t.FuelCurve));
         // The same terms the native operation retains must already form a valid managed contract.
         var fuel=Quote(t.FuelCurve);
@@ -153,6 +174,7 @@ public sealed class HeatRateCallStore(PreviewDatabase database,TouProductStore p
             curves,capacityQuantities=capacities,blocks,
             clocks=data.References["clock_rules"].Select(r=>r.Text("code")).Order(StringComparer.Ordinal).ToArray(),
             calendars=data.References["calendars"].Select(r=>r.Text("code")).Order(StringComparer.Ordinal).ToArray(),
+            fuelDateModes=new[]{StructuredPowerPreview.GasDayProjection},
             intervalMinutes=new[]{15,60},memberships=new[]{"all","peak","off"},paymentOptions=SwapPaymentOptions.Catalog,
             policies=new{exerciseStyles=new[]{HeatRateCallTerms.DailyAutomaticCash},models=new[]{OpenEtrm.MarketData.Options.KirkSpreadCall.Implementation},dayCounts=new[]{HeatRateCallTerms.ActualOver365},
                 exerciseRules=new[]{HeatRateCallExerciseRule.BusinessDayLead}}};
@@ -173,7 +195,14 @@ public sealed class HeatRateCallStore(PreviewDatabase database,TouProductStore p
         var positions=await HeatRateCallPositions.Read(c,database.Manifest,[],[],ct,trades:[trade]);
         if(positions.Length!=1)throw new MarketDataException("heat_rate_call_unavailable","The option is not available under the selected context.");
         var run=new HeatRateCallBlotter.OptionRun(c,database,frame,positions);
-        await foreach(var unit in run.Units(ct))return new{position=unit[0],exercises=positions[0].Exercises};
+        var held = positions[0];
+        await foreach (var unit in run.Units(ct))
+        {
+            if (held.Terms.OptionalText("fuel_date_mode") is not { } mode)
+                return new { position = unit[0], exercises = held.Exercises };
+            return new { position = unit[0], exercises = held.Exercises, fuelDateMode = mode,
+                gasIndexLagDays = held.Terms.GetProperty("gas_index_lag_days") };
+        }
         throw new MarketDataException("heat_rate_call_unavailable","The option is not available under the selected context.");
     }
     public async Task<JsonElement> RecordMarks(NpgsqlConnection c,InputFrame frame,SpreadMarksRecordRequest request,CancellationToken ct)

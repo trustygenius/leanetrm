@@ -300,12 +300,12 @@ internal static class ProductModuleRegistryChecks
                 bindingJson, JsonSerializer.SerializeToElement(new { revision = 3, book_id = bookId }), headerJson, aliasJson),
             "position_facts", "revision mismatch in PpaPositionContribution.ParseBindingFact");
 
-        // Verify HostProductModules.Default registers all 10 Power families, valuation order, dashboard widgets, margin methodologies, and assistant operations
+        // Check Power families, valuation order, dashboard widgets, margin methodologies and assistant operations.
         var host = HostProductModules.Default;
         var expectedFamilies = new[]
         {
             "heat_rate_call", "iso_arr", "iso_ftr_obligation", "iso_ftr_option",
-            "iso_markets", "iso_virtual", "operating_right", "power_infrastructure", "ppa", "rec_forward"
+            "iso_generation", "iso_markets", "iso_virtual", "operating_right", "power_infrastructure", "ppa", "rec_forward"
         };
         if (HeatRateCallValuationPolicy.HeldLogReturnSource != OpenEtrm.MarketData.Power.Structured.HeatRateCallMarks.HeldLogReturn ||
             HeatRateCallValuationPolicy.CurveMarksLogReturnSource != OpenEtrm.MarketData.Power.Structured.HeatRateCallMarks.CurveMarksLogReturn)
@@ -321,10 +321,16 @@ internal static class ProductModuleRegistryChecks
             ("iso_ftr_option", false),
             ("iso_arr", false),
             ("iso_virtual", false),
+            ("iso_generation", false),
             ("ppa", true)
         };
         if (!host.ValuationContributions.Select(v => (v.Key, v.AfterSwaps)).SequenceEqual(expectedValuationOrder))
             throw new Exception("HostProductModules.Default valuation contribution ordering or AfterSwaps split drifted.");
+        if (!host.TryGetBlotter("iso_generation", out _) ||
+            !host.TryGetMeasureLabel("iso_generation_present_value", out var generationLabel) ||
+            generationLabel != "Unpaid generation revenue" ||
+            !host.PositionContributions.Any(p => p.HeadCheckInstrumentTypes.Contains("iso_generation")))
+            throw new Exception("Generation needs a valued holding, position facts and risk selection.");
         if (host.SingleCollectionJob() is null || host.SingleActualPriceSource() is null || host.SingleSchedulePreview() is null)
             throw new Exception("HostProductModules.Default is missing expected Power single-provider contributions.");
         if (!host.CliCommands.ContainsKey("--collect-power") || !host.CliCommands.ContainsKey("--render-power-days"))

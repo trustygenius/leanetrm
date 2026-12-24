@@ -29,6 +29,7 @@ internal static class ThermalTollExtrinsicChecks
         Check("physical unit-commitment, min up/down, startup lead, ramp, minOut==maxOut shutdown guard, ladder anchors, start cap and forced outage match ThermalToll physics", PhysicalConstraintsAndForcedOutage);
         Check("Fréchet-Hoeffding 2F coupling and 1F spark DP stay valid across rho in [-1, 1], handle negative spark spreads natively, and refuse non-positive forwards", CorrelationVolMonotonicityAndNegativeSpark);
         Check("2F antithetic out-of-sample LSMC is bit-deterministic by seed and tracks 2F lattice DP closely across constrained multi-hour dispatch", TwoFactorLsmcDeterminismAndConvergence);
+        Check("a one-hour binding notice prices a day on 24 hourly 2F price blocks without new grids for each block", HourlyNoticeWorkingMemory);
         Check("shared ConnectedScenario and RiskEngine deliver Power/Fuel Delta/Gamma, monthly Power/Fuel Vegas, Joint Vanna/Volga and access-fee parity", SharedRiskEngineGreeksAndAccessFee);
         Check("D417 composition, InstrumentIdentityMap.Retain, payment/fee ValuationTimeDependency, started-term guard and zero-silent-default refusals", CompositionIdentityAndRefusals);
         Console.WriteLine("Thermal toll extrinsic checks passed.");
@@ -81,7 +82,7 @@ internal static class ThermalTollExtrinsicChecks
         return sign * y;
     }
 
-    private sealed class ThermalEnv
+    internal sealed class ThermalEnv
     {
         public required Fixture Fixture { get; init; }
         public required CurveModel Model { get; init; }
@@ -675,6 +676,35 @@ internal static class ThermalTollExtrinsicChecks
             "guaranteed", D("1.5"), specs, [], ThermalTollExtrinsicPolicy.ForTwoFactorLsmc(new(D("3.0"), D("1.5"), 4, 512, 20261208, 1)), marks));
         if (ToDouble(lsmcLin.TotalPresentValue) <= ToDouble(lsmcLin.IntrinsicPresentValue))
             throw new Exception($"Linear-basis 2F LSMC should capture positive extrinsic value, got total={lsmcLin.TotalPresentValue}, intr={lsmcLin.IntrinsicPresentValue}.");
+    }
+
+    // Greeks reprice the day a dozen times in one request. A binding notice needs one block per hour,
+    // so memory must follow the largest block and not the number of blocks.
+    private static void HourlyNoticeWorkingMemory()
+    {
+        const long limit = 64L << 20;
+        var env = ThermalEnv.Create("55", "5");
+        var terms = env.BuildTerms(leadHours: 1, maxStarts: 3, heatRate: "8.5", noLoad: "10", startupFuel: "40");
+        var (specs, supplied, initial) = env.BuildHorizon(24);
+        var instrument = ThermalTollExtrinsicInstrument.Compose(
+            Guid.NewGuid(), terms, initial, supplied, env.RightSpec, env.PowerQuote, env.FuelQuote,
+            "guaranteed", default, specs, [], ThermalTollExtrinsicPolicy.ForTwoFactorLattice(new(D("2.5"), D("1.25"), 5)),
+            env.Marks("0.55", "0.40", "0.35"));
+        Equal(24, env.Evaluate(instrument).Work.LatticeEpochs, "one price block per hour of notice");
+
+        var setup = new ValuationSetup(ValuationMeasure.PresentValue,
+            ImmutableDictionary<Guid, FuturesMarketBinding>.Empty,
+            new ExplicitDiscounting(D("1"), DiscountFactorSource.Undiscounted));
+        var portfolio = ValuationPortfolio.FromTrades(
+            [new Trade(Guid.NewGuid(), Guid.NewGuid(), [new TradeInstrument(Guid.NewGuid(), instrument, instrument.UnitQuantity)])],
+            setup);
+        var prepared = RiskEngine.Prepare(env.Model, env.Snapshot, [portfolio]);
+        var context = new UnitValuationContext(env.Snapshot, setup, prepared.Market.Pricing, prepared.Contracts[0][0]).SideContext();
+        var before = GC.GetTotalAllocatedBytes(true);
+        instrument.ExtrinsicSide.PV(context);
+        var allocated = GC.GetTotalAllocatedBytes(true) - before;
+        if (allocated > limit)
+            throw new Exception($"One repricing allocated {allocated >> 20} MB, above {limit >> 20} MB.");
     }
 
     private static void SharedRiskEngineGreeksAndAccessFee()

@@ -85,9 +85,9 @@ public sealed class SwapSettlementInputs
 
     private IEnumerable<(int Membership, ScheduleRow Plan)> Plans(SidedInstrument instrument)
     {
-        if (instrument is not (FinancialSwapInstrument or MonthlyFinancialSwap or ScheduledFinancialSwap or CrossCommodityScheduledSwap) ||
+        if (instrument is not (FinancialSwapInstrument { IntervalPlan: null } or MonthlyFinancialSwap or ScheduledFinancialSwap or CrossCommodityScheduledSwap) ||
             instrument.Currency != NetCash.Currency || instrument.UnitQuantity.Specification != Quantity.Specification)
-            throw Error("settlement_capability", "Lifecycle valuation requires the exact enrolled financial swap currency and quantity basis.");
+            throw Error("settlement_capability", "Lifecycle valuation requires the exact enrolled dated financial swap currency and quantity basis.");
         var plans = instrument.Sides.SelectMany((m,n) => ((SidePaymentSchedule)m.Side.GenerateSchedule()).Payments.Select(p => (Membership:n, Plan:p))).ToArray();
         if(!plans.Select(p=>(p.Membership,p.Plan.DeliveryFrom,p.Plan.DeliveryTo)).ToHashSet()
             .SetEquals(Completions.Select(c=>(c.MembershipOrdinal,c.DeliveryFrom,c.DeliveryTo))))

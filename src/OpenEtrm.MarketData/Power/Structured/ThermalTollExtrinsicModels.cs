@@ -376,7 +376,33 @@ public sealed record ThermalTollExtrinsicIntervalSpec(
     [property: IdentityField] DateTimeOffset FuelPaymentAt,
     [property: IdentityField] ValueTimingKind FuelPaymentTiming);
 
-/// <summary>One fixed whole-horizon right fee (such as an access fee) attached to a thermal toll.</summary>
+/// <summary>The holder controls dispatch. The writer owes the same performance and takes the opposite cash flows.</summary>
+public enum ThermalTollPerspective { Holder = 1, Writer = 2 }
+
+/// <summary>One full fee per operating month touched by the right, including partial months and outages.</summary>
+public sealed record ThermalTollMonthlyCapacityFee(Money Amount, PaymentRule Payment)
+{
+    // Use the native operating calendar even when the UTC month changes mid-day.
+    public static IEnumerable<DeliveryInterval> BillingIntervals(IEnumerable<DeliveryInterval> grid) =>
+        grid.DistinctBy(i => (i.OperatingDate.Year, i.OperatingDate.Month));
+
+    internal IEnumerable<ThermalTollFixedFeeItem> Payments(IEnumerable<DeliveryInterval> grid, ReferenceKey currency)
+    {
+        if (Amount is null || Amount.Currency != currency || Amount.Amount.Sign < 0 || Payment is null)
+            throw new MarketDataException("thermal_toll_extrinsic_terms",
+                "Supply a nonnegative monthly capacity fee in the toll currency and an explicit payment rule.");
+
+        foreach (var interval in BillingIntervals(grid))
+        {
+            var month = new DateOnly(interval.OperatingDate.Year, interval.OperatingDate.Month, 1);
+            var date = Payment.Generate(month, month.AddMonths(1)).Date;
+            yield return new("capacity_fee", ExactDecimal.Parse("-1"), Amount.Amount,
+                PaymentDatePolicy.Start(date), ValueTimingKind.UtcPaymentDay);
+        }
+    }
+}
+
+/// <summary>One fixed toll payment with its sign from the holder's perspective.</summary>
 [EconomicDefinition("thermal_toll_fixed_fee_item_v1")]
 public sealed record ThermalTollFixedFeeItem(
     [property: IdentityField] string Name,

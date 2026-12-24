@@ -2,7 +2,7 @@ using OpenEtrm.MarketData.Trading;
 
 namespace OpenEtrm.MarketData.Power;
 
-// An unchanged, undiscounted fixed-physical contract before its payment dates.
+// An unchanged, undiscounted power contract before its payment dates.
 // This reconciles native Side PV rows; it records no cash or physical transfer.
 // A delivered interval awaiting its actual is still priced at a mark: it counts
 // with the remaining forwards until the actual fixes it.
@@ -12,9 +12,14 @@ public sealed record PpaContractualChange(ExactMoney Opening,ExactMoney Closing,
     int OpeningAwaitingIntervals,int ClosingAwaitingIntervals)
 {
     public const string Implementation="fixed_power_contractual_change_v1";
-    public static PpaContractualChange Calculate(ValueMeasureSet opening,ValueMeasureSet closing)
+    public static PpaContractualChange Calculate(ValueMeasureSet opening,ValueMeasureSet closing) =>
+        Reconcile(opening, closing, indexedPayment: null);
+
+    internal static PpaContractualChange Reconcile(ValueMeasureSet opening, ValueMeasureSet closing, Guid? indexedPayment)
     {
-        static MarketDataException Invalid()=>new("ppa_pnl_scope","Compare the same complete undiscounted fixed-physical rows before payment, with unchanged contractual quantities.");
+        MarketDataException Invalid()=>indexedPayment is null
+            ? new("ppa_pnl_scope","Compare the same complete undiscounted fixed-physical rows before payment, with unchanged contractual quantities.")
+            : new("swap_pnl_scope","Compare the same complete undiscounted interval swap before payment, with unchanged contractual quantities.");
         if(opening is null||closing is null||opening.Currency!=closing.Currency||opening.HasOverdue||closing.HasOverdue||
             opening.Rows.IsDefaultOrEmpty||opening.Rows.Length!=closing.Rows.Length)throw Invalid();
         var zero=ExactMoney.FromMoney(new(default,opening.Currency));
@@ -32,12 +37,14 @@ public sealed record PpaContractualChange(ExactMoney Opening,ExactMoney Closing,
             if(!second.TryGetValue(Key(first),out var last)||first.Quantity!=last.Quantity||first.Coefficient!=last.Coefficient||first.ValueAt!=last.ValueAt)throw Invalid();
             firstTotal=firstTotal.Add(first.Amount);secondTotal=secondTotal.Add(last.Amount);
             var difference=last.Amount.Subtract(first.Amount);var before=first.PriceComponents[0].State;var after=last.PriceComponents[0].State;
-            if(first.Kind==ComponentKind.Payment)
+            // A physical delivery and the swap's indexed payment use the same fixing attribution.
+            var indexed = indexedPayment is null ? first.Kind == ComponentKind.Delivery : first.SideId == indexedPayment;
+            if(!indexed)
             {
-                if(before!=RowPriceState.Fixed||after!=RowPriceState.Fixed||difference.CompareTo(zero)!=0)throw Invalid();
+                if(first.Kind!=ComponentKind.Payment||before!=RowPriceState.Fixed||after!=RowPriceState.Fixed||difference.CompareTo(zero)!=0)throw Invalid();
                 continue;
             }
-            if(first.Kind!=ComponentKind.Delivery||before!=RowPriceState.Actual&&!Marked(before)||after!=RowPriceState.Actual&&!Marked(after)||
+            if(before!=RowPriceState.Actual&&!Marked(before)||after!=RowPriceState.Actual&&!Marked(after)||
                 before==RowPriceState.Estimated&&after==RowPriceState.Projected)throw Invalid();
             if(before==RowPriceState.Actual)firstActual++;
             if(after==RowPriceState.Actual)lastActual++;

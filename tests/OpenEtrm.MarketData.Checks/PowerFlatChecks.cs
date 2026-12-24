@@ -69,6 +69,13 @@ internal static class PowerFlatChecks
         Equal(earlier.Intervals.Select((cell,index)=>(cell,index)).Where(v=>v.cell.OperatingDate==new DateOnly(2021,1,1))
             .All(v=>earlier.Anchors[earlier.Owners[v.index]].Request.Curve==off.Curve),true);
         Refuses("power_forward_period",()=>IntervalBlocks.Section(pk,new(2021,1,2),new(2021,4,1),false));
+        var januaryDay=dailyPeak.Contracts.Single(c=>c.DeliveryFrom==new DateOnly(2021,1,4));
+        IntervalBlockDefinition January(params MarketContract[] contracts)=>
+            IntervalBlocks.WholeMonthSection(pk with{Contracts=[..contracts]},new(2021,1,1),new(2021,2,1));
+        Equal(January(januaryDay,pk.Contracts[0],pk.Contracts[1]).Contracts.Length,2);
+        Refuses("power_forward_period",()=>January(januaryDay));
+        Refuses("power_forward_period",()=>January(pk.Contracts[0],januaryDay,januaryDay));
+        Refuses("power_forward_period",()=>January(pk.Contracts[0],januaryDay with{DeliveryTo=new(2021,2,1)}));
         Refuses("interval_block_partition",()=>BlockShaping.PrepareFlat(grid,sections.SetItem(0,sections[0] with{Contracts=sections[0].Contracts.RemoveAt(0)}),stitchedFrom,to,at,"flat_forward_only_v1"));
         // A daily section delivers the selected product's own peak hours on every calendar day. A Central product whose
         // peak is 06:00-22:00 owns those sixteen hours on a weekday, a holiday and a Saturday alike.
@@ -321,6 +328,19 @@ internal static class PowerFlatChecks
             .Add("settlementSource",Guid.NewGuid().ToString("D")).Add("settlementPolicy","captured_required_for_ended_v1")
             .Add("projectionPolicy",FlatIntervalCurve.ReplaceActuals)};
         RecipeEngine.Validate(definition with{Nodes=definition.Nodes.SetItem(2,settledNode)});
+        var whole=settledNode with{Parameters=settledNode.Parameters.SetItem("projectionPolicy",FlatIntervalCurve.WholeMonth)};
+        void ValidateHours(RecipeNode hours)=>RecipeEngine.Validate(definition with{Nodes=definition.Nodes.SetItem(2,hours)});
+        ValidateHours(whole);
+        Equal(RecipeEngine.PowerSettlementSettings(whole)!.Projection,"flat_whole_month_residual_v1");
+        Equal(RecipeEngine.PowerSettlementSettings(settledNode)!.Projection,"flat_native_mark_replace_actual_v1");
+        foreach(var invalid in new[]{
+            whole.Parameters.Remove("projectionPolicy"),
+            whole.Parameters.Remove("settlementPolicy"),
+            whole.Parameters.SetItem("projectionPolicy",FlatIntervalCurve.ReplaceActuals+"+"+FlatIntervalCurve.WholeMonth),
+            whole.Parameters.SetItem("from","2021-01-04"),
+            whole.Parameters.SetItem("to","2021-03-31"),
+            whole.Parameters.Add("shapeSeries",Guid.NewGuid().ToString("D")).Add("shapePolicy",RecipeEngine.DailyAdditiveShape)})
+            Refuses("recipe_definition",()=>ValidateHours(whole with{Parameters=invalid}));
         RecipeEngine.Validate(definition with{Nodes=definition.Nodes.SetItem(2,settledNode with{Parameters=settledNode.Parameters
             .SetItem("settlementPolicy","pjm_da_normal_release_replay_v1")})});
         Refuses("recipe_definition",()=>RecipeEngine.Validate(definition with{Nodes=definition.Nodes.SetItem(2,settledNode with{Parameters=settledNode.Parameters.Remove("settlementIndex")})}));
@@ -345,6 +365,9 @@ internal static class PowerFlatChecks
             definition.Nodes[2] with{Parameters=definition.Nodes[2].Parameters.SetItem("implementation","daily_then_monthly_forward_v1").SetItem("from","2020-12-19").Add("cutover","2021-03-01"),
                 Inputs=definition.Nodes[2].Inputs.Add("dailyPeak","daily_pk").Add("dailyOffPeak","daily_off")},definition.Nodes[3]]};
         RecipeEngine.Validate(stitched);
+        var splice=stitched.Nodes[4];
+        Refuses("recipe_definition",()=>RecipeEngine.Validate(stitched with{Nodes=stitched.Nodes.SetItem(4,
+            splice with{Parameters=whole.Parameters.SetItem("implementation",RecipeEngine.DailyThenMonthlyForward).Add("cutover","2021-03-01")})}));
         Equal(RecipeEngine.PowerIntervalSettings(stitched.Nodes[4]).From,new DateOnly(2020,12,19));
         Refuses("recipe_definition",()=>RecipeEngine.Validate(stitched with{Nodes=stitched.Nodes.SetItem(4,stitched.Nodes[4] with{Parameters=stitched.Nodes[4].Parameters.SetItem("cutover","2021-02-19")})}));
         RecipeDefinition Product(IntervalBlockDefinition front,IntervalBlockDefinition back)=>new("synthetic_product","Synthetic mixed tenor product",[

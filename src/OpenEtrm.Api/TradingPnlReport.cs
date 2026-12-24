@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Npgsql;
+using OpenEtrm.Api.Modules;
 using OpenEtrm.MarketData;
 using OpenEtrm.MarketData.Calculation;
 using OpenEtrm.MarketData.Options;
@@ -47,6 +48,14 @@ public sealed record PnlBumpSelection([property:JsonRequired]int Ticks,[property
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record PnlTimeSelection(string Mode,string Policy,ClockRule? Clock);
+
+// A valuation contribution can also provide its exact known ledger when the report
+// reauthorizes a saved endpoint without repricing its holdings.
+internal interface IProductPnlLedger : IProductValuationContribution
+{
+    Task<ImmutableArray<AccountingFlow>> ReadLedger(PreviewDatabase database,NpgsqlConnection connection,
+        InputFrame frame,DateTimeOffset knownAt,ImmutableArray<RiskTradeChoice> trades,CancellationToken ct);
+}
 
 internal sealed class TradingPnlReport(PreviewDatabase database)
 {
@@ -482,9 +491,15 @@ internal sealed class TradingPnlReport(PreviewDatabase database)
         FxReportingPrepared? fx=null;FxPnlReport? fxReport=null;FxCommissionReport? fxCommissionBridge=null;
         if(request.Fx is {} conversion)
         {
+            // Operator statements have no cash conversion policy. Keep their native
+            // disclosures out of both FX rate selection and translated earnings.
+            static PnlAccountingPoint Economic(PnlAccountingPoint point)=>point with
+                {Flows=point.Flows.RemoveAll(f=>f.Kind==AccountingFlowKind.OperatorSupplied)};
+            var from=Economic(openingPoint);
+            var to=Economic(closingPoint);
             fx=await new FxReportingStore(database).Prepare(connection,conversion,
-                FxReportingPnl.Queries(openingPoint,closingPoint).Concat(FxCommissionPnl.Queries(first.Commissions,last.Commissions)),ct);
-            fxReport=FxReportingPnl.Compare(FxReportingStore.Point(openingPoint),FxReportingStore.Point(closingPoint),fx.Market);
+                FxReportingPnl.Queries(from,to).Concat(FxCommissionPnl.Queries(first.Commissions,last.Commissions)),ct);
+            fxReport=FxReportingPnl.Compare(FxReportingStore.Point(from),FxReportingStore.Point(to),fx.Market);
             fxCommissionBridge=FxCommissionPnl.Compare(commissions,fx.Market);
         }
         var named=NamedDynamics(request,first.Prepared);
@@ -537,6 +552,8 @@ internal sealed class TradingPnlReport(PreviewDatabase database)
                         request.VolatilityDynamics is null?"selected_price_factors":"selected_price_and_volatility_factors"};
             }).ToArray(),
             positions=listed.Select(p=>new{position=p.Row.Accounting.Position,tradeReference=p.Held?.TradeReference,instrumentReference=p.Held?.InstrumentReference,
+                operatorLines=p.Row.Accounting.OperatorLines.Select(l=>new{l.Statement.OperatingDate,l.Statement.Label,
+                    l.Revision,stated=Money(l.Stated),amount=Money(l.Change)}),
                 p.Row.Accounting.OpeningMissingAssessments,p.Row.Accounting.ClosingMissingAssessments,
                 state=p.Row.Accounting.HeldAtOpening?p.Row.Accounting.HeldAtClosing?"continuing":"closed":p.Row.Accounting.HeldAtClosing?"new":"cash_only",values=Values([p.Row]),
                 contributions=p.Row.Contributions.Select(c=>new{c.Formula,c.Measure,label=greeks.Single(g=>g.Formula==c.Formula).Label,c.Axes,c.Units,c.FactorUnits,c.Estimate,
@@ -637,7 +654,7 @@ internal sealed class TradingPnlReport(PreviewDatabase database)
                 }
             }
             await RequireBound(connection,view,ct);
-            var cash=await CashLedger(connection,view.CalculationFrame,SchedulePreview.ParseAt(view.Context.KnownAt),chosen,request.TradeIds,ct);
+            var cash=await CashLedger(connection,view.CalculationFrame,SchedulePreview.ParseAt(view.Context.KnownAt),chosen,request.TradeIds,available.Trades,prepared,ct);
             var commissions=await CommissionPnlStore.Read(connection,database.Manifest.CatalogId,view.CalculationFrame,SchedulePreview.ParseAt(view.Context.KnownAt),chosen,request.TradeIds,cash,ct);
             return new Endpoint(view,convention,point,prepared,available.Trades,chosen,selectedBooks,cash,request.TradeIds,commissions){OpeningVolShocks=openingVolShocks};
         },ct);
@@ -655,6 +672,8 @@ internal sealed class TradingPnlReport(PreviewDatabase database)
             transfers=Money(Sum(rows,r=>r.Accounting.NonEarningTransfers)),economicPnl=Money(Sum(rows,r=>r.Accounting.EconomicPnl)),
             // Commission payments, stated apart and never part of economic P&L (D496).
             commissions=Money(Sum(rows,r=>r.Accounting.CommissionPayments)),
+            operatorSupplied=rows.Any(r=>!r.Accounting.OperatorLines.IsEmpty)
+                ?Money(rows.Select(r=>r.Accounting.OperatorSupplied).OfType<ExactMoney>().Aggregate((a,b)=>a.Add(b))):null,
             explained=explained.Amount is null?null:Money(explained.Amount),residual=Money(Sum(rows,r=>r.ResidualValueMovement)),unavailableEstimates=explained.Unavailable};
     }
     // The steps from zero to one currency's economic P&L, each of a kind: an opening Greek, the residual, period cash
@@ -748,7 +767,7 @@ internal sealed class TradingPnlReport(PreviewDatabase database)
                             throw Error("vol_surface_stale","The retained volatility surface revision is no longer available in this context.");
                     }
                 }
-                var cash=await CashLedger(connection,frame,SchedulePreview.ParseAt(view.Context.KnownAt),receipt.Books,receipt.CashTradeSelection,ct);
+                var cash=await CashLedger(connection,frame,SchedulePreview.ParseAt(view.Context.KnownAt),receipt.Books,receipt.CashTradeSelection,trades.Trades,null,ct);
                 if(!cash.Select(PnlCashReceipt.From).SequenceEqual(receipt.Cash))throw Error("pnl_accounting_coverage","The exact retained cash-allocation evidence is unavailable.");
                 if(receipt.Commissions is {} retainedFees)
                 {
@@ -762,11 +781,26 @@ internal sealed class TradingPnlReport(PreviewDatabase database)
         }
     }
     private async Task<ImmutableArray<AccountingFlow>> CashLedger(NpgsqlConnection connection,InputFrame frame,DateTimeOffset knownAt,
-        ImmutableArray<Guid> books,ImmutableArray<Guid>? trades,CancellationToken ct)
+        ImmutableArray<Guid> books,ImmutableArray<Guid>? trades,ImmutableArray<RiskTradeChoice> held,
+        PortfolioValuation.Prepared? prepared,CancellationToken ct)
     {
         var native=await CashPaymentStore.Ledger(connection,database.Manifest.CatalogId,frame,books,trades,ct);
         var swaps=await SwapPnlStore.Ledger(connection,database.Manifest.CatalogId,frame,knownAt,books,trades,ct);
-        return [..native.Concat(swaps).OrderBy(f=>f.AllocationId)];
+        var flows=native.AddRange(swaps);
+        foreach(var product in HostProductModules.Default.ValuationContributions.OfType<IProductPnlLedger>())
+        {
+            var selected=held.Where(t=>t.Product==product.Key).ToImmutableArray();
+            if(selected.IsEmpty)continue;
+            var ids=selected.Select(t=>t.TradeId).ToHashSet();
+            var facts=prepared?.Sources.SelectMany(s=>s.Portfolio.Setup.AccountingFacts.Values)
+                .Where(f=>ids.Contains(f.Position.TradeId)).ToArray();
+            // A valuation alone may omit incomplete accounting. Ask the owner
+            // to identify the missing facts on a report, and on every replay.
+            flows=flows.AddRange(facts is not null&&ids.SetEquals(facts.Select(f=>f.Position.TradeId))
+                ?facts.SelectMany(f=>f.Flows)
+                :await product.ReadLedger(database,connection,frame,knownAt,selected,ct));
+        }
+        return [..flows.OrderBy(f=>f.AllocationId)];
     }
     private async Task RequireBound(NpgsqlConnection connection,TradingView view,CancellationToken ct)
     {

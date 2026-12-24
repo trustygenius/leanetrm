@@ -6,7 +6,7 @@ import {currencyKey} from './currency-labels.js';
 import {bridgeChart} from './pnl-bridge.js';
 import {displayDate} from './market-view.js';
 import {riskDeltaLabel,riskGammaLabel,volatilityDynamicsLabel} from './risk-report.js';
-import {amount,commissionBridgePolicy,estimates,isZero,unavailable,type Contribution,type Currency,type Endpoint,type GreekEffect,type Position,type Report,type ReportingCurrencyLine,type Total,type Values} from './pnl-model.js';
+import {amount,commissionBridgePolicy,estimates,isZero,quietPosition,unavailable,type Contribution,type Currency,type Endpoint,type GreekEffect,type Position,type Report,type ReportingCurrencyLine,type Total,type Values} from './pnl-model.js';
 
 type Shown={instant:(at:string)=>string;currency:number;chooseCurrency:(index:number)=>void};
 const currencyId=(c:Currency)=>currencyKey({code:c.code,...c.revision});
@@ -44,7 +44,16 @@ export function drawReport(host:HTMLElement,report:Report,shown:Shown){
   return;
  }
  const total=report.totals[shown.currency]??report.totals[0],rows=report.positions.filter(p=>currencyId(p.values.economicPnl.currency)===currencyId(total.currency));
- host.append(hero(report,total,rows.length,shown),metrics(total.values),factorsSection(report,total),bridgeSection(report,total),timeSection(report,total,shown),positionsSection(report,rows));
+ host.append(hero(report,total,rows.length,shown),metrics(total.values));
+ const lines=rows.flatMap(p=>(p.operatorLines??[]).map(line=>():Cells=>[
+  holdingName(p),line.operatingDate,line.label,String(line.revision),amount(line.stated),amount(line.amount)]));
+ if(lines.length){
+  const part=section('pnl-operator','Operator-supplied amounts');
+  part.append(node('p','The operator supplies each stated amount. These amounts are not estimated and are excluded from economic P&L. Change shows the difference from the opening balance.'),
+   table(['Holding','Operating date','Item','Revision','Stated amount','Change'],lines));
+  host.append(part);
+ }
+ host.append(factorsSection(report,total),bridgeSection(report,total),timeSection(report,total,shown),positionsSection(report,rows));
  if(report.reportingCurrency)host.append(reportingCurrencySection(report,shown));
  if(report.commissions)host.append(commissionsSection(report));
 }
@@ -194,6 +203,7 @@ function metrics(values:Values){
  const cards=node('div');cards.className='pnl-metrics';
  // Commissions paid are stated beside P&L and are no part of it (D496).
  for(const [label,money] of [['PV movement',values.valueMovement],['Period cash',values.cash],['Available Greek effects',values.explained],['Residual',values.residual],
+  ...(values.operatorSupplied?[['Operator supplied, outside economic P&L',values.operatorSupplied] as const]:[]),
   ...(values.commissions?[['Commission payments, not in P&L',values.commissions] as const]:[])] as const){
   const card=node('div');card.append(node('span',label),money?amount(money):unavailable());cards.append(card);
  }
@@ -277,6 +287,7 @@ type SortKey='openingValue'|'closingValue'|'cash'|'commissions'|'economicPnl'|'e
 const columns=(hasVol:boolean):[string,SortKey|null][]=>[['Holding',null],['Book',null],['Priced on',null],['Status',null],['Opening PV','openingValue'],['Closing PV','closingValue'],['Cash','cash'],['Commissions','commissions'],
  ['P&L','economicPnl'],[hasVol?'Price & vol Greeks':'Price Greeks','explained'],['Residual','residual']];
 const pageSize=100;
+const holdingName=(p:Position)=>p.tradeReference&&p.instrumentReference?`${p.tradeReference} · ${p.instrumentReference}`:'Ledger cash';
 
 // Holdings and cash of one currency. A holding whose value did not move and that paid or earned nothing is counted and listed on
 // request; a holding's estimates open in a row of their own beneath it. Ledger cash of a trade held at neither close has no reference.
@@ -285,10 +296,10 @@ function positionsSection(report:Report,all:Position[]){
  const paging=node('div'),previous=node('button','Previous rows'),next=node('button','Next rows'),range=node('span');
  const books=new Map(report.scope.books.map(b=>[b.id,b.name]));
  const factors=new Map([...report.factors.map(f=>[f.axis,f.label] as const),...(report.volatilityFactors??[]).map(f=>[f.axis,f.label] as const)]);
- const still=(p:Position)=>!p.values.incomplete&&[p.values.valueMovement,p.values.cash,p.values.economicPnl,...(p.values.commissions?[p.values.commissions]:[])].every(isZero),quiet=all.filter(still).length;
+ const still=quietPosition,quiet=all.filter(still).length;
  // Commission payments sit only on a commission's own cash row, so their column shows when this currency has one (D496).
  const paid=all.some(p=>p.values.commissions&&!isZero(p.values.commissions)),shownColumns=columns(attributesVolatility(report)).filter(([,key])=>key!=='commissions'||paid);
- const name=(p:Position)=>p.tradeReference&&p.instrumentReference?`${p.tradeReference} · ${p.instrumentReference}`:'Ledger cash',identity=(p:Position)=>p.position.tradeId+'/'+p.position.bindingId;
+ const name=holdingName,identity=(p:Position)=>p.position.tradeId+'/'+p.position.bindingId;
  const pricedOn=(axes:string[],between:string)=>factorName(axes.map(axis=>factors.get(axis)??axis).join(between));
  let sort:{key:SortKey;descending:boolean}|undefined,quietShown=false,page=0;const open=new Set<string>();
  // A column that sorts has a button. The headings are built once, so the keyboard stays on a button when the rows are drawn again.

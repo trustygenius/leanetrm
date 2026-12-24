@@ -147,8 +147,9 @@ public static class ScheduleOperations
         if(row.Operation is null||row.Parameters is null||!Parameters.TryGetValue(row.Operation,out var keys)||
             !row.Parameters.Keys.Order(StringComparer.Ordinal).SequenceEqual(keys.Order(StringComparer.Ordinal))||row.Parameters.Values.Any(value=>value is null))
             throw ScheduleDefinition.Error("A row has an unsupported operation or a missing/unknown parameter.");
-        if(row.Operation==OperatingContractScheduleSource.Operation&&row.Parameters["selection"]!=OperatingContractScheduleSource.Selection)
-            throw ScheduleDefinition.Error("The operating contract price requires its explicit flat-contract projection policy.");
+        if(row.Operation==OperatingContractScheduleSource.Operation&&row.Parameters["selection"] is not
+            (OperatingContractScheduleSource.Selection or OperatingContractScheduleSource.GasDaySelection))
+            throw ScheduleDefinition.Error("The operating contract price requires an explicit supported projection policy.");
         if(row.Operation==ContractObservationScheduleSource.Operation)ContractObservationScheduleSource.Require(row);
         if(row.Operation==AssessmentScheduleSource.Operation)AssessmentScheduleSource.Require(row);
         if(row.Operation==CurvePriceScheduleSource.Operation)_=CurvePriceScheduleSource.Interval(row);
