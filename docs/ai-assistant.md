@@ -25,9 +25,8 @@ sequence is in §12; the checkpoint history below records how the current slice
 was assembled. The older tool/page inventory and direct curve-save description
 are historical contracts; the workspace extension records current admission and
 human-approved commands. Cards/Show card and agent notes remain unimplemented.
-The [Ask view](ask-view.md) (D641–D644) decides a full-screen form of the panel,
-the card contract, a usage cap and saved cards. Its installation record is stored;
-no page uses it yet.
+The [Ask view](ask-view.md) (D641, D643) decides a full-screen form of the panel
+and a usage cap. Its installation record is stored; no page uses it yet.
 
 The following checkpoint history describes the original phase-1 implementation;
 references to saved context objects are superseded by the
@@ -290,7 +289,7 @@ foreign keys, audited operations with operation identities and expected versions
 | Turns | Conversation, agent version, grant, question, answer and incomplete marker, pinned-context record (§7.2), page report, source set, included earlier turns, runtime-set version, limits, state, outcome, worker generation, fencing-token digest, session binding, timestamps | States move forward only |
 | Turn events | Ordered stream events | Append-only |
 | Tool reads | Result or failure code; exact read-operation version; each catalog with the access function and permission checked; read instant for current-only reads | Immutable |
-| Cards | Validated specification, server-composed title, projected rows, bound tool reads, issued targets (D642, not built) | Immutable |
+| Cards | Validated specification, server-composed title, bound tool reads, issued targets | Immutable |
 | Model calls | Turn or test (test: administrator, token digest, parameters), attempt, start instant, exact model and provider versions, requested and served identifier, service tier, usage-mapping version, per-dimension counts and states, cost method, price revision, cost, outcome | Immutable once closed |
 | Worker generation | Current agent-worker generation (§7.4) | Advanced at worker start |
 
@@ -817,8 +816,7 @@ The tool set is fixed; each tool is switched on per agent version.
   loop's next call opens only once each request has one. A step records its tool, the
   operation and the instant it read, the request's input (an object of at most 8 KiB,
   absent only when its arguments were refused) and its code; its event carries only
-  its number, tool and code. Results are not stored; a card stores the rows it draws
-  (D642).
+  its number, tool and code. Results are stored with cards (step 7), their consumer.
 - A refusal before the agent's context is bound adds none to the source set; once
   bound, a read's accesses join the source set even when it is then denied or fails.
 - Read market data reads the pinned frame only; curve history is not read yet.
@@ -1295,19 +1293,18 @@ credential entries read only "key replaced".
 
 ### 10.2 Cards
 
-Not built. D642 sets the contract, in [ask-view.md](ask-view.md#cards-d642); it
-replaces the four kinds D151 named. In this panel:
-
-- The agent submits a typed specification that names one of its turn's reads and
-  what to show of it. It holds no numbers and no free text; anything else is
-  `card_invalid`. A trade ticket's proposed terms are the one stated exception.
-- Titles, labels, values and display strings come only from the server. The footer
-  names the reads and their context.
-- The browser draws cards with the existing table and chart components (D80). At
-  creation, in the same transaction and recheck, the server issues and stores the
-  navigation target of each bound row or point that has one, within the card data
-  size. A click uses the stored target and sends no command; a reopened card shows
-  targets only after the replay recheck. No target is issued after the turn ends.
+- The agent submits a typed specification: a kind (table, bar chart, line chart, value
+  tiles) and bindings from card fields to fields of this turn's reads. It holds no
+  numbers and no free text; anything else is `card_invalid`.
+- The server composes the title from the bound reads' display names and pinned context
+  (or a current-only read's instant). Labels, values and display strings come only
+  from read schemas and stored reads. The footer names the reads and their context.
+- The browser draws cards with the existing table and chart components (D80), with
+  sort, hover and series toggles. At creation, in the same transaction and recheck,
+  the server issues and stores the navigation target of each bound row or point that
+  has one, within the card data size. A click uses the stored target and sends no
+  command; a re-materialized card shows targets only after the replay recheck. No
+  target is issued after the turn ends.
 
 ## 11. Hosted mode and later phases
 
