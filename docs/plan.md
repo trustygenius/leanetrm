@@ -3057,13 +3057,12 @@ The page assistant brings a bounded slice of this milestone forward in three
 phases (D149): a [local-preview core](ai-assistant.md), agent notes and a hosted
 baseline, which runs the core under `--hosted-pilot` (D192). The slice does not meet
 the acceptance criteria below. Day-over-day and
-period P&L comparison is the next slice. Until the cap decided in D643 is built,
-the slice bounds cost per turn (D153) instead of the resource budgets below.
+period P&L comparison is the next slice and monthly spending caps a later one
+(D153); until caps exist, the slice bounds cost per turn instead of the resource
+budgets below.
 
-The [Ask view](ask-view.md) (D641, D643) is delivered in order: the installation
-record, the remembered choice and the full-screen panel (implemented on this branch
-with migration 0560), then, not built, the usage cap. The cap comes before an
-installation enables Ask for many accounts.
+The [Ask view](ask-view.md) (D641) holds the installation record, the remembered
+choice and the full-screen panel, implemented on this branch with migration 0560.
 Voice input and model-written code are outside it.
 
 Deliver:

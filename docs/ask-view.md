@@ -1,10 +1,10 @@
 # Ask view
 
-Status: decided on 2026-12-24 (D641, D643). The view, its setting and the remembered
+Status: decided on 2026-12-24 (D641). The view, its setting and the remembered
 choice (D641) are implemented on this branch, pending review and merge. Ask is not
-enabled until an editor enables it. The usage cap is **not built**. The
-assistant panel, its reads, proposals and approval flow that this contract extends
-exist today and are described in [ai-assistant.md](ai-assistant.md) and
+enabled until an editor enables it. The assistant panel, its reads, proposals and
+approval flow that this contract extends exist today and are described in
+[ai-assistant.md](ai-assistant.md) and
 [assistant-workspace.md](assistant-workspace.md). Each part below names its
 state, and the change that builds a part updates it here.
 
@@ -12,7 +12,6 @@ state, and the change that builds a part updates it here.
 | --- | --- | --- |
 | Installation record, suggested questions and remembered choice | D641 | Built (migration 0560) |
 | Settings form, full-screen panel and the Traditional and Ask controls | D641 | Built |
-| Usage cap per account | D643 | Not built |
 
 ## The view (D641)
 
@@ -86,24 +85,6 @@ anything the person has typed. It is not sent. No question ships with the applic
 preferences (`assistantView`, `ask` or `traditional`), so it follows the person to
 another browser. Preferences saved before anyone chose have no such member, which
 reads as no choice made yet.
-
-## Usage cap (D643)
-
-One versioned record per workspace, edited with `ManageAgents`, states an amount,
-an exact currency, a calendar day or month, a named time zone, and how many calls
-without a recorded cost an account may make in the period. Every member is
-required. No record means no cap, as today.
-
-- The amount used is the sum of the recorded costs of the account's calls that
-  started in the period, from the records the Usage tab reads.
-- It is checked when a question is admitted and again before each further model
-  call in the turn.
-- Costs are never added across currencies. While a cap is in force, an agent
-  priced in another currency is refused, naming both.
-- A call without a recorded cost is never counted as zero. Past the allowed
-  number, further questions are refused with that reason.
-- A call's cost is known only once it ends, and an account has one turn at a time,
-  so an account can pass the cap by at most one call.
 
 ## Outside this contract
 

@@ -599,9 +599,9 @@ and no required stop.
   enables Ask in Administration › AI › Prompts. From then on, people who may use an
   agent see the assistant over the whole workspace after they sign in, until they
   choose **Traditional**, which their account keeps. Every question is a provider call
-  that costs money, and no cap for each account is built yet, so weigh that before
-  enabling it for many accounts. Turning it off again takes effect at each person's
-  next sign-in or reload.
+  that costs money. The spending limit on the provider account is the only cumulative
+  limit, so set it before enabling Ask for many accounts. Turning it off again takes
+  effect at each person's next sign-in or reload.
 - **Recovery.** Nothing beyond the ordinary release backup.
 
 ## Page assistant
