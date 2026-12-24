@@ -71,7 +71,7 @@ internal static class IsoFtrOptionBlotter
                 }
                 catch (MarketDataException ex) when (IsPositionUnavailable(ex))
                 {
-                    row["unavailableReason"] = ex.Message;
+                    row["unavailableReason"] = ex.Code;
                 }
                 yield return [row];
             }
@@ -150,7 +150,7 @@ internal static class IsoArrBlotter
                 }
                 catch (MarketDataException ex) when (IsPositionUnavailable(ex))
                 {
-                    row["unavailableReason"] = ex.Message;
+                    row["unavailableReason"] = ex.Code;
                 }
                 yield return [row];
             }

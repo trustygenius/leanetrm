@@ -15831,3 +15831,44 @@ as booking on that date already does. No such clock was tested.
 Not run: hosted CI on these changes, the other `tools/check_all.py` groups, the
 browser scenarios and an upgrade of a populated database that already holds
 such positions.
+
+### ISO FTR, option and ARR reasons for an unvalued position — 2026-12-24
+
+An ISO FTR obligation, FTR option or ARR that the close could not value put the
+exception's message, not its code, in `unavailableReason`, and the web had no
+reasons for the three instrument types, so one such trade failed the whole
+Blotter row list. Checked on Linux, 4 CPUs, PostgreSQL 19.0, .NET SDK 10.0.402,
+Node 24.22.0 and Chrome for Testing 159, over `master` `3c841a50`, synthetic
+data and owned disposable databases only.
+
+- **Before** the fix: 5 of the 26 tests in `valuation-status`, `iso-ftr` and
+  `iso-ftr-slice3` failed; `tools/run_preview.py --check --iso-ftr-check` and
+  `--iso-ftr-slice3-check` failed at their new reason checks, where the read
+  returned a message holding the delivery period; and the Blotter page showed
+  "The Blotter returned an unknown instrument type." and no rows.
+- **After** it: the same tests passed, and both preview checks passed with
+  `--browser-check` (15 and 13 browser checks), including the **Not valued**
+  chip with its words and unchanged values on the other positions.
+- `tools/run_preview.py --check` passed with `--iso-topology-check` and with
+  `--iso-virtuals-check --browser-check`. `tools/check_iso_topology.py`,
+  `check_iso_ftr.py`, `check_iso_ftr_slice3.py`, `check_iso_virtuals.py` and
+  `check_iso_virtual_evidence_reads.py` passed. `OpenEtrm.MarketData.Checks`
+  passed with `--iso-topology`, `--iso-ftr`, `--iso-ftr-slice3` and
+  `--iso-virtuals`, and `OpenEtrm.Api.Checks` with `--iso-topology`,
+  `--iso-ftr` and `--product-modules`.
+- `npm test --prefix web`: 3,163 of 3,170 tests passed. The 7 failures are the
+  typed day quantity tests of `deal-ticket-browser`. Run on their own, all 10
+  tests of that group failed both with this change and on unmodified
+  `3c841a50`; the cause was not determined.
+- `tools/check_module_boundaries.py`, `tools/check_standalone.py`,
+  `tests/test_check_all.py`, `tests/test_decision_numbers.py`,
+  `tests/test_documentation_check.py` and `tests/test_module_boundaries.py`
+  passed; ruff and ty pass on the two changed Python checks.
+
+Not run: hosted CI and the other `tools/check_all.py` groups. Only
+`iso_ftr_mta_missing` and `iso_arr_clearing_missing` were produced by a live
+read; the other codes are covered by the web tests.
+
+Known limitation: `iso_ftr_da_source_ambiguous` does not reach a position. When
+a pricing node has two visible day-ahead sources, the database raises it as its
+own error and the whole workspace read answers `422`, also before this change.

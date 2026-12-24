@@ -72,7 +72,7 @@ internal static class IsoFtrBlotter
                 }
                 catch (MarketDataException ex) when (IsPositionUnavailable(ex))
                 {
-                    row["unavailableReason"] = ex.Message;
+                    row["unavailableReason"] = ex.Code;
                 }
                 yield return [row];
             }

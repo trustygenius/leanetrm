@@ -1346,6 +1346,71 @@ def run_checks(
         flush=True,
     )
 
+    # 8. D220: an option without a path mark and an ARR whose auction has no clearing prices state fixed reason codes
+    unmarked_option = trader.call(
+        "iso/ftr/options/book",
+        {
+            **ercot_hu_req,
+            "requestId": str(uuid4()),
+            "sourceNodeId": hb_houston,
+            "sinkNodeId": hb_west,
+            "memo": "Synthetic ERCOT option without an auction mark",
+        },
+    )
+    unpriced_auction = editor.call(
+        "iso/auctions/save",
+        {
+            "requestId": str(uuid4()),
+            "isoReferenceCatalogId": ref_cat,
+            "isoReferenceRevisionId": ref_rev,
+            "isoMarketCode": "pjm",
+            "auctionKind": "monthly",
+            "auctionCode": "PJM_2026_08_M",
+            "roundNumber": 1,
+            "deliveryFrom": "2026-08-01",
+            "deliveryTo": "2026-09-01",
+            "clearingKnownAtUtc": "2020-12-15T12:00:00Z",
+            "status": "cleared",
+        },
+    )
+    unpriced_arr = trader.call(
+        "iso/ftr/arrs/allocate",
+        {
+            **arr_req,
+            "requestId": str(uuid4()),
+            "stageCode": "Stage 2",
+            "linkedAuctionId": unpriced_auction["id"],
+            "deliveryFrom": "2026-08-01",
+            "deliveryTo": "2026-09-01",
+            "externalAllocationId": "PJM-ARR-S2-001",
+            "memo": "Synthetic PJM Stage 2 ARR without clearing prices",
+        },
+    )
+    report = trader.call(
+        "trading/workspace",
+        {
+            "context": ws_ctx,
+            "view": TRADES_VIEW,
+            "summaries": [],
+            "bookingCatalog": "directory",
+        },
+    )["blotter"]
+    rows = {h["tradeId"]: h for h in report["holdings"]}
+    for booked, reason in (
+        (unmarked_option, "iso_ftr_mta_missing"),
+        (unpriced_arr, "iso_arr_clearing_missing"),
+    ):
+        row = rows[booked["tradeId"]]
+        assert (row["unavailableReason"], row["presentValue"]) == (reason, None), row
+    assert _exact(rows[opt1["tradeId"]]["presentValue"]) == opt1_pv
+    # 30 MW of the Stage 1A ARR remain cash: (6.00 - 2.00) * 352 * 30 = 42240
+    assert _exact(rows[arr_alloc["tradeId"]]["presentValue"]) == Fraction(42240)
+    assert report["unvaluedPositions"] == 2, report["unvaluedPositions"]
+    print(
+        "PASS Slice 3 unvalued option and ARR: fixed reason codes without message text, and the other positions keep their values",
+        flush=True,
+    )
+
 
 def run_upgrade_check() -> None:
     """Verify live PostgreSQL 19 migration upgrade from 0532 -> 0533 on a populated database."""

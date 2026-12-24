@@ -84,7 +84,7 @@ test('desk-model projects ISO FTR option and ARR Blotter rows cleanly (long/shor
   fixedAmountFormat:{decimals:2,tie:'to_even',group:true,trim:false},
  };
 
- const rows=positionRows([
+ const holdings=[
   {
    ...base,
    instrumentType:'iso_ftr_option',
@@ -157,7 +157,8 @@ test('desk-model projects ISO FTR option and ARR Blotter rows cleanly (long/shor
    presentValue:'0',
    direction:'buy',
   },
- ]);
+ ];
+ const rows=positionRows(holdings);
 
  assert.equal(rows.length,4);
  assert.equal(rows[0].pill,'FTR OPT');
@@ -179,4 +180,13 @@ test('desk-model projects ISO FTR option and ARR Blotter rows cleanly (long/shor
  assert.equal(rows[3].side,'Converted ARR');
  assert.equal(rows[3].exposure,'flat');
  assert.equal(rows[3].value,'0');
+
+ // Options and ARRs the close cannot value state their reasons in their own rows and leave the others listed.
+ const [option,shortOption,arr,converted]=positionRows([
+  {...holdings[0],presentValue:null,unavailableReason:'ercot_rn_option_determinants_missing'},holdings[1],
+  {...holdings[2],presentValue:null,unavailableReason:'iso_arr_clearing_missing'},holdings[3],
+ ]);
+ assert.deepEqual([option.value,option.unavailable],[null,'ERCOT derating and hedge value determinants are missing for one or more settled hours']);
+ assert.deepEqual([arr.value,arr.unavailable],[null,'Linked auction clearing prices are unavailable at this close']);
+ assert.deepEqual([shortOption.value,converted.value],['-215.025','0']);
 });
