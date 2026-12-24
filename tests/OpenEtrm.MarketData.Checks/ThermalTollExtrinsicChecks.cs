@@ -81,7 +81,7 @@ internal static class ThermalTollExtrinsicChecks
         return sign * y;
     }
 
-    private sealed class ThermalEnv
+    internal sealed class ThermalEnv
     {
         public required Fixture Fixture { get; init; }
         public required CurveModel Model { get; init; }
