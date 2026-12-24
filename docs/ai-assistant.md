@@ -26,8 +26,8 @@ was assembled. The older tool/page inventory and direct curve-save description
 are historical contracts; the workspace extension records current admission and
 human-approved commands. Cards/Show card and agent notes remain unimplemented.
 The [Ask view](ask-view.md) (D641–D644) decides a full-screen form of the panel,
-the card contract, a usage cap and saved cards. Its installation record is stored;
-no page uses it yet.
+the card contract, a usage cap and saved cards. The full-screen form is implemented,
+and is off until an editor enables it.
 
 The following checkpoint history describes the original phase-1 implementation;
 references to saved context objects are superseded by the
@@ -1264,7 +1264,8 @@ credential entries read only "key replaced".
   at 760 px and below it is a full-width sheet. Temporary window or navigation
   constraints preserve the preferred width for when space returns. Page layouts
   reflow to their available workspace or dock-pane width. A launcher toggles it and
-  is hidden without `UseAgents` or a usable agent.
+  is hidden without `UseAgents` or a usable agent. Where an installation enables
+  [Ask](ask-view.md) (D641), the same panel also opens over the whole workspace.
 - The panel keeps its conversation across pages and has its own busy state. Closing or
   reloading does not cancel a turn; after a reload the panel reads the unfinished turn
   and resumes with `after`. A turn finishing while the panel is closed shows a

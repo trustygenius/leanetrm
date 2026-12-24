@@ -1,17 +1,17 @@
 # Ask view
 
-Status: decided on 2026-12-24 (D641–D644). The installation record and the saved
-choice are stored and served on this branch, pending review and merge. No page
-uses them yet, so nothing changes for a person. The rest is **not built**. The
-assistant panel, its reads, proposals and approval flow that this contract extends
+Status: decided on 2026-12-24 (D641–D644). The view, its setting and the remembered
+choice (D641) are implemented on this branch, pending review and merge. Ask is not
+enabled until an editor enables it. Cards, the usage cap and saved cards are **not
+built**. The assistant panel, its reads, proposals and approval flow that this contract extends
 exist today and are described in [ai-assistant.md](ai-assistant.md) and
 [assistant-workspace.md](assistant-workspace.md). Each part below names its
 state, and the change that builds a part updates it here.
 
 | Part | Decision | State |
 | --- | --- | --- |
-| Installation record, suggested questions and remembered choice | D641 | Storage and API built (migration 0560); no page uses them |
-| Settings form, full-screen panel and the Traditional and Ask controls | D641 | Not built |
+| Installation record, suggested questions and remembered choice | D641 | Built (migration 0560) |
+| Settings form, full-screen panel and the Traditional and Ask controls | D641 | Built |
 | Cards and their receipts | D642 | Not built |
 | Usage cap per account | D643 | Not built |
 | Saved cards | D644 | Not built |
@@ -26,10 +26,11 @@ opens it again. No existing page is removed or changed.
 
 | Situation | What opens |
 | --- | --- |
-| Sign-in, Ask enabled, no choice made yet | Ask |
-| Sign-in with a remembered choice | That choice |
-| A link to a page, a reference address or a risk address | Traditional for that visit; the remembered choice is unchanged |
+| Sign-in or reload, Ask enabled, no choice made yet | Ask |
+| Sign-in or reload with a remembered choice | That choice |
+| The address names a page: a page link, a reference address or a risk address, also one that a reload finds there | That page in Traditional, whatever the remembered choice, which is unchanged |
 | Ask not enabled, no `UseAgents` or `CreateDelegations`, or no usable agent | Traditional, with no Ask control |
+| The setting cannot be read | Traditional, with no Ask control and a notice that says so |
 | A page where the assistant is unavailable | Traditional; the Ask control states why |
 | 760 px and below | The full-width sheet the panel already is, with Traditional in its header |
 
@@ -40,7 +41,19 @@ opens it again. No existing page is removed or changed.
   immediate and a question's context stays visible.
 - Escape closes History in Ask and nothing else.
 - A target or walkthrough that would move the hidden page is a button, **Open in
-  Traditional**, that returns to the workspace and then moves.
+  Traditional**, that returns to the workspace with the assistant at the side and
+  then moves. It does not change the remembered choice.
+- A page that something else opens, such as the Blotter's own window or a followed
+  address, shows in Traditional, so nothing moves unseen. So does a page that asks
+  whether to discard unsaved work. Neither changes the remembered choice.
+- A message for the page stays above Ask, on a phone too. The page's own floating controls and the
+  assistant's launcher are hidden with it.
+- Entering Ask stops a walkthrough that is presenting. Leaving returns the assistant
+  to the side if it was open there.
+- An opening waits for the setting and the agents only where they decide what
+  opens: not for an address that names a page, nor for a choice of Traditional.
+- The setting is read at sign-in and on reload, so a change reaches a person who is
+  already signed in at their next one.
 
 **Installation record.** One versioned record per workspace holds whether Ask is
 enabled and an ordered list of suggested questions: at most 8, each one line of
@@ -60,8 +73,16 @@ A save that is incomplete or outside the bounds is `ask_view_input`, a stale ver
 `ask_view_conflict`. The assistant can read this setting and cannot propose changing
 it.
 
-**Suggested questions.** Choosing one puts it in the question box. It is not
-sent. No question ships with the application.
+**Settings form.** Administration › AI › Prompts holds **Ask view**: whether it is
+enabled, and the questions, one on each line. Blank lines and the spaces around a
+question are left out before it is sent; the server applies the bounds. A save whose
+outcome is unknown is kept for an exact retry or discarded by the person. When another
+editor saved first, the save is refused, the form names the version that is now saved and
+keeps the edit, and only a further Save replaces that version.
+
+**Suggested questions.** Ask offers them as text while the conversation is empty.
+Choosing one puts it in the question box, after
+anything the person has typed. It is not sent. No question ships with the application.
 
 **Remembered choice.** The choice belongs to the account, in its saved
 preferences (`assistantView`, `ask` or `traditional`), so it follows the person to
@@ -178,6 +199,15 @@ permission while waiting, delegated authority, another workspace and the immutab
 history. `tools/check_operating_settings.py` covers the saved choice and migration
 0560's refusal of changed helpers, and `web/tests/assistant-workspace.test.mjs` the
 browser's reading of it.
+
+`web/tests/ask-view-browser.test.mjs` runs the page's own shell with a synthetic
+account. It covers what opens at sign-in, the layout and what a keyboard can reach
+behind it, both controls, Escape, suggested questions, targets, a question about unsaved
+work, what an opening waits for, a page the assistant cannot read, a phone's width, the settings form, and text and focus contrast in all
+three themes, light and dark. `tests/browser/ask-view-flow.mjs` runs the same workflow
+against the application and its database, in the assistant browser suite
+(`--check --assistant-browser-check`) and in the `ask-view` recording. The suite also
+narrows the window over an open contract panel and follows an address while Ask is open.
 
 ## Outside this contract
 

@@ -39,6 +39,12 @@ the recording shows how the panel behaves and says nothing about how a real
 model answers. The assistant panel's acceptance suite and the recorder share
 `tests/browser/assistant-answer-flow.mjs`.
 
+The `ask-view` flow enables Ask in the AI settings, signs in as a trader who
+already allows one synthetic agent, asks a suggested question, follows the answer's
+target with **Open in Traditional**, and reloads to show that the choice of view is
+kept. The same loopback provider answers. The Ask view's acceptance suite and the
+recorder share `tests/browser/ask-view-flow.mjs`.
+
 The `appearance` flow opens a synthetic dashboard, switches among the three
 themes, changes light and dark modes and reloads to verify the stored choice.
 It shares `tests/browser/appearance-flow.mjs` with the dashboard acceptance suite.

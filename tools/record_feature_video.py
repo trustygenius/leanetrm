@@ -19,7 +19,7 @@ from feature_video_flows import flow_script
 
 ROOT = Path(__file__).resolve().parents[1]
 # These flows show assistant answers, so a loopback fake answers their model calls.
-ASSISTANT_FLOWS = frozenset({"assistant-answer"})
+ASSISTANT_FLOWS = frozenset({"ask-view", "assistant-answer"})
 
 
 class Frame(TypedDict):

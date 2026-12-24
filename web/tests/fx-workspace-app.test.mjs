@@ -122,6 +122,7 @@ function createHarness(overrides={}){
   referenceConsole:{show:noop,sync:noop},
   dateEditor:{showContext:noop,load:async()=>{},initialize:async()=>{}},
   jobs:{contextChanged:noop},
+  ask:{leave:noop},
   customCurves:{liveRefresh:async()=>{},load:async()=>{}},
   volSurfaceDefinitions:{load:async()=>{}},
   intervalSeries:{load:async()=>{}},
@@ -156,4 +157,10 @@ test('returnToWorking reloads fxWorkspace on fx-markets when the selected day ha
  const {ctx,getFxLoads}=createHarness({page:'fx-markets'});
  await ctx.returnToWorking();
  assert.equal(getFxLoads(),1,'returnToWorking must reload fxWorkspace when choice.kind is not single');
+});
+
+test('a page something other than Ask opens shows in Traditional, and reading the same page again leaves Ask open',async()=>{
+ let left=0;const {ctx}=createHarness({ask:{leave(){left++;}}});
+ await ctx.setPage('market');assert.equal(left,0);
+ await ctx.setPage('jobs');assert.equal(left,1);
 });

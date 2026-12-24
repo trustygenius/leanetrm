@@ -227,7 +227,7 @@ export type SidePanel=ReturnType<typeof setupSidePanel>;
 
 /**
  * Asks a question inside the panel: what it asks, the answer that keeps things as they are, which has focus, and the one that goes on.
- * Escape keeps, as the first button does.
+ * Escape keeps, as the first button does. `pagequestion` tells whatever covers the page that the person has something to answer on it.
  */
 export function askInPanel(host:HTMLElement,question:{text:string;keep:string;go:string},beforeFocus?:()=>void){
   const slot=host.querySelector<HTMLElement>(`#${host.id}-prompt`)!;
@@ -241,7 +241,7 @@ export function askInPanel(host:HTMLElement,question:{text:string;keep:string;go
     const text=document.createElement('p');text.textContent=question.text;
     const actions=document.createElement('div'),keep=button(question.keep,false);actions.className='side-panel-prompt-actions';actions.append(keep,button(question.go,true));
     slot.onkeydown=event=>{if(event.key==='Escape'){event.preventDefault();finish(false);}};
-    slot.replaceChildren(text,actions);slot.hidden=false;beforeFocus?.();keep.focus();abandoned.addEventListener('abort',abort);
+    slot.replaceChildren(text,actions);slot.hidden=false;slot.dispatchEvent(new Event('pagequestion',{bubbles:true}));beforeFocus?.();keep.focus();abandoned.addEventListener('abort',abort);
   });
 }
 /** Asks inside the panel whether to discard what it holds unsaved. */

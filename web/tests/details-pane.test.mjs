@@ -7,7 +7,7 @@ class Element{
  append(...nodes){this.children.push(...nodes);}prepend(...nodes){this.children.unshift(...nodes);}replaceChildren(...nodes){this.children=nodes;}
  attributes={};setAttribute(name,value){this.attributes[name]=value;}getAttribute(name){return this.attributes[name];}removeAttribute(name){delete this.attributes[name];}
  addEventListener(type,handler){this.handlers[type]=handler;}
- focus(){this.focused=(this.focused??0)+1;}click(){this.onclick?.();}
+ focus(){this.focused=(this.focused??0)+1;}click(){this.onclick?.();}dispatchEvent(){return true;}
  descendants(){return this.children.flatMap(c=>[c,...c.descendants()]);}
  querySelector(selector){return this.descendants().find(c=>selector===`#${c.id}`);}
  querySelectorAll(){return [];}
