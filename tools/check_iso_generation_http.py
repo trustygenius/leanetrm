@@ -6,11 +6,12 @@ import argparse
 import hashlib
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from time import perf_counter
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
 from benchmark_ppa_http import HttpFixture, terms
-from check_iso_virtuals import TRADES_VIEW
+from check_iso_virtuals import TRADES_VIEW, _build_lmp_csv, _exact
 from check_reference_editing import main as cluster
 from crude_parcel_cost_f6_qualification import owned_preview_api
 from interval_curve_fixture import HOLIDAYS
@@ -19,7 +20,10 @@ from ppa_bookings_fixture import prepare as bookings
 from ppa_fixture import prepare as assets
 from preview_client import PreviewClient, initial_frame
 from preview_fixture import (
+    CAT,
     CURRENCY,
+    REV,
+    M,
     R,
     catalogue_fixture,
     fixture,
@@ -35,6 +39,8 @@ BOOK = "d1000000-0000-0000-0000-000000000001"
 DAY = "2026-11-01"
 START = "2026-11-01T04:00:00Z"
 ROOT = "iso/generation/"
+RISK_BOOK = "d1000000-0000-0000-0000-000000000002"
+MARK = "unit_rt_mark"
 
 
 def synthetic(root: Path) -> tuple[str, str, str, dict[str, Any]]:
@@ -50,11 +56,44 @@ def synthetic(root: Path) -> tuple[str, str, str, dict[str, Any]]:
         1,
     )
     manifest["identityIssuer"] = "https://preview.invalid"
+    # The 14:00 Eastern frame is after the normal next-day release. Two
+    # independently marked delivery dates let the risk check distinguish axes.
+    definitions = [
+        f"""INSERT INTO market_data.curves VALUES({M},'{MARK}',{R},'test_power',
+        'test_hub_a','test_power_outright','test_uniform','test_power_target',
+        'direct','fixture','trader_mark','Synthetic real-time power');"""
+    ]
+    observations = []
+    for ordinal, price in enumerate((100, 80)):
+        day = 18 + ordinal
+        contract, series, observation = (str(uuid4()) for _ in range(3))
+        definitions.append(
+            f"""INSERT INTO market_data.contracts VALUES({M},'{contract}',{R},'forward',
+              '2020-12-{day}','2020-12-{day + 1}','2020-12-{day}T23:00:00Z',NULL);
+            INSERT INTO market_data.series VALUES({M},'{series}','unit_{day}',{R},'{contract}','test_power_outright',NULL);
+            INSERT INTO market_data.curve_members VALUES({M},'{MARK}','{contract}',{ordinal});"""
+        )
+        observations.append(
+            f"""INSERT INTO market_data.observations VALUES('{CAT}','{observation}','{REV}',
+            '{series}',{R},'fixture','unit_day_{day}','1','trader_mark','final',
+            '2020-12-01T12:00:00Z','{datetime.now(UTC).isoformat()}',{price},NULL);"""
+        )
+        for frame in manifest["frames"]:
+            if frame["at"].startswith("2020-12-18"):
+                frame["at"] = "2020-12-18T19:00:00Z"
+                frame["observationIds"].append(observation)
+                frame["curveContracts"].setdefault(MARK, []).append(contract)
+    market = market.replace(
+        "UPDATE market_data.revisions SET",
+        "\n".join(definitions) + "\nUPDATE market_data.revisions SET",
+        1,
+    )
+    market = market.rsplit("COMMIT;", 1)[0] + "\n".join(observations) + "\nCOMMIT;"
     return ref, market, grants, manifest
 
 
 def check_http(url: str, query: Callable[[str], str], manifest: dict[str, Any]) -> None:
-    """Book a resource, reject double claims and check the unpriced blotter."""
+    """Book a resource, reject double claims and check its value before clearing."""
     ppa_fixture = HttpFixture(url, manifest, None)
     editor, trader = ppa_fixture.editor, ppa_fixture.client
     frame = initial_frame(trader.call("workspace"), "2020-12-18")["id"]
@@ -87,7 +126,14 @@ def check_http(url: str, query: Callable[[str], str], manifest: dict[str, Any]) 
                     "displayName": "Synthetic generator",
                     "nodeKind": "generator",
                     "activeFrom": "2020-01-01",
-                }
+                },
+                {
+                    "nodeCode": "HEDGE_HUB",
+                    "externalNodeId": "H1",
+                    "displayName": "Synthetic hedge hub",
+                    "nodeKind": "hub",
+                    "activeFrom": "2020-01-01",
+                },
             ],
         },
     )
@@ -109,13 +155,13 @@ def check_http(url: str, query: Callable[[str], str], manifest: dict[str, Any]) 
         },
     )
 
-    def series(kind: str, minutes: int) -> str:
+    def series(kind: str, minutes: int, prefix: str = "unit_") -> str:
         return editor.call(
             "interval-series/define",
             {
                 "requestId": str(uuid4()),
                 "kind": kind,
-                "code": "unit_" + kind,
+                "code": prefix + kind,
                 "name": "Generator " + kind,
                 "clock": "synthetic_eastern",
                 "intervalMinutes": minutes,
@@ -219,6 +265,13 @@ def check_http(url: str, query: Callable[[str], str], manifest: dict[str, Any]) 
     ppa(True, 422)
     trader.call(ROOT + "book", {**book, "requestId": str(uuid4())}, expected=409)
     trade = position["tradeId"]
+    for key in ("awardSeries", "availableSeries", "meterSeries", "instructionSeries"):
+        error = editor.call("interval-series/revise", revision(book[key]), expected=409)
+        assert error["code"] == "iso_generation_series_conflict", error
+    unbound = series("metered_energy", 5, "unbound_")
+    assert editor.call("interval-series/revise", revision(unbound))["revision"] == 1
+    # The long open term spans both clock changes and has no awards yet.
+    started = perf_counter()
     ws = trader.call(
         "trading/workspace",
         {
@@ -233,11 +286,372 @@ def check_http(url: str, query: Callable[[str], str], manifest: dict[str, Any]) 
         },
     )
     (row,) = [h for h in ws["blotter"]["holdings"] if h["tradeId"] == trade]
-    assert (
-        row["presentValue"] is None
-        and row["unavailableReason"] == "iso_generation_unpriced"
-    )
+    assert row["presentValue"] == "0" and row["unavailableReason"] is None, row
+    assert row["measure"] == "iso_generation_present_value"
+    assert row["mark"] is None and row["fixedPrice"] is None
+    print(f"135 open days in the trading workspace in {perf_counter() - started:.3f}s")
     check_facts(editor, trader, trade, query, manifest["workspaceId"])
+    metered = {
+        **book,
+        "requestId": str(uuid4()),
+        "bookId": RISK_BOOK,
+        "deliveryFrom": "2020-12-18",
+        "deliveryTo": "2020-12-20",
+        "actualRule": {
+            **book["actualRule"],
+            "version": "pjm_da_normal_release_replay_v1",
+        },
+        "mark": MARK,
+        "contractRule": "operating_day_contract_v1",
+        "awardSeries": series("da_award_power", 60, "risk_"),
+        "instructionSeries": series("rt_dispatch_power", 5, "risk_"),
+        "availableSeries": series("available_power", 5, "risk_"),
+        "meterSeries": series("metered_energy", 5, "risk_"),
+    }
+    booked = trader.call(ROOT + "book", metered)
+    hub = query(
+        "SELECT id FROM market_data.iso_pricing_nodes WHERE node_code='HEDGE_HUB';"
+    )
+    november = trader.call(
+        ROOT + "book",
+        {
+            **book,
+            "requestId": str(uuid4()),
+            "bookId": RISK_BOOK,
+            "snapshotId": initial_frame(trader.call("workspace"), "2020-12-17")["id"],
+            "tradeDate": "2020-12-17",
+            "deliveryFrom": "2020-11-30",
+            "deliveryTo": "2020-12-01",
+            "payment": {**book["payment"], "days": 18},
+            "awardSeries": series("da_award_power", 60, "paid_"),
+            "instructionSeries": series("rt_dispatch_power", 5, "paid_"),
+            "availableSeries": series("available_power", 5, "paid_"),
+            "meterSeries": series("metered_energy", 5, "paid_"),
+        },
+    )
+    check_portfolio(
+        url, editor, trader, metered, booked["tradeId"], hub, november["tradeId"]
+    )
+
+
+def check_portfolio(
+    url: str,
+    editor: PreviewClient,
+    trader: PreviewClient,
+    book: dict[str, Any],
+    trade: str,
+    hub: str,
+    november: str,
+) -> None:
+    """Trace delivered deviations and two independent open marks through the generic risk path."""
+    risk = PreviewClient(url)
+    risk.bootstrap()
+    risk.call("profile", {"profile": "risk"})
+    workspace = risk.call("workspace")
+    context = {
+        "snapshotId": initial_frame(workspace, "2020-12-18")["id"],
+        "convention": "trading_workspace_v1",
+        "knowledgeMode": "current",
+    }
+    scope = {"context": context, "bookIds": [RISK_BOOK], "portfolioIds": []}
+    choices = risk.call(
+        "portfolio/risk/scope", {**scope, "tradeIds": [trade], "offset": 0, "limit": 10}
+    )
+    (choice,) = choices["selectedTrades"]
+    assert choice["product"] == "iso_generation" and choice["tradeId"] == trade
+    start = datetime(2020, 12, 18, 5, tzinfo=UTC)
+    prior = datetime(2020, 11, 30, 5, tzinfo=UTC)
+
+    def record(
+        kind: str,
+        day: int,
+        offset: int,
+        values: list[int | None],
+        position: str = trade,
+    ) -> None:
+        midnight = (prior if position == november else start) + timedelta(days=day)
+        step = timedelta(minutes=60 if kind == "award" else 5)
+        trader.call(
+            ROOT + "record",
+            {
+                "requestId": str(uuid4()),
+                "tradeId": position,
+                "kind": kind,
+                "operatingDate": midnight.date().isoformat(),
+                "reason": "Synthetic portfolio check",
+                "intervals": [
+                    {
+                        "start": (midnight + step * (i + offset)).isoformat(),
+                        "value": None if v is None else str(v),
+                    }
+                    for i, v in enumerate(values)
+                ],
+            },
+        )
+
+    def holding(
+        selected: dict[str, Any], position: str = trade
+    ) -> tuple[dict[str, Any], dict[str, Any]]:
+        reply = risk.call(
+            "trading/blotter",
+            {
+                "context": selected,
+                "view": {**TRADES_VIEW, "bookIds": [RISK_BOOK]},
+            },
+        )
+        (row,) = [r for r in reply["holdings"] if r["tradeId"] == position]
+        return row, {
+            **context,
+            "knowledgeMode": "retained",
+            "contextId": reply["context"]["contextId"],
+        }
+
+    def source(session: str, step: int, dataset: str, role: str, node: str) -> str:
+        saved = editor.call(
+            "iso/lmp/sources/save",
+            {
+                "requestId": str(uuid4()),
+                "nodeId": node,
+                "isoReferenceCatalogId": book["isoReferenceCatalogId"],
+                "isoReferenceRevisionId": book["isoReferenceRevisionId"],
+                "provider": "PJM",
+                "dataset": dataset,
+                "market": session,
+                "intervalMinutes": step,
+                "seriesRole": role,
+            },
+        )
+        return str(saved["id"])
+
+    def publish(
+        handle: str,
+        minutes: int,
+        prices: list[int],
+        rev: int = 1,
+        first: datetime = start,
+    ) -> None:
+        editor.call(
+            "iso/lmp/import",
+            {
+                "requestId": str(uuid4()),
+                "sourceId": handle,
+                "provenanceKind": "SyntheticFixture",
+                "fileFormat": "csv",
+                "fileContent": _build_lmp_csv(
+                    [
+                        {"hourStartUtc": (first + timedelta(hours=h)).isoformat()}
+                        for h in range(len(prices))
+                    ],
+                    interval_minutes=minutes,
+                    provider_revision=rev,
+                    values_fn=lambda h, _: (
+                        str(prices[h]),
+                        str(prices[h] - 3),
+                        "2",
+                        "1",
+                    ),
+                ),
+            },
+        )
+
+    record("award", 0, 0, [500] + [0] * 13)
+    record("meter", 0, 0, [42] * 11 + [38] + [0] * (13 * 12))
+    assert holding(context)[0]["unavailableReason"] == "iso_generation_gap"
+    da = source("DA", 60, "da_hrl_lmps", "da_hourly_lmp", book["nodeId"])
+    rt = source("RT", 5, "rt_five_min_lmps", "rt_physical_interval_lmp", book["nodeId"])
+    publish(da, 60, [48] + [50] * 47)
+    assert holding(context)[0]["unavailableReason"] == "iso_generation_gap"
+    publish(rt, 5, [80] * 14)
+    publish(source("RT", 60, "rt_hrl_lmps", "rt_virtual_hourly_lmp", hub), 60, [60])
+    hedge = trader.call(
+        "iso/virtuals/book",
+        {
+            **trade_booking(),
+            **{
+                key: book[key]
+                for key in (
+                    "snapshotId",
+                    "bookId",
+                    "definitionRevisionId",
+                    "isoReferenceCatalogId",
+                    "isoReferenceRevisionId",
+                    "isoMarketCode",
+                    "isoAccountId",
+                )
+            },
+            "requestId": str(uuid4()),
+            "tradeId": None,
+            "tradeDate": "2020-12-17",
+            "operatingDate": "2020-12-18",
+            "sourceNodeId": hub,
+            "sinkNodeId": None,
+            "virtualKind": "virtual_demand",
+            "settlementPolicy": "energy_da_rt_spread_v1",
+            "rtSourcePolicy": "hourly_integrated_rt_lmp_v1",
+            "valuationPolicy": "intraday_rt_forward_mark_v1",
+            "paymentAtUtc": "2020-12-24T18:00:00Z",
+            "quantityScale": "1",
+            "externalStripId": "UNIT-HEDGE",
+            "memo": "Synthetic hub hedge",
+            "slots": [
+                {
+                    "hourStartUtc": "2020-12-18T05:00:00Z",
+                    "hourEndUtc": "2020-12-18T06:00:00Z",
+                    "hourBeginning": 0,
+                    "dstOccurrence": 1,
+                    "clearedMw": "500",
+                    "clearedDaPrice": "50",
+                }
+            ],
+        },
+    )
+
+    def hedge_value() -> None:
+        rows = risk.call(
+            "trading/blotter",
+            {"context": context, "view": {**TRADES_VIEW, "bookIds": [RISK_BOOK]}},
+        )["holdings"]
+        (hedged,) = [r for r in rows if r["tradeId"] == hedge["tradeId"]]
+        assert (
+            _exact(hedged["daClearedCash"]) == -25000
+            and _exact(hedged["presentValue"]) == 5000
+        ), hedged
+
+    hedge_value()
+    # RT-09. Exactly 500 MWh at the generator's 48. A correction to a
+    # five-minute meter changes the deviation alone (E2E-04 step 10).
+    row, original = holding(context)
+    assert _exact(row["presentValue"]) == 24000, row
+    record("meter", 0, 0, [32])
+    assert _exact(holding(context)[0]["presentValue"]) == 23200
+    assert _exact(holding(original)[0]["presentValue"]) == 24000
+    record("meter", 0, 0, [42])
+    publish(da, 60, [0], 2)
+    assert _exact(holding(context)[0]["presentValue"]) == 0
+    hedge_value()
+    assert _exact(holding(original)[0]["presentValue"]) == 24000
+
+    def delta(day: str, expected: int, amount: int) -> dict[str, Any]:
+        row, pinned = holding(context)
+        assert _exact(row["presentValue"]) == amount, row
+        selection = {**scope, "context": pinned, "tradeIds": [trade]}
+        catalog = risk.call("portfolio/risk/catalog", selection)
+        (axis,) = [f for f in catalog["factors"] if MARK in f["curves"]]
+        assert axis["deliveryFrom"] == day, axis
+        request = {
+            **selection,
+            "detail": "holdings",
+            "stress": [],
+            **{
+                key: catalog[key]
+                for key in ("convention", "numericalPolicy", "pricingPolicy")
+            },
+            "bumps": [
+                {
+                    "factor": axis["factor"],
+                    "size": "1",
+                    "convention": catalog["bumpConvention"],
+                }
+            ],
+        }
+        report = risk.call("portfolio/risk", request)
+        (result,) = report["factors"][0]["positions"]
+        assert (
+            result["tradeId"] == trade and _exact(result["values"]["delta"]) == expected
+        ), result
+        return request
+
+    # RT-11. One hour unavailable, then the award is withdrawn. Today's mark must
+    # disappear when only tomorrow's four-hour fuel cut remains (TM-11).
+    record("award", 0, 14, [500])
+    record("available", 0, 14 * 12, [0] * 12)
+    delta("2020-12-18", -500, -25000)
+    record("award", 0, 14, [None])
+    record("award", 1, 0, [500] * 14)
+    record("available", 1, 0, [0] * 48)
+    request = delta("2020-12-19", -2000, 190000)
+    report = risk.call("portfolio/risk", {**request, "tradeIds": None})
+    contributions = report["factors"][0]["positions"]
+    (unit,) = [p for p in contributions if p["tradeId"] == trade]
+    assert _exact(unit["values"]["delta"]) == -2000, contributions
+
+    # A partial November pays on 18 December. A withdrawal remains a gap
+    # before that date and cannot poison the position on the payment date.
+    record("award", 0, 0, [480] + [0] * 23, november)
+    record("meter", 0, 0, [40] * 12 + [0] * 276, november)
+    publish(da, 60, [50] * 24, first=prior)
+    publish(rt, 5, [80] * 24, first=prior)
+    before = {**context, "snapshotId": initial_frame(workspace, "2020-12-17")["id"]}
+    assert _exact(holding(before, november)[0]["presentValue"]) == 24000
+    assert _exact(holding(context, november)[0]["presentValue"]) == 0
+    record("meter", 0, 0, [None], november)
+    assert holding(before, november)[0]["unavailableReason"] == "iso_generation_gap"
+    assert _exact(holding(context, november)[0]["presentValue"]) == 0
+    record("meter", 0, 0, [40], november)
+
+    policies = risk.call("portfolio/pnl/policies")
+    endpoint = {**context, "knowledgeMode": "at"}
+    refused = risk.call(
+        "portfolio/pnl/run",
+        {
+            "opening": {
+                **endpoint,
+                "snapshotId": initial_frame(workspace, "2020-12-17")["id"],
+            },
+            "closing": endpoint,
+            "knownAt": trader.call("interval-series")["knownAt"],
+            "bookIds": [RISK_BOOK],
+            "portfolioIds": [],
+            "tradeIds": [trade],
+            "accountingPolicy": policies["accounting"],
+            "attributionPolicy": policies["attribution"],
+            "factorPolicy": policies["factors"],
+            "factorBump": policies["factorBump"]["offered"],
+            "time": {
+                "mode": "opening_to_closing_clock_v1",
+                "policy": policies["clockPolicy"],
+                "clock": None,
+            },
+        },
+        expected=422,
+    )
+    assert refused["code"] == "pnl_accounting_coverage", refused
+    record("meter", 0, 0, [None])
+    for ids in ([trade], None):
+        error = risk.call(
+            "portfolio/risk",
+            {**request, "context": context, "tradeIds": ids},
+            expected=422,
+        )
+        assert (
+            error["code"] == "iso_generation_gap" and "test_hub_a" in error["message"]
+        ), error
+        assert (
+            "2020-12-18T05:00" in error["message"]
+            and "reading_missing" in error["message"]
+        ), error
+    assert _exact(holding(request["context"])[0]["presentValue"]) == 190000
+    # A second source cannot displace the original price or poison the hub holding.
+    record("meter", 0, 0, [42])
+    source("DA", 60, "second_da", "da_hourly_lmp", book["nodeId"])
+    assert holding(context)[0]["unavailableReason"] == "iso_generation_source_ambiguous"
+    hedge_value()
+    error = risk.call("portfolio/risk", {**request, "context": context}, expected=422)
+    assert error["code"] == "iso_generation_source_ambiguous", error
+    assert "test_hub_a" in error["message"] and "DA" in error["message"], error
+    assert _exact(holding(request["context"])[0]["presentValue"]) == 190000
+    print("PASS RT-09, RT-11, TM-11 and E2E-04 step 10 portfolio and risk replay")
+
+
+def revision(series: str) -> dict[str, Any]:
+    """Attempt an otherwise valid catalog edit at the start of a new series."""
+    return {
+        "requestId": str(uuid4()),
+        "seriesId": series,
+        "expectedRevision": 0,
+        "reason": "Synthetic observation",
+        "segments": [{"start": START, "values": ["1"]}],
+    }
 
 
 def check_facts(

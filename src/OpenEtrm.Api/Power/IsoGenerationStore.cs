@@ -170,13 +170,8 @@ internal sealed class IsoGenerationStore(PreviewDatabase database)
         var end = terms.Clock.StartOfDay(day.AddDays(1)).ToUniversalTime();
         var data = await Result(connection, ct, "SELECT security.iso_generation_facts($1,$2,$3,$4,$5)::text",
             Catalog, request.TradeId, start, end, cutoff);
-        var facts = data.EnumerateArray().Select(x => new IsoGenerationFact(
-            Enum.Parse<IsoGenerationFactKind>(x.Text("kind"), true), x.GetProperty("start_at").GetDateTimeOffset(),
-            x.GetProperty("end_at").GetDateTimeOffset(),
-            x.OptionalText("amount") is { } amount ? ExactDecimal.Parse(amount) : null,
-            x.Id("series_id"), x.GetProperty("revision").GetInt32(), x.GetProperty("known_from").GetDateTimeOffset()));
         var deviation = Deviation(b);
-        var evidence = new IsoGenerationEvidence(terms, day, day.AddDays(1), cutoff, facts, [], deviation.Mark, []);
+        var evidence = new IsoGenerationEvidence(terms, day, day.AddDays(1), cutoff, Facts(data), [], deviation.Mark, []);
         var sideId = row.GetProperty("sides")[1].Id("id");
         var side = new IsoRealTimeDeviationSide(sideId, terms, evidence, deviation);
         // End of day requests every grid row, including gaps. The cutoff alone
@@ -186,6 +181,71 @@ internal sealed class IsoGenerationStore(PreviewDatabase database)
             request.TradeId, request.OperatingDate, knownAt = cutoff, b.Resource, b.OperatorResource,
             intervals = side.Report(day, end).Lines.Select(line => Interval(line, terms.Market.EnergyQuantity)).ToArray()
         };
+    }
+
+    private static IEnumerable<IsoGenerationFact> Facts(JsonElement data) =>
+        data.EnumerateArray().Select(x => new IsoGenerationFact(
+            Enum.Parse<IsoGenerationFactKind>(x.Text("kind"), true), x.GetProperty("start_at").GetDateTimeOffset(),
+            x.GetProperty("end_at").GetDateTimeOffset(),
+            x.OptionalText("amount") is { } amount ? ExactDecimal.Parse(amount) : null,
+            x.Id("series_id"), x.GetProperty("revision").GetInt32(), x.GetProperty("known_from").GetDateTimeOffset()));
+
+    internal async Task<IsoGenerationInstrument> Instrument(NpgsqlConnection connection, JsonElement row,
+        GenerationBooking booking, PreviewData data, MarketSnapshot snapshot, CancellationToken ct)
+    {
+        var head = row.GetProperty("head");
+        var terms = await Terms(connection, booking, ct);
+        var deviation = Deviation(booking);
+        var cutoff = snapshot.Knowledge?.KnownAt ?? throw new PreviewDeniedException();
+        var facts = new List<IsoGenerationFact>();
+        var prices = new List<IsoGenerationPrice>();
+        var unit = new PriceUnit(terms.Market.Currency, terms.Market.EnergyQuantity, ExactDecimal.Parse("1"));
+        var from = terms.To;
+        for (var day = terms.From; day < terms.To;)
+        {
+            var first = new DateOnly(day.Year, day.Month, 1);
+            var next = first.AddMonths(1);
+            var end = next < terms.To ? next : terms.To;
+            var payment = PaymentDatePolicy.Start(terms.Payment.Generate(first, next).Date);
+            if (!PaymentDatePolicy.IsDue(payment, snapshot.ValuationAt))
+            {
+                if (day < from) from = day;
+                var window = await Result(connection, ct, "SELECT security.iso_generation_evidence($1,$2,$3,$4)::text",
+                    Catalog, head.Id("trade_id"), terms.Clock.StartOfDay(day).ToUniversalTime(),
+                    terms.Clock.StartOfDay(end).ToUniversalTime());
+                if (window.GetProperty("cutoff").GetDateTimeOffset() != cutoff)
+                    throw new MarketDataException("iso_generation_cutoff", "Use the same knowledge cutoff for the position and market.");
+                if (window.TryGetProperty("ambiguousRole", out var role))
+                    throw new MarketDataException("iso_generation_source_ambiguous",
+                        $"Generation position {booking.Resource} has multiple {role.GetString()} price sources at its settlement node.");
+                facts.AddRange(Facts(window.GetProperty("facts")));
+                foreach (var price in window.GetProperty("prices").EnumerateArray())
+                {
+                    var measures = price.GetProperty("measures");
+                    UnitPrice? Component(string name) => measures.OptionalText(name) is { } text
+                        ? new(ExactDecimal.Parse(text), unit) : null;
+                    prices.Add(new(terms.NodeId, price.GetProperty("day_ahead").GetBoolean()
+                            ? IsoSeriesRole.DaHourlyLmp : IsoSeriesRole.RtPhysicalIntervalLmp,
+                        new(price.GetProperty("starts_at").GetDateTimeOffset(), price.GetProperty("ends_at").GetDateTimeOffset(),
+                            Component("total_lmp"), Component("energy_component"), Component("congestion_component"),
+                            Component("loss_component"), null, price.GetProperty("provider_revision").GetInt32()),
+                        price.Id("batch_id"), price.GetProperty("known_from").GetDateTimeOffset()));
+                }
+            }
+            day = end;
+        }
+
+        // Fully paid holdings still have their booked Sides, with no evidence or live curve demand.
+        ImmutableArray<MarketContract> contracts = from < terms.To && deviation.Mark is { } mark
+            ? [.. ContractPriceTermsStore.Members(data, mark.Code).Where(c => c.DeliveryFrom < terms.To && c.DeliveryTo > from)]
+            : [];
+        var evidence = new IsoGenerationEvidence(terms, from < terms.To ? from : terms.From, terms.To,
+            cutoff, facts, prices, deviation.Mark, contracts);
+        var rule = booking.ActualRule;
+        var sides = row.GetProperty("sides");
+        return new(head.Id("instrument_id"),
+            new(sides[0].Id("id"), terms, evidence, new(rule.Anchor, rule.OffsetMinutes, rule.Version)),
+            new(sides[1].Id("id"), terms, evidence, deviation));
     }
 
     private static object Interval(IsoGenerationLine line, ReferenceKey energy)

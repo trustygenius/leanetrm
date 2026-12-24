@@ -17367,3 +17367,15 @@ location whichever booking comes first. The location comparison spans reference
 revisions within one catalog. A different code for the same physical unit cannot
 be detected by that comparison. See [PJM generation](iso-generation.md) for the
 implemented boundaries and remaining work.
+
+A revision of a bound series must commit with the generation command that
+authorized it. A deferred constraint checks the receipt after both inserts,
+under the existing publication lock. This preserves ordinary edits of unbound
+series and prevents catalog import authority alone from changing a holding.
+
+Value each unpaid operating month at par, as for ISO virtuals. Keep the
+node's revenue separate from any hub hedge. Only an open deviation consumes
+a forward mark. A missing required input in an unpaid month refuses the
+valuation or risk scope with the resource, interval and reason. The blotter
+can still identify that holding. Trading P&L requires accounting facts for
+every holding and remains unavailable for these positions.

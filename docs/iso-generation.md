@@ -4,10 +4,9 @@ A generating unit can sell energy in the day-ahead market and deliver a differen
 amount in real time. One standing position represents the whole unit over a
 half-open range of PJM operating dates. Positive cash is receivable.
 
-The calculation and fact APIs are implemented on this branch. The blotter lists
-the holding as unpriced (`iso_generation_unpriced`). Portfolio pricing, risk,
-settlement receipts, adjustments, accounting, fuel and operator charges remain
-separate work. There is no estimate of those charges in energy revenue.
+The calculation, fact APIs, blotter, portfolio valuation and risk are implemented
+on this branch. Settlement determinations, adjustments, accounting, fuel and
+operator charges remain separate work. Energy revenue excludes operator charges.
 
 ## Settlement calculation
 
@@ -38,6 +37,32 @@ The payment boundary must follow or equal the last delivery instant. The
 day-ahead release rule tests price eligibility only after knowledge selection.
 Even after delivery, a price recorded after the cutoff is unavailable to that
 valuation. The forward mark applies only to nonzero open deviation.
+
+## Portfolio and risk
+
+The blotter shows **Unpaid generation revenue** for one whole position.
+Portfolio valuation uses the same two Sides, with an explicit discount factor
+of one. The payment date removes that month's revenue even if there is an
+unresolved gap in the month. The position stays visible at zero once all
+months are due. Until generation accounting is available, trading P&L refuses
+a scope containing the position. A decline in unpaid revenue on the payment
+date does not measure a trading loss.
+
+The selected knowledge context fixes the trade, its four series and the price
+publications. The read uses one hourly day-ahead source and one native
+five-minute real-time source at the exact settlement node. Multiple visible
+sources for a role are ambiguous. A correction uses the highest provider
+revision visible at the cutoff, with all four price components from one batch.
+A hedge at a hub contributes through its own trade.
+
+For an open interval, price expected output less the award at the booked
+operating day's mark. For example, an hour awarded at 500 MW and 50 earns
+25,000. With available output zero and a mark of 100 the deviation is
+−50,000. A unit increase in that mark lowers value by 500. After the interval
+ends, native real-time observations replace the forward price. A missing
+required fact or price leaves the holding unvalued in the blotter. Valuation
+and risk refuse the affected scope with `iso_generation_gap`, identifying the
+resource, Side, interval and reason. Selecting other trades remains possible.
 
 ## Booking
 
@@ -102,9 +127,11 @@ The first outcome belongs to the actor, catalog, request ID and original payload
 Retry with the same body. A new request writes only changed intervals in one
 revision. A no-change receipt keeps the revision found at comparison, even
 after a later correction. Files retain their SHA-256 and operator reference on
-the receipt and in the reason of any new revision. The general interval-series
-route retains its existing catalog-level import permission. It does not perform
-the generation route's position checks.
+the receipt and in the reason of any new revision. After booking, use the
+generation route for all four series. A direct revision through
+`POST /api/interval-series/revise` fails with 409 `iso_generation_series_conflict`.
+The database checks for the matching generation receipt at commit. Unbound
+series retain the ordinary catalog import workflow.
 
 `POST /api/iso/generation/read` requires trade and market read authority. Give
 `tradeId`, `operatingDate` and a UTC `knownAt`. Each five-minute row gives
@@ -118,5 +145,5 @@ cutoff for the booking and all four series. It returns quantities only.
 The managed power acceptance suite exercises the two Sides, cutoff refusals,
 monthly payment boundaries, file validation and clock changes. The `ppa`
 check group includes the isolated PostgreSQL 19 HTTP check for booking,
-location conflicts, blotter visibility, corrections, withdrawals and replay.
-Live database qualification is required before relying on these routes.
+location conflicts, protected writes, corrections, withdrawals, retained
+valuation, hub separation, payment dates, open price risk and scope refusals.

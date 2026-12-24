@@ -4,7 +4,7 @@ export type ValuationReason='discount_coverage'|'discount_curve'|'option_settlem
  'financial_state_unavailable'|'financial_state_future'|'rights_mark_required'|'rights_mark_future'|'rights_mark_corrected'|'expiry_transition_required'|'gas_transport_financial_unpriced'|'heat_rate_call_marks'|'heat_rate_call_exercise'|'spread_option_inputs'|'gas_storage_market_context'|'gas_storage_plan'|'gas_storage_started'|'gas_storage_actuals_missing'|'gas_storage_actuals_breach'|'gas_storage_in_term_plan_breach'|'gas_storage_matured'|'gas_storage_ratchet'|'gas_storage_inventory'|'gas_storage_terminal'|'gas_storage_direction'|'gas_storage_extrinsic_marks'|'gas_storage_extrinsic_price'|'gas_storage_extrinsic_policy'|'gas_storage_extrinsic_correlation'|'gas_storage_extrinsic_numeric'|'gas_storage_infeasible'|'gas_storage_step'|'gas_storage_work'|'market_inputs_missing'|
  'vol_surface_binding_missing'|'vol_surface_missing'|'vol_surface_slice_missing'|'vol_surface_slice_ambiguous'|'vol_surface_atm_unfitted'|'vol_surface_atm_nonpositive'|'vol_surface_stale'|'vol_surface_arbitrage_refused'|
  'fx_table_not_selected'|'fx_delivery_due'|'fx_table_coverage'|'fx_path'|'fx_bundle'|
- 'iso_virtual_actual_missing'|'iso_virtual_rt_source_conflict'|'iso_virtual_rt_source_ambiguous'|'iso_lmp_incomplete_hour'|'iso_lmp_data_invalid'|
+ 'iso_generation_gap'|'iso_generation_source_ambiguous'|'iso_virtual_actual_missing'|'iso_virtual_rt_source_conflict'|'iso_virtual_rt_source_ambiguous'|'iso_lmp_incomplete_hour'|'iso_lmp_data_invalid'|
  'operating_delivery_lifecycle'|'thermal_toll_extrinsic_marks'|'thermal_toll_extrinsic_price'|'thermal_toll_extrinsic_policy'|'thermal_toll_extrinsic_terms'|'thermal_toll_extrinsic_kind'|'thermal_toll_extrinsic_infeasible'|'thermal_toll_extrinsic_numeric'|'thermal_toll_extrinsic_work'|
  'battery_extrinsic_marks'|'battery_extrinsic_price'|'battery_extrinsic_policy'|'battery_extrinsic_terms'|'battery_extrinsic_kind'|'battery_extrinsic_infeasible'|'battery_extrinsic_numeric'|'battery_extrinsic_work'|'battery_extrinsic_correlation';
 const fxReasons:Readonly<Partial<Record<ValuationReason,string>>>={
@@ -87,6 +87,11 @@ const reasons:Readonly<Record<string,Readonly<Partial<Record<ValuationReason,str
   ppa:{other_definition_versions:'Booked market inputs are unavailable at this close',unpriced_delivery:'No price for part of its delivery at this close',needs_rebooking:'Needs rebooking'},
   fx_forward:fxReasons,
   fx_swap:fxReasons,
+  iso_generation:{
+   iso_generation_gap:'An unpaid interval needs an award, a valid meter reading or a price',
+   iso_generation_source_ambiguous:'Multiple price sources match the same settlement node and market interval',
+   market_inputs_missing:'The generation position needs a live real-time mark for its open deviation',
+  },
   iso_virtual:{
    iso_virtual_actual_missing:'Settled real-time LMP actuals are missing for one or more elapsed operating hours',
    iso_virtual_rt_source_conflict:'Hourly integrated and 5-minute real-time LMP actuals disagree on a settled hour',

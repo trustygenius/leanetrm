@@ -65,6 +65,7 @@ internal sealed class PowerModule : IProductModule
             new IsoFtrOptionFamily(),
             new IsoArrFamily(),
             new IsoVirtualFamily(),
+            new IsoGenerationFamily(),
             new PpaFamily(),
             new OperatingRightFamily(),
             new RecForwardFamily(),
@@ -132,6 +133,8 @@ internal sealed class PowerModule : IProductModule
             => (m.Code is "iso_denied" or "iso_ftr_denied" or "iso_virtual_denied" or "iso_virtual_unavailable" ? 403 : m.Code.EndsWith("_missing", StringComparison.Ordinal) ? 404 : m.Code.Contains("conflict", StringComparison.Ordinal) || m.Code is "iso_ftr_award_already_booked" or "iso_virtual_award_already_booked" ? 409 : 422, m.Code, m.Message),
         PostgresException p when apiPath.StartsWithSegments("/api/iso") && p.MessageText == "trade_limit_reached"
             => (422, "trade_limit_reached", "This workspace has reached its active trade limit."),
+        PostgresException p when p.MessageText == "iso_generation_series_conflict"
+            => (409, p.MessageText, "Record this series through its generation position."),
         PostgresException p when p.MessageText.StartsWith("iso_generation_", StringComparison.Ordinal)
             => (p.SqlState == "42501" ? 403 : p.MessageText.EndsWith("_conflict", StringComparison.Ordinal) ? 409 : 422,
                 p.MessageText, IsoGenerationRoutes.Refusal(p.MessageText)),
@@ -193,8 +196,19 @@ internal sealed class IsoMarketsFamily : IProductFamily
 {
     public string Code => "iso_markets";
     public string DisplayName => "ISO markets";
-    public IProductBlotterContribution Blotter { get; } = new IsoGenerationBlotter();
     public string ModuleId => PowerModule.ModuleKey;
+}
+
+internal sealed class IsoGenerationFamily : IProductFamily
+{
+    public string Code => IsoGenerationPortfolio.Type;
+    public string DisplayName => "ISO generation";
+    public string ModuleId => PowerModule.ModuleKey;
+    public string MeasureCode => IsoGenerationPortfolio.Measure;
+    public string MeasureLabel => IsoGenerationPortfolio.MeasureLabel;
+    public IProductBlotterContribution Blotter { get; } = new IsoGenerationBlotter();
+    public IProductPositionContribution Positions { get; } = new IsoGenerationPositions();
+    public IProductValuationContribution Valuation { get; } = new IsoGenerationPortfolio();
 }
 
 internal sealed class PpaFamily : IProductFamily
