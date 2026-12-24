@@ -12,7 +12,7 @@ using OpenEtrm.MarketData.Trading;
 
 namespace OpenEtrm.Api.Power;
 
-// D570 Stage 1 Power product module: composes all nine Power families
+// D570 Stage 1 Power product module: composes the Power families
 // (iso_markets, rec_forward, heat_rate_call, operating_right, ppa, power_infrastructure)
 // behind Core's ProductModuleRegistry.
 internal sealed class PowerModule : IProductModule
@@ -42,6 +42,7 @@ internal sealed class PowerModule : IProductModule
         ("/api/iso/ftr/awards/import", 4 * 1024 * 1024),
         ("/api/iso/ftr/awards/book", 4 * 1024 * 1024),
         ("/api/iso/ftr/funding-factors/record", 4 * 1024 * 1024),
+        ("/api/iso/generation/record", 4 * 1024 * 1024),
         ("/api/iso/virtuals/awards/import", 4 * 1024 * 1024),
         ("/api/iso/virtuals/awards/book", 4 * 1024 * 1024),
         ("/examples/exchange/api/iso/lmp/import", 4 * 1024 * 1024),
@@ -50,6 +51,7 @@ internal sealed class PowerModule : IProductModule
         ("/examples/exchange/api/iso/ftr/awards/import", 4 * 1024 * 1024),
         ("/examples/exchange/api/iso/ftr/awards/book", 4 * 1024 * 1024),
         ("/examples/exchange/api/iso/ftr/funding-factors/record", 4 * 1024 * 1024),
+        ("/examples/exchange/api/iso/generation/record", 4 * 1024 * 1024),
         ("/examples/exchange/api/iso/virtuals/awards/import", 4 * 1024 * 1024),
         ("/examples/exchange/api/iso/virtuals/awards/book", 4 * 1024 * 1024)
     ];
@@ -76,7 +78,11 @@ internal sealed class PowerModule : IProductModule
         Families = families;
     }
 
-    public void MapRoutes(ProductRouteHost host) => PowerRoutes.Map(host);
+    public void MapRoutes(ProductRouteHost host)
+    {
+        PowerRoutes.Map(host);
+        IsoGenerationRoutes.Map(host);
+    }
 
     public (int Status, string Code, string Message)? TryMapError(Exception error, PathString apiPath, HttpContext context) => error switch
     {
@@ -126,6 +132,9 @@ internal sealed class PowerModule : IProductModule
             => (m.Code is "iso_denied" or "iso_ftr_denied" or "iso_virtual_denied" or "iso_virtual_unavailable" ? 403 : m.Code.EndsWith("_missing", StringComparison.Ordinal) ? 404 : m.Code.Contains("conflict", StringComparison.Ordinal) || m.Code is "iso_ftr_award_already_booked" or "iso_virtual_award_already_booked" ? 409 : 422, m.Code, m.Message),
         PostgresException p when apiPath.StartsWithSegments("/api/iso") && p.MessageText == "trade_limit_reached"
             => (422, "trade_limit_reached", "This workspace has reached its active trade limit."),
+        PostgresException p when p.MessageText.StartsWith("iso_generation_", StringComparison.Ordinal)
+            => (p.SqlState == "42501" ? 403 : p.MessageText.EndsWith("_conflict", StringComparison.Ordinal) ? 409 : 422,
+                p.MessageText, IsoGenerationRoutes.Refusal(p.MessageText)),
         PostgresException p when p.MessageText.StartsWith("iso_virtual_", StringComparison.Ordinal)
             => (p.SqlState == "42501" || p.MessageText is "iso_virtual_denied" or "iso_virtual_unavailable" ? 403 : p.SqlState == "P0002" || p.MessageText.EndsWith("_missing", StringComparison.Ordinal) ? 404 : p.SqlState is "40001" or "23505" || p.MessageText.Contains("conflict", StringComparison.Ordinal) || p.MessageText == "iso_virtual_award_already_booked" ? 409 : 422,
                 p.MessageText, IsoVirtualStore.Refusal(p.MessageText)),
@@ -184,6 +193,7 @@ internal sealed class IsoMarketsFamily : IProductFamily
 {
     public string Code => "iso_markets";
     public string DisplayName => "ISO markets";
+    public IProductBlotterContribution Blotter { get; } = new IsoGenerationBlotter();
     public string ModuleId => PowerModule.ModuleKey;
 }
 

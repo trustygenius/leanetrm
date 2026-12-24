@@ -332,6 +332,10 @@ linked guide defines the supported contract and limits.
 
 ### Power, renewables and certificates
 
+- **[PJM generation](docs/iso-generation.md)** on this branch supports whole-unit
+  booking and replay of hourly awards, five-minute dispatch, availability and
+  metered energy. The engine calculates day-ahead and deviation cash. Booked
+  positions remain unpriced in the blotter pending portfolio integration.
 - **PPAs and capacity agreements:** fixed or indexed physical PPAs, virtual
   fixed-for-floating PPAs, basis-cash compositions and accredited-capacity
   agreements. Compose independent delivery/payment Sides, optional charges and

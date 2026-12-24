@@ -17344,3 +17344,26 @@ Qualification: a native check compares both statistics on a Friday of 8
 off-peak hours at 20 and a Saturday of 24 at 40 (35 pooled, 30 by day), on
 uneven prices with exact fractions, on a single day and across a 23-hour day.
 The HTTP and browser checks read the same two days through the inspection.
+
+## D610 — A standing generation position owns two energy cash flows
+
+One whole resource participates at a pricing node for a term. Booking retains
+the exact market, payment and metering rules on two positive memberships.
+The day-ahead Side sells awarded energy. The real-time Side settles the signed
+difference between native metered energy and the award share. Both use exact
+amounts, with one payment per month per Side. Only unpaid months contribute
+to value. The first supported market is PJM.
+
+An award is a revisable observation. Making each award a trade amendment
+would require an artificial trade to represent a day with no cleared energy.
+Instead, bind four existing series to the trade revision. Preserve explicit
+zero awards, independent dispatch, availability and meter readings. Keep the
+first result of each command, including unchanged files, while appending only
+changed intervals under the publication lock. Read all inputs at one knowledge
+cutoff with current authority.
+
+Until allocation has its own contract, refuse a second claim at a PPA asset's
+location whichever booking comes first. The location comparison spans reference
+revisions within one catalog. A different code for the same physical unit cannot
+be detected by that comparison. See [PJM generation](iso-generation.md) for the
+implemented boundaries and remaining work.

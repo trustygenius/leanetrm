@@ -16,6 +16,7 @@ internal sealed partial class PowerAcceptanceChecks
         var suite = new PowerAcceptanceChecks();
         suite.GenerationAmounts();
         suite.GenerationEvidence();
+        suite.GenerationIntake();
         suite.GenerationValuation();
         return suite.passed;
     }
@@ -143,6 +144,47 @@ internal sealed partial class PowerAcceptanceChecks
             Equal(f.Money("-1344000"), p.RealTime.PV(f.Context(at)).Rows.Single().Amount, "weekly deviations");
             Equal(f.Money("2856000"), p.PV(f.Context(at)).PresentValue, "weekly revenue");
         });
+    }
+
+    private void GenerationIntake()
+    {
+        Check("RT-12 valuation at the cutoff refuses a later day-ahead price even after delivery", () =>
+        {
+            var f = new Generation();
+            f.AwardHour(0, "480");
+            var at = f.Start.AddHours(1);
+            f.Prices[0] = f.Prices[0] with { KnownAt = at.AddMicroseconds(1) };
+            var later = f.Position();
+            Refused("iso_generation_cutoff", () => later.DayAhead.PV(f.Context(at, knownAt: at)));
+            f.Prices[0] = f.Prices[0] with { KnownAt = at };
+            Equal(f.Money("24000"), f.Position().DayAhead.PV(f.Context(at, knownAt: at)).PresentValue, "inclusive cutoff");
+        });
+
+        foreach (var (day, count) in new[] { (new DateOnly(2026, 11, 1), 25), (new DateOnly(2027, 3, 14), 23) })
+            Check($"E2E-04 step 6 and RT-12 full PJM award day with {count} hours", () =>
+            {
+                var f = new Generation(day);
+                var position = f.Position().DayAhead.Position;
+                var zero = IsoGenerationAwards.NotCleared(position, day);
+                Equal(count, zero.Length, "all hours");
+                Equal(true, zero.All(x => x.Mw == default(ExactDecimal)), "explicit zero");
+                var rows = zero.Select((x, i) => FormattableString.Invariant($"{x.Start:O},{x.Occurrence},{i}")).ToArray();
+                string FileFor(IEnumerable<string> body) => "start,occurrence,mw\n" + string.Join("\n", body) + "\n";
+                var parsed = IsoGenerationAwards.Parse(position, day, FileFor(rows));
+                Equal(count, parsed.Length, "read each hour");
+                Equal(ExactDecimal.Parse("2"), parsed[2].Mw, "distinct third hour");
+                Equal(count == 25 ? 2 : 1, parsed[2].Occurrence, "repeat");
+                Refused("iso_generation_awards", () => IsoGenerationAwards.Parse(position, day, FileFor(rows.Skip(1))));
+                Refused("iso_generation_awards", () => IsoGenerationAwards.Parse(position, day, FileFor(rows.Append(rows[0]))));
+                foreach (var invalid in new[] { rows[2].Split(',')[0] + ",3,2", rows[0], "2026-11-01T01:00:00,1,2",
+                    rows[2] + ",extra", rows[2][..^1] + "-1", rows[2][..^1] + "1e4" })
+                    Refused("iso_generation_awards", () => IsoGenerationAwards.Parse(position, day,
+                        FileFor(rows.Select((row, index) => index == 2 ? invalid : row))));
+                Refused("iso_generation_awards", () => IsoGenerationAwards.Parse(position, day,
+                    FileFor(rows).Replace("mw", "mwh", StringComparison.Ordinal)));
+                Refused("iso_generation_awards", () => IsoGenerationAwards.Parse(position, day, new string('x', 1_000_001)));
+                Refused("iso_generation_day", () => IsoGenerationAwards.NotCleared(position, f.To));
+            });
     }
 
     private void GenerationEvidence()

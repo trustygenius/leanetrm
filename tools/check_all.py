@@ -1188,6 +1188,18 @@ def run_checks(
         suite="ppa",
     )
     preview_check(
+        "PJM generation positions and interval fact replay (0560, 0561)",
+        [
+            sys.executable,
+            "tools/check_iso_generation_http.py",
+            "--pg-bin",
+            str(pg_bin),
+            "--dotnet",
+            str(dotnet),
+        ],
+        suite="ppa",
+    )
+    preview_check(
         "ISO virtuals & convergence bids (INC/DEC/UTC/ERCOT DAM PTP), DST slots, RiskEngine/Worker parity, award intake and browser",
         [
             *preview,
